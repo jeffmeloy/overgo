@@ -66,8 +66,8 @@ func TestAServedModelsDeclineIsFiledAcrossARecipeChange(t *testing.T) {
 	}
 	flashRow := newest(records(settled, 1742.1, activated)).Rows[0]
 	withRecipe := recipeRegressionKey(flashRow, metric.FirstOutput, flashRow.Cells[metric.FirstOutput])
-	if restored, found := Restored([]Row{flashRow}, withRecipe, 1218); !found || restored {
-		t.Errorf("the cell found by its key with the recipe in it = (restored %t, found %t), want found and not restored", restored, found)
+	if err := (History{records: records(settled, 1742.1, activated)}).Restored([]Row{flashRow}, map[string]float64{withRecipe: filed[0].Target}); err == nil || !strings.Contains(err.Error(), "not back at its restoration target") {
+		t.Errorf("the cell found by its key with the recipe in it = %v, want found and not restored", err)
 	}
 	if withRecipe == filed[0].Key || !slices.Equal(filed[0].Aliases, []string{withRecipe}) {
 		t.Errorf("the decline's other keys = %q beside %s, want the key with the activated recipe in it", filed[0].Aliases, filed[0].Key)

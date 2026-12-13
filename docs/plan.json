@@ -20,19 +20,6 @@
       "title": "Prove what Linux closure can establish before spending a full measurement cycle",
       "steps": [
         {
-          "id": "restoration",
-          "title": "Require the target's original measurement conditions in both gap and campaign checks (SQA-813).",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestOpenGapRefusesIncompatibleRestoration$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestRestorationRequiresTheOriginalMeasurementConditions$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^(TestALoadReadingIsJudgedAgainstReadingsTimedItsWay|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestTheCampaignClosesOnlyWhenEveryCellHolds)$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/validate/scorecard.go",
-            "cmd/validate/scorecard_test.go",
-            "cmd/validate/check_cycle.go",
-            "cmd/validate/check_cycle_test.go"
-          ],
-          "rationale": "SQA-813. Resolve each filing's actual reference from history. Reuse holds compatibility for start, preset, environment, contract and direction, including inherited keys. A faster mismatched or ambiguous reading must stay open with a reason. Keep keys and targets intact. Recheck dbec630a2's 110.3 s cold SenseNova run at 2048×2048 against 129580.115941 ms and its original load provenance. Keep the pins. Require matched evidence or an explicit decision before credit."
-        },
-        {
           "id": "replay",
           "title": "Replay frozen and rolling comparisons before measuring. Separate recoverable evidence from decisions and current regressions.",
           "verify": "go test ./internal/scorecard -count=1 -run '^TestHistoricalReplayCannotCertifyMissingEvidence$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestCampaignReplayPreservesEveryFiledTargetAndWritesNothing$'",

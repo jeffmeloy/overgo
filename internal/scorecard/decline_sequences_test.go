@@ -76,7 +76,7 @@ func TestGeneratedSlowQualityDecline(t *testing.T) {
 		tail := tensorstats.ExactPairedBinary(lost, 0, cases-lost).Tail
 		quality := 0
 		for _, gap := range kept {
-			if gap.quality != nil {
+			if gap.quality() != nil {
 				quality++
 			}
 		}

@@ -102,10 +102,18 @@ func TestACellsOwnSpreadNeitherHidesItsDeclineNorRestoresIt(t *testing.T) {
 		{"the noisy cell at 30 ms against its target of 11", timing(30, 1.43, 0), 11, false},
 		{"a cell at 120 ms against its target of 125", timing(120, 0, 0), 125, true},
 	} {
-		row := Row{Model: model, Task: recipe.TaskInference, Cells: map[metric.Name]Cell{metric.FirstOutput: test.cell}}
+		at := func(cell Cell) Row {
+			return Row{Model: model, Task: recipe.TaskInference, Cells: map[metric.Name]Cell{metric.FirstOutput: cell}}
+		}
+		row := at(test.cell)
 		key := regressionKey(row, metric.FirstOutput, test.cell)
-		if restored, found := Restored([]Row{row}, key, test.target); restored != test.restored || !found {
-			t.Errorf("%s = (restored %t, found %t), want (restored %t, found): a decline is restored by reaching its target, never by the cell's own spread", test.name, restored, found, test.restored)
+		// The decline was filed at twice its target, after readings at it that allow nothing.
+		var filing History
+		for _, value := range append(slices.Repeat([]float64{test.target}, fewestReadings), 2*test.target) {
+			filing.records = append(filing.records, Record{Rows: []Row{at(timing(value, 0, 0))}})
+		}
+		if err := filing.Restored([]Row{row}, map[string]float64{key: test.target}); (err == nil) != test.restored || err != nil && !strings.Contains(err.Error(), "not back at its restoration target") {
+			t.Errorf("%s = %v, want restored %t: a decline is restored by reaching its target, never by the cell's own spread", test.name, err, test.restored)
 		}
 	}
 
@@ -139,7 +147,7 @@ func TestACellsOwnSpreadNeitherHidesItsDeclineNorRestoresIt(t *testing.T) {
 	if again := declines(settled...); len(again) != 0 {
 		t.Errorf("declines of a throughput at 80 for nine readings = %+v, want none: 100 has left the readings it is judged by, and 80 is what it holds", again)
 	}
-	if restored, found := Restored(stayed.Rows, key, 100); restored || !found {
-		t.Errorf("a throughput still at 80 against its target of 100 = (restored %t, found %t), want found and not restored", restored, found)
+	if err := (History{records: append(slices.Clone(history), fell)}).Restored(stayed.Rows, map[string]float64{key: 100}); err == nil || !strings.Contains(err.Error(), "not back at its restoration target 100") {
+		t.Errorf("a throughput still at 80 against its target of 100 = %v, want found and not restored", err)
 	}
 }

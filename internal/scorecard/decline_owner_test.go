@@ -29,13 +29,19 @@ func TestADeclineIsFixedOrWaitsOnTheOwner(t *testing.T) {
 		served.Name = "Qwen3.8-27B"
 		return served
 	}
-	// declines is what a publication of newest after readings files of the cell.
-	declines := func(readings []float64, newest float64) []Gap {
+	// published is a record of each of readings, then one of newest; declines is what the publication of newest files of
+	// the cell.
+	published := func(readings []float64, newest float64) History {
 		var records []Record
 		for _, value := range append(slices.Clone(readings), newest) {
 			records = append(records, Record{Commit: "measured", Rows: []Row{row(value)}})
 		}
-		return slices.DeleteFunc(records[len(records)-1].Gaps(Reference(History{records: records})), func(gap Gap) bool { return gap.Kind != metric.Regressed })
+		return History{records: records}
+	}
+	declines := func(readings []float64, newest float64) []Gap {
+		history := published(readings, newest)
+		latest, _ := history.Newest()
+		return slices.DeleteFunc(latest.Gaps(Reference(history)), func(gap Gap) bool { return gap.Kind != metric.Regressed })
 	}
 	plain := []float64{22.70e9, 22.73e9, 22.71e9, 22.72e9, 22.70e9, 22.73e9}
 	filed := declines(plain, accepted)
@@ -48,11 +54,12 @@ func TestADeclineIsFixedOrWaitsOnTheOwner(t *testing.T) {
 		t.Errorf("the next publication at that level filed %+v, want the same decline under %s", again, decline.Key)
 	}
 	// Its target is below the accepted level: the row's verifier reads the cell open there.
-	if restored, found := Restored([]Row{row(accepted)}, decline.Key, decline.Target); !found || restored {
-		t.Errorf("the decline's verifier at the accepted level reads found %v and restored %v, want it open", found, restored)
+	filing, target := published(plain, accepted), map[string]float64{decline.Key: decline.Target}
+	if err := filing.Restored([]Row{row(accepted)}, target); err == nil || !strings.Contains(err.Error(), "not back at its restoration target") {
+		t.Errorf("the decline's verifier at the accepted level reads %v, want it open", err)
 	}
-	if restored, found := Restored([]Row{row(plain[0])}, decline.Key, decline.Target); !found || !restored {
-		t.Errorf("the decline's verifier back at %g reads found %v and restored %v, want it closed", plain[0], found, restored)
+	if err := filing.Restored([]Row{row(plain[0])}, target); err != nil {
+		t.Errorf("the decline's verifier back at %g reads %v, want it closed", plain[0], err)
 	}
 	level := []float64{23.98e9, 24.00e9, 23.99e9, 23.97e9, 24.00e9, 23.98e9}
 	if held := declines(level, accepted); len(held) != 0 {

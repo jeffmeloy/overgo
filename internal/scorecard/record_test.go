@@ -520,19 +520,22 @@ func TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget(t *testing.T) {
 		t.Fatalf("the headline suite declining = %+v, want a key of its own", other)
 	}
 
+	// The history that filed it: the reference's record, then the one that fell.
+	filing := History{records: []Record{{Commit: "a", Rows: []Row{row(0.8, 0.7)}}, {Commit: "b", Rows: []Row{row(0.8, 0.5)}}}}
 	rows := func(headline, other float64) []Row { return []Row{row(headline, other)} }
 	for name, test := range map[string]struct {
-		rows            []Row
-		restored, found bool
+		rows []Row
+		open string
 	}{
-		"still down":             {rows(0.8, 0.5), false, true},
-		"back":                   {rows(0.8, 0.7), true, true},
-		"above where it was":     {rows(0.8, 0.9), true, true},
-		"within the noise of it": {rows(0.8, 0.7*(1-1e-8)), true, true},
-		"another model's cell":   {[]Row{{Model: testutil.ArtifactID(t, artifact.KindModel, "other"), Task: recipe.TaskInference, Cells: row(0.8, 0.7).Cells, Heldout: row(0.8, 0.7).Heldout}}, false, false},
+		"still down":             {rows(0.8, 0.5), "not back at its restoration target 0.7"},
+		"back":                   {rows(0.8, 0.7), ""},
+		"above where it was":     {rows(0.8, 0.9), ""},
+		"within the noise of it": {rows(0.8, 0.7*(1-1e-8)), ""},
+		"another model's cell":   {[]Row{{Model: testutil.ArtifactID(t, artifact.KindModel, "other"), Task: recipe.TaskInference, Cells: row(0.8, 0.7).Cells, Heldout: row(0.8, 0.7).Heldout}}, "no measured cell carries its key"},
 	} {
-		if restored, found := Restored(test.rows, first[0].Key, 0.7); restored != test.restored || found != test.found {
-			t.Errorf("%s: Restored = (%t, %t), want (%t, %t)", name, restored, found, test.restored, test.found)
+		err := filing.Restored(test.rows, map[string]float64{first[0].Key: 0.7})
+		if test.open == "" && err != nil || test.open != "" && (err == nil || !strings.Contains(err.Error(), test.open)) {
+			t.Errorf("%s: Restored = %v, want it open saying %q (none: closed)", name, err, test.open)
 		}
 	}
 }

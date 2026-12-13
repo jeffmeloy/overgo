@@ -671,41 +671,11 @@ func ContractDifference(now, then Contract) string {
 // contract and direction and it got worse by more than the reference allows
 // (Cell.allows); now's own readings count the step being judged and allow nothing. A
 // failed share regresses when more attempts failed than the earlier share predicts
-// for the attempts counted now, by more than one. It is Unknown when now is not
-// measured, measured only another contract, then has no contract, a serving cell's
-// environment is not its reference's, as when only one of the two names any (two
-// that both name none still compare), or the reference's earlier readings are too
-// few to judge by.
+// for the attempts counted now, by more than one. It is Unknown where nothing judges
+// now against then (unjudgeable).
 func holds(column metric.Name, then, now Cell) (Verdict, string) {
-	switch {
-	case !now.Measured():
-		return Unknown, "no current value: " + now.Reason
-	case then.Contract == (Contract{}):
-		return Unknown, "the reference cell was published without a contract"
-	case (then.Contract.Origin == originEvaluation || then.Contract.Origin == originBenchmark) && !then.Contract.Comparison.Valid():
-		return Unknown, then.Contract.Origin + " comparison authority is unknown"
-	case !now.Contract.measures(then.Contract):
-		return Unknown, ContractDifference(now.Contract, then.Contract)
-	case then.Contract.Origin == originServing && now.Environment != then.Environment:
-		return Unknown, fmt.Sprintf("measured under environment %q, the reference under %q", now.Environment, then.Environment)
-	case now.Preset != then.Preset:
-		// A generated picture's or clip's timing or memory is of the request its attempts ran (Cell.Preset): one at
-		// another request, or at one its reading did not record, is no reference for it. Un-0's 8 x 8 picture in 4
-		// steps and SimpleDiffusion's 256 x 256 in 8 were filed at 3a7b3877d as declines from readings of 2026-10-31
-		// that recorded no request (preset-reference).
-		return Unknown, fmt.Sprintf("measured at %s, the reference at %s", presetText(now.Preset), presetText(then.Preset))
-	case now.Start != then.Start:
-		// A load timed from its files dropped from the page cache is no reference for one timed from whatever the cell
-		// before it left resident, nor the other way (Cell.Start).
-		return Unknown, fmt.Sprintf("its load started from %s, the reference's from %s", startText(now.Start), startText(then.Start))
-	case now.Direction != then.Direction:
-		return Unknown, fmt.Sprintf("improves in direction %q, the reference in %q", now.Direction, then.Direction)
-	case column == metric.Failures && (then.Attempts == 0 || now.Attempts == 0):
-		return Unknown, "the failed share was published without the attempts it counts"
-	case then.unnamedMedian():
-		return Unknown, "the reference is a median of attempts its record does not name, so the store cannot judge them"
-	case then.unjudged != "":
-		return Unknown, then.unjudged
+	if why := unjudgeable(column, then, now); why != "" {
+		return Unknown, why
 	}
 	allowed := then.allows(column, now.Value)
 	declined := worse(cmp.Or(now.Direction, columnDirections[column]), now.Value, then.Value, allowed)
@@ -726,6 +696,46 @@ func holds(column metric.Name, then, now Cell) (Verdict, string) {
 		return regressed, why
 	}
 	return holding, ""
+}
+
+// unjudgeable says why nothing judges now against the reference's measured cell then of a column, empty where its
+// value can be: the one rule a comparison (holds) and a restoration (History.Restored) share. It is not when now is not
+// measured, measured only another contract, then has no contract, a serving cell's environment is not its reference's,
+// as when only one of the two names any (two that both name none still compare), the two ran other requests, their loads
+// started from other page-cache states, they improve in other directions, or the reference's earlier readings are too
+// few to judge by.
+func unjudgeable(column metric.Name, then, now Cell) string {
+	switch {
+	case !now.Measured():
+		return "no current value: " + now.Reason
+	case then.Contract == (Contract{}):
+		return "the reference cell was published without a contract"
+	case (then.Contract.Origin == originEvaluation || then.Contract.Origin == originBenchmark) && !then.Contract.Comparison.Valid():
+		return then.Contract.Origin + " comparison authority is unknown"
+	case !now.Contract.measures(then.Contract):
+		return ContractDifference(now.Contract, then.Contract)
+	case then.Contract.Origin == originServing && now.Environment != then.Environment:
+		return fmt.Sprintf("measured under environment %q, the reference under %q", now.Environment, then.Environment)
+	case now.Preset != then.Preset:
+		// A generated picture's or clip's timing or memory is of the request its attempts ran (Cell.Preset): one at
+		// another request, or at one its reading did not record, is no reference for it. Un-0's 8 x 8 picture in 4
+		// steps and SimpleDiffusion's 256 x 256 in 8 were filed at 3a7b3877d as declines from readings of 2026-10-31
+		// that recorded no request (preset-reference).
+		return fmt.Sprintf("measured at %s, the reference at %s", presetText(now.Preset), presetText(then.Preset))
+	case now.Start != then.Start:
+		// A load timed from its files dropped from the page cache is no reference for one timed from whatever the cell
+		// before it left resident, nor the other way (Cell.Start).
+		return fmt.Sprintf("its load started from %s, the reference's from %s", startText(now.Start), startText(then.Start))
+	case now.Direction != then.Direction:
+		return fmt.Sprintf("improves in direction %q, the reference in %q", now.Direction, then.Direction)
+	case column == metric.Failures && (then.Attempts == 0 || now.Attempts == 0):
+		return "the failed share was published without the attempts it counts"
+	case then.unnamedMedian():
+		return "the reference is a median of attempts its record does not name, so the store cannot judge them"
+	case then.unjudged != "":
+		return then.unjudged
+	}
+	return ""
 }
 
 // worse reports whether value is worse than reference in direction by more than
@@ -838,36 +848,128 @@ func KnownGapKey(key string) bool {
 	})
 }
 
-// Restored reports whether the cell a decline's key names, read from rows, is
-// back at target: measured, and not worse than it by more than a reading of its
-// column states (Cell.allows). A target already holds what the cell's readings
-// allowed (Gap). found says whether a cell carries the key at all: by its own keys
-// first, then by those of a model it took the place of.
-func Restored(rows []Row, key string, target float64) (restored, found bool) {
-	_, column, cell, found := cellByKey(rows, key)
-	return found && !worse(cmp.Or(cell.Direction, columnDirections[column]), cell.Value, target, Cell{Value: target}.allows(column, cell.Value)), found
+// Restored is nil when rows hold the cell of each decline in targets, a restoration target by the decline's key, back
+// at its target, and joins one error for each that is open, saying why. A target is judged only against the reading it
+// was set from, under that reading's measurement conditions (SQA-813: a warm load, a smaller request or another machine
+// had closed a decline filed against a cold load, a larger request or this machine):
+//   - the history says what set it (restorationSources): the reference a decline filed under the key, or under a key it
+//     is an alias of, was judged against when its record was published, whose bar the target is; or, where no decline
+//     sets it, a published reading of the key's cell whose value it is, as a plan sets a target to a reading by hand
+//   - a target nothing in the history sets is open: nothing says under what conditions it was read
+//   - the cell the key names in rows, by its own keys first and then by those of a model it took the place of
+//     (cellsByKey), is judged against each reading that set the target by the rule a comparison judges by (unjudgeable),
+//     and one measured on another contract or serving environment, at another request, with its load started from
+//     another page-cache state, or improving in another direction is open, faster or not
+//   - and then by value: back when it is not worse than the target by more than a reading of its column states
+//     (Cell.allows), the target holding already what the cell's readings allowed (Gap)
+func (history History) Restored(rows []Row, targets map[string]float64) error {
+	sources, cells := history.restorationSources(targets), cellsByKey(rows, targets)
+	var open []error
+	for _, key := range slices.Sorted(maps.Keys(targets)) {
+		target := targets[key]
+		now, found := cells[key]
+		why := ""
+		switch unlike := slices.IndexFunc(sources[key], func(source restorationSource) bool { return unjudgeable(now.column, source.cell, now.cell) != "" }); {
+		case !found:
+			why = "no measured cell carries its key"
+		case len(sources[key]) == 0:
+			why = fmt.Sprintf("no decline the history filed and no reading it holds sets its target %g, so nothing says under what conditions the target was read", target)
+		case unlike >= 0:
+			source := sources[key][unlike]
+			why = fmt.Sprintf("its cell is not judged against %s, which set its target %g: %s", source.from, target, unjudgeable(now.column, source.cell, now.cell))
+		}
+		if why == "" && worse(cmp.Or(now.cell.Direction, columnDirections[now.column]), now.cell.Value, target, Cell{Value: target}.allows(now.column, now.cell.Value)) {
+			why = fmt.Sprintf("its cell reads %.9g, not back at its restoration target %g", now.cell.Value, target)
+		}
+		if why != "" {
+			open = append(open, fmt.Errorf("%s is open: %s", key, why))
+		}
+	}
+	return errors.Join(open...)
 }
 
-// cellByKey is the measured cell a decline's key names in rows, with its row
-// and column: by its own keys first, then by those of a model it took the
-// place of.
-func cellByKey(rows []Row, key string) (Row, metric.Name, Cell, bool) {
-	for _, inherited := range []bool{false, true} {
-		for _, row := range rows {
-			for _, column := range metric.Columns {
-				for _, cell := range row.Measured(column) {
-					own, earlier := regressionKeys(row, column, cell)
-					if inherited {
-						own = earlier
-					}
-					if slices.Contains(own, key) {
-						return row, column, cell, true
+// restorationSource is a reading that set a restoration target (History.Restored), and where the history holds it.
+type restorationSource struct {
+	cell Cell
+	from string
+}
+
+// restorationSources are the readings that set each target of targets, by key (History.Restored). The history is read
+// again as the loop filed it: each record's declines against the reference of the records through it (Reference), a
+// decline under the key, or under a key it is an alias of, with the target setting the target by its reference. Only
+// the rows of the tasks whose rows carry a key are read, as a row is compared only with rows of its task (successor,
+// predecessor). Where no decline sets a key's target, each published reading of the cell the key names (cellsByKey)
+// whose value is the target sets it.
+func (history History) restorationSources(targets map[string]float64) map[string][]restorationSource {
+	tasks := map[recipe.Task]bool{}
+	readings := map[string][]restorationSource{}
+	for _, record := range history.records {
+		for key, keyed := range cellsByKey(record.Rows, targets) {
+			tasks[keyed.row.Task] = true
+			if keyed.cell.Value == targets[key] {
+				readings[key] = append(readings[key], restorationSource{keyed.cell, "the reading of " + record.Name + " it was set to"})
+			}
+		}
+	}
+	records := make([]Record, len(history.records))
+	for at, record := range history.records {
+		record.Rows = slices.DeleteFunc(slices.Clone(record.Rows), func(row Row) bool { return !tasks[row.Task] })
+		records[at] = record
+	}
+	sources := map[string][]restorationSource{}
+	for at := 1; at < len(records); at++ {
+		for _, gap := range records[at].gaps(Reference(History{records: records[:at+1]})) {
+			for _, key := range append([]string{gap.Key}, gap.Aliases...) {
+				if target, held := targets[key]; held && gap.filed != nil && gap.Target == target {
+					sources[key] = append(sources[key], restorationSource{gap.filed.Then, "the reference " + records[at].Name + " filed it against"})
+				}
+			}
+		}
+	}
+	for key, read := range readings {
+		if len(sources[key]) == 0 {
+			sources[key] = read
+		}
+	}
+	return sources
+}
+
+// keyedCell is a measured cell a decline's key names, with its row and column.
+type keyedCell struct {
+	row    Row
+	column metric.Name
+	cell   Cell
+}
+
+// cellsByKey is the measured cell each key of keys names in rows: by its own keys first, then by those of a model it
+// took the place of (regressionKeys). A key no cell carries is absent.
+func cellsByKey(rows []Row, keys map[string]float64) map[string]keyedCell {
+	own, inherited := map[string]keyedCell{}, map[string]keyedCell{}
+	for _, row := range rows {
+		for _, column := range metric.Columns {
+			for _, cell := range row.Measured(column) {
+				mine, earlier := regressionKeys(row, column, cell)
+				for _, named := range []struct {
+					keys  []string
+					found map[string]keyedCell
+				}{{mine, own}, {earlier, inherited}} {
+					for _, key := range named.keys {
+						if _, wanted := keys[key]; wanted {
+							if _, seen := named.found[key]; !seen {
+								named.found[key] = keyedCell{row, column, cell}
+							}
+						}
 					}
 				}
 			}
 		}
 	}
-	return Row{}, "", Cell{}, false
+	for key, keyed := range inherited {
+		if _, found := own[key]; !found {
+			own[key] = keyed
+		}
+	}
+	return own
 }
 
 // Gap is the work one task's shortfall on one metric asks for, with every
@@ -888,8 +990,24 @@ type Gap struct {
 	Kind    metric.GapKind
 	Target  float64
 	Restore bool
-	// quality is the comparison a decline of a held-out quality was filed from, which Supported judges by its cases.
-	quality *Comparison
+	// filed is the comparison a decline was filed from, of its column: Target is the bar of its reference (Then), the
+	// reading whose measurement conditions a restoration is held to (History.Restored).
+	filed *filing
+}
+
+// filing is a decline's comparison and the column it compared.
+type filing struct {
+	column metric.Name
+	Comparison
+}
+
+// quality is the comparison a decline of a held-out quality was filed from, which Supported judges by its cases; nil
+// for every other gap.
+func (gap Gap) quality() *Comparison {
+	if gap.filed == nil || gap.filed.column != metric.Quality {
+		return nil
+	}
+	return &gap.filed.Comparison
 }
 
 // bar is the worst value in direction that holds a reference's cell: its value,
@@ -949,16 +1067,13 @@ func (record Record) gaps(reference *Record) []Gap {
 					direction := cmp.Or(comparison.Now.Direction, columnDirections[column])
 					target := comparison.Then.bar(direction)
 					own, inherited := regressionKeys(*row, column, comparison.Now)
-					decline := Gap{
+					declines = append(declines, Gap{
 						Key: own[0], Aliases: append(own[1:], inherited...),
 						Kind: metric.Regressed, Restore: true, Target: target,
 						Title:  fmt.Sprintf("Restore %s %s %s to %.9g %s", row.Name, row.Task, column, target, comparison.Then.Unit),
 						Detail: fmt.Sprintf("- %s %s, %+v: %s\n", row.Name, column, comparison.Now.Contract, comparison.Why),
-					}
-					if column == metric.Quality {
-						decline.quality = &comparison
-					}
-					declines = append(declines, decline)
+						filed:  &filing{column, comparison},
+					})
 				}
 			}
 			switch cell := row.Cells[column]; {
@@ -1007,7 +1122,7 @@ func (record Record) gaps(reference *Record) []Gap {
 //   - a decline that stands says in its Detail what judged it
 //   - the store opens read-only and only when a held-out quality declined, because an open replays the whole store.
 func Supported(ctx context.Context, root string, gaps []Gap) (kept []Gap, dropped []string) {
-	if !slices.ContainsFunc(gaps, func(gap Gap) bool { return gap.quality != nil }) {
+	if !slices.ContainsFunc(gaps, func(gap Gap) bool { return gap.quality() != nil }) {
 		return gaps, nil
 	}
 	store, unopened := overgodb.OpenReadOnly(root)
@@ -1015,11 +1130,11 @@ func Supported(ctx context.Context, root string, gaps []Gap) (kept []Gap, droppe
 		defer store.Close()
 	}
 	for _, gap := range gaps {
-		if gap.quality == nil {
+		if gap.quality() == nil {
 			kept = append(kept, gap)
 			continue
 		}
-		stands, why := judgeQuality(ctx, store, unopened, *gap.quality)
+		stands, why := judgeQuality(ctx, store, unopened, *gap.quality())
 		if !stands {
 			dropped = append(dropped, gap.Key+" ("+gap.Title+") is not filed because "+why)
 			continue

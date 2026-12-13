@@ -3,7 +3,6 @@ package scorecard
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 
 	"overgo/internal/scorecard/metric"
@@ -14,7 +13,8 @@ import (
 //     own readings through the baseline allow (judge), so a decline that crept in by steps each reading allowed is found
 //   - against the rolling reference of the campaign's own records, those from the baseline on of the newest record's
 //     machine, judged as Reference judges, so a loss of a level reached since the baseline is found
-//   - against each decline's restoration target in targets, by its key (Restored)
+//   - against each decline's restoration target in targets, by its key, under the conditions of the reading that set
+//     it (History.Restored)
 //
 // A cell either reference measured that the newest record lacks, measures on another contract, environment or load
 // start, or that too few readings judge, is unknown (holds), and an unknown is a problem here as a decline is, though a
@@ -62,12 +62,5 @@ func (history History) CheckCampaign(baseline string, targets map[string]float64
 			}
 		}
 	}
-	for _, key := range slices.Sorted(maps.Keys(targets)) {
-		if restored, found := Restored(now.Rows, key, targets[key]); !found {
-			problems = append(problems, fmt.Errorf("%s: no cell of %s carries the decline", key, now.Name))
-		} else if !restored {
-			problems = append(problems, fmt.Errorf("%s: not back at its restoration target %g", key, targets[key]))
-		}
-	}
-	return errors.Join(problems...)
+	return errors.Join(append(problems, history.Restored(now.Rows, targets))...)
 }

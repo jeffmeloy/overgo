@@ -38,7 +38,7 @@ func TestASlowQualityDeclineIsFiledAgainstItsLevel(t *testing.T) {
 	// declines is what the record's quality gaps come to against a reference, after Supported has judged them by their cases.
 	declines := func(record Record, reference *Record) ([]Gap, []string) {
 		t.Helper()
-		gaps := slices.DeleteFunc(record.Gaps(reference), func(gap Gap) bool { return gap.quality == nil })
+		gaps := slices.DeleteFunc(record.Gaps(reference), func(gap Gap) bool { return gap.quality() == nil })
 		if len(gaps) != len(record.Rows[0].Measured(metric.Quality)) {
 			t.Fatalf("%s moved %d qualities: %+v", record.Commit, len(gaps), gaps)
 		}
@@ -56,8 +56,8 @@ func TestASlowQualityDeclineIsFiledAgainstItsLevel(t *testing.T) {
 		t.Fatalf("six cases gone from the level: kept %+v and dropped %q, want both qualities filed", kept, dropped)
 	}
 	// The row filed for the decline finds its cell by the key and reads it not yet back at its target.
-	if restored, found := Restored(records[last].Rows, kept[0].Key, kept[0].Target); !found || restored {
-		t.Fatalf("the decline's verifier reads its cell found %v and restored %v, want it found and not restored", found, restored)
+	if err := (History{records: records}).Restored(records[last].Rows, map[string]float64{kept[0].Key: kept[0].Target}); err == nil || !strings.Contains(err.Error(), "not back at its restoration target") {
+		t.Fatalf("the decline's verifier reads %v, want its cell found and not restored", err)
 	}
 	for _, gap := range kept {
 		if !strings.Contains(gap.Detail, "6 of the 40 cases") || gap.Target != records[0].Rows[0].Cells[metric.Quality].Value {

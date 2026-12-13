@@ -82,8 +82,8 @@ func TestALongerPromptIsTimedAsItsLengthAlone(t *testing.T) {
 	if filed := slices.DeleteFunc(noisy[len(noisy)-1].Gaps(Reference(History{records: noisy})), func(gap Gap) bool { return gap.Kind != metric.Regressed }); len(filed) != 0 {
 		t.Fatalf("declines of a 4K first output at 350 ms after readings of 290 to 310 = %+v, want none: its readings allow it", filed)
 	}
-	if restored, found := Restored(record(300).Rows, key, 300); !restored || !found {
-		t.Fatalf("a 4K first output back at 300 ms = (restored %t, found %t), want restored", restored, found)
+	if err := (History{records: records}).Restored(record(300).Rows, map[string]float64{key: 300}); err != nil {
+		t.Fatalf("a 4K first output back at 300 ms = %v, want restored", err)
 	}
 	moves := Moves(History{records: []Record{history[0], slower}})
 	if len(moves) != 1 || moves[0].Prompt != short || moves[0].Kind != MoveChanged || moves[0].Before != 300 || moves[0].After != 600 {

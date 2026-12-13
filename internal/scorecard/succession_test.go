@@ -2,6 +2,7 @@ package scorecard
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -80,11 +81,12 @@ func TestAReconvertedModelKeepsItsDeclines(t *testing.T) {
 	if pairs := heir.Pairs(records[len(records)-1]); len(pairs) != 1 || pairs[0].Before == nil || pairs[0].Before.Model != converted || pairs[0].After.Model != native {
 		t.Errorf("the pairs of the model in the converted model's place = %+v, want it beside the converted model's row", pairs)
 	}
-	if restored, found := Restored(heir.Rows, open[0].Key, open[0].Target); !found || restored {
-		t.Errorf("the open row's key on the model in its place at 30 = (restored %t, found %t), want found and open", restored, found)
+	filing, target := History{records: records}, map[string]float64{open[0].Key: open[0].Target}
+	if err := filing.Restored(heir.Rows, target); err == nil || !strings.Contains(err.Error(), "not back at its restoration target") {
+		t.Errorf("the open row's key on the model in its place at 30 = %v, want found and open", err)
 	}
-	if restored, found := Restored([]Row{row(native, 90, converted)}, open[0].Key, open[0].Target); !found || !restored {
-		t.Errorf("the open row's key on the model in its place at 90 = (restored %t, found %t), want found and closed", restored, found)
+	if err := filing.Restored([]Row{row(native, 90, converted)}, target); err != nil {
+		t.Errorf("the open row's key on the model in its place at 90 = %v, want found and closed", err)
 	}
 	// A further reading of the model in its place is judged on the converted model's readings and its own, and the
 	// decline stays the open row's.
@@ -96,8 +98,8 @@ func TestAReconvertedModelKeepsItsDeclines(t *testing.T) {
 	if unrecorded := declines(append(slices.Clone(records), stranger)); len(unrecorded) != 0 {
 		t.Errorf("a new identity with no recorded succession = %+v, want no decline carried to it", unrecorded)
 	}
-	if restored, found := Restored(stranger.Rows, open[0].Key, open[0].Target); found || restored {
-		t.Errorf("the open row's key on a new identity with no recorded succession = (restored %t, found %t), want not found", restored, found)
+	if err := filing.Restored(stranger.Rows, target); err == nil || !strings.Contains(err.Error(), "no measured cell carries its key") {
+		t.Errorf("the open row's key on a new identity with no recorded succession = %v, want not found", err)
 	}
 }
 

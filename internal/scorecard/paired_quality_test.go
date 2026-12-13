@@ -115,7 +115,7 @@ func TestAQualityMoveIsJudgedByTheCasesAnsweredDifferently(t *testing.T) {
 	judge := func(root string, then, now Cell) ([]Gap, []string) {
 		t.Helper()
 		gaps := Record{Commit: "now", Rows: []Row{row(now)}}.Gaps(&Record{Commit: "then", Rows: []Row{row(then)}})
-		if len(gaps) != 1 || gaps[0].quality == nil {
+		if len(gaps) != 1 || gaps[0].quality() == nil {
 			t.Fatalf("the move from %g to %g files %+v, want the one decline of its quality", then.Value, now.Value, gaps)
 		}
 		return Supported(ctx, root, gaps)

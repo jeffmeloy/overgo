@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -265,11 +266,11 @@ func TestTheGapVerifierRefusesWhatNoCellCarries(t *testing.T) {
 		want      string
 	}{
 		"an unknown key":               {[]string{"-gap", "scorecard-nonsense"}, "names no gap"},
-		"a decline no cell carries":    {[]string{"-gap", absent, "-target", "5"}, "no cell of the scorecard"},
+		"a decline no cell carries":    {[]string{"-gap", absent, "-target", "5"}, "no measured cell carries its key"},
 		"the old unknown row's key":    {[]string{"-gap", "scorecard-unknown-inference"}, "names no gap"},
 		"a malformed decline's key":    {[]string{"-gap", "scorecard-regressed-inference", "-target", "5"}, "names no gap"},
 		"a decline with no target":     {[]string{"-gap", absent}, "is closed"},
-		"a decline with a zero target": {[]string{"-gap", absent, "-target", "0"}, "no cell of the scorecard"},
+		"a decline with a zero target": {[]string{"-gap", absent, "-target", "0"}, "no measured cell carries its key"},
 	} {
 		var output bytes.Buffer
 		err := runArgsIn(t.Context(), roots, append([]string{"-scorecard"}, test.arguments...), &output)
@@ -382,4 +383,69 @@ func TestScorecardFailsWhileMeasuredSurfaceMoved(t *testing.T) {
 	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish", "-root", repo}, &out))
 	out.Reset()
 	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-root", repo}, &out))
+}
+
+// TestOpenGapRefusesIncompatibleRestoration holds a decline's verifier (-scorecard -gap <key> -target <value>) to the
+// reading that set its target and the conditions it was read under (SQA-813). The fixture's forecast first output is
+// published as five readings near twice the store's own and then four times it, a decline whose target is above the
+// store's reading. Where the published readings were taken under the store's environment, the store's reading closes the
+// decline; where they were taken under another environment, the same faster reading leaves it open and says the
+// environments differ: nothing that set the target was read where the store's reading was.
+func TestOpenGapRefusesIncompatibleRestoration(t *testing.T) {
+	t.Parallel()
+	elsewhere := testutil.ArtifactID(t, artifact.KindEvidence, "restoration-elsewhere")
+	for name, test := range map[string]struct {
+		elsewhere bool
+		open      string
+	}{
+		"the readings that set the target were the store's environment's": {},
+		"they were another environment's":                                 {true, "measured under environment"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			roots := scorecardFixture(t)
+			var output bytes.Buffer
+			testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-scorecard", "-publish"}, &output))
+			directory := scorecard.Directory(roots.Store)
+			own := testcheck.Must(scorecard.OpenHistory(t.Context(), roots.Store))(t).Records()[0]
+			at := slices.IndexFunc(own.Rows, func(row scorecard.Row) bool { return row.Task == recipe.TaskForecast })
+			if at < 0 || !own.Rows[at].Cells[metric.FirstOutput].Measured() {
+				t.Fatalf("the store's scorecard has no measured forecast first output: %+v", own.Rows)
+			}
+			now := own.Rows[at].Cells[metric.FirstOutput].Value
+			published, _ := own.Published()
+			// Five readings an hour apart before the store's own record, each of the one attempt the store's names and so each
+			// of its own value, and the decline an hour after it.
+			for index, scale := range []float64{2, 2.04, 2.02, 2.06, 2.08, 4} {
+				read := own
+				read.Rows = slices.Clone(read.Rows)
+				read.Rows[at].Cells = maps.Clone(read.Rows[at].Cells)
+				cell := read.Rows[at].Cells[metric.FirstOutput]
+				cell.Value = scale * now
+				if test.elsewhere {
+					cell.Environment = elsewhere
+				}
+				read.Rows[at].Cells[metric.FirstOutput] = cell
+				when := published.Add(time.Duration(index-5) * time.Hour)
+				if scale == 4 {
+					when = published.Add(time.Hour)
+				}
+				testcheck.Must(scorecard.Publish(directory, when, read))(t)
+			}
+			history := testcheck.Must(scorecard.OpenHistory(t.Context(), roots.Store))(t)
+			newest, _ := history.Newest()
+			gaps := slices.DeleteFunc(newest.Gaps(scorecard.Reference(history)), func(gap scorecard.Gap) bool { return gap.Kind != metric.Regressed })
+			if len(gaps) != 1 || gaps[0].Target <= now {
+				t.Fatalf("four times the store's reading after five near twice it filed %+v, want one decline with a target above the store's %g", gaps, now)
+			}
+			output.Reset()
+			err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", gaps[0].Key, "-target", strconv.FormatFloat(gaps[0].Target, 'g', -1, 64)}, &output)
+			switch {
+			case test.open == "" && (err != nil || !strings.Contains(output.String(), gaps[0].Key+" is closed")):
+				t.Errorf("the store's %g against the target %g set under its environment = (%v, %q), want it closed", now, gaps[0].Target, err, output.String())
+			case test.open != "" && (err == nil || !strings.Contains(err.Error(), gaps[0].Key+" is open") || !strings.Contains(err.Error(), test.open)):
+				t.Errorf("the store's %g against the target %g set under another environment = (%v, %q), want it open saying %q", now, gaps[0].Target, err, output.String(), test.open)
+			}
+		})
+	}
 }

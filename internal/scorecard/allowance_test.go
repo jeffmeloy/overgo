@@ -121,10 +121,11 @@ func TestEveryAllowanceIsDerivedForItsColumn(t *testing.T) {
 	}
 
 	// A decline is restored at its target, and not at the bytes or the printed digit beyond it.
-	declined := measuredFixture(model, map[metric.Name]Cell{metric.PeakMemory: {Value: 5650921340, Contract: serving("peak device memory"), Environment: here}})
+	peaks := series(metric.PeakMemory, serving("peak device memory"), here, append(repeat(5650920832), 5650921340), nil)
+	declined := peaks[len(peaks)-1].Rows[0]
 	key := regressionKey(declined, metric.PeakMemory, declined.Cells[metric.PeakMemory])
-	if restored, found := Restored([]Row{declined}, key, 5650920832); restored || !found {
-		t.Errorf("a peak memory 508 bytes above its target = (restored %t, found %t), want found and not restored", restored, found)
+	if err := (History{records: peaks}).Restored([]Row{declined}, map[string]float64{key: 5650920832}); err == nil || !strings.Contains(err.Error(), "not back at its restoration target") {
+		t.Errorf("a peak memory 508 bytes above its target = %v, want it open, not back at its target", err)
 	}
 
 	// A failed share is judged by the attempts it counts.

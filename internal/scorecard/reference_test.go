@@ -75,10 +75,11 @@ func TestScorecardUsesCompatibleFixedReferencesAndMetricSpecificEvidence(t *test
 		}
 		key = filed[0].Key
 	}
+	filing := History{records: timed(append(slices.Clone(steady), 104, 109)...)}
 	for ms, want := range map[float64]bool{108: true, 109: false} {
 		rows := read(metric.Load, Cell{Value: ms, Unit: "ms", Contract: load}).Rows
-		if restored, found := Restored(rows, key, 108); restored != want || !found {
-			t.Errorf("the cell at %v ms against its target of 108 = (restored %t, found %t), want restored %t", ms, restored, found, want)
+		if err := filing.Restored(rows, map[string]float64{key: 108}); (err == nil) != want || err != nil && !strings.Contains(err.Error(), "not back at its restoration target 108") {
+			t.Errorf("the cell at %v ms against its target of 108 = %v, want restored %t", ms, err, want)
 		}
 	}
 	if filed, _ := judged(metric.Load, timed(append(slices.Clone(steady), 130)...)); len(filed) != 1 {

@@ -19,7 +19,7 @@ import (
 //   - against the rolling reference: a load that reached a better level after the baseline and lost it, while still
 //     better than the baseline, is refused
 //   - against its restoration target: a load the frozen and rolling references both hold, but short of the target its
-//     decline was filed with, is refused, as is a target no cell carries
+//     decline was filed with, is refused, as is a target nothing in the history set
 //
 // A row or cell lost, one measured on another environment, load start or protocol, one too few readings judge, a stale
 // row and a carried reading are each refused as unresolved, never passed. A load back at its target, holding every
@@ -55,15 +55,16 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 			t.Errorf("%s: the campaign refuses with %v; want nothing said %q", why, err, not)
 		}
 	}
-	frozen := record("frozen", 100)
+	// The baseline filed its load as a decline from the 99 ms the record before it read five times, to be restored to 99.
+	set, frozen := record("set", 99), record("frozen", 100)
 	key := regressionKey(frozen.Rows[0], metric.Load, frozen.Rows[0].Cells[metric.Load])
 	target := map[string]float64{key: 99}
 
-	check("a baseline with nothing after it", []Record{frozen}, nil, "a record published after it", "")
-	check("a load back at its target", []Record{frozen, record("restored", 99)}, target, "", "")
-	check("a load short of its target", []Record{frozen, record("short", 100)}, target, key+": not back at its restoration target 99", "frozen")
-	check("a target no cell carries", []Record{frozen, record("restored", 99)}, map[string]float64{"scorecard-regressed-0123456789abcdef": 99},
-		"scorecard-regressed-0123456789abcdef: no cell of restored carries the decline", "")
+	check("a baseline with nothing after it", []Record{set, frozen}, nil, "a record published after it", "")
+	check("a load back at its target", []Record{set, frozen, record("restored", 99)}, target, "", "")
+	check("a load short of its target", []Record{set, frozen, record("short", 100)}, target, key+" is open: its cell reads 100, not back at its restoration target 99", "frozen")
+	check("a target nothing filed and no cell carries", []Record{set, frozen, record("restored", 99)}, map[string]float64{"scorecard-regressed-0123456789abcdef": 99},
+		"scorecard-regressed-0123456789abcdef is open: no measured cell carries its key", "")
 	elsewhere := record("elsewhere", 99)
 	elsewhere.Machine = runrecord.Machine{Host: "other", OS: "linux", Arch: "amd64"}
 	check("a record of another machine", []Record{frozen, elsewhere}, nil, "were read on different machines", "")
@@ -81,7 +82,7 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 	check("a load that crept past the baseline", drift, nil, "frozen: served inference load-time regressed", "rolling")
 	// After the baseline the load reached 90 and held it; then it read 99, still under the baseline's 100 and at the
 	// target, but a loss of the level the campaign reached.
-	improved := []Record{frozen}
+	improved := []Record{set, frozen}
 	for index := range referenceWindow + 1 {
 		improved = append(improved, record(fmt.Sprintf("improved %d", index), 90))
 	}
@@ -109,7 +110,7 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 	} {
 		now := record(test.name, 99)
 		test.change(&now.Rows[0])
-		check(test.name, []Record{frozen, now}, target, test.want, "")
+		check(test.name, []Record{set, frozen, now}, target, test.want, "")
 	}
 	lost := record("another model", 99)
 	lost.Rows[0].Model = testutil.ArtifactID(t, artifact.KindModel, "other")

@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
+	"overgo/internal/media"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -127,5 +128,104 @@ func TestALoadReadingIsJudgedAgainstReadingsTimedItsWay(t *testing.T) {
 	load := loadCell(evaluation.BenchmarkSummary{}, false, summaries[served])
 	if !bytes.Contains(testcheck.Must(json.Marshal(load))(t), []byte(`"start":"dropped"`)) || len(load.Repeats) != 1 {
 		t.Errorf("the load cell of a load from dropped files after five legacy ones is %+v; want it read from dropped files, of its one attempt", load)
+	}
+}
+
+// TestRestorationRequiresTheOriginalMeasurementConditions holds a decline's restoration, in a campaign's close
+// (History.CheckCampaign), to the reading that set its target and the conditions it was read under (SQA-813). The
+// history is SenseNova-U1-8B-MoT-Infographic-V3's whole output at the size a person asks for: six readings near 125 s
+// whose loads recorded no page-cache start, as every reading before load-from-dropped-files did, then 132867 ms, a
+// decline filed with a target of 129580.115941 ms (scorecard-regressed-32302de5df125913); then seven readings timed from
+// dropped files, 132 to 137 s, the newest the campaign's baseline; then dbec630a2's 110278 ms from dropped files. The
+// baseline and the rolling reference hold that reading, and the target's value does too, but the target was read from
+// loads of a state nobody recorded, so the decline stays open, saying so, and the same holds for a reading at a smaller
+// request or under another environment, and for one of a model that took the declined model's place. Read under the
+// target's own conditions, the same 110278 ms closes it. A target no decline in the history filed, and one two readings
+// under different conditions were set to, stay open too.
+func TestRestorationRequiresTheOriginalMeasurementConditions(t *testing.T) {
+	t.Parallel()
+	declined, heir := testutil.ArtifactID(t, artifact.KindModel, "sensenova"), testutil.ArtifactID(t, artifact.KindModel, "sensenova-heir")
+	here, elsewhere := testutil.ArtifactID(t, artifact.KindEvidence, "sensenova-environment"), testutil.ArtifactID(t, artifact.KindEvidence, "another-environment")
+	requested := media.Preset{Width: 2048, Height: 2048, Steps: 50, Guidance: 4.5, Sampler: "flow Euler", Shift: 3}
+	smaller := requested
+	smaller.Width, smaller.Height = 1024, 1024
+	type conditions struct {
+		start       runrecord.LoadStart
+		preset      media.Preset
+		environment artifact.ID
+		model       artifact.ID
+		succeeds    []artifact.ID
+	}
+	filed := conditions{preset: requested, environment: here, model: declined}
+	// record is a record whose row holds the whole output at the size a person asks for, read under read; every other
+	// cell is unmeasured.
+	record := func(name string, value float64, read conditions) Record {
+		row := Row{Model: read.model, Name: "SenseNova-U1-8B-MoT-Infographic-V3", Task: recipe.TaskImageGen, Succeeds: read.succeeds, Cells: map[metric.Name]Cell{}}
+		for _, column := range metric.Columns {
+			row.Cells[column] = gap("not read by this test")
+		}
+		row.Warm = []Cell{{Value: value, Unit: "ms", Environment: read.environment, Start: read.start, Preset: read.preset,
+			Contract: Contract{Metric: userSizeTimeMetric, Origin: originServing, Scope: testutil.ArtifactID(t, artifact.KindRecipe, "sensenova-recipe")}}}
+		return Record{Name: name, Rows: []Row{row}}
+	}
+	var before []Record
+	for index, value := range []float64{126441.636663, 125692.611086, 125614.109416, 125010.998654, 125150.974109, 125704.616838} {
+		before = append(before, record(fmt.Sprintf("unrecorded %d", index), value, filed))
+	}
+	before = append(before, record("filed", 132867.177403, filed))
+	gaps := slices.DeleteFunc(before[len(before)-1].Gaps(Reference(History{records: before})), func(gap Gap) bool { return gap.Kind != metric.Regressed })
+	if len(gaps) != 1 || fmt.Sprintf("%.12g", gaps[0].Target) != "129580.115941" {
+		t.Fatalf("132867 ms after six readings near 125 s filed %+v, want one decline to restore to 129580.115941 ms", gaps)
+	}
+	key := gaps[0].Key
+	// history is the records that filed the decline, then seven readings and the newest under after, the newest at now.
+	history := func(after conditions, now float64) []Record {
+		records := slices.Clone(before)
+		for index, value := range []float64{132490.535730, 133256.064835, 135166.965504, 134400.035448, 136758.317267, 134305.190482, 136478.360059} {
+			records = append(records, record(fmt.Sprintf("after %d", index), value, after))
+		}
+		records[len(records)-1].Name = "baseline"
+		return append(records, record("newest", now, after))
+	}
+	dropped := filed
+	dropped.start = runrecord.LoadStartDropped
+	atSmaller := filed
+	atSmaller.preset = smaller
+	moved := filed
+	moved.environment = elsewhere
+	inherited := dropped
+	inherited.model, inherited.succeeds = heir, []artifact.ID{declined}
+	inheritedHere := filed
+	inheritedHere.model, inheritedHere.succeeds = heir, []artifact.ID{declined}
+	for _, test := range []struct {
+		name    string
+		records []Record
+		target  float64
+		open    string
+	}{
+		{"dbec630a2's 110278 ms from dropped files", history(dropped, 110278.424547), gaps[0].Target,
+			"is open: its cell is not judged against the reference filed filed it against, which set its target 129580.115941: its load started from its files dropped, the reference's from a state its attempts did not record"},
+		{"a reading at a smaller request", history(atSmaller, 110278.424547), gaps[0].Target, "measured at 1024 x 1024"},
+		{"a reading under another environment", history(moved, 110278.424547), gaps[0].Target, "measured under environment"},
+		{"a reading of the model in its place from dropped files", history(inherited, 110278.424547), gaps[0].Target, "its load started from its files dropped"},
+		{"a target no decline filed", history(filed, 110278.424547), gaps[0].Target + 1, "no decline the history filed and no reading it holds sets its target"},
+		{"a target two readings under different conditions were set to", append(history(dropped, 110278.424547), record("set by hand", 125150.974109, dropped)), 125150.974109,
+			"is not judged against the reading of unrecorded 4 it was set to"},
+		{"the same reading under the target's conditions", history(filed, 110278.424547), gaps[0].Target, ""},
+		{"the same reading of the model in its place under them", history(inheritedHere, 110278.424547), gaps[0].Target, ""},
+	} {
+		records := test.records
+		if test.name == "a target two readings under different conditions were set to" {
+			// The reading set by hand is published before the newest, which it does not replace.
+			last := len(records) - 1
+			records[last-1], records[last] = records[last], records[last-1]
+		}
+		err := (History{records: records}).CheckCampaign("baseline", map[string]float64{key: test.target})
+		switch {
+		case test.open == "" && err != nil:
+			t.Errorf("%s: the campaign does not close: %v", test.name, err)
+		case test.open != "" && (err == nil || !strings.Contains(err.Error(), key+" is open") || !strings.Contains(err.Error(), test.open)):
+			t.Errorf("%s: the campaign closes or refuses with %v; want %s open saying %q", test.name, err, key, test.open)
+		}
 	}
 }

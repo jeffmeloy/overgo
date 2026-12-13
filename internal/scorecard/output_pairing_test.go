@@ -110,7 +110,7 @@ func TestAQualityVerdictCountsMediaNotQuestions(t *testing.T) {
 			{six, true, "6 of the 10 outputs both readings answered questions of had fewer of their questions answered right and 0 more, and so many go fewer with chance 0.0156 "},
 		} {
 			gaps := Record{Commit: "now", Rows: []Row{row(moved.now)}}.Gaps(&Record{Commit: "then", Rows: []Row{row(baseline)}})
-			if len(gaps) != 1 || gaps[0].quality == nil {
+			if len(gaps) != 1 || gaps[0].quality() == nil {
 				t.Fatalf("%d questions a picture: the move from %g to %g files %+v, want the one decline of its quality", asked, baseline.Value, moved.now.Value, gaps)
 			}
 			kept, dropped := Supported(ctx, root, gaps)

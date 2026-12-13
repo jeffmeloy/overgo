@@ -181,21 +181,6 @@
       ]
     },
     {
-      "id": "director-retire",
-      "title": "The session director retires a loaded session only when it refuses what a fresh session would take, and fails loudly on any other reset error",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The session director retires a loaded session only when it refuses what a fresh session would take, and fails loudly on any other reset error",
-          "verify": "go test ./internal/capabilityruntime -count=1 -run '^TestTheDirectorRetiresOnlyARefusingSession$'",
-          "files": [
-            "internal/capabilityruntime"
-          ],
-          "rationale": "Note: From implicit-invariants/rest-of-tree (564a4b337): the capability runtime's session director retires a loaded session on any reset error, so a transient failure (a read, an allocation) throws away a session a fresh load would rebuild at full cost, while ErrResidentRefuses now names the one case a fresh session is needed. Retire only on ErrResidentRefuses; any other reset error fails the request loudly and keeps the session."
-        }
-      ]
-    },
-    {
       "id": "load-conditions",
       "title": "A load-time attempt records its load's minor faults and the free huge-page memory at its start",
       "steps": [

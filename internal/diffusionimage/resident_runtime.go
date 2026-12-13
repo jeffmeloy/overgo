@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/latentimage"
 )
 
@@ -53,8 +54,10 @@ func (generator *ResidentGenerator) Reset(ctx context.Context, request Request) 
 	if err := ValidateRequest(request); err != nil {
 		return err
 	}
+	// A session is compiled for a picture's size and batch: another is refused before anything of the session changes,
+	// and its director loads a session for it (capabilityruntime.ErrResidentRefuses).
 	if request.Height != generator.height || request.Width != generator.width || request.batch() != generator.batch {
-		return errors.New("diffusionimage: resident generator geometry differs")
+		return fmt.Errorf("diffusionimage: resident generator geometry differs (%w)", capabilityruntime.ErrResidentRefuses)
 	}
 	return nil
 }

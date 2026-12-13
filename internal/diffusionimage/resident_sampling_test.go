@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"overgo/internal/capabilityruntime"
 	"overgo/internal/graphruntime"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
@@ -143,4 +144,18 @@ func (m *Model) integrate(ctx context.Context, plan samplePlan) (sampleFeatures,
 	pixels, err := m.Sample(ctx, request.batch(), request.Height, request.Width, request.Steps, request.Seed)
 	return sampleFeatures{pixels: pixels, height: request.Height, width: request.Width, steps: request.Steps, batch: request.batch(),
 		sheet: request.Sheet}, err
+}
+
+// TestAResidentGeneratorRefusesAnotherGeometry holds a resident generator's reset to the one refusal its director
+// retires a session for (director-retire): a request of another size or batch than the session was compiled for is
+// refused by capabilityruntime.ErrResidentRefuses, so a session is loaded for it, and one of its own is taken.
+func TestAResidentGeneratorRefusesAnotherGeometry(t *testing.T) {
+	t.Parallel()
+	generator := &ResidentGenerator{forward: &ResidentForward{}, height: 2, width: 2, batch: 1}
+	if err := generator.Reset(t.Context(), Request{Height: 1, Width: 1, Steps: 1}); !errors.Is(err, capabilityruntime.ErrResidentRefuses) {
+		t.Errorf("a 1x1 request to a 2x2 session reset with %v; want it refused for a session loaded for it", err)
+	}
+	if err := generator.Reset(t.Context(), Request{Height: 2, Width: 2, Steps: 1}); err != nil {
+		t.Errorf("a 2x2 request to a 2x2 session reset with %v; want it taken", err)
+	}
 }

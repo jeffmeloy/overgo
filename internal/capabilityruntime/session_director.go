@@ -22,8 +22,10 @@ var (
 	ErrAdmissionQueueFull = errors.New("capability runtime: admission queue is full")
 	ErrSessionUnavailable = errors.New("capability runtime: model session is unavailable")
 	// ErrResidentRefuses is what a resident session's reset returns for a request it cannot take and a session loaded
-	// for the request would: another geometry, checkpoint variant or attention. The director retires the session and
-	// serves the request from one loaded for it.
+	// for the request would: another geometry, checkpoint variant or attention, or a reset that left the session able
+	// to take none. The director retires the session and serves the request from one loaded for it, and on no other
+	// error of a reset: that fails the request and keeps the session, which a load would rebuild at full cost, so a
+	// reset that fails otherwise leaves its session as it was.
 	ErrResidentRefuses = errors.New("the resident session refuses the request; a session loaded for it takes it")
 )
 
@@ -771,6 +773,14 @@ func (c *ModelSessionDirector[Input, Model, Output]) serve(
 		}
 		resetErr := c.reset(ctx, entry.model, input)
 		if resetErr == nil {
+			break
+		}
+		// A reset that failed otherwise than by refusing the request, a read or an allocation, a cancellation among
+		// them, fails the request and leaves the session resident: a fresh load would rebuild it at full cost, and the
+		// next request resets it again.
+		if !errors.Is(resetErr, ErrResidentRefuses) {
+			err = fmt.Errorf("capability runtime: the resident %s session did not reset for the request: %w", c.name, resetErr)
+			c.release(entry)
 			break
 		}
 		// A resident session that cannot take the request is retired, and the

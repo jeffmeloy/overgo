@@ -582,20 +582,24 @@ func (g *Generator) Reset(ctx context.Context, request Request) error {
 	if request.Width != g.request.Width || request.Height != g.request.Height || request.NumTrainTimesteps != g.request.NumTrainTimesteps {
 		return fmt.Errorf("latent image: request requires another resident session (%w)", capabilityruntime.ErrResidentRefuses)
 	}
+	// What can fail without changing the session is read first: a reset that fails otherwise leaves the session as it
+	// was, which its director keeps for the next request (capabilityruntime.ErrResidentRefuses).
+	schedule, err := flowSchedule(request)
+	if err != nil {
+		return err
+	}
 	// The denoiser compiled with its attention, 8-bit or not, is recompiled with the prompt for a request asking the other.
 	if request.Prompt != g.request.Prompt || request.guide() != g.request.guide() || request.EightBitAttention != g.request.EightBitAttention {
 		prompt, err := g.compilePrompt(request, gridH, gridW)
 		if err != nil {
 			return err
 		}
+		// A pipeline that did not take the prompt is left to be closed (ResidentImagePipeline.Recondition): the session
+		// takes no request more, and one loaded for this request takes it.
 		if err := g.pipeline.Recondition(ctx, request.Prompt, prompt.encoder, prompt.fusion, prompt.denoiser, prompt.embed); err != nil {
-			return err
+			return fmt.Errorf("latent image: the session's pipeline did not take the prompt (%w): %w", capabilityruntime.ErrResidentRefuses, err)
 		}
 		g.embed, g.negative = prompt.embed, prompt.negative
-	}
-	schedule, err := flowSchedule(request)
-	if err != nil {
-		return err
 	}
 	g.request, g.schedule = request, schedule
 	g.prepared, g.integrated, g.completed = false, false, false

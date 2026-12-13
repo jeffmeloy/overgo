@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	llamaserver "overgo/internal/server"
 	"overgo/internal/strictjson"
 )
 
@@ -27,7 +28,10 @@ var exposureRecord []byte
 
 // exposedServer is the HTTP server that serves handler under the exposure limits record holds; a record that does not
 // read strictly, or holds a limit that is not positive, which would let a peer hold a connection for good, is refused.
-func exposedServer(handler http.Handler, record []byte) (*http.Server, error) {
+// Its Shutdown ends the subscriptions pages hold open as its drain begins, after it has closed its listeners, so no page
+// subscribes again: they end only with the handler, which closes after the drain, and the drain had waited on the
+// page's activity stream for good under one interrupt (SQA-812).
+func exposedServer(handler *llamaserver.Handler, record []byte) (*http.Server, error) {
 	var limits exposureLimits
 	if err := strictjson.DecodeBytes(record, &limits); err != nil {
 		return nil, fmt.Errorf("server: the exposure limits: %w", err)
@@ -35,10 +39,12 @@ func exposedServer(handler http.Handler, record []byte) (*http.Server, error) {
 	if limits.ReadHeaderSeconds <= 0 || limits.ReadSeconds <= 0 || limits.IdleSeconds <= 0 {
 		return nil, errors.New("server: an exposure limit that is not positive would let a peer hold a connection for good")
 	}
-	return &http.Server{
+	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: time.Duration(limits.ReadHeaderSeconds) * time.Second,
 		ReadTimeout:       time.Duration(limits.ReadSeconds) * time.Second,
 		IdleTimeout:       time.Duration(limits.IdleSeconds) * time.Second,
-	}, nil
+	}
+	server.RegisterOnShutdown(handler.EndHeldStreams)
+	return server, nil
 }

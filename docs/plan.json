@@ -20,18 +20,6 @@
       "title": "Stop model swaps cleanly and preserve the cause of stalled lane tests (SQA-812)",
       "steps": [
         {
-          "id": "drain",
-          "title": "End held streams before HTTP shutdown waits. Let ordinary requests finish in local, remote and transcription modes.",
-          "verify": "go test -race -count=1 ./cmd/server -run '^TestShutdownDrainsRequestsWithAnOpenActivityStream$' \u0026\u0026 go test -race -count=1 ./cmd/server -run '^TestServerTimeoutsUseDeclaredPolicy$' \u0026\u0026 go test -race -count=1 ./internal/server -run '^TestAStreamsAccountCountsWhatItHasSent$'",
-          "files": [
-            "cmd/server",
-            "internal/server/server.go",
-            "internal/server/event_hub.go",
-            "internal/server/runtime_activity.go"
-          ],
-          "rationale": "SQA-812. TestModelJourneyFirstRun hung for 36m21s at 54e61065a. With request timeout zero, hold GET /runtime/activity/stream and one ordinary request open. Cancel once, observe stream exit, release the other request and prove it drained. Reuse the event hub's idempotent close in shared serve. Check all HeldOpen routes and deferred closes for the same wait. Use event ordering, no new timer or forced kill. Reuse the next covered journey as integration proof."
-        },
-        {
           "id": "do",
           "title": "Keep the first failure, phase and full goroutine dump for a stalled test, including TestModelJourneyFirstRun.",
           "verify": "go test ./cmd/validate -count=1 -run '^TestAStalledLaneTestKeepsItsWholeDump$'",

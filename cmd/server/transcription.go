@@ -97,7 +97,6 @@ func serveTranscription(ctx context.Context, definition recipe.Definition, confi
 	if err != nil {
 		return err
 	}
-	defer handler.Close()
 	log.Printf("serving transcription model %s recipe %s on http://%s", definition.Model, definition.ID, options.address)
 	return serve(ctx, options.address, handler, options.requestTimeout)
 }

@@ -296,23 +296,23 @@ func (h *Handler) serveInventoryChange(route routeDescriptor, recorder *statusRe
 	}
 }
 
-// close ends every stream's queue and the pump.
+// close ends every stream's queue and the pump, and refuses new streams. Every call returns once the pump has stopped:
+// the first may run as a server's drain begins (Handler.EndHeldStreams) while the handler's Close, which closes the
+// sessions the pump reads, calls it again.
 func (hub *eventHub) close() {
 	if hub == nil {
 		return
 	}
 	hub.mu.Lock()
-	if hub.closed {
-		hub.mu.Unlock()
-		return
-	}
-	hub.closed = true
-	for number, subscriber := range hub.subscribers {
-		delete(hub.subscribers, number)
-		close(subscriber.events)
-		subscriber.account.end()
+	if !hub.closed {
+		hub.closed = true
+		for number, subscriber := range hub.subscribers {
+			delete(hub.subscribers, number)
+			close(subscriber.events)
+			subscriber.account.end()
+		}
+		close(hub.stop)
 	}
 	hub.mu.Unlock()
-	close(hub.stop)
 	hub.pumping.Wait()
 }

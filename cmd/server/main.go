@@ -517,16 +517,16 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer handler.Close()
 	log.Printf("serving model %q on http://%s", *modelID, *address)
 	return serve(shutdownContext, *address, handler, *requestTimeout)
 }
 
-// serve binds the address, announces the bound listener, and runs the
-// handler under the recorded exposure limits until the context ends; the drain then waits for the requests in
-// flight, each already bounded by the declared request timeout when one is
-// set, and a further interrupt abandons it.
-func serve(ctx context.Context, address string, handler http.Handler, requestTimeout time.Duration) error {
+// serve binds the address, announces the bound listener, and runs the handler under the recorded exposure limits
+// until the context ends; the drain then ends the subscriptions pages hold open (exposedServer) and waits for every
+// other request in flight, each already bounded by the declared request timeout when one is set, and a further
+// interrupt abandons it. It owns the handler from the call on and closes it once the drain is over, in every mode.
+func serve(ctx context.Context, address string, handler *llamaserver.Handler, requestTimeout time.Duration) error {
+	defer handler.Close()
 	httpServer, err := exposedServer(handler, exposureRecord)
 	if err != nil {
 		return err

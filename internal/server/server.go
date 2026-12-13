@@ -810,6 +810,12 @@ func New(config Config, generator Generator) (*Handler, error) {
 	return handler, nil
 }
 
+// EndHeldStreams ends every subscription a page holds open (routeDescriptor.HeldOpen, the event hub's streams) and
+// refuses new ones, and leaves every other request to finish. A held subscription ends only when its reader goes or the
+// event hub closes, so a server that drains its requests before it closes the handler calls this as the drain begins:
+// the drain otherwise waited on the page's activity stream for good (SQA-812). Close ends them too.
+func (h *Handler) EndHeldStreams() { h.events.close() }
+
 // Close: release serving session state.
 func (h *Handler) Close() error {
 	if h == nil {

@@ -2,16 +2,25 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"overgo/internal/apimanifest"
+	"overgo/internal/inference"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/recipe"
+	llamaserver "overgo/internal/server"
 	"overgo/internal/testcheck"
+	"overgo/internal/tokenizer"
 )
 
 // pipeListener hands the server the far ends of the pipes a test dials, so its peers are the test's.
@@ -19,6 +28,10 @@ type pipeListener struct {
 	conns  chan net.Conn
 	closed chan struct{}
 	once   sync.Once
+}
+
+func newPipeListener() *pipeListener {
+	return &pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}
 }
 
 func (l *pipeListener) Accept() (net.Conn, error) {
@@ -37,66 +50,76 @@ func (l *pipeListener) Close() error {
 
 func (l *pipeListener) Addr() net.Addr { return &net.TCPAddr{} }
 
+// dial sends request on a connection of its own to the server listening on l and hands back the test's end.
+func (l *pipeListener) dial(t *testing.T, request string) net.Conn {
+	t.Helper()
+	near, far := net.Pipe()
+	l.conns <- far
+	_, err := io.WriteString(near, request)
+	testcheck.NoError(t, err)
+	return near
+}
+
+// servedHandler is the handler a served model answers with, under the catalog's inference policy, over generator.
+func servedHandler(t *testing.T, generator llamaserver.Generator) *llamaserver.Handler {
+	t.Helper()
+	policy, found, err := modelrecipe.CatalogRuntimePolicy(recipe.TaskInference)
+	if err != nil || !found {
+		t.Fatalf("the catalog's inference policy: %v, found %t", err, found)
+	}
+	return testcheck.Must(llamaserver.New(llamaserver.Config{RuntimePolicy: policy}, generator))(t)
+}
+
 // TestServerTimeoutsUseDeclaredPolicy holds the server every mode serves under to the exposure limits the owner
 // recorded: a peer that stops in a request's header is dropped when the header limit runs out, one that stops in its
-// body fails the handler's read when the request limit does, and a kept-alive peer that sends nothing more is dropped
-// when the idle limit does, each on the simulated clock at exactly its limit; and a record that holds a limit that is
-// not positive, which would let a lost peer hold a connection for good, or does not read strictly, is refused.
+// body is answered when the request limit does, its read failed, and a kept-alive peer that sends nothing more is
+// dropped when the idle limit does, each on the simulated clock at exactly its limit; and a record that holds a limit
+// that is not positive, which would let a lost peer hold a connection for good, or does not read strictly, is refused.
 func TestServerTimeoutsUseDeclaredPolicy(t *testing.T) {
 	t.Parallel()
-	for name, record := range map[string]string{
-		"a zero limit":     `{"read_header_seconds": 10, "read_seconds": 0, "idle_seconds": 120}`,
-		"a negative limit": `{"read_header_seconds": -1, "read_seconds": 30, "idle_seconds": 120}`,
-		"a missing limit":  `{"read_header_seconds": 10, "read_seconds": 30}`,
-		"an unknown field": `{"read_header_seconds": 10, "read_seconds": 30, "idle_seconds": 120, "write_seconds": 5}`,
-	} {
-		if _, err := exposedServer(http.NotFoundHandler(), []byte(record)); err == nil {
-			t.Errorf("a record with %s was served under; want it refused", name)
-		}
-	}
 	synctest.Test(t, func(t *testing.T) {
-		bodyRead := make(chan time.Time, 1)
-		server := testcheck.Must(exposedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodPost {
-				if _, err := io.ReadAll(r.Body); err != nil {
-					bodyRead <- time.Now()
-				}
-				return
+		handler := servedHandler(t, llamaserver.GenerationRefused{Reason: "this test serves no text"})
+		defer func() { testcheck.NoError(t, handler.Close()) }()
+		for name, record := range map[string]string{
+			"a zero limit":     `{"read_header_seconds": 10, "read_seconds": 0, "idle_seconds": 120}`,
+			"a negative limit": `{"read_header_seconds": -1, "read_seconds": 30, "idle_seconds": 120}`,
+			"a missing limit":  `{"read_header_seconds": 10, "read_seconds": 30}`,
+			"an unknown field": `{"read_header_seconds": 10, "read_seconds": 30, "idle_seconds": 120, "write_seconds": 5}`,
+		} {
+			if _, err := exposedServer(handler, []byte(record)); err == nil {
+				t.Errorf("a record with %s was served under; want it refused", name)
 			}
-			w.WriteHeader(http.StatusNoContent)
-		}), exposureRecord))(t)
+		}
+		server := testcheck.Must(exposedServer(handler, exposureRecord))(t)
 		if server.ReadHeaderTimeout <= 0 || server.ReadTimeout <= 0 || server.IdleTimeout <= 0 {
 			t.Fatalf("the recorded limits are header %s, request %s, idle %s; want each positive", server.ReadHeaderTimeout, server.ReadTimeout, server.IdleTimeout)
 		}
-		listener := &pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+		listener := newPipeListener()
 		served := make(chan error, 1)
 		go func() { served <- server.Serve(listener) }()
-		peer := func(request string) (net.Conn, time.Time) {
-			near, far := net.Pipe()
-			listener.conns <- far
-			start := time.Now()
-			_, err := io.WriteString(near, request)
-			testcheck.NoError(t, err)
-			return near, start
-		}
 		dropped := func(conn net.Conn) time.Time {
 			_, _ = io.Copy(io.Discard, conn)
 			return time.Now()
 		}
 
-		conn, start := peer("GET / HTTP/1.1\r\nHost: overgo\r\n")
+		start := time.Now()
+		conn := listener.dial(t, "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
 		if waited := dropped(conn).Sub(start); waited != server.ReadHeaderTimeout {
 			t.Errorf("a peer that stopped in its header was dropped after %s; want the header limit, %s", waited, server.ReadHeaderTimeout)
 		}
-		conn, start = peer("POST / HTTP/1.1\r\nHost: overgo\r\nContent-Length: 2\r\n\r\na")
-		if waited := (<-bodyRead).Sub(start); waited != server.ReadTimeout {
-			t.Errorf("a peer that stopped in its body failed the handler's read after %s; want the request limit, %s", waited, server.ReadTimeout)
+		start = time.Now()
+		conn = listener.dial(t, "POST /v1/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{")
+		response := testcheck.Must(http.ReadResponse(bufio.NewReader(conn), nil))(t)
+		if waited := time.Since(start); waited != server.ReadTimeout || response.StatusCode < http.StatusBadRequest {
+			t.Errorf("a peer that stopped in its body was answered %s after %s; want a refusal at the request limit, %s", response.Status, waited, server.ReadTimeout)
 		}
 		dropped(conn)
-		conn, _ = peer("GET / HTTP/1.1\r\nHost: overgo\r\n\r\n")
-		response := testcheck.Must(http.ReadResponse(bufio.NewReader(conn), nil))(t)
-		if response.StatusCode != http.StatusNoContent {
-			t.Errorf("the kept-alive peer's request was answered %s; want %d", response.Status, http.StatusNoContent)
+		conn = listener.dial(t, "GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+		reader := bufio.NewReader(conn)
+		response = testcheck.Must(http.ReadResponse(reader, nil))(t)
+		_ = testcheck.Must(io.ReadAll(response.Body))(t)
+		if response.StatusCode != http.StatusOK {
+			t.Errorf("the kept-alive peer's request was answered %s; want %d", response.Status, http.StatusOK)
 		}
 		answered := time.Now()
 		if waited := dropped(conn).Sub(answered); waited != server.IdleTimeout {
@@ -106,5 +129,106 @@ func TestServerTimeoutsUseDeclaredPolicy(t *testing.T) {
 		if err := <-served; !errors.Is(err, http.ErrServerClosed) {
 			t.Errorf("the server ended as %v; want it closed", err)
 		}
+	})
+}
+
+// heldGenerator holds each generation until the test releases it, so the request that asked for it stays in flight.
+type heldGenerator struct {
+	started, release chan struct{}
+}
+
+// Generate says it has started and, once released, makes its one token.
+func (generator heldGenerator) Generate(_ context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+	close(generator.started)
+	<-generator.release
+	const piece = "drained"
+	if options.OnToken != nil {
+		if err := options.OnToken(inference.TokenEvent{Piece: piece}); err != nil {
+			return nil, "", err
+		}
+	}
+	return []tokenizer.TokenID{0}, piece, nil
+}
+
+// TestShutdownDrainsRequestsWithAnOpenActivityStream holds the drain of the server every mode serves under (SQA-812)
+// to its order, with no request timeout, so the drain has no deadline: a page holds the activity stream open, which
+// ends only with the handler, and a generation is in flight. One shutdown ends the stream before anything else moves,
+// leaves the generation running and the drain waiting on it alone, and once the generation is released answers it in
+// full and returns. The drain had waited on the stream for good, since the handler closes only after it: a served
+// model swapped under the model journey's page hung for 36 minutes.
+func TestShutdownDrainsRequestsWithAnOpenActivityStream(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		generator := heldGenerator{started: make(chan struct{}), release: make(chan struct{})}
+		release := sync.OnceFunc(func() { close(generator.release) })
+		handler := servedHandler(t, generator)
+		server := testcheck.Must(exposedServer(handler, exposureRecord))(t)
+		listener := newPipeListener()
+		served := make(chan error, 1)
+		go func() { served <- server.Serve(listener) }()
+		drained := make(chan error, 1)
+		var draining sync.WaitGroup
+		// A failed check still unwinds the server: the release answers the generation and the handler's close ends the
+		// stream, which is all a drain can wait on, and the test ends after every drain has.
+		defer func() {
+			release()
+			testcheck.NoError(t, handler.Close())
+			testcheck.NoError(t, server.Shutdown(context.Background()))
+			draining.Wait()
+			if err := <-served; !errors.Is(err, http.ErrServerClosed) {
+				t.Errorf("the server ended as %v; want it closed", err)
+			}
+		}()
+
+		stream := testcheck.Must(http.ReadResponse(bufio.NewReader(
+			listener.dial(t, "GET /runtime/activity/stream HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")), nil))(t)
+		if stream.StatusCode != http.StatusOK || stream.Header.Get(apimanifest.HeldOpenHeader) == "" {
+			t.Fatalf("the activity stream answered %s with headers %v; want it held open", stream.Status, stream.Header)
+		}
+		streamEnded := make(chan error, 1)
+		go func() {
+			_, err := io.Copy(io.Discard, stream.Body)
+			streamEnded <- err
+		}()
+		body := `{"prompt":"hello","max_tokens":1}`
+		generation := listener.dial(t, "POST /v1/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: "+
+			strconv.Itoa(len(body))+"\r\n\r\n"+body)
+		type answer struct {
+			status int
+			body   string
+			err    error
+		}
+		answered := make(chan answer, 1)
+		go func() {
+			response, err := http.ReadResponse(bufio.NewReader(generation), nil)
+			if err != nil {
+				answered <- answer{err: err}
+				return
+			}
+			data, err := io.ReadAll(response.Body)
+			answered <- answer{response.StatusCode, string(data), err}
+		}()
+		<-generator.started
+
+		draining.Go(func() { drained <- server.Shutdown(context.Background()) })
+		synctest.Wait()
+		select {
+		case err := <-streamEnded:
+			testcheck.NoError(t, err)
+		default:
+			t.Fatal("once the drain began the activity stream stayed open; want it ended first, since it ends only with the handler, which closes after the drain")
+		}
+		select {
+		case got := <-answered:
+			t.Fatalf("the generation was answered %+v before it was released; want it still in flight", got)
+		case err := <-drained:
+			t.Fatalf("the drain returned %v with a generation in flight; want it waiting on the generation", err)
+		default:
+		}
+		release()
+		if got := <-answered; got.err != nil || got.status != http.StatusOK || !strings.Contains(got.body, "drained") {
+			t.Errorf("the released generation was answered %+v; want it in full, status %d", got, http.StatusOK)
+		}
+		testcheck.NoError(t, <-drained)
 	})
 }

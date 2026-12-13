@@ -274,6 +274,22 @@
       ]
     },
     {
+      "id": "unreachable-device-code",
+      "title": "Code no Linux path reaches leaves the cuDNN loader, and inference uses reference.BorrowedValue as its one state check",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Code no Linux path reaches leaves the cuDNN loader, and inference uses reference.BorrowedValue as its one state check",
+          "verify": "go test ./internal/inference -count=1 -run '^TestStateValuesAreCheckedByTheReference$'",
+          "files": [
+            "internal/cuda/cudnn",
+            "internal/inference"
+          ],
+          "rationale": "Note: From runtime-types-apart: devicelibraries.CuDNNParts() is nil on Linux, so the second half of load and loadWhole in internal/cuda/cudnn/cudnn_cuda.go never run (about 35 lines); inference.validateStateValue repeats reference.BorrowedValue at eight call sites. Delete the unreachable branch and use the one check."
+        }
+      ]
+    },
+    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [
@@ -1085,7 +1101,7 @@
         {
           "id": "mixed",
           "title": "19 of the 37 tests that read the live store read stores of their own, soak no longer opens it writable, and liveStoreInputs drops to 18",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestReadsTheLiveStoresMeasurements$'",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoTestReadsTheLiveStoresMeasurements$' \u0026\u0026 go test ./internal/servingtest -count=1 -run '^TestAConvertedModelsConfigRecordsInAFreshStore$'",
           "files": [
             "cmd/validate",
             "internal/repoanalysis",

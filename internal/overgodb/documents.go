@@ -115,6 +115,25 @@ func (s catalogState) documentAt(position int, query DocumentQuery, through uint
 	return documentEntry{descriptor: record.descriptor, sequence: record.sequence, aliases: slices.Clone(names)}, true
 }
 
+// documentWindow returns the ascending bySequence positions a document read
+// walks: with no alias selection, its contracts' schemas; with one, the
+// documents its names bind (aliasesByTarget), so a prefix read visits its
+// own names, however many records its schemas hold. The caller only reads
+// the slice.
+func (s catalogState) documentWindow(contracts []artifact.DocumentContract, aliases map[artifact.ID][]string) []int {
+	if aliases == nil {
+		return s.artifacts.documentPositions(contracts)
+	}
+	window := make([]int, 0, len(aliases))
+	for target := range aliases {
+		if record, found := s.artifacts.record(target); found {
+			window = append(window, record.position)
+		}
+	}
+	slices.Sort(window)
+	return window
+}
+
 // documentPositions returns the ascending bySequence positions of every
 // record whose schema one of the contracts names; the caller only reads the
 // slice.

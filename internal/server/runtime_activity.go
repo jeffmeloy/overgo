@@ -114,22 +114,28 @@ func (h *Handler) runtimeActivitySnapshot(ctx context.Context) (runtimeActivityR
 	if err != nil {
 		return runtimeActivityResponse{}, err
 	}
-	activity, activityTruncated, err := servingActivityPage(ctx, store.ReadAtHead(), h.config.MaxStoredResponses)
+	read, limit := store.ReadAtHead(), h.config.MaxStoredResponses
+	activity, activityTruncated, err := boundPage(ctx, read,
+		runrecord.ServingObservationMediaType, runrecord.ServingObservationSchema, limit,
+		runrecord.ParseServingObservation, runrecord.ServingObservation.AttemptAlias,
+		func(view overgodb.DocumentView, observation runrecord.ServingObservation) servingActivity {
+			return servingActivity{ID: view.Content.Descriptor.ID, ServingObservation: observation}
+		})
 	if err != nil {
 		return runtimeActivityResponse{}, err
 	}
-	stages, stagesTruncated, err := projectedDocuments(ctx, store,
-		runrecord.StageReceiptMediaType, runrecord.StageReceiptSchema, runrecord.StageReceiptAliasRoot, h.config.MaxStoredResponses)
+	stages, stagesTruncated, err := boundPage(ctx, read, runrecord.StageReceiptMediaType, runrecord.StageReceiptSchema, limit,
+		runrecord.ParseStageReceipt, runrecord.StageReceipt.StageAlias, documentBytes[runrecord.StageReceipt])
 	if err != nil {
 		return runtimeActivityResponse{}, err
 	}
-	decisions, decisionsTruncated, err := projectedDocuments(ctx, store,
-		runrecord.HumanDecisionMediaType, runrecord.HumanDecisionSchema, runrecord.HumanDecisionAliasRoot, h.config.MaxStoredResponses)
+	decisions, decisionsTruncated, err := boundPage(ctx, read, runrecord.HumanDecisionMediaType, runrecord.HumanDecisionSchema, limit,
+		runrecord.ParseHumanDecision, runrecord.HumanDecision.DecisionAlias, documentBytes[runrecord.HumanDecision])
 	if err != nil {
 		return runtimeActivityResponse{}, err
 	}
-	interactions, interactionsTruncated, err := projectedDocuments(ctx, store,
-		runrecord.InteractionMediaType, runrecord.InteractionSchema, runrecord.InteractionResponseAliasRoot, h.config.MaxStoredResponses)
+	interactions, interactionsTruncated, err := boundPage(ctx, read, runrecord.InteractionMediaType, runrecord.InteractionSchema, limit,
+		runrecord.ParseInteraction, runrecord.Interaction.ResponseAlias, documentBytes[runrecord.Interaction])
 	return runtimeActivityResponse{
 		Cursor: cursor, Limit: h.config.MaxStoredResponses,
 		Count: len(activity), PublishFail: h.observationErrors.Load(), Activity: activity, Operations: h.operations.List(),
@@ -138,64 +144,59 @@ func (h *Handler) runtimeActivitySnapshot(ctx context.Context) (runtimeActivityR
 	}, err
 }
 
-// servingActivityPage is the newest serving attempts, up to limit, and
-// whether more stand behind them: the observations whose own attempt alias
-// (ServingObservation.AttemptAlias) binds them at the read's head, newest
-// first. It pages the schema's own positions and resolves each one's alias,
-// so a page costs what it reads, not a scan of every alias in the store.
-func servingActivityPage(ctx context.Context, read *overgodb.HeadRead, limit int) ([]servingActivity, bool, error) {
-	activity := make([]servingActivity, 0, limit)
+// errBoundPageFull stops a bound page's read at the document past its bound.
+var errBoundPageFull = errors.New("bound page holds more documents than its bound")
+
+// boundPage is the newest documents of one evidence contract, up to limit,
+// as project makes them, and whether more stand behind them: those whose own
+// alias, the one name named gives each (ServingObservation.AttemptAlias,
+// say), binds them at the read's head, newest first. It pages the schema's
+// own positions and resolves each one's alias, so a page costs what it
+// reads, not a scan of every alias in the store.
+func boundPage[T, P any](
+	ctx context.Context,
+	read *overgodb.HeadRead,
+	mediaType, schema string,
+	limit int,
+	parse func([]byte) (T, error),
+	named func(T) string,
+	project func(overgodb.DocumentView, T) P,
+) ([]P, bool, error) {
+	page := make([]P, 0, limit)
 	truncated := false
 	query := overgodb.DocumentQuery{
-		Contracts: []artifact.DocumentContract{{
-			Kind: artifact.KindEvidence, MediaType: runrecord.ServingObservationMediaType, Schema: runrecord.ServingObservationSchema,
-		}},
-		Order: overgodb.DocumentNewestFirst,
+		Contracts: []artifact.DocumentContract{{Kind: artifact.KindEvidence, MediaType: mediaType, Schema: schema}},
+		Order:     overgodb.DocumentNewestFirst,
 	}
-	visit := func(view overgodb.DocumentView, observation runrecord.ServingObservation) error {
-		target, bound, err := read.ResolveAlias(ctx, observation.AttemptAlias())
+	visit := func(view overgodb.DocumentView, value T) error {
+		target, bound, err := read.ResolveAlias(ctx, named(value))
 		if err != nil || !bound || target != view.Content.Descriptor.ID {
 			return err
 		}
-		if len(activity) == limit {
+		if len(page) == limit {
 			truncated = true
-			return errServingActivityFull
+			return errBoundPageFull
 		}
-		activity = append(activity, servingActivity{ID: view.Content.Descriptor.ID, ServingObservation: observation})
+		page = append(page, project(view, value))
 		return nil
 	}
 	for {
 		// One past the bound shows that more stand behind the page.
-		query.MaxResults = limit + 1 - len(activity)
-		page, err := overgodb.VisitDecodedDocuments(ctx, read, query, runrecord.ParseServingObservation, visit)
-		if errors.Is(err, errServingActivityFull) || err == nil && page.Next == nil {
-			return activity, truncated, nil
+		query.MaxResults = limit + 1 - len(page)
+		visited, err := overgodb.VisitDecodedDocuments(ctx, read, query, parse, visit)
+		if errors.Is(err, errBoundPageFull) || err == nil && visited.Next == nil {
+			return page, truncated, nil
 		}
 		if err != nil {
 			return nil, false, err
 		}
-		query.Cursor = page.Next
+		query.Cursor = visited.Next
 	}
 }
 
-// errServingActivityFull stops the activity's read at the attempt past its bound.
-var errServingActivityFull = errors.New("serving activity holds more attempts than its bound")
-
-func projectedDocuments(
-	ctx context.Context,
-	store *overgodb.Store,
-	mediaType, schema, aliasPrefix string,
-	limit int,
-) ([]json.RawMessage, bool, error) {
-	documents := make([]json.RawMessage, 0, limit)
-	page, err := store.VisitDocuments(ctx, overgodb.DocumentQuery{
-		Contracts:     []artifact.DocumentContract{{Kind: artifact.KindEvidence, MediaType: mediaType, Schema: schema}},
-		AliasPrefixes: []string{aliasPrefix}, Order: overgodb.DocumentNewestFirst, MaxResults: limit,
-	}, func(view overgodb.DocumentView) error {
-		documents = append(documents, json.RawMessage(view.Content.Data))
-		return nil
-	})
-	return documents, page.Truncated, err
+// documentBytes projects a bound document as the bytes it holds.
+func documentBytes[T any](view overgodb.DocumentView, _ T) json.RawMessage {
+	return view.Content.Data
 }
 
 // heldAccountQuery names, on the stream's own address, the stream whose account a reader asks for

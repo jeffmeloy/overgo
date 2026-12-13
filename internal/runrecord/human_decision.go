@@ -58,7 +58,22 @@ func RequireHumanDecision(ctx context.Context, reader artifact.Reader, id artifa
 
 // ResolveHumanDecision returns the latest decision for one operation.
 func ResolveHumanDecision(ctx context.Context, reader artifact.Reader, operation artifact.ID) (HumanDecision, bool, error) {
-	return humanDecisionCodec().Resolve(ctx, reader, HumanDecisionAliasRoot+operation.String())
+	return humanDecisionCodec().Resolve(ctx, reader, humanDecisionAlias(operation))
+}
+
+// ParseHumanDecision decodes and validates one operator decision.
+func ParseHumanDecision(content []byte) (HumanDecision, error) {
+	return humanDecisionCodec().Parse(content)
+}
+
+// DecisionAlias is the name under HumanDecisionAliasRoot that binds the
+// decision as its operation's latest.
+func (decision HumanDecision) DecisionAlias() string {
+	return humanDecisionAlias(decision.Operation)
+}
+
+func humanDecisionAlias(operation artifact.ID) string {
+	return HumanDecisionAliasRoot + operation.String()
 }
 
 // PublishHumanDecision atomically advances one operation decision chain.
@@ -86,7 +101,7 @@ func PublishHumanDecision(
 	if err != nil {
 		return err
 	}
-	alias := artifact.AliasMove(HumanDecisionAliasRoot+request.Operation.String(), decision.ID, prior.ID)
+	alias := artifact.AliasMove(decision.DecisionAlias(), decision.ID, prior.ID)
 	parents := []artifact.ID{request.ID}
 	if request.Prior.Valid() {
 		parents = append(parents, request.Prior)

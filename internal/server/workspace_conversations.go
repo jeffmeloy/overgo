@@ -722,7 +722,7 @@ func (w *conversationWalk) leaf(ctx context.Context, interaction runrecord.Inter
 			continue
 		}
 		w.asked(child.ID, &interaction.ID)
-		active, found, err := artifact.ResolveAlias(ctx, w.read, runrecord.InteractionResponseAliasRoot+child.Response)
+		active, found, err := artifact.ResolveAlias(ctx, w.read, child.ResponseAlias())
 		if err != nil {
 			return false, err
 		}

@@ -287,25 +287,6 @@
       ]
     },
     {
-      "id": "alias-prefix-reads",
-      "title": "A prefix read of aliases costs its own names, not every alias in the store",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Bound alias prefix scans only if the observed page savings outweigh restore and retained memory costs.",
-          "verify": "go test ./internal/overgodb -count=1 -run '^TestAliasPrefixReadScansItsOwnNames$'",
-          "files": [
-            "internal/overgodb/facets.go",
-            "internal/overgodb/documents.go",
-            "internal/overgodb/document_page_test.go",
-            "internal/server/runtime_activity.go",
-            "internal/server/workspace_conversations.go"
-          ],
-          "rationale": "Note: 054d89d14 preserved attempt aliases to exclude 2,160 unrelated records. Use the fbc9f51f4 open as control. Try page-local alias checks before one ordered aliasFacet lookup. Match names, bindings and order during writes. Count visits. Weight page savings against restore cost at observed frequency. Report paired wall time, CPU, allocations and retained heap, including loaded hosts. Keep the simpler path on no net gain."
-        }
-      ]
-    },
-    {
       "id": "qwen4",
       "title": "Integrate Qwen4-35B-A3B as a candidate multimodal core and independently usable encoder",
       "steps": [

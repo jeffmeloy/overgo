@@ -312,9 +312,10 @@ func (r *HeadRead) Locations(ctx context.Context, id artifact.ID) ([]artifact.Lo
 // aliases as they stood there, in introduction order: the one selection of
 // a document read, which Store.VisitDocuments makes at the current head. A
 // cursor continues only the head and query it was taken at. The read walks
-// only its contracts' schemas, from the cursor, and stops one match past the
-// page: its cost follows the page, not the history. Exceeding the byte
-// budget refuses the page before any content is read or visited.
+// only its window (catalogState.documentWindow), from the cursor, and stops
+// one match past the page: its cost follows the page, not the history.
+// Exceeding the byte budget refuses the page before any content is read or
+// visited.
 func (r *HeadRead) VisitDocuments(ctx context.Context, query DocumentQuery, visit func(DocumentView) error) (DocumentPage, error) {
 	if err := validateDocumentQuery(query, visit); err != nil {
 		return DocumentPage{}, err
@@ -331,7 +332,7 @@ func (r *HeadRead) VisitDocuments(ctx context.Context, query DocumentQuery, visi
 		}
 		page = DocumentPage{Head: r.head, Sequence: r.sequence}
 		aliases := r.aliasesByTarget(state, query.AliasPrefixes)
-		window := state.artifacts.documentPositions(query.Contracts)
+		window := state.documentWindow(query.Contracts, aliases)
 		newestFirst := query.Order == DocumentNewestFirst
 		if query.Cursor != nil {
 			record, found := r.visible(state, query.Cursor.After)
@@ -451,7 +452,7 @@ func (r *HeadRead) CountDocuments(ctx context.Context, query DocumentQuery) (cou
 	}
 	err = r.at(ctx, len(query.AliasPrefixes) != 0, func(state *catalogState) error {
 		aliases := r.aliasesByTarget(state, query.AliasPrefixes)
-		for _, position := range state.artifacts.documentPositions(query.Contracts) {
+		for _, position := range state.documentWindow(query.Contracts, aliases) {
 			if _, matched := state.documentAt(position, query, r.sequence, aliases); matched {
 				count++
 			}

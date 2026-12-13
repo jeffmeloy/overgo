@@ -216,7 +216,7 @@ func RequireInteraction(ctx context.Context, reader artifact.Reader, id artifact
 
 // ResolveInteraction resolves a response identity to its durable event.
 func ResolveInteraction(ctx context.Context, reader artifact.Reader, response string) (Interaction, bool, error) {
-	return interactionCodec().Resolve(ctx, reader, InteractionResponseAliasRoot+response)
+	return interactionCodec().Resolve(ctx, reader, interactionResponseAlias(response))
 }
 
 // VisibleInteractionMessages materializes one branch-isolated parent chain.
@@ -341,7 +341,7 @@ func PublishInteractionWithContext(ctx context.Context, repository artifact.Repo
 	contents = append(contents, traceContent, interactionContent)
 	lineage := artifact.DependencyLineage(value.ID, parents...)
 	lineage = append(lineage, artifact.DependencyLineage(trace.ID, trace.Request)...)
-	aliases := []artifact.AliasBinding{{Name: InteractionResponseAliasRoot + value.Response, Target: value.ID}}
+	aliases := []artifact.AliasBinding{{Name: value.ResponseAlias(), Target: value.ID}}
 	previous, found, err := ResolveInteraction(ctx, repository, value.Response)
 	if err != nil {
 		return Interaction{}, err
@@ -378,4 +378,14 @@ func PublishInteractionWithContext(ctx context.Context, repository artifact.Repo
 		return Interaction{}, err
 	}
 	return value, nil
+}
+
+// ResponseAlias is the name under InteractionResponseAliasRoot that binds the
+// interaction as its response's current turn.
+func (value Interaction) ResponseAlias() string {
+	return interactionResponseAlias(value.Response)
+}
+
+func interactionResponseAlias(response string) string {
+	return InteractionResponseAliasRoot + response
 }

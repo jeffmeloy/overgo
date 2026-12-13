@@ -193,7 +193,7 @@ func PrepareStageReceipt(
 		parents = append(parents, value.Invocation.Parents()...)
 	}
 	parents = slices.DeleteFunc(parents, func(id artifact.ID) bool { return !id.Valid() })
-	alias := artifact.AliasMove(stageReceiptAlias(value.Operation, value.Node), value.ID, previous.ID)
+	alias := artifact.AliasMove(value.StageAlias(), value.ID, previous.ID)
 	batch, err := artifact.NewDocumentBatch(
 		"stage-receipt/"+value.ID.String(), contents,
 		artifact.DependencyLineage(value.ID, parents...),
@@ -273,6 +273,12 @@ func sameInvocationBinding(left, right *invocation.ReceiptBinding) bool {
 		return left == nil && right == nil
 	}
 	return *left == *right
+}
+
+// StageAlias is the name under StageReceiptAliasRoot that binds the receipt
+// as its operation node's current stage.
+func (value StageReceipt) StageAlias() string {
+	return stageReceiptAlias(value.Operation, value.Node)
 }
 
 func stageReceiptAlias(operation artifact.ID, node recipe.NodeID) string {

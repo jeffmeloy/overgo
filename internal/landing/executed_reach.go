@@ -1555,7 +1555,8 @@ func reachFallback(reach plan.TestReach, recorded bool, result plan.TestResult) 
 	case reach.Spawns:
 		return fallbackSpawns
 	// A record that names no function and starts no process names what ran nowhere: a run cut short, by a binary built
-	// before its writer refused one, one that ran no code of the module, or an inapplicability (SQA-678).
+	// before its writer refused one, or one that ran no code of the module (SQA-678), a declared inapplicability's as any
+	// result's: one whose coverage was read names its guard and its declaration (SQA-817).
 	case len(reach.Executed) == 0:
 		return fallbackNamesNothing
 	}

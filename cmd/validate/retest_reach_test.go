@@ -68,7 +68,7 @@ func TestASpawnMarkReadUnderAnEarlierRuleIsReadAgain(t *testing.T) {
 	if !plan.StillSpawns(root, pkg, reaches.known[starts]) {
 		t.Fatalf("%s's mark fell over an edit to notes its probe never ran", starts)
 	}
-	reaches.keep(pkg, "TestStarts", landing.LaneTestRun{Reach: plan.ExecutedReach{Machine: "m", Spawns: true, Standing: true}}, nil)
+	reaches.keep(pkg, "TestStarts", landing.LaneTestRun{Reach: plan.ExecutedReach{Machine: "m", Spawns: true, Standing: true}})
 	reaches.flush()
 	testcheck.WriteTextFile(t, root, "internal/starter/starter.go", "package starter\n\n// Start starts the child, fixed.\nfunc Start() { _ = 1 }\n")
 	git("commit", "-q", "-am", "the starter's fix")

@@ -43,8 +43,10 @@ type LaneTest struct {
 	Outputs *TestOutputs
 }
 
-// LaneTestRun is how a lane test ran: go test's report, and what it executed where its module was covered, or why
-// that is not known.
+// LaneTestRun is how a lane test ran: go test's report, and the reach a result of it keeps (plan.RecordTestReaches):
+// what it executed, where its coverage read that, a declared inapplicability's as a pass's; else the machine it ran on
+// alone, ReachErr saying why, so its lane's package reach judges its code there and a driver, CUDA toolkit or cuDNN
+// change owes it (SQA-769).
 type LaneTestRun struct {
 	Report   testevidence.GoTestReport
 	Reach    plan.ExecutedReach
@@ -55,18 +57,6 @@ type LaneTestRun struct {
 	// could not be read (ReadsErr).
 	Reads    map[string]string
 	ReadsErr error
-}
-
-// KeptReach is the reach a result of the run keeps (plan.RecordTestReaches), the run having ended as err says
-// (RunLaneTest): what it executed, where its coverage read that; else, and for a test that declared itself
-// inapplicable here, which executed what a pass would not, the machine it ran on alone, so its lane's package reach
-// judges its code there. Every lane result so names the machine it ran on, and a driver, CUDA toolkit or cuDNN change
-// owes it (executedReach, SQA-769: an inapplicable result kept no reach, and stood on any machine).
-func (ran LaneTestRun) KeptReach(err error) plan.ExecutedReach {
-	if ran.ReachErr != nil || errors.Is(err, testevidence.ErrInapplicable) {
-		return plan.ExecutedReach{Machine: plan.MachineIdentity()}
-	}
-	return ran.Reach
 }
 
 // RunLaneTest runs test by its lane's command (CycleLane.Run) under go test's events, covering its module where one is
@@ -137,6 +127,14 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	ran := LaneTestRun{Report: report, ReachErr: errors.New("no module is covered")}
 	if test.Module != "" && test.Test != "" {
 		ran.Reach, ran.ReachErr = covered.Reach()
+	}
+	// A reach read whole is kept as read, a declared inapplicability's too: its guard and its declaration ran, and a
+	// change to either, to the test, to the machine or to what it read owes it again, while one to what it never ran
+	// does not (SQA-817: inapplicable results had kept the machine alone though their coverage was read, so their lane's
+	// package reach judged them, 152 of 198 package-reach owes in a day). One not read, an inapplicability's as any,
+	// names no function, and its lane's package reach judges it (reachFallback).
+	if ran.ReachErr != nil {
+		ran.Reach = plan.ExecutedReach{Machine: plan.MachineIdentity(), Children: ran.Reach.Children}
 	}
 	if test.Reads && barred {
 		ran.Reads = map[string]string{}
@@ -235,7 +233,7 @@ func (l *landing) laneTestRuns(ctx context.Context, run CycleLane, environment [
 		if tested.ReachErr != nil {
 			fmt.Fprintf(l.Log, "land: what %s executed is not read, so its pass keeps the machine it ran on alone: %v\n", key, tested.ReachErr)
 		}
-		l.keepReach(key, tested.KeptReach(err))
+		l.keepReach(key, tested.Reach)
 	}
 	sideBySide(ctx, tests, parallel, runtime.GOMAXPROCS(0), one)
 	return ran, failure

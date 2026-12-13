@@ -97,3 +97,73 @@ func TestALandingLaneRecordsWhatEachTestExecuted(t *testing.T) {
 		t.Errorf("TestFails, which did not pass, left a record %+v", reach)
 	}
 }
+
+// TestInapplicabilityCannotHideUnreadableCoverage holds what a declared inapplicability keeps to what its run read, as
+// both runners keep it (RunLaneTest, SQA-817). A test whose guard declares it inapplicable keeps its guard and the
+// machine it ran on: that reach holds across a change to code it never ran, so the card's turn is not spent to skip
+// again, and is owed by a change to its guard, by one to its test's package and on another machine. A test whose
+// coverage names nothing keeps the machine alone, unread as any result's whose coverage is, and its lane's package
+// reach judges it (fallbackNamesNothing): no inapplicability stands in for coverage that was not read.
+func TestInapplicabilityCannotHideUnreadableCoverage(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	declare := fmt.Sprintf("\tt.Attr(%q, %q)\n\tt.Skip(%q)\n", testskip.Key, testskip.KindInapplicable, testskip.Inapplicable+": a card this host lacks")
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "work/work.go", "package work\n\n// Double doubles.\nfunc Double(x int) int { return 2 * x }\n")
+	testcheck.WriteTextFile(t, root, "work/guard.go", "package work\n\nimport \"testing\"\n\n// Require declares the test inapplicable here.\nfunc Require(t testing.TB) {\n"+declare+"}\n")
+	testcheck.WriteTextFile(t, root, "work/work_test.go", "package work\n\nimport \"testing\"\n\n"+
+		"func TestGuarded(t *testing.T) {\n\tRequire(t)\n\t_ = Double(2)\n}\n\nfunc TestBare(t *testing.T) {\n"+declare+"}\n")
+	lane := CycleLane{Name: "models", Command: []string{"test", "-count=1"}}
+	run := func(test string) LaneTestRun {
+		t.Helper()
+		ran, err := RunLaneTest(t.Context(), LaneTest{Root: root, Module: "fixture", Scratch: t.TempDir(), Lane: lane, Package: "./work", Test: test, Environment: os.Environ()})
+		if !errors.Is(err, testevidence.ErrInapplicable) {
+			t.Fatalf("%s ended %v; want it declared inapplicable", test, err)
+		}
+		return ran
+	}
+	guarded, bare, machine := run("TestGuarded"), run("TestBare"), plan.MachineIdentity()
+	if guarded.ReachErr != nil || guarded.Reach.Machine != machine || !slices.Contains(guarded.Reach.Functions, "work/guard.go Require") ||
+		slices.Contains(guarded.Reach.Functions, "work/work.go Double") {
+		t.Fatalf("the guarded inapplicability keeps %+v (%v); want its guard alone and the machine it ran on", guarded.Reach, guarded.ReachErr)
+	}
+	if bare.ReachErr == nil || bare.Reach.Machine != machine || len(bare.Reach.Functions) != 0 || bare.Reach.Spawns {
+		t.Fatalf("the inapplicability whose coverage names nothing keeps %+v (%v); want it unread, the machine it ran on alone", bare.Reach, bare.ReachErr)
+	}
+	kept := t.TempDir()
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(kept, processlock.StateDirectory), 0o700))
+	trunk := trunkAt(t, kept)
+	result := plan.TestResult{Commit: "skipped", Lane: lane.Name, Inapplicable: true}
+	elsewhere := guarded.Reach
+	elsewhere.Machine = "another machine"
+	reaches := map[string]plan.ExecutedReach{"TestGuarded": guarded.Reach, "TestBare": bare.Reach, "TestElsewhere": elsewhere}
+	for test, reach := range reaches {
+		reach.Commit = result.Commit
+		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{plan.PassedTest("fixture/work", test): reach}))
+	}
+	judged := func(test string, change func(codeChanges)) (ReachFallback, bool) {
+		t.Helper()
+		changed := codeChanges{functions: map[string]bool{}, packages: map[string]bool{}, testPackages: map[string]bool{}, testEntries: map[string]bool{}}
+		change(changed)
+		judge := testcheck.Must(executedReach(func(string) (codeChanges, error) { return changed, nil }, trunk))(t)
+		fallback, holds, _ := judge("./work", plan.PassedTest("fixture/work", test), result)
+		return fallback, holds
+	}
+	for _, check := range []struct {
+		name, test string
+		change     func(codeChanges)
+		holds      bool
+	}{
+		{"a change to a function it never ran", "TestGuarded", func(c codeChanges) { c.functions["work/work.go Double"] = true }, true},
+		{"a change to its guard", "TestGuarded", func(c codeChanges) { c.functions["work/guard.go Require"] = true }, false},
+		{"a change to its test's package", "TestGuarded", func(c codeChanges) { c.testPackages["work"] = true }, false},
+		{"no change, on another machine", "TestElsewhere", func(codeChanges) {}, false},
+	} {
+		if fallback, holds := judged(check.test, check.change); fallback != "" || holds != check.holds {
+			t.Errorf("after %s, the guarded inapplicability is judged %q, holding %v; want its reach to decide, holding %v", check.name, fallback, holds, check.holds)
+		}
+	}
+	if fallback, holds := judged("TestBare", func(codeChanges) {}); fallback != fallbackNamesNothing || holds {
+		t.Errorf("the inapplicability whose coverage was not read is judged %q, holding %v; want its lane's package reach to judge it", fallback, holds)
+	}
+}

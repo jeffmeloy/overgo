@@ -516,7 +516,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				tested, err := landing.RunLaneTest(ctx, landing.LaneTest{Root: root, Module: reaches.module, Scratch: laneScratch, Lane: suite, Package: step.path,
 					Test: step.test, Environment: testEnvironment(environment), Spawns: plan.StillSpawns(root, step.path, reaches.known[testKey(step.path, step.test)]), Reads: true, Options: options,
 					Outputs: outputs})
-				report, ran := tested.Report, err
+				report := tested.Report
 				// A step the run's stop ended is unfinished, whatever go test said after the stop (judged, SQA-801): the
 				// stop's SIGTERM at 11:48:32 on 2026-12-12 had kept TestUMT5EncodesOnTheCardAsTheHostDoes and the models
 				// lane failed at d32c1f5f6 with a reach naming the machine alone, and turned the trunk red.
@@ -552,13 +552,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				keep(plan.TestResult{Lane: suite.Name, Wall: wall, Reads: tested.Reads}, passed...)
 				keep(plan.TestResult{Lane: suite.Name, Failed: true, Wall: wall, Reads: tested.Reads}, broke...)
 				keep(plan.TestResult{Lane: suite.Name, Inapplicable: true, Wall: wall, Reads: tested.Reads}, inapplicable...)
-				// What the step's test executed is kept beside the result just kept, a failure's as a pass's, so the trunk
-				// is red only while nothing it executed changed (landing.FailingTests), and an inapplicability's as the
-				// machine it ran on alone (landing.LaneTestRun.KeptReach, SQA-769). A step go test reported nothing of
-				// returned above with no result, and keeps no reach either: its profile is empty, which had read as a test
-				// that executed nothing (SQA-678).
+				// What the step's test executed is kept beside the result just kept, a failure's and an inapplicability's as
+				// a pass's, so the trunk is red only while nothing it executed changed (landing.FailingTests), and a skip
+				// reruns only when its guard, its test, its machine or what it read changed (landing.LaneTestRun, SQA-817).
+				// A step go test reported nothing of returned above with no result, and keeps no reach either: its profile
+				// is empty, which had read as a test that executed nothing (SQA-678).
 				if step.test != "" && answered[index] {
-					reaches.keep(step.path, step.test, tested, ran)
+					reaches.keep(step.path, step.test, tested)
 				}
 				if halted {
 					flush()
@@ -1686,16 +1686,16 @@ func reachKeeper(ctx context.Context, output io.Writer, root string, kept proces
 	return keptReaches{module: gomodule.Declared(root), kept: kept, commit: commit, known: known, output: output, pending: map[string]plan.ExecutedReach{}}, nil
 }
 
-// keep keeps the reach of the test of pkg, its run having ended as err says, at the run's commit: what it executed, or
-// the machine it ran on alone (landing.LaneTestRun.KeptReach); nothing where nothing is kept.
-func (reaches keptReaches) keep(pkg, test string, tested landing.LaneTestRun, err error) {
+// keep keeps the reach of the test of pkg at the run's commit: what it executed, or the machine it ran on alone
+// (landing.LaneTestRun), said for an inapplicability as for any result; nothing where nothing is kept.
+func (reaches keptReaches) keep(pkg, test string, tested landing.LaneTestRun) {
 	if reaches.module == "" {
 		return
 	}
-	if tested.ReachErr != nil && !errors.Is(err, testevidence.ErrInapplicable) {
+	if tested.ReachErr != nil {
 		fmt.Fprintf(reaches.output, "validate -run: what %s %s executed is not read, so its result keeps the machine it ran on alone: %v\n", pkg, test, tested.ReachErr)
 	}
-	reach := tested.KeptReach(err)
+	reach := tested.Reach
 	reach.Commit = reaches.commit
 	reaches.pending[testKey(pkg, test)] = reach
 }

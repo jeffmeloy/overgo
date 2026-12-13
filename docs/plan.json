@@ -50,22 +50,6 @@
       "title": "Keep independent steps runnable and remove avoidable landing refusals and GPU reruns",
       "steps": [
         {
-          "id": "applicability",
-          "title": "P1. SQA-817. Retain coverage of eligibility checks and skip unrelated GPU reruns safely.",
-          "verify": "go test ./internal/landing -count=1 -run '^TestInapplicabilityCannotHideUnreadableCoverage$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestEveryLaneRunsThroughOneRunner|TestALandingLaneRecordsWhatEachTestExecuted)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestARunKeepsADeclaredInapplicableOutcome|TestAnImportedButUnrunChangeKeepsAPass)$' \u0026\u0026 go test ./internal/plan -count=1 -run '^TestAnExternalChildChangeRechecksCoverage$'",
-          "files": [
-            "internal/landing/lane_reach.go",
-            "internal/landing/executed_reach.go",
-            "internal/landing/lane_reach_test.go",
-            "internal/plan/executed_reach.go",
-            "internal/plan/test_reach.go",
-            "cmd/validate/run.go",
-            "cmd/validate/lane_runs_test.go",
-            "cmd/validate/test_reach_test.go"
-          ],
-          "rationale": "SQA-817. Preserve guard functions, machine and reads in both runners. Distinguish a verified stdlib-only skip from an unreadable or interrupted profile. Retain fallback for unknown reach and unobserved children. Test changed guard, test, machine, data and unrelated imports. A skip earns no pass. Replay the four tests from lane records. Compare actual reruns and GPU time separately from scheduling notices (7/11 reruns and 152/198 notices)."
-        },
-        {
           "id": "vet",
           "title": "P1. SQA-819. Keep go vet from reading obsolete cgo paths after temporary checkouts disappear.",
           "verify": "go test -tags=wholetree ./internal/landing -count=1 -run '^TestVetSurvivesDeletedCGOCheckout$' \u0026\u0026 go test -tags=wholetree ./internal/landing -count=1 -run '^TestCommitCheckTestsHoldUnderTrimmedBuilds$'",

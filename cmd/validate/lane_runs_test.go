@@ -5,6 +5,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/landing"
@@ -42,14 +43,16 @@ func TestADirectLaneRunRecordsEachLanesPass(t *testing.T) {
 // TestARunKeepsADeclaredInapplicableOutcome holds a lane run to keeping a test that declares itself inapplicable where it
 // ran as such (SQA-672): beside the passes of its package, its result is kept as declared inapplicable, current until
 // what it reads changes and no pass, where it had been kept as nothing and so ran again on every run to skip again; and
-// its reach is kept as the machine it ran on alone, which a driver, toolkit or cuDNN change owes it by, where it had
-// kept none and stood on any machine (SQA-769).
+// its reach is kept as what it executed, its guard, on the machine it ran on, which a driver, toolkit or cuDNN change
+// owes it by, where it had kept none and stood on any machine (SQA-769), and then the machine alone, so its lane's
+// package reach judged it (SQA-817).
 func TestARunKeepsADeclaredInapplicableOutcome(t *testing.T) {
 	t.Parallel()
 	root, _ := fixtureRepository(t)
 	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, root, "probes/probes_test.go", "package probes\n\nimport \"testing\"\n\nfunc TestExisting(t *testing.T) {}\n\n"+
-		fmt.Sprintf("func TestElsewhere(t *testing.T) {\n\tt.Attr(%q, %q)\n\tt.Skip(%q)\n}\n", testskip.Key, testskip.KindInapplicable, testskip.Inapplicable+": a fixture of another lane"))
+	testcheck.WriteTextFile(t, root, "probes/guard.go", "package probes\n\nimport \"testing\"\n\n// Require declares the test another lane's.\n"+
+		fmt.Sprintf("func Require(t testing.TB) {\n\tt.Attr(%q, %q)\n\tt.Skip(%q)\n}\n", testskip.Key, testskip.KindInapplicable, testskip.Inapplicable+": a fixture of another lane"))
+	testcheck.WriteTextFile(t, root, "probes/probes_test.go", "package probes\n\nimport \"testing\"\n\nfunc TestExisting(t *testing.T) {}\n\nfunc TestElsewhere(t *testing.T) { Require(t) }\n")
 	commitFixture(t, root, "the fixture's probes")
 	kept := t.TempDir()
 	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)
@@ -63,7 +66,7 @@ func TestARunKeepsADeclaredInapplicableOutcome(t *testing.T) {
 		t.Errorf("the test that passed beside it is kept as %+v; want a pass", existing)
 	}
 	if reach := testcheck.Must(plan.ReadTestReach(trunk))(t)[testKey("./probes", "TestElsewhere")]; reach.Commit != results[testKey("./probes", "TestElsewhere")].Commit ||
-		reach.Machine != plan.MachineIdentity() || reach.Spawns || len(reach.Executed) > 0 {
-		t.Errorf("the test that declared itself inapplicable keeps the reach %+v; want the machine it ran on alone, at its result's commit", reach)
+		reach.Machine != plan.MachineIdentity() || reach.Spawns || !slices.Equal(slices.Collect(reach.Functions()), []string{"probes/guard.go Require"}) {
+		t.Errorf("the test that declared itself inapplicable keeps the reach %+v; want its guard and the machine it ran on, at its result's commit", reach)
 	}
 }

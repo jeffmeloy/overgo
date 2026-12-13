@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
+	"overgo/internal/testskip"
 )
 
 // TestAnImportedButUnrunChangeKeepsAPass verifies that a run of the lanes keeps, with each test's pass, what it executed,
@@ -20,6 +23,9 @@ import (
 // a function of an imported package that the test never ran keeps the pass, where package reach had rerun it, and so
 // does a change to the comments and layout of one it ran; a change to a function it ran reruns it; and a test that
 // starts a process, whose code its coverage cannot see, is recorded as one (internal/landing judges it by package reach).
+// A test its guard declares inapplicable is judged so too, its skip no pass: it keeps its guard and skips no more
+// across changes to what it never ran, and is owed by a change to its guard or to what it read (SQA-817: such a skip had
+// kept the machine alone, and its lane's package reach reran it for any change to what its package imports).
 func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 	t.Parallel()
 	root, _ := fixtureRepository(t)
@@ -45,11 +51,17 @@ func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 	write("lib/lib.go", lib("1", "2"))
 	write("app/app_test.go", "package app\n\nimport (\n\t\"testing\"\n\n\t\"overgo/lib\"\n)\n\nfunc TestApp(t *testing.T) {\n\tif lib.Used() != 1 {\n\t\tt.Fatal(lib.Used())\n\t}\n}\n")
 	write("spawner/spawner_test.go", "package spawner\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"testing\"\n\n\t\"overgo/lib\"\n)\n\nfunc TestSpawns(t *testing.T) {\n\t_ = lib.Used()\n\t_ = exec.Command(os.Args[0], \"-test.run=^$\").Run()\n}\n")
+	guard := func(lacks string) string {
+		return "package lib\n\nimport \"testing\"\n\n// Require declares a test inapplicable here.\nfunc Require(t testing.TB) {\n" +
+			fmt.Sprintf("\tt.Attr(%q, %q)\n\tt.Skip(%q)\n}\n", testskip.Key, testskip.KindInapplicable, testskip.Inapplicable+": "+lacks)
+	}
+	write("lib/guard.go", guard("a card this host lacks"))
+	write("guarded/guarded_test.go", "package guarded\n\nimport (\n\t\"testing\"\n\n\t\"overgo/lib\"\n)\n\nfunc TestGuarded(t *testing.T) {\n\tlib.Require(t)\n\t_ = lib.Used()\n}\n")
 	ran := commit("the fixture's code")
 
 	kept := t.TempDir()
 	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)
-	lanes := Plan{Suites: []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./app", "./spawner"}}}, LanesKept: trunk}
+	lanes := Plan{Suites: []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./app", "./spawner", "./guarded"}}}, LanesKept: trunk}
 	var out bytes.Buffer
 	testcheck.NoError(t, executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes))
 	reaches := testcheck.Must(plan.ReadTestReach(trunk))(t)
@@ -60,9 +72,17 @@ func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 	if !reaches[spawner].Spawns {
 		t.Fatalf("the reach kept for %s is %+v; want it to say the test starts a process", spawner, reaches[spawner])
 	}
+	guarded := testKey("./guarded", "TestGuarded")
+	if reach := reaches[guarded]; reach.Commit != ran || !slices.Equal(slices.Collect(reach.Functions()), []string{"lib/guard.go Require"}) {
+		t.Fatalf("the reach kept for %s is %+v; want its guard alone, at %.12s", guarded, reach, ran)
+	}
+	if result := testcheck.Must(plan.ReadTestResults(trunk))(t)[guarded]; !result.Inapplicable || result.Passed() {
+		t.Fatalf("the result kept for %s is %+v; want inapplicable and no pass", guarded, result)
+	}
 
 	digest := testcheck.Must(plan.CurrentDataDigest())(t)
-	results := map[string]plan.TestResult{app: {Commit: ran, DataDigest: digest}, spawner: {Commit: ran, DataDigest: digest}}
+	results := map[string]plan.TestResult{app: {Commit: ran, DataDigest: digest}, spawner: {Commit: ran, DataDigest: digest},
+		guarded: {Commit: ran, DataDigest: digest, Lane: "models", Inapplicable: true}}
 	current := func() func(lane, pkg, key string) bool {
 		return testcheck.Must(landing.CurrentTestsAt(t.Context(), root, "", trunk, results))(t)
 	}
@@ -70,6 +90,9 @@ func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 	commit("a function no test ran")
 	if !current()("models", "./app", app) {
 		t.Fatal("after a change to a function no test ran, the test's pass is not current; want it kept")
+	}
+	if !current()("models", "./guarded", guarded) {
+		t.Fatal("after a change to a function no test ran, the guarded skip is owed; want it kept, the card's turn not spent to skip again")
 	}
 	write("lib/lib.go", "package lib\n\n// Used is what the test runs, now said.\nfunc Used() int {\n\treturn 1\n}\n\nfunc Unused() int { return 3 }\n")
 	commit("a comment and the layout of the function the test ran")
@@ -80,6 +103,22 @@ func TestAnImportedButUnrunChangeKeepsAPass(t *testing.T) {
 	commit("a function the test ran")
 	if current()("models", "./app", app) {
 		t.Fatal("after a change to the function the test ran, its pass is current; want it run again")
+	}
+	if !current()("models", "./guarded", guarded) {
+		t.Fatal("after a change to a function only a pass ran, the guarded skip, which never reached it, is owed; want it kept")
+	}
+	read := filepath.Join(t.TempDir(), "model.bin")
+	testcheck.NoError(t, os.WriteFile(read, []byte("weights"), 0o644))
+	reading := maps.Clone(results)
+	reading[guarded] = plan.TestResult{Commit: ran, Lane: "models", Inapplicable: true, Reads: map[string]string{read: plan.DataReadDigest(read)}}
+	testcheck.NoError(t, os.WriteFile(read, []byte("other weights"), 0o644))
+	if testcheck.Must(landing.CurrentTestsAt(t.Context(), root, "", trunk, reading))(t)("models", "./guarded", guarded) {
+		t.Fatal("after a change to what the guarded skip read, it is current; want it run again")
+	}
+	write("lib/guard.go", guard("a card and a driver this host lacks"))
+	commit("the guard the skip ran")
+	if current()("models", "./guarded", guarded) {
+		t.Fatal("after a change to its guard, the guarded skip is current; want it run again")
 	}
 }
 

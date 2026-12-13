@@ -166,7 +166,7 @@ func TestAnExternalChildChangeRechecksCoverage(t *testing.T) {
 			}
 			// A run that spawns or wrote a profile of what it ran has a reach. One that did neither, or was cut short before
 			// its binary wrote its counters, has none to read (SQA-678), and is kept as a lane keeps a reach its run did not
-			// read: the machine alone (landing's KeptReach).
+			// read: the machine alone (landing.LaneTestRun).
 			reach := ExecutedReach{Machine: MachineIdentity()}
 			read, err := run.Reach()
 			run.Close()

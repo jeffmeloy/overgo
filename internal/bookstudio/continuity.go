@@ -2,7 +2,6 @@ package bookstudio
 
 import (
 	"fmt"
-	"math"
 	"strings"
 )
 
@@ -44,8 +43,8 @@ type ContinuityReport struct {
 //     shots without an explicit exit beat or background presence).
 //  2. 180-degree screen-direction axis flips across continuous_latent cuts.
 //  3. Speaker/cast mismatches (speaker missing from shot character_ids).
-//  4. Rushed dialogue pacing (>175 WPM or <0.30s/word + 1.0s breathing room) or L4 segment
-//     duration overflows (shot duration exceeds MaxFramesPerSegment).
+//  4. Rushed dialogue pacing or segment duration overflows via the single DeriveShotPacing /
+//     DeriveSegmentLimitSeconds rule (measured speech first, single fallback rate).
 //  5. M5 structured direction violations (unknown marks, overlapping cues, prop theft).
 func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 	rep := ContinuityReport{Pass: true}
@@ -57,10 +56,6 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 		charName[c.ID] = nonEmpty(c.Name, c.ID)
 	}
 	fps := maxInt(1, p.Config.FPS)
-	maxSegFrames := p.VRAMPlan.MaxFramesPerSegment
-	if maxSegFrames <= 0 {
-		maxSegFrames = DeriveVRAMPlan(p.Config).MaxFramesPerSegment
-	}
 	totalWords := 0
 
 	for ci := range p.Chapters {
@@ -183,37 +178,29 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 					}
 				}
 
-				// 3. Spoken dialogue pacing & breathing room check.
-				words := len(strings.Fields(sh.DialogText))
-				totalWords += words
-				if words > 0 {
-					wpm := (float64(words) / dur) * 60.0
-					minComfortable := math.Max(3.5, float64(words)*0.30+1.0)
-					if wpm > 175 || dur+0.15 < minComfortable {
-						rep.Issues = append(rep.Issues, ContinuityIssue{
-							Code:     "rushed_pacing",
-							Severity: "warn",
-							SceneID:  sc.ID,
-							ShotID:   sh.ID,
-							Detail:   fmt.Sprintf("Shot %s has %d words in %.2fs (%.0f WPM); recommended >= %.2fs for natural dramatic delivery.", sh.ID, words, dur, wpm, minComfortable),
-							Suggestion: fmt.Sprintf("Extend target_seconds to %.2fs or split the line across two beats.", round2(minComfortable)),
-						})
-					}
+				// 3. Spoken dialogue pacing & breathing room check (single unified DeriveShotPacing rule).
+				pacing := DeriveShotPacing(sh, p.Config, p.VRAMPlan)
+				totalWords += pacing.WordCount
+				if pacing.IsRushed {
+					rep.Issues = append(rep.Issues, ContinuityIssue{
+						Code:       "rushed_pacing",
+						Severity:   "warn",
+						SceneID:    sc.ID,
+						ShotID:     sh.ID,
+						Detail:     fmt.Sprintf("Shot %s has %d words in %.2fs (%.0f WPM); recommended >= %.2fs for natural dramatic delivery.", sh.ID, pacing.WordCount, pacing.EffectiveSec, pacing.EffectiveWPM, pacing.MinComfortableSec),
+						Suggestion: fmt.Sprintf("Extend target_seconds to %.2fs or split the line across two beats.", pacing.MinComfortableSec),
+					})
 				}
 
-				// 4. Segment length overflow check against VRAM plan.
-				needFrames := int(math.Ceil(dur * float64(fps)))
-				if sh.Mode == "continue" && (sh.TransitionIn == "" || sh.TransitionIn == "continuous_latent") {
-					needFrames += 5
-				}
-				if maxSegFrames > 0 && needFrames > maxSegFrames {
+				// 4. Segment length overflow check against single derived H3 grid limit.
+				if pacing.ExceedsRenderLimit {
 					rep.Issues = append(rep.Issues, ContinuityIssue{
-						Code:     "duration_overflow",
-						Severity: "warn",
-						SceneID:  sc.ID,
-						ShotID:   sh.ID,
-						Detail:   fmt.Sprintf("Shot %s needs %d frames (%.2fs @ %dfps) which exceeds VRAM plan max_frames_per_segment (%d).", sh.ID, needFrames, dur, fps, maxSegFrames),
-						Suggestion: "Split into two continuous_latent beats or increase MaxFramesPerSegment for this GPU tier.",
+						Code:       "duration_overflow",
+						Severity:   "warn",
+						SceneID:    sc.ID,
+						ShotID:     sh.ID,
+						Detail:     fmt.Sprintf("Shot %s needs %.2fs (min %.2fs) which exceeds derived H3 segment limit %.2fs (%d frames @ %dfps).", sh.ID, pacing.EffectiveSec, pacing.MinComfortableSec, pacing.MaxSegmentSec, pacing.MaxSegmentFrames, fps),
+						Suggestion: "Split into two continuous_latent beats rather than compressing dialogue.",
 					})
 				}
 			}

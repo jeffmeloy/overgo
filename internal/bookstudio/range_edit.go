@@ -243,22 +243,18 @@ func (r *Runner) AutoRepairScriptContinuity(ctx context.Context, projectID strin
 					}
 				}
 
-				// 4. Fix rushed dialogue pacing (< 0.30s/word + 1.0s breathing room).
-				words := len(strings.Fields(sh.DialogText))
-				dur := sh.MeasuredAudioSec
-				if dur <= 0 {
-					dur = sh.TargetSeconds
-				}
-				if words > 0 {
-					minComfortable := round2(math.Max(3.5, float64(words)*0.30+1.0))
-					if dur+0.15 < minComfortable {
-						sh.TargetSeconds = minComfortable
-						sh.MeasuredAudioSec = minComfortable
-						sh.Locked = false
-						sh.NeedsEdit = true
-						touchedShots[sh.ID] = true
-						res.EditsApplied = append(res.EditsApplied, fmt.Sprintf("%s: extended rushed pacing %.2fs -> %.2fs (%d words)", sh.ID, dur, minComfortable, words))
+				// 4. Fix rushed dialogue pacing using the single authoritative DeriveShotPacing rule.
+				pacing := DeriveShotPacing(*sh, p.Config, p.VRAMPlan)
+				if pacing.IsRushed {
+					prevDur := pacing.EffectiveSec
+					sh.TargetSeconds = pacing.MinComfortableSec
+					if sh.MeasuredAudioSec > 0 && sh.MeasuredAudioSec < pacing.MinComfortableSec {
+						sh.MeasuredAudioSec = pacing.MinComfortableSec
 					}
+					sh.Locked = false
+					sh.NeedsEdit = true
+					touchedShots[sh.ID] = true
+					res.EditsApplied = append(res.EditsApplied, fmt.Sprintf("%s: extended rushed pacing %.2fs -> %.2fs (%d words)", sh.ID, prevDur, pacing.MinComfortableSec, pacing.WordCount))
 				}
 			}
 

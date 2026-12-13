@@ -555,15 +555,7 @@ func RunTableRead(p *Project) TableReadReport {
 		})
 	}
 
-	fps := p.Config.FPS
-	if fps <= 0 {
-		fps = 24
-	}
-	maxSegSec := 8.5
-	if p.VRAMPlan.MaxFramesPerSegment > 0 {
-		maxSegSec = float64(p.VRAMPlan.MaxFramesPerSegment) / float64(fps)
-	}
-
+	// Check every shot against the exact same DeriveShotPacing / DeriveSegmentLimitSeconds rule.
 	for ci := range p.Chapters {
 		for si := range p.Chapters[ci].Scenes {
 			sc := &p.Chapters[ci].Scenes[si]
@@ -586,10 +578,9 @@ func RunTableRead(p *Project) TableReadReport {
 					})
 				}
 
-				// 2. Check derived beat duration vs render segment cap (split, never compress!).
-				words := len(strings.Fields(sh.DialogText))
-				derivedSec := round2(math.Max(4.0, float64(words)*0.36+1.35))
-				if derivedSec > maxSegSec+0.25 {
+				// 2. Check derived beat duration vs derived H3 segment limit (split, never compress!).
+				pacing := DeriveShotPacing(*sh, p.Config, p.VRAMPlan)
+				if pacing.ExceedsRenderLimit {
 					rep.OversizedShots = append(rep.OversizedShots, sh.ID)
 					rep.Findings = append(rep.Findings, TableReadFinding{
 						Code:        "beat_exceeds_render_limit",
@@ -598,7 +589,7 @@ func RunTableRead(p *Project) TableReadReport {
 						SceneID:     sc.ID,
 						ShotID:      sh.ID,
 						LineID:      sh.ID + "-dlg",
-						Message:     fmt.Sprintf("spoken dialogue (%d words -> %.1fs derived) exceeds single-segment limit (%.1fs)", words, derivedSec, maxSegSec),
+						Message:     fmt.Sprintf("spoken dialogue (%d words -> %.2fs derived) exceeds derived H3 segment limit %.2fs (%d frames)", pacing.WordCount, pacing.MinComfortableSec, pacing.MaxSegmentSec, pacing.MaxSegmentFrames),
 						Suggestion:  "Split this beat into two continuous_latent shots rather than compressing dialogue.",
 					})
 				}
@@ -634,11 +625,12 @@ func RunTableRead(p *Project) TableReadReport {
 	return rep
 }
 
-// SplitOversizedShot splits a shot whose spoken dialogue exceeds maxSec into two
-// continuous_latent shots at a sentence/clause boundary instead of compressing speech.
+// SplitOversizedShot splits a shot whose spoken dialogue exceeds maxSec (default derived
+// from VRAMPlan via DeriveSegmentLimitSeconds) into two continuous_latent shots at a
+// sentence/clause boundary instead of compressing speech.
 func SplitOversizedShot(p *Project, shotID string, maxSec float64) (bool, error) {
 	if maxSec <= 0 {
-		maxSec = 8.4
+		_, maxSec = DeriveSegmentLimitSeconds(p.Config, p.VRAMPlan)
 	}
 	for ci := range p.Chapters {
 		for si := range p.Chapters[ci].Scenes {
@@ -656,12 +648,13 @@ func SplitOversizedShot(p *Project, shotID string, maxSec float64) (bool, error)
 				if partB == "" {
 					return false, nil
 				}
-				durA := round2(math.Min(maxSec, math.Max(4.0, float64(len(strings.Fields(partA)))*0.36+1.35)))
-				durB := round2(math.Min(maxSec, math.Max(4.0, float64(len(strings.Fields(partB)))*0.36+1.35)))
 
 				first := sh
 				first.DialogText = partA
-				first.TargetSeconds = durA
+				first.MeasuredAudioSec = 0
+				first.TargetSeconds = 0
+				pA := DeriveShotPacing(first, p.Config, p.VRAMPlan)
+				first.TargetSeconds = round2(math.Min(maxSec, pA.MinComfortableSec))
 				first.TransitionOut = "continuous_latent"
 
 				second := sh
@@ -670,7 +663,10 @@ func SplitOversizedShot(p *Project, shotID string, maxSec float64) (bool, error)
 				second.ParentShotID = first.ID
 				second.TransitionIn = "continuous_latent"
 				second.DialogText = partB
-				second.TargetSeconds = durB
+				second.MeasuredAudioSec = 0
+				second.TargetSeconds = 0
+				pB := DeriveShotPacing(second, p.Config, p.VRAMPlan)
+				second.TargetSeconds = round2(math.Min(maxSec, pB.MinComfortableSec))
 				second.Seed = sh.Seed + 101
 				second.Attempts = nil
 				second.SelectedAttemptID = ""

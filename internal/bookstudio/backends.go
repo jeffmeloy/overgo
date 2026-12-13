@@ -569,7 +569,7 @@ STRICT CONTINUITY & PACING RULES:
 1. CAST PRESENCE LEDGER: Never let an established character silently vanish from a room. Keep non-speaking characters who remain in the room in "background_character_ids" until an explicit exit beat occurs.
 2. 180-DEGREE SCREEN-DIRECTION LOCK: Keep "character_ids" in consistent [screen-left, screen-right] order across "continuous_latent" cuts unless an intentional reverse_angle/match_cut is scripted.
 3. FAITHFUL SPEAKER ATTRIBUTION: Assign "speaker_id" strictly to the character who actually speaks the quoted line in the prose, and ensure speaker_id is listed in "character_ids".
-4. DRAMATIC PACING: Set "target_seconds" to at least max(4.0, word_count*0.33 + 1.35) capped at 8.4s so dialogue breathes naturally without rushing.
+4. DRAMATIC PACING: ` + PacingPromptRule(p.Config, p.VRAMPlan) + `
 5. HERO PROPS: List recurring story props (e.g. a cursed talisman) in "locations" with "kind":"prop", separate from empty room locations ("kind":"location").
 For every shot, define ordered action_beats, entry_state, exit_state, transition_in ("continuous_latent"|"match_cut"|"j_cut"|"l_cut"|"dissolve"), vocal_direction, and continuous soundscape.
 Return ONLY valid JSON matching:
@@ -755,13 +755,15 @@ Return ONLY valid JSON matching:
 				} else {
 					beat := chunk.Beats[bi]
 					dialog := extractDialogOrNarration(beat)
-					chunkShots = append(chunkShots, Shot{
-						VisualPrompt:  fmt.Sprintf("Cinematic film still: %s", truncateText(beat, 180)),
-						Camera:        "medium tracking shot, 35mm film",
-						DialogText:    dialog,
-						AudioHint:     "dramatic narration",
-						TargetSeconds: round2(math.Max(3.5, math.Min(6.5, float64(len(strings.Fields(dialog)))/2.4+1.2))),
-					})
+					fallbackShot := Shot{
+						VisualPrompt: fmt.Sprintf("Cinematic film still: %s", truncateText(beat, 180)),
+						Camera:       "medium tracking shot, 35mm film",
+						DialogText:   dialog,
+						AudioHint:    "dramatic narration",
+					}
+					fp := DeriveShotPacing(fallbackShot, p.Config, p.VRAMPlan)
+					fallbackShot.TargetSeconds = math.Min(fp.MinComfortableSec, fp.MaxSegmentSec)
+					chunkShots = append(chunkShots, fallbackShot)
 				}
 			}
 		}
@@ -814,13 +816,9 @@ Return ONLY valid JSON matching:
 			} else if sh.SpeakerID == "" && len(mappedChars) > 0 {
 				sh.SpeakerID = mappedChars[0]
 			}
-			words := len(strings.Fields(sh.DialogText))
-			minNaturalSec := round2(math.Max(4.0, float64(words)*0.33+1.35))
-			if minNaturalSec > 8.4 {
-				minNaturalSec = 8.4
-			}
-			if sh.TargetSeconds <= 0 || (words > 0 && sh.TargetSeconds+0.15 < minNaturalSec) {
-				sh.TargetSeconds = minNaturalSec
+			pacing := DeriveShotPacing(sh, p.Config, p.VRAMPlan)
+			if sh.TargetSeconds <= 0 || pacing.IsRushed {
+				sh.TargetSeconds = pacing.MinComfortableSec
 			}
 			if sh.Seed == 0 {
 				sh.Seed = int64(4200 + globalShot*17)

@@ -246,3 +246,58 @@ func TestCPUAudioPatchAndShotNLEEndpoints(t *testing.T) {
 		t.Fatalf("unexpected ShotNLE: %+v", nle)
 	}
 }
+
+func TestPacingAndRenderLimitAgreementAcrossFullScreenplay(t *testing.T) {
+	res, err := BuiltinScreenplan("monkeys-paw-full-3act")
+	if err != nil {
+		t.Fatalf("BuiltinScreenplan: %v", err)
+	}
+	cfg := DefaultConfig()
+	cfg.Width = 960
+	cfg.Height = 544
+	cfg.FPS = 24
+	cfg.UseSparseAttention = true
+	plan := DeriveVRAMPlan(cfg)
+	maxFrames, maxSec := DeriveSegmentLimitSeconds(cfg, plan)
+	if (maxFrames-5)%17 != 0 {
+		t.Fatalf("expected H3 17k+5 grid frame limit, got %d", maxFrames)
+	}
+	if maxSec <= 8.0 {
+		t.Fatalf("expected L4 sparse grid limit > 8.0s, got %.2fs", maxSec)
+	}
+
+	p := &Project{
+		ID:         "pacing-agreement",
+		Config:     cfg,
+		VRAMPlan:   plan,
+		Characters: res.Characters,
+		Locations:  res.Locations,
+		Chapters:   res.Chapters,
+	}
+	cont := ValidateScreenplayContinuity(p)
+	tr := RunTableRead(p)
+	if !cont.Pass || len(cont.Issues) != 0 {
+		t.Fatalf("continuity audit failed: %+v", cont.Issues)
+	}
+	if !tr.Pass || len(tr.Findings) != 0 || len(tr.OversizedShots) != 0 {
+		t.Fatalf("table read disagreed with audit: %+v", tr.Findings)
+	}
+
+	// Verify measured TTS duration supersedes word-count estimator cleanly.
+	longSpeech := Shot{ID: "measured-shot", DialogText: "Short.", TargetSeconds: 4.5, MeasuredAudioSec: 5.2}
+	sp := DeriveShotPacing(longSpeech, cfg, plan)
+	if !sp.MeasuredSpeech || !sp.IsRushed || sp.MinComfortableSec < 6.0 {
+		t.Fatalf("expected measured 5.2s speech + 1.0s pad to flag rushed at 4.5s, got %+v", sp)
+	}
+	// Verify every shot in the 30-shot screenplay agrees across DeriveShotPacing, audit, and table read.
+	for _, ch := range p.Chapters {
+		for _, sc := range ch.Scenes {
+			for _, sh := range sc.Shots {
+				got := DeriveShotPacing(sh, cfg, plan)
+				if got.IsRushed || got.ExceedsRenderLimit {
+					t.Fatalf("shot %s failed unified DeriveShotPacing: %+v", sh.ID, got)
+				}
+			}
+		}
+	}
+}

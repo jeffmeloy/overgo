@@ -572,7 +572,7 @@
                 "char-herbert"
               ],
               "speaker_id": "char-mrs-white",
-              "target_seconds": 7.2,
+              "target_seconds": 7.7,
               "seed": 31003,
               "camera": "reverse-angle medium shot of Mrs. White in her floral hearth armchair turning toward the parlour door",
               "visual_prompt": "Mrs. White looks warmly toward Mr. White with comforting amusement, then stills her wooden knitting needles as heavy boots crunch up the wet gravel path outside and turns intently toward the mahogany parlour door.",
@@ -596,7 +596,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 3.0,
-                    "end_sec": 7.2,
+                    "end_sec": 7.7,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -609,7 +609,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.2,
+                    "end_sec": 7.7,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_west",
@@ -620,7 +620,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 7.2,
+                    "end_sec": 7.7,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_east",
@@ -632,7 +632,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 7.2,
+                    "end_sec": 7.7,
                     "framing": "reverse_angle",
                     "from_pos": {
                       "x": 0.65,
@@ -690,7 +690,7 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-mr-white",
-              "target_seconds": 5.2,
+              "target_seconds": 5.7,
               "seed": 31004,
               "camera": "medium shot tracking Mr. White rising from the chess table toward the doorway while Herbert remains seated watching eagerly",
               "visual_prompt": "Mr. White stands up briskly from his west chess chair and steps toward the front parlour door to greet their guest, while Herbert stays seated at the chessboard smiling expectantly and Mrs. White sets her knitting beside the hearth.",
@@ -702,7 +702,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 5.2,
+                    "end_sec": 5.7,
                     "action": "walking",
                     "posture": "standing",
                     "from_mark": "chair_west",
@@ -714,7 +714,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 5.2,
+                    "end_sec": 5.7,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_east",
@@ -725,7 +725,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 5.2,
+                    "end_sec": 5.7,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -737,7 +737,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 5.2,
+                    "end_sec": 5.7,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": 0.0,
@@ -3034,7 +3034,7 @@
                 "char-mrs-white"
               ],
               "speaker_id": "char-herbert",
-              "target_seconds": 7.0,
+              "target_seconds": 7.4,
               "seed": 34001,
               "camera": "bright natural medium two-shot in morning winter sunlight across the breakfast table",
               "visual_prompt": "In crisp cold winter sunlight streaming through the parlour windows, Herbert buttons his wool jacket laughing cheerfully beside the breakfast table while Mr. White chuckles softly over his tea and Mrs. White smiles from the fireside.",
@@ -3046,7 +3046,7 @@
                   {
                     "character_id": "char-herbert",
                     "start_sec": 0.0,
-                    "end_sec": 7.0,
+                    "end_sec": 7.4,
                     "action": "standing_talk",
                     "posture": "standing",
                     "from_mark": "table_standing",
@@ -3058,7 +3058,7 @@
                   {
                     "character_id": "char-mr-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.0,
+                    "end_sec": 7.4,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "chair_west",
@@ -3069,7 +3069,7 @@
                   {
                     "character_id": "char-mrs-white",
                     "start_sec": 0.0,
-                    "end_sec": 7.0,
+                    "end_sec": 7.4,
                     "action": "seated",
                     "posture": "seated",
                     "from_mark": "armchair_hearth",
@@ -3081,7 +3081,7 @@
                 "camera_cues": [
                   {
                     "start_sec": 0.0,
-                    "end_sec": 7.0,
+                    "end_sec": 7.4,
                     "framing": "medium_two_shot",
                     "from_pos": {
                       "x": 0.0,

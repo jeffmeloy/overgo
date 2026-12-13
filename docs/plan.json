@@ -38,34 +38,16 @@
           "rationale": "Move runTrial input checks, cache setup, counts, SetupNS and the training store head inside landing.Measuring through execution. Preserve early failures. Use quietmachine.Run for buildChecker, validateTo builds, cycleSuites/reachedStanding and arm builds. For calibration and comparison take one exclusive turn before OpenRunner through close, matching lane order. Retain per-pass WorkBeside. Test both cache starts, exclusion, cancellation and release. Check sibling paths. Add no locks."
         },
         {
-          "id": "un0-processor",
-          "title": "Restore Un-0’s eight-frame processor budget by bounding concurrent store decoding. Keep the improved time to whole output.",
-          "verify": "go test -count=1 ./internal/overgodb -run '^(TestCheckpointDecodeSharesTheCoreBudget|TestCheckpointSetLoadsConcurrently|TestCheckpointGenerationsSurviveATornWrite)$' \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
-          "files": [
-            "internal/hostmath",
-            "internal/oscillatorimage",
-            "internal/overgodb",
-            "internal/corepool",
-            "internal/processmeasure",
-            "docs/plan.json"
-          ],
-          "rationale": "The eight-frame pair cut elapsed time from 67.9 to 58.9 ms but raised CPU from 1.29 to 1.93 s against a 0.44 s allowance. Isolated decoding points to checkpoint fan-out across SMT siblings after fbc9f51f4. Bound aggregate workers from available cores. Preserve concurrent reads, deterministic errors and catalog identity. Compare against 62281ce1e. Reuse one eligible pair for first-pair and outputs. Keep format changes after certification.",
-          "depends_on": [
-            "restoration-trials/quiet-machine"
-          ]
-        },
-        {
           "id": "first-pair",
-          "title": "Check Un-0 at eight frames once before longer first-output runs.",
+          "title": "Check the eight-frame Un-0 run and its processor budget once after the host fixes.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
           "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "SQA-829. Freeze the recipe and train builds after the host fixes. Recheck standing evidence by key, including cache preparation under the same hold. Reuse the Un-0 record or run the approved 16 by 16, four-step request once. Inspect ten ordered attempts, matched starts, setup, failures, margins and protected costs. Stop on a shared harness fault. Share this pair with outputs. File model losses separately. Changed terms require a fresh ID and approval.",
+          "rationale": "SQA-829. Freeze recipe and train builds. Pilot 96a0ade0 exceeded the CPU allowance by 1.7 ms despite a faster whole output. Reuse exact eligible evidence or run one approved 16 by 16, four-step pair. Check ten ordered attempts, matched cache starts under the same hold, setup, failures and all protected costs. Share with outputs. Stop for a harness fault. If CPU still misses, isolate the residual and file a focused fix before retesting. Changed terms need a new ID and approval.",
           "depends_on": [
-            "restoration-trials/quiet-machine",
-            "restoration-trials/un0-processor"
+            "restoration-trials/quiet-machine"
           ]
         }
       ]
@@ -84,8 +66,7 @@
           ],
           "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nCheck 0ef1ef2a against the fixed build, cache setup and 300.363 ms legacy allowance. Retain the earlier result. If ineligible, run one approved pair and share it with loads. Keep setup and failures.",
           "depends_on": [
-            "restoration-trials/quiet-machine",
-            "restoration-trials/un0-processor"
+            "restoration-trials/quiet-machine"
           ]
         }
       ]
@@ -104,8 +85,7 @@
           ],
           "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\n363e5eb0 lost trials to link and go. Keep it inconclusive. After exclusion is fixed, check for an eligible pair or run once. Preserve 21 frames and the UMT5 payload improvement. Share with loads.",
           "depends_on": [
-            "restoration-trials/quiet-machine",
-            "restoration-trials/un0-processor"
+            "restoration-trials/quiet-machine"
           ]
         }
       ]
@@ -124,8 +104,7 @@
           ],
           "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nCheck 23b35a53 against the final build. Verify resident fractions under the same hold. Preserve 79d7299c6. Share one eligible pair with loads. Investigate faults locally only for residual variation.",
           "depends_on": [
-            "restoration-trials/quiet-machine",
-            "restoration-trials/un0-processor"
+            "restoration-trials/quiet-machine"
           ]
         }
       ]
@@ -151,8 +130,7 @@
           ],
           "rationale": "Keep 32725959b pins. Freeze load caps in ms at needle 4.255, Un-0 image 0.06, Fractale 84.396, TimesFM 68.69, webssl 100 and ViTXL 100. Reuse exact evidence. Calibrate with 16 independent controls per arm at 0.95 confidence and 0.80 power. Apply min(noise, cap) once. Refuse unknown modes, low power and three-attempt margins. Check all six records. Each new ID needs its own approval before candidate timing, blocking only restoration-controls/loads. No transfers.",
           "depends_on": [
-            "restoration-trials/quiet-machine",
-            "restoration-trials/un0-processor"
+            "restoration-trials/quiet-machine"
           ]
         },
         {
@@ -237,6 +215,7 @@
           "id": "integrate",
           "title": "Integrate overgo_gui on master. Reopen two saved runs, inspect requests, compare synchronized clips, quality, latency and peak memory, and follow actual kernel, precision, device and fallback evidence to the scorecard.",
           "verify": "OVERGO_WEBUI_LANE=1 go test ./internal/server -count=1 -run '^TestWebUIBrowserWorkbenchJourney$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test ./internal/server -count=1 -run '^(TestWebUIBrowserTaskNavigation|TestWebUIBrowserResultHistory|TestWebUIBrowserExperimentReview|TestWebUIBrowserGalleryUsesRecordedRequest|TestWebUIBrowserVideoComparesTwoClips|TestWebUIBrowserScorecardView|TestWebUIServesEmbeddedAssets|TestWebUIContentSecurityPolicy)$' \u0026\u0026 go test ./internal/webuilane -count=1 \u0026\u0026 go test ./cmd/recipe -count=1 -run '^TestVerifyPublishesProtocolAcceptance$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestCycleSurfaceNamesTheFilesItsCommandsEmbed$' \u0026\u0026 go build ./cmd/server ./cmd/swap",
+          "card_work": true,
           "files": [
             "internal/server",
             "internal/webuilane",
@@ -245,7 +224,7 @@
             "cmd/recipe/inference_verify.go",
             "internal/scorecard/surface_test.go"
           ],
-          "rationale": "Develop and hand off from ../overgo_gui. Land a clean code and test ref with -from. Preserve master’s plan, SQA, embedded Go, browser suite and execution APIs. Check master history compatibility, module failures, actionable refusals and required inputs. Separate UI assets from headless recipe builds only with protocol parity and accurate credit. Verify the full Web UI lane, real-model journey, cold and repeat opens. Show regressions, missing data and inconclusive results separately.",
+          "rationale": "Land a clean code and test ref from ../overgo_gui with -from. Preserve master’s plan, SQA, Go embedding and execution APIs. Check history compatibility, module failures, refusals and required inputs. Separate UI assets from recipe builds only with protocol parity and accurate credit. Run fixture tests in webui. Require TestModelJourneyThePageWithRealModels in model-journey, reusing exact credit. Check cold and repeat opens. Distinguish regressions, missing data and inconclusive results.",
           "depends_on": [
             "linux-close/close"
           ]
@@ -282,8 +261,7 @@
           ],
           "rationale": "Open parses 199.1 MiB of JSON. History pages decode 21.2 MB across 172k objects. Compare on a copy using the bounded Un-0 decoder as control. Size rebuilds from capacity, reuse PackSmallBlobs and filter before resolving. Test old stores, parity, torn writes, rollback, stable run IDs and pagination. Measure cold and warm open, allocations, memory, CPU and history latency. Keep only measured gains. A live migration or deleting originals needs separate approval.",
           "depends_on": [
-            "linux-close/close",
-            "restoration-trials/un0-processor"
+            "linux-close/close"
           ]
         },
         {

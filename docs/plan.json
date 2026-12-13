@@ -974,6 +974,16 @@
           "depends_on": [
             "implicit-invariants/swallowed-conditions"
           ]
+        },
+        {
+          "id": "or-conditions",
+          "title": "No production error condition joins its error to another reason with || and then drops it",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorIsJoinedToAnotherReasonAndDropped$'",
+          "files": [
+            "internal",
+            "cmd"
+          ],
+          "rationale": "From swallowed-conditions: an err != nil || X condition (landing reach's err != nil || !holds, validate's lanesRecords) takes the same branch for an error and for X, so the error is dropped unless the branch reads it; neither the census nor swallowed-conditions reads that form. The rule refuses it unless the branch, an else or the code after reads the error; every instance is fixed at its source."
         }
       ]
     },

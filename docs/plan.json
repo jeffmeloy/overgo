@@ -16,6 +16,116 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "paired-evidence",
+      "title": "P0. Judge measured serving costs independently of arithmetic identity",
+      "steps": [
+        {
+          "id": "throughput",
+          "title": "Judge throughput by the measured rounds. Use the digest to explain which arithmetic ran.",
+          "verify": "go test ./internal/benchmarkrecord -count=1 -run '^TestSameDecodeCannotOverrideMeasuredThroughput$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^(TestPairedServingRequiresEveryProtectedBound|TestMixedPairedServingEvidenceCannotPass|TestPairedCaptureBindsTheExecutedArms)$'",
+          "files": [
+            "internal/benchmarkrecord/paired_serving.go",
+            "internal/benchmarkrecord/paired_serving_test.go",
+            "cmd/benchmark/paired_serving_test.go",
+            "cmd/benchmark/paired_capture_test.go"
+          ],
+          "rationale": "1e3b98766 passes five synthetic 0.75 vs 33.75 token/s rounds with equal decode digests and graph counts. Replace the three expectations endorsing that override in the judge, capture and command tests. Vary only the digest across unanimous losses, mixed rounds, ties and wins. Require fail, inconclusive or held from measurements alone. Preserve path validation and every other bound. Prove the old rule fails by assertion. No GPU or serving change."
+        },
+        {
+          "id": "rules",
+          "title": "Freeze the judging rules with each protocol and replay the landed Gemma evidence before any new measurement.",
+          "verify": "go test ./internal/benchmarkrecord -count=1 -run '^TestPairedProtocolBindsItsDecisionRule$' \u0026\u0026 go test ./cmd/benchmark -count=1 -run '^(TestPairedEvidencePreservesEarlierCandidates|TestPairedReplaySeparatesHistoricalAndCurrentVerdicts)$'",
+          "files": [
+            "internal/benchmarkrecord",
+            "cmd/benchmark",
+            "docs/verification/gemma-native-precision.json",
+            "docs/api_manifest.json"
+          ],
+          "rationale": "Bind rule version, metrics, margins and stop rule to the protocol ID before capture. Changed rules require a new ID. Replay 1e3b98766 record 2af20d5bc8a3 read-only. Preserve the historical digest pass. Measured throughput is mixed at 312, 4096 and 8504 tokens. First output, peak and context hold. Test changed rules and missing inputs through the command. No relabeling, automatic rollback or change to serving in this step.",
+          "depends_on": [
+            "paired-evidence/throughput"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "serving-evidence",
+      "title": "P0. Use the same evidence for scheduling, scorecards, restoration and campaign checks",
+      "steps": [
+        {
+          "id": "losses",
+          "title": "SQA-820. Make lost serving evidence visible before a run earns measurement or publication credit.",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestIncompleteServingAttemptsEarnNoCycleCredit$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^(TestServingCountsWhatUsersHit|TestPeakMemoryReadsASampledZero|TestATimedCellReachesItsAttempts)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestATimedCellReachesItsAttempts|TestYoungCellWithoutLoadMakesProgress)$'",
+          "files": [
+            "internal/scorecard",
+            "cmd/validate/run.go",
+            "cmd/validate/own_run_test.go",
+            "cmd/validate/check_cycle.go",
+            "cmd/validate/check_cycle_test.go",
+            "cmd/validate/scorecard_test.go"
+          ],
+          "rationale": "SQA-820. Five attempts with Lost set still made OwnAttempts.Judged true. Assess completeness once before cold, warm, long and user-size aggregation. Propagate lost samples, policies or prior attempts to affected cells and measureYoung. Preserve sampled zero. Forbid whole-request first output for missing prefill, fallback peaks and false 0% failures. Verify no acquired credit, stale fallback or endless retry through resume, scorecard and cycle checks. Keep failures visible. Reuse the existing records."
+        },
+        {
+          "id": "starts",
+          "title": "SQA-818. Recover a cache start only from unanimous complete source attempts and use the same result in replay and restoration.",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestRecoveredLoadStartIsSharedByGapAndCampaign$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestRestorationInventoryAccountsForEveryFiledKey$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^(TestMissingLoadStatesCannotProveRestoration|TestRestorationReplaysTheFiledAllowanceOnce)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestOpenGapRefusesIncompatibleRestoration|TestCampaignReplayPreservesEveryFiledTargetAndWritesNothing)$'",
+          "files": [
+            "cmd/validate",
+            "internal/scorecard"
+          ],
+          "rationale": "SQA-818. Replace the report-only check requiring source.Start with one read-only resolution from the bound attempts. Test a blank cell with unanimous dropped or partly resident records. Missing, mixed, conflicting or lost evidence stays unknown. Reject mismatched declared starts. Keep timings excluding load separate. Check inventory, -gap and campaign agree. Replay 0d367fde9 before device work. All 17 pins and six earlier values lacked attempt starts. Never infer them from speed or rewrite history."
+        }
+      ]
+    },
+    {
+      "id": "landing-pace",
+      "title": "Keep independent steps runnable and remove avoidable landing refusals and GPU reruns",
+      "steps": [
+        {
+          "id": "references",
+          "title": "P0. SQA-816. Enforce decisions per item or step and require proof for prerequisites removed from the plan.",
+          "verify": "go test ./internal/plan -count=1 -run '^TestAStepDecisionLeavesItsSiblingsRunnable$' \u0026\u0026 go test ./internal/plan -count=1 -run '^(TestADecisionBlocksNamedItems|TestDispatchPassesRowsAwaitingADecision|TestADecisionTakesItsDefaultUnlessItIsTheOwners)$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestALandingThatDeletesARowNamesIt|TestALandingRefusesWhatDispatchWouldPass)$' \u0026\u0026 go test ./cmd/plan -count=1 -run '^TestARetiredStepsDependentsMoveToItsSuccessor$'",
+          "files": [
+            "internal/plan",
+            "internal/landing/landing.go",
+            "internal/landing/row_changes_test.go",
+            "internal/landing/dispatch_admission_test.go",
+            "cmd/plan",
+            "cmd/loop"
+          ],
+          "rationale": "SQA-816. Use one item or item/step matcher for next, prompt, status, named work, advance and batch admission. Exercise a held step beside a ready sibling. Preserve owner-only decisions. On plan changes check absent dependencies against Landed-Row evidence. Reject typos or still-referenced retirements and require an explicit successor where work moves. Cover manual edits and -retire -into. Check the repaired planokeys-replay capture edge. Avoid a Git history scan per dispatch."
+        },
+        {
+          "id": "applicability",
+          "title": "P1. SQA-817. Retain coverage of eligibility checks and skip unrelated GPU reruns safely.",
+          "verify": "go test ./internal/landing -count=1 -run '^TestInapplicabilityCannotHideUnreadableCoverage$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestEveryLaneRunsThroughOneRunner|TestALandingLaneRecordsWhatEachTestExecuted)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestARunKeepsADeclaredInapplicableOutcome|TestAnImportedButUnrunChangeKeepsAPass)$' \u0026\u0026 go test ./internal/plan -count=1 -run '^TestAnExternalChildChangeRechecksCoverage$'",
+          "files": [
+            "internal/landing/lane_reach.go",
+            "internal/landing/executed_reach.go",
+            "internal/landing/lane_reach_test.go",
+            "internal/plan/executed_reach.go",
+            "internal/plan/test_reach.go",
+            "cmd/validate/run.go",
+            "cmd/validate/lane_runs_test.go",
+            "cmd/validate/test_reach_test.go"
+          ],
+          "rationale": "SQA-817. Preserve guard functions, machine and reads in both runners. Distinguish a verified stdlib-only skip from an unreadable or interrupted profile. Retain fallback for unknown reach and unobserved children. Test changed guard, test, machine, data and unrelated imports. A skip earns no pass. Replay the four tests from lane records. Compare actual reruns and GPU time separately from scheduling notices (7/11 reruns and 152/198 notices)."
+        },
+        {
+          "id": "vet",
+          "title": "P1. SQA-819. Keep go vet from reading obsolete cgo paths after temporary checkouts disappear.",
+          "verify": "go test -tags=wholetree ./internal/landing -count=1 -run '^TestVetSurvivesDeletedCGOCheckout$' \u0026\u0026 go test -tags=wholetree ./internal/landing -count=1 -run '^TestCommitCheckTestsHoldUnderTrimmedBuilds$'",
+          "files": [
+            "internal/landing/landing.go",
+            "internal/landing/trimpath.go",
+            "internal/landing/trimmed_wholetree_test.go"
+          ],
+          "rationale": "SQA-819. Reproduce with a trimmed minimal cgo package, delete its temporary checkout, then vet identical sources in the reused candidate with the same cache. Set -trimpath=false on vet as for fix. Exercise shared trimmed builds, test and undo checkouts. Preserve cache reuse and analyzers. No global cache flush or disabled checks. Verify that restoring the original flag behavior reproduces the stale-path failure."
+        }
+      ]
+    },
+    {
       "id": "linux-evidence",
       "title": "Prove what Linux closure can establish before spending a full measurement cycle",
       "steps": [
@@ -51,13 +161,16 @@
           "depends_on": [
             "linux-evidence/reconstruct",
             "linux-evidence/filing",
-            "linux-evidence/refiled-keys"
+            "linux-evidence/refiled-keys",
+            "serving-evidence/losses",
+            "serving-evidence/starts",
+            "landing-pace/references"
           ]
         },
         {
           "id": "audit",
           "title": "Implement loop -preflight -check-campaign and the full -check-campaign verdict. Verify current behavior separately from historical violations.",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightRejectsUnresolvedRestorationControls$'",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightRejectsUnresolvedRestorationControls$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignRejectsLostObservationsAndUnsupportedPairedCredit$'",
           "files": [
             "cmd/loop",
             "internal/landing",
@@ -76,7 +189,10 @@
             "linux-evidence/decisions",
             "linux-evidence/history-counts",
             "linux-evidence/decline-cases",
-            "linux-evidence/serving-observation"
+            "linux-evidence/serving-observation",
+            "paired-evidence/rules",
+            "landing-pace/applicability",
+            "landing-pace/vet"
           ]
         }
       ]
@@ -192,14 +308,29 @@
       "title": "Publish one full Linux cycle and certify that same record against measured and historical obligations",
       "steps": [
         {
+          "id": "gemma",
+          "title": "Require measured Gemma throughput under the frozen rule before Linux qualification.",
+          "verify": "go run ./cmd/benchmark -check-paired docs/verification/gemma-native-precision.json",
+          "card_work": true,
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Read existing evidence first. Keep aa109b1a8, all prompts, forced IDs, BF16 and FP8 coverage and each cost bound. If unresolved, require a materially changed input or independently justified protocol before one matched run on one load. Freeze its budget and stop rule first. Never retry unchanged inputs or fit margins to candidate timings. Keep failures and inconclusive outcomes open. File a specific fix or decision and continue unrelated work. No default change here.",
+          "depends_on": [
+            "paired-evidence/rules",
+            "linux-evidence/audit"
+          ]
+        },
+        {
           "id": "preflight",
           "title": "Check that the historical criteria are achievable before reserving the GPU for a full Linux cycle.",
           "verify": "go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Check frozen and rolling evidence read-only. Account for all 17 and later filings once per key with sources and reasons. Report restored, regressed or historically unverifiable. Show approved replacements separately. Block losses, inconclusive comparisons, unapproved gaps and historical violations. File each regression or decision by key. Require no future publication here. Keep independent work ready. No automatic rebaseline, exemptions, extra rounds or certification.",
+          "rationale": "Check frozen and rolling evidence read-only. Account for all 17 and later filings once by key with sources and reasons. Report restored, regressed or historically unverifiable separately from approved replacements. Block losses, incomplete observations, inconclusive bounds, unapproved gaps and historical violations. File each regression or decision by key. Require no future publication here. Keep independent work ready. No automatic rebaseline, exemptions, extra rounds or certification.",
           "depends_on": [
+            "linux-close/gemma",
             "linux-evidence/audit",
             "restoration-controls/loads",
             "restoration-controls/outputs",
@@ -297,7 +428,7 @@
           ],
           "rationale": "Note: Replay all attempts in stable order with a fixed tie rule. Use paired uncertainty to separate seed noise from specialization. Advance only on the frozen quality target with prior levels, swaps and rare cases retained. Count first-output, fallback and peak device memory. Missing evidence, exhausted candidates or cap stop search. Prove a failed attempt cannot disappear and comparison or audit results cannot affect selection. Similarity alone cannot qualify.",
           "depends_on": [
-            "planokeys-pilot/capture"
+            "planokeys-replay/capture"
           ]
         }
       ]

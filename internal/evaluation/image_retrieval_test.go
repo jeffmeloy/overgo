@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
@@ -27,7 +27,7 @@ func (e vectorEmbedder) Embed(_ context.Context, name string) ([]float32, error)
 	return vector, nil
 }
 
-func (vectorEmbedder) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (vectorEmbedder) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("an embedding session generates no text")
 }
 

@@ -77,7 +77,7 @@ func Open() (*Library, error) {
 		{"cublasSgemmStridedBatched", &lib.sgemmStridedBatch},
 		{"cublasGemmEx", &lib.gemmEx},
 	}
-	blasNames, ltNames := dynlib.CuBLASNames()
+	blasNames, ltNames := devicelibraries.CuBLASNames()
 	dll, err := LoadAny(blasNames, primaryBindings)
 	if err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func LoadAny(names []string, bindings []Binding) (*dynlib.Library, error) {
 
 // LibrarySearchDirs returns platform search directories for CUDA toolkit shared libraries.
 func LibrarySearchDirs() []string {
-	return dynlib.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME"))
+	return devicelibraries.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME"))
 }
 
 // Load loads a CUDA toolkit shared library from the search path or

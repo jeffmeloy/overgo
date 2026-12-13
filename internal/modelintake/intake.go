@@ -24,6 +24,7 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/hfconvert"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/processcontrol"
@@ -97,7 +98,7 @@ func RegisterCandidate(ctx context.Context, store artifact.Repository, candidate
 // RecordExactSuite generates each prompt greedily and records what the
 // model produced as the case's expected text: a fresh model's first
 // golden, which a replay then has to reproduce exactly.
-func RecordExactSuite(ctx context.Context, generator evaluation.Generator, source string, prompts []string, maxTokens int) (evaluation.ExactSuite, error) {
+func RecordExactSuite(ctx context.Context, generator modelapi.Generator, source string, prompts []string, maxTokens int) (evaluation.ExactSuite, error) {
 	if generator == nil || strings.TrimSpace(source) == "" || len(prompts) == 0 || maxTokens <= 0 {
 		return evaluation.ExactSuite{}, errors.New("model intake: a generator, a source, prompts and a token bound are required")
 	}

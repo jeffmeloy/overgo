@@ -18,8 +18,8 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
-	"overgo/internal/cuda/driver"
-	"overgo/internal/inference"
+	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 	"overgo/internal/objectstore"
 	"overgo/internal/overgodb"
 	"overgo/internal/processmeasure"
@@ -483,7 +483,7 @@ func (c slotCall) milliseconds() float64 {
 //   - a state the name held before is retired unless another name of the model still holds it
 func (h *Handler) saveSlot(ctx context.Context, response http.ResponseWriter, call slotCall) {
 	data, tokens, err := call.api.SavePromptState(ctx)
-	if errors.Is(err, inference.ErrPromptStateRefused) {
+	if errors.Is(err, modelapi.ErrPromptStateRefused) {
 		writeError(response, http.StatusConflict, "prompt_state_refused", err.Error())
 		return
 	}
@@ -558,7 +558,7 @@ func (h *Handler) restoreSlot(ctx context.Context, response http.ResponseWriter,
 		return
 	}
 	tokens, err := call.api.RestorePromptState(ctx, data)
-	if errors.Is(err, inference.ErrPromptStateRefused) {
+	if errors.Is(err, modelapi.ErrPromptStateRefused) {
 		writeError(response, http.StatusConflict, "prompt_state_refused", err.Error())
 		return
 	}
@@ -619,7 +619,7 @@ func (h *Handler) loraAdapters(response http.ResponseWriter, request *http.Reque
 		}
 		writeJSON(response, http.StatusOK, []any{})
 	case http.MethodPost:
-		var adapters []inference.LoRAScale
+		var adapters []modelapi.LoRAScale
 		if !h.decodeJSONWithLimit(response, request, &adapters, maxRequestBytes) {
 			return
 		}
@@ -791,7 +791,7 @@ func (h *Handler) detokenize(response http.ResponseWriter, request *http.Request
 		content = result.String()
 	} else {
 		var err error
-		content, err = api.detokenize(tokens, inference.RenderText)
+		content, err = api.detokenize(tokens, modelapi.RenderText)
 		if err != nil {
 			writeInvalidRequest(response, err)
 			return
@@ -841,12 +841,12 @@ func decodeJSONBounded(response http.ResponseWriter, request *http.Request, targ
 }
 
 type applyTemplateRequest struct {
-	Messages            []inference.ChatMessage `json:"messages"`
-	Tools               []inference.ChatTool    `json:"tools"`
-	ToolChoice          json.RawMessage         `json:"tool_choice"`
-	ParallelTools       *bool                   `json:"parallel_tool_calls"`
-	AddGenerationPrompt *bool                   `json:"add_generation_prompt"`
-	ChatTemplateKwargs  map[string]any          `json:"chat_template_kwargs"`
+	Messages            []modelapi.ChatMessage `json:"messages"`
+	Tools               []modelapi.ChatTool    `json:"tools"`
+	ToolChoice          json.RawMessage        `json:"tool_choice"`
+	ParallelTools       *bool                  `json:"parallel_tool_calls"`
+	AddGenerationPrompt *bool                  `json:"add_generation_prompt"`
+	ChatTemplateKwargs  map[string]any         `json:"chat_template_kwargs"`
 }
 
 func (h *Handler) applyTemplate(response http.ResponseWriter, request *http.Request) {
@@ -1010,7 +1010,7 @@ func (h *Handler) generate(
 	ctx context.Context,
 	session *requestSession,
 	prompt string,
-	options inference.GenerateOptions,
+	options modelapi.GenerateOptions,
 ) ([]tokenizer.TokenID, string, error) {
 	started := time.Now()
 	clock := processmeasure.NewStopwatch()
@@ -1021,7 +1021,7 @@ func (h *Handler) generate(
 	hardware.sample(ctx, runrecord.ServingHardwareStart)
 	var promptTokens, cachedTokens, outputTokens, promptEvaluated atomic.Uint64
 	var promptDuration atomic.Int64
-	before := driver.ExecutionStats{}
+	before := devicestats.ExecutionStats{}
 	if h.host.deviceExecutionStats != nil {
 		before, _ = h.host.deviceExecutionStats(ctx)
 	}
@@ -1036,7 +1036,7 @@ func (h *Handler) generate(
 		stats.beginGeneration(prompt, options)
 	}
 	onPromptEvaluated := options.OnPromptEvaluated
-	options.OnPromptEvaluated = func(evaluation inference.PromptEvaluation) {
+	options.OnPromptEvaluated = func(evaluation modelapi.PromptEvaluation) {
 		if promptEvaluated.Load() == 0 {
 			promptEvaluated.CompareAndSwap(0, hardware.walls.Elapsed(clock))
 		}
@@ -1068,7 +1068,7 @@ func (h *Handler) generate(
 		}
 	}
 	onToken := options.OnToken
-	options.OnToken = func(event inference.TokenEvent) error {
+	options.OnToken = func(event modelapi.TokenEvent) error {
 		outputTokens.Add(1)
 		h.generatedTokens.Add(1)
 		if stats != nil {

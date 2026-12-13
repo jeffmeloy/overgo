@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"overgo/internal/artifact"
+	"overgo/internal/modelapi"
 )
 
 const (
@@ -129,7 +130,7 @@ func bindStructuredGenerated(compiled structuredGeneratedPlan, authorities Exact
 func evaluateStructuredGenerated(
 	ctx context.Context,
 	repository artifact.Repository,
-	generator Generator,
+	generator modelapi.Generator,
 	compiled structuredGeneratedPlan,
 	plan Plan,
 ) (structuredGeneratedReport, error) {

@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
@@ -89,7 +90,7 @@ func TestE4BImageMaskCausality(t *testing.T) {
 	}
 	picture := testcheck.Must(png.Decode(bytes.NewReader(imageBytes)))(t)
 	prompt := testcheck.Must(projection.BuildImagePrompt(t.Context(), runner, picture, "", "What is in this image? One word.", false))(t)
-	ids, projected, err := CompileProjectedInputs(prompt, runner.spec.EmbeddingLength)
+	ids, projected, err := modelapi.CompileProjectedInputs(prompt, runner.spec.EmbeddingLength)
 	testcheck.NoError(t, err)
 	if !slices.Equal(ids, golden.PromptIDs) || len(projected.BidirectionalAttentionBlocks) != 0 ||
 		int(prompt.EmbeddingTokenIndices[0]) != golden.Query || int(prompt.EmbeddingTokenIndices[len(prompt.EmbeddingTokenIndices)-1]) != golden.Future {
@@ -121,7 +122,7 @@ func TestE4BImageMaskCausality(t *testing.T) {
 			input := projected
 			input.EmbeddingOverrides = slices.Clone(projected.EmbeddingOverrides)
 			if wrong {
-				input.BidirectionalAttentionBlocks = []AttentionBlock{{Start: uint32(golden.Query), End: uint32(golden.Future + 1)}}
+				input.BidirectionalAttentionBlocks = []modelapi.AttentionBlock{{Start: uint32(golden.Query), End: uint32(golden.Future + 1)}}
 			}
 			if perturb {
 				last := len(input.EmbeddingOverrides) - 1

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -25,7 +26,7 @@ func TestDraftedWindowStateBytesAreReported(t *testing.T) {
 		}
 	})
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-	if _, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+	if _, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens: 12, Sampler: greedy, DeviceGreedy: true, SpeculativeDecode: true,
 		PromptTokenIDs: []tokenizer.TokenID{1, 4, 5}, ContinueAfterEOG: true,
 	}); err != nil {

@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/devicestats"
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
 )
@@ -39,7 +39,7 @@ func TestWebUIBrowserMemoryTiers(t *testing.T) {
 	}
 
 	// A changed device reads on the next probe.
-	generator.set(inference.DeviceMemory{TotalBytes: 24 * gibibyte, FreeBytes: 4 * gibibyte, Owners: []inference.DeviceMemoryOwner{
+	generator.set(devicestats.DeviceMemory{TotalBytes: 24 * gibibyte, FreeBytes: 4 * gibibyte, Owners: []devicestats.DeviceMemoryOwner{
 		{Name: "KV cache and buffers", Bytes: 9 * gibibyte}, {Name: "weights", Bytes: 8 * gibibyte}, {Name: "activations", Bytes: 1 * gibibyte},
 	}})
 	check(`(() => { document.dispatchEvent(new Event('visibilitychange')); return true; })()`)

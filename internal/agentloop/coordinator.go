@@ -18,8 +18,8 @@ import (
 	"overgo/internal/agenttool"
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
-	"overgo/internal/inference"
 	"overgo/internal/invocation"
+	"overgo/internal/modelapi"
 	"overgo/internal/operatoraction"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -760,13 +760,13 @@ func (c *Coordinator) recordStep(
 		Stimulus: stimulus,
 	}, []runrecord.InteractionMessage{
 		{
-			Role: string(inference.ChatRoleAssistant),
+			Role: string(modelapi.ChatRoleAssistant),
 			ToolCalls: []runrecord.InteractionToolCall{{
-				ID: callID, Type: string(inference.ChatToolTypeFunction),
+				ID: callID, Type: string(modelapi.ChatToolTypeFunction),
 				Name: manual.Name, Manual: manual.ID, Arguments: string(arguments),
 			}},
 		},
-		{Role: string(inference.ChatRoleTool), ToolCallID: callID, Content: string(result)},
+		{Role: string(modelapi.ChatRoleTool), ToolCallID: callID, Content: string(result)},
 	}, "")
 	if err != nil {
 		return artifact.ID{}, err

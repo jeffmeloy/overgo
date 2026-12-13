@@ -4,39 +4,17 @@ import (
 	"fmt"
 
 	"overgo/internal/gguf"
+	"overgo/internal/modelapi"
 	"overgo/internal/tokenizer"
 )
 
-// ModelProperties: immutable model metadata exposed by llama.cpp's
-// /props-compatible server endpoint; contains only
-// authoritative GGUF/runtime facts and no mutable generation state
-type ModelProperties struct {
-	Path              string
-	Name              string
-	Architecture      string
-	FileType          string
-	ContextLength     uint32
-	EmbeddingLength   uint32
-	FeedForwardLength uint32
-	BlockCount        uint32
-	HeadCount         uint32
-	HeadCountKV       uint32
-	VocabularySize    uint32
-	VocabularyType    string
-	ParameterCount    uint64
-	ModelSize         uint64
-	ChatTemplate      string
-	BOSToken          string
-	EOSToken          string
-}
-
 // ModelProperties: returns detached snapshot of loaded model's public
 // metadata; safe to call without entering generation mutex
-func (r *Runner) ModelProperties() ModelProperties {
+func (r *Runner) ModelProperties() modelapi.ModelProperties {
 	if r == nil {
-		return ModelProperties{}
+		return modelapi.ModelProperties{}
 	}
-	properties := ModelProperties{
+	properties := modelapi.ModelProperties{
 		Path:              r.path,
 		Name:              r.spec.Name,
 		Architecture:      r.spec.Architecture,

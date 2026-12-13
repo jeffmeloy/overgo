@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/modelapi"
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/textcheck"
@@ -19,7 +20,7 @@ import (
 const exactGenerationKind = "exact-generation"
 
 type Runtime interface {
-	Generator
+	modelapi.Generator
 	continuationScorer
 }
 

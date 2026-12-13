@@ -4,13 +4,14 @@ import (
 	"errors"
 	"strings"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tokenizer"
 )
 
-func normalizeGenerateOptions(options *GenerateOptions, maxStopSequences int) error {
+func normalizeGenerateOptions(options *modelapi.GenerateOptions, maxStopSequences int) error {
 	if options.MaxNewTokens < 0 {
 		return errors.New("inference: max new tokens is negative")
 	}
@@ -43,7 +44,7 @@ func normalizeGenerateOptions(options *GenerateOptions, maxStopSequences int) er
 // applyGenerationLoRA sets a request's adapter scales for its generation
 // and returns their restore; such a request neither reuses nor retains a
 // prompt cache, which holds state computed under other scales.
-func (r *Runner) applyGenerationLoRA(options *GenerateOptions) (func(), error) {
+func (r *Runner) applyGenerationLoRA(options *modelapi.GenerateOptions) (func(), error) {
 	if !options.LoRAConfigured {
 		return func() {}, nil
 	}
@@ -67,13 +68,13 @@ func (r *Runner) applyGenerationLoRA(options *GenerateOptions) (func(), error) {
 func tokenHistory(ids []tokenizer.TokenID) []int { return dtype.ConvertSlice[int](ids) }
 
 // penaltyHistory is the history a generation's sampler penalizes: its tokens from options.PenaltiesFrom on.
-func penaltyHistory(ids []tokenizer.TokenID, options GenerateOptions) []int {
+func penaltyHistory(ids []tokenizer.TokenID, options modelapi.GenerateOptions) []int {
 	return tokenHistory(ids[min(options.PenaltiesFrom, len(ids)):])
 }
 
 // deviceTopK is the top K a request's sampled rows come down from the card as (DeviceTopK), zero for whole rows: its
 // sampler's bounded top K, where the request reads no row's probabilities and its sampler cuts to the top K first.
-func deviceTopK(options GenerateOptions, vocabulary int) int {
+func deviceTopK(options modelapi.GenerateOptions, vocabulary int) int {
 	if !options.DeviceTopK || options.PostSamplingProbabilities != 0 || options.Sampler == nil {
 		return 0
 	}
@@ -96,14 +97,14 @@ func (r *Runner) deviceSelects() bool {
 // crossing PCIe: a raw-greedy sampler, or one raw greedy but for a lazy grammar awaiting its trigger, which masks no
 // token until a token triggers it (a tool request's tool call) and is asked again after each token. Callbacks receive
 // TokenEvent without Logits, so callback users opt in via options.DeviceGreedy.
-func (r *Runner) deviceGreedyOn(options GenerateOptions) bool {
+func (r *Runner) deviceGreedyOn(options modelapi.GenerateOptions) bool {
 	return r.deviceSelects() && options.PostSamplingProbabilities == 0 &&
 		(options.Sampler.IsRawGreedy() || options.Sampler.GreedyUntilTrigger()) &&
 		(options.DeviceGreedy || (options.OnToken == nil && options.ShouldStop == nil))
 }
 
 // sampledTopK is deviceTopK for one request on the runner, zero where the card may not select (deviceSelects).
-func (r *Runner) sampledTopK(options GenerateOptions) uint32 {
+func (r *Runner) sampledTopK(options modelapi.GenerateOptions) uint32 {
 	if !r.deviceSelects() {
 		return 0
 	}
@@ -116,8 +117,8 @@ func (r *Runner) sampleGenerationRow(
 	logits []float32,
 	candidates []LogitCandidate,
 	ids []tokenizer.TokenID,
-	options GenerateOptions,
-) (TokenEvent, error) {
+	options modelapi.GenerateOptions,
+) (modelapi.TokenEvent, error) {
 	if candidates == nil {
 		return sampleGenerationToken(logits, ids, options)
 	}
@@ -126,32 +127,32 @@ func (r *Runner) sampleGenerationRow(
 		topIDs[index], topLogits[index] = int(candidate.ID), candidate.Logit
 	}
 	next, err := options.Sampler.SampleTopK(topIDs, topLogits, int(r.spec.VocabularySize), penaltyHistory(ids, options))
-	return TokenEvent{ID: tokenizer.TokenID(next)}, err
+	return modelapi.TokenEvent{ID: tokenizer.TokenID(next)}, err
 }
 
 func sampleGenerationToken(
 	logits []float32,
 	ids []tokenizer.TokenID,
-	options GenerateOptions,
-) (TokenEvent, error) {
+	options modelapi.GenerateOptions,
+) (modelapi.TokenEvent, error) {
 	history := penaltyHistory(ids, options)
 	if options.PostSamplingProbabilities > 0 {
 		result, err := options.Sampler.SampleWithHistoryProbabilities(
 			logits, history, options.PostSamplingProbabilities,
 		)
-		return TokenEvent{
+		return modelapi.TokenEvent{
 			ID: tokenizer.TokenID(result.Token), Logits: logits,
 			SelectedProbability: result.SelectedProbability,
 			TopProbabilities:    result.Top,
 		}, err
 	}
 	next, err := options.Sampler.SampleWithHistory(logits, history)
-	return TokenEvent{ID: tokenizer.TokenID(next), Logits: logits}, err
+	return modelapi.TokenEvent{ID: tokenizer.TokenID(next), Logits: logits}, err
 }
 
 func (r *Runner) deliverGenerationToken(
-	event *TokenEvent,
-	options GenerateOptions,
+	event *modelapi.TokenEvent,
+	options modelapi.GenerateOptions,
 	generatedText *strings.Builder,
 ) (bool, error) {
 	if options.OnToken != nil || options.ShouldStop != nil || len(options.StopSequences) > 0 {

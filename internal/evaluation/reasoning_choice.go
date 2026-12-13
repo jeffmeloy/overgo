@@ -14,7 +14,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 )
 
@@ -129,7 +129,7 @@ func caseSeed(seed int64, name string) int64 {
 
 // reasoningRuntime is a runtime the reasoning protocol asks.
 type reasoningRuntime interface {
-	Generator
+	modelapi.Generator
 	// ShapeChatTurn renders one user message through the model's declared template with the model's turn opened, thinking switched on or off where the template has the switch.
 	ShapeChatTurn(prompt string, thinking bool) (string, error)
 	// AfterThought is what a generation said after its thought closed, by the markers the model's template declares.
@@ -151,7 +151,7 @@ func answerChoiceByReasoning(ctx context.Context, runtime reasoningRuntime, poli
 	if err != nil {
 		return ExactResult{}, err
 	}
-	written, err := record(ctx, runtime, testCase.Name, shaped, inference.GenerateOptions{MaxNewTokens: policy.MaxTokens, Sampler: sampler})
+	written, err := record(ctx, runtime, testCase.Name, shaped, modelapi.GenerateOptions{MaxNewTokens: policy.MaxTokens, Sampler: sampler})
 	written.WallNS = 0
 	return written, err
 }

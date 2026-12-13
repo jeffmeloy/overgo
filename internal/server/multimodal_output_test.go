@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -47,8 +47,8 @@ func TestMultimodalOutputProjection(t *testing.T) {
 		Recipe:   description.Identity.Recipe, Model: description.Identity.Model,
 		Node: description.Interaction.Node, Media: []artifact.ID{mediaID},
 	}, []runrecord.InteractionMessage{
-		{Role: string(inference.ChatRoleUser), Content: "draw"},
-		{Role: string(inference.ChatRoleAssistant), Content: "drawn"},
+		{Role: string(modelapi.ChatRoleUser), Content: "draw"},
+		{Role: string(modelapi.ChatRoleAssistant), Content: "drawn"},
 	}, ""); err != nil {
 		t.Fatal(err)
 	}

@@ -16,7 +16,7 @@ import (
 	"fmt"
 
 	"overgo/internal/clioptions"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/sampling"
 )
@@ -55,7 +55,7 @@ func run() error {
 	defer runner.Close()
 	var decoded int
 	for index, request := range requests {
-		prompt, err := runner.FormatChat([]inference.ChatMessage{{Role: inference.ChatRoleUser, Content: request}})
+		prompt, err := runner.FormatChat([]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: request}})
 		if err != nil {
 			return err
 		}
@@ -63,7 +63,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		ids, _, err := runner.Generate(ctx, prompt, inference.GenerateOptions{MaxNewTokens: *maxTokens, Sampler: greedy, DeviceGreedy: true})
+		ids, _, err := runner.Generate(ctx, prompt, modelapi.GenerateOptions{MaxNewTokens: *maxTokens, Sampler: greedy, DeviceGreedy: true})
 		if err != nil {
 			return fmt.Errorf("corpus request %d: %w", index, err)
 		}

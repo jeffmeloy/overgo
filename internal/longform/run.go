@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor/dtype"
@@ -158,7 +159,7 @@ func Ladder(ctx context.Context, runner *inference.Runner, corpus []tokenizer.To
 // executionCost splits the device counters read before the run, after
 // the prompt, and after the run into the prompt's own work and the
 // decode's work per output token.
-func executionCost(before, afterPrompt, after driver.ExecutionStats, outputTokens int) Execution {
+func executionCost(before, afterPrompt, after devicestats.ExecutionStats, outputTokens int) Execution {
 	cost := Execution{
 		PromptKernelLaunches:         afterPrompt.KernelLaunches - before.KernelLaunches,
 		PromptHostToDeviceBytes:      afterPrompt.HostToDeviceBytes - before.HostToDeviceBytes,
@@ -215,10 +216,10 @@ func Run(ctx context.Context, runner *inference.Runner, prompt []tokenizer.Token
 		return Generation{}, err
 	}
 	var (
-		evaluation  inference.PromptEvaluation
+		evaluation  modelapi.PromptEvaluation
 		tokens      = make([]tokenizer.TokenID, 0, outputTokens)
 		firstToken  time.Duration
-		afterPrompt driver.ExecutionStats
+		afterPrompt devicestats.ExecutionStats
 	)
 	// The device counters are read around the run; a host-resident
 	// runner has none and the counts stay zero.
@@ -228,11 +229,11 @@ func Run(ctx context.Context, runner *inference.Runner, prompt []tokenizer.Token
 		return Generation{}, err
 	}
 	options.PromptTokenIDs = prompt
-	options.OnPromptEvaluated = func(value inference.PromptEvaluation) {
+	options.OnPromptEvaluated = func(value modelapi.PromptEvaluation) {
 		evaluation = value
 		afterPrompt, _ = runner.DeviceExecutionStats(ctx)
 	}
-	options.OnToken = func(event inference.TokenEvent) error {
+	options.OnToken = func(event modelapi.TokenEvent) error {
 		if len(tokens) == 0 {
 			var err error
 			firstToken, err = processmeasure.Counter()
@@ -277,18 +278,18 @@ func Run(ctx context.Context, runner *inference.Runner, prompt []tokenizer.Token
 	measure.LongestRepeatedSpan = LongestRepeatedSpan(ids)
 	// The text is rendered from the generated tokens alone: the
 	// generation call's own text return carries the prompt in front.
-	text, err := runner.Detokenize(tokens, inference.RenderText)
+	text, err := runner.Detokenize(tokens, modelapi.RenderText)
 	if err != nil {
 		return Generation{}, err
 	}
 	return Generation{Tokens: tokens, Text: text, Measure: measure}, nil
 }
 
-func generationOptions(protocol Protocol, outputTokens int) (inference.GenerateOptions, error) {
+func generationOptions(protocol Protocol, outputTokens int) (modelapi.GenerateOptions, error) {
 	if err := protocol.validate(); err != nil {
-		return inference.GenerateOptions{}, err
+		return modelapi.GenerateOptions{}, err
 	}
 	sampler, err := sampling.New(sampling.Config{Temperature: 0})
-	return inference.GenerateOptions{MaxNewTokens: outputTokens, Sampler: sampler, DeviceGreedy: true,
+	return modelapi.GenerateOptions{MaxNewTokens: outputTokens, Sampler: sampler, DeviceGreedy: true,
 		ContinueAfterEOG: protocol == GuardContinuation}, err
 }

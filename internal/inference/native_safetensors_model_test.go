@@ -13,6 +13,7 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/hfconvert"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -75,7 +76,7 @@ func TestQwen35ServesFromItsSafetensors(t *testing.T) {
 	}
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	drafted, kept := 0, 0
-	byDefault := GenerateOptions{
+	byDefault := modelapi.GenerateOptions{
 		MaxNewTokens: 96, Sampler: greedy, DeviceGreedy: true,
 		OnDraftSpan: func(spanDrafts, accepted int) { drafted, kept = drafted+spanDrafts, kept+accepted },
 	}

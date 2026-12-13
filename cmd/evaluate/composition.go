@@ -16,10 +16,10 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/mediacapability"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
-	"overgo/internal/projector"
 	"overgo/internal/recipe"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
@@ -67,7 +67,7 @@ func openCompositionSession(ctx context.Context, store *overgodb.Store, value ma
 		target: runnerTarget{runner: runner, placeholder: request.Placeholder},
 		store:  store,
 	}
-	var vision projector.Session
+	var vision modelapi.ProjectorSession
 	var projection artifact.ID
 	if request.Bridge != "" {
 		// A candidate is read as its promotion would serve it, before any recipe names it.

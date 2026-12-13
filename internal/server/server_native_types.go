@@ -7,35 +7,34 @@ import (
 	"io"
 	"net/http"
 
-	"overgo/internal/inference"
-	"overgo/internal/projector"
+	"overgo/internal/modelapi"
 	"overgo/internal/strictjson"
 	"overgo/internal/tokenizer"
 )
 
 type nativeCompletionRequest struct {
-	Prompt            json.RawMessage                `json:"prompt"`
-	Model             string                         `json:"model"`
-	NPredict          *int                           `json:"n_predict"`
-	NCmpl             int                            `json:"n_cmpl"`
-	Stop              json.RawMessage                `json:"stop"`
-	Stream            bool                           `json:"stream"`
-	ReturnTokens      bool                           `json:"return_tokens"`
-	CachePrompt       *bool                          `json:"cache_prompt"`
-	NIndent           int                            `json:"n_indent"`
-	NKeep             int                            `json:"n_keep"`
-	NDiscard          int                            `json:"n_discard"`
-	NCacheReuse       int                            `json:"n_cache_reuse"`
-	NProbs            int                            `json:"n_probs"`
-	TMaxPredictMS     int                            `json:"t_max_predict_ms"`
-	IDSlot            *int                           `json:"id_slot"`
-	TimingsPerToken   bool                           `json:"timings_per_token"`
-	ReturnProgress    bool                           `json:"return_progress"`
-	SSEPingInterval   *float64                       `json:"sse_ping_interval"`
-	PostSamplingProbs bool                           `json:"post_sampling_probs"`
-	ResponseFields    []string                       `json:"response_fields"`
-	JSONSchema        json.RawMessage                `json:"json_schema"`
-	ProjectedInputs   *inference.ProjectedInputsJSON `json:"projected_inputs"`
+	Prompt            json.RawMessage               `json:"prompt"`
+	Model             string                        `json:"model"`
+	NPredict          *int                          `json:"n_predict"`
+	NCmpl             int                           `json:"n_cmpl"`
+	Stop              json.RawMessage               `json:"stop"`
+	Stream            bool                          `json:"stream"`
+	ReturnTokens      bool                          `json:"return_tokens"`
+	CachePrompt       *bool                         `json:"cache_prompt"`
+	NIndent           int                           `json:"n_indent"`
+	NKeep             int                           `json:"n_keep"`
+	NDiscard          int                           `json:"n_discard"`
+	NCacheReuse       int                           `json:"n_cache_reuse"`
+	NProbs            int                           `json:"n_probs"`
+	TMaxPredictMS     int                           `json:"t_max_predict_ms"`
+	IDSlot            *int                          `json:"id_slot"`
+	TimingsPerToken   bool                          `json:"timings_per_token"`
+	ReturnProgress    bool                          `json:"return_progress"`
+	SSEPingInterval   *float64                      `json:"sse_ping_interval"`
+	PostSamplingProbs bool                          `json:"post_sampling_probs"`
+	ResponseFields    []string                      `json:"response_fields"`
+	JSONSchema        json.RawMessage               `json:"json_schema"`
+	ProjectedInputs   *modelapi.ProjectedInputsJSON `json:"projected_inputs"`
 	samplingParameters
 }
 
@@ -118,7 +117,7 @@ func (h *Handler) infill(
 			return
 		}
 	}
-	extra := make([]inference.InfillExtra, len(extraRequests))
+	extra := make([]modelapi.InfillExtra, len(extraRequests))
 	for index, chunk := range extraRequests {
 		if chunk.Text == nil {
 			writeInvalidRequestMessage(
@@ -157,7 +156,7 @@ func (h *Handler) infill(
 		suffix,
 		prompt,
 		extra,
-		inference.InfillFormatOptions{
+		modelapi.InfillFormatOptions{
 			MaxNewTokens: maxTokens,
 			SuffixPrefix: h.config.SPMInfill,
 		},
@@ -287,14 +286,14 @@ type nativePrompt struct {
 }
 
 type nativeMedia struct {
-	Kind  projector.MediaKind
+	Kind  modelapi.MediaKind
 	Image []byte
 	Audio []float32
 }
 
 type preparedPrompt struct {
 	nativePrompt
-	ProjectedInputs *inference.ProjectedInputs
+	ProjectedInputs *modelapi.ProjectedInputs
 	Multimodal      bool
 }
 
@@ -320,7 +319,7 @@ func (h *Handler) nativeCompletions(response http.ResponseWriter, request *http.
 		writeInvalidRequest(response, err)
 		return
 	}
-	var projectedInputs *inference.ProjectedInputs
+	var projectedInputs *modelapi.ProjectedInputs
 	if body.ProjectedInputs != nil {
 		projected, projectedErr := body.ProjectedInputs.ProjectedInputs()
 		if projectedErr != nil {

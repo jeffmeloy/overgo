@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -39,7 +40,7 @@ func TestHunyuanVLMultipleImagePromptAndPositions(t *testing.T) {
 	prompt := testcheck.Must(testSession(t, runner).BuildImagesPrompt(
 		t.Context(), imagePromptTokenizer{marker: hunyuanVLImagePad, token: 9002},
 		[]image.Image{image.NewRGBA(image.Rect(0, 0, 4, 4)), image.NewRGBA(image.Rect(0, 0, 8, 4))},
-		[]string{"first ", " then ", " question"}, PromptOptions{},
+		[]string{"first ", " then ", " question"}, modelapi.PromptOptions{},
 	))(t)
 	if prompt.EmbeddingWidth != 6 || len(prompt.Embeddings) != 9*6 || len(prompt.EmbeddingTokenIndices) != 9 {
 		t.Fatalf("embedding contract = width %d values %d indices %d", prompt.EmbeddingWidth, len(prompt.Embeddings), len(prompt.EmbeddingTokenIndices))

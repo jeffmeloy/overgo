@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/modelapi"
 )
 
 const (
@@ -168,7 +169,7 @@ func bindGeneratedAnswer(compiled generatedAnswerPlan, authorities ExactAuthorit
 func evaluateGeneratedAnswer(
 	ctx context.Context,
 	repository artifact.Repository,
-	generator Generator,
+	generator modelapi.Generator,
 	compiled generatedAnswerPlan,
 	plan Plan,
 ) (generatedAnswerReport, error) {

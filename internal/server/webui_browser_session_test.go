@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -28,7 +28,7 @@ type sessionGenerator struct {
 
 func (generator *sessionGenerator) SupportsPromptCache() bool { return true }
 
-func (generator *sessionGenerator) Generate(ctx context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (generator *sessionGenerator) Generate(ctx context.Context, _ string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	ids := []tokenizer.TokenID{10, 20}
 	if options.PromptTokenIDs != nil {
 		ids = slices.Clone(options.PromptTokenIDs)
@@ -42,12 +42,12 @@ func (generator *sessionGenerator) Generate(ctx context.Context, _ string, optio
 		cached = len(ids) - 1
 	}
 	if options.OnPromptEvaluated != nil {
-		options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: len(ids), Cached: cached})
+		options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: len(ids), Cached: cached})
 	}
 	armed := generator.armed.CompareAndSwap(true, false)
 	for index := spoken; index < len(sessionWords) && index-spoken < options.MaxNewTokens; index++ {
 		ids = append(ids, tokenizer.TokenID(100+index))
-		if err := options.OnToken(inference.TokenEvent{ID: tokenizer.TokenID(100 + index), Piece: sessionWords[index], Index: index - spoken}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{ID: tokenizer.TokenID(100 + index), Piece: sessionWords[index], Index: index - spoken}); err != nil {
 			return ids, "", err
 		}
 		if armed && index == 2 {

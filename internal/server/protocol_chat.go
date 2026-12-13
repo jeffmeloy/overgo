@@ -10,8 +10,7 @@ import (
 
 	"fmt"
 
-	"overgo/internal/inference"
-	"overgo/internal/projector"
+	"overgo/internal/modelapi"
 	"overgo/internal/strictjson"
 
 	"net/http"
@@ -24,23 +23,23 @@ import (
 )
 
 type chatCompletionRequest struct {
-	Model          string                  `json:"model"`
-	Messages       []inference.ChatMessage `json:"messages"`
-	Tools          []inference.ChatTool    `json:"tools"`
-	ToolChoice     json.RawMessage         `json:"tool_choice"`
-	ParallelTools  *bool                   `json:"parallel_tool_calls"`
-	AddPrompt      *bool                   `json:"add_generation_prompt"`
-	TemplateKwargs map[string]any          `json:"chat_template_kwargs"`
-	MaxTokens      *int                    `json:"max_tokens"`
-	Stop           json.RawMessage         `json:"stop"`
-	N              int                     `json:"n"`
-	JSONSchema     json.RawMessage         `json:"json_schema"`
-	ResponseFormat json.RawMessage         `json:"response_format"`
+	Model          string                 `json:"model"`
+	Messages       []modelapi.ChatMessage `json:"messages"`
+	Tools          []modelapi.ChatTool    `json:"tools"`
+	ToolChoice     json.RawMessage        `json:"tool_choice"`
+	ParallelTools  *bool                  `json:"parallel_tool_calls"`
+	AddPrompt      *bool                  `json:"add_generation_prompt"`
+	TemplateKwargs map[string]any         `json:"chat_template_kwargs"`
+	MaxTokens      *int                   `json:"max_tokens"`
+	Stop           json.RawMessage        `json:"stop"`
+	N              int                    `json:"n"`
+	JSONSchema     json.RawMessage        `json:"json_schema"`
+	ResponseFormat json.RawMessage        `json:"response_format"`
 	samplingParameters
 	Stream bool `json:"stream"`
 }
 
-func chatMediaCount(messages []inference.ChatMessage) int {
+func chatMediaCount(messages []modelapi.ChatMessage) int {
 	count := 0
 	for index := range messages {
 		count += len(messages[index].Media)
@@ -56,7 +55,7 @@ func (h *Handler) parseChatSingleMultimodalPrompt(
 		return nativePrompt{}, errors.New("multimodal chat requires n=1")
 	}
 	if len(body.Messages) != 1 ||
-		body.Messages[0].Role != inference.ChatRoleUser ||
+		body.Messages[0].Role != modelapi.ChatRoleUser ||
 		len(body.Messages[0].Media) == 0 || len(body.Messages[0].Media) > 8 {
 		return nativePrompt{}, errors.New("multimodal chat requires one user message with one to eight media items")
 	}
@@ -99,7 +98,7 @@ func (h *Handler) parseChatSingleMultimodalPrompt(
 	if len(message.Media) > 1 {
 		prompt.Images = make([][]byte, len(message.Media))
 		for index, media := range message.Media {
-			if media.Type != inference.ChatMediaImage {
+			if media.Type != modelapi.ChatMediaImage {
 				return nativePrompt{}, errors.New("multiple media items must all be images")
 			}
 			if h.config.ImageProjector == nil {
@@ -119,7 +118,7 @@ func (h *Handler) parseChatSingleMultimodalPrompt(
 	}
 	media := message.Media[0]
 	switch media.Type {
-	case inference.ChatMediaImage:
+	case modelapi.ChatMediaImage:
 		if h.config.ImageProjector == nil && h.config.Qwen3VLProjector == nil {
 			return nativePrompt{}, errors.New("image data provided, but the server has no image projector")
 		}
@@ -132,7 +131,7 @@ func (h *Handler) parseChatSingleMultimodalPrompt(
 		if err := validateMultimodalImages(prompt.Images); err != nil {
 			return nativePrompt{}, err
 		}
-	case inference.ChatMediaAudio:
+	case modelapi.ChatMediaAudio:
 		if h.config.AudioProjector == nil {
 			return nativePrompt{}, errors.New("audio data provided, but the server has no audio projector")
 		}
@@ -141,7 +140,7 @@ func (h *Handler) parseChatSingleMultimodalPrompt(
 			return nativePrompt{}, err
 		}
 		prompt.Audio = decoded
-	case inference.ChatMediaVideo:
+	case modelapi.ChatMediaVideo:
 		if h.config.ImageProjector == nil || !h.config.ImageProjector.Capabilities().Video {
 			return nativePrompt{}, errors.New("video data provided, but the server has no video projector")
 		}
@@ -166,7 +165,7 @@ const templateThinkingKwarg = "enable_thinking"
 func (h *Handler) parseChatMultimodalPrompt(
 	ctx context.Context,
 	body chatCompletionRequest,
-	promptTools []inference.ChatTool,
+	promptTools []modelapi.ChatTool,
 ) (nativePrompt, error) {
 	hasToolConfig := len(body.Tools) != 0 || strictjson.HasValue(body.ToolChoice) || body.ParallelTools != nil
 	if len(body.Messages) == 1 && chatSingleMediaCompatible(body.Messages[0].Media) &&
@@ -197,7 +196,7 @@ func (h *Handler) parseChatMultimodalPrompt(
 		if len(message.Media) == 0 {
 			continue
 		}
-		if message.Role != inference.ChatRoleUser {
+		if message.Role != modelapi.ChatRoleUser {
 			return nativePrompt{}, errors.New("multimodal chat media is only supported in user messages")
 		}
 		if message.Name != "" || message.ReasoningContent != "" ||
@@ -215,7 +214,7 @@ func (h *Handler) parseChatMultimodalPrompt(
 			content.WriteString(marker)
 			markers = append(markers, marker)
 			switch media.Type {
-			case inference.ChatMediaImage:
+			case modelapi.ChatMediaImage:
 				if h.config.ImageProjector == nil && h.config.Qwen3VLProjector == nil {
 					return nativePrompt{}, errors.New("image data provided, but the server has no image projector")
 				}
@@ -224,9 +223,9 @@ func (h *Handler) parseChatMultimodalPrompt(
 					return nativePrompt{}, err
 				}
 				images = append(images, decoded)
-				mediaInputs = append(mediaInputs, nativeMedia{Kind: projector.MediaImage, Image: decoded})
+				mediaInputs = append(mediaInputs, nativeMedia{Kind: modelapi.MediaImage, Image: decoded})
 				totalMediaBytes += len(decoded)
-			case inference.ChatMediaAudio:
+			case modelapi.ChatMediaAudio:
 				if h.config.AudioProjector == nil {
 					return nativePrompt{}, errors.New("audio data provided, but the server has no audio projector")
 				}
@@ -235,7 +234,7 @@ func (h *Handler) parseChatMultimodalPrompt(
 					return nativePrompt{}, err
 				}
 				hasAudio = true
-				mediaInputs = append(mediaInputs, nativeMedia{Kind: projector.MediaAudio, Audio: decoded})
+				mediaInputs = append(mediaInputs, nativeMedia{Kind: modelapi.MediaAudio, Audio: decoded})
 				totalMediaBytes += mediaBytes
 			default:
 				return nativePrompt{}, fmt.Errorf("unsupported multimodal chat media type %q", media.Type)
@@ -288,12 +287,12 @@ func (h *Handler) parseChatMultimodalPrompt(
 	return prompt, nil
 }
 
-func chatSingleMediaCompatible(media []inference.ChatMediaPart) bool {
+func chatSingleMediaCompatible(media []modelapi.ChatMediaPart) bool {
 	if len(media) == 1 {
 		return true
 	}
 	for _, item := range media {
-		if item.Type != inference.ChatMediaImage {
+		if item.Type != modelapi.ChatMediaImage {
 			return false
 		}
 	}
@@ -303,7 +302,7 @@ func chatSingleMediaCompatible(media []inference.ChatMediaPart) bool {
 func (h *Handler) normalizeChatPrompt(
 	ctx context.Context,
 	body chatCompletionRequest,
-	promptTools []inference.ChatTool,
+	promptTools []modelapi.ChatTool,
 	executeTools bool,
 ) (nativePrompt, error) {
 	if executeTools {
@@ -370,22 +369,24 @@ func chatTemplateKwargs(kwargs map[string]any) (bool, map[string]any, error) {
 }
 
 func (h *Handler) chatInputTokens(response http.ResponseWriter, request *http.Request) {
-	h.countTurn(response, request, true, func() (chatCompletionRequest, []inference.ChatTool, bool) {
-		var body chatCompletionRequest
-		if !h.decodeProtocolJSON(response, request, &body, func() string { return body.Model }) {
-			return body, nil, false
-		}
-		if body.N == 0 {
-			body.N = 1
-		}
-		toolSelection, err := selectChatTools(body)
-		if err != nil {
-			writeInvalidRequest(response, err)
-			return body, nil, false
-		}
-		return body, toolSelection.prompt, true
-	})
+	countTurn(h, response, request, true, h.chatTurn)
 }
+
+// chatTurn is the turn a chat completions body asks for: one choice where it names none, and the tools it selects.
+func (h *Handler) chatTurn(response http.ResponseWriter, _ *http.Request, body chatCompletionRequest) (countedTurn, bool) {
+	if body.N == 0 {
+		body.N = 1
+	}
+	toolSelection, err := selectChatTools(body)
+	if err != nil {
+		writeInvalidRequest(response, err)
+		return countedTurn{}, false
+	}
+	return countedTurn{chat: body, tools: toolSelection}, true
+}
+
+// model is the model the body asks for.
+func (body chatCompletionRequest) model() string { return body.Model }
 
 func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Request) {
 	if !h.requireChatFormatter(response) {
@@ -494,8 +495,8 @@ func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Re
 }
 
 type chatToolSelection struct {
-	prompt   []inference.ChatTool
-	active   []inference.ChatTool
+	prompt   []modelapi.ChatTool
+	active   []modelapi.ChatTool
 	required bool
 	named    bool
 	parallel bool
@@ -570,7 +571,7 @@ func selectChatTools(
 					"named tool_choice requires a function name",
 				)
 			}
-			var selected *inference.ChatTool
+			var selected *modelapi.ChatTool
 			for index := range body.Tools {
 				if body.Tools[index].Function.Name == named.Function.Name {
 					selected = &body.Tools[index]
@@ -583,8 +584,8 @@ func selectChatTools(
 					named.Function.Name,
 				)
 			}
-			selection.prompt = []inference.ChatTool{*selected}
-			selection.active = []inference.ChatTool{*selected}
+			selection.prompt = []modelapi.ChatTool{*selected}
+			selection.active = []modelapi.ChatTool{*selected}
 			selection.required = true
 			selection.named = true
 		}
@@ -607,9 +608,9 @@ func selectChatTools(
 }
 
 type chatChoice struct {
-	Index        int                   `json:"index"`
-	Message      inference.ChatMessage `json:"message"`
-	FinishReason string                `json:"finish_reason"`
+	Index        int                  `json:"index"`
+	Message      modelapi.ChatMessage `json:"message"`
+	FinishReason string               `json:"finish_reason"`
 }
 
 type chatResponse struct {
@@ -628,7 +629,7 @@ func (h *Handler) completeChat(
 	plan *protocolGenerationPlan,
 	id string,
 	n int,
-	tools []inference.ChatTool,
+	tools []modelapi.ChatTool,
 	parser chatOutputParse,
 ) {
 	choices := make([]chatChoice, 0, n)
@@ -652,8 +653,8 @@ func (h *Handler) completeChat(
 		}
 		pump := result.pump
 		totalCompletionTokens += result.completionTokens()
-		message := inference.ChatMessage{
-			Role:    inference.ChatRoleAssistant,
+		message := modelapi.ChatMessage{
+			Role:    modelapi.ChatRoleAssistant,
 			Content: pump.text(),
 		}
 		if channel != nil || len(tools) != 0 {
@@ -700,7 +701,7 @@ type chatStreamChoice struct {
 }
 
 type chatStreamDelta struct {
-	Role             inference.ChatRole   `json:"role,omitempty"`
+	Role             modelapi.ChatRole    `json:"role,omitempty"`
 	Content          string               `json:"content,omitzero"`
 	ReasoningContent string               `json:"reasoning_content,omitzero"`
 	ToolCalls        []chatStreamToolCall `json:"tool_calls,omitempty"`
@@ -709,7 +710,7 @@ type chatStreamDelta struct {
 type chatStreamToolCall struct {
 	Index    int                    `json:"index"`
 	ID       string                 `json:"id,omitzero"`
-	Type     inference.ChatToolType `json:"type,omitempty"`
+	Type     modelapi.ChatToolType  `json:"type,omitempty"`
 	Function chatStreamToolFunction `json:"function"`
 }
 
@@ -734,7 +735,7 @@ func (h *Handler) streamChatCompletion(
 	plan *protocolGenerationPlan,
 	id string,
 	n int,
-	tools []inference.ChatTool,
+	tools []modelapi.ChatTool,
 	parser chatOutputParse,
 ) {
 	flusher, ok := beginSSE(response)
@@ -763,8 +764,10 @@ func (h *Handler) streamChatCompletion(
 	for choiceIndex := range n {
 		usage = nil
 		timings = nil
-		if err := writeChunk(choiceIndex, chatStreamDelta{Role: inference.ChatRoleAssistant}, nil); err != nil {
-			return
+		if err := writeChunk(choiceIndex, chatStreamDelta{Role: modelapi.ChatRoleAssistant}, nil); err != nil {
+			// The choice's opening fails as its generation does: answered as the stream's error, then its end.
+			_ = emitGenerationError(stream.write, err)
+			break
 		}
 		toolStream, err := newPromptChatDeltaStream(plan, tools)
 		if err == nil && toolStream == nil {
@@ -782,7 +785,7 @@ func (h *Handler) streamChatCompletion(
 				Content: func(text string) error {
 					return writeChunk(choiceIndex, chatStreamDelta{Content: text}, nil)
 				},
-				Tool: func(delta inference.ChatToolCallDelta) error {
+				Tool: func(delta modelapi.ChatToolCallDelta) error {
 					call := chatStreamToolCall{
 						Index: delta.Index,
 						Function: chatStreamToolFunction{
@@ -791,7 +794,7 @@ func (h *Handler) streamChatCompletion(
 					}
 					if delta.Started {
 						call.ID = chatCallIdentity(id, choiceIndex)(delta.Index)
-						call.Type = inference.ChatToolTypeFunction
+						call.Type = modelapi.ChatToolTypeFunction
 						call.Function.Name = delta.Name
 					}
 					return writeChunk(choiceIndex, chatStreamDelta{
@@ -825,7 +828,7 @@ func (h *Handler) streamChatCompletion(
 			break
 		}
 		// finished: the parsed turn, whose tool calls end it as calls.
-		var finished inference.ChatMessage
+		var finished modelapi.ChatMessage
 		if toolStream.promptAware || len(tools) != 0 {
 			message, parseErr := toolStream.parse(parser, tools)
 			if parseErr != nil {

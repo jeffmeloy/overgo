@@ -3,7 +3,6 @@ package gemma4convert
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -20,7 +19,6 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
-	"overgo/internal/projector"
 	"overgo/internal/safetensors"
 	"overgo/internal/textcheck"
 )
@@ -292,14 +290,6 @@ func Convert(options Options) (Report, error) {
 		}
 		if err := gguf.WriteFileExclusive(options.MMProjPath, metadata, tensors, gguf.WriteOptions{}); err != nil {
 			return report, err
-		}
-		runner, openErr := projector.OpenAs[projector.Projector](context.Background(), options.MMProjPath, projector.OpenOptions{})
-		if openErr != nil {
-			_ = os.Remove(options.MMProjPath)
-			return report, fmt.Errorf("Gemma 4 converter: generated projector: %w", openErr)
-		}
-		if closeErr := runner.Close(); closeErr != nil {
-			return report, fmt.Errorf("Gemma 4 converter: close generated projector: %w", closeErr)
 		}
 		report.MMProjTensors = len(tensors)
 	}

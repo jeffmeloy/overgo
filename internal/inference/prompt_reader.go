@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"overgo/internal/gguf"
+	"overgo/internal/modelapi"
 	"overgo/internal/tokenizer"
 )
 
@@ -32,7 +33,7 @@ func OpenPromptReader(path string, directory gguf.DirectoryOpener) (*PromptReade
 
 // FormatChatWithOptions renders a conversation through the file's chat
 // template, as a runner of the model renders it.
-func (p *PromptReader) FormatChatWithOptions(messages []ChatMessage, options ChatFormatOptions) (string, error) {
+func (p *PromptReader) FormatChatWithOptions(messages []modelapi.ChatMessage, options modelapi.ChatFormatOptions) (string, error) {
 	return p.runner.FormatChatWithOptions(messages, options)
 }
 
@@ -40,7 +41,7 @@ func (p *PromptReader) FormatChatWithOptions(messages []ChatMessage, options Cha
 // parseSpecial reads a template's markers in the prompt as the tokens they
 // name, as a generation from a shaped prompt does.
 func (p *PromptReader) GenerationTokens(prompt string, parseSpecial bool) ([]tokenizer.TokenID, error) {
-	return p.runner.promptTokenIDs(prompt, GenerateOptions{ParseSpecial: parseSpecial})
+	return p.runner.promptTokenIDs(prompt, modelapi.GenerateOptions{ParseSpecial: parseSpecial})
 }
 
 // ContinuationTokens are the tokens a scoring of candidates after a prompt

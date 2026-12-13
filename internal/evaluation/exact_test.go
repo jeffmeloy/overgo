@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -21,13 +21,13 @@ type exactGenerator struct {
 	err    error
 }
 
-func (g exactGenerator) Generate(_ context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (g exactGenerator) Generate(_ context.Context, _ string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	if g.err != nil {
 		return nil, "", g.err
 	}
-	options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: exactPromptTokens})
+	options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: exactPromptTokens})
 	for index, piece := range g.pieces {
-		if err := options.OnToken(inference.TokenEvent{ID: tokenizer.TokenID(index), Piece: piece}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{ID: tokenizer.TokenID(index), Piece: piece}); err != nil {
 			return nil, "", err
 		}
 	}

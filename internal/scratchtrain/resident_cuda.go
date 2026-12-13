@@ -18,6 +18,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/devicemath"
+	"overgo/internal/devicestats"
 	"overgo/internal/hostmath"
 	"overgo/internal/optimizer"
 	"overgo/internal/scratchmodel"
@@ -287,9 +288,9 @@ func (t *ResidentTrainer) ResetPeakMemory() error {
 }
 
 // MemoryStats reports the device memory the trainer's worker measured.
-func (t *ResidentTrainer) MemoryStats() (driver.MemoryStats, error) {
+func (t *ResidentTrainer) MemoryStats() (devicestats.MemoryStats, error) {
 	if t == nil || t.closed {
-		return driver.MemoryStats{}, errors.New("scratch model: resident trainer unavailable")
+		return devicestats.MemoryStats{}, errors.New("scratch model: resident trainer unavailable")
 	}
 	return t.worker.MemoryStats(context.Background())
 }

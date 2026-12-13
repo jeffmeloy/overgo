@@ -3,6 +3,7 @@ package inference
 import (
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
@@ -17,10 +18,10 @@ func TestPromptMeasurementClock(t *testing.T) {
 	defer runner.Close()
 	sampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
 	for _, cached := range []bool{false, true} {
-		var measured PromptEvaluation
+		var measured modelapi.PromptEvaluation
 		calls := 0
 		before := testcheck.Must(processmeasure.Counter())(t)
-		ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{PromptTokenIDs: []tokenizer.TokenID{1, 4}, MaxNewTokens: 2, ContinueAfterEOG: true, CachePrompt: cached, Sampler: sampler, OnPromptEvaluated: func(value PromptEvaluation) { measured = value; calls++ }})
+		ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{PromptTokenIDs: []tokenizer.TokenID{1, 4}, MaxNewTokens: 2, ContinueAfterEOG: true, CachePrompt: cached, Sampler: sampler, OnPromptEvaluated: func(value modelapi.PromptEvaluation) { measured = value; calls++ }})
 		after, clockErr := processmeasure.Counter()
 		if err != nil || clockErr != nil {
 			t.Fatalf("generation: %v; clock: %v", err, clockErr)

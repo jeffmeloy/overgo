@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -69,7 +70,7 @@ func TestLoRAHostEmbeddingAndLogitPaths(t *testing.T) {
 
 func TestSetLoRAScalesRejectsInvalidRequestsWithoutMutation(t *testing.T) {
 	runner := &Runner{runnerState: runnerState{loraAdapters: []loadedLoRA{{adapter: &model.LoRAAdapter{Path: "a"}, scale: 1}}}}
-	for _, request := range [][]LoRAScale{
+	for _, request := range [][]modelapi.LoRAScale{
 		{{ID: 1, Scale: 1}},
 		{{ID: 0, Scale: 1}, {ID: 0, Scale: 2}},
 	} {
@@ -94,7 +95,7 @@ func TestLoRAScaleBindsSessionSignature(t *testing.T) {
 		adapter: adapter, scale: 1, signature: loRAStaticSignature(adapter),
 	}}}}
 	before := testcheck.Must(runner.sessionModelSignature())(t)
-	testcheck.NoError(t, runner.SetLoRAScales(t.Context(), []LoRAScale{{ID: 0, Scale: 0.5}}))
+	testcheck.NoError(t, runner.SetLoRAScales(t.Context(), []modelapi.LoRAScale{{ID: 0, Scale: 0.5}}))
 	after := testcheck.Must(runner.sessionModelSignature())(t)
 	if before == after {
 		t.Fatal("LoRA scale did not change session signature")
@@ -107,10 +108,10 @@ func TestGenerateRestoresPerRequestLoRA(t *testing.T) {
 		runnerState: runnerState{loraAdapters: []loadedLoRA{{adapter: &model.LoRAAdapter{Path: "adapter.gguf"}, scale: 1}}},
 	}
 	runner = attachFixtureProgram(runner)
-	_, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+	_, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens:   0,
 		PromptTokenIDs: []tokenizer.TokenID{0},
-		LoRA:           []LoRAScale{{ID: 0, Scale: 0.25}},
+		LoRA:           []modelapi.LoRAScale{{ID: 0, Scale: 0.25}},
 		LoRAConfigured: true,
 	})
 	testcheck.NoError(t, err)

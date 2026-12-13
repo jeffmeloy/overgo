@@ -10,7 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
@@ -97,12 +97,12 @@ func heldToHostSampler(t *testing.T, request Request, onHost bool, agreement flo
 	for index, id := range encoded {
 		prompt[index] = tokenizer.TokenID(id)
 	}
-	draw := func(generator evaluation.Generator, seed int64) (ids []tokenizer.TokenID, chances []float64) {
+	draw := func(generator modelapi.Generator, seed int64) (ids []tokenizer.TokenID, chances []float64) {
 		t.Helper()
 		sampler := testcheck.Must(sampling.New(sampling.Config{Temperature: 1, Seed: seed}))(t)
-		returned, _, err := generator.Generate(ctx, "", inference.GenerateOptions{
+		returned, _, err := generator.Generate(ctx, "", modelapi.GenerateOptions{
 			MaxNewTokens: 8, Sampler: sampler, PromptTokenIDs: prompt, PostSamplingProbabilities: 1,
-			OnToken: func(event inference.TokenEvent) error {
+			OnToken: func(event modelapi.TokenEvent) error {
 				ids, chances = append(ids, event.ID), append(chances, event.SelectedProbability)
 				return nil
 			},

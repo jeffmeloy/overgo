@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/tokenizer"
 )
@@ -118,7 +118,7 @@ func (group SampledGroup) Tokens(answer SampledAnswer) (ids []tokenizer.TokenID,
 // pieces as the generator gives them, and never the text the generator
 // returns, which the inference runtime begins with the prompt's. It ended at
 // an ending id, at the output limit, or at a stop text, in that order of asking.
-func (group SampledGroup) sample(ctx context.Context, generator Generator, held *answers[SampledAnswer], index int) (SampledAnswer, error) {
+func (group SampledGroup) sample(ctx context.Context, generator modelapi.Generator, held *answers[SampledAnswer], index int) (SampledAnswer, error) {
 	return held.answer(ctx, index, func() (SampledAnswer, error) {
 		digest := sha256.Sum256(fmt.Appendf(nil, "%s/%d", held.observed, index))
 		answer := SampledAnswer{Draw: uint64(index), Seed: int64(binary.BigEndian.Uint64(digest[:]))}
@@ -127,9 +127,9 @@ func (group SampledGroup) sample(ctx context.Context, generator Generator, held 
 			return SampledAnswer{}, err
 		}
 		var text strings.Builder
-		ids, _, err := generator.Generate(ctx, "", inference.GenerateOptions{
+		ids, _, err := generator.Generate(ctx, "", modelapi.GenerateOptions{
 			MaxNewTokens: group.MaxTokens, Sampler: sampler, PromptTokenIDs: group.Prompt, StopSequences: group.Stops, PostSamplingProbabilities: 1,
-			OnToken: func(event inference.TokenEvent) error {
+			OnToken: func(event modelapi.TokenEvent) error {
 				answer.Completion = append(answer.Completion, event.ID)
 				answer.LogProbabilities = append(answer.LogProbabilities, math.Log(event.SelectedProbability))
 				text.WriteString(event.Piece)
@@ -163,7 +163,7 @@ func (group SampledGroup) sample(ctx context.Context, generator Generator, held 
 // the store holds are returned as recorded, the rest are sampled now, in
 // order, and every draw is written down before it returns, a failure
 // included, so that a draw once sampled is never sampled again.
-func SampleGroup(ctx context.Context, repository artifact.Repository, generator Generator, group SampledGroup, draws int) ([]SampledAnswer, error) {
+func SampleGroup(ctx context.Context, repository artifact.Repository, generator modelapi.Generator, group SampledGroup, draws int) ([]SampledAnswer, error) {
 	held, err := loadSampled(ctx, repository, group)
 	if err != nil {
 		return nil, err

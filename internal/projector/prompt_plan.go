@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"overgo/internal/checked"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
@@ -36,7 +37,7 @@ type imagePromptPlan struct {
 	Image            promptDelimiters
 	Render           func([]string, []imagePromptItem) string
 	Positions        func(int, []int, []imagePromptItem) ([tensor.MaxDimensions][]uint32, error)
-	AttentionBlocks  func([]int, []imagePromptItem) []AttentionBlock
+	AttentionBlocks  func([]int, []imagePromptItem) []modelapi.AttentionBlock
 }
 
 type imagePromptEncoder func(context.Context, image.Image) (imagePromptItem, error)
@@ -46,7 +47,7 @@ type compiledImagePromptProgram struct {
 	History  imagePromptPlan
 	Thinking imagePromptPlan
 	Encode   imagePromptEncoder
-	Prepare  func([]string, PromptOptions) ([]string, error)
+	Prepare  func([]string, modelapi.PromptOptions) ([]string, error)
 	Custom   imagesPromptFunc
 }
 
@@ -83,18 +84,18 @@ type compiledMediaPromptProgram struct {
 
 func (program compiledImagePromptProgram) execute(
 	ctx context.Context,
-	tokenizer ImageTokenizer,
+	tokenizer modelapi.ImageTokenizer,
 	sources []image.Image,
 	text []string,
-	options PromptOptions,
-) (MultimodalPrompt, error) {
+	options modelapi.PromptOptions,
+) (modelapi.MultimodalPrompt, error) {
 	if program.Custom != nil {
 		return program.Custom(ctx, tokenizer, sources, text, options)
 	}
 	if program.Prepare != nil {
 		prepared, err := program.Prepare(text, options)
 		if err != nil {
-			return MultimodalPrompt{}, err
+			return modelapi.MultimodalPrompt{}, err
 		}
 		text = prepared
 	}
@@ -159,7 +160,7 @@ func spatialGridImagePromptEncoder(
 }
 
 type mixedMediaPromptItem struct {
-	Kind        MediaKind
+	Kind        modelapi.MediaKind
 	Placeholder string
 	Open        string
 	Close       string
@@ -175,7 +176,7 @@ type mixedMediaKindPlan struct {
 	Open             string
 	Close            string
 	Attention        bool
-	Encode           func(context.Context, MediaInput) (imagePromptItem, error)
+	Encode           func(context.Context, modelapi.MediaInput) (imagePromptItem, error)
 }
 
 type mixedMediaPromptPlan struct {
@@ -183,7 +184,7 @@ type mixedMediaPromptPlan struct {
 	AddSpecial     bool
 	EmbeddingWidth int
 	PromptLabel    string
-	Kinds          map[MediaKind]mixedMediaKindPlan
+	Kinds          map[modelapi.MediaKind]mixedMediaKindPlan
 	Render         func([]string, []mixedMediaPromptItem) string
 }
 
@@ -214,7 +215,7 @@ type projectedPromptOutput struct {
 	Counts          []int
 	EmbeddingOffset int
 	Positions       [tensor.MaxDimensions][]uint32
-	AttentionBlocks []AttentionBlock
+	AttentionBlocks []modelapi.AttentionBlock
 }
 
 type projectedPromptPlan struct {
@@ -223,10 +224,10 @@ type projectedPromptPlan struct {
 	Deepstack       [][]float32
 	EmbeddingWidth  int
 	Positions       func(int, []int) ([tensor.MaxDimensions][]uint32, error)
-	AttentionBlocks func([]int, int) []AttentionBlock
+	AttentionBlocks func([]int, int) []modelapi.AttentionBlock
 }
 
-func compileMediaPromptRuns(tokenizer ImageTokenizer, plan mediaPromptRunPlan) (mediaPromptRuns, error) {
+func compileMediaPromptRuns(tokenizer modelapi.ImageTokenizer, plan mediaPromptRunPlan) (mediaPromptRuns, error) {
 	if tokenizer == nil {
 		return mediaPromptRuns{}, errors.New("projector: tokenizer is nil")
 	}
@@ -250,19 +251,19 @@ func compileMediaPromptRuns(tokenizer ImageTokenizer, plan mediaPromptRunPlan) (
 	}, nil
 }
 
-func executeProjectedPromptPlan(tokenizer ImageTokenizer, plan projectedPromptPlan) (MultimodalPrompt, error) {
+func executeProjectedPromptPlan(tokenizer modelapi.ImageTokenizer, plan projectedPromptPlan) (modelapi.MultimodalPrompt, error) {
 	runs, err := compileMediaPromptRuns(tokenizer, plan.mediaPromptRunPlan)
 	if err != nil {
-		return MultimodalPrompt{}, err
+		return modelapi.MultimodalPrompt{}, err
 	}
 	positions := [tensor.MaxDimensions][]uint32{}
 	if plan.Positions != nil {
 		positions, err = plan.Positions(len(runs.TokenIDs), runs.Starts)
 		if err != nil {
-			return MultimodalPrompt{}, err
+			return modelapi.MultimodalPrompt{}, err
 		}
 	}
-	var blocks []AttentionBlock
+	var blocks []modelapi.AttentionBlock
 	if plan.AttentionBlocks != nil {
 		blocks = plan.AttentionBlocks(runs.Starts, plan.TokensPerRun)
 	}
@@ -273,32 +274,32 @@ func executeProjectedPromptPlan(tokenizer ImageTokenizer, plan projectedPromptPl
 	})
 }
 
-func assembleProjectedPrompt(output projectedPromptOutput) (MultimodalPrompt, error) {
+func assembleProjectedPrompt(output projectedPromptOutput) (modelapi.MultimodalPrompt, error) {
 	if len(output.Starts) == tensor.FirstOffset || len(output.Starts) != len(output.Counts) {
-		return MultimodalPrompt{}, errors.New("projector: projected prompt runs are inconsistent")
+		return modelapi.MultimodalPrompt{}, errors.New("projector: projected prompt runs are inconsistent")
 	}
 	if !checked.PositiveInts(output.EmbeddingWidth) {
-		return MultimodalPrompt{}, errors.New("projector: projected prompt embedding width is invalid")
+		return modelapi.MultimodalPrompt{}, errors.New("projector: projected prompt embedding width is invalid")
 	}
 	tokenCount := tensor.FirstOffset
 	for _, count := range output.Counts {
 		if !checked.PositiveInts(count) {
-			return MultimodalPrompt{}, errors.New("projector: projected prompt run is empty")
+			return modelapi.MultimodalPrompt{}, errors.New("projector: projected prompt run is empty")
 		}
 		tokenCount += count
 	}
 	if len(output.Embeddings) != tokenCount*output.EmbeddingWidth {
-		return MultimodalPrompt{}, fmt.Errorf(
+		return modelapi.MultimodalPrompt{}, fmt.Errorf(
 			"projector: projected prompt embeddings = %d, want %d",
 			len(output.Embeddings), tokenCount*output.EmbeddingWidth,
 		)
 	}
 	for index, stream := range output.Deepstack {
 		if len(stream) != len(output.Embeddings) {
-			return MultimodalPrompt{}, fmt.Errorf("projector: deepstack stream %d shape differs from base embeddings", index)
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: deepstack stream %d shape differs from base embeddings", index)
 		}
 	}
-	return MultimodalPrompt{
+	return modelapi.MultimodalPrompt{
 		TokenIDs: output.TokenIDs, Embeddings: output.Embeddings, DeepstackEmbeddings: output.Deepstack,
 		EmbeddingWidth: output.EmbeddingWidth, EmbeddingStart: output.Starts[tensor.FirstOffset] + output.EmbeddingOffset,
 		EmbeddingTokenIndices: embeddingTokenIndices(output.Starts, output.Counts, output.EmbeddingOffset),
@@ -306,46 +307,46 @@ func assembleProjectedPrompt(output projectedPromptOutput) (MultimodalPrompt, er
 	}, nil
 }
 
-func mediaPromptAttentionBlocks(starts []int, tokensPerRun int) []AttentionBlock {
-	blocks := make([]AttentionBlock, len(starts))
+func mediaPromptAttentionBlocks(starts []int, tokensPerRun int) []modelapi.AttentionBlock {
+	blocks := make([]modelapi.AttentionBlock, len(starts))
 	for index, start := range starts {
-		blocks[index] = AttentionBlock{Start: uint32(start), End: uint32(start + tokensPerRun)}
+		blocks[index] = modelapi.AttentionBlock{Start: uint32(start), End: uint32(start + tokensPerRun)}
 	}
 	return blocks
 }
 
 func executeImagePromptPlan(
 	ctx context.Context,
-	tokenizerAPI ImageTokenizer,
+	tokenizerAPI modelapi.ImageTokenizer,
 	sources []image.Image,
 	text []string,
 	plan imagePromptPlan,
 	encode imagePromptEncoder,
-) (MultimodalPrompt, error) {
+) (modelapi.MultimodalPrompt, error) {
 	if err := validatePromptSequence(tokenizerAPI, len(sources), text, plan.Family+" image/text"); err != nil {
-		return MultimodalPrompt{}, err
+		return modelapi.MultimodalPrompt{}, err
 	}
 	if encode == nil || plan.Placeholder == "" || !checked.PositiveInts(plan.EmbeddingWidth) {
-		return MultimodalPrompt{}, errors.New("projector: image prompt plan is incomplete")
+		return modelapi.MultimodalPrompt{}, errors.New("projector: image prompt plan is incomplete")
 	}
 	items := make([]imagePromptItem, len(sources))
 	counts := make([]int, len(sources))
 	for index, source := range sources {
 		item, err := encode(ctx, source)
 		if err != nil {
-			return MultimodalPrompt{}, fmt.Errorf("projector: encode %s image %d: %w", plan.Family, index, err)
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: encode %s image %d: %w", plan.Family, index, err)
 		}
 		if !checked.PositiveInts(item.Count) {
-			return MultimodalPrompt{}, fmt.Errorf("projector: %s image %d produced no embedding tokens", plan.Family, index)
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: %s image %d produced no embedding tokens", plan.Family, index)
 		}
 		if err := validateRowStorage(item.Count, rowStorage{elements: len(item.Embeddings), width: plan.EmbeddingWidth}); err != nil {
-			return MultimodalPrompt{}, fmt.Errorf("projector: %s image %d embedding shape: %w", plan.Family, index, err)
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: %s image %d embedding shape: %w", plan.Family, index, err)
 		}
 		if item.RunCount == tensor.FirstOffset {
 			item.RunCount = item.Count
 		}
 		if item.RunCount < item.Count+plan.EmbeddingOffset {
-			return MultimodalPrompt{}, fmt.Errorf("projector: %s image %d placeholder run is too short", plan.Family, index)
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: %s image %d placeholder run is too short", plan.Family, index)
 		}
 		items[index] = item
 		counts[index] = item.RunCount
@@ -355,7 +356,7 @@ func executeImagePromptPlan(
 	for index, item := range items {
 		embeddingElements += len(item.Embeddings)
 		if len(item.Deepstack) != deepstackStreams {
-			return MultimodalPrompt{}, fmt.Errorf(
+			return modelapi.MultimodalPrompt{}, fmt.Errorf(
 				"projector: collect %s image %d deepstack: stream count changed", plan.Family, index,
 			)
 		}
@@ -401,13 +402,13 @@ func executeImagePromptPlan(
 		)
 	}
 	if err != nil {
-		return MultimodalPrompt{}, err
+		return modelapi.MultimodalPrompt{}, err
 	}
 	positions := [tensor.MaxDimensions][]uint32{}
 	if plan.Positions != nil {
 		positions, err = plan.Positions(len(ids), starts, items)
 		if err != nil {
-			return MultimodalPrompt{}, err
+			return modelapi.MultimodalPrompt{}, err
 		}
 	}
 	embeddingCounts := make([]int, len(items))
@@ -423,30 +424,30 @@ func executeImagePromptPlan(
 
 func executePrefixInsertedImagePrompt(
 	ctx context.Context,
-	tokenizerAPI ImageTokenizer,
+	tokenizerAPI modelapi.ImageTokenizer,
 	sources []image.Image,
 	prompt, label string,
 	width int,
 	encode func(context.Context, image.Image) (reference.Value, error),
-) (MultimodalPrompt, error) {
+) (modelapi.MultimodalPrompt, error) {
 	embeddings := make([]float32, tensor.FirstOffset)
 	for index, source := range sources {
 		value, err := encode(ctx, source)
 		if err != nil {
-			return MultimodalPrompt{}, fmt.Errorf("projector: encode %s image %d: %w", label, index, err)
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: encode %s image %d: %w", label, index, err)
 		}
 		embeddings = append(embeddings, value.Data...)
 	}
 	visualTokens, ok := checked.DivExactInt(len(embeddings), width)
 	if !ok {
-		return MultimodalPrompt{}, fmt.Errorf("projector: %s embedding storage is inconsistent", label)
+		return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: %s embedding storage is inconsistent", label)
 	}
 	ids, err := tokenizerAPI.TokenizeText(prompt, true, true)
 	if err != nil {
-		return MultimodalPrompt{}, fmt.Errorf("projector: tokenize %s prompt: %w", label, err)
+		return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: tokenize %s prompt: %w", label, err)
 	}
 	if len(ids) == tensor.FirstOffset {
-		return MultimodalPrompt{}, fmt.Errorf("projector: %s tokenizer returned no BOS token", label)
+		return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: %s tokenizer returned no BOS token", label)
 	}
 	prefixTokens := tensor.SingletonExtent
 	tokenIDs := make([]tokenizer.TokenID, 0, len(ids)+visualTokens)
@@ -456,45 +457,45 @@ func executePrefixInsertedImagePrompt(
 		tokenIDs[index] = ids[tensor.FirstOffset]
 	}
 	tokenIDs = append(tokenIDs, ids[prefixTokens:]...)
-	return MultimodalPrompt{
+	return modelapi.MultimodalPrompt{
 		TokenIDs: tokenIDs, Embeddings: embeddings, EmbeddingWidth: width,
 		EmbeddingStart: prefixTokens, EmbeddingTokenIndices: sequentialTokenIndices(prefixTokens, visualTokens),
-		VisualBlocks: []AttentionBlock{{Start: uint32(prefixTokens), End: uint32(visualTokens + prefixTokens)}},
+		VisualBlocks: []modelapi.AttentionBlock{{Start: uint32(prefixTokens), End: uint32(visualTokens + prefixTokens)}},
 	}, nil
 }
 
 func executeMixedMediaPromptPlan(
 	ctx context.Context,
-	tokenizerAPI ImageTokenizer,
-	media []MediaInput,
+	tokenizerAPI modelapi.ImageTokenizer,
+	media []modelapi.MediaInput,
 	text []string,
 	plan mixedMediaPromptPlan,
-) (MultimodalPrompt, error) {
+) (modelapi.MultimodalPrompt, error) {
 	if err := validateMediaHistoryInputs(tokenizerAPI, media, text, plan.Family); err != nil {
-		return MultimodalPrompt{}, err
+		return modelapi.MultimodalPrompt{}, err
 	}
 	if plan.Render == nil || len(plan.Kinds) == tensor.FirstOffset || !checked.PositiveInts(plan.EmbeddingWidth) {
-		return MultimodalPrompt{}, errors.New("projector: mixed-media prompt plan is incomplete")
+		return modelapi.MultimodalPrompt{}, errors.New("projector: mixed-media prompt plan is incomplete")
 	}
 	items := make([]mixedMediaPromptItem, len(media))
 	for index, input := range media {
 		kind, ok := plan.Kinds[input.Kind]
 		if !ok || kind.Encode == nil || kind.Placeholder == "" {
-			return MultimodalPrompt{}, fmt.Errorf("projector: %s media kind %d is unsupported", plan.Family, input.Kind)
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: %s media kind %d is unsupported", plan.Family, input.Kind)
 		}
 		placeholderIDs, err := tokenizerAPI.TokenizeText(kind.Placeholder, false, true)
 		if err != nil {
-			return MultimodalPrompt{}, fmt.Errorf("projector: tokenize %s: %w", kind.PlaceholderLabel, err)
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: tokenize %s: %w", kind.PlaceholderLabel, err)
 		}
 		if len(placeholderIDs) != tensor.SingletonExtent {
-			return MultimodalPrompt{}, fmt.Errorf("projector: %s maps to %d tokens", kind.PlaceholderLabel, len(placeholderIDs))
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: %s maps to %d tokens", kind.PlaceholderLabel, len(placeholderIDs))
 		}
 		encoded, err := kind.Encode(ctx, input)
 		if err != nil {
-			return MultimodalPrompt{}, fmt.Errorf("projector: encode %s media %d: %w", plan.Family, index, err)
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: encode %s media %d: %w", plan.Family, index, err)
 		}
 		if err := validateRowStorage(encoded.Count, rowStorage{elements: len(encoded.Embeddings), width: plan.EmbeddingWidth}); err != nil {
-			return MultimodalPrompt{}, fmt.Errorf("projector: %s media %d embedding shape is invalid", plan.Family, index)
+			return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: %s media %d embedding shape is invalid", plan.Family, index)
 		}
 		items[index] = mixedMediaPromptItem{
 			Kind: input.Kind, Placeholder: kind.Placeholder, Open: kind.Open, Close: kind.Close,
@@ -512,7 +513,7 @@ func executeMixedMediaPromptPlan(
 	}
 	ids, err := tokenizerAPI.TokenizeText(plan.Render(text, items), plan.AddSpecial, true)
 	if err != nil {
-		return MultimodalPrompt{}, fmt.Errorf("projector: tokenize %s: %w", plan.PromptLabel, err)
+		return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: tokenize %s: %w", plan.PromptLabel, err)
 	}
 	expectedTokens := make([]tokenizer.TokenID, len(items))
 	counts := make([]int, len(items))
@@ -521,12 +522,12 @@ func executeMixedMediaPromptPlan(
 	}
 	starts, err := orderedVariableTokenRuns(ids, expectedTokens, counts)
 	if err != nil {
-		return MultimodalPrompt{}, fmt.Errorf("projector: %s: %w", plan.PromptLabel, err)
+		return modelapi.MultimodalPrompt{}, fmt.Errorf("projector: %s: %w", plan.PromptLabel, err)
 	}
-	blocks := make([]AttentionBlock, tensor.FirstOffset, len(items))
+	blocks := make([]modelapi.AttentionBlock, tensor.FirstOffset, len(items))
 	for index, item := range items {
 		if item.Attention {
-			blocks = append(blocks, AttentionBlock{Start: uint32(starts[index]), End: uint32(starts[index] + item.Count)})
+			blocks = append(blocks, modelapi.AttentionBlock{Start: uint32(starts[index]), End: uint32(starts[index] + item.Count)})
 		}
 	}
 	return assembleProjectedPrompt(projectedPromptOutput{
@@ -547,7 +548,7 @@ func renderMixedMediaHistory(text []string, items []mixedMediaPromptItem) string
 	return prompt.String()
 }
 
-func imagePromptAttentionBlocks(plan imagePromptPlan, starts []int, items []imagePromptItem) []AttentionBlock {
+func imagePromptAttentionBlocks(plan imagePromptPlan, starts []int, items []imagePromptItem) []modelapi.AttentionBlock {
 	if plan.AttentionBlocks == nil {
 		return nil
 	}
@@ -625,10 +626,10 @@ func spatialGridImagePromptItem(output qwen3VLOutput) (imagePromptItem, error) {
 	}, nil
 }
 
-func imagePromptBlocks(starts []int, items []imagePromptItem) []AttentionBlock {
-	blocks := make([]AttentionBlock, len(starts))
+func imagePromptBlocks(starts []int, items []imagePromptItem) []modelapi.AttentionBlock {
+	blocks := make([]modelapi.AttentionBlock, len(starts))
 	for index, start := range starts {
-		blocks[index] = AttentionBlock{Start: uint32(start), End: uint32(start + items[index].Count)}
+		blocks[index] = modelapi.AttentionBlock{Start: uint32(start), End: uint32(start + items[index].Count)}
 	}
 	return blocks
 }

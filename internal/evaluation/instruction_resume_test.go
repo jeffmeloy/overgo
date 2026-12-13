@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -20,7 +20,7 @@ type interruptedInstructionFixture struct {
 	stopPrompt string
 }
 
-func (f *interruptedInstructionFixture) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (f *interruptedInstructionFixture) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	if prompt == f.stopPrompt {
 		return nil, "", context.Canceled
 	}
@@ -86,7 +86,7 @@ type cancellingInstructionFixture struct {
 	cancel context.CancelCauseFunc
 }
 
-func (f *cancellingInstructionFixture) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (f *cancellingInstructionFixture) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	ids, text, err := f.instructionChatFixture.Generate(ctx, prompt, options)
 	f.cancel(context.Canceled)
 	return ids, text, err

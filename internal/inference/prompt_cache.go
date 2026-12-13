@@ -14,6 +14,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/statecodec"
 	"overgo/internal/tensor"
@@ -31,14 +32,6 @@ const (
 	promptStateLabel = "prompt"
 )
 
-// ErrPromptStateRefused marks a prompt state the runner refuses to save or restore.
-//   - an empty pool has nothing to save
-//   - an entry computed under other LoRA scales is refused because the payload binds the current ones
-//   - a projected entry is refused because its state depends on inputs its tokens do not name
-//   - an encoder-only entry and a context-shifted cache are refused because their tokens do not name their cache
-//   - a malformed payload, or one bound to another model, recipe or LoRA scale set, is refused because its cache would decode wrong tokens.
-var ErrPromptStateRefused = errors.New("inference: prompt state refused")
-
 // SavePromptState encodes the most recent prompt-cache entry and answers the payload and its token count.
 //   - payload = magic, model signature, model ID, recipe ID, token count, token IDs, then the SaveCache bytes
 //   - the recipe ID binds placement, residency and the numeric path, because SaveCache checks shape alone
@@ -55,14 +48,14 @@ func (r *Runner) SavePromptState(ctx context.Context) ([]byte, int, error) {
 // savePromptStateHeld is SavePromptState with the runner held.
 func (r heldRunner) savePromptStateHeld(ctx context.Context) ([]byte, int, error) {
 	if len(r.promptCaches) == 0 || r.promptCaches[0] == nil {
-		return nil, 0, fmt.Errorf("%w: the prompt cache is empty", ErrPromptStateRefused)
+		return nil, 0, fmt.Errorf("%w: the prompt cache is empty", modelapi.ErrPromptStateRefused)
 	}
 	entry := r.promptCaches[0]
 	if entry.HasProjection || (entry.Cache == nil && entry.Device == nil) {
-		return nil, 0, fmt.Errorf("%w: the latest entry is projected or encoder-only", ErrPromptStateRefused)
+		return nil, 0, fmt.Errorf("%w: the latest entry is projected or encoder-only", modelapi.ErrPromptStateRefused)
 	}
 	if entry.LoRASignature != r.currentLoRASignature() {
-		return nil, 0, fmt.Errorf("%w: the latest entry was computed under other LoRA scales", ErrPromptStateRefused)
+		return nil, 0, fmt.Errorf("%w: the latest entry was computed under other LoRA scales", modelapi.ErrPromptStateRefused)
 	}
 	cache := entry.Cache
 	if entry.Device != nil {
@@ -73,7 +66,7 @@ func (r heldRunner) savePromptStateHeld(ctx context.Context) ([]byte, int, error
 	}
 	if cache.Tokens != uint32(len(entry.Tokens)) || effectiveCachePosition(cache) != cache.Tokens {
 		return nil, 0, fmt.Errorf("%w: the cache holds %d tokens at position %d for %d prompt tokens",
-			ErrPromptStateRefused, cache.Tokens, effectiveCachePosition(cache), len(entry.Tokens))
+			modelapi.ErrPromptStateRefused, cache.Tokens, effectiveCachePosition(cache), len(entry.Tokens))
 	}
 	cacheData, err := r.SaveCache(cache)
 	if err != nil {
@@ -123,7 +116,7 @@ func (r *Runner) RestorePromptState(ctx context.Context, data []byte) (int, erro
 func (r heldRunner) restorePromptStateHeld(ctx context.Context, data []byte) (int, error) {
 	tokens, cache, err := r.decodePromptState(data)
 	if err != nil {
-		return 0, fmt.Errorf("%w: %w", ErrPromptStateRefused, err)
+		return 0, fmt.Errorf("%w: %w", modelapi.ErrPromptStateRefused, err)
 	}
 	entry := &cachedPrompt{Tokens: tokens, Cache: cache, LoRASignature: r.currentLoRASignature(), Decoded: true}
 	if r.persistentDeviceCache() {
@@ -429,7 +422,7 @@ func (r heldRunner) storePromptCache(
 	return err
 }
 
-func projectedInputsSignature(inputs ProjectedInputs) [32]byte {
+func projectedInputsSignature(inputs modelapi.ProjectedInputs) [32]byte {
 	digest := sha256.New()
 	binaryschema.HashUint64(digest, uint64(len(inputs.EmbeddingOverrides)))
 	for _, override := range inputs.EmbeddingOverrides {

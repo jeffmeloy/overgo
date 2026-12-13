@@ -18,6 +18,7 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sampling"
@@ -248,7 +249,7 @@ func answerOnRunner(ctx context.Context, runner *inference.Runner, ids []tokeniz
 	if err != nil {
 		return 0, nil, fmt.Errorf("the reference's answer was not scored: %w", err)
 	}
-	answer, _, err := runner.Generate(ctx, "", inference.GenerateOptions{
+	answer, _, err := runner.Generate(ctx, "", modelapi.GenerateOptions{
 		PromptTokenIDs: ids, MaxNewTokens: newTokens, Sampler: greedy, DeviceGreedy: true, ContinueAfterEOG: true,
 	})
 	if err != nil || len(answer) != len(ids)+newTokens {

@@ -9,6 +9,7 @@ import (
 	"overgo/internal/bridgegraph"
 	"overgo/internal/composition"
 	"overgo/internal/hostmath"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
@@ -57,7 +58,7 @@ const compositionFamily = "composition"
 // carries the encoding to the text model's width, and the rows take the text model's placeholder tokens, the path a
 // native projector's rows take to the runner. Both models stay as their authorities name them.
 type ProductionComposition struct {
-	projector.Session
+	modelapi.ProjectorSession
 	plan composition.CompositionExecutionPlan
 }
 
@@ -148,13 +149,13 @@ func OpenProductionComposition(
 	if err != nil {
 		return nil, err
 	}
-	return &ProductionComposition{Session: vision, plan: plan}, nil
+	return &ProductionComposition{ProjectorSession: vision, plan: plan}, nil
 }
 
 // OpenCandidateComposition is a composite a judgement reads before any recipe promotes it: source encodes each image,
 // the bridge's affine map, First and FirstBias, carries every token to the target's embedding width, and the rows take
 // the target's placeholder tokens, as a promoted composite's rows do.
-func OpenCandidateComposition(source RepresentationSource, target RepresentationTarget, weights RepresentationBridgeWeights) (projector.Session, error) {
+func OpenCandidateComposition(source RepresentationSource, target RepresentationTarget, weights RepresentationBridgeWeights) (modelapi.ProjectorSession, error) {
 	if source == nil || target == nil || weights.First == nil || weights.FirstBias == nil || weights.Second != nil ||
 		weights.First.Shape.Dims[tensor.SingletonExtent] != uint64(target.EmbeddingWidth()) || len(weights.FirstBias.Data) != target.EmbeddingWidth() {
 		return nil, errors.New("inference: a candidate composite is an encoder, a text model and one affine map to its width")

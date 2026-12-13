@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
@@ -29,7 +29,7 @@ func (lastValueForecaster) Forecast(series []float32, steps int) ([]float32, err
 	return forecast, nil
 }
 
-func (lastValueForecaster) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (lastValueForecaster) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("a forecaster generates no text")
 }
 
@@ -40,7 +40,7 @@ func (lastValueForecaster) ScoreContinuations(context.Context, string, []string)
 // textOnlyRuntime is a runtime that can neither forecast nor score.
 type textOnlyRuntime struct{}
 
-func (textOnlyRuntime) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (textOnlyRuntime) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", nil
 }
 

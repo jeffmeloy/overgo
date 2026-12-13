@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
@@ -41,7 +42,7 @@ func generateSharedKV(t *testing.T, path string, session modelrecipe.DecodeSessi
 	defer runner.Close()
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	before := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
-	ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+	ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens: sharedKVSteps, Sampler: greedy, PromptTokenIDs: sharedKVPrompt,
 		DeviceGreedy: true, ContinueAfterEOG: true,
 	})

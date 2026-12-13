@@ -9,6 +9,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -182,7 +183,7 @@ func TestGreedyFeedbackPreservesExplicitInputs(t *testing.T) {
 	recurrent := pasts(5)
 	recurrent[0].States = []deviceLayerStates{{"conv": {Value: executor.DeviceValue{Pointer: 1 << 24}}}}
 	override := appendsOf([]tokenizer.TokenID{4}, pasts(4))
-	override[0].Projected = &ProjectedInputs{EmbeddingOverrides: []EmbeddingOverride{{Embedding: slices.Repeat([]float32{-1}, width)}}}
+	override[0].Projected = &modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{Embedding: slices.Repeat([]float32{-1}, width)}}}
 	table := make([]float32, width*vocabulary)
 	for index := range table {
 		table[index] = float32(index)

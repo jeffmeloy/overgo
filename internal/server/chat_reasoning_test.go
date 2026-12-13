@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -26,16 +26,16 @@ type declaredReasoningGenerator struct {
 }
 
 type decodedReasoningStream struct {
-	inference.ChatOutputStream
-	decoder inference.TokenEventDecoder
+	modelapi.ChatOutputStream
+	decoder modelapi.TokenEventDecoder
 }
 
-func (s decodedReasoningStream) TokenEventDecoder() inference.TokenEventDecoder { return s.decoder }
+func (s decodedReasoningStream) TokenEventDecoder() modelapi.TokenEventDecoder { return s.decoder }
 
-func (g *declaredReasoningGenerator) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (g *declaredReasoningGenerator) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	if g.afterToken != nil || options.TokenEventDecoder != nil {
 		emit := options.OnToken
-		options.OnToken = func(event inference.TokenEvent) error {
+		options.OnToken = func(event modelapi.TokenEvent) error {
 			if options.TokenEventDecoder != nil {
 				var err error
 				event.Piece, err = options.TokenEventDecoder(event.ID)
@@ -59,18 +59,18 @@ func (g *declaredReasoningGenerator) Generate(ctx context.Context, prompt string
 	return ids, text, err
 }
 
-func (g *declaredReasoningGenerator) FormatChat([]inference.ChatMessage) (string, error) {
+func (g *declaredReasoningGenerator) FormatChat([]modelapi.ChatMessage) (string, error) {
 	return g.prompt, nil
 }
-func (g *declaredReasoningGenerator) FormatChatWithOptions(messages []inference.ChatMessage, options inference.ChatFormatOptions) (string, error) {
+func (g *declaredReasoningGenerator) FormatChatWithOptions(messages []modelapi.ChatMessage, options modelapi.ChatFormatOptions) (string, error) {
 	if _, err := g.fakeGenerator.FormatChatWithOptions(messages, options); err != nil {
 		return "", err
 	}
 	return g.prompt, nil
 }
-func (g *declaredReasoningGenerator) NewChatOutputStreamForPrompt(prompt string, ids []tokenizer.TokenID, tools []inference.ChatTool) (inference.ChatOutputStream, error) {
+func (g *declaredReasoningGenerator) NewChatOutputStreamForPrompt(prompt string, ids []tokenizer.TokenID, tools []modelapi.ChatTool) (modelapi.ChatOutputStream, error) {
 	g.preparedIDs = slices.Clone(ids)
-	stream, err := inference.NewChatOutputStreamForPrompt(g.template, prompt, tools)
+	stream, err := modelapi.NewChatOutputStreamForPrompt(g.template, prompt, tools)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +212,7 @@ func TestChatReasoningDeclaredChannels(t *testing.T) {
 	})
 }
 
-func runDeclaredReasoningRequest(t *testing.T, handler *Handler, streaming bool, maxTokens int, fields string) (inference.ChatMessage, string, completionUsage) {
+func runDeclaredReasoningRequest(t *testing.T, handler *Handler, streaming bool, maxTokens int, fields string) (modelapi.ChatMessage, string, completionUsage) {
 	t.Helper()
 	response := httptest.NewRecorder()
 	body := fmt.Sprintf(`{"messages":[{"role":"user","content":"question"}],"max_tokens":%d,"stream":%v%s}`, maxTokens, streaming, fields)
@@ -228,7 +228,7 @@ func runDeclaredReasoningRequest(t *testing.T, handler *Handler, streaming bool,
 		}
 		return result.Choices[0].Message, result.Choices[0].FinishReason, result.Usage
 	}
-	message := inference.ChatMessage{Role: inference.ChatRoleAssistant}
+	message := modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant}
 	var finish string
 	var usage completionUsage
 	for line := range strings.SplitSeq(response.Body.String(), "\n") {
@@ -257,7 +257,7 @@ func runDeclaredReasoningRequest(t *testing.T, handler *Handler, streaming bool,
 					t.Fatalf("dummy tool delta: %s", data)
 				}
 				for len(message.ToolCalls) <= call.Index {
-					message.ToolCalls = append(message.ToolCalls, inference.ChatToolCall{})
+					message.ToolCalls = append(message.ToolCalls, modelapi.ChatToolCall{})
 				}
 				target := &message.ToolCalls[call.Index]
 				if call.ID != "" {

@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -21,7 +21,7 @@ type countingExactGenerator struct {
 func (g *countingExactGenerator) Generate(
 	ctx context.Context,
 	prompt string,
-	options inference.GenerateOptions,
+	options modelapi.GenerateOptions,
 ) ([]tokenizer.TokenID, string, error) {
 	g.calls++
 	if result, ok := g.results[prompt]; ok {

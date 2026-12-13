@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"overgo/internal/cuda/executor"
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/strataspec"
 	"overgo/internal/tokenizer"
@@ -37,7 +38,7 @@ const strataPipedTokens = 256
 // strataRoundOn reports whether a request decodes through the round: a greedy request without a grammar, or a sampled
 // one whose chain is Strata's sampler's, on a runner at Flash-Next's geometry that asks for it
 // (GenerateOptions.StrataRound) and whose tokens the card may choose (deviceSelects).
-func (r heldRunner) strataRoundOn(options GenerateOptions, deviceGreedy bool) bool {
+func (r heldRunner) strataRoundOn(options modelapi.GenerateOptions, deviceGreedy bool) bool {
 	if !options.StrataRound || !r.deviceSelects() || !r.strataRoundModel() {
 		return false
 	}
@@ -55,7 +56,7 @@ const strataSamplerList = 64
 // strataSamplingOf is a sampled request's chain as Strata's sampler runs it (sampler.hpp's SamplerParams: top_k,
 // top_p, min_p, min_keep, temperature, the seed), where the request's chain is that one: a positive temperature, a
 // top_k of 1 to 64, no stage Strata's chain lacks, and its stages in llama.cpp's order; false otherwise.
-func strataSamplingOf(options GenerateOptions) (executor.StrataSampling, bool) {
+func strataSamplingOf(options modelapi.GenerateOptions) (executor.StrataSampling, bool) {
 	sampler := options.Sampler
 	if sampler == nil || sampler.IsRawGreedy() || options.PostSamplingProbabilities != 0 {
 		return executor.StrataSampling{}, false
@@ -116,7 +117,7 @@ func strataChainDeclared(c sampling.Config) bool {
 
 // strataRoundDrafter reports whether a round request drafts with the round's draft layer: a runner holding the pack,
 // a request that neither decodes plainly nor takes a check's drafts.
-func (r heldRunner) strataRoundDrafter(options GenerateOptions, deviceGreedy bool) bool {
+func (r heldRunner) strataRoundDrafter(options modelapi.GenerateOptions, deviceGreedy bool) bool {
 	return r.card.strataRound && r.strataRoundOn(options, deviceGreedy) && !options.PlainDecode && r.strataTestDrafts == nil
 }
 
@@ -125,7 +126,7 @@ type strataDraftSource func(ids []tokenizer.TokenID, want int) []tokenizer.Token
 
 // strataRoundDrafts is the request's draft source in place of the draft layer: none for plain decoding; the runner's
 // test source where one is set.
-func (r *Runner) strataRoundDrafts(options GenerateOptions) strataDraftSource {
+func (r *Runner) strataRoundDrafts(options modelapi.GenerateOptions) strataDraftSource {
 	if options.PlainDecode {
 		return nil
 	}
@@ -164,16 +165,16 @@ func strataRoundWindowSize(draft executor.StrataDraft) int {
 // token pending. evaluated, where set, reports the prompt's time once the round is ready for its first window, where
 // Strata's prompt time ends (after its refill).
 func (r heldRunner) generateStrataRound(
-	ctx context.Context, ids []tokenizer.TokenID, past *deviceKVCache, options GenerateOptions, evaluated func() error,
+	ctx context.Context, ids []tokenizer.TokenID, past *deviceKVCache, options modelapi.GenerateOptions, evaluated func() error,
 ) (_ []tokenizer.TokenID, _ *deviceKVCache, triggered bool, _ error) {
 	// firstWindow: the read stopped before the prompt's last token, which the first window reads.
 	firstWindow := uint64(past.Tokens)+1 == uint64(len(ids))
 	sampling, sampled := strataSamplingOf(options)
 	// A prompt read whole gives the first token: a sampled request's drawn from the read's row at its position, as its
 	// windows' rows are after it.
-	var event TokenEvent
+	var event modelapi.TokenEvent
 	if !firstWindow {
-		event = TokenEvent{ID: past.Selected}
+		event = modelapi.TokenEvent{ID: past.Selected}
 		if sampled {
 			var err error
 			if event, err = r.sampleGenerationRow(past.Logits, past.Candidates, ids, options); err != nil {
@@ -210,7 +211,7 @@ func (r heldRunner) generateStrataRound(
 	// the token that triggers it ends the round, the grammar choosing the rest.
 	lazy := options.Sampler.AwaitsTrigger()
 
-	deliver := func(event *TokenEvent) (bool, error) {
+	deliver := func(event *modelapi.TokenEvent) (bool, error) {
 		if lazy {
 			if err := options.Sampler.AcceptToken(int(event.ID)); err != nil {
 				return false, err
@@ -272,11 +273,11 @@ func (r heldRunner) generateStrataRound(
 	// on a goroutine of their own, in order, written out beside the commit, the draft and the next window, as Strata's
 	// engine pipes its tokens to its server: a window's tokens had taken 0.1 to 0.5 ms of each window to write out
 	// (agent turns, 2026-10-27). A callback's failure stops the loop at its next token.
-	var pipe chan TokenEvent
+	var pipe chan modelapi.TokenEvent
 	var piped chan error
 	var pipeFailed atomic.Bool
 	if loopErr == nil && !stop && options.ShouldStop == nil && len(options.StopSequences) == 0 {
-		pipe, piped = make(chan TokenEvent, strataPipedTokens), make(chan error, 1)
+		pipe, piped = make(chan modelapi.TokenEvent, strataPipedTokens), make(chan error, 1)
 		go func() {
 			var err error
 			for event := range pipe {
@@ -358,7 +359,7 @@ func (r heldRunner) generateStrataRound(
 		// the agreed drafts and the verifier's own next token, until a token stops the request
 		kept := 0
 		for kept <= agreed && !stop && loopErr == nil && generated < options.MaxNewTokens {
-			event = TokenEvent{ID: tokenizer.TokenID(out[kept]), Index: generated}
+			event = modelapi.TokenEvent{ID: tokenizer.TokenID(out[kept]), Index: generated}
 			ids = append(ids, event.ID)
 			generated++
 			kept++

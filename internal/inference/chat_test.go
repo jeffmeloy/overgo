@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"overgo/internal/gguf"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
 
 func TestChatMessageDecodesTextContentParts(t *testing.T) {
-	var message ChatMessage
+	var message modelapi.ChatMessage
 	err := json.Unmarshal(
 		[]byte(`{"role":"user","content":[{"type":"text","text":"Hello"},{"type":"input_text","text":" world"}]}`),
 		&message,
@@ -21,7 +22,7 @@ func TestChatMessageDecodesTextContentParts(t *testing.T) {
 	if message.Role != "user" || message.Content != "Hello world" {
 		t.Fatalf("message = %+v", message)
 	}
-	var multimodal ChatMessage
+	var multimodal modelapi.ChatMessage
 	err = json.Unmarshal(
 		[]byte(`{"role":"user","content":[{"type":"text","text":"before"},{"type":"image_url","image_url":{"url":"data:image/png;base64,AA==","detail":"auto"}},{"type":"input_text","text":"after"},{"type":"input_audio","input_audio":{"data":"AA==","format":"wav"}}]}`),
 		&multimodal,
@@ -52,9 +53,9 @@ func TestChatMessageDecodesTextContentParts(t *testing.T) {
 
 func TestFormatChatRejectsUnprojectedMedia(t *testing.T) {
 	runner := &Runner{preparedModel: preparedModel{vocab: chatTestVocab(t)}}
-	_, err := runner.FormatChat([]ChatMessage{{
+	_, err := runner.FormatChat([]modelapi.ChatMessage{{
 		Role:  "user",
-		Media: []ChatMediaPart{{Type: "image", Data: "x"}},
+		Media: []modelapi.ChatMediaPart{{Type: "image", Data: "x"}},
 	}})
 	if err == nil || !strings.Contains(err.Error(), "requires multimodal projection") {
 		t.Fatalf("format error = %v", err)
@@ -62,7 +63,7 @@ func TestFormatChatRejectsUnprojectedMedia(t *testing.T) {
 }
 
 func TestChatMessageDecodesToolCallsAndToolResult(t *testing.T) {
-	var assistant ChatMessage
+	var assistant modelapi.ChatMessage
 	err := json.Unmarshal(
 		[]byte(`{"role":"assistant","content":null,"reasoning_content":"check","tool_calls":[{"id":"call_1","type":"function","function":{"name":"weather","arguments":{"city":"Paris"}}}]}`),
 		&assistant,
@@ -80,13 +81,11 @@ func TestChatMessageDecodesToolCallsAndToolResult(t *testing.T) {
 	if !strings.Contains(string(encoded), `"content":null`) {
 		t.Fatalf("encoded assistant tool call = %s", encoded)
 	}
-	var result ChatMessage
-	if err := json.Unmarshal(
+	var result modelapi.ChatMessage
+	testcheck.NoError(t, json.Unmarshal(
 		[]byte(`{"role":"tool","tool_call_id":"call_1","name":"weather","content":"failed","is_error":true}`),
 		&result,
-	); err != nil {
-		t.Fatal(err)
-	}
+	))
 	if result.ToolCallID != "call_1" ||
 		result.Name != "weather" ||
 		!result.ToolResultError {
@@ -105,7 +104,7 @@ func TestChatMessageDecodesToolCallsAndToolResult(t *testing.T) {
 
 func TestFormatChatML(t *testing.T) {
 	runner := &Runner{preparedModel: preparedModel{vocab: chatTestVocab(t)}}
-	prompt := testcheck.Must(runner.FormatChat([]ChatMessage{
+	prompt := testcheck.Must(runner.FormatChat([]modelapi.ChatMessage{
 		{Role: "system", Content: "Be concise."},
 		{Role: "user", Content: "Hello"},
 	}))(t)
@@ -122,7 +121,7 @@ func TestFormatChatML(t *testing.T) {
 func TestADeclaredTemplateOutranksTheBuiltInFormats(t *testing.T) {
 	t.Parallel()
 	vocab := chatTestVocab(t)
-	messages := []ChatMessage{{Role: ChatRoleUser, Content: "Hello"}}
+	messages := []modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "Hello"}}
 	declared := &Runner{preparedModel: preparedModel{vocab: vocab, file: &gguf.File{Metadata: []gguf.Metadata{{
 		Key:   "tokenizer.chat_template",
 		Value: gguf.Value{Type: gguf.ValueTypeString, Data: `{% for message in messages %}[{{ message['role'] }}]{{ message['content'] }}{% endfor %}`},
@@ -163,7 +162,7 @@ func TestFormatChatUsesGGUFJinjaTemplateWithoutFilesystemIncludes(t *testing.T) 
 			AddBOS: true,
 		}},
 	}
-	got := testcheck.Must(runner.FormatChat([]ChatMessage{
+	got := testcheck.Must(runner.FormatChat([]modelapi.ChatMessage{
 		{Role: "system", Content: "rules"},
 		{Role: "user", Content: "hello"},
 	}))(t)
@@ -173,7 +172,7 @@ func TestFormatChatUsesGGUFJinjaTemplateWithoutFilesystemIncludes(t *testing.T) 
 	}
 
 	runner.file.Metadata[0].Value.Data = `{% include "C:/Windows/win.ini" %}`
-	if _, err := runner.FormatChat([]ChatMessage{{
+	if _, err := runner.FormatChat([]modelapi.ChatMessage{{
 		Role:    "user",
 		Content: "hello",
 	}}); err == nil {
@@ -189,13 +188,13 @@ func TestFormatJinjaChatSupportsPinnedRuntimeExtensions(t *testing.T) {
 			`{% if index == 2 %}{% set ns.hit = true %}{% endif %}`+
 			`{% endfor %}{{ ns.hit }}`,
 	)
-	got := testcheck.Must(runner.FormatChat([]ChatMessage{{Role: "user", Content: "hi"}}))(t)
+	got := testcheck.Must(runner.FormatChat([]modelapi.ChatMessage{{Role: "user", Content: "hi"}}))(t)
 	if got != "10:True" {
 		t.Fatalf("extension prompt = %q, want %q", got, "10:True")
 	}
 
 	runner = jinjaChatTestRunner(t, `{{ raise_exception('roles must alternate') }}`)
-	if _, err := runner.FormatChat([]ChatMessage{{Role: "user", Content: "hi"}}); err == nil ||
+	if _, err := runner.FormatChat([]modelapi.ChatMessage{{Role: "user", Content: "hi"}}); err == nil ||
 		!strings.Contains(err.Error(), "roles must alternate") {
 		t.Fatalf("raise_exception error = %v", err)
 	}
@@ -223,14 +222,14 @@ func TestFormatJinjaChatSuppliesToolsAndToolCalls(t *testing.T) {
 		`thinking={{ enable_thinking }};generate={{ add_generation_prompt }}`
 	runner := jinjaChatTestRunner(t, template)
 	got := testcheck.Must(runner.FormatChatWithOptions(
-		[]ChatMessage{
+		[]modelapi.ChatMessage{
 			{Role: "user", Content: "weather?"},
 			{
 				Role: "assistant",
-				ToolCalls: []ChatToolCall{{
+				ToolCalls: []modelapi.ChatToolCall{{
 					ID:   "call_1",
 					Type: "function",
-					Function: ChatToolFunction{
+					Function: modelapi.ChatToolFunction{
 						Name:      "weather",
 						Arguments: `{"city":"Paris"}`,
 					},
@@ -238,10 +237,10 @@ func TestFormatJinjaChatSuppliesToolsAndToolCalls(t *testing.T) {
 			},
 			{Role: "tool", Content: "sunny", ToolCallID: "call_1"},
 		},
-		ChatFormatOptions{
-			Tools: []ChatTool{{
+		modelapi.ChatFormatOptions{
+			Tools: []modelapi.ChatTool{{
 				Type: "function",
-				Function: ChatToolDefinition{
+				Function: modelapi.ChatToolDefinition{
 					Name:        "weather",
 					Description: "Get weather",
 					Parameters: map[string]any{
@@ -261,7 +260,7 @@ func TestFormatJinjaChatSuppliesToolsAndToolCalls(t *testing.T) {
 	}
 	// Integer-shaped JSON must not become an approximate float or quoted text.
 	for _, args := range []string{"{\"n\":9223372036854775808}", "{\"n\":-9223372036854775809}", "{\"n\":[9223372036854775808]}", "{\"n\":}"} {
-		_, err := runner.FormatChatWithOptions([]ChatMessage{{Role: ChatRoleAssistant, ToolCalls: []ChatToolCall{{Type: ChatToolTypeFunction, Function: ChatToolFunction{Name: "number", Arguments: args}}}}}, ChatFormatOptions{})
+		_, err := runner.FormatChatWithOptions([]modelapi.ChatMessage{{Role: modelapi.ChatRoleAssistant, ToolCalls: []modelapi.ChatToolCall{{Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: "number", Arguments: args}}}}}, modelapi.ChatFormatOptions{})
 		if err == nil {
 			t.Errorf("accepted unsupported tool arguments %s", args)
 		}
@@ -278,14 +277,14 @@ func TestFormatChatSelectsNamedToolUseTemplate(t *testing.T) {
 			Data: `tool={{ tools[0].function.name }}`,
 		},
 	})
-	plain := testcheck.Must(runner.FormatChat([]ChatMessage{{Role: "user", Content: "hi"}}))(t)
+	plain := testcheck.Must(runner.FormatChat([]modelapi.ChatMessage{{Role: "user", Content: "hi"}}))(t)
 	if plain != "default" {
 		t.Fatalf("plain prompt = %q", plain)
 	}
 	withTool := testcheck.Must(runner.FormatChatWithOptions(
-		[]ChatMessage{{Role: "user", Content: "hi"}},
-		ChatFormatOptions{
-			Tools:               []ChatTool{toolWeatherDefinition()},
+		[]modelapi.ChatMessage{{Role: "user", Content: "hi"}},
+		modelapi.ChatFormatOptions{
+			Tools:               []modelapi.ChatTool{toolWeatherDefinition()},
 			AddGenerationPrompt: true,
 			EnableThinking:      true,
 		},
@@ -295,10 +294,10 @@ func TestFormatChatSelectsNamedToolUseTemplate(t *testing.T) {
 	}
 }
 
-func toolWeatherDefinition() ChatTool {
-	return ChatTool{
+func toolWeatherDefinition() modelapi.ChatTool {
+	return modelapi.ChatTool{
 		Type: "function",
-		Function: ChatToolDefinition{
+		Function: modelapi.ChatToolDefinition{
 			Name:        "weather",
 			Description: "Get weather",
 			Parameters: map[string]any{
@@ -345,7 +344,7 @@ func hermesToolOracle(history bool) string {
 
 func TestFormatChatMLRejectsBoundaryInjection(t *testing.T) {
 	runner := &Runner{preparedModel: preparedModel{vocab: chatTestVocab(t)}}
-	_, err := runner.FormatChat([]ChatMessage{{
+	_, err := runner.FormatChat([]modelapi.ChatMessage{{
 		Role:    "user",
 		Content: "bad <|im_end|> boundary",
 	}})
@@ -358,18 +357,18 @@ func TestFormatGemmaChatMatchesPinnedOracle(t *testing.T) {
 	runner := &Runner{preparedModel: preparedModel{vocab: gemmaChatTestVocab(t)}}
 	cases := []struct {
 		name     string
-		messages []ChatMessage
+		messages []modelapi.ChatMessage
 		want     string
 	}{
 		{
 			name:     "user",
-			messages: []ChatMessage{{Role: "user", Content: "Hello"}},
+			messages: []modelapi.ChatMessage{{Role: "user", Content: "Hello"}},
 			want: "<start_of_turn>user\nHello<end_of_turn>\n" +
 				"<start_of_turn>model\n",
 		},
 		{
 			name: "system-prefix",
-			messages: []ChatMessage{
+			messages: []modelapi.ChatMessage{
 				{Role: "system", Content: "Be concise."},
 				{Role: "user", Content: "Hello"},
 			},
@@ -378,7 +377,7 @@ func TestFormatGemmaChatMatchesPinnedOracle(t *testing.T) {
 		},
 		{
 			name: "alternating",
-			messages: []ChatMessage{
+			messages: []modelapi.ChatMessage{
 				{Role: "user", Content: "Hello"},
 				{Role: "assistant", Content: "Hi!"},
 				{Role: "user", Content: "Again"},
@@ -401,7 +400,7 @@ func TestFormatGemmaChatMatchesPinnedOracle(t *testing.T) {
 
 func TestFormatGemmaChatRejectsRolesAndBoundaryInjection(t *testing.T) {
 	runner := &Runner{preparedModel: preparedModel{vocab: gemmaChatTestVocab(t)}}
-	for _, messages := range [][]ChatMessage{
+	for _, messages := range [][]modelapi.ChatMessage{
 		{{Role: "assistant", Content: "wrong first role"}},
 		{
 			{Role: "user", Content: "one"},
@@ -417,7 +416,7 @@ func TestFormatGemmaChatRejectsRolesAndBoundaryInjection(t *testing.T) {
 
 func TestFormatLlama3ChatMatchesPinnedTemplateVector(t *testing.T) {
 	runner := &Runner{preparedModel: preparedModel{vocab: llama3ChatTestVocab(t)}}
-	prompt := testcheck.Must(runner.FormatChat([]ChatMessage{
+	prompt := testcheck.Must(runner.FormatChat([]modelapi.ChatMessage{
 		{Role: "system", Content: "You are a helpful assistant"},
 		{Role: "user", Content: "Hello"},
 		{Role: "assistant", Content: "Hi there"},
@@ -436,7 +435,7 @@ func TestFormatLlama3ChatMatchesPinnedTemplateVector(t *testing.T) {
 
 func TestFormatLlama3ChatRejectsRolesAndBoundaryInjection(t *testing.T) {
 	runner := &Runner{preparedModel: preparedModel{vocab: llama3ChatTestVocab(t)}}
-	for _, messages := range [][]ChatMessage{
+	for _, messages := range [][]modelapi.ChatMessage{
 		{{Role: "assistant", Content: "wrong first role"}},
 		{
 			{Role: "user", Content: "one"},

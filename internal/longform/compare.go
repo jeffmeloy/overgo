@@ -5,7 +5,7 @@ import (
 	"math"
 	"slices"
 
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 )
 
 // Compare judges a fresh run against a record of the same model from
@@ -102,13 +102,13 @@ func compareResources(name string, record, fresh Measure, floors Floors) []strin
 	return append(reasons, compareMemory(name, record.Memory, fresh.Memory)...)
 }
 
-func compareMemory(name string, record, fresh driver.MemoryStats) []string {
+func compareMemory(name string, record, fresh devicestats.MemoryStats) []string {
 	// Legacy comparisons retain their original scope; guard admission requires
 	// allocation measurements before a record can establish memory protection.
 	if record.PeakBytes == 0 && fresh.PeakBytes == 0 {
 		return nil
 	}
-	for _, memory := range []driver.MemoryStats{record, fresh} {
+	for _, memory := range []devicestats.MemoryStats{record, fresh} {
 		if memory.CurrentBytes == 0 || memory.PeakBytes < memory.CurrentBytes {
 			return []string{fmt.Sprintf("%s: allocation accounting is absent or inconsistent", name)}
 		}

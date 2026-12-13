@@ -12,8 +12,8 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/mediacapability"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -64,7 +64,7 @@ func (*vqaRuntime) ScoreContinuations(context.Context, string, []string) ([]sequ
 
 // Generate asks the question of the image the prompt names, for as many steps
 // as the options allow, and reports the answer as the one piece it wrote.
-func (r *vqaRuntime) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (r *vqaRuntime) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	kind, name, question, named := evaluation.ParseMediaPrompt(prompt)
 	if !named || kind != evaluation.MediaImage {
 		return nil, "", errors.New("evaluate: a vqa case names the image its question asks about")
@@ -85,7 +85,7 @@ func (r *vqaRuntime) Generate(ctx context.Context, prompt string, options infere
 		func(image []byte, question string) (vqaserve.Prepared, error) {
 			prepared, err := vqaserve.Prepare(r.modelDir, image, question)
 			if err == nil && options.OnPromptEvaluated != nil {
-				options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: len(prepared.InputIDs)})
+				options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: len(prepared.InputIDs)})
 			}
 			return prepared, err
 		},
@@ -98,7 +98,7 @@ func (r *vqaRuntime) Generate(ctx context.Context, prompt string, options infere
 	}
 	r.producer = result.Run.ID
 	if options.OnToken != nil {
-		if err := options.OnToken(inference.TokenEvent{Piece: text}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{Piece: text}); err != nil {
 			return nil, "", err
 		}
 	}

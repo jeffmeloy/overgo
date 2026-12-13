@@ -1,6 +1,7 @@
-package inference
+package modelapi
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -8,7 +9,7 @@ import (
 )
 
 func TestParseQwenJSONToolCalls(t *testing.T) {
-	message := testcheck.Must(parseChatOutput(
+	message := testcheck.Must(ParseChatOutput(
 		`{{ tool_call.arguments | tojson }}`,
 		"<think>\ncheck weather\n</think>\n\nI will check.\n"+
 			"<tool_call>\n"+
@@ -46,7 +47,7 @@ func TestParseHermesToolCallCoercesSchemaTypes(t *testing.T) {
 			},
 		},
 	}}
-	message := testcheck.Must(parseChatOutput(
+	message := testcheck.Must(ParseChatOutput(
 		`<function=example_function_name>`,
 		"look it up\n</think>\n\n"+
 			"<tool_call>\n<function=weather>\n"+
@@ -77,11 +78,11 @@ func TestParseChatOutputRejectsMalformedTagsAndPayloads(t *testing.T) {
 		`before<think>x</think>`,
 	}
 	for _, output := range cases {
-		if _, err := parseChatOutput("", output, nil); err == nil {
+		if _, err := ParseChatOutput("", output, nil); err == nil {
 			t.Fatalf("output %q was accepted", output)
 		}
 	}
-	_, err := parseChatOutput(
+	_, err := ParseChatOutput(
 		`<function=example_function_name>`,
 		"<tool_call><function=x><parameter=a>1</parameter>"+
 			"<parameter=a>2</parameter></function></tool_call>",
@@ -90,18 +91,18 @@ func TestParseChatOutputRejectsMalformedTagsAndPayloads(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "duplicated") {
 		t.Fatalf("duplicate parameter error = %v", err)
 	}
-	_, err = parseChatOutput(
+	_, err = ParseChatOutput(
 		`{{ tool_call.arguments | tojson }}`,
 		`<tool_call>{"name":"unknown","arguments":{}}</tool_call>`,
-		[]ChatTool{toolWeatherDefinition()},
+		[]ChatTool{{Type: ChatToolTypeFunction, Function: ChatToolDefinition{Name: "weather"}}},
 	)
 	if err == nil || !strings.Contains(err.Error(), "not present") {
 		t.Fatalf("unknown tool error = %v", err)
 	}
-	_, err = parseChatOutput(
+	_, err = ParseChatOutput(
 		`{{ tool_call.arguments | tojson }}`,
 		`<tool_call>{"name":"weather","arguments":{}}</tool_call>`,
-		[]ChatTool{toolWeatherDefinition()},
+		[]ChatTool{testcheck.Must(FunctionTool("weather", "Get weather", json.RawMessage(`{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}`)))(t)},
 	)
 	if err == nil || !strings.Contains(err.Error(), "required") {
 		t.Fatalf("missing required argument error = %v", err)
@@ -110,7 +111,7 @@ func TestParseChatOutputRejectsMalformedTagsAndPayloads(t *testing.T) {
 
 func TestParseChatOutputLeavesPlainContentUntouched(t *testing.T) {
 	const output = "  ordinary answer\n"
-	message := testcheck.Must(parseChatOutput("", output, nil))(t)
+	message := testcheck.Must(ParseChatOutput("", output, nil))(t)
 	if message.Content != output || len(message.ToolCalls) != 0 {
 		t.Fatalf("parsed message = %+v", message)
 	}

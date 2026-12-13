@@ -41,6 +41,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
@@ -51,7 +52,7 @@ import (
 
 type counting struct{ asked int }
 
-func (*counting) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (*counting) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("the stand-in scores likelihoods only")
 }
 

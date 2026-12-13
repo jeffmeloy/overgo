@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/jsonfile"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modeltest"
 	"overgo/internal/recipe"
@@ -45,7 +46,7 @@ func TestServingGoldenRegression(t *testing.T) {
 	defer runner.Close()
 	for _, testCase := range golden.Cases {
 		greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-		ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+		ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 			MaxNewTokens:   len(testCase.GeneratedIDs),
 			Sampler:        greedy,
 			PromptTokenIDs: testCase.PromptIDs,

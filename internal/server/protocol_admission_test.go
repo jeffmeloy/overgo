@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -24,13 +24,13 @@ type protocolAdmissionGenerator struct {
 	calls atomic.Int32
 }
 
-func (g *protocolAdmissionGenerator) ModelProperties() inference.ModelProperties {
+func (g *protocolAdmissionGenerator) ModelProperties() modelapi.ModelProperties {
 	properties := g.recipeInspectorGenerator.ModelProperties()
 	properties.ContextLength = g.limit
 	return properties
 }
 
-func (g *protocolAdmissionGenerator) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (g *protocolAdmissionGenerator) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	g.calls.Add(1)
 	return g.recipeInspectorGenerator.Generate(ctx, prompt, options)
 }

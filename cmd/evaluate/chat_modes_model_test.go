@@ -13,6 +13,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -47,12 +48,12 @@ type chatModeReference struct {
 	File   string `json:"file"`
 	Source string `json:"source"`
 	Cases  []struct {
-		Name     string                  `json:"name"`
-		Thinking bool                    `json:"thinking"`
-		Tools    []inference.ChatTool    `json:"tools"`
-		Messages []inference.ChatMessage `json:"messages"`
-		Text     string                  `json:"text"`
-		IDs      []tokenizer.TokenID     `json:"ids"`
+		Name     string                 `json:"name"`
+		Thinking bool                   `json:"thinking"`
+		Tools    []modelapi.ChatTool    `json:"tools"`
+		Messages []modelapi.ChatMessage `json:"messages"`
+		Text     string                 `json:"text"`
+		IDs      []tokenizer.TokenID    `json:"ids"`
 	} `json:"cases"`
 }
 
@@ -89,7 +90,7 @@ func TestChatModesReachAModelAsItsOwnTemplateGivesThem(t *testing.T) {
 				// The tokens are what the model reads. The text is not compared whole:
 				// a template's opening token is left to the tokenizer here, and
 				// written by the template there.
-				text, err := reader.FormatChatWithOptions(own.Messages, inference.ChatFormatOptions{
+				text, err := reader.FormatChatWithOptions(own.Messages, modelapi.ChatFormatOptions{
 					Tools: own.Tools, AddGenerationPrompt: true, EnableThinking: own.Thinking,
 				})
 				var ids []tokenizer.TokenID

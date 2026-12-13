@@ -19,7 +19,7 @@ import (
 
 	"overgo/internal/agenttool"
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -292,7 +292,7 @@ func BenchmarkTheAgentThreadPage(b *testing.B) {
 	for turn := range h.config.MaxStoredResponses {
 		said := "turn " + strconv.Itoa(turn)
 		testcheck.NoError(b, h.recordAgentTurn(b.Context(), sessionID,
-			inference.ChatMessage{Role: inference.ChatRoleUser, Content: said}, inference.ChatMessage{Role: inference.ChatRoleAssistant, Content: "answer to " + said}))
+			modelapi.ChatMessage{Role: modelapi.ChatRoleUser, Content: said}, modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, Content: "answer to " + said}))
 	}
 	b.ReportAllocs()
 	for b.Loop() {

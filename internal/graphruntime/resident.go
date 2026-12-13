@@ -9,6 +9,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/devicestats"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -123,8 +124,8 @@ func (p *ResidentProgram) place(state *device.State, bytes uint64) (driver.Devic
 type ResidentStats struct {
 	StaticBytes uint64
 	HeldBytes   uint64
-	Device      driver.MemoryStats
-	Execution   driver.ExecutionStats
+	Device      devicestats.MemoryStats
+	Execution   devicestats.ExecutionStats
 }
 
 // NewResidentSession opens one shared resident device session.

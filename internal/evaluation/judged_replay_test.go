@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -20,7 +20,7 @@ type countedJudge struct {
 	asked *int
 }
 
-func (g countedJudge) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (g countedJudge) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	*g.asked++
 	return g.choiceJudge.Generate(ctx, prompt, options)
 }

@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"math"
 	"os"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"slices"
 	"strings"
@@ -174,7 +175,7 @@ func TestQwen3VLMultipleImagePrompt(t *testing.T) {
 	input := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	prompt := testcheck.Must(testSession(t, runner).BuildImagesPrompt(
 		t.Context(), qwen3VLPromptTokenizer{}, []image.Image{input, input},
-		[]string{"A", "B", "C"}, PromptOptions{Thinking: true},
+		[]string{"A", "B", "C"}, modelapi.PromptOptions{Thinking: true},
 	))(t)
 	if len(prompt.EmbeddingTokenIndices) != 2 || len(prompt.Embeddings) != 12 || prompt.EmbeddingWidth != 6 {
 		t.Fatalf("multi-image projection = indices %v embeddings %d width %d", prompt.EmbeddingTokenIndices, len(prompt.Embeddings), prompt.EmbeddingWidth)

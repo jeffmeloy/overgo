@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -33,10 +33,10 @@ type responseControlGenerator struct {
 	opaqueCancellation bool
 }
 
-func (g *responseControlGenerator) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (g *responseControlGenerator) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	g.calls.Add(1)
 	if g.prefix != "" && options.OnToken != nil {
-		if err := options.OnToken(inference.TokenEvent{ID: 30, Piece: g.prefix}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{ID: 30, Piece: g.prefix}); err != nil {
 			return nil, "", err
 		}
 	}
@@ -278,10 +278,8 @@ func TestStoredResponseUnconfirmedRestart(t *testing.T) {
 	t.Parallel()
 	store := overgodbtest.Open(t, t.TempDir())
 	handler := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{}))
-	if err := handler.publishResponseInteraction(t.Context(), "resp_9", artifact.ID{},
-		[]inference.ChatMessage{{Role: inference.ChatRoleUser, Content: "private interrupted prompt"}}, runrecord.OutcomeInconclusive, "", turnRecord{}); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, handler.publishResponseInteraction(t.Context(), "resp_9", artifact.ID{},
+		[]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "private interrupted prompt"}}, runrecord.OutcomeInconclusive, "", turnRecord{}))
 	testcheck.NoError(t, handler.Close())
 	restarted := newTestHandlerForRepository(t, store, responseRecipeGenerator(t, &fakeGenerator{}))
 	if restarted.nextID.Load() < 9 {

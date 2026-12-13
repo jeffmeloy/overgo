@@ -4,18 +4,19 @@ import (
 	"testing"
 
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
 type continuousFactoryGenerator struct {
 	*fakeGenerator
-	options inference.ContinuousGeneratorOptions
+	options modelapi.ContinuousGeneratorOptions
 	created *inference.ContinuousGenerator
 }
 
 func (f *continuousFactoryGenerator) NewContinuousGenerator(
-	options inference.ContinuousGeneratorOptions,
-) (*inference.ContinuousGenerator, error) {
+	options modelapi.ContinuousGeneratorOptions,
+) (modelapi.Generator, error) {
 	f.options = options
 	f.created = &inference.ContinuousGenerator{}
 	return f.created, nil

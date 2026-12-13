@@ -2,6 +2,8 @@ package driver
 
 import (
 	"overgo/internal/cuda/dynlib"
+	"overgo/internal/devicelibraries"
+	"overgo/internal/devicestats"
 	"runtime"
 	"sync"
 	"unsafe"
@@ -43,7 +45,7 @@ var cardQueries = []cardQuery{
 // does not start.
 var nvml = sync.OnceValue(func() *dynlib.Library {
 	var dll *dynlib.Library
-	for _, candidate := range dynlib.NVMLCandidates() {
+	for _, candidate := range devicelibraries.NVMLCandidates() {
 		if loaded, err := dynlib.Open(candidate); err == nil {
 			dll = loaded
 			break
@@ -72,7 +74,7 @@ func nvmlCall(dll *dynlib.Library, function string, arguments ...uintptr) bool {
 // CardReadings reads the live load of the card uuid names (as DeviceUUID
 // answers it) from NVML. A reading NVML refuses is left out, and none is
 // read without NVML, because a card's load is optional.
-func CardReadings(uuid string) []CardReading {
+func CardReadings(uuid string) []devicestats.CardReading {
 	dll := nvml()
 	name, err := dynlib.BytePtrFromString(uuid)
 	if dll == nil || err != nil {
@@ -89,10 +91,10 @@ func CardReadings(uuid string) []CardReading {
 	if !nvmlCall(dll, "nvmlDeviceGetHandleByUUID", uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&card))) {
 		return nil
 	}
-	var readings []CardReading
+	var readings []devicestats.CardReading
 	for _, query := range cardQueries {
 		if nvmlCall(dll, query.function, append(append([]uintptr{card}, query.arguments...), uintptr(unsafe.Pointer(&answer)))...) {
-			readings = append(readings, CardReading{query.reading, float64(answer.gpu) * query.scale})
+			readings = append(readings, devicestats.CardReading{Name: query.reading, Value: float64(answer.gpu) * query.scale})
 		}
 	}
 	return readings

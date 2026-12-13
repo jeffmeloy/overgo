@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/executor"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -41,7 +42,7 @@ func TestSpeculatingSessionReplaysItsFrames(t *testing.T) {
 				generate := func(speculative bool, tokens int) ([]tokenizer.TokenID, uint64, uint64) {
 					t.Helper()
 					before := testcheck.Must(heldForTest(runner).cuda.Metrics(t.Context()))(t)
-					ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+					ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 						MaxNewTokens: tokens, Sampler: greedy, DeviceGreedy: true, SpeculativeDecode: speculative, PlainDecode: !speculative && !cached,
 						CachePrompt: cached, PromptTokenIDs: prompt, ContinueAfterEOG: true,
 					})

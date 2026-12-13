@@ -3,6 +3,7 @@
 package main
 
 import (
+	"overgo/internal/modelapi"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,7 +57,7 @@ func TestGenerationSoakSurvivesLengthSweep(t *testing.T) {
 		// DeviceGreedy takes the device argmax path the evaluator's
 		// generated-answer scoring uses, the one that reuses parameterized
 		// decode sessions across generations.
-		_, text, err := runtime.Generate(ctx, shaped, inference.GenerateOptions{
+		_, text, err := runtime.Generate(ctx, shaped, modelapi.GenerateOptions{
 			MaxNewTokens: soakAnswerTokens, Sampler: greedy, DeviceGreedy: true,
 		})
 		if err != nil {

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/sequencescore"
 	"overgo/internal/tokenizer"
 )
@@ -27,14 +27,14 @@ func (c *countedChat) ShapeChatPrompt(prompt string) (string, error) {
 	return "<user>" + prompt + "<model>", nil
 }
 
-func (c *countedChat) Generate(_ context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (c *countedChat) Generate(_ context.Context, _ string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	answer := c.answers[c.calls%len(c.answers)]
 	c.calls++
 	if options.OnPromptEvaluated != nil {
-		options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: 1})
+		options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: 1})
 	}
 	if options.OnToken != nil && answer.text != "" {
-		if err := options.OnToken(inference.TokenEvent{Piece: answer.text}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{Piece: answer.text}); err != nil {
 			return nil, "", err
 		}
 	}

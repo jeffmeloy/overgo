@@ -8,7 +8,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -28,12 +28,12 @@ func (answeringJudge) ChoiceTokens(choices []string) ([]tokenizer.TokenID, error
 	return []tokenizer.TokenID{0, 1}[:len(choices)], nil
 }
 
-func (j answeringJudge) Generate(_ context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (j answeringJudge) Generate(_ context.Context, _ string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	*j.asked++
 	if options.OnPromptEvaluated != nil {
-		options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: 1})
+		options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: 1})
 	}
-	return make([]tokenizer.TokenID, 2), "A", options.OnToken(inference.TokenEvent{Piece: "A", Logits: []float32{2, 0}})
+	return make([]tokenizer.TokenID, 2), "A", options.OnToken(modelapi.TokenEvent{Piece: "A", Logits: []float32{2, 0}})
 }
 
 // TestAJudgedAnswerIsReplayedForTheSameInputs holds a judged session's answers to being kept (evaluation holds the

@@ -4,7 +4,7 @@ package main
 
 import (
 	"overgo/internal/artifact"
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 )
 
 const imageVideoLatentImagesSHA256 = "8d600c3ab06f7531bef85d5d45a077e079efb8e31f550b7081f6db3268a4a77f"
@@ -28,25 +28,25 @@ type mediaLatentImageBundle struct {
 }
 
 type mediaLatentObservation struct {
-	Case        string                 `json:"case"`
-	Source      string                 `json:"source_base"`
-	Model       artifact.ID            `json:"model"`
-	Recipe      artifact.ID            `json:"recipe"`
-	Input       artifact.ID            `json:"input"`
-	Run         artifact.ID            `json:"validation_run"`
-	Output      artifact.ID            `json:"output"`
-	Environment artifact.ID            `json:"environment"`
-	Width       int                    `json:"width"`
-	Height      int                    `json:"height"`
-	Minimum     float64                `json:"minimum"`
-	Maximum     float64                `json:"maximum"`
-	Finite      bool                   `json:"prequantization_finite"`
-	Wall        uint64                 `json:"request_ns"`
-	Allocated   uint64                 `json:"allocated_bytes"`
-	Peak        uint64                 `json:"peak_host_bytes"`
-	Before      *driver.ExecutionStats `json:"before_counters"`
-	Load        *driver.ExecutionStats `json:"load_counters"`
-	After       driver.ExecutionStats  `json:"after_counters"`
-	Memory      driver.MemoryStats     `json:"after_memory"`
-	Closed      *driver.MemoryStats    `json:"closed_memory"`
+	Case        string                      `json:"case"`
+	Source      string                      `json:"source_base"`
+	Model       artifact.ID                 `json:"model"`
+	Recipe      artifact.ID                 `json:"recipe"`
+	Input       artifact.ID                 `json:"input"`
+	Run         artifact.ID                 `json:"validation_run"`
+	Output      artifact.ID                 `json:"output"`
+	Environment artifact.ID                 `json:"environment"`
+	Width       int                         `json:"width"`
+	Height      int                         `json:"height"`
+	Minimum     float64                     `json:"minimum"`
+	Maximum     float64                     `json:"maximum"`
+	Finite      bool                        `json:"prequantization_finite"`
+	Wall        uint64                      `json:"request_ns"`
+	Allocated   uint64                      `json:"allocated_bytes"`
+	Peak        uint64                      `json:"peak_host_bytes"`
+	Before      *devicestats.ExecutionStats `json:"before_counters"`
+	Load        *devicestats.ExecutionStats `json:"load_counters"`
+	After       devicestats.ExecutionStats  `json:"after_counters"`
+	Memory      devicestats.MemoryStats     `json:"after_memory"`
+	Closed      *devicestats.MemoryStats    `json:"closed_memory"`
 }

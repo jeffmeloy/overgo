@@ -16,7 +16,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
 	"overgo/internal/fsatomic"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/pathidentity"
 	"overgo/internal/runrecord"
 )
@@ -100,13 +100,13 @@ func (h *Handler) keptConversation(ctx context.Context, interaction runrecord.In
 		switch {
 		case len(message.Media) != 0:
 			return dataset.Conversation{}, errors.New("this conversation carries a picture or a sound, which a conversation dataset of words does not hold")
-		case len(message.ToolCalls) != 0 || message.Role == string(inference.ChatRoleTool):
+		case len(message.ToolCalls) != 0 || message.Role == string(modelapi.ChatRoleTool):
 			return dataset.Conversation{}, errors.New("this conversation includes a tool's work, which a conversation dataset of words does not hold")
 		}
 		conversation.Messages = append(conversation.Messages, dataset.ChatMessage{Role: message.Role, Content: message.Content})
 	}
 	last := len(messages) - 1
-	if last < 0 || messages[last].Role != string(inference.ChatRoleAssistant) || messages[last].Response != interaction.Response {
+	if last < 0 || messages[last].Role != string(modelapi.ChatRoleAssistant) || messages[last].Response != interaction.Response {
 		return dataset.Conversation{}, errors.New("this response did not end in a reply, so there is none to keep")
 	}
 	if strings.TrimSpace(corrected) != "" {

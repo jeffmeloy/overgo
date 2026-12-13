@@ -13,6 +13,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/jsonfile"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
@@ -63,9 +64,9 @@ func TestCarbonSpeculativeChain(t *testing.T) {
 		testcheck.NoError(t, err)
 		text := ""
 		started := time.Now()
-		_, _, err = runner.Generate(context.Background(), from, inference.GenerateOptions{
+		_, _, err = runner.Generate(context.Background(), from, modelapi.GenerateOptions{
 			MaxNewTokens: tokens, Sampler: greedy, DeviceGreedy: true,
-			OnToken: func(event inference.TokenEvent) error {
+			OnToken: func(event modelapi.TokenEvent) error {
 				text += event.Piece
 				return nil
 			},

@@ -1,6 +1,8 @@
 package server
 
-import "overgo/internal/inference"
+import (
+	"overgo/internal/modelapi"
+)
 
 const firstEventIndex = 0
 
@@ -26,11 +28,11 @@ type responsesProgress struct {
 }
 
 type responsesMessageStart struct {
-	Content []any              `json:"content"`
-	ID      string             `json:"id"`
-	Role    inference.ChatRole `json:"role"`
-	Status  string             `json:"status"`
-	Type    string             `json:"type"`
+	Content []any             `json:"content"`
+	ID      string            `json:"id"`
+	Role    modelapi.ChatRole `json:"role"`
+	Status  string            `json:"status"`
+	Type    string            `json:"type"`
 }
 
 type responsesTextStart struct {
@@ -48,14 +50,14 @@ type anthropicStreamEvent struct {
 }
 
 type anthropicMessageStart struct {
-	Content      []any              `json:"content"`
-	ID           string             `json:"id"`
-	Model        string             `json:"model"`
-	Role         inference.ChatRole `json:"role"`
-	StopReason   any                `json:"stop_reason"`
-	StopSequence any                `json:"stop_sequence"`
-	Type         string             `json:"type"`
-	Usage        anthropicUsage     `json:"usage"`
+	Content      []any             `json:"content"`
+	ID           string            `json:"id"`
+	Model        string            `json:"model"`
+	Role         modelapi.ChatRole `json:"role"`
+	StopReason   any               `json:"stop_reason"`
+	StopSequence any               `json:"stop_sequence"`
+	Type         string            `json:"type"`
+	Usage        anthropicUsage    `json:"usage"`
 }
 
 type anthropicContentBlockStart struct {

@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"overgo/internal/artifact"
+	"overgo/internal/modelapi"
 )
 
 const (
@@ -167,7 +168,7 @@ func bindInstructionRules(compiled instructionRulesPlan, authorities ExactAuthor
 func evaluateInstructionRules(
 	ctx context.Context,
 	repository artifact.Repository,
-	generator Generator,
+	generator modelapi.Generator,
 	compiled instructionRulesPlan,
 	plan Plan,
 ) (InstructionRulesReport, error) {

@@ -6,30 +6,29 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
 )
 
 func TestMediaHistoryChunkContract(t *testing.T) {
-	imageChunk := NewImageMediaInput(image.NewRGBA(image.Rect(0, 0, 1, 1)))
-	audioChunk := NewAudioMediaInput([]float32{0})
-	if err := validateMediaHistoryInputs(
-		gemma4PromptTokenizer{}, []MediaInput{imageChunk, audioChunk}, []string{"a", "b", "c"}, "test",
-	); err != nil {
-		t.Fatal(err)
-	}
+	imageChunk := modelapi.NewImageMediaInput(image.NewRGBA(image.Rect(0, 0, 1, 1)))
+	audioChunk := modelapi.NewAudioMediaInput([]float32{0})
+	testcheck.NoError(t, validateMediaHistoryInputs(
+		gemma4PromptTokenizer{}, []modelapi.MediaInput{imageChunk, audioChunk}, []string{"a", "b", "c"}, "test",
+	))
 	invalid := []struct {
 		name  string
-		media []MediaInput
+		media []modelapi.MediaInput
 		text  []string
 	}{
 		{name: "empty", text: []string{"x"}},
-		{name: "text count", media: []MediaInput{imageChunk}, text: []string{"x"}},
-		{name: "nil image", media: []MediaInput{{Kind: MediaImage}}, text: []string{"", ""}},
-		{name: "image audio", media: []MediaInput{{Kind: MediaImage, Image: imageChunk.Image, Audio: []float32{0}}}, text: []string{"", ""}},
-		{name: "empty audio", media: []MediaInput{{Kind: MediaAudio}}, text: []string{"", ""}},
-		{name: "audio image", media: []MediaInput{{Kind: MediaAudio, Audio: []float32{0}, Image: imageChunk.Image}}, text: []string{"", ""}},
-		{name: "kind", media: []MediaInput{{Kind: 99}}, text: []string{"", ""}},
+		{name: "text count", media: []modelapi.MediaInput{imageChunk}, text: []string{"x"}},
+		{name: "nil image", media: []modelapi.MediaInput{{Kind: modelapi.MediaImage}}, text: []string{"", ""}},
+		{name: "image audio", media: []modelapi.MediaInput{{Kind: modelapi.MediaImage, Image: imageChunk.Image, Audio: []float32{0}}}, text: []string{"", ""}},
+		{name: "empty audio", media: []modelapi.MediaInput{{Kind: modelapi.MediaAudio}}, text: []string{"", ""}},
+		{name: "audio image", media: []modelapi.MediaInput{{Kind: modelapi.MediaAudio, Audio: []float32{0}, Image: imageChunk.Image}}, text: []string{"", ""}},
+		{name: "kind", media: []modelapi.MediaInput{{Kind: 99}}, text: []string{"", ""}},
 	}
 	for _, test := range invalid {
 		t.Run(test.name, func(t *testing.T) {
@@ -43,12 +42,12 @@ func TestMediaHistoryChunkContract(t *testing.T) {
 }
 
 func TestMixedMediaPromptPlan(t *testing.T) {
-	media := []MediaInput{
-		NewImageMediaInput(image.NewRGBA(image.Rect(0, 0, 1, 1))),
-		NewAudioMediaInput([]float32{1}),
+	media := []modelapi.MediaInput{
+		modelapi.NewImageMediaInput(image.NewRGBA(image.Rect(0, 0, 1, 1))),
+		modelapi.NewAudioMediaInput([]float32{1}),
 	}
-	encode := func(count int) func(context.Context, MediaInput) (imagePromptItem, error) {
-		return func(context.Context, MediaInput) (imagePromptItem, error) {
+	encode := func(count int) func(context.Context, modelapi.MediaInput) (imagePromptItem, error) {
+		return func(context.Context, modelapi.MediaInput) (imagePromptItem, error) {
 			return imagePromptItem{Embeddings: make([]float32, count*2), Count: count}, nil
 		}
 	}
@@ -56,15 +55,15 @@ func TestMixedMediaPromptPlan(t *testing.T) {
 		t.Context(), gemma4PromptTokenizer{}, media, []string{"a", "b", "c"},
 		mixedMediaPromptPlan{
 			Family: "test", AddSpecial: true, EmbeddingWidth: 2, PromptLabel: "test history", Render: renderMixedMediaHistory,
-			Kinds: map[MediaKind]mixedMediaKindPlan{
-				MediaImage: {Placeholder: "<|image|>", PlaceholderLabel: "image placeholder", Open: "<i>", Close: "</i>", Attention: true, Encode: encode(2)},
-				MediaAudio: {Placeholder: "<|audio|>", PlaceholderLabel: "audio placeholder", Open: "<a>", Close: "</a>", Encode: encode(1)},
+			Kinds: map[modelapi.MediaKind]mixedMediaKindPlan{
+				modelapi.MediaImage: {Placeholder: "<|image|>", PlaceholderLabel: "image placeholder", Open: "<i>", Close: "</i>", Attention: true, Encode: encode(2)},
+				modelapi.MediaAudio: {Placeholder: "<|audio|>", PlaceholderLabel: "audio placeholder", Open: "<a>", Close: "</a>", Encode: encode(1)},
 			},
 		},
 	))(t)
 	if prompt.EmbeddingWidth != 2 || prompt.EmbeddingStart != 4 ||
 		!slices.Equal(prompt.EmbeddingTokenIndices, []uint32{4, 5, 14}) ||
-		!slices.Equal(prompt.AttentionBlocks, []AttentionBlock{{Start: 4, End: 6}}) {
+		!slices.Equal(prompt.AttentionBlocks, []modelapi.AttentionBlock{{Start: 4, End: 6}}) {
 		t.Fatalf("mixed-media prompt = %+v", prompt)
 	}
 }

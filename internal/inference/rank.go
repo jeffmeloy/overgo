@@ -9,16 +9,11 @@ import (
 	"strings"
 
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
 )
-
-type RankResult struct {
-	Scores []float32
-	Labels []string
-	Tokens int
-}
 
 func (r *Runner) SupportsRank() bool {
 	return r != nil && r.weights.ClassifierOutput != nil &&
@@ -29,9 +24,9 @@ func (r *Runner) RankPair(
 	ctx context.Context,
 	query string,
 	document string,
-) (RankResult, error) {
+) (modelapi.RankResult, error) {
 	if r == nil || r.vocab == nil {
-		return RankResult{}, errRunnerNil
+		return modelapi.RankResult{}, errRunnerNil
 	}
 	prompt := metadataString(r.file, "tokenizer.chat_template.rerank")
 	if prompt != "" {
@@ -39,21 +34,21 @@ func (r *Runner) RankPair(
 			ParseSpecial: true,
 		})
 		if err != nil {
-			return RankResult{}, err
+			return modelapi.RankResult{}, err
 		}
 		return r.RankTokens(ctx, ids)
 	}
 	queryIDs, err := r.vocab.Encode(query, tokenizer.EncodeOptions{})
 	if err != nil {
-		return RankResult{}, err
+		return modelapi.RankResult{}, err
 	}
 	documentIDs, err := r.vocab.Encode(document, tokenizer.EncodeOptions{})
 	if err != nil {
-		return RankResult{}, err
+		return modelapi.RankResult{}, err
 	}
 	ids, err := assembleRankPairTokens(r.vocab, queryIDs, documentIDs)
 	if err != nil {
-		return RankResult{}, err
+		return modelapi.RankResult{}, err
 	}
 	return r.RankTokens(ctx, ids)
 }
@@ -105,22 +100,22 @@ func assembleRankPairTokens(
 func (r *Runner) RankTokens(
 	ctx context.Context,
 	input []tokenizer.TokenID,
-) (RankResult, error) {
-	return r.RankTokensWithProjectedInputs(ctx, input, ProjectedInputs{})
+) (modelapi.RankResult, error) {
+	return r.RankTokensWithProjectedInputs(ctx, input, modelapi.ProjectedInputs{})
 }
 
 // RankTokensWithProjectedInputs: exact-token rank with optional VL projections.
 func (r *Runner) RankTokensWithProjectedInputs(
 	ctx context.Context,
 	input []tokenizer.TokenID,
-	inputs ProjectedInputs,
-) (RankResult, error) {
+	inputs modelapi.ProjectedInputs,
+) (modelapi.RankResult, error) {
 	if r == nil || r.vocab == nil {
-		return RankResult{}, errRunnerNil
+		return modelapi.RankResult{}, errRunnerNil
 	}
 	held, err := r.lockOpen()
 	if err != nil {
-		return RankResult{}, err
+		return modelapi.RankResult{}, err
 	}
 	defer r.mu.Unlock()
 	return held.rankTokensWithProjectedInputsHeld(ctx, input, inputs)
@@ -130,40 +125,40 @@ func (r *Runner) RankTokensWithProjectedInputs(
 func (r heldRunner) rankTokensWithProjectedInputsHeld(
 	ctx context.Context,
 	input []tokenizer.TokenID,
-	inputs ProjectedInputs,
-) (RankResult, error) {
+	inputs modelapi.ProjectedInputs,
+) (modelapi.RankResult, error) {
 	program := r.program.Model.ProjectedInput()
 	if !program.ClassifierHead {
-		return RankResult{}, fmt.Errorf(
+		return modelapi.RankResult{}, fmt.Errorf(
 			"inference: architecture %q has no pinned Qwen rank graph",
 			r.spec.Architecture,
 		)
 	}
 	if r.weights.ClassifierOutput == nil {
-		return RankResult{}, errors.New("inference: classifier output tensor is missing")
+		return modelapi.RankResult{}, errors.New("inference: classifier output tensor is missing")
 	}
 	if len(input) == 0 {
-		return RankResult{}, errors.New("inference: rank token list is empty")
+		return modelapi.RankResult{}, errors.New("inference: rank token list is empty")
 	}
 	if inputs.MultiAxisPositions != nil && !program.MultiAxis {
-		return RankResult{}, errors.New("inference: model does not support multi-axis positions")
+		return modelapi.RankResult{}, errors.New("inference: model does not support multi-axis positions")
 	}
 	if len(inputs.DeepstackEmbeddings) > 0 && program.DeepstackStreams == 0 {
-		return RankResult{}, errors.New("inference: model does not support deepstack embeddings")
+		return modelapi.RankResult{}, errors.New("inference: model does not support deepstack embeddings")
 	}
 	hidden, _, err := r.forwardCachedProjectedChunkLocked(ctx, slices.Clone(input), nil, inputs)
 	if err != nil {
-		return RankResult{}, err
+		return modelapi.RankResult{}, err
 	}
 	rows, valid := r.spec.SequenceRows(hidden)
 	tokens := int(rows)
 	if !valid || tokens != len(input) {
-		return RankResult{}, errors.New("inference: rank hidden-state shape is incompatible")
+		return modelapi.RankResult{}, errors.New("inference: rank hidden-state shape is incompatible")
 	}
 	last := hidden.LastRowView()
 	scores, err := r.projectRankScores(ctx, last.Data)
 	if err != nil {
-		return RankResult{}, err
+		return modelapi.RankResult{}, err
 	}
 	softmaxScores(scores)
 	labels := slices.Clone(r.spec.ClassifierLabels)
@@ -173,7 +168,7 @@ func (r heldRunner) rankTokensWithProjectedInputsHeld(
 			labels[index] = fmt.Sprint(index)
 		}
 	}
-	return RankResult{Scores: scores, Labels: labels, Tokens: tokens}, nil
+	return modelapi.RankResult{Scores: scores, Labels: labels, Tokens: tokens}, nil
 }
 
 func (r heldRunner) projectRankScores(ctx context.Context, hidden []float32) ([]float32, error) {

@@ -12,7 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -27,16 +27,16 @@ import (
 
 type validationFixtureRuntime struct{}
 
-func (validationFixtureRuntime) Generate(_ context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (validationFixtureRuntime) Generate(_ context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	if prompt != "fixture input" || options.MaxNewTokens != 2 {
 		return nil, "", errors.New("host acceptance fixture received a different workload")
 	}
 	ids := []tokenizer.TokenID{11, 12}
-	options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: len(ids)})
+	options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: len(ids)})
 	for index, piece := range []string{"o", "k"} {
 		id := tokenizer.TokenID(index)
 		ids = append(ids, id)
-		if err := options.OnToken(inference.TokenEvent{ID: id, Piece: piece}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{ID: id, Piece: piece}); err != nil {
 			return nil, "", err
 		}
 	}

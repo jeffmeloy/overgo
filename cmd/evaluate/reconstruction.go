@@ -10,10 +10,10 @@ import (
 
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/latentvideo"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/sequencescore"
@@ -81,7 +81,7 @@ func (r reconstructionRuntime) Reconstruct(ctx context.Context, clip evaluation.
 }
 
 // Generate refuses: an autoencoder writes no text.
-func (reconstructionRuntime) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (reconstructionRuntime) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("evaluate: an autoencoder generates no text")
 }
 

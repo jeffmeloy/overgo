@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -39,7 +40,7 @@ func TestALongReadLeavesADenseRunnerItsDecodeScratch(t *testing.T) {
 			ids[i] = tokenizer.TokenID(readTokenBase + i%readTokenSpan)
 		}
 		sampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-		out, _, err := runner.Generate(t.Context(), "", GenerateOptions{MaxNewTokens: readDecodes, Sampler: sampler, PromptTokenIDs: ids})
+		out, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{MaxNewTokens: readDecodes, Sampler: sampler, PromptTokenIDs: ids})
 		testcheck.NoError(t, err)
 		metrics := testcheck.Must(heldForTest(runner).cuda.Metrics(t.Context()))(t)
 		return out[len(out)-readDecodes:], metrics, driver.ProcessCurrentBytes()

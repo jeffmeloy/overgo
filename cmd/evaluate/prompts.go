@@ -10,6 +10,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/tokenizer"
 )
 
@@ -46,7 +47,7 @@ type templateShaper struct {
 // every chat-template question in.
 func (s templateShaper) ShapeChatPrompt(prompt string) (string, error) {
 	*s.user = prompt
-	return userTurn(s.reader, prompt, false)
+	return modelapi.FormatUserTurn(s.reader, prompt, false)
 }
 
 // readPrompts reads each multiple-choice case of a file as the model file at

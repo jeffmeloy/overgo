@@ -5,6 +5,7 @@ package inference
 import (
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
 )
@@ -21,7 +22,7 @@ func TestNativeToolGrammarsCompileForLocalTemplateFamilies(t *testing.T) {
 			runner := testcheck.Must(openFixtureRunner(t, modeltest.Directory(t, fixture.model), 0))(t)
 			defer runner.Close()
 			source, root, patterns, err := runner.ChatToolGrammar(
-				[]ChatTool{toolWeatherDefinition()},
+				[]modelapi.ChatTool{toolWeatherDefinition()},
 				false,
 				true,
 				true,
@@ -36,7 +37,7 @@ func TestNativeToolGrammarsCompileForLocalTemplateFamilies(t *testing.T) {
 				t.Fatal(err)
 			}
 			source, root, patterns, err = runner.ChatToolGrammar(
-				[]ChatTool{toolWeatherDefinition()},
+				[]modelapi.ChatTool{toolWeatherDefinition()},
 				true,
 				true,
 				true,

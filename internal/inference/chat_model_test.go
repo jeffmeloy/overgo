@@ -5,6 +5,7 @@ package inference
 import (
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
 )
@@ -12,7 +13,7 @@ import (
 func TestNativeQwen35ChatTemplateMatchesPinnedOracle(t *testing.T) {
 	runner := testcheck.Must(openFixtureRunner(t, modeltest.Directory(t, qwen35Fixture), 0))(t)
 	defer runner.Close()
-	got := testcheck.Must(runner.FormatChat([]ChatMessage{
+	got := testcheck.Must(runner.FormatChat([]modelapi.ChatMessage{
 		{Role: "system", Content: "Be concise."},
 		{Role: "user", Content: "Hello"},
 	}))(t)
@@ -33,12 +34,12 @@ func TestNativeQwen35ToolChatTemplateMatchesPinnedOracle(t *testing.T) {
 		"type":        "string",
 	}
 	got := testcheck.Must(runner.FormatChatWithOptions(
-		[]ChatMessage{
+		[]modelapi.ChatMessage{
 			{Role: "system", Content: "Be concise."},
 			{Role: "user", Content: "Weather in Paris?"},
 		},
-		ChatFormatOptions{
-			Tools:               []ChatTool{tool},
+		modelapi.ChatFormatOptions{
+			Tools:               []modelapi.ChatTool{tool},
 			AddGenerationPrompt: true,
 			EnableThinking:      true,
 		},
@@ -48,15 +49,15 @@ func TestNativeQwen35ToolChatTemplateMatchesPinnedOracle(t *testing.T) {
 		t.Fatalf("native Qwen3.5 tool Jinja prompt = %q, want %q", got, want)
 	}
 	got = testcheck.Must(runner.FormatChatWithOptions(
-		[]ChatMessage{
+		[]modelapi.ChatMessage{
 			{Role: "system", Content: "Be concise."},
 			{Role: "user", Content: "Weather in Paris?"},
 			{
 				Role: "assistant",
-				ToolCalls: []ChatToolCall{{
+				ToolCalls: []modelapi.ChatToolCall{{
 					ID:   "call_1",
 					Type: "function",
-					Function: ChatToolFunction{
+					Function: modelapi.ChatToolFunction{
 						Name:      "weather",
 						Arguments: `{"city":"Paris"}`,
 					},
@@ -64,8 +65,8 @@ func TestNativeQwen35ToolChatTemplateMatchesPinnedOracle(t *testing.T) {
 			},
 			{Role: "tool", Content: "sunny", ToolCallID: "call_1"},
 		},
-		ChatFormatOptions{
-			Tools:               []ChatTool{tool},
+		modelapi.ChatFormatOptions{
+			Tools:               []modelapi.ChatTool{tool},
 			AddGenerationPrompt: true,
 			EnableThinking:      true,
 		},
@@ -83,7 +84,7 @@ func TestNativeQwen35ToolChatTemplateMatchesPinnedOracle(t *testing.T) {
 func TestNativeBonsaiChatTemplateMatchesPinnedOracle(t *testing.T) {
 	runner := testcheck.Must(openFixtureRunner(t, modeltest.Directory(t, bonsaiFixture), 0))(t)
 	defer runner.Close()
-	got := testcheck.Must(runner.FormatChat([]ChatMessage{
+	got := testcheck.Must(runner.FormatChat([]modelapi.ChatMessage{
 		{Role: "system", Content: "Be concise."},
 		{Role: "user", Content: "Hello"},
 	}))(t)
@@ -104,15 +105,15 @@ func TestNativeBonsaiToolChatTemplateMatchesPinnedOracle(t *testing.T) {
 		"type":        "string",
 	}
 	got := testcheck.Must(runner.FormatChatWithOptions(
-		[]ChatMessage{
+		[]modelapi.ChatMessage{
 			{Role: "system", Content: "Be concise."},
 			{Role: "user", Content: "Weather in Paris?"},
 			{
 				Role: "assistant",
-				ToolCalls: []ChatToolCall{{
+				ToolCalls: []modelapi.ChatToolCall{{
 					ID:   "call_1",
 					Type: "function",
-					Function: ChatToolFunction{
+					Function: modelapi.ChatToolFunction{
 						Name:      "weather",
 						Arguments: `{"city":"Paris"}`,
 					},
@@ -120,8 +121,8 @@ func TestNativeBonsaiToolChatTemplateMatchesPinnedOracle(t *testing.T) {
 			},
 			{Role: "tool", Content: "sunny", ToolCallID: "call_1"},
 		},
-		ChatFormatOptions{
-			Tools:               []ChatTool{tool},
+		modelapi.ChatFormatOptions{
+			Tools:               []modelapi.ChatTool{tool},
 			AddGenerationPrompt: true,
 			EnableThinking:      true,
 		},

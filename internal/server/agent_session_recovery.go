@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
 )
@@ -67,7 +67,7 @@ func writtenStatus(status int) int {
 
 // recordAgentTurn stores one answered chat turn of a session as its next
 // turn entry, its parent the session's previous turn.
-func (h *Handler) recordAgentTurn(ctx context.Context, sessionID string, user, assistant inference.ChatMessage) error {
+func (h *Handler) recordAgentTurn(ctx context.Context, sessionID string, user, assistant modelapi.ChatMessage) error {
 	h.agentSessions.turns.Lock()
 	defer h.agentSessions.turns.Unlock()
 	var parent artifact.ID
@@ -78,7 +78,7 @@ func (h *Handler) recordAgentTurn(ctx context.Context, sessionID string, user, a
 			return err
 		}
 		if !found {
-			return h.publishResponseInteraction(ctx, responseID, parent, []inference.ChatMessage{user, assistant}, runrecord.OutcomeSucceeded, "", turnRecord{})
+			return h.publishResponseInteraction(ctx, responseID, parent, []modelapi.ChatMessage{user, assistant}, runrecord.OutcomeSucceeded, "", turnRecord{})
 		}
 		parent = previous.ID
 	}
@@ -186,9 +186,9 @@ func (h *Handler) agentThread(response http.ResponseWriter, request *http.Reques
 				if message.ToolCalls[0].Arguments != "" {
 					entry.Arguments = json.RawMessage(message.ToolCalls[0].Arguments)
 				}
-			case message.Role == string(inference.ChatRoleUser):
+			case message.Role == string(modelapi.ChatRoleUser):
 				entry.User = message.Content
-			case message.Role == string(inference.ChatRoleAssistant):
+			case message.Role == string(modelapi.ChatRoleAssistant):
 				entry.Assistant = message.Content
 			}
 		}

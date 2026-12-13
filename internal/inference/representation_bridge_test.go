@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/bridgegraph"
 	"overgo/internal/composition"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
@@ -148,7 +149,7 @@ func TestACompositionServesThroughARecipe(t *testing.T) {
 			picture.Pix[index] = [4]uint8{fill.R, fill.G, fill.B, fill.A}[index%4]
 		}
 		prompt := testcheck.Must(composite.BuildImagePrompt(t.Context(), runner, picture, "", "ab", false))(t)
-		tokens, inputs, err := CompileProjectedInputs(prompt, uint32(width))
+		tokens, inputs, err := modelapi.CompileProjectedInputs(prompt, uint32(width))
 		testcheck.NoError(t, err)
 		if len(prompt.EmbeddingTokenIndices) != bridgeEncoderTokens || len(inputs.EmbeddingOverrides) != bridgeEncoderTokens {
 			t.Fatalf("the picture took %d placeholders, want one for each of the encoder's %d tokens", len(prompt.EmbeddingTokenIndices), bridgeEncoderTokens)
@@ -164,7 +165,7 @@ func TestACompositionServesThroughARecipe(t *testing.T) {
 				want = append(want, value)
 			}
 		}
-		answered, _, err := runner.Generate(t.Context(), "", GenerateOptions{PromptTokenIDs: tokens, ProjectedInputs: &inputs, MaxNewTokens: 2})
+		answered, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{PromptTokenIDs: tokens, ProjectedInputs: &inputs, MaxNewTokens: 2})
 		if err != nil || len(answered) <= len(tokens) {
 			t.Fatalf("the text model gave no answer to the composite's prompt (%v)", err)
 		}

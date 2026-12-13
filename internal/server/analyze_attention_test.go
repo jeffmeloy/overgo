@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor/reference"
 )
 
@@ -24,7 +24,7 @@ func TestAttentionWeightsHostMath(t *testing.T) {
 	// key0=(1,0), key1=(0,1).
 	key := []float32{1, 0, 0, 1}
 
-	capture := inference.AttentionCapture{
+	capture := modelapi.AttentionCapture{
 		Heads: 2, KVHeads: 1, HeadDim: 2, Scale: 1,
 		Query: reference.Value{Data: query},
 		Key:   reference.Value{Data: key},
@@ -71,7 +71,7 @@ func TestAttentionWeightsHostMath(t *testing.T) {
 // declared geometry.
 func TestAttentionWeightsRejectsMismatchedGeometry(t *testing.T) {
 	t.Parallel()
-	capture := inference.AttentionCapture{
+	capture := modelapi.AttentionCapture{
 		Heads: 2, KVHeads: 1, HeadDim: 2, Scale: 1,
 		Query: reference.Value{Data: []float32{1, 0, 0}}, // wrong length
 		Key:   reference.Value{Data: []float32{1, 0, 0, 1}},
@@ -83,7 +83,7 @@ func TestAttentionWeightsRejectsMismatchedGeometry(t *testing.T) {
 
 func TestAttentionWeightsRejectsInvalidGQAAndNonFiniteInputs(t *testing.T) {
 	t.Parallel()
-	tests := []inference.AttentionCapture{
+	tests := []modelapi.AttentionCapture{
 		{Heads: 3, KVHeads: 2, HeadDim: 1, Scale: 1, Query: reference.Value{Data: make([]float32, 3)}, Key: reference.Value{Data: make([]float32, 2)}},
 		{Heads: 1, KVHeads: 1, HeadDim: 1, Scale: 1, Query: reference.Value{Data: []float32{float32(math.NaN())}}, Key: reference.Value{Data: []float32{1}}},
 		{Heads: 1, KVHeads: 1, HeadDim: 1, Scale: float32(math.Inf(1)), Query: reference.Value{Data: []float32{1}}, Key: reference.Value{Data: []float32{1}}},

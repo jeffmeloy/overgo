@@ -26,6 +26,7 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/inference"
 	"overgo/internal/media"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
@@ -44,11 +45,11 @@ type e4bServingTrace struct {
 	beforeGenerate func(context.Context) error
 	afterPrompt    func(context.Context) error
 	observationErr error
-	onToken        func(inference.TokenEvent) error
+	onToken        func(modelapi.TokenEvent) error
 	generationErr  error
 }
 
-func (r *e4bServingTrace) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (r *e4bServingTrace) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	r.ids = slices.Clone(options.PromptTokenIDs)
 	if r.ids == nil {
 		var err error
@@ -64,7 +65,7 @@ func (r *e4bServingTrace) Generate(ctx context.Context, prompt string, options i
 	}
 	if r.afterPrompt != nil {
 		callback := options.OnPromptEvaluated
-		options.OnPromptEvaluated = func(event inference.PromptEvaluation) {
+		options.OnPromptEvaluated = func(event modelapi.PromptEvaluation) {
 			r.observationErr = r.afterPrompt(ctx)
 			if callback != nil {
 				callback(event)
@@ -73,7 +74,7 @@ func (r *e4bServingTrace) Generate(ctx context.Context, prompt string, options i
 	}
 	if r.onToken != nil {
 		callback := options.OnToken
-		options.OnToken = func(event inference.TokenEvent) error {
+		options.OnToken = func(event modelapi.TokenEvent) error {
 			if err := r.onToken(event); err != nil {
 				return err
 			}
@@ -142,7 +143,7 @@ func TestE4BHTTPModalities(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if got := projection.Capabilities(); got != (projector.SessionCapabilities{Image: true, MultiImage: true, Audio: true, Video: true, MediaHistory: true}) {
+	if got := projection.Capabilities(); got != (modelapi.ProjectorCapabilities{Image: true, MultiImage: true, Audio: true, Video: true, MediaHistory: true}) {
 		t.Fatalf("incomplete projection: %+v", got)
 	}
 	trace := &e4bServingTrace{Runner: runner}
@@ -346,7 +347,7 @@ func encodeE4BServingRequest(t *testing.T, runner *inference.Runner, test e4bSer
 	if route == "/completion" {
 		body["n_predict"] = 128
 		if len(test.media) == 0 {
-			formatted := testcheck.Must(runner.FormatChatWithOptions([]inference.ChatMessage{{Role: "user", Content: test.question}}, inference.ChatFormatOptions{AddGenerationPrompt: true}))(t)
+			formatted := testcheck.Must(runner.FormatChatWithOptions([]modelapi.ChatMessage{{Role: "user", Content: test.question}}, modelapi.ChatFormatOptions{AddGenerationPrompt: true}))(t)
 			ids := testcheck.Must(runner.TokenizeText(formatted, true, true))(t)
 			body["prompt"] = ids
 		} else {

@@ -9,14 +9,14 @@ import (
 	"slices"
 	"strings"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/strictjson"
 )
 
 func selectAnthropicTools(
 	rawTools, rawChoice json.RawMessage,
 ) (chatToolSelection, error) {
-	var tools []inference.ChatTool
+	var tools []modelapi.ChatTool
 	if strictjson.HasValue(rawTools) {
 		var definitions []struct {
 			Name        string          `json:"name"`
@@ -26,7 +26,7 @@ func selectAnthropicTools(
 		if err := strictjson.DecodeBytes(rawTools, &definitions); err != nil {
 			return chatToolSelection{}, errors.New("tools must be an array of Anthropic tool definitions")
 		}
-		tools = make([]inference.ChatTool, len(definitions))
+		tools = make([]modelapi.ChatTool, len(definitions))
 		for index, definition := range definitions {
 			if definition.Name == "" {
 				return chatToolSelection{}, fmt.Errorf("tool %d name is required", index)
@@ -36,7 +36,7 @@ func selectAnthropicTools(
 			}
 			// The schema is handed on as the request wrote it: a model's template
 			// writes it out in the order of its keys.
-			tool, err := inference.FunctionTool(definition.Name, definition.Description, definition.InputSchema)
+			tool, err := modelapi.FunctionTool(definition.Name, definition.Description, definition.InputSchema)
 			if err != nil {
 				return chatToolSelection{}, errors.New("tools must be an array of Anthropic tool definitions")
 			}
@@ -91,20 +91,20 @@ func selectAnthropicTools(
 
 func (h *Handler) parseAnthropicMessage(
 	ctx context.Context,
-	role inference.ChatRole,
+	role modelapi.ChatRole,
 	raw json.RawMessage,
 	label string,
-) ([]inference.ChatMessage, error) {
+) ([]modelapi.ChatMessage, error) {
 	var text string
 	if err := json.Unmarshal(raw, &text); err == nil {
-		return []inference.ChatMessage{{Role: role, Content: text}}, nil
+		return []modelapi.ChatMessage{{Role: role, Content: text}}, nil
 	}
 	var blocks []json.RawMessage
 	if err := json.Unmarshal(raw, &blocks); err != nil {
 		return nil, fmt.Errorf("%s content must be a string or content-block array", label)
 	}
-	if role == inference.ChatRoleAssistant {
-		message := inference.ChatMessage{Role: role}
+	if role == modelapi.ChatRoleAssistant {
+		message := modelapi.ChatMessage{Role: role}
 		var content strings.Builder
 		seenTool := false
 		seenThinking := false
@@ -169,10 +169,10 @@ func (h *Handler) parseAnthropicMessage(
 						index,
 					)
 				}
-				message.ToolCalls = append(message.ToolCalls, inference.ChatToolCall{
+				message.ToolCalls = append(message.ToolCalls, modelapi.ChatToolCall{
 					ID:   block.ID,
-					Type: inference.ChatToolTypeFunction,
-					Function: inference.ChatToolFunction{
+					Type: modelapi.ChatToolTypeFunction,
+					Function: modelapi.ChatToolFunction{
 						Name:      block.Name,
 						Arguments: string(block.Input),
 					},
@@ -190,17 +190,17 @@ func (h *Handler) parseAnthropicMessage(
 		if message.Content == "" && len(message.ToolCalls) == 0 {
 			return nil, fmt.Errorf("%s content must not be empty", label)
 		}
-		return []inference.ChatMessage{message}, nil
+		return []modelapi.ChatMessage{message}, nil
 	}
 
 	_ = ctx
-	messages := make([]inference.ChatMessage, 0, len(blocks))
+	messages := make([]modelapi.ChatMessage, 0, len(blocks))
 	var content strings.Builder
-	var media []inference.ChatMediaPart
+	var media []modelapi.ChatMediaPart
 	flushUser := func() {
 		if content.Len() != 0 || len(media) != 0 {
-			messages = append(messages, inference.ChatMessage{
-				Role:    inference.ChatRoleUser,
+			messages = append(messages, modelapi.ChatMessage{
+				Role:    modelapi.ChatRoleUser,
 				Content: content.String(),
 				Media:   slices.Clone(media),
 			})
@@ -265,8 +265,8 @@ func (h *Handler) parseAnthropicMessage(
 			default:
 				return nil, fmt.Errorf("%s content block %d has unsupported image source %q", label, index, block.Source.Type)
 			}
-			media = append(media, inference.ChatMediaPart{
-				Type: inference.ChatMediaImage, Data: source, TextOffset: content.Len(),
+			media = append(media, modelapi.ChatMediaPart{
+				Type: modelapi.ChatMediaImage, Data: source, TextOffset: content.Len(),
 			})
 		case "tool_result":
 			flushUser()
@@ -293,8 +293,8 @@ func (h *Handler) parseAnthropicMessage(
 			if err != nil {
 				return nil, err
 			}
-			messages = append(messages, inference.ChatMessage{
-				Role:            inference.ChatRoleTool,
+			messages = append(messages, modelapi.ChatMessage{
+				Role:            modelapi.ChatRoleTool,
 				Content:         result,
 				ToolCallID:      block.ToolUseID,
 				ToolResultError: block.IsError,
@@ -315,7 +315,7 @@ func (h *Handler) parseAnthropicMessage(
 	return messages, nil
 }
 
-func (h *Handler) anthropicBlocks(message inference.ChatMessage, idPrefix string) ([]anthropicContentBlock, error) {
+func (h *Handler) anthropicBlocks(message modelapi.ChatMessage, idPrefix string) ([]anthropicContentBlock, error) {
 	blocks := make([]anthropicContentBlock, 0, 2+len(message.ToolCalls))
 	if message.ReasoningContent != "" {
 		if h == nil || h.thinkingSigner == nil {

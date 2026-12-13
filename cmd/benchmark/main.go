@@ -17,8 +17,10 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicestats"
 	"overgo/internal/inference"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
@@ -422,12 +424,12 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 			return runMetrics{}, statsErr
 		}
 		timing := startGenerationTiming()
-		promptEvaluation := inference.PromptEvaluation{}
+		promptEvaluation := modelapi.PromptEvaluation{}
 		outputTokens := 0
 		outputDigest := newTokenDigest()
 		hostLogitTokens, deviceSelectedTokens := 0, 0
-		generation.OnPromptEvaluated = func(evaluation inference.PromptEvaluation) { promptEvaluation = evaluation }
-		generation.OnToken = func(event inference.TokenEvent) error {
+		generation.OnPromptEvaluated = func(evaluation modelapi.PromptEvaluation) { promptEvaluation = evaluation }
+		generation.OnToken = func(event modelapi.TokenEvent) error {
 			outputTokens++
 			outputDigest.add(event.ID)
 			if len(event.Logits) == 0 {
@@ -614,8 +616,8 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 	return result, &candidateResult, pairFirst, nil
 }
 
-func subtractExecutionStats(after, before driver.ExecutionStats) driver.ExecutionStats {
-	return driver.ExecutionStats{
+func subtractExecutionStats(after, before devicestats.ExecutionStats) devicestats.ExecutionStats {
+	return devicestats.ExecutionStats{
 		KernelLaunches:          after.KernelLaunches - before.KernelLaunches,
 		StreamSynchronizations:  after.StreamSynchronizations - before.StreamSynchronizations,
 		ContextSynchronizations: after.ContextSynchronizations - before.ContextSynchronizations,

@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/tokenizer"
 )
 
 func TestProjectedPerLayerTokenIdentity(t *testing.T) {
 	rows := []uint32{2, 19, 20, 7}
 	plan := projectedRequestPlan{overridePolicy: model.EmbeddingOverrideRawScaled,
-		overrides: []EmbeddingOverride{{TokenIndex: 1}, {TokenIndex: 2}}}
+		overrides: []modelapi.EmbeddingOverride{{TokenIndex: 1}, {TokenIndex: 2}}}
 	selected, err := plan.perLayerEmbeddingRows(rows, 3)
 	if err != nil || !slices.Equal(selected, []uint32{2, 3, 3, 7}) {
 		t.Fatalf("media identity=%v error=%v", selected, err)
@@ -22,7 +23,7 @@ func TestProjectedPerLayerTokenIdentity(t *testing.T) {
 	if _, err := plan.perLayerEmbeddingRows(rows, tokenizer.NullToken); err == nil {
 		t.Fatal("missing padding declaration accepted")
 	}
-	plan.overrides = []EmbeddingOverride{{TokenIndex: uint32(len(rows))}}
+	plan.overrides = []modelapi.EmbeddingOverride{{TokenIndex: uint32(len(rows))}}
 	if _, err := plan.perLayerEmbeddingRows(rows, 3); err == nil {
 		t.Fatal("out-of-range media position accepted")
 	}
@@ -32,7 +33,7 @@ func TestProjectedPerLayerTokenIdentity(t *testing.T) {
 		t.Fatalf("text-only identities changed: %v %v", selected, err)
 	}
 	plan.overridePolicy = model.EmbeddingOverrideMappedBase
-	plan.overrides = []EmbeddingOverride{{TokenIndex: 1}}
+	plan.overrides = []modelapi.EmbeddingOverride{{TokenIndex: 1}}
 	selected, err = plan.perLayerEmbeddingRows(rows, tokenizer.NullToken)
 	if err != nil || !slices.Equal(selected, rows) {
 		t.Fatalf("other override policy changed: %v %v", selected, err)

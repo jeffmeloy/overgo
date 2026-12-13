@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
@@ -23,18 +24,6 @@ type layerInputCapture struct {
 	attnDim   int
 	attnQuery reference.Value
 	attnKey   reference.Value
-}
-
-// AttentionCapture: exact host-replay inputs.
-type AttentionCapture struct {
-	Layer   int
-	Tokens  int
-	Heads   int
-	KVHeads int
-	HeadDim int
-	Scale   float32
-	Query   reference.Value
-	Key     reference.Value
 }
 
 // AttentionCaptureLayers returns replayable layers.
@@ -57,42 +46,42 @@ func (r *Runner) AttentionCaptureLayers() []int32 {
 }
 
 // ExtractAttention captures one replay boundary.
-func (r *Runner) ExtractAttention(ctx context.Context, tokenIDs []tokenizer.TokenID, layer int32) (AttentionCapture, error) {
+func (r *Runner) ExtractAttention(ctx context.Context, tokenIDs []tokenizer.TokenID, layer int32) (modelapi.AttentionCapture, error) {
 	if r == nil {
-		return AttentionCapture{}, errRunnerNil
+		return modelapi.AttentionCapture{}, errRunnerNil
 	}
 	held, err := r.lockOpen()
 	if err != nil {
-		return AttentionCapture{}, err
+		return modelapi.AttentionCapture{}, err
 	}
 	defer r.mu.Unlock()
 	return held.extractAttentionHeld(ctx, tokenIDs, layer)
 }
 
 // extractAttentionHeld is ExtractAttention with the runner held.
-func (r heldRunner) extractAttentionHeld(ctx context.Context, tokenIDs []tokenizer.TokenID, layer int32) (AttentionCapture, error) {
+func (r heldRunner) extractAttentionHeld(ctx context.Context, tokenIDs []tokenizer.TokenID, layer int32) (modelapi.AttentionCapture, error) {
 	if !r.forwardProgram().LayerCapture() {
-		return AttentionCapture{}, errors.New("inference: attention capture is unsupported for this architecture")
+		return modelapi.AttentionCapture{}, errors.New("inference: attention capture is unsupported for this architecture")
 	}
 	if layer < 0 || int(layer) >= len(r.weights.Layers) {
-		return AttentionCapture{}, fmt.Errorf("inference: attention layer %d is out of range", layer)
+		return modelapi.AttentionCapture{}, fmt.Errorf("inference: attention layer %d is out of range", layer)
 	}
 	if !r.layerProgram(int(layer)).Layer().ExactAttentionReplay() {
-		return AttentionCapture{}, fmt.Errorf("inference: attention layer %d policy cannot be replayed exactly", layer)
+		return modelapi.AttentionCapture{}, fmt.Errorf("inference: attention layer %d policy cannot be replayed exactly", layer)
 	}
 	capture := &layerInputCapture{
 		requested: map[int32]struct{}{},
 		attnLayer: layer,
 	}
 	if _, _, err := r.forwardCachedProjectedChunkModeLocked(
-		ctx, tokenIDs, nil, ProjectedInputs{}, true, capture,
+		ctx, tokenIDs, nil, modelapi.ProjectedInputs{}, true, capture,
 	); err != nil {
-		return AttentionCapture{}, err
+		return modelapi.AttentionCapture{}, err
 	}
 	if capture.attnQuery.Data == nil || capture.attnKey.Data == nil {
-		return AttentionCapture{}, fmt.Errorf("inference: layer %d does not expose attention query (unsupported block type)", layer)
+		return modelapi.AttentionCapture{}, fmt.Errorf("inference: layer %d does not expose attention query (unsupported block type)", layer)
 	}
-	return AttentionCapture{
+	return modelapi.AttentionCapture{
 		Layer: int(layer), Tokens: len(tokenIDs),
 		Heads: capture.attnHeads, KVHeads: capture.attnKV, HeadDim: capture.attnDim,
 		Scale: capture.attnScale, Query: capture.attnQuery, Key: capture.attnKey,
@@ -142,7 +131,7 @@ func (r heldRunner) forwardCachedExtractLayerInputsHeld(
 		return reference.Value{}, nil, reference.Value{}, err
 	}
 	hidden, next, err := r.forwardCachedProjectedChunkModeLocked(
-		ctx, tokenIDs, cache, ProjectedInputs{}, true, capture,
+		ctx, tokenIDs, cache, modelapi.ProjectedInputs{}, true, capture,
 	)
 	if err != nil {
 		return reference.Value{}, nil, reference.Value{}, err

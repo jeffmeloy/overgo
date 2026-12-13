@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
@@ -77,9 +78,9 @@ func TestTheEnhancersGreedyTextHoldsComfyUIs(t *testing.T) {
 		if !found || len(recorded.Steps) != len(recorded.Generated) {
 			t.Fatalf("%s: system %q, %d steps for %d tokens", recorded.Name, recorded.System, len(recorded.Steps), len(recorded.Generated))
 		}
-		text := testcheck.Must(runner.FormatChatWithOptions([]inference.ChatMessage{
-			{Role: inference.ChatRoleSystem, Content: system}, {Role: inference.ChatRoleUser, Content: recorded.Request},
-		}, inference.ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: false}))(t)
+		text := testcheck.Must(runner.FormatChatWithOptions([]modelapi.ChatMessage{
+			{Role: modelapi.ChatRoleSystem, Content: system}, {Role: modelapi.ChatRoleUser, Content: recorded.Request},
+		}, modelapi.ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: false}))(t)
 		prompt := testcheck.Must(runner.TokenizeText(text, false, true))(t)
 		want := make([]tokens.TokenID, len(recorded.Prompt))
 		for index, id := range recorded.Prompt {
@@ -94,9 +95,9 @@ func TestTheEnhancersGreedyTextHoldsComfyUIs(t *testing.T) {
 			first, gap float64
 		}
 		var steps []step
-		options := inference.GenerateOptions{
+		options := modelapi.GenerateOptions{
 			PromptTokenIDs: want, MaxNewTokens: len(recorded.Steps), Sampler: greedy,
-			OnToken: func(event inference.TokenEvent) error {
+			OnToken: func(event modelapi.TokenEvent) error {
 				best, second := topTwo(event.Logits)
 				steps = append(steps, step{id: event.ID, first: float64(event.Logits[best]), gap: float64(event.Logits[best] - event.Logits[second])})
 				return nil

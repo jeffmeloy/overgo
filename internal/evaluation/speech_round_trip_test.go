@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sequencescore"
@@ -38,7 +38,7 @@ func (s echoSpeaker) Judge() string { return s.judge }
 
 func (s echoSpeaker) JudgeRecipe() artifact.ID { return s.identity }
 
-func (echoSpeaker) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (echoSpeaker) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("a speech session generates no text")
 }
 

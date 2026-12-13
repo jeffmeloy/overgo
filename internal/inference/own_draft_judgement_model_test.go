@@ -6,7 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -34,7 +35,7 @@ func TestAServedModelDraftsOnlyWhereDraftingIsFaster(t *testing.T) {
 				t.Fatalf("judged at open, %s drafts by default %t, want %t", test.name, runner.SpeculatesByDefault(), test.drafts)
 			}
 			drafted := 0
-			asked := GenerateOptions{
+			asked := modelapi.GenerateOptions{
 				MaxNewTokens: 32, Sampler: greedy, DeviceGreedy: true, SpeculativeDecode: true,
 				OnDraftSpan: func(drafts, _ int) { drafted += drafts },
 			}
@@ -64,7 +65,7 @@ func TestAJudgedRefusalHoldsWhatARecordedRefusalHolds(t *testing.T) {
 		prompt[index] = tokenizer.TokenID(1000 + index%5000)
 	}
 	type reading struct {
-		opened, served driver.MemoryStats
+		opened, served devicestats.MemoryStats
 		capacity       uint64
 		decoded        []tokenizer.TokenID
 	}
@@ -83,7 +84,7 @@ func TestAJudgedRefusalHoldsWhatARecordedRefusalHolds(t *testing.T) {
 		held.opened = testcheck.Must(runner.DeviceMemoryStats(ctx))(t)
 		held.capacity = testcheck.Must(heldForTest(runner).cuda.Metrics(ctx))(t).GraphCacheCapacity
 		greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-		ids, _, err := runner.Generate(ctx, "", GenerateOptions{MaxNewTokens: 8, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt})
+		ids, _, err := runner.Generate(ctx, "", modelapi.GenerateOptions{MaxNewTokens: 8, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt})
 		testcheck.NoError(t, err)
 		held.decoded = ids[len(prompt):]
 		held.served = testcheck.Must(runner.DeviceMemoryStats(ctx))(t)
@@ -97,7 +98,7 @@ func TestAJudgedRefusalHoldsWhatARecordedRefusalHolds(t *testing.T) {
 		recorded.opened.CurrentBytes, recorded.opened.Allocations, recorded.served.CurrentBytes)
 	for _, compared := range []struct {
 		when             string
-		judged, recorded driver.MemoryStats
+		judged, recorded devicestats.MemoryStats
 	}{{"open", judged.opened, recorded.opened}, {"request", judged.served, recorded.served}} {
 		if compared.judged.CurrentBytes != compared.recorded.CurrentBytes || compared.judged.Allocations != compared.recorded.Allocations {
 			t.Errorf("after the %s, the judged refusal holds %d bytes in %d allocations, the recorded one %d in %d", compared.when,

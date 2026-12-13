@@ -9,34 +9,20 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 	"overgo/internal/modeldevice"
 	"overgo/internal/sampling"
 	"overgo/internal/tokenizer"
 )
 
-func (r *Runner) DeviceMemoryStats(ctx context.Context) (driver.MemoryStats, error) {
+func (r *Runner) DeviceMemoryStats(ctx context.Context) (devicestats.MemoryStats, error) {
 	return readWorkerStats(ctx, r, (*device.Worker).MemoryStats)
 }
 
 // readWorkerStats takes one of the device worker's own readings (stats) of the runner's card (readWorker).
 func readWorkerStats[T any](ctx context.Context, r *Runner, stats func(*device.Worker, context.Context) (T, error)) (T, error) {
 	return readWorker(r, func(card cardReading) (T, error) { return stats(card.worker, ctx) })
-}
-
-// DeviceMemory is the served device's memory: the driver's total and free
-// bytes, the runner's live bytes by owner, largest share first, and, for a
-// model whose experts are file-backed, where its experts are.
-type DeviceMemory struct {
-	TotalBytes uint64                       `json:"total_bytes"`
-	FreeBytes  uint64                       `json:"free_bytes"`
-	Owners     []DeviceMemoryOwner          `json:"owners"`
-	Experts    *modeldevice.ExpertPlacement `json:"experts,omitempty"`
-}
-
-// DeviceMemoryOwner is one owner of the runner's live device bytes.
-type DeviceMemoryOwner struct {
-	Name  string `json:"name"`
-	Bytes uint64 `json:"bytes"`
 }
 
 // ExpertProfile ranks the file-backed experts by the decode runs that routed them since the load: the profile a
@@ -54,8 +40,8 @@ func (r *Runner) ExpertProfile(ctx context.Context) (modeldevice.ExpertProfile, 
 // DeviceMemory reports the device's memory with the runner's live bytes
 // attributed to their owners; weights are the live bytes no executor owner
 // holds.
-func (r *Runner) DeviceMemory(ctx context.Context) (DeviceMemory, error) {
-	var memory DeviceMemory
+func (r *Runner) DeviceMemory(ctx context.Context) (devicestats.DeviceMemory, error) {
+	var memory devicestats.DeviceMemory
 	var metrics executor.ExecutionMetrics
 	var live uint64
 	if _, err := readWorker(r, func(card cardReading) (struct{}, error) {
@@ -77,34 +63,34 @@ func (r *Runner) DeviceMemory(ctx context.Context) (DeviceMemory, error) {
 			return infoErr
 		})
 	}); err != nil {
-		return DeviceMemory{}, err
+		return devicestats.DeviceMemory{}, err
 	}
-	owners := []DeviceMemoryOwner{
-		{"KV cache and buffers", metrics.PoolTotalBytes},
-		{"activations", metrics.ArenaCommittedBytes},
-		{"prompt activations", metrics.PromptArenaBytes},
-		{"matmul staging", metrics.BLASStagingBytes},
-		{"attention scores", metrics.BLASScoreBytes},
-		{"quantized input staging", metrics.Q8StagingBytes},
+	owners := []devicestats.DeviceMemoryOwner{
+		{Name: "KV cache and buffers", Bytes: metrics.PoolTotalBytes},
+		{Name: "activations", Bytes: metrics.ArenaCommittedBytes},
+		{Name: "prompt activations", Bytes: metrics.PromptArenaBytes},
+		{Name: "matmul staging", Bytes: metrics.BLASStagingBytes},
+		{Name: "attention scores", Bytes: metrics.BLASScoreBytes},
+		{Name: "quantized input staging", Bytes: metrics.Q8StagingBytes},
 	}
 	attributed := uint64(0)
 	for _, owner := range owners {
 		attributed += owner.Bytes
 	}
-	memory.Owners = append(memory.Owners, DeviceMemoryOwner{"weights", live - min(live, attributed)})
+	memory.Owners = append(memory.Owners, devicestats.DeviceMemoryOwner{Name: "weights", Bytes: live - min(live, attributed)})
 	for _, owner := range owners {
 		if owner.Bytes > 0 {
 			memory.Owners = append(memory.Owners, owner)
 		}
 	}
-	slices.SortStableFunc(memory.Owners, func(a, b DeviceMemoryOwner) int { return cmp.Compare(b.Bytes, a.Bytes) })
+	slices.SortStableFunc(memory.Owners, func(a, b devicestats.DeviceMemoryOwner) int { return cmp.Compare(b.Bytes, a.Bytes) })
 	return memory, nil
 }
 
 // CardReadings reads the served card's live load, each reading the card's
 // management library answers. The reads run off the device worker, because
 // one samples the card's link for milliseconds.
-func (r *Runner) CardReadings(ctx context.Context) ([]driver.CardReading, error) {
+func (r *Runner) CardReadings(ctx context.Context) ([]devicestats.CardReading, error) {
 	uuid, err := r.DeviceUUID(ctx)
 	if err != nil {
 		return nil, err
@@ -123,7 +109,7 @@ func (r *Runner) DeviceUUID(ctx context.Context) (string, error) {
 	})
 }
 
-func (r *Runner) DeviceExecutionStats(ctx context.Context) (driver.ExecutionStats, error) {
+func (r *Runner) DeviceExecutionStats(ctx context.Context) (devicestats.ExecutionStats, error) {
 	return readWorkerStats(ctx, r, (*device.Worker).ExecutionStats)
 }
 
@@ -231,21 +217,14 @@ func (r *Runner) tokenizePlaceholderRuns(
 	)
 }
 
-type TokenRenderMode uint8
-
-const (
-	RenderText TokenRenderMode = iota
-	RenderPrompt
-)
-
-func (r *Runner) Detokenize(tokens []tokenizer.TokenID, mode TokenRenderMode) (string, error) {
+func (r *Runner) Detokenize(tokens []tokenizer.TokenID, mode modelapi.TokenRenderMode) (string, error) {
 	if r == nil || r.vocab == nil {
 		return "", errRunnerNil
 	}
 	switch mode {
-	case RenderText:
+	case modelapi.RenderText:
 		return r.vocab.Decode(tokens, false)
-	case RenderPrompt:
+	case modelapi.RenderPrompt:
 		return r.vocab.Decode(tokens, true)
 	default:
 		return "", errors.New("inference: invalid token render mode")

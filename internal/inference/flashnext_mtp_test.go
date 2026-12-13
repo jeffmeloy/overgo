@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/modelapi"
 	"overgo/internal/quant"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
@@ -178,7 +179,7 @@ func TestFlashNextMTPKeepsThePromptCache(t *testing.T) {
 	plainRunner := testcheck.Must(openFixtureRunnerWithResidency(t, trunk, OpenOptions{}, recipe.ResidencyDeviceNative))(t)
 	plain := func(prompt []tokenizer.TokenID) []tokenizer.TokenID {
 		t.Helper()
-		ids, _, err := plainRunner.Generate(t.Context(), "", GenerateOptions{
+		ids, _, err := plainRunner.Generate(t.Context(), "", modelapi.GenerateOptions{
 			MaxNewTokens: generated, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt, ContinueAfterEOG: true,
 		})
 		testcheck.NoError(t, err)
@@ -193,10 +194,10 @@ func TestFlashNextMTPKeepsThePromptCache(t *testing.T) {
 		turn := func(prompt []tokenizer.TokenID) ([]tokenizer.TokenID, int) {
 			t.Helper()
 			cached := -1
-			ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+			ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 				MaxNewTokens: generated, Sampler: greedy, DeviceGreedy: true, SpeculativeDecode: true, CachePrompt: true,
 				PromptTokenIDs: prompt, ContinueAfterEOG: true,
-				OnPromptEvaluated: func(evaluation PromptEvaluation) { cached = evaluation.Cached },
+				OnPromptEvaluated: func(evaluation modelapi.PromptEvaluation) { cached = evaluation.Cached },
 			})
 			if err != nil {
 				_ = runner.Close()
@@ -235,7 +236,7 @@ func TestFlashNextMTPKeepsGreedyText(t *testing.T) {
 			t.Fatalf("%s: the trunk alone declares %d draft tokens", residency, tokens)
 		}
 		// The lookahead past the generation covers drafts accepted beyond its last token.
-		lookahead, _, err := plainRunner.Generate(t.Context(), "", GenerateOptions{
+		lookahead, _, err := plainRunner.Generate(t.Context(), "", modelapi.GenerateOptions{
 			MaxNewTokens: generated + hyperDraftTokens + 1, Sampler: greedy, DeviceGreedy: true,
 			PromptTokenIDs: prompt, ContinueAfterEOG: true,
 		})
@@ -253,7 +254,7 @@ func TestFlashNextMTPKeepsGreedyText(t *testing.T) {
 				t.Fatalf("%s: the attached draft declares %d draft tokens, speculating by default %t", residency, tokens, runner.SpeculatesByDefault())
 			}
 			var drafted, accepted int
-			options := GenerateOptions{
+			options := modelapi.GenerateOptions{
 				MaxNewTokens: generated, Sampler: greedy, DeviceGreedy: true,
 				PromptTokenIDs: prompt, ContinueAfterEOG: true,
 				OnDraftSpan: func(count, kept int) { drafted, accepted = drafted+count, accepted+kept },

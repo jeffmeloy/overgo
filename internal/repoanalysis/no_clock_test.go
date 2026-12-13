@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/plan"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
@@ -100,7 +99,7 @@ func waits(ctx context.Context, cancel func()) {
 	}
 	held("clock that ends work", clocked, clockOwners)
 	held("limit for clioptions.Limited", limited, limitSetters)
-	document := testcheck.Must(plan.Load(filepath.Join(checkoutRoot, filepath.FromSlash(plan.Path))))(t)
+	document := readPlanRows(t, checkoutRoot)
 	for _, item := range document.Items {
 		for _, step := range item.Steps {
 			parsed, err := runrecord.ParseVerify(step.Verify)

@@ -12,8 +12,8 @@ import (
 	"overgo/internal/devicelibraries"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/mediacapability"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -34,7 +34,7 @@ type thoughtBankRuntime struct {
 }
 
 // Generate decodes up to the options' bound of new tokens greedily.
-func (r thoughtBankRuntime) Generate(_ context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (r thoughtBankRuntime) Generate(_ context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	generation, err := r.generator.Generate(textgeneration.Request{Text: prompt, MaxTokens: options.MaxNewTokens})
 	if err != nil {
 		return nil, "", err
@@ -65,7 +65,7 @@ type seq2seqRuntime struct {
 }
 
 // Generate decodes up to the options' bound of new tokens.
-func (r seq2seqRuntime) Generate(_ context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (r seq2seqRuntime) Generate(_ context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	text, err := r.generator.Generate(textgeneration.Request{Text: prompt, MaxTokens: options.MaxNewTokens})
 	return nil, text, err
 }
@@ -101,7 +101,7 @@ func (r forecastRuntime) Forecast(series []float32, steps int) ([]float32, error
 }
 
 // Generate refuses: a forecasting model writes no text.
-func (forecastRuntime) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (forecastRuntime) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("evaluate: a forecasting model generates no text")
 }
 

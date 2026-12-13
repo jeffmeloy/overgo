@@ -20,7 +20,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -49,7 +49,7 @@ type draftingGenerator struct {
 // model fails a passage in turn: prose with no object in it, an object cut
 // off before it closes (as a reply that ran to the ceiling is), a question
 // with no answer, then a whole object that is no pair.
-func (generator *draftingGenerator) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (generator *draftingGenerator) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	count := generator.generations.Add(1)
 	if count == generator.failing {
 		return nil, "", errors.New("the device fell over")
@@ -197,7 +197,7 @@ func draftedPassages(t *testing.T, directory, question, answer string) []string 
 func TestDatasetDraftingRegistersPairs(t *testing.T) {
 	t.Parallel()
 	handler, generator, datasets := draftFixture(t, 0)
-	saw := func() []inference.ChatMessage {
+	saw := func() []modelapi.ChatMessage {
 		generator.mu.Lock()
 		defer generator.mu.Unlock()
 		return generator.chatMessages
@@ -223,8 +223,8 @@ func TestDatasetDraftingRegistersPairs(t *testing.T) {
 		t.Fatalf("the text was cut into %q", passages)
 	}
 	grounded := saw()
-	if len(grounded) != 2 || grounded[0].Role != inference.ChatRoleSystem || !strings.Contains(grounded[0].Content, "question") || !strings.Contains(grounded[0].Content, "JSON") ||
-		grounded[1].Role != inference.ChatRoleUser || grounded[1].Content != passages[1] {
+	if len(grounded) != 2 || grounded[0].Role != modelapi.ChatRoleSystem || !strings.Contains(grounded[0].Content, "question") || !strings.Contains(grounded[0].Content, "JSON") ||
+		grounded[1].Role != modelapi.ChatRoleUser || grounded[1].Content != passages[1] {
 		t.Fatalf("the served model saw %+v", grounded)
 	}
 	var catalog browseDatasetsResponse

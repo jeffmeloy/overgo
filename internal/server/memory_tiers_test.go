@@ -8,7 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 )
 
 // memoryOwnersGenerator serves the fake model on a device whose memory by
@@ -16,16 +17,16 @@ import (
 type memoryOwnersGenerator struct {
 	*fakeGenerator
 	mu     sync.Mutex
-	memory inference.DeviceMemory
+	memory devicestats.DeviceMemory
 }
 
-func (generator *memoryOwnersGenerator) DeviceMemory(context.Context) (inference.DeviceMemory, error) {
+func (generator *memoryOwnersGenerator) DeviceMemory(context.Context) (devicestats.DeviceMemory, error) {
 	generator.mu.Lock()
 	defer generator.mu.Unlock()
 	return generator.memory, nil
 }
 
-func (generator *memoryOwnersGenerator) set(memory inference.DeviceMemory) {
+func (generator *memoryOwnersGenerator) set(memory devicestats.DeviceMemory) {
 	generator.mu.Lock()
 	generator.memory = memory
 	generator.mu.Unlock()
@@ -35,8 +36,8 @@ const gibibyte = 1 << 30
 
 // testDeviceMemory is a 24 GiB device holding the model's weights, cache
 // and activations, 2 GiB of another process, and 10 GiB free.
-func testDeviceMemory() inference.DeviceMemory {
-	return inference.DeviceMemory{TotalBytes: 24 * gibibyte, FreeBytes: 10 * gibibyte, Owners: []inference.DeviceMemoryOwner{
+func testDeviceMemory() devicestats.DeviceMemory {
+	return devicestats.DeviceMemory{TotalBytes: 24 * gibibyte, FreeBytes: 10 * gibibyte, Owners: []devicestats.DeviceMemoryOwner{
 		{Name: "weights", Bytes: 8 * gibibyte}, {Name: "KV cache and buffers", Bytes: 3 * gibibyte}, {Name: "activations", Bytes: 1 * gibibyte},
 	}}
 }
@@ -48,13 +49,13 @@ func TestLiveMemoryTiers(t *testing.T) {
 	t.Parallel()
 	type health struct {
 		Device struct {
-			CurrentBytes uint64                        `json:"current_bytes"`
-			TotalBytes   uint64                        `json:"total_bytes"`
-			FreeBytes    uint64                        `json:"free_bytes"`
-			Owners       []inference.DeviceMemoryOwner `json:"owners"`
+			CurrentBytes uint64                          `json:"current_bytes"`
+			TotalBytes   uint64                          `json:"total_bytes"`
+			FreeBytes    uint64                          `json:"free_bytes"`
+			Owners       []devicestats.DeviceMemoryOwner `json:"owners"`
 		} `json:"device"`
 	}
-	probe := func(generator Generator) health {
+	probe := func(generator modelapi.Generator) health {
 		t.Helper()
 		response := serveTestRequest(newTestHandler(t, generator), http.MethodGet, "/health", "")
 		var decoded health

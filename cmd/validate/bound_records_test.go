@@ -11,7 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -26,7 +26,7 @@ import (
 // and counts the cases it scores.
 type benchmarkFixtureRuntime struct{ scored *int }
 
-func (benchmarkFixtureRuntime) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (benchmarkFixtureRuntime) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("the benchmark fixture scores likelihoods only")
 }
 

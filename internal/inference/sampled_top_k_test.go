@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -46,10 +47,10 @@ func TestCardTopKDrawsAsTheHostSampler(t *testing.T) {
 				t.Helper()
 				sampler := testcheck.Must(sampling.New(sampling.Config{Temperature: 1, TopK: 20, TopP: 0.95, Seed: seed + 1}))(t)
 				rows := 0
-				options := GenerateOptions{
+				options := modelapi.GenerateOptions{
 					MaxNewTokens: generated, Sampler: sampler, PromptTokenIDs: prompt, ContinueAfterEOG: true,
 					PlainDecode: plain, DeviceTopK: card,
-					OnToken: func(event TokenEvent) error {
+					OnToken: func(event modelapi.TokenEvent) error {
 						if event.Logits != nil {
 							rows++
 						}
@@ -90,10 +91,10 @@ func TestCardTopKDrawsAsTheHostSampler(t *testing.T) {
 			}
 			sampler := testcheck.Must(sampling.New(config))(t)
 			rows := 0
-			ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+			ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 				MaxNewTokens: generated, Sampler: sampler, PromptTokenIDs: prompt, ContinueAfterEOG: grammar == "",
 				PlainDecode: plain, DeviceTopK: card,
-				OnToken: func(event TokenEvent) error {
+				OnToken: func(event modelapi.TokenEvent) error {
 					if event.Logits != nil {
 						rows++
 					}
@@ -175,14 +176,14 @@ func TestSampledToolRequestTriggersOnAnAcceptedDraft(t *testing.T) {
 			t.Helper()
 			sampler := testcheck.Must(sampling.New(sampling.Config{Temperature: 1, TopK: 20, TopP: 0.95, Seed: seed, GBNF: grammar}))(t)
 			rows, emitted, kept := 0, 0, map[int]bool{}
-			ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+			ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 				MaxNewTokens: generated, Sampler: sampler, PromptTokenIDs: prompt, DeviceTopK: card,
 				OnDraftSpan: func(_, accepted int) {
 					for place := emitted - accepted - 1; place < emitted-1; place++ {
 						kept[place] = true
 					}
 				},
-				OnToken: func(event TokenEvent) error {
+				OnToken: func(event modelapi.TokenEvent) error {
 					if emitted++; event.Logits != nil {
 						rows++
 					}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -91,7 +92,7 @@ func TestQwen35CellsMatchF32Decoding(t *testing.T) {
 
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	drafted := 0
-	options := GenerateOptions{
+	options := modelapi.GenerateOptions{
 		MaxNewTokens: 24, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt[:8], SpeculativeDecode: true, ContinueAfterEOG: true,
 		OnDraftSpan: func(drafts, _ int) { drafted += drafts },
 	}

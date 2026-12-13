@@ -11,6 +11,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/gguf"
 	"overgo/internal/media"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -437,7 +438,7 @@ func compileGemma3nVisionImagePrompt(r *gemma3nVisionRunner) compiledImagePrompt
 		Default: compile(false),
 		History: compile(true),
 		Encode:  referenceImageEncoder(r.EncodeImage),
-		Prepare: func(text []string, options PromptOptions) ([]string, error) {
+		Prepare: func(text []string, options modelapi.PromptOptions) ([]string, error) {
 			if len(text) < tensor.SingletonExtent {
 				return nil, errors.New("projector: Gemma 3n image/text sequence is inconsistent")
 			}

@@ -18,9 +18,10 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
-	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicestats"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
@@ -83,7 +84,7 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 		}))
 		return free
 	}
-	var ceiling driver.MemoryStats
+	var ceiling devicestats.MemoryStats
 	for reload := range 3 {
 		t.Run(fmt.Sprintf("reload-%d", reload), func(t *testing.T) {
 			runner := testcheck.Must(modelcli.OpenRunner(ctx, roots.Store, paths[0], inference.OpenOptions{}))(t)
@@ -105,7 +106,7 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			memory := func() (driver.MemoryStats, driver.MemoryStats) {
+			memory := func() (devicestats.MemoryStats, devicestats.MemoryStats) {
 				t.Helper()
 				language := testcheck.Must(runner.DeviceMemoryStats(ctx))(t)
 				media := testcheck.Must(projection.DeviceMemoryStats(ctx, false))(t)
@@ -154,7 +155,7 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 				callbacks := 0
 				trace.onToken = nil
 				if interrupt != "" {
-					trace.onToken = func(inference.TokenEvent) error {
+					trace.onToken = func(modelapi.TokenEvent) error {
 						callbacks++
 						if interrupt == "cancel" {
 							stop(context.Canceled)
@@ -234,7 +235,7 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 					request(test, "")
 				}
 				language, media := memory()
-				retained := driver.MemoryStats{CurrentBytes: language.CurrentBytes + media.CurrentBytes, Allocations: language.Allocations + media.Allocations}
+				retained := devicestats.MemoryStats{CurrentBytes: language.CurrentBytes + media.CurrentBytes, Allocations: language.Allocations + media.Allocations}
 				if reload == 0 && cycle == 0 {
 					ceiling = retained
 				}
@@ -255,7 +256,7 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 			if _, err := projection.DeviceMemoryStats(ctx, false); err == nil {
 				t.Fatal("closed projector accepted device observation")
 			}
-			if _, _, err := runner.Generate(ctx, "closed", inference.GenerateOptions{MaxNewTokens: 1}); err == nil {
+			if _, _, err := runner.Generate(ctx, "closed", modelapi.GenerateOptions{MaxNewTokens: 1}); err == nil {
 				t.Fatal("closed runner accepted generation")
 			}
 			t.Logf("reload=%d released=%d owned=%d", reload, after-before, owned)

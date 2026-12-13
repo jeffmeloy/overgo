@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
@@ -55,9 +56,9 @@ type GenerateRequest struct {
 type GenerationResult struct {
 	Denoise       denoiseResult
 	Decode        VAEDecodeStats
-	DenoiseMemory driver.MemoryStats
-	DecodeMemory  driver.MemoryStats
-	Execution     driver.ExecutionStats
+	DenoiseMemory devicestats.MemoryStats
+	DecodeMemory  devicestats.MemoryStats
+	Execution     devicestats.ExecutionStats
 	WeightBytes   uint64
 }
 

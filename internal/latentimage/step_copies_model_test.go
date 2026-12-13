@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/device"
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/testcheck"
 )
 
@@ -52,8 +52,8 @@ func TestMOSSStepsCopyNothingToTheHost(t *testing.T) {
 			request.Steps = steps
 			generator = resident(t, ctx, ctx, generator, root, profile, request)
 			session := testcheck.Must(generator.prepare(ctx, request))(t)
-			statistics := func() driver.ExecutionStats {
-				var read driver.ExecutionStats
+			statistics := func() devicestats.ExecutionStats {
+				var read devicestats.ExecutionStats
 				testcheck.NoError(t, generator.rotary.runtime.Do(ctx, func(state *device.State) error {
 					read = state.Driver.ExecutionStats()
 					return nil

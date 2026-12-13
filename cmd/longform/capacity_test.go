@@ -4,14 +4,14 @@ import (
 	"math"
 	"testing"
 
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 )
 
 // The 6ca79e2c E4B run completed 32768, then the retained-only forecast
 // admitted 65536 and filled the 51526500352-byte device. Temporary peaks
 // must participate in the same capacity decision before dispatch.
 func TestLadderCapacityIncludesTemporaryPeak(t *testing.T) {
-	rungs := []driver.MemoryStats{
+	rungs := []devicestats.MemoryStats{
 		{CurrentBytes: 24361777320, PeakBytes: 25406159016},
 		{CurrentBytes: 27079686312, PeakBytes: 31240435880},
 		{CurrentBytes: 32532281512, PeakBytes: 40853780648},
@@ -50,13 +50,13 @@ func TestALadderCountsTheExpertsThatYield(t *testing.T) {
 func TestLadderCapacityDoesNotWrapOrInventGrowth(t *testing.T) {
 	for _, test := range []struct {
 		name              string
-		previous, current driver.MemoryStats
+		previous, current devicestats.MemoryStats
 		want              uint64
 	}{
-		{"first peak", driver.MemoryStats{}, driver.MemoryStats{CurrentBytes: 10, PeakBytes: 30}, 30},
-		{"released buffers", driver.MemoryStats{CurrentBytes: 20, PeakBytes: 30}, driver.MemoryStats{CurrentBytes: 10, PeakBytes: 30}, 30},
-		{"retained growth", driver.MemoryStats{CurrentBytes: 10, PeakBytes: 40}, driver.MemoryStats{CurrentBytes: 30, PeakBytes: 40}, 70},
-		{"overflow", driver.MemoryStats{CurrentBytes: 1, PeakBytes: 1}, driver.MemoryStats{CurrentBytes: math.MaxUint64 / 2, PeakBytes: math.MaxUint64 / 2}, math.MaxUint64},
+		{"first peak", devicestats.MemoryStats{}, devicestats.MemoryStats{CurrentBytes: 10, PeakBytes: 30}, 30},
+		{"released buffers", devicestats.MemoryStats{CurrentBytes: 20, PeakBytes: 30}, devicestats.MemoryStats{CurrentBytes: 10, PeakBytes: 30}, 30},
+		{"retained growth", devicestats.MemoryStats{CurrentBytes: 10, PeakBytes: 40}, devicestats.MemoryStats{CurrentBytes: 30, PeakBytes: 40}, 70},
+		{"overflow", devicestats.MemoryStats{CurrentBytes: 1, PeakBytes: 1}, devicestats.MemoryStats{CurrentBytes: math.MaxUint64 / 2, PeakBytes: math.MaxUint64 / 2}, math.MaxUint64},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := nextRungMemory(test.previous, test.current); got != test.want {

@@ -11,7 +11,7 @@ import (
 	"path"
 	"strings"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/strictjson"
 )
 
@@ -19,7 +19,7 @@ func selectResponsesTools(
 	rawTools, rawChoice json.RawMessage,
 	parallelTools *bool,
 ) (chatToolSelection, error) {
-	var tools []inference.ChatTool
+	var tools []modelapi.ChatTool
 	if strictjson.HasValue(rawTools) {
 		var rawDefinitions []json.RawMessage
 		if err := json.Unmarshal(rawTools, &rawDefinitions); err != nil {
@@ -52,7 +52,7 @@ func selectResponsesTools(
 				"tools must be an array of Responses function definitions",
 			)
 		}
-		tools = make([]inference.ChatTool, len(definitions))
+		tools = make([]modelapi.ChatTool, len(definitions))
 		for index, definition := range definitions {
 			if definition.Type != "function" {
 				return chatToolSelection{}, fmt.Errorf(
@@ -75,7 +75,7 @@ func selectResponsesTools(
 			}
 			// The parameters are handed on as the request wrote them: a model's
 			// template writes them out in the order of their keys.
-			tool, err := inference.FunctionTool(definition.Name, definition.Description, definition.Parameters)
+			tool, err := modelapi.FunctionTool(definition.Name, definition.Description, definition.Parameters)
 			if err != nil {
 				return chatToolSelection{}, errors.New(
 					"tools must be an array of Responses function definitions",
@@ -128,21 +128,21 @@ func (h *Handler) parseResponsesMessages(
 	ctx context.Context,
 	raw json.RawMessage,
 	instructions string,
-) ([]inference.ChatMessage, error) {
+) ([]modelapi.ChatMessage, error) {
 	if len(raw) == 0 {
 		return nil, errors.New("input is required")
 	}
-	var messages []inference.ChatMessage
+	var messages []modelapi.ChatMessage
 	if instructions != "" {
-		messages = append(messages, inference.ChatMessage{
-			Role:    inference.ChatRoleSystem,
+		messages = append(messages, modelapi.ChatMessage{
+			Role:    modelapi.ChatRoleSystem,
 			Content: instructions,
 		})
 	}
 	var textInput string
 	if err := json.Unmarshal(raw, &textInput); err == nil {
-		return append(messages, inference.ChatMessage{
-			Role:    inference.ChatRoleUser,
+		return append(messages, modelapi.ChatMessage{
+			Role:    modelapi.ChatRoleUser,
 			Content: textInput,
 		}), nil
 	}
@@ -166,11 +166,11 @@ func (h *Handler) parseResponsesMessages(
 		switch header.Type {
 		case "", "message":
 			var item struct {
-				Content json.RawMessage    `json:"content"`
-				ID      string             `json:"id"`
-				Role    inference.ChatRole `json:"role"`
-				Status  string             `json:"status"`
-				Type    string             `json:"type"`
+				Content json.RawMessage   `json:"content"`
+				ID      string            `json:"id"`
+				Role    modelapi.ChatRole `json:"role"`
+				Status  string            `json:"status"`
+				Type    string            `json:"type"`
 			}
 			if err := strictjson.DecodeBytes(rawItem, &item); err != nil {
 				return nil, fmt.Errorf("input item %d: %w", index, err)
@@ -189,7 +189,7 @@ func (h *Handler) parseResponsesMessages(
 			if err != nil {
 				return nil, err
 			}
-			messages = append(messages, inference.ChatMessage{
+			messages = append(messages, modelapi.ChatMessage{
 				Role: item.Role, Content: content, Media: media,
 			})
 		case "input_file":
@@ -197,7 +197,7 @@ func (h *Handler) parseResponsesMessages(
 			if err != nil {
 				return nil, err
 			}
-			messages = append(messages, inference.ChatMessage{Role: inference.ChatRoleUser, Content: content})
+			messages = append(messages, modelapi.ChatMessage{Role: modelapi.ChatRoleUser, Content: content})
 		case "function_call":
 			var item struct {
 				Arguments string `json:"arguments"`
@@ -217,22 +217,22 @@ func (h *Handler) parseResponsesMessages(
 					index,
 				)
 			}
-			call := inference.ChatToolCall{
+			call := modelapi.ChatToolCall{
 				ID:   item.CallID,
-				Type: inference.ChatToolTypeFunction,
-				Function: inference.ChatToolFunction{
+				Type: modelapi.ChatToolTypeFunction,
+				Function: modelapi.ChatToolFunction{
 					Name:      item.Name,
 					Arguments: item.Arguments,
 				},
 			}
 			if len(messages) != 0 &&
-				messages[len(messages)-1].Role == inference.ChatRoleAssistant {
+				messages[len(messages)-1].Role == modelapi.ChatRoleAssistant {
 				last := &messages[len(messages)-1]
 				last.ToolCalls = append(last.ToolCalls, call)
 			} else {
-				messages = append(messages, inference.ChatMessage{
-					Role:      inference.ChatRoleAssistant,
-					ToolCalls: []inference.ChatToolCall{call},
+				messages = append(messages, modelapi.ChatMessage{
+					Role:      modelapi.ChatRoleAssistant,
+					ToolCalls: []modelapi.ChatToolCall{call},
 				})
 			}
 		case "function_call_output":
@@ -259,8 +259,8 @@ func (h *Handler) parseResponsesMessages(
 			if err != nil {
 				return nil, err
 			}
-			messages = append(messages, inference.ChatMessage{
-				Role:       inference.ChatRoleTool,
+			messages = append(messages, modelapi.ChatMessage{
+				Role:       modelapi.ChatRoleTool,
 				Content:    output,
 				ToolCallID: item.CallID,
 			})
@@ -299,8 +299,8 @@ func (h *Handler) parseResponsesMessages(
 				}
 				return nil, fmt.Errorf("input item %d reasoning content is empty", index)
 			}
-			messages = append(messages, inference.ChatMessage{
-				Role: inference.ChatRoleAssistant, ReasoningContent: strings.Join(parts, "\n\n"),
+			messages = append(messages, modelapi.ChatMessage{
+				Role: modelapi.ChatRoleAssistant, ReasoningContent: strings.Join(parts, "\n\n"),
 			})
 		default:
 			return nil, fmt.Errorf(
@@ -317,7 +317,7 @@ func (h *Handler) parseResponsesMessageContent(
 	ctx context.Context,
 	raw json.RawMessage,
 	label string,
-) (string, []inference.ChatMediaPart, error) {
+) (string, []modelapi.ChatMediaPart, error) {
 	var text string
 	if err := json.Unmarshal(raw, &text); err == nil {
 		return text, nil, nil
@@ -327,7 +327,7 @@ func (h *Handler) parseResponsesMessageContent(
 		return "", nil, fmt.Errorf("%s must be a string or content-part array", label)
 	}
 	var result strings.Builder
-	var media []inference.ChatMediaPart
+	var media []modelapi.ChatMediaPart
 	for index, rawPart := range rawParts {
 		var header struct {
 			Type string `json:"type"`
@@ -366,8 +366,8 @@ func (h *Handler) parseResponsesMessageContent(
 				}
 				source = "data:" + file.MediaType + ";base64," + base64.StdEncoding.EncodeToString(file.Data)
 			}
-			media = append(media, inference.ChatMediaPart{
-				Type: inference.ChatMediaImage, Data: source, TextOffset: result.Len(),
+			media = append(media, modelapi.ChatMediaPart{
+				Type: modelapi.ChatMediaImage, Data: source, TextOffset: result.Len(),
 			})
 		case "input_file":
 			content, err := h.parseResponsesFile(ctx, rawPart, fmt.Sprintf("%s part %d", label, index))
@@ -397,8 +397,8 @@ func (h *Handler) parseResponsesMessageContent(
 			if source == "" {
 				source = part.InputAudio.URL
 			}
-			media = append(media, inference.ChatMediaPart{
-				Type: inference.ChatMediaAudio, Data: source, Format: part.InputAudio.Format, TextOffset: result.Len(),
+			media = append(media, modelapi.ChatMediaPart{
+				Type: modelapi.ChatMediaAudio, Data: source, Format: part.InputAudio.Format, TextOffset: result.Len(),
 			})
 		case "input_video":
 			var part struct {
@@ -419,8 +419,8 @@ func (h *Handler) parseResponsesMessageContent(
 			if source == "" {
 				source = part.InputVideo.URL
 			}
-			media = append(media, inference.ChatMediaPart{
-				Type: inference.ChatMediaVideo, Data: source, FPS: part.InputVideo.FPS, TextOffset: result.Len(),
+			media = append(media, modelapi.ChatMediaPart{
+				Type: modelapi.ChatMediaVideo, Data: source, FPS: part.InputVideo.FPS, TextOffset: result.Len(),
 			})
 		default:
 			return "", nil, fmt.Errorf(
@@ -582,7 +582,7 @@ func decodeResponsesTextPart(raw json.RawMessage, label string, index int) (stri
 }
 
 func responseItems(
-	message inference.ChatMessage,
+	message modelapi.ChatMessage,
 	messageID, idSuffix string,
 	includeReasoning bool,
 	status string,
@@ -607,7 +607,7 @@ func responseItems(
 				Text:        message.Content,
 			}},
 			ID:     messageID,
-			Role:   inference.ChatRoleAssistant,
+			Role:   modelapi.ChatRoleAssistant,
 			Status: status,
 			Type:   "message",
 		})

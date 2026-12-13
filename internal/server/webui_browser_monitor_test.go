@@ -5,8 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"overgo/internal/cuda/driver"
-	"overgo/internal/modeldevice"
+	"overgo/internal/devicestats"
 	"overgo/internal/testcheck"
 	"overgo/internal/webuilane"
 )
@@ -59,11 +58,11 @@ func TestWebUIBrowserMonitor(t *testing.T) {
 	// A change on the card draws on a later read: the hit share is the routed reads between two reads, 900 of 1,000.
 	memory := testDeviceMemory()
 	memory.FreeBytes = 4 * gibibyte
-	memory.Experts = &modeldevice.ExpertPlacement{
+	memory.Experts = &devicestats.ExpertPlacement{
 		CardExperts: 1536, HostExperts: 6144, CardBytes: 6 * gibibyte, HostBytes: 24 * gibibyte, Routes: 5000, CardRoutes: 3900,
 	}
 	generator.set(memory)
-	generator.setCard([]driver.CardReading{{Name: "utilization_percent", Value: 42}})
+	generator.setCard([]devicestats.CardReading{{Name: "utilization_percent", Value: 42}})
 	settle(`(() => {
   const shown = monitorShows();
   return shown['GPU load'] === '42 %' && shown['Card memory'] === '20.00 GB of 24.00 GB' && shown['Expert hits'] === '90 % on the card'

@@ -8,6 +8,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
@@ -32,9 +33,9 @@ func Open(ctx context.Context, store artifact.Reader, directory string, config s
 		return nil, nil, errors.Join(err, loaded.Close())
 	}
 	chat = func(ctx context.Context, system, request string, maxTokens int) (string, error) {
-		text, err := runner.FormatChatWithOptions([]inference.ChatMessage{
-			{Role: inference.ChatRoleSystem, Content: system}, {Role: inference.ChatRoleUser, Content: request},
-		}, inference.ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: false})
+		text, err := runner.FormatChatWithOptions([]modelapi.ChatMessage{
+			{Role: modelapi.ChatRoleSystem, Content: system}, {Role: modelapi.ChatRoleUser, Content: request},
+		}, modelapi.ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: false})
 		if err != nil {
 			return "", err
 		}
@@ -46,7 +47,7 @@ func Open(ctx context.Context, store artifact.Reader, directory string, config s
 		if err != nil {
 			return "", err
 		}
-		ids, _, err := runner.Generate(ctx, "", inference.GenerateOptions{PromptTokenIDs: prompt, PenaltiesFrom: len(prompt), MaxNewTokens: maxTokens, Sampler: sampler})
+		ids, _, err := runner.Generate(ctx, "", modelapi.GenerateOptions{PromptTokenIDs: prompt, PenaltiesFrom: len(prompt), MaxNewTokens: maxTokens, Sampler: sampler})
 		if err != nil {
 			return "", err
 		}

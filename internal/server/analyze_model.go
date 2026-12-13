@@ -3,7 +3,7 @@ package server
 import (
 	"net/http"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 )
 
 // analyzeModelResponse: read-only aggregate of the loaded model's architecture
@@ -114,7 +114,7 @@ func (h *Handler) analysisCapabilities() analyzeCapabilities {
 
 // deriveModelStatistics: integer/exact ratios only; a divisor of zero leaves
 // the corresponding field absent instead of fabricating a value.
-func deriveModelStatistics(model inference.ModelProperties) analyzeModelDerived {
+func deriveModelStatistics(model modelapi.ModelProperties) analyzeModelDerived {
 	derived := analyzeModelDerived{
 		GroupedQuery:     model.HeadCountKV != 0 && model.HeadCount != model.HeadCountKV,
 		ChatTemplateSize: len(model.ChatTemplate),

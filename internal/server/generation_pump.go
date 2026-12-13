@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/tokenizer"
 )
 
@@ -15,10 +15,10 @@ type generationPump struct {
 	output     strings.Builder
 	generated  int
 	completion int
-	evaluation inference.PromptEvaluation
+	evaluation modelapi.PromptEvaluation
 	// usage: the provider's accounting when the generator reports one (a
 	// hosted turn); nil for a local runner, whose ids are the count.
-	usage *inference.Usage
+	usage *modelapi.Usage
 	// limit: an optional cut of the whole output; limited once it cut.
 	limit   func(string) (string, bool)
 	limited bool
@@ -28,7 +28,7 @@ func newGenerationPump(stops []string, emit func(string) error) *generationPump 
 	return &generationPump{filter: newStopFilter(stops), emit: emit}
 }
 
-func (pump *generationPump) accept(event inference.TokenEvent) error {
+func (pump *generationPump) accept(event modelapi.TokenEvent) error {
 	pump.generated++
 	if !pump.filter.Stopped() {
 		pump.completion++
@@ -96,12 +96,12 @@ func (h *Handler) pumpGeneration(
 	ctx context.Context,
 	session *requestSession,
 	prompt string,
-	options inference.GenerateOptions,
+	options modelapi.GenerateOptions,
 	pump *generationPump,
 ) ([]tokenizer.TokenID, error) {
 	options.StopSequences = pump.filter.stops
 	onToken := options.OnToken
-	options.OnToken = func(event inference.TokenEvent) error {
+	options.OnToken = func(event modelapi.TokenEvent) error {
 		if onToken != nil {
 			if err := onToken(event); err != nil {
 				return err
@@ -109,9 +109,9 @@ func (h *Handler) pumpGeneration(
 		}
 		return pump.accept(event)
 	}
-	options.OnUsage = func(usage inference.Usage) { pump.usage = &usage }
+	options.OnUsage = func(usage modelapi.Usage) { pump.usage = &usage }
 	onPromptEvaluated := options.OnPromptEvaluated
-	options.OnPromptEvaluated = func(evaluation inference.PromptEvaluation) {
+	options.OnPromptEvaluated = func(evaluation modelapi.PromptEvaluation) {
 		pump.evaluation = evaluation
 		if onPromptEvaluated != nil {
 			onPromptEvaluated(evaluation)

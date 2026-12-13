@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"overgo/internal/cuda/dynlib"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/envsetting"
 )
 
@@ -21,12 +21,12 @@ const absentLibrary = "absent"
 const identityBase = 10
 
 // LibraryIdentity is the identity of the CUDA driver library, its size and modification time where the directories the
-// CUDA libraries are loaded from (dynlib.ToolkitSearchDirs) hold it, the first by the names the driver is opened by: a
+// CUDA libraries are loaded from (devicelibraries.ToolkitSearchDirs) hold it, the first by the names the driver is opened by: a
 // driver update changes it. absentLibrary where none holds it. It had looked for Windows's nvcuda.dll alone, so on
 // Linux it was always absent and a driver update kept every cached CUDA pass (SQA-706).
 func LibraryIdentity() string {
-	for _, directory := range dynlib.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME")) {
-		for _, name := range dynlib.DriverCandidates() {
+	for _, directory := range devicelibraries.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME")) {
+		for _, name := range devicelibraries.DriverCandidates() {
 			if filepath.IsAbs(name) {
 				continue
 			}

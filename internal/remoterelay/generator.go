@@ -19,7 +19,7 @@ import (
 	"net/http"
 	"strings"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/remoteprovider"
@@ -42,7 +42,7 @@ type Generator struct {
 // generator decodes: the messages themselves, so the provider receives the
 // conversation rather than a template flattened for a local model.
 type Conversation struct {
-	Messages []inference.ChatMessage `json:"messages"`
+	Messages []modelapi.ChatMessage `json:"messages"`
 }
 
 // New binds the relay to a provider whose key the environment holds; a
@@ -57,7 +57,7 @@ func New(provider remoteprovider.Provider, definition recipe.Definition, client 
 
 // FormatChat renders the conversation the generator forwards; media parts
 // are refused since the relay forwards text only.
-func (g *Generator) FormatChat(messages []inference.ChatMessage) (string, error) {
+func (g *Generator) FormatChat(messages []modelapi.ChatMessage) (string, error) {
 	for _, message := range messages {
 		if len(message.Media) != 0 {
 			return "", errors.New("remote relay: media parts are not forwarded to a remote provider")
@@ -124,14 +124,14 @@ func conversationOf(prompt string) []wireMessage {
 		}
 		return messages
 	}
-	return []wireMessage{{Role: string(inference.ChatRoleUser), Content: prompt}}
+	return []wireMessage{{Role: string(modelapi.ChatRoleUser), Content: prompt}}
 }
 
 // Generate posts the conversation to the provider and streams the answer:
 // every content delta is one token event and one piece of the text. The
 // provider's stop ends the stream; the caller's stop predicate ends it
 // early. No token ids exist for a remote answer.
-func (g *Generator) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (g *Generator) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	// Resolve per request: key updates and withdrawal affect an active relay.
 	key, err := remoteprovider.Key(g.provider)
 	if err != nil {
@@ -189,7 +189,7 @@ func (g *Generator) Generate(ctx context.Context, prompt string, options inferen
 		}
 		// The provider's accounting closes the stream: it tokenizes, so its counts are the turn's.
 		if chunk.Usage != nil && options.OnUsage != nil {
-			options.OnUsage(inference.Usage{PromptTokens: chunk.Usage.PromptTokens, CompletionTokens: chunk.Usage.CompletionTokens})
+			options.OnUsage(modelapi.Usage{PromptTokens: chunk.Usage.PromptTokens, CompletionTokens: chunk.Usage.CompletionTokens})
 		}
 		for _, choice := range chunk.Choices {
 			completed = completed || choice.FinishReason != ""
@@ -198,7 +198,7 @@ func (g *Generator) Generate(ctx context.Context, prompt string, options inferen
 				continue
 			}
 			text.WriteString(piece)
-			event := inference.TokenEvent{Piece: piece, Index: index}
+			event := modelapi.TokenEvent{Piece: piece, Index: index}
 			index++
 			if options.OnToken != nil {
 				if err := options.OnToken(event); err != nil {
@@ -226,8 +226,8 @@ func (g *Generator) Generate(ctx context.Context, prompt string, options inferen
 // ModelProperties describes the remote model from its declaration: the
 // remote location as its path, the provider's model id as its name, the
 // remote backend as its architecture and the declared context length.
-func (g *Generator) ModelProperties() inference.ModelProperties {
-	return inference.ModelProperties{
+func (g *Generator) ModelProperties() modelapi.ModelProperties {
+	return modelapi.ModelProperties{
 		Path: remoteprovider.Location(g.provider), Name: g.provider.Model,
 		Architecture: runrecord.BackendRemote, ContextLength: g.provider.ContextLength,
 	}

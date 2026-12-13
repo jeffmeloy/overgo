@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
@@ -92,7 +93,7 @@ func assertEmbeddingOverrideMatchesTokenLookup(t *testing.T, runner *Runner) {
 		t,
 		runner,
 		[]tokenizer.TokenID{9707, 9707},
-		ProjectedInputs{EmbeddingOverrides: []EmbeddingOverride{{TokenIndex: 1, Embedding: append([]float32(nil), replacement.Data...)}}},
+		modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{TokenIndex: 1, Embedding: append([]float32(nil), replacement.Data...)}}},
 	)
 	testcheck.NoError(t, err)
 	if cache.Tokens != 2 || cache.Position != 2 {
@@ -124,11 +125,11 @@ func assertProjectedPromptDecodesOnTheDeviceCache(t *testing.T, runner *Runner) 
 	ctx := t.Context()
 	replacement := testcheck.Must(heldForTest(runner).gatherTensor(ctx, runner.weights.TokenEmbedding, []uint32{27}))(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-	generate := func(prompt []tokenizer.TokenID, inputs *ProjectedInputs) (generated []tokenizer.TokenID, logits bool) {
+	generate := func(prompt []tokenizer.TokenID, inputs *modelapi.ProjectedInputs) (generated []tokenizer.TokenID, logits bool) {
 		t.Helper()
-		_, _, err := runner.Generate(ctx, "", GenerateOptions{
+		_, _, err := runner.Generate(ctx, "", modelapi.GenerateOptions{
 			MaxNewTokens: 8, Sampler: greedy, PromptTokenIDs: prompt, ProjectedInputs: inputs, DeviceGreedy: true,
-			OnToken: func(event TokenEvent) error {
+			OnToken: func(event modelapi.TokenEvent) error {
 				generated, logits = append(generated, event.ID), logits || len(event.Logits) > 0
 				return nil
 			},
@@ -136,8 +137,8 @@ func assertProjectedPromptDecodesOnTheDeviceCache(t *testing.T, runner *Runner) 
 		testcheck.NoError(t, err)
 		return generated, logits
 	}
-	row := func(index uint32) *ProjectedInputs {
-		return &ProjectedInputs{EmbeddingOverrides: []EmbeddingOverride{{TokenIndex: index, Embedding: slices.Clone(replacement.Data)}}}
+	row := func(index uint32) *modelapi.ProjectedInputs {
+		return &modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{TokenIndex: index, Embedding: slices.Clone(replacement.Data)}}}
 	}
 	named, _ := generate([]tokenizer.TokenID{9707, 27, 18, 13}, nil)
 	projected, logits := generate([]tokenizer.TokenID{9707, 9707, 18, 13}, row(1))
@@ -158,7 +159,7 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 	runner.spec.ContextLength = 2
 	sampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
 	before := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
-	ids, text, err := runner.Generate(t.Context(), "Hello", GenerateOptions{
+	ids, text, err := runner.Generate(t.Context(), "Hello", modelapi.GenerateOptions{
 		MaxNewTokens: 3,
 		Sampler:      sampler,
 		ContextShift: true,
@@ -166,7 +167,7 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 	testcheck.NoError(t, err)
 	after := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
 	hostSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	hostIDs, hostText, err := runner.Generate(t.Context(), "Hello", GenerateOptions{
+	hostIDs, hostText, err := runner.Generate(t.Context(), "Hello", modelapi.GenerateOptions{
 		MaxNewTokens: 3,
 		Sampler:      hostSampler,
 		ContextShift: true,
@@ -188,7 +189,7 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 	}
 	cachedShiftSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
 	beforeCachedShift := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
-	_, _, err = runner.Generate(t.Context(), "", GenerateOptions{
+	_, _, err = runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens:   2,
 		Sampler:        cachedShiftSampler,
 		PromptTokenIDs: []tokenizer.TokenID{9707, 27},
@@ -206,14 +207,14 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 		)
 	}
 	reuseSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	var cachedShiftEvaluation PromptEvaluation
-	_, _, err = runner.Generate(t.Context(), "", GenerateOptions{
+	var cachedShiftEvaluation modelapi.PromptEvaluation
+	_, _, err = runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens:   1,
 		Sampler:        reuseSampler,
 		PromptTokenIDs: []tokenizer.TokenID{9707, 27},
 		CachePrompt:    true,
 		MinCacheReuse:  2,
-		OnPromptEvaluated: func(evaluation PromptEvaluation) {
+		OnPromptEvaluated: func(evaluation modelapi.PromptEvaluation) {
 			cachedShiftEvaluation = evaluation
 		},
 	})
@@ -226,7 +227,7 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 	runner.spec.ContextLength = 5
 	keepSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
 	beforeKeep := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
-	keptIDs, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+	keptIDs, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens:   6,
 		Sampler:        keepSampler,
 		PromptTokenIDs: []tokenizer.TokenID{9707},
@@ -249,7 +250,7 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 
 	runner.spec.ContextLength = 16
 	firstCacheSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	_, _, err = runner.Generate(t.Context(), "", GenerateOptions{
+	_, _, err = runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens:   1,
 		Sampler:        firstCacheSampler,
 		PromptTokenIDs: []tokenizer.TokenID{9707, 27, 358},
@@ -257,24 +258,24 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 	})
 	testcheck.NoError(t, err)
 	divergentSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	var divergentEvaluation PromptEvaluation
+	var divergentEvaluation modelapi.PromptEvaluation
 	divergentIDs, _, err := runner.Generate(
 		t.Context(),
 		"",
-		GenerateOptions{
+		modelapi.GenerateOptions{
 			MaxNewTokens:   1,
 			Sampler:        divergentSampler,
 			PromptTokenIDs: []tokenizer.TokenID{9707, 27, 18},
 			CachePrompt:    true,
 			MinCacheReuse:  2,
-			OnPromptEvaluated: func(evaluation PromptEvaluation) {
+			OnPromptEvaluated: func(evaluation modelapi.PromptEvaluation) {
 				divergentEvaluation = evaluation
 			},
 		},
 	)
 	testcheck.NoError(t, err)
 	fullSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	fullIDs, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+	fullIDs, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens:   1,
 		Sampler:        fullSampler,
 		PromptTokenIDs: []tokenizer.TokenID{9707, 27, 18},
@@ -302,7 +303,7 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 		if _, _, generationErr := runner.Generate(
 			t.Context(),
 			"",
-			GenerateOptions{
+			modelapi.GenerateOptions{
 				MaxNewTokens:   1,
 				Sampler:        entrySampler,
 				PromptTokenIDs: prompt,
@@ -314,14 +315,14 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 		}
 	}
 	multiReuseSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	var multiEvaluation PromptEvaluation
-	_, _, err = runner.Generate(t.Context(), "", GenerateOptions{
+	var multiEvaluation modelapi.PromptEvaluation
+	_, _, err = runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens:   1,
 		Sampler:        multiReuseSampler,
 		PromptTokenIDs: []tokenizer.TokenID{9707, 27, 358},
 		CachePrompt:    true,
 		MinCacheReuse:  3,
-		OnPromptEvaluated: func(evaluation PromptEvaluation) {
+		OnPromptEvaluated: func(evaluation modelapi.PromptEvaluation) {
 			multiEvaluation = evaluation
 		},
 	})
@@ -360,7 +361,7 @@ ws ::= [ \t\n\r]*
 	gbnfIDs, gbnfText, err := runner.Generate(
 		ctx,
 		"Return a boolean object:",
-		GenerateOptions{MaxNewTokens: 32, Sampler: gbnfSampler},
+		modelapi.GenerateOptions{MaxNewTokens: 32, Sampler: gbnfSampler},
 	)
 	testcheck.NoError(t, err)
 	wantGBNFIDs := []tokenizer.TokenID{
@@ -384,7 +385,7 @@ ws ::= [ \t\n\r]*
 	tokenIDs, tokenText, err := runner.Generate(
 		ctx,
 		"Hello",
-		GenerateOptions{MaxNewTokens: 4, Sampler: tokenSampler},
+		modelapi.GenerateOptions{MaxNewTokens: 4, Sampler: tokenSampler},
 	)
 	testcheck.NoError(t, err)
 	wantTokenIDs := []tokenizer.TokenID{9419, 248045, 248046}
@@ -407,7 +408,7 @@ ws ::= [ \t\n\r]*
 	lazyIDs, lazyText, err := runner.Generate(
 		ctx,
 		"Hello",
-		GenerateOptions{MaxNewTokens: 8, Sampler: lazySampler},
+		modelapi.GenerateOptions{MaxNewTokens: 8, Sampler: lazySampler},
 	)
 	testcheck.NoError(t, err)
 	wantLazyIDs := []tokenizer.TokenID{9419, 11, 353, 1044, 248046}
@@ -549,7 +550,7 @@ func TestNativeQ1BonsaiMatchesPinnedOracle(t *testing.T) {
 	if heldForTest(runner).rawWeights == nil {
 		t.Fatal("Bonsai Q1_0 weights did not use native device storage")
 	}
-	ids, text, err := runner.Generate(t.Context(), "Hello", GenerateOptions{MaxNewTokens: 2})
+	ids, text, err := runner.Generate(t.Context(), "Hello", modelapi.GenerateOptions{MaxNewTokens: 2})
 	testcheck.NoError(t, err)
 	wantIDs := []tokenizer.TokenID{9419, 11, 353}
 	if !slices.Equal(ids, wantIDs) || text != "Hello, I" {
@@ -568,13 +569,13 @@ func TestNativeQ1BonsaiMatchesPinnedOracle(t *testing.T) {
 // recompute only the pending token.
 func resumeGeneration(t *testing.T, runner *Runner, prompt string, sampler *sampling.Sampler) ([]tokenizer.TokenID, string) {
 	t.Helper()
-	first, _, err := runner.Generate(t.Context(), prompt, GenerateOptions{MaxNewTokens: 1, Sampler: sampler, CachePrompt: true})
+	first, _, err := runner.Generate(t.Context(), prompt, modelapi.GenerateOptions{MaxNewTokens: 1, Sampler: sampler, CachePrompt: true})
 	testcheck.NoError(t, err)
 	resumedSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	var evaluation PromptEvaluation
-	resumed, text, err := runner.Generate(t.Context(), "", GenerateOptions{
+	var evaluation modelapi.PromptEvaluation
+	resumed, text, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		PromptTokenIDs: first, MaxNewTokens: 2, Sampler: resumedSampler, CachePrompt: true,
-		OnPromptEvaluated: func(value PromptEvaluation) { evaluation = value },
+		OnPromptEvaluated: func(value modelapi.PromptEvaluation) { evaluation = value },
 	})
 	testcheck.NoError(t, err)
 	if evaluation.Cached != len(first)-1 {

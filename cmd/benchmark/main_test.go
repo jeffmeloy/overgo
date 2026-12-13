@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/testcheck"
 )
 
@@ -52,11 +52,11 @@ func TestParseOptionsBounds(t *testing.T) {
 }
 
 func TestSubtractExecutionStats(t *testing.T) {
-	want := driver.ExecutionStats{
+	want := devicestats.ExecutionStats{
 		KernelLaunches: 7, StreamSynchronizations: 2,
 		HostToDeviceBytes: 256, DeviceToDeviceBytes: 32,
 	}
-	before := driver.ExecutionStats{
+	before := devicestats.ExecutionStats{
 		KernelLaunches:         10,
 		StreamSynchronizations: 4,
 		HostToDeviceBytes:      100,

@@ -22,6 +22,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/kernel"
+	"overgo/internal/devicestats"
 	"overgo/internal/envsetting"
 	"overgo/internal/media"
 	"overgo/internal/pytorchzip"
@@ -780,7 +781,7 @@ func (s *vaeDecoderCUDASession) DecodeContext(ctx context.Context, stats VAELate
 }
 
 // MemoryStats: runtime-owned device allocation accounting.
-func (s *vaeDecoderCUDASession) MemoryStats() (driver.MemoryStats, error) {
+func (s *vaeDecoderCUDASession) MemoryStats() (devicestats.MemoryStats, error) {
 	return s.worker.MemoryStats(s.ctx)
 }
 

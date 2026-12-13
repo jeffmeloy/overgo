@@ -8,7 +8,7 @@ import (
 	"slices"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 )
 
@@ -36,12 +36,12 @@ func benchmarkSampler(options options) (*sampling.Sampler, error) {
 	return sampling.New(benchmarkSamplingConfig(options))
 }
 
-func benchmarkGenerationOptions(options options) (inference.GenerateOptions, error) {
+func benchmarkGenerationOptions(options options) (modelapi.GenerateOptions, error) {
 	sampler, err := benchmarkSampler(options)
 	if err != nil {
-		return inference.GenerateOptions{}, err
+		return modelapi.GenerateOptions{}, err
 	}
-	return inference.GenerateOptions{MaxNewTokens: options.Tokens, Sampler: sampler,
+	return modelapi.GenerateOptions{MaxNewTokens: options.Tokens, Sampler: sampler,
 		ContinueAfterEOG: true, DeviceGreedy: sampler.IsRawGreedy(),
 		SpeculativeDecode: options.Speculative, ContextShift: options.ContextShift, CachePrompt: options.CachePrompt,
 	}, nil

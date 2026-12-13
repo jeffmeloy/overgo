@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"overgo/internal/cuda/executor"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
@@ -46,7 +47,7 @@ const q8InputSpanColumnsWindow = 8
 // ride NextN speculation: a complete single-head draft catalog in the same
 // model or an attached hyper-connection draft layer, device-resident
 // weights, and no context shifting (spans append monotonically).
-func (r *Runner) deviceSpeculationReady(options GenerateOptions) bool {
+func (r *Runner) deviceSpeculationReady(options modelapi.GenerateOptions) bool {
 	if r == nil || !options.SpeculativeDecode || options.ContextShift ||
 		!r.hasPreloadedWeights() {
 		return false
@@ -66,7 +67,7 @@ func (r *Runner) SpeculativeDraftTokens() int {
 	if r.card.strataRound {
 		return strataRoundMaxTokens - 1
 	}
-	if !r.deviceSpeculationReady(GenerateOptions{SpeculativeDecode: true}) {
+	if !r.deviceSpeculationReady(modelapi.GenerateOptions{SpeculativeDecode: true}) {
 		return 0
 	}
 	return r.speculationDraftTokens()
@@ -86,7 +87,7 @@ func (r *Runner) SpeculatesByDefault() bool {
 // plain ones.
 func (r *Runner) ownDraftLayer() bool {
 	return r.hyperDraft == nil && !r.card.strataRound && !r.ownDraftsRefused.Load() &&
-		r.deviceSpeculationReady(GenerateOptions{SpeculativeDecode: true})
+		r.deviceSpeculationReady(modelapi.GenerateOptions{SpeculativeDecode: true})
 }
 
 // ownDraftProbe is the text a runner opened to judge its own next-token layer (OpenOptions.JudgeOwnDrafts) decodes at
@@ -153,10 +154,10 @@ func (r *Runner) readyHeldDecode(ctx context.Context) error {
 		return nil
 	}
 	for _, card := range []bool{true, false} {
-		options := GenerateOptions{MaxNewTokens: heldReadyTokens, DeviceGreedy: card, ContinueAfterEOG: true, PlainDecode: true}
+		options := modelapi.GenerateOptions{MaxNewTokens: heldReadyTokens, DeviceGreedy: card, ContinueAfterEOG: true, PlainDecode: true}
 		if !card {
 			// A callback without DeviceGreedy reads the rows back (deviceGreedyOn).
-			options.OnToken = func(TokenEvent) error { return nil }
+			options.OnToken = func(modelapi.TokenEvent) error { return nil }
 		}
 		if err := normalizeGenerateOptions(&options, r.runtimePolicy.Serving.Limits.StopSequences); err != nil {
 			return err
@@ -229,10 +230,10 @@ func (r heldRunner) probeDecodeRate(ctx context.Context, plain bool) (float64, b
 	// The rate is timed from the token at from and counts the tokens after it: the first step's, the prompt's before
 	// it, or the last the first drafted window emits.
 	from, windowed := 1, false
-	options := GenerateOptions{
+	options := modelapi.GenerateOptions{
 		MaxNewTokens: ownDraftProbeTokens, DeviceGreedy: true, ContinueAfterEOG: true,
 		PlainDecode: plain, SpeculativeDecode: !plain,
-		OnToken: func(TokenEvent) error {
+		OnToken: func(modelapi.TokenEvent) error {
 			times = append(times, time.Now())
 			return nil
 		},
@@ -348,14 +349,14 @@ func (r heldRunner) generateDeviceSpeculative(
 	ctx context.Context,
 	ids []tokenizer.TokenID,
 	prefill *deviceKVCache,
-	options GenerateOptions,
+	options modelapi.GenerateOptions,
 	drawing bool,
 ) (_ []tokenizer.TokenID, _ *deviceKVCache, sampled bool, _ string, _ error) {
 	var generatedText strings.Builder
 	emitted := 0
 	stopped, ended, triggered := false, false, false
 	lazy := options.Sampler.GreedyUntilTrigger()
-	deliver := func(event TokenEvent) error {
+	deliver := func(event modelapi.TokenEvent) error {
 		event.Index = emitted
 		ids = append(ids, event.ID)
 		emitted++
@@ -374,11 +375,11 @@ func (r heldRunner) generateDeviceSpeculative(
 			}
 			triggered = !options.Sampler.GreedyUntilTrigger()
 		}
-		return deliver(TokenEvent{ID: id})
+		return deliver(modelapi.TokenEvent{ID: id})
 	}
 	// draw samples a row, its logits or the card's top K of them, after the ids emitted so far, at the position of the
 	// last: the sampler's draw is keyed by it.
-	draw := func(logits []float32, candidates []LogitCandidate) (TokenEvent, error) {
+	draw := func(logits []float32, candidates []LogitCandidate) (modelapi.TokenEvent, error) {
 		return r.sampleGenerationRow(logits, candidates, ids, options)
 	}
 	boundary := prefill

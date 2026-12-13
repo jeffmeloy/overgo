@@ -11,7 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"overgo/internal/cuda/dynlib"
+	"overgo/internal/devicelibraries"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -57,13 +57,13 @@ type requirement struct {
 
 // requirements are what the binaries load from NVIDIA: the driver and its management library always, cuBLAS for the
 // device's matrix products, and cuDNN where it is installed, for the convolutions that repay it. Their files are the
-// names the binaries open them by (internal/cuda/dynlib), where they had named Windows's DLLs (SQA-706).
+// names the binaries open them by (internal/devicelibraries), where they had named Windows's DLLs (SQA-706).
 var requirements = sync.OnceValue(func() []requirement {
-	blas, blasLt := dynlib.CuBLASNames()
+	blas, blasLt := devicelibraries.CuBLASNames()
 	return []requirement{
-		{name: "NVIDIA CUDA driver", version: "13.2-compatible", license: "NVIDIA Software License Agreement", scope: "required", files: libraryNames(dynlib.DriverCandidates(), dynlib.NVMLCandidates())},
+		{name: "NVIDIA CUDA driver", version: "13.2-compatible", license: "NVIDIA Software License Agreement", scope: "required", files: libraryNames(devicelibraries.DriverCandidates(), devicelibraries.NVMLCandidates())},
 		{name: "NVIDIA cuBLAS", version: "12", license: "NVIDIA Software License Agreement", scope: "required", files: libraryNames(blas, blasLt)},
-		{name: "NVIDIA cuDNN", version: "9", license: "NVIDIA Software License Agreement", scope: "optional", files: libraryNames(dynlib.CuDNNNames())},
+		{name: "NVIDIA cuDNN", version: "9", license: "NVIDIA Software License Agreement", scope: "optional", files: libraryNames(devicelibraries.CuDNNNames())},
 	}
 })
 

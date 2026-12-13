@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/tokenizer"
 )
 
@@ -20,8 +20,8 @@ type analysisViewsGenerator struct{ *fakeGenerator }
 
 func (analysisViewsGenerator) SupportsHiddenStateCapture() bool { return true }
 func (analysisViewsGenerator) AttentionCaptureLayers() []int32  { return []int32{0} }
-func (analysisViewsGenerator) ExtractAttention(context.Context, []tokenizer.TokenID, int32) (inference.AttentionCapture, error) {
-	return inference.AttentionCapture{}, errors.New("the analysis views leg answers attention itself")
+func (analysisViewsGenerator) ExtractAttention(context.Context, []tokenizer.TokenID, int32) (modelapi.AttentionCapture, error) {
+	return modelapi.AttentionCapture{}, errors.New("the analysis views leg answers attention itself")
 }
 
 const (

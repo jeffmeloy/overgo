@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"overgo/internal/cuda/dynlib"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/envsetting"
 )
 
@@ -16,7 +16,7 @@ import (
 func TestTheDriverIdentityIsTheLinuxLibrary(t *testing.T) {
 	t.Parallel()
 	want := absentLibrary
-	for _, directory := range dynlib.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME")) {
+	for _, directory := range devicelibraries.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME")) {
 		if info, err := os.Stat(filepath.Join(directory, "libcuda.so.1")); err == nil && want == absentLibrary {
 			want = strconv.FormatInt(info.Size(), identityBase) + ":" + strconv.FormatInt(info.ModTime().UnixNano(), identityBase)
 		}

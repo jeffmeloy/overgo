@@ -18,8 +18,7 @@ import (
 
 	"image/png"
 
-	"overgo/internal/inference"
-	"overgo/internal/projector"
+	"overgo/internal/modelapi"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -41,13 +40,13 @@ type mediaToolGenerator struct {
 }
 
 func (generator *mediaToolGenerator) FormatChatWithOptions(
-	messages []inference.ChatMessage,
-	options inference.ChatFormatOptions,
+	messages []modelapi.ChatMessage,
+	options modelapi.ChatFormatOptions,
 ) (string, error) {
 	generator.mu.Lock()
 	generator.chatMessages = cloneResponseMessages(messages)
 	generator.chatOptions = options
-	generator.chatOptions.Tools = append([]inference.ChatTool(nil), options.Tools...)
+	generator.chatOptions.Tools = append([]modelapi.ChatTool(nil), options.Tools...)
 	generator.mu.Unlock()
 	var prompt strings.Builder
 	for _, message := range messages {
@@ -282,7 +281,7 @@ func TestResponsesMixedImageAudioPreservesChunkOrder(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
-	if !slices.Equal(vision.mediaKinds, []projector.MediaKind{projector.MediaImage, projector.MediaAudio}) ||
+	if !slices.Equal(vision.mediaKinds, []modelapi.MediaKind{modelapi.MediaImage, modelapi.MediaAudio}) ||
 		!base.cachePrompt {
 		t.Fatalf("media = %v cache=%v", vision.mediaKinds, base.cachePrompt)
 	}
@@ -713,7 +712,7 @@ func TestStreamingResponsesStoresContinuationHistory(t *testing.T) {
 	}
 	generator.mu.Lock()
 	defer generator.mu.Unlock()
-	want := []inference.ChatMessage{
+	want := []modelapi.ChatMessage{
 		{Role: "user", Content: "hello"},
 		{Role: "assistant", Content: "A"},
 		{Role: "user", Content: "next"},
@@ -1683,16 +1682,16 @@ func TestServerParksBoundedGenerationRequests(t *testing.T) {
 // tokens as a runner does, and keeps the error the generation ended with.
 type interruptingGenerator struct {
 	*fakeGenerator
-	interrupt     func(inference.TokenEvent) error
+	interrupt     func(modelapi.TokenEvent) error
 	callbacks     int
 	generationErr error
 }
 
-func (g *interruptingGenerator) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (g *interruptingGenerator) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	g.callbacks = 0
 	if g.interrupt != nil {
 		callback := options.OnToken
-		options.OnToken = func(event inference.TokenEvent) error {
+		options.OnToken = func(event modelapi.TokenEvent) error {
 			g.callbacks++
 			if err := g.interrupt(event); err != nil {
 				return err
@@ -1754,7 +1753,7 @@ func TestCancellationPropagates(t *testing.T) {
 			{"consumer", http.StatusInternalServerError, "generation_error", injected},
 		} {
 			ctx, cancel := context.WithCancel(t.Context())
-			generator.interrupt = func(inference.TokenEvent) error {
+			generator.interrupt = func(modelapi.TokenEvent) error {
 				if interrupt.name == "cancel" {
 					cancel()
 					return nil

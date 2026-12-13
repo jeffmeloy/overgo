@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 )
@@ -16,12 +17,12 @@ import (
 func TestAToolCallGrammarHoldsEachParameterOnceAndTheRequiredOnes(t *testing.T) {
 	t.Parallel()
 	runner := jinjaChatTestRunner(t, `<tool_call><function=example_function_name></function></tool_call>`)
-	tool := ChatTool{Type: "function", Function: ChatToolDefinition{Name: "edit", Description: "Edit a file", Parameters: map[string]any{
+	tool := modelapi.ChatTool{Type: "function", Function: modelapi.ChatToolDefinition{Name: "edit", Description: "Edit a file", Parameters: map[string]any{
 		"type":       "object",
 		"properties": map[string]any{"path": map[string]any{"type": "string"}, "note": map[string]any{"type": "string"}},
 		"required":   []any{"path"},
 	}}}
-	source, root, _, err := runner.ChatToolGrammar([]ChatTool{tool}, true, false, false)
+	source, root, _, err := runner.ChatToolGrammar([]modelapi.ChatTool{tool}, true, false, false)
 	testcheck.NoError(t, err)
 	const bytesOfAToken = 256
 	pieces := make([][]byte, bytesOfAToken+1)
@@ -64,7 +65,7 @@ func TestJSONToolGrammarUsesSchemaAndLazyDelimiter(t *testing.T) {
 		`{% if tools %}<tool_call>{{ tools|tojson }}</tool_call>{% endif %}`,
 	)
 	source, root, triggers, err := runner.ChatToolGrammar(
-		[]ChatTool{toolWeatherDefinition()},
+		[]modelapi.ChatTool{toolWeatherDefinition()},
 		false,
 		true,
 		true,
@@ -97,7 +98,7 @@ func TestToolGrammarCanForbidParallelCalls(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			runner := jinjaChatTestRunner(t, template)
 			source, _, _, err := runner.ChatToolGrammar(
-				[]ChatTool{toolWeatherDefinition()},
+				[]modelapi.ChatTool{toolWeatherDefinition()},
 				true,
 				false,
 				false,
@@ -119,7 +120,7 @@ func TestHermesToolGrammarUsesFunctionAndParameterTags(t *testing.T) {
 		`<tool_call><function=example_function_name></function></tool_call>`,
 	)
 	source, root, triggers, err := runner.ChatToolGrammar(
-		[]ChatTool{toolWeatherDefinition()},
+		[]modelapi.ChatTool{toolWeatherDefinition()},
 		false,
 		true,
 		true,
@@ -145,7 +146,7 @@ func TestHermesToolGrammarUsesFunctionAndParameterTags(t *testing.T) {
 func TestToolGrammarRejectsUnsupportedTemplatesAndUnsafeNames(t *testing.T) {
 	runner := jinjaChatTestRunner(t, `plain`)
 	if _, _, _, err := runner.ChatToolGrammar(
-		[]ChatTool{toolWeatherDefinition()},
+		[]modelapi.ChatTool{toolWeatherDefinition()},
 		false,
 		true,
 		true,
@@ -156,7 +157,7 @@ func TestToolGrammarRejectsUnsupportedTemplatesAndUnsafeNames(t *testing.T) {
 	tool := toolWeatherDefinition()
 	tool.Function.Name = "bad>name"
 	if _, _, _, err := runner.ChatToolGrammar(
-		[]ChatTool{tool},
+		[]modelapi.ChatTool{tool},
 		false,
 		true,
 		true,

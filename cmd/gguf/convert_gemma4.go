@@ -29,6 +29,11 @@ func convertGemma4Command(flags *flag.FlagSet, args []string) error {
 	if err != nil {
 		return err
 	}
+	if *mmproj != "" {
+		if err := proveProjector(*mmproj); err != nil {
+			return err
+		}
+	}
 	fmt.Printf("wrote %d model tensors and %d projector tensors\n", report.ModelTensors, report.MMProjTensors)
 	return nil
 }

@@ -2,7 +2,7 @@ package inferencesurface
 
 import (
 	"os"
-	"overgo/internal/cuda/dynlib"
+	"overgo/internal/devicelibraries"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -270,7 +270,7 @@ func TestTheLibraryFactsNameTheLinuxLibraries(t *testing.T) {
 	facts := libraryFacts(os.Getenv, filepath.Join(t.TempDir(), "overgo"), t.TempDir())
 	for _, library := range libraries() {
 		held := false
-		for _, directory := range dynlib.ToolkitSearchDirs(os.Getenv("CUDA_PATH"), os.Getenv("CUDA_HOME")) {
+		for _, directory := range devicelibraries.ToolkitSearchDirs(os.Getenv("CUDA_PATH"), os.Getenv("CUDA_HOME")) {
 			if info, err := os.Stat(filepath.Join(directory, library)); err == nil && !info.IsDir() {
 				held = true
 			}

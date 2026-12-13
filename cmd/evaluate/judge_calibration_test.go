@@ -14,8 +14,8 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/jsonfile"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -39,7 +39,7 @@ func (blurBlindJudge) ChoiceTokens(choices []string) ([]tokenizer.TokenID, error
 	return []tokenizer.TokenID{0, 1}[:len(choices)], nil
 }
 
-func (j blurBlindJudge) Generate(_ context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (j blurBlindJudge) Generate(_ context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	*j.asked++
 	_, reference, _, _ := evaluation.ParseMediaPrompt(prompt)
 	path := filepath.ToSlash(j.files.files[reference].path)
@@ -48,9 +48,9 @@ func (j blurBlindJudge) Generate(_ context.Context, prompt string, options infer
 		answer, logits = "B", []float32{0, 2}
 	}
 	if options.OnPromptEvaluated != nil {
-		options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: 1})
+		options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: 1})
 	}
-	return make([]tokenizer.TokenID, 2), answer, options.OnToken(inference.TokenEvent{Piece: answer, Logits: logits})
+	return make([]tokenizer.TokenID, 2), answer, options.OnToken(modelapi.TokenEvent{Piece: answer, Logits: logits})
 }
 
 // Close gives back nothing: the judge holds no card.

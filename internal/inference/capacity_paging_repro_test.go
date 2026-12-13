@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modeltest"
 	"overgo/internal/recipe"
@@ -28,7 +29,7 @@ func generateCapacityPagingRepro(
 	if !greedy.IsRawGreedy() {
 		t.Fatal("sampler is not raw greedy")
 	}
-	ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+	ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens:   300,
 		Sampler:        greedy,
 		PromptTokenIDs: []tokenizer.TokenID{1, 2, 3, 4},

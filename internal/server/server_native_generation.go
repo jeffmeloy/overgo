@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/tokenizer"
 )
@@ -24,9 +24,9 @@ type nativeCompletionPlan struct {
 	stops           []string
 	settings        map[string]any
 	session         *requestSession
-	lora            []inference.LoRAScale
+	lora            []modelapi.LoRAScale
 	loraConfigured  bool
-	projectedInputs *inference.ProjectedInputs
+	projectedInputs *modelapi.ProjectedInputs
 }
 
 func (plan *nativeCompletionPlan) run(
@@ -80,7 +80,7 @@ func (h *Handler) runNativeCompletion(
 	timeLimitReached := false
 	// token: the token whose piece the pump emits next, with its
 	// probability; a piece the stop filter releases at the end has none.
-	var token *inference.TokenEvent
+	var token *modelapi.TokenEvent
 	var probability *nativeTokenProbability
 	var pump *generationPump
 	pump = newGenerationPump(plan.stops, func(piece string) error {
@@ -125,7 +125,7 @@ func (h *Handler) runNativeCompletion(
 		ctx,
 		plan.session,
 		prompt.Text,
-		inference.GenerateOptions{
+		modelapi.GenerateOptions{
 			MaxNewTokens:    maxTokens,
 			Sampler:         sampler,
 			DeviceGreedy:    body.NProbs == 0,
@@ -145,7 +145,7 @@ func (h *Handler) runNativeCompletion(
 				}
 				return 0
 			}(),
-			OnPromptEvaluated: func(evaluation inference.PromptEvaluation) {
+			OnPromptEvaluated: func(evaluation modelapi.PromptEvaluation) {
 				if onPromptProgress != nil {
 					promptProgressErr = onPromptProgress(nativePromptProgress{
 						Total:     evaluation.Tokens,
@@ -155,7 +155,7 @@ func (h *Handler) runNativeCompletion(
 					})
 				}
 			},
-			OnToken: func(event inference.TokenEvent) error {
+			OnToken: func(event modelapi.TokenEvent) error {
 				if promptProgressErr != nil {
 					return promptProgressErr
 				}
@@ -182,7 +182,7 @@ func (h *Handler) runNativeCompletion(
 				}
 				return nil
 			},
-			ShouldStop: func(event inference.TokenEvent) bool {
+			ShouldStop: func(event modelapi.TokenEvent) bool {
 				if pump.limited {
 					return true
 				}
@@ -396,7 +396,7 @@ func (h *Handler) nativeTokenProbability(
 }
 
 func (h *Handler) nativePostSamplingProbability(
-	event inference.TokenEvent,
+	event modelapi.TokenEvent,
 ) (nativeTokenProbability, error) {
 	pieces := h.host.tokenPiece
 	if pieces == nil {
@@ -446,7 +446,7 @@ func (h *Handler) nativePostSamplingProbability(
 func measuredNativeTimings(
 	promptTokens int,
 	generatedTokens int,
-	evaluation inference.PromptEvaluation,
+	evaluation modelapi.PromptEvaluation,
 	elapsed time.Duration,
 ) nativeCompletionTimings {
 	result := nativeTimings(promptTokens, generatedTokens, elapsed)

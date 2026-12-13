@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/longform"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
@@ -35,13 +36,13 @@ func guardResult(t *testing.T) longform.Result {
 	r.BudgetNS, r.WallNS = int64(time.Minute), int64(time.Second)
 	r.Shape.Measure.PromptTokens = r.Floors.ShortPromptTokens
 	r.Shape.Measure.OutputTokens = len(r.Shape.OutputIDs)
-	r.Shape.Measure.Memory = driver.MemoryStats{CurrentBytes: 1024, PeakBytes: 2048, Allocations: 1}
+	r.Shape.Measure.Memory = devicestats.MemoryStats{CurrentBytes: 1024, PeakBytes: 2048, Allocations: 1}
 	r.Rungs = nil
 	for _, length := range longform.LadderRungs(r.ContextLength, int(r.ContextLength), r.Floors, r.Floors.CheckRungCeiling) {
 		m := r.Measure
 		m.PromptTokens = length
 		m.Score.ContextGain = m.Score.ShortContextNLL - m.Score.LongContextNLL
-		m.Memory = driver.MemoryStats{CurrentBytes: uint64(length), PeakBytes: uint64(length * 2), Allocations: 1}
+		m.Memory = devicestats.MemoryStats{CurrentBytes: uint64(length), PeakBytes: uint64(length * 2), Allocations: 1}
 		ids := make([]int32, m.OutputTokens)
 		for i := range ids {
 			ids[i] = int32(i)
@@ -73,7 +74,7 @@ func TestGuardEvidenceContract(t *testing.T) {
 			"early stop":          func(r *longform.Result) { r.Shape.Measure.StoppedEarly = true },
 			"legacy identity":     func(r *longform.Result) { r.Program = modelrecipe.ProgramIdentity{} },
 			"wrong identity kind": func(r *longform.Result) { r.Program.Profile = r.Program.Model },
-			"missing allocation":  func(r *longform.Result) { r.Shape.Measure.Memory = driver.MemoryStats{} },
+			"missing allocation":  func(r *longform.Result) { r.Shape.Measure.Memory = devicestats.MemoryStats{} },
 			"over capacity":       func(r *longform.Result) { r.Shape.Measure.Memory.PeakBytes = r.Device.TotalMemoryBytes + 1 },
 			"peak below retained": func(r *longform.Result) { r.Shape.Measure.Memory.PeakBytes = r.Shape.Measure.Memory.CurrentBytes - 1 },
 			"missing rung":        func(r *longform.Result) { r.Rungs = r.Rungs[:len(r.Rungs)-1] },

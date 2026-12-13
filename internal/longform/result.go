@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -39,7 +40,7 @@ type Measure struct {
 	Execution Execution `json:"execution"`
 	// Memory is library-owned allocation accounting after generation and scoring.
 	// PeakBytes is cumulative since model open, not total physical device usage.
-	Memory driver.MemoryStats `json:"memory,omitzero"`
+	Memory devicestats.MemoryStats `json:"memory,omitzero"`
 }
 
 // Execution is the device work one generation cost, per output token:

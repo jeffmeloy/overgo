@@ -6,13 +6,14 @@ import (
 	"math"
 
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 )
 
 type layerSideInputs struct {
-	multiPositions *MultiAxisPositions
+	multiPositions *modelapi.MultiAxisPositions
 	embeddingSkip  *tensor.Tensor
 	perLayerInput  *tensor.Tensor
 	attentionBlock *tensor.Tensor

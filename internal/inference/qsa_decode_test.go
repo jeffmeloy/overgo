@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
@@ -187,7 +188,7 @@ func TestQSACellsHoldOneCapacity(t *testing.T) {
 			input = prompt(40)
 			input[len(input)-1] = tokenizer.TokenID(3 + turn)
 		}
-		ids, _, err = runner.Generate(t.Context(), "", GenerateOptions{
+		ids, _, err = runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 			MaxNewTokens: generated, Sampler: greedy, DeviceGreedy: true, SpeculativeDecode: true, CachePrompt: true,
 			PromptTokenIDs: input, ContinueAfterEOG: true,
 		})
@@ -201,7 +202,7 @@ func TestQSACellsHoldOneCapacity(t *testing.T) {
 			t.Fatalf("turn %d: %d decode sessions compiled, the first turn's %d", turn, len(heldForTest(runner).decodeSessions), sessions)
 		}
 	}
-	if _, _, err = runner.Generate(t.Context(), "", GenerateOptions{
+	if _, _, err = runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens: 8, Sampler: greedy, DeviceGreedy: true, SpeculativeDecode: true, CachePrompt: true,
 		PromptTokenIDs: prompt(ring + 100), ContinueAfterEOG: true,
 	}); err != nil {
@@ -227,7 +228,7 @@ func TestQSABranchReadsOnFromAHeldBoundary(t *testing.T) {
 	})
 	generate := func(prompt []tokenizer.TokenID, cached bool) []tokenizer.TokenID {
 		t.Helper()
-		ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+		ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 			MaxNewTokens: 12, Sampler: greedy, DeviceGreedy: true, CachePrompt: cached, PromptTokenIDs: prompt,
 			ContinueAfterEOG: true,
 		})

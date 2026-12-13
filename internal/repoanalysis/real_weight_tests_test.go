@@ -341,10 +341,8 @@ func requalifiedLines(t *testing.T, root string) map[lineSite]bool {
 	module := gomodule.Declared(root)
 	declared := map[string]map[string]bool{}
 	declares := func(importPath, name string) bool {
-		directory, inModule := strings.CutPrefix(importPath, module+"/")
-		if !inModule {
-			return false
-		}
+		// fileImports gives a package of this module by its directory, without the module's path (modulePrefix).
+		directory := strings.TrimPrefix(importPath, module+"/")
 		if declared[directory] == nil {
 			declared[directory] = packageDeclarations(t, filepath.Join(root, filepath.FromSlash(directory)))
 		}
@@ -499,9 +497,9 @@ func TestARequalifiedNameLeavesARealWeightTestUntouched(t *testing.T) {
 		for index, name := range []string{"TestMoves", "TestEdits", "TestSwitches"} {
 			fmt.Fprintf(&tests, "\nfunc %s(t *testing.T) {\n\tdirectory := modeltest.Directory(t, \"model\")\n\t_, _ = directory, %s\n}\n", name, uses[index])
 		}
-		return "//go:build modeltest\n\npackage p\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/modeltest\"\n\t\"fixture/internal/" + imported + "\"\n)\n" + tests.String()
+		return "//go:build modeltest\n\npackage p\n\nimport (\n\t\"testing\"\n\n\t\"overgo/internal/modeltest\"\n\t\"overgo/internal/" + imported + "\"\n)\n" + tests.String()
 	}
-	testcheck.WriteTextFile(t, repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, repo, "go.mod", "module overgo\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, repo, "internal/old/old.go", "package old\n\ntype Options struct{ Steps int }\n\ntype Kept struct{ Steps int }\n")
 	testcheck.WriteTextFile(t, repo, "internal/moved/moved.go", "package moved\n\ntype Kept struct{ Steps int }\n")
 	testcheck.WriteTextFile(t, repo, "internal/p/load_model_test.go", loads("old", "old.Options{Steps: 1}", "old.Options{Steps: 1}", "old.Kept{Steps: 1}"))

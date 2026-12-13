@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -48,7 +49,7 @@ func TestCogVLMPromptMarksVisualExpertBlock(t *testing.T) {
 	if tok.text != "Question: beforeafter Answer:" || !strings.HasPrefix(tok.text, "Question:") {
 		t.Fatalf("prompt text = %q", tok.text)
 	}
-	if len(prompt.VisualBlocks) != 1 || prompt.VisualBlocks[0] != (AttentionBlock{Start: 1, End: 7}) ||
+	if len(prompt.VisualBlocks) != 1 || prompt.VisualBlocks[0] != (modelapi.AttentionBlock{Start: 1, End: 7}) ||
 		len(prompt.EmbeddingTokenIndices) != 6 || prompt.EmbeddingWidth != 4 {
 		t.Fatalf("prompt contract = blocks %v indices %v width %d", prompt.VisualBlocks, prompt.EmbeddingTokenIndices, prompt.EmbeddingWidth)
 	}

@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -16,19 +17,19 @@ import (
 )
 
 func TestCogVLMVisualEmbeddingAdmission(t *testing.T) {
-	complete := []EmbeddingOverride{
+	complete := []modelapi.EmbeddingOverride{
 		{TokenIndex: 1, Embedding: []float32{1}},
 		{TokenIndex: 0, Embedding: []float32{2}},
 	}
 	testcheck.NoError(t, validateCogVLMVisualOverrides(2, complete))
 	for _, test := range []struct {
 		name      string
-		overrides []EmbeddingOverride
+		overrides []modelapi.EmbeddingOverride
 		contains  string
 	}{
 		{"partial", complete[:1], "one projected embedding per token"},
-		{"duplicate", []EmbeddingOverride{complete[0], complete[0]}, "duplicate"},
-		{"range", []EmbeddingOverride{complete[0], {TokenIndex: 2}}, "out of range"},
+		{"duplicate", []modelapi.EmbeddingOverride{complete[0], complete[0]}, "duplicate"},
+		{"range", []modelapi.EmbeddingOverride{complete[0], {TokenIndex: 2}}, "out of range"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := validateCogVLMVisualOverrides(2, test.overrides)
@@ -40,23 +41,23 @@ func TestCogVLMVisualEmbeddingAdmission(t *testing.T) {
 }
 
 func TestCogVLMMixedVisualExpertBlockAdmission(t *testing.T) {
-	overrides := []EmbeddingOverride{
+	overrides := []modelapi.EmbeddingOverride{
 		{TokenIndex: 1, Embedding: []float32{1}},
 		{TokenIndex: 2, Embedding: []float32{2}},
 		{TokenIndex: 4, Embedding: []float32{3}},
 	}
-	blocks := testcheck.Must(validateVisualExpertBlocks(6, []AttentionBlock{{Start: 4, End: 5}, {Start: 1, End: 3}}, overrides))(t)
-	if len(blocks) != 2 || blocks[0] != (AttentionBlock{Start: 1, End: 3}) {
+	blocks := testcheck.Must(validateVisualExpertBlocks(6, []modelapi.AttentionBlock{{Start: 4, End: 5}, {Start: 1, End: 3}}, overrides))(t)
+	if len(blocks) != 2 || blocks[0] != (modelapi.AttentionBlock{Start: 1, End: 3}) {
 		t.Fatalf("ordered blocks = %v", blocks)
 	}
 	for _, test := range []struct {
 		name      string
-		blocks    []AttentionBlock
-		overrides []EmbeddingOverride
+		blocks    []modelapi.AttentionBlock
+		overrides []modelapi.EmbeddingOverride
 	}{
-		{name: "overlap", blocks: []AttentionBlock{{Start: 1, End: 3}, {Start: 2, End: 4}}, overrides: overrides},
-		{name: "missing", blocks: []AttentionBlock{{Start: 1, End: 3}}, overrides: overrides[:1]},
-		{name: "outside", blocks: []AttentionBlock{{Start: 1, End: 3}}, overrides: []EmbeddingOverride{{TokenIndex: 0, Embedding: []float32{1}}, {TokenIndex: 1, Embedding: []float32{2}}}},
+		{name: "overlap", blocks: []modelapi.AttentionBlock{{Start: 1, End: 3}, {Start: 2, End: 4}}, overrides: overrides},
+		{name: "missing", blocks: []modelapi.AttentionBlock{{Start: 1, End: 3}}, overrides: overrides[:1]},
+		{name: "outside", blocks: []modelapi.AttentionBlock{{Start: 1, End: 3}}, overrides: []modelapi.EmbeddingOverride{{TokenIndex: 0, Embedding: []float32{1}}, {TokenIndex: 1, Embedding: []float32{2}}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if _, err := validateVisualExpertBlocks(6, test.blocks, test.overrides); err == nil {
@@ -156,7 +157,7 @@ func TestApplyEmbeddingOverrides(t *testing.T) {
 		Shape: tensor.MustShape(3, 3),
 		Data:  []float32{1, 2, 3, 4, 5, 6, 7, 8, 9},
 	}
-	err := applyEmbeddingOverrides(&activation, []EmbeddingOverride{
+	err := applyEmbeddingOverrides(&activation, []modelapi.EmbeddingOverride{
 		{TokenIndex: 1, Embedding: []float32{10, 11, 12}},
 	})
 	testcheck.NoError(t, err)
@@ -173,7 +174,7 @@ func TestApplyGemmaRawEmbeddingOverridesScalesOnlyTokens(t *testing.T) {
 		Shape: tensor.MustShape(2, 2),
 		Data:  []float32{1, 2, 3, 4},
 	}
-	err := applyScaledRawEmbeddingOverrides(&activation, []EmbeddingOverride{
+	err := applyScaledRawEmbeddingOverrides(&activation, []modelapi.EmbeddingOverride{
 		{TokenIndex: 1, Embedding: []float32{5, 6}},
 	}, 2)
 	testcheck.NoError(t, err)
@@ -188,16 +189,16 @@ func TestApplyGemmaRawEmbeddingOverridesScalesOnlyTokens(t *testing.T) {
 func TestApplyEmbeddingOverridesRejectsInvalidInput(t *testing.T) {
 	tests := []struct {
 		name      string
-		overrides []EmbeddingOverride
+		overrides []modelapi.EmbeddingOverride
 		contains  string
 	}{
-		{"index", []EmbeddingOverride{{TokenIndex: 2, Embedding: []float32{1, 2}}}, "out of range"},
-		{"width", []EmbeddingOverride{{TokenIndex: 0, Embedding: []float32{1}}}, "width"},
-		{"duplicate", []EmbeddingOverride{
+		{"index", []modelapi.EmbeddingOverride{{TokenIndex: 2, Embedding: []float32{1, 2}}}, "out of range"},
+		{"width", []modelapi.EmbeddingOverride{{TokenIndex: 0, Embedding: []float32{1}}}, "width"},
+		{"duplicate", []modelapi.EmbeddingOverride{
 			{TokenIndex: 0, Embedding: []float32{1, 2}},
 			{TokenIndex: 0, Embedding: []float32{3, 4}},
 		}, "duplicate"},
-		{"non-finite", []EmbeddingOverride{{TokenIndex: 0, Embedding: []float32{1, float32(math.NaN())}}}, "non-finite"},
+		{"non-finite", []modelapi.EmbeddingOverride{{TokenIndex: 0, Embedding: []float32{1, float32(math.NaN())}}}, "non-finite"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -215,7 +216,7 @@ func TestMultimodalInputAdmission(t *testing.T) {
 	for _, architecture := range []string{"qwen3vl", "glm4", "hunyuan-dense"} {
 		supported := &Runner{preparedModel: preparedModel{spec: model.Spec{CommonSpec: model.CommonSpec{Architecture: architecture}, AttentionSpec: model.AttentionSpec{RopeSections: [4]int32{2, 2, 0, 0}}}}}
 		supported = attachFixtureProgram(supported)
-		_, _, err := forwardProjected(t, supported, nil, ProjectedInputs{MultiAxisPositions: &MultiAxisPositions{}})
+		_, _, err := forwardProjected(t, supported, nil, modelapi.ProjectedInputs{MultiAxisPositions: &modelapi.MultiAxisPositions{}})
 		if err == nil || !strings.Contains(err.Error(), "token sequence is empty") {
 			t.Fatalf("%s multimodal error = %v", architecture, err)
 		}
@@ -223,7 +224,7 @@ func TestMultimodalInputAdmission(t *testing.T) {
 
 	unsupported := &Runner{preparedModel: preparedModel{spec: model.Spec{CommonSpec: model.CommonSpec{Architecture: "llama"}}}}
 	unsupported = attachFixtureProgram(unsupported)
-	_, _, err := forwardProjected(t, unsupported, []tokenizer.TokenID{0}, ProjectedInputs{MultiAxisPositions: &MultiAxisPositions{}})
+	_, _, err := forwardProjected(t, unsupported, []tokenizer.TokenID{0}, modelapi.ProjectedInputs{MultiAxisPositions: &modelapi.MultiAxisPositions{}})
 	if err == nil || !strings.Contains(err.Error(), "does not support") {
 		t.Fatalf("unsupported multimodal error = %v", err)
 	}
@@ -233,8 +234,8 @@ func TestMultimodalInputRejectsIncompleteAxes(t *testing.T) {
 	t.Parallel()
 	runner := &Runner{preparedModel: preparedModel{spec: model.Spec{CommonSpec: model.CommonSpec{Architecture: "qwen3vl", ContextLength: 4}, AttentionSpec: model.AttentionSpec{RopeSections: [4]int32{1, 1, 0, 0}}}}}
 	runner = attachFixtureProgram(runner)
-	positions := MultiAxisPositions{{0}, {0}, nil, {0}}
-	_, _, err := forwardProjected(t, runner, []tokenizer.TokenID{0}, ProjectedInputs{MultiAxisPositions: &positions})
+	positions := modelapi.MultiAxisPositions{{0}, {0}, nil, {0}}
+	_, _, err := forwardProjected(t, runner, []tokenizer.TokenID{0}, modelapi.ProjectedInputs{MultiAxisPositions: &positions})
 	if err == nil || !strings.Contains(err.Error(), "position 2") {
 		t.Fatalf("incomplete multi-axis error = %v", err)
 	}
@@ -247,7 +248,7 @@ func forwardProjected(
 	t *testing.T,
 	runner *Runner,
 	tokenIDs []tokenizer.TokenID,
-	inputs ProjectedInputs,
+	inputs modelapi.ProjectedInputs,
 ) (reference.Value, *KVCache, error) {
 	t.Helper()
 	runner.mu.Lock()
@@ -262,7 +263,7 @@ func TestProjectedInputDeepstackAdmission(t *testing.T) {
 	runner = attachFixtureProgram(runner)
 	_, _, err := forwardProjected(
 		t, runner, nil,
-		ProjectedInputs{DeepstackEmbeddings: []reference.Value{{}}},
+		modelapi.ProjectedInputs{DeepstackEmbeddings: []reference.Value{{}}},
 	)
 	if err == nil || !strings.Contains(err.Error(), "token sequence is empty") {
 		t.Fatalf("Granite projected input error = %v", err)
@@ -270,7 +271,7 @@ func TestProjectedInputDeepstackAdmission(t *testing.T) {
 }
 
 func TestProjectedAttentionBlockIDs(t *testing.T) {
-	blocks := []AttentionBlock{{Start: 1, End: 3}, {Start: 4, End: 5}}
+	blocks := []modelapi.AttentionBlock{{Start: 1, End: 3}, {Start: 4, End: 5}}
 	ids, err := projectedAttentionBlockIDs(
 		model.AttentionBlocksUncached, 6, false, blocks,
 	)
@@ -291,7 +292,7 @@ func TestProjectedAttentionBlockIDs(t *testing.T) {
 	}
 	if _, err = projectedAttentionBlockIDs(
 		model.AttentionBlocksUncached, 6, false,
-		[]AttentionBlock{{Start: 1, End: 4}, {Start: 3, End: 5}},
+		[]modelapi.AttentionBlock{{Start: 1, End: 4}, {Start: 3, End: 5}},
 	); err == nil || !strings.Contains(err.Error(), "overlaps") {
 		t.Fatalf("overlap error = %v", err)
 	}
@@ -315,8 +316,8 @@ func TestCompileProjectedRequestPlan(t *testing.T) {
 		CommonSpec: model.CommonSpec{Architecture: "gemma4", ContextLength: 2, EmbeddingLength: 4},
 	}}}
 	runner = attachFixtureProgram(runner)
-	plan := testcheck.Must(runner.compileProjectedRequestPlan(2, false, ProjectedInputs{
-		BidirectionalAttentionBlocks: []AttentionBlock{{Start: 0, End: 2}},
+	plan := testcheck.Must(runner.compileProjectedRequestPlan(2, false, modelapi.ProjectedInputs{
+		BidirectionalAttentionBlocks: []modelapi.AttentionBlock{{Start: 0, End: 2}},
 	}))(t)
 	if plan.overridePolicy != model.EmbeddingOverrideRawScaled || plan.multiPositions != nil ||
 		!slices.Equal(plan.attentionBlockIDs, []float32{0, 0}) || plan.visualMode {
@@ -325,10 +326,10 @@ func TestCompileProjectedRequestPlan(t *testing.T) {
 }
 
 func TestProjectedInputsSignatureIncludesMediaPayload(t *testing.T) {
-	first := ProjectedInputs{EmbeddingOverrides: []EmbeddingOverride{{
+	first := modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{
 		TokenIndex: 2, Embedding: []float32{1, 2},
 	}}}
-	second := ProjectedInputs{EmbeddingOverrides: []EmbeddingOverride{{
+	second := modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{
 		TokenIndex: 2, Embedding: []float32{1, 3},
 	}}}
 	if projectedInputsSignature(first) == projectedInputsSignature(second) {

@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"overgo/internal/gosyntax"
-	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
 
@@ -170,7 +169,7 @@ func commentText(group *ast.CommentGroup) string {
 func TestTuningValuesNameTheirCost(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "values.go"), []byte(`package probe
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "values.go"), []byte(`package probe
 
 // copied is Strata's 64.
 const copied = 64
@@ -195,9 +194,7 @@ const widthGB = 1e9
 
 // format is a block's 32 values.
 const format = 32
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+`), 0o644))
 	fixture, err := gosyntax.DiscoverGo(root, ".")
 	testcheck.NoError(t, err)
 	table := []tuningValue{
@@ -223,7 +220,7 @@ const format = 32
 	}
 
 	repository := testcheck.Must(filepath.Abs(filepath.Join("..", "..")))(t)
-	document := testcheck.Must(plan.Load(filepath.Join(repository, filepath.FromSlash(plan.Path))))(t)
+	document := readPlanRows(t, repository)
 	open := map[string]bool{}
 	for _, item := range document.Items {
 		for _, step := range item.Steps {

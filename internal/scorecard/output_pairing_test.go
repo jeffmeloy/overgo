@@ -11,7 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -26,7 +26,7 @@ import (
 // looker is a judge that answers every question "A", right, except those asked of the pictures it answers wrong.
 type looker struct{ wrong map[string]bool }
 
-func (judge looker) Generate(_ context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (judge looker) Generate(_ context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	answer := "A"
 	for picture := range judge.wrong {
 		if strings.Contains(prompt, picture) {
@@ -34,8 +34,8 @@ func (judge looker) Generate(_ context.Context, prompt string, options inference
 		}
 	}
 	// The prompt reads as one token and the answer as one, streamed as a model streams it.
-	options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: 1})
-	if err := options.OnToken(inference.TokenEvent{Piece: answer}); err != nil {
+	options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: 1})
+	if err := options.OnToken(modelapi.TokenEvent{Piece: answer}); err != nil {
 		return nil, "", err
 	}
 	return make([]tokenizer.TokenID, len("A")+1), "", nil

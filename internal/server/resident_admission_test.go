@@ -16,6 +16,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/operation"
 	"overgo/internal/sequencescore"
 	"overgo/internal/tensor/reference"
@@ -38,17 +39,17 @@ func (generator *admittedGenerator) ran(name string) error {
 
 func (*admittedGenerator) AttentionCaptureLayers() []int32 { return []int32{0} }
 
-func (generator *admittedGenerator) ExtractAttention(context.Context, []tokenizer.TokenID, int32) (inference.AttentionCapture, error) {
-	return inference.AttentionCapture{}, generator.ran("attention")
+func (generator *admittedGenerator) ExtractAttention(context.Context, []tokenizer.TokenID, int32) (modelapi.AttentionCapture, error) {
+	return modelapi.AttentionCapture{}, generator.ran("attention")
 }
 
 func (generator *admittedGenerator) ExtractLayerInputs(context.Context, []tokenizer.TokenID, []int32) (reference.Value, error) {
 	return reference.Value{}, generator.ran("states")
 }
 
-func (*admittedGenerator) LoRAAdapters() []inference.LoRAAdapterInfo { return nil }
+func (*admittedGenerator) LoRAAdapters() []modelapi.LoRAAdapterInfo { return nil }
 
-func (generator *admittedGenerator) SetLoRAScales(context.Context, []inference.LoRAScale) error {
+func (generator *admittedGenerator) SetLoRAScales(context.Context, []modelapi.LoRAScale) error {
 	return generator.ran("lora")
 }
 
@@ -56,8 +57,8 @@ func (generator *admittedGenerator) Embed(context.Context, string) ([]float32, i
 	return nil, 0, generator.ran("embed")
 }
 
-func (generator *admittedGenerator) RankPair(context.Context, string, string) (inference.RankResult, error) {
-	return inference.RankResult{}, generator.ran("rank")
+func (generator *admittedGenerator) RankPair(context.Context, string, string) (modelapi.RankResult, error) {
+	return modelapi.RankResult{}, generator.ran("rank")
 }
 
 func (generator *admittedGenerator) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
@@ -80,7 +81,7 @@ type continuousParkingGenerator struct {
 	*admittedGenerator
 }
 
-func (*continuousParkingGenerator) NewContinuousGenerator(inference.ContinuousGeneratorOptions) (*inference.ContinuousGenerator, error) {
+func (*continuousParkingGenerator) NewContinuousGenerator(modelapi.ContinuousGeneratorOptions) (modelapi.Generator, error) {
 	return &inference.ContinuousGenerator{}, nil
 }
 

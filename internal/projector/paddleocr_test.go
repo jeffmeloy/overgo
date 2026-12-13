@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -41,7 +42,7 @@ func TestPaddleOCRMultipleImagePromptAndPositions(t *testing.T) {
 	second := image.NewRGBA(image.Rect(0, 0, 8, 4))
 	prompt := testcheck.Must(testSession(t, runner).BuildImagesPrompt(
 		t.Context(), imagePromptTokenizer{marker: paddleOCRImagePad, token: 9001}, []image.Image{first, second},
-		[]string{"OCR:", " and ", "Table Recognition:"}, PromptOptions{},
+		[]string{"OCR:", " and ", "Table Recognition:"}, modelapi.PromptOptions{},
 	))(t)
 	if prompt.EmbeddingWidth != 6 || len(prompt.Embeddings) != 18 {
 		t.Fatalf("embedding contract = width %d values %d", prompt.EmbeddingWidth, len(prompt.Embeddings))

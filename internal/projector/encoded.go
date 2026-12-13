@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor/reference"
 )
 
@@ -28,7 +29,7 @@ func NewEncodedImageSession(
 	family, placeholder string,
 	width int,
 	encode func(context.Context, image.Image) (reference.Value, error),
-) (Session, error) {
+) (modelapi.ProjectorSession, error) {
 	if family == "" || placeholder == "" || width <= 0 || encode == nil {
 		return nil, errors.New("projector: an encoded image session needs a family, a placeholder, a width and an encoder")
 	}

@@ -10,6 +10,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -115,7 +116,7 @@ func TestMultiplePromptCacheSelectionAndEviction(t *testing.T) {
 }
 
 func TestProjectedPromptCacheRequiresExactMediaSignature(t *testing.T) {
-	signature := projectedInputsSignature(ProjectedInputs{EmbeddingOverrides: []EmbeddingOverride{{
+	signature := projectedInputsSignature(modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{
 		TokenIndex: 1, Embedding: []float32{1, 2},
 	}}})
 	entry := &cachedPrompt{
@@ -130,7 +131,7 @@ func TestProjectedPromptCacheRequiresExactMediaSignature(t *testing.T) {
 	if selected != entry || cached != 2 {
 		t.Fatalf("selected/cached = %p/%d", selected, cached)
 	}
-	other := projectedInputsSignature(ProjectedInputs{EmbeddingOverrides: []EmbeddingOverride{{
+	other := projectedInputsSignature(modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{
 		TokenIndex: 1, Embedding: []float32{1, 3},
 	}}})
 	if selected, cached = heldForTest(runner).selectProjectedPromptCache(

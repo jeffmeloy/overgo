@@ -4,25 +4,25 @@ import (
 	"errors"
 	"testing"
 
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 )
 
 // meter is a session ledger that reads as given.
 type meter struct {
-	stats driver.MemoryStats
+	stats devicestats.MemoryStats
 	err   error
 }
 
-func (m meter) MemoryStats() (driver.MemoryStats, error) { return m.stats, m.err }
+func (m meter) MemoryStats() (devicestats.MemoryStats, error) { return m.stats, m.err }
 
 // TestPeakAcrossSessionsCountsWhatTheOthersHold reads a media runtime's sessions as resident together: each session's
 // peak counts with what the others hold now, and the largest sum is the runtime's mark, above any one session's peak.
 // A session whose ledger cannot be read is left out, and only no reading at all is an error.
 func TestPeakAcrossSessionsCountsWhatTheOthersHold(t *testing.T) {
 	t.Parallel()
-	denoiser := meter{stats: driver.MemoryStats{CurrentBytes: 600, PeakBytes: 900}}
-	decoder := meter{stats: driver.MemoryStats{CurrentBytes: 300, PeakBytes: 700}}
-	codec := meter{stats: driver.MemoryStats{CurrentBytes: 100, PeakBytes: 100}}
+	denoiser := meter{stats: devicestats.MemoryStats{CurrentBytes: 600, PeakBytes: 900}}
+	decoder := meter{stats: devicestats.MemoryStats{CurrentBytes: 300, PeakBytes: 700}}
+	codec := meter{stats: devicestats.MemoryStats{CurrentBytes: 100, PeakBytes: 100}}
 	broken := meter{err: errors.New("ledger unreadable")}
 	for _, check := range []struct {
 		sessions []memoryMeter

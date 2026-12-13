@@ -1,10 +1,9 @@
-package inference
+package modelapi
 
 import (
 	"slices"
 	"testing"
 
-	"overgo/internal/projector"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -12,7 +11,7 @@ import (
 
 func TestCompileProjectedInputsRejectsWidthMismatch(t *testing.T) {
 	if _, _, err := CompileProjectedInputs(
-		projector.MultimodalPrompt{EmbeddingWidth: tensor.SingletonExtent}, tensor.PairedExtent,
+		MultimodalPrompt{EmbeddingWidth: tensor.SingletonExtent}, tensor.PairedExtent,
 	); err == nil {
 		t.Fatal("projector/model width mismatch accepted")
 	}
@@ -26,7 +25,7 @@ func TestCompileProjectedInputsExpandsDeepstack(t *testing.T) {
 	for index := range indices {
 		stream[index*width] = float32(index + tensor.SingletonExtent)
 	}
-	_, inputs, err := CompileProjectedInputs(projector.MultimodalPrompt{
+	_, inputs, err := CompileProjectedInputs(MultimodalPrompt{
 		TokenIDs: tokens, Embeddings: make([]float32, len(stream)),
 		DeepstackEmbeddings: [][]float32{stream}, EmbeddingWidth: width,
 		EmbeddingTokenIndices: indices,

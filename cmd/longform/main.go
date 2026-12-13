@@ -14,6 +14,8 @@ import (
 	"maps"
 	"math"
 	"os"
+	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 	"overgo/internal/processcontrol"
 	"path/filepath"
 	"slices"
@@ -26,7 +28,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/longform"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelcli"
@@ -403,7 +404,7 @@ func measure(ctx context.Context, output io.Writer, options options, target targ
 	reportMemory(output, "short", shape.Measure.Memory)
 	// A rung doubles the last rung's growth. Include temporary peaks:
 	// retained buffers alone admitted E4B's 65536 rung and filled the device.
-	previous := driver.MemoryStats{}
+	previous := devicestats.MemoryStats{}
 	climbed, stop, err := longform.Ladder(ctx, runner, corpus, rungs, floors, protocol, func(rung longform.Rung) string {
 		measure := rung.Measure
 		reportMemory(output, fmt.Sprintf("rung %d: prompt %.1f tok/s, decode %.1f tok/s, gain %.3f", measure.PromptTokens,
@@ -438,11 +439,11 @@ func measure(ctx context.Context, output io.Writer, options options, target targ
 		}
 	}
 	prompt := corpus[:judged.Measure.PromptTokens]
-	tail, err := runner.Detokenize(prompt[max(0, len(prompt)-promptTailTokens):], inference.RenderText)
+	tail, err := runner.Detokenize(prompt[max(0, len(prompt)-promptTailTokens):], modelapi.RenderText)
 	if err != nil {
 		return longform.Result{}, err
 	}
-	outputText, err := runner.Detokenize(dtype.ConvertSlice[tokenizer.TokenID](judged.OutputIDs), inference.RenderText)
+	outputText, err := runner.Detokenize(dtype.ConvertSlice[tokenizer.TokenID](judged.OutputIDs), modelapi.RenderText)
 	if err != nil {
 		return longform.Result{}, err
 	}
@@ -469,7 +470,7 @@ func rungFits(next, yielding, total uint64) bool {
 	return next-min(next, yielding) <= total/deviceFitDenominator*deviceFitNumerator
 }
 
-func nextRungMemory(previous, current driver.MemoryStats) uint64 {
+func nextRungMemory(previous, current devicestats.MemoryStats) uint64 {
 	var next uint64
 	for _, pair := range [][2]uint64{{previous.CurrentBytes, current.CurrentBytes}, {previous.PeakBytes, current.PeakBytes}} {
 		before, now := pair[0], pair[1]
@@ -525,6 +526,6 @@ func report(output io.Writer, result longform.Result, prefix int) {
 	fmt.Fprintf(output, "  output: %s\n", text)
 }
 
-func reportMemory(output io.Writer, name string, memory driver.MemoryStats) {
+func reportMemory(output io.Writer, name string, memory devicestats.MemoryStats) {
 	fmt.Fprintf(output, "  %s owned allocations: retained=%d bytes, peak=%d bytes since model open; excludes other processes and driver allocations\n", name, memory.CurrentBytes, memory.PeakBytes)
 }

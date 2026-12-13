@@ -9,7 +9,7 @@ import (
 	"unicode"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 )
 
 const (
@@ -152,7 +152,7 @@ func bindDescriptionMatching(compiled descriptionMatchingPlan, authorities Exact
 func evaluateDescriptionMatching(
 	ctx context.Context,
 	repository artifact.Repository,
-	generator Generator,
+	generator modelapi.Generator,
 	compiled descriptionMatchingPlan,
 	plan Plan,
 ) (descriptionMatchingReport, error) {
@@ -176,7 +176,7 @@ func evaluateDescriptionMatching(
 	correct := 0
 	progress := trackProgress(ctx, compiled.suite.Source, len(compiled.suite.Cases))
 	for index, testCase := range compiled.suite.Cases {
-		_, text, err := generator.Generate(ctx, testCase.Prompt, inference.GenerateOptions{MaxNewTokens: testCase.MaxTokens})
+		_, text, err := generator.Generate(ctx, testCase.Prompt, modelapi.GenerateOptions{MaxNewTokens: testCase.MaxTokens})
 		if err != nil {
 			return descriptionMatchingReport{}, fmt.Errorf("evaluation: description-matching case %q: %w", testCase.Name, err)
 		}

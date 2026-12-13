@@ -12,7 +12,8 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
@@ -325,9 +326,9 @@ type losingMemory struct {
 	readings atomic.Int32
 }
 
-func (memory *losingMemory) DeviceMemoryStats(ctx context.Context) (driver.MemoryStats, error) {
+func (memory *losingMemory) DeviceMemoryStats(ctx context.Context) (devicestats.MemoryStats, error) {
 	if memory.readings.Add(1) > 1 {
-		return driver.MemoryStats{}, errors.New("the device did not answer")
+		return devicestats.MemoryStats{}, errors.New("the device did not answer")
 	}
 	return memory.recipeInspectorGenerator.DeviceMemoryStats(ctx)
 }
@@ -341,7 +342,7 @@ func (memory *losingMemory) DeviceMemoryStats(ctx context.Context) (driver.Memor
 func TestAServingObservationNamesWhatItLost(t *testing.T) {
 	t.Parallel()
 	// served is a handler over a store of its own, serving model, and the raw records of the observations its store holds.
-	served := func(name string, model func(*recipeInspectorGenerator) Generator) (*Handler, func() []string) {
+	served := func(name string, model func(*recipeInspectorGenerator) modelapi.Generator) (*Handler, func() []string) {
 		t.Helper()
 		store := overgodbtest.Open(t, t.TempDir())
 		modelID := testutil.ArtifactID(t, artifact.KindModel, name+" model")
@@ -378,7 +379,7 @@ func TestAServingObservationNamesWhatItLost(t *testing.T) {
 		}
 	}
 
-	losing, records := served("losing", func(inspector *recipeInspectorGenerator) Generator {
+	losing, records := served("losing", func(inspector *recipeInspectorGenerator) modelapi.Generator {
 		return &losingMemory{recipeInspectorGenerator: inspector}
 	})
 	complete(losing)
@@ -393,7 +394,7 @@ func TestAServingObservationNamesWhatItLost(t *testing.T) {
 			observation.Hardware, observation.Resources.PeakDeviceBytes, held[0])
 	}
 
-	refusing, records := served("refusing", func(inspector *recipeInspectorGenerator) Generator { return inspector })
+	refusing, records := served("refusing", func(inspector *recipeInspectorGenerator) modelapi.Generator { return inspector })
 	refused := runrecord.ServingObservation{
 		Model: testutil.ArtifactID(t, artifact.KindModel, "refusing model"), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "refusing recipe"), Task: recipe.TaskInference,
 		Outcome: runrecord.OutcomeSucceeded, Failure: "a succeeded attempt no record holds a failure of", StartedUnixNS: time.Now().UnixNano(),

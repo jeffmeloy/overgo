@@ -1,6 +1,9 @@
 package driver
 
-import "testing"
+import (
+	"overgo/internal/devicestats"
+	"testing"
+)
 
 // TestMemoryPeakAllocationNamesCrossing pins the diagnostic
 // instrumentation: MemoryStats reports the size of the allocation that
@@ -31,8 +34,8 @@ func TestMemoryPeakAllocationNamesCrossing(t *testing.T) {
 	// 4096 baseline is still in it, and the post-peak 512 allocation is
 	// not -- the snapshot is peak-time evidence, not the live view.
 	if len(stats.PeakLedger) != 2 ||
-		stats.PeakLedger[0] != (AllocationSizeClass{Bytes: 1 << 20, Count: 1}) ||
-		stats.PeakLedger[1] != (AllocationSizeClass{Bytes: 4096, Count: 1}) {
+		stats.PeakLedger[0] != (devicestats.AllocationSizeClass{Bytes: 1 << 20, Count: 1}) ||
+		stats.PeakLedger[1] != (devicestats.AllocationSizeClass{Bytes: 4096, Count: 1}) {
 		t.Fatalf("peak ledger = %+v, want the crossing-time histogram largest-first", stats.PeakLedger)
 	}
 	lib.ResetPeakBytes()

@@ -10,7 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
@@ -32,7 +32,7 @@ type reasoningFixture struct {
 	said     []string
 	shaped   []string
 	thinking []bool
-	options  []inference.GenerateOptions
+	options  []modelapi.GenerateOptions
 	calls    int
 }
 
@@ -41,7 +41,7 @@ func (f *reasoningFixture) ShapeChatTurn(prompt string, thinking bool) (string, 
 	return "<user>" + prompt + "<model><think>", nil
 }
 
-func (f *reasoningFixture) Generate(_ context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (f *reasoningFixture) Generate(_ context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	if !strings.HasPrefix(prompt, "<user>") || !strings.HasSuffix(prompt, "<model><think>") {
 		panic("generation received a prompt the template did not shape")
 	}
@@ -51,8 +51,8 @@ func (f *reasoningFixture) Generate(_ context.Context, prompt string, options in
 		text += thoughtClose + said
 	}
 	f.calls++
-	options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: 1})
-	if err := options.OnToken(inference.TokenEvent{Piece: text}); err != nil {
+	options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: 1})
+	if err := options.OnToken(modelapi.TokenEvent{Piece: text}); err != nil {
 		return nil, "", err
 	}
 	return []tokenizer.TokenID{0, 1}, text, nil

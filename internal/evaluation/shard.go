@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/modelapi"
 	"overgo/internal/textcheck"
 )
 
@@ -91,7 +92,7 @@ type campaignReport struct {
 func EvaluateExactSharded(
 	ctx context.Context,
 	repository artifact.Repository,
-	generator Generator,
+	generator modelapi.Generator,
 	exact ExactPlan,
 	plan Plan,
 	observe func(ExactResult) error,

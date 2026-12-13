@@ -3,19 +3,19 @@ package latentvideo
 import (
 	"errors"
 
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 )
 
 // memoryMeter is a device session's allocation ledger.
 type memoryMeter interface {
-	MemoryStats() (driver.MemoryStats, error)
+	MemoryStats() (devicestats.MemoryStats, error)
 }
 
 // peakAcrossSessions is a runtime's device high-water mark: its sessions are resident together, so each session's
 // peak counts with what the others hold now, and the largest such sum is the mark. A session whose ledger cannot be
 // read is left out, and the reads' errors return only when no session could be read.
 func peakAcrossSessions(sessions ...memoryMeter) (uint64, error) {
-	var stats []driver.MemoryStats
+	var stats []devicestats.MemoryStats
 	var errs []error
 	for _, session := range sessions {
 		read, err := session.MemoryStats()

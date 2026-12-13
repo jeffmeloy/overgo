@@ -3,10 +3,10 @@ package main
 import (
 	"encoding/json"
 	"overgo/internal/evaluation"
+	"overgo/internal/modelapi"
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/projector"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -16,7 +16,7 @@ import (
 // read as the modes they declare, and a WAV given as a picture is refused.
 func TestAProjectionFixtureMayBeAWAV(t *testing.T) {
 	t.Parallel()
-	capabilities := projector.SessionCapabilities{Image: true, Audio: true, MediaHistory: true}
+	capabilities := modelapi.ProjectorCapabilities{Image: true, Audio: true, MediaHistory: true}
 	sound := evaluation.ProjectionFile{Kind: "audio-wav", Path: "speech.wav", Artifact: testutil.ArtifactID(t, artifact.KindFile, "speech")}
 	picture := evaluation.ProjectionFile{Kind: "image", Path: "picture.png", Artifact: testutil.ArtifactID(t, artifact.KindFile, "picture")}
 	encode := func(input evaluation.ProjectionInput) string { return string(testcheck.Must(json.Marshal(input))(t)) }

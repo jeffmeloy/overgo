@@ -8,24 +8,23 @@ import (
 	"testing"
 	"time"
 
-	"overgo/internal/cuda/driver"
-	"overgo/internal/modeldevice"
+	"overgo/internal/devicestats"
 )
 
 // monitoredGenerator serves the fake model on a card whose memory, experts
 // and live load the test sets.
 type monitoredGenerator struct {
 	*memoryOwnersGenerator
-	card []driver.CardReading
+	card []devicestats.CardReading
 }
 
-func (generator *monitoredGenerator) CardReadings(context.Context) ([]driver.CardReading, error) {
+func (generator *monitoredGenerator) CardReadings(context.Context) ([]devicestats.CardReading, error) {
 	generator.mu.Lock()
 	defer generator.mu.Unlock()
 	return slices.Clone(generator.card), nil
 }
 
-func (generator *monitoredGenerator) setCard(card []driver.CardReading) {
+func (generator *monitoredGenerator) setCard(card []devicestats.CardReading) {
 	generator.mu.Lock()
 	generator.card = card
 	generator.mu.Unlock()
@@ -37,7 +36,7 @@ func (generator *monitoredGenerator) setCard(card []driver.CardReading) {
 // the other two.
 func testMonitoredGenerator() *monitoredGenerator {
 	memory := testDeviceMemory()
-	memory.Experts = &modeldevice.ExpertPlacement{
+	memory.Experts = &devicestats.ExpertPlacement{
 		CardExperts: 1536, HostExperts: 6144, CardBytes: 6 * gibibyte, HostBytes: 24 * gibibyte, Routes: 4000, CardRoutes: 3000, LoadCardExperts: 512,
 	}
 	return &monitoredGenerator{
@@ -45,7 +44,7 @@ func testMonitoredGenerator() *monitoredGenerator {
 			fakeGenerator: &fakeGenerator{promptCached: 1, promptDuration: 2 * time.Millisecond, tokenDelay: time.Millisecond},
 			memory:        memory,
 		},
-		card: []driver.CardReading{
+		card: []devicestats.CardReading{
 			{Name: "utilization_percent", Value: 87}, {Name: "temperature_celsius", Value: 64},
 			{Name: "power_watts", Value: 312.5}, {Name: "power_limit_watts", Value: 425},
 			{Name: "pcie_generation", Value: 4}, {Name: "pcie_width", Value: 16},

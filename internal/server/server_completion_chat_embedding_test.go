@@ -21,11 +21,11 @@ import (
 
 	"image/png"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
-	"overgo/internal/projector"
 	"overgo/internal/sampling"
 
+	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 
 	"math"
@@ -263,13 +263,10 @@ func TestNativeCompletionRejectsUnsupportedAndInvalidOptions(t *testing.T) {
 	for index := range tooMany {
 		tooMany[index] = "prompt"
 	}
-	encoded, err := json.Marshal(map[string]any{
+	encoded := testcheck.Must(json.Marshal(map[string]any{
 		"prompt":    tooMany,
 		"n_predict": 1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(
 		response,
@@ -287,14 +284,11 @@ func TestNativeCompletionRejectsUnsupportedAndInvalidOptions(t *testing.T) {
 		{strings.Repeat("x", 257)},
 		{"a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q"},
 	} {
-		encoded, err := json.Marshal(map[string]any{
+		encoded := testcheck.Must(json.Marshal(map[string]any{
 			"prompt":          "hi",
 			"n_predict":       1,
 			"response_fields": fields,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+		}))(t)
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(
 			response,
@@ -352,16 +346,13 @@ func TestContextAfterFuncDoesNotLeak(t *testing.T) {
 
 func TestNativeCompletionAuthenticationAndTimeout(t *testing.T) {
 	t.Parallel()
-	authenticated, err := New(Config{
+	authenticated := testcheck.Must(New(Config{
 		ModelID:            testModelID,
 		MaxTokens:          testMaxTokens,
 		DefaultTemperature: testNeutralTemperature,
 		DefaultTopP:        testFullTopP,
 		APIKey:             testAPIKey,
-	}, &fakeGenerator{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, &fakeGenerator{}))(t)
 	body := `{"prompt":"hi","n_predict":1}`
 	unauthorized := httptest.NewRecorder()
 	authenticated.ServeHTTP(
@@ -387,16 +378,13 @@ func TestNativeCompletionAuthenticationAndTimeout(t *testing.T) {
 		started: make(chan struct{}),
 		release: make(chan struct{}),
 	}
-	timed, err := New(Config{
+	timed := testcheck.Must(New(Config{
 		ModelID:            testModelID,
 		MaxTokens:          testMaxTokens,
 		DefaultTemperature: testNeutralTemperature,
 		DefaultTopP:        testFullTopP,
 		RequestTimeout:     20 * time.Millisecond,
-	}, blocked)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, blocked))(t)
 	timeout := httptest.NewRecorder()
 	timed.ServeHTTP(
 		timeout,
@@ -421,9 +409,7 @@ func TestCompletionStopSequenceSpansTokens(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result completionResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Choices[0].Text != "" || result.Choices[0].FinishReason != "stop" {
 		t.Fatalf("choice = %+v", result.Choices[0])
 	}
@@ -446,9 +432,7 @@ func TestCompletionFlushesUnmatchedStopPrefix(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result completionResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if result.Choices[0].Text != "AB" || result.Choices[0].FinishReason != "length" {
 		t.Fatalf("choice = %+v", result.Choices[0])
 	}
@@ -468,9 +452,7 @@ func TestCompletionMultipleChoices(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result completionResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.Choices) != 3 {
 		t.Fatalf("choices = %+v", result.Choices)
 	}
@@ -631,16 +613,13 @@ func TestCompletionAcceptsInfillSampler(t *testing.T) {
 func TestNativeInfillFormatsAndGeneratesExactPromptTokens(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID:            testModelID,
 		MaxTokens:          testMaxTokens,
 		DefaultTemperature: testNeutralTemperature,
 		DefaultTopP:        testFullTopP,
 		SPMInfill:          true,
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, generator))(t)
 	request := httptest.NewRequest(
 		http.MethodPost,
 		"/infill",
@@ -659,7 +638,7 @@ func TestNativeInfillFormatsAndGeneratesExactPromptTokens(t *testing.T) {
 	prefix := append([]tokenizer.TokenID(nil), generator.infillPrefix...)
 	suffix := append([]tokenizer.TokenID(nil), generator.infillSuffix...)
 	prompt := append([]tokenizer.TokenID(nil), generator.infillPrompt...)
-	extra := append([]inference.InfillExtra(nil), generator.infillExtra...)
+	extra := append([]modelapi.InfillExtra(nil), generator.infillExtra...)
 	options := generator.infillOptions
 	generatedPrompt := append([]tokenizer.TokenID(nil), generator.promptIDs...)
 	generator.mu.Unlock()
@@ -941,9 +920,7 @@ func TestEmbeddings(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result embeddingResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	if len(result.Data) != 2 || result.Data[1].Index != 1 {
 		t.Fatalf("embedding data = %+v", result.Data)
 	}
@@ -972,17 +949,12 @@ func TestOpenAIEmbeddingsBase64(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result embeddingResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	encoded, ok := result.Data[0].Embedding.(string)
 	if !ok || result.Data[0].EncodingFormat != "base64" {
 		t.Fatalf("base64 item = %+v", result.Data[0])
 	}
-	data, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := testcheck.Must(base64.StdEncoding.DecodeString(encoded))(t)
 	if len(data) != 8 ||
 		math.Float32frombits(binary.LittleEndian.Uint32(data)) != 0.6 ||
 		math.Float32frombits(binary.LittleEndian.Uint32(data[4:])) != 0.8 {
@@ -1024,9 +996,7 @@ func TestEmbeddingsExactAndMixedTokenInputs(t *testing.T) {
 		t.Fatalf("OpenAI status = %d body=%s", openAI.Code, openAI.Body.String())
 	}
 	var openAIResult embeddingResponse
-	if err := json.Unmarshal(openAI.Body.Bytes(), &openAIResult); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(openAI.Body.Bytes(), &openAIResult))
 	if openAIResult.Usage.TotalTokens != 2 {
 		t.Fatalf("OpenAI usage = %+v", openAIResult.Usage)
 	}
@@ -1071,9 +1041,7 @@ func TestNativeEmbeddings(t *testing.T) {
 			t.Fatalf("%s status = %d body=%s", test.path, response.Code, response.Body.String())
 		}
 		var result []nativeEmbeddingItem
-		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 		if len(result) != test.want {
 			t.Fatalf("%s result count = %d", test.path, len(result))
 		}
@@ -1098,9 +1066,7 @@ func TestNativeEmbeddings(t *testing.T) {
 		t.Fatalf("advanced status = %d body=%s", advanced.Code, advanced.Body.String())
 	}
 	var advancedResult []nativeEmbeddingItem
-	if err := json.Unmarshal(advanced.Body.Bytes(), &advancedResult); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(advanced.Body.Bytes(), &advancedResult))
 	if len(advancedResult) != 1 ||
 		len(advancedResult[0].Embedding) != 2 ||
 		!slices.Equal(advancedResult[0].Embedding[0], []float32{3, 4}) {
@@ -1127,17 +1093,14 @@ func TestNativeEmbeddingsValidationAuthenticationAndMethod(t *testing.T) {
 		get.Header().Get("Allow") != http.MethodPost {
 		t.Fatalf("GET status = %d Allow=%q", get.Code, get.Header().Get("Allow"))
 	}
-	protected, err := New(Config{
+	protected := testcheck.Must(New(Config{
 		ModelID:            testModelID,
 		MaxTokens:          testMaxTokens,
 		DefaultTemperature: testNeutralTemperature,
 		DefaultTopP:        testFullTopP,
 		APIKey:             testAPIKey,
 		MaxEmbeddingInputs: 1,
-	}, &fakeGenerator{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, &fakeGenerator{}))(t)
 	unauthorized := httptest.NewRecorder()
 	protected.ServeHTTP(
 		unauthorized,
@@ -1175,9 +1138,7 @@ func TestRerankJinaAndTEIFormats(t *testing.T) {
 		t.Fatalf("Jina status = %d body=%s", jina.Code, jina.Body.String())
 	}
 	var jinaResult rerankResponse
-	if err := json.Unmarshal(jina.Body.Bytes(), &jinaResult); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(jina.Body.Bytes(), &jinaResult))
 	if jinaResult.Model != testModelID || jinaResult.Object != "list" ||
 		len(jinaResult.Results) != 1 || jinaResult.Results[0].Index != 1 ||
 		jinaResult.Results[0].RelevanceScore == nil || *jinaResult.Results[0].RelevanceScore != 0.6 ||
@@ -1194,9 +1155,7 @@ func TestRerankJinaAndTEIFormats(t *testing.T) {
 		t.Fatalf("TEI status = %d body=%s", tei.Code, tei.Body.String())
 	}
 	var teiResult []rerankItem
-	if err := json.Unmarshal(tei.Body.Bytes(), &teiResult); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(tei.Body.Bytes(), &teiResult))
 	if len(teiResult) != 2 || teiResult[0].Index != 1 || teiResult[0].Score == nil ||
 		*teiResult[0].Score != 0.6 || teiResult[0].Text == nil || *teiResult[0].Text != "longer" ||
 		teiResult[0].RelevanceScore != nil {
@@ -1246,9 +1205,7 @@ func TestChatCompletion(t *testing.T) {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
 	var result chatResponse
-	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 	choice := result.Choices[0]
 	if choice.Message.Role != "assistant" || choice.Message.Content != "AB" ||
 		choice.FinishReason != "length" {
@@ -1415,9 +1372,7 @@ func TestChatCompletionAliasAndInputTokens(t *testing.T) {
 			Object      string `json:"object"`
 			InputTokens int    `json:"input_tokens"`
 		}
-		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 		if result.Object != "response.input_tokens" || result.InputTokens != 3 {
 			t.Fatalf("%s response = %+v", path, result)
 		}
@@ -1472,9 +1427,7 @@ func TestPreparedPromptGenerationAndTokenCountParity(t *testing.T) {
 					InputTokens  int `json:"input_tokens"`
 				} `json:"usage"`
 			}
-			if err := json.Unmarshal(generated.Body.Bytes(), &generation); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, json.Unmarshal(generated.Body.Bytes(), &generation))
 			counted := httptest.NewRecorder()
 			handler.ServeHTTP(
 				counted,
@@ -1490,9 +1443,7 @@ func TestPreparedPromptGenerationAndTokenCountParity(t *testing.T) {
 			var count struct {
 				InputTokens int `json:"input_tokens"`
 			}
-			if err := json.Unmarshal(counted.Body.Bytes(), &count); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, json.Unmarshal(counted.Body.Bytes(), &count))
 			used := generation.Usage.PromptTokens
 			if test.responsesUsage {
 				used = generation.Usage.InputTokens
@@ -1551,9 +1502,7 @@ func TestChatToolSchemasAreCountedAndBufferedCallsAreStructured(t *testing.T) {
 		)
 	}
 	var result chatResponse
-	if err := json.Unmarshal(completion.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(completion.Body.Bytes(), &result))
 	if len(result.Choices) != 1 ||
 		result.Choices[0].FinishReason != "tool_calls" ||
 		len(result.Choices[0].Message.ToolCalls) != 1 ||
@@ -1703,22 +1652,17 @@ func TestChatImageContentPartProjectsPrompt(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{}
 	vision := &fakeQwen3VLProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision,
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, generator))(t)
 	input := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	input.SetRGBA(0, 0, color.RGBA{R: 10, G: 20, B: 30, A: 255})
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encoded, input))
 	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
-	body, err := json.Marshal(map[string]any{
+	body := testcheck.Must(json.Marshal(map[string]any{
 		"messages": []any{map[string]any{
 			"role": "user",
 			"content": []any{
@@ -1728,10 +1672,7 @@ func TestChatImageContentPartProjectsPrompt(t *testing.T) {
 			},
 		}},
 		"max_tokens": 1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(
 		response,
@@ -1755,20 +1696,15 @@ func TestChatMultipleImagesPreservesContentOrder(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{}
 	vision := &fakeQwen3VLProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens, DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision,
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, generator))(t)
 	input := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encoded, input))
 	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
-	body, err := json.Marshal(map[string]any{
+	body := testcheck.Must(json.Marshal(map[string]any{
 		"messages": []any{map[string]any{
 			"role": "user", "content": []any{
 				map[string]any{"type": "text", "text": "A"},
@@ -1778,10 +1714,7 @@ func TestChatMultipleImagesPreservesContentOrder(t *testing.T) {
 				map[string]any{"type": "text", "text": "C"},
 			},
 		}}, "max_tokens": 1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body)))
 	if response.Code != http.StatusOK {
@@ -1796,16 +1729,13 @@ func TestStreamingChatAudioContentPartProjectsPrompt(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{}
 	audio := &fakeAudioProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		AudioProjector: audio,
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, generator))(t)
 	wav := tinyPCM16WAV()
-	body, err := json.Marshal(map[string]any{
+	body := testcheck.Must(json.Marshal(map[string]any{
 		"messages": []any{map[string]any{
 			"role": "user",
 			"content": []any{
@@ -1818,10 +1748,7 @@ func TestStreamingChatAudioContentPartProjectsPrompt(t *testing.T) {
 		}},
 		"max_tokens": 1,
 		"stream":     true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(
 		response,
@@ -1844,14 +1771,11 @@ func TestStreamingChatAudioContentPartProjectsPrompt(t *testing.T) {
 func TestChatMultimodalValidation(t *testing.T) {
 	t.Parallel()
 	vision := &fakeQwen3VLProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision,
-	}, &fakeGenerator{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, &fakeGenerator{}))(t)
 	imagePart := `{"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}}`
 	for _, test := range []struct {
 		path string
@@ -1879,21 +1803,16 @@ func TestChatImageHistoryPreservesTurnPositionAndReplay(t *testing.T) {
 	base := &fakeGenerator{}
 	generator := &historyGenerator{fakeGenerator: base}
 	vision := &fakeHistoryProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision,
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, generator))(t)
 	input := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encoded, input))
 	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
-	body, err := json.Marshal(map[string]any{
+	body := testcheck.Must(json.Marshal(map[string]any{
 		"messages": []any{
 			map[string]any{"role": "user", "content": []any{
 				map[string]any{"type": "text", "text": "See "},
@@ -1904,10 +1823,7 @@ func TestChatImageHistoryPreservesTurnPositionAndReplay(t *testing.T) {
 			map[string]any{"role": "user", "content": "recall"},
 		},
 		"max_tokens": 1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	wantText := []string{
 		"<chat><user>See ",
 		" now</user><assistant>seen</assistant><user>recall</user><assistant>",
@@ -1939,21 +1855,16 @@ func TestChatMixedImageAudioPreservesChunkOrder(t *testing.T) {
 	generator := &historyGenerator{fakeGenerator: base}
 	vision := &fakeHistoryProjector{}
 	audio := &fakeAudioProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision, AudioProjector: audio,
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, generator))(t)
 	input := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	var encodedImage bytes.Buffer
-	if err := png.Encode(&encodedImage, input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encodedImage, input))
 	wav := silentPCM16WAV()
-	body, err := json.Marshal(map[string]any{
+	body := testcheck.Must(json.Marshal(map[string]any{
 		"messages": []any{map[string]any{
 			"role": "user",
 			"content": []any{
@@ -1969,16 +1880,13 @@ func TestChatMixedImageAudioPreservesChunkOrder(t *testing.T) {
 			},
 		}},
 		"max_tokens": 1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body)))
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
-	if !slices.Equal(vision.mediaKinds, []projector.MediaKind{projector.MediaImage, projector.MediaAudio}) ||
+	if !slices.Equal(vision.mediaKinds, []modelapi.MediaKind{modelapi.MediaImage, modelapi.MediaAudio}) ||
 		!slices.Equal(vision.historyText, []string{"<chat><user>A", "B", "C</user><assistant>"}) {
 		t.Fatalf("media = %v text=%q", vision.mediaKinds, vision.historyText)
 	}
@@ -1991,9 +1899,7 @@ func TestChatMixedImageAudioPreservesChunkOrder(t *testing.T) {
 func TestChatRemoteImageUsesExplicitPolicy(t *testing.T) {
 	t.Parallel()
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 	mediaServer := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, _ *http.Request) {
 		response.Header().Set("Content-Type", "image/png")
 		_, _ = response.Write(encoded.Bytes())
@@ -2001,25 +1907,19 @@ func TestChatRemoteImageUsesExplicitPolicy(t *testing.T) {
 	defer mediaServer.Close()
 	vision := &fakeQwen3VLProjector{}
 	generator := &fakeGenerator{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision, RemoteMediaPolicy: testRemoteMediaPolicy(t, mediaServer.URL),
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err := json.Marshal(map[string]any{
+	}, generator))(t)
+	body := testcheck.Must(json.Marshal(map[string]any{
 		"messages": []any{map[string]any{
 			"role": "user", "content": []any{map[string]any{
 				"type": "image_url", "image_url": map[string]any{"url": mediaServer.URL + "/image.png"},
 			}},
 		}},
 		"max_tokens": 1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}))(t)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body)))
 	if response.Code != http.StatusOK || generator.projectedInputs == nil {
@@ -2032,14 +1932,11 @@ func TestChatImageHistoryOmissionUsesTextPath(t *testing.T) {
 	base := &fakeGenerator{}
 	generator := &historyGenerator{fakeGenerator: base}
 	vision := &fakeHistoryProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision,
-	}, generator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, generator))(t)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest(
 		http.MethodPost,
@@ -2057,19 +1954,14 @@ func TestChatImageHistoryOmissionUsesTextPath(t *testing.T) {
 func TestMultimodalInputTokenCounting(t *testing.T) {
 	t.Parallel()
 	vision := &fakeQwen3VLProjector{}
-	handler, err := New(Config{
+	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: testMaxTokens,
 		DefaultTemperature: testNeutralTemperature, DefaultTopP: testFullTopP,
 		ImageProjector: vision,
-	}, &fakeGenerator{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	}, &fakeGenerator{}))(t)
 	input := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, input); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, png.Encode(&encoded, input))
 	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
 	requests := []struct {
 		path string
@@ -2097,10 +1989,7 @@ func TestMultimodalInputTokenCounting(t *testing.T) {
 		},
 	}
 	for _, test := range requests {
-		body, err := json.Marshal(test.body)
-		if err != nil {
-			t.Fatal(err)
-		}
+		body := testcheck.Must(json.Marshal(test.body))(t)
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, test.path, bytes.NewReader(body)))
 		if response.Code != http.StatusOK {
@@ -2110,9 +1999,7 @@ func TestMultimodalInputTokenCounting(t *testing.T) {
 			Object      string `json:"object"`
 			InputTokens int    `json:"input_tokens"`
 		}
-		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 		if result.Object != "response.input_tokens" || result.InputTokens != 7 {
 			t.Fatalf("%s response = %+v", test.path, result)
 		}
@@ -2136,9 +2023,7 @@ func TestResponsesInputTokensAliasesAndValidation(t *testing.T) {
 				Object      string `json:"object"`
 				InputTokens int    `json:"input_tokens"`
 			}
-			if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-				t.Fatal(err)
-			}
+			testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 			if result.Object != "response.input_tokens" || result.InputTokens != 3 {
 				t.Fatalf("%s response = %+v", path, result)
 			}
@@ -2238,9 +2123,7 @@ func TestBufferedResponsesAliases(t *testing.T) {
 			t.Fatalf("%s status = %d body=%s", path, response.Code, response.Body.String())
 		}
 		var result responsesResponse
-		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
-			t.Fatal(err)
-		}
+		testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
 		if !strings.HasPrefix(result.ID, "resp_") ||
 			result.Object != "response" ||
 			result.Status != "incomplete" ||
@@ -2273,9 +2156,7 @@ func TestProtocolHistoryParity(t *testing.T) {
 		t.Fatalf("first status = %d body=%s", first.Code, first.Body.String())
 	}
 	var initial responsesResponse
-	if err := json.Unmarshal(first.Body.Bytes(), &initial); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(first.Body.Bytes(), &initial))
 	second := httptest.NewRecorder()
 	handler.ServeHTTP(
 		second,
@@ -2293,7 +2174,7 @@ func TestProtocolHistoryParity(t *testing.T) {
 	}
 	generator.mu.Lock()
 	defer generator.mu.Unlock()
-	want := []inference.ChatMessage{
+	want := []modelapi.ChatMessage{
 		{Role: "system", Content: "new"},
 		{Role: "user", Content: "hello"},
 		{Role: "assistant", Content: "A"},
@@ -2307,29 +2188,17 @@ func TestProtocolHistoryParity(t *testing.T) {
 func TestResponsesContinuationRestart(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	repository, err := overgodb.Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repository := testcheck.Must(overgodb.Open(root))(t)
 	firstHandler := newTestHandlerForRepository(t, repository, responseRecipeGenerator(t, &fakeGenerator{}))
 	first := serveTestRequest(firstHandler, http.MethodPost, "/v1/responses", `{"input":"hello","max_output_tokens":1}`)
 	if first.Code != http.StatusOK {
 		t.Fatalf("first status=%d body=%s", first.Code, first.Body.String())
 	}
 	var initial responsesResponse
-	if err := json.Unmarshal(first.Body.Bytes(), &initial); err != nil {
-		t.Fatal(err)
-	}
-	if err := firstHandler.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := repository.Close(); err != nil {
-		t.Fatal(err)
-	}
-	repository, err = overgodb.Open(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(first.Body.Bytes(), &initial))
+	testcheck.NoError(t, firstHandler.Close())
+	testcheck.NoError(t, repository.Close())
+	repository = testcheck.Must(overgodb.Open(root))(t)
 	t.Cleanup(func() { _ = repository.Close() })
 	secondHandler := newTestHandlerForRepository(t, repository, responseRecipeGenerator(t, &fakeGenerator{}))
 	continuation := serveTestRequest(
@@ -2340,9 +2209,7 @@ func TestResponsesContinuationRestart(t *testing.T) {
 		t.Fatalf("continuation status=%d body=%s", continuation.Code, continuation.Body.String())
 	}
 	var resumed responsesResponse
-	if err := json.Unmarshal(continuation.Body.Bytes(), &resumed); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(continuation.Body.Bytes(), &resumed))
 	if resumed.ID == initial.ID {
 		t.Fatalf("restart reused response identity %q", resumed.ID)
 	}
@@ -2371,9 +2238,7 @@ func TestResponsesStoreFalseDisablesContinuation(t *testing.T) {
 		t.Fatalf("first status = %d body=%s", first.Code, first.Body.String())
 	}
 	var initial responsesResponse
-	if err := json.Unmarshal(first.Body.Bytes(), &initial); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(first.Body.Bytes(), &initial))
 	continuation := httptest.NewRecorder()
 	handler.ServeHTTP(
 		continuation,
@@ -2414,9 +2279,7 @@ func TestResponsesContinuationRetainsGeneratedToolCallID(t *testing.T) {
 		t.Fatalf("first status = %d body=%s", first.Code, first.Body.String())
 	}
 	var initial responsesResponse
-	if err := json.Unmarshal(first.Body.Bytes(), &initial); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, json.Unmarshal(first.Body.Bytes(), &initial))
 	if len(initial.Output) != 1 || initial.Output[0].CallID == "" {
 		t.Fatalf("first output = %+v", initial.Output)
 	}

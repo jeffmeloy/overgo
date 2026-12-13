@@ -7,7 +7,7 @@ import (
 
 	"fmt"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 
 	"net/http"
 
@@ -65,7 +65,7 @@ type responseOutputItem struct {
 	Content   []responseOutputText       `json:"content,omitempty"`
 	ID        string                     `json:"id"`
 	Name      string                     `json:"name,omitzero"`
-	Role      inference.ChatRole         `json:"role,omitempty"`
+	Role      modelapi.ChatRole          `json:"role,omitempty"`
 	Status    string                     `json:"status,omitzero"`
 	Summary   []responseReasoningSummary `json:"summary,omitempty"`
 	Type      string                     `json:"type"`
@@ -250,8 +250,8 @@ func (h *Handler) runResponseTurn(
 	request *http.Request,
 	body responsesRequest,
 	plan *protocolGenerationPlan,
-	tools []inference.ChatTool,
-	turn []inference.ChatMessage,
+	tools []modelapi.ChatTool,
+	turn []modelapi.ChatMessage,
 	parent artifact.ID,
 	reasoningSummary bool,
 	parser chatOutputParse,
@@ -290,8 +290,8 @@ func (h *Handler) runResponseTurn(
 		return
 	}
 	now := time.Now().Unix()
-	message := inference.ChatMessage{
-		Role:    inference.ChatRoleAssistant,
+	message := modelapi.ChatMessage{
+		Role:    modelapi.ChatRoleAssistant,
 		Content: result.pump.text(),
 	}
 	if channel != nil || len(tools) != 0 || reasoningSummary {
@@ -350,8 +350,8 @@ func (h *Handler) streamResponses(
 	request *http.Request,
 	plan *protocolGenerationPlan,
 	responseID, messageID string,
-	tools []inference.ChatTool,
-	turn []inference.ChatMessage,
+	tools []modelapi.ChatTool,
+	turn []modelapi.ChatMessage,
 	parent artifact.ID,
 	store bool,
 	reasoningSummary bool,
@@ -374,7 +374,7 @@ func (h *Handler) streamResponses(
 			status, outcome = "cancelled", runrecord.OutcomeCancelled
 		}
 		if turnBuffer != nil {
-			partial := inference.ChatMessage{Role: inference.ChatRoleAssistant, Content: session.prefix + output.String()}
+			partial := modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, Content: session.prefix + output.String()}
 			held := ""
 			if generated.pump != nil && session.keep {
 				// The pump's text holds every released token, one whose send the
@@ -485,7 +485,7 @@ func (h *Handler) streamResponses(
 			if err := writeEvent("response.output_item.added", responsesStreamEvent{
 				Type: "response.output_item.added",
 				Item: responsesMessageStart{
-					Content: []any{}, ID: messageID, Role: inference.ChatRoleAssistant, Status: "in_progress", Type: "message",
+					Content: []any{}, ID: messageID, Role: modelapi.ChatRoleAssistant, Status: "in_progress", Type: "message",
 				},
 			}); err != nil {
 				return err
@@ -510,7 +510,7 @@ func (h *Handler) streamResponses(
 		idSuffix := strings.TrimPrefix(responseID, "resp_")
 		return toolStream.route(piece, toolDeltaSink{
 			Content: emitText,
-			Tool: func(delta inference.ChatToolCallDelta) error {
+			Tool: func(delta modelapi.ChatToolCallDelta) error {
 				outputIndex := delta.Index
 				if textStarted {
 					outputIndex++
@@ -627,8 +627,8 @@ func (h *Handler) streamResponses(
 		fail(err)
 		return
 	}
-	completionStatus, reason := responseCompletion(result.end(plan.maxTokens, inference.ChatMessage{}))
-	var parsedMessage inference.ChatMessage
+	completionStatus, reason := responseCompletion(result.end(plan.maxTokens, modelapi.ChatMessage{}))
+	var parsedMessage modelapi.ChatMessage
 	if channel != nil || len(tools) != 0 || reasoningSummary {
 		parsedMessage, err = toolStream.parse(parser, tools)
 		if err != nil {
@@ -650,8 +650,8 @@ func (h *Handler) streamResponses(
 			return
 		}
 	} else {
-		parsedMessage = inference.ChatMessage{
-			Role:    inference.ChatRoleAssistant,
+		parsedMessage = modelapi.ChatMessage{
+			Role:    modelapi.ChatRoleAssistant,
 			Content: output.String(),
 		}
 	}
@@ -670,7 +670,7 @@ func (h *Handler) streamResponses(
 		item := responseOutputItem{
 			Content: []responseOutputText{part},
 			ID:      messageID,
-			Role:    inference.ChatRoleAssistant,
+			Role:    modelapi.ChatRoleAssistant,
 			Status:  completionStatus,
 			Type:    "message",
 		}
@@ -694,8 +694,8 @@ func (h *Handler) streamResponses(
 	idSuffix := strings.TrimPrefix(responseID, "resp_")
 	h.issueToolCalls(parsedMessage.ToolCalls, responseCallIdentity(idSuffix))
 	callItems := responseItems(
-		inference.ChatMessage{
-			Role:      inference.ChatRoleAssistant,
+		modelapi.ChatMessage{
+			Role:      modelapi.ChatRoleAssistant,
 			ToolCalls: parsedMessage.ToolCalls,
 		},
 		messageID,
@@ -799,23 +799,18 @@ func (h *Handler) streamResponses(
 // The count takes the same request the turn will stream, so a page counts
 // with the exact body it sends; generation-only fields are ignored here.
 func (h *Handler) responsesInputTokens(response http.ResponseWriter, request *http.Request) {
-	h.countTurn(response, request, true, func() (chatCompletionRequest, []inference.ChatTool, bool) {
-		var body responsesRequest
-		if !h.decodeProtocolJSON(response, request, &body, func() string { return body.Model }) {
-			return chatCompletionRequest{}, nil, false
-		}
-		turn, ok := h.responsesChatTurn(response, request, body)
-		return turn.chat, turn.tools.prompt, ok
-	})
+	countTurn(h, response, request, true, h.responsesChatTurn)
 }
+
+// model is the model the body asks for.
+func (body responsesRequest) model() string { return body.Model }
 
 // responsesTurn is the chat turn a Responses body asks for: the stored
 // history it continues and its new input as a chat request, its tools and
 // its reasoning.
 type responsesTurn struct {
-	chat    chatCompletionRequest
-	tools   chatToolSelection
-	current []inference.ChatMessage
+	countedTurn
+	current []modelapi.ChatMessage
 	parent  artifact.ID
 	summary bool
 }
@@ -855,14 +850,14 @@ func (h *Handler) responsesChatTurn(response http.ResponseWriter, request *http.
 	if chatMediaCount(messages) != 0 {
 		chat.Tools = tools.active
 	}
-	return responsesTurn{chat: chat, tools: tools, current: current, parent: parent, summary: summary}, true
+	return responsesTurn{countedTurn: countedTurn{chat: chat, tools: tools}, current: current, parent: parent, summary: summary}, true
 }
 
 func (h *Handler) previousResponseMessages(
 	response http.ResponseWriter,
 	ctx context.Context,
 	id string,
-) ([]inference.ChatMessage, artifact.ID, bool) {
+) ([]modelapi.ChatMessage, artifact.ID, bool) {
 	if id == "" {
 		return nil, artifact.ID{}, true
 	}
@@ -882,16 +877,16 @@ func (h *Handler) previousResponseMessages(
 }
 
 func responseRequestMessages(
-	previous, current []inference.ChatMessage,
+	previous, current []modelapi.ChatMessage,
 	instructions string,
-) []inference.ChatMessage {
+) []modelapi.ChatMessage {
 	capacity := len(previous) + len(current)
 	if instructions != "" {
 		capacity++
 	}
-	messages := make([]inference.ChatMessage, 0, capacity)
+	messages := make([]modelapi.ChatMessage, 0, capacity)
 	if instructions != "" {
-		messages = append(messages, inference.ChatMessage{Role: inference.ChatRoleSystem, Content: instructions})
+		messages = append(messages, modelapi.ChatMessage{Role: modelapi.ChatRoleSystem, Content: instructions})
 	}
 	messages = append(messages, previous...)
 	messages = append(messages, current...)

@@ -25,6 +25,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicestats"
 	"overgo/internal/jsonfile"
 	"overgo/internal/mediatest"
 	"overgo/internal/modelartifact"
@@ -187,7 +188,7 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 					if !edit {
 						wanLibraries = libraries
 					}
-					before := make([]driver.ExecutionStats, len(libraries))
+					before := make([]devicestats.ExecutionStats, len(libraries))
 					for index, library := range libraries {
 						before[index] = library.ExecutionStats()
 					}
@@ -220,8 +221,8 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 						t.Errorf("the clip hashes %s and parts from the accepted clip %s: %s", gotID, tc.name, frozenClipGap(video.Data, want))
 					}
 					// GIF encoding rejects non-finite floats before quantization.
-					after := make([]driver.ExecutionStats, len(libraries))
-					memory := make([]driver.MemoryStats, len(libraries))
+					after := make([]devicestats.ExecutionStats, len(libraries))
+					memory := make([]devicestats.MemoryStats, len(libraries))
 					for index, library := range libraries {
 						after[index], memory[index] = library.ExecutionStats(), library.MemoryStats()
 						if after[index].KernelLaunches+after[index].GraphLaunches <= before[index].KernelLaunches+before[index].GraphLaunches {

@@ -15,7 +15,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
@@ -38,7 +38,7 @@ func (m *askedContexts) ScoreContinuations(_ context.Context, context string, co
 	return scores, nil
 }
 
-func (*askedContexts) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (*askedContexts) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("a likelihood reading generates nothing")
 }
 

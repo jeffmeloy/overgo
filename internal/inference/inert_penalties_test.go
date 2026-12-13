@@ -3,6 +3,7 @@ package inference
 import (
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 )
@@ -27,7 +28,7 @@ func TestInertPenaltiesStayOnTheCard(t *testing.T) {
 			drawn := testcheck.Must(sampling.New(sampling.Config{
 				Temperature: 0.7, TopK: 20, TopP: 0.8, PresencePenalty: 1.5, RepeatPenalty: 1, RepeatLastN: test.window,
 			}))(t)
-			if _, ok := strataSamplingOf(GenerateOptions{Sampler: drawn}); ok != test.card {
+			if _, ok := strataSamplingOf(modelapi.GenerateOptions{Sampler: drawn}); ok != test.card {
 				t.Fatalf("the round's sampler takes a draw with a presence penalty over a window of %d: %t", test.window, ok)
 			}
 		})
@@ -66,7 +67,7 @@ func TestStrataRoundSamplesOnlyItsOwnChain(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			sampler := testcheck.Must(sampling.New(test.config))(t)
-			if _, round := strataSamplingOf(GenerateOptions{Sampler: sampler}); round != test.round {
+			if _, round := strataSamplingOf(modelapi.GenerateOptions{Sampler: sampler}); round != test.round {
 				t.Fatalf("the round takes this chain: %t, want %t", round, test.round)
 			}
 		})

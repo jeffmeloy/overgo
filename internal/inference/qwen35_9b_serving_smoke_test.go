@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -104,12 +105,12 @@ func TestQwen35_9BServingSmoke(t *testing.T) {
 
 	const newTokens = 8
 	generate := func(prompt string) (promptIDs, generatedIDs []tokenizer.TokenID, text string) {
-		ids, text, err := runner.Generate(ctx, prompt, GenerateOptions{
+		ids, text, err := runner.Generate(ctx, prompt, modelapi.GenerateOptions{
 			MaxNewTokens: newTokens,
 			Sampler:      newGreedy(),
 		})
 		testcheck.NoError(t, err)
-		promptIDs = testcheck.Must(runner.promptTokenIDs(prompt, GenerateOptions{}))(t)
+		promptIDs = testcheck.Must(runner.promptTokenIDs(prompt, modelapi.GenerateOptions{}))(t)
 		return promptIDs, ids[len(promptIDs):], text
 	}
 

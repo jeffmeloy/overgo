@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/checked"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/processmeasure"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/sampling"
@@ -45,8 +46,8 @@ type referenceEditRuntimeResult struct {
 	Decode         VAEDecodeStats
 	Denoiser       referenceEditDenoiserStats
 	DenoiseWallSec float64
-	DenoiseMemory  driver.MemoryStats
-	DecoderMemory  driver.MemoryStats
+	DenoiseMemory  devicestats.MemoryStats
+	DecoderMemory  devicestats.MemoryStats
 }
 
 // referenceEditRuntime composes shared codec, transformer, sampler, and decode

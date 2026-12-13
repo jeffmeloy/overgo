@@ -7,8 +7,8 @@ import (
 
 	"overgo/internal/checked"
 	"overgo/internal/cuda/device"
-	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/devicestats"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -444,9 +444,9 @@ func (s *referenceEditDenoiserCUDASession) Stats() referenceEditDenoiserStats {
 	return s.stats
 }
 
-func (s *referenceEditDenoiserCUDASession) MemoryStats() (driver.MemoryStats, error) {
+func (s *referenceEditDenoiserCUDASession) MemoryStats() (devicestats.MemoryStats, error) {
 	if s == nil || s.worker == nil {
-		return driver.MemoryStats{}, errors.New("reference edit denoiser: closed")
+		return devicestats.MemoryStats{}, errors.New("reference edit denoiser: closed")
 	}
 	return s.worker.MemoryStats(s.ctx)
 }

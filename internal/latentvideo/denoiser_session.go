@@ -12,6 +12,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/devicestats"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -632,12 +633,12 @@ func (s *DenoiserCUDASession) ForwardHeadWithSkip(patchTokens, blockE, headE []f
 }
 
 // MemoryStats: runtime-owned device allocation accounting.
-func (s *DenoiserCUDASession) MemoryStats() (driver.MemoryStats, error) {
+func (s *DenoiserCUDASession) MemoryStats() (devicestats.MemoryStats, error) {
 	return s.worker.MemoryStats(s.ctx)
 }
 
 // ExecutionStats: launch/copy/graph counters for replay evidence.
-func (s *DenoiserCUDASession) ExecutionStats() (driver.ExecutionStats, error) {
+func (s *DenoiserCUDASession) ExecutionStats() (devicestats.ExecutionStats, error) {
 	return s.worker.ExecutionStats(s.ctx)
 }
 

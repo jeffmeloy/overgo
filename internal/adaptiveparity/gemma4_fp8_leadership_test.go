@@ -10,9 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicestats"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -106,11 +107,11 @@ func TestGemma4FP8Leadership(t *testing.T) {
 	// each token-exact, compared by median -- one cold-clock or
 	// contended run cannot decide the claim in either direction.
 	var generated []tokenizer.TokenID
-	var memory driver.MemoryStats
+	var memory devicestats.MemoryStats
 	generationWalls := make([]uint64, 0, 3)
 	for run := range 3 {
 		generationStarted := time.Now()
-		ids, _, err := runner.Generate(t.Context(), evidence.Prompt, inference.GenerateOptions{
+		ids, _, err := runner.Generate(t.Context(), evidence.Prompt, modelapi.GenerateOptions{
 			MaxNewTokens:   16,
 			Sampler:        greedy,
 			DeviceGreedy:   true,

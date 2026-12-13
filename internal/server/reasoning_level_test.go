@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/tokenizer"
 )
 
@@ -25,7 +26,7 @@ type promptRecorder struct {
 	prompts []string
 }
 
-func (recorder *promptRecorder) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (recorder *promptRecorder) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	recorder.mu.Lock()
 	recorder.prompts = append(recorder.prompts, prompt)
 	recorder.mu.Unlock()

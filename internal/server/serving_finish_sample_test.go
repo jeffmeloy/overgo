@@ -4,18 +4,18 @@ import (
 	"context"
 	"testing"
 
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/runrecord"
 )
 
 // cancelSensitiveMemory answers a device memory read as the device does: not at all under a cancelled context.
 type cancelSensitiveMemory struct{}
 
-func (cancelSensitiveMemory) DeviceMemoryStats(ctx context.Context) (driver.MemoryStats, error) {
+func (cancelSensitiveMemory) DeviceMemoryStats(ctx context.Context) (devicestats.MemoryStats, error) {
 	if err := ctx.Err(); err != nil {
-		return driver.MemoryStats{}, err
+		return devicestats.MemoryStats{}, err
 	}
-	return driver.MemoryStats{CurrentBytes: 5, PeakBytes: 9, Allocations: 2}, nil
+	return devicestats.MemoryStats{CurrentBytes: 5, PeakBytes: 9, Allocations: 2}, nil
 }
 
 // TestCancelledGenerationStillReadsItsFinishSample holds the sample that closes a generation to a cancel:

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
@@ -127,7 +128,7 @@ func TestAnalyzeStatesRefusals(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct {
 		name      string
-		generator Generator
+		generator modelapi.Generator
 		body      string
 		status    int
 	}{

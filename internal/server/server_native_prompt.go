@@ -10,10 +10,9 @@ import (
 	"image"
 	"strings"
 
-	"overgo/internal/inference"
 	"overgo/internal/media"
+	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
-	"overgo/internal/projector"
 	"overgo/internal/strictjson"
 	"overgo/internal/tokenizer"
 )
@@ -115,7 +114,7 @@ func (h *Handler) parseNativeMultimodalPrompt(ctx context.Context, raw json.RawM
 				return nativePrompt{}, fmt.Errorf("multimodal_data audio %d: %w", index, err)
 			}
 			hasAudio = true
-			media = append(media, nativeMedia{Kind: projector.MediaAudio, Audio: audio})
+			media = append(media, nativeMedia{Kind: modelapi.MediaAudio, Audio: audio})
 			continue
 		}
 		if strings.HasPrefix(encoded, "data:video/") {
@@ -142,7 +141,7 @@ func (h *Handler) parseNativeMultimodalPrompt(ctx context.Context, raw json.RawM
 			return nativePrompt{}, fmt.Errorf("multimodal_data image %d: %w", index, err)
 		}
 		images = append(images, imageData)
-		media = append(media, nativeMedia{Kind: projector.MediaImage, Image: imageData})
+		media = append(media, nativeMedia{Kind: modelapi.MediaImage, Image: imageData})
 	}
 	if len(images) != 0 {
 		if err := validateMultimodalImages(images); err != nil {
@@ -377,12 +376,12 @@ func decodeMultimodalImages(data [][]byte) ([]image.Image, error) {
 func (h *Handler) projectNativeMultimodalPrompt(
 	ctx context.Context,
 	prompt nativePrompt,
-) (nativePrompt, inference.ProjectedInputs, error) {
+) (nativePrompt, modelapi.ProjectedInputs, error) {
 	tokenizerAPI := h.host.promptTokenizer
 	if tokenizerAPI == nil {
-		return nativePrompt{}, inference.ProjectedInputs{}, errors.New("server: generator cannot tokenize multimodal prompt")
+		return nativePrompt{}, modelapi.ProjectedInputs{}, errors.New("server: generator cannot tokenize multimodal prompt")
 	}
-	var projected projector.MultimodalPrompt
+	var projected modelapi.MultimodalPrompt
 	var err error
 	thinking := true
 	if prompt.Thinking != nil {
@@ -391,7 +390,7 @@ func (h *Handler) projectNativeMultimodalPrompt(
 	if len(prompt.Video) > 0 {
 		video := h.config.ImageProjector
 		if video == nil || !video.Capabilities().Video {
-			return nativePrompt{}, inference.ProjectedInputs{}, errors.New("server: video projector is unavailable")
+			return nativePrompt{}, modelapi.ProjectedInputs{}, errors.New("server: video projector is unavailable")
 		}
 		fps := prompt.VideoFPS
 		if fps == 0 {
@@ -401,10 +400,10 @@ func (h *Handler) projectNativeMultimodalPrompt(
 			ctx, prompt.Video, h.config.FFmpegPath, fps, h.config.VideoMaxFrames,
 		)
 		if decodeErr != nil {
-			return nativePrompt{}, inference.ProjectedInputs{}, fmt.Errorf("server: decode video: %w", decodeErr)
+			return nativePrompt{}, modelapi.ProjectedInputs{}, fmt.Errorf("server: decode video: %w", decodeErr)
 		}
 		if validationErr := validateVideoFrames(frames); validationErr != nil {
-			return nativePrompt{}, inference.ProjectedInputs{}, validationErr
+			return nativePrompt{}, modelapi.ProjectedInputs{}, validationErr
 		}
 		projected, err = video.BuildVideoPrompt(
 			ctx, tokenizerAPI, frames, prompt.BeforeMedia, prompt.AfterMedia, fps, thinking,
@@ -415,11 +414,11 @@ func (h *Handler) projectNativeMultimodalPrompt(
 			mixed = h.config.AudioProjector
 		}
 		if mixed == nil || !mixed.Capabilities().MediaHistory {
-			return nativePrompt{}, inference.ProjectedInputs{}, errors.New("server: selected projector does not support ordered mixed media")
+			return nativePrompt{}, modelapi.ProjectedInputs{}, errors.New("server: selected projector does not support ordered mixed media")
 		}
 		imageData := make([][]byte, 0, len(prompt.Media))
 		for _, item := range prompt.Media {
-			if item.Kind == projector.MediaImage {
+			if item.Kind == modelapi.MediaImage {
 				imageData = append(imageData, item.Image)
 			}
 		}
@@ -428,23 +427,23 @@ func (h *Handler) projectNativeMultimodalPrompt(
 			var decodeErr error
 			images, decodeErr = decodeMultimodalImages(imageData)
 			if decodeErr != nil {
-				return nativePrompt{}, inference.ProjectedInputs{}, fmt.Errorf("server: %w", decodeErr)
+				return nativePrompt{}, modelapi.ProjectedInputs{}, fmt.Errorf("server: %w", decodeErr)
 			}
 		}
-		inputs := make([]projector.MediaInput, len(prompt.Media))
+		inputs := make([]modelapi.MediaInput, len(prompt.Media))
 		imageIndex := 0
 		for index, item := range prompt.Media {
-			if item.Kind == projector.MediaImage {
-				inputs[index] = projector.NewImageMediaInput(images[imageIndex])
+			if item.Kind == modelapi.MediaImage {
+				inputs[index] = modelapi.NewImageMediaInput(images[imageIndex])
 				imageIndex++
 			} else {
-				inputs[index] = projector.NewAudioMediaInput(item.Audio)
+				inputs[index] = modelapi.NewAudioMediaInput(item.Audio)
 			}
 		}
 		projected, err = mixed.BuildMediaHistoryPrompt(ctx, tokenizerAPI, inputs, prompt.MediaText)
 	} else if len(prompt.Audio) > 0 {
 		if h.config.AudioProjector == nil {
-			return nativePrompt{}, inference.ProjectedInputs{}, errors.New("server: audio projector is unavailable")
+			return nativePrompt{}, modelapi.ProjectedInputs{}, errors.New("server: audio projector is unavailable")
 		}
 		projected, err = h.config.AudioProjector.BuildAudioPrompt(
 			ctx, tokenizerAPI, prompt.Audio, prompt.BeforeMedia, prompt.AfterMedia,
@@ -456,7 +455,7 @@ func (h *Handler) projectNativeMultimodalPrompt(
 		}
 		images, decodeErr := decodeMultimodalImages(imageData)
 		if decodeErr != nil {
-			return nativePrompt{}, inference.ProjectedInputs{}, fmt.Errorf("server: %w", decodeErr)
+			return nativePrompt{}, modelapi.ProjectedInputs{}, fmt.Errorf("server: %w", decodeErr)
 		}
 		if prompt.MediaHistory {
 			history := h.config.ImageProjector
@@ -464,15 +463,15 @@ func (h *Handler) projectNativeMultimodalPrompt(
 				history = h.config.Qwen3VLProjector
 			}
 			if history == nil || !history.Capabilities().MultiImage {
-				return nativePrompt{}, inference.ProjectedInputs{}, errors.New("server: selected projector does not support media history")
+				return nativePrompt{}, modelapi.ProjectedInputs{}, errors.New("server: selected projector does not support media history")
 			}
-			projected, err = history.BuildImagesPrompt(ctx, tokenizerAPI, images, prompt.MediaText, projector.PromptOptions{History: true})
+			projected, err = history.BuildImagesPrompt(ctx, tokenizerAPI, images, prompt.MediaText, modelapi.PromptOptions{History: true})
 		} else if len(images) > 1 {
 			multi := h.config.ImageProjector
 			if multi == nil || !multi.Capabilities().MultiImage {
-				return nativePrompt{}, inference.ProjectedInputs{}, errors.New("server: selected projector does not support multiple images")
+				return nativePrompt{}, modelapi.ProjectedInputs{}, errors.New("server: selected projector does not support multiple images")
 			}
-			projected, err = multi.BuildImagesPrompt(ctx, tokenizerAPI, images, prompt.MediaText, projector.PromptOptions{Thinking: thinking})
+			projected, err = multi.BuildImagesPrompt(ctx, tokenizerAPI, images, prompt.MediaText, modelapi.PromptOptions{Thinking: thinking})
 		} else if h.config.ImageProjector != nil {
 			projected, err = h.config.ImageProjector.BuildImagePrompt(
 				ctx, tokenizerAPI, images[0], prompt.BeforeMedia, prompt.AfterMedia, thinking,
@@ -484,16 +483,16 @@ func (h *Handler) projectNativeMultimodalPrompt(
 		}
 	}
 	if err != nil {
-		return nativePrompt{}, inference.ProjectedInputs{}, fmt.Errorf("server: project media: %w", err)
+		return nativePrompt{}, modelapi.ProjectedInputs{}, fmt.Errorf("server: project media: %w", err)
 	}
 	if h.host.modelProperties == nil {
-		return nativePrompt{}, inference.ProjectedInputs{}, errors.New("server: model properties unavailable for projected prompt")
+		return nativePrompt{}, modelapi.ProjectedInputs{}, errors.New("server: model properties unavailable for projected prompt")
 	}
-	_, inputs, err := inference.CompileProjectedInputs(
+	_, inputs, err := modelapi.CompileProjectedInputs(
 		projected, h.host.modelProperties().EmbeddingLength,
 	)
 	if err != nil {
-		return nativePrompt{}, inference.ProjectedInputs{}, fmt.Errorf("server: %w", err)
+		return nativePrompt{}, modelapi.ProjectedInputs{}, fmt.Errorf("server: %w", err)
 	}
 	prompt.TokenIDs = projected.TokenIDs
 	prompt.Image = nil
@@ -636,7 +635,7 @@ func (h *Handler) parseNativePrompt(raw json.RawMessage) (nativePrompt, error) {
 	if len(tokenIDs) == 0 {
 		return nativePrompt{}, errors.New("prompt produced no tokens")
 	}
-	processed, err := api.detokenize(tokenIDs, inference.RenderPrompt)
+	processed, err := api.detokenize(tokenIDs, modelapi.RenderPrompt)
 	if err != nil {
 		return nativePrompt{}, fmt.Errorf("detokenize processed prompt: %w", err)
 	}

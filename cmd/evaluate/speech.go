@@ -10,9 +10,9 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/sequencescore"
@@ -111,7 +111,7 @@ func (r speechRuntime) Judge() string { return r.judge }
 func (r speechRuntime) JudgeRecipe() artifact.ID { return r.judgeRecipe }
 
 // Generate refuses: a speech model writes no text.
-func (speechRuntime) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (speechRuntime) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("evaluate: a speech model generates no text")
 }
 

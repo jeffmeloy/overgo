@@ -11,7 +11,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -25,10 +25,10 @@ import (
 // reporting the prompt token count the way a runner does.
 type recordingGenerator struct{}
 
-func (recordingGenerator) Generate(_ context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (recordingGenerator) Generate(_ context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	words := strings.Fields(prompt)
 	if options.OnPromptEvaluated != nil {
-		options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: len(words)})
+		options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: len(words)})
 	}
 	var ids []tokenizer.TokenID
 	for index := range len(words) {
@@ -37,7 +37,7 @@ func (recordingGenerator) Generate(_ context.Context, prompt string, options inf
 	for index := range min(options.MaxNewTokens, len(words)) {
 		piece := words[len(words)-index-1] + " "
 		if options.OnToken != nil {
-			if err := options.OnToken(inference.TokenEvent{Piece: piece}); err != nil {
+			if err := options.OnToken(modelapi.TokenEvent{Piece: piece}); err != nil {
 				return nil, "", err
 			}
 		}

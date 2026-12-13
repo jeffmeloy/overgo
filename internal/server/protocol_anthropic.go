@@ -8,7 +8,7 @@ import (
 
 	"fmt"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 
 	"overgo/internal/strictjson"
 
@@ -54,7 +54,7 @@ type anthropicUsage struct {
 type anthropicResponse struct {
 	ID           string                  `json:"id"`
 	Type         string                  `json:"type"`
-	Role         inference.ChatRole      `json:"role"`
+	Role         modelapi.ChatRole       `json:"role"`
 	Content      []anthropicContentBlock `json:"content"`
 	Model        string                  `json:"model"`
 	StopReason   string                  `json:"stop_reason"`
@@ -143,7 +143,7 @@ func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.
 		return
 	}
 	pump := result.pump
-	message := inference.ChatMessage{Role: inference.ChatRoleAssistant, Content: pump.text()}
+	message := modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, Content: pump.text()}
 	if len(toolSelection.active) != 0 || thinkingEnabled {
 		message, err = parser(
 			pump.text(),
@@ -168,7 +168,7 @@ func (h *Handler) anthropicMessages(response http.ResponseWriter, request *http.
 	writeJSON(response, http.StatusOK, anthropicResponse{
 		ID:           messageID,
 		Type:         "message",
-		Role:         inference.ChatRoleAssistant,
+		Role:         modelapi.ChatRoleAssistant,
 		Content:      content,
 		Model:        h.config.ModelID,
 		StopReason:   stopReason,
@@ -201,7 +201,7 @@ func (h *Handler) streamAnthropicMessages(
 	request *http.Request,
 	plan *protocolGenerationPlan,
 	messageID string,
-	tools []inference.ChatTool,
+	tools []modelapi.ChatTool,
 	thinkingEnabled bool,
 	parser chatOutputParse,
 ) {
@@ -220,7 +220,7 @@ func (h *Handler) streamAnthropicMessages(
 		return writeEvent("message_start", anthropicStreamEvent{
 			Type: "message_start",
 			Message: anthropicMessageStart{
-				ID: messageID, Type: "message", Role: inference.ChatRoleAssistant, Content: []any{},
+				ID: messageID, Type: "message", Role: modelapi.ChatRoleAssistant, Content: []any{},
 				Model: h.config.ModelID, StopReason: nil, StopSequence: nil,
 				Usage: anthropicUsage{
 					InputTokens:          len(plan.prompt.TokenIDs) - plan.evaluation.Cached,
@@ -258,7 +258,7 @@ func (h *Handler) streamAnthropicMessages(
 		identity := anthropicCallIdentity(messageID)
 		return toolStream.route(piece, toolDeltaSink{
 			Content: emitText,
-			Tool: func(delta inference.ChatToolCallDelta) error {
+			Tool: func(delta modelapi.ChatToolCallDelta) error {
 				if delta.Started && textStarted && !textStopped {
 					if err := writeEvent("content_block_stop", anthropicStreamEvent{
 						Type: "content_block_stop", Index: new(firstEventIndex),
@@ -369,7 +369,7 @@ func (h *Handler) streamAnthropicMessages(
 	}
 	pump := result.pump
 	// finished: the parsed turn, whose tool calls end it as calls.
-	var finished inference.ChatMessage
+	var finished modelapi.ChatMessage
 	if thinkingEnabled {
 		message, parseErr := parser(pump.text(), nil)
 		if parseErr != nil || message.ReasoningContent == "" {
@@ -476,15 +476,11 @@ func (h *Handler) streamAnthropicMessages(
 }
 
 func (h *Handler) anthropicInputTokens(response http.ResponseWriter, request *http.Request) {
-	h.countTurn(response, request, false, func() (chatCompletionRequest, []inference.ChatTool, bool) {
-		var body anthropicTokenCountRequest
-		if !h.decodeProtocolJSON(response, request, &body, func() string { return body.Model }) {
-			return chatCompletionRequest{}, nil, false
-		}
-		turn, ok := h.anthropicChatTurn(response, request, body)
-		return turn.chat, turn.tools.prompt, ok
-	})
+	countTurn(h, response, request, false, h.anthropicChatTurn)
 }
+
+// model is the model the body asks for.
+func (body anthropicTokenCountRequest) model() string { return body.Model }
 
 // anthropicThinkingWithTools refuses a turn that asks for signed thinking and tools together.
 const anthropicThinkingWithTools = "local Anthropic thinking cannot be combined with tools; interleaved signed thinking is unavailable"
@@ -492,8 +488,7 @@ const anthropicThinkingWithTools = "local Anthropic thinking cannot be combined 
 // anthropicTurn is the chat turn an Anthropic body asks for: its thinking,
 // its tools and its messages as a chat request.
 type anthropicTurn struct {
-	chat     chatCompletionRequest
-	tools    chatToolSelection
+	countedTurn
 	thinking bool
 }
 
@@ -524,20 +519,20 @@ func (h *Handler) anthropicChatTurn(response http.ResponseWriter, request *http.
 		Messages: messages, Tools: tools.active,
 		TemplateKwargs: map[string]any{templateThinkingKwarg: thinking},
 	}
-	return anthropicTurn{chat: chat, tools: tools, thinking: thinking}, true
+	return anthropicTurn{countedTurn: countedTurn{chat: chat, tools: tools}, thinking: thinking}, true
 }
 
 func (h *Handler) parseAnthropicMessages(
 	ctx context.Context,
 	rawSystem, rawMessages json.RawMessage,
-) ([]inference.ChatMessage, error) {
-	var messages []inference.ChatMessage
+) ([]modelapi.ChatMessage, error) {
+	var messages []modelapi.ChatMessage
 	if strictjson.HasValue(rawSystem) {
 		system, err := parseAnthropicContent(rawSystem, "system")
 		if err != nil {
 			return nil, err
 		}
-		messages = append(messages, inference.ChatMessage{Role: inference.ChatRoleSystem, Content: system})
+		messages = append(messages, modelapi.ChatMessage{Role: modelapi.ChatRoleSystem, Content: system})
 	}
 	if len(rawMessages) == 0 {
 		return nil, errors.New("messages is required")
@@ -554,13 +549,13 @@ func (h *Handler) parseAnthropicMessages(
 	}
 	for index, raw := range items {
 		var item struct {
-			Role    inference.ChatRole `json:"role"`
-			Content json.RawMessage    `json:"content"`
+			Role    modelapi.ChatRole `json:"role"`
+			Content json.RawMessage   `json:"content"`
 		}
 		if err := strictjson.DecodeBytes(raw, &item); err != nil {
 			return nil, fmt.Errorf("message %d: %w", index, err)
 		}
-		if item.Role != inference.ChatRoleUser && item.Role != inference.ChatRoleAssistant {
+		if item.Role != modelapi.ChatRoleUser && item.Role != modelapi.ChatRoleAssistant {
 			return nil, fmt.Errorf("message %d has unsupported role %q", index, item.Role)
 		}
 		parsed, err := h.parseAnthropicMessage(

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -40,10 +40,10 @@ func TestMediaPathStaysInsideItsRoot(t *testing.T) {
 func TestProjectionRuntimeAnswersOnlyAQuestionAboutNamedMedia(t *testing.T) {
 	t.Parallel()
 	var runtime projectionRuntime
-	if _, _, err := runtime.Generate(t.Context(), "Which description matches?", inference.GenerateOptions{}); err == nil {
+	if _, _, err := runtime.Generate(t.Context(), "Which description matches?", modelapi.GenerateOptions{}); err == nil {
 		t.Error("a prompt that names no video was answered")
 	}
-	if _, _, err := runtime.Generate(t.Context(), "<overgo-media kind=video name=../clip.mp4>\nWhich?", inference.GenerateOptions{}); err == nil {
+	if _, _, err := runtime.Generate(t.Context(), "<overgo-media kind=video name=../clip.mp4>\nWhich?", modelapi.GenerateOptions{}); err == nil {
 		t.Error("a video outside the media root was answered")
 	}
 	if _, err := runtime.ScoreContinuations(t.Context(), "prompt", []string{"candidate"}); err == nil {

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -45,7 +46,7 @@ func TestCompiledSessionOwnsPromptDispatch(t *testing.T) {
 		}
 		multi := testcheck.Must(session.BuildImagesPrompt(
 			t.Context(), tok, []image.Image{image.NewRGBA(image.Rect(0, 0, 4, 4))},
-			[]string{"before", "after"}, PromptOptions{},
+			[]string{"before", "after"}, modelapi.PromptOptions{},
 		))(t)
 		if !reflect.DeepEqual(single, multi) {
 			t.Fatal("single-image session prompt differs from one-element images prompt")
@@ -59,7 +60,7 @@ func TestCompiledSessionOwnsPromptDispatch(t *testing.T) {
 			t.Fatal("audio prompt accepted by an image-only session")
 		}
 		if _, err := session.BuildMediaHistoryPrompt(
-			t.Context(), tok, []MediaInput{NewImageMediaInput(image.NewRGBA(image.Rect(0, 0, 4, 4)))}, []string{"a", "b"},
+			t.Context(), tok, []modelapi.MediaInput{modelapi.NewImageMediaInput(image.NewRGBA(image.Rect(0, 0, 4, 4)))}, []string{"a", "b"},
 		); err == nil {
 			t.Fatal("media history prompt accepted by an image-only session")
 		}
@@ -71,7 +72,7 @@ func TestCompiledSessionOwnsPromptDispatch(t *testing.T) {
 		prompt := testcheck.Must(testSession(t, runner).BuildImagesPrompt(
 			t.Context(), tok,
 			[]image.Image{image.NewRGBA(image.Rect(0, 0, 4, 4)), image.NewRGBA(image.Rect(0, 0, 4, 4))},
-			[]string{"a", "b", "c"}, PromptOptions{},
+			[]string{"a", "b", "c"}, modelapi.PromptOptions{},
 		))(t)
 		if prompt.EmbeddingWidth != 4 || len(prompt.EmbeddingTokenIndices) != 8 {
 			t.Fatalf("session images prompt = width %d indices %v", prompt.EmbeddingWidth, prompt.EmbeddingTokenIndices)

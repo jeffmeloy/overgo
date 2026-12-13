@@ -10,6 +10,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/gguf"
 	"overgo/internal/media"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 )
@@ -134,13 +135,13 @@ func (r *cogVLMVisionRunner) EncodeImage(ctx context.Context, source image.Image
 func compileCogVLMImagePrompt(r *cogVLMVisionRunner) compiledImagePromptProgram {
 	return compiledImagePromptProgram{Custom: func(
 		ctx context.Context,
-		tokenizerAPI ImageTokenizer,
+		tokenizerAPI modelapi.ImageTokenizer,
 		sources []image.Image,
 		text []string,
-		options PromptOptions,
-	) (MultimodalPrompt, error) {
+		options modelapi.PromptOptions,
+	) (modelapi.MultimodalPrompt, error) {
 		if err := validatePromptSequence(tokenizerAPI, len(sources), text, "CogVLM image/text"); err != nil {
-			return MultimodalPrompt{}, err
+			return modelapi.MultimodalPrompt{}, err
 		}
 		prompt := strings.Join(text, "")
 		if !options.History {

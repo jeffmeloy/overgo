@@ -1041,26 +1041,6 @@
       ]
     },
     {
-      "id": "runtime-types-apart",
-      "title": "The types the web UI layer shares with the runtimes live beneath them, so capabilityruntime and the packages that only name those types link no CUDA",
-      "steps": [
-        {
-          "id": "do",
-          "title": "The types the web UI layer shares with the runtimes live beneath them, so capabilityruntime and the packages that only name those types link no CUDA",
-          "verify": "go test -tags wholetree ./internal/server -count=1 -run '^TestTheWebUILayerImportsNoRuntime$'",
-          "files": [
-            "internal",
-            "cmd",
-            "docs"
-          ],
-          "rationale": "Use e47b40ffb in overgo-split after overlapping work lands. Move shared types below UI and runtimes. Keep devicelibraries names separate from dynlib loading. Prove capabilityruntime and eight test binaries no longer link CUDA (cmd/release, cmd/sbom, agentloop, envsetting, inferencesurface, modelartifact, modelswap, remoterelay). Compare actual link and rerun sets. Keep acquisition and cleanup out of pure type consumers. Delete redundant forwarding as callers move.",
-          "depends_on": [
-            "runtime-types-apart/requalified-names"
-          ]
-        }
-      ]
-    },
-    {
       "id": "test-selection",
       "title": "Review selector cost alongside deferred runtime cleanup",
       "steps": [

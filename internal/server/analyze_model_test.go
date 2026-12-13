@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -115,6 +115,6 @@ type zeroDivisorGenerator struct {
 	fakeGenerator
 }
 
-func (g *zeroDivisorGenerator) ModelProperties() inference.ModelProperties {
-	return inference.ModelProperties{}
+func (g *zeroDivisorGenerator) ModelProperties() modelapi.ModelProperties {
+	return modelapi.ModelProperties{}
 }

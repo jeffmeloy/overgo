@@ -26,14 +26,13 @@ import (
 	"image/png"
 
 	"overgo/internal/artifact"
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 
-	"overgo/internal/inference"
 	"overgo/internal/libraryintake"
 	"overgo/internal/modelrecipe"
 
 	"overgo/internal/overgodb"
-	"overgo/internal/projector"
 	"overgo/internal/recipe"
 
 	"overgo/internal/sampling"
@@ -124,15 +123,15 @@ type fakeGenerator struct {
 	infillPrefix    []tokenizer.TokenID
 	infillSuffix    []tokenizer.TokenID
 	infillPrompt    []tokenizer.TokenID
-	infillExtra     []inference.InfillExtra
-	infillOptions   inference.InfillFormatOptions
-	chatMessages    []inference.ChatMessage
-	chatOptions     inference.ChatFormatOptions
+	infillExtra     []modelapi.InfillExtra
+	infillOptions   modelapi.InfillFormatOptions
+	chatMessages    []modelapi.ChatMessage
+	chatOptions     modelapi.ChatFormatOptions
 	grammarParallel bool
 	tokenDelay      time.Duration
-	lora            []inference.LoRAScale
+	lora            []modelapi.LoRAScale
 	loraConfigured  bool
-	projectedInputs *inference.ProjectedInputs
+	projectedInputs *modelapi.ProjectedInputs
 }
 
 func (*fakeGenerator) RuntimePolicy() modelrecipe.RuntimePolicy { return testRuntimePolicy() }
@@ -145,48 +144,48 @@ func testRuntimePolicy() modelrecipe.RuntimePolicy {
 	return policy
 }
 
-// fakeSessionStub: embeddable projector.Session base; every prompt surface
+// fakeSessionStub: embeddable modelapi.ProjectorSession base; every prompt surface
 // errors until a fake overrides it.
 type fakeSessionStub struct{}
 
 func (fakeSessionStub) BuildImagePrompt(
-	context.Context, projector.ImageTokenizer, image.Image, string, string, bool,
-) (projector.MultimodalPrompt, error) {
-	return projector.MultimodalPrompt{}, errors.New("fake session: image prompts unsupported")
+	context.Context, modelapi.ImageTokenizer, image.Image, string, string, bool,
+) (modelapi.MultimodalPrompt, error) {
+	return modelapi.MultimodalPrompt{}, errors.New("fake session: image prompts unsupported")
 }
 
 func (fakeSessionStub) BuildImagesPrompt(
-	context.Context, projector.ImageTokenizer, []image.Image, []string, projector.PromptOptions,
-) (projector.MultimodalPrompt, error) {
-	return projector.MultimodalPrompt{}, errors.New("fake session: image prompts unsupported")
+	context.Context, modelapi.ImageTokenizer, []image.Image, []string, modelapi.PromptOptions,
+) (modelapi.MultimodalPrompt, error) {
+	return modelapi.MultimodalPrompt{}, errors.New("fake session: image prompts unsupported")
 }
 
 func (fakeSessionStub) BuildVideoPrompt(
-	context.Context, projector.ImageTokenizer, []image.Image, string, string, float64, bool,
-) (projector.MultimodalPrompt, error) {
-	return projector.MultimodalPrompt{}, errors.New("fake session: video prompts unsupported")
+	context.Context, modelapi.ImageTokenizer, []image.Image, string, string, float64, bool,
+) (modelapi.MultimodalPrompt, error) {
+	return modelapi.MultimodalPrompt{}, errors.New("fake session: video prompts unsupported")
 }
 
 func (fakeSessionStub) BuildAudioPrompt(
-	context.Context, projector.ImageTokenizer, []float32, string, string,
-) (projector.MultimodalPrompt, error) {
-	return projector.MultimodalPrompt{}, errors.New("fake session: audio prompts unsupported")
+	context.Context, modelapi.ImageTokenizer, []float32, string, string,
+) (modelapi.MultimodalPrompt, error) {
+	return modelapi.MultimodalPrompt{}, errors.New("fake session: audio prompts unsupported")
 }
 
 func (fakeSessionStub) BuildMediaHistoryPrompt(
-	context.Context, projector.ImageTokenizer, []projector.MediaInput, []string,
-) (projector.MultimodalPrompt, error) {
-	return projector.MultimodalPrompt{}, errors.New("fake session: media history prompts unsupported")
+	context.Context, modelapi.ImageTokenizer, []modelapi.MediaInput, []string,
+) (modelapi.MultimodalPrompt, error) {
+	return modelapi.MultimodalPrompt{}, errors.New("fake session: media history prompts unsupported")
 }
 
-func (fakeSessionStub) Capabilities() projector.SessionCapabilities {
-	return projector.SessionCapabilities{}
+func (fakeSessionStub) Capabilities() modelapi.ProjectorCapabilities {
+	return modelapi.ProjectorCapabilities{}
 }
 
 func (fakeSessionStub) Close() error { return nil }
 
-func (fakeSessionStub) DeviceMemoryStats(context.Context, bool) (driver.MemoryStats, error) {
-	return driver.MemoryStats{}, errors.New("fake session: device accounting unsupported")
+func (fakeSessionStub) DeviceMemoryStats(context.Context, bool) (devicestats.MemoryStats, error) {
+	return devicestats.MemoryStats{}, errors.New("fake session: device accounting unsupported")
 }
 
 type fakeQwen3VLProjector struct {
@@ -197,8 +196,8 @@ type fakeQwen3VLProjector struct {
 	text   []string
 }
 
-func (*fakeQwen3VLProjector) Capabilities() projector.SessionCapabilities {
-	return projector.SessionCapabilities{Image: true, MultiImage: true}
+func (*fakeQwen3VLProjector) Capabilities() modelapi.ProjectorCapabilities {
+	return modelapi.ProjectorCapabilities{Image: true, MultiImage: true}
 }
 
 type fakeVideoProjector struct {
@@ -207,22 +206,22 @@ type fakeVideoProjector struct {
 	fps    float64
 }
 
-func (*fakeVideoProjector) Capabilities() projector.SessionCapabilities {
-	return projector.SessionCapabilities{Image: true, MultiImage: true, Video: true}
+func (*fakeVideoProjector) Capabilities() modelapi.ProjectorCapabilities {
+	return modelapi.ProjectorCapabilities{Image: true, MultiImage: true, Video: true}
 }
 
 func (f *fakeVideoProjector) BuildVideoPrompt(
 	_ context.Context,
-	_ projector.ImageTokenizer,
+	_ modelapi.ImageTokenizer,
 	frames []image.Image,
 	before, after string,
 	fps float64,
 	_ bool,
-) (projector.MultimodalPrompt, error) {
+) (modelapi.MultimodalPrompt, error) {
 	f.frames = len(frames)
 	f.fps = fps
 	f.before, f.after = before, after
-	return projector.MultimodalPrompt{
+	return modelapi.MultimodalPrompt{
 		TokenIDs: []tokenizer.TokenID{1, 2, 3}, Embeddings: make([]float32, 2560),
 		EmbeddingWidth: 2560, EmbeddingTokenIndices: []uint32{1},
 	}, nil
@@ -234,53 +233,53 @@ type fakeHistoryProjector struct {
 	fakeQwen3VLProjector
 	historyText []string
 	historyRuns int
-	mediaKinds  []projector.MediaKind
+	mediaKinds  []modelapi.MediaKind
 }
 
-func (*fakeHistoryProjector) Capabilities() projector.SessionCapabilities {
-	return projector.SessionCapabilities{Image: true, MultiImage: true, MediaHistory: true}
+func (*fakeHistoryProjector) Capabilities() modelapi.ProjectorCapabilities {
+	return modelapi.ProjectorCapabilities{Image: true, MultiImage: true, MediaHistory: true}
 }
 
 func (f *fakeHistoryProjector) BuildImagesPrompt(
 	_ context.Context,
-	_ projector.ImageTokenizer,
+	_ modelapi.ImageTokenizer,
 	images []image.Image,
 	text []string,
-	options projector.PromptOptions,
-) (projector.MultimodalPrompt, error) {
+	options modelapi.PromptOptions,
+) (modelapi.MultimodalPrompt, error) {
 	if !options.History {
 		return f.fakeQwen3VLProjector.BuildImagesPrompt(context.Background(), nil, images, text, options)
 	}
 	f.images = len(images)
 	f.historyText = append([]string(nil), text...)
 	f.historyRuns++
-	return projector.MultimodalPrompt{
+	return modelapi.MultimodalPrompt{
 		TokenIDs:              []tokenizer.TokenID{7, 8, 8, 9},
 		Embeddings:            make([]float32, 2*2560),
 		EmbeddingWidth:        2560,
 		EmbeddingTokenIndices: []uint32{1, 2},
-		AttentionBlocks:       []projector.AttentionBlock{{Start: 1, End: 3}},
+		AttentionBlocks:       []modelapi.AttentionBlock{{Start: 1, End: 3}},
 	}, nil
 }
 
 func (f *fakeHistoryProjector) BuildMediaHistoryPrompt(
 	_ context.Context,
-	_ projector.ImageTokenizer,
-	media []projector.MediaInput,
+	_ modelapi.ImageTokenizer,
+	media []modelapi.MediaInput,
 	text []string,
-) (projector.MultimodalPrompt, error) {
+) (modelapi.MultimodalPrompt, error) {
 	f.historyText = append([]string(nil), text...)
 	f.historyRuns++
 	f.mediaKinds = f.mediaKinds[:0]
 	for _, item := range media {
 		f.mediaKinds = append(f.mediaKinds, item.Kind)
 	}
-	return projector.MultimodalPrompt{
+	return modelapi.MultimodalPrompt{
 		TokenIDs:              []tokenizer.TokenID{7, 8, 9, 10},
 		Embeddings:            make([]float32, 2*2560),
 		EmbeddingWidth:        2560,
 		EmbeddingTokenIndices: []uint32{1, 2},
-		AttentionBlocks:       []projector.AttentionBlock{{Start: 1, End: 2}},
+		AttentionBlocks:       []modelapi.AttentionBlock{{Start: 1, End: 2}},
 	}, nil
 }
 
@@ -294,12 +293,12 @@ type reasoningGenerator struct {
 
 func (g *reasoningGenerator) ParseChatOutput(
 	output string,
-	tools []inference.ChatTool,
-) (inference.ChatMessage, error) {
+	tools []modelapi.ChatTool,
+) (modelapi.ChatMessage, error) {
 	if len(tools) != 0 {
 		return g.fakeGenerator.ParseChatOutput(output, tools)
 	}
-	message := inference.ChatMessage{Role: "assistant", Content: output}
+	message := modelapi.ChatMessage{Role: "assistant", Content: output}
 	if before, after, ok := strings.Cut(output, "</think>"); ok {
 		message.ReasoningContent = strings.TrimSpace(before)
 		message.Content = strings.TrimSpace(after)
@@ -307,7 +306,7 @@ func (g *reasoningGenerator) ParseChatOutput(
 	return message, nil
 }
 
-func (g *historyGenerator) FormatChat(messages []inference.ChatMessage) (string, error) {
+func (g *historyGenerator) FormatChat(messages []modelapi.ChatMessage) (string, error) {
 	if len(messages) == 0 {
 		return "", errors.New("chat message list is empty")
 	}
@@ -322,18 +321,18 @@ func (g *historyGenerator) FormatChat(messages []inference.ChatMessage) (string,
 
 func (f *fakeQwen3VLProjector) BuildImagesPrompt(
 	_ context.Context,
-	_ projector.ImageTokenizer,
+	_ modelapi.ImageTokenizer,
 	images []image.Image,
 	text []string,
-	_ projector.PromptOptions,
-) (projector.MultimodalPrompt, error) {
+	_ modelapi.PromptOptions,
+) (modelapi.MultimodalPrompt, error) {
 	f.images = len(images)
 	f.text = append([]string(nil), text...)
 	positions := [4][]uint32{
 		{0, 1, 1, 2, 3, 3, 4}, {0, 1, 1, 2, 3, 3, 4},
 		{0, 1, 2, 2, 3, 4, 4}, {0, 0, 0, 2, 0, 0, 4},
 	}
-	return projector.MultimodalPrompt{
+	return modelapi.MultimodalPrompt{
 		TokenIDs:   []tokenizer.TokenID{1, 2, 2, 3, 4, 4, 5},
 		Embeddings: make([]float32, 4*2560), EmbeddingWidth: 2560,
 		EmbeddingTokenIndices: []uint32{1, 2, 4, 5}, MultiAxisPositions: positions,
@@ -347,8 +346,8 @@ type fakeAudioProjector struct {
 	samples []float32
 }
 
-func (*fakeAudioProjector) Capabilities() projector.SessionCapabilities {
-	return projector.SessionCapabilities{Audio: true}
+func (*fakeAudioProjector) Capabilities() modelapi.ProjectorCapabilities {
+	return modelapi.ProjectorCapabilities{Audio: true}
 }
 
 func (*fakeQwen3VLProjector) Close() error { return nil }
@@ -357,13 +356,13 @@ func (*fakeAudioProjector) Close() error { return nil }
 
 func (f *fakeAudioProjector) BuildAudioPrompt(
 	_ context.Context,
-	_ projector.ImageTokenizer,
+	_ modelapi.ImageTokenizer,
 	samples []float32,
 	before, after string,
-) (projector.MultimodalPrompt, error) {
+) (modelapi.MultimodalPrompt, error) {
 	f.before, f.after = before, after
 	f.samples = append([]float32(nil), samples...)
-	return projector.MultimodalPrompt{
+	return modelapi.MultimodalPrompt{
 		TokenIDs:   []tokenizer.TokenID{1, 4, 4, 3},
 		Embeddings: make([]float32, 2*2560), EmbeddingWidth: 2560,
 		EmbeddingTokenIndices: []uint32{1, 2},
@@ -372,16 +371,16 @@ func (f *fakeAudioProjector) BuildAudioPrompt(
 
 func (f *fakeQwen3VLProjector) BuildImagePrompt(
 	_ context.Context,
-	_ projector.ImageTokenizer,
+	_ modelapi.ImageTokenizer,
 	_ image.Image,
 	before, after string,
 	_ bool,
-) (projector.MultimodalPrompt, error) {
+) (modelapi.MultimodalPrompt, error) {
 	f.before, f.after = before, after
 	positions := [4][]uint32{
 		{0, 1, 1, 2}, {0, 1, 1, 2}, {0, 1, 2, 2}, {0, 0, 0, 2},
 	}
-	return projector.MultimodalPrompt{
+	return modelapi.MultimodalPrompt{
 		TokenIDs:   []tokenizer.TokenID{1, 2, 2, 3},
 		Embeddings: make([]float32, 2*2560), EmbeddingWidth: 2560,
 		EmbeddingStart: 1, EmbeddingTokenIndices: []uint32{1, 2}, MultiAxisPositions: positions,
@@ -402,16 +401,16 @@ func (f *rankDisabledGenerator) SupportsRank() bool {
 
 type fakeLoRAGenerator struct {
 	*fakeGenerator
-	adapters  []inference.LoRAAdapterInfo
-	requested []inference.LoRAScale
+	adapters  []modelapi.LoRAAdapterInfo
+	requested []modelapi.LoRAScale
 }
 
-func (f *fakeLoRAGenerator) LoRAAdapters() []inference.LoRAAdapterInfo {
-	return append([]inference.LoRAAdapterInfo(nil), f.adapters...)
+func (f *fakeLoRAGenerator) LoRAAdapters() []modelapi.LoRAAdapterInfo {
+	return append([]modelapi.LoRAAdapterInfo(nil), f.adapters...)
 }
 
-func (f *fakeLoRAGenerator) SetLoRAScales(_ context.Context, scales []inference.LoRAScale) error {
-	f.requested = append([]inference.LoRAScale(nil), scales...)
+func (f *fakeLoRAGenerator) SetLoRAScales(_ context.Context, scales []modelapi.LoRAScale) error {
+	f.requested = append([]modelapi.LoRAScale(nil), scales...)
 	return nil
 }
 
@@ -429,8 +428,8 @@ func (recorder *signalingRecorder) Flush() {
 	}
 }
 
-func (f *failingMemoryGenerator) DeviceMemoryStats(context.Context) (driver.MemoryStats, error) {
-	return driver.MemoryStats{}, errors.New("metrics unavailable")
+func (f *failingMemoryGenerator) DeviceMemoryStats(context.Context) (devicestats.MemoryStats, error) {
+	return devicestats.MemoryStats{}, errors.New("metrics unavailable")
 }
 
 // ScoreContinuations makes the fake an evaluation runtime (evaluation.Runtime), one that scores nothing.
@@ -441,7 +440,7 @@ func (*fakeGenerator) ScoreContinuations(context.Context, string, []string) ([]s
 func (f *fakeGenerator) Generate(
 	ctx context.Context,
 	_ string,
-	options inference.GenerateOptions,
+	options modelapi.GenerateOptions,
 ) ([]tokenizer.TokenID, string, error) {
 	f.mu.Lock()
 	f.contextShift = options.ContextShift
@@ -452,7 +451,7 @@ func (f *fakeGenerator) Generate(
 	f.keepTokens = options.KeepTokens
 	f.discardTokens = options.DiscardTokens
 	f.minCacheReuse = options.MinCacheReuse
-	f.lora = append([]inference.LoRAScale(nil), options.LoRA...)
+	f.lora = append([]modelapi.LoRAScale(nil), options.LoRA...)
 	f.loraConfigured = options.LoRAConfigured
 	f.projectedInputs = options.ProjectedInputs
 	f.mu.Unlock()
@@ -475,7 +474,7 @@ func (f *fakeGenerator) Generate(
 		ids = append([]tokenizer.TokenID(nil), options.PromptTokenIDs...)
 	}
 	if options.OnPromptEvaluated != nil {
-		options.OnPromptEvaluated(inference.PromptEvaluation{
+		options.OnPromptEvaluated(modelapi.PromptEvaluation{
 			Tokens:   len(ids),
 			Cached:   f.promptCached,
 			Duration: cmp.Or(f.promptDuration, time.Millisecond),
@@ -492,7 +491,7 @@ func (f *fakeGenerator) Generate(
 		ids = append(ids, tokenizer.TokenID(30+index))
 		logits := make([]float32, 64)
 		logits[30+index] = 4
-		event := inference.TokenEvent{
+		event := modelapi.TokenEvent{
 			ID:     tokenizer.TokenID(30 + index),
 			Piece:  pieces[index],
 			Index:  index,
@@ -700,16 +699,16 @@ func (f *fakeGenerator) EmbedTokens(
 func (f *fakeGenerator) EmbedAdvanced(
 	ctx context.Context,
 	text string,
-	options inference.EmbeddingOptions,
-) (inference.EmbeddingResult, error) {
+	options modelapi.EmbeddingOptions,
+) (modelapi.EmbeddingResult, error) {
 	return fakeAdvancedEmbedding(ctx, len(text), options)
 }
 
 func (f *fakeGenerator) EmbedTokensAdvanced(
 	ctx context.Context,
 	tokens []tokenizer.TokenID,
-	options inference.EmbeddingOptions,
-) (inference.EmbeddingResult, error) {
+	options modelapi.EmbeddingOptions,
+) (modelapi.EmbeddingResult, error) {
 	f.mu.Lock()
 	f.promptIDs = append([]tokenizer.TokenID(nil), tokens...)
 	f.mu.Unlock()
@@ -724,11 +723,11 @@ func (f *fakeGenerator) RankPair(
 	ctx context.Context,
 	query string,
 	document string,
-) (inference.RankResult, error) {
+) (modelapi.RankResult, error) {
 	if err := ctx.Err(); err != nil {
-		return inference.RankResult{}, err
+		return modelapi.RankResult{}, err
 	}
-	return inference.RankResult{
+	return modelapi.RankResult{
 		Scores: []float32{float32(len(document)) / 10},
 		Labels: []string{"0"},
 		Tokens: len(query) + len(document),
@@ -738,13 +737,13 @@ func (f *fakeGenerator) RankPair(
 func fakeAdvancedEmbedding(
 	ctx context.Context,
 	tokens int,
-	options inference.EmbeddingOptions,
-) (inference.EmbeddingResult, error) {
+	options modelapi.EmbeddingOptions,
+) (modelapi.EmbeddingResult, error) {
 	if err := ctx.Err(); err != nil {
-		return inference.EmbeddingResult{}, err
+		return modelapi.EmbeddingResult{}, err
 	}
-	if options.Pooling == inference.EmbeddingPoolingNone {
-		return inference.EmbeddingResult{
+	if options.Pooling == modelapi.EmbeddingPoolingNone {
+		return modelapi.EmbeddingResult{
 			Vectors: [][]float32{{3, 4}, {-6, 8}},
 			Tokens:  tokens,
 		}, nil
@@ -753,10 +752,10 @@ func fakeAdvancedEmbedding(
 	if options.Normalize == -1 {
 		vector = []float32{3, 4}
 	}
-	return inference.EmbeddingResult{Vectors: [][]float32{vector}, Tokens: tokens}, nil
+	return modelapi.EmbeddingResult{Vectors: [][]float32{vector}, Tokens: tokens}, nil
 }
 
-func (f *fakeGenerator) FormatChat(messages []inference.ChatMessage) (string, error) {
+func (f *fakeGenerator) FormatChat(messages []modelapi.ChatMessage) (string, error) {
 	if len(messages) == 0 {
 		return "", errors.New("chat message list is empty")
 	}
@@ -767,30 +766,30 @@ func (f *fakeGenerator) FormatChat(messages []inference.ChatMessage) (string, er
 }
 
 func (f *fakeGenerator) FormatChatWithOptions(
-	messages []inference.ChatMessage,
-	options inference.ChatFormatOptions,
+	messages []modelapi.ChatMessage,
+	options modelapi.ChatFormatOptions,
 ) (string, error) {
 	if len(messages) == 0 {
 		return "", errors.New("chat message list is empty")
 	}
 	f.mu.Lock()
-	f.chatMessages = append([]inference.ChatMessage(nil), messages...)
+	f.chatMessages = append([]modelapi.ChatMessage(nil), messages...)
 	f.chatOptions = options
-	f.chatOptions.Tools = append([]inference.ChatTool(nil), options.Tools...)
+	f.chatOptions.Tools = append([]modelapi.ChatTool(nil), options.Tools...)
 	f.mu.Unlock()
 	return "formatted-chat-tools", nil
 }
 
 func (f *fakeGenerator) ParseChatOutput(
 	output string,
-	_ []inference.ChatTool,
-) (inference.ChatMessage, error) {
-	message := inference.ChatMessage{Role: "assistant", Content: output}
+	_ []modelapi.ChatTool,
+) (modelapi.ChatMessage, error) {
+	message := modelapi.ChatMessage{Role: "assistant", Content: output}
 	if strings.Contains(output, "<tool_call>") {
 		message.Content = ""
-		message.ToolCalls = []inference.ChatToolCall{{
+		message.ToolCalls = []modelapi.ChatToolCall{{
 			Type: "function",
-			Function: inference.ChatToolFunction{
+			Function: modelapi.ChatToolFunction{
 				Name:      "weather",
 				Arguments: `{"city":"Paris"}`,
 			},
@@ -800,16 +799,16 @@ func (f *fakeGenerator) ParseChatOutput(
 }
 
 func (f *fakeGenerator) NewChatOutputStream(
-	tools []inference.ChatTool,
-) (inference.ChatOutputStream, error) {
-	return inference.NewChatOutputStream(
+	tools []modelapi.ChatTool,
+) (modelapi.ChatOutputStream, error) {
+	return modelapi.NewChatOutputStream(
 		`<function=example_function_name>`,
 		tools,
 	), nil
 }
 
 func (f *fakeGenerator) ChatToolGrammar(
-	_ []inference.ChatTool,
+	_ []modelapi.ChatTool,
 	required bool,
 	_ bool,
 	parallel bool,
@@ -914,14 +913,14 @@ func (f *fakeGenerator) SamplingInfillVocabulary() (*sampling.InfillVocabulary, 
 
 func (f *fakeGenerator) FormatInfillTokens(
 	prefix, suffix, prompt []tokenizer.TokenID,
-	extra []inference.InfillExtra,
-	options inference.InfillFormatOptions,
+	extra []modelapi.InfillExtra,
+	options modelapi.InfillFormatOptions,
 ) ([]tokenizer.TokenID, error) {
 	f.mu.Lock()
 	f.infillPrefix = append([]tokenizer.TokenID(nil), prefix...)
 	f.infillSuffix = append([]tokenizer.TokenID(nil), suffix...)
 	f.infillPrompt = append([]tokenizer.TokenID(nil), prompt...)
-	f.infillExtra = append([]inference.InfillExtra(nil), extra...)
+	f.infillExtra = append([]modelapi.InfillExtra(nil), extra...)
 	f.infillOptions = options
 	f.mu.Unlock()
 	return []tokenizer.TokenID{1, 2, 3}, nil
@@ -941,7 +940,7 @@ func (f *fakeGenerator) TokenizeText(
 	return result, nil
 }
 
-func (f *fakeGenerator) Detokenize(tokens []tokenizer.TokenID, _ inference.TokenRenderMode) (string, error) {
+func (f *fakeGenerator) Detokenize(tokens []tokenizer.TokenID, _ modelapi.TokenRenderMode) (string, error) {
 	var result strings.Builder
 	for _, token := range tokens {
 		fmt.Fprintf(&result, "[%d]", token)
@@ -956,8 +955,8 @@ func (f *fakeGenerator) TokenPiece(token tokenizer.TokenID) (string, error) {
 	return fmt.Sprintf("<%d>", token), nil
 }
 
-func (f *fakeGenerator) ModelProperties() inference.ModelProperties {
-	return inference.ModelProperties{
+func (f *fakeGenerator) ModelProperties() modelapi.ModelProperties {
+	return modelapi.ModelProperties{
 		Path:              "fixture.gguf",
 		Name:              "fixture-name",
 		Architecture:      "qwen3",
@@ -978,12 +977,12 @@ func (f *fakeGenerator) ModelProperties() inference.ModelProperties {
 	}
 }
 
-func (f *fakeGenerator) DeviceMemoryStats(context.Context) (driver.MemoryStats, error) {
-	return driver.MemoryStats{CurrentBytes: 123, PeakBytes: 456, Allocations: 2}, nil
+func (f *fakeGenerator) DeviceMemoryStats(context.Context) (devicestats.MemoryStats, error) {
+	return devicestats.MemoryStats{CurrentBytes: 123, PeakBytes: 456, Allocations: 2}, nil
 }
 
-func (f *fakeGenerator) DeviceExecutionStats(context.Context) (driver.ExecutionStats, error) {
-	return driver.ExecutionStats{
+func (f *fakeGenerator) DeviceExecutionStats(context.Context) (devicestats.ExecutionStats, error) {
+	return devicestats.ExecutionStats{
 		KernelLaunches:          12,
 		StreamSynchronizations:  3,
 		ContextSynchronizations: 1,
@@ -994,7 +993,7 @@ func (f *fakeGenerator) DeviceExecutionStats(context.Context) (driver.ExecutionS
 	}, nil
 }
 
-func newTestHandler(t testing.TB, generator Generator) *Handler {
+func newTestHandler(t testing.TB, generator modelapi.Generator) *Handler {
 	t.Helper()
 	handler := testcheck.Must(New(Config{
 		ModelID:            testModelID,
@@ -1006,7 +1005,7 @@ func newTestHandler(t testing.TB, generator Generator) *Handler {
 	return handler
 }
 
-func newTestHandlerWithRepository(t testing.TB, generator Generator) *Handler {
+func newTestHandlerWithRepository(t testing.TB, generator modelapi.Generator) *Handler {
 	t.Helper()
 	repository := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	handler := newTestHandlerForRepository(t, repository, generator)
@@ -1015,7 +1014,7 @@ func newTestHandlerWithRepository(t testing.TB, generator Generator) *Handler {
 }
 
 // newTestHandlerForRepository: configure adjusts the config before the handler is built.
-func newTestHandlerForRepository(t testing.TB, repository *overgodb.Store, generator Generator, configure ...func(*Config)) *Handler {
+func newTestHandlerForRepository(t testing.TB, repository *overgodb.Store, generator modelapi.Generator, configure ...func(*Config)) *Handler {
 	t.Helper()
 	if inspector, ok := generator.(interface {
 		RecipeRuntimeDescription(recipe.Task) (modelrecipe.RuntimeDescription, error)
@@ -1154,7 +1153,7 @@ func TestLoraAdaptersLoadedControlPlane(t *testing.T) {
 	t.Parallel()
 	generator := &fakeLoRAGenerator{
 		fakeGenerator: &fakeGenerator{},
-		adapters:      []inference.LoRAAdapterInfo{{ID: 0, Path: "adapter.gguf", Scale: 1}},
+		adapters:      []modelapi.LoRAAdapterInfo{{ID: 0, Path: "adapter.gguf", Scale: 1}},
 	}
 	handler := newTestHandler(t, generator)
 	get := serveTestRequest(handler, http.MethodGet, "/lora-adapters", "")
@@ -1174,7 +1173,7 @@ func TestNativeCompletionPerRequestLoRA(t *testing.T) {
 	t.Parallel()
 	generator := &fakeLoRAGenerator{
 		fakeGenerator: &fakeGenerator{},
-		adapters:      []inference.LoRAAdapterInfo{{ID: 0, Path: "adapter.gguf", Scale: 1}},
+		adapters:      []modelapi.LoRAAdapterInfo{{ID: 0, Path: "adapter.gguf", Scale: 1}},
 	}
 	handler := newTestHandler(t, generator)
 	response := httptest.NewRecorder()
@@ -2018,7 +2017,7 @@ func TestNativeCompletionMixedMediaPreservesChunkOrder(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", response.Code, response.Body.String())
 	}
-	if !slices.Equal(vision.mediaKinds, []projector.MediaKind{projector.MediaImage, projector.MediaAudio}) ||
+	if !slices.Equal(vision.mediaKinds, []modelapi.MediaKind{modelapi.MediaImage, modelapi.MediaAudio}) ||
 		!slices.Equal(vision.historyText, []string{"A", "B", "C"}) {
 		t.Fatalf("media = %v text=%q", vision.mediaKinds, vision.historyText)
 	}
@@ -2324,7 +2323,7 @@ func TestNativeCompletionExactAndMixedTokenPrompts(t *testing.T) {
 				test.want,
 			)
 		}
-		wantPrompt, _ := generator.Detokenize(test.want, inference.RenderPrompt)
+		wantPrompt, _ := generator.Detokenize(test.want, modelapi.RenderPrompt)
 		if result.Prompt != wantPrompt {
 			t.Fatalf("prompt %s response prompt = %#v, want %q", test.prompt, result.Prompt, wantPrompt)
 		}

@@ -15,6 +15,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"overgo/internal/modelapi"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -188,13 +189,13 @@ func testGemma4InputParity(t *testing.T) {
 	}
 	imageAudio, err := mustProjectorSession(t, runner).BuildMediaHistoryPrompt(
 		t.Context(), language,
-		[]projector.MediaInput{projector.NewImageMediaInput(imageSource), projector.NewAudioMediaInput(wave)},
+		[]modelapi.MediaInput{modelapi.NewImageMediaInput(imageSource), modelapi.NewAudioMediaInput(wave)},
 		[]string{"Image: ", " Audio: ", " Compare them."},
 	)
 	testcheck.NoError(t, err)
 	audioImage, err := mustProjectorSession(t, runner).BuildMediaHistoryPrompt(
 		t.Context(), language,
-		[]projector.MediaInput{projector.NewAudioMediaInput(wave), projector.NewImageMediaInput(imageSource)},
+		[]modelapi.MediaInput{modelapi.NewAudioMediaInput(wave), modelapi.NewImageMediaInput(imageSource)},
 		[]string{"Audio: ", " Image: ", " Compare them."},
 	)
 	testcheck.NoError(t, err)
@@ -240,19 +241,19 @@ func testGemma4InputParity(t *testing.T) {
 		imageToken, audioToken, imageAudioToken, audioImageToken, videoToken)
 }
 
-func mustProjectorSession(t *testing.T, source projector.Projector) projector.Session {
+func mustProjectorSession(t *testing.T, source projector.Projector) modelapi.ProjectorSession {
 	t.Helper()
 	session := testcheck.Must(projector.NewSession(source))(t)
 	return session
 }
 
-func generatePromptFirstToken(t *testing.T, runner *inference.Runner, prompt projector.MultimodalPrompt) tokenizer.TokenID {
+func generatePromptFirstToken(t *testing.T, runner *inference.Runner, prompt modelapi.MultimodalPrompt) tokenizer.TokenID {
 	t.Helper()
-	ids, projected, err := inference.CompileProjectedInputs(prompt, runner.Spec().EmbeddingLength)
+	ids, projected, err := modelapi.CompileProjectedInputs(prompt, runner.Spec().EmbeddingLength)
 	testcheck.NoError(t, err)
 	greedy, err := sampling.New(sampling.Config{Temperature: 0, TopK: 1, TopP: 1})
 	testcheck.NoError(t, err)
-	generated, _, err := runner.Generate(t.Context(), "", inference.GenerateOptions{
+	generated, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens: 1, Sampler: greedy, PromptTokenIDs: ids, ProjectedInputs: &projected,
 	})
 	testcheck.NoError(t, err)
@@ -370,7 +371,7 @@ func assertQwen35Probe(t *testing.T, label string, values []float32, record qwen
 }
 
 func assertQwen35Prompt(
-	t *testing.T, label string, prompt projector.MultimodalPrompt,
+	t *testing.T, label string, prompt modelapi.MultimodalPrompt,
 	wantIDs []tokenizer.TokenID, wantTokens int, merger qwen35Probe,
 ) {
 	t.Helper()
@@ -387,16 +388,16 @@ func assertQwen35Prompt(
 	assertQwen35Probe(t, label+" merger", prompt.Embeddings, merger, 0.35, 0.03)
 }
 
-func assertQwen35FirstToken(t *testing.T, runner *inference.Runner, prompt projector.MultimodalPrompt, want []tokenizer.TokenID) {
+func assertQwen35FirstToken(t *testing.T, runner *inference.Runner, prompt modelapi.MultimodalPrompt, want []tokenizer.TokenID) {
 	t.Helper()
 	if len(want) == 0 {
 		t.Fatal("Qwen3.5 generated-token oracle is empty")
 	}
-	ids, projected, err := inference.CompileProjectedInputs(prompt, runner.Spec().EmbeddingLength)
+	ids, projected, err := modelapi.CompileProjectedInputs(prompt, runner.Spec().EmbeddingLength)
 	testcheck.NoError(t, err)
 	greedy, err := sampling.New(sampling.Config{Temperature: 0, TopK: 1, TopP: 1})
 	testcheck.NoError(t, err)
-	generated, _, err := runner.Generate(t.Context(), "", inference.GenerateOptions{
+	generated, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens: 1, Sampler: greedy, PromptTokenIDs: ids, ProjectedInputs: &projected,
 	})
 	testcheck.NoError(t, err)
@@ -464,10 +465,10 @@ func testGemmaE4BImageLanguageParity(t *testing.T) {
 		t.Fatalf("E4B image soft tokens = %d, want %d", projected.SoftTokens, golden.ImageCount)
 	}
 	width := int(projected.Embeddings.Shape.Dims[0])
-	overrides := make([]inference.EmbeddingOverride, projected.SoftTokens)
+	overrides := make([]modelapi.EmbeddingOverride, projected.SoftTokens)
 	for index := range overrides {
 		start := index * width
-		overrides[index] = inference.EmbeddingOverride{
+		overrides[index] = modelapi.EmbeddingOverride{
 			TokenIndex: uint32(len(golden.Prefix) + index),
 			Embedding:  slices.Clone(projected.Embeddings.Data[start : start+width]),
 		}
@@ -484,19 +485,19 @@ func testGemmaE4BImageLanguageParity(t *testing.T) {
 	defer languageRunner.Close()
 	greedy, err := sampling.New(sampling.Config{Temperature: 0})
 	testcheck.NoError(t, err)
-	var evaluation inference.PromptEvaluation
-	ids, _, err := languageRunner.Generate(t.Context(), "", inference.GenerateOptions{
+	var evaluation modelapi.PromptEvaluation
+	ids, _, err := languageRunner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens:   1,
 		Sampler:        greedy,
 		PromptTokenIDs: promptIDs,
-		ProjectedInputs: &inference.ProjectedInputs{
+		ProjectedInputs: &modelapi.ProjectedInputs{
 			EmbeddingOverrides: overrides,
-			BidirectionalAttentionBlocks: []inference.AttentionBlock{{
+			BidirectionalAttentionBlocks: []modelapi.AttentionBlock{{
 				Start: uint32(len(golden.Prefix)),
 				End:   uint32(len(golden.Prefix) + golden.ImageCount),
 			}},
 		},
-		OnPromptEvaluated: func(got inference.PromptEvaluation) { evaluation = got },
+		OnPromptEvaluated: func(got modelapi.PromptEvaluation) { evaluation = got },
 	})
 	testcheck.NoError(t, err)
 	if len(ids) != len(promptIDs)+1 || ids[len(ids)-1] != golden.NextToken {

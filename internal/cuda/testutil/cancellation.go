@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 )
 
 // CancelAfterDeviceWork cancels at the first context check after this library
@@ -17,7 +18,7 @@ func CancelAfterDeviceWork(parent context.Context, library *driver.Library) (con
 type workCancellation struct {
 	context.Context
 	library *driver.Library
-	before  driver.ExecutionStats
+	before  devicestats.ExecutionStats
 	cancel  context.CancelCauseFunc
 }
 

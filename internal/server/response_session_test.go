@@ -15,6 +15,7 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -34,12 +35,12 @@ type stoppingRunner struct {
 	reached chan struct{}
 }
 
-func (runner *stoppingRunner) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (runner *stoppingRunner) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	if !runner.armed.CompareAndSwap(true, false) {
 		return runner.Runner.Generate(ctx, prompt, options)
 	}
 	delivered, onToken := 0, options.OnToken
-	options.OnToken = func(event inference.TokenEvent) error {
+	options.OnToken = func(event modelapi.TokenEvent) error {
 		if onToken != nil {
 			if err := onToken(event); err != nil {
 				return err

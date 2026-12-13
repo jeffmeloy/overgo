@@ -9,6 +9,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/gguf"
+	"overgo/internal/modelapi"
 	"overgo/internal/modeldevice"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -24,7 +25,7 @@ func TestDeviceMemoryOwners(t *testing.T) {
 	runner := testcheck.Must(openF32FixtureRunner(t, testutil.HermeticLlamaGGUF(t, hermeticContext), OpenOptions{}))(t)
 	defer runner.Close()
 	ctx := t.Context()
-	if _, _, err := runner.Generate(ctx, "ab", GenerateOptions{MaxNewTokens: 4}); err != nil {
+	if _, _, err := runner.Generate(ctx, "ab", modelapi.GenerateOptions{MaxNewTokens: 4}); err != nil {
 		t.Fatal(err)
 	}
 	memory := testcheck.Must(runner.DeviceMemory(ctx))(t)

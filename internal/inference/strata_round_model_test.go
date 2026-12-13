@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -50,8 +51,8 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 	// The bench's session: --max-context 131072 (a longer one selects with the wide top-k kernel, as Strata's would).
 	runner.qsaStreamedContext = strataRoundBenchContext
 	prompt := testcheck.Must(runner.FormatChatWithOptions(
-		[]ChatMessage{{Role: ChatRoleUser, Content: "Explain how a refrigerator keeps food cold."}},
-		ChatFormatOptions{AddGenerationPrompt: true},
+		[]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "Explain how a refrigerator keeps food cold."}},
+		modelapi.ChatFormatOptions{AddGenerationPrompt: true},
 	))(t)
 	const generated = 48
 	// digest logs a request's tokens and where the experts lie after it, each a short digest, so two runs of the test
@@ -70,10 +71,10 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 		var delivered []tokenizer.TokenID
 		var first time.Time
 		started := time.Now()
-		ids, _, err := runner.Generate(t.Context(), prompt, GenerateOptions{
+		ids, _, err := runner.Generate(t.Context(), prompt, modelapi.GenerateOptions{
 			MaxNewTokens: generated, Sampler: greedy, DeviceGreedy: true, ContinueAfterEOG: true, PlainDecode: plain,
 			StrataRound: round, OnDraftSpan: spans,
-			OnToken: func(event TokenEvent) error {
+			OnToken: func(event modelapi.TokenEvent) error {
 				if len(delivered) == 0 {
 					first = time.Now()
 				}
@@ -132,9 +133,9 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 	// A callback's failure ends the request with it, no token delivered after it.
 	gone, delivered := errors.New("the client left"), 0
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-	_, _, err = runner.Generate(t.Context(), prompt, GenerateOptions{
+	_, _, err = runner.Generate(t.Context(), prompt, modelapi.GenerateOptions{
 		MaxNewTokens: generated, Sampler: greedy, DeviceGreedy: true, ContinueAfterEOG: true, StrataRound: true,
-		OnToken: func(TokenEvent) error {
+		OnToken: func(modelapi.TokenEvent) error {
 			if delivered++; delivered == strataRoundOpening {
 				return gone
 			}
@@ -169,7 +170,7 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 	sampled := func(plain bool) []tokenizer.TokenID {
 		t.Helper()
 		sampler := testcheck.Must(sampling.New(sampling.Config{Temperature: 0.8, TopK: 20, TopP: 0.95, Seed: 7}))(t)
-		ids, _, err := runner.Generate(t.Context(), prompt, GenerateOptions{
+		ids, _, err := runner.Generate(t.Context(), prompt, modelapi.GenerateOptions{
 			MaxNewTokens: generated, Sampler: sampler, ContinueAfterEOG: true, PlainDecode: plain, StrataRound: true,
 		})
 		testcheck.NoError(t, err)
@@ -194,9 +195,9 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 		t.Helper()
 		greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 		cached := 0
-		ids, text, err := runner.Generate(t.Context(), prompt, GenerateOptions{
+		ids, text, err := runner.Generate(t.Context(), prompt, modelapi.GenerateOptions{
 			MaxNewTokens: generated, Sampler: greedy, DeviceGreedy: true, PlainDecode: plain, StrataRound: true,
-			CachePrompt: cache, OnPromptEvaluated: func(read PromptEvaluation) { cached = read.Cached },
+			CachePrompt: cache, OnPromptEvaluated: func(read modelapi.PromptEvaluation) { cached = read.Cached },
 		})
 		testcheck.NoError(t, err)
 		return ids, text, cached

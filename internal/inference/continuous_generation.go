@@ -8,23 +8,16 @@ import (
 	"sync"
 	"time"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
 	"overgo/internal/tokenizer"
 )
-
-// ContinuousGeneratorOptions: fused scheduler bounds.
-type ContinuousGeneratorOptions struct {
-	MaxSequences  int
-	ContextShift  bool
-	KeepTokens    uint32
-	DiscardTokens int
-}
 
 // ContinuousGenerator: dynamic token-step scheduler.
 type ContinuousGenerator struct {
 	runner  *Runner
 	batch   continuousBatchAPI
-	options ContinuousGeneratorOptions
+	options modelapi.ContinuousGeneratorOptions
 	ctx     context.Context
 	cancel  context.CancelFunc
 	submit  chan continuousGenerateRequest
@@ -50,7 +43,7 @@ type continuousTopKBatchAPI interface {
 type continuousGenerateRequest struct {
 	ctx      context.Context
 	prompt   string
-	options  GenerateOptions
+	options  modelapi.GenerateOptions
 	response chan continuousGenerateResult
 }
 
@@ -74,8 +67,8 @@ type continuousGenerateState struct {
 
 // NewContinuousGenerator: fused device scheduler.
 func (r *Runner) NewContinuousGenerator(
-	options ContinuousGeneratorOptions,
-) (*ContinuousGenerator, error) {
+	options modelapi.ContinuousGeneratorOptions,
+) (modelapi.Generator, error) {
 	if r == nil {
 		return nil, errRunnerNil
 	}
@@ -107,7 +100,7 @@ func (r *Runner) NewContinuousGenerator(
 func (g *ContinuousGenerator) Generate(
 	ctx context.Context,
 	prompt string,
-	options GenerateOptions,
+	options modelapi.GenerateOptions,
 ) ([]tokenizer.TokenID, string, error) {
 	if g == nil || g.runner == nil {
 		return nil, "", errors.New("inference: continuous generator is nil")
@@ -136,7 +129,7 @@ func (g *ContinuousGenerator) Generate(
 	}
 }
 
-func (g *ContinuousGenerator) validateOptions(options GenerateOptions) error {
+func (g *ContinuousGenerator) validateOptions(options modelapi.GenerateOptions) error {
 	if options.ProjectedInputs != nil || options.CachePrompt ||
 		options.MinCacheReuse != 0 || options.LoRAConfigured || len(options.LoRA) > 0 || options.SpeculativeDecode ||
 		g.runner.hasInvocationLoRA() ||
@@ -269,7 +262,7 @@ func (g *ContinuousGenerator) run() {
 						g.failStates(active, []*continuousGenerateState{state}, err)
 						continue
 					}
-					callback(PromptEvaluation{
+					callback(modelapi.PromptEvaluation{
 						Tokens: len(state.ids), Duration: finished - state.started,
 					})
 				}
@@ -277,7 +270,7 @@ func (g *ContinuousGenerator) run() {
 			var result continuousGenerateResult
 			var complete bool
 			if greedy {
-				result, complete = g.acceptSampleEvent(state, TokenEvent{ID: output.Token})
+				result, complete = g.acceptSampleEvent(state, modelapi.TokenEvent{ID: output.Token})
 			} else if bounded {
 				result, complete = g.sampleTopK(state, output.Candidates)
 			} else {
@@ -389,12 +382,12 @@ func (g *ContinuousGenerator) sampleTopK(
 	if err != nil {
 		return continuousGenerateResult{err: err}, true
 	}
-	return g.acceptSampleEvent(state, TokenEvent{ID: tokenizer.TokenID(next)})
+	return g.acceptSampleEvent(state, modelapi.TokenEvent{ID: tokenizer.TokenID(next)})
 }
 
 func (g *ContinuousGenerator) acceptSampleEvent(
 	state *continuousGenerateState,
-	event TokenEvent,
+	event modelapi.TokenEvent,
 ) (continuousGenerateResult, bool) {
 	if err := state.request.ctx.Err(); err != nil {
 		return continuousGenerateResult{err: err}, true

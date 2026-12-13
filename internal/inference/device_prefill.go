@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"overgo/internal/cuda/executor"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/tensor"
 	"overgo/internal/tokenizer"
@@ -37,7 +38,7 @@ func (r heldRunner) prefillDeviceCachedLocked(ctx context.Context, appendInput d
 		// A chunk reads its own tokens: the past's feedback stands only for the token it picked (newGreedyFeedback).
 		chunkInput := deviceBatchAppend{Tokens: remaining[:chunk], Past: past, Reserve: reserve}
 		if appendInput.Projected != nil {
-			chunkInput.Projected = appendInput.Projected.span(len(appendInput.Tokens)-len(remaining), chunk)
+			chunkInput.Projected = appendInput.Projected.Span(len(appendInput.Tokens)-len(remaining), chunk)
 		}
 		next, runErr := r.forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{chunkInput}, plan)
 		var refused *executor.MemoryCapacityError
@@ -115,7 +116,7 @@ func (r heldRunner) readDevicePromptLocked(
 	ids []tokenizer.TokenID,
 	cached, output int,
 	past *deviceKVCache,
-	projected *ProjectedInputs,
+	projected *modelapi.ProjectedInputs,
 	keep bool,
 ) (*deviceKVCache, *deviceKVCache, error) {
 	plan = r.promptReadPlan(plan, len(ids)-cached)

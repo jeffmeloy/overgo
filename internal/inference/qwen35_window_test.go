@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -36,7 +37,7 @@ func TestQwen35DraftsVerifyInAWindow(t *testing.T) {
 		prompt[index] = tokenizer.TokenID(3 + (index*7+index/5)%5)
 	}
 	drafted := 0
-	options := GenerateOptions{
+	options := modelapi.GenerateOptions{
 		MaxNewTokens: 12, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt, SpeculativeDecode: true, ContinueAfterEOG: true,
 		OnDraftSpan: func(drafts, _ int) { drafted += drafts },
 	}

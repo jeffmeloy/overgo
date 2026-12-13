@@ -21,8 +21,8 @@ import (
 // libraries beside overgo's data (dataroot Roots.Libraries). A machine that
 // holds it in none of these returns ErrAbsent with each place's failure.
 func load(bindings []cublas.Binding) (*dynlib.Library, error) {
-	names := dynlib.CuDNNNames()
-	parts := dynlib.CuDNNParts()
+	names := devicelibraries.CuDNNNames()
+	parts := devicelibraries.CuDNNParts()
 	if len(names) == 0 {
 		return nil, ErrAbsent
 	}
@@ -47,7 +47,7 @@ func load(bindings []cublas.Binding) (*dynlib.Library, error) {
 		dll, err := cublas.Load(names[0], bindings)
 		return dll, errors.Join(err, searched.Close())
 	}
-	directories := dynlib.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME"))
+	directories := devicelibraries.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME"))
 	if roots, err := dataroot.Resolve(); err == nil {
 		directories = append(directories, roots.Libraries())
 	}

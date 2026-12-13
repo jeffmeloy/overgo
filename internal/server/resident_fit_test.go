@@ -16,7 +16,8 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -84,8 +85,8 @@ func (workspace *residentFitWorkspace) executions(recipeID artifact.ID) int {
 // memory, as a model served on the host processor cannot.
 type unreadableDeviceGenerator struct{ *fakeGenerator }
 
-func (unreadableDeviceGenerator) DeviceMemory(context.Context) (inference.DeviceMemory, error) {
-	return inference.DeviceMemory{}, errors.New("fixture: no device serves the model")
+func (unreadableDeviceGenerator) DeviceMemory(context.Context) (devicestats.DeviceMemory, error) {
+	return devicestats.DeviceMemory{}, errors.New("fixture: no device serves the model")
 }
 
 const (
@@ -120,7 +121,7 @@ type residentFitFixture struct {
 }
 
 // newResidentFitFixture serves generator over the fixture's store, with each of configure setting the handler's config first.
-func newResidentFitFixture(t *testing.T, generator Generator, configure ...func(*Config)) residentFitFixture {
+func newResidentFitFixture(t *testing.T, generator modelapi.Generator, configure ...func(*Config)) residentFitFixture {
 	t.Helper()
 	ctx := t.Context()
 	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
@@ -267,7 +268,7 @@ type parkingGenerator struct {
 	trailMu sync.Mutex
 	steps   []string
 	// served is the device as the model held it before its release.
-	served inference.DeviceMemory
+	served devicestats.DeviceMemory
 }
 
 // newParkingGenerator parks a model served on the test device (testDeviceMemory).
@@ -298,7 +299,7 @@ func (generator *parkingGenerator) ReleaseDevice(ctx context.Context) (func(cont
 	generator.step("release")
 	generator.trailMu.Lock()
 	generator.served = memory
-	released := inference.DeviceMemory{TotalBytes: memory.TotalBytes, FreeBytes: memory.FreeBytes}
+	released := devicestats.DeviceMemory{TotalBytes: memory.TotalBytes, FreeBytes: memory.FreeBytes}
 	generator.trailMu.Unlock()
 	for _, owner := range memory.Owners {
 		released.FreeBytes += owner.Bytes
@@ -316,7 +317,7 @@ func (generator *parkingGenerator) restoreDevice(context.Context) error {
 	return nil
 }
 
-func (generator *parkingGenerator) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (generator *parkingGenerator) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	generator.step("generate")
 	return generator.memoryOwnersGenerator.Generate(ctx, prompt, options)
 }
@@ -365,7 +366,7 @@ const parkedModelRequest = `{"prompt":"hi","n_predict":1}`
 // read its device's memory.
 func TestResidentFitAdmitsADeviceRunOnlyBesideTheServedModel(t *testing.T) {
 	t.Parallel()
-	free := func(bytes uint64) inference.DeviceMemory {
+	free := func(bytes uint64) devicestats.DeviceMemory {
 		memory := testDeviceMemory()
 		memory.FreeBytes = bytes
 		return memory
@@ -380,7 +381,7 @@ func TestResidentFitAdmitsADeviceRunOnlyBesideTheServedModel(t *testing.T) {
 	}
 
 	// A device another process fills: 1 GiB free, and no served bytes to release.
-	generator.set(inference.DeviceMemory{TotalBytes: 24 * gibibyte, FreeBytes: 1 * gibibyte})
+	generator.set(devicestats.DeviceMemory{TotalBytes: 24 * gibibyte, FreeBytes: 1 * gibibyte})
 	fixture.refused(t, "", 1*gibibyte, neither, "a 6 GiB run on a full device")
 	fixture.admitted(t, fixture.host, "", "a host run on a full device")
 	fixture.admitted(t, fixture.unmeasured, "", "a device run no session measured, on a full device")
@@ -449,7 +450,7 @@ func TestResidentFitNeedsThePeakWithItsMarginAndReserveFree(t *testing.T) {
 	for _, row := range []struct {
 		name          string
 		required      uint64
-		memory        inference.DeviceMemory
+		memory        devicestats.DeviceMemory
 		need          uint64
 		beside, alone bool
 	}{
@@ -495,7 +496,7 @@ func TestARunThatFitsAloneParksTheServedModel(t *testing.T) {
 	}
 
 	// The run's first act reports the device it found and waits for the test's verdict on how it ends.
-	started := make(chan inference.DeviceMemory, 1)
+	started := make(chan devicestats.DeviceMemory, 1)
 	verdict := make(chan error)
 	fixture.workspace.during = func(ctx context.Context) error {
 		memory, err := generator.DeviceMemory(ctx)
@@ -590,7 +591,7 @@ func TestARunThatFitsAloneParksTheServedModel(t *testing.T) {
 	serves("after a cancelled parked run")
 
 	// A device another process fills: 1 GiB free and no served bytes to release.
-	generator.set(inference.DeviceMemory{TotalBytes: 24 * gibibyte, FreeBytes: 1 * gibibyte})
+	generator.set(devicestats.DeviceMemory{TotalBytes: 24 * gibibyte, FreeBytes: 1 * gibibyte})
 	fixture.refused(t, "", 1*gibibyte, "would not fit either", "a 6 GiB run that fits neither way")
 	if steps := generator.trail(); len(steps) != 0 {
 		t.Fatalf("a run that fits neither way took the steps %v, want the model left serving", steps)

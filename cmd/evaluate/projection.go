@@ -17,6 +17,7 @@ import (
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/media"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -67,7 +68,7 @@ func (r projectionRuntime) ChoiceTokens(choices []string) ([]tokenizer.TokenID, 
 }
 
 // Generate asks the question of the video or image the prompt names, of the model opened to answer.
-func (r projectionRuntime) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (r projectionRuntime) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	opened, err := r.projected.answering()
 	if err != nil {
 		return nil, "", err
@@ -79,7 +80,7 @@ func (r projectionRuntime) Generate(ctx context.Context, prompt string, options 
 // question about the media a prompt names, and gives the card back when it closes.
 type answering interface {
 	ChoiceTokens(choices []string) ([]tokenizer.TokenID, error)
-	Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error)
+	Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error)
 	Close() error
 }
 
@@ -134,7 +135,7 @@ func (m *answeringModel) Close() error {
 // runtime bound.
 type projectedModel struct {
 	runner *inference.Runner
-	vision projector.Session
+	vision modelapi.ProjectorSession
 	files  *mediaFiles
 	ffmpeg string
 }
@@ -157,7 +158,7 @@ func (m projectedModel) ChoiceTokens(choices []string) ([]tokenizer.TokenID, err
 }
 
 // Generate asks the question of the video or image the prompt names.
-func (m projectedModel) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (m projectedModel) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	kind, name, question, named := evaluation.ParseMediaPrompt(prompt)
 	if !named {
 		return nil, "", errors.New("evaluate: a projection case names the video or image its question asks about")
@@ -170,7 +171,7 @@ func (m projectedModel) Generate(ctx context.Context, prompt string, options inf
 		decoded()
 		return nil, "", err
 	}
-	var built projector.MultimodalPrompt
+	var built modelapi.MultimodalPrompt
 	switch kind {
 	case evaluation.MediaVideo:
 		video := m.runner.RuntimePolicy().Interactive.Video
@@ -205,14 +206,14 @@ func (m projectedModel) Generate(ctx context.Context, prompt string, options inf
 	if err != nil {
 		return nil, "", fmt.Errorf("evaluate: project %s %s: %w", kind, name, err)
 	}
-	promptIDs, projected, err := inference.CompileProjectedInputs(built, m.runner.Spec().EmbeddingLength)
+	promptIDs, projected, err := modelapi.CompileProjectedInputs(built, m.runner.Spec().EmbeddingLength)
 	if err != nil {
 		return nil, "", err
 	}
 	options.PromptTokenIDs, options.ProjectedInputs = promptIDs, &projected
 	read, answered := processmeasure.Stage(ctx, "prompt"), func() {}
 	evaluated := options.OnPromptEvaluated
-	options.OnPromptEvaluated = func(prompt inference.PromptEvaluation) {
+	options.OnPromptEvaluated = func(prompt modelapi.PromptEvaluation) {
 		read()
 		answered = processmeasure.Stage(ctx, "answer")
 		if evaluated != nil {

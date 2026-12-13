@@ -3,6 +3,7 @@ package inference
 import (
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 )
@@ -16,12 +17,12 @@ import (
 func TestAToolCallValueMayHoldALessThanSign(t *testing.T) {
 	t.Parallel()
 	runner := jinjaChatTestRunner(t, `<tool_call><function=example_function_name></function></tool_call>`)
-	tool := ChatTool{Type: "function", Function: ChatToolDefinition{Name: "edit", Description: "Edit a file", Parameters: map[string]any{
+	tool := modelapi.ChatTool{Type: "function", Function: modelapi.ChatToolDefinition{Name: "edit", Description: "Edit a file", Parameters: map[string]any{
 		"type":       "object",
 		"properties": map[string]any{"path": map[string]any{"type": "string"}, "new": map[string]any{"type": "string"}},
 		"required":   []any{"path", "new"},
 	}}}
-	source, root, _, err := runner.ChatToolGrammar([]ChatTool{tool}, true, false, false)
+	source, root, _, err := runner.ChatToolGrammar([]modelapi.ChatTool{tool}, true, false, false)
 	testcheck.NoError(t, err)
 	const bytesOfAToken = 256
 	pieces := make([][]byte, bytesOfAToken+1)

@@ -3,7 +3,9 @@
 // loaded. internal/cuda/driver records a card where it makes a context there, and internal/cuda/cublas the cuBLASLt
 // build where it loads one, each read from the library the process loaded; a run's environment names what they
 // recorded (runrecord.CurrentEnvironment), so a reading taken after a driver or library change is another environment's
-// and never the earlier readings' repeat (environment-names-libraries).
+// and never the earlier readings' repeat (environment-names-libraries). It also names the shared libraries a process
+// looks for (DriverCandidates, CuBLASNames, ToolkitSearchDirs) and those its execution identity counts
+// (IdentityLibraries): internal/cuda/dynlib loads them, and a package that only names them links no loader.
 package devicelibraries
 
 import (

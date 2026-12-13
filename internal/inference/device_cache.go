@@ -13,6 +13,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modeldevice"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
@@ -517,7 +518,7 @@ func (r heldRunner) forwardDeviceCachedModeLocked(
 	mode deviceOutputMode,
 	tokenIDs []tokenizer.TokenID,
 	past *deviceKVCache,
-	projected *ProjectedInputs,
+	projected *modelapi.ProjectedInputs,
 	checkpoints ...uint32,
 ) (*deviceKVCache, error) {
 	plan, err := compileDeviceOutputPlan(mode, 0, r.spec.VocabularySize)
@@ -546,7 +547,7 @@ type deviceBatchAppend struct {
 	// at its first chunk, rather than in each chunk that outgrows a page beside the storage it replaces.
 	Reserve uint32
 	// Projected is the media rows, multi-axis positions and deepstack streams of the append's own tokens; nil for text.
-	Projected *ProjectedInputs
+	Projected *modelapi.ProjectedInputs
 	// Window steps the append as a verify window in Strata's verifier over a past whose fixed state is its sequence's
 	// live state (qsa_window.go): the layers read it where it sits and keep their rows for the window's commit.
 	Window bool
@@ -1589,7 +1590,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	hostFeeds map[*tensor.Tensor]reference.Value,
 	deviceFeeds *tensor.InputBindings[driver.DevicePtr],
 	checkpoints []uint32,
-	projected *ProjectedInputs,
+	projected *modelapi.ProjectedInputs,
 	cells uint32,
 	window bool,
 ) (deviceBatchGraph, error) {
@@ -1597,7 +1598,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		return deviceBatchGraph{}, err
 	}
 	if projected == nil {
-		projected = &ProjectedInputs{}
+		projected = &modelapi.ProjectedInputs{}
 	}
 	if past.staleLive() {
 		return fail(errQSAStaleLive)
@@ -1639,7 +1640,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	if projected.MultiAxisPositions != nil {
 		axes := [tensor.MaxDimensions][]uint32(*projected.MultiAxisPositions)
 		multiPositions, positions = &axes, axes[0]
-		if positionAfter, err = projectedPositionAfter(*projected.MultiAxisPositions, nextPosition, projected.continues); err != nil {
+		if positionAfter, err = projectedPositionAfter(*projected.MultiAxisPositions, nextPosition, projected.Continues()); err != nil {
 			return fail(err)
 		}
 	}
@@ -1736,7 +1737,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	// each token's block, or -1, is a side input of every layer that reads blocks. It is read only where the whole
 	// prompt is read at once, from no cache, so no block is cut by a chunk or a cached prefix.
 	var attentionBlocks *tensor.Tensor
-	if projected.blocksSplit {
+	if projected.BlocksSplit() {
 		return fail(errors.New("bidirectional attention blocks require the prompt read in one chunk"))
 	}
 	if len(projected.BidirectionalAttentionBlocks) > 0 {

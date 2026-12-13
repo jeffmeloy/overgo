@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"overgo/internal/modelapi"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,7 +15,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/densecausal"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -86,7 +86,7 @@ func rewardFixture(t *testing.T) (string, Request) {
 // is to hold already: asked to sample, it fails.
 type neverSampled struct{}
 
-func (neverSampled) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (neverSampled) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errUnheld
 }
 

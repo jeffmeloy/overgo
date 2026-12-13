@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"math"
 	"os"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"slices"
 	"strings"
@@ -79,7 +80,7 @@ func TestGemma4MultipleImagePrompt(t *testing.T) {
 	input := image.NewRGBA(image.Rect(0, 0, 3, 3))
 	prompt := testcheck.Must(testSession(t, runner).BuildImagesPrompt(
 		t.Context(), gemma4PromptTokenizer{}, []image.Image{input, input},
-		[]string{"", "", "Compare."}, PromptOptions{},
+		[]string{"", "", "Compare."}, modelapi.PromptOptions{},
 	))(t)
 	if len(prompt.AttentionBlocks) != 2 || len(prompt.EmbeddingTokenIndices) == 0 ||
 		len(prompt.Embeddings) != len(prompt.EmbeddingTokenIndices)*prompt.EmbeddingWidth {
@@ -87,7 +88,7 @@ func TestGemma4MultipleImagePrompt(t *testing.T) {
 	}
 	if _, err := testSession(t, runner).BuildImagesPrompt(
 		t.Context(), gemma4PromptTokenizer{}, []image.Image{input, input},
-		[]string{"text", "", "Compare."}, PromptOptions{},
+		[]string{"text", "", "Compare."}, modelapi.PromptOptions{},
 	); err == nil {
 		t.Fatal("Gemma 4 accepted text before images")
 	}

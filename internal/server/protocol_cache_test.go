@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/capabilityruntime"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -22,7 +22,7 @@ type protocolCacheGenerator struct {
 
 func (g *protocolCacheGenerator) SupportsPromptCache() bool { return g.supported }
 
-func (g *protocolCacheGenerator) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (g *protocolCacheGenerator) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	// Report a partial hit so protocols must distinguish evaluated tokens,
 	// cached tokens and the whole prompt rather than infer a full hit.
 	g.promptCached = 0

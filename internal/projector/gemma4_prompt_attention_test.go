@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
@@ -42,9 +43,9 @@ func TestGemma4TowerCausalMediaPrompts(t *testing.T) {
 			program := compileGemma4ImageProgram(source)
 			images := testcheck.Must(executeImagePromptPlan(t.Context(), gemma4PromptTokenizer{}, []image.Image{picture, picture}, []string{"", "", "Count."}, program.Default, program.Encode))(t)
 			media := compileGemma4MediaProgram(source)
-			mixed := testcheck.Must(media.History(t.Context(), gemma4PromptTokenizer{}, []MediaInput{{Kind: MediaImage, Image: picture}, {Kind: MediaAudio, Audio: []float32{1}}}, []string{"before", "between", "after"}))(t)
+			mixed := testcheck.Must(media.History(t.Context(), gemma4PromptTokenizer{}, []modelapi.MediaInput{{Kind: modelapi.MediaImage, Image: picture}, {Kind: modelapi.MediaAudio, Audio: []float32{1}}}, []string{"before", "between", "after"}))(t)
 			video := testcheck.Must(media.Video(t.Context(), gemma4PromptTokenizer{}, []image.Image{picture, picture}, "", "Describe.", 1, false))(t)
-			for name, prompt := range map[string]MultimodalPrompt{"images": images, "mixed": mixed, "video": video} {
+			for name, prompt := range map[string]modelapi.MultimodalPrompt{"images": images, "mixed": mixed, "video": video} {
 				if len(prompt.Embeddings) == 0 || len(prompt.TokenIDs) == 0 {
 					t.Fatalf("%s omitted media", name)
 				}
@@ -53,14 +54,14 @@ func TestGemma4TowerCausalMediaPrompts(t *testing.T) {
 				}
 				if test.blocks {
 					indices := prompt.EmbeddingTokenIndices
-					var expected []AttentionBlock
+					var expected []modelapi.AttentionBlock
 					switch name {
 					case "images":
-						expected = []AttentionBlock{{Start: indices[0], End: indices[1] + 1}, {Start: indices[2], End: indices[3] + 1}}
+						expected = []modelapi.AttentionBlock{{Start: indices[0], End: indices[1] + 1}, {Start: indices[2], End: indices[3] + 1}}
 					case "mixed":
-						expected = []AttentionBlock{{Start: indices[0], End: indices[1] + 1}}
+						expected = []modelapi.AttentionBlock{{Start: indices[0], End: indices[1] + 1}}
 					case "video":
-						expected = []AttentionBlock{{Start: indices[0], End: indices[0] + 1}, {Start: indices[1], End: indices[1] + 1}}
+						expected = []modelapi.AttentionBlock{{Start: indices[0], End: indices[0] + 1}, {Start: indices[1], End: indices[1] + 1}}
 					}
 					if !slices.Equal(prompt.AttentionBlocks, expected) {
 						t.Errorf("%s attention crosses image boundaries or includes text/audio: got %v want %v", name, prompt.AttentionBlocks, expected)

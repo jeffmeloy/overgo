@@ -15,9 +15,9 @@ import (
 
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/sequencescore"
@@ -56,7 +56,7 @@ func (r embeddingRuntime) Embed(_ context.Context, name string) ([]float32, erro
 }
 
 // Generate refuses: an image encoder writes no text.
-func (embeddingRuntime) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (embeddingRuntime) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("evaluate: an image encoder generates no text")
 }
 

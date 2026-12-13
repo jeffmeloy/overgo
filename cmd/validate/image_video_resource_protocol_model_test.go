@@ -15,8 +15,8 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicestats"
 	"overgo/internal/jsonfile"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processmeasure"
@@ -60,7 +60,7 @@ func TestImageVideoResourceProtocolAcceptance(t *testing.T) {
 			t.Fatalf("unsupported common metric %s", metric)
 		}
 	}
-	encoded := testcheck.Must(json.Marshal(driver.ExecutionStats{}))(t)
+	encoded := testcheck.Must(json.Marshal(devicestats.ExecutionStats{}))(t)
 	var counters map[string]uint64
 	testcheck.NoError(t, json.Unmarshal(encoded, &counters))
 	for _, name := range protocol.DriverCounters {

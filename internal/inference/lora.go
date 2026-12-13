@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
@@ -19,20 +20,6 @@ import (
 type LoRAConfig struct {
 	Path  string
 	Scale float32
-}
-
-// LoRAScale: adapter ID and requested scale.
-type LoRAScale struct {
-	ID    int     `json:"id"`
-	Scale float32 `json:"scale"`
-}
-
-// LoRAAdapterInfo: loaded adapter control-plane state.
-type LoRAAdapterInfo struct {
-	ID                    int      `json:"id"`
-	Path                  string   `json:"path"`
-	Scale                 float32  `json:"scale"`
-	ALoRAInvocationTokens []uint32 `json:"alora_invocation_tokens,omitempty"`
 }
 
 func (r *Runner) activeALoRA(ids []tokenizer.TokenID) (int, int, error) {
@@ -127,7 +114,7 @@ func (r *Runner) currentLoRASignature() [32]byte {
 	return result
 }
 
-func validatedLoRAScales(count int, scales []LoRAScale) ([]float32, error) {
+func validatedLoRAScales(count int, scales []modelapi.LoRAScale) ([]float32, error) {
 	next := make([]float32, count)
 	seen := make(map[int]struct{}, len(scales))
 	for _, requested := range scales {
@@ -247,15 +234,15 @@ func (r *Runner) applyLoRALogits(name string, hidden, logits []float32) {
 }
 
 // LoRAAdapters: detached global adapter state.
-func (r *Runner) LoRAAdapters() []LoRAAdapterInfo {
+func (r *Runner) LoRAAdapters() []modelapi.LoRAAdapterInfo {
 	if r == nil {
 		return nil
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	result := make([]LoRAAdapterInfo, len(r.loraAdapters))
+	result := make([]modelapi.LoRAAdapterInfo, len(r.loraAdapters))
 	for index, loaded := range r.loraAdapters {
-		result[index] = LoRAAdapterInfo{
+		result[index] = modelapi.LoRAAdapterInfo{
 			ID: index, Path: loaded.adapter.Path, Scale: loaded.scale,
 			ALoRAInvocationTokens: slices.Clone(loaded.adapter.InvocationTokens),
 		}
@@ -264,7 +251,7 @@ func (r *Runner) LoRAAdapters() []LoRAAdapterInfo {
 }
 
 // SetLoRAScales: replaces global scales; omitted adapters disabled.
-func (r *Runner) SetLoRAScales(ctx context.Context, scales []LoRAScale) error {
+func (r *Runner) SetLoRAScales(ctx context.Context, scales []modelapi.LoRAScale) error {
 	if r == nil {
 		return errRunnerNil
 	}

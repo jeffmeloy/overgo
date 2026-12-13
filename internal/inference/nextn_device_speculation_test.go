@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -25,7 +26,7 @@ func TestNextNMTPDeviceSpeculationLossless(t *testing.T) {
 	}
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	drafted := 0
-	byDefault := GenerateOptions{
+	byDefault := modelapi.GenerateOptions{
 		MaxNewTokens: 8, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: []tokenizer.TokenID{1, 4, 5},
 		OnDraftSpan: func(drafts, _ int) { drafted += drafts },
 	}

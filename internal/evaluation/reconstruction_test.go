@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
 	"overgo/internal/media"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
@@ -44,7 +44,7 @@ func (r *levelShift) Reconstruct(_ context.Context, clip ReconstructionCase, cut
 	return trip, nil
 }
 
-func (*levelShift) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (*levelShift) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("an autoencoder generates no text")
 }
 

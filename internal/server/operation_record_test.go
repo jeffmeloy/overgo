@@ -13,7 +13,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
 	"overgo/internal/operatoraction"
@@ -112,13 +112,13 @@ type recordGenerator struct {
 	*fakeGenerator
 }
 
-func (recordGenerator) Generate(_ context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (recordGenerator) Generate(_ context.Context, _ string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	ids := []tokenizer.TokenID{0, 1}
-	options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: len(ids)})
+	options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: len(ids)})
 	for index, piece := range []string{"o", "k"} {
 		id := tokenizer.TokenID(index)
 		ids = append(ids, id)
-		if err := options.OnToken(inference.TokenEvent{ID: id, Piece: piece}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{ID: id, Piece: piece}); err != nil {
 			return nil, "", err
 		}
 	}

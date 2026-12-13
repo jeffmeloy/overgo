@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"overgo/internal/apimanifest"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	llamaserver "overgo/internal/server"
@@ -61,7 +61,7 @@ func (l *pipeListener) dial(t *testing.T, request string) net.Conn {
 }
 
 // servedHandler is the handler a served model answers with, under the catalog's inference policy, over generator.
-func servedHandler(t *testing.T, generator llamaserver.Generator) *llamaserver.Handler {
+func servedHandler(t *testing.T, generator modelapi.Generator) *llamaserver.Handler {
 	t.Helper()
 	policy, found, err := modelrecipe.CatalogRuntimePolicy(recipe.TaskInference)
 	if err != nil || !found {
@@ -138,12 +138,12 @@ type heldGenerator struct {
 }
 
 // Generate says it has started and, once released, makes its one token.
-func (generator heldGenerator) Generate(_ context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (generator heldGenerator) Generate(_ context.Context, _ string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	close(generator.started)
 	<-generator.release
 	const piece = "drained"
 	if options.OnToken != nil {
-		if err := options.OnToken(inference.TokenEvent{Piece: piece}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{Piece: piece}); err != nil {
 			return nil, "", err
 		}
 	}

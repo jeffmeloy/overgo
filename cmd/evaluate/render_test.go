@@ -11,8 +11,8 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/jsonfile"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -249,7 +249,7 @@ func TestAJudgedRuntimeAnswersOnlyAboutAVerifiedPicture(t *testing.T) {
 	if err != nil || changed.Content == original.Content {
 		t.Fatalf("changed fixed bytes kept binding: %v", err)
 	}
-	if _, _, err := judge.Generate(t.Context(), "Which?", inference.GenerateOptions{}); err == nil {
+	if _, _, err := judge.Generate(t.Context(), "Which?", modelapi.GenerateOptions{}); err == nil {
 		t.Error("a prompt that names no picture was answered")
 	}
 	foreign := judge

@@ -7,7 +7,7 @@ import (
 	"maps"
 	"time"
 
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/graphruntime"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -151,9 +151,9 @@ func (s *DenoiserCUDASession) Denoise(ctx context.Context, request DenoiseReques
 	return s.Program.DenoiseWithBackend(s, request)
 }
 
-func (s *referenceEditDenoiserCUDASession) ExecutionStats() (driver.ExecutionStats, error) {
+func (s *referenceEditDenoiserCUDASession) ExecutionStats() (devicestats.ExecutionStats, error) {
 	if s == nil || s.worker == nil {
-		return driver.ExecutionStats{}, errors.New("reference edit denoiser: closed")
+		return devicestats.ExecutionStats{}, errors.New("reference edit denoiser: closed")
 	}
 	return s.worker.ExecutionStats(s.ctx)
 }

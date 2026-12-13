@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"overgo/internal/jinja"
+	"overgo/internal/modelapi"
 )
 
 // newChatJinjaEnv builds the template environment with the two functions
@@ -43,8 +44,8 @@ func newChatJinjaEnv() *jinja.Env {
 // (internal/jinja).
 func (r *Runner) formatJinjaChatNative(
 	source string,
-	messages []ChatMessage,
-	options ChatFormatOptions,
+	messages []modelapi.ChatMessage,
+	options modelapi.ChatFormatOptions,
 ) (string, error) {
 	if len(messages) == 0 {
 		return "", errors.New("inference: chat message list is empty")

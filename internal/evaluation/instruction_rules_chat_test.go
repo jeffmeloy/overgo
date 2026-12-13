@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
@@ -25,13 +25,13 @@ func (f *instructionChatFixture) ShapeChatPrompt(prompt string) (string, error) 
 	return "<user>" + prompt + "<model>", nil
 }
 
-func (f *instructionChatFixture) Generate(_ context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (f *instructionChatFixture) Generate(_ context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	f.prompts = append(f.prompts, prompt)
 	if options.OnPromptEvaluated != nil {
-		options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: 1})
+		options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: 1})
 	}
 	if options.OnToken != nil {
-		if err := options.OnToken(inference.TokenEvent{Piece: f.answer}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{Piece: f.answer}); err != nil {
 			return nil, "", err
 		}
 	}

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/tokenizer"
 )
 
@@ -18,7 +18,7 @@ import (
 //   - attached => the model was served with a draft, and its greedy turns speculate unless they say
 type draftGenerator struct {
 	*recipeInspectorGenerator
-	ran      []inference.GenerateOptions
+	ran      []modelapi.GenerateOptions
 	attached bool
 }
 
@@ -28,7 +28,7 @@ func (*draftGenerator) SupportsPromptCache() bool { return true }
 
 func (generator *draftGenerator) SpeculatesByDefault() bool { return generator.attached }
 
-func (generator *draftGenerator) Generate(_ context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (generator *draftGenerator) Generate(_ context.Context, _ string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	generator.ran = append(generator.ran, options)
 	if options.SpeculativeDecode && options.OnDraftSpan != nil {
 		options.OnDraftSpan(3, 2)
@@ -37,7 +37,7 @@ func (generator *draftGenerator) Generate(_ context.Context, _ string, options i
 	ids := slices.Clone(options.PromptTokenIDs)
 	for index, word := range []string{"drafted ", "reply"} {
 		ids = append(ids, tokenizer.TokenID(100+index))
-		if err := options.OnToken(inference.TokenEvent{ID: tokenizer.TokenID(100 + index), Piece: word, Index: index}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{ID: tokenizer.TokenID(100 + index), Piece: word, Index: index}); err != nil {
 			return ids, "", err
 		}
 	}
@@ -94,7 +94,7 @@ func TestSpeculativeDecodingDeclaredOption(t *testing.T) {
 		t.Fatalf("a sampled speculative turn = %d %s", code, body)
 	}
 	// unasked runs a greedy or sampled turn that does not say whether it speculates, and returns its options.
-	unasked := func(handler *Handler, generator *draftGenerator, temperature string) inference.GenerateOptions {
+	unasked := func(handler *Handler, generator *draftGenerator, temperature string) modelapi.GenerateOptions {
 		t.Helper()
 		response := serveTestRequest(handler, http.MethodPost, "/v1/responses",
 			`{"model":"`+testModelID+`","input":"hello","temperature":`+temperature+`,"max_output_tokens":4}`)

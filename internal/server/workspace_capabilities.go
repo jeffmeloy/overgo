@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 
-	"overgo/internal/inference"
 	"overgo/internal/media"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 )
@@ -64,9 +64,9 @@ func (h *Handler) probeTemplateReasoning() *workspaceReasoning {
 	if format == nil {
 		return nil
 	}
-	probe := []inference.ChatMessage{{Role: inference.ChatRoleUser, Content: "?"}}
+	probe := []modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "?"}}
 	render := func(thinking bool, kwargs map[string]any) (string, bool) {
-		text, err := format(probe, inference.ChatFormatOptions{
+		text, err := format(probe, modelapi.ChatFormatOptions{
 			AddGenerationPrompt: true, EnableThinking: thinking, TemplateKwargs: kwargs,
 		})
 		return text, err == nil

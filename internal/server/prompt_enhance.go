@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/runrecord"
 )
 
@@ -58,9 +58,9 @@ func (h *Handler) promptEnhance(response http.ResponseWriter, request *http.Requ
 		writeInvalidRequestMessage(response, "prompt is required")
 		return
 	}
-	chat := chatCompletionRequest{Messages: []inference.ChatMessage{
-		{Role: inference.ChatRoleSystem, Content: promptEnhanceInstruction},
-		{Role: inference.ChatRoleUser, Content: original},
+	chat := chatCompletionRequest{Messages: []modelapi.ChatMessage{
+		{Role: modelapi.ChatRoleSystem, Content: promptEnhanceInstruction},
+		{Role: modelapi.ChatRoleUser, Content: original},
 	}}
 	prompt, err := h.normalizeChatPrompt(request.Context(), chat, nil, false)
 	if err != nil {

@@ -12,12 +12,11 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/mediacapability"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
-	"overgo/internal/projector"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -31,10 +30,10 @@ type deferredExactFixture struct {
 	closeErr      error
 }
 
-func (fixture *deferredExactFixture) Generate(_ context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (fixture *deferredExactFixture) Generate(_ context.Context, _ string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	fixture.calls++
-	options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: 1})
-	if err := options.OnToken(inference.TokenEvent{ID: 1, Piece: fixture.text}); err != nil {
+	options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: 1})
+	if err := options.OnToken(modelapi.TokenEvent{ID: 1, Piece: fixture.text}); err != nil {
 		return nil, "", err
 	}
 	return []tokenizer.TokenID{0, 1}, "", nil
@@ -141,7 +140,7 @@ func TestDeferredExactRuntime(t *testing.T) {
 		runtime := &deferredExactRuntime{open: func(context.Context) (exactRuntime, error) { opened++; return nil, errors.New("unreachable") }, release: func() error { released++; return cleanup }}
 		ctx, cancel := context.WithCancelCause(t.Context())
 		cancel(context.Canceled)
-		if _, _, err := runtime.Generate(ctx, "", inference.GenerateOptions{}); !errors.Is(err, context.Canceled) || opened != 0 {
+		if _, _, err := runtime.Generate(ctx, "", modelapi.GenerateOptions{}); !errors.Is(err, context.Canceled) || opened != 0 {
 			t.Fatalf("canceled acquisition: %v", err)
 		}
 		if err := runtime.Close(); !errors.Is(err, cleanup) {
@@ -150,7 +149,7 @@ func TestDeferredExactRuntime(t *testing.T) {
 		if err := runtime.Close(); err != nil || released != 1 {
 			t.Fatal("cleanup repeated", err)
 		}
-		if _, _, err := runtime.Generate(t.Context(), "", inference.GenerateOptions{}); err == nil || opened != 0 {
+		if _, _, err := runtime.Generate(t.Context(), "", modelapi.GenerateOptions{}); err == nil || opened != 0 {
 			t.Fatal("closed runtime reopened")
 		}
 	})
@@ -273,7 +272,7 @@ func TestProjectionVerificationRequiresExecution(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "executor") {
 		t.Fatalf("compile-only projection reached verification: %v", err)
 	}
-	capabilities := projector.SessionCapabilities{Image: true, MultiImage: true, Audio: true, Video: true, MediaHistory: true}
+	capabilities := modelapi.ProjectorCapabilities{Image: true, MultiImage: true, Audio: true, Video: true, MediaHistory: true}
 	file := evaluation.ProjectionFile{Kind: "image", Path: "fixture.png", Artifact: testutil.ArtifactID(t, artifact.KindFile, "image")}
 	audio := evaluation.ProjectionFile{Kind: "audio-f32le", Path: "fixture.f32", Artifact: testutil.ArtifactID(t, artifact.KindFile, "audio")}
 	inputs := []evaluation.ProjectionInput{
@@ -322,25 +321,25 @@ func TestProjectionVerificationRequiresExecution(t *testing.T) {
 	runtime := &projectedExactRuntime{projection: projectionCapabilitiesOnly{capabilities: capabilities}}
 	file.Path = filepath.Join(t.TempDir(), "fixture.png")
 	input := evaluation.ProjectionInput{Kind: "image", Files: []evaluation.ProjectionFile{file}, Text: []string{"", "describe"}}
-	if _, _, err := runtime.Generate(t.Context(), encode(input), inference.GenerateOptions{}); err == nil {
+	if _, _, err := runtime.Generate(t.Context(), encode(input), modelapi.GenerateOptions{}); err == nil {
 		t.Fatal("missing fixture accepted")
 	}
 	testcheck.NoError(t, os.WriteFile(file.Path, []byte("changed bytes"), 0o600))
-	if _, _, err := runtime.Generate(t.Context(), encode(input), inference.GenerateOptions{}); err == nil || !strings.Contains(err.Error(), "differ") {
+	if _, _, err := runtime.Generate(t.Context(), encode(input), modelapi.GenerateOptions{}); err == nil || !strings.Contains(err.Error(), "differ") {
 		t.Fatalf("changed fixture accepted: %v", err)
 	}
 	ctx, cancel := context.WithCancelCause(t.Context())
 	cancel(context.Canceled)
-	if _, _, err := runtime.Generate(ctx, encode(input), inference.GenerateOptions{}); !errors.Is(err, context.Canceled) {
+	if _, _, err := runtime.Generate(ctx, encode(input), modelapi.GenerateOptions{}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation lost: %v", err)
 	}
 }
 
 type projectionCapabilitiesOnly struct {
-	projector.Session
-	capabilities projector.SessionCapabilities
+	modelapi.ProjectorSession
+	capabilities modelapi.ProjectorCapabilities
 }
 
-func (session projectionCapabilitiesOnly) Capabilities() projector.SessionCapabilities {
+func (session projectionCapabilitiesOnly) Capabilities() modelapi.ProjectorCapabilities {
 	return session.capabilities
 }

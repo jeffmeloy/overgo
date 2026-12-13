@@ -25,6 +25,7 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/mediacapability"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
@@ -365,7 +366,7 @@ func validateDraft(ctx context.Context, repository *overgodb.Store, path, draftP
 	started := time.Now()
 	drafted, kept := 0, 0
 	for _, prompt := range prompts {
-		if _, _, err := runner.Generate(ctx, prompt, inference.GenerateOptions{
+		if _, _, err := runner.Generate(ctx, prompt, modelapi.GenerateOptions{
 			MaxNewTokens: maxTokens, Sampler: greedy, DeviceGreedy: true, SpeculativeDecode: true,
 			OnDraftSpan: func(spanDrafted, spanKept int) { drafted, kept = drafted+spanDrafted, kept+spanKept },
 		}); err != nil {

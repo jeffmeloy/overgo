@@ -3,38 +3,19 @@ package projector
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image"
 
 	"overgo/internal/artifact"
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 )
 
-// SessionCapabilities: compiled prompt surfaces.
-type SessionCapabilities struct {
-	Image        bool
-	MultiImage   bool
-	Video        bool
-	Audio        bool
-	MediaHistory bool
-}
-
-// Session: compiled projector prompt authority.
-type Session interface {
-	BuildImagePrompt(context.Context, ImageTokenizer, image.Image, string, string, bool) (MultimodalPrompt, error)
-	BuildImagesPrompt(context.Context, ImageTokenizer, []image.Image, []string, PromptOptions) (MultimodalPrompt, error)
-	BuildVideoPrompt(context.Context, ImageTokenizer, []image.Image, string, string, float64, bool) (MultimodalPrompt, error)
-	BuildAudioPrompt(context.Context, ImageTokenizer, []float32, string, string) (MultimodalPrompt, error)
-	BuildMediaHistoryPrompt(context.Context, ImageTokenizer, []MediaInput, []string) (MultimodalPrompt, error)
-	Capabilities() SessionCapabilities
-	DeviceMemoryStats(context.Context, bool) (driver.MemoryStats, error)
-	Close() error
-}
-
 // Prompt callbacks: compiled once per session.
-type imagesPromptFunc func(context.Context, ImageTokenizer, []image.Image, []string, PromptOptions) (MultimodalPrompt, error)
-type videoPromptFunc func(context.Context, ImageTokenizer, []image.Image, string, string, float64, bool) (MultimodalPrompt, error)
-type audioPromptFunc func(context.Context, ImageTokenizer, []float32, string, string) (MultimodalPrompt, error)
-type mediaHistoryPromptFunc func(context.Context, ImageTokenizer, []MediaInput, []string) (MultimodalPrompt, error)
+type imagesPromptFunc func(context.Context, modelapi.ImageTokenizer, []image.Image, []string, modelapi.PromptOptions) (modelapi.MultimodalPrompt, error)
+type videoPromptFunc func(context.Context, modelapi.ImageTokenizer, []image.Image, string, string, float64, bool) (modelapi.MultimodalPrompt, error)
+type audioPromptFunc func(context.Context, modelapi.ImageTokenizer, []float32, string, string) (modelapi.MultimodalPrompt, error)
+type mediaHistoryPromptFunc func(context.Context, modelapi.ImageTokenizer, []modelapi.MediaInput, []string) (modelapi.MultimodalPrompt, error)
 
 type promptDispatch struct {
 	images          imagesPromptFunc
@@ -45,20 +26,55 @@ type promptDispatch struct {
 }
 
 type compiledSession struct {
-	source Projector
-	prompt promptDispatch
+	source       Projector
+	prompt       promptDispatch
+	capabilities modelapi.ProjectorCapabilities
 }
 
-// NewSession compiles prompt dispatch.
-func NewSession(source Projector) (Session, error) {
+// NewSession compiles prompt dispatch: a kind of prompt its source compiled no builder for is refused when asked for,
+// and its capabilities say so.
+func NewSession(source Projector) (modelapi.ProjectorSession, error) {
 	if source == nil {
 		return nil, errors.New("projector: session source is nil")
 	}
-	return &compiledSession{source: source, prompt: source.compiledPrompt()}, nil
+	prompt := source.compiledPrompt()
+	session := &compiledSession{source: source, prompt: prompt, capabilities: modelapi.ProjectorCapabilities{
+		Image: prompt.images != nil, MultiImage: prompt.images != nil,
+		Video: prompt.video != nil, Audio: prompt.audio != nil, MediaHistory: prompt.media != nil,
+	}}
+	if prompt.images == nil {
+		session.prompt.images = func(context.Context, modelapi.ImageTokenizer, []image.Image, []string, modelapi.PromptOptions) (modelapi.MultimodalPrompt, error) {
+			return modelapi.MultimodalPrompt{}, unbuilt("image")
+		}
+	}
+	if prompt.video == nil {
+		session.prompt.video = func(context.Context, modelapi.ImageTokenizer, []image.Image, string, string, float64, bool) (modelapi.MultimodalPrompt, error) {
+			return modelapi.MultimodalPrompt{}, unbuilt("video")
+		}
+	}
+	if prompt.audio == nil {
+		session.prompt.audio = func(context.Context, modelapi.ImageTokenizer, []float32, string, string) (modelapi.MultimodalPrompt, error) {
+			return modelapi.MultimodalPrompt{}, unbuilt("audio")
+		}
+	}
+	if prompt.audioSampleRate == nil {
+		session.prompt.audioSampleRate = func() (int, error) { return 0, unbuilt("audio") }
+	}
+	if prompt.media == nil {
+		session.prompt.media = func(context.Context, modelapi.ImageTokenizer, []modelapi.MediaInput, []string) (modelapi.MultimodalPrompt, error) {
+			return modelapi.MultimodalPrompt{}, unbuilt("media history")
+		}
+	}
+	return session, nil
+}
+
+// unbuilt refuses a prompt of a kind a session compiled no builder for.
+func unbuilt(kind string) error {
+	return fmt.Errorf("projector: session does not build %s prompts", kind)
 }
 
 // OpenSession: open a projector artifact and compile its prompt session.
-func OpenSession(ctx context.Context, path string, options OpenOptions) (Session, error) {
+func OpenSession(ctx context.Context, path string, options OpenOptions) (modelapi.ProjectorSession, error) {
 	opened, err := OpenAs[Projector](ctx, path, options)
 	if err != nil {
 		return nil, err
@@ -73,7 +89,7 @@ func OpenActiveSession(
 	modelID artifact.ID,
 	path string,
 	options OpenOptions,
-) (Session, error) {
+) (modelapi.ProjectorSession, error) {
 	opened, err := openActiveAs[Projector](ctx, store, modelID, path, options)
 	if err != nil {
 		return nil, err
@@ -81,96 +97,75 @@ func OpenActiveSession(
 	return NewSession(opened)
 }
 
-func (s *compiledSession) Capabilities() SessionCapabilities {
-	return SessionCapabilities{
-		Image: s.prompt.images != nil, MultiImage: s.prompt.images != nil,
-		Video: s.prompt.video != nil, Audio: s.prompt.audio != nil,
-		MediaHistory: s.prompt.media != nil,
-	}
-}
+func (s *compiledSession) Capabilities() modelapi.ProjectorCapabilities { return s.capabilities }
 
 func (s *compiledSession) Close() error { return s.source.Close() }
 
 // DeviceMemoryStats observes the session's own allocations. With resetPeak,
 // the returned observation ends the preceding window and a new window starts
 // at the current live bytes. Host-only and closed sessions return an error.
-func (s *compiledSession) DeviceMemoryStats(ctx context.Context, resetPeak bool) (driver.MemoryStats, error) {
+func (s *compiledSession) DeviceMemoryStats(ctx context.Context, resetPeak bool) (devicestats.MemoryStats, error) {
 	if s == nil {
-		return driver.MemoryStats{}, errors.New("projector: session allocation accounting is unavailable")
+		return devicestats.MemoryStats{}, errors.New("projector: session allocation accounting is unavailable")
 	}
 	owner, ok := s.source.(interface {
-		deviceMemoryStats(context.Context, bool) (driver.MemoryStats, error)
+		deviceMemoryStats(context.Context, bool) (devicestats.MemoryStats, error)
 	})
 	if !ok {
-		return driver.MemoryStats{}, errors.New("projector: source allocation accounting is unavailable")
+		return devicestats.MemoryStats{}, errors.New("projector: source allocation accounting is unavailable")
 	}
 	return owner.deviceMemoryStats(ctx, resetPeak)
 }
 
 func (s *compiledSession) BuildImagePrompt(
 	ctx context.Context,
-	tokenizer ImageTokenizer,
+	tokenizer modelapi.ImageTokenizer,
 	source image.Image,
 	beforeImage, afterImage string,
 	thinking bool,
-) (MultimodalPrompt, error) {
-	if s.prompt.images == nil {
-		return MultimodalPrompt{}, errors.New("projector: session does not build image prompts")
-	}
+) (modelapi.MultimodalPrompt, error) {
 	return s.prompt.images(
 		ctx, tokenizer, []image.Image{source},
-		[]string{beforeImage, afterImage}, PromptOptions{Thinking: thinking},
+		[]string{beforeImage, afterImage}, modelapi.PromptOptions{Thinking: thinking},
 	)
 }
 
 func (s *compiledSession) BuildImagesPrompt(
 	ctx context.Context,
-	tokenizer ImageTokenizer,
+	tokenizer modelapi.ImageTokenizer,
 	sources []image.Image,
 	text []string,
-	options PromptOptions,
-) (MultimodalPrompt, error) {
-	if s.prompt.images == nil {
-		return MultimodalPrompt{}, errors.New("projector: session does not build image prompts")
-	}
+	options modelapi.PromptOptions,
+) (modelapi.MultimodalPrompt, error) {
 	return s.prompt.images(ctx, tokenizer, sources, text, options)
 }
 
 func (s *compiledSession) BuildVideoPrompt(
 	ctx context.Context,
-	tokenizer ImageTokenizer,
+	tokenizer modelapi.ImageTokenizer,
 	frames []image.Image,
 	beforeVideo, afterVideo string,
 	fps float64,
 	thinking bool,
-) (MultimodalPrompt, error) {
-	if s.prompt.video == nil {
-		return MultimodalPrompt{}, errors.New("projector: session does not build video prompts")
-	}
+) (modelapi.MultimodalPrompt, error) {
 	return s.prompt.video(ctx, tokenizer, frames, beforeVideo, afterVideo, fps, thinking)
 }
 
 func (s *compiledSession) BuildAudioPrompt(
 	ctx context.Context,
-	tokenizer ImageTokenizer,
+	tokenizer modelapi.ImageTokenizer,
 	samples []float32,
 	beforeAudio, afterAudio string,
-) (MultimodalPrompt, error) {
-	if s.prompt.audio == nil {
-		return MultimodalPrompt{}, errors.New("projector: session does not build audio prompts")
-	}
+) (modelapi.MultimodalPrompt, error) {
 	return s.prompt.audio(ctx, tokenizer, samples, beforeAudio, afterAudio)
 }
 
 func (s *compiledSession) audioInputSampleRate() (int, error) {
-	if s.prompt.audioSampleRate == nil {
-		return 0, errors.New("projector: session does not build audio prompts")
-	}
 	return s.prompt.audioSampleRate()
 }
 
 // AudioSampleRate returns the artifact-declared rate for a compiled session.
-func AudioSampleRate(session Session) (int, error) {
+func AudioSampleRate(session modelapi.ProjectorSession) (int, error) {
 	provider, ok := session.(interface{ audioInputSampleRate() (int, error) })
 	if !ok {
 		return 0, errors.New("projector: session has no audio sample-rate contract")
@@ -180,12 +175,9 @@ func AudioSampleRate(session Session) (int, error) {
 
 func (s *compiledSession) BuildMediaHistoryPrompt(
 	ctx context.Context,
-	tokenizer ImageTokenizer,
-	media []MediaInput,
+	tokenizer modelapi.ImageTokenizer,
+	media []modelapi.MediaInput,
 	text []string,
-) (MultimodalPrompt, error) {
-	if s.prompt.media == nil {
-		return MultimodalPrompt{}, errors.New("projector: session does not build media history prompts")
-	}
+) (modelapi.MultimodalPrompt, error) {
 	return s.prompt.media(ctx, tokenizer, media, text)
 }

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -17,7 +18,7 @@ func TestChatReasoningDeclaredChannels(t *testing.T) {
 			gguf.StringMetadata("tokenizer.chat_template", string(gemma)),
 			gguf.StringMetadata("tokenizer.chat_template.tool_use", "<think></think>"),
 		}}}}
-		tools := []ChatTool{toolWeatherDefinition()}
+		tools := []modelapi.ChatTool{toolWeatherDefinition()}
 		output := `<think>check facts</think><tool_call>{"name":"weather","arguments":{"city":"Paris"}}</tool_call>`
 		message := testcheck.Must(runner.ParseChatOutput(output, tools))(t)
 		stream := testcheck.Must(runner.NewChatOutputStream(tools))(t)
@@ -25,14 +26,14 @@ func TestChatReasoningDeclaredChannels(t *testing.T) {
 			t.Fatal(err)
 		}
 		streamed := testcheck.Must(stream.Finish())(t)
-		for _, value := range []ChatMessage{message, streamed} {
+		for _, value := range []modelapi.ChatMessage{message, streamed} {
 			if value.ReasoningContent != "check facts" || value.Content != "" || len(value.ToolCalls) != 1 || value.ToolCalls[0].Function.Name != "weather" {
 				t.Fatalf("tool-use template was not selected: %+v", value)
 			}
 		}
 	})
 	t.Run("unfinished_stream", func(t *testing.T) {
-		stream := NewChatOutputStream(string(gemma), nil)
+		stream := modelapi.NewChatOutputStream(string(gemma), nil)
 		deltas, err := stream.Accept("<|channel>thought\nunfinished")
 		if err != nil || len(deltas) != 0 {
 			t.Fatalf("incomplete reasoning: deltas=%v err=%v", deltas, err)
@@ -96,7 +97,7 @@ func TestChatReasoningDeclaredChannels(t *testing.T) {
 			{string(gemma), "<|channel>thought\n", "<channel|>"},
 			{inkling, "<|content_thinking|>", "<|content_text|>"},
 		} {
-			stream := NewChatOutputStream(syntax.template, nil)
+			stream := modelapi.NewChatOutputStream(syntax.template, nil)
 			thought := `example: <tool_call>{"name":"example","arguments":{}}</tool_call>`
 			prefix := syntax.open + thought
 			for index := range len(prefix) {

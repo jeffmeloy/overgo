@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
@@ -28,7 +28,7 @@ type observedRuntime struct {
 func (runtime *observedRuntime) Generate(
 	ctx context.Context,
 	prompt string,
-	options inference.GenerateOptions,
+	options modelapi.GenerateOptions,
 ) ([]tokenizer.TokenID, string, error) {
 	runtime.generateCalls++
 	return (exactGenerator{pieces: []string{"o", "k"}}).Generate(ctx, prompt, options)

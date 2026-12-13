@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
@@ -29,17 +29,17 @@ func (f *chatFixture) ShapeChatPrompt(prompt string) (string, error) {
 	return "<user>" + prompt + "<model>", nil
 }
 
-func (f *chatFixture) Generate(_ context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (f *chatFixture) Generate(_ context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	if !strings.HasPrefix(prompt, "<user>") || !strings.HasSuffix(prompt, "<model>"+chatAnswerOpener) && !strings.HasSuffix(prompt, "<model>"+parenChatOpener) {
 		panic("generation received an unshaped prompt or an unopened model turn")
 	}
 	text := f.answers[f.calls%len(f.answers)]
 	f.calls++
 	if options.OnPromptEvaluated != nil {
-		options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: 1})
+		options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: 1})
 	}
 	if options.OnToken != nil {
-		if err := options.OnToken(inference.TokenEvent{Piece: text}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{Piece: text}); err != nil {
 			return nil, "", err
 		}
 	}
@@ -56,7 +56,7 @@ type askedChat struct {
 	asked []string
 }
 
-func (a *askedChat) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (a *askedChat) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	a.asked = append(a.asked, prompt)
 	return a.chatFixture.Generate(ctx, prompt, options)
 }

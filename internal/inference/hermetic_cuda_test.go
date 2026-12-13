@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
@@ -152,16 +153,16 @@ func TestHermeticCUDADeviceCacheRoundTrip(t *testing.T) {
 			deviceCacheRoundTrip(t, runner, prompt, appended)
 
 			greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-			generate := func(runner *Runner, ids []tokenizer.TokenID, evaluation *PromptEvaluation) []tokenizer.TokenID {
+			generate := func(runner *Runner, ids []tokenizer.TokenID, evaluation *modelapi.PromptEvaluation) []tokenizer.TokenID {
 				t.Helper()
-				result, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+				result, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 					MaxNewTokens: generated, Sampler: greedy, PromptTokenIDs: ids, CachePrompt: true, ContinueAfterEOG: true,
-					OnPromptEvaluated: func(measured PromptEvaluation) { *evaluation = measured },
+					OnPromptEvaluated: func(measured modelapi.PromptEvaluation) { *evaluation = measured },
 				})
 				testcheck.NoError(t, err)
 				return result
 			}
-			var evaluation PromptEvaluation
+			var evaluation modelapi.PromptEvaluation
 			served := generate(runner, prompt, &evaluation)
 			payload, count, err := runner.SavePromptState(t.Context())
 			if err != nil || count != len(served)-1 {

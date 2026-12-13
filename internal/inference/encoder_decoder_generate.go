@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
@@ -17,7 +18,7 @@ import (
 func (r *Runner) GenerateEncoderDecoder(
 	ctx context.Context,
 	source string,
-	options GenerateOptions,
+	options modelapi.GenerateOptions,
 ) ([]tokenizer.TokenID, string, *EncoderDecoderSession, error) {
 	if r == nil || r.vocab == nil {
 		return nil, "", nil, errRunnerNil
@@ -51,7 +52,7 @@ func (r *Runner) GenerateEncoderDecoder(
 // generateEncoderDecoderHeld is GenerateEncoderDecoder with the runner held.
 func (r heldRunner) generateEncoderDecoderHeld(
 	ctx context.Context,
-	options GenerateOptions,
+	options modelapi.GenerateOptions,
 	sourceIDs []tokenizer.TokenID,
 	startID tokenizer.TokenID,
 ) ([]tokenizer.TokenID, string, *EncoderDecoderSession, error) {
@@ -93,7 +94,7 @@ func (r heldRunner) generateEncoderDecoderHeld(
 		if err != nil {
 			return nil, "", nil, err
 		}
-		options.OnPromptEvaluated(PromptEvaluation{
+		options.OnPromptEvaluated(modelapi.PromptEvaluation{
 			Tokens: len(sourceIDs), Cached: cached, Duration: finished - promptStarted,
 		})
 	}

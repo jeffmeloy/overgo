@@ -12,7 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/densecausal"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
 	"overgo/internal/tokenizer"
 	"overgo/internal/trainingdata"
@@ -164,7 +164,7 @@ type modelSampler struct {
 // Generate samples one answer to the prompt ids the options carry, by the
 // options' sampler and as far as their limit, and returns the prompt's ids
 // with the sampled ones after them and the sampled ones' text.
-func (sampler modelSampler) Generate(ctx context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (sampler modelSampler) Generate(ctx context.Context, _ string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	ids := make([]int, len(options.PromptTokenIDs))
 	for index, id := range options.PromptTokenIDs {
 		ids[index] = int(id)
@@ -187,7 +187,7 @@ func (sampler modelSampler) Generate(ctx context.Context, _ string, options infe
 		if !ending {
 			piece = sampler.tokens.piece(drawn.Token)
 		}
-		if err := options.OnToken(inference.TokenEvent{ID: tokenizer.TokenID(drawn.Token), Piece: piece, Index: index, SelectedProbability: drawn.SelectedProbability}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{ID: tokenizer.TokenID(drawn.Token), Piece: piece, Index: index, SelectedProbability: drawn.SelectedProbability}); err != nil {
 			return nil, "", err
 		}
 		ids = append(ids, drawn.Token)

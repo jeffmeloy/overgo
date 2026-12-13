@@ -12,7 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -57,10 +57,10 @@ type scriptedSampler struct {
 	chances []float64
 	dropped int
 	calls   int
-	asked   inference.GenerateOptions
+	asked   modelapi.GenerateOptions
 }
 
-func (s *scriptedSampler) Generate(_ context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (s *scriptedSampler) Generate(_ context.Context, _ string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	s.calls, s.asked = s.calls+1, options
 	ids := slices.Clone(options.PromptTokenIDs)
 	var text strings.Builder
@@ -72,7 +72,7 @@ func (s *scriptedSampler) Generate(_ context.Context, _ string, options inferenc
 		if err != nil {
 			return nil, "", err
 		}
-		if err := options.OnToken(inference.TokenEvent{ID: id, Piece: piece, Index: index, SelectedProbability: s.chances[index]}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{ID: id, Piece: piece, Index: index, SelectedProbability: s.chances[index]}); err != nil {
 			return nil, "", err
 		}
 		ids = append(ids, id)

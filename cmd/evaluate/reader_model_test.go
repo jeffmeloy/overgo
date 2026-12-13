@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -42,7 +42,7 @@ func TestUnlimitedOCRReadsAPictureForTheSuite(t *testing.T) {
 
 	page := decodePicture(t, filepath.Join(fixtures, "unlimitedocr_image.png"))
 	reading := testcheck.Must(reader.read(ctx, "unlimitedocr_image.png", page))(t)
-	want := readRows(testcheck.Must(reader.runner.Detokenize(golden.Generated, inference.RenderText))(t))
+	want := readRows(testcheck.Must(reader.runner.Detokenize(golden.Generated, modelapi.RenderText))(t))
 	if len(want) != 29 || len(reading.Rows) != len(want) {
 		t.Fatalf("the reader read %d rows of the reference page, want the reference decode's %d", len(reading.Rows), len(want))
 	}

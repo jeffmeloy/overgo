@@ -7,6 +7,7 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/hfconvert"
+	"overgo/internal/modelapi"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -52,15 +53,15 @@ func TestConvertedChatTemplateRendering(t *testing.T) {
 				t.Fatalf("special IDs changed: BOS=%d EOS=%d", vocab.BOS, vocab.EOS)
 			}
 			runner := &Runner{preparedModel: preparedModel{file: file, vocab: vocab}}
-			messages := []ChatMessage{{Role: "system", Content: "rules"}, {Role: "user", Content: "hello"}}
+			messages := []modelapi.ChatMessage{{Role: "system", Content: "rules"}, {Role: "user", Content: "hello"}}
 			for _, render := range []struct {
 				name    string
-				options ChatFormatOptions
+				options modelapi.ChatFormatOptions
 				want    string
 			}{
-				{"generation", ChatFormatOptions{AddGenerationPrompt: true}, "<s>[system] rules</s>\n[user] hello</s>\n[assistant]"},
-				{"thinking", ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: true}, "<s>[system] rules</s>\n[user] hello</s>\n[assistant]<think>"},
-				{"history", ChatFormatOptions{}, "<s>[system] rules</s>\n[user] hello</s>\n"},
+				{"generation", modelapi.ChatFormatOptions{AddGenerationPrompt: true}, "<s>[system] rules</s>\n[user] hello</s>\n[assistant]"},
+				{"thinking", modelapi.ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: true}, "<s>[system] rules</s>\n[user] hello</s>\n[assistant]<think>"},
+				{"history", modelapi.ChatFormatOptions{}, "<s>[system] rules</s>\n[user] hello</s>\n"},
 			} {
 				t.Run(render.name, func(t *testing.T) {
 					got := testcheck.Must(runner.FormatChatWithOptions(messages, render.options))(t)
@@ -69,7 +70,7 @@ func TestConvertedChatTemplateRendering(t *testing.T) {
 					}
 				})
 			}
-			options := ChatFormatOptions{AddGenerationPrompt: true, Tools: []ChatTool{{Type: "function", Function: ChatToolDefinition{Name: "weather", Parameters: map[string]any{"type": "object", "properties": map[string]any{}}}}}}
+			options := modelapi.ChatFormatOptions{AddGenerationPrompt: true, Tools: []modelapi.ChatTool{{Type: "function", Function: modelapi.ChatToolDefinition{Name: "weather", Parameters: map[string]any{"type": "object", "properties": map[string]any{}}}}}}
 			want := "<s>[system] rules</s>\n[user] hello</s>\n[assistant]"
 			if test.name == "embedded_named" {
 				want = "weather\n" + want

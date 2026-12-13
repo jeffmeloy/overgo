@@ -10,7 +10,7 @@ import (
 	"sort"
 
 	"overgo/internal/binaryschema"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 )
 
 type embeddingRequest struct {
@@ -254,13 +254,13 @@ func (h *Handler) nativeEmbeddings(response http.ResponseWriter, request *http.R
 		writeInvalidRequestMessage(response, "encoding_format must be float for native embeddings")
 		return
 	}
-	pooling := inference.EmbeddingPooling(body.Pooling)
+	pooling := modelapi.EmbeddingPooling(body.Pooling)
 	if pooling == "" {
-		pooling = inference.EmbeddingPoolingMean
+		pooling = modelapi.EmbeddingPoolingMean
 	}
-	if pooling != inference.EmbeddingPoolingMean &&
-		pooling != inference.EmbeddingPoolingLast &&
-		pooling != inference.EmbeddingPoolingNone {
+	if pooling != modelapi.EmbeddingPoolingMean &&
+		pooling != modelapi.EmbeddingPoolingLast &&
+		pooling != modelapi.EmbeddingPoolingNone {
 		writeInvalidRequestMessage(response, "pooling must be mean, last, or none")
 		return
 	}
@@ -289,7 +289,7 @@ func (h *Handler) nativeEmbeddings(response http.ResponseWriter, request *http.R
 			request.Context(),
 			embedder,
 			input,
-			inference.EmbeddingOptions{Pooling: pooling, Normalize: normalize},
+			modelapi.EmbeddingOptions{Pooling: pooling, Normalize: normalize},
 		)
 		if embedErr != nil {
 			writeGenerationError(response, embedErr)
@@ -307,24 +307,24 @@ func (h *Handler) embedPromptAdvanced(
 	ctx context.Context,
 	embedder Embedder,
 	prompt nativePrompt,
-	options inference.EmbeddingOptions,
-) (inference.EmbeddingResult, error) {
+	options modelapi.EmbeddingOptions,
+) (modelapi.EmbeddingResult, error) {
 	if advanced, ok := embedder.(advancedEmbedder); ok {
 		if prompt.TokenIDs == nil {
 			return advanced.EmbedAdvanced(ctx, prompt.Text, options)
 		}
 		return advanced.EmbedTokensAdvanced(ctx, prompt.TokenIDs, options)
 	}
-	if options.Pooling != inference.EmbeddingPoolingMean || options.Normalize != 2 {
-		return inference.EmbeddingResult{}, errors.New(
+	if options.Pooling != modelapi.EmbeddingPoolingMean || options.Normalize != 2 {
+		return modelapi.EmbeddingResult{}, errors.New(
 			"generator does not expose advanced embedding modes",
 		)
 	}
 	vector, tokens, err := h.embedPrompt(ctx, embedder, prompt)
 	if err != nil {
-		return inference.EmbeddingResult{}, err
+		return modelapi.EmbeddingResult{}, err
 	}
-	return inference.EmbeddingResult{Vectors: [][]float32{vector}, Tokens: tokens}, nil
+	return modelapi.EmbeddingResult{Vectors: [][]float32{vector}, Tokens: tokens}, nil
 }
 
 func encodeFloat32Base64(values []float32) string {

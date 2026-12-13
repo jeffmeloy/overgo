@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"overgo/internal/checked"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/strictjson"
 )
@@ -61,7 +61,7 @@ func (h *Handler) validateNativeCompletionOptions(body nativeCompletionRequest) 
 	}
 }
 
-func (h *Handler) parseRequestLoRA(raw json.RawMessage) ([]inference.LoRAScale, bool, error) {
+func (h *Handler) parseRequestLoRA(raw json.RawMessage) ([]modelapi.LoRAScale, bool, error) {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" || trimmed == "null" {
 		return nil, false, nil
@@ -69,7 +69,7 @@ func (h *Handler) parseRequestLoRA(raw json.RawMessage) ([]inference.LoRAScale, 
 	if h.host.loraAdapters == nil {
 		return nil, false, errors.New("per-request lora is unavailable")
 	}
-	var requested []inference.LoRAScale
+	var requested []modelapi.LoRAScale
 	if err := strictjson.Decode(strings.NewReader(trimmed), &requested); err != nil {
 		return nil, false, fmt.Errorf("invalid lora: %w", err)
 	}

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
 )
@@ -32,11 +33,11 @@ func (p projectedRequestPlan) perLayerEmbeddingRows(rows []uint32, padding token
 
 type projectedRequestPlan struct {
 	overridePolicy    model.EmbeddingOverridePolicy
-	overrides         []EmbeddingOverride
-	multiPositions    *MultiAxisPositions
+	overrides         []modelapi.EmbeddingOverride
+	multiPositions    *modelapi.MultiAxisPositions
 	deepstackInputs   []reference.Value
 	attentionBlockIDs []float32
-	visualBlocks      []AttentionBlock
+	visualBlocks      []modelapi.AttentionBlock
 	visualMode        bool
 	deepstackBase     bool
 }
@@ -44,7 +45,7 @@ type projectedRequestPlan struct {
 func (r *Runner) compileProjectedRequestPlan(
 	tokens int,
 	hasCache bool,
-	inputs ProjectedInputs,
+	inputs modelapi.ProjectedInputs,
 ) (projectedRequestPlan, error) {
 	if tokens == 0 {
 		return projectedRequestPlan{}, errors.New("inference: token sequence is empty")
@@ -78,7 +79,7 @@ func (r *Runner) compileProjectedRequestPlan(
 			return projectedRequestPlan{}, err
 		}
 	}
-	var visualBlocks []AttentionBlock
+	var visualBlocks []modelapi.AttentionBlock
 	if len(inputs.VisualExpertBlocks) > 0 {
 		if program.Overrides != model.EmbeddingOverrideVisualSpan {
 			return projectedRequestPlan{}, errors.New("inference: visual expert blocks require CogVLM architecture")

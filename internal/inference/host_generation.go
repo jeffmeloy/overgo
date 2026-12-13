@@ -7,6 +7,7 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
 )
@@ -18,7 +19,7 @@ func (r heldRunner) generateCachedHost(
 	ids []tokenizer.TokenID,
 	hidden reference.Value,
 	cache *KVCache,
-	options GenerateOptions,
+	options modelapi.GenerateOptions,
 	advanceFirst bool,
 	keep uint32,
 	discard int,
@@ -89,15 +90,15 @@ func (r heldRunner) sampleHidden(
 	outputTable gguf.TensorInfo,
 	hidden reference.Value,
 	ids []tokenizer.TokenID,
-	options GenerateOptions,
-) (TokenEvent, error) {
+	options modelapi.GenerateOptions,
+) (modelapi.TokenEvent, error) {
 	last := hidden.LastRowView()
 	if len(last.Data) == 0 {
-		return TokenEvent{}, errors.New("inference: generation hidden state is incompatible")
+		return modelapi.TokenEvent{}, errors.New("inference: generation hidden state is incompatible")
 	}
 	logits, err := r.logits(ctx, outputTable, last.Data)
 	if err != nil {
-		return TokenEvent{}, err
+		return modelapi.TokenEvent{}, err
 	}
 	return sampleGenerationToken(logits, ids, options)
 }

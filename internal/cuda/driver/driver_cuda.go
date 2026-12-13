@@ -17,6 +17,7 @@ import (
 	"overgo/internal/cuda/dynlib"
 	"overgo/internal/devicebudget"
 	"overgo/internal/devicelibraries"
+	"overgo/internal/devicestats"
 	"overgo/internal/envsetting"
 	"overgo/internal/processcontrol"
 )
@@ -159,7 +160,7 @@ type Library struct {
 func Open() (*Library, error) {
 	var dll *dynlib.Library
 	var err error
-	for _, candidate := range dynlib.DriverCandidates() {
+	for _, candidate := range devicelibraries.DriverCandidates() {
 		dll, err = dynlib.Open(candidate)
 		if err == nil {
 			break
@@ -819,9 +820,9 @@ func (l *Library) ResetPeakBytes() {
 	l.allocationMu.Unlock()
 }
 
-func (l *Library) MemoryStats() MemoryStats {
+func (l *Library) MemoryStats() devicestats.MemoryStats {
 	if l == nil {
-		return MemoryStats{}
+		return devicestats.MemoryStats{}
 	}
 	l.allocationMu.Lock()
 	defer l.allocationMu.Unlock()
@@ -829,9 +830,9 @@ func (l *Library) MemoryStats() MemoryStats {
 	for _, bytes := range l.allocations {
 		largest = max(largest, bytes)
 	}
-	ledger := make([]AllocationSizeClass, 0, len(l.peakSizes))
+	ledger := make([]devicestats.AllocationSizeClass, 0, len(l.peakSizes))
 	for size, count := range l.peakSizes {
-		ledger = append(ledger, AllocationSizeClass{Bytes: size, Count: count})
+		ledger = append(ledger, devicestats.AllocationSizeClass{Bytes: size, Count: count})
 	}
 	sort.Slice(ledger, func(left, right int) bool {
 		leftTotal, rightTotal := ledger[left].Bytes*ledger[left].Count, ledger[right].Bytes*ledger[right].Count
@@ -840,7 +841,7 @@ func (l *Library) MemoryStats() MemoryStats {
 		}
 		return ledger[left].Bytes > ledger[right].Bytes
 	})
-	return MemoryStats{
+	return devicestats.MemoryStats{
 		CurrentBytes:        l.currentBytes,
 		PeakBytes:           l.peakBytes,
 		Allocations:         uint64(len(l.allocations)),
@@ -852,11 +853,11 @@ func (l *Library) MemoryStats() MemoryStats {
 	}
 }
 
-func (l *Library) ExecutionStats() ExecutionStats {
+func (l *Library) ExecutionStats() devicestats.ExecutionStats {
 	if l == nil {
-		return ExecutionStats{}
+		return devicestats.ExecutionStats{}
 	}
-	return ExecutionStats{
+	return devicestats.ExecutionStats{
 		KernelLaunches:          l.kernelLaunches.Load(),
 		StreamSynchronizations:  l.streamSynchronizations.Load(),
 		ContextSynchronizations: l.contextSynchronizations.Load(),

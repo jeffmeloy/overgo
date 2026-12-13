@@ -13,6 +13,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -170,32 +171,17 @@ type chatShapedRuntime struct {
 	*inference.Runner
 }
 
-// chatFormatter renders a conversation through a model's chat template: a
-// loaded model's runner, or a reader of the template its file carries.
-type chatFormatter interface {
-	FormatChatWithOptions(messages []inference.ChatMessage, options inference.ChatFormatOptions) (string, error)
-}
-
-// userTurn renders the prompt as one user turn with the model turn
-// opened, thinking switched on or off where the template offers the switch.
-//   - off for the chat-template protocol because it asks for the answer letter, not a reasoning trace
-func userTurn(formatter chatFormatter, prompt string, thinking bool) (string, error) {
-	return formatter.FormatChatWithOptions(
-		[]inference.ChatMessage{{Role: inference.ChatRoleUser, Content: prompt}},
-		inference.ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: thinking},
-	)
-}
-
 // ShapeChatPrompt renders the prompt as the user turn the evaluation asks
-// every chat-template question in.
+// every chat-template question in, thinking off: the protocol asks for the
+// answer letter, not a reasoning trace.
 func (r chatShapedRuntime) ShapeChatPrompt(prompt string) (string, error) {
-	return userTurn(r.Runner, prompt, false)
+	return modelapi.FormatUserTurn(r.Runner, prompt, false)
 }
 
 // ShapeChatTurn renders the prompt as one user turn with the model turn
 // opened and thinking as the reasoning protocol asks.
 func (r chatShapedRuntime) ShapeChatTurn(prompt string, thinking bool) (string, error) {
-	return userTurn(r.Runner, prompt, thinking)
+	return modelapi.FormatUserTurn(r.Runner, prompt, thinking)
 }
 
 // AfterThought is what a generation said after its thought closed, by the
@@ -213,7 +199,7 @@ func (r chatShapedRuntime) AfterThought(text string) (string, bool) {
 // prompt, as serving does: a turn marker split into its characters is
 // text the model never saw in training.
 func (r chatShapedRuntime) Generate(
-	ctx context.Context, prompt string, options inference.GenerateOptions,
+	ctx context.Context, prompt string, options modelapi.GenerateOptions,
 ) ([]tokenizer.TokenID, string, error) {
 	options.ParseSpecial = true
 	return r.Runner.Generate(ctx, prompt, options)
@@ -231,10 +217,7 @@ func (r chatShapedRuntime) ScoreContinuations(
 	candidates []string,
 ) ([]sequencescore.Score, error) {
 	if prompt != "" {
-		shaped, err := r.Runner.FormatChatWithOptions(
-			[]inference.ChatMessage{{Role: inference.ChatRoleUser, Content: prompt}},
-			inference.ChatFormatOptions{AddGenerationPrompt: true},
-		)
+		shaped, err := modelapi.FormatUserTurn(r.Runner, prompt, false)
 		if err == nil {
 			opening := make([]string, len(candidates))
 			for index, candidate := range candidates {

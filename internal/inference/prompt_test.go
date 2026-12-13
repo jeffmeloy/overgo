@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -18,7 +19,7 @@ func TestPromptTokenIDsPreservesExactSequence(t *testing.T) {
 		},
 	}}}
 	input := []tokenizer.TokenID{2, 1, 0}
-	ids := testcheck.Must(runner.promptTokenIDs("ignored", GenerateOptions{PromptTokenIDs: input}))(t)
+	ids := testcheck.Must(runner.promptTokenIDs("ignored", modelapi.GenerateOptions{PromptTokenIDs: input}))(t)
 	if !slices.Equal(ids, input) {
 		t.Fatalf("ids = %v", ids)
 	}
@@ -34,13 +35,13 @@ func TestPromptTokenIDsRejectsEmptyAndOutOfRangeSequences(t *testing.T) {
 	}}}
 	if _, err := runner.promptTokenIDs(
 		"",
-		GenerateOptions{PromptTokenIDs: []tokenizer.TokenID{}},
+		modelapi.GenerateOptions{PromptTokenIDs: []tokenizer.TokenID{}},
 	); err == nil || !strings.Contains(err.Error(), "empty") {
 		t.Fatalf("empty sequence error = %v", err)
 	}
 	if _, err := runner.promptTokenIDs(
 		"",
-		GenerateOptions{PromptTokenIDs: []tokenizer.TokenID{1}},
+		modelapi.GenerateOptions{PromptTokenIDs: []tokenizer.TokenID{1}},
 	); err == nil || !strings.Contains(err.Error(), "out-of-range") {
 		t.Fatalf("out-of-range error = %v", err)
 	}

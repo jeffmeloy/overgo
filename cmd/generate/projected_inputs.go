@@ -4,27 +4,27 @@ import (
 	"fmt"
 	"os"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/strictjson"
 )
 
-func readProjectedInputs(path string) (inference.ProjectedInputs, error) {
+func readProjectedInputs(path string) (modelapi.ProjectedInputs, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return inference.ProjectedInputs{}, fmt.Errorf("generate: open projected inputs: %w", err)
+		return modelapi.ProjectedInputs{}, fmt.Errorf("generate: open projected inputs: %w", err)
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return inference.ProjectedInputs{}, fmt.Errorf("generate: stat projected inputs: %w", err)
+		return modelapi.ProjectedInputs{}, fmt.Errorf("generate: stat projected inputs: %w", err)
 	}
-	var document inference.ProjectedInputsJSON
+	var document modelapi.ProjectedInputsJSON
 	if err := strictjson.DecodeBounded(file, info.Size(), &document); err != nil {
-		return inference.ProjectedInputs{}, fmt.Errorf("generate: decode projected inputs: %w", err)
+		return modelapi.ProjectedInputs{}, fmt.Errorf("generate: decode projected inputs: %w", err)
 	}
 	result, err := document.ProjectedInputs()
 	if err != nil {
-		return inference.ProjectedInputs{}, fmt.Errorf("generate: %w", err)
+		return modelapi.ProjectedInputs{}, fmt.Errorf("generate: %w", err)
 	}
 	return result, nil
 }

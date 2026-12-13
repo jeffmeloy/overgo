@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -28,8 +28,8 @@ func (choiceJudge) ChoiceTokens(choices []string) ([]tokenizer.TokenID, error) {
 	return []tokenizer.TokenID{0, 1}[:len(choices)], nil
 }
 
-func (g choiceJudge) Generate(_ context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: exactPromptTokens})
+func (g choiceJudge) Generate(_ context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+	options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: exactPromptTokens})
 	for question, chance := range g.rightChance {
 		if strings.Contains(prompt, question) {
 			// The chance is the first choice's, letter A, the right answer of every question the fixture does not correct.
@@ -37,7 +37,7 @@ func (g choiceJudge) Generate(_ context.Context, prompt string, options inferenc
 			if chance < 0.5 {
 				piece = "B"
 			}
-			return make([]tokenizer.TokenID, exactPromptTokens+1), "", options.OnToken(inference.TokenEvent{Piece: piece, Logits: logits})
+			return make([]tokenizer.TokenID, exactPromptTokens+1), "", options.OnToken(modelapi.TokenEvent{Piece: piece, Logits: logits})
 		}
 	}
 	return nil, "", nil

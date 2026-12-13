@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 )
 
 // TestTextProtocolsShareOneTurn holds every text protocol to one tool-call
@@ -42,8 +42,8 @@ func TestTextProtocolsShareOneTurn(t *testing.T) {
 				t.Fatalf("no %s identity in %s", protocol.identity, body)
 			}
 			id, _, _ := strings.Cut(body[start+2:], `"`)
-			issued := inference.ChatToolCall{ID: id, Type: inference.ChatToolTypeFunction,
-				Function: inference.ChatToolFunction{Name: "weather", Arguments: `{"city":"Paris"}`}}
+			issued := modelapi.ChatToolCall{ID: id, Type: modelapi.ChatToolTypeFunction,
+				Function: modelapi.ChatToolFunction{Name: "weather", Arguments: `{"city":"Paris"}`}}
 			if !handler.issuedCalls.authorized(issued) {
 				t.Fatalf("%s returned call %s without recording it as issued", protocol.name, id)
 			}

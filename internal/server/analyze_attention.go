@@ -7,14 +7,14 @@ import (
 	"net/http"
 	"slices"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/tokenizer"
 )
 
 // attentionCaptureAPI exposes exact host-replay attention boundaries.
 type attentionCaptureAPI interface {
 	AttentionCaptureLayers() []int32
-	ExtractAttention(ctx context.Context, tokenIDs []tokenizer.TokenID, layer int32) (inference.AttentionCapture, error)
+	ExtractAttention(ctx context.Context, tokenIDs []tokenizer.TokenID, layer int32) (modelapi.AttentionCapture, error)
 }
 
 type analyzeAttentionRequest struct {
@@ -148,7 +148,7 @@ func (h *Handler) analyzeAttention(response http.ResponseWriter, request *http.R
 }
 
 // attentionWeights replays causal softmax(scale*Q*K^T), including GQA mapping.
-func attentionWeights(capture inference.AttentionCapture, tokens int) ([][][]float64, error) {
+func attentionWeights(capture modelapi.AttentionCapture, tokens int) ([][][]float64, error) {
 	heads, kvHeads, headDim := capture.Heads, capture.KVHeads, capture.HeadDim
 	if heads <= 0 || kvHeads <= 0 || heads%kvHeads != 0 || headDim <= 0 || tokens <= 0 ||
 		capture.Scale <= 0 || math.IsNaN(float64(capture.Scale)) || math.IsInf(float64(capture.Scale), 0) {

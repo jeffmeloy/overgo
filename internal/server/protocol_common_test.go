@@ -5,19 +5,19 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 )
 
 type testToolOutputStream struct {
-	deltas []inference.ChatToolCallDelta
+	deltas []modelapi.ChatToolCallDelta
 }
 
-func (s *testToolOutputStream) Accept(string) ([]inference.ChatToolCallDelta, error) {
+func (s *testToolOutputStream) Accept(string) ([]modelapi.ChatToolCallDelta, error) {
 	return s.deltas, nil
 }
 
-func (*testToolOutputStream) Finish() (inference.ChatMessage, error) {
-	return inference.ChatMessage{}, errors.New("unused")
+func (*testToolOutputStream) Finish() (modelapi.ChatMessage, error) {
+	return modelapi.ChatMessage{}, errors.New("unused")
 }
 
 func TestBoundedProtocolTokens(t *testing.T) {
@@ -56,7 +56,7 @@ func TestBoundedProtocolTokens(t *testing.T) {
 
 func TestToolDeltaStreamRejectsNegativeIndex(t *testing.T) {
 	t.Parallel()
-	stream := &toolDeltaStream{output: &testToolOutputStream{deltas: []inference.ChatToolCallDelta{{
+	stream := &toolDeltaStream{output: &testToolOutputStream{deltas: []modelapi.ChatToolCallDelta{{
 		Index: -1, Started: true,
 	}}}}
 	if _, err := stream.accept("bad"); err == nil {

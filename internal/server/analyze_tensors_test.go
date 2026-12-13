@@ -9,7 +9,7 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/gguftest"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testutil"
 )
 
@@ -20,7 +20,7 @@ type tensorPathGenerator struct {
 	path string
 }
 
-func (g tensorPathGenerator) ModelProperties() inference.ModelProperties {
+func (g tensorPathGenerator) ModelProperties() modelapi.ModelProperties {
 	properties := g.fakeGenerator.ModelProperties()
 	properties.Path = g.path
 	return properties

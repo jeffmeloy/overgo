@@ -16,6 +16,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/jsonfile"
+	"overgo/internal/modelapi"
 	"overgo/internal/tokenizer"
 )
 
@@ -158,7 +159,7 @@ type smokeGenerator struct {
 }
 
 // Generate preserves special tokens in artifact-formatted chat prompts.
-func (generator smokeGenerator) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (generator smokeGenerator) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	options.ParseSpecial = generator.parseSpecial
 	return generator.Runner.Generate(ctx, prompt, options)
 }
@@ -202,7 +203,7 @@ func executeSmoke(ctx context.Context, runner *inference.Runner, oracle smokeOra
 		testCase := *oracle.Generation
 		prompt := testCase.Prompt
 		if oracle.Chat {
-			prompt, err = runner.FormatChatWithOptions([]inference.ChatMessage{{Role: inference.ChatRoleUser, Content: prompt}}, inference.ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: false})
+			prompt, err = modelapi.FormatUserTurn(runner, prompt, false)
 			if err != nil {
 				return result, err
 			}

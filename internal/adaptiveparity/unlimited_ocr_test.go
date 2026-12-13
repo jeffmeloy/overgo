@@ -18,6 +18,7 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
@@ -118,7 +119,7 @@ func TestUnlimitedOCRProductionParity(t *testing.T) {
 			t.Fatalf("Unlimited OCR projection value %d is non-finite", index)
 		}
 	}
-	ids, projected, err := inference.CompileProjectedInputs(prompt, language.Spec().EmbeddingLength)
+	ids, projected, err := modelapi.CompileProjectedInputs(prompt, language.Spec().EmbeddingLength)
 	testcheck.NoError(t, err)
 	greedyConfig := language.RuntimePolicy().Interactive.Sampling.Config()
 	greedyConfig.Temperature = 0
@@ -128,7 +129,7 @@ func TestUnlimitedOCRProductionParity(t *testing.T) {
 	greedyConfig.NgramWindow = 128
 	greedy := testcheck.Must(sampling.New(greedyConfig))(t)
 	generateStarted := time.Now()
-	generated, _, err := language.Generate(t.Context(), "", inference.GenerateOptions{
+	generated, _, err := language.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens: len(golden.GeneratedTokenIDs), Sampler: greedy, DeviceGreedy: true,
 		PromptTokenIDs: ids, ProjectedInputs: &projected,
 	})
@@ -146,8 +147,8 @@ func TestUnlimitedOCRProductionParity(t *testing.T) {
 	if delta := len(generated) - len(wantGenerated); delta < -1 || delta > 1 {
 		t.Fatalf("Unlimited OCR output tokens = %d, want %d±1", len(generated), len(wantGenerated))
 	}
-	text := testcheck.Must(language.Detokenize(generated, inference.RenderText))(t)
-	wantText := testcheck.Must(language.Detokenize(wantGenerated, inference.RenderText))(t)
+	text := testcheck.Must(language.Detokenize(generated, modelapi.RenderText))(t)
+	wantText := testcheck.Must(language.Detokenize(wantGenerated, modelapi.RenderText))(t)
 	gotRows := testcheck.Must(parseUnlimitedOCRRows(text))(t)
 	wantRows := testcheck.Must(parseUnlimitedOCRRows(wantText))(t)
 	if len(gotRows) != 29 || len(wantRows) != 29 {

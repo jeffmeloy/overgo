@@ -12,6 +12,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
@@ -91,8 +92,8 @@ func TestE4BRoutePublishesAServableModel(t *testing.T) {
 	served := testcheck.Must(modelcli.OpenRunner(ctx, storePath, trained, inference.OpenOptions{}))(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{}))(t)
 	generated := 0
-	_, answer, err := served.Generate(ctx, e4bHeldOutPrompt, inference.GenerateOptions{
-		MaxNewTokens: 8, Sampler: greedy, OnToken: func(inference.TokenEvent) error { generated++; return nil },
+	_, answer, err := served.Generate(ctx, e4bHeldOutPrompt, modelapi.GenerateOptions{
+		MaxNewTokens: 8, Sampler: greedy, OnToken: func(modelapi.TokenEvent) error { generated++; return nil },
 	})
 	testcheck.NoError(t, err)
 	scores, err := served.ScoreContinuations(ctx, e4bHeldOutPrompt, []string{e4bHeldOutAnswer})

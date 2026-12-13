@@ -18,9 +18,9 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/cuda/nvvfx"
 	"overgo/internal/hfconvert"
-	"overgo/internal/inference"
 	"overgo/internal/media"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodb"
 	"overgo/internal/projector"
@@ -335,7 +335,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	options := inference.GenerateOptions{
+	options := modelapi.GenerateOptions{
 		MaxNewTokens:  *maxNewTokens,
 		Sampler:       sampler,
 		ContextShift:  *contextShift,
@@ -344,7 +344,7 @@ func run() error {
 	}
 	if *debugTopLogits > 0 {
 		topN := *debugTopLogits
-		options.OnToken = func(event inference.TokenEvent) error {
+		options.OnToken = func(event modelapi.TokenEvent) error {
 			if len(event.Logits) == 0 {
 				fmt.Fprintf(os.Stderr, "step %d: logits unavailable\n", event.Index)
 				return nil
@@ -407,7 +407,7 @@ func run() error {
 		}
 		defer store.Close()
 		var promptIDs []tokenizer.TokenID
-		var projected inference.ProjectedInputs
+		var projected modelapi.ProjectedInputs
 		var projectedErr error
 		projectorOptions := projector.OpenOptions{
 			CUDA: *projectorCUDA, DeviceOrdinal: *modelFlags.DeviceOrdinal,

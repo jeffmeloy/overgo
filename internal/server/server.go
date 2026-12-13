@@ -27,17 +27,16 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/checked"
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/discovery"
 	"overgo/internal/gguf"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/objectstore"
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
 	"overgo/internal/processmeasure"
-	"overgo/internal/projector"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/sampling"
@@ -60,14 +59,6 @@ const (
 	maxCompletionChoices          = 8
 )
 
-type Generator interface {
-	Generate(
-		context.Context,
-		string,
-		inference.GenerateOptions,
-	) ([]tokenizer.TokenID, string, error)
-}
-
 // GenerationRefused is the generator of a runtime that serves no text: the
 // cold proxy's workbench serves it and a transcription-only server embeds
 // it, and every text request answers with the reason.
@@ -79,7 +70,7 @@ type GenerationRefused struct {
 func (GenerationRefused) textGenerationRefused() {}
 
 // Generate refuses with the reason.
-func (refused GenerationRefused) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (refused GenerationRefused) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New(refused.Reason)
 }
 
@@ -89,8 +80,8 @@ type runtimePolicyProvider interface {
 
 type continuousGeneratorFactory interface {
 	NewContinuousGenerator(
-		inference.ContinuousGeneratorOptions,
-	) (*inference.ContinuousGenerator, error)
+		modelapi.ContinuousGeneratorOptions,
+	) (modelapi.Generator, error)
 }
 
 type promptCacheProvider interface {
@@ -109,17 +100,17 @@ type advancedEmbedder interface {
 	EmbedAdvanced(
 		context.Context,
 		string,
-		inference.EmbeddingOptions,
-	) (inference.EmbeddingResult, error)
+		modelapi.EmbeddingOptions,
+	) (modelapi.EmbeddingResult, error)
 	EmbedTokensAdvanced(
 		context.Context,
 		[]tokenizer.TokenID,
-		inference.EmbeddingOptions,
-	) (inference.EmbeddingResult, error)
+		modelapi.EmbeddingOptions,
+	) (modelapi.EmbeddingResult, error)
 }
 
 type Ranker interface {
-	RankPair(context.Context, string, string) (inference.RankResult, error)
+	RankPair(context.Context, string, string) (modelapi.RankResult, error)
 }
 
 type RankCapability interface {
@@ -127,39 +118,39 @@ type RankCapability interface {
 }
 
 type chatFormatter interface {
-	FormatChat([]inference.ChatMessage) (string, error)
+	FormatChat([]modelapi.ChatMessage) (string, error)
 }
 
 type toolAwareChatFormatter interface {
 	FormatChatWithOptions(
-		[]inference.ChatMessage,
-		inference.ChatFormatOptions,
+		[]modelapi.ChatMessage,
+		modelapi.ChatFormatOptions,
 	) (string, error)
 }
 
 type chatOutputParser interface {
 	ParseChatOutput(
 		string,
-		[]inference.ChatTool,
-	) (inference.ChatMessage, error)
+		[]modelapi.ChatTool,
+	) (modelapi.ChatMessage, error)
 }
 
 type chatOutputStreamProvider interface {
 	NewChatOutputStream(
-		[]inference.ChatTool,
-	) (inference.ChatOutputStream, error)
+		[]modelapi.ChatTool,
+	) (modelapi.ChatOutputStream, error)
 }
 
 // promptChatOutputStreamProvider separates output using the actual prepared
 // prompt, including projected token IDs. Providers without it retain their
 // existing content and tool parsing paths.
 type promptChatOutputStreamProvider interface {
-	NewChatOutputStreamForPrompt(string, []tokenizer.TokenID, []inference.ChatTool) (inference.ChatOutputStream, error)
+	NewChatOutputStreamForPrompt(string, []tokenizer.TokenID, []modelapi.ChatTool) (modelapi.ChatOutputStream, error)
 }
 
 type chatToolGrammarProvider interface {
 	ChatToolGrammar(
-		[]inference.ChatTool,
+		[]modelapi.ChatTool,
 		bool,
 		bool,
 		bool,
@@ -202,14 +193,14 @@ type infillFormatter interface {
 		[]tokenizer.TokenID,
 		[]tokenizer.TokenID,
 		[]tokenizer.TokenID,
-		[]inference.InfillExtra,
-		inference.InfillFormatOptions,
+		[]modelapi.InfillExtra,
+		modelapi.InfillFormatOptions,
 	) ([]tokenizer.TokenID, error)
 }
 
 type tokenizationAPI interface {
 	TokenizeText(string, bool, bool) ([]tokenizer.TokenID, error)
-	Detokenize([]tokenizer.TokenID, inference.TokenRenderMode) (string, error)
+	Detokenize([]tokenizer.TokenID, modelapi.TokenRenderMode) (string, error)
 	SamplingVocabularySize() int
 }
 
@@ -218,17 +209,17 @@ type tokenPieceAPI interface {
 }
 
 type modelPropertiesAPI interface {
-	ModelProperties() inference.ModelProperties
+	ModelProperties() modelapi.ModelProperties
 }
 
 // loRAAdaptersAPI lists the served model's adapters and their scales: a host read.
 type loRAAdaptersAPI interface {
-	LoRAAdapters() []inference.LoRAAdapterInfo
+	LoRAAdapters() []modelapi.LoRAAdapterInfo
 }
 
 // loRAScaleAPI sets the served model's adapter scales: a resident change, made on a lease's model (loraAdapters).
 type loRAScaleAPI interface {
-	SetLoRAScales(context.Context, []inference.LoRAScale) error
+	SetLoRAScales(context.Context, []modelapi.LoRAScale) error
 }
 
 // speculativeDraftAPI declares the tokens a speculative verify span drafts
@@ -271,22 +262,22 @@ func (h *Handler) speculativeDraftTokens() int {
 }
 
 type deviceMemoryAPI interface {
-	DeviceMemoryStats(context.Context) (driver.MemoryStats, error)
+	DeviceMemoryStats(context.Context) (devicestats.MemoryStats, error)
 }
 
 // deviceMemoryOwnersAPI reports the device's total and free memory and the
 // runner's live bytes by owner, for the header's memory bar.
 type deviceMemoryOwnersAPI interface {
-	DeviceMemory(context.Context) (inference.DeviceMemory, error)
+	DeviceMemory(context.Context) (devicestats.DeviceMemory, error)
 }
 
 type deviceExecutionAPI interface {
-	DeviceExecutionStats(context.Context) (driver.ExecutionStats, error)
+	DeviceExecutionStats(context.Context) (devicestats.ExecutionStats, error)
 }
 
 // cardReadingsAPI reads the served card's live load for /metrics.
 type cardReadingsAPI interface {
-	CardReadings(context.Context) ([]driver.CardReading, error)
+	CardReadings(context.Context) ([]devicestats.CardReading, error)
 }
 
 type toolCallExecutor interface {
@@ -311,9 +302,9 @@ type Config struct {
 	ContextShift       bool
 	RequestTimeout     time.Duration
 	SPMInfill          bool
-	Qwen3VLProjector   projector.Session
-	ImageProjector     projector.Session
-	AudioProjector     projector.Session
+	Qwen3VLProjector   modelapi.ProjectorSession
+	ImageProjector     modelapi.ProjectorSession
+	AudioProjector     modelapi.ProjectorSession
 	RemoteMediaPolicy  *RemoteMediaPolicy
 	ResponseFiles      responseFileResolver
 	ToolProgram        recipe.Program
@@ -408,7 +399,7 @@ func (stats *slotRuntimeStats) reset(started time.Time) {
 
 func (stats *slotRuntimeStats) beginGeneration(
 	prompt string,
-	options inference.GenerateOptions,
+	options modelapi.GenerateOptions,
 ) {
 	stats.textMu.Lock()
 	stats.prompt = prompt
@@ -587,7 +578,7 @@ type Handler struct {
 	workbenchWorkspace
 }
 
-func New(config Config, generator Generator) (*Handler, error) {
+func New(config Config, generator modelapi.Generator) (*Handler, error) {
 	if generator == nil {
 		return nil, errors.New("server: generator is nil")
 	}
@@ -710,7 +701,7 @@ func New(config Config, generator Generator) (*Handler, error) {
 	if config.MaxConcurrent > 1 {
 		if factory, ok := generator.(continuousGeneratorFactory); ok {
 			candidate, schedulerErr := factory.NewContinuousGenerator(
-				inference.ContinuousGeneratorOptions{
+				modelapi.ContinuousGeneratorOptions{
 					MaxSequences: config.MaxConcurrent,
 					ContextShift: config.ContextShift,
 				},
@@ -1303,7 +1294,7 @@ func (h *Handler) complete(
 		if promptChoice == 0 {
 			promptTokens += result.promptTokens()
 		}
-		finishReason := chatFinish(result.end(turn.maxTokens, inference.ChatMessage{}))
+		finishReason := chatFinish(result.end(turn.maxTokens, modelapi.ChatMessage{}))
 		totalCompletionTokens += result.completionTokens()
 		choices = append(choices, completionChoice{
 			Text:         result.pump.text(),
@@ -1378,7 +1369,7 @@ func (h *Handler) streamCompletion(
 			return stream.write(chunk)
 		},
 		func(turn *protocolGenerationPlan, _ int, choiceIndex int, result protocolGenerationResult) error {
-			reason := chatFinish(result.end(turn.maxTokens, inference.ChatMessage{}))
+			reason := chatFinish(result.end(turn.maxTokens, modelapi.ChatMessage{}))
 			_ = stream.write(streamResponse{
 				ID:      id,
 				Object:  "text_completion",

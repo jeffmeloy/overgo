@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicestats"
 	"overgo/internal/inference"
 	"overgo/internal/longform"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -55,7 +56,7 @@ func TestE4BResourceRecovery(t *testing.T) {
 	const requiredContext = 32768 // Explicit E4B resource acceptance scope in the plan.
 	corpus := testcheck.Must(longform.Corpus(root, corpusBytesPerToken*(requiredContext+longform.DeclaredFloors().ScoreTokens)))(t)
 	expected := make(map[int][]tokenizer.TokenID)
-	var ceiling driver.MemoryStats
+	var ceiling devicestats.MemoryStats
 	for reload := range 3 {
 		runner := testcheck.Must(modelcli.OpenRunner(ctx, private.Store, path, inference.OpenOptions{}))(t)
 		// Loaded footprint: weights, module and load-time buffers before any
@@ -76,11 +77,11 @@ func TestE4BResourceRecovery(t *testing.T) {
 			if err != nil || len(ids) < requiredContext {
 				t.Fatalf("resource corpus: %d tokens, %v", len(ids), err)
 			}
-			generate := func(callCtx context.Context, length int, callback func(inference.TokenEvent) error) ([]tokenizer.TokenID, error) {
+			generate := func(callCtx context.Context, length int, callback func(modelapi.TokenEvent) error) ([]tokenizer.TokenID, error) {
 				var emitted []tokenizer.TokenID
-				_, _, err := runner.Generate(callCtx, "", inference.GenerateOptions{
+				_, _, err := runner.Generate(callCtx, "", modelapi.GenerateOptions{
 					PromptTokenIDs: ids[:length], MaxNewTokens: 8, ContinueAfterEOG: true, DeviceGreedy: true,
-					OnToken: func(event inference.TokenEvent) error {
+					OnToken: func(event modelapi.TokenEvent) error {
 						emitted = append(emitted, event.ID)
 						if callback != nil {
 							return callback(event)
@@ -107,13 +108,13 @@ func TestE4BResourceRecovery(t *testing.T) {
 					t.Logf("reload=%d cycle=%d prompt=%d output=8 wall=%s", reload, cycle, length, time.Since(started))
 				}
 				canceled, stop := context.WithCancelCause(ctx)
-				_, err := generate(canceled, 1024, func(inference.TokenEvent) error { stop(context.Canceled); return nil })
+				_, err := generate(canceled, 1024, func(modelapi.TokenEvent) error { stop(context.Canceled); return nil })
 				stop(context.Canceled)
 				if !errors.Is(err, context.Canceled) {
 					t.Fatalf("cancellation did not propagate: %v", err)
 				}
 				injected := errors.New("injected consumer failure")
-				_, err = generate(ctx, 1024, func(inference.TokenEvent) error { return injected })
+				_, err = generate(ctx, 1024, func(modelapi.TokenEvent) error { return injected })
 				if !errors.Is(err, injected) {
 					t.Fatalf("consumer failure did not propagate: %v", err)
 				}
@@ -151,7 +152,7 @@ func TestE4BResourceRecovery(t *testing.T) {
 		}
 		t.Logf("reload=%d released=%d owned=%d", reload, afterClose-beforeClose, owned)
 		testcheck.NoError(t, runner.Close())
-		if _, _, err := runner.Generate(ctx, "closed", inference.GenerateOptions{MaxNewTokens: 1}); err == nil {
+		if _, _, err := runner.Generate(ctx, "closed", modelapi.GenerateOptions{MaxNewTokens: 1}); err == nil {
 			t.Fatal("closed runner accepted generation")
 		}
 	}

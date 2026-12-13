@@ -9,7 +9,7 @@ import (
 	"net/http"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/runrecord"
 	"overgo/internal/sampling"
 	"overgo/internal/tokenizer"
@@ -72,7 +72,7 @@ func (h *Handler) publishTurn(
 	ctx context.Context,
 	responseID string,
 	parent artifact.ID,
-	messages []inference.ChatMessage,
+	messages []modelapi.ChatMessage,
 	terminal runrecord.Outcome,
 	reason runrecord.InteractionTerminalReason,
 	session turnSession,
@@ -93,7 +93,7 @@ func (h *Handler) publishTurn(
 // continuedTurn: a continue request's resolved turn: the stopped turn's
 // messages and parent, its token context as the prompt, and its session.
 type continuedTurn struct {
-	turn    []inference.ChatMessage
+	turn    []modelapi.ChatMessage
 	parent  artifact.ID
 	prompt  nativePrompt
 	session turnSession
@@ -179,7 +179,7 @@ func (h *Handler) continuedResponse(response http.ResponseWriter, request *http.
 	}
 	messages := responseMessages(transcript.Messages)
 	last := len(messages) - 1
-	if last < 1 || messages[last].Role != inference.ChatRoleAssistant {
+	if last < 1 || messages[last].Role != modelapi.ChatRoleAssistant {
 		sessionRefusal(response, "response "+id+" holds no assistant turn to continue")
 		return continuedTurn{}, false
 	}

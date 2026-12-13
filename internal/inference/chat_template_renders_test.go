@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -20,15 +21,15 @@ const chatTemplateRendersScript = "scripts/python_golden_references/chat_templat
 // conversations every served template is rendered for, each as a chat request
 // carries it, with the tools they offer named once.
 type chatTemplateBattery struct {
-	BOS           string              `json:"bos_token"`
-	EOS           string              `json:"eos_token"`
-	Tools         map[string]ChatTool `json:"tools"`
+	BOS           string                       `json:"bos_token"`
+	EOS           string                       `json:"eos_token"`
+	Tools         map[string]modelapi.ChatTool `json:"tools"`
 	Conversations []struct {
-		Name                string        `json:"name"`
-		AddGenerationPrompt bool          `json:"add_generation_prompt"`
-		EnableThinking      bool          `json:"enable_thinking"`
-		Tools               []string      `json:"tools"`
-		Messages            []ChatMessage `json:"messages"`
+		Name                string                 `json:"name"`
+		AddGenerationPrompt bool                   `json:"add_generation_prompt"`
+		EnableThinking      bool                   `json:"enable_thinking"`
+		Tools               []string               `json:"tools"`
+		Messages            []modelapi.ChatMessage `json:"messages"`
 	} `json:"conversations"`
 }
 
@@ -90,7 +91,7 @@ func TestChatTemplatesRenderAsTransformersDoes(t *testing.T) {
 				if want.Name != conversation.Name {
 					t.Fatalf("render %d is of %s and conversation %d is %s", index, want.Name, index, conversation.Name)
 				}
-				options := ChatFormatOptions{AddGenerationPrompt: conversation.AddGenerationPrompt, EnableThinking: conversation.EnableThinking}
+				options := modelapi.ChatFormatOptions{AddGenerationPrompt: conversation.AddGenerationPrompt, EnableThinking: conversation.EnableThinking}
 				for _, name := range conversation.Tools {
 					tool, held := battery.Tools[name]
 					if !held {
@@ -127,17 +128,17 @@ func TestChatTemplatesRenderAsTransformersDoes(t *testing.T) {
 // was read is written as it now is, not as the request wrote it.
 func TestToolReachesATemplateInTheRequestsKeyOrder(t *testing.T) {
 	const written = `{"function": {"parameters": {"type": "object", "required": ["zeta"], "properties": {"zeta": {"type": "string"}, "alpha": {"type": "integer", "default": 3}}}, "name": "lookup"}, "type": "function"}`
-	var requested ChatTool
+	var requested modelapi.ChatTool
 	testcheck.NoError(t, json.Unmarshal([]byte(written), &requested))
 	const parameters = `{"type": "object", "required": ["zeta"], "properties": {"zeta": {"type": "string"}, "alpha": {"type": "integer", "default": 3}}}`
-	made := testcheck.Must(FunctionTool("lookup", "", json.RawMessage(parameters)))(t)
-	built := ChatTool{Type: ChatToolTypeFunction, Function: ChatToolDefinition{Name: "lookup", Parameters: requested.Function.Parameters}}
+	made := testcheck.Must(modelapi.FunctionTool("lookup", "", json.RawMessage(parameters)))(t)
+	built := modelapi.ChatTool{Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolDefinition{Name: "lookup", Parameters: requested.Function.Parameters}}
 	renamed := requested
 	renamed.Function.Name = "search"
 	const sorted = `{"properties": {"alpha": {"default": 3, "type": "integer"}, "zeta": {"type": "string"}}, "required": ["zeta"], "type": "object"}`
 	runner := jinjaChatTestRunner(t, `{{ tools[0] | tojson }}`)
 	for name, held := range map[string]struct {
-		tool ChatTool
+		tool modelapi.ChatTool
 		want string
 	}{
 		"a tool a request wrote":                    {requested, written},
@@ -145,15 +146,15 @@ func TestToolReachesATemplateInTheRequestsKeyOrder(t *testing.T) {
 		"a tool built from fields":                  {built, `{"type": "function", "function": {"name": "lookup", "parameters": ` + sorted + `}}`},
 		"a tool renamed after its request was read": {renamed, `{"type": "function", "function": {"name": "search", "parameters": ` + sorted + `}}`},
 	} {
-		got, err := runner.FormatChatWithOptions([]ChatMessage{{Role: ChatRoleUser, Content: "hello"}}, ChatFormatOptions{Tools: []ChatTool{held.tool}})
+		got, err := runner.FormatChatWithOptions([]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "hello"}}, modelapi.ChatFormatOptions{Tools: []modelapi.ChatTool{held.tool}})
 		if err != nil || got != held.want {
 			t.Errorf("%s is handed to a template as\n%s\nand not as\n%s\n(%v)", name, got, held.want, err)
 		}
 	}
-	if _, err := FunctionTool("lookup", "", json.RawMessage(`["not", "an", "object"]`)); err == nil {
+	if _, err := modelapi.FunctionTool("lookup", "", json.RawMessage(`["not", "an", "object"]`)); err == nil {
 		t.Error("parameters that are not an object made a tool")
 	}
-	if _, err := FunctionTool("lookup", "", json.RawMessage(`{"cut": `)); err == nil {
+	if _, err := modelapi.FunctionTool("lookup", "", json.RawMessage(`{"cut": `)); err == nil {
 		t.Error("parameters that are not JSON made a tool")
 	}
 }

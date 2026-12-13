@@ -30,6 +30,7 @@ import (
 	"overgo/internal/inference"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -114,7 +115,7 @@ func openExactCandidate(ctx context.Context, store artifact.Reader, path string,
 
 type projectedExactRuntime struct {
 	runner     *inference.Runner
-	projection projector.Session
+	projection modelapi.ProjectorSession
 }
 
 // Close releases the projection and language runtimes, retaining both errors.
@@ -122,12 +123,12 @@ func (runtime *projectedExactRuntime) Close() error {
 	return errors.Join(runtime.projection.Close(), runtime.runner.Close())
 }
 
-func projectionModes(capabilities projector.SessionCapabilities) map[string]bool {
+func projectionModes(capabilities modelapi.ProjectorCapabilities) map[string]bool {
 	return map[string]bool{"image": capabilities.Image, "images": capabilities.MultiImage,
 		"audio": capabilities.Audio, "video": capabilities.Video, "mixed": capabilities.MediaHistory}
 }
 
-func decodeProjectionInput(raw string, capabilities projector.SessionCapabilities) (evaluation.ProjectionInput, error) {
+func decodeProjectionInput(raw string, capabilities modelapi.ProjectorCapabilities) (evaluation.ProjectionInput, error) {
 	var input evaluation.ProjectionInput
 	if err := json.Unmarshal([]byte(raw), &input); err != nil {
 		return input, err
@@ -168,7 +169,7 @@ func decodeProjectionInput(raw string, capabilities projector.SessionCapabilitie
 	return input, nil
 }
 
-func requireProjectionCoverage(suite evaluation.ExactSuite, capabilities projector.SessionCapabilities) error {
+func requireProjectionCoverage(suite evaluation.ExactSuite, capabilities modelapi.ProjectorCapabilities) error {
 	remaining := projectionModes(capabilities)
 	for _, test := range suite.Cases {
 		input, err := decodeProjectionInput(test.Prompt, capabilities)
@@ -207,14 +208,14 @@ func (runtime *projectedExactRuntime) wavFixture(ctx context.Context, data []byt
 }
 
 // Generate validates fixture identities and executes projection-to-language generation.
-func (runtime *projectedExactRuntime) Generate(ctx context.Context, raw string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (runtime *projectedExactRuntime) Generate(ctx context.Context, raw string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	input, err := decodeProjectionInput(raw, runtime.projection.Capabilities())
 	if err != nil {
 		return nil, "", err
 	}
 	var pictures []image.Image
 	var waveform []float32
-	var ordered []projector.MediaInput
+	var ordered []modelapi.MediaInput
 	for _, file := range input.Files {
 		if err := ctx.Err(); err != nil {
 			return nil, "", err
@@ -233,12 +234,12 @@ func (runtime *projectedExactRuntime) Generate(ctx context.Context, raw string, 
 				return nil, "", err
 			}
 			pictures = append(pictures, picture)
-			ordered = append(ordered, projector.NewImageMediaInput(picture))
+			ordered = append(ordered, modelapi.NewImageMediaInput(picture))
 		} else if file.Kind == audioWAVFixture {
 			if waveform, err = runtime.wavFixture(ctx, data); err != nil {
 				return nil, "", err
 			}
-			ordered = append(ordered, projector.NewAudioMediaInput(waveform))
+			ordered = append(ordered, modelapi.NewAudioMediaInput(waveform))
 		} else {
 			width := binary.Size(float32(0))
 			if len(data)%width != 0 {
@@ -248,15 +249,15 @@ func (runtime *projectedExactRuntime) Generate(ctx context.Context, raw string, 
 			if err := binary.Read(bytes.NewReader(data), binary.LittleEndian, waveform); err != nil {
 				return nil, "", err
 			}
-			ordered = append(ordered, projector.NewAudioMediaInput(waveform))
+			ordered = append(ordered, modelapi.NewAudioMediaInput(waveform))
 		}
 	}
-	var prompt projector.MultimodalPrompt
+	var prompt modelapi.MultimodalPrompt
 	switch input.Kind {
 	case "image":
 		prompt, err = runtime.projection.BuildImagePrompt(ctx, runtime.runner, pictures[0], input.Text[0], input.Text[1], false)
 	case "images":
-		prompt, err = runtime.projection.BuildImagesPrompt(ctx, runtime.runner, pictures, input.Text, projector.PromptOptions{})
+		prompt, err = runtime.projection.BuildImagesPrompt(ctx, runtime.runner, pictures, input.Text, modelapi.PromptOptions{})
 	case "audio":
 		prompt, err = runtime.projection.BuildAudioPrompt(ctx, runtime.runner, waveform, input.Text[0], input.Text[1])
 	case "video":
@@ -267,7 +268,7 @@ func (runtime *projectedExactRuntime) Generate(ctx context.Context, raw string, 
 	if err != nil {
 		return nil, "", err
 	}
-	ids, projected, err := inference.CompileProjectedInputs(prompt, runtime.runner.Spec().EmbeddingLength)
+	ids, projected, err := modelapi.CompileProjectedInputs(prompt, runtime.runner.Spec().EmbeddingLength)
 	if err != nil {
 		return nil, "", err
 	}
@@ -375,7 +376,7 @@ func verifyProjection(repository, path, projectorPath, input string,
 }
 
 type exactRuntime interface {
-	evaluation.Generator
+	modelapi.Generator
 	Close() error
 }
 
@@ -417,7 +418,7 @@ func (runtime *deferredExactRuntime) environment() (runrecord.Environment, error
 }
 
 // Generate acquires the language runtime once for missing case execution.
-func (runtime *deferredExactRuntime) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (runtime *deferredExactRuntime) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	if err := runtime.acquire(ctx); err != nil {
 		return nil, "", err
 	}
@@ -644,21 +645,21 @@ func bindProtocolExact(ctx context.Context, store *overgodb.Store, definition re
 	revision string, runtime exactRuntime, cases []protocolCase, environment runrecord.Environment,
 ) (plan, report artifact.ID, err error) {
 	formatter, ok := runtime.(interface {
-		FormatChatWithOptions([]inference.ChatMessage, inference.ChatFormatOptions) (string, error)
+		FormatChatWithOptions([]modelapi.ChatMessage, modelapi.ChatFormatOptions) (string, error)
 	})
 	if !ok {
 		return plan, report, errors.New("recipe: the served model formats no chat to bind as an exact plan")
 	}
 	for _, test := range cases {
 		var body struct {
-			Messages  []inference.ChatMessage `json:"messages"`
-			MaxTokens int                     `json:"max_tokens"`
+			Messages  []modelapi.ChatMessage `json:"messages"`
+			MaxTokens int                    `json:"max_tokens"`
 		}
 		if test.Route != protocolChatRoute || test.Cancel || json.Unmarshal(test.Body, &body) != nil ||
 			len(body.Messages) == 0 || body.MaxTokens <= 0 {
 			continue
 		}
-		prompt, err := formatter.FormatChatWithOptions(body.Messages, inference.ChatFormatOptions{AddGenerationPrompt: true})
+		prompt, err := formatter.FormatChatWithOptions(body.Messages, modelapi.ChatFormatOptions{AddGenerationPrompt: true})
 		if err != nil {
 			return plan, report, err
 		}
@@ -762,7 +763,7 @@ type protocolTurn struct {
 	Choices []struct {
 		Message struct {
 			Content   string
-			ToolCalls []inference.ChatToolCall `json:"tool_calls"`
+			ToolCalls []modelapi.ChatToolCall `json:"tool_calls"`
 		}
 		Delta        struct{ Content string }
 		FinishReason string `json:"finish_reason"`

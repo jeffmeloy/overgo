@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -31,8 +31,8 @@ func TestPromptEnhanceRewritesUnderTheInstruction(t *testing.T) {
 	generator.mu.Lock()
 	messages := generator.chatMessages
 	generator.mu.Unlock()
-	if len(messages) != 2 || messages[0].Role != inference.ChatRoleSystem || messages[0].Content != promptEnhanceInstruction ||
-		messages[1].Role != inference.ChatRoleUser || messages[1].Content != "a red square" {
+	if len(messages) != 2 || messages[0].Role != modelapi.ChatRoleSystem || messages[0].Content != promptEnhanceInstruction ||
+		messages[1].Role != modelapi.ChatRoleUser || messages[1].Content != "a red square" {
 		t.Fatalf("the served model saw %+v", messages)
 	}
 	id := testcheck.Must(artifact.ParseID(answer.Record))(t)

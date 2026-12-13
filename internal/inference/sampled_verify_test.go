@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -38,7 +39,7 @@ func TestSampledVerifyWindowsKeepTheDistribution(t *testing.T) {
 			generate := func(plain bool) []tokenizer.TokenID {
 				t.Helper()
 				sampler := testcheck.Must(sampling.New(sampling.Config{Temperature: 1, TopK: 20, TopP: 0.95, Seed: seed + 1}))(t)
-				options := GenerateOptions{
+				options := modelapi.GenerateOptions{
 					MaxNewTokens: generated, Sampler: sampler, PromptTokenIDs: prompt, ContinueAfterEOG: true, PlainDecode: plain,
 				}
 				if !plain {

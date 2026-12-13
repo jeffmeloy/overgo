@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 )
 
 // TestABidirectionalBlockIsReadWholeOrRefused holds how the card reads a prompt's bidirectional attention blocks
@@ -13,20 +14,20 @@ import (
 // that cuts one, or starts later, carries none and is marked, so the card refuses to read it.
 func TestABidirectionalBlockIsReadWholeOrRefused(t *testing.T) {
 	t.Parallel()
-	blocks := []AttentionBlock{{Start: 2, End: 5}, {Start: 6, End: 8}}
+	blocks := []modelapi.AttentionBlock{{Start: 2, End: 5}, {Start: 6, End: 8}}
 	if got, want := cellReach(10, 9, blocks), []uint32{10, 11, 14, 14, 14, 15, 17, 17, 18}; !slices.Equal(got, want) {
 		t.Fatalf("the cells read to %v, want %v", got, want)
 	}
-	inputs := ProjectedInputs{BidirectionalAttentionBlocks: blocks}
-	if whole := inputs.span(0, 9); whole.blocksSplit || !slices.Equal(whole.BidirectionalAttentionBlocks, blocks) {
-		t.Fatalf("a chunk holding the prompt whole carries %+v, split %t; want every block", whole.BidirectionalAttentionBlocks, whole.blocksSplit)
+	inputs := modelapi.ProjectedInputs{BidirectionalAttentionBlocks: blocks}
+	if whole := inputs.Span(0, 9); whole.BlocksSplit() || !slices.Equal(whole.BidirectionalAttentionBlocks, blocks) {
+		t.Fatalf("a chunk holding the prompt whole carries %+v, split %t; want every block", whole.BidirectionalAttentionBlocks, whole.BlocksSplit())
 	}
 	for _, chunk := range [][2]int{{0, 4}, {4, 5}} {
-		if cut := inputs.span(chunk[0], chunk[1]); !cut.blocksSplit || len(cut.BidirectionalAttentionBlocks) != 0 {
-			t.Errorf("a chunk of %d tokens from %d carries %+v, split %t; want none, marked", chunk[1], chunk[0], cut.BidirectionalAttentionBlocks, cut.blocksSplit)
+		if cut := inputs.Span(chunk[0], chunk[1]); !cut.BlocksSplit() || len(cut.BidirectionalAttentionBlocks) != 0 {
+			t.Errorf("a chunk of %d tokens from %d carries %+v, split %t; want none, marked", chunk[1], chunk[0], cut.BidirectionalAttentionBlocks, cut.BlocksSplit())
 		}
 	}
-	if plain := (ProjectedInputs{}).span(0, 4); plain.blocksSplit {
+	if plain := (modelapi.ProjectedInputs{}).Span(0, 4); plain.BlocksSplit() {
 		t.Error("a chunk of a prompt with no blocks is marked")
 	}
 }
@@ -41,20 +42,20 @@ func TestAProjectedPromptTheCardCannotTakeWholeRunsOnTheHost(t *testing.T) {
 	runner := attachFixtureProgram(&Runner{preparedModel: preparedModel{spec: model.Spec{
 		CommonSpec: model.CommonSpec{Architecture: "gemma4", ContextLength: 16, EmbeddingLength: 4},
 	}}})
-	inputs := ProjectedInputs{BidirectionalAttentionBlocks: []AttentionBlock{{Start: 2, End: 5}, {Start: 6, End: 8}}}
+	inputs := modelapi.ProjectedInputs{BidirectionalAttentionBlocks: []modelapi.AttentionBlock{{Start: 2, End: 5}, {Start: 6, End: 8}}}
 	for tokens := 8; tokens <= 12; tokens++ {
 		for chunk := 1; chunk <= 12; chunk++ {
 			runner.promptChunkTokens = chunk
 			read := true
 			for start := 0; start < tokens; start += chunk {
-				read = read && !inputs.span(start, min(chunk, tokens-start)).blocksSplit
+				read = read && !inputs.Span(start, min(chunk, tokens-start)).BlocksSplit()
 			}
 			if admitted := runner.deviceProjectable(inputs, tokens); admitted != read {
 				t.Errorf("a prompt of %d tokens in chunks of %d: the card admits it %t, where its prefill reads it whole %t", tokens, chunk, admitted, read)
 			}
 		}
 	}
-	if runner.promptChunkTokens = 4; !runner.deviceProjectable(ProjectedInputs{}, 12) {
+	if runner.promptChunkTokens = 4; !runner.deviceProjectable(modelapi.ProjectedInputs{}, 12) {
 		t.Error("a prompt with no blocks, longer than a chunk, was sent to the host")
 	}
 }

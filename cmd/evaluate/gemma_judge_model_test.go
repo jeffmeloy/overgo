@@ -10,8 +10,8 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/media"
+	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
 	"overgo/internal/testcheck"
 )
@@ -87,8 +87,8 @@ func TestGemmaTwelveReadsPicturesAsTheHostPathDid(t *testing.T) {
 	var textTokens int
 	for range 4 {
 		began := time.Now()
-		_, _, err := opened.runner(t).Generate(ctx, text, inference.GenerateOptions{MaxNewTokens: 1,
-			OnPromptEvaluated: func(evaluated inference.PromptEvaluation) {
+		_, _, err := opened.runner(t).Generate(ctx, text, modelapi.GenerateOptions{MaxNewTokens: 1,
+			OnPromptEvaluated: func(evaluated modelapi.PromptEvaluation) {
 				read, textTokens = read+time.Since(began), evaluated.Tokens
 			}})
 		testcheck.NoError(t, err)

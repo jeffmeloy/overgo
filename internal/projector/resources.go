@@ -7,7 +7,7 @@ import (
 	"image"
 
 	"overgo/internal/cuda/device"
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
 	"overgo/internal/tensor"
@@ -37,11 +37,11 @@ func (r *projectorResources) graphWeight(builder *tensor.Builder) func(name stri
 	}
 }
 
-func (r *projectorResources) deviceMemoryStats(ctx context.Context, resetPeak bool) (driver.MemoryStats, error) {
+func (r *projectorResources) deviceMemoryStats(ctx context.Context, resetPeak bool) (devicestats.MemoryStats, error) {
 	if r == nil || r.cuda == nil || r.cuda.worker == nil {
-		return driver.MemoryStats{}, errors.New("projector: device allocation accounting is unavailable")
+		return devicestats.MemoryStats{}, errors.New("projector: device allocation accounting is unavailable")
 	}
-	var stats driver.MemoryStats
+	var stats devicestats.MemoryStats
 	err := r.cuda.worker.Do(ctx, func(state *device.State) error {
 		stats = state.Driver.MemoryStats()
 		if resetPeak {

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
@@ -22,7 +22,7 @@ type terminalResourceRuntime struct{ failure error }
 func (runtime terminalResourceRuntime) Generate(
 	context.Context,
 	string,
-	inference.GenerateOptions,
+	modelapi.GenerateOptions,
 ) ([]tokenizer.TokenID, string, error) {
 	return nil, "", runtime.failure
 }

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -41,7 +41,7 @@ func TestGeneratedSuiteUsesDeclaredChatPrompt(t *testing.T) {
 
 type rawInstructionGenerator instructionChatFixture
 
-func (f *rawInstructionGenerator) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (f *rawInstructionGenerator) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return (*instructionChatFixture)(f).Generate(ctx, prompt, options)
 }
 

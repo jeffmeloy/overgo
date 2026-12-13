@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"overgo/internal/envsetting"
+	"overgo/internal/modelapi"
 )
 
 // chatChoiceRuntime is a runtime that scores multiple choice the way an
@@ -18,7 +19,7 @@ import (
 // where such a model answers (a template that opens a thought channel
 // puts prose there), so the chat-template protocol generates instead.
 type chatChoiceRuntime interface {
-	Generator
+	modelapi.Generator
 	// ShapeChatPrompt renders one user message through the model's
 	// declared template with the generation prompt appended.
 	ShapeChatPrompt(prompt string) (string, error)

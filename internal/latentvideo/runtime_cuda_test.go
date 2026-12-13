@@ -13,6 +13,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicestats"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -153,7 +154,9 @@ func TestWanDecodeCancellation(t *testing.T) {
 	// A finished request has given its decode workspace back; a cancelled one gives it back as it returns.
 	// The decoder's own MemoryStats reads under its last request's context, here a cancelled one, so the card's
 	// accounting is read from its worker under the test's.
-	held := func() driver.MemoryStats { return testcheck.Must(generator.decoder.worker.MemoryStats(t.Context()))(t) }
+	held := func() devicestats.MemoryStats {
+		return testcheck.Must(generator.decoder.worker.MemoryStats(t.Context()))(t)
+	}
 	idle := held()
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(context.Canceled)

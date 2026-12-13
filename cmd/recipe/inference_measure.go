@@ -14,9 +14,10 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelcli"
 	"overgo/internal/modelrecipe"
@@ -37,9 +38,9 @@ const (
 
 // servedModel is what one measured request needs of a loaded model.
 type servedModel interface {
-	evaluation.Generator
-	DeviceMemoryStats(context.Context) (driver.MemoryStats, error)
-	ModelProperties() inference.ModelProperties
+	modelapi.Generator
+	DeviceMemoryStats(context.Context) (devicestats.MemoryStats, error)
+	ModelProperties() modelapi.ModelProperties
 	TokenizeSamplingText(string) ([]tokenizer.TokenID, error)
 	RuntimePolicy() modelrecipe.RuntimePolicy
 	Close() error
@@ -268,7 +269,7 @@ func observeLengths(ctx context.Context, model servedModel, said io.Writer) ([]r
 type throughEnd struct{ servedModel }
 
 // Generate generates through the request's token count.
-func (model throughEnd) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (model throughEnd) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	options.ContinueAfterEOG = true
 	return model.servedModel.Generate(ctx, prompt, options)
 }
@@ -489,9 +490,9 @@ type observedGeneration struct {
 // the prompt is evaluated, and keeps the moment its first token is emitted.
 // The token callback is wrapped only where the caller gave one: a generation
 // with none takes another path through the model.
-func (generation *observedGeneration) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (generation *observedGeneration) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	evaluated := options.OnPromptEvaluated
-	options.OnPromptEvaluated = func(prompted inference.PromptEvaluation) {
+	options.OnPromptEvaluated = func(prompted modelapi.PromptEvaluation) {
 		generation.prefill += uint64(max(prompted.Duration, 0))
 		if generation.evaluated == 0 {
 			generation.tokens = uint64(max(prompted.Tokens, 0))
@@ -507,7 +508,7 @@ func (generation *observedGeneration) Generate(ctx context.Context, prompt strin
 		}
 	}
 	if emitted := options.OnToken; emitted != nil {
-		options.OnToken = func(event inference.TokenEvent) error {
+		options.OnToken = func(event modelapi.TokenEvent) error {
 			if generation.first == 0 {
 				generation.first = generation.walls.Elapsed(generation.clock)
 			}

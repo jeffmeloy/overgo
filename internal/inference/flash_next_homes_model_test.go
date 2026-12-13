@@ -11,7 +11,8 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
-	"overgo/internal/modeldevice"
+	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 )
@@ -33,7 +34,7 @@ func TestFlashNextHomesEveryExpert(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	model, draft := roots.ResolveModelPath(strataRoundModel), roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, model, draft)
-	var placements [2]modeldevice.ExpertPlacement
+	var placements [2]devicestats.ExpertPlacement
 	for open := range placements {
 		runner := testcheck.Must(openFixtureRunnerWithResidency(t, model, OpenOptions{Draft: draft, StrataRound: true}, recipe.ResidencyHybridNative))(t)
 		memory := testcheck.Must(runner.DeviceMemory(context.Background()))(t)
@@ -52,7 +53,7 @@ func TestFlashNextHomesEveryExpert(t *testing.T) {
 			t.Fatalf("the second open placed the experts as %+v, the first as %+v: the first one's close left memory behind", second, first)
 		}
 		prompt, tokens := flashNextPrompt(t, runner, flashNextLongestPrompt)
-		ids, _, err := runner.Generate(context.Background(), prompt, GenerateOptions{MaxNewTokens: 16})
+		ids, _, err := runner.Generate(context.Background(), prompt, modelapi.GenerateOptions{MaxNewTokens: 16})
 		if err != nil || len(ids) <= tokens {
 			t.Fatalf("a prompt of %d tokens answered %d tokens: %v", tokens, len(ids)-tokens, err)
 		}

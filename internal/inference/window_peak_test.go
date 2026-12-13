@@ -5,6 +5,7 @@ package inference
 import (
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -25,7 +26,7 @@ func TestACellRunnerDecodesPlainlyOutsideWindows(t *testing.T) {
 		t.Fatal("the hybrid over cells verifies outside Strata's window verifier")
 	}
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-	options := GenerateOptions{
+	options := modelapi.GenerateOptions{
 		MaxNewTokens: 8, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: []tokenizer.TokenID{3, 5, 7, 4, 6}, PlainDecode: true,
 		ContinueAfterEOG: true,
 	}

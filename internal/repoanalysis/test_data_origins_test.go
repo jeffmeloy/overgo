@@ -73,12 +73,7 @@ func TestEveryTestsDataNamesItsOrigin(t *testing.T) {
 	read("docs/verification/test-data-origins.json", &origins)
 	var kept goldensKeptManifest
 	read("docs/verification/goldens-kept.json", &kept)
-	var plan struct {
-		Items []struct {
-			ID string `json:"id"`
-		} `json:"items"`
-	}
-	read("docs/plan.json", &plan)
+	plan := readPlanRows(t, repo)
 	goldens, rows := map[string]bool{}, map[string]bool{}
 	for _, golden := range kept.Goldens {
 		goldens[golden.Name] = true
@@ -128,4 +123,24 @@ func TestEveryTestsDataNamesItsOrigin(t *testing.T) {
 			return nil
 		}))
 	}
+}
+
+// planRows is the plan document as the repository's rules read it: each row's id and its steps' ids and checks. A rule
+// reads it here rather than through internal/plan, so an edit to the plan's code reruns no lane through these tests.
+type planRows struct {
+	Items []struct {
+		ID    string `json:"id"`
+		Steps []struct {
+			ID     string `json:"id"`
+			Verify string `json:"verify"`
+		} `json:"steps"`
+	} `json:"items"`
+}
+
+// readPlanRows reads the plan of the checkout at root.
+func readPlanRows(t *testing.T, root string) planRows {
+	t.Helper()
+	var rows planRows
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(root, "docs", "plan.json")))(t), &rows))
+	return rows
 }

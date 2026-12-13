@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -20,7 +20,7 @@ const (
 	identifierBits  = 64
 )
 
-func cloneResponseMessages(messages []inference.ChatMessage) []inference.ChatMessage {
+func cloneResponseMessages(messages []modelapi.ChatMessage) []modelapi.ChatMessage {
 	cloned := slices.Clone(messages)
 	for index := range cloned {
 		cloned[index].Media = slices.Clone(messages[index].Media)
@@ -29,7 +29,7 @@ func cloneResponseMessages(messages []inference.ChatMessage) []inference.ChatMes
 	return cloned
 }
 
-func interactionMessages(messages []inference.ChatMessage) []runrecord.InteractionMessage {
+func interactionMessages(messages []modelapi.ChatMessage) []runrecord.InteractionMessage {
 	result := make([]runrecord.InteractionMessage, len(messages))
 	for index, message := range messages {
 		converted := runrecord.InteractionMessage{
@@ -58,29 +58,29 @@ func interactionMessages(messages []inference.ChatMessage) []runrecord.Interacti
 	return result
 }
 
-func responseMessages(messages []runrecord.InteractionMessage) []inference.ChatMessage {
-	result := make([]inference.ChatMessage, len(messages))
+func responseMessages(messages []runrecord.InteractionMessage) []modelapi.ChatMessage {
+	result := make([]modelapi.ChatMessage, len(messages))
 	for index, message := range messages {
-		converted := inference.ChatMessage{
-			Role: inference.ChatRole(message.Role), Content: message.Content, ReasoningContent: message.ReasoningContent,
+		converted := modelapi.ChatMessage{
+			Role: modelapi.ChatRole(message.Role), Content: message.Content, ReasoningContent: message.ReasoningContent,
 			Name: message.Name, ToolCallID: message.ToolCallID, ToolResultError: message.ToolResultError,
 		}
 		if len(message.Media) != 0 {
-			converted.Media = make([]inference.ChatMediaPart, len(message.Media))
+			converted.Media = make([]modelapi.ChatMediaPart, len(message.Media))
 		}
 		for mediaIndex, media := range message.Media {
-			converted.Media[mediaIndex] = inference.ChatMediaPart{
-				Type: inference.ChatMediaType(media.Type), Data: media.Data, Format: media.Format,
+			converted.Media[mediaIndex] = modelapi.ChatMediaPart{
+				Type: modelapi.ChatMediaType(media.Type), Data: media.Data, Format: media.Format,
 				TextOffset: media.TextOffset, FPS: media.FPS,
 			}
 		}
 		if len(message.ToolCalls) != 0 {
-			converted.ToolCalls = make([]inference.ChatToolCall, len(message.ToolCalls))
+			converted.ToolCalls = make([]modelapi.ChatToolCall, len(message.ToolCalls))
 		}
 		for toolIndex, call := range message.ToolCalls {
-			converted.ToolCalls[toolIndex] = inference.ChatToolCall{
-				ID: call.ID, Type: inference.ChatToolType(call.Type),
-				Function: inference.ChatToolFunction{Name: call.Name, Arguments: call.Arguments},
+			converted.ToolCalls[toolIndex] = modelapi.ChatToolCall{
+				ID: call.ID, Type: modelapi.ChatToolType(call.Type),
+				Function: modelapi.ChatToolFunction{Name: call.Name, Arguments: call.Arguments},
 			}
 		}
 		result[index] = converted
@@ -96,7 +96,7 @@ func (h *Handler) publishResponseInteraction(
 	ctx context.Context,
 	responseID string,
 	parent artifact.ID,
-	messages []inference.ChatMessage,
+	messages []modelapi.ChatMessage,
 	terminal runrecord.Outcome,
 	reason runrecord.InteractionTerminalReason,
 	record turnRecord,
@@ -121,7 +121,7 @@ func (h *Handler) publishResponseInteraction(
 	return nil
 }
 
-func (h *Handler) loadResponseInteraction(ctx context.Context, responseID string) ([]inference.ChatMessage, artifact.ID, bool) {
+func (h *Handler) loadResponseInteraction(ctx context.Context, responseID string) ([]modelapi.ChatMessage, artifact.ID, bool) {
 	if h.repository == nil {
 		return nil, artifact.ID{}, false
 	}
@@ -142,7 +142,7 @@ func (h *Handler) loadResponseInteraction(ctx context.Context, responseID string
 	// Durably replayed tool calls were model-produced when recorded;
 	// they re-enter the issued set so a resumed conversation executes.
 	for _, message := range restored {
-		if message.Role == inference.ChatRoleAssistant && len(message.ToolCalls) != 0 {
+		if message.Role == modelapi.ChatRoleAssistant && len(message.ToolCalls) != 0 {
 			h.issuedCalls.record(message.ToolCalls...)
 		}
 	}

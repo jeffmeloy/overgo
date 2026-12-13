@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/runrecord"
 )
 
@@ -113,9 +113,9 @@ func (h *Handler) conversationInspect(response http.ResponseWriter, request *htt
 		}
 		for _, message := range messages {
 			switch message.Role {
-			case inference.ChatRoleUser:
+			case modelapi.ChatRoleUser:
 				result.Prompt = message.Content
-			case inference.ChatRoleAssistant:
+			case modelapi.ChatRoleAssistant:
 				result.Completion = message.Content
 			}
 		}
@@ -150,7 +150,7 @@ func chainMessages(ctx context.Context, reader artifact.Reader, chain []runrecor
 		for messageIndex, message := range transcript.Messages {
 			shown := conversationMessage{Role: message.Role, Content: message.Content, Response: interaction.Response, Media: message.Media, ToolCalls: message.ToolCalls}
 			// Published transcripts end with the generated answer.
-			if messageIndex == len(transcript.Messages)-1 && message.Role == string(inference.ChatRoleAssistant) {
+			if messageIndex == len(transcript.Messages)-1 && message.Role == string(modelapi.ChatRoleAssistant) {
 				shown.IncompleteDetails = responseLimitDetails(interaction.TerminalReason)
 			}
 			result = append(result, shown)

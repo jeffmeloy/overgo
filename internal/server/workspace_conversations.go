@@ -14,7 +14,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
 )
@@ -223,7 +223,7 @@ func conversationTitle(ctx context.Context, reader artifact.Reader, root runreco
 		return root.Response
 	}
 	for _, message := range transcript.Messages {
-		if message.Role == string(inference.ChatRoleUser) && strings.TrimSpace(message.Content) != "" {
+		if message.Role == string(modelapi.ChatRoleUser) && strings.TrimSpace(message.Content) != "" {
 			for line := range strings.Lines(strings.TrimSpace(message.Content)) {
 				return strings.TrimSpace(line)
 			}
@@ -516,7 +516,7 @@ func (h *Handler) conversationFollow(response http.ResponseWriter, request *http
 		// Only this turn's assistant text is output; an interrupted initial
 		// record holds the user's prompt and must never replay it as an answer.
 		for _, message := range transcript.Messages {
-			if message.Role == string(inference.ChatRoleAssistant) {
+			if message.Role == string(modelapi.ChatRoleAssistant) {
 				if err := stream.named("response.output_text.delta", responsesStreamEvent{Type: "response.output_text.delta", ResponseID: responseID, Delta: message.Content}); err != nil {
 					return
 				}

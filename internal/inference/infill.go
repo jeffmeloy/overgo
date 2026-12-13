@@ -5,25 +5,16 @@ import (
 	"errors"
 	"fmt"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/tokenizer"
 )
-
-type InfillExtra struct {
-	Filename string
-	Tokens   []tokenizer.TokenID
-}
-
-type InfillFormatOptions struct {
-	MaxNewTokens int
-	SuffixPrefix bool
-}
 
 // FormatInfillTokens implements pinned server's FIM repository-context
 // layout and its 3:1 prefix/suffix truncation policy
 func (r *Runner) FormatInfillTokens(
 	prefix, suffix, prompt []tokenizer.TokenID,
-	extra []InfillExtra,
-	options InfillFormatOptions,
+	extra []modelapi.InfillExtra,
+	options modelapi.InfillFormatOptions,
 ) ([]tokenizer.TokenID, error) {
 	if r == nil || r.vocab == nil {
 		return nil, errRunnerNil

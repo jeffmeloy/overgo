@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -43,7 +44,7 @@ func TestFormatInfillTokensPSMAndSPM(t *testing.T) {
 		suffix,
 		prompt,
 		nil,
-		InfillFormatOptions{MaxNewTokens: 2},
+		modelapi.InfillFormatOptions{MaxNewTokens: 2},
 	))(t)
 	wantPSM := []tokenizer.TokenID{1, 2, 5, 6, 7, 8, 9, 13, 3, 10, 11, 12, 4}
 	if !slices.Equal(psm, wantPSM) {
@@ -54,7 +55,7 @@ func TestFormatInfillTokensPSMAndSPM(t *testing.T) {
 		suffix,
 		prompt,
 		nil,
-		InfillFormatOptions{
+		modelapi.InfillFormatOptions{
 			MaxNewTokens: 2,
 			SuffixPrefix: true,
 		},
@@ -86,7 +87,7 @@ func TestFormatInfillTokensTruncatesPrefixTailAndSuffixHead(t *testing.T) {
 		suffix,
 		nil,
 		nil,
-		InfillFormatOptions{},
+		modelapi.InfillFormatOptions{},
 	))(t)
 	want := []tokenizer.TokenID{1, 6, 7, 8, 9, 10, 11, 2, 12, 13, 3}
 	if !slices.Equal(got, want) {
@@ -108,7 +109,7 @@ func TestFormatInfillTokensRequiresControlTokens(t *testing.T) {
 		nil,
 		nil,
 		nil,
-		InfillFormatOptions{},
+		modelapi.InfillFormatOptions{},
 	); err == nil {
 		t.Fatal("FIM formatter accepted a vocabulary without control tokens")
 	}

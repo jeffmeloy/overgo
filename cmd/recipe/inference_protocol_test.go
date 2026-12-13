@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
@@ -53,12 +53,12 @@ func (*protocolFixture) RuntimePolicy() modelrecipe.RuntimePolicy {
 }
 
 // FormatChat joins the conversation's contents.
-func (fixture *protocolFixture) FormatChat(messages []inference.ChatMessage) (string, error) {
-	return fixture.FormatChatWithOptions(messages, inference.ChatFormatOptions{})
+func (fixture *protocolFixture) FormatChat(messages []modelapi.ChatMessage) (string, error) {
+	return fixture.FormatChatWithOptions(messages, modelapi.ChatFormatOptions{})
 }
 
 // FormatChatWithOptions joins the conversation's contents and the names of its tools.
-func (*protocolFixture) FormatChatWithOptions(messages []inference.ChatMessage, options inference.ChatFormatOptions) (string, error) {
+func (*protocolFixture) FormatChatWithOptions(messages []modelapi.ChatMessage, options modelapi.ChatFormatOptions) (string, error) {
 	var prompt strings.Builder
 	for _, message := range messages {
 		prompt.WriteString(message.Content + "\n")
@@ -70,23 +70,23 @@ func (*protocolFixture) FormatChatWithOptions(messages []inference.ChatMessage, 
 }
 
 // ParseChatOutput reads a call the fixture answered as a tool call.
-func (*protocolFixture) ParseChatOutput(output string, _ []inference.ChatTool) (inference.ChatMessage, error) {
+func (*protocolFixture) ParseChatOutput(output string, _ []modelapi.ChatTool) (modelapi.ChatMessage, error) {
 	fields := strings.Fields(output)
 	if len(fields) != 3 || fields[0] != "call" {
-		return inference.ChatMessage{Role: inference.ChatRoleAssistant, Content: output}, nil
+		return modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, Content: output}, nil
 	}
-	return inference.ChatMessage{Role: inference.ChatRoleAssistant, ToolCalls: []inference.ChatToolCall{{
-		Type: inference.ChatToolTypeFunction, Function: inference.ChatToolFunction{Name: fields[1], Arguments: `{"color":"` + fields[2] + `"}`},
+	return modelapi.ChatMessage{Role: modelapi.ChatRoleAssistant, ToolCalls: []modelapi.ChatToolCall{{
+		Type: modelapi.ChatToolTypeFunction, Function: modelapi.ChatToolFunction{Name: fields[1], Arguments: `{"color":"` + fields[2] + `"}`},
 	}}}, nil
 }
 
 // ChatToolGrammar constrains nothing: the fixture answers its call unconstrained.
-func (*protocolFixture) ChatToolGrammar([]inference.ChatTool, bool, bool, bool) (string, string, []string, error) {
+func (*protocolFixture) ChatToolGrammar([]modelapi.ChatTool, bool, bool, bool) (string, string, []string, error) {
 	return "", "", nil, nil
 }
 
 // Generate answers the question the prompt holds a piece per token.
-func (fixture *protocolFixture) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (fixture *protocolFixture) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	answer := ""
 	for index, known := range protocolAnswers {
 		if strings.Contains(prompt, known.question) {
@@ -100,11 +100,11 @@ func (fixture *protocolFixture) Generate(ctx context.Context, prompt string, opt
 	// The prompt's ids lead the answer's, a word a token, as a runner returns them.
 	ids := make([]tokenizer.TokenID, len(strings.Fields(prompt)))
 	if options.OnPromptEvaluated != nil {
-		options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: len(ids)})
+		options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: len(ids)})
 	}
 	for index, piece := range strings.SplitAfter(answer, " ") {
 		if options.OnToken != nil {
-			if err := options.OnToken(inference.TokenEvent{ID: tokenizer.TokenID(index), Piece: piece, Index: index}); err != nil {
+			if err := options.OnToken(modelapi.TokenEvent{ID: tokenizer.TokenID(index), Piece: piece, Index: index}); err != nil {
 				fixture.cancelled = errors.Is(err, context.Canceled)
 				return ids, "", err
 			}

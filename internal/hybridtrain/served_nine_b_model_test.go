@@ -12,6 +12,7 @@ import (
 	"overgo/internal/hostmath"
 	"overgo/internal/inference"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
@@ -47,10 +48,10 @@ func TestTheHybridReferenceIsTheServedNineB(t *testing.T) {
 	for index, pair := range placedIDs {
 		rows := testcheck.Must(model.LoadHostRows(ctx, file, weights.TokenEmbedding, pair))(t).Data
 		placedRows[index] = rows
-		inputs := inference.ProjectedInputs{EmbeddingOverrides: []inference.EmbeddingOverride{
+		inputs := modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{
 			{TokenIndex: 0, Embedding: rows[:hidden]}, {TokenIndex: 1, Embedding: rows[hidden:]},
 		}}
-		generated, _, err := runner.Generate(ctx, "", inference.GenerateOptions{
+		generated, _, err := runner.Generate(ctx, "", modelapi.GenerateOptions{
 			PromptTokenIDs: ids, ProjectedInputs: &inputs, MaxNewTokens: 1,
 		})
 		testcheck.NoError(t, err)

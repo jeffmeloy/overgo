@@ -13,6 +13,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
@@ -32,9 +33,9 @@ func TestSharedModelValidationAdmission(t *testing.T) {
 		t.Fatal("shared-model fixture identity differs")
 	}
 	const prompt = "The capital of France is"
-	options := inference.GenerateOptions{MaxNewTokens: 32, ContinueAfterEOG: true, DeviceGreedy: true}
+	options := modelapi.GenerateOptions{MaxNewTokens: 32, ContinueAfterEOG: true, DeviceGreedy: true}
 	generated := 0
-	options.OnToken = func(inference.TokenEvent) error { generated++; return nil }
+	options.OnToken = func(modelapi.TokenEvent) error { generated++; return nil }
 	before, _, err := runner.Generate(t.Context(), prompt, options)
 	if err != nil || generated != options.MaxNewTokens {
 		t.Fatalf("initial generation: generated=%d: %v", generated, err)

@@ -23,6 +23,7 @@ import (
 	"overgo/internal/hfconvert"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
@@ -246,7 +247,7 @@ func run() error {
 	// their bytes, so every launcher serves the modalities and the draft the store
 	// declares, read over the one open of the store. The projector opens before the
 	// model, whose hybrid expert cache takes the device memory it leaves.
-	var vision, audio projector.Session
+	var vision, audio modelapi.ProjectorSession
 	reserve, bind := modelcli.ModelReserve(shutdownContext)
 	{
 		model, resolvedRecipe, identityErr := modelcli.ResolveModel(shutdownContext, store, modelReference)

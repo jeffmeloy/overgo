@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -37,7 +38,7 @@ func newReleaseFixture(t *testing.T) releaseFixture {
 	batch := testcheck.Must(runner.NewContinuousBatch(ContinuousBatchOptions{MaxSequences: 1}))(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	generator := &ContinuousGenerator{
-		runner: runner, batch: batch, options: ContinuousGeneratorOptions{MaxSequences: 1},
+		runner: runner, batch: batch, options: modelapi.ContinuousGeneratorOptions{MaxSequences: 1},
 		ctx: ctx, cancel: cancel,
 		submit: make(chan continuousGenerateRequest, 1), done: make(chan struct{}),
 	}
@@ -48,11 +49,11 @@ func newReleaseFixture(t *testing.T) releaseFixture {
 
 // generate decodes the fixture's prompt on generate, the runner's or its generator's.
 func (fixture releaseFixture) generate(
-	t *testing.T, generate func(context.Context, string, GenerateOptions) ([]tokenizer.TokenID, string, error), cached bool,
+	t *testing.T, generate func(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error), cached bool,
 ) ([]tokenizer.TokenID, error) {
 	t.Helper()
 	sampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	ids, _, err := generate(t.Context(), "", GenerateOptions{
+	ids, _, err := generate(t.Context(), "", modelapi.GenerateOptions{
 		PromptTokenIDs: fixture.prompt, MaxNewTokens: 4, ContinueAfterEOG: true, CachePrompt: cached, Sampler: sampler,
 	})
 	return ids, err
@@ -307,9 +308,9 @@ func TestNoCardStateIsReadOutsideTheRunnersLock(t *testing.T) {
 	}
 	insideGeneration := false
 	sampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	_, _, err = runner.Generate(t.Context(), "", GenerateOptions{
+	_, _, err = runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		PromptTokenIDs: fixture.prompt, MaxNewTokens: 1, ContinueAfterEOG: true, Sampler: sampler,
-		OnPromptEvaluated: func(PromptEvaluation) {
+		OnPromptEvaluated: func(modelapi.PromptEvaluation) {
 			if runner.mu.TryLock() {
 				runner.mu.Unlock()
 				t.Error("a generation evaluated its prompt without the runner's lock")

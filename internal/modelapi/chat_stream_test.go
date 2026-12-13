@@ -1,4 +1,4 @@
-package inference
+package modelapi
 
 import (
 	"strings"
@@ -104,7 +104,7 @@ func TestHermesArgumentsSurviveEveryChunkBoundary(t *testing.T) {
 	for _, city := range []string{"Paris", "Paris<France", "São Paulo"} {
 		output := "<tool_call>\n<function=weather>\n<parameter=city>\n" + city +
 			"\n</parameter>\n<parameter=days>\n3\n</parameter>\n</function>\n</tool_call>"
-		whole := testcheck.Must(parseChatOutput(template, output, tools))(t)
+		whole := testcheck.Must(ParseChatOutput(template, output, tools))(t)
 		if len(whole.ToolCalls) != 1 {
 			t.Fatalf("the whole %q call parses to %#v, want one tool call", city, whole)
 		}

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"overgo/internal/devicestats"
 	"overgo/internal/gguf"
 	"overgo/internal/modeldevice"
 	"slices"
@@ -1043,7 +1044,7 @@ func TestPromptExpertCopiesOverlapCompute(t *testing.T) {
 	if expertBytes > moeBatchBytes || 2*expertBytes <= moeBatchBytes {
 		t.Fatalf("an expert of %d bytes shares a copy buffer of %d bytes or overflows it", expertBytes, moeBatchBytes)
 	}
-	run := func(offload bool) ([]byte, driver.ExecutionStats) {
+	run := func(offload bool) ([]byte, devicestats.ExecutionStats) {
 		t.Helper()
 		c.offload = offload
 		cuda := newFixtureExecutor(t)
@@ -1152,14 +1153,14 @@ func TestExecutorMoEMissedExpertsKeepResidentBits(t *testing.T) {
 
 // moeRunOnce executes output once and returns its output bits and the executor's stream waits and host-to-device
 // bytes during the run.
-func moeRunOnce(t *testing.T, cuda *Executor, output *tensor.Tensor, host map[*tensor.Tensor]reference.Value, pointers map[*tensor.Tensor]driver.DevicePtr) ([]byte, driver.ExecutionStats) {
+func moeRunOnce(t *testing.T, cuda *Executor, output *tensor.Tensor, host map[*tensor.Tensor]reference.Value, pointers map[*tensor.Tensor]driver.DevicePtr) ([]byte, devicestats.ExecutionStats) {
 	t.Helper()
 	before := testcheck.Must(cuda.worker.ExecutionStats(t.Context()))(t)
 	retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers))(t)
 	value, copyErr := retained.CopyToHost(t.Context(), output)
 	testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
 	after := testcheck.Must(cuda.worker.ExecutionStats(t.Context()))(t)
-	return bytes.Clone(driver.Bytes(value.Data)), driver.ExecutionStats{
+	return bytes.Clone(driver.Bytes(value.Data)), devicestats.ExecutionStats{
 		StreamSynchronizations: after.StreamSynchronizations - before.StreamSynchronizations,
 		HostToDeviceBytes:      after.HostToDeviceBytes - before.HostToDeviceBytes,
 	}

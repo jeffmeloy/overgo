@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
@@ -20,7 +21,7 @@ func TestMeanPoolNormalized(t *testing.T) {
 		tensor.MustShape(3, 2),
 		[]float32{1, 2, 3, 3, 2, 1},
 	))(t)
-	vectors := testcheck.Must(poolEmbeddings(hidden, EmbeddingOptions{Pooling: EmbeddingPoolingMean, Normalize: 2}))(t)
+	vectors := testcheck.Must(poolEmbeddings(hidden, modelapi.EmbeddingOptions{Pooling: modelapi.EmbeddingPoolingMean, Normalize: 2}))(t)
 	embedding := vectors[0]
 	want := float32(1 / math.Sqrt(3))
 	for index, value := range embedding {
@@ -46,7 +47,7 @@ func TestEmbedTokensRejectsEmptyAndOutOfRangeInput(t *testing.T) {
 
 func TestMeanPoolNormalizedPreservesUpstreamZero(t *testing.T) {
 	hidden, _ := reference.NewValue(tensor.MustShape(2, 1), []float32{0, 0})
-	vectors := testcheck.Must(poolEmbeddings(hidden, EmbeddingOptions{Pooling: EmbeddingPoolingMean, Normalize: 2}))(t)
+	vectors := testcheck.Must(poolEmbeddings(hidden, modelapi.EmbeddingOptions{Pooling: modelapi.EmbeddingPoolingMean, Normalize: 2}))(t)
 	got := vectors[0]
 	if len(got) != 2 || got[0] != 0 || got[1] != 0 {
 		t.Fatalf("zero embedding = %v", got)
@@ -58,8 +59,8 @@ func TestEmbeddingPoolingAndNormalizationModes(t *testing.T) {
 		tensor.MustShape(2, 2),
 		[]float32{3, 4, -6, 8},
 	)
-	none := testcheck.Must(poolEmbeddings(hidden, EmbeddingOptions{
-		Pooling:   EmbeddingPoolingNone,
+	none := testcheck.Must(poolEmbeddings(hidden, modelapi.EmbeddingOptions{
+		Pooling:   modelapi.EmbeddingPoolingNone,
 		Normalize: 2,
 	}))(t)
 	if len(none) != 2 ||
@@ -69,8 +70,8 @@ func TestEmbeddingPoolingAndNormalizationModes(t *testing.T) {
 		none[1][1] != 8 {
 		t.Fatalf("none pooling = %v", none)
 	}
-	last := testcheck.Must(poolEmbeddings(hidden, EmbeddingOptions{
-		Pooling:   EmbeddingPoolingLast,
+	last := testcheck.Must(poolEmbeddings(hidden, modelapi.EmbeddingOptions{
+		Pooling:   modelapi.EmbeddingPoolingLast,
 		Normalize: 2,
 	}))(t)
 	if last[0][0] != (-0.6) ||

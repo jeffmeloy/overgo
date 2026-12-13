@@ -10,7 +10,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -18,7 +18,7 @@ import (
 // markers kept, so a history asked with thinking off reaches the projector.
 type historyOptionsGenerator struct{ *historyGenerator }
 
-func (g historyOptionsGenerator) FormatChatWithOptions(messages []inference.ChatMessage, _ inference.ChatFormatOptions) (string, error) {
+func (g historyOptionsGenerator) FormatChatWithOptions(messages []modelapi.ChatMessage, _ modelapi.ChatFormatOptions) (string, error) {
 	return g.FormatChat(messages)
 }
 

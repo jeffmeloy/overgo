@@ -17,6 +17,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/gguf"
 	"overgo/internal/processcontrol"
 	"overgo/internal/tensor"
@@ -784,24 +785,6 @@ func (c *expertResidency) place(ctx context.Context, onDevice expertDevice, bank
 	return flush()
 }
 
-// ExpertPlacement is where a residency's experts are and where its runs found the experts they routed.
-//   - experts are blobs, a layer's banks' expert once; bytes are slot bytes, card memory and pinned host memory;
-//     HostExperts and HostBytes count every pinned copy, a card expert's too, so they overlap CardExperts and
-//     CardBytes, except the CardOnlyExperts the machine's commit left without one (HomeExperts)
-//   - Routes counts the experts the runs' routes named, a bank's expert once a run
-//   - CardRoutes counts those a run read on the card, and the rest it read over the PCIe link
-//   - LoadCardExperts counts the experts the load placed on the card, few when it found the card held
-//
-// A run's routes count when the next run starts, because the residency reads them only between runs.
-type ExpertPlacement struct {
-	CardExperts, HostExperts uint64
-	CardBytes, HostBytes     uint64
-	Routes, CardRoutes       uint64
-	LoadCardExperts          uint64
-	CardOnlyExperts          uint64 `json:",omitzero"`
-	CardOnlyBytes            uint64 `json:",omitzero"`
-}
-
 // IsExpertBank reports a bank whose experts are found through its table on the owning worker.
 func (w *DeviceWeights) IsExpertBank(name string) bool {
 	return w != nil && w.experts != nil && w.experts.banks[name] != nil
@@ -866,12 +849,12 @@ func (w *DeviceWeights) ExpertMemory(state *device.State) (uint64, error) {
 }
 
 // ExpertPlacement reports where the experts are on their owning worker.
-func (w *DeviceWeights) ExpertPlacement(state *device.State) (ExpertPlacement, error) {
+func (w *DeviceWeights) ExpertPlacement(state *device.State) (devicestats.ExpertPlacement, error) {
 	if w == nil || w.experts == nil || w.experts.state != state {
-		return ExpertPlacement{}, errors.New("expert placement requires its owning worker")
+		return devicestats.ExpertPlacement{}, errors.New("expert placement requires its owning worker")
 	}
 	c := w.experts
-	placement := ExpertPlacement{Routes: c.routes, CardRoutes: c.cardRoutes, LoadCardExperts: c.loadCard}
+	placement := devicestats.ExpertPlacement{Routes: c.routes, CardRoutes: c.cardRoutes, LoadCardExperts: c.loadCard}
 	for _, class := range c.classes {
 		placement.CardExperts += uint64(class.order.Len())
 		placement.CardBytes += uint64(class.order.Len()) * class.stride

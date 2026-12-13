@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -18,10 +19,10 @@ func TestHermeticCUDAFixedBudgetEOGPreservesDeviceGreedy(t *testing.T) {
 	generate := func(continueAfterEOG bool, budget int) []tokenizer.TokenID {
 		t.Helper()
 		sampler := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-		ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+		ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 			MaxNewTokens: budget, Sampler: sampler, DeviceGreedy: true,
 			ContinueAfterEOG: continueAfterEOG, PromptTokenIDs: prompt,
-			OnToken: func(event TokenEvent) error {
+			OnToken: func(event modelapi.TokenEvent) error {
 				if len(event.Logits) != 0 {
 					t.Error("fixed budget fell back to host logits")
 				}

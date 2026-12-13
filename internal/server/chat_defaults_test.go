@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -92,7 +92,7 @@ func TestChatDefaults(t *testing.T) {
 // endingGenerator is a fake whose last generated token ends its turn.
 type endingGenerator struct{ *fakeGenerator }
 
-func (generator endingGenerator) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (generator endingGenerator) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	ids, text, err := generator.fakeGenerator.Generate(ctx, prompt, options)
 	if err == nil && len(ids) != 0 && options.MaxNewTokens >= len(generator.pieces) {
 		ids[len(ids)-1] = generator.SamplingEOGTokens()[0]

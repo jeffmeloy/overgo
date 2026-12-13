@@ -14,6 +14,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/gguf"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -282,7 +283,7 @@ func TestFlashNextExpertResidency(t *testing.T) {
 			t.Fatalf("reclaimable card bytes = %d: %v", reclaimable, err)
 		}
 		placement, err := (&DeviceWeights{experts: cache}).ExpertPlacement(nil)
-		want := ExpertPlacement{CardExperts: 2, HostExperts: 2 * experts, CardBytes: gateStride + downStride, HostBytes: experts * (gateStride + downStride), LoadCardExperts: 2}
+		want := devicestats.ExpertPlacement{CardExperts: 2, HostExperts: 2 * experts, CardBytes: gateStride + downStride, HostBytes: experts * (gateStride + downStride), LoadCardExperts: 2}
 		if err != nil || placement != want {
 			t.Fatalf("placement = %+v, want %+v: %v", placement, want, err)
 		}
@@ -1116,7 +1117,7 @@ func TestALayersBanksShareOneBlob(t *testing.T) {
 	}
 	together(t, []uint32{0})
 	if placement, err := weights.ExpertPlacement(nil); err != nil ||
-		placement != (ExpertPlacement{CardExperts: 1, HostExperts: experts, CardBytes: stride, HostBytes: experts * stride, LoadCardExperts: 1}) {
+		placement != (devicestats.ExpertPlacement{CardExperts: 1, HostExperts: experts, CardBytes: stride, HostBytes: experts * stride, LoadCardExperts: 1}) {
 		t.Fatalf("placement = %+v: %v", placement, err)
 	}
 	builder := tensor.NewBuilder()

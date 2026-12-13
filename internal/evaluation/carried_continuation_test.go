@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sequencescore"
 	"overgo/internal/testcheck"
@@ -28,7 +28,7 @@ func (m wordMemory) ScoreCarried(_ context.Context, text string, chunks, opening
 	return sequencescore.Score{LogProbability: -words / 4, Tokens: uint64(opening)}, sequencescore.Score{LogProbability: -words, Tokens: uint64(opening)}, nil
 }
 
-func (wordMemory) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (wordMemory) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("the memory measure generates no text")
 }
 

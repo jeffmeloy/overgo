@@ -3,6 +3,7 @@ package inference
 import (
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/strataspec"
 	"overgo/internal/testcheck"
@@ -32,7 +33,7 @@ func TestStrataSamplingRefusesWhatItCannotHonor(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			sampler := testcheck.Must(sampling.New(test.config))(t)
-			if _, round := strataSamplingOf(GenerateOptions{Sampler: sampler}); round != test.round {
+			if _, round := strataSamplingOf(modelapi.GenerateOptions{Sampler: sampler}); round != test.round {
 				t.Fatalf("the round takes this request: %t, want %t", round, test.round)
 			}
 		})

@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 )
 
 const (
@@ -124,7 +124,7 @@ func bindFunctionCall(compiled functionCallPlan, authorities ExactAuthorities) (
 func evaluateFunctionCall(
 	ctx context.Context,
 	repository artifact.Repository,
-	generator Generator,
+	generator modelapi.Generator,
 	compiled functionCallPlan,
 	plan Plan,
 ) (functionCallReport, error) {
@@ -147,7 +147,7 @@ func evaluateFunctionCall(
 	correct := 0
 	progress := trackProgress(ctx, compiled.suite.Source, len(compiled.suite.Cases))
 	for index, testCase := range compiled.suite.Cases {
-		_, text, err := generator.Generate(ctx, testCase.Prompt, inference.GenerateOptions{MaxNewTokens: testCase.MaxTokens})
+		_, text, err := generator.Generate(ctx, testCase.Prompt, modelapi.GenerateOptions{MaxNewTokens: testCase.MaxTokens})
 		if err != nil {
 			return functionCallReport{}, fmt.Errorf("evaluation: function-call case %q: %w", testCase.Name, err)
 		}

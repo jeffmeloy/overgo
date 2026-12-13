@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
@@ -14,9 +14,9 @@ import (
 func TestReplayGUI(t *testing.T) {
 	t.Parallel()
 	handler := newTestHandlerWithRepository(t, responseRecipeGenerator(t, &fakeGenerator{}))
-	handler.publishResponseInteraction(t.Context(), "resp_trace", artifact.ID{}, []inference.ChatMessage{
-		{Role: inference.ChatRoleUser, Content: "question"},
-		{Role: inference.ChatRoleAssistant, Content: "answer"},
+	handler.publishResponseInteraction(t.Context(), "resp_trace", artifact.ID{}, []modelapi.ChatMessage{
+		{Role: modelapi.ChatRoleUser, Content: "question"},
+		{Role: modelapi.ChatRoleAssistant, Content: "answer"},
 	}, runrecord.OutcomeSucceeded, "", turnRecord{})
 	response := serveTestRequest(handler, http.MethodGet, "/interactions/replay?response=resp_trace", "")
 	if response.Code != http.StatusOK {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -41,10 +42,10 @@ func TestSpeculationStopsAtTheContextLimit(t *testing.T) {
 			// overdrafted counts the spans that drafted more tokens than the output had left after the span's own.
 			emitted, drafted, overdrafted := 0, 0, 0
 			generate := func(speculative bool) ([]tokenizer.TokenID, error) {
-				ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+				ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 					MaxNewTokens: tokens, Sampler: greedy, DeviceGreedy: true, SpeculativeDecode: speculative, PlainDecode: !speculative,
 					PromptTokenIDs: prompt, ContinueAfterEOG: true,
-					OnToken: func(TokenEvent) error { emitted++; return nil },
+					OnToken: func(modelapi.TokenEvent) error { emitted++; return nil },
 					OnDraftSpan: func(count, _ int) {
 						drafted += count
 						if count > tokens-emitted-1 {

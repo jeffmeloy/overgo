@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
 )
@@ -56,7 +57,7 @@ func TestLlama4MultipleImagePrompt(t *testing.T) {
 	prompt := testcheck.Must(testSession(t, runner).BuildImagesPrompt(
 		t.Context(), imagePromptTokenizer{marker: llama4ImagePad, token: 9090},
 		[]image.Image{image.NewRGBA(image.Rect(0, 0, 4, 4)), image.NewRGBA(image.Rect(0, 0, 8, 4))},
-		[]string{"first ", " then ", " question"}, PromptOptions{},
+		[]string{"first ", " then ", " question"}, modelapi.PromptOptions{},
 	))(t)
 	if prompt.EmbeddingWidth != 6 || len(prompt.Embeddings) != 4*6 || len(prompt.EmbeddingTokenIndices) != 4 {
 		t.Fatalf("embedding contract = width %d values %d indices %d", prompt.EmbeddingWidth, len(prompt.Embeddings), len(prompt.EmbeddingTokenIndices))

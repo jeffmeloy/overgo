@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync"
 
-	"overgo/internal/cuda/dynlib"
 	"overgo/internal/dataroot"
 	"overgo/internal/devicelibraries"
 	"overgo/internal/envsetting"
@@ -520,11 +519,11 @@ func MachineIdentity() string {
 		}
 		_ = file.Close()
 	}
-	directories := dynlib.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME"))
+	directories := devicelibraries.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME"))
 	if roots, err := dataroot.Resolve(); err == nil {
 		directories = append(directories, roots.Libraries())
 	}
-	for library := range strings.Lines(devicelibraries.Files(dynlib.IdentityLibraries(), directories...)) {
+	for library := range strings.Lines(devicelibraries.Files(devicelibraries.IdentityLibraries(), directories...)) {
 		identity = append(identity, strings.TrimSpace(library))
 	}
 	return strings.Join(identity, "; ")

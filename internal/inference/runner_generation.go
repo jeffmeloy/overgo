@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
@@ -20,7 +21,7 @@ import (
 func (r *Runner) Generate(
 	ctx context.Context,
 	prompt string,
-	options GenerateOptions,
+	options modelapi.GenerateOptions,
 ) ([]tokenizer.TokenID, string, error) {
 	if r == nil || r.vocab == nil {
 		return nil, "", errRunnerNil
@@ -59,7 +60,7 @@ func (r *Runner) Generate(
 func (r heldRunner) generateHeld(
 	ctx context.Context,
 	prompt string,
-	options GenerateOptions,
+	options modelapi.GenerateOptions,
 ) ([]tokenizer.TokenID, string, error) {
 	// A runner opened for Strata's round decodes every request it takes through it (strataRoundOn).
 	if r.card.strataRound && !r.strataTestOvergo {
@@ -240,7 +241,7 @@ func (r heldRunner) generateHeld(
 			} else {
 				deviceCache = retainedPrefix
 				var nextDevice *deviceKVCache
-				var projected *ProjectedInputs
+				var projected *modelapi.ProjectedInputs
 				if projectedOnDevice {
 					projected = options.ProjectedInputs
 				}
@@ -381,7 +382,7 @@ func (r heldRunner) generateHeld(
 			if err != nil {
 				return err
 			}
-			options.OnPromptEvaluated(PromptEvaluation{
+			options.OnPromptEvaluated(modelapi.PromptEvaluation{
 				Tokens:   len(ids),
 				Cached:   cached,
 				Duration: finished - promptStarted,
@@ -552,10 +553,10 @@ func (r heldRunner) generateHeld(
 				break
 			}
 		}
-		var event TokenEvent
+		var event modelapi.TokenEvent
 		if deviceGreedy {
 			// Logits are the card's rows only where a check reads them back (deviceOutputPlan.rows).
-			event = TokenEvent{ID: deviceCache.Selected, Logits: deviceCache.Logits}
+			event = modelapi.TokenEvent{ID: deviceCache.Selected, Logits: deviceCache.Logits}
 			if awaitsTrigger {
 				if loopErr = options.Sampler.AcceptToken(int(event.ID)); loopErr != nil {
 					break
@@ -625,7 +626,7 @@ func (r *Runner) hasRecurrentCache() bool {
 	return false
 }
 
-func (r *Runner) promptTokenIDs(prompt string, options GenerateOptions) ([]tokenizer.TokenID, error) {
+func (r *Runner) promptTokenIDs(prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, error) {
 	if options.PromptTokenIDs == nil {
 		ids, err := r.vocab.Encode(prompt, tokenizer.EncodeOptions{
 			AddSpecial:   true,

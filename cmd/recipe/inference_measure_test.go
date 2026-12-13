@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/jsonfile"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/modelrecipetest"
@@ -59,8 +59,8 @@ type servedFixture struct {
 }
 
 // ModelProperties reports the fixture's context.
-func (fixture *servedFixture) ModelProperties() inference.ModelProperties {
-	return inference.ModelProperties{ContextLength: cmp.Or(fixture.context, servedContext)}
+func (fixture *servedFixture) ModelProperties() modelapi.ModelProperties {
+	return modelapi.ModelProperties{ContextLength: cmp.Or(fixture.context, servedContext)}
 }
 
 // TokenizeSamplingText reads each word of text as a token.
@@ -81,7 +81,7 @@ func tick(t *testing.T, since time.Duration) time.Duration {
 
 // Generate answers servedOutput a piece per token after evaluating the prompt,
 // each step taking a tick of the clock.
-func (fixture *servedFixture) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (fixture *servedFixture) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	fixture.prompts = append(fixture.prompts, prompt)
 	fixture.through = append(fixture.through, options.ContinueAfterEOG)
 	if fixture.fail != nil {
@@ -99,11 +99,11 @@ func (fixture *servedFixture) Generate(ctx context.Context, prompt string, optio
 	if fixture.context != 0 {
 		tokens = len(strings.Fields(prompt))
 	}
-	options.OnPromptEvaluated(inference.PromptEvaluation{Tokens: tokens, Duration: evaluated - started})
+	options.OnPromptEvaluated(modelapi.PromptEvaluation{Tokens: tokens, Duration: evaluated - started})
 	tick(fixture.t, evaluated)
 	ids := make([]tokenizer.TokenID, servedPromptTokens, servedPromptTokens+len(servedOutput))
 	for index, piece := range strings.Split(servedOutput, "") {
-		if err := options.OnToken(inference.TokenEvent{ID: tokenizer.TokenID(index), Piece: piece}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{ID: tokenizer.TokenID(index), Piece: piece}); err != nil {
 			return nil, "", err
 		}
 		ids = append(ids, tokenizer.TokenID(index))
@@ -112,8 +112,8 @@ func (fixture *servedFixture) Generate(ctx context.Context, prompt string, optio
 }
 
 // DeviceMemoryStats reports the fixture's fixed device memory.
-func (*servedFixture) DeviceMemoryStats(context.Context) (driver.MemoryStats, error) {
-	return driver.MemoryStats{CurrentBytes: servedCurrentBytes, PeakBytes: servedPeakBytes, Allocations: servedAllocations}, nil
+func (*servedFixture) DeviceMemoryStats(context.Context) (devicestats.MemoryStats, error) {
+	return devicestats.MemoryStats{CurrentBytes: servedCurrentBytes, PeakBytes: servedPeakBytes, Allocations: servedAllocations}, nil
 }
 
 // Close releases nothing.

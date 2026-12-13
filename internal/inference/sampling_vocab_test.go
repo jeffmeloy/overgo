@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -36,15 +37,15 @@ func TestSamplingInfillVocabularyUsesUnrenderedSpecialPieces(t *testing.T) {
 		t.Fatalf("infill EOT/EOS = %d/%d", vocabulary.EOT, vocabulary.EOS)
 	}
 	ids := []tokenizer.TokenID{0, 1}
-	text, err := runner.Detokenize(ids, RenderText)
+	text, err := runner.Detokenize(ids, modelapi.RenderText)
 	if err != nil || text != "a" {
 		t.Fatalf("text render = %q, %v", text, err)
 	}
-	prompt, err := runner.Detokenize(ids, RenderPrompt)
+	prompt, err := runner.Detokenize(ids, modelapi.RenderPrompt)
 	if err != nil || prompt != "a<fim-prefix>" {
 		t.Fatalf("prompt render = %q, %v", prompt, err)
 	}
-	if _, err := runner.Detokenize(ids, RenderPrompt+1); err == nil {
+	if _, err := runner.Detokenize(ids, modelapi.RenderPrompt+1); err == nil {
 		t.Fatal("invalid render mode accepted")
 	}
 }

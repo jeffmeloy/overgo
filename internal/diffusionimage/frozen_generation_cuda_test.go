@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
-	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicestats"
 	"overgo/internal/latentimage"
 	"overgo/internal/mediatest"
 	"overgo/internal/modelartifact"
@@ -121,7 +121,7 @@ func TestFrozenDiffusionGeneration(t *testing.T) {
 			// EncodePlanarPNG rejects every non-finite float before quantization.
 			// Require fresh device execution; a stored output alone cannot pass. A later request replays the graphs the
 			// first captured, so its kernels run inside graph launches.
-			launched := func(stats driver.ExecutionStats) uint64 { return stats.KernelLaunches + stats.GraphLaunches }
+			launched := func(stats devicestats.ExecutionStats) uint64 { return stats.KernelLaunches + stats.GraphLaunches }
 			if launched(after.Execution) <= launched(before.Execution) || after.Execution.DeviceToHostBytes <= before.Execution.DeviceToHostBytes {
 				t.Fatal("request performed no GPU work")
 			}

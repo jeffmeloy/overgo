@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/tokenizer"
 )
@@ -17,21 +17,21 @@ type adapterGenerator struct {
 	*recipeInspectorGenerator
 }
 
-func (adapterGenerator) LoRAAdapters() []inference.LoRAAdapterInfo {
-	return []inference.LoRAAdapterInfo{{ID: 0, Path: "adapters/tone.gguf", Scale: 1}}
+func (adapterGenerator) LoRAAdapters() []modelapi.LoRAAdapterInfo {
+	return []modelapi.LoRAAdapterInfo{{ID: 0, Path: "adapters/tone.gguf", Scale: 1}}
 }
 
-func (adapterGenerator) SetLoRAScales(context.Context, []inference.LoRAScale) error { return nil }
+func (adapterGenerator) SetLoRAScales(context.Context, []modelapi.LoRAScale) error { return nil }
 
-func (adapterGenerator) Generate(_ context.Context, _ string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (adapterGenerator) Generate(_ context.Context, _ string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	words := []string{"adapted ", "reply"}
-	if options.LoRAConfigured && !slices.ContainsFunc(options.LoRA, func(scale inference.LoRAScale) bool { return scale.Scale != 0 }) {
+	if options.LoRAConfigured && !slices.ContainsFunc(options.LoRA, func(scale modelapi.LoRAScale) bool { return scale.Scale != 0 }) {
 		words[0] = "base "
 	}
 	ids := slices.Clone(options.PromptTokenIDs)
 	for index, word := range words {
 		ids = append(ids, tokenizer.TokenID(100+index))
-		if err := options.OnToken(inference.TokenEvent{ID: tokenizer.TokenID(100 + index), Piece: word, Index: index}); err != nil {
+		if err := options.OnToken(modelapi.TokenEvent{ID: tokenizer.TokenID(100 + index), Piece: word, Index: index}); err != nil {
 			return ids, "", err
 		}
 	}

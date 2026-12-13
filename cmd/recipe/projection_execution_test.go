@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"overgo/internal/modelapi"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,7 +13,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
@@ -66,9 +66,9 @@ func TestProjectionExecutionE4B(t *testing.T) {
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	var output strings.Builder
 	promptTokens := 0
-	ids, _, err := runtime.Generate(t.Context(), string(raw), inference.GenerateOptions{MaxNewTokens: 16, Sampler: greedy, DeviceGreedy: true,
-		OnToken:           func(event inference.TokenEvent) error { output.WriteString(event.Piece); return nil },
-		OnPromptEvaluated: func(result inference.PromptEvaluation) { promptTokens = result.Tokens },
+	ids, _, err := runtime.Generate(t.Context(), string(raw), modelapi.GenerateOptions{MaxNewTokens: 16, Sampler: greedy, DeviceGreedy: true,
+		OnToken:           func(event modelapi.TokenEvent) error { output.WriteString(event.Piece); return nil },
+		OnPromptEvaluated: func(result modelapi.PromptEvaluation) { promptTokens = result.Tokens },
 	})
 	testcheck.NoError(t, err)
 	// Independent native float32 and bfloat16 SDPA agree on all three values.

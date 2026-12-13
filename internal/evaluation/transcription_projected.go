@@ -11,6 +11,7 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/processmeasure"
 	"overgo/internal/projector"
@@ -25,7 +26,7 @@ import (
 type projectedTranscriptionRuntime struct {
 	repository            artifact.Repository
 	runner                *inference.Runner
-	projection            projector.Session
+	projection            modelapi.ProjectorSession
 	definition            recipe.Definition
 	decodeRecipe          artifact.ID
 	plan                  artifact.ID
@@ -181,7 +182,7 @@ func (runtime *projectedTranscriptionRuntime) transcribe(ctx context.Context, in
 	if err != nil {
 		return finish(recipecontract.Transcription{}, "transcription-prepare-failed", err)
 	}
-	ids, projected, err := inference.CompileProjectedInputs(prompt, runtime.runner.Spec().EmbeddingLength)
+	ids, projected, err := modelapi.CompileProjectedInputs(prompt, runtime.runner.Spec().EmbeddingLength)
 	if err != nil {
 		return finish(recipecontract.Transcription{}, "transcription-prepare-failed", err)
 	}
@@ -193,9 +194,9 @@ func (runtime *projectedTranscriptionRuntime) transcribe(ctx context.Context, in
 	if err != nil {
 		return finish(recipecontract.Transcription{}, "transcription-prepare-failed", err)
 	}
-	_, _, err = runtime.runner.Generate(ctx, "", inference.GenerateOptions{PromptTokenIDs: ids, ProjectedInputs: &projected, MaxNewTokens: runtime.maxTokens, DeviceGreedy: true,
+	_, _, err = runtime.runner.Generate(ctx, "", modelapi.GenerateOptions{PromptTokenIDs: ids, ProjectedInputs: &projected, MaxNewTokens: runtime.maxTokens, DeviceGreedy: true,
 		Sampler: greedy,
-		OnToken: func(event inference.TokenEvent) error {
+		OnToken: func(event modelapi.TokenEvent) error {
 			tokens = append(tokens, event.ID)
 			text.WriteString(event.Piece)
 			return nil

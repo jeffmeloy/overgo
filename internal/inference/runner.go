@@ -8,13 +8,13 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modeldevice"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
@@ -24,104 +24,6 @@ import (
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
 )
-
-type TokenEvent struct {
-	ID    tokenizer.TokenID
-	Piece string
-	Index int
-	// Logits: transient view of pre-sampling logits for this token
-	// Callers must copy it if they retain it after callback returns
-	Logits              []float32
-	SelectedProbability float64
-	TopProbabilities    []sampling.TokenProbability
-}
-
-// TokenEventDecoder supplies protocol text for callbacks and stop filtering.
-// It does not change token IDs, sampling, or the returned detokenized sequence.
-type TokenEventDecoder func(tokenizer.TokenID) (string, error)
-
-type PromptEvaluation struct {
-	Tokens   int
-	Cached   int
-	Duration time.Duration
-}
-
-// Usage is the token accounting a generator that tokenizes elsewhere (a
-// hosted provider) reports for one generation; a local runner reports
-// none, its counts being the caller's own token ids.
-type Usage struct {
-	PromptTokens     int
-	CompletionTokens int
-}
-
-type GenerateOptions struct {
-	MaxNewTokens int
-	Sampler      *sampling.Sampler
-	// OnUsage receives the provider's token accounting when a generation
-	// carries one; absent for local runners.
-	OnUsage func(Usage)
-	// ContinueAfterEOG keeps sampled EOG tokens and continues to MaxNewTokens.
-	// Intended for fixed-budget measurements; callbacks, cancellation and explicit
-	// stop sequences still stop generation. The default preserves natural stopping.
-	ContinueAfterEOG bool
-	// DeviceGreedy: device argmax; TokenEvent.Logits omitted.
-	DeviceGreedy bool
-	// SpeculativeDecode: NextN MTP speculation under raw-greedy device
-	// decode — several emissions per trunk weight read. A model's own draft
-	// head is opt-in; a runner opened with a draft speculates by default.
-	SpeculativeDecode bool
-	// PlainDecode decodes a token a step though the runner holds an attached draft.
-	PlainDecode bool
-	// StrataRound decodes a greedy request through Strata's decode round (strata-port/decode) where the model is at
-	// Flash-Next's geometry; off, the runner decodes as before.
-	StrataRound bool
-	// OnDraftSpan: each speculative verify span's drafted tokens and how
-	// many of them the trunk accepted.
-	OnDraftSpan func(drafted, accepted int)
-	// DeviceTopK: exact bounded sampling; TokenEvent.Logits omitted.
-	DeviceTopK        bool
-	OnToken           func(TokenEvent) error
-	TokenEventDecoder TokenEventDecoder
-	// ShouldStop: evaluated after OnToken and after sampled piece has
-	// been appended to generated text; Returning true ends generation
-	// successfully while retaining that token
-	ShouldStop func(TokenEvent) bool
-	// PostSamplingProbabilities: requests top N normalized candidates after
-	// configured sampler chain; Zero disables this instrumentation
-	PostSamplingProbabilities int
-	ParseSpecial              bool
-	StopSequences             []string
-	// PromptTokenIDs, when non-nil, replaces text tokenization with this exact
-	// caller-owned prompt sequence; No BOS/EOS token is inserted implicitly
-	PromptTokenIDs []tokenizer.TokenID
-	// PenaltiesFrom is where in the generation's tokens its sampler's repetition, presence and frequency penalties
-	// start reading: 0 reads its prompt too, as llama.cpp's penalties do, and the prompt's length only what it writes,
-	// as ComfyUI's TextGenerate penalizes (the MOSS Ultra workflow's enhancer, moss-ultra-sections/prompt-modes).
-	PenaltiesFrom int
-	// ContextShift: permits generation to discard oldest attention KV
-	// entries when active cache reaches model context length; Absolute
-	// token positions and hybrid recurrent state are preserved
-	ContextShift bool
-	// KeepTokens: preserves this many initial prompt tokens when ContextShift
-	// compacts full host cache; Minus one preserves as much of initial
-	// prompt as context permits
-	KeepTokens int
-	// DiscardTokens: controls how many entries after KeepTokens are removed per
-	// context shift; Zero uses half of discardable cache, matching
-	// native server convention
-	DiscardTokens int
-	// CachePrompt: retains evaluated prompt state for later request whose
-	// token sequence has this prompt as prefix
-	CachePrompt bool
-	// MinCacheReuse: requires at least this many matching prefix tokens before
-	// retained prompt is reused
-	MinCacheReuse     int
-	OnPromptEvaluated func(PromptEvaluation)
-	LoRA              []LoRAScale
-	LoRAConfigured    bool
-	// ProjectedInputs: prompt-only soft-token/MRoPE/deepstack payload.
-	ProjectedInputs *ProjectedInputs
-}
 
 type LayerCache struct {
 	Key   reference.Value
@@ -161,35 +63,6 @@ type KVCache struct {
 type EncoderDecoderSession struct {
 	Encoder reference.Value
 	Cache   *KVCache
-}
-
-// EmbeddingOverride: projected replacement for one chunk-local token.
-type EmbeddingOverride struct {
-	TokenIndex uint32
-	Embedding  []float32
-}
-
-// MultiAxisPositions: temporal, height, width, extra MRoPE coordinates.
-type MultiAxisPositions [4][]uint32
-
-// AttentionBlock: half-open prompt range with bidirectional intra-block attention.
-type AttentionBlock struct {
-	Start uint32 `json:"start"`
-	End   uint32 `json:"end"`
-}
-
-// ProjectedInputs: projected streams, positions, and optional attention blocks.
-type ProjectedInputs struct {
-	EmbeddingOverrides           []EmbeddingOverride
-	MultiAxisPositions           *MultiAxisPositions
-	DeepstackEmbeddings          []reference.Value
-	BidirectionalAttentionBlocks []AttentionBlock
-	VisualExpertBlocks           []AttentionBlock
-	// continues marks the inputs of a chunk after a prompt's first (span): its cache is the prompt's own, read so far.
-	continues bool
-	// blocksSplit marks a chunk (span) that does not hold every bidirectional block of its prompt whole, which no
-	// device prompt reads: a block cut by a chunk would attend only backwards across the cut.
-	blocksSplit bool
 }
 
 // preparedModel: loaded assets; model-wide execution config.
@@ -621,7 +494,7 @@ func (r heldRunner) forwardCachedWithProjectedInputsLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
 	cache *KVCache,
-	inputs ProjectedInputs,
+	inputs modelapi.ProjectedInputs,
 ) (reference.Value, *KVCache, error) {
 	if len(inputs.VisualExpertBlocks) == 0 {
 		return r.forwardCachedProjectedChunkLocked(ctx, tokenIDs, cache, inputs)
@@ -640,19 +513,19 @@ func (r heldRunner) forwardCachedWithProjectedInputsLocked(
 	for _, block := range projected.visualBlocks {
 		if start < int(block.Start) {
 			hidden, next, err = r.forwardCachedProjectedChunkLocked(
-				ctx, tokenIDs[start:int(block.Start)], next, ProjectedInputs{},
+				ctx, tokenIDs[start:int(block.Start)], next, modelapi.ProjectedInputs{},
 			)
 			if err != nil {
 				return reference.Value{}, nil, err
 			}
 		}
 		chunk := tokenIDs[int(block.Start):int(block.End)]
-		chunkOverrides := make([]EmbeddingOverride, len(chunk))
+		chunkOverrides := make([]modelapi.EmbeddingOverride, len(chunk))
 		for index := range chunk {
-			chunkOverrides[index] = EmbeddingOverride{TokenIndex: uint32(index), Embedding: overrides[block.Start+uint32(index)]}
+			chunkOverrides[index] = modelapi.EmbeddingOverride{TokenIndex: uint32(index), Embedding: overrides[block.Start+uint32(index)]}
 		}
 		hidden, next, err = r.forwardCachedProjectedChunkLocked(
-			ctx, chunk, next, ProjectedInputs{EmbeddingOverrides: chunkOverrides},
+			ctx, chunk, next, modelapi.ProjectedInputs{EmbeddingOverrides: chunkOverrides},
 		)
 		if err != nil {
 			return reference.Value{}, nil, err
@@ -661,7 +534,7 @@ func (r heldRunner) forwardCachedWithProjectedInputsLocked(
 	}
 	if start < len(tokenIDs) {
 		hidden, next, err = r.forwardCachedProjectedChunkLocked(
-			ctx, tokenIDs[start:], next, ProjectedInputs{},
+			ctx, tokenIDs[start:], next, modelapi.ProjectedInputs{},
 		)
 	}
 	return hidden, next, err
@@ -672,14 +545,14 @@ func (r heldRunner) forwardCachedLocked(
 	tokenIDs []tokenizer.TokenID,
 	cache *KVCache,
 ) (reference.Value, *KVCache, error) {
-	return r.forwardCachedProjectedChunkLocked(ctx, tokenIDs, cache, ProjectedInputs{})
+	return r.forwardCachedProjectedChunkLocked(ctx, tokenIDs, cache, modelapi.ProjectedInputs{})
 }
 
 func (r heldRunner) forwardCachedProjectedChunkLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
 	cache *KVCache,
-	inputs ProjectedInputs,
+	inputs modelapi.ProjectedInputs,
 ) (reference.Value, *KVCache, error) {
 	return r.forwardCachedProjectedChunkModeLocked(
 		ctx, tokenIDs, cache, inputs, true, nil,
@@ -690,7 +563,7 @@ func (r heldRunner) forwardCachedProjectedChunkModeLocked(
 	ctx context.Context,
 	tokenIDs []tokenizer.TokenID,
 	cache *KVCache,
-	inputs ProjectedInputs,
+	inputs modelapi.ProjectedInputs,
 	applyOutputNorm bool,
 	capture *layerInputCapture,
 ) (reference.Value, *KVCache, error) {

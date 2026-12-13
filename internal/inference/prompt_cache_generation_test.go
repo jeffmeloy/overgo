@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -65,7 +66,7 @@ func TestCacheResumesFromItsStateAndShiftsPastTheContext(t *testing.T) {
 		t.Cleanup(func() { _ = bounded.Close() })
 		for _, shift := range []bool{false, true} {
 			sampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-			ids, _, err := bounded.Generate(ctx, "", GenerateOptions{
+			ids, _, err := bounded.Generate(ctx, "", modelapi.GenerateOptions{
 				PromptTokenIDs: []tokenizer.TokenID{1}, MaxNewTokens: 6, ContinueAfterEOG: true, Sampler: sampler,
 				ContextShift: shift, KeepTokens: 1,
 			})
@@ -80,17 +81,17 @@ func assertDecodedTokensContinue(t *testing.T, runner *Runner) {
 	t.Helper()
 	prompt := []tokenizer.TokenID{1, 4, 5}
 	const stopAfter, total = 3, 6
-	generate := func(ids []tokenizer.TokenID, tokens int, cached bool, stop int) ([]tokenizer.TokenID, PromptEvaluation, error) {
+	generate := func(ids []tokenizer.TokenID, tokens int, cached bool, stop int) ([]tokenizer.TokenID, modelapi.PromptEvaluation, error) {
 		t.Helper()
 		ctx, cancel := context.WithCancelCause(t.Context())
 		defer cancel(nil)
 		sampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-		var evaluation PromptEvaluation
+		var evaluation modelapi.PromptEvaluation
 		delivered := 0
-		result, _, err := runner.Generate(ctx, "", GenerateOptions{
+		result, _, err := runner.Generate(ctx, "", modelapi.GenerateOptions{
 			PromptTokenIDs: ids, MaxNewTokens: tokens, ContinueAfterEOG: true, CachePrompt: cached, Sampler: sampler,
-			OnPromptEvaluated: func(value PromptEvaluation) { evaluation = value },
-			OnToken: func(TokenEvent) error {
+			OnPromptEvaluated: func(value modelapi.PromptEvaluation) { evaluation = value },
+			OnToken: func(modelapi.TokenEvent) error {
 				if delivered++; delivered == stop {
 					cancel(context.Canceled)
 					return context.Cause(ctx)
@@ -129,7 +130,7 @@ func openPromptCacheHostRunner(t *testing.T) *Runner {
 type promptCacheGeneration struct {
 	ids        []tokenizer.TokenID
 	logits     [][]float32
-	evaluation PromptEvaluation
+	evaluation modelapi.PromptEvaluation
 }
 
 func generatePromptCacheFixture(t *testing.T, runner *Runner, prompt []tokenizer.TokenID, cached, cancel bool, minimum int) promptCacheGeneration {
@@ -139,11 +140,11 @@ func generatePromptCacheFixture(t *testing.T, runner *Runner, prompt []tokenizer
 	sampler, err := sampling.New(sampling.Config{})
 	testcheck.NoError(t, err)
 	var result promptCacheGeneration
-	result.ids, _, err = runner.Generate(ctx, "", GenerateOptions{
+	result.ids, _, err = runner.Generate(ctx, "", modelapi.GenerateOptions{
 		PromptTokenIDs: prompt, MaxNewTokens: 4, ContinueAfterEOG: true,
 		CachePrompt: cached, MinCacheReuse: minimum, Sampler: sampler,
-		OnPromptEvaluated: func(value PromptEvaluation) { result.evaluation = value },
-		OnToken: func(event TokenEvent) error {
+		OnPromptEvaluated: func(value modelapi.PromptEvaluation) { result.evaluation = value },
+		OnToken: func(event modelapi.TokenEvent) error {
 			result.logits = append(result.logits, slices.Clone(event.Logits))
 			if cancel {
 				stop(context.Canceled)

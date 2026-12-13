@@ -17,7 +17,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodb"
@@ -352,7 +352,7 @@ type unloadedRuntime struct{}
 var errUnloaded = errors.New("evaluate: the preflight loads no weights to answer with")
 
 // Generate refuses: no weights are loaded.
-func (unloadedRuntime) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (unloadedRuntime) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errUnloaded
 }
 

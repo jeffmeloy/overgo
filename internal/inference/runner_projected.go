@@ -11,14 +11,15 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
 )
 
-func validateVisualExpertBlocks(tokenCount int, blocks []AttentionBlock, overrides []EmbeddingOverride) ([]AttentionBlock, error) {
+func validateVisualExpertBlocks(tokenCount int, blocks []modelapi.AttentionBlock, overrides []modelapi.EmbeddingOverride) ([]modelapi.AttentionBlock, error) {
 	ordered := slices.Clone(blocks)
-	slices.SortFunc(ordered, func(a, b AttentionBlock) int { return cmp.Compare(a.Start, b.Start) })
+	slices.SortFunc(ordered, func(a, b modelapi.AttentionBlock) int { return cmp.Compare(a.Start, b.Start) })
 	expected := 0
 	previousEnd := uint32(0)
 	for index, block := range ordered {
@@ -51,7 +52,7 @@ func validateVisualExpertBlocks(tokenCount int, blocks []AttentionBlock, overrid
 	return ordered, nil
 }
 
-func applyScaledRawEmbeddingOverrides(activation *reference.Value, overrides []EmbeddingOverride, scale float32) error {
+func applyScaledRawEmbeddingOverrides(activation *reference.Value, overrides []modelapi.EmbeddingOverride, scale float32) error {
 	if activation == nil {
 		return errors.New("inference: embedding activation is nil")
 	}
@@ -63,7 +64,7 @@ func applyScaledRawEmbeddingOverrides(activation *reference.Value, overrides []E
 	return applyEmbeddingOverrides(activation, overrides)
 }
 
-func applyEmbeddingOverrides(activation *reference.Value, overrides []EmbeddingOverride) error {
+func applyEmbeddingOverrides(activation *reference.Value, overrides []modelapi.EmbeddingOverride) error {
 	if len(overrides) == 0 {
 		return nil
 	}
@@ -106,7 +107,7 @@ func applyEmbeddingOverrides(activation *reference.Value, overrides []EmbeddingO
 	return nil
 }
 
-func validateCogVLMVisualOverrides(tokenCount int, overrides []EmbeddingOverride) error {
+func validateCogVLMVisualOverrides(tokenCount int, overrides []modelapi.EmbeddingOverride) error {
 	if len(overrides) != tokenCount {
 		return fmt.Errorf(
 			"inference: CogVLM visual mode requires one projected embedding per token; got %d for %d tokens",
@@ -241,7 +242,7 @@ func projectedAttentionBlockIDs(
 	policy model.AttentionBlockPolicy,
 	tokens int,
 	hasCache bool,
-	blocks []AttentionBlock,
+	blocks []modelapi.AttentionBlock,
 ) ([]float32, error) {
 	if len(blocks) == 0 {
 		return nil, nil
@@ -300,7 +301,7 @@ func deepstackInputForLayer(
 // (span), so a prompt with blocks longer than one chunk is read on the host, chosen before any device work: it was
 // admitted where each block ended within the first chunk, read its first chunk on the card and was refused at its
 // second (SQA-364).
-func (r *Runner) deviceProjectable(inputs ProjectedInputs, tokens int) bool {
+func (r *Runner) deviceProjectable(inputs modelapi.ProjectedInputs, tokens int) bool {
 	program := r.program.Model.ProjectedInput()
 	// A block is read whole by one chunk, so a layer over cells reads it as the masked attention does (cellReach).
 	cut := len(inputs.BidirectionalAttentionBlocks) > 0 && r.promptChunkTokens > 0 && tokens > r.promptChunkTokens
@@ -312,7 +313,7 @@ func (r *Runner) deviceProjectable(inputs ProjectedInputs, tokens int) bool {
 // block's end, the masked attention letting it read later keys of its own block, and any other token to its own cell.
 // Its window begins where its own cell's does, as the masked attention's does, so the cells read exactly the keys the
 // masked attention reads.
-func cellReach(first uint32, tokens int, blocks []AttentionBlock) []uint32 {
+func cellReach(first uint32, tokens int, blocks []modelapi.AttentionBlock) []uint32 {
 	reach := make([]uint32, tokens)
 	for index := range reach {
 		reach[index] = first + uint32(index)
@@ -325,40 +326,6 @@ func cellReach(first uint32, tokens int, blocks []AttentionBlock) []uint32 {
 	return reach
 }
 
-// span gives the projected inputs of count tokens from start, each indexed from start: a chunk of a prompt the
-// device reads in parts. Visual expert blocks, which no device prompt reads, are not carried, and bidirectional
-// blocks only by a chunk that holds every one whole.
-func (inputs ProjectedInputs) span(start, count int) *ProjectedInputs {
-	result := &ProjectedInputs{continues: start > 0}
-	for _, override := range inputs.EmbeddingOverrides {
-		if index := int(override.TokenIndex) - start; index >= 0 && index < count {
-			result.EmbeddingOverrides = append(result.EmbeddingOverrides, EmbeddingOverride{TokenIndex: uint32(index), Embedding: override.Embedding})
-		}
-	}
-	if inputs.MultiAxisPositions != nil {
-		var positions MultiAxisPositions
-		for axis, values := range inputs.MultiAxisPositions {
-			positions[axis] = values[start : start+count]
-		}
-		result.MultiAxisPositions = &positions
-	}
-	for _, stream := range inputs.DeepstackEmbeddings {
-		width, _, _ := stream.MatrixExtents()
-		shape := tensor.MustShape(uint64(width), uint64(count))
-		result.DeepstackEmbeddings = append(result.DeepstackEmbeddings, reference.Value{Shape: shape, Data: stream.Data[start*width : (start+count)*width]})
-	}
-	// Bidirectional blocks are carried by the one chunk that holds the prompt from its start and every block whole;
-	// any other chunk of such a prompt is marked, and refused where it is read.
-	if len(inputs.BidirectionalAttentionBlocks) > 0 {
-		if start == 0 && !slices.ContainsFunc(inputs.BidirectionalAttentionBlocks, func(block AttentionBlock) bool { return int(block.End) > count }) {
-			result.BidirectionalAttentionBlocks = slices.Clone(inputs.BidirectionalAttentionBlocks)
-		} else {
-			result.blocksSplit = true
-		}
-	}
-	return result
-}
-
 // projectedPositionAfter is the cache's next position after a projected prompt's tokens at positions are read onto a
 // cache whose next position is next: one past the largest position read so far. Multi-axis positions do not rise token
 // by token, a clip's rows and columns starting again at each frame, so a chunk after a prompt's first (continues) can
@@ -366,7 +333,7 @@ func (inputs ProjectedInputs) span(start, count int) *ProjectedInputs {
 // 2026-11-09 a clip prompt the card bisected under memory pressure was refused here mid-frame. A prompt's first chunk
 // whose positions all lie before a cache it did not write is refused, since its positions would collide with that
 // cache's.
-func projectedPositionAfter(positions MultiAxisPositions, next uint32, continues bool) (uint32, error) {
+func projectedPositionAfter(positions modelapi.MultiAxisPositions, next uint32, continues bool) (uint32, error) {
 	var after uint32
 	for _, axis := range positions {
 		for _, position := range axis {
@@ -385,7 +352,7 @@ func projectedPositionAfter(positions MultiAxisPositions, next uint32, continues
 // overrideDeviceRows puts projected rows in place of their tokens' embedding rows on the device: the rows times a
 // mask that is zero at a replaced token and one elsewhere, plus the replacing rows laid at their tokens, each exact.
 func overrideDeviceRows(
-	builder *tensor.Builder, prefix string, rows *tensor.Tensor, overrides []EmbeddingOverride, tokens int,
+	builder *tensor.Builder, prefix string, rows *tensor.Tensor, overrides []modelapi.EmbeddingOverride, tokens int,
 	hostFeeds map[*tensor.Tensor]reference.Value,
 ) *tensor.Tensor {
 	width := int(rows.Shape.Dims[0])

@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/cuda/executor"
 	"overgo/internal/dataroot"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -90,8 +91,8 @@ func TestFlashNextGreedyTokensPartOnlyAtNearTies(t *testing.T) {
 	runner.strataTestShare = &none
 	runner.qsaStreamedContext = strataRoundBenchContext
 	prompt := testcheck.Must(runner.FormatChatWithOptions(
-		[]ChatMessage{{Role: ChatRoleUser, Content: "Explain how a refrigerator keeps food cold."}},
-		ChatFormatOptions{AddGenerationPrompt: true},
+		[]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "Explain how a refrigerator keeps food cold."}},
+		modelapi.ChatFormatOptions{AddGenerationPrompt: true},
 	))(t)
 	const generated = 48
 	metrics := func() executor.ExecutionMetrics {
@@ -137,11 +138,11 @@ func TestFlashNextGreedyTokensPartOnlyAtNearTies(t *testing.T) {
 		run := strataGreedyRun{name: name}
 		before, placed := metrics(), strataPlacementDigest(t, runner)
 		var read uint64
-		ids, _, err := runner.Generate(t.Context(), prompt, GenerateOptions{
+		ids, _, err := runner.Generate(t.Context(), prompt, modelapi.GenerateOptions{
 			MaxNewTokens: generated, Sampler: testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t),
 			DeviceGreedy: card, ContinueAfterEOG: true, PlainDecode: true,
-			OnPromptEvaluated: func(PromptEvaluation) { read = strataPlacementDigest(t, runner) },
-			OnToken: func(event TokenEvent) error {
+			OnPromptEvaluated: func(modelapi.PromptEvaluation) { read = strataPlacementDigest(t, runner) },
+			OnToken: func(event modelapi.TokenEvent) error {
 				if event.Logits != nil {
 					run.rows = append(run.rows, slices.Clone(event.Logits))
 				}

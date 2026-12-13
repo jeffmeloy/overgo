@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicestats"
 	"overgo/internal/testcheck"
 )
 
@@ -69,7 +69,7 @@ func benchmarkKrea2048(b *testing.B, request Request) {
 	encodeStart := time.Now()
 	encoded, minimum, maximum := generated.Data, generated.Minimum, generated.Maximum
 	encodeWall := time.Since(encodeStart)
-	var memory driver.MemoryStats
+	var memory devicestats.MemoryStats
 	testcheck.NoError(b, generator.pipeline.runtime.Do(ctx, func(state *device.State) error {
 		memory = state.Driver.MemoryStats()
 		return nil

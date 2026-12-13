@@ -8,7 +8,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -48,7 +48,7 @@ func TestAQualityCellsPreflightReachesItsSetup(t *testing.T) {
 	if err := derivedReady(t.Context(), shared, model, "absent-family"); err == nil {
 		t.Fatal("a family the store does not hold passed the preflight")
 	}
-	if _, _, err := (unloadedRuntime{}).Generate(t.Context(), "", inference.GenerateOptions{}); !errors.Is(err, errUnloaded) {
+	if _, _, err := (unloadedRuntime{}).Generate(t.Context(), "", modelapi.GenerateOptions{}); !errors.Is(err, errUnloaded) {
 		t.Fatalf("the preflight's runtime answered a case: %v", err)
 	}
 }

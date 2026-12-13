@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -51,7 +51,7 @@ func TestAProvidersKeyFollowsNoRedirectOffItsEndpoint(t *testing.T) {
 		t.Fatalf("a listing redirected to plain http ended %v, want it refused naming the redirect", err)
 	}
 	generator := testcheck.Must(New(provider, definition, admitted.Client()))(t)
-	if _, _, err := generator.Generate(t.Context(), "hello", inference.GenerateOptions{MaxNewTokens: 4}); err == nil || !strings.Contains(err.Error(), "redirected") {
+	if _, _, err := generator.Generate(t.Context(), "hello", modelapi.GenerateOptions{MaxNewTokens: 4}); err == nil || !strings.Contains(err.Error(), "redirected") {
 		t.Fatalf("a generation redirected to plain http ended %v, want it refused naming the redirect", err)
 	}
 	if leaked.Load() {

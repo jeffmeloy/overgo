@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -42,7 +43,7 @@ func TestVerifyWindowsMatchPlainDecoding(t *testing.T) {
 		if plain {
 			tokens += hyperDraftTokens + 1
 		}
-		ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+		ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 			MaxNewTokens: tokens, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt, ContinueAfterEOG: true,
 			PlainDecode: plain, OnDraftSpan: onDraft,
 		})

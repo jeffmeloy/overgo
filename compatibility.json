@@ -556,7 +556,7 @@
     },
     {
      "contains": "func CompileProjectedInputs(",
-     "path": "internal/inference/multimodal_prompt.go",
+     "path": "internal/modelapi/multimodal_prompt.go",
      "role": "source"
     },
     {
@@ -906,7 +906,7 @@
    "evidence": [
     {
      "contains": "func (s *chatOutputStream) Accept(",
-     "path": "internal/inference/chat_stream.go",
+     "path": "internal/modelapi/chat_stream.go",
      "role": "source"
     },
     {
@@ -922,7 +922,7 @@
   {
    "evidence": [
     {
-     "contains": "promptTools []inference.ChatTool",
+     "contains": "promptTools []modelapi.ChatTool",
      "path": "internal/server/protocol_chat.go",
      "role": "source"
     },

@@ -6,6 +6,7 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -17,7 +18,7 @@ func (r heldRunner) forwardDenseLayersPreloaded(
 	embeddingSkip reference.Value,
 	perLayerInputs []reference.Value,
 	positions []uint32,
-	multiPositions *MultiAxisPositions,
+	multiPositions *modelapi.MultiAxisPositions,
 	deepstackBase reference.Value,
 	deepstackInputs []reference.Value,
 	attentionBlockIDs []float32,
@@ -227,7 +228,7 @@ func (r heldRunner) runLayerCached(
 	past *LayerCache,
 	embeddingSkip reference.Value,
 	perLayerInput *reference.Value,
-	multiPositions *MultiAxisPositions,
+	multiPositions *modelapi.MultiAxisPositions,
 	visualMode bool,
 	attentionBlockIDs []float32,
 ) (reference.Value, LayerCache, error) {

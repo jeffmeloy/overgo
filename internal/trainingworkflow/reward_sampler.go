@@ -11,6 +11,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
@@ -40,7 +41,7 @@ type rewardSampler struct {
 
 // generator is the generator of the weights as they stand, which it opens
 // when a step has moved them since they were last opened.
-func (sampler *rewardSampler) generator() (evaluation.Generator, error) {
+func (sampler *rewardSampler) generator() (modelapi.Generator, error) {
 	session := sampler.session
 	if !isGGUFModelInput(session.inputDirectory) {
 		return modelSampler{model: session.model, tokens: sampler.tokens}, nil
@@ -102,9 +103,9 @@ func (sampler *rewardSampler) draw(rewards RewardSampling, name, prompt string, 
 	}
 	switch plain := rewards.Protocol.Template == rewardPlain; {
 	case rewards.Render != nil:
-		prompt, err = rewards.Render([]dataset.ChatMessage{{Role: string(inference.ChatRoleUser), Content: prompt}}, true)
+		prompt, err = rewards.Render([]dataset.ChatMessage{{Role: string(modelapi.ChatRoleUser), Content: prompt}}, true)
 	case !plain && sampler.runner != nil:
-		prompt, err = sampler.runner.FormatChatWithOptions([]inference.ChatMessage{{Role: inference.ChatRoleUser, Content: prompt}}, inference.ChatFormatOptions{AddGenerationPrompt: true})
+		prompt, err = modelapi.FormatUserTurn(sampler.runner, prompt, false)
 	case !plain:
 		err = fmt.Errorf("template %q has no renderer: a model that is not a GGUF is given one", rewards.Protocol.Template)
 	}

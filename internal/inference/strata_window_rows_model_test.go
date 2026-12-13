@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -34,8 +35,8 @@ func TestFlashNextWindowRowsAreTheSingleTokenSteps(t *testing.T) {
 	none := 0.0
 	runner.strataTestShare = &none
 	runner.qsaStreamedContext = strataRoundBenchContext
-	prompt := testcheck.Must(runner.FormatChatWithOptions([]ChatMessage{{Role: ChatRoleUser, Content: "Explain how a refrigerator keeps food cold."}},
-		ChatFormatOptions{AddGenerationPrompt: true}))(t)
+	prompt := testcheck.Must(runner.FormatChatWithOptions([]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "Explain how a refrigerator keeps food cold."}},
+		modelapi.ChatFormatOptions{AddGenerationPrompt: true}))(t)
 	const generated = 48
 	width := strataRoundStreams * strataRoundEmbedding
 	// decode reads the prompt afresh and decodes it through windows the drafts give, nil for plain decoding, returning
@@ -54,7 +55,7 @@ func TestFlashNextWindowRowsAreTheSingleTokenSteps(t *testing.T) {
 			t.Fatal(err)
 		}
 		greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-		ids, _, err := runner.Generate(t.Context(), prompt, GenerateOptions{
+		ids, _, err := runner.Generate(t.Context(), prompt, modelapi.GenerateOptions{
 			MaxNewTokens: generated, Sampler: greedy, DeviceGreedy: true, ContinueAfterEOG: true, PlainDecode: drafts == nil, StrataRound: true,
 		})
 		testcheck.NoError(t, err)

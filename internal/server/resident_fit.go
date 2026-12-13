@@ -8,7 +8,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
-	"overgo/internal/inference"
+	"overgo/internal/devicestats"
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -30,7 +30,7 @@ var errResidentFit = errors.New("workflow workspace: the device run does not fit
 // residentFit is the fit rule over a run's measured peak: what the run needs
 // free, whether the device has it free beside the served model, and whether
 // it would with the model's bytes released. A need past counting fits neither.
-func residentFit(required uint64, memory inference.DeviceMemory) (need uint64, beside, alone bool) {
+func residentFit(required uint64, memory devicestats.DeviceMemory) (need uint64, beside, alone bool) {
 	scaled, counted := checked.Mul64(required, fitMarginPercent)
 	// A hundredth of any count and the reserve sum without overflow.
 	need = scaled/fitPercent + fitReserveBytes

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"overgo/internal/cuda/device"
-	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 	"overgo/internal/testcheck"
 )
 
@@ -62,7 +62,7 @@ func TestImagePublicationStreamsEncodedArtifact(t *testing.T) {
 	if maximum-minimum < 0.1 {
 		t.Fatalf("image is degenerate: range [%g,%g]", minimum, maximum)
 	}
-	var memory driver.MemoryStats
+	var memory devicestats.MemoryStats
 	testcheck.NoError(t, generator.pipeline.runtime.Do(ctx, func(state *device.State) error {
 		memory = state.Driver.MemoryStats()
 		return nil

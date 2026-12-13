@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -45,7 +45,7 @@ func TestCrossOriginMutationProtection(t *testing.T) {
 		{name: "invalid credential", origin: "http://localhost:8080", contentType: "application/json", key: "secret", bearer: "wrong", want: http.StatusUnauthorized},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			generator := &fakeLoRAGenerator{fakeGenerator: &fakeGenerator{}, adapters: []inference.LoRAAdapterInfo{{ID: 0, Path: "adapter.gguf", Scale: 1}}}
+			generator := &fakeLoRAGenerator{fakeGenerator: &fakeGenerator{}, adapters: []modelapi.LoRAAdapterInfo{{ID: 0, Path: "adapter.gguf", Scale: 1}}}
 			handler := newTestHandler(t, generator)
 			handler.config.APIKey = test.key
 			request := httptest.NewRequest(http.MethodPost, "/lora-adapters", strings.NewReader(`[{"id":0,"scale":0.25}]`))

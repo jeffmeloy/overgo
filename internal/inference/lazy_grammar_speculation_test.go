@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -26,7 +27,7 @@ func TestLazyGrammarDecodesGreedilyUntilItsTrigger(t *testing.T) {
 	const generated = 8
 	prompt := []tokenizer.TokenID{1, 4, 5}
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-	oracle, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+	oracle, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens: generated, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt,
 	})
 	testcheck.NoError(t, err)
@@ -47,7 +48,7 @@ func TestLazyGrammarDecodesGreedilyUntilItsTrigger(t *testing.T) {
 			if !sampler.GreedyUntilTrigger() || sampler.IsRawGreedy() {
 				t.Fatal("a greedy sampler with a lazy grammar does not decode greedily until its trigger")
 			}
-			options := GenerateOptions{
+			options := modelapi.GenerateOptions{
 				MaxNewTokens: generated, Sampler: sampler, DeviceGreedy: true, PromptTokenIDs: prompt,
 				SpeculativeDecode: speculate, PlainDecode: !speculate,
 			}
@@ -77,7 +78,7 @@ func TestLazyGrammarTriggersOnAnAcceptedDraft(t *testing.T) {
 	const generated = 24
 	prompt := []tokenizer.TokenID{4, 9, 17}
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-	oracle, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+	oracle, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens: generated, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt, ContinueAfterEOG: true, PlainDecode: true,
 	})
 	testcheck.NoError(t, err)
@@ -105,9 +106,9 @@ func TestLazyGrammarTriggersOnAnAcceptedDraft(t *testing.T) {
 		// The sampler on the host, which reads every token's logits, is the reference.
 		decode := func(device bool, onDraft func(int, int)) []tokenizer.TokenID {
 			sampler := testcheck.Must(sampling.New(sampling.Config{Temperature: 0, GBNF: grammar}))(t)
-			ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+			ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 				MaxNewTokens: generated, Sampler: sampler, DeviceGreedy: device, PlainDecode: !device, PromptTokenIDs: prompt,
-				OnToken: func(TokenEvent) error { return nil }, OnDraftSpan: onDraft,
+				OnToken: func(modelapi.TokenEvent) error { return nil }, OnDraftSpan: onDraft,
 			})
 			if err != nil {
 				t.Fatalf("trigger at %d, on the device %t: %v", at, device, err)

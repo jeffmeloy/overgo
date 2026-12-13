@@ -5,7 +5,6 @@ package hfconvert
 // metadata, catalog self-check, and the GGUF write.
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +21,6 @@ import (
 	"overgo/internal/hfrepo"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
-	"overgo/internal/projector"
 )
 
 type qwen35TokenConfig struct {
@@ -51,14 +49,6 @@ func convertQwen35(directory string, options Options) (Report, error) {
 		}
 		if err := gguf.WriteFileExclusive(options.ProjectorPath, metadata, tensors, gguf.WriteOptions{}); err != nil {
 			return report, err
-		}
-		runner, openErr := projector.OpenSession(context.Background(), options.ProjectorPath, projector.OpenOptions{})
-		if openErr != nil {
-			_ = os.Remove(options.ProjectorPath)
-			return report, fmt.Errorf("HF converter: generated Qwen 3.5 projector: %w", openErr)
-		}
-		if closeErr := runner.Close(); closeErr != nil {
-			return report, closeErr
 		}
 		written, statErr := os.Stat(options.ProjectorPath)
 		if statErr != nil {

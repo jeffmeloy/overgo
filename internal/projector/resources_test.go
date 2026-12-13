@@ -7,6 +7,7 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/gguftest"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -15,7 +16,7 @@ func openImageProjectorAs[T Projector](path string, options OpenOptions) (T, err
 }
 
 // testSession compiles the prompt session for a hermetic runner fixture.
-func testSession(t *testing.T, source Projector) Session {
+func testSession(t *testing.T, source Projector) modelapi.ProjectorSession {
 	t.Helper()
 	return testcheck.Must(NewSession(source))(t)
 }

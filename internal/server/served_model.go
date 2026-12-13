@@ -5,10 +5,9 @@ import (
 	"errors"
 
 	"overgo/internal/capabilityruntime"
-	"overgo/internal/cuda/driver"
-	"overgo/internal/inference"
+	"overgo/internal/devicestats"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/projector"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
 	"overgo/internal/tokenizer"
@@ -19,13 +18,13 @@ import (
 // attention and state analysis, adapter scales, embeddings, ranking, slot state and evaluation runs run on model. A
 // park parks the Generator, the object requests run on.
 type servedModel struct {
-	Generator
-	model Generator
+	modelapi.Generator
+	model modelapi.Generator
 	park  capabilityruntime.ResidentPark
 }
 
 // newServedModel holds generation, what requests run on, over model; it parks where generation parks.
-func newServedModel(generation, model Generator) servedModel {
+func newServedModel(generation, model modelapi.Generator) servedModel {
 	park, _ := generation.(capabilityruntime.ResidentPark)
 	return servedModel{Generator: generation, model: model, park: park}
 }
@@ -56,26 +55,26 @@ type servedHost struct {
 	speculatesByDefault bool
 
 	// promptTokenizer is the tokenizer a projector builds a media prompt with, set with tokenization.
-	promptTokenizer projector.ImageTokenizer
+	promptTokenizer modelapi.ImageTokenizer
 
-	modelProperties            func() inference.ModelProperties
+	modelProperties            func() modelapi.ModelProperties
 	tokenization               *tokenizationView
 	samplingVocabulary         *samplingVocabularyView
 	vocabulary                 *vocabularyView
 	tokenPiece                 func(tokenizer.TokenID) (string, error)
-	formatChat                 func([]inference.ChatMessage) (string, error)
-	formatChatWithOptions      func([]inference.ChatMessage, inference.ChatFormatOptions) (string, error)
+	formatChat                 func([]modelapi.ChatMessage) (string, error)
+	formatChatWithOptions      func([]modelapi.ChatMessage, modelapi.ChatFormatOptions) (string, error)
 	parseChatOutput            chatOutputParse
-	newChatOutputStream        func([]inference.ChatTool) (inference.ChatOutputStream, error)
-	newPromptChatOutputStream  func(string, []tokenizer.TokenID, []inference.ChatTool) (inference.ChatOutputStream, error)
-	chatToolGrammar            func([]inference.ChatTool, bool, bool, bool) (string, string, []string, error)
-	formatInfillTokens         func([]tokenizer.TokenID, []tokenizer.TokenID, []tokenizer.TokenID, []inference.InfillExtra, inference.InfillFormatOptions) ([]tokenizer.TokenID, error)
+	newChatOutputStream        func([]modelapi.ChatTool) (modelapi.ChatOutputStream, error)
+	newPromptChatOutputStream  func(string, []tokenizer.TokenID, []modelapi.ChatTool) (modelapi.ChatOutputStream, error)
+	chatToolGrammar            func([]modelapi.ChatTool, bool, bool, bool) (string, string, []string, error)
+	formatInfillTokens         func([]tokenizer.TokenID, []tokenizer.TokenID, []tokenizer.TokenID, []modelapi.InfillExtra, modelapi.InfillFormatOptions) ([]tokenizer.TokenID, error)
 	tokenizeDryBreakers        func([]string) ([][]int, error)
 	tokenizeGrammarChoices     func([]string) (*sampling.TokenGrammar, error)
 	compileGBNF                func(string, string) (*sampling.GBNFGrammar, error)
 	compileLazyGBNF            func(string, string, []string, []tokenizer.TokenID) (*sampling.GBNFGrammar, error)
 	samplingInfillVocabulary   func() (*sampling.InfillVocabulary, error)
-	loraAdapters               func() []inference.LoRAAdapterInfo
+	loraAdapters               func() []modelapi.LoRAAdapterInfo
 	recipeRuntimeDescription   func(recipe.Task) (modelrecipe.RuntimeDescription, error)
 	realizedResidency          func() recipe.RealizedResidency
 	runtimePolicy              func() modelrecipe.RuntimePolicy
@@ -83,33 +82,33 @@ type servedHost struct {
 	attentionCaptureLayers     func() []int32
 
 	deviceMemoryStats    memoryStatsReading
-	deviceMemory         func(context.Context) (inference.DeviceMemory, error)
-	cardReadings         func(context.Context) ([]driver.CardReading, error)
-	deviceExecutionStats func(context.Context) (driver.ExecutionStats, error)
+	deviceMemory         func(context.Context) (devicestats.DeviceMemory, error)
+	cardReadings         func(context.Context) ([]devicestats.CardReading, error)
+	deviceExecutionStats func(context.Context) (devicestats.ExecutionStats, error)
 }
 
 // chatOutputParse separates a generated turn's content, reasoning and tool calls (chatOutputParser).
-type chatOutputParse func(string, []inference.ChatTool) (inference.ChatMessage, error)
+type chatOutputParse func(string, []modelapi.ChatTool) (modelapi.ChatMessage, error)
 
 // memoryStatsReading reads the served model's device allocations (deviceMemoryAPI).
-type memoryStatsReading func(context.Context) (driver.MemoryStats, error)
+type memoryStatsReading func(context.Context) (devicestats.MemoryStats, error)
 
 // DeviceMemoryStats takes the reading (deviceMemoryAPI).
-func (read memoryStatsReading) DeviceMemoryStats(ctx context.Context) (driver.MemoryStats, error) {
+func (read memoryStatsReading) DeviceMemoryStats(ctx context.Context) (devicestats.MemoryStats, error) {
 	return read(ctx)
 }
 
 // tokenizationView is the model's text tokenizer (tokenizationAPI).
 type tokenizationView struct {
 	tokenizeText   func(string, bool, bool) ([]tokenizer.TokenID, error)
-	detokenize     func([]tokenizer.TokenID, inference.TokenRenderMode) (string, error)
+	detokenize     func([]tokenizer.TokenID, modelapi.TokenRenderMode) (string, error)
 	vocabularySize func() int
 }
 
 // textTokenizer is the model's text tokenizer as a projector takes it.
 type textTokenizer func(string, bool, bool) ([]tokenizer.TokenID, error)
 
-// TokenizeText tokenizes text (projector.ImageTokenizer).
+// TokenizeText tokenizes text (modelapi.ImageTokenizer).
 func (tokenize textTokenizer) TokenizeText(text string, addSpecial, parseSpecial bool) ([]tokenizer.TokenID, error) {
 	return tokenize(text, addSpecial, parseSpecial)
 }
@@ -169,7 +168,7 @@ func onCard[T any](sessions residentReader, read func(context.Context) (T, error
 }
 
 // newServedHost takes the host view of model once, with its device readings held on the card by sessions.
-func newServedHost(model Generator, sessions residentReader) servedHost {
+func newServedHost(model modelapi.Generator, sessions residentReader) servedHost {
 	var host servedHost
 	_, host.refusesText = model.(interface{ textGenerationRefused() })
 	_, host.embeds = model.(Embedder)
@@ -271,9 +270,9 @@ func newServedHost(model Generator, sessions residentReader) servedHost {
 }
 
 // properties are the model's properties, none where it states none.
-func (host servedHost) properties() inference.ModelProperties {
+func (host servedHost) properties() modelapi.ModelProperties {
 	if host.modelProperties == nil {
-		return inference.ModelProperties{}
+		return modelapi.ModelProperties{}
 	}
 	return host.modelProperties()
 }
@@ -281,8 +280,8 @@ func (host servedHost) properties() inference.ModelProperties {
 // formatChatRequest renders a chat request through the model's template: plainly where it asks for nothing more, and
 // with its tools, generation prompt, thinking and template arguments otherwise.
 func (host servedHost) formatChatRequest(
-	messages []inference.ChatMessage,
-	tools []inference.ChatTool,
+	messages []modelapi.ChatMessage,
+	tools []modelapi.ChatTool,
 	addGenerationPrompt *bool,
 	kwargs map[string]any,
 ) (string, error) {
@@ -300,7 +299,7 @@ func (host servedHost) formatChatRequest(
 	if host.formatChatWithOptions == nil {
 		return "", errors.New("tool-aware chat formatting is unavailable")
 	}
-	return host.formatChatWithOptions(messages, inference.ChatFormatOptions{
+	return host.formatChatWithOptions(messages, modelapi.ChatFormatOptions{
 		Tools:               tools,
 		AddGenerationPrompt: addPrompt,
 		EnableThinking:      enableThinking,

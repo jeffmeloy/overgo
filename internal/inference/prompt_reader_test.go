@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
@@ -27,7 +28,7 @@ func TestPromptReaderReadsAPromptWithoutTheModel(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	shaped, err := reader.FormatChatWithOptions([]ChatMessage{{Role: ChatRoleUser, Content: "cd"}}, ChatFormatOptions{AddGenerationPrompt: true})
+	shaped, err := reader.FormatChatWithOptions([]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "cd"}}, modelapi.ChatFormatOptions{AddGenerationPrompt: true})
 	if err != nil || shaped != "acdb" {
 		t.Fatalf("the conversation is shaped as %q (%v), and the file's template gives %q", shaped, err, "acdb")
 	}

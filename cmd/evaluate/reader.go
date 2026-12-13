@@ -19,6 +19,7 @@ import (
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/jsonfile"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodb"
 	"overgo/internal/projector"
@@ -95,7 +96,7 @@ func (r *textReader) read(ctx context.Context, name string, picture image.Image)
 	if err != nil {
 		return textReading{}, fmt.Errorf("evaluate: project %s for its reading: %w", name, err)
 	}
-	ids, projected, err := inference.CompileProjectedInputs(built, r.runner.Spec().EmbeddingLength)
+	ids, projected, err := modelapi.CompileProjectedInputs(built, r.runner.Spec().EmbeddingLength)
 	if err != nil {
 		return textReading{}, err
 	}
@@ -106,13 +107,13 @@ func (r *textReader) read(ctx context.Context, name string, picture image.Image)
 	if err != nil {
 		return textReading{}, err
 	}
-	generated, _, err := r.runner.Generate(ctx, "", inference.GenerateOptions{
+	generated, _, err := r.runner.Generate(ctx, "", modelapi.GenerateOptions{
 		MaxNewTokens: readerTokens, Sampler: sampler, DeviceGreedy: true, PromptTokenIDs: ids, ProjectedInputs: &projected,
 	})
 	if err != nil {
 		return textReading{}, fmt.Errorf("evaluate: read %s: %w", name, err)
 	}
-	text, err := r.runner.Detokenize(generated[len(ids):], inference.RenderText)
+	text, err := r.runner.Detokenize(generated[len(ids):], modelapi.RenderText)
 	if err != nil {
 		return textReading{}, err
 	}

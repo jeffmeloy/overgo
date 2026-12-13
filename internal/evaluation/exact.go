@@ -11,10 +11,9 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/processmeasure"
 	"overgo/internal/sampling"
-	"overgo/internal/tokenizer"
 )
 
 type ExactCase struct {
@@ -107,10 +106,6 @@ type ExactResult struct {
 	Producer        artifact.ID `json:"producer,omitzero"`
 }
 
-type Generator interface {
-	Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error)
-}
-
 func CompileExact(suite ExactSuite) (ExactPlan, error) {
 	if strings.TrimSpace(suite.Schema) == "" || strings.TrimSpace(suite.Source) == "" || len(suite.Cases) == 0 {
 		return ExactPlan{}, errors.New("evaluation: incomplete exact suite")
@@ -136,7 +131,7 @@ func (p ExactPlan) contents() ([]artifact.Content, error) {
 // evaluateExactCase is the one exact-case evaluator; the sharded campaign
 // (EvaluateExactSharded) is its only driver — the unsharded loop it
 // displaced is deleted, not kept as a second authority.
-func evaluateExactCase(ctx context.Context, generator Generator, testCase ExactCase) (ExactResult, error) {
+func evaluateExactCase(ctx context.Context, generator modelapi.Generator, testCase ExactCase) (ExactResult, error) {
 	result, err := Record(ctx, generator, testCase.Name, testCase.Prompt, testCase.MaxTokens)
 	if err != nil {
 		return ExactResult{}, err
@@ -156,7 +151,7 @@ func evaluateExactCase(ctx context.Context, generator Generator, testCase ExactC
 // counts. Exact replay and model intake share this execution path.
 func Record(
 	ctx context.Context,
-	generator Generator,
+	generator modelapi.Generator,
 	name, prompt string,
 	maxTokens int,
 ) (ExactResult, error) {
@@ -164,24 +159,24 @@ func Record(
 	if err != nil {
 		return ExactResult{}, err
 	}
-	return record(ctx, generator, name, prompt, inference.GenerateOptions{MaxNewTokens: maxTokens, Sampler: greedy, DeviceGreedy: true})
+	return record(ctx, generator, name, prompt, modelapi.GenerateOptions{MaxNewTokens: maxTokens, Sampler: greedy, DeviceGreedy: true})
 }
 
 // record generates one case under options and returns its complete text and token counts.
-func record(ctx context.Context, generator Generator, name, prompt string, options inference.GenerateOptions) (ExactResult, error) {
+func record(ctx context.Context, generator modelapi.Generator, name, prompt string, options modelapi.GenerateOptions) (ExactResult, error) {
 	var generated strings.Builder
 	promptTokens := 0
 	started := processmeasure.NewStopwatch()
 	// What the caller reads of each token, a choice's first logits, it still reads.
 	read := options.OnToken
-	options.OnToken = func(event inference.TokenEvent) error {
+	options.OnToken = func(event modelapi.TokenEvent) error {
 		generated.WriteString(event.Piece)
 		if read != nil {
 			return read(event)
 		}
 		return nil
 	}
-	options.OnPromptEvaluated = func(result inference.PromptEvaluation) {
+	options.OnPromptEvaluated = func(result modelapi.PromptEvaluation) {
 		promptTokens = result.Tokens
 	}
 	ids, _, err := generator.Generate(ctx, prompt, options)
@@ -205,7 +200,7 @@ func record(ctx context.Context, generator Generator, name, prompt string, optio
 }
 
 // producingRun retains a workflow-backed answer's original producer.
-func producingRun(generator Generator) artifact.ID {
+func producingRun(generator modelapi.Generator) artifact.ID {
 	if producer, ok := generator.(interface{ ProducingRun() artifact.ID }); ok {
 		return producer.ProducingRun()
 	}
@@ -214,7 +209,7 @@ func producingRun(generator Generator) artifact.ID {
 
 // recordInstruction applies declared conversation framing once before recording
 // generated instruction answers. Raw generators retain their original prompt.
-func recordInstruction(ctx context.Context, generator Generator, name, prompt string, maxTokens int) (ExactResult, error) {
+func recordInstruction(ctx context.Context, generator modelapi.Generator, name, prompt string, maxTokens int) (ExactResult, error) {
 	prompt, err := shapeInstruction(generator, prompt)
 	if err != nil {
 		return ExactResult{}, err
@@ -223,7 +218,7 @@ func recordInstruction(ctx context.Context, generator Generator, name, prompt st
 }
 
 // shapeInstruction frames a prompt as the runtime's chat template frames an instruction, where the runtime has one.
-func shapeInstruction(generator Generator, prompt string) (string, error) {
+func shapeInstruction(generator modelapi.Generator, prompt string) (string, error) {
 	if chat, ok := generator.(chatChoiceRuntime); ok {
 		return chat.ShapeChatPrompt(prompt)
 	}

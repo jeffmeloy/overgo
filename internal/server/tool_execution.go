@@ -8,7 +8,7 @@ import (
 	"slices"
 	"sync"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 )
 
@@ -28,7 +28,7 @@ func newIssuedCallRegistry(limit int) *issuedCallRegistry {
 	return &issuedCallRegistry{issued: map[[sha256.Size]byte]struct{}{}, limit: limit}
 }
 
-func issuedCallDigest(call inference.ChatToolCall) [sha256.Size]byte {
+func issuedCallDigest(call modelapi.ChatToolCall) [sha256.Size]byte {
 	digest := sha256.New()
 	fmt.Fprintf(digest, "%s\x00%s\x00%s", call.ID, call.Function.Name, call.Function.Arguments)
 	var key [sha256.Size]byte
@@ -40,7 +40,7 @@ func issuedCallDigest(call inference.ChatToolCall) [sha256.Size]byte {
 // model left unnamed takes the protocol's identity for its position, and
 // every call a turn returns is recorded as issued, so the client's replay of
 // it executes whichever protocol it arrives on.
-func (h *Handler) issueToolCalls(calls []inference.ChatToolCall, identity func(index int) string) {
+func (h *Handler) issueToolCalls(calls []modelapi.ChatToolCall, identity func(index int) string) {
 	for index := range calls {
 		if calls[index].ID == "" {
 			calls[index].ID = identity(index)
@@ -49,7 +49,7 @@ func (h *Handler) issueToolCalls(calls []inference.ChatToolCall, identity func(i
 	h.issuedCalls.record(calls...)
 }
 
-func (r *issuedCallRegistry) record(calls ...inference.ChatToolCall) {
+func (r *issuedCallRegistry) record(calls ...modelapi.ChatToolCall) {
 	if r == nil || len(calls) == 0 {
 		return
 	}
@@ -69,7 +69,7 @@ func (r *issuedCallRegistry) record(calls ...inference.ChatToolCall) {
 	}
 }
 
-func (r *issuedCallRegistry) authorized(call inference.ChatToolCall) bool {
+func (r *issuedCallRegistry) authorized(call modelapi.ChatToolCall) bool {
 	if r == nil {
 		return false
 	}
@@ -79,12 +79,12 @@ func (r *issuedCallRegistry) authorized(call inference.ChatToolCall) bool {
 	return exists
 }
 
-func (h *Handler) executePendingTools(ctx context.Context, messages []inference.ChatMessage) ([]inference.ChatMessage, error) {
+func (h *Handler) executePendingTools(ctx context.Context, messages []modelapi.ChatMessage) ([]modelapi.ChatMessage, error) {
 	if h == nil || h.tools == nil || len(messages) == 0 {
 		return messages, nil
 	}
 	last := messages[len(messages)-1]
-	if last.Role != inference.ChatRoleAssistant || len(last.ToolCalls) == 0 {
+	if last.Role != modelapi.ChatRoleAssistant || len(last.ToolCalls) == 0 {
 		return messages, nil
 	}
 	resolved := slices.Clone(messages)
@@ -109,8 +109,8 @@ func (h *Handler) executePendingTools(ctx context.Context, messages []inference.
 		if json.Unmarshal(result.Output, &text) == nil {
 			content = text
 		}
-		resolved = append(resolved, inference.ChatMessage{
-			Role: inference.ChatRoleTool, Content: content, ToolCallID: result.CallID,
+		resolved = append(resolved, modelapi.ChatMessage{
+			Role: modelapi.ChatRoleTool, Content: content, ToolCallID: result.CallID,
 		})
 	}
 	return resolved, nil

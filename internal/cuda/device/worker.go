@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	"overgo/internal/cuda/driver"
+	"overgo/internal/devicestats"
 )
 
 // State: contains resources that are valid only on Worker's locked OS thread
@@ -162,8 +163,8 @@ func (w *Worker) stopAndWait() error {
 	}
 }
 
-func (w *Worker) MemoryStats(ctx context.Context) (driver.MemoryStats, error) {
-	var result driver.MemoryStats
+func (w *Worker) MemoryStats(ctx context.Context) (devicestats.MemoryStats, error) {
+	var result devicestats.MemoryStats
 	err := w.Do(ctx, func(state *State) error {
 		result = state.Driver.MemoryStats()
 		return nil
@@ -171,8 +172,8 @@ func (w *Worker) MemoryStats(ctx context.Context) (driver.MemoryStats, error) {
 	return result, err
 }
 
-func (w *Worker) ExecutionStats(ctx context.Context) (driver.ExecutionStats, error) {
-	var result driver.ExecutionStats
+func (w *Worker) ExecutionStats(ctx context.Context) (devicestats.ExecutionStats, error) {
+	var result devicestats.ExecutionStats
 	err := w.Do(ctx, func(state *State) error {
 		result = state.Driver.ExecutionStats()
 		result.ComputeStreamSynchronizations = state.Driver.StreamSynchronizations(state.Stream)

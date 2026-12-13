@@ -10,34 +10,21 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
 )
 
-type EmbeddingPooling string
-
-const (
-	EmbeddingPoolingMean EmbeddingPooling = "mean"
-	EmbeddingPoolingLast EmbeddingPooling = "last"
-	EmbeddingPoolingNone EmbeddingPooling = "none"
-)
-
-type EmbeddingOptions struct {
-	Pooling   EmbeddingPooling
-	Normalize int
-}
-
-type EmbeddingResult struct {
-	Vectors [][]float32
-	Tokens  int
-}
-
 // Embed: returns historical mean-pooled, L2-normalized embedding
 func (r *Runner) Embed(ctx context.Context, text string) ([]float32, int, error) {
-	result, err := r.EmbedAdvanced(ctx, text, EmbeddingOptions{
-		Pooling:   EmbeddingPoolingMean,
-		Normalize: 2,
-	})
+	return firstVector(r.EmbedAdvanced(ctx, text, historicalEmbedding))
+}
+
+// historicalEmbedding is the embedding Embed and EmbedTokens give: mean-pooled and L2-normalized.
+var historicalEmbedding = modelapi.EmbeddingOptions{Pooling: modelapi.EmbeddingPoolingMean, Normalize: 2}
+
+// firstVector is an embedding's one vector and the tokens it read.
+func firstVector(result modelapi.EmbeddingResult, err error) ([]float32, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
@@ -47,17 +34,17 @@ func (r *Runner) Embed(ctx context.Context, text string) ([]float32, int, error)
 func (r *Runner) EmbedAdvanced(
 	ctx context.Context,
 	text string,
-	options EmbeddingOptions,
-) (EmbeddingResult, error) {
+	options modelapi.EmbeddingOptions,
+) (modelapi.EmbeddingResult, error) {
 	if r == nil || r.vocab == nil {
-		return EmbeddingResult{}, errRunnerNil
+		return modelapi.EmbeddingResult{}, errRunnerNil
 	}
 	ids, err := r.vocab.Encode(text, tokenizer.EncodeOptions{AddSpecial: true})
 	if err != nil {
-		return EmbeddingResult{}, err
+		return modelapi.EmbeddingResult{}, err
 	}
 	if len(ids) == 0 {
-		return EmbeddingResult{}, errors.New("inference: embedding text produced no tokens")
+		return modelapi.EmbeddingResult{}, errors.New("inference: embedding text produced no tokens")
 	}
 	return r.EmbedTokensAdvanced(ctx, ids, options)
 }
@@ -68,31 +55,24 @@ func (r *Runner) EmbedTokens(
 	ctx context.Context,
 	input []tokenizer.TokenID,
 ) ([]float32, int, error) {
-	result, err := r.EmbedTokensAdvanced(ctx, input, EmbeddingOptions{
-		Pooling:   EmbeddingPoolingMean,
-		Normalize: 2,
-	})
-	if err != nil {
-		return nil, 0, err
-	}
-	return result.Vectors[0], result.Tokens, nil
+	return firstVector(r.EmbedTokensAdvanced(ctx, input, historicalEmbedding))
 }
 
 func (r *Runner) EmbedTokensAdvanced(
 	ctx context.Context,
 	input []tokenizer.TokenID,
-	options EmbeddingOptions,
-) (EmbeddingResult, error) {
+	options modelapi.EmbeddingOptions,
+) (modelapi.EmbeddingResult, error) {
 	if r == nil || r.vocab == nil {
-		return EmbeddingResult{}, errRunnerNil
+		return modelapi.EmbeddingResult{}, errRunnerNil
 	}
 	if len(input) == 0 {
-		return EmbeddingResult{}, errors.New("inference: embedding token list is empty")
+		return modelapi.EmbeddingResult{}, errors.New("inference: embedding token list is empty")
 	}
 	ids := slices.Clone(input)
 	for index, id := range ids {
 		if _, ok := r.vocab.Token(id); !ok {
-			return EmbeddingResult{}, fmt.Errorf(
+			return modelapi.EmbeddingResult{}, fmt.Errorf(
 				"inference: embedding token %d has out-of-range ID %d",
 				index,
 				id,
@@ -101,7 +81,7 @@ func (r *Runner) EmbedTokensAdvanced(
 	}
 	held, err := r.lockOpen()
 	if err != nil {
-		return EmbeddingResult{}, err
+		return modelapi.EmbeddingResult{}, err
 	}
 	defer r.mu.Unlock()
 	return held.embedTokensAdvancedHeld(ctx, ids, options)
@@ -111,30 +91,30 @@ func (r *Runner) EmbedTokensAdvanced(
 func (r heldRunner) embedTokensAdvancedHeld(
 	ctx context.Context,
 	ids []tokenizer.TokenID,
-	options EmbeddingOptions,
-) (EmbeddingResult, error) {
+	options modelapi.EmbeddingOptions,
+) (modelapi.EmbeddingResult, error) {
 	hidden, err := r.forwardLocked(ctx, ids)
 	if err != nil {
-		return EmbeddingResult{}, err
+		return modelapi.EmbeddingResult{}, err
 	}
 	poolOptions := options
 	poolOptions.Normalize = -1
 	vectors, err := poolEmbeddings(hidden, poolOptions)
 	if err != nil {
-		return EmbeddingResult{}, err
+		return modelapi.EmbeddingResult{}, err
 	}
 	vectors, err = r.projectEmbeddingVectors(ctx, vectors)
 	if err != nil {
-		return EmbeddingResult{}, err
+		return modelapi.EmbeddingResult{}, err
 	}
 	pooling := options.Pooling
-	pooling = cmp.Or(pooling, EmbeddingPoolingMean)
-	if pooling != EmbeddingPoolingNone {
+	pooling = cmp.Or(pooling, modelapi.EmbeddingPoolingMean)
+	if pooling != modelapi.EmbeddingPoolingNone {
 		for _, vector := range vectors {
 			normalizeEmbedding(vector, options.Normalize)
 		}
 	}
-	return EmbeddingResult{Vectors: vectors, Tokens: len(ids)}, nil
+	return modelapi.EmbeddingResult{Vectors: vectors, Tokens: len(ids)}, nil
 }
 
 func (r heldRunner) projectEmbeddingVectors(
@@ -217,26 +197,26 @@ func (r heldRunner) projectEmbeddingVectorsDevice(
 
 func poolEmbeddings(
 	hidden reference.Value,
-	options EmbeddingOptions,
+	options modelapi.EmbeddingOptions,
 ) ([][]float32, error) {
 	width, tokens, valid := hidden.MatrixExtents()
 	if !valid {
 		return nil, errors.New("inference: hidden state has invalid embedding shape")
 	}
 	pooling := options.Pooling
-	pooling = cmp.Or(pooling, EmbeddingPoolingMean)
+	pooling = cmp.Or(pooling, modelapi.EmbeddingPoolingMean)
 	switch pooling {
-	case EmbeddingPoolingNone:
+	case modelapi.EmbeddingPoolingNone:
 		result := make([][]float32, tokens)
 		for tokenIndex := range tokens {
 			result[tokenIndex] = slices.Clone(hidden.Data[tokenIndex*width : (tokenIndex+1)*width])
 		}
 		return result, nil
-	case EmbeddingPoolingLast:
+	case modelapi.EmbeddingPoolingLast:
 		vector := slices.Clone(hidden.LastRowView().Data)
 		normalizeEmbedding(vector, options.Normalize)
 		return [][]float32{vector}, nil
-	case EmbeddingPoolingMean:
+	case modelapi.EmbeddingPoolingMean:
 		vector := make([]float32, width)
 		for tokenIndex := range tokens {
 			row := hidden.Data[tokenIndex*width : (tokenIndex+1)*width]

@@ -13,6 +13,7 @@ import (
 	"overgo/internal/cuda/executor"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/modeldevice"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
@@ -33,7 +34,7 @@ func TestFlashNextMTPHistoryDraftsAsOneRead(t *testing.T) {
 	defer runner.Close()
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	prompt := []tokenizer.TokenID{4, 9, 17}
-	ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+	ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens: 16, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt, ContinueAfterEOG: true, PlainDecode: true,
 	})
 	testcheck.NoError(t, err)
@@ -99,10 +100,10 @@ func TestFlashNextMTPHistoryHoldsThePrompt(t *testing.T) {
 		t.Helper()
 		greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 		emitted, firstDraft := 0, -1
-		ids, _, err := runner.Generate(t.Context(), "", GenerateOptions{
+		ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 			MaxNewTokens: 8, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt, ContinueAfterEOG: true,
 			PlainDecode: plain, SpeculativeDecode: !plain,
-			OnToken: func(TokenEvent) error { emitted++; return nil },
+			OnToken: func(modelapi.TokenEvent) error { emitted++; return nil },
 			OnDraftSpan: func(int, int) {
 				if firstDraft < 0 {
 					firstDraft = emitted

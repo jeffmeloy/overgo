@@ -8,7 +8,7 @@ import (
 	"math"
 	"slices"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/runrecord"
 	"overgo/internal/sampling"
 	"overgo/internal/tokenizer"
@@ -75,7 +75,7 @@ func rightChoice(testCase GeneratedAnswerCase, transforms []string) int {
 // recordChoice generates a case whose answer is one of its choices as recordInstruction does, on the host's sampler so
 // the logits of its first token reach the evaluation, and returns with it the probability of the right choice: the
 // softmax of those logits over the choices' tokens.
-func recordChoice(ctx context.Context, generator Generator, testCase GeneratedAnswerCase, right int) (ExactResult, float64, error) {
+func recordChoice(ctx context.Context, generator modelapi.Generator, testCase GeneratedAnswerCase, right int) (ExactResult, float64, error) {
 	reader, reads := generator.(choiceReader)
 	if !reads {
 		return ExactResult{}, 0, fmt.Errorf("evaluation: case %q is a choice, and the runtime names no token of its choices", testCase.Name)
@@ -94,8 +94,8 @@ func recordChoice(ctx context.Context, generator Generator, testCase GeneratedAn
 	}
 	var first []float32
 	read := false
-	result, err := record(ctx, generator, testCase.Name, prompt, inference.GenerateOptions{MaxNewTokens: testCase.MaxTokens, Sampler: greedy,
-		OnToken: func(event inference.TokenEvent) error {
+	result, err := record(ctx, generator, testCase.Name, prompt, modelapi.GenerateOptions{MaxNewTokens: testCase.MaxTokens, Sampler: greedy,
+		OnToken: func(event modelapi.TokenEvent) error {
 			if !read {
 				first, read = slices.Clone(event.Logits), true
 			}

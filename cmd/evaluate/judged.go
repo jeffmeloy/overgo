@@ -14,6 +14,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/mediacapability"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -37,7 +38,7 @@ func (r judgedRuntime) Judge() string { return r.Answerer() }
 
 // Generate answers the prompt's question about its picture once the picture is
 // shown to be one the evaluated recipe drew.
-func (r judgedRuntime) Generate(ctx context.Context, prompt string, options inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
+func (r judgedRuntime) Generate(ctx context.Context, prompt string, options modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	_, name, _, named := evaluation.ParseMediaPrompt(prompt)
 	if !named {
 		return nil, "", errors.New("evaluate: a judged case names the picture its question asks about")

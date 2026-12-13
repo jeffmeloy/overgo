@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -23,8 +24,8 @@ func TestChatJinjaQwen38Template(t *testing.T) {
 	runner := jinjaChatTestRunner(t, string(source))
 
 	thinking, err := runner.FormatChatWithOptions(
-		[]ChatMessage{{Role: ChatRoleUser, Content: "Hello there"}},
-		ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: true},
+		[]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "Hello there"}},
+		modelapi.ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: true},
 	)
 	if err != nil {
 		t.Fatalf("thinking-mode render: %v", err)
@@ -37,8 +38,8 @@ func TestChatJinjaQwen38Template(t *testing.T) {
 	}
 
 	direct, err := runner.FormatChatWithOptions(
-		[]ChatMessage{{Role: ChatRoleUser, Content: "Hello there"}},
-		ChatFormatOptions{AddGenerationPrompt: true},
+		[]modelapi.ChatMessage{{Role: modelapi.ChatRoleUser, Content: "Hello there"}},
+		modelapi.ChatFormatOptions{AddGenerationPrompt: true},
 	)
 	if err != nil {
 		t.Fatalf("non-thinking render: %v", err)
@@ -50,14 +51,14 @@ func TestChatJinjaQwen38Template(t *testing.T) {
 		t.Fatalf("non-thinking mode must carry no reasoning instructions, got %q", direct)
 	}
 
-	history := []ChatMessage{
-		{Role: ChatRoleUser, Content: "What is 2+2?"},
-		{Role: ChatRoleAssistant, Content: "4", ReasoningContent: "two plus two is four"},
-		{Role: ChatRoleUser, Content: "And doubled?"},
+	history := []modelapi.ChatMessage{
+		{Role: modelapi.ChatRoleUser, Content: "What is 2+2?"},
+		{Role: modelapi.ChatRoleAssistant, Content: "4", ReasoningContent: "two plus two is four"},
+		{Role: modelapi.ChatRoleUser, Content: "And doubled?"},
 	}
 	preserved, err := runner.FormatChatWithOptions(
 		history,
-		ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: true},
+		modelapi.ChatFormatOptions{AddGenerationPrompt: true, EnableThinking: true},
 	)
 	if err != nil {
 		t.Fatalf("preserved-thinking render: %v", err)
@@ -68,7 +69,7 @@ func TestChatJinjaQwen38Template(t *testing.T) {
 
 	dropped, err := runner.FormatChatWithOptions(
 		history,
-		ChatFormatOptions{
+		modelapi.ChatFormatOptions{
 			AddGenerationPrompt: true, EnableThinking: true,
 			TemplateKwargs: map[string]any{"preserve_thinking": false, "reasoning_effort": "low"},
 		},
@@ -85,7 +86,7 @@ func TestChatJinjaQwen38Template(t *testing.T) {
 
 	if _, err := runner.FormatChatWithOptions(
 		history,
-		ChatFormatOptions{
+		modelapi.ChatFormatOptions{
 			AddGenerationPrompt: true,
 			TemplateKwargs:      map[string]any{"messages": "override"},
 		},

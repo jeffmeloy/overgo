@@ -14,6 +14,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/gguf"
 	"overgo/internal/media"
+	"overgo/internal/modelapi"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
@@ -33,10 +34,6 @@ const hunyuanVLImageStart = "<｜hy_place▁holder▁no▁100｜>"
 const hunyuanVLImageEnd = "<｜hy_place▁holder▁no▁101｜>"
 const hunyuanVLImagePad = "<｜hy_place▁holder▁no▁102｜>"
 
-type ImageTokenizer interface {
-	TokenizeText(string, bool, bool) ([]tokenizer.TokenID, error)
-}
-
 type promptRunTokenizer interface {
 	TokenizeTextRuns(string, string, []int, bool) ([]tokenizer.TokenID, []int, error)
 }
@@ -45,77 +42,10 @@ type promptMarkerTokenizer interface {
 	TokenizeTextMarkers(string, string, []int, bool) ([]tokenizer.TokenID, []int, error)
 }
 
-type MultimodalPrompt struct {
-	TokenIDs              []tokenizer.TokenID
-	Embeddings            []float32
-	DeepstackEmbeddings   [][]float32
-	EmbeddingWidth        int
-	EmbeddingStart        int
-	EmbeddingTokenIndices []uint32
-	MultiAxisPositions    [tensor.MaxDimensions][]uint32
-	AttentionBlocks       []AttentionBlock
-	VisualBlocks          []AttentionBlock
-}
-
-type AttentionBlock struct {
-	Start uint32
-	End   uint32
-}
-
 type Projector interface {
 	Close() error
 	setPrompt(promptDispatch)
 	compiledPrompt() promptDispatch
-}
-
-type PromptOptions struct {
-	Thinking bool
-	History  bool
-}
-
-type MediaKind uint8
-
-const (
-	MediaImage MediaKind = iota + tensor.SingletonExtent
-	MediaAudio
-)
-
-type MediaInput struct {
-	Kind  MediaKind
-	Image image.Image
-	Audio []float32
-}
-
-// NewImageMediaInput: validated image chunk construction.
-func NewImageMediaInput(source image.Image) MediaInput {
-	return MediaInput{Kind: MediaImage, Image: source}
-}
-
-// NewAudioMediaInput: validated audio chunk construction.
-func NewAudioMediaInput(samples []float32) MediaInput {
-	return MediaInput{Kind: MediaAudio, Audio: samples}
-}
-
-func (input MediaInput) validate(family string, index int) error {
-	switch input.Kind {
-	case MediaImage:
-		if input.Image == nil {
-			return fmt.Errorf("projector: %s image %d is nil", family, index)
-		}
-		if len(input.Audio) != tensor.FirstOffset {
-			return fmt.Errorf("projector: %s image %d contains audio", family, index)
-		}
-	case MediaAudio:
-		if len(input.Audio) == tensor.FirstOffset {
-			return fmt.Errorf("projector: %s audio %d is empty", family, index)
-		}
-		if input.Image != nil {
-			return fmt.Errorf("projector: %s audio %d contains an image", family, index)
-		}
-	default:
-		return fmt.Errorf("projector: unsupported %s media kind %d", family, input.Kind)
-	}
-	return nil
 }
 
 type OpenOptions struct {
@@ -131,7 +61,7 @@ type OpenOptions struct {
 }
 
 func validatePromptSequence(
-	tokenizer ImageTokenizer,
+	tokenizer modelapi.ImageTokenizer,
 	itemCount int,
 	text []string,
 	sequenceLabel string,
@@ -146,8 +76,8 @@ func validatePromptSequence(
 }
 
 func validateMediaHistoryInputs(
-	tokenizer ImageTokenizer,
-	media []MediaInput,
+	tokenizer modelapi.ImageTokenizer,
+	media []modelapi.MediaInput,
 	text []string,
 	family string,
 ) error {
@@ -155,7 +85,7 @@ func validateMediaHistoryInputs(
 		return err
 	}
 	for index, input := range media {
-		if err := input.validate(family+" history", index); err != nil {
+		if err := input.Validate(family+" history", index); err != nil {
 			return err
 		}
 	}
@@ -163,7 +93,7 @@ func validateMediaHistoryInputs(
 }
 
 func tokenizeImagePromptRuns(
-	tokenizer ImageTokenizer,
+	tokenizer modelapi.ImageTokenizer,
 	prompt string,
 	history bool,
 	placeholder string,
@@ -178,7 +108,7 @@ func tokenizeImagePromptRuns(
 }
 
 func tokenizePromptRuns(
-	tokenizer ImageTokenizer,
+	tokenizer modelapi.ImageTokenizer,
 	prompt string,
 	history bool,
 	placeholder string,
@@ -609,18 +539,18 @@ func compileQwen2VLImagePrompt(r *qwen2VLRunner) compiledImagePromptProgram {
 func compileQwen2VLMediaPrompt(r *qwen2VLRunner) compiledMediaPromptProgram {
 	return compiledMediaPromptProgram{Video: func(
 		ctx context.Context,
-		tokenizer ImageTokenizer,
+		tokenizer modelapi.ImageTokenizer,
 		frames []image.Image,
 		beforeVideo, afterVideo string,
 		_ float64,
 		_ bool,
-	) (MultimodalPrompt, error) {
+	) (modelapi.MultimodalPrompt, error) {
 		if tokenizer == nil {
-			return MultimodalPrompt{}, errors.New("projector: tokenizer is nil")
+			return modelapi.MultimodalPrompt{}, errors.New("projector: tokenizer is nil")
 		}
 		output, err := r.EncodeFrames(ctx, frames, r.preprocess.Video)
 		if err != nil {
-			return MultimodalPrompt{}, err
+			return modelapi.MultimodalPrompt{}, err
 		}
 		count := int(output.Embeddings.Shape.Dims[tensor.SingletonExtent])
 		rows, columns := output.GridH/output.MergeSize, output.GridW/output.MergeSize
@@ -647,7 +577,7 @@ func compileGemma4ImagePrompt(r *Gemma4Runner) compiledImagePromptProgram {
 }
 
 func compileGemma4ImageProgram(r gemmaPromptSource) compiledImagePromptProgram {
-	var attentionBlocks func([]int, []imagePromptItem) []AttentionBlock
+	var attentionBlocks func([]int, []imagePromptItem) []modelapi.AttentionBlock
 	if r.bidirectionalImages {
 		attentionBlocks = imagePromptBlocks
 	}
@@ -694,7 +624,7 @@ func compileGemma4ImageProgram(r gemmaPromptSource) compiledImagePromptProgram {
 				Count:      int(output.Embeddings.Shape.Dims[tensor.SingletonExtent]),
 			}, nil
 		},
-		Prepare: func(text []string, options PromptOptions) ([]string, error) {
+		Prepare: func(text []string, options modelapi.PromptOptions) ([]string, error) {
 			if len(text) < tensor.SingletonExtent {
 				return nil, errors.New("projector: Gemma 4 image/text sequence is inconsistent")
 			}
@@ -715,18 +645,18 @@ func compileGemma4MediaPrompt(r *Gemma4Runner) compiledMediaPromptProgram {
 }
 
 func compileGemma4MediaProgram(r gemmaPromptSource) compiledMediaPromptProgram {
-	var attentionBlocks func([]int, int) []AttentionBlock
+	var attentionBlocks func([]int, int) []modelapi.AttentionBlock
 	if r.bidirectionalImages {
 		attentionBlocks = mediaPromptAttentionBlocks
 	}
 	history := mixedMediaPromptPlan{
 		Family: "Gemma 4", AddSpecial: true, EmbeddingWidth: r.width, PromptLabel: "Gemma 4 media history",
 		Render: renderMixedMediaHistory,
-		Kinds: map[MediaKind]mixedMediaKindPlan{
-			MediaImage: {
+		Kinds: map[modelapi.MediaKind]mixedMediaKindPlan{
+			modelapi.MediaImage: {
 				Placeholder: "<|image|>", PlaceholderLabel: "Gemma 4 image placeholder",
 				Open: "<|image>", Close: "<image|>", Attention: r.bidirectionalImages,
-				Encode: func(ctx context.Context, input MediaInput) (imagePromptItem, error) {
+				Encode: func(ctx context.Context, input modelapi.MediaInput) (imagePromptItem, error) {
 					if r.policyErr != nil {
 						return imagePromptItem{}, r.policyErr
 					}
@@ -737,10 +667,10 @@ func compileGemma4MediaProgram(r gemmaPromptSource) compiledMediaPromptProgram {
 					return imagePromptItem{Embeddings: output.Embeddings.Data, Count: int(output.Embeddings.Shape.Dims[tensor.SingletonExtent])}, nil
 				},
 			},
-			MediaAudio: {
+			modelapi.MediaAudio: {
 				Placeholder: "<|audio|>", PlaceholderLabel: "Gemma 4 audio placeholder",
 				Open: "<|audio>", Close: "<audio|>",
-				Encode: func(ctx context.Context, input MediaInput) (imagePromptItem, error) {
+				Encode: func(ctx context.Context, input modelapi.MediaInput) (imagePromptItem, error) {
 					output, err := r.audio(ctx, input.Audio)
 					if err != nil {
 						return imagePromptItem{}, err
@@ -752,27 +682,27 @@ func compileGemma4MediaProgram(r gemmaPromptSource) compiledMediaPromptProgram {
 	}
 	video := func(
 		ctx context.Context,
-		tokenizer ImageTokenizer,
+		tokenizer modelapi.ImageTokenizer,
 		frames []image.Image,
 		beforeVideo, afterVideo string,
 		fps float64,
 		_ bool,
-	) (MultimodalPrompt, error) {
+	) (modelapi.MultimodalPrompt, error) {
 		if tokenizer == nil {
-			return MultimodalPrompt{}, errors.New("projector: tokenizer is nil")
+			return modelapi.MultimodalPrompt{}, errors.New("projector: tokenizer is nil")
 		}
 		if strings.TrimSpace(beforeVideo) != "" {
-			return MultimodalPrompt{}, errors.New("projector: Gemma 4 requires video before user text")
+			return modelapi.MultimodalPrompt{}, errors.New("projector: Gemma 4 requires video before user text")
 		}
 		if !checked.PositiveFinite64(fps) {
-			return MultimodalPrompt{}, errors.New("projector: video FPS must be positive and finite")
+			return modelapi.MultimodalPrompt{}, errors.New("projector: video FPS must be positive and finite")
 		}
 		if r.policyErr != nil {
-			return MultimodalPrompt{}, r.policyErr
+			return modelapi.MultimodalPrompt{}, r.policyErr
 		}
 		output, err := r.video(ctx, frames)
 		if err != nil {
-			return MultimodalPrompt{}, err
+			return modelapi.MultimodalPrompt{}, err
 		}
 		return executeProjectedPromptPlan(tokenizer, projectedPromptPlan{
 			mediaPromptRunPlan: mediaPromptRunPlan{
@@ -786,30 +716,30 @@ func compileGemma4MediaProgram(r gemmaPromptSource) compiledMediaPromptProgram {
 	}
 	return compiledMediaPromptProgram{
 		Video: video,
-		History: func(ctx context.Context, tokenizer ImageTokenizer, media []MediaInput, text []string) (MultimodalPrompt, error) {
+		History: func(ctx context.Context, tokenizer modelapi.ImageTokenizer, media []modelapi.MediaInput, text []string) (modelapi.MultimodalPrompt, error) {
 			if r.policyErr != nil {
-				return MultimodalPrompt{}, r.policyErr
+				return modelapi.MultimodalPrompt{}, r.policyErr
 			}
 			return executeMixedMediaPromptPlan(ctx, tokenizer, media, text, history)
 		},
 		Audio: func(
 			ctx context.Context,
-			tokenizer ImageTokenizer,
+			tokenizer modelapi.ImageTokenizer,
 			samples []float32,
 			beforeAudio, afterAudio string,
-		) (MultimodalPrompt, error) {
+		) (modelapi.MultimodalPrompt, error) {
 			if tokenizer == nil {
-				return MultimodalPrompt{}, errors.New("projector: tokenizer is nil")
+				return modelapi.MultimodalPrompt{}, errors.New("projector: tokenizer is nil")
 			}
 			if strings.TrimSpace(beforeAudio) != "" {
-				return MultimodalPrompt{}, errors.New("projector: Gemma 4 requires audio before user text")
+				return modelapi.MultimodalPrompt{}, errors.New("projector: Gemma 4 requires audio before user text")
 			}
 			if r.policyErr != nil {
-				return MultimodalPrompt{}, r.policyErr
+				return modelapi.MultimodalPrompt{}, r.policyErr
 			}
 			output, err := r.audio(ctx, samples)
 			if err != nil {
-				return MultimodalPrompt{}, err
+				return modelapi.MultimodalPrompt{}, err
 			}
 			audioTokens := int(output.Embeddings.Shape.Dims[tensor.SingletonExtent])
 			return executeProjectedPromptPlan(tokenizer, projectedPromptPlan{
@@ -860,27 +790,27 @@ func compileQwen3VLImagePrompt(r *Qwen3VLRunner) compiledImagePromptProgram {
 func compileQwen3VLMediaPrompt(r *Qwen3VLRunner) compiledMediaPromptProgram {
 	return compiledMediaPromptProgram{Video: func(
 		ctx context.Context,
-		tokenizer ImageTokenizer,
+		tokenizer modelapi.ImageTokenizer,
 		frames []image.Image,
 		beforeVideo, afterVideo string,
 		fps float64,
 		thinking bool,
-	) (MultimodalPrompt, error) {
+	) (modelapi.MultimodalPrompt, error) {
 		if tokenizer == nil {
-			return MultimodalPrompt{}, errors.New("projector: tokenizer is nil")
+			return modelapi.MultimodalPrompt{}, errors.New("projector: tokenizer is nil")
 		}
 		if !checked.PositiveFinite64(fps) {
-			return MultimodalPrompt{}, errors.New("projector: video FPS must be positive and finite")
+			return modelapi.MultimodalPrompt{}, errors.New("projector: video FPS must be positive and finite")
 		}
 		output, err := r.EncodeFrames(ctx, frames, r.preprocess.Video)
 		if err != nil {
-			return MultimodalPrompt{}, err
+			return modelapi.MultimodalPrompt{}, err
 		}
 		rows, columns := output.GridH/output.MergeSize, output.GridW/output.MergeSize
 		perGroup := rows * columns
 		item, err := spatialGridImagePromptItem(output)
 		if err != nil {
-			return MultimodalPrompt{}, err
+			return modelapi.MultimodalPrompt{}, err
 		}
 		return executeProjectedPromptPlan(tokenizer, projectedPromptPlan{
 			mediaPromptRunPlan: mediaPromptRunPlan{

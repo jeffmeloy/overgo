@@ -5,6 +5,7 @@ package inference
 import (
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -30,7 +31,7 @@ func TestExtractAttentionShapeGeometry(t *testing.T) {
 	// Find a layer that exposes attention (a dense-causal block); hybrid models
 	// have non-attention layers whose query is not captured.
 	blocks := len(runner.weights.Layers)
-	var capture AttentionCapture
+	var capture modelapi.AttentionCapture
 	var found bool
 	for _, layer := range []int32{int32(blocks / 2), 0, int32(blocks - 1)} {
 		capture, err = runner.ExtractAttention(ctx, tokens, layer)

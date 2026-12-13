@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -27,8 +27,8 @@ type parseMeter struct {
 // reading leaves out whatever a route allocates after its output is whole.
 func (meter *parseMeter) ParseChatOutput(
 	output string,
-	tools []inference.ChatTool,
-) (inference.ChatMessage, error) {
+	tools []modelapi.ChatTool,
+) (modelapi.ChatMessage, error) {
 	var stats runtime.MemStats
 	runtime.ReadMemStats(&stats)
 	meter.allocated = stats.TotalAlloc
@@ -44,14 +44,14 @@ type cancellableThinker struct{ *declaredReasoningGenerator }
 // the parser the embedded generator inherits never yields thinking.
 func (thinker cancellableThinker) ParseChatOutput(
 	output string,
-	tools []inference.ChatTool,
-) (inference.ChatMessage, error) {
+	tools []modelapi.ChatTool,
+) (modelapi.ChatMessage, error) {
 	return (&reasoningGenerator{fakeGenerator: thinker.fakeGenerator}).ParseChatOutput(output, tools)
 }
 
 // newThinkingHandler builds a handler whose token limit leaves room for the
 // smallest thinking budget the Anthropic route accepts.
-func newThinkingHandler(t testing.TB, generator Generator) *Handler {
+func newThinkingHandler(t testing.TB, generator modelapi.Generator) *Handler {
 	t.Helper()
 	handler := testcheck.Must(New(Config{
 		ModelID: testModelID, MaxTokens: 2048,

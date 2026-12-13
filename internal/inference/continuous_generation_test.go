@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/model"
+	"overgo/internal/modelapi"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -88,7 +89,7 @@ func TestContinuousGeneratorFusesAndShrinksActiveSet(t *testing.T) {
 	runner.vocab = vocab
 	generator := &ContinuousGenerator{
 		runner: runner, batch: batch,
-		options: ContinuousGeneratorOptions{MaxSequences: 2},
+		options: modelapi.ContinuousGeneratorOptions{MaxSequences: 2},
 		ctx:     ctx, cancel: cancel,
 		submit: make(chan continuousGenerateRequest, 2), done: make(chan struct{}),
 	}
@@ -104,13 +105,13 @@ func TestContinuousGeneratorFusesAndShrinksActiveSet(t *testing.T) {
 				results <- outcome{err: err}
 				return
 			}
-			options := GenerateOptions{
+			options := modelapi.GenerateOptions{
 				MaxNewTokens: count, Sampler: sampler, DeviceGreedy: true,
 				PromptTokenIDs: []tokenizer.TokenID{2},
 			}
 			if count == 1 {
 				options.MaxNewTokens = 3
-				options.ShouldStop = func(TokenEvent) bool { return true }
+				options.ShouldStop = func(modelapi.TokenEvent) bool { return true }
 			}
 			ids, _, err := generator.Generate(t.Context(), "", options)
 			results <- outcome{ids: ids, err: err}
@@ -177,15 +178,15 @@ func TestGenerationFixedBudgetPreservesGreedyAndExplicitStops(t *testing.T) {
 			}, EOS: 1, EOT: tokenizer.NullToken, EOM: tokenizer.NullToken}
 			batch := &fakeContinuousBatch{}
 			generator := &ContinuousGenerator{runner: runner, batch: batch,
-				options: ContinuousGeneratorOptions{MaxSequences: 1}, ctx: ctx, cancel: cancel,
+				options: modelapi.ContinuousGeneratorOptions{MaxSequences: 1}, ctx: ctx, cancel: cancel,
 				submit: make(chan continuousGenerateRequest, 1), done: make(chan struct{})}
 			go generator.run()
 			t.Cleanup(testutil.Closer(t, context.WithoutCancel(t.Context()), generator))
 			sampler := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 			observed := 0
-			options := GenerateOptions{MaxNewTokens: 4, Sampler: sampler, DeviceGreedy: true,
+			options := modelapi.GenerateOptions{MaxNewTokens: 4, Sampler: sampler, DeviceGreedy: true,
 				ContinueAfterEOG: test.continueAfterEOG, PromptTokenIDs: []tokenizer.TokenID{2},
-				OnToken: func(event TokenEvent) error {
+				OnToken: func(event modelapi.TokenEvent) error {
 					observed++
 					if event.ID != 1 {
 						t.Errorf("greedy winner changed: %d", event.ID)
@@ -199,7 +200,7 @@ func TestGenerationFixedBudgetPreservesGreedyAndExplicitStops(t *testing.T) {
 				options.StopSequences = []string{"aa"}
 			}
 			if test.stopCallback {
-				options.ShouldStop = func(TokenEvent) bool { return true }
+				options.ShouldStop = func(modelapi.TokenEvent) bool { return true }
 			}
 			ids, _, err := generator.Generate(t.Context(), "", options)
 			if test.failCallback {
@@ -221,7 +222,7 @@ func TestGenerationFixedBudgetPreservesGreedyAndExplicitStops(t *testing.T) {
 
 func TestContinuousGeneratorRejectsUncompiledRequestPolicy(t *testing.T) {
 	generator := &ContinuousGenerator{runner: &Runner{}}
-	if _, _, err := generator.Generate(t.Context(), "fixture", GenerateOptions{CachePrompt: true}); err == nil {
+	if _, _, err := generator.Generate(t.Context(), "fixture", modelapi.GenerateOptions{CachePrompt: true}); err == nil {
 		t.Fatal("uncompiled request policy accepted")
 	}
 }
@@ -232,7 +233,7 @@ func TestContinuousStatesUseDeviceTopKRequiresUniformSafePrefix(t *testing.T) {
 			config.Samplers = []sampling.SamplerStage{sampling.SamplerTopK, sampling.SamplerTemperature}
 		}
 		sampler := testcheck.Must(sampling.New(config))(t)
-		return &continuousGenerateState{request: continuousGenerateRequest{options: GenerateOptions{
+		return &continuousGenerateState{request: continuousGenerateRequest{options: modelapi.GenerateOptions{
 			Sampler: sampler, DeviceTopK: true,
 		}}}
 	}
@@ -273,7 +274,7 @@ func TestContinuousGeneratorCancelsOneFusedSequence(t *testing.T) {
 	runner.vocab = vocab
 	generator := &ContinuousGenerator{
 		runner: runner, batch: batch,
-		options: ContinuousGeneratorOptions{MaxSequences: 2},
+		options: modelapi.ContinuousGeneratorOptions{MaxSequences: 2},
 		ctx:     ctx, cancel: stop,
 		submit: make(chan continuousGenerateRequest, 2), done: make(chan struct{}),
 	}
@@ -287,7 +288,7 @@ func TestContinuousGeneratorCancelsOneFusedSequence(t *testing.T) {
 		go func() {
 			sampler, err := sampling.New(sampling.Config{Temperature: 0})
 			if err == nil {
-				_, _, err = generator.Generate(requestCtx, "", GenerateOptions{
+				_, _, err = generator.Generate(requestCtx, "", modelapi.GenerateOptions{
 					MaxNewTokens: 2, Sampler: sampler,
 					PromptTokenIDs: []tokenizer.TokenID{2},
 				})
@@ -406,15 +407,15 @@ func TestDeviceSelectionHonorsOutputExclusions(t *testing.T) {
 		if excluded {
 			runner.outputExclusions, want = vocab.NonTextGenerationRanges(), 3
 		}
-		greedy := GenerateOptions{MaxNewTokens: 1, PromptTokenIDs: []tokenizer.TokenID{0}, DeviceGreedy: true,
+		greedy := modelapi.GenerateOptions{MaxNewTokens: 1, PromptTokenIDs: []tokenizer.TokenID{0}, DeviceGreedy: true,
 			Sampler: testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)}
-		bounded := GenerateOptions{MaxNewTokens: 1, PromptTokenIDs: []tokenizer.TokenID{0}, DeviceTopK: true,
+		bounded := modelapi.GenerateOptions{MaxNewTokens: 1, PromptTokenIDs: []tokenizer.TokenID{0}, DeviceTopK: true,
 			Sampler: testcheck.Must(sampling.New(sampling.Config{Temperature: 1, TopK: 1}))(t)}
-		triggered := GenerateOptions{DeviceGreedy: true, Sampler: testcheck.Must(sampling.New(sampling.Config{Temperature: 0, GBNF: lazy}))(t)}
+		triggered := modelapi.GenerateOptions{DeviceGreedy: true, Sampler: testcheck.Must(sampling.New(sampling.Config{Temperature: 0, GBNF: lazy}))(t)}
 		if !triggered.Sampler.GreedyUntilTrigger() {
 			t.Fatal("the lazy grammar's sampler is not greedy until its trigger")
 		}
-		for name, options := range map[string]GenerateOptions{"greedy": greedy, "lazy grammar": triggered} {
+		for name, options := range map[string]modelapi.GenerateOptions{"greedy": greedy, "lazy grammar": triggered} {
 			if got := runner.deviceGreedyOn(options); got != !excluded {
 				t.Errorf("exclusions %t: a %s request selects on the card: %t", excluded, name, got)
 			}
@@ -437,11 +438,11 @@ func TestDeviceSelectionHonorsOutputExclusions(t *testing.T) {
 				t.Errorf("a continuous batch stepped top-K on the card for a runner that excludes output tokens: %v", err)
 			}
 		}
-		for name, options := range map[string]GenerateOptions{"greedy": greedy, "bounded": bounded} {
+		for name, options := range map[string]modelapi.GenerateOptions{"greedy": greedy, "bounded": bounded} {
 			batch := &codebookBatch{runner: runner, raw: raw}
 			ctx, cancel := context.WithCancel(t.Context())
 			generator := &ContinuousGenerator{
-				runner: runner, batch: batch, options: ContinuousGeneratorOptions{MaxSequences: 1},
+				runner: runner, batch: batch, options: modelapi.ContinuousGeneratorOptions{MaxSequences: 1},
 				ctx: ctx, cancel: cancel, submit: make(chan continuousGenerateRequest, 1), done: make(chan struct{}),
 			}
 			go generator.run()

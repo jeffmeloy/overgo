@@ -3,6 +3,7 @@ package inference
 import (
 	"testing"
 
+	"overgo/internal/modelapi"
 	"overgo/internal/testcheck"
 )
 
@@ -15,20 +16,20 @@ import (
 func TestAClipPromptReadInChunksKeepsItsLargestPosition(t *testing.T) {
 	t.Parallel()
 	// Two tokens of text, then two frames of one row of six columns: temporal, row and column axes, the fourth unused.
-	whole := MultiAxisPositions{
+	whole := modelapi.MultiAxisPositions{
 		{0, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3},
 		{0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2},
 		{0, 1, 2, 3, 4, 5, 6, 7, 2, 3, 4, 5, 6, 7},
 		{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 	}
-	inputs := ProjectedInputs{MultiAxisPositions: &whole}
+	inputs := modelapi.ProjectedInputs{MultiAxisPositions: &whole}
 	read := testcheck.Must(projectedPositionAfter(whole, 0, false))(t)
 	var next uint32
 	start := 0
 	for _, count := range []int{8, 3, 3} {
-		chunk := inputs.span(start, count)
+		chunk := inputs.Span(start, count)
 		var err error
-		if next, err = projectedPositionAfter(*chunk.MultiAxisPositions, next, chunk.continues); err != nil {
+		if next, err = projectedPositionAfter(*chunk.MultiAxisPositions, next, chunk.Continues()); err != nil {
 			t.Fatalf("the chunk of %d tokens from %d is refused: %v", count, start, err)
 		}
 		start += count

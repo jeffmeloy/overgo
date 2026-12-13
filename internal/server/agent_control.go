@@ -13,7 +13,7 @@ import (
 
 	"overgo/internal/agenttool"
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -76,8 +76,8 @@ type agentStateRequest struct {
 }
 
 type agentChatRequest struct {
-	Agent    string                  `json:"agent"`
-	Messages []inference.ChatMessage `json:"messages"`
+	Agent    string                 `json:"agent"`
+	Messages []modelapi.ChatMessage `json:"messages"`
 	// Session: the agent session a turn belongs to; its answered turns are kept.
 	Session string `json:"session,omitzero"`
 }
@@ -136,7 +136,7 @@ func (h *Handler) agentChat(response http.ResponseWriter, request *http.Request)
 		return
 	}
 	for _, message := range body.Messages {
-		if message.Role == inference.ChatRoleSystem || message.ReasoningContent != "" || len(message.ToolCalls) != 0 ||
+		if message.Role == modelapi.ChatRoleSystem || message.ReasoningContent != "" || len(message.ToolCalls) != 0 ||
 			message.ToolCallID != "" || message.ToolResultError || len(message.Media) != 0 {
 			writeAgentResult(response, http.StatusOK, nil, errors.New("server: agent chat message is outside the supported contract"))
 			return
@@ -147,8 +147,8 @@ func (h *Handler) agentChat(response http.ResponseWriter, request *http.Request)
 		writeAgentResult(response, http.StatusOK, nil, errors.Join(errors.New("server: agent prompt content is unavailable"), err))
 		return
 	}
-	messages := make([]inference.ChatMessage, 0, len(body.Messages)+1)
-	messages = append(messages, inference.ChatMessage{Role: inference.ChatRoleSystem, Content: string(prompt.Data)})
+	messages := make([]modelapi.ChatMessage, 0, len(body.Messages)+1)
+	messages = append(messages, modelapi.ChatMessage{Role: modelapi.ChatRoleSystem, Content: string(prompt.Data)})
 	messages = append(messages, body.Messages...)
 	maxTokens := h.config.MaxTokens
 	encoded, err := json.Marshal(chatCompletionRequest{Messages: messages, MaxTokens: &maxTokens})

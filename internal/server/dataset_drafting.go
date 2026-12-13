@@ -15,7 +15,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
 	"overgo/internal/fsatomic"
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 )
 
 // draftPairForm closes every drafting instruction, so one reader takes the pair whatever the template.
@@ -71,8 +71,8 @@ func (h *Handler) draftDataset(response http.ResponseWriter, request *http.Reque
 	}
 	prompts := make([]nativePrompt, len(passages))
 	for index, passage := range passages {
-		prompts[index], err = h.normalizeChatPrompt(request.Context(), chatCompletionRequest{Messages: []inference.ChatMessage{
-			{Role: inference.ChatRoleSystem, Content: instruction}, {Role: inference.ChatRoleUser, Content: string(passage)},
+		prompts[index], err = h.normalizeChatPrompt(request.Context(), chatCompletionRequest{Messages: []modelapi.ChatMessage{
+			{Role: modelapi.ChatRoleSystem, Content: instruction}, {Role: modelapi.ChatRoleUser, Content: string(passage)},
 		}}, nil, false)
 		if err != nil {
 			writeInvalidRequest(response, err)

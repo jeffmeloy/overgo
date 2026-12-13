@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"overgo/internal/inference"
+	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/remoteprovider"
 	"overgo/internal/testcheck"
@@ -19,7 +19,7 @@ type screensGenerator struct {
 	path string
 }
 
-func (g screensGenerator) ModelProperties() inference.ModelProperties {
+func (g screensGenerator) ModelProperties() modelapi.ModelProperties {
 	properties := g.recipeInspectorGenerator.ModelProperties()
 	properties.Path = g.path
 	return properties

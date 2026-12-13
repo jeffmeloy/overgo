@@ -111,7 +111,7 @@
         {
           "id": "readings",
           "title": "A restoration control counts no unread reading: a zero whole output or an unsampled device peak makes its trial short",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestARestorationControlCountsNoUnreadReading$'",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestARestorationControlCountsNoUnreadReading$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestARestorationControlSaysWhatItCouldNotRead$'",
           "files": [
             "internal/scorecard",
             "cmd/validate"

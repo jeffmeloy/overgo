@@ -116,7 +116,8 @@ func gateRun(reference, outcome string, started time.Time, wall time.Duration, f
 // than its change, a commit whose undo failed before a test asserted anything, a commit no landing names, a red re-test
 // naming no test, a failure with no assertion and a commit no verdict settles are each named; a refusal whose record
 // keeps no cause the table can read, and a message that says nothing of its undo, are counted as unknown and named as
-// no violation. The time each refused run lost is counted once, under its cause.
+// no violation. A failed subtest the list of failed tests names, whose own assertion go test printed, failed on that
+// assertion, as its top-level test did (SQA-815). The time each refused run lost is counted once, under its cause.
 func TestCampaignHistorySeparatesUnknownsFromViolations(t *testing.T) {
 	t.Parallel()
 	now := time.Now().Truncate(time.Second)
@@ -169,8 +170,11 @@ func TestCampaignHistorySeparatesUnknownsFromViolations(t *testing.T) {
 		loopLine(at(1.1), "the cycle's lanes run at "+c1[:12]+" under the runner built at "+c1[:12]),
 		"run\tovergo/internal/a\tTestA\tsince 00:00:00",
 		"fail\tovergo/internal/a\tTestA\t5m0s",
-		"    a_test.go:9: a() = old, want new",
+		"        a_test.go:9: a() = old, want new",
 		"--- FAIL: TestA (300.00s)",
+		"    --- FAIL: TestA/new_value (300.00s)",
+		"fail\tovergo/internal/a\t5m0.4s",
+		"failed tests/packages: overgo/internal/a: TestA/new_value, overgo/internal/a: TestA, overgo/internal/a",
 		loopLine(at(1.2), "the lanes at "+c1[:12]+" did not pass: exit status 1 after 6m0s"),
 		loopLine(at(2.1), "the cycle's lanes run at "+c2[:12]+" under the runner built at "+c2[:12]),
 		"go: creating work dir: stat /tmp/gone: no such file or directory",
@@ -225,7 +229,7 @@ func TestCampaignHistorySeparatesUnknownsFromViolations(t *testing.T) {
 		t.Errorf("the reds naming no test = %q; want the run at %.12s alone", history.Unnamed, c2)
 	}
 	if len(history.Unasserted) != 1 || !containsEach(history.Unasserted, "overgo/internal/s TestHang", c3[:12], "36m21s") {
-		t.Errorf("the failures with no assertion = %q; want TestHang at %.12s after 36m21s, and not TestA, whose assertion failed", history.Unasserted, c3)
+		t.Errorf("the failures with no assertion = %q; want TestHang at %.12s after 36m21s, and neither TestA nor its subtest TestA/new_value, whose assertion failed", history.Unasserted, c3)
 	}
 	if len(history.Unverdicted) != 1 || !containsEach(history.Unverdicted, c7[:12]) {
 		t.Errorf("the commits no verdict settles = %q; want only %.12s, newer than every verdict: a plan edit needs none, and a verdict at a later commit settles an earlier one", history.Unverdicted, c7)
@@ -238,8 +242,10 @@ func TestCampaignHistorySeparatesUnknownsFromViolations(t *testing.T) {
 // after a refusal the change earned is a rerun without an input change, and named; a changed tree is not; after a run
 // ended from outside or a trunk that moved, it is that cause's; and between runs that kept no inputs, the record
 // cannot tell, so it is unknown. A landing keeps its inputs in its record, so two dry runs of one unchanged change read
-// as such a rerun. A re-test that runs a failed test again by its package reach, which no record shows an input change
-// for, names it with the failure it repeats.
+// as such a rerun. A run that follows a refused one and passes its dry run is the one retry of it: the landing after
+// that pass retries nothing (SQA-815). A re-test that begins a failed test again by its package reach, which no record
+// shows an input change for, names it with the failure it repeats; a test it owed and never reached, as a run yields
+// first, is no rerun; and only a pass clears the failure, so a run cut off inside the test leaves it standing.
 func TestTheLandingRecordsShowNoRerunWithoutAnInputChange(t *testing.T) {
 	t.Parallel()
 	now := time.Now().Truncate(time.Second)
@@ -247,6 +253,7 @@ func TestTheLandingRecordsShowNoRerunWithoutAnInputChange(t *testing.T) {
 	at := func(hours float64) time.Time { return now.Add(-20*time.Hour + time.Duration(hours*float64(time.Hour))) }
 	failed := repo.commit(at(0.5), map[string]string{"internal/l/l.go": "package l\n"}, "row/l: l\n")
 	later := repo.commit(at(2.5), map[string]string{"internal/m/m.go": "package m\n"}, "row/m: m\n")
+	latest := repo.commit(at(2.85), map[string]string{"internal/n/n.go": "package n\n"}, "row/n: n\n")
 	inputs := func(tree, base string) map[string]any { return map[string]any{"tree": tree, "base": base} }
 	repo.record("landing_waits.json", []map[string]any{
 		gateRun("row/a", "vet", at(1), time.Minute, inputs("tree-1", "base-1")),
@@ -258,6 +265,9 @@ func TestTheLandingRecordsShowNoRerunWithoutAnInputChange(t *testing.T) {
 		gateRun("row/c", "landed", at(3.1), time.Minute, nil),
 		gateRun("row/d", "gate", at(4), time.Minute, inputs("tree-4", "base-1")),
 		gateRun("row/d", "landed", at(4.1), time.Minute, inputs("tree-4", "base-2")),
+		gateRun("row/e", "conflict", at(5), time.Minute, inputs("tree-5", "base-2")),
+		gateRun("row/e", "preflight", at(5.1), time.Minute, map[string]any{"kind": "preflight", "tree": "tree-6", "base": "base-3"}),
+		gateRun("row/e", "landed", at(5.2), time.Minute, inputs("tree-6", "base-3")),
 	})
 	repo.record("landing_refusals.json", []map[string]any{
 		{"reference": "row/a", "class": "vet", "cause": "vet: undefined: x", "by": []string{"vet"}, "run_started": at(1)},
@@ -266,28 +276,48 @@ func TestTheLandingRecordsShowNoRerunWithoutAnInputChange(t *testing.T) {
 		{"reference": "row/d", "class": "gate", "by": []string{"gate"}, "run_started": at(4),
 			"cause": "the trunk refs/heads/master changed since 0123456789ab, which this change was written on, files this change also changes: docs/plan.json"},
 	})
+	owesByReach := "validate -run: cycle lane model-journey owes overgo/internal/server TestLongJourney by its package reach: it started a process whose code its coverage could not read"
 	repo.retestLog(
 		loopLine(at(0.6), "the cycle's lanes run at "+failed[:12]+" under the runner built at "+failed[:12]),
 		"run\tovergo/internal/server\tTestLongJourney\tsince 00:00:00",
 		"fail\tovergo/internal/server\tTestLongJourney\t36m21s",
+		"fail\tovergo/internal/server\t36m21.4s",
 		loopLine(at(1.3), "the lanes at "+failed[:12]+" did not pass: exit status 1 after 37m1s"),
+		// The first run at the later commit yields before its first test, owing two it never reaches.
+		loopLine(at(2.55), "the cycle's lanes run at "+later[:12]+" under the runner built at "+later[:12]),
+		owesByReach,
+		"validate -run: cycle lane model-journey owes overgo/internal/quant TestQuant by its package reach: its record names no function it executed",
+		loopLine(at(2.56), "the lanes at "+later[:12]+" stopped incomplete (yielded): exit status 76 after 1m0s"),
+		// The next is cut off inside TestLongJourney, its runner gone before the test or the run ends.
 		loopLine(at(2.6), "the cycle's lanes run at "+later[:12]+" under the runner built at "+later[:12]),
-		"validate -run: cycle lane model-journey owes overgo/internal/server TestLongJourney by its package reach: it started a process whose code its coverage could not read",
-		"validate -run: cycle lane models owes overgo/internal/quant TestQuant by its package reach: its record names no function it executed",
+		owesByReach,
 		"run\tovergo/internal/server\tTestLongJourney\tsince 00:00:00",
-		loopLine(at(2.7), "the lanes at "+later[:12]+" ended without a failure after 4m46s"),
+		// The one after passes it, and a run at a newer commit owes and passes it again.
+		loopLine(at(2.7), "the cycle's lanes run at "+later[:12]+" under the runner built at "+later[:12]),
+		owesByReach,
+		"run\tovergo/internal/server\tTestLongJourney\tsince 00:00:00",
+		"pass\tovergo/internal/server\tTestLongJourney\t4m40s",
+		"pass\tovergo/internal/server\t4m40.5s",
+		loopLine(at(2.8), "the lanes at "+later[:12]+" ended without a failure after 4m46s"),
+		loopLine(at(2.9), "the cycle's lanes run at "+latest[:12]+" under the runner built at "+latest[:12]),
+		owesByReach,
+		"run\tovergo/internal/server\tTestLongJourney\tsince 00:00:00",
+		"pass\tovergo/internal/server\tTestLongJourney\t4m40s",
+		"pass\tovergo/internal/server\t4m40.5s",
+		loopLine(at(3.0), "the lanes at "+latest[:12]+" ended without a failure after 4m46s"),
 	)
 
 	history := historyOf(t, testcheck.Must(DayDelivery(t.Context(), repo.root, now, ""))(t))
-	if want := map[string]int{"unchanged": 1, "changed": 1, "after " + "interrupted": 1, "unknown": 1, "after " + "trunk moved": 1}; !maps.Equal(history.Retries, want) {
-		t.Errorf("the window's retries = %v; want %v", history.Retries, want)
+	if want := map[string]int{"unchanged": 1, "changed": 1, "after " + "interrupted": 1, "unknown": 1, "after " + "trunk moved": 2}; !maps.Equal(history.Retries, want) {
+		t.Errorf("the window's retries = %v; want %v: row/e's dry run after the trunk moved is one retry, and its landing after that pass none", history.Retries, want)
 	}
 	if len(history.Reruns) != 1 || !containsEach(history.Reruns, "row/a", "tree-1", "base-1") {
 		t.Errorf("the reruns without an input change = %q; want row/a's second run of tree-1 on base-1 alone", history.Reruns)
 	}
-	if history.PackageReach != 2 || len(history.FailedAgain) != 1 || !containsEach(history.FailedAgain, "TestLongJourney", failed[:12], "36m21s", later[:12]) {
-		t.Errorf("%d tests run again by package reach, of them failed before %q; want 2, and TestLongJourney's 36m21s failure at %.12s run again at %.12s",
-			history.PackageReach, history.FailedAgain, failed, later)
+	repeated := "TestLongJourney failed at " + failed[:12] + " after 36m21s, run again at " + later[:12]
+	if history.PackageReach != 3 || len(history.FailedAgain) != 2 || slices.ContainsFunc(history.FailedAgain, func(said string) bool { return !strings.Contains(said, repeated) }) {
+		t.Errorf("%d tests run again by package reach, of them failed before %q; want 3, none of the yielded run's owes it never reached, and %q twice, by the run cut off in it and the one that passed it, and not at %.12s after that pass",
+			history.PackageReach, history.FailedAgain, repeated, latest)
 	}
 
 	// The landing keeps the inputs it ran at, so two dry runs of a change vet refuses, nothing changed between them, read

@@ -31,10 +31,10 @@ type History struct {
 	Lost    map[string]float64 `json:"lost_hours_by_cause,omitempty"`
 	// Unrelated names the refusals put down to something other than the change they stopped (unrelatedCauses).
 	Unrelated []string `json:"unrelated_refusals,omitempty"`
-	// Retries counts the runs that followed a refused run of a row they share, by what changed between the two: the
-	// tree and the trunk they ran at differ (changed) or not (unchanged), a run kept neither (unknown, every record from
-	// before runs kept their inputs), or the refusal followed was put down to a cause outside the change ("after
-	// <cause>"), whose time it is. Reruns names the unchanged ones.
+	// Retries counts the runs that followed a refused run of a row they share, with no run of it passing between them,
+	// by what changed between the two: the tree and the trunk they ran at differ (changed) or not (unchanged), a run kept
+	// neither (unknown, every record from before runs kept their inputs), or the refusal followed was put down to a cause
+	// outside the change ("after <cause>"), whose time it is. Reruns names the unchanged ones.
 	Retries map[string]int `json:"retries,omitempty"`
 	Reruns  []string       `json:"reruns_without_an_input_change,omitempty"`
 	// Undo counts the landed commits that change more than the plan by what their messages say the undo run proved
@@ -48,8 +48,8 @@ type History struct {
 	// Retests counts the re-test runs by how each ended. Unverdicted names the commits that change more than the plan
 	// that no re-test verdict at or after them settles; Unnamed the red runs that name no failing test; Unasserted the
 	// failing tests whose output shows no assertion failing (ended from outside, timed out or crashed). PackageReach
-	// counts the tests a re-test ran again by its package reach, which no record shows an input change for, and
-	// FailedAgain names those of them the run before had failed.
+	// counts the tests a re-test began again by its package reach, which no record shows an input change for, not those
+	// it owed and never reached, and FailedAgain names those of them whose last result was a failure.
 	Retests      map[string]int `json:"retests,omitempty"`
 	Unverdicted  []string       `json:"commits_without_a_retest_verdict,omitempty"`
 	Unnamed      []string       `json:"reds_naming_no_test,omitempty"`
@@ -137,7 +137,8 @@ func (history *History) classify(since time.Time, runs []spent, refusals []Refus
 }
 
 // gateRuns classes each refused run of the window by its cause, and each run that followed a refused run of a row it
-// shares by what changed between them; a row's refusals count until it lands.
+// shares by what changed between them; a row's refusals count until a run of it lands or passes its dry run, so the
+// landing after a passing dry run is no second retry of the refusal before it (SQA-815).
 func (history *History) gateRuns(since time.Time, runs []spent, refusals []Refusal) {
 	recorded := map[string]Refusal{}
 	for _, refusal := range refusals {
@@ -161,11 +162,10 @@ func (history *History) gateRuns(since time.Time, runs []spent, refusals []Refus
 			history.retry(run, earlier, after)
 		}
 		switch run.Outcome {
-		case outcomeLanded:
+		case outcomeLanded, outcomePreflight:
 			for _, row := range referenceRows(run.Reference) {
 				delete(refused, row)
 			}
-		case outcomePreflight:
 		default:
 			for _, row := range referenceRows(run.Reference) {
 				refused[row] = run
@@ -324,17 +324,22 @@ func undoProof(body string) string {
 }
 
 // retestLogRun is one run of the re-test as its runners' log says it (readRetests): the commit it ran at and when it
-// began, how it ended and after how long, the tests it ran, those that failed with their walls, the failed tests whose
-// assertion its output shows, and the tests it ran again by their package reach.
+// began, how it ended and after how long, the tests that passed, those that failed with their walls, the failed tests
+// whose assertion its output shows, and the tests it began again by their package reach (reran). A test passed where
+// its package passed after it began, so one the run's stop or end cut off passed nothing; and a test its package reach
+// owes is run again once it begins, so an owe the run never reached is no rerun (SQA-815). Owed holds those not begun
+// yet, and running, by package, those begun whose package has not ended.
 type retestLogRun struct {
 	commit   string
 	began    time.Time
 	how      string
 	wall     time.Duration
-	ran      []string
+	passed   []string
 	failed   map[string]string
 	asserted []string
+	reran    []string
 	owed     []string
+	running  map[string][]string
 }
 
 // readRetests reads the re-test runs the runners' log at path holds, oldest first: each from the line of its start to
@@ -359,7 +364,7 @@ func readRetests(path string) ([]retestLogRun, error) {
 				open.how = RetestWithoutVerdict
 				runs = append(runs, *open)
 			}
-			open = &retestLogRun{commit: fmt.Sprintf("%.12s", commit), began: at, failed: map[string]string{}}
+			open = &retestLogRun{commit: fmt.Sprintf("%.12s", commit), began: at, failed: map[string]string{}, running: map[string][]string{}}
 			continue
 		}
 		if ended, closing := strings.CutPrefix(said, retestEnded); timed && closing && open != nil && strings.HasPrefix(ended, open.commit+" ") {
@@ -396,20 +401,30 @@ func retestHow(said string) (string, time.Duration) {
 	return said, 0
 }
 
-// read takes one line the run's log holds between its start and its end: a test it runs or one that failed, as go
-// test's actions name them where the lane watch prints them (run, fail), a list of failed tests
-// (testevidence.FailedTests), a test's failed assertion as go test prints it, and a test it owes by its package reach
-// (OwedByPackageReach).
+// read takes one line the run's log holds between its start and its end: a test it begins or one that failed, as go
+// test's actions name them where the lane watch prints them (run, fail), a package's end with its wall
+// (testevidence.PackageProgress), a list of failed tests (testevidence.FailedTests), a test's failed assertion as go
+// test prints it, and a test it owes by its package reach (OwedByPackageReach), which the lane says before its tests.
 func (run *retestLogRun) read(line string) {
 	action, rest, _ := strings.Cut(line, "\t")
 	pkg, rest, _ := strings.Cut(rest, "\t")
-	test, said, named := strings.Cut(rest, "\t")
-	named = named && strings.HasPrefix(test, "Test")
-	switch {
+	test, said, four := strings.Cut(rest, "\t")
+	named := four && strings.HasPrefix(test, "Test")
+	_, notWall := time.ParseDuration(test)
+	switch key := pkg + " " + test; {
 	case named && action == "run":
-		run.ran = append(run.ran, pkg+" "+test)
+		run.running[pkg] = append(run.running[pkg], key)
+		if owed := slices.Index(run.owed, key); owed >= 0 {
+			run.owed = slices.Delete(run.owed, owed, owed+1)
+			run.reran = append(run.reran, key)
+		}
 	case named && action == "fail":
-		run.failed[pkg+" "+test] = said
+		run.failed[key] = said
+	case !four && notWall == nil && slices.Contains([]string{"pass", "fail", "skip"}, action):
+		if action == "pass" {
+			run.passed = append(run.passed, run.running[pkg]...)
+		}
+		delete(run.running, pkg)
 	case strings.HasPrefix(strings.TrimSpace(line), goTestFailed):
 		name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(line), goTestFailed), " ")
 		run.asserted = append(run.asserted, name)
@@ -433,26 +448,25 @@ func (run *retestLogRun) read(line string) {
 // goTestFailed opens the line go test prints as a test fails on what it asserted.
 const goTestFailed = "--- FAIL: "
 
-// assertedFailure says the run's output shows test, "package Test...", failing on an assertion: its top-level name, or
-// one of its subtests, failed as go test says it.
+// assertedFailure says the run's output shows test, "package Test...", failing on an assertion: test itself, or one of
+// its subtests, failed as go test says it. A subtest a list of failed tests names (testevidence.FailedTests) is matched
+// whole, as go test names it: matching the top-level name alone left every failed subtest without one (SQA-815).
 func (run retestLogRun) assertedFailure(test string) bool {
 	_, name, _ := strings.Cut(test, " ")
-	return slices.ContainsFunc(run.asserted, func(failed string) bool {
-		top, _, _ := strings.Cut(failed, "/")
-		return top == name
-	})
+	return slices.ContainsFunc(run.asserted, func(failed string) bool { return failed == name || strings.HasPrefix(failed, name+"/") })
 }
 
 // retests classes each re-test run of the window by how it ended, names the reds that name no test and the failures
-// that show no assertion, counts the tests run again by their package reach and names those the run before had failed,
-// and names the window's commits that change more than the plan which no verdict at or after them settles.
+// that show no assertion, counts the tests begun again by their package reach and names those whose last result was a
+// failure, which only a pass clears, and names the window's commits that change more than the plan which no verdict at
+// or after them settles.
 func (history *History) retests(since time.Time, runs []retestLogRun, commits []historyCommit) {
 	failedAt := map[string]retestLogRun{}
 	verdictAt := map[string]bool{}
 	for _, run := range runs {
 		if !run.began.Before(since) {
-			for _, test := range run.owed {
-				history.PackageReach++
+			history.PackageReach += len(run.reran)
+			for _, test := range run.reran {
 				if earlier, failed := failedAt[test]; failed {
 					history.FailedAgain = append(history.FailedAgain, fmt.Sprintf("%s failed at %s after %s, run again at %s by its package reach",
 						test, earlier.commit, earlier.failed[test], run.commit))
@@ -460,7 +474,7 @@ func (history *History) retests(since time.Time, runs []retestLogRun, commits []
 			}
 			history.retest(run)
 		}
-		for _, test := range run.ran {
+		for _, test := range run.passed {
 			if _, failed := run.failed[test]; !failed {
 				delete(failedAt, test)
 			}

@@ -161,7 +161,7 @@ func TestPairedProtocolBindsItsDecisionRule(t *testing.T) {
 		t.Fatalf("the protocol without its rule = %v, want a refusal naming its missing rule", err)
 	}
 	landed := identity(variant(func(fields map[string]any) {
-		for _, name := range []string{"rule", "losses", "confidence", "power", "calibration"} {
+		for _, name := range []string{"rule", "losses", "first_output_losses", "confidence", "power", "calibration"} {
 			delete(fields, name)
 		}
 		fields["rounds"] = 5

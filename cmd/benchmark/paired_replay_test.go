@@ -52,7 +52,7 @@ func commandOutput(t *testing.T, args ...string) (string, error) {
 // the file freezes now: measured-rounds/1 (measuredRoundsRule), five rounds, and nothing a loss limit adds.
 func measuredRoundsForm(fields map[string]any) {
 	sources := fields["sources"].(map[string]any)
-	for _, name := range []string{"losses", "confidence", "power", "calibration"} {
+	for _, name := range []string{"losses", "first_output_losses", "confidence", "power", "calibration"} {
 		delete(fields, name)
 		delete(sources, name)
 	}

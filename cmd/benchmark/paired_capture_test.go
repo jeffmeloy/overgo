@@ -400,9 +400,9 @@ func TestPairedEvidencePreservesEarlierCandidates(t *testing.T) {
 }
 
 // calibratingPairedCase is pairedCaptureCase's protocol as a measured-rounds/2 protocol whose calibration is not yet
-// recorded, written as its file holds it - a loss limit of 0.02 of the control's throughput at each prompt, frozen at
-// 0.95 confidence and 0.8 power before a calibration of 8 rounds - and the inputs a capture of it binds, beside a store
-// of its own holding the checkpoint.
+// recorded, written as its file holds it - a loss limit of 0.02 of the control's throughput and of 0.01 of its first
+// output at each prompt, frozen at 0.95 confidence and 0.8 power before a calibration of 8 rounds - and the inputs a
+// capture of it binds, beside a store of its own holding the checkpoint.
 func calibratingPairedCase(t *testing.T, surface string) (string, pairedInputs, *overgodb.Store) {
 	t.Helper()
 	protocol, inputs := pairedCaptureCase(t, surface)
@@ -414,7 +414,9 @@ func calibratingPairedCase(t *testing.T, surface string) (string, pairedInputs, 
 	fields["rule"] = map[string]any{"version": "measured-rounds/2", "metrics": []string{"first-output", "throughput", "peak-device-memory", "usable-context"},
 		"margin": "throughput-loss-limit", "stop": "calibrated-rounds"}
 	fields["losses"], fields["confidence"], fields["power"], fields["calibration"] = []float64{0.02, 0.02, 0.02}, 0.95, 0.8, map[string]any{"rounds": 8}
+	fields["first_output_losses"] = []float64{0.01, 0.01, 0.01}
 	sources["rule"], sources["losses"], sources["confidence"], sources["power"], sources["calibration"] = "measured-rounds/2", "a fiftieth", "the test's confidence", "the test's power", "eight rounds"
+	sources["first_output_losses"] = "a hundredth"
 	root := t.TempDir()
 	store := overgodbtest.Create(t, filepath.Join(root, "store"))
 	testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "checkpoint", Artifacts: []artifact.Descriptor{{ID: protocol.Model}}}))(t)
@@ -499,7 +501,7 @@ func TestPairedCalibrationIsRecordedIntoItsProtocol(t *testing.T) {
 	cited := func(source string) string {
 		var fields map[string]any
 		testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(protocolPath))(t), &fields))
-		for _, name := range []string{"losses", "confidence", "power", "calibration"} {
+		for _, name := range []string{"losses", "first_output_losses", "confidence", "power", "calibration"} {
 			fields["sources"].(map[string]any)[name] = source
 		}
 		path := filepath.Join(t.TempDir(), "protocol.json")

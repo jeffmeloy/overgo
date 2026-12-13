@@ -88,9 +88,9 @@ func recordPaired(ctx context.Context, protocolPath, recordPath string, reposito
 	calibration := calibrated.Calibration
 	calibrated.Sources = maps.Clone(protocol.Sources)
 	calibrated.Sources["calibration"] = strings.TrimSpace(protocol.Sources["calibration"] + fmt.Sprintf(
-		" Recorded by benchmark -record-paired from the control-only paired serving record %s, measured on %s by the tree whose inference surface is %s: the control's mean throughput at each prompt %v and the paired difference's spread within each order %v (benchmarkrecord.CalibratePairedServing).",
-		record.ID, record.Load.Device, record.Surface, calibration.Means, calibration.Deviations))
-	calibrated.Sources["rounds"] = fmt.Sprintf("benchmarkrecord's pairedServingRounds: the fewest rounds, as many in each order, at which each prompt's one-sided bound at %g confidence resolves its loss limit with %g power at the calibration's spreads, %d, recorded by benchmark -record-paired from %s.",
+		" Recorded by benchmark -record-paired from the control-only paired serving record %s, measured on %s by the tree whose inference surface is %s: the control's mean throughput at each prompt %v and the paired difference's spread within each order %v, and its mean first output %v and that spread %v (benchmarkrecord.CalibratePairedServing).",
+		record.ID, record.Load.Device, record.Surface, calibration.Means, calibration.Deviations, calibration.FirstOutputMeans, calibration.FirstOutputDeviations))
+	calibrated.Sources["rounds"] = fmt.Sprintf("benchmarkrecord's pairedServingRounds: the fewest rounds, as many in each order, at which each prompt's one-sided bounds at %g confidence resolve their throughput and first-output loss limits with %g power at the calibration's spreads, %d, recorded by benchmark -record-paired from %s.",
 		calibrated.Confidence, calibrated.Power, calibrated.Rounds, record.ID)
 	frozen, err := json.MarshalIndent(calibrated, "", "  ")
 	if err != nil {
@@ -242,8 +242,8 @@ func statedNumbers(answer string) ([]float64, error) {
 	}
 }
 
-// decidedNumbers refuses a loss-limit protocol, in the repository at repo, whose loss limits, confidence, power and
-// calibration rounds are not the owner's recorded answers: each one's source cites its decision and landing
+// decidedNumbers refuses a loss-limit protocol, in the repository at repo, whose throughput and first-output loss
+// limits, confidence, power and calibration rounds are not the owner's recorded answers: each one's source cites its decision and landing
 // (citedDecision), the landing is the first on the repository's first-parent history to record an answer to that
 // decision (decided.AnsweringLanding), and the answer states each value, as a number or as a percentage of one. A
 // protocol judged by measured rounds alone decides no such number.
@@ -252,13 +252,18 @@ func decidedNumbers(ctx context.Context, repo string, protocol benchmarkrecord.P
 		return nil
 	}
 	var refused []string
-	for _, field := range []struct {
+	type decidedField struct {
 		name   string
 		values []float64
-	}{
+	}
+	fields := []decidedField{
 		{"losses", protocol.Losses}, {"confidence", []float64{protocol.Confidence}}, {"power", []float64{protocol.Power}},
 		{"calibration", []float64{float64(protocol.Calibration.Rounds)}},
-	} {
+	}
+	if protocol.FirstOutputLosses != nil {
+		fields = append(fields, decidedField{"first_output_losses", protocol.FirstOutputLosses})
+	}
+	for _, field := range fields {
 		decision, cited, found := citedDecision(protocol.Sources[field.name])
 		if !found {
 			refused = append(refused, fmt.Sprintf("the source of its %s cites no decided number (\"decided <decision> at <landing>\")", field.name))

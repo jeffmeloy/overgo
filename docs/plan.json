@@ -175,17 +175,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "first-output",
-          "title": "measured-rounds/2 judges first output by the same frozen loss bound as throughput",
-          "verify": "go test -count=1 ./internal/benchmarkrecord -run '^TestFirstOutputUsesAFixedLossLimitAtEveryPrompt$'",
-          "files": [
-            "internal/benchmarkrecord",
-            "cmd/benchmark/paired_serving.go",
-            "cmd/benchmark/paired_serving_test.go"
-          ],
-          "rationale": "The every-round first-output rule holds only if no round loses by more than the control's own spread, so its pass chance falls with the 48 calibrated rounds and depends on noise, not the candidate (a 3 ms-faster candidate passes 44-63%). Judge first output like throughput: the one-sided bound on its mean paired loss below 1% of the control's mean per prompt. Peak memory and usable context keep the exact rule."
-        },
-        {
           "id": "gemma",
           "title": "Freeze the control record and verify it before one Gemma comparison on a single load.",
           "verify": "go test -tags wholetree -count=1 ./cmd/benchmark -run '^(TestGemmaProtocolBindsItsControlCalibration|TestGemmaProtocolTokensComeFromItsFixtures)$' \u0026\u0026 go run ./cmd/benchmark -check-paired docs/verification/gemma-native-precision.json",

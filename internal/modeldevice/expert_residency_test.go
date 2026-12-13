@@ -815,6 +815,66 @@ func TestReleaseKeepsTheHottestExperts(t *testing.T) {
 	}
 }
 
+// TestExpertReclaimFollowsRoutesAlone replays one committed swap with different uncommitted routes and free memory.
+// At each equal slot budget the same experts must compute on the card, even after a partial refill.
+func TestExpertReclaimFollowsRoutesAlone(t *testing.T) {
+	const (
+		bank    = "blk.0.ffn_gate_exps.weight"
+		experts = 4
+		stride  = 256
+		budget  = experts*8 + 3*stride
+	)
+	f := writeFixture(t, rand.New(rand.NewPCG(59, 61)), []fixtureTensor{
+		{name: bank, shape: []uint64{2, 2, experts}, kind: dtype.BF16},
+	}, 0, 0)
+	file := f.parse(t)
+	info := file.Tensors[0]
+	node := tensor.NewBuilder().Input(bank, info.Type, tensor.MustShape(info.Shape[:info.Dimensions]...))
+	for _, rejected := range []int{0, 1} {
+		mem := newFakeExpertDevice()
+		mem.freeBytes = expertFillHeadroomBytes + budget
+		weights := testcheck.Must(mem.loadExperts(t.Context(), file, 0, nil))(t)
+		cache := weights.experts
+		t.Cleanup(residencyClosed(t, cache, mem))
+		weights.TierExperts()
+		swaps := []ExpertSwap{{Layer: 0, In: 3, Out: 2}}
+		if queued := testcheck.Must(weights.SwapExperts(t.Context(), nil, swaps))(t); queued != 1 {
+			t.Fatalf("queued %d committed swaps, want one", queued)
+		}
+		testcheck.NoError(t, weights.LandExperts(t.Context(), nil))
+		_, flags, err := weights.ExpertRoutes(nil, []*tensor.Tensor{node})
+		testcheck.NoError(t, err)
+		flags[rejected] = 1
+		testcheck.NoError(t, cache.advance(t.Context(), false))
+		if flags[rejected] != 0 || cache.routes != 1 || cache.cardRoutes != 1 {
+			t.Fatal("the tier lost or retained a route flag")
+		}
+		reclaim := func() {
+			t.Helper()
+			mem.freeBytes = 0
+			if err := weights.ReserveExpertMemory(nil, stride); !driver.IsOutOfMemory(err) || cache.cardExperts() != 0 {
+				t.Fatalf("reservation with no free memory left %d experts and returned %v", cache.cardExperts(), err)
+			}
+		}
+		refill := func(room uint64, want ...uint32) {
+			t.Helper()
+			mem.freeBytes = expertSpareHeadroomBytes + room*stride + uint64(rejected)
+			testcheck.Must(weights.RefillExperts(t.Context(), nil))(t)
+			testcheck.NoError(t, weights.LandExperts(t.Context(), nil))
+			if got := onCard(cache, bank); !slices.Equal(got, want) || cache.bytes > budget {
+				t.Errorf("after uncommitted route %d, refill placed %v in %d bytes, want %v within %d", rejected, got, cache.bytes, want, budget)
+			}
+			readsItsBytes(t, cache, mem, f.payloads)
+		}
+		reclaim()
+		refill(1, 0)
+		refill(expertSpareSlots, 0, 1, 3)
+		// Releasing the two new chunks in reverse order must not change the first expert back.
+		reclaim()
+		refill(1, 0)
+	}
+}
+
 // TestRefillKeepsWhatItCannotPlace refills the experts a release moved to host memory as the card's free memory
 // allows: the hottest first, and those it has no room for at the next refill that has.
 func TestRefillKeepsWhatItCannotPlace(t *testing.T) {

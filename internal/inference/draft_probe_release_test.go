@@ -3,7 +3,29 @@ package inference
 import (
 	"errors"
 	"testing"
+
+	"overgo/internal/model"
+	"overgo/internal/recipe"
 )
+
+// TestOwnDraftJudgementKeepsPlacement checks that even an otherwise eligible layer never probes a Strata runner.
+func TestOwnDraftJudgementKeepsPlacement(t *testing.T) {
+	runner := attachFixtureProgram(&Runner{preparedModel: preparedModel{
+		spec:              model.Spec{CommonSpec: model.CommonSpec{Architecture: "glm4", NextNPredictLayers: 1}},
+		weights:           model.Weights{AppendedSingleDraft: []model.AppendedDraftWeights{{}}},
+		realizedResidency: recipe.RealizedExpertOffloaded,
+	}})
+	if !runner.ownDraftLayer() {
+		t.Fatal("control has no eligible draft layer")
+	}
+	runner.card.strataRound = true
+	for _, recorded := range []*bool{nil, new(true), new(false)} {
+		refused, judged, err := runner.JudgeOwnDrafts(t.Context(), recorded)
+		if err != nil || refused || judged || runner.ownDraftsRefused.Load() || !runner.SpeculatesByDefault() {
+			t.Fatalf("Strata took an own-layer verdict: refused %t, judged %t, %v", refused, judged, err)
+		}
+	}
+}
 
 // TestARefusedDraftLeavesNothingOnTheDevice holds an open whose own judgement refuses drafting to what an open given the
 // recorded refusal holds (draft-probe-release): the drafted probe's speculation, its span slots, its verify spans' kept

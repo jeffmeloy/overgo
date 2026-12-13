@@ -1085,8 +1085,12 @@ func (c *expertResidency) advance(ctx context.Context, prompt bool) error {
 				}
 				if entry := bank.entries[index]; entry != nil {
 					c.cardRoutes++
-					entry.Value.(*residentExpert).step = c.step
-					bank.class.order.MoveToBack(entry)
+					// Only the adaptive tier knows which routes committed. It never
+					// promotes by recency, so leave its list alone.
+					if !c.tiered {
+						entry.Value.(*residentExpert).step = c.step
+						bank.class.order.MoveToBack(entry)
+					}
 				} else if key := (expertKey{bank.blob.head(), uint32(index)}); !prompt && !bank.moving[index] && !slices.Contains(missed[first:], key) {
 					// A blob's expert misses once, however many of its banks the node names.
 					missed = append(missed, key)
@@ -1224,8 +1228,13 @@ func (c *expertResidency) spare(ctx context.Context, missed []expertKey) error {
 	var free uint64
 	read := false
 	for _, class := range short {
-		// A class takes expertSpareSlots at once, which the advances after it fill before taking more.
-		need := min(max(wanted[class]-uint64(len(class.free)), expertSpareSlots), (c.limit-min(c.limit, c.bytes))/class.stride)
+		// Only ordinary decode advances fill spare slots. A tier swaps in place, so its
+		// refill takes just the slots reclaimed, even when more memory has become free.
+		need := wanted[class] - uint64(len(class.free))
+		if !c.tiered {
+			need = max(need, expertSpareSlots)
+		}
+		need = min(need, (c.limit-min(c.limit, c.bytes))/class.stride)
 		for _, loan := range c.loans {
 			slots := min(need, (loan.top-min(loan.top, loan.floor))/class.stride)
 			if slots == 0 {
@@ -1485,10 +1494,16 @@ func (c *expertResidency) colder(a, b *list.Element) int {
 
 // colderKey is colder for two experts wherever they lie.
 func (c *expertResidency) colderKey(x, y expertKey) int {
-	if order := cmp.Compare(x.bank.usage[x.index], y.bank.usage[y.index]); order != 0 || x.bank.blob.rank == nil || y.bank.blob.rank == nil {
+	order := cmp.Compare(x.bank.usage[x.index], y.bank.usage[y.index])
+	if order == 0 && x.bank.blob.rank != nil && y.bank.blob.rank != nil {
+		order = cmp.Compare(y.bank.blob.rank[y.index], x.bank.blob.rank[x.index])
+	}
+	if order != 0 || !c.tiered {
 		return order
 	}
-	return cmp.Compare(y.bank.blob.rank[y.index], x.bank.blob.rank[x.index])
+	// Reclaimed chunks can come back in any order. Break a tier's ties as
+	// indexCardExperts fills the card, by index and then bank in file order.
+	return cmp.Or(cmp.Compare(y.index, x.index), cmp.Compare(y.bank.first, x.bank.first))
 }
 
 // owned counts the card allocations the residency made itself, which a release frees.

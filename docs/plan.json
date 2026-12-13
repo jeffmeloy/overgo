@@ -119,6 +119,22 @@
       ]
     },
     {
+      "id": "journey-stall",
+      "title": "A stalled lane test leaves its whole goroutine dump, and TestModelJourneyFirstRun no longer hangs after its server starts",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Keep a stalled lane test's full stack dump beside its record, then find and fix the wait in TestModelJourneyFirstRun that never ended on 2026-12-13.",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestAStalledLaneTestKeepsItsWholeDump$'",
+          "files": [
+            "cmd/validate",
+            "internal/server"
+          ],
+          "rationale": "Note: At 54e61065a TestModelJourneyFirstRun ran 36 min (normally 4-5): its server idled in futex waits after 00:54:27 while the test blocked on an HTTP reply. SIGQUIT dumps reached lanes.log only as a tail, losing the test's frames (overgo_lead/evidence/journey_stall_2026-12-13.txt). The 01:32 rerun passed in 4m46s: intermittent. Keep the whole dump in a file the lane record names; find the missed event; no timeout."
+        }
+      ]
+    },
+    {
       "id": "linux-close",
       "title": "Publish one full Linux cycle and certify that same record against measured and historical obligations",
       "steps": [

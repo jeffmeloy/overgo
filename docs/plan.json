@@ -17,43 +17,35 @@
   "items": [
     {
       "id": "retest-progress",
-      "title": "Keep background tests moving while changes land on master",
+      "title": "Complete background tests across landings and hand off the runner safely",
       "steps": [
         {
           "id": "affected",
-          "title": "SQA-824. Continue unaffected tests and yield before work a newer commit invalidates.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestAnUnrelatedCommitKeepsTheLaneRunning$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^(TestALanesRunYieldsAtAPackageToANewerClose|TestARunYieldsBetweenTests|TestAYieldTakesNoMoreTurns|TestYieldAfterCommitAttemptSkipsCardTurn)$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestEveryCodeLandingMakesItsCommitDue$'",
+          "title": "SQA-824. Finish unaffected tests and hand the newest due commit to one live runner on Linux and Windows.",
+          "verify": "go test -count=1 ./cmd/validate -run '^(TestAnUnrelatedCommitKeepsTheLaneRunning|TestALanesRunYieldsAtAPackageToANewerClose|TestARunYieldsBetweenTests|TestAYieldTakesNoMoreTurns|TestYieldAfterCommitAttemptSkipsCardTurn)$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestEveryCodeLandingMakesItsCommitDue|TestTheLanesRunnerSurvivesItsOwnHandoff|TestACanceledLanesRunStartsNoLaterRun|TestALinkedWorktreeLandingStartsNoSecondRunner|TestAnInterruptedLanesRunRemainsDue|TestTheLanesRunnerIsBuiltFromTheCommitItRuns)$'",
           "files": [
             "cmd/validate/lanes_yield.go",
             "cmd/validate/lanes_yield_test.go",
             "cmd/validate/run.go",
             "cmd/validate/main.go",
-            "internal/landing/executed_reach.go"
-          ],
-          "rationale": "62 of 67 runs yielded, 11 before a test. Reuse loaded executed reach once per distinct due commit across planning, test and resource turns. Yield on affected or unknown reach. Retain valid passes and reconcile at the newest commit. Avoid per-test go list and opening OvergoDB for lanes alone. Use roots.Scratch(). Extend lanes_yield_test.go for repeated unrelated, relevant and unreadable changes. Check empty runs, startup and tests owed against SQA-824. Keep signatures stable for undo."
-        },
-        {
-          "id": "handoff",
-          "title": "Keep the active runner and its successor alive through the handoff on Linux and Windows.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestTheLanesRunnerSurvivesItsOwnHandoff$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestAnInterruptedLanesRunRemainsDue|TestACanceledLanesRunStartsNoLaterRun|TestALinkedWorktreeLandingStartsNoSecondRunner|TestTheLanesRunnerIsBuiltFromTheCommitItRuns)$'",
-          "files": [
+            "internal/landing/executed_reach.go",
             "cmd/loop/lanes_on_close.go",
             "cmd/loop/lanes_on_close_test.go",
             "cmd/loop/runner_commit_test.go",
             "internal/processlock"
           ],
-          "rationale": "Removing the running executable on Linux broke git rev-parse during successor startup. Use existing locks to protect active and starting directories and reap only proven leftovers. Exercise a real detached handoff, overlapping closes, cancellation and failed setup. A newer due commit must start once without another landing. Keep failures visible and retryable. Batch with affected when ready."
+          "rationale": "62 of 67 runs yielded, 11 before a test. Reuse executed reach per due commit in planning, tests and resource turns. Yield on affected or unknown reach. Recheck passes at the latest commit. Skip per-test go list and lane-only store opens. Use roots.Scratch(). Protect running and starting binaries. Test detached handoff without a later landing, unrelated edits, overlapping closes, cancellation and setup failures. Check empty runs, startup and tests owed for SQA-812 and SQA-814."
         }
       ]
     },
     {
       "id": "restoration-evidence",
-      "title": "Check approval, independent measurements and reuse before spending the card on historical comparisons",
+      "title": "Admit approved work once and judge comparable trials consistently",
       "steps": [
         {
           "id": "admission",
-          "title": "SQA-825. Require active approval for every key before dispatch or starting a matched control.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestUnapprovedControlsStartNoWork$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^(TestRestorationReusesOnlyExactEvidence|TestRestorationControlsRequireTheExactScopeDecision)$' \u0026\u0026 go test -count=1 ./internal/plan -run '^(TestAStepDecisionLeavesItsSiblingsRunnable|TestAReplacementIsApprovedForOneKeyPinAndControl)$'",
+          "title": "SQA-825. Share one approval and reuse check across dispatch, launch, gap checks and certification.",
+          "verify": "go test -count=1 ./cmd/validate -run '^(TestUnapprovedControlsStartNoWork|TestRestorationControlsRequireTheExactScopeDecision|TestRestorationReusesOnlyExactEvidence|TestControlPlanningAndJudgmentAgreeAcrossRetries|TestASetAsideReadingIsNoReference|TestRestorationControlCheckAccountsForEveryKeyOfTheMetric)$' \u0026\u0026 go test -count=1 ./internal/plan -run '^(TestAReplacementIsApprovedForOneKeyPinAndControl|TestAStepDecisionLeavesItsSiblingsRunnable)$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestReplacementEvidenceCannotRewriteHistoricalRecovery$'",
           "files": [
             "cmd/validate/restoration_controls.go",
             "cmd/validate/restoration_controls_test.go",
@@ -63,181 +55,48 @@
             "internal/plan/replacement_test.go",
             "internal/plan/dispatch.go",
             "internal/plan/decision_dispatch_test.go",
-            "internal/scorecard/replacement.go"
-          ],
-          "rationale": "Share approvalsOf and the exact match with launch and judgment. Require current trunk approval of each key, pin, filing and frozen ID before worktrees, builds or GPU use. Refuse stale aliases, local, revoked, late or partial approval. Reapproval starts a new interval. Bind future questions to affected steps via blocks, including grouped checks. Keep unrelated keys runnable. Extend the existing fixtures to prove refusal creates no work or credit.",
-          "depends_on": [
-            "restoration-controls/readings",
-            "linux-evidence/decisions"
-          ]
-        },
-        {
-          "id": "trials",
-          "title": "Count each serving attempt once in actual trial order. Reject mismatched inputs and missing costs.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestControlTrialsRequireDistinctOrderedAttempts$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^(TestReconstructedControlsRequireMatchedAttempts|TestARestorationControlCountsNoUnreadReading|TestAProtectedCostIsHeldByTheControlsOwnNoise)$' \u0026\u0026 go test -count=1 ./internal/runrecord -run '^TestARestorationProtocolLeavesNothingOpen$'",
-          "files": [
-            "internal/scorecard/reconstructed_control.go",
-            "internal/scorecard/reconstructed_control_test.go",
-            "internal/runrecord/restoration_control.go",
-            "internal/runrecord/restoration_control_test.go",
-            "cmd/validate/restoration_controls.go",
-            "cmd/validate/restoration_controls_test.go"
-          ],
-          "rationale": "The judge credited ten slots from two attempts and accepted reversed chronology. Check IDs, arm, observed start order and build identity before counting readings. Verify existing artifact digests outside timing before cache preparation, including same-size changes. Reject duplicate trials even on replay. One valid attempt may supply multiple metrics. Preserve missing readings, failures, CPU, memory and wall costs. Use stable signatures and prove rejection by undo or an overlay mutation.",
-          "depends_on": [
-            "restoration-controls/readings"
-          ]
-        },
-        {
-          "id": "reuse",
-          "title": "Select the same evidence for planning, execution, gap checks and certification. Resume interrupted work safely.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestControlPlanningAndJudgmentAgreeAcrossRetries$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^(TestRestorationReusesOnlyExactEvidence|TestRestorationControlCheckAccountsForEveryKeyOfTheMetric|TestASetAsideReadingIsNoReference)$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestReplacementEvidenceCannotRewriteHistoricalRecovery$'",
-          "files": [
-            "cmd/validate/restoration_controls.go",
-            "cmd/validate/restoration_controls_test.go",
-            "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_check_test.go",
+            "internal/scorecard/replacement.go",
             "internal/runrecord/restoration_control.go",
             "internal/runrecord/restoration_control_test.go",
             "internal/scorecard/set_aside.go",
             "internal/scorecard/set_aside_reference_test.go"
           ],
-          "rationale": "Replace first-by-ID and latest-by-time selection with one rule for exact protocols and unchanged executed code. Conflicts stay inconclusive. Preserve losses and inconclusive outcomes. Require a recorded input change for a new run. Reuse unchanged freezes and aliases on partial retry. Isolate trials from live history before exposure. Simulate a crash before set-aside and resume only missing work. Prove identical verdicts regardless of record order.",
-          "depends_on": [
-            "restoration-evidence/admission",
-            "restoration-evidence/trials"
-          ]
+          "rationale": "Require active trunk approval per key, pin, filing and frozen ID before checkout, build or GPU use. Reject local, late, revoked, stale or partial approval. Scope blocks to affected steps. Reapproval starts a new interval. Reuse exact evidence and unchanged freezes. Preserve losses. Conflicts stay inconclusive. Require changed inputs to rerun. Isolate trials from live history at creation and resume missing work only. Test zero starts on refusal, reversed record order, recovery and reapproval."
         },
         {
-          "id": "margins",
-          "title": "Bound load allowances with independent control data and review the wide historical margins before timing candidates.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestSubstitutionAllowancesRequireIndependentCalibration$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestAControlRebuildsTheCommitItsTargetWasReadFrom$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^(TestRestorationReplaysTheFiledAllowanceOnce|TestAProtectedCostIsHeldByTheControlsOwnNoise)$'",
-          "files": [
-            "cmd/validate/restoration_controls.go",
-            "cmd/validate/restoration_controls_test.go",
-            "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_check_test.go",
-            "cmd/validate/main.go",
-            "internal/runrecord/restoration_control.go",
-            "internal/runrecord/restoration_control_test.go",
-            "internal/scorecard/record.go",
-            "internal/scorecard/protected_cost_test.go"
-          ],
-          "rationale": "Keep 32725959b pins bare. Reject three-attempt margins. Freeze practical caps from documented workload limits before A/A. Use at least five independent trials per arm. Apply the smaller of measured noise and the cap once. Reject inadequate power. Check the frozen Un-0 image and 12-frame, Pocket-TTS, Nemotron and TabFM margins. Changed terms need a fresh ID and approval. Reject unknown modes. Make plan -substitution-allowance calibrated require six frozen calibration records.",
-          "depends_on": [
-            "restoration-evidence/trials"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "load-conditions",
-      "title": "Separate load regressions from page residency and memory fragmentation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "A load-time attempt records its load's minor faults and the free huge-page memory at its start",
-          "verify": "go test ./internal/servingattempt -count=1 -run '^TestALoadRecordsItsFaultsAndFreeHugePages$'",
-          "files": [
-            "internal/servingattempt",
-            "internal/runrecord",
-            "internal/scorecard",
-            "cmd/recipe"
-          ],
-          "rationale": "Note: From promotion-blocks' measurement: a large host load's wall follows free huge-page memory (TabFM warm 507-1,357 ms as free 2 MiB-block memory falls from 4.6 to under 0.5 GiB; minor faults 0.17-1.42 M), so a load-time attempt that records neither reads fragmentation as a regression. Each load-time attempt records its load's minor faults and the free huge-page memory at its start, and the restoration control and scorecard name them beside the reading."
-        },
-        {
-          "id": "matching",
-          "title": "Match actual cache residency and expose host conditions for both arms of TabFM.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestMatchedLoadsRejectUnequalResidentBytes$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^(TestRestorationRequiresTheOriginalMeasurementConditions|TestAProtectedCostIsHeldByTheControlsOwnNoise)$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestRestorationReusesOnlyExactEvidence$'",
+          "id": "trials",
+          "title": "Judge distinct attempts in observed order and compare like cache starts on both arms.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^(TestControlTrialsRequireDistinctOrderedAttempts|TestAProtectedCostIsHeldByTheControlsOwnNoise|TestARestorationControlCountsNoUnreadReading|TestReconstructedControlsRequireMatchedAttempts|TestMatchedLoadsRejectUnequalResidentBytes|TestRestorationRequiresTheOriginalMeasurementConditions)$' \u0026\u0026 go test -count=1 ./internal/runrecord -run '^TestARestorationProtocolLeavesNothingOpen$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestRestorationReusesOnlyExactEvidence$'",
           "files": [
             "internal/scorecard/reconstructed_control.go",
             "internal/scorecard/reconstructed_control_test.go",
+            "internal/runrecord/restoration_control.go",
+            "internal/runrecord/restoration_control_test.go",
             "cmd/validate/restoration_controls.go",
             "cmd/validate/restoration_controls_test.go",
             "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_check_test.go",
-            "internal/runrecord/restoration_control.go",
-            "internal/runrecord/restoration_control_test.go"
+            "cmd/validate/restoration_check_test.go"
           ],
-          "rationale": "A control with 1 of 1000 bytes resident and a fully resident candidate both counted as partly resident. Compare measured fractions under a predeclared, independently justified tolerance and reject impossible counts. Record free huge pages and faults at the runner for historical builds. Keep unmatched starts inconclusive. Check order bias and protect CPU, wall, peak and failures. Retain the serial loader from 79d7299c6. A revised comparison needs fresh approval.",
-          "depends_on": [
-            "load-conditions/do",
-            "restoration-evidence/trials"
-          ]
+          "rationale": "Reject two attempts filling ten slots, reversed starts, wrong arms or builds and same-size input changes. Verify digests before cache setup. Share metrics within one attempt. Reject impossible counts. Require dropped starts or matched resident fractions within a justified frozen tolerance. Treat unknown or unequal starts as inconclusive. Preserve missing readings, CPU, wall, peaks and failures. Test replay and order bias. Keep signatures stable for undo or demonstrate failure by mutation."
         }
       ]
     },
     {
       "id": "restoration-trials",
-      "title": "Run the smallest eligible comparison first and calibrate the six outstanding loads independently",
+      "title": "Check the smallest approved request before longer comparisons",
       "steps": [
         {
           "id": "first-pair",
-          "title": "Check the full comparison path on the short Un-0 eight-frame request before the long runs.",
+          "title": "Prove the comparison once on Un-0 at eight frames and reuse that result for first output.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
           "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Start with the shortest approved narrow-margin request. Read standing evidence first. If absent, run its frozen 16 by 16, eight-frame, four-step pair once. Verify all ten independent attempts, matched cache starts, setup and protected costs. Share the record with outputs. If the harness fails, correct it once before larger runs. File a genuine workload regression separately so other models can proceed.",
+          "rationale": "Read standing evidence first. Otherwise use the approved 16 by 16, four-step request as the first short run. Check ten distinct trials, starts, setup and protected costs. Stop on a shared harness fault. Isolate a model regression to its own key. Run missing eligible pairs in cost order and share the same records with all checks. Review wide margins before measuring those keys. Any change in terms requires a fresh protocol ID and approval.",
           "depends_on": [
-            "restoration-evidence/reuse",
-            "restoration-controls/readings",
-            "load-conditions/do"
-          ]
-        },
-        {
-          "id": "calibrate",
-          "title": "Calibrate the six substituted load targets with controls alone and freeze each eligible protocol.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestSubstitutionAllowancesRequireIndependentCalibration$' \u0026\u0026 go run ./cmd/validate -restoration-controls plan -substitution-allowance calibrated",
-          "card_work": true,
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Calibrate Un-0, needle, timesfm, ViTXL, webssl and Fractale against their own controls. Reuse exact control-only calibration, smallest first. Verify recorded starts, sample floor, uncertainty, cap and source for each margin. Keep the six historical values. File a separate replacement decision per newly frozen ID with blocks on restoration-controls/loads before any candidate runs. Do not transfer any of the eleven approvals.",
-          "depends_on": [
-            "restoration-evidence/margins",
-            "restoration-evidence/reuse",
-            "load-conditions/do"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "paired-evidence",
-      "title": "Qualify Gemma throughput using a frozen paired comparison at every prompt length",
-      "steps": [
-        {
-          "id": "noninferiority",
-          "title": "Implement measured-rounds/2 and keep replay under earlier rules reproducible.",
-          "verify": "go test -count=1 ./internal/benchmarkrecord -run '^TestPairedThroughputUsesAFixedLossLimitAtEveryPrompt$' \u0026\u0026 go test -count=1 ./internal/benchmarkrecord -run '^(TestPairedProtocolBindsItsDecisionRule|TestSameDecodeCannotOverrideMeasuredThroughput)$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^(TestPairedReplaySeparatesHistoricalAndCurrentVerdicts|TestPairedServingRequiresEveryProtectedBound|TestMixedPairedServingEvidenceCannotPass)$'",
-          "files": [
-            "internal/benchmarkrecord",
-            "cmd/benchmark/paired_serving.go",
-            "cmd/benchmark/paired_capture.go",
-            "cmd/benchmark/paired_serving_test.go",
-            "cmd/benchmark/paired_capture_test.go",
-            "cmd/benchmark/paired_replay_test.go",
-            "cmd/benchmark/main.go"
-          ],
-          "rationale": "For each prompt require the one-sided upper confidence bound on mean paired wall-throughput loss below a practical limit fixed before candidate timing. Use independent A/A variability to size the fixed sample. Test equal arms, known harm, insufficient power, optional stopping, swapped order and a failed prompt hidden by an average. Bind metrics, calibration and stop to the protocol ID. Preserve 2af20d5bc8a3 and its inconclusive v1 replay. Device events are diagnostic.",
-          "depends_on": [
-            "paired-evidence/rules"
-          ]
-        },
-        {
-          "id": "calibration",
-          "title": "Freeze the new Gemma protocol from independent same-card control measurements before comparing the candidate.",
-          "verify": "go test -tags wholetree -count=1 ./cmd/benchmark -run '^TestGemmaProtocolBindsItsControlCalibration$' \u0026\u0026 go test -tags wholetree -count=1 ./cmd/benchmark -run '^TestGemmaProtocolTokensComeFromItsFixtures$'",
-          "card_work": true,
-          "files": [
-            "docs/verification/gemma-native-precision.json",
-            "cmd/benchmark/paired_capture_wholetree_test.go"
-          ],
-          "rationale": "Keep aa109b1a8, the same forced tokens, prompts and load. Source maximum losses, confidence and power as for no-magic-numbers. Fix the A/A design first. Bind the control-only record and derived pair counts to measured-rounds/2 in the existing campaign file. Check the actual frozen inputs offline. Do not fit a cap to noise or candidate data. Retain the incumbent on insufficient power. Keep BF16 and FP8 coverage separate.",
-          "depends_on": [
-            "paired-evidence/noninferiority"
+            "restoration-evidence/admission",
+            "restoration-evidence/trials"
           ]
         }
       ]
@@ -256,12 +115,8 @@
           ],
           "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nCheck the 300.363 ms legacy allowance before measuring. Keep finite-pass evidence. Use the approved pair once. Share it with restoration-controls/loads. Keep setup and failures.",
           "depends_on": [
-            "scorecard-regressed-c24f1dc88d442313/finite-pass",
-            "linux-evidence/restoration",
-            "linux-evidence/decisions",
-            "restoration-controls/readings",
-            "restoration-evidence/reuse",
-            "restoration-evidence/margins"
+            "restoration-evidence/admission",
+            "restoration-evidence/trials"
           ]
         }
       ]
@@ -280,11 +135,8 @@
           ],
           "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\nPreserve the 21-frame request and the measured UMT5 payload improvement. Use the approved pair once. Share it with restoration-controls/loads. Keep setup and failures.",
           "depends_on": [
-            "scorecard-regressed-ff9470d1916d140b/umt5-payload",
-            "linux-evidence/restoration",
-            "linux-evidence/decisions",
-            "restoration-controls/readings",
-            "restoration-evidence/reuse"
+            "restoration-evidence/admission",
+            "restoration-evidence/trials"
           ]
         }
       ]
@@ -301,40 +153,52 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nMatch resident bytes and huge-page conditions. Keep CPU and peak costs visible. Use the approved pair once. Share it with restoration-controls/loads. Keep setup and failures.",
+          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nKeep 79d7299c6 serial. Check the margin and match resident fractions first. If needed check free 2 MiB blocks and faults locally. Keep setup, CPU, wall, peaks and failures. Reuse the pair in loads.",
           "depends_on": [
-            "linux-evidence/restoration",
-            "linux-evidence/decisions",
-            "restoration-controls/readings",
-            "restoration-evidence/reuse",
-            "restoration-evidence/margins",
-            "load-conditions/matching"
+            "restoration-evidence/admission",
+            "restoration-evidence/trials"
           ]
         }
       ]
     },
     {
       "id": "restoration-controls",
-      "title": "Reuse the 17 historical comparisons for Linux preflight and check each unresolved key separately",
+      "title": "Finish the historical comparisons without rerunning valid evidence",
       "steps": [
         {
+          "id": "allowances",
+          "title": "Reuse independent controls for the six load substitutions. Calibrate only missing evidence in the existing runner.",
+          "verify": "go test -count=1 ./cmd/validate -run '^(TestSubstitutionAllowancesRequireIndependentCalibration|TestAControlRebuildsTheCommitItsTargetWasReadFrom)$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^(TestAProtectedCostIsHeldByTheControlsOwnNoise|TestRestorationReplaysTheFiledAllowanceOnce)$' \u0026\u0026 go run ./cmd/validate -restoration-controls plan -substitution-allowance calibrated",
+          "card_work": true,
+          "files": [
+            "cmd/validate/restoration_controls.go",
+            "cmd/validate/restoration_controls_test.go",
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_check_test.go",
+            "cmd/validate/main.go",
+            "internal/runrecord/restoration_control.go",
+            "internal/runrecord/restoration_control_test.go",
+            "internal/scorecard/record.go",
+            "internal/scorecard/protected_cost_test.go",
+            "docs/plan.json"
+          ],
+          "rationale": "Keep the six 32725959b pins bare until qualified. Check exact history first. For unresolved loads freeze a practical cap before control-only trials. Require five or more independent readings per arm and adequate power. Apply the smaller of noise and cap once. Reject three-attempt allowances and unknown modes. Require all six frozen records in calibrated planning. File one decision per new ID blocking only restoration-controls/loads before candidate timing. No approval transfers.",
+          "depends_on": [
+            "restoration-evidence/admission",
+            "restoration-evidence/trials"
+          ]
+        },
+        {
           "id": "loads",
-          "title": "Account for all ten load times and reuse exact results from the individual checks.",
+          "title": "Account for all ten load times with the original targets and each exact approved replacement.",
           "verify": "go run ./cmd/validate -check-restoration-controls load-time",
           "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Keep the 32725959b targets and recorded cold starts for needle, Un-0, Fractale, timesfm, webssl and ViTXL. Require each exact approval before its run. Check Pocket-TTS and reuse Nemotron, Wan and TabFM records. Check 75fd41057 and remaining loader costs. Run only missing eligible pairs by increasing cost. Record setup, residency and failures. File unresolved keys individually. A blocked key earns no restoration.",
+          "rationale": "Reuse Nemotron, Wan and TabFM plus any prior exact evidence. Include Pocket-TTS after checking its margin. Keep needle, Un-0, timesfm, ViTXL, webssl and Fractale at the six 32725959b targets. Run only missing approved pairs, smallest first, with verified starts and protected costs. Preserve 75fd41057 and record remaining loader costs. File unresolved keys separately. A blocker earns no restoration.",
           "depends_on": [
-            "linux-evidence/decisions",
-            "scorecard-regressed-c24f1dc88d442313/finite-pass",
-            "scorecard-regressed-ff9470d1916d140b/umt5-payload",
-            "restoration-controls/tabfm-load",
-            "restoration-controls/readings",
-            "restoration-evidence/reuse",
-            "restoration-evidence/margins",
-            "restoration-trials/calibrate",
+            "restoration-controls/allowances",
             "scorecard-regressed-c24f1dc88d442313/do",
             "scorecard-regressed-ff9470d1916d140b/do",
             "scorecard-regressed-7c1f81e862bd12f9/do"
@@ -342,20 +206,40 @@
         },
         {
           "id": "outputs",
-          "title": "Compare all seven first outputs including load with the individually approved historical builds.",
+          "title": "Check all seven first outputs once, including load, using the approved historical builds.",
           "verify": "go run ./cmd/validate -check-restoration-controls first-output",
           "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Reuse the first Un-0 pair. Check its image and 12-frame margins before running them. Then compare ViTXL reconstruction, Krea-2-Turbo at 512 and 2048, and SenseNova at 2048 and 50 steps. Keep presets, seeds, quality and cache state. A 110.3 s result alone cannot prove recovery. Share only exact attempts. Retain partial, failed and contended runs. Start the shortest remaining eligible comparison first.",
+          "rationale": "Reuse the eight-frame Un-0 pair. Review the image and 12-frame margins. Keep ViTXL reconstruction, Krea-2-Turbo at 512 and 2048 and SenseNova at 2048 and 50 steps. Match presets, seeds, cache and quality. Run only missing eligible pairs, shortest first. Share load readings only for identical attempts. Keep every failure, partial and contended result. Continue while unrelated load approvals wait.",
           "depends_on": [
-            "linux-evidence/decisions",
-            "restoration-controls/readings",
-            "restoration-evidence/reuse",
-            "restoration-evidence/margins",
             "restoration-trials/first-pair"
           ]
+        }
+      ]
+    },
+    {
+      "id": "paired-evidence",
+      "title": "Freeze the approved Gemma rule and control evidence together",
+      "steps": [
+        {
+          "id": "noninferiority",
+          "title": "Freeze Gemma measured-rounds/2 in the existing paired judge before a single candidate comparison.",
+          "verify": "go test -count=1 ./internal/benchmarkrecord -run '^(TestPairedThroughputUsesAFixedLossLimitAtEveryPrompt|TestPairedProtocolBindsItsDecisionRule|TestSameDecodeCannotOverrideMeasuredThroughput)$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^(TestMixedPairedServingEvidenceCannotPass|TestPairedReplaySeparatesHistoricalAndCurrentVerdicts|TestPairedServingRequiresEveryProtectedBound)$' \u0026\u0026 go test -tags wholetree -count=1 ./cmd/benchmark -run '^(TestGemmaProtocolBindsItsControlCalibration|TestGemmaProtocolTokensComeFromItsFixtures)$'",
+          "card_work": true,
+          "files": [
+            "internal/benchmarkrecord",
+            "cmd/benchmark/paired_serving.go",
+            "cmd/benchmark/paired_capture.go",
+            "cmd/benchmark/paired_serving_test.go",
+            "cmd/benchmark/paired_capture_test.go",
+            "cmd/benchmark/paired_replay_test.go",
+            "cmd/benchmark/main.go",
+            "docs/verification/gemma-native-precision.json",
+            "cmd/benchmark/paired_capture_wholetree_test.go"
+          ],
+          "rationale": "Fix practical loss, confidence and power by prompt before timing. Reuse independent same-card control pairs or collect only missing calibration. Freeze the control record, fixed sample size, bounds and stop in the protocol ID. Require the one-sided upper bound on mean paired wall-throughput loss below each limit. Noise cannot widen it. Test equal arms, harm, low power, early stops, swapped order and a hidden prompt loss. Preserve 2af20d5bc8a3 and v1 replay. No new framework."
         }
       ]
     },
@@ -365,37 +249,30 @@
       "steps": [
         {
           "id": "gemma",
-          "title": "Qualify native Gemma on one matched load under the frozen measured-rounds/2 rule.",
+          "title": "Check Gemma once against the frozen protocol on one load.",
           "verify": "go run ./cmd/benchmark -check-paired docs/verification/gemma-native-precision.json",
           "card_work": true,
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Require measured wall throughput at 312, 4096 and 8504 tokens and all bounds on first output, quality, peak device memory and usable context. Check BF16 and FP8 coverage. Use the aa109b1a8 control, forced IDs and interleaved pairs. Keep the wait change and verify failure detection. Use existing exact evidence first. No digest override, retries, extra rounds, automatic fallback to exact F32 or serving change. Preserve inconclusive results and file a specific cause.",
+          "rationale": "Reuse exact evidence first. Otherwise interleave the aa109b1a8 control and candidate on forced IDs at 312, 4096 and 8504 tokens. Require measured throughput, first output, quality, peak and usable context at each length. Preserve BF16 and FP8 coverage and verify wait failure detection. Keep the incumbent and file the cause if inconclusive. No digest override, candidate-driven tuning, extra rounds, retry or change to serving.",
           "depends_on": [
-            "paired-evidence/rules",
-            "linux-evidence/audit",
-            "paired-evidence/calibration"
+            "paired-evidence/noninferiority"
           ]
         },
         {
           "id": "preflight",
-          "title": "Check that the historical criteria are achievable before reserving the GPU for a full Linux cycle.",
+          "title": "Check all 17 historical targets, paired evidence and current test obligations before the full Linux cycle.",
           "verify": "go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Check frozen and rolling evidence read-only. Account for all 17 and later filings once by key with sources and reasons. Report restored, regressed or historically unverifiable separately from approved replacements. Block losses, incomplete observations, inconclusive bounds, unapproved gaps and historical violations. File each regression or decision by key. Require no future publication here. Keep independent work ready. No automatic rebaseline, exemptions, extra rounds or certification.",
+          "rationale": "Use the existing read-only preflight. Confirm the post-fix passes for TestModelJourneyFirstRun (SQA-812) and TestTrainingCommandRunsAWorkbenchRewardRun (SQA-814) with the four audio obligations. Reuse lane passes. Resolve missing, stale or inconclusive evidence by key. Keep each historical result beside its approved comparison and include later filings. Require no new publication here. While waiting, use offline replay or eligible control-study work without competing for the card.",
           "depends_on": [
-            "linux-close/gemma",
-            "linux-evidence/audit",
+            "retest-progress/affected",
             "restoration-controls/loads",
             "restoration-controls/outputs",
-            "scorecard-regressed-c24f1dc88d442313/do",
-            "scorecard-regressed-ff9470d1916d140b/do",
-            "scorecard-regressed-7c1f81e862bd12f9/do",
-            "retest-progress/affected",
-            "retest-progress/handoff"
+            "linux-close/gemma"
           ]
         },
         {
@@ -407,13 +284,7 @@
           ],
           "rationale": "Run loop -improve once after green lanes and preflight. Resume interruptions, retaining failures and contention. Reuse exact credit and refresh only affected inputs. Exclude experiments and file new gaps once. Bind both references and every target verdict to this publication and cycle. Check Flash Next quality, failures and placement and SenseNova's original request. Keep Windows comparisons separate until matched on hardware, models, requests and cache protocol.",
           "depends_on": [
-            "linux-close/preflight",
-            "linux-evidence/audit",
-            "scorecard-regressed-c24f1dc88d442313/do",
-            "scorecard-regressed-ff9470d1916d140b/do",
-            "scorecard-regressed-7c1f81e862bd12f9/do",
-            "flash-next-agreement/do",
-            "gemma-native-precision/do"
+            "linux-close/preflight"
           ]
         },
         {
@@ -423,7 +294,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Block all campaign gaps including unmeasured, missing, stale and unknown evidence. Keep heldout-intake separate. Reconcile SQA and backup ancestry before any authorized push. Compare code, tests, flags, selectors, gate and refusal time, yields, empty runs, tests owed and peak memory against 189885c1a and campaign start. Check stable signatures and assertion failures on undo or focused overlay mutations where undo cannot build. A compile failure proves no behavior.",
+          "rationale": "Report history since campaign start, including unrelated refusals, missing verdicts and red tests. Check for tests matching zero targets since measurement. Reject missing or stale readings, open campaign gaps and unchanged reruns. Compare gate cost, empty runs, owed tests, code and peak memory with 189885c1a and campaign start. Check undo assertions or focused mutations. Report heldout-intake separately. Review SQA and backup ancestry before any authorized push.",
           "depends_on": [
             "linux-close/measure"
           ]
@@ -445,6 +316,50 @@
           "rationale": "SQA-807. Use Linux closure identities for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames, 50 steps. Bind machine, kernels, masks and Q/K/V. Trace tiled, native, register, Flash BF16 and eight-bit dispatch. Split self and cross attention, preparation, transfers and kernels. Reuse captures. Keep fit and held-out clips separate. Check parity on host. Compare Windows only on matched hardware, models, requests, cache and quality. Report unmatched results separately.",
           "depends_on": [
             "linux-close/close"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "qwen4",
+      "title": "Integrate Qwen4-35B-A3B as a candidate multimodal core and independently usable encoder",
+      "steps": [
+        {
+          "id": "inference",
+          "title": "Qualify ordinary Q8_0 decode and BF16 vision input on the shared Flash Next path. Measure long streamed tool arguments separately. If repeated JSON work dominates, reuse settled prefixes. Preserve exact JSON escaping, split UTF-8 and incomplete tags. Never substitute Go literal quoting.",
+          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",
+          "files": [
+            "internal/inference",
+            "internal/model",
+            "internal/modeldevice",
+            "internal/tensor",
+            "internal/cuda/executor",
+            "internal/projector",
+            "internal/vqaserve",
+            "internal/modelrecipe",
+            "internal/scorecard",
+            "cmd/validate",
+            "docs/verification"
+          ],
+          "rationale": "Note: Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "encoder",
+          "title": "Reproduce selected Qwen4 hidden states without generation or draft execution",
+          "verify": "go test -tags=modeltest ./internal/representation -count=1 -run '^TestQwen4EncoderReplaysBoundTextAndVisionTaps$'",
+          "files": [
+            "internal/representation",
+            "internal/inference",
+            "internal/modelrecipe",
+            "internal/projector",
+            "internal/cuda/executor"
+          ],
+          "rationale": "Note: Study https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders at 8a38d362380bac49107579136ecf8ea12dced72e for lazy rows, early exit and stream merging. Compare encoder-only captures to full prefill at each requested layer. Bind stream reduction, positions, masks, token roles, normalization, precision and visual grid. Check replay after unload and no LM head or MTP execution. Keep text and vision paths distinct. No H3 dependency.",
+          "depends_on": [
+            "qwen4/inference"
           ]
         }
       ]
@@ -503,52 +418,7 @@
           "rationale": "Note: Require permits and the bound protocol. Match prompts, options, seeds, cache and stops. Charge each capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search across all levels. Reject missing attempts and compare once on fresh families. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.",
           "depends_on": [
             "planokeys-replay/select",
-            "control-study/levels",
-            "preset-evidence/do"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "qwen4",
-      "title": "Integrate Qwen4-35B-A3B as a candidate multimodal core and independently usable encoder",
-      "steps": [
-        {
-          "id": "inference",
-          "title": "Qualify ordinary Q8_0 decode and BF16 vision input on the shared Flash Next path. Measure long streamed tool arguments separately. If repeated JSON work dominates, reuse settled prefixes. Preserve exact JSON escaping, split UTF-8 and incomplete tags. Never substitute Go literal quoting.",
-          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",
-          "files": [
-            "internal/inference",
-            "internal/model",
-            "internal/modeldevice",
-            "internal/tensor",
-            "internal/cuda/executor",
-            "internal/projector",
-            "internal/vqaserve",
-            "internal/modelrecipe",
-            "internal/scorecard",
-            "cmd/validate",
-            "docs/verification"
-          ],
-          "rationale": "Note: Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.",
-          "depends_on": [
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "encoder",
-          "title": "Reproduce selected Qwen4 hidden states without generation or draft execution",
-          "verify": "go test -tags=modeltest ./internal/representation -count=1 -run '^TestQwen4EncoderReplaysBoundTextAndVisionTaps$'",
-          "files": [
-            "internal/representation",
-            "internal/inference",
-            "internal/modelrecipe",
-            "internal/projector",
-            "internal/cuda/executor"
-          ],
-          "rationale": "Note: Study https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders at 8a38d362380bac49107579136ecf8ea12dced72e for lazy rows, early exit and stream merging. Compare encoder-only captures to full prefill at each requested layer. Bind stream reduction, positions, masks, token roles, normalization, precision and visual grid. Check replay after unload and no LM head or MTP execution. Keep text and vision paths distinct. No H3 dependency.",
-          "depends_on": [
-            "qwen4/inference"
+            "control-study/levels"
           ]
         }
       ]
@@ -1163,51 +1033,37 @@
     },
     {
       "id": "no-magic-numbers",
-      "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
+      "title": "Trace numerical choices to definitions, measurements, machine inputs or recorded decisions",
       "steps": [
         {
           "id": "reference-binding",
-          "title": "The census accepts a definitions package's constant only where a test in that package binds it to the definition it states",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestADefinitionIsBoundToWhatItStates$'",
+          "title": "Require evidence for definitions and owner-decided constants in the existing census.",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^(TestADefinitionIsBoundToWhatItStates|TestADecidedNumberIsTheAnswerItsCommitHolds)$'",
           "files": [
             "internal/repoanalysis",
-            "internal/extent"
+            "internal/extent",
+            "internal/decided"
           ],
-          "rationale": "A constants-only package passed the census whatever it held, the loophole renamed thresholds name. A constant in a definitions package is accepted only where a test there binds it to what it states (roundoff's test is the precedent; reference parity where only behaviour binds it).",
-          "depends_on": [
-            "no-magic-numbers/protobuf-varint"
-          ]
+          "rationale": "Accept a definitions package only where a test binds its value to the reference or parity case. For internal/decided, use the cited landing's recorded answer and original question. Test the real plan lifecycle, where the answer moves to the landing message. Reject missing provenance, a mismatched value or a renamed threshold. Share the existing Git reader."
         },
         {
           "id": "comfy-boundary",
-          "title": "ComfyUI's whole-schedule boundary is one definition, above 0.9999, read by sampling and latentimage",
-          "verify": "go test ./internal/sampling -count=1 -run '^TestADenoiseAtComfysBoundaryCutsTheSchedule$'",
+          "title": "Use one ComfyUI denoise boundary and bind the sampler's remaining guards to their sources.",
+          "verify": "go test ./internal/sampling -count=1 -run '^TestADenoiseAtComfysBoundaryCutsTheSchedule$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestSamplingNumbersAreBoundOrDerived$'",
           "files": [
             "internal/sampling",
-            "internal/latentimage/runtime_cuda.go"
-          ],
-          "rationale": "sampling.Denoised draws the whole schedule at \u003e= 0.9999 while ComfyUI's KSampler draws it at denoise \u003e 0.9999 (comfy/samplers.py) and latentimage's copy agrees with ComfyUI: at exactly 0.9999 they diverge. One definition, bound to ComfyUI's recorded schedule at the boundary.",
-          "depends_on": [
-            "no-magic-numbers/reference-binding"
-          ]
-        },
-        {
-          "id": "ggml-definitions",
-          "title": "llama.cpp's quantization constants are definitions bound by the quant parity",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestQuantNumbersAreDefinitions$'",
-          "files": [
-            "internal/quant",
+            "internal/latentimage/runtime_cuda.go",
             "internal/repoanalysis"
           ],
-          "rationale": "12 sites: GROUP_MAX_EPS 1e-15, 1e-8, 1e-12 and 1e-7 across quantize.go and quantize_weighted.go, make_q3/qp's 5 tries, NVFP4's 4 scales; a definitions package beside quant, bound by its llama.cpp parity.",
+          "rationale": "Match comfy/samplers.py at exactly 0.9999. Only a value above it takes the full schedule in sampling and latentimage. Cover the recorded boundary and adjacent values. Bind GBNF work, greedy tries, regex limits, adaptive decay and tail and DRY to their actual references or derive them. Check regularizedBeta floors and cap and the UniPC pivot at the same boundary review.",
           "depends_on": [
             "no-magic-numbers/reference-binding"
           ]
         },
         {
           "id": "formula-definitions",
-          "title": "Kernel, colour and format constants are definitions bound to their references",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestFormulaNumbersAreDefinitions$'",
+          "title": "Bind GGML quantization, kernel, colour and format constants to their references.",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^(TestFormulaNumbersAreDefinitions|TestQuantNumbersAreDefinitions)$'",
           "files": [
             "internal/audiodsp",
             "internal/media",
@@ -1219,39 +1075,12 @@
             "internal/seriesforecast",
             "internal/hostmath",
             "internal/thoughtbank",
-            "internal/repoanalysis"
+            "internal/repoanalysis",
+            "internal/quant"
           ],
-          "rationale": "24 sites: Slaney mel 1000 and 200/3, Pillow Lanczos 3, OpenCV area 1e-3, bicubic 2, WCAG 0.03928, half 0.5, snappy tag 60, Wan camera 1280, RevIN 1e-6, SwiGLU 10, FastWeight 8. Each bound to its reference; RevIN, SwiGLU and FastWeight go to the model's config or a measurement where the reference does not state them.",
+          "rationale": "Check llama.cpp parity for GROUP_MAX_EPS across both quantizers, Q3 and QP tries and NVFP4 scales. Bind Slaney mel, Pillow Lanczos, OpenCV area, bicubic, WCAG, half, Snappy and Wan camera values to their sources. Read RevIN, SwiGLU and FastWeight from the model or measurements where the reference supplies no definition. Keep the existing census and distinct parity cases.",
           "depends_on": [
             "no-magic-numbers/reference-binding"
-          ]
-        },
-        {
-          "id": "decided-record",
-          "title": "A number the owner decides is an internal/decided constant naming the plan commit that holds its answer, and the check holds that answer to the value",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestADecidedNumberIsTheAnswerItsCommitHolds$'",
-          "files": [
-            "internal/decided",
-            "internal/repoanalysis"
-          ],
-          "rationale": "An owner's decision had no record a check could read. Each decided constant names the plan commit holding its answer (an answered decision leaves the plan at the next landing); the check reads that commit's plan through gitauthority.Blob and requires the answer to state the value.",
-          "depends_on": [
-            "no-magic-numbers/protobuf-varint"
-          ]
-        },
-        {
-          "id": "owner-numbers",
-          "title": "The significance level and the request limits are the owner's decided numbers",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOwnerNumbersAreDecided$'",
-          "files": [
-            "internal/evaluation",
-            "internal/server",
-            "internal/decided",
-            "internal/repoanalysis"
-          ],
-          "rationale": "7 sites: falseGain 0.05 (preset admission and reading room), the 24 MiB media request bound and the 32 Mpx pixel bound in the server. Each waits on an owner decision (the request limits may instead derive from the model's context and memory).",
-          "depends_on": [
-            "no-magic-numbers/decided-record"
           ]
         },
         {
@@ -1265,48 +1094,34 @@
           ],
           "rationale": "36 numeric flag defaults typed by hand (cmd/train 11, cmd/evaluate 10, the rest 1-3 each, and discovery's CatalogBound): each is derived from the recipe or record its command reads, made required, or a decided constant; the rule holds them as TestNoFixedTimers holds timers.",
           "depends_on": [
-            "no-magic-numbers/decided-record"
+            "no-magic-numbers/reference-binding"
           ]
         },
         {
           "id": "strata-policy",
           "title": "The Strata draft policy's thresholds read from the draft records' measured acceptance",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestStrataPolicyNumbersAreRead$'",
+          "card_work": true,
           "files": [
             "internal/strataspec",
             "internal/inference",
             "internal/repoanalysis"
           ],
-          "rationale": "5 sites: staleRounds 300, confident 0.85 twice, strataDraftMinP, strataAdaptMinUses 2. Read from the draft records' measured acceptance; the card proves the reading.",
-          "depends_on": [
-            "no-magic-numbers/protobuf-varint"
-          ]
-        },
-        {
-          "id": "sampling-guards",
-          "title": "The sampler's guards and llama.cpp-style constants are bound to their reference or derived",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestSamplingNumbersAreBoundOrDerived$'",
-          "files": [
-            "internal/sampling",
-            "internal/repoanalysis"
-          ],
-          "rationale": "11 sites: GBNF work units 1\u003c\u003c20, greedy tries 16, regex match time 50 ms, adaptive decay 0.99 and tail 0.2, DRY 1.000001 (bound to llama.cpp where they are its values), regularizedBeta's tiny, epsilon and 1000 cap, UniPC's 1e-18 pivot.",
-          "depends_on": [
-            "no-magic-numbers/reference-binding"
-          ]
+          "rationale": "5 sites: staleRounds 300, confident 0.85 twice, strataDraftMinP, strataAdaptMinUses 2. Read from the draft records' measured acceptance; the card proves the reading."
         },
         {
           "id": "validate-bounds",
-          "title": "validate's SenseNova parity bounds bind to the reference and its repeats derive from the noise",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestValidateNumbersAreBoundOrDerived$'",
+          "title": "Derive suite sizes, validation repeats and parity thresholds from the recorded experiments.",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^(TestValidateNumbersAreBoundOrDerived|TestSuiteSizesAreTheirRecords)$'",
           "files": [
             "cmd/validate",
-            "internal/repoanalysis"
+            "internal/repoanalysis",
+            "internal/evaluation",
+            "cmd/train",
+            "cmd/evaluate",
+            "cmd/benchmark"
           ],
-          "rationale": "5 sites: SenseNova parity 1e-9 and 1e-4 (bound to the reference, as media-bounds did), warm 3 and iters 30 (repeats derived from the noise), lane_walls' reportedTestWall.",
-          "depends_on": [
-            "no-magic-numbers/protobuf-varint"
-          ]
+          "rationale": "Bind SenseNova parity tolerances to the reference. Derive warmups, iterations and reportedTestWall from measurement evidence. Take WikiText passages, MOSS held-out paths, strongest repairs and Strata agent turns from their suite records. Reject missing records and verify that changing a recorded size changes the command that consumes it."
         },
         {
           "id": "machine-bounds",
@@ -1318,26 +1133,7 @@
             "internal/processcontrol",
             "internal/repoanalysis"
           ],
-          "rationale": "3 sites: device load's 4 readers, the store rebuild's 16 MiB batch, the card's 48 units; each derived from the machine they run on.",
-          "depends_on": [
-            "no-magic-numbers/protobuf-varint"
-          ]
-        },
-        {
-          "id": "suite-sizes",
-          "title": "A suite's size is its record's",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestSuiteSizesAreTheirRecords$'",
-          "files": [
-            "internal/evaluation",
-            "cmd/train",
-            "cmd/evaluate",
-            "cmd/benchmark",
-            "internal/repoanalysis"
-          ],
-          "rationale": "4 sites: wikitext passages 64, MOSS held-out paths 8, strongest repair 4, Strata agent turns 5; each read from the suite's record.",
-          "depends_on": [
-            "no-magic-numbers/protobuf-varint"
-          ]
+          "rationale": "3 sites: device load's 4 readers, the store rebuild's 16 MiB batch, the card's 48 units; each derived from the machine they run on."
         },
         {
           "id": "event-waits",
@@ -1349,15 +1145,13 @@
             "internal/trainingworkflow",
             "internal/repoanalysis"
           ],
-          "rationale": "6 sites: comfy-reference's four time.Second polls (wait on ComfyUI's events), swap's 30 s ReadHeaderTimeout (a declared external limit), the training chain's hour expiry (an event window, as delivery's).",
-          "depends_on": [
-            "no-magic-numbers/protobuf-varint"
-          ]
+          "rationale": "6 sites: comfy-reference's four time.Second polls (wait on ComfyUI's events), swap's 30 s ReadHeaderTimeout (a declared external limit), the training chain's hour expiry (an event window, as delivery's)."
         },
         {
           "id": "numeric-floors",
           "title": "Numeric floors derive from roundoff where outputs are unchanged",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNumericFloorsAreDerived$'",
+          "card_work": true,
           "files": [
             "internal/server",
             "internal/hostoptimizer",
@@ -1367,9 +1161,21 @@
             "internal/cuda/executor",
             "internal/repoanalysis"
           ],
-          "rationale": "7 sites: guttman 1e-12, Newton-Schulz 1e-12 (host and card), LoRA unit scale 1e-9, grid 1e-6, the GELU fusion match tolerances; derived from roundoff where outputs are proven unchanged (the GELU fusion counts on real models need the card).",
+          "rationale": "7 sites: guttman 1e-12, Newton-Schulz 1e-12 (host and card), LoRA unit scale 1e-9, grid 1e-6, the GELU fusion match tolerances; derived from roundoff where outputs are proven unchanged (the GELU fusion counts on real models need the card)."
+        },
+        {
+          "id": "owner-numbers",
+          "title": "The significance level and the request limits are the owner's decided numbers",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOwnerNumbersAreDecided$'",
+          "files": [
+            "internal/evaluation",
+            "internal/server",
+            "internal/decided",
+            "internal/repoanalysis"
+          ],
+          "rationale": "7 sites: falseGain 0.05 (preset admission and reading room), the 24 MiB media request bound and the 32 Mpx pixel bound in the server. Each waits on an owner decision (the request limits may instead derive from the model's context and memory).",
           "depends_on": [
-            "no-magic-numbers/protobuf-varint"
+            "no-magic-numbers/reference-binding"
           ]
         },
         {
@@ -1381,20 +1187,14 @@
           ],
           "rationale": "Run the existing census once across the tree. Reject unexplained behavior constants, copied costs and renamed thresholds. Accept definitions, derived values, matching measurements and explicit owner decisions. File residual cases at their owning boundary with a focused verifier before closing this check. Check that oversized fixtures use the limits they must exceed.",
           "depends_on": [
-            "no-magic-numbers/delivery",
-            "no-magic-numbers/protobuf-varint",
             "no-magic-numbers/reference-binding",
             "no-magic-numbers/comfy-boundary",
-            "no-magic-numbers/ggml-definitions",
             "no-magic-numbers/formula-definitions",
-            "no-magic-numbers/decided-record",
             "no-magic-numbers/owner-numbers",
             "no-magic-numbers/flag-defaults",
             "no-magic-numbers/strata-policy",
-            "no-magic-numbers/sampling-guards",
             "no-magic-numbers/validate-bounds",
             "no-magic-numbers/machine-bounds",
-            "no-magic-numbers/suite-sizes",
             "no-magic-numbers/event-waits",
             "no-magic-numbers/numeric-floors"
           ]
@@ -1413,10 +1213,7 @@
             "internal",
             "cmd"
           ],
-          "rationale": "From rest-of-tree's measurement: a _ blank error on a call that returns one, 532 in 99 production packages. Writes their API documents never fail (strings.Builder, bytes.Buffer, hash.Hash, fmt.Fprint to those) are exempt by that contract, named by type. Fix each at its source: hand the error on, or fail loud. Tests and bare or deferred calls that drop an error come later.",
-          "depends_on": [
-            "implicit-invariants/swallowed-conditions"
-          ]
+          "rationale": "From rest-of-tree's measurement: a _ blank error on a call that returns one, 532 in 99 production packages. Writes their API documents never fail (strings.Builder, bytes.Buffer, hash.Hash, fmt.Fprint to those) are exempt by that contract, named by type. Fix each at its source: hand the error on, or fail loud. Tests and bare or deferred calls that drop an error come later."
         },
         {
           "id": "or-conditions",
@@ -1894,6 +1691,27 @@
           "depends_on": [
             "behavior-routing/served-audit",
             "control-study/compare"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "load-conditions",
+      "title": "Conditional follow-up for unexplained TabFM load variation",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Extend load telemetry only if matched TabFM trials still leave material variation unexplained.",
+          "verify": "go test ./internal/servingattempt -count=1 -run '^TestALoadRecordsItsFaultsAndFreeHugePages$'",
+          "files": [
+            "internal/servingattempt",
+            "internal/runrecord",
+            "internal/scorecard",
+            "cmd/recipe"
+          ],
+          "rationale": "Review the recorded TabFM pair and local diagnostics after Linux close. If matching accounts for the spread or the extra signals do not change any diagnosis, retire this step with that evidence and no credit. Otherwise record minor faults and free huge-page memory at load start, expose unavailable readings and show that they explain the residual. Preserve existing records and keep telemetry outside timed work.",
+          "depends_on": [
+            "linux-close/close"
           ]
         }
       ]

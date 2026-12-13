@@ -165,6 +165,16 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 			}
 			rep.TotalBeats += len(beats)
 
+			// On swapless <=56 GB hosts (e.g. Colab L4 53 GB), total rendered frames cap at 362f (15.08s),
+			// so Clip 1 of each scene carries up to maxSec (15.08s) of new story while every subsequent
+			// continuous_latent clip carries overlapSec (e.g. 7.29s last half) + (maxSec - overlapSec)
+			// of brand-new story so no dialogue or choreography is ever compressed at the clip tail!
+			firstClipBudgetSec := maxSec
+			contClipBudgetSec := maxSec
+			if !(p.VRAMPlan.BudgetVRAMGB >= 40 && p.VRAMPlan.HostRAMGB >= 64) && maxSec > rep.OverlapSec+3.5 {
+				contClipBudgetSec = round2(maxSec - rep.OverlapSec)
+			}
+
 			// Normalize each beat's natural dramatic duration (never rushing dialogue).
 			normBeats := make([]StoryBeat, len(beats))
 			for i, b := range beats {
@@ -186,12 +196,16 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 				normBeats[i] = b
 			}
 
-			// Greedily pack consecutive beats into maximal continuous clips up to maxSec.
+			// Greedily pack consecutive beats into maximal continuous clips respecting per-clip net budgets.
 			var groups [][]StoryBeat
 			var cur []StoryBeat
 			curDur := 0.0
 			for _, b := range normBeats {
-				if len(cur) > 0 && curDur+b.DurationSec > maxSec+0.05 {
+				budget := firstClipBudgetSec
+				if len(groups) > 0 {
+					budget = contClipBudgetSec
+				}
+				if len(cur) > 0 && curDur+b.DurationSec > budget+0.05 {
 					groups = append(groups, cur)
 					cur = nil
 					curDur = 0

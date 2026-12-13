@@ -128,20 +128,6 @@
       "title": "Recover precise test selection after a child process changes (SQA-814)",
       "steps": [
         {
-          "id": "probe",
-          "title": "Recheck child coverage after a relevant change outside the test package. A skipped probe cannot refresh its evidence.",
-          "verify": "go test ./internal/plan -count=1 -run '^TestAnExternalChildChangeRechecksCoverage$' \u0026\u0026 go test ./internal/plan -count=1 -run '^(TestATestThatStopsSpawningIsReadAgain|TestAnOlderCommitNeverOverwritesANewerRecord)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestASpawnMarkReadUnderAnEarlierRuleIsReadAgain$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestABuiltChildsExecutedCodeOwesItsTest$'",
-          "files": [
-            "internal/plan/executed_reach.go",
-            "internal/plan/test_reach.go",
-            "internal/plan/stops_spawning_test.go",
-            "internal/landing/lane_reach.go",
-            "cmd/validate/run.go",
-            "cmd/validate/retest_reach_test.go"
-          ],
-          "rationale": "SQA-814. Exercise both landing and lane readers of StillSpawns across skipped passes, unrelated edits and changes to the child, modelswap or processcontrol. Keep the last actual probe identity. Prove known functions replace package fallback only after nonempty coverage. Retain conservative selection for missing evidence and deliberate crash children such as TestLongStoreLifecycles. Count unnecessary reruns and any missed tests on the same history."
-        },
-        {
           "id": "ready",
           "title": "Arm the training stand-in's interrupt handler before announcing readiness and flush child counters on cancellation.",
           "verify": "go test ./cmd/train -count=1 -run '^TestTrainingCommandCancellationFlushesChildCoverage$' \u0026\u0026 go test ./cmd/train -count=1 -run '^TestTrainingCommandRefusesRewardTrainingHeldToTheHost$'",

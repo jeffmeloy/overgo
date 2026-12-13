@@ -23,8 +23,11 @@ import (
 // run can: a test whose kept reach says it spawns, read under the rule before a covered run read its own binary's
 // children (33483b0e8), runs with coverage at its next run though its package is unchanged, so what it executes is read
 // and its pass is judged by it, while a mark read under the rule now, a child whose coverage the run could not read,
-// stands until its package changes (plan.StillSpawns). Read so, the mark had kept eight tests of internal/audioparity
-// and cmd/longform running without coverage and judged by their lanes' package reach at every rerun since d3ec7846e.
+// stands until what decides it changes (plan.StillSpawns). Read so, the mark had kept eight tests of internal/audioparity
+// and cmd/longform running without coverage and judged by their lanes' package reach at every rerun since d3ec7846e. A
+// pass the re-test keeps that let a mark stand keeps the probe that read it (SQA-814): an edit to code the probe ran,
+// outside the test's package, reads the mark again, where the pass's own commit had been kept as the probe's and the
+// mark stood while the package was unchanged.
 func TestASpawnMarkReadUnderAnEarlierRuleIsReadAgain(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -34,7 +37,9 @@ func TestASpawnMarkReadUnderAnEarlierRuleIsReadAgain(t *testing.T) {
 	}
 	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, root, ".gitignore", processlock.StateDirectory+"/\n")
-	testcheck.WriteTextFile(t, root, "internal/p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestMarkedBefore(t *testing.T) {}\n\nfunc TestMarkedNow(t *testing.T) {}\n")
+	testcheck.WriteTextFile(t, root, "internal/p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestMarkedBefore(t *testing.T) {}\n\nfunc TestMarkedNow(t *testing.T) {}\n\nfunc TestStarts(t *testing.T) {}\n")
+	testcheck.WriteTextFile(t, root, "internal/starter/starter.go", "package starter\n\n// Start starts the child.\nfunc Start() {}\n")
+	testcheck.WriteTextFile(t, root, "docs/notes.md", "notes\n")
 	git("init", "-q")
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")
@@ -52,6 +57,24 @@ func TestASpawnMarkReadUnderAnEarlierRuleIsReadAgain(t *testing.T) {
 	}
 	if !plan.StillSpawns(root, pkg, reaches.known[now]) {
 		t.Errorf("%s, marked spawning by the rule now in a package unchanged since, runs with coverage again", now)
+	}
+	// A probe of TestStarts that ran its starter, then a pass at a later commit that let its mark stand, kept as the
+	// re-test keeps each pass (keep, flush).
+	starts := testKey(pkg, "TestStarts")
+	testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{starts: {Commit: head, Machine: "m", Spawns: true, Functions: []string{"internal/starter/starter.go Start"}}}))
+	testcheck.WriteTextFile(t, root, "docs/notes.md", "notes, edited\n")
+	git("commit", "-q", "-am", "an edit to the notes")
+	reaches = testcheck.Must(reachKeeper(t.Context(), io.Discard, root, trunk, true))(t)
+	if !plan.StillSpawns(root, pkg, reaches.known[starts]) {
+		t.Fatalf("%s's mark fell over an edit to notes its probe never ran", starts)
+	}
+	reaches.keep(pkg, "TestStarts", landing.LaneTestRun{Reach: plan.ExecutedReach{Machine: "m", Spawns: true, Standing: true}}, nil)
+	reaches.flush()
+	testcheck.WriteTextFile(t, root, "internal/starter/starter.go", "package starter\n\n// Start starts the child, fixed.\nfunc Start() { _ = 1 }\n")
+	git("commit", "-q", "-am", "the starter's fix")
+	reaches = testcheck.Must(reachKeeper(t.Context(), io.Discard, root, trunk, true))(t)
+	if plan.StillSpawns(root, pkg, reaches.known[starts]) {
+		t.Errorf("%s's mark stands over a fix to the starter its probe ran, outside its package: the pass that let it stand refreshed it", starts)
 	}
 }
 

@@ -26,8 +26,8 @@ import (
 // LaneTest is one test of a lane's package run alone, as the gate's lanes and the re-test run each (RunLaneTest): the
 // checkout it runs in, the module whose coverage records what it executed (none where nothing keeps that), where its
 // profile is made, its lane, its package (./directory) and test, none running the tests of the package the lane names,
-// as where they cannot be read, the environment it runs in, whether its last kept reach started a process, and what
-// watches its run.
+// as where they cannot be read, the environment it runs in, whether the spawning mark its last probe kept still stands
+// (plan.StillSpawns), so it runs without coverage and keeps that probe, and what watches its run.
 type LaneTest struct {
 	Root, Module, Scratch string
 	Lane                  CycleLane

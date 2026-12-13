@@ -28,21 +28,23 @@ import (
 // profile Reach reads, in a folder of the run's own (Folder), where a run of its test binary also has every process of
 // the module's code it starts through processcontrol, the binary run again among them, write its coverage and be named
 // (coveredChildren), so the reach holds what its children executed. A test that starts a process some other way, by its
-// own source (TestSpawns), or by the reach its last pass kept, runs without coverage, whose counters, written by every
-// block on every worker, slowed parallel code tenfold, and its reach says it spawns, which its package reach then judges
-// (SQA-677: 76 spawning tests ran instrumented and their profiles were thrown away, 19.2 min on five cmd/evaluate tests
-// at b5158e298).
+// own source (TestSpawns), or by the mark its last probe kept while that stands (StillSpawns), runs without coverage,
+// whose counters, written by every block on every worker, slowed parallel code tenfold, and its reach says it spawns,
+// which its package reach then judges (SQA-677: 76 spawning tests ran instrumented and their profiles were thrown away,
+// 19.2 min on five cmd/evaluate tests at b5158e298).
 type CoveredRun struct {
 	Arguments                                []string
 	root, module, pkg, test, folder, profile string
-	spawns                                   bool
+	// spawns says the run is not covered, as its test starts a process its coverage cannot see; standing, that it is so
+	// because the run lets the mark its last probe kept stand, so it reads nothing (ExecutedReach.Standing).
+	spawns, standing bool
 }
 
 // NewCoveredRun is the run of the one test the step's arguments, its package last, name in the checkout at root of
 // module, its coverage kept in a folder made in scratch (the system's temporary folder where empty); spawned says the
-// test's last kept reach started a process.
+// spawning mark the test's last probe kept still stands (StillSpawns).
 func NewCoveredRun(root, module, scratch string, arguments []string, pkg, test string, spawned bool) CoveredRun {
-	run := CoveredRun{Arguments: arguments, root: root, module: module, pkg: pkg, test: test}
+	run := CoveredRun{Arguments: arguments, root: root, module: module, pkg: pkg, test: test, standing: spawned}
 	if run.spawns = spawned || TestSpawns(root, pkg, test); run.spawns || module == "" {
 		return run
 	}
@@ -63,7 +65,7 @@ func (run CoveredRun) Folder() string { return run.folder }
 func (run CoveredRun) Reach() (ExecutedReach, error) {
 	switch {
 	case run.spawns:
-		return ExecutedReach{Machine: MachineIdentity(), Spawns: true}, nil
+		return ExecutedReach{Machine: MachineIdentity(), Spawns: true, Standing: run.standing}, nil
 	case run.profile == "":
 		return ExecutedReach{}, errors.New("the run wrote no coverage profile")
 	}
@@ -74,7 +76,7 @@ func (run CoveredRun) Reach() (ExecutedReach, error) {
 	case err != nil:
 		return ExecutedReach{Children: children}, err
 	}
-	reach, err := passReach(run.root, run.module, run.pkg, run.test, profile)
+	reach, err := passReach(run.root, run.module, profile)
 	reach.Children = children
 	return reach, err
 }
@@ -242,16 +244,32 @@ func FunctionKey(file string, function *ast.FuncDecl) string {
 	return file + " " + function.Name.Name
 }
 
-// StillSpawns says the reach a test's last pass kept, that it starts a process, stands for its next run in the checkout
-// at root: nothing in its package directory pkg has changed since the commit the reach was kept at. Once something
-// there has, the test runs again with coverage, which reads it anew, and a test moved into its own process regains
-// what it executes; the mark had stood for ever once a pass kept it (SQA-712). A commit that cannot be compared to
-// reads as changed, so the test is read anew.
+// StillSpawns says the mark a test's last probe kept, that it starts a process whose code its coverage cannot read,
+// stands for its next run in the checkout at root, which then runs without coverage and reads nothing (CoveredRun):
+// nothing that decides the mark has changed since the commit the probe ran at (TestReach.ProbedAt). What decides it is
+// the code that starts and ends the process: the test's package directory pkg and each package directory the probe
+// executed code in, the process's starter and processcontrol among them; where the probe executed none it could read, a
+// child that left no counters or a test whose own source starts the process, what decides it is not known, and any
+// change reads it anew. Once one does, the test runs with coverage again, and a test whose child now writes its counters
+// regains what it executes; the mark had stood for ever once a pass kept it (SQA-712), and then while the test's own
+// package was unchanged since its last run, which a run that let the mark stand advanced, so a fix to the child in
+// cmd/server, internal/modelswap or internal/processcontrol never read it again (SQA-814). A mark no probe kept, and
+// one whose commit cannot be compared to, is read anew.
 func StillSpawns(root, pkg string, kept TestReach) bool {
-	if !kept.Spawns || kept.Commit == "" {
+	if !kept.Spawns || kept.ProbedAt == "" {
 		return false
 	}
-	_, err := gitCommand(context.Background(), root, "diff", "--quiet", kept.Commit, "--", filepath.FromSlash(strings.TrimPrefix(pkg, "./")))
+	// No path, where the probe executed none it could read: a change anywhere reads the mark anew.
+	var decides []string
+	for function := range kept.Functions() {
+		file, _, _ := strings.Cut(function, " ")
+		decides = append(decides, filepath.FromSlash(path.Dir(file)))
+	}
+	if decides != nil {
+		decides = append(decides, filepath.Clean(filepath.FromSlash(strings.TrimPrefix(pkg, "./"))))
+	}
+	slices.Sort(decides)
+	_, err := gitCommand(context.Background(), root, append([]string{"diff", "--quiet", kept.ProbedAt, "--"}, slices.Compact(decides)...)...)
 	return err == nil
 }
 
@@ -512,15 +530,16 @@ func MachineIdentity() string {
 	return strings.Join(identity, "; ")
 }
 
-// passReach is what the pass of test in the package directory pkg of the checkout at root executed, read from the
-// coverage profile of module its one go test wrote (coverArguments): the functions it ran, whether it started a process
-// whose code that coverage cannot see, and the machine it ran on; the caller names the commit it passed at.
-func passReach(root, module, pkg, test, profile string) (ExecutedReach, error) {
+// passReach is what a covered pass in the checkout at root executed, read from the coverage profile of module its one go
+// test wrote (coverArguments): the functions it ran, whether it started a process whose code that coverage cannot see
+// (spawnStarters), and the machine it ran on; the caller names the commit it passed at. A test whose own source starts
+// one runs uncovered (NewCoveredRun), and has no profile to read.
+func passReach(root, module, profile string) (ExecutedReach, error) {
 	executed, err := ExecutedFunctions(root, module, profile)
 	if err != nil {
 		return ExecutedReach{}, err
 	}
-	spawns := TestSpawns(root, pkg, test) || slices.ContainsFunc(spawnStarters, func(starter string) bool { return slices.Contains(executed, starter) })
+	spawns := slices.ContainsFunc(spawnStarters, func(starter string) bool { return slices.Contains(executed, starter) })
 	// A profile that names no function of the module is no record of what ran: one the test binary never wrote, as a
 	// run cut short leaves the file made for it, read as a test that executed nothing, which no change reaches
 	// (SQA-678). Its test is judged by its lane's package reach.

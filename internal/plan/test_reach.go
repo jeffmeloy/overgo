@@ -23,8 +23,12 @@ type TestReach struct {
 	Machine string `json:"machine"`
 	Spawns  bool   `json:"spawns,omitzero"`
 	// SpawnsRead is the rule Spawns was read under (spawnsUncovered); a Spawns read under an earlier rule is not known now.
-	SpawnsRead int   `json:"spawns_read,omitzero"`
-	Executed   []int `json:"executed,omitempty"`
+	SpawnsRead int `json:"spawns_read,omitzero"`
+	// ProbedAt is, for a reach that Spawns, the commit of the probe that read the mark: the last run that read it itself,
+	// covered or from its test's source. A run that let the mark stand (StillSpawns) keeps it and what the probe executed
+	// (RecordTestReaches), so the mark is judged by the code it was read over, not by the commit it last ran at (SQA-814).
+	ProbedAt string `json:"probed_at,omitempty"`
+	Executed []int  `json:"executed,omitempty"`
 	// Build, Measured and Capture are a cell's (CellReach): the go list words of the build its command runs, how long its
 	// measurement took and how long the covered run its reach was read from took, which a replay sets against each other.
 	Build    string        `json:"build,omitempty"`
@@ -107,8 +111,11 @@ const spawnsUncovered = 2
 // reads no test log holds; the record keeps no count of them. A cell's (RecordCellReach) names its build and what its
 // measurement and its covered run took, and the inputs it ran under, too.
 type ExecutedReach struct {
-	Commit, Machine   string
-	Spawns            bool
+	Commit, Machine string
+	Spawns          bool
+	// Standing says the run let the spawning mark its test's last probe kept stand (StillSpawns) and read nothing of what
+	// it executed: the record keeps that probe in place of the run's (RecordTestReaches).
+	Standing          bool
 	Functions         []string
 	Children          int
 	Build, Inputs     string
@@ -116,29 +123,41 @@ type ExecutedReach struct {
 }
 
 // RecordTestReaches keeps each reach as what its test's last pass executed in the trunk's record, in one writing of the record
-// (keepReaches), except over a reach kept at a commit its reach's descends from, on the same machine (ancestorOf).
+// (keepReaches), except over a reach kept at a commit its reach's descends from, on the same machine (ancestorOf). A
+// spawning reach its own run read is its probe (TestReach.ProbedAt); one whose run let the mark stand keeps the probe the
+// record holds and what that probe executed, so a run that read nothing refreshes no evidence (StillSpawns).
 func RecordTestReaches(trunk processlock.Trunk, reaches map[string]ExecutedReach) error {
 	ancestor := ancestorOf(trunk.Checkout())
 	return keepReaches(trunk, func(kept *testReaches, function func(string) int) (changed bool) {
 		for _, test := range slices.Sorted(maps.Keys(reaches)) {
 			reach := reaches[test]
-			if recorded, known := kept.Tests[test]; known && recorded.SpawnsRead == spawnsUncovered && recorded.Machine == reach.Machine && ancestor(reach.Commit, recorded.Commit) {
+			recorded, known := kept.Tests[test]
+			if known && recorded.SpawnsRead == spawnsUncovered && recorded.Machine == reach.Machine && ancestor(reach.Commit, recorded.Commit) {
 				continue
 			}
-			kept.Tests[test], changed = keptReach(reach, function), true
+			made := keptReach(reach, function)
+			if reach.Standing && recorded.Spawns {
+				made.ProbedAt, made.Executed = recorded.ProbedAt, recorded.Executed
+			}
+			kept.Tests[test], changed = made, true
 		}
 		return changed
 	})
 }
 
-// keptReach is reach as the record keeps it, its functions by their indices into the record's table (function).
+// keptReach is reach as the record keeps it, its functions by their indices into the record's table (function): a
+// spawning one its run read is probed at its own commit, and one whose run let the mark stand at none of its own.
 func keptReach(reach ExecutedReach, function func(string) int) TestReach {
 	executed := make([]int, 0, len(reach.Functions))
 	for _, name := range reach.Functions {
 		executed = append(executed, function(name))
 	}
 	slices.Sort(executed)
-	return TestReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, SpawnsRead: spawnsUncovered,
+	probed := ""
+	if reach.Spawns && !reach.Standing {
+		probed = reach.Commit
+	}
+	return TestReach{Commit: reach.Commit, Machine: reach.Machine, Spawns: reach.Spawns, SpawnsRead: spawnsUncovered, ProbedAt: probed,
 		Executed: slices.Compact(executed), Build: reach.Build, Measured: reach.Measured, Capture: reach.Capture, Inputs: reach.Inputs}
 }
 

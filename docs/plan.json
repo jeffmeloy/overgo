@@ -22,7 +22,7 @@
         {
           "id": "comparison",
           "title": "Implement the full-cycle publication check and the missing scorecard test. Compare every required cell with its own allowance against the frozen and rolling references and its original restoration target.",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestTheCampaignClosesOnlyWhenEveryCellHolds$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestFullPublicationBindsTheMeasuredCycle|TestAPublicationNamesTheCycleThatCreditedItsCells)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestPublicationReadsTheCellsPhasesChoice$'",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestPublicationReadsTheCellsPhasesChoice$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestFullPublicationBindsTheMeasuredCycle|TestAPublicationNamesTheCycleThatCreditedItsCells)$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestTheCampaignClosesOnlyWhenEveryCellHolds$'",
           "files": [
             "cmd/validate",
             "internal/scorecard",
@@ -55,6 +55,16 @@
       "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
       "steps": [
         {
+          "id": "promotion-blocks",
+          "title": "MaterializeF32 reads every selected tensor's blocks in parallel instead of one tensor after another.",
+          "verify": "go test ./internal/safetensors -count=1 -run '^TestMaterializeF32ReadsInPromotionBlocks$'",
+          "files": [
+            "internal/safetensors/convert.go",
+            "internal/safetensors/convert_test.go"
+          ],
+          "rationale": "Note: loaddiag (151c2abf8): MaterializeF32 read tensors one after another; it now reads every tensor's blocks in parallel 1 MiB blocks, and ReadF32 shares the fill. tabfm LoadHead cold 1.50-2.00 s to 1.14-1.19 s. Training loads are never dropped from the page cache (cmd/train/route_tabular.go:109), so its readings depend on earlier cells."
+        },
+        {
           "id": "do",
           "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7c1f81e862bd12f9 -target 1937.5450040000005",
@@ -70,6 +80,16 @@
       "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
       "steps": [
         {
+          "id": "finite-pass",
+          "title": "One branchless finite check over a slice (checked.AllFinite32) for every copy of that loop, the speech loader's 0.41 s pass among them.",
+          "verify": "go test ./internal/checked -count=1 -run '^TestAllFinite32IsFinite32OfEach$'",
+          "files": [
+            "internal/checked",
+            "internal/speechrecognition"
+          ],
+          "rationale": "Note: loaddiag (1a921deee): the loader's finite pass cost 0.41 s of a 1.19 s cold load. checked.AllFinite32 tests exponent bits without branching; all 35 copies of that loop use it. Cold load 1.06-1.13 s to 0.82-0.84 s. The 600 ms baseline was warm (weights hashed before the clock until 793695fbd); cold alone explains the regression."
+        },
+        {
           "id": "do",
           "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-c24f1dc88d442313 -target 900.5629999999999",
@@ -84,6 +104,16 @@
       "id": "scorecard-regressed-ff9470d1916d140b",
       "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
       "steps": [
+        {
+          "id": "umt5-payload",
+          "title": "Hand UMT5's read BF16 values to the card upload instead of copying 11.36 GB element by element on every load.",
+          "verify": "go test ./internal/latentvideo -count=1 -run '^TestUMT5PayloadIsTheValuesRead$'",
+          "files": [
+            "internal/latentvideo/umt5_device_gpu.go",
+            "internal/latentvideo/umt5_payload_test.go"
+          ],
+          "rationale": "Note: loaddiag (214062af9): umt5Payload copied all 11.36 GB of UMT5 weights element by element into a fresh slice on every load; it now hands the read values to the upload as the denoiser does. Host cold UMT5 side 5.3-6.0 s to 3.7-3.8 s. The regression itself is page-cache state (no loader change in range); loads now start dropped."
+        },
         {
           "id": "do",
           "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",

@@ -32,6 +32,17 @@
           "rationale": "TabFM's load control was inconclusive: trial 1 started with 5.74 of 6.56 GB resident and every later trial fully, so no trial was compared. A resident-start protocol relied on the previous load to warm its inputs. Prepare the frozen start before every trial, verify it by mincore, and keep a trial whose start could not be reached apart instead of voiding the record."
         },
         {
+          "id": "un0-processor",
+          "title": "Un-0's eight-frame candidate spends no more processor time than its control allows while keeping its restored whole output",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
+          "files": [
+            "internal/hostmath",
+            "internal/oscillatorimage",
+            "docs/plan.json"
+          ],
+          "rationale": "The pilot (record 5e233d18) restored Un-0's 8-frame whole output, 67.9 ms control to 58.9 ms candidate, but displaced processor time, 1.29 s to 1.93 s a run against an allowance of 0.44 s. Find the change since 62281ce1e that spends it (parallel host kernels are the first suspect), measure both builds on the host, and remove the overhead without giving back the wall. Same machinery for every model."
+        },
+        {
           "id": "first-pair",
           "title": "Check Un-0 at eight frames once before longer first-output runs.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
@@ -172,6 +183,17 @@
       "id": "linux-close",
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
+        {
+          "id": "first-output",
+          "title": "measured-rounds/2 judges first output by the same frozen loss bound as throughput",
+          "verify": "go test -count=1 ./internal/benchmarkrecord -run '^TestFirstOutputUsesAFixedLossLimitAtEveryPrompt$'",
+          "files": [
+            "internal/benchmarkrecord",
+            "cmd/benchmark/paired_serving.go",
+            "cmd/benchmark/paired_serving_test.go"
+          ],
+          "rationale": "The every-round first-output rule holds only if no round loses by more than the control's own spread, so its pass chance falls with the 48 calibrated rounds and depends on noise, not the candidate (a 3 ms-faster candidate passes 44-63%). Judge first output like throughput: the one-sided bound on its mean paired loss below 1% of the control's mean per prompt. Peak memory and usable context keep the exact rule."
+        },
         {
           "id": "gemma",
           "title": "Freeze the control record and verify it before one Gemma comparison on a single load.",
@@ -1565,6 +1587,21 @@
           ]
         }
       ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "gemma-first-output-rule",
+      "question": "measured-rounds/2 judges Gemma's throughput by a frozen loss limit, but keeps measured-rounds/1's every-round rule for first output: a round may lose by no more than the control's own consecutive spread. That rule's pass chance falls as rounds grow and depends on the noise, not the candidate: from 2af20d5bc8a3, a candidate genuinely about 3.1 ms faster at 312 tokens (paired spread 1.86 ms) holds over the 48 calibrated rounds with probability about 0.44 to 0.63, and equal arms almost never. How does measured-rounds/2 judge first output? Peak device memory and usable context repeat to the unit and keep the exact every-round rule.",
+      "options": [
+        "the one-sided upper confidence bound on the mean paired first-output loss below 1% of the control's mean first output at each prompt, at paired-judge-levels' confidence, the same judge as throughput",
+        "keep the every-round rule"
+      ],
+      "recommendation": "the one-sided upper confidence bound on the mean paired first-output loss below 1% of the control's mean first output at each prompt, at paired-judge-levels' confidence, the same judge as throughput",
+      "blocks": [
+        "linux-close/gemma"
+      ],
+      "asked": "2026-12-13"
     }
   ],
   "replacements": [

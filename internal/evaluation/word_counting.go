@@ -3,6 +3,7 @@ package evaluation
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -37,19 +38,34 @@ func WordCounting(metric, protocol string) (string, bool) {
 // namedCounting is the normalization a speech round-trip plan's suite names
 // for its texts, which is part of how its reading was taken and so of its
 // protocol label. A suite that names none, as every suite did before one
-// could, adds nothing, and its label stays what it was.
-func namedCounting(ctx context.Context, reader artifact.Reader, plan Plan) []string {
-	profile, found, err := artifact.ReadContent(ctx, reader, plan.body.CaseProfile)
-	if err != nil || !found {
-		return nil
+// could, adds nothing, and its label stays what it was; a profile that cannot be read is an error.
+func namedCounting(ctx context.Context, reader artifact.Reader, plan Plan) ([]string, error) {
+	profile, err := requireContent(ctx, reader, plan.body.CaseProfile)
+	if err != nil {
+		return nil, err
+	}
+	kind, err := suiteKind(profile.Data)
+	if err != nil || kind != speechRoundTripKind {
+		return nil, err
 	}
 	var suite SpeechRoundTripSuite
-	if json.Unmarshal(profile.Data, &suite) != nil || suite.Kind != speechRoundTripKind {
-		return nil
+	if err := json.Unmarshal(profile.Data, &suite); err != nil {
+		return nil, fmt.Errorf("evaluation: the speech round trip suite %s: %w", plan.body.CaseProfile, err)
 	}
 	steps := make([]string, 0, len(suite.Normalization))
 	for _, step := range suite.Normalization {
 		steps = append(steps, string(step))
 	}
-	return steps
+	return steps, nil
+}
+
+// suiteKind is the kind a suite's profile names.
+func suiteKind(profile []byte) (string, error) {
+	var named struct {
+		Kind string `json:"kind"`
+	}
+	if err := json.Unmarshal(profile, &named); err != nil {
+		return "", fmt.Errorf("evaluation: the suite's kind: %w", err)
+	}
+	return named.Kind, nil
 }

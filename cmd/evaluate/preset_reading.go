@@ -127,13 +127,13 @@ func admitPresetReading(ctx context.Context, repository, modelPath, referenceDir
 // judgedCases reads an evaluation record's judged cases: whether each was answered right (evaluation.CaseOutcomes) and
 // what each case its suite declares asks about (evaluation.CaseMedia), which a reading holds the answers to whole.
 func judgedCases(ctx context.Context, store *overgodb.Store, record artifact.ID) (map[string]bool, map[string]string, error) {
-	outcomes, found := evaluation.CaseOutcomes(ctx, store, record)
-	if !found {
-		return nil, nil, fmt.Errorf("evaluate: no case outcomes can be read from evaluation %s", record)
+	outcomes, err := evaluation.CaseOutcomes(ctx, store, record)
+	if err != nil {
+		return nil, nil, fmt.Errorf("evaluate: no case outcomes can be read from evaluation %s: %w", record, err)
 	}
-	media, found := evaluation.CaseMedia(ctx, store, record)
-	if !found {
-		return nil, nil, fmt.Errorf("evaluate: what each case asks about cannot be read from evaluation %s", record)
+	media, err := evaluation.CaseMedia(ctx, store, record)
+	if err != nil {
+		return nil, nil, fmt.Errorf("evaluate: what each case asks about cannot be read from evaluation %s: %w", record, err)
 	}
 	return outcomes, media, nil
 }

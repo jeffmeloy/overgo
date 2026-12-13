@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -43,7 +44,7 @@ func ExecutableCodeCommit(worktree string) (string, error) {
 // or the checkout's HEAD under go run, whether or not the source has changed
 // since. An attempt records it (ServingObservation.CodeCommit), so a failure a
 // later success did not reach is told from one it fixed. It is empty when
-// neither says, as outside a checkout.
+// neither says, as outside a checkout, and the process says once why.
 var RunningCommit = sync.OnceValue(func() string {
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range info.Settings {
@@ -54,6 +55,7 @@ var RunningCommit = sync.OnceValue(func() string {
 	}
 	head, err := HeadCommit(".")
 	if err != nil {
+		log.Printf("run record: this process names no commit it runs, so its records say nothing of their code: %v", err)
 		return ""
 	}
 	return head

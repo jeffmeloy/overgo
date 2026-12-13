@@ -39,9 +39,9 @@ func TestIFEvalNativeParameterAcceptance(t *testing.T) {
 		t.Fatal("native letter source or denominator changed")
 	}
 	for index, c := range oracle.Cases {
-		rules, ok := ifevalRuleFor("keywords:letter_frequency", c.Kwargs)
-		if !ok || len(rules) != 1 {
-			t.Fatalf("case %d not mapped", index)
+		rules, err := ifevalRuleFor("keywords:letter_frequency", c.Kwargs)
+		if err != nil || len(rules) != 1 {
+			t.Fatalf("case %d not mapped: %v", index, err)
 		}
 		rule := testcheck.Must(compileInstructionRule(rules[0]))(t)
 		strict, loose, err := evaluateInstructionViews(c.Response, []compiledInstructionRule{rule})

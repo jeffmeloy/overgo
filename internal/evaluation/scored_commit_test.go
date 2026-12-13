@@ -89,21 +89,23 @@ func TestScoredCommitIsUnknownForAnUnreadableReceipt(t *testing.T) {
 	for name, test := range map[string]struct {
 		carried artifact.ID
 		want    string
+		unread  bool
 	}{
-		"a run that scored its own cases":       {first, strings.Repeat("a", 40)},
-		"a chain of two carries":                {third, strings.Repeat("a", 40)},
-		"a run whose receipt cannot be read":    {broken, ""},
-		"a chain through an unreadable receipt": {beyond, ""},
+		"a run that scored its own cases":       {first, strings.Repeat("a", 40), false},
+		"a chain of two carries":                {third, strings.Repeat("a", 40), false},
+		"a run whose receipt cannot be read":    {broken, "", true},
+		"a chain through an unreadable receipt": {beyond, "", true},
 	} {
-		if got := scoredCommit(ctx, store, test.carried); got != test.want {
-			t.Errorf("%s: scored at %q, want %q", name, got, test.want)
+		if got, err := scoredCommit(ctx, store, test.carried); got != test.want || (err != nil) != test.unread {
+			t.Errorf("%s: scored at %q (%v), want %q, unread %t", name, got, err, test.want, test.unread)
 		}
 	}
 	// The summary of a record whose run reports a receipt that cannot be read names that receipt: its result is carried,
 	// from a run no commit names. It once named none, and the reading stood on the carrying run's commit as its own.
 	record := testcheck.Must(runrecord.RequireEvaluation(ctx, store, broken))(t)
-	if summary := recordExecution(ctx, store, record); summary.Carried != brokenReceipt || summary.ScoredCommit != "" || summary.ExecutionKnown {
-		t.Errorf("a record whose receipt cannot be read: carried %s scored at %q known %v, want carried %s from no known run",
-			summary.Carried, summary.ScoredCommit, summary.ExecutionKnown, brokenReceipt)
+	if summary := recordExecution(ctx, store, record); summary.Carried != brokenReceipt || summary.ScoredCommit != "" || summary.ExecutionKnown ||
+		len(summary.Unknown) != 1 || !strings.HasPrefix(summary.Unknown[0], "its execution: ") {
+		t.Errorf("a record whose receipt cannot be read: carried %s scored at %q known %v unknown %q, want carried %s from no known run, saying why",
+			summary.Carried, summary.ScoredCommit, summary.ExecutionKnown, summary.Unknown, brokenReceipt)
 	}
 }

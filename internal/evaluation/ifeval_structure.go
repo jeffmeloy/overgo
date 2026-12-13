@@ -3,6 +3,7 @@ package evaluation
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
@@ -194,23 +195,37 @@ func splitIFEvalSections(response, separator string) ([]string, bool) {
 	return valid, true
 }
 
-func ifevalStructureFor(id string, kwargs map[string]json.RawMessage) ([]instructionRule, bool) {
+func ifevalStructureFor(id string, kwargs map[string]json.RawMessage) ([]instructionRule, error) {
 	if id == "length_constraints:nth_paragraph_first_word" {
 		return ifevalParagraphFor(id, kwargs)
 	}
-	text := func(name string) (string, bool) {
+	text := func(name string) (string, error) {
 		var value string
-		err := json.Unmarshal(kwargs[name], &value)
-		return value, err == nil && value != ""
+		if err := json.Unmarshal(kwargs[name], &value); err != nil {
+			return "", unmappedOperand(id, name, err)
+		}
+		if value == "" {
+			return "", unmappedOperand(id, name, errors.New("it is empty"))
+		}
+		return value, nil
 	}
+	// counted is the count rule an instruction's operands state; the instruction's own rule kinds that count are set
+	// with it.
+	var counted error
 	count := func(name, relationName, relation string) *countRule {
 		var value *int
-		if err := json.Unmarshal(kwargs[name], &value); err != nil || value == nil || *value <= 0 {
+		if err := json.Unmarshal(kwargs[name], &value); err != nil {
+			counted = unmappedOperand(id, name, err)
+			return nil
+		}
+		if value == nil || *value <= 0 {
+			counted = unmappedOperand(id, name, errors.New("it is no positive count"))
 			return nil
 		}
 		if relationName != "" {
-			choice, ok := text(relationName)
-			if !ok {
+			choice, err := text(relationName)
+			if err != nil {
+				counted = err
 				return nil
 			}
 			switch choice {
@@ -219,6 +234,7 @@ func ifevalStructureFor(id string, kwargs map[string]json.RawMessage) ([]instruc
 			case "at least":
 				relation = relationAtLeast
 			default:
+				counted = unmappedOperand(id, relationName, fmt.Errorf("%q is no relation the port checks", choice))
 				return nil
 			}
 		}
@@ -266,24 +282,36 @@ func ifevalStructureFor(id string, kwargs map[string]json.RawMessage) ([]instruc
 	case "detectable_format:title":
 		rule.Kind = ifevalTitle
 	case "detectable_format:constrained_response":
-		return []instructionRule{{Name: id, Kind: ruleRegex, Values: []string{`My answer is (?:yes|no|maybe)\.`}}}, true
+		return []instructionRule{{Name: id, Kind: ruleRegex, Values: []string{`My answer is (?:yes|no|maybe)\.`}}}, nil
 	case "combination:two_responses":
 		rule.Kind = ifevalTwoResponses
 	case "combination:repeat_prompt":
 		rule.Kind = ifevalRepeat
 		arg = "prompt_to_repeat"
 	default:
-		return nil, false
+		return nil, fmt.Errorf("%w: %s is outside the port's rule vocabulary", errIFEvalUnmapped, id)
+	}
+	if counted != nil {
+		return nil, counted
 	}
 	if arg != "" {
-		value, ok := text(arg)
-		if !ok {
-			return nil, false
+		value, err := text(arg)
+		if err != nil {
+			return nil, err
 		}
 		rule.Values = []string{value}
 	}
 	if _, err := compileIFEvalStructure(rule); err != nil {
-		return nil, false
+		return nil, fmt.Errorf("%w: %s: %w", errIFEvalUnmapped, id, err)
 	}
-	return []instructionRule{rule}, true
+	return []instructionRule{rule}, nil
+}
+
+// errIFEvalUnmapped is an IFEval instruction the port cannot check exactly: one outside its rule vocabulary, or whose
+// operands do not resolve to a rule it checks. Its case is skipped and counted, never approximated (ifevalRuleFor).
+var errIFEvalUnmapped = errors.New("evaluation: the IFEval instruction cannot be checked exactly")
+
+// unmappedOperand is an instruction whose operand name does not resolve, and why (errIFEvalUnmapped).
+func unmappedOperand(id, name string, err error) error {
+	return fmt.Errorf("%w: %s's %s: %w", errIFEvalUnmapped, id, name, err)
 }

@@ -3,6 +3,7 @@ package evaluation
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 
@@ -79,8 +80,8 @@ func TestIFEvalStructureContractAcceptance(t *testing.T) {
 		{"combination:repeat_prompt", map[string]any{"prompt_to_repeat": "Τέλος"}},
 		{"keywords:letter_frequency", map[string]any{"letter": "#", "let_frequency": 4, "let_relation": "at least"}},
 	} {
-		if _, ok := ifevalRuleFor(c.id, rawFields(t, c.kwargs)); ok {
-			t.Errorf("unresolved native parameters accepted: %s %v", c.id, c.kwargs)
+		if _, err := ifevalRuleFor(c.id, rawFields(t, c.kwargs)); !errors.Is(err, errIFEvalUnmapped) {
+			t.Errorf("unresolved native parameters accepted: %s %v (%v)", c.id, c.kwargs, err)
 		}
 	}
 }

@@ -100,10 +100,16 @@ func generate(ctx context.Context, repository string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	names, descriptors := evaluation.DerivedSuiteCatalog(ctx, store, evaluation.ListingAuthorities())
+	names, descriptors, err := evaluation.DerivedSuiteCatalog(ctx, store, evaluation.ListingAuthorities())
+	if err != nil {
+		return nil, err
+	}
 	// A zero bound visits the complete history; newest-first keeps the
 	// latest record per suite, so every row is the current evidence.
 	index := evaluation.LatestEvidence(ctx, store, names, 0, nil)
+	if len(index.Unread) != 0 {
+		return nil, fmt.Errorf("benchmark report: the evidence index could not read: %s", strings.Join(index.Unread, "; "))
+	}
 	longForms := longform.LatestByLocation(ctx, store, 0)
 	rows := make([]modelRow, 0, len(entries))
 	for _, entry := range entries {

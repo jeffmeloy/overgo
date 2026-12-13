@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -30,7 +31,7 @@ func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 	}
 	want := inventory.Components[0]
 	memo := NewMemo()
-	identity := identifyLocation(directory, artifact.KindTensorSet, directoryViews[0], map[string]fileIdentity{}, memo)
+	identity := testcheck.Must(identifyLocation(directory, artifact.KindTensorSet, directoryViews[0], map[string]fileIdentity{}, memo))(t)
 	if !identity.present || identity.id != want.ID || identity.size != want.Size {
 		t.Fatalf("the directory's identity = %+v, want present as %s of %d bytes", identity, want.ID, want.Size)
 	}
@@ -42,8 +43,8 @@ func TestADirectoryModelIsItsViewsIdentity(t *testing.T) {
 	if _, _, claimed := memo.Claim(directory); claimed {
 		t.Error("the claim outlived a change to a file the directory holds")
 	}
-	if empty := identifyLocation(t.TempDir(), artifact.KindTensorSet, directoryViews[0], map[string]fileIdentity{}, memo); empty.present {
-		t.Errorf("a directory gguf does not serve = %+v, want nothing", empty)
+	if empty, err := identifyLocation(t.TempDir(), artifact.KindTensorSet, directoryViews[0], map[string]fileIdentity{}, memo); !errors.Is(err, errNoView) || empty.present {
+		t.Errorf("a directory gguf does not serve = %+v (%v), want nothing, no view of it served", empty, err)
 	}
 	// A command that names the directory selects the model it serves, as one naming a file selects that file's.
 	batch := artifact.Batch{Key: "fixture/directory-model", Manifests: []artifact.Manifest{inventory.Manifest}, Artifacts: inventory.Components, Locations: make([]artifact.LocationEvent, 0, len(inventory.Locations))}

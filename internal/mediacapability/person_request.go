@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"log"
 	"reflect"
 	"slices"
 	"strconv"
@@ -84,8 +85,8 @@ func PersonRequest(entry recipe.ModuleID, directory, request string) (sized stri
 	if lifted {
 		if drawn, validates := requestTypes[entry].(interface{ DrawsRequest() error }); validates {
 			decoded := reflect.New(reflect.TypeOf(drawn))
-			if json.Unmarshal([]byte(request), decoded.Interface()) != nil {
-				return request, false, nil
+			if err := json.Unmarshal([]byte(request), decoded.Interface()); err != nil {
+				return "", false, fmt.Errorf("media capability: the verified request as %T: %w", drawn, err)
 			}
 			elem := decoded.Elem()
 			if elem.Kind() == reflect.Struct {
@@ -120,7 +121,8 @@ func PersonRequest(entry recipe.ModuleID, directory, request string) (sized stri
 					}
 				}
 			}
-			if elem.Interface().(interface{ DrawsRequest() error }).DrawsRequest() != nil {
+			if err := elem.Interface().(interface{ DrawsRequest() error }).DrawsRequest(); err != nil {
+				log.Printf("media capability: %s's request at a person's size is no request it draws (%v), so its verified request is a person's already", entry, err)
 				return request, false, nil
 			}
 		}

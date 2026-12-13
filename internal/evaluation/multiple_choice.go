@@ -118,6 +118,9 @@ type choiceObservation struct {
 	// bounds an answer to, or the model ended it sooner. Empty for a scored answer, and in a report written before
 	// generations kept it.
 	Ended string `json:"ended,omitzero"`
+	// Unparsed is why a generated answer did not parse by the markers its model's template declares: it names no
+	// option. Empty for every answer that parsed.
+	Unparsed string `json:"unparsed,omitzero"`
 }
 
 type MultipleChoiceReport struct {
@@ -386,7 +389,10 @@ func scoreMultipleChoice(
 				bound = plan.reasoning.MaxTokens
 			}
 			observations[index].Ended = generationEnded(answer.Written.GeneratedTokens, bound)
-			letters := chatChoiceLetters(testCase)
+			letters, err := chatChoiceLetters(testCase)
+			if err != nil {
+				return nil, artifact.ID{}, 0, errors.Join(err, held.write(ctx))
+			}
 			if index == 0 {
 				progress.sample(fmt.Sprintf("first generated answer %s: %q against candidates %q",
 					observations[index].Name, observations[index].Raw, letters))
@@ -419,7 +425,11 @@ func scoreChoice(testCase MultipleChoiceCase, answer choiceAnswer, normalization
 	observation := choiceObservation{Name: testCase.Name, Answer: testCase.Answer}
 	if answer.Written != nil {
 		observation.Raw, observation.Selected = answer.Written.Text, unmatchedChoice
-		if index, matched := matchChoiceLetter(answer.Written.Text, chatChoiceLetters(testCase)); matched {
+		letters, err := chatChoiceLetters(testCase)
+		if err != nil {
+			return choiceObservation{}, err
+		}
+		if index, matched := matchChoiceLetter(answer.Written.Text, letters); matched {
 			observation.Selected = index
 		}
 		return observation, nil

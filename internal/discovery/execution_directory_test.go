@@ -166,7 +166,8 @@ func TestManagedDirectoryPresenceResolvesThroughBoundRoots(t *testing.T) {
 	identities := map[string]fileIdentity{
 		modelDir + "\x00" + artifact.KindTensorSet.String(): {present: true, id: component, size: descriptor.Size},
 	}
-	location, present := presence(ctx, store, manifest, identities, nil)
+	location, present, err := presence(ctx, store, store.DataRoots(), manifest, identities, nil)
+	testcheck.NoError(t, err)
 	if !present || location != modelDir {
 		t.Fatalf("presence(managed:models/gemma-4-12B-it-fp8) = (%q, %t), want (%q, true)", location, present, modelDir)
 	}

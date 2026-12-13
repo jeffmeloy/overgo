@@ -176,13 +176,11 @@ func openedChoicePrompt(shaper ChatShaper, testCase MultipleChoiceCase, opener s
 }
 
 // chatChoiceLetters returns the letters the extractor reads for a case,
-// the same ones answerChoiceByGeneration asked for.
-func chatChoiceLetters(testCase MultipleChoiceCase) []string {
+// the same ones answerChoiceByGeneration asked for, and why a case no chat
+// prompt can letter has none.
+func chatChoiceLetters(testCase MultipleChoiceCase) ([]string, error) {
 	_, letters, err := chatChoicePrompt(testCase, chatChoiceInstruction)
-	if err != nil {
-		return testCase.Candidates
-	}
-	return letters
+	return letters, err
 }
 
 // chatOptionLetters bounds the lettered option list a chat prompt can

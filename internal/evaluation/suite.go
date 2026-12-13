@@ -62,22 +62,29 @@ type EvaluatedSet struct {
 var casesOfOneUnit = []string{speechRoundTripKind}
 
 // EvaluatedMeasure reads the set a stored plan was run over. A plan the store
-// cannot read, or a profile without a source or with a case that has no name,
-// reports false.
-func EvaluatedMeasure(ctx context.Context, reader artifact.Reader, plan artifact.ID) (EvaluatedSet, bool) {
+// does not hold, or a profile without a source or with a case that has no
+// name, reports false, and a plan or profile the store cannot read why.
+func EvaluatedMeasure(ctx context.Context, reader artifact.Reader, plan artifact.ID) (EvaluatedSet, bool, error) {
+	_, held, err := reader.Artifact(ctx, plan)
+	if err != nil {
+		return EvaluatedSet{}, false, err
+	}
+	if !held {
+		return EvaluatedSet{}, false, nil
+	}
 	stored, err := loadEvidencePlan(ctx, reader, plan)
 	if err != nil {
-		return EvaluatedSet{}, false
+		return EvaluatedSet{}, false, err
 	}
-	profile, found, err := artifact.ReadContent(ctx, reader, stored.body.CaseProfile)
-	if err != nil || !found {
-		return EvaluatedSet{}, false
+	profile, err := requireContent(ctx, reader, stored.body.CaseProfile)
+	if err != nil {
+		return EvaluatedSet{}, false, err
 	}
 	return evaluatedSet(profile.Data)
 }
 
 // evaluatedSet reads what a case profile says of its set.
-func evaluatedSet(profile []byte) (EvaluatedSet, bool) {
+func evaluatedSet(profile []byte) (EvaluatedSet, bool, error) {
 	var named struct {
 		Kind   string `json:"kind"`
 		Source string `json:"source"`
@@ -85,8 +92,11 @@ func evaluatedSet(profile []byte) (EvaluatedSet, bool) {
 			Name string `json:"name"`
 		} `json:"cases"`
 	}
-	if json.Unmarshal(profile, &named) != nil || strings.TrimSpace(named.Source) == "" || len(named.Cases) == 0 {
-		return EvaluatedSet{}, false
+	if err := json.Unmarshal(profile, &named); err != nil {
+		return EvaluatedSet{}, false, fmt.Errorf("evaluation: the case profile: %w", err)
+	}
+	if strings.TrimSpace(named.Source) == "" || len(named.Cases) == 0 {
+		return EvaluatedSet{}, false, nil
 	}
 	if !slices.Contains(casesOfOneUnit, named.Kind) {
 		named.Kind = ""
@@ -94,14 +104,18 @@ func evaluatedSet(profile []byte) (EvaluatedSet, bool) {
 	asked := sha256.New()
 	for _, testCase := range named.Cases {
 		if testCase.Name == "" {
-			return EvaluatedSet{}, false
+			return EvaluatedSet{}, false, nil
 		}
 		asked.Write([]byte(testCase.Name))
 		asked.Write([]byte{'\n'})
 	}
+	chance, err := choiceChance(profile)
+	if err != nil {
+		return EvaluatedSet{}, false, err
+	}
 	return EvaluatedSet{
-		Measure: named.Source + " " + hex.EncodeToString(asked.Sum(nil)), Kind: named.Kind, Cases: uint64(len(named.Cases)), Chance: choiceChance(profile),
-	}, true
+		Measure: named.Source + " " + hex.EncodeToString(asked.Sum(nil)), Kind: named.Kind, Cases: uint64(len(named.Cases)), Chance: chance,
+	}, true, nil
 }
 
 // choiceChance is what an answer drawn at random among each case's
@@ -109,8 +123,8 @@ func evaluatedSet(profile []byte) (EvaluatedSet, bool) {
 // cases, of one over the options or candidates a case offers. A suite one of
 // whose cases offers fewer than two, as a case that is answered in words
 // does, or names no one of them as its answer, as a case that weighs several
-// does, is not a suite of choices, and has none.
-func choiceChance(suite []byte) float64 {
+// does, is not a suite of choices, and has none. A document that does not read so is an error.
+func choiceChance(suite []byte) (float64, error) {
 	var choices struct {
 		Cases []struct {
 			Options    []json.RawMessage `json:"options"`
@@ -118,18 +132,21 @@ func choiceChance(suite []byte) float64 {
 			Answer     json.RawMessage   `json:"answer"`
 		} `json:"cases"`
 	}
-	if json.Unmarshal(suite, &choices) != nil || len(choices.Cases) == 0 {
-		return 0
+	if err := json.Unmarshal(suite, &choices); err != nil {
+		return 0, fmt.Errorf("evaluation: the suite's choices: %w", err)
+	}
+	if len(choices.Cases) == 0 {
+		return 0, nil
 	}
 	var chance float64
 	for _, testCase := range choices.Cases {
 		alternatives := len(testCase.Options) + len(testCase.Candidates)
 		if alternatives <= 1 || len(testCase.Answer) == 0 {
-			return 0
+			return 0, nil
 		}
 		chance += 1 / float64(alternatives)
 	}
-	return chance / float64(len(choices.Cases))
+	return chance / float64(len(choices.Cases)), nil
 }
 
 type suiteResult struct {
@@ -154,7 +171,9 @@ func CompileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, err
 	if err != nil {
 		return CompiledSuite{}, err
 	}
-	suite.descriptor.Chance = choiceChance(data)
+	if suite.descriptor.Chance, err = choiceChance(data); err != nil {
+		return CompiledSuite{}, err
+	}
 	return suite, nil
 }
 

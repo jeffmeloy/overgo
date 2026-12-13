@@ -256,16 +256,17 @@ func enhancerOpener(store artifact.Repository) latentimage.EnhancerOpener {
 // pictureFiles are the files a latent picture request reads beside its model's components, which its answer is kept
 // under as well (capabilityruntime.Reading): the adapters it or its preset names and the depth estimator a control
 // picture is read by (latentimage Request.Beside). A file replaced under its name gave the earlier file's picture again
-// (SQA-406). Its preset is read from the selected profile (pictureCatalog). A request that cannot be read names none,
-// and the session refuses it.
+// (SQA-406). Its preset is read from the selected profile (pictureCatalog). A request that cannot be read, or that its
+// session would refuse, names none and says why, and is answered afresh, where the session refuses it
+// (capabilityruntime.Reading).
 func pictureFiles(ctx context.Context, store artifact.Repository, path string, selection modelrecipe.CapabilityEvidenceSelection, raw string) ([]string, error) {
 	var request latentimage.Request
-	if strictjson.DecodeBytes([]byte(raw), &request) != nil {
-		return nil, nil
+	if err := strictjson.DecodeBytes([]byte(raw), &request); err != nil {
+		return nil, fmt.Errorf("media capability: the picture request: %w", err)
 	}
 	catalog := pictureCatalog(ctx, store, path, selection)
 	if _, err := admitted(catalog, request); err != nil {
-		return nil, nil
+		return nil, err
 	}
 	return request.Beside(path, catalog)
 }

@@ -618,11 +618,18 @@ func machineRows(ctx context.Context, store *overgodb.Store, entries []discovery
 	if err != nil {
 		return nil, err
 	}
-	suites, descriptors := evaluation.DerivedSuiteCatalog(ctx, store, evaluation.ListingAuthorities())
+	suites, descriptors, err := evaluation.DerivedSuiteCatalog(ctx, store, evaluation.ListingAuthorities())
+	if err != nil {
+		return nil, err
+	}
 	if err := nameEvaluatedSets(ctx, store, suites, descriptors); err != nil {
 		return nil, err
 	}
+	// A record the evidence index could not read would leave its cells to an older one, or to none, unsaid.
 	index := evaluation.LatestEvidence(ctx, store, suites, 0, environments.holds)
+	if len(index.Unread) != 0 {
+		return nil, fmt.Errorf("scorecard: the evidence index could not read: %s", strings.Join(index.Unread, "; "))
+	}
 	heldout, err := heldoutRecords(ctx, store, entries, environments)
 	if err != nil {
 		return nil, err
@@ -856,9 +863,12 @@ func declaredArchitecture(ctx context.Context, store *overgodb.Store, id artifac
 	if err != nil || !found {
 		return "", cmp.Or(err, fmt.Errorf("scorecard: recipe %s names an absent profile %s", id, profileID))
 	}
+	if content.Descriptor.MediaType != modelrecipe.ProfileMediaType || content.Descriptor.Schema != modelrecipe.ProfileSchema {
+		return "", nil
+	}
 	profile, err := modelrecipe.ParseProfileDocument(content.Data)
 	if err != nil {
-		return "", nil
+		return "", fmt.Errorf("scorecard: recipe %s's architecture profile %s: %w", id, profileID, err)
 	}
 	return profile.Architecture, nil
 }
@@ -929,6 +939,9 @@ type servingSummary struct {
 	userSize *servingSummary
 	// warm reads, the same way, the successes timed again on the model they had loaded and served.
 	warm *servingSummary
+	// lost names what each attempt of the window lost of its record (lostBy): a cell read from a window one of whose
+	// attempts lost a reading is unknown (lostCell), never a value read without it nor another source's in its place.
+	lost []string
 }
 
 // failureTally is what a recipe's attempts, read newest first, say of how it fails (tally). It is the recipe's, not the
@@ -941,6 +954,9 @@ type failureTally struct {
 	// fix is the newest success, which clears each failure older than it that it ran other code than
 	// (runrecord.ServingObservation.Clears).
 	fix runrecord.ServingObservation
+	// lostCounted names what each attempt the share counts lost of its record (lostBy), an attempt whose record failed
+	// among them: a share counted over them is unknown, since a failure lost with its record reads low.
+	lostCounted []string
 }
 
 // failureWindow is how many of a recipe's newest attempts its failure rate reads: the readings a cell is judged over
@@ -954,6 +970,9 @@ const failureWindow = referenceWindow
 // is neither success nor failure.
 func (summary *failureTally) tally(observation runrecord.ServingObservation) bool {
 	full := summary.attempts >= failureWindow
+	if !full {
+		summary.lostCounted = append(summary.lostCounted, lostBy(observation)...)
+	}
 	switch observation.Outcome {
 	case runrecord.OutcomeSucceeded:
 		if !summary.succeeded {
@@ -1139,6 +1158,9 @@ func (summary *servingSummary) readRun(value func(servingSample) float64, read r
 // timed is the cell of one timing, read from the attempts its run took (run) as medianOfRun reads them. It reports
 // false where the measured attempt did not take the timing.
 func (summary *servingSummary) timed(timing int, unit, metric, label string) (Cell, bool) {
+	if cell, lost := summary.lostCell(unit, metric, label); lost {
+		return cell, true
+	}
 	// An older attempt's value never stands in for one the measured attempt did not take.
 	if summary == nil || len(summary.window) == 0 || summary.window[0].took[timing] <= 0 {
 		return Cell{}, false
@@ -1154,7 +1176,31 @@ func (summary *servingSummary) timed(timing int, unit, metric, label string) (Ce
 // peakCell is the cell of the device memory the window's newest attempt held, which it read as peak (newestOfRun),
 // with what each attempt of the window held as its repeats.
 func (summary *servingSummary) peakCell(metric, label string) Cell {
+	if cell, lost := summary.lostCell("bytes", metric, label); lost {
+		return cell
+	}
 	return summary.readRun(func(sample servingSample) float64 { return sample.peak }, newestOfRun, "bytes", metric, label)
+}
+
+// lostBy names what an attempt lost of its record (runrecord.ServingObservation.Lost), each with the attempt.
+func lostBy(observation runrecord.ServingObservation) []string {
+	lost := make([]string, len(observation.Lost))
+	for index, what := range observation.Lost {
+		lost[index] = fmt.Sprintf("attempt %s lost %s", observation.ID, what)
+	}
+	return lost
+}
+
+// lostCell is the cell of metric a summary reads from a window one of whose attempts lost a reading of its record:
+// unknown, saying what each lost, so neither a low a lost sample left nor an older or a benchmark's value stands as the
+// cell. It reports false where no attempt of the window lost one.
+func (summary *servingSummary) lostCell(unit, metric, label string) (Cell, bool) {
+	if summary == nil || len(summary.lost) == 0 {
+		return Cell{}, false
+	}
+	cell := summary.cell(summary.measured, 0, unit, metric, label)
+	cell.Reason = "unknown, since its attempts lost readings of their record: " + strings.Join(summary.lost, "; ")
+	return cell, true
 }
 
 // readLength adds a success at a longer prompt to its length's window: the newest opens it under its
@@ -1179,6 +1225,7 @@ func (summary *servingSummary) readLength(length int, observation runrecord.Serv
 	if len(read.window) >= referenceWindow || !read.repeatedBy(observation) {
 		return
 	}
+	read.lost = append(read.lost, lostBy(observation)...)
 	sample := sampleOf(observation)
 	sample.peak = float64(observedPeak(observation))
 	sample.took[timingFirstOutput] = milliseconds(observation.Hardware[at].ElapsedNS)
@@ -1201,6 +1248,7 @@ func (summary *servingSummary) readWarm(observation runrecord.ServingObservation
 	if len(read.window) >= referenceWindow || !read.repeatedBy(observation) {
 		return
 	}
+	read.lost = append(read.lost, lostBy(observation)...)
 	sample := sampleOf(observation)
 	for _, hardware := range observation.Hardware {
 		if hardware.Stage == runrecord.ServingHardwarePrefill {
@@ -1236,6 +1284,7 @@ func (summary *servingSummary) readUserSize(observation runrecord.ServingObserva
 	if len(read.window) >= referenceWindow || !read.repeatedBy(observation) || observation.Preset != read.preset {
 		return
 	}
+	read.lost = append(read.lost, lostBy(observation)...)
 	sample := sampleOf(observation)
 	sample.peak = float64(observation.Resources.PeakDeviceBytes)
 	sample.took[timingWholeOutput] = milliseconds(observation.MeasuredNS)
@@ -1261,7 +1310,7 @@ func userSizeCells(observed *servingSummary) []Cell {
 		return nil
 	}
 	cells := []Cell{cell}
-	if read.peakDeviceBytes != 0 {
+	if read.peakDeviceBytes != 0 || len(read.lost) != 0 {
 		cells = append(cells, read.peakCell(userSizeMemoryMetric, "serving "+userSizeMemoryMetric+", the newest attempt"))
 	}
 	return cells
@@ -1282,12 +1331,12 @@ func lengthCells(task recipe.Task, observed *servingSummary) []Cell {
 					rates, tokens = append(rates, sample.rate), append(tokens, sample.tokens)
 				}
 			}
-			if len(rates) > 0 {
+			if len(rates) > 0 && cell.Measured() {
 				cell.Rate, cell.Tokens = median(rates), median(tokens)
 			}
 			cell.Prompt = length
 			cells = append(cells, cell)
-			if read.peakDeviceBytes != 0 {
+			if read.peakDeviceBytes != 0 || len(read.lost) != 0 {
 				memory := read.peakCell(lengthPeakMetric(length), "serving peak device memory at "+at+", the newest attempt")
 				memory.Prompt = length
 				cells = append(cells, memory)
@@ -1432,11 +1481,12 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 			// An attempt of another preset is no repeat of the measured one, as one under another environment is not.
 			if summary.loaded == measured.loaded && len(summary.window) < referenceWindow && summary.repeatedBy(observation) && observation.Preset == summary.preset {
 				summary.window = append(summary.window, timings)
+				summary.lost = append(summary.lost, lostBy(observation)...)
 			}
 			return nil
 		}
 		measured.failureTally, measured.latest, measured.recipe, measured.task = summary.failureTally, summary.latest, summary.recipe, summary.task
-		measured.window = []servingSample{timings}
+		measured.window, measured.lost = []servingSample{timings}, lostBy(observation)
 		*summary = measured
 		return nil
 	})
@@ -1609,7 +1659,11 @@ func nameEvaluatedSets(ctx context.Context, store *overgodb.Store, suites map[ar
 		}
 		name := evidence.Dataset.String()
 		suites[evidence.Dataset] = name
-		if set, ok := evaluation.EvaluatedMeasure(ctx, store, evidence.Plan); ok && descriptors != nil {
+		set, ok, err := evaluation.EvaluatedMeasure(ctx, store, evidence.Plan)
+		if err != nil {
+			return fmt.Errorf("scorecard: the set evaluation evidence %s was run over: %w", evidence.Plan, err)
+		}
+		if ok && descriptors != nil {
 			descriptors[name] = evaluatedDescriptor(set)
 		}
 		return nil
@@ -1977,6 +2031,11 @@ func failureCell(observed *servingSummary) Cell {
 	if observed == nil || observed.attempts == 0 {
 		return gap("no completed serving attempts recorded")
 	}
+	if len(observed.lostCounted) != 0 {
+		cell := observed.cell(observed.latest, 0, "", "failed share of attempts", fmt.Sprintf("of the newest %d attempts", observed.attempts))
+		cell.Reason = "unknown, since attempts it counts lost readings of their record: " + strings.Join(observed.lostCounted, "; ")
+		return cell
+	}
 	since := fmt.Sprintf("of the newest %d attempts", observed.attempts)
 	if !observed.succeeded {
 		since += ", and none succeeded"
@@ -1998,6 +2057,9 @@ func loadCell(benchmark evaluation.BenchmarkSummary, benchmarked bool, observed 
 }
 
 func peakMemoryCell(benchmark evaluation.BenchmarkSummary, benchmarked bool, observed *servingSummary) Cell {
+	if cell, lost := observed.lostCell("bytes", "peak device memory", "serving peak device memory, the newest measured attempt"); lost {
+		return cell
+	}
 	if observed != nil && observed.peakDeviceBytes != 0 {
 		return observed.peakCell("peak device memory", "serving peak device memory, the newest measured attempt")
 	}

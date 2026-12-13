@@ -190,8 +190,8 @@ func TestAnInvalidRequestIsRefusedBeforeItsFilesAreRead(t *testing.T) {
 		if _, err := serve(t.Context(), store, root, modelrecipe.CapabilityEvidenceSelection{}, request(-1, picture)); err == nil || err.Error() != "latent image: invalid sampling policy" || reached != 0 {
 			t.Errorf("a request with steps of -1 and its picture %s was refused with %v, the session reached %d times; want its sampling policy refused before the session", picture, err, reached)
 		}
-		if files := testcheck.Must(pictureFiles(t.Context(), nil, root, modelrecipe.CapabilityEvidenceSelection{}, request(-1, picture)))(t); len(files) != 0 {
-			t.Errorf("a request with steps of -1 named %v for its content; want none read", files)
+		if files, err := pictureFiles(t.Context(), nil, root, modelrecipe.CapabilityEvidenceSelection{}, request(-1, picture)); len(files) != 0 || err == nil || err.Error() != "latent image: invalid sampling policy" {
+			t.Errorf("a request with steps of -1 named %v for its content (%v); want none read, refused for its sampling policy", files, err)
 		}
 	}
 	if files := testcheck.Must(pictureFiles(t.Context(), nil, root, modelrecipe.CapabilityEvidenceSelection{}, request(8, stored.Descriptor.ID)))(t); len(files) != 1 || filepath.Base(files[0]) != "moss-control.safetensors" {

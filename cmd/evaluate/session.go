@@ -186,13 +186,18 @@ func (r chatShapedRuntime) ShapeChatTurn(prompt string, thinking bool) (string, 
 
 // AfterThought is what a generation said after its thought closed, by the
 // reasoning markers the model's template declares.
-//   - closed = false <=> no marker closed a thought in the text, or the markers do not parse.
-func (r chatShapedRuntime) AfterThought(text string) (string, bool) {
+//   - closed = false <=> no marker closed a thought in the text, a thought it ended inside among them
+//     (modelapi.ErrReasoningUnterminated)
+//   - err <=> the text does not parse by the template's markers otherwise
+func (r chatShapedRuntime) AfterThought(text string) (string, bool, error) {
 	message, err := r.Runner.ParseChatOutput(text, nil)
-	if err != nil {
-		return "", false
+	if errors.Is(err, modelapi.ErrReasoningUnterminated) {
+		return "", false, nil
 	}
-	return message.Content, message.ReasoningClosed
+	if err != nil {
+		return "", false, err
+	}
+	return message.Content, message.ReasoningClosed, nil
 }
 
 // Generate parses the template's special tokens out of the shaped

@@ -233,11 +233,17 @@ type storeRecords struct {
 	datasets        map[string][]artifact.ID
 }
 
+// ErrNoBenchmarkCatalog is a store that holds no active benchmark catalog, so no suite is derived from it.
+var ErrNoBenchmarkCatalog = errors.New("evaluation: active benchmark catalog is absent")
+
 // storeFamilies reads the records of the store's active benchmark catalog, every family or the one wanted.
 func storeFamilies(ctx context.Context, reader artifact.Reader, wanted string) (storeRecords, error) {
 	id, bound, err := artifact.ResolveAlias(ctx, reader, benchmarkCatalogAlias)
-	if err != nil || !bound {
-		return storeRecords{}, errors.Join(err, errors.New("evaluation: active benchmark catalog is absent"))
+	if err != nil {
+		return storeRecords{}, fmt.Errorf("evaluation: the active benchmark catalog: %w", err)
+	}
+	if !bound {
+		return storeRecords{}, ErrNoBenchmarkCatalog
 	}
 	catalog, found, err := benchmarkCatalogCodec().Read(ctx, reader, id)
 	if err != nil || !found {
@@ -611,55 +617,65 @@ func extractBoxed(solution string) (string, bool) {
 }
 
 // ifevalRuleFor maps one lm_eval instruction id and its kwargs onto
-// the port's rule vocabulary. Instructions outside the vocabulary
-// report unmapped so their cases are skipped and counted -- a rule
-// that cannot be checked exactly is not approximated.
-func ifevalRuleFor(id string, kwargs map[string]json.RawMessage) ([]instructionRule, bool) {
-	stringsOf := func(name string) ([]string, bool) {
+// the port's rule vocabulary. An instruction outside the vocabulary, or
+// whose operands do not resolve, is refused as unmapped (errIFEvalUnmapped)
+// with why, so its case is skipped and counted -- a rule that cannot be
+// checked exactly is not approximated.
+func ifevalRuleFor(id string, kwargs map[string]json.RawMessage) ([]instructionRule, error) {
+	stringsOf := func(name string) ([]string, error) {
 		values, err := caseStrings(kwargs, name)
-		return values, err == nil && len(values) > 0
+		if err != nil {
+			return nil, unmappedOperand(id, name, err)
+		}
+		if len(values) == 0 {
+			return nil, unmappedOperand(id, name, errors.New("it names none"))
+		}
+		return values, nil
 	}
 	switch id {
 	case "keywords:existence":
-		values, ok := stringsOf("keywords")
-		if !ok {
-			return nil, false
+		values, err := stringsOf("keywords")
+		if err != nil {
+			return nil, err
 		}
-		return []instructionRule{{Name: id, Kind: ifevalKeywordsRule, Values: values}}, true
+		return []instructionRule{{Name: id, Kind: ifevalKeywordsRule, Values: values}}, nil
 	case "keywords:forbidden_words":
-		values, ok := stringsOf("forbidden_words")
-		if !ok {
-			return nil, false
+		values, err := stringsOf("forbidden_words")
+		if err != nil {
+			return nil, err
 		}
-		return []instructionRule{{Name: id, Kind: ifevalForbiddenRule, Values: values}}, true
+		return []instructionRule{{Name: id, Kind: ifevalForbiddenRule, Values: values}}, nil
 	case "language:response_language":
 		language, err := caseString(kwargs, "language")
 		if err != nil {
-			return nil, false
+			return nil, unmappedOperand(id, "language", err)
 		}
 		rule := instructionRule{Name: id, Kind: ifevalLanguageRule, Values: []string{language}}
 		if _, err := compileIFEvalLanguageRule(rule); err != nil {
-			return nil, false
+			return nil, fmt.Errorf("%w: %s: %w", errIFEvalUnmapped, id, err)
 		}
-		return []instructionRule{rule}, true
+		return []instructionRule{rule}, nil
 	case "change_case:english_capital":
-		return []instructionRule{{Name: id, Kind: ifevalEnglishUpper}}, true
+		return []instructionRule{{Name: id, Kind: ifevalEnglishUpper}}, nil
 	case "change_case:english_lowercase":
-		return []instructionRule{{Name: id, Kind: ifevalEnglishLower}}, true
+		return []instructionRule{{Name: id, Kind: ifevalEnglishLower}}, nil
 	case "punctuation:no_comma":
-		return []instructionRule{{Name: id, Kind: ruleNoComma}}, true
+		return []instructionRule{{Name: id, Kind: ruleNoComma}}, nil
 	case "startend:quotation":
 		// Python str.strip whitespace; the native check requires two quotes.
 		const space = ifevalSpaceClass + "*"
-		return []instructionRule{{Name: id, Kind: ruleRegex, Values: []string{`(?s)^` + space + `".*"` + space + `$`}}}, true
+		return []instructionRule{{Name: id, Kind: ruleRegex, Values: []string{`(?s)^` + space + `".*"` + space + `$`}}}, nil
 	case "startend:end_checker":
 		var phrase string
-		if err := json.Unmarshal(kwargs["end_phrase"], &phrase); err != nil || phrase == "" {
-			return nil, false
+		if err := json.Unmarshal(kwargs["end_phrase"], &phrase); err != nil {
+			return nil, unmappedOperand(id, "end_phrase", err)
 		}
-		return []instructionRule{{Name: id, Kind: ifevalEndRule, Values: []string{phrase}}}, true
+		if phrase == "" {
+			return nil, unmappedOperand(id, "end_phrase", errors.New("it is empty"))
+		}
+		return []instructionRule{{Name: id, Kind: ifevalEndRule, Values: []string{phrase}}}, nil
 	case "detectable_format:json_format":
-		return []instructionRule{{Name: id, Kind: ifevalJSONRule}}, true
+		return []instructionRule{{Name: id, Kind: ifevalJSONRule}}, nil
 	default:
 		return ifevalStructureFor(id, kwargs)
 	}
@@ -700,10 +716,13 @@ func assembleIFEvalSuite(cases []storeCase) (any, int, error) {
 			if bound, present := entry.parameters[id]; present {
 				binding = &bound
 			}
-			ruleSet, ok := ifevalRuleWithParameters(id, kwargs, binding)
-			if !ok {
+			ruleSet, err := ifevalRuleWithParameters(id, kwargs, binding)
+			if errors.Is(err, errIFEvalUnmapped) {
 				mapped = false
 				break
+			}
+			if err != nil {
+				return nil, 0, err
 			}
 			occurrences[id]++
 			if occurrences[id] > 1 {

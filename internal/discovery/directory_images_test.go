@@ -22,7 +22,7 @@ func TestADirectoryHoldsEveryImageItServes(t *testing.T) {
 	shard := file.Shards()[0]
 	id, size, err := artifact.Identify(artifact.KindTensorSet, io.NewSectionReader(shard.Source, 0, int64(shard.Size)))
 	testcheck.NoError(t, errors.Join(err, file.Close()))
-	if !holds(directory, artifact.Descriptor{ID: id, Size: size}, map[string]fileIdentity{}, NewMemo()) {
+	if !testcheck.Must(holds(directory, artifact.Descriptor{ID: id, Size: size}, map[string]fileIdentity{}, NewMemo()))(t) {
 		t.Fatal("the published directory does not hold the projector it serves; its language model view is TestADirectoryModelIsItsViewsIdentity's")
 	}
 }

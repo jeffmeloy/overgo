@@ -102,7 +102,10 @@ func servable(ctx context.Context, store *overgodb.Store, limit int, memo *Memo,
 		if !declared {
 			continue
 		}
-		location, present := presence(ctx, store, manifest, identities, memo)
+		location, present, err := presence(ctx, store, store.DataRoots(), manifest, identities, memo)
+		if err != nil {
+			return nil, err
+		}
 		if !present {
 			continue
 		}
@@ -182,37 +185,48 @@ type fileIdentity struct {
 // When the manifest records directory locations of its own, component files
 // residing inside those directories are preferred over identically-hashed files
 // registered under sibling model directories.
+//
+// Bytes moved since they were recorded are looked for under roots' model roots (moved). A store that cannot say what
+// it records, or bytes that cannot be read, are an error, never an absence.
 func presence(
 	ctx context.Context,
 	store artifact.Reader,
+	roots dataroot.Roots,
 	manifest artifact.Manifest,
 	identities map[string]fileIdentity,
 	memo *Memo,
-) (string, bool) {
+) (string, bool, error) {
 	var manifestDirs []string
-	if ownLocations, err := store.Locations(ctx, manifest.ID); err == nil {
-		for _, location := range ownLocations {
-			if location.Kind == artifact.LocationDirectory && location.Value != "" {
-				manifestDirs = append(manifestDirs, location.Value)
-			}
+	ownLocations, err := store.Locations(ctx, manifest.ID)
+	if err != nil {
+		return "", false, err
+	}
+	for _, location := range ownLocations {
+		if location.Kind == artifact.LocationDirectory && location.Value != "" {
+			manifestDirs = append(manifestDirs, location.Value)
 		}
 	}
+	search := &bytesSearch{identities: identities, memo: memo}
+	held := search.holds
 	recorded, servingLocation := "", ""
 	for _, component := range manifest.Components {
 		descriptor, ok, err := store.Artifact(ctx, component.Artifact)
-		if err != nil || !ok {
-			return recorded, false
+		if err != nil {
+			return "", false, err
+		}
+		if !ok {
+			return recorded, false, nil
 		}
 		locations, err := store.Locations(ctx, component.Artifact)
 		if err != nil {
-			return recorded, false
+			return "", false, err
 		}
 		found, componentRecorded := "", ""
 		// A directory that serves the component's bytes is served from ahead of a file holding the same bytes: a model
 		// is served from its own files, and a conversion whose image its directory's view is (Carbon-500M's, to the
 		// byte) is the same model, its file a duplicate.
 		for _, location := range locations {
-			if location.Kind == artifact.LocationDirectory && holds(location.Value, descriptor, identities, memo) {
+			if location.Kind == artifact.LocationDirectory && held(location.Value, descriptor) {
 				found = location.Value
 				break
 			}
@@ -225,7 +239,7 @@ func presence(
 					continue
 				}
 				componentRecorded = cmp.Or(componentRecorded, location.Value)
-				if holds(location.Value, descriptor, identities, memo) {
+				if held(location.Value, descriptor) {
 					found = location.Value
 					break
 				}
@@ -238,20 +252,25 @@ func presence(
 			// A remote model's bytes live with its provider: the remote
 			// location is its serving location and its presence.
 			if location.Kind == artifact.LocationRemote {
-				return location.Value, true
+				return location.Value, true, search.failed
 			}
 			if location.Kind != artifact.LocationFile {
 				continue
 			}
 			componentRecorded = cmp.Or(componentRecorded, location.Value)
-			if holds(location.Value, descriptor, identities, memo) {
+			if held(location.Value, descriptor) {
 				found = location.Value
 				break
 			}
 		}
+		if search.failed != nil {
+			return "", false, search.failed
+		}
 		recorded = cmp.Or(recorded, componentRecorded)
 		if found == "" && componentRecorded != "" {
-			found = moved(componentRecorded, descriptor, identities, memo)
+			if found, err = moved(componentRecorded, roots, descriptor, search); err != nil {
+				return "", false, err
+			}
 		}
 		// A component with no file names the directory recorded for it, which the
 		// first pass found not serving its bytes.
@@ -261,30 +280,58 @@ func presence(
 			}
 		}
 		if found == "" {
-			return recorded, false
+			return recorded, false, nil
 		}
 		servingLocation = cmp.Or(servingLocation, found)
 	}
 	if servingLocation != "" {
-		return servingLocation, true
+		return servingLocation, true, nil
 	}
 	if recorded != "" {
-		return recorded, false
+		return recorded, false, nil
 	}
-	locations, _ := store.Locations(ctx, manifest.ID)
-	for _, location := range locations {
+	for _, location := range ownLocations {
 		if location.Kind == artifact.LocationDirectory {
-			return location.Value, false
+			return location.Value, false, nil
 		}
 	}
-	return "", false
+	return "", false, nil
 }
 
-func holds(path string, descriptor artifact.Descriptor, identities map[string]fileIdentity, memo *Memo) bool {
-	return slices.ContainsFunc(directoryViews, func(view directoryView) bool {
-		identity := identifyLocation(path, descriptor.ID.Kind(), view, identities, memo)
-		return identity.present && identity.id == descriptor.ID && identity.size == descriptor.Size
-	})
+// bytesSearch looks for a component's bytes through the identities a listing read and the memo, and stops at its first
+// reading that fails, kept in failed.
+type bytesSearch struct {
+	identities map[string]fileIdentity
+	memo       *Memo
+	failed     error
+}
+
+// holds says whether path holds descriptor's bytes (holds); once a reading has failed, none holds.
+func (search *bytesSearch) holds(path string, descriptor artifact.Descriptor) bool {
+	if search.failed != nil {
+		return false
+	}
+	held, err := holds(path, descriptor, search.identities, search.memo)
+	search.failed = err
+	return held
+}
+
+// holds says whether path holds descriptor's bytes through any of the images it serves (directoryViews): a view the
+// converter does not serve of it is none (errNoView), and a reading that fails is an error.
+func holds(path string, descriptor artifact.Descriptor, identities map[string]fileIdentity, memo *Memo) (bool, error) {
+	for _, view := range directoryViews {
+		identity, err := identifyLocation(path, descriptor.ID.Kind(), view, identities, memo)
+		if errors.Is(err, errNoView) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if identity.present && identity.id == descriptor.ID && identity.size == descriptor.Size {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // directoryView is one image a model directory serves as a GGUF, named for the memo.
@@ -310,17 +357,15 @@ func withinDirectories(path string, dirs []string) bool {
 	return false
 }
 
-// moved finds bytes whose recorded file is gone by their identity, under the data root's model roots
-// (underModelRoots), so a model directory moved between roots keeps resolving.
-func moved(recorded string, descriptor artifact.Descriptor, identities map[string]fileIdentity, memo *Memo) string {
+// moved finds bytes whose recorded file is gone by their identity, under the model roots of the data root the store
+// lies in (underModelRoots), so a model directory moved between roots keeps resolving; a candidate that cannot be read
+// is an error.
+func moved(recorded string, roots dataroot.Roots, descriptor artifact.Descriptor, search *bytesSearch) (string, error) {
 	if _, err := os.Stat(recorded); err == nil {
-		return ""
+		return "", nil
 	}
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		return ""
-	}
-	return underModelRoots(recorded, roots, func(candidate string) bool { return holds(candidate, descriptor, identities, memo) })
+	found := underModelRoots(recorded, roots, func(candidate string) bool { return search.holds(candidate, descriptor) })
+	return found, search.failed
 }
 
 // underModelRoots is the first place found accepts where the bytes recorded at recorded may be now: the recorded path's
@@ -355,7 +400,10 @@ func underModelRoots(recorded string, roots dataroot.Roots, found func(candidate
 // is not hashed again. A path that does not name present bytes returns
 // an error.
 func WeightsIdentity(path string, memo *Memo) (artifact.ID, error) {
-	identity := identifyLocation(path, artifact.KindTensorSet, directoryViews[0], map[string]fileIdentity{}, memo)
+	identity, err := identifyLocation(path, artifact.KindTensorSet, directoryViews[0], map[string]fileIdentity{}, memo)
+	if err != nil {
+		return artifact.ID{}, fmt.Errorf("discovery: %s's weights: %w", path, err)
+	}
 	if !identity.present {
 		return artifact.ID{}, fmt.Errorf("discovery: %s does not name present weights", path)
 	}
@@ -365,56 +413,75 @@ func WeightsIdentity(path string, memo *Memo) (artifact.ID, error) {
 	return artifact.ParseID(artifact.KindModel.String() + ":" + digest)
 }
 
-func identifyLocation(path string, kind artifact.Kind, view directoryView, identities map[string]fileIdentity, memo *Memo) fileIdentity {
+// identifyLocation is the identity of the bytes at path as view reads a directory, through the identities this
+// listing read and the memo; an absent path names no present bytes, and a directory view the converter does not serve
+// is errNoView.
+func identifyLocation(path string, kind artifact.Kind, view directoryView, identities map[string]fileIdentity, memo *Memo) (fileIdentity, error) {
 	key := path + "\x00" + kind.String()
 	before, err := os.Stat(path)
 	if err == nil && before.IsDir() && view.name != "" {
 		key += "\x00" + view.name
 	}
 	if identity, ok := identities[key]; ok {
-		return identity
+		return identity, nil
 	}
 	identity := fileIdentity{}
 	if err == nil && before.IsDir() {
-		identity = identifyDirectory(path, key, kind, view, memo)
+		if identity, err = identifyDirectory(path, key, kind, view, memo); err != nil {
+			return fileIdentity{}, err
+		}
 		identities[key] = identity
-		return identity
+		return identity, nil
 	}
 	if err == nil {
 		// A file absent, unreadable or changed while read names no present bytes.
 		identity, _ = memo.identify(context.Background(), path, kind)
 	}
 	identities[key] = identity
-	return identity
+	return identity, nil
 }
+
+// errNoView is a view of a directory the converter does not serve: a directory no conversion reads, or one whose
+// model carries no such image (a projector of a model that has none). It names no bytes, and is no failure to read.
+var errNoView = errors.New("discovery: the converter serves no such view of the directory")
 
 // identifyDirectory names a model directory as the image it serves as a GGUF of kind (hfconvert.OpenDirectory's view of
 // it, or hfconvert.OpenProjectorDirectory's for a projector), through the memo under the signature of the files
 // it holds (directorySignature), hashing the image only when they changed. A
-// directory the converter does not serve as a view names nothing.
-func identifyDirectory(path, key string, kind artifact.Kind, view directoryView, memo *Memo) fileIdentity {
+// directory the converter does not serve as a view names nothing (errNoView), one gone names no present bytes, and one
+// that changed while it was read names none either; a reading that fails is an error.
+func identifyDirectory(path, key string, kind artifact.Kind, view directoryView, memo *Memo) (fileIdentity, error) {
 	before, err := directorySignature(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fileIdentity{}, nil
+	}
 	if err != nil {
-		return fileIdentity{}
+		return fileIdentity{}, err
 	}
 	if remembered, ok := memo.lookup(key, before); ok {
-		return remembered
+		return remembered, nil
 	}
 	file, err := view.open(path)
 	if err != nil {
-		return fileIdentity{}
+		return fileIdentity{}, fmt.Errorf("%w: %s: %w", errNoView, path, err)
 	}
 	shard := file.Shards()[0]
 	id, size, identifyErr := artifact.Identify(kind, io.NewSectionReader(shard.Source, 0, int64(shard.Size)))
 	viewed := file.ViewDirectory() != ""
 	closeErr := file.Close()
 	after, statErr := directorySignature(path)
-	if !viewed || errors.Join(identifyErr, closeErr, statErr) != nil || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || size != shard.Size {
-		return fileIdentity{}
+	if err := errors.Join(identifyErr, closeErr, statErr); err != nil {
+		return fileIdentity{}, fmt.Errorf("discovery: the directory %s read as its image: %w", path, err)
+	}
+	if !viewed {
+		return fileIdentity{}, fmt.Errorf("%w: %s opened as no view", errNoView, path)
+	}
+	if before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || size != shard.Size {
+		return fileIdentity{}, nil
 	}
 	identity := fileIdentity{id: id, size: size, present: true}
 	memo.record(key, after, identity)
-	return identity
+	return identity, nil
 }
 
 // directorySignature stats a directory as its files: their sizes summed and

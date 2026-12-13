@@ -124,6 +124,10 @@ func chatReasoningMarkers(template string) (reasoningMarkers, error) {
 	return selected, nil
 }
 
+// ErrReasoningUnterminated is complete output whose reasoning block opened and never closed: a thought the generation
+// ended inside.
+var ErrReasoningUnterminated = errors.New("inference: reasoning output has an unterminated block")
+
 // split withholds an explicitly opened reasoning block until its closing marker
 // arrives. Only the following content is exposed to the tool scanner.
 func (markers reasoningMarkers) split(output string, complete bool) (reasoning, content string, ready, closed bool, err error) {
@@ -136,9 +140,7 @@ func (markers reasoningMarkers) split(output string, complete bool) (reasoning, 
 			return "", "", false, false, nil
 		}
 		if closeIndex < openIndex {
-			return "", "", false, false, errors.New(
-				"inference: reasoning output has an unterminated block",
-			)
+			return "", "", false, false, ErrReasoningUnterminated
 		}
 		prefix := output[:openIndex]
 		if strings.TrimSpace(prefix) != "" {

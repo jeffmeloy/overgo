@@ -58,7 +58,7 @@ func TestRetainedChoiceAnswersAreReadAsScored(t *testing.T) {
 				if read.Selected != c.Selected || read.Raw != c.Raw || read.Answer != c.Answer {
 					t.Errorf("%s's answer %q is read as option %d, and was scored as %d", c.Name, c.Raw, read.Selected, c.Selected)
 				}
-				letters := chatChoiceLetters(c.MultipleChoiceCase)
+				letters := testcheck.Must(chatChoiceLetters(c.MultipleChoiceCase))(t)
 				other := (max(c.Selected, 0) + 1) % len(letters)
 				written := strings.TrimSpace(letters[other])
 				if read := testcheck.Must(scoreChoice(c.MultipleChoiceCase, choiceAnswer{Written: &ExactResult{Text: written}}, declared.Normalization))(t); read.Selected != other {

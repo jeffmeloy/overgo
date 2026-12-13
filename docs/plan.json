@@ -1244,21 +1244,6 @@
       "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
       "steps": [
         {
-          "id": "census-results",
-          "title": "The results packages fall back on no error they do not name",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
-          "files": [
-            "internal/evaluation",
-            "internal/runrecord",
-            "internal/scorecard",
-            "cmd/evaluate",
-            "internal/mediacapability",
-            "internal/discovery",
-            "internal/repoanalysis"
-          ],
-          "rationale": "Part 2 of the census (58 sites): evaluation, runrecord, scorecard, cmd/evaluate, mediacapability and discovery become clean and join namedAreas; each fallback is fixed at its source or named where doctrine allows."
-        },
-        {
           "id": "census-loop",
           "title": "The loop machinery falls back on no error it does not name",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",

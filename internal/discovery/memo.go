@@ -2,7 +2,10 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"log"
 	"maps"
 	"os"
 	"sync"
@@ -69,14 +72,19 @@ func (m *Memo) lookup(key string, info os.FileInfo) (fileIdentity, bool) {
 // Claim is the identity remembered for the weights file at path, and the size
 // it had, while the file's size and modification time still match what was
 // hashed. It never reads the file: whoever reads the bytes next must prove the
-// claim, and a claim they do not carry must fail that read.
+// claim, and a claim they do not carry must fail that read. An absent file has none; one that cannot be stat'ed has
+// none either, said here, and the read of its bytes that follows meets the same failure (modelartifact.Claimer).
 func (m *Memo) Claim(path string) (artifact.ID, uint64, bool) {
 	info, err := os.Stat(path)
 	if err == nil && info.IsDir() {
 		// A model served from its own files is claimed by its directory's signature.
 		info, err = directorySignature(path)
 	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return artifact.ID{}, 0, false
+	}
 	if err != nil {
+		log.Printf("discovery: no claim on %s, whose bytes are read whole: %v", path, err)
 		return artifact.ID{}, 0, false
 	}
 	identity, found := m.lookup(path+"\x00"+artifact.KindTensorSet.String(), info)

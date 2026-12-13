@@ -3,6 +3,7 @@ package evaluation
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"overgo/internal/artifact"
 )
@@ -40,20 +41,23 @@ func HeadsItsMeasure(protocol string) bool {
 
 // mmluProPrefix reads a plan's case profile as MMLU-Pro's: the demonstrations
 // every question follows, and whether the profile is MMLU-Pro's at all.
-func mmluProPrefix(ctx context.Context, reader artifact.Reader, plan Plan) (string, bool) {
-	profile, found, err := artifact.ReadContent(ctx, reader, plan.body.CaseProfile)
-	if err != nil || !found {
-		return "", false
+func mmluProPrefix(ctx context.Context, reader artifact.Reader, plan Plan) (prefix string, mmluPro bool, err error) {
+	profile, err := requireContent(ctx, reader, plan.body.CaseProfile)
+	if err != nil {
+		return "", false, err
 	}
 	var suite struct {
 		Kind   string `json:"kind"`
 		Schema string `json:"schema"`
 		Prefix string `json:"prefix"`
 	}
-	if json.Unmarshal(profile.Data, &suite) != nil || suite.Kind != MultipleChoiceKind || suite.Schema != mmluProSchema {
-		return "", false
+	if err := json.Unmarshal(profile.Data, &suite); err != nil {
+		return "", false, fmt.Errorf("evaluation: the suite %s: %w", plan.body.CaseProfile, err)
 	}
-	return suite.Prefix, true
+	if suite.Kind != MultipleChoiceKind || suite.Schema != mmluProSchema {
+		return "", false, nil
+	}
+	return suite.Prefix, true, nil
 }
 
 // scoredGlued reports whether a plan is a likelihood scoring of MMLU-Pro
@@ -61,16 +65,19 @@ func mmluProPrefix(ctx context.Context, reader artifact.Reader, plan Plan) (stri
 // under a scorer that names no method, which is every likelihood plan of it
 // bound before the delimiter was. Such a record is not a reading of the
 // benchmark as its harness asks it, and its label says so.
-func scoredGlued(ctx context.Context, reader artifact.Reader, plan Plan) bool {
-	if _, mmluPro := mmluProPrefix(ctx, reader, plan); !mmluPro {
-		return false
+func scoredGlued(ctx context.Context, reader artifact.Reader, plan Plan) (bool, error) {
+	if _, mmluPro, err := mmluProPrefix(ctx, reader, plan); err != nil || !mmluPro {
+		return false, err
 	}
-	scorer, found, err := artifact.ReadContent(ctx, reader, plan.body.Scorer)
-	if err != nil || !found {
-		return false
+	scorer, err := requireContent(ctx, reader, plan.body.Scorer)
+	if err != nil {
+		return false, err
 	}
 	var method struct {
 		Method string `json:"method"`
 	}
-	return json.Unmarshal(scorer.Data, &method) == nil && method.Method == ""
+	if err := json.Unmarshal(scorer.Data, &method); err != nil {
+		return false, fmt.Errorf("evaluation: the scorer %s: %w", plan.body.Scorer, err)
+	}
+	return method.Method == "", nil
 }

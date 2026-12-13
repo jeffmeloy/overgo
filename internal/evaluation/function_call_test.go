@@ -53,9 +53,21 @@ func TestScoreFunctionCallAcceptsWhatTheLeaderboardAccepts(t *testing.T) {
 		"an empty list":             {`<tool_call> []`, false},
 		"no list":                   {`calculate_triangle_area(10, 5)`, false},
 	} {
-		if got := scoreFunctionCall(test.output, triangleCase()) == ""; got != test.accepted {
+		if got := testcheck.Must(scoreFunctionCall(test.output, triangleCase()))(t) == ""; got != test.accepted {
 			t.Errorf("%s: accepted = %t, want %t", name, got, test.accepted)
 		}
+	}
+}
+
+// TestAnAcceptedValueThatIsNoJSONValueRefusesTheReading: a case whose accepted value is no JSON value refuses the
+// reading that meets it, naming the case and its argument, and is never a call merely not accepted.
+func TestAnAcceptedValueThatIsNoJSONValueRefusesTheReading(t *testing.T) {
+	t.Parallel()
+	broken := triangleCase()
+	broken.Arguments["base"] = []json.RawMessage{json.RawMessage(`{"ten"`)}
+	why, err := scoreFunctionCall(`[{"name":"calculate_triangle_area","arguments":{"base":10,"height":5}}]`, broken)
+	if err == nil || !strings.Contains(err.Error(), `case "triangle"'s argument "base"`) {
+		t.Fatalf("a call against an accepted value that is no JSON value reads %q (%v), want the reading refused naming the case's argument", why, err)
 	}
 }
 

@@ -6,23 +6,22 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/dataroot"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
 // TestMovedModelResolvesByIdentity moves a registered model's weights from
-// their recorded directory into the data root's models directory: discovery
-// finds them there by their recorded identity, and refuses different bytes
-// at the same relative path.
-// Serial: sets OVERGO_DATA_ROOT.
+// their recorded directory under the checkpoints into the models directory
+// of the data root its store lies in: discovery finds them there by their
+// recorded identity, and refuses different bytes at the same relative path.
 func TestMovedModelResolvesByIdentity(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	roots, store := overgodbtest.DataRoot(t)
 	payload := []byte("moved-model-weights")
 	component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, payload)
-	recorded := filepath.Join(roots.Models, "family-1.0", "head", "model.safetensors")
+	recorded := filepath.Join(roots.Checkpoints, "family-1.0", "head", "model.safetensors")
 	writeFile(t, recorded, payload)
 	manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{
 		Role: artifact.ComponentWeights, Name: "weights", Artifact: component,
@@ -37,19 +36,16 @@ func TestMovedModelResolvesByIdentity(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	base := t.TempDir()
-	testcheck.NoError(t, os.MkdirAll(dataroot.ForBase(base).Store, 0o700))
-	t.Setenv(dataroot.Env, base)
 	testcheck.NoError(t, os.Remove(recorded))
-	moved := filepath.Join(base, "models", "family-1.0", "head", "model.safetensors")
+	moved := filepath.Join(roots.Models, "family-1.0", "head", "model.safetensors")
 	writeFile(t, moved, []byte("different-model-bytes"))
-	if location, present := presence(ctx, store, manifest, map[string]fileIdentity{}, nil); present {
-		t.Fatalf("different bytes at %s resolved as the model", location)
+	if location, present, err := presence(ctx, store, store.DataRoots(), manifest, map[string]fileIdentity{}, nil); err != nil || present {
+		t.Fatalf("different bytes at %s resolved as the model (%v)", location, err)
 	}
 	writeFile(t, moved, payload)
-	location, present := presence(ctx, store, manifest, map[string]fileIdentity{}, nil)
-	if !present || location != moved {
-		t.Fatalf("presence = %q, %t; want %q, true", location, present, moved)
+	location, present, err := presence(ctx, store, store.DataRoots(), manifest, map[string]fileIdentity{}, nil)
+	if err != nil || !present || location != moved {
+		t.Fatalf("presence = %q, %t (%v); want %q, true", location, present, err, moved)
 	}
 }
 

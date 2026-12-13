@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -140,10 +141,10 @@ func CapabilityCatalogForTasks(ctx context.Context, store *overgodb.Store, limit
 // capabilityCatalog lists the catalog over memo, or, given none, over the store's own, kept (Remembered).
 func capabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, memo *Memo, includeInactive bool, tasks ...recipe.Task) (entries []CatalogEntry, truncated bool, err error) {
 	if memo != nil {
-		return listCapabilities(ctx, store.ReadAtHead(), limit, memo, includeInactive, tasks...)
+		return listCapabilities(ctx, store.ReadAtHead(), store.DataRoots(), limit, memo, includeInactive, tasks...)
 	}
 	err = Remembered(ctx, store, func(memo *Memo) (err error) {
-		entries, truncated, err = listCapabilities(ctx, store.ReadAtHead(), limit, memo, includeInactive, tasks...)
+		entries, truncated, err = listCapabilities(ctx, store.ReadAtHead(), store.DataRoots(), limit, memo, includeInactive, tasks...)
 		return err
 	})
 	return entries, truncated, err
@@ -151,8 +152,8 @@ func capabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, me
 
 // listCapabilities reads every alias page, and each model's manifest,
 // locations, activation, policy, provider and candidates, through read: the
-// catalog is the one at read's head whatever commits beside it.
-func listCapabilities(ctx context.Context, read *overgodb.HeadRead, limit int, memo *Memo, includeInactive bool, tasks ...recipe.Task) ([]CatalogEntry, bool, error) {
+// catalog is the one at read's head whatever commits beside it. Moved bytes are looked for under roots (presence).
+func listCapabilities(ctx context.Context, read *overgodb.HeadRead, roots dataroot.Roots, limit int, memo *Memo, includeInactive bool, tasks ...recipe.Task) ([]CatalogEntry, bool, error) {
 	for _, task := range tasks {
 		if !task.Valid() {
 			return nil, false, fmt.Errorf("capability catalog: invalid task %q", task)
@@ -238,7 +239,9 @@ func listCapabilities(ctx context.Context, read *overgodb.HeadRead, limit int, m
 			return nil, false, err
 		}
 		if found {
-			entry.Location, entry.Present = presence(ctx, read, manifest, identities, memo)
+			if entry.Location, entry.Present, err = presence(ctx, read, roots, manifest, identities, memo); err != nil {
+				return nil, false, err
+			}
 		} else if path, pathErr := artifact.AvailablePath(ctx, read, model, artifact.LocationFile); pathErr == nil {
 			// Models recorded through location records rather than piece
 			// manifests — safetensors directories and single-file weights —

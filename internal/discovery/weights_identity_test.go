@@ -44,7 +44,7 @@ func TestWeightsIdentityReusesPersistedTensorDigest(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(path, payload, 0o600))
 	store := overgodbtest.Open(t, t.TempDir())
 	memo := NewMemo()
-	identity := identifyLocation(path, artifact.KindTensorSet, directoryViews[0], map[string]fileIdentity{}, memo)
+	identity := testcheck.Must(identifyLocation(path, artifact.KindTensorSet, directoryViews[0], map[string]fileIdentity{}, memo))(t)
 	if !identity.present {
 		t.Fatal("tensor identity missing")
 	}

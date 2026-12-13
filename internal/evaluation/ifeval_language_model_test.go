@@ -140,8 +140,8 @@ func TestIFEvalLanguageAcceptance(t *testing.T) {
 		if c.Boundary < 0 || c.Boundary >= len(fixture.Boundary) {
 			t.Fatal("invalid native check binding")
 		}
-		rules, mapped := ifevalRuleFor(c.Instruction, c.Kwargs)
-		if !mapped || len(rules) != 1 {
+		rules := testcheck.Must(ifevalRuleFor(c.Instruction, c.Kwargs))(t)
+		if len(rules) != 1 {
 			t.Fatal("native language instruction missing or duplicated")
 		}
 		rule := testcheck.Must(compileInstructionRule(rules[0]))(t)

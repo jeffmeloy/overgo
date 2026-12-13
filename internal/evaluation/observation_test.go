@@ -297,7 +297,7 @@ func TestCaseOutcomesAreReadFromTheReportThatScoredThem(t *testing.T) {
 		source := testcheck.Must(json.Marshal(suite))(t)
 		compiled := testcheck.Must(CompileSuite(source, campaign.Authorities()))(t)
 		result := testcheck.Must(campaign.Evaluate(ctx, compiled))(t)
-		return CaseOutcomes(ctx, store, result.Evaluation)
+		return testcheck.Must(CaseOutcomes(ctx, store, result.Evaluation))(t), true
 	}
 	choices := MultipleChoiceSuite{Kind: MultipleChoiceKind, Schema: "fixture/outcomes/v1", Source: "outcomes", Normalization: sequencescore.NormalizationSum, Aggregation: AggregationAccuracy, TieBreak: TieBreakFirst}
 	for _, name := range []string{"right", "wrong", "tied"} {
@@ -326,8 +326,8 @@ func TestCaseOutcomesAreReadFromTheReportThatScoredThem(t *testing.T) {
 	if outcomes, read := read(instructions); !read || !maps.Equal(outcomes, map[string]bool{"kept": true, "broken": false}) {
 		t.Fatalf("an instruction-rules report reads %v (%t), want the prompt whose every instruction held right and the other wrong", outcomes, read)
 	}
-	if outcomes, read := CaseOutcomes(ctx, store, planID(t, artifact.KindEvaluation, "absent")); read {
-		t.Fatalf("a record the store does not hold reads %v", outcomes)
+	if outcomes, err := CaseOutcomes(ctx, store, planID(t, artifact.KindEvaluation, "absent")); err == nil {
+		t.Fatalf("a record the store does not hold reads %v, want why it does not read", outcomes)
 	}
 }
 
@@ -356,7 +356,7 @@ func TestCaseScoresReadHowSureEachAnswerWas(t *testing.T) {
 		t.Helper()
 		campaign := testcheck.Must(newCampaign(store, runtime, identity, environment, planTestCommit, LifecycleIsolated))(t)
 		result := testcheck.Must(campaign.Evaluate(ctx, testcheck.Must(CompileSuite(testcheck.Must(json.Marshal(suite))(t), campaign.Authorities()))(t)))(t)
-		return CaseScores(ctx, store, result.Evaluation)
+		return testcheck.Must(CaseScores(ctx, store, result.Evaluation))(t), true
 	}
 	choices := GeneratedAnswerSuite{Kind: GeneratedAnswerKind, Schema: "fixture/scores/v1", Source: "fixture/scores", Judge: "judge-a", Transforms: []string{TransformTrimSpace}}
 	for _, name := range []string{"certain", "even", "mistaken"} {
@@ -372,7 +372,7 @@ func TestCaseScoresReadHowSureEachAnswerWas(t *testing.T) {
 	if scores, read := read(&observedRuntime{}, generated); !read || !maps.Equal(scores, map[string]float64{"said": 1, "unsaid": 0}) {
 		t.Fatalf("generated answers with no choices score %v (%t), want the accepted one 1 and the other 0", scores, read)
 	}
-	if scores, read := CaseScores(ctx, store, planID(t, artifact.KindEvaluation, "absent")); read {
-		t.Fatalf("a record the store does not hold scores %v", scores)
+	if scores, err := CaseScores(ctx, store, planID(t, artifact.KindEvaluation, "absent")); err == nil {
+		t.Fatalf("a record the store does not hold scores %v, want why it does not read", scores)
 	}
 }

@@ -3,6 +3,7 @@ package evaluation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -58,9 +59,19 @@ func (f *reasoningFixture) Generate(_ context.Context, prompt string, options mo
 	return []tokenizer.TokenID{0, 1}, text, nil
 }
 
-func (f *reasoningFixture) AfterThought(text string) (string, bool) {
+func (f *reasoningFixture) AfterThought(text string) (string, bool, error) {
 	_, said, closed := strings.Cut(text, thoughtClose)
-	return said, closed
+	return said, closed, nil
+}
+
+// unparsingFixture is a reasoning fixture whose template's markers parse no answer.
+type unparsingFixture struct{ *reasoningFixture }
+
+// errUnparsingFixture is why unparsingFixture parses no answer.
+var errUnparsingFixture = errors.New("fixture: the markers do not parse")
+
+func (unparsingFixture) AfterThought(string) (string, bool, error) {
+	return "", false, errUnparsingFixture
 }
 
 func (f *reasoningFixture) ScoreContinuations(context.Context, string, []string) ([]sequencescore.Score, error) {
@@ -245,6 +256,13 @@ func TestEvaluationProtocolCapturesAllPolicyInputs(t *testing.T) {
 		if err != nil || observation.Selected != reading.selected {
 			t.Errorf("%q with thinking %t by %s selects %d (%v), want %d", reading.text, reading.thinking, reading.parser, observation.Selected, err, reading.selected)
 		}
+	}
+	// An answer that does not parse by the template's markers names no option, and its observation says why.
+	thinking := exploratoryReasoning()
+	thinking.Thinking = true
+	unparsed, err := readReasonedChoice(fourCase, choiceAnswer{Written: &ExactResult{Text: "<tool_call>broken</tool_call>"}}, thinking, unparsingFixture{&reasoningFixture{}})
+	if err != nil || unparsed.Selected != unmatchedChoice || unparsed.Unparsed != errUnparsingFixture.Error() {
+		t.Errorf("an answer whose markers do not parse reads %+v (%v), want no option selected and why it does not parse", unparsed, err)
 	}
 
 	store := overgodbtest.Create(t, t.TempDir())

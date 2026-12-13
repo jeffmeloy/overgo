@@ -2,6 +2,7 @@ package scorecard
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -98,19 +99,21 @@ func judgeAgreements(ctx context.Context, store *overgodb.Store, rows []Row, loc
 // reading lower than the cell's own earlier ones is a decline judged by that noise (Reference, Supported), and none is a
 // fixed floor. A case either judge left unanswered, or answered beyond what the suite declares, leaves the cell
 // unjudged, its reason naming the case: an agreement over the cases both answered ranked fewer outputs than the suite
-// asks about, unseen (judge-agreement-cases/do). False where either record's answers or the suite's cases cannot be
-// read, or no tau is defined.
+// asks about, unseen (judge-agreement-cases/do). Where either record's answers or the suite's cases cannot be read the
+// cell is unjudged the same way, its reason saying why. False where no tau is defined.
 func agreementCell(ctx context.Context, store *overgodb.Store, judge string, first, second Cell) (Cell, bool) {
-	firstScores, firstRead := evaluation.CaseScores(ctx, store, first.Source)
-	secondScores, secondRead := evaluation.CaseScores(ctx, store, second.Source)
-	media, declared := evaluation.CaseMedia(ctx, store, first.Source)
-	if !firstRead || !secondRead || !declared {
-		return Cell{}, false
-	}
 	cell := second
 	cell.Version, cell.Agreement = nil, &JudgeAgreement{Judge: judge, Record: first.Source}
 	cell.Contract.Metric = agreementMetric + judge
 	cell.Label = strings.Replace(second.Label, second.Contract.Metric, cell.Contract.Metric, 1)
+	firstScores, firstErr := evaluation.CaseScores(ctx, store, first.Source)
+	secondScores, secondErr := evaluation.CaseScores(ctx, store, second.Source)
+	media, mediaErr := evaluation.CaseMedia(ctx, store, first.Source)
+	if err := errors.Join(firstErr, secondErr, mediaErr); err != nil {
+		cell.Value, cell.Cases, cell.Noise = 0, 0, 0
+		cell.Reason = "the two judges' agreement cannot be read: " + err.Error()
+		return cell, true
+	}
 	cases, err := evaluation.DeclaredCases(media, firstScores, secondScores)
 	if err != nil {
 		cell.Value, cell.Cases, cell.Noise = 0, 0, 0

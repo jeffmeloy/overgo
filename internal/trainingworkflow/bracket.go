@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"overgo/internal/artifact"
@@ -76,9 +78,15 @@ func captureBracketSlice(
 	ctx context.Context,
 	store *overgodb.Store,
 	model, recipeID artifact.ID,
-) BracketSlice {
-	names, _ := evaluation.DerivedSuiteCatalog(ctx, store, evaluation.ListingAuthorities())
+) (BracketSlice, error) {
+	names, _, err := evaluation.DerivedSuiteCatalog(ctx, store, evaluation.ListingAuthorities())
+	if err != nil {
+		return BracketSlice{}, err
+	}
 	index := evaluation.LatestEvidence(ctx, store, names, bracketEvidenceScanLimit, nil)
+	if len(index.Unread) != 0 {
+		return BracketSlice{}, fmt.Errorf("the evidence index could not read: %s", strings.Join(index.Unread, "; "))
+	}
 	slice := BracketSlice{Evals: index.EvaluationsByRecipe[recipeID]}
 	if locations, err := store.Locations(ctx, model); err == nil {
 		for _, location := range locations {
@@ -91,7 +99,7 @@ func captureBracketSlice(
 			}
 		}
 	}
-	return slice
+	return slice, nil
 }
 
 // bracketEvidenceScanLimit bounds each evidence scan behind a bracket

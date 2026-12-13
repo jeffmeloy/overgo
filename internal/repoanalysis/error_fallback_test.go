@@ -303,7 +303,9 @@ func comparedWithNil(cond ast.Expr, alone bool) (name string, call bool) {
 // every unnamed one there, not only an added one, so an area once read stays named. The list grows area by area until it
 // holds the tree.
 var namedAreas = []string{
-	"cmd/server", "internal/inference", "internal/jinja", "internal/latentimage", "internal/overgodbimport", "internal/server",
+	"cmd/evaluate", "cmd/server", "internal/discovery", "internal/evaluation", "internal/inference", "internal/jinja",
+	"internal/latentimage", "internal/mediacapability", "internal/overgodbimport", "internal/runrecord", "internal/scorecard",
+	"internal/server",
 }
 
 func TestNoErrorFallsBackToABuiltInValue(t *testing.T) {

@@ -75,8 +75,8 @@ func TestHeldoutReadingStatesWhatAConstantAnswerScores(t *testing.T) {
 		"a case that weighs several": {`{"cases":[{"candidates":["a","b","c"],"positive":[true,true,false]}]}`, 0},
 		"no cases":                   {`{"cases":[]}`, 0},
 	} {
-		if got := choiceChance([]byte(test.suite)); got != test.want {
-			t.Errorf("%s: chance reads %g, want %g", name, got, test.want)
+		if got, err := choiceChance([]byte(test.suite)); err != nil || got != test.want {
+			t.Errorf("%s: chance reads %g (%v), want %g", name, got, err, test.want)
 		}
 	}
 }

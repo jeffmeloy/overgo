@@ -33,21 +33,21 @@ func TestReasoningAdapterUsesDeclaredClosure(t *testing.T) {
 			runtime := chatShapedRuntime{runner}
 			const tool = "<tool_call>{\"name\":\"lookup\",\"arguments\":{}}</tool_call>"
 			for _, tc := range []struct {
-				name, text, want string
-				closed           bool
+				name, text, want   string
+				closed, unparsable bool
 			}{
-				{"plain", "answer", "answer", false},
-				{"tool_without_thought", "answer" + tool, "answer", false},
-				{"closed_with_tool", markers[0] + "thought" + markers[1] + "answer" + tool, "answer", true},
-				{"empty_thought", markers[0] + markers[1] + "answer", "answer", true},
-				{"prompt_open", "thought" + markers[1] + "answer", "answer", true},
-				{"unfinished", markers[0] + "thought", "", false},
-				{"malformed_tool", markers[0] + markers[1] + "<tool_call>broken</tool_call>", "", false},
+				{"plain", "answer", "answer", false, false},
+				{"tool_without_thought", "answer" + tool, "answer", false, false},
+				{"closed_with_tool", markers[0] + "thought" + markers[1] + "answer" + tool, "answer", true, false},
+				{"empty_thought", markers[0] + markers[1] + "answer", "answer", true, false},
+				{"prompt_open", "thought" + markers[1] + "answer", "answer", true, false},
+				{"unfinished", markers[0] + "thought", "", false, false},
+				{"malformed_tool", markers[0] + markers[1] + "<tool_call>broken</tool_call>", "", false, true},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					said, closed := runtime.AfterThought(tc.text)
-					if said != tc.want || closed != tc.closed {
-						t.Fatalf("got %q closed=%t, want %q closed=%t", said, closed, tc.want, tc.closed)
+					said, closed, err := runtime.AfterThought(tc.text)
+					if said != tc.want || closed != tc.closed || (err != nil) != tc.unparsable {
+						t.Fatalf("got %q closed=%t (%v), want %q closed=%t unparsable=%t", said, closed, err, tc.want, tc.closed, tc.unparsable)
 					}
 				})
 			}

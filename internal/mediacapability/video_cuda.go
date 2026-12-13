@@ -2,6 +2,7 @@ package mediacapability
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 
 	"overgo/internal/artifact"
@@ -57,27 +58,35 @@ func editVideoExecutor(execute capabilityruntime.Executor, held *heldfile.Set) c
 }
 
 // wanVideoFiles lists the files a Wan or Wan-student request reads beside its
-// model's inventory; an invalid or tensor-form request names none.
+// model's inventory; an invalid or tensor-form request names none and says why,
+// and is answered afresh, where the session refuses it (capabilityruntime.Reading).
 func wanVideoFiles(_ context.Context, _ artifact.Repository, path string, _ modelrecipe.CapabilityEvidenceSelection, raw string) ([]string, error) {
 	var request latentvideo.WanRequest
-	if strictjson.DecodeBytes([]byte(raw), &request) != nil {
-		return nil, nil
+	if err := strictjson.DecodeBytes([]byte(raw), &request); err != nil {
+		return nil, fmt.Errorf("media capability: the Wan request: %w", err)
 	}
 	if err := latentvideo.ValidateWanRequestForm(request); err != nil {
-		return nil, nil
+		return nil, err
 	}
 	return request.Beside(path)
 }
 
 // editVideoFiles lists the files a LiveEdit request reads beside its model's
-// inventory; an invalid or resolved tensor-form request names none.
+// inventory; an invalid or resolved tensor-form request names none and says
+// why, and is answered afresh, where the session refuses it
+// (capabilityruntime.Reading).
 func editVideoFiles(_ context.Context, _ artifact.Repository, path string, _ modelrecipe.CapabilityEvidenceSelection, raw string) ([]string, error) {
 	var request latentvideo.ReferenceEditRequest
-	if strictjson.DecodeBytes([]byte(raw), &request) != nil {
-		return nil, nil
+	if err := strictjson.DecodeBytes([]byte(raw), &request); err != nil {
+		return nil, fmt.Errorf("media capability: the edit request: %w", err)
 	}
-	if request.ClipForm() && (request.Seed < 0 || request.Format.Validate() != nil) {
-		return nil, nil
+	if request.ClipForm() {
+		if request.Seed < 0 {
+			return nil, fmt.Errorf("media capability: the edit request's seed %d is negative", request.Seed)
+		}
+		if err := request.Format.Validate(); err != nil {
+			return nil, err
+		}
 	}
 	return request.Beside(path)
 }

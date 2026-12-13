@@ -3,6 +3,7 @@ package evaluation
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 	"unicode"
@@ -38,16 +39,16 @@ func TestIFEvalIndexedParagraphAcceptance(t *testing.T) {
 		for _, r := range word {
 			unsupported = unsupported || r > unicode.MaxASCII
 		}
-		rules, mapped := ifevalRuleFor(id, c.Kwargs)
+		rules, err := ifevalRuleFor(id, c.Kwargs)
 		if unsupported {
-			if mapped {
-				t.Fatalf("%d: unsupported vocabulary admitted", index)
+			if !errors.Is(err, errIFEvalUnmapped) {
+				t.Fatalf("%d: unsupported vocabulary admitted (%v)", index, err)
 			}
 			refused++
 			continue
 		}
-		if !mapped || len(rules) != 1 {
-			t.Fatalf("%d: instruction missing or duplicated", index)
+		if err != nil || len(rules) != 1 {
+			t.Fatalf("%d: instruction missing or duplicated: %v", index, err)
 		}
 		assembled, dropped, err := assembleIFEvalSuite([]storeCase{{entry: "ifeval/default/train", subset: "default", ordinal: index, fields: rawFields(t, map[string]any{"prompt": "Follow the paragraph instruction.", "instruction_id_list": []string{id}, "kwargs": []map[string]json.RawMessage{c.Kwargs}})}})
 		if err != nil || dropped != 0 {
@@ -77,8 +78,8 @@ func TestIFEvalIndexedParagraphAcceptance(t *testing.T) {
 		{"num_paragraphs": 2, "nth_paragraph": 1, "first_word": ""},
 		{"num_paragraphs": 2, "nth_paragraph": 1, "first_word": nil},
 	} {
-		if _, mapped := ifevalRuleFor(id, rawFields(t, operands)); mapped {
-			t.Errorf("unresolved operands accepted: %v", operands)
+		if _, err := ifevalRuleFor(id, rawFields(t, operands)); !errors.Is(err, errIFEvalUnmapped) {
+			t.Errorf("unresolved operands accepted: %v (%v)", operands, err)
 		}
 	}
 	t.Run("ordinal is owned and part of acceptance identity", func(t *testing.T) {

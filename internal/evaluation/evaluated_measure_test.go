@@ -44,7 +44,8 @@ func TestEvaluatedMeasureNamesAMeasureBuiltAgain(t *testing.T) {
 		if _, err := evaluateGeneratedAnswer(t.Context(), store, exactGenerator{pieces: []string{"a"}}, compiled, plan); err != nil {
 			t.Fatal(err)
 		}
-		set, ok := EvaluatedMeasure(t.Context(), store, plan.Identity())
+		set, ok, err := EvaluatedMeasure(t.Context(), store, plan.Identity())
+		testcheck.NoError(t, err)
 		if !ok || set.Cases != uint64(len(clips)) || set.Chance != 0 {
 			t.Fatalf("the plan over %v reads %+v (%t), want its %d cases counted and, its cases being answered in words, no chance", clips, set, ok, len(clips))
 		}
@@ -56,8 +57,8 @@ func TestEvaluatedMeasureNamesAMeasureBuiltAgain(t *testing.T) {
 	if first == again || first == other || measure != rebuilt || measure == variant {
 		t.Fatalf("sets %s, %s and %s name measures %q, %q and %q: want three sets, the first two one measure and the third another", first, again, other, measure, rebuilt, variant)
 	}
-	if set, ok := EvaluatedMeasure(t.Context(), store, planID(t, artifact.KindProfile, "no such plan")); ok {
-		t.Fatalf("a plan the store does not hold reads %+v", set)
+	if set, ok, err := EvaluatedMeasure(t.Context(), store, planID(t, artifact.KindProfile, "no such plan")); ok || err != nil {
+		t.Fatalf("a plan the store does not hold reads %+v (%t, %v), want no set", set, ok, err)
 	}
 }
 
@@ -71,7 +72,8 @@ func TestEvaluatedSetStatesAKindOnlyForCasesOfOneUnit(t *testing.T) {
 	read := func(profile any) EvaluatedSet {
 		t.Helper()
 		data := testcheck.Must(json.Marshal(profile))(t)
-		set, ok := evaluatedSet(data)
+		set, ok, err := evaluatedSet(data)
+		testcheck.NoError(t, err)
 		if !ok {
 			t.Fatalf("the profile %s reads no set", data)
 		}

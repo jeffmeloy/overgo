@@ -186,7 +186,7 @@ func TestAnAnswerOfNoTextIsCountedAsNamingNoOption(t *testing.T) {
 		observations, accuracy, err := scoreChoicesAlone(t, t.Context(), &chatFixture{answers: answers}, suite)
 		testcheck.NoError(t, err)
 		report := written(observations)
-		if accuracy != 1.0/3 || len(observations) != 3 || observations[2].Selected != unmatchedChoice || observations[2].Raw != last || unreadCauses(report) == (UnreadCauses{}) {
+		if accuracy != 1.0/3 || len(observations) != 3 || observations[2].Selected != unmatchedChoice || observations[2].Raw != last || testcheck.Must(unreadCauses(report))(t) == (UnreadCauses{}) {
 			t.Errorf("a last answer of %q reads %v in %s; want a third right and the one answer sorted as naming no option", last, accuracy, report)
 		}
 		if indexed := indexedChatReading(t, &chatFixture{answers: answers}, suite); indexed.Prompting != PromptingChatTemplate.Label() || indexed.Metrics["accuracy"] != 1.0/3 || indexed.Unread != 1 {
@@ -199,7 +199,7 @@ func TestAnAnswerOfNoTextIsCountedAsNamingNoOption(t *testing.T) {
 	}
 	observations, _, err := scoreChoicesAlone(t, t.Context(), &choiceTally{scores: scores}, suite)
 	testcheck.NoError(t, err)
-	if report := written(observations); len(observations) != 3 || unreadCauses(report) != (UnreadCauses{}) {
+	if report := written(observations); len(observations) != 3 || testcheck.Must(unreadCauses(report))(t) != (UnreadCauses{}) {
 		t.Errorf("scored by likelihood, answers sort as naming no option in %s; want none of three", report)
 	}
 }

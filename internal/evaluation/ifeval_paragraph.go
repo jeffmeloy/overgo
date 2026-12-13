@@ -3,6 +3,7 @@ package evaluation
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode"
 )
@@ -50,15 +51,17 @@ func (rule compiledInstructionRule) matchesIFEvalParagraph(response string) bool
 	return lowerIFEvalASCIIComparison(word) == strings.ToLower(rule.source.Values[0])
 }
 
-func ifevalParagraphFor(id string, kwargs map[string]json.RawMessage) ([]instructionRule, bool) {
+func ifevalParagraphFor(id string, kwargs map[string]json.RawMessage) ([]instructionRule, error) {
 	var count, ordinal int
 	var first string
-	if json.Unmarshal(kwargs["num_paragraphs"], &count) != nil || json.Unmarshal(kwargs["nth_paragraph"], &ordinal) != nil || json.Unmarshal(kwargs["first_word"], &first) != nil {
-		return nil, false
+	for name, operand := range map[string]any{"num_paragraphs": &count, "nth_paragraph": &ordinal, "first_word": &first} {
+		if err := json.Unmarshal(kwargs[name], operand); err != nil {
+			return nil, unmappedOperand(id, name, err)
+		}
 	}
 	rule := instructionRule{Name: id, Kind: ifevalIndexedParagraph, Values: []string{first}, Count: &countRule{Relation: relationEqual, Value: count}, Ordinal: ordinal}
 	if _, err := compileIFEvalParagraph(rule); err != nil {
-		return nil, false
+		return nil, fmt.Errorf("%w: %s: %w", errIFEvalUnmapped, id, err)
 	}
-	return []instructionRule{rule}, true
+	return []instructionRule{rule}, nil
 }

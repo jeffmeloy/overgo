@@ -135,9 +135,9 @@ func readIFEvalParameters(ctx context.Context, reader artifact.Reader, imported 
 		if matches != 1 {
 			return nil, errors.New("evaluation: IFEval parameter instruction is absent or ambiguous")
 		}
-		rules, ok := ifevalRuleWithParameters(binding.Instruction, nil, &binding)
-		if !ok {
-			return nil, errors.New("evaluation: IFEval parameter views are incomplete or unsupported")
+		rules, err := ifevalRuleWithParameters(binding.Instruction, nil, &binding)
+		if err != nil {
+			return nil, fmt.Errorf("evaluation: IFEval parameter views are incomplete or unsupported: %w", err)
 		}
 		if _, err := compileInstructionRule(rules[0]); err != nil {
 			return nil, err
@@ -150,33 +150,39 @@ func readIFEvalParameters(ctx context.Context, reader artifact.Reader, imported 
 	return result, nil
 }
 
-func ifevalRuleWithParameters(id string, kwargs map[string]json.RawMessage, binding *ifevalParameterBinding) ([]instructionRule, bool) {
+func ifevalRuleWithParameters(id string, kwargs map[string]json.RawMessage, binding *ifevalParameterBinding) ([]instructionRule, error) {
 	if binding == nil {
 		return ifevalRuleFor(id, kwargs)
 	}
 	if binding.Instruction != id || len(binding.Strict) == 0 || len(binding.Loose) == 0 {
-		return nil, false
+		return nil, fmt.Errorf("%w: %s's parameter views are of another instruction or empty", errIFEvalUnmapped, id)
 	}
 	// The captured random constructor gap is the native letter checker.
 	if id != "keywords:letter_frequency" {
-		return nil, false
+		return nil, fmt.Errorf("%w: %s has no captured parameter views the port checks", errIFEvalUnmapped, id)
 	}
 	keys := []string{"letter", "let_frequency", "let_relation"}
 	for _, view := range []map[string]json.RawMessage{binding.Strict, binding.Loose} {
 		if len(view) != len(keys) {
-			return nil, false
+			return nil, fmt.Errorf("%w: %s's parameter view holds %d operands, not %d", errIFEvalUnmapped, id, len(view), len(keys))
 		}
 		for _, key := range keys {
 			if _, present := view[key]; !present {
-				return nil, false
+				return nil, fmt.Errorf("%w: %s's parameter view lacks %s", errIFEvalUnmapped, id, key)
 			}
 		}
 	}
-	strict, strictOK := ifevalRuleFor(id, binding.Strict)
-	loose, looseOK := ifevalRuleFor(id, binding.Loose)
-	if !strictOK || !looseOK || len(strict) != 1 || len(loose) != 1 {
-		return nil, false
+	strict, err := ifevalRuleFor(id, binding.Strict)
+	if err != nil {
+		return nil, err
+	}
+	loose, err := ifevalRuleFor(id, binding.Loose)
+	if err != nil {
+		return nil, err
+	}
+	if len(strict) != 1 || len(loose) != 1 {
+		return nil, fmt.Errorf("%w: %s's parameter views map onto %d and %d rules, not one each", errIFEvalUnmapped, id, len(strict), len(loose))
 	}
 	strict[0].Loose = &loose[0]
-	return strict, true
+	return strict, nil
 }

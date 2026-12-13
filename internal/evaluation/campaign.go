@@ -3,6 +3,7 @@ package evaluation
 import (
 	"context"
 	"errors"
+	"log"
 	"reflect"
 
 	"overgo/internal/artifact"
@@ -186,10 +187,12 @@ func (campaign *Campaign) Evaluate(ctx context.Context, suite CompiledSuite) (Ca
 // executionState is the state of the campaign's recipe as its run executes, read once there and carried to its
 // publication: an activation of the recipe after the run is no verification of it, and a state the store could not
 // say is published as runrecord.StateUnread, which earns no verified row (SQA-283). Read at publication with its error
-// dropped, an empty state took the accepted path, and a run executed not verified published verified.
+// dropped, an empty state took the accepted path, and a run executed not verified published verified. The run says
+// why the state is unread.
 func (campaign *Campaign) executionState(ctx context.Context) string {
 	state, err := modelrecipe.ReadRecipeState(ctx, campaign.repository, campaign.identity.Model, campaign.identity.Recipe)
 	if err != nil {
+		log.Printf("evaluation: recipe %s's state is unread as its run executes, so its reading earns no verified row: %v", campaign.identity.Recipe, err)
 		return runrecord.StateUnread
 	}
 	return string(state.Verification)
@@ -233,8 +236,12 @@ func (campaign *Campaign) publishSuccess(
 ) (CampaignResult, error) {
 	plan := suite.plan
 	retained := CampaignResult{Report: result.Report, Metrics: result.Metrics}
-	if report, found, err := artifact.ReadContent(ctx, campaign.repository, result.Report); err == nil && found {
-		retained.Unread = unreadCauses(report.Data)
+	report, err := requireContent(ctx, campaign.repository, result.Report)
+	if err != nil {
+		return CampaignResult{}, err
+	}
+	if retained.Unread, err = unreadCauses(report.Data); err != nil {
+		return CampaignResult{}, err
 	}
 	run, err := runrecord.NewBoundRun(
 		campaign.identity.Recipe, runrecord.OutcomeSucceeded,

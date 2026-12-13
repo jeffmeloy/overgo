@@ -151,7 +151,10 @@ func evaluateFunctionCall(
 		if err != nil {
 			return functionCallReport{}, fmt.Errorf("evaluation: function-call case %q: %w", testCase.Name, err)
 		}
-		why := scoreFunctionCall(text, testCase)
+		why, err := scoreFunctionCall(text, testCase)
+		if err != nil {
+			return functionCallReport{}, err
+		}
 		if why == "" {
 			correct++
 		}
@@ -175,51 +178,64 @@ func evaluateFunctionCall(
 // scoreFunctionCall reads the model's output as a JSON list of calls and
 // returns why its first is not the call the case accepts, or "" for an accepted one:
 // the function's name, each argument one of its accepted values, and every
-// parameter without an omittable value present.
-func scoreFunctionCall(output string, testCase FunctionCallCase) string {
+// parameter without an omittable value present. An accepted value of the case that is no JSON value is an error.
+func scoreFunctionCall(output string, testCase FunctionCallCase) (string, error) {
 	payload := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(output), toolCallOpening))
 	var calls []struct {
 		Name      string                     `json:"name"`
 		Arguments map[string]json.RawMessage `json:"arguments"`
 	}
 	if err := json.Unmarshal([]byte(payload), &calls); err != nil {
-		return "the output is not a JSON list of calls"
+		return "the output is not a JSON list of calls: " + err.Error(), nil
 	}
 	// The leaderboard's simple category asks for one call, and a small model
 	// repeats its call or follows it with another: the first is its answer.
 	if len(calls) == 0 {
-		return "the output holds no call"
+		return "the output holds no call", nil
 	}
 	call := calls[0]
 	if call.Name != testCase.Function && !strings.HasSuffix(call.Name, "."+testCase.Function) {
-		return fmt.Sprintf("calls %q, want %q", call.Name, testCase.Function)
+		return fmt.Sprintf("calls %q, want %q", call.Name, testCase.Function), nil
 	}
 	for parameter, value := range call.Arguments {
 		accepted, known := testCase.Arguments[parameter]
 		if !known {
-			return fmt.Sprintf("passes %q, which the function does not take", parameter)
+			return fmt.Sprintf("passes %q, which the function does not take", parameter), nil
 		}
-		if !slices.ContainsFunc(accepted, func(candidate json.RawMessage) bool { return sameValue(candidate, value) }) {
-			return fmt.Sprintf("passes %s as %s, which is not an accepted value", parameter, bytes.TrimSpace(value))
+		matched, err := acceptedValue(accepted, value)
+		if err != nil {
+			return "", fmt.Errorf("evaluation: function-call case %q's argument %q: %w", testCase.Name, parameter, err)
+		}
+		if !matched {
+			return fmt.Sprintf("passes %s as %s, which is not an accepted value", parameter, bytes.TrimSpace(value)), nil
 		}
 	}
 	for parameter, accepted := range testCase.Arguments {
 		_, present := call.Arguments[parameter]
 		if !present && !slices.ContainsFunc(accepted, func(candidate json.RawMessage) bool { return string(bytes.TrimSpace(candidate)) == `""` }) {
-			return fmt.Sprintf("leaves out %q, which the call needs", parameter)
+			return fmt.Sprintf("leaves out %q, which the call needs", parameter), nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
-// sameValue reports whether two JSON values are the same: numbers by value,
-// strings as the leaderboard reads them, lists and objects member by member.
-func sameValue(left, right json.RawMessage) bool {
-	var first, second any
-	if json.Unmarshal(left, &first) != nil || json.Unmarshal(right, &second) != nil {
-		return false
+// acceptedValue reports whether a JSON value is one of the accepted ones, the same as one: numbers by value, strings
+// as the leaderboard reads them, lists and objects member by member; and why one of them is no JSON value.
+func acceptedValue(accepted []json.RawMessage, value json.RawMessage) (bool, error) {
+	var given any
+	if err := json.Unmarshal(value, &given); err != nil {
+		return false, err
 	}
-	return equalValues(first, second)
+	for _, candidate := range accepted {
+		var wanted any
+		if err := json.Unmarshal(candidate, &wanted); err != nil {
+			return false, err
+		}
+		if equalValues(wanted, given) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func equalValues(left, right any) bool {

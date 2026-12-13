@@ -111,21 +111,22 @@ type reportAnswer struct {
 	Ended    string `json:"ended"`
 }
 
-// reportAnswers reads a report's answers once, for each reader of them; none where the report cannot be read.
-func reportAnswers(report []byte) []reportAnswer {
+// reportAnswers reads a report's answers once, for each reader of them, and why where the report cannot be read.
+func reportAnswers(report []byte) ([]reportAnswer, error) {
 	var answers struct {
 		Observations []reportAnswer `json:"observations"`
 	}
-	if json.Unmarshal(report, &answers) != nil {
-		return nil
+	if err := json.Unmarshal(report, &answers); err != nil {
+		return nil, fmt.Errorf("evaluation: the report's answers: %w", err)
 	}
-	return answers.Observations
+	return answers.Observations, nil
 }
 
-// unreadCauses sorts, in a report's answers, those that named no option by their cause; zero where the report cannot
-// be read or every answer named one. Its Total is how many named none.
-func unreadCauses(report []byte) UnreadCauses {
-	return sortUnread(reportAnswers(report))
+// unreadCauses sorts, in a report's answers, those that named no option by their cause; zero where every answer named
+// one, and why where the report cannot be read. Its Total is how many named none.
+func unreadCauses(report []byte) (UnreadCauses, error) {
+	answers, err := reportAnswers(report)
+	return sortUnread(answers), err
 }
 
 // sortUnread sorts the answers that named no option by their cause.

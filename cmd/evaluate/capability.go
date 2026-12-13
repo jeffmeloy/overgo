@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"sync"
+	"syscall"
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/cublas"
@@ -259,11 +263,20 @@ var capabilitySessions = sync.OnceValue(func() map[string]func(context.Context, 
 })
 
 // openThoughtBankSession opens the model at path when it is a Fractale
-// generation model, and reports false, opening nothing, when it is not one.
+// generation model, a directory holding its files (thoughtBankFiles), and
+// reports false, opening nothing, when it is not one; a Fractale model it
+// cannot open is an error.
 func openThoughtBankSession(ctx context.Context, store *overgodb.Store, value manifest, path string) (evaluationSession, bool, error) {
+	for _, name := range thoughtBankFiles {
+		if _, err := os.Stat(filepath.Join(path, name)); errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return nil, false, nil
+		} else if err != nil {
+			return nil, false, err
+		}
+	}
 	source, err := discovery.Identified(ctx, store, path, mediacapability.Catalog()[recipe.TaskGeneration].Resolve)
 	if err != nil {
-		return nil, false, nil
+		return nil, false, fmt.Errorf("evaluate: the Fractale generation model at %s: %w", path, err)
 	}
 	session, err := openCapabilitySession(ctx, store, value, source, recipe.TaskGeneration, nil, processReading(), func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
 		generator, err := thoughtbank.LoadGenerator(path)
@@ -271,6 +284,9 @@ func openThoughtBankSession(ctx context.Context, store *overgodb.Store, value ma
 	})
 	return session, true, err
 }
+
+// thoughtBankFiles are the files a Fractale generation model's directory holds, as its inventory reads them.
+var thoughtBankFiles = []string{"model.pt", "tokenizer.json", "generation_config.json"}
 
 // openSeq2SeqSession opens the encoder-decoder model at path under its active
 // seq2seq recipe.

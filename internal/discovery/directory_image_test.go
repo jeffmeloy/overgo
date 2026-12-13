@@ -37,11 +37,11 @@ func TestADirectoryThatIsItsConversionsImageServesFromItself(t *testing.T) {
 	held := fileIdentity{present: true, id: component, size: descriptor.Size}
 	key := func(path string) string { return path + "\x00" + artifact.KindTensorSet.String() }
 	both := map[string]fileIdentity{key(conversion): held, key(directory): held}
-	if location, present := presence(ctx, store, manifest, both, nil); !present || location != directory {
-		t.Errorf("a component its directory and its conversion both hold is served from %q (present %t), want its directory", location, present)
+	if location, present, err := presence(ctx, store, store.DataRoots(), manifest, both, nil); err != nil || !present || location != directory {
+		t.Errorf("a component its directory and its conversion both hold is served from %q (present %t, %v), want its directory", location, present, err)
 	}
 	fileOnly := map[string]fileIdentity{key(conversion): held, key(directory): {present: true, id: testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte("other")), size: 5}}
-	if location, present := presence(ctx, store, manifest, fileOnly, nil); !present || location != conversion {
-		t.Errorf("a component its directory does not hold is served from %q (present %t), want its file", location, present)
+	if location, present, err := presence(ctx, store, store.DataRoots(), manifest, fileOnly, nil); err != nil || !present || location != conversion {
+		t.Errorf("a component its directory does not hold is served from %q (present %t, %v), want its file", location, present, err)
 	}
 }

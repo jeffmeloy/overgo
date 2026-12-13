@@ -64,7 +64,10 @@ func activeComponent(
 	if !found {
 		return "", false, fmt.Errorf("discovery: %s %s has no manifest in the store", role, componentID)
 	}
-	location, present := presence(ctx, store, manifest, map[string]fileIdentity{}, memo)
+	location, present, err := presence(ctx, store, store.DataRoots(), manifest, map[string]fileIdentity{}, memo)
+	if err != nil {
+		return "", false, err
+	}
 	if !present {
 		return "", false, fmt.Errorf("discovery: %s %s for model %s has no recorded bytes on disk (recorded location %q)", role, componentID, modelID, location)
 	}

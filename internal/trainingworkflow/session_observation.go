@@ -100,6 +100,15 @@ func (o *Observer) Admit(ctx context.Context, model, recipeID artifact.ID) error
 	if o == nil {
 		return nil
 	}
+	// Capture the evidence standing before training so the session's
+	// bracket can state its deltas against committed records.
+	if store, typed := o.store.(*overgodb.Store); typed {
+		pre, err := captureBracketSlice(ctx, store, model, recipeID)
+		if err != nil {
+			return fmt.Errorf("training observation: the evidence before training: %w", err)
+		}
+		o.pre, o.bracketing = pre, true
+	}
 	director, err := capabilityruntime.NewComponentSessionDirector[struct{}](
 		"training", o.environment.Device, recipe.SessionRequestCapacity,
 	)
@@ -115,11 +124,6 @@ func (o *Observer) Admit(ctx context.Context, model, recipeID artifact.ID) error
 		return fmt.Errorf("training observation: admission refused: %w", err)
 	}
 	o.director, o.lease = director, lease
-	// Capture the evidence standing before training so the session's
-	// bracket can state its deltas against committed records.
-	if store, typed := o.store.(*overgodb.Store); typed {
-		o.pre, o.bracketing = captureBracketSlice(ctx, store, model, recipeID), true
-	}
 	o.sampleHardware(runrecord.ServingHardwareStart)
 	return nil
 }
@@ -281,7 +285,9 @@ func (o *Observer) finish(
 	var routerCoverage artifact.ID
 	var post BracketSlice
 	if store, typed := o.store.(*overgodb.Store); typed && o.bracketing {
-		post = captureBracketSlice(ctx, store, model, recipeID)
+		if post, err = captureBracketSlice(ctx, store, model, recipeID); err != nil {
+			return artifact.ID{}, nil, artifact.ID{}, fmt.Errorf("training observation: the evidence after training: %w", err)
+		}
 	}
 	if state, err := modelrecipe.ReadRecipeState(ctx, o.store, model, observation.Recipe); err == nil {
 		observation.Verification = string(state.Verification)

@@ -134,7 +134,8 @@ type reasoningRuntime interface {
 	ShapeChatTurn(prompt string, thinking bool) (string, error)
 	// AfterThought is what a generation said after its thought closed, by the markers the model's template declares.
 	//   - closed = false <=> no thought closed in it
-	AfterThought(text string) (said string, closed bool)
+	//   - err <=> the text does not parse by the template's markers
+	AfterThought(text string) (said string, closed bool, err error)
 }
 
 // answerChoiceByReasoning puts one case to the model under the policy and returns all it wrote, its thought included, less the time it took.
@@ -168,13 +169,22 @@ func readReasonedChoice(testCase MultipleChoiceCase, answer choiceAnswer, policy
 	observation := choiceObservation{Name: testCase.Name, Answer: testCase.Answer, Selected: unmatchedChoice}
 	said, closed := answer.Written.Text, true
 	if policy.Thinking {
-		said, closed = runtime.AfterThought(said)
+		var err error
+		if said, closed, err = runtime.AfterThought(said); err != nil {
+			// An answer that does not parse by the template's markers names no option and is counted wrong, with why.
+			observation.Unparsed = err.Error()
+			return observation, nil
+		}
 	}
 	if !closed {
 		return observation, nil
 	}
 	observation.Raw = said
-	if index, matched := parse(said, chatChoiceLetters(testCase)); matched {
+	letters, err := chatChoiceLetters(testCase)
+	if err != nil {
+		return choiceObservation{}, err
+	}
+	if index, matched := parse(said, letters); matched {
 		observation.Selected = index
 	}
 	return observation, nil

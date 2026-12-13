@@ -2,7 +2,9 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 
 	"overgo/internal/artifact"
@@ -39,12 +41,22 @@ func ExecutionDirectory(ctx context.Context, reader artifact.Reader, model artif
 				candidate = filepath.Dir(candidate)
 			}
 			live, err := artifact.CanonicalLocalLocation(model, artifact.LocationDirectory, candidate)
-			if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				// A recorded directory no longer on disk is no live one.
 				continue
+			}
+			if err != nil {
+				return "", err
 			}
 			if directory == "" {
 				directory = live.Value
-			} else if nested, _ := pathidentity.Contains(directory, live.Value); nested {
+				continue
+			}
+			nested, err := pathidentity.Contains(directory, live.Value)
+			if err != nil {
+				return "", err
+			}
+			if nested {
 				directory = live.Value
 			}
 		}

@@ -1372,13 +1372,17 @@ const comparedReadings = 2
 // outputsOf names, by case name, what each case of the reading source is counted as: a suite that asks several
 // questions of one picture or clip (evaluation.CaseMedia) is counted output by output, its questions read together, and
 // outputs says so, since they are one piece of evidence each and a decline counted question by question stood on fewer
-// pictures than its count said (the owner's review, 2026-11-09); any other suite's case is its own.
-func outputsOf(ctx context.Context, store *overgodb.Store, source artifact.ID) (key func(name string) string, outputs bool) {
-	media, read := evaluation.CaseMedia(ctx, store, source)
-	if read && len(slices.Compact(slices.Sorted(maps.Values(media)))) < len(media) {
-		return func(name string) string { return cmp.Or(media[name], name) }, true
+// pictures than its count said (the owner's review, 2026-11-09); any other suite's case is its own. A suite whose cases
+// cannot be read says why, since counting its cases one by one could count a picture as several.
+func outputsOf(ctx context.Context, store *overgodb.Store, source artifact.ID) (key func(name string) string, outputs bool, err error) {
+	media, err := evaluation.CaseMedia(ctx, store, source)
+	if err != nil {
+		return nil, false, err
 	}
-	return func(name string) string { return name }, false
+	if len(slices.Compact(slices.Sorted(maps.Values(media)))) < len(media) {
+		return func(name string) string { return cmp.Or(media[name], name) }, true, nil
+	}
+	return func(name string) string { return name }, false, nil
 }
 
 // pairedByOutput sets each case the earlier reading answered, the reference, beside the later reading's answer to it,
@@ -1386,8 +1390,7 @@ func outputsOf(ctx context.Context, store *overgodb.Store, source artifact.ID) (
 // of one once (outputsOf, by the earlier reading's suite). A case the later reading left out is refused, named
 // (evaluation.DeclaredCases), as a decline it may hide stands until a reading answers it; a case only the later reading
 // answered stays outside the pair until a reading that answered it is the reference, and beyond counts them.
-func pairedByOutput(ctx context.Context, store *overgodb.Store, source artifact.ID, before, after map[string]bool) (lost, gained, same, beyond uint64, outputs bool, err error) {
-	key, outputs := outputsOf(ctx, store, source)
+func pairedByOutput(key func(name string) string, outputs bool, before, after map[string]bool) (lost, gained, same, beyond uint64, err error) {
 	declared, later := make(map[string]string, len(before)), maps.Clone(after)
 	for name := range before {
 		declared[name] = key(name)
@@ -1398,7 +1401,7 @@ func pairedByOutput(ctx context.Context, store *overgodb.Store, source artifact.
 	})
 	cases, err := evaluation.DeclaredCases(declared, before, later)
 	if err != nil {
-		return 0, 0, 0, 0, outputs, err
+		return 0, 0, 0, 0, err
 	}
 	// right counts, by output, the cases each reading answered right, the earlier reading's first.
 	right := map[string][comparedReadings]int{}
@@ -1421,7 +1424,7 @@ func pairedByOutput(ctx context.Context, store *overgodb.Store, source artifact.
 			same++
 		}
 	}
-	return lost, gained, same, uint64(len(after) - len(later)), outputs, nil
+	return lost, gained, same, uint64(len(after) - len(later)), nil
 }
 
 // judgeQuality says whether a decline of a held-out quality stands by what its two readings rest on, and why (Supported).
@@ -1434,26 +1437,31 @@ func judgeQuality(ctx context.Context, store *overgodb.Store, unopened error, de
 	case then.Contract.Metric != shareMetric && then.Contract.Metric != promptStrictMetric:
 		unpaired = "a " + then.Contract.Metric + " is no share of cases answered right"
 	default:
-		before, beforeRead := evaluation.CaseOutcomes(ctx, store, then.Source)
-		after, afterRead := evaluation.CaseOutcomes(ctx, store, now.Source)
-		if beforeRead && afterRead {
-			lost, gained, same, beyond, outputs, err := pairedByOutput(ctx, store, then.Source, before, after)
-			if err != nil {
-				return true, "the later reading left out a case the earlier answered, and a decline it may hide stands until a reading answers it (" + err.Error() + ")"
-			}
-			tail := tensorstats.ExactPairedBinary(lost, gained, same).Tail
-			said := fmt.Sprintf("%d of the %d cases both readings answered went from right to wrong and %d from wrong to right, and so many go wrong with chance %.3g where either way is as likely, against the %.3g a decline stands at",
-				lost, lost+gained+same, gained, tail, pairedTail)
-			if outputs {
-				said = fmt.Sprintf("%d of the %d outputs both readings answered questions of had fewer of their questions answered right and %d more, and so many go fewer with chance %.3g where either way is as likely, against the %.3g a decline stands at",
-					lost, lost+gained+same, gained, tail, pairedTail)
-			}
-			if beyond > 0 {
-				said += fmt.Sprintf("; the later reading answered %d more, outside the pair until a reading of them is the reference", beyond)
-			}
-			return tail <= pairedTail, said
+		before, beforeErr := evaluation.CaseOutcomes(ctx, store, then.Source)
+		after, afterErr := evaluation.CaseOutcomes(ctx, store, now.Source)
+		if err := errors.Join(beforeErr, afterErr); err != nil {
+			unpaired = "the store names no outcome of a case both readings answered (" + err.Error() + ")"
+			break
 		}
-		unpaired = "the store names no outcome of a case both readings answered"
+		key, outputs, err := outputsOf(ctx, store, then.Source)
+		if err != nil {
+			return true, "what each case of the earlier reading asks about cannot be read, and a decline it may hide stands until it can be (" + err.Error() + ")"
+		}
+		lost, gained, same, beyond, err := pairedByOutput(key, outputs, before, after)
+		if err != nil {
+			return true, "the later reading left out a case the earlier answered, and a decline it may hide stands until a reading answers it (" + err.Error() + ")"
+		}
+		tail := tensorstats.ExactPairedBinary(lost, gained, same).Tail
+		said := fmt.Sprintf("%d of the %d cases both readings answered went from right to wrong and %d from wrong to right, and so many go wrong with chance %.3g where either way is as likely, against the %.3g a decline stands at",
+			lost, lost+gained+same, gained, tail, pairedTail)
+		if outputs {
+			said = fmt.Sprintf("%d of the %d outputs both readings answered questions of had fewer of their questions answered right and %d more, and so many go fewer with chance %.3g where either way is as likely, against the %.3g a decline stands at",
+				lost, lost+gained+same, gained, tail, pairedTail)
+		}
+		if beyond > 0 {
+			said += fmt.Sprintf("; the later reading answered %d more, outside the pair until a reading of them is the reference", beyond)
+		}
+		return tail <= pairedTail, said
 	}
 	if noise := math.Hypot(then.Noise, now.Noise); noise > 0 {
 		move := math.Abs(now.Value - then.Value)

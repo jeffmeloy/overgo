@@ -57,7 +57,8 @@ func TestPresencePrefersComponentInsideManifestDirectory(t *testing.T) {
 		if !ok {
 			t.Fatalf("manifest %s absent", tc.id)
 		}
-		location, present := presence(ctx, store, manifest, identities, memo)
+		location, present, err := presence(ctx, store, store.DataRoots(), manifest, identities, memo)
+		testcheck.NoError(t, err)
 		if !present {
 			t.Fatalf("%s marked absent", tc.want)
 		}

@@ -14,19 +14,18 @@ import (
 const (
 	// pythonSuffix ends the name of a Python file.
 	pythonSuffix = ".py"
-	// pythonPlace is the one directory that may hold Python: the scripts that
-	// write a golden reference from a Python original. Git ignores it, so
-	// nothing in it is tracked or would be.
+	// pythonPlace holds untracked scripts that capture golden references.
 	pythonPlace = "scripts/python_golden_references/"
+	// recordedEulerSource is the exact upstream capture that the Euler fixture
+	// identifies by SHA-256 and reads as provenance data.
+	recordedEulerSource = "internal/routedlm/testdata/sensenova_euler_step_oracle.py"
 )
 
 // pythonPathspecs select every Python file, wherever it is.
 var pythonPathspecs = []string{"*" + pythonSuffix}
 
-// validatePythonPlace refuses every Python file git tracks or would track if
-// added. The repository holds no Python: a golden reference is data, and the
-// script that wrote it stays on the machine that ran it, in the one ignored
-// place.
+// validatePythonPlace keeps executable reference scripts outside the
+// tracked tree. The Euler oracle keeps its exact capture as fixture data.
 func validatePythonPlace(ctx context.Context, root string) error {
 	scripts, err := checkoutFiles(ctx, root, pythonPathspecs)
 	if err != nil {
@@ -34,21 +33,16 @@ func validatePythonPlace(ctx context.Context, root string) error {
 	}
 	var findings []error
 	for _, script := range scripts {
+		if script == recordedEulerSource {
+			continue
+		}
 		findings = append(findings, fmt.Errorf("python file %s is tracked, or would be if added: the one place for Python is %s, which git ignores; move it there, or write the tool in Go", script, pythonPlace))
 	}
 	return errors.Join(findings...)
 }
 
-// TestPythonLivesOnlyInItsIgnoredPlace holds the checkout to the rule that the
-// repository holds no Python: no Python file is tracked, and none lies where
-// adding it would track it. The scripts that write a golden reference from a
-// Python original live in the one directory git ignores, and a golden
-// reference reaches the repository as data. A script committed beside the
-// test it serves fails here, with the place it belongs.
-//
-// The rule is also held on a repository made for the purpose, so that it is
-// known to refuse: a tracked script and an untracked one are both refused, and
-// one in the ignored place is not.
+// TestPythonLivesOnlyInItsIgnoredPlace refuses tracked or trackable Python
+// outside the single fixture whose source the Euler test verifies.
 func TestPythonLivesOnlyInItsIgnoredPlace(t *testing.T) {
 	t.Parallel()
 	testcheck.NoError(t, validatePythonPlace(t.Context(), "../.."))
@@ -71,7 +65,8 @@ func TestPythonLivesOnlyInItsIgnoredPlace(t *testing.T) {
 		t.Fatalf("a script in the ignored place was refused: %v", err)
 	}
 	write("internal/model/testdata/golden.py", "print('tracked')\n")
-	git("add", "internal/model/testdata/golden.py")
+	write(recordedEulerSource, "# The verified fixture source.\n")
+	git("add", "internal/model/testdata/golden.py", recordedEulerSource)
 	write("tools/stray.py", "print('not yet added')\n")
 	err := validatePythonPlace(t.Context(), root)
 	if err == nil {
@@ -82,7 +77,9 @@ func TestPythonLivesOnlyInItsIgnoredPlace(t *testing.T) {
 			t.Errorf("%s was not refused: %v", refused, err)
 		}
 	}
-	if strings.Contains(err.Error(), pythonPlace+"golden.py") {
-		t.Errorf("the script in the ignored place was refused: %v", err)
+	for _, admitted := range []string{pythonPlace + "golden.py", recordedEulerSource} {
+		if strings.Contains(err.Error(), admitted) {
+			t.Errorf("the allowed source %s was refused: %v", admitted, err)
+		}
 	}
 }

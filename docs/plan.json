@@ -31,25 +31,7 @@
             "internal/tensor",
             "internal/scorecard/path_comparisons.json"
           ],
-          "rationale": "Note: Compare aa109b1a8, 4a5cebea1 and a cache-only or selective-precision path on the same BF16 checkpoint. F32 TF case 0 moves by 0.2094 under a 0.1% layer perturbation. BF16 TF margin is 0.3125. Case 2406 stays at 0.7126 across eager and SDPA. Keep all 24 cases and the 0.05 bound. Match first-output, throughput, peak-device-memory and usable context to the incumbent before changing serving. Preserve separate FP8 controls."
-        }
-      ]
-    },
-    {
-      "id": "euler-capture-source",
-      "title": "Bind the Euler fixture to its checked-in upstream capture source.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Bind the Euler fixture to its checked-in upstream capture source.",
-          "verify": "go test ./internal/routedlm ./internal/repoanalysis -count=1 -run '^(TestFlowEulerStepMatchesTheFixtureBitForBit|TestPythonLivesOnlyInItsIgnoredPlace)$'",
-          "files": [
-            "internal/routedlm/flowterminal_test.go",
-            "internal/routedlm/testdata/sensenova_euler_step_oracle.py",
-            "internal/repoanalysis/python_place_test.go",
-            "skill.md"
-          ],
-          "rationale": "Note: Both data roots hold the exact source c191f1a3a66bb1f6b45d83ae77f172fc335593e8add1bfd2b711b200aadbd490. Check its bytes against the fixture. Allow only this source as a tracked test fixture. Keep Go execution and runtime Python rules in force."
+          "rationale": "Note: Compare aa109b1a8, 4a5cebea1 and a cache-only or selective-precision path on the same BF16 checkpoint. F32 TF case 0 moves by 0.2094 under a 0.1% layer perturbation. BF16 TF margin is 0.3125. Case 2406 stays at 0.7126 across eager and SDPA. Keep all 24 cases and the 0.05 bound. Pair forced-token decode, first-output and peak-device-memory on one load at short and 4K prompts. Check usable context against the incumbent. Preserve separate FP8 controls."
         }
       ]
     },

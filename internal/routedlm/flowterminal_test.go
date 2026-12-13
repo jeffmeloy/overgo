@@ -1,7 +1,9 @@
 package routedlm
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"testing"
@@ -306,6 +308,10 @@ func TestSenseNovaFlowScheduleMatchesGenerationOracle(t *testing.T) {
 // Its first two step sizes cannot be represented exactly in BF16, unlike the shorter generation and edit fixtures.
 func TestFlowEulerStepMatchesTheFixtureBitForBit(t *testing.T) {
 	var trace struct {
+		Source struct {
+			Script string
+			Digest string `json:"script_sha256"`
+		}
 		Steps []struct {
 			Size        float32 `json:"step_size"`
 			Z, Velocity []float32
@@ -314,6 +320,11 @@ func TestFlowEulerStepMatchesTheFixtureBitForBit(t *testing.T) {
 	}
 	raw := testcheck.Must(os.ReadFile("testdata/sensenova_euler_step_oracle.json"))(t)
 	testcheck.NoError(t, json.Unmarshal(raw, &trace))
+	const capture = "sensenova_euler_step_oracle.py"
+	source := testcheck.Must(os.ReadFile("testdata/" + capture))(t)
+	if digest := fmt.Sprintf("%x", sha256.Sum256(source)); trace.Source.Script != capture || digest != trace.Source.Digest {
+		t.Fatalf("fixture names %q at %s, checked-in capture is %q at %s", trace.Source.Script, trace.Source.Digest, capture, digest)
+	}
 	if len(trace.Steps) != 4 {
 		t.Fatalf("recorded %d of four steps", len(trace.Steps))
 	}

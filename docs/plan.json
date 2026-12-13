@@ -257,6 +257,22 @@
       ]
     },
     {
+      "id": "serving-lost-recipe",
+      "title": "A lost serving attempt is named under its own recipe, and one pending at shutdown is recorded before the server ends",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A lost serving attempt is named under its own recipe, and one pending at shutdown is recorded before the server ends",
+          "verify": "go test ./internal/server -count=1 -run '^TestALostAttemptIsNamedUnderItsOwnRecipe$'",
+          "files": [
+            "internal/server",
+            "internal/runrecord"
+          ],
+          "rationale": "Note: From serving-evidence/losses: a lost attempt's record is named in the next attempt the server records, whatever recipe that serves, so the next recipe reads unknown while the lost attempt's own recipe reads complete, and a lost record that was the server's last attempt is never recorded. A lost attempt is named under its own recipe, and one left pending at shutdown is recorded before the server ends."
+        }
+      ]
+    },
+    {
       "id": "wan-baseline",
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [

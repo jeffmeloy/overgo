@@ -643,9 +643,9 @@
               "world_cue": "The single golden candle flame flickers wildly and extinguishes, leaving only cold silver-blue moonlight from the window.",
               "camera_note": "The camera pushes in with small amplitude at slow speed onto Mr. White's trembling hand holding the dried paw as the golden candlelight collapses into cold blue moonlight.",
               "soundscape_cue": "Hoarse trembling whisper, soft hiss of candle wick going out, cold wind sighing outside the frosted glass.",
-              "character_ids": ["char-mr-white", "char-mrs-white"],
+              "character_ids": ["char-mrs-white", "char-mr-white"],
               "background_character_ids": [],
-              "asset_refs": ["@mr_white", "@mrs_white", "@bedroom_stairs", "@paw"],
+              "asset_refs": ["@mrs_white", "@mr_white", "@bedroom_stairs", "@paw"],
               "entry_state": "Mr. White clutching the dried paw in the trembling candlelit bedroom.",
               "exit_state": "Bedroom plunged into cold blue moonlight; Mr. White trembling in dread beside Mrs. White waiting in silence."
             }
@@ -712,9 +712,9 @@
               "world_cue": "The deafening blows strike one final resonant thunderclap as Mr. White finishes speaking the third wish.",
               "camera_note": "The camera shakes slightly at slow speed keeping Mr. White kneeling in the foreground clutching the dried paw while Mrs. White strains upward at the brass bolt right behind him.",
               "soundscape_cue": "Thunderous pounding reverberating through the wooden hallway, sharp metallic scrape of the high brass bolt sliding back, raw desperate sobbing voice.",
-              "character_ids": ["char-mr-white", "char-mrs-white"],
+              "character_ids": ["char-mrs-white", "char-mr-white"],
               "background_character_ids": [],
-              "asset_refs": ["@mr_white", "@mrs_white", "@hallway_door", "@paw"],
+              "asset_refs": ["@mrs_white", "@mr_white", "@hallway_door", "@paw"],
               "entry_state": "Mr. White scrambling on his knees across the moonlit floorboards while Mrs. White strains at the high brass bolt.",
               "exit_state": "Mr. White clutching the dried paw on his knees as the knocking ceases instantaneously and the brass bolt shoots open."
             },

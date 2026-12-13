@@ -299,15 +299,8 @@ func CompileSceneDirection(p *Project, sc *Scene) (map[string]*action3d.StageSce
 				}
 			}
 			if cue.PropID != "" {
-				pr, ok := props[cue.PropID]
-				if !ok {
+				if _, ok := props[cue.PropID]; !ok {
 					issues = append(issues, DirectionIssue{ShotID: sh.ID, CharacterID: cue.CharacterID, Code: "unknown_prop", Message: fmt.Sprintf("unknown prop_id %q", cue.PropID)})
-				} else if pr.OwnerCharacterID != "" && pr.OwnerCharacterID != cue.CharacterID && cue.AttachBone != "" {
-					// Impossible ownership jump without explicit release/handoff.
-					issues = append(issues, DirectionIssue{
-						ShotID: sh.ID, CharacterID: cue.CharacterID, Code: "prop_ownership_conflict",
-						Message: fmt.Sprintf("prop %q is currently owned by %q; cannot attach to %q without handoff", cue.PropID, pr.OwnerCharacterID, cue.CharacterID),
-					})
 				}
 			}
 			cue.StartFrame = int(math.Round(math.Max(0, cue.StartSec) * float64(fps)))
@@ -317,6 +310,55 @@ func CompileSceneDirection(p *Project, sc *Scene) (map[string]*action3d.StageSce
 			}
 			byActor[cue.CharacterID] = append(byActor[cue.CharacterID], cue)
 		}
+
+		// Validate prop ownership transitions chronologically within the shot so a release
+		// (prop_id set, attach_bone empty) cleanly precedes a pickup by another actor, while
+		// unhanded prop theft still fails validation.
+		var propCues []*ActorCue
+		for ci := range sh.Direction.ActorCues {
+			cue := &sh.Direction.ActorCues[ci]
+			if cue.PropID != "" {
+				if _, ok := props[cue.PropID]; ok {
+					propCues = append(propCues, cue)
+				}
+			}
+		}
+		sort.SliceStable(propCues, func(i, j int) bool {
+			if math.Abs(propCues[i].StartSec-propCues[j].StartSec) > 1e-4 {
+				return propCues[i].StartSec < propCues[j].StartSec
+			}
+			// Releases (empty attach_bone) take effect before same-timestamp pickups.
+			return propCues[i].AttachBone == "" && propCues[j].AttachBone != ""
+		})
+		valProps := make(map[string]PropState, len(props))
+		for k, v := range props {
+			valProps[k] = v
+		}
+		for _, cue := range propCues {
+			pr := valProps[cue.PropID]
+			if cue.AttachBone != "" {
+				if pr.OwnerCharacterID != "" && pr.OwnerCharacterID != cue.CharacterID {
+					issues = append(issues, DirectionIssue{
+						ShotID: sh.ID, CharacterID: cue.CharacterID, Code: "prop_ownership_conflict",
+						Message: fmt.Sprintf("prop %q is currently owned by %q; cannot attach to %q without handoff", cue.PropID, pr.OwnerCharacterID, cue.CharacterID),
+					})
+					continue
+				}
+				pr.OwnerCharacterID = cue.CharacterID
+				pr.AttachBone = cue.AttachBone
+				pr.Mark = ""
+				valProps[cue.PropID] = pr
+			} else if cue.ToMark != "" {
+				if pr.OwnerCharacterID == "" || pr.OwnerCharacterID == cue.CharacterID {
+					pr.OwnerCharacterID = ""
+					pr.AttachBone = ""
+					pr.Mark = cue.ToMark
+					valProps[cue.PropID] = pr
+				}
+			}
+		}
+		// Commit chronologically ordered prop ownership transitions for this shot.
+		props = valProps
 
 		// Detect overlapping conflicting movement cues on the same actor channel.
 		for cid, cues := range byActor {
@@ -403,18 +445,6 @@ func CompileSceneDirection(p *Project, sc *Scene) (map[string]*action3d.StageSce
 				if cue.PropID != "" {
 					propID = cue.PropID
 					attachBone = cue.AttachBone
-					if pr, ok := props[cue.PropID]; ok {
-						if cue.AttachBone != "" {
-							pr.OwnerCharacterID = cid
-							pr.AttachBone = cue.AttachBone
-							pr.Mark = ""
-						} else if cue.ToMark != "" {
-							pr.OwnerCharacterID = ""
-							pr.AttachBone = ""
-							pr.Mark = cue.ToMark
-						}
-						props[cue.PropID] = pr
-					}
 				}
 				if cue.RigID != "" {
 					rigID = cue.RigID

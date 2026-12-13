@@ -395,8 +395,17 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 		p.Chapters = res.Chapters
 		assignReferenceLines(p)
 		linkContinuousFlow(ctx, p)
+		// Run deterministic screenplay continuity audit right after StageScreenPlan so
+		// vanishing cast, 180-degree flips, speaker mismatches, and rushed pacing are fixed before GPU render.
+		if preRep := ValidateScreenplayContinuity(p); len(preRep.Issues) > 0 {
+			_ = r.store.Save(p)
+			if repaired, autoRes, aErr := r.AutoRepairScriptContinuity(ctx, p.ID); aErr == nil && len(autoRes.EditsApplied) > 0 {
+				p.Chapters = repaired.Chapters
+				r.emit(p, st, "", "info", fmt.Sprintf("Screenplay continuity gate auto-fixed %d issue(s) before asset generation", len(autoRes.EditsApplied)))
+			}
+		}
 		ss.Completed = 1
-		ss.Note = fmt.Sprintf("%d characters, %d locations, %d continuous-flow shots + 3D blocking & H3 prompts planned", len(p.Characters), len(p.Locations), countShots(p))
+		ss.Note = fmt.Sprintf("%d characters, %d locations, %d continuous-flow shots + continuity audit & H3 prompts planned", len(p.Characters), len(p.Locations), countShots(p))
 
 	case StageAssets:
 		total := len(p.Characters)*2 + len(p.Locations)
@@ -775,6 +784,32 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 				return err
 			}
 			sh := tgt.shot
+			// Script-Edit sub-step inside StageVideoEdit: if the controlling VLM flagged a
+			// dialog/script/blocking defect, repair the shot's script & recompile its H3 prompt first.
+			if tgt.prevReview != nil {
+				var scriptFindings []string
+				for _, f := range tgt.prevReview.Findings {
+					cat := strings.ToLower(strings.TrimSpace(f.Category))
+					if cat == "dialog" || cat == "script" || cat == "blocking" || (cat == "action" && strings.EqualFold(f.Severity, "major")) {
+						scriptFindings = append(scriptFindings, f.Detail)
+					}
+				}
+				if len(scriptFindings) > 0 {
+					note := "SCRIPT REVISION: " + strings.Join(scriptFindings, "; ")
+					if !strings.Contains(sh.VisualPrompt, "SCRIPT REVISION:") {
+						sh.VisualPrompt = strings.TrimSpace(sh.VisualPrompt) + " (" + truncateText(note, 220) + ")"
+					}
+					req := buildDirectRequest(p, tgt.scene, sh)
+					if dres, dErr := director.TwoPassDirect(ctx, nil, req); dErr == nil {
+						an := dres.Analysis
+						val := dres.Validation
+						sh.DirectorAnalysis = &an
+						sh.DirectorPrompt = dres.PromptText
+						sh.DirectorValidation = &val
+					}
+					r.emit(p, st, sh.ID, "info", fmt.Sprintf("Applied script-edit revision on %s before visual re-render (%d finding(s))", sh.ID, len(scriptFindings)))
+				}
+			}
 			attemptID := fmt.Sprintf("edit-%02d-%s", len(sh.Attempts)+1, randomHex(2))
 			baseInstr := nonEmpty(sh.EditInstruction, "clean visual artifacts and preserve canonical character/location consistency")
 			enrichedInstr := composeEditPrompt(p, *sh, baseInstr)

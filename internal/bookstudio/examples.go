@@ -2,11 +2,30 @@ package bookstudio
 
 import (
 	_ "embed"
+	"encoding/json"
+	"fmt"
 	"strings"
 )
 
 //go:embed examples/the_monkeys_paw.txt
 var monkeysPawFull string
+
+//go:embed examples/monkeys_paw_full_screenplay.json
+var monkeysPawFullScreenplayJSON []byte
+
+// BuiltinScreenplan returns a bundled cinema-ready structured screenplay by ID.
+func BuiltinScreenplan(id string) (*ScreenPlanResult, error) {
+	switch strings.TrimSpace(id) {
+	case "monkeys-paw-full-3act", "monkeys-paw-full":
+		var res ScreenPlanResult
+		if err := json.Unmarshal(monkeysPawFullScreenplayJSON, &res); err != nil {
+			return nil, fmt.Errorf("parse bundled screenplay %q: %w", id, err)
+		}
+		return &res, nil
+	default:
+		return nil, fmt.Errorf("unknown bundled screenplay %q", id)
+	}
+}
 
 // BookExample is a built-in public-domain story ready to load in one click.
 type BookExample struct {

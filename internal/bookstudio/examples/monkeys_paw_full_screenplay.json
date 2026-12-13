@@ -1,0 +1,4121 @@
+{
+  "title": "The Monkey's Paw \u2014 Complete 3-Act Structured Screenplay (W.W. Jacobs, 1902)",
+  "author": "W.W. Jacobs (Adapted for Overgo BookStudio M5/M6)",
+  "characters": [
+    {
+      "id": "char-mr-white",
+      "name": "Mr. White",
+      "slot_index": 1,
+      "description": "60-year-old retired English gentleman, affectionate yet impulsive and haunted once the paw's curse takes hold.",
+      "voice_profile": "warm gravelly 60-year-old British baritone, shifting from genial warmth to trembling dread",
+      "visual_prompt": "Mr. White, 60-year-old 1902 English gentleman with silver-white combed hair, thick white handlebar moustache, weathered expressive eyes, wearing a brown herringbone wool tweed jacket over a burgundy waistcoat and white wingtip collar, 35mm cinema portrait."
+    },
+    {
+      "id": "char-herbert",
+      "name": "Herbert White",
+      "slot_index": 2,
+      "description": "24-year-old son of Mr. and Mrs. White, bright, affectionate, and playfully skeptical factory worker.",
+      "voice_profile": "bright witty 24-year-old British tenor, warm amused charm",
+      "visual_prompt": "Herbert White, 24-year-old 1902 Englishman with neatly parted chestnut hair, warm intelligent eyes, wearing a charcoal wool waistcoat over a crisp white shirt and dark silk cravat, 35mm cinema portrait."
+    },
+    {
+      "id": "char-mrs-white",
+      "name": "Mrs. White",
+      "slot_index": 3,
+      "description": "58-year-old devoted Victorian mother, calm and sharp-witted at first, then consumed by fierce maternal grief.",
+      "voice_profile": "gentle crisp 58-year-old English matron, shifting from warm calm to desperate trembling anguish",
+      "visual_prompt": "Mrs. White, 58-year-old 1902 English woman with silver-streaked hair pinned in a neat Victorian bun, kind tired eyes, wearing a forest-green wool dress with white lace collar and dark knitted shawl, 35mm cinema portrait."
+    },
+    {
+      "id": "char-morris",
+      "name": "Sergeant-Major Morris",
+      "slot_index": 4,
+      "description": "52-year-old retired British Army veteran returned from twenty-one years in India, bearing the cursed talisman.",
+      "voice_profile": "deep weathered raspy 52-year-old British military bass, solemn haunted urgency",
+      "visual_prompt": "Sergeant-Major Morris, 52-year-old retired British Army veteran with close-cropped salt-and-pepper hair and beard, sun-lined weathered face, dark haunted eyes, wearing a rain-slicked dark olive wool military trench coat over a worn tweed vest, 35mm cinema portrait."
+    },
+    {
+      "id": "char-stranger",
+      "name": "Maw and Meggins Representative",
+      "slot_index": 5,
+      "description": "42-year-old formal Victorian company emissary bearing tragic news and \u00a3200 compensation.",
+      "voice_profile": "quiet measured 42-year-old educated British baritone, strained formal sympathy",
+      "visual_prompt": "Victorian company representative, 42-year-old pale English gentleman with neatly combed dark hair, somber apologetic eyes, wearing a tailored black wool overcoat, stiff white collar, black mourning tie, holding a black silk top hat in gloved hands, 35mm cinema portrait."
+    }
+  ],
+  "locations": [
+    {
+      "id": "loc-parlour-night",
+      "kind": "location",
+      "name": "Laburnam Villa Parlour (Stormy Night)",
+      "slot_index": 1,
+      "visual_prompt": "Empty 1902 Victorian parlour at night during a storm: roaring coal fireplace beneath carved mahogany mantel with framed landscape oil painting and twin brass sconces, wooden chessboard on mahogany table, crimson velvet drapes over rain-streaked blue leaded windows, floral hearth armchair.",
+      "reverse_visual_prompt": "Reverse-angle empty 1902 Victorian parlour at night looking toward the heavy dark mahogany front parlour door, coat rack, upright piano against panelled wall, and rain-lashed leaded bay window glowing with cold blue storm light."
+    },
+    {
+      "id": "loc-parlour-morning",
+      "kind": "location",
+      "name": "Laburnam Villa Parlour (Cold Winter Morning)",
+      "slot_index": 2,
+      "visual_prompt": "Empty 1902 Victorian parlour in crisp cold winter morning sunlight: same carved mahogany fireplace with dying embers, oil painting, crimson drapes drawn open to pale wintry daylight, tidy breakfast table with porcelain teacups and wooden chessboard set aside.",
+      "reverse_visual_prompt": "Reverse-angle empty 1902 Victorian parlour in bright cold morning light looking through the leaded bay window toward the wet front garden path and iron gate."
+    },
+    {
+      "id": "loc-bedroom-stairs",
+      "kind": "location",
+      "name": "Laburnam Villa Dark Bedroom & Stairwell (Midnight)",
+      "slot_index": 3,
+      "visual_prompt": "Empty 1902 Victorian upstairs bedroom and narrow wooden stairwell at midnight: pitch-dark shadows pierced by one trembling tallow candle flame, brass iron bedstead, pale blue storm moonlight through frosted windowpanes.",
+      "reverse_visual_prompt": "Reverse-angle looking down the steep creaking Victorian wooden staircase into the shadowy parlour hallway below."
+    },
+    {
+      "id": "loc-hallway-door",
+      "kind": "location",
+      "name": "Laburnam Villa Front Hallway & Bolted Door (Midnight)",
+      "slot_index": 4,
+      "visual_prompt": "Empty 1902 Victorian front hallway at midnight: heavy dark oak front door fitted with a high brass slide bolt and iron chain, shadowy patterned wallpaper, cold floorboards lit by silver moonlight through the fanlight.",
+      "reverse_visual_prompt": "Reverse-angle looking out through the wide-open front doorway of Laburnam Villa onto a deserted, rain-slicked 1902 English suburban road lit only by a lone flickering gas streetlamp."
+    },
+    {
+      "id": "prop-paw",
+      "kind": "prop",
+      "name": "The Cursed Mummified Monkey's Paw",
+      "slot_index": 5,
+      "visual_prompt": "Macro 35mm cinema prop photograph of a small ancient dried mummified monkey's paw with three withered curled fingers, dark leathery parchment skin, resting on weathered oak under dramatic amber firelight."
+    }
+  ],
+  "chapters": [
+    {
+      "id": "ch1",
+      "index": 1,
+      "title": "Part I \u2014 The Storm, the Chess Game, and the First Wish",
+      "summary": "On a stormy winter night at Laburnam Villa, Mr. White and his son Herbert play chess while Mrs. White knits by the fire. Sergeant-Major Morris arrives from India with a mummified monkey's paw granting three wishes, warns them, and departs. Mr. White makes the first wish for two hundred pounds and feels the paw twist in his hand.",
+      "scenes": [
+        {
+          "id": "ch1-sc1",
+          "index": 1,
+          "title": "Part I, Scene 1 \u2014 The Chess Game and the Storm",
+          "location_id": "loc-parlour-night",
+          "mood": "warm domestic coziness under looming storm",
+          "time_of_day": "stormy winter night",
+          "lighting_key": "warm amber coal hearth firelight contrasted against cold blue storm rain on leaded windows",
+          "color_palette": "deep amber gold, mahogany brown, crimson velvet, storm indigo",
+          "music_motif": "sparse muted cello pulse beneath crackling hearth fire",
+          "set_layout": {
+            "marks": [
+              {
+                "id": "hearth",
+                "label": "Coal Fireplace Hearth",
+                "kind": "fireplace",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.9,
+                  "z": -1.8
+                },
+                "size": {
+                  "x": 1.4,
+                  "y": 1.8,
+                  "z": 0.5
+                }
+              },
+              {
+                "id": "hearth_mantel",
+                "label": "Mahogany Fireplace Mantel",
+                "kind": "table",
+                "pos": {
+                  "x": 0.0,
+                  "y": 1.35,
+                  "z": -1.65
+                },
+                "size": {
+                  "x": 1.4,
+                  "y": 0.2,
+                  "z": 0.3
+                }
+              },
+              {
+                "id": "chess_table",
+                "label": "Mahogany Chess Table",
+                "kind": "table",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.4,
+                  "z": 0.2
+                },
+                "size": {
+                  "x": 1.0,
+                  "y": 0.78,
+                  "z": 0.7
+                }
+              },
+              {
+                "id": "chair_west",
+                "label": "Mr. White Chair (West)",
+                "kind": "seat",
+                "pos": {
+                  "x": -0.85,
+                  "y": 0.0,
+                  "z": 0.2
+                },
+                "facing_yaw_deg": 90
+              },
+              {
+                "id": "chair_east",
+                "label": "Herbert Chair (East)",
+                "kind": "seat",
+                "pos": {
+                  "x": 0.85,
+                  "y": 0.0,
+                  "z": 0.2
+                },
+                "facing_yaw_deg": -90
+              },
+              {
+                "id": "armchair_hearth",
+                "label": "Mrs. White Hearth Armchair",
+                "kind": "seat",
+                "pos": {
+                  "x": 1.55,
+                  "y": 0.0,
+                  "z": -0.85
+                },
+                "facing_yaw_deg": -35
+              },
+              {
+                "id": "parlour_door",
+                "label": "Front Parlour Door",
+                "kind": "door",
+                "pos": {
+                  "x": -2.4,
+                  "y": 1.0,
+                  "z": 1.6
+                },
+                "size": {
+                  "x": 1.0,
+                  "y": 2.1,
+                  "z": 0.15
+                },
+                "facing_yaw_deg": 60
+              },
+              {
+                "id": "hearth_standing",
+                "label": "Visitor Hearthside Mark",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": -0.55,
+                  "y": 0.0,
+                  "z": -0.55
+                },
+                "facing_yaw_deg": 45
+              },
+              {
+                "id": "table_standing",
+                "label": "Mr. White Table-Side Mark",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": 0.65,
+                  "y": 0.0,
+                  "z": -0.25
+                },
+                "facing_yaw_deg": -65
+              },
+              {
+                "id": "storm_window",
+                "label": "Leaded Bay Window",
+                "kind": "window",
+                "pos": {
+                  "x": -1.65,
+                  "y": 1.3,
+                  "z": -1.7
+                },
+                "size": {
+                  "x": 1.1,
+                  "y": 1.6,
+                  "z": 0.1
+                }
+              },
+              {
+                "id": "piano",
+                "label": "Upright Parlour Piano",
+                "kind": "table",
+                "pos": {
+                  "x": 2.1,
+                  "y": 0.9,
+                  "z": 1.1
+                },
+                "size": {
+                  "x": 1.3,
+                  "y": 1.2,
+                  "z": 0.6
+                }
+              }
+            ],
+            "practical_lights": [
+              {
+                "id": "light-hearth",
+                "label": "Coal Fire",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.6,
+                  "z": -1.5
+                },
+                "warmth": 0.92,
+                "intensity": 0.95,
+                "color_temp_k": 2400
+              },
+              {
+                "id": "light-storm",
+                "label": "Storm Moonlight",
+                "pos": {
+                  "x": -1.8,
+                  "y": 1.8,
+                  "z": -2.2
+                },
+                "warmth": 0.15,
+                "intensity": 0.45,
+                "color_temp_k": 7200
+              }
+            ],
+            "initial_cast": [
+              {
+                "character_id": "char-mr-white",
+                "mark": "chair_west",
+                "posture": "seated",
+                "facing_target": "chess_table"
+              },
+              {
+                "character_id": "char-herbert",
+                "mark": "chair_east",
+                "posture": "seated",
+                "facing_target": "chess_table"
+              },
+              {
+                "character_id": "char-mrs-white",
+                "mark": "armchair_hearth",
+                "posture": "seated",
+                "facing_target": "hearth"
+              }
+            ],
+            "props": []
+          },
+          "shots": [
+            {
+              "id": "ch1-sc1-sh01",
+              "index": 1,
+              "mode": "t2v",
+              "transition_in": "dissolve",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-mr-white",
+                "char-herbert"
+              ],
+              "background_character_ids": [
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-mr-white",
+              "target_seconds": 6.0,
+              "seed": 31001,
+              "camera": "medium two-shot across the wooden chessboard with a slow dolly-in, Mrs. White knitting softly by the fire in background",
+              "visual_prompt": "Mr. White on screen-left frowns down at his trapped king, glances ruefully toward the rain-lashed window, and speaks; Herbert on screen-right watches warmly and hovers his fingers above his wooden knight while Mrs. White knits peacefully by the hearth.",
+              "dialog_text": "Hark at the wind! That is the worst of living so far out.",
+              "vocal_direction": "warm grumpy British baritone, rueful sigh over the wind",
+              "soundscape": "crackling coal hearth fire, rain drumming steadily on leaded glass, distant wind gust",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 2.4,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_west",
+                    "to_mark": "chair_west",
+                    "gaze_target": "chess_table",
+                    "expression": "frowning at trapped king"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 2.4,
+                    "end_sec": 6.0,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_west",
+                    "to_mark": "chair_west",
+                    "gaze_target": "storm_window",
+                    "expression": "rueful glance while speaking",
+                    "dialogue_id": "d-1-1"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 3.5,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "char-mr-white",
+                    "expression": "quiet affectionate amusement"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 3.5,
+                    "end_sec": 6.0,
+                    "action": "reaching",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "chess_table",
+                    "hand_contact": "fingers poised above wooden chess knight",
+                    "expression": "mischievous grin"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.0,
+                    "action": "knitting",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "hearth",
+                    "expression": "calm cozy concentration"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.0,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": 0.0,
+                      "y": 1.38,
+                      "z": 2.65
+                    },
+                    "to_pos": {
+                      "x": 0.12,
+                      "y": 1.35,
+                      "z": 2.25
+                    },
+                    "focus_target": "chess_table",
+                    "fov_deg": 40,
+                    "easing": "easeInOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 2.0,
+                    "event": "gust of rain rattles leaded storm window",
+                    "source_mark": "storm_window"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch1-sc1-sh02",
+              "index": 2,
+              "mode": "continue",
+              "parent_shot_id": "ch1-sc1-sh01",
+              "transition_in": "continuous_latent",
+              "transition_out": "match_cut",
+              "character_ids": [
+                "char-mr-white",
+                "char-herbert"
+              ],
+              "background_character_ids": [
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-herbert",
+              "target_seconds": 5.8,
+              "seed": 31002,
+              "camera": "continuous dolly across the chessboard preserving 180-degree axis (Mr. White left, Herbert right)",
+              "visual_prompt": "Maintaining exact screen-left/right placement, Herbert leans forward from screen-right, places his wooden chess knight cleanly onto the winning square with a crisp tap, and grins warmly at Mr. White on screen-left who lifts his eyebrows in resigned defeat.",
+              "dialog_text": "Mate! Look at the board, Father \u2014 you never saw the knight coming.",
+              "vocal_direction": "bright playful British tenor, warm affectionate triumph",
+              "soundscape": "crisp wooden chess knight tap on board, hearth crackle, sudden bang of front garden gate in wind at tail",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 2.2,
+                    "action": "reaching",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "chess_table",
+                    "hand_contact": "sets wooden knight firmly on winning square",
+                    "expression": "warm triumphant smile"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 2.2,
+                    "end_sec": 5.8,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "char-mr-white",
+                    "expression": "affectionate grin while speaking",
+                    "dialogue_id": "d-1-2"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 5.8,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "chair_west",
+                    "to_mark": "chair_west",
+                    "gaze_target": "chess_table",
+                    "expression": "resigned good-natured grimace"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 5.8,
+                    "action": "knitting",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "char-mr-white",
+                    "expression": "gentle amused smile"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 5.8,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": 0.12,
+                      "y": 1.35,
+                      "z": 2.25
+                    },
+                    "to_pos": {
+                      "x": 0.28,
+                      "y": 1.34,
+                      "z": 1.95
+                    },
+                    "focus_target": "char-herbert",
+                    "fov_deg": 38,
+                    "easing": "easeOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 1.8,
+                    "event": "crisp wooden chess knight tap on board",
+                    "source_mark": "chess_table"
+                  },
+                  {
+                    "start_sec": 5.1,
+                    "event": "heavy iron garden gate bangs in storm",
+                    "source_mark": "parlour_door",
+                    "is_sound_bridge": true
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch1-sc1-sh03",
+              "index": 3,
+              "mode": "continue",
+              "parent_shot_id": "ch1-sc1-sh02",
+              "transition_in": "match_cut",
+              "transition_out": "match_cut",
+              "character_ids": [
+                "char-mrs-white"
+              ],
+              "background_character_ids": [
+                "char-mr-white",
+                "char-herbert"
+              ],
+              "speaker_id": "char-mrs-white",
+              "target_seconds": 7.2,
+              "seed": 31003,
+              "camera": "reverse-angle medium shot of Mrs. White in her floral hearth armchair turning toward the parlour door",
+              "visual_prompt": "Mrs. White looks warmly toward Mr. White with comforting amusement, then stills her wooden knitting needles as heavy boots crunch up the wet gravel path outside and turns intently toward the mahogany parlour door.",
+              "dialog_text": "Never mind, dear, perhaps you will win the next one. Listen \u2014 there is the gate! Sergeant-Major Morris at last.",
+              "vocal_direction": "gentle soothing British matron shifting to alert recognition",
+              "soundscape": "knitting needles click then fall silent, wet boots crunching on gravel, measured knock at front door",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 3.0,
+                    "action": "knitting",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "char-mr-white",
+                    "expression": "warm comforting smile",
+                    "dialogue_id": "d-1-3a"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 3.0,
+                    "end_sec": 7.2,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "parlour_door",
+                    "hand_contact": "knitting needles held still in lap",
+                    "expression": "alert recognition",
+                    "dialogue_id": "d-1-3b"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 7.2,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_west",
+                    "to_mark": "chair_west",
+                    "gaze_target": "parlour_door",
+                    "expression": "turning toward front door"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 7.2,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "parlour_door",
+                    "expression": "curious anticipation"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 7.2,
+                    "framing": "reverse_angle",
+                    "from_pos": {
+                      "x": 0.65,
+                      "y": 1.35,
+                      "z": 1.15
+                    },
+                    "to_pos": {
+                      "x": 0.85,
+                      "y": 1.34,
+                      "z": 0.95
+                    },
+                    "focus_target": "char-mrs-white",
+                    "fov_deg": 40,
+                    "easing": "easeInOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 3.1,
+                    "event": "wet military boots crunching up gravel walk",
+                    "source_mark": "parlour_door"
+                  },
+                  {
+                    "start_sec": 6.4,
+                    "event": "heavy measured knock on oak front door",
+                    "source_mark": "parlour_door",
+                    "is_sound_bridge": true
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch1-sc1-sh04",
+              "index": 4,
+              "mode": "continue",
+              "parent_shot_id": "ch1-sc1-sh03",
+              "transition_in": "match_cut",
+              "transition_out": "match_cut",
+              "character_ids": [
+                "char-mr-white",
+                "char-herbert"
+              ],
+              "background_character_ids": [
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-mr-white",
+              "target_seconds": 5.2,
+              "seed": 31004,
+              "camera": "medium shot tracking Mr. White rising from the chess table toward the doorway while Herbert remains seated watching eagerly",
+              "visual_prompt": "Mr. White stands up briskly from his west chess chair and steps toward the front parlour door to greet their guest, while Herbert stays seated at the chessboard smiling expectantly and Mrs. White sets her knitting beside the hearth.",
+              "dialog_text": "Come in out of that storm, Morris \u2014 there is a warm fire waiting.",
+              "vocal_direction": "hearty welcoming British baritone",
+              "soundscape": "wooden chair scraping lightly on rug, heavy front door latch lifting, sudden swirl of rain wind",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 5.2,
+                    "action": "walking",
+                    "posture": "standing",
+                    "from_mark": "chair_west",
+                    "to_mark": "table_standing",
+                    "gaze_target": "parlour_door",
+                    "expression": "genial welcoming warmth",
+                    "dialogue_id": "d-1-4"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 5.2,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "parlour_door",
+                    "expression": "eager expectant smile"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 5.2,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "parlour_door",
+                    "expression": "hospitable smile"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 5.2,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": 0.0,
+                      "y": 1.42,
+                      "z": 2.55
+                    },
+                    "to_pos": {
+                      "x": -0.45,
+                      "y": 1.45,
+                      "z": 2.35
+                    },
+                    "focus_target": "char-mr-white",
+                    "fov_deg": 42,
+                    "easing": "easeInOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 4.5,
+                    "event": "heavy front door opens with rush of night rain",
+                    "source_mark": "parlour_door",
+                    "is_sound_bridge": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "ch1-sc2",
+          "index": 2,
+          "title": "Part I, Scene 2 \u2014 Sergeant-Major Morris and the Monkey's Paw",
+          "location_id": "loc-parlour-night",
+          "mood": "rising gothic fascination and solemn dread",
+          "time_of_day": "stormy winter night",
+          "lighting_key": "dramatic flickering amber hearth firelight against wet shadows",
+          "color_palette": "ember orange, wet olive wool, dark mahogany, slate blue",
+          "music_motif": "low unresolved cello drone beneath crackling embers",
+          "set_layout": {
+            "marks": [
+              {
+                "id": "hearth",
+                "label": "Coal Fireplace Hearth",
+                "kind": "fireplace",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.9,
+                  "z": -1.8
+                },
+                "size": {
+                  "x": 1.4,
+                  "y": 1.8,
+                  "z": 0.5
+                }
+              },
+              {
+                "id": "hearth_mantel",
+                "label": "Mahogany Fireplace Mantel",
+                "kind": "table",
+                "pos": {
+                  "x": 0.0,
+                  "y": 1.35,
+                  "z": -1.65
+                },
+                "size": {
+                  "x": 1.4,
+                  "y": 0.2,
+                  "z": 0.3
+                }
+              },
+              {
+                "id": "chess_table",
+                "label": "Mahogany Chess Table",
+                "kind": "table",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.4,
+                  "z": 0.2
+                },
+                "size": {
+                  "x": 1.0,
+                  "y": 0.78,
+                  "z": 0.7
+                }
+              },
+              {
+                "id": "chair_west",
+                "label": "Mr. White Chair (West)",
+                "kind": "seat",
+                "pos": {
+                  "x": -0.85,
+                  "y": 0.0,
+                  "z": 0.2
+                },
+                "facing_yaw_deg": 90
+              },
+              {
+                "id": "chair_east",
+                "label": "Herbert Chair (East)",
+                "kind": "seat",
+                "pos": {
+                  "x": 0.85,
+                  "y": 0.0,
+                  "z": 0.2
+                },
+                "facing_yaw_deg": -90
+              },
+              {
+                "id": "armchair_hearth",
+                "label": "Mrs. White Hearth Armchair",
+                "kind": "seat",
+                "pos": {
+                  "x": 1.55,
+                  "y": 0.0,
+                  "z": -0.85
+                },
+                "facing_yaw_deg": -35
+              },
+              {
+                "id": "parlour_door",
+                "label": "Front Parlour Door",
+                "kind": "door",
+                "pos": {
+                  "x": -2.4,
+                  "y": 1.0,
+                  "z": 1.6
+                },
+                "size": {
+                  "x": 1.0,
+                  "y": 2.1,
+                  "z": 0.15
+                },
+                "facing_yaw_deg": 60
+              },
+              {
+                "id": "hearth_standing",
+                "label": "Visitor Hearthside Mark",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": -0.55,
+                  "y": 0.0,
+                  "z": -0.55
+                },
+                "facing_yaw_deg": 45
+              },
+              {
+                "id": "table_standing",
+                "label": "Mr. White Table-Side Mark",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": 0.65,
+                  "y": 0.0,
+                  "z": -0.25
+                },
+                "facing_yaw_deg": -65
+              },
+              {
+                "id": "storm_window",
+                "label": "Leaded Bay Window",
+                "kind": "window",
+                "pos": {
+                  "x": -1.65,
+                  "y": 1.3,
+                  "z": -1.7
+                },
+                "size": {
+                  "x": 1.1,
+                  "y": 1.6,
+                  "z": 0.1
+                }
+              },
+              {
+                "id": "piano",
+                "label": "Upright Parlour Piano",
+                "kind": "table",
+                "pos": {
+                  "x": 2.1,
+                  "y": 0.9,
+                  "z": 1.1
+                },
+                "size": {
+                  "x": 1.3,
+                  "y": 1.2,
+                  "z": 0.6
+                }
+              }
+            ],
+            "practical_lights": [
+              {
+                "id": "light-hearth",
+                "label": "Coal Fire",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.6,
+                  "z": -1.5
+                },
+                "warmth": 0.92,
+                "intensity": 0.95,
+                "color_temp_k": 2400
+              },
+              {
+                "id": "light-storm",
+                "label": "Storm Moonlight",
+                "pos": {
+                  "x": -1.8,
+                  "y": 1.8,
+                  "z": -2.2
+                },
+                "warmth": 0.15,
+                "intensity": 0.45,
+                "color_temp_k": 7200
+              }
+            ],
+            "initial_cast": [
+              {
+                "character_id": "char-morris",
+                "mark": "parlour_door",
+                "posture": "standing",
+                "facing_target": "hearth"
+              },
+              {
+                "character_id": "char-mr-white",
+                "mark": "table_standing",
+                "posture": "standing",
+                "facing_target": "parlour_door"
+              },
+              {
+                "character_id": "char-herbert",
+                "mark": "chair_east",
+                "posture": "seated",
+                "facing_target": "hearth_standing"
+              },
+              {
+                "character_id": "char-mrs-white",
+                "mark": "armchair_hearth",
+                "posture": "seated",
+                "facing_target": "hearth_standing"
+              }
+            ],
+            "props": [
+              {
+                "prop_id": "prop-paw",
+                "label": "The Cursed Mummified Monkey's Paw",
+                "owner_character_id": "char-morris",
+                "attach_bone": "coat_pocket"
+              }
+            ]
+          },
+          "shots": [
+            {
+              "id": "ch1-sc2-sh01",
+              "index": 5,
+              "mode": "t2v",
+              "transition_in": "match_cut",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-morris",
+                "char-mr-white"
+              ],
+              "background_character_ids": [
+                "char-herbert",
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-morris",
+              "target_seconds": 6.8,
+              "seed": 32001,
+              "camera": "slow tracking medium shot following Morris from the doorway to the hearth opposite stationary Mr. White, with Herbert seated at the chess table and Mrs. White by the fire",
+              "visual_prompt": "Sergeant-Major Morris steps in from the storm shaking rain from his olive trench coat and crosses to the roaring hearth while Mr. White stands attentively beside the chess table, Herbert watches curiously from his chair, and Mrs. White listens by the fire.",
+              "dialog_text": "Twenty-one years in India, and I have seen things no sensible man wants to remember.",
+              "vocal_direction": "deep weathered raspy military bass, heavy world-weary tone",
+              "soundscape": "front door latching shut, wet boots on wooden floorboards, roaring hearth fire, soft rain outside",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-morris",
+                    "start_sec": 0.0,
+                    "end_sec": 3.0,
+                    "action": "walking",
+                    "posture": "standing",
+                    "from_mark": "parlour_door",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "char-mr-white",
+                    "expression": "grave weathered solemnity",
+                    "motion_clip_id": "walk_heavy_coat_in"
+                  },
+                  {
+                    "character_id": "char-morris",
+                    "start_sec": 3.0,
+                    "end_sec": 6.8,
+                    "action": "standing_talk",
+                    "posture": "standing",
+                    "from_mark": "hearth_standing",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "char-mr-white",
+                    "expression": "haunted distance while speaking",
+                    "dialogue_id": "d-2-1"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "char-morris",
+                    "expression": "rapt attentive curiosity"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "char-morris",
+                    "expression": "intrigued leaning forward"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "char-morris",
+                    "expression": "quiet uneasy attentiveness"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": -0.75,
+                      "y": 1.46,
+                      "z": 2.45
+                    },
+                    "to_pos": {
+                      "x": -0.2,
+                      "y": 1.44,
+                      "z": 1.95
+                    },
+                    "focus_target": "char-morris",
+                    "fov_deg": 40,
+                    "easing": "easeInOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 0.2,
+                    "event": "front parlour door closes against storm wind",
+                    "source_mark": "parlour_door"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch1-sc2-sh02",
+              "index": 6,
+              "mode": "continue",
+              "parent_shot_id": "ch1-sc2-sh01",
+              "transition_in": "continuous_latent",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-morris",
+                "char-mr-white"
+              ],
+              "background_character_ids": [
+                "char-herbert",
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-morris",
+              "target_seconds": 6.2,
+              "seed": 32002,
+              "camera": "continuous slow push-in as Morris draws the mummified monkey's paw from his pocket and holds it in the firelight",
+              "visual_prompt": "Continuing directly by the glowing hearth, Sergeant-Major Morris on screen-left reaches into his wool pocket and lifts the small dried mummified monkey's paw in his right hand; Mr. White on screen-right leans closer in fascination while Herbert and Mrs. White watch from behind.",
+              "dialog_text": "To look at, it is just an ordinary little paw, dried to a mummy.",
+              "vocal_direction": "hushed gravelly British military bass, slow deliberate cadence",
+              "soundscape": "wool coat rustle, low cello swell, crackle of burning coals, muffled storm rain",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-morris",
+                    "start_sec": 0.0,
+                    "end_sec": 6.2,
+                    "action": "holding_prop",
+                    "posture": "standing",
+                    "from_mark": "hearth_standing",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "prop-paw",
+                    "hand_contact": "draws dried monkey paw from pocket and holds aloft in right hand",
+                    "prop_id": "prop-paw",
+                    "attach_bone": "right_hand",
+                    "expression": "grim reluctance while speaking",
+                    "dialogue_id": "d-2-2"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.2,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "prop-paw",
+                    "expression": "wide-eyed fascination fixed on paw"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 6.2,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "prop-paw",
+                    "expression": "skeptical half-smile"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.2,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "prop-paw",
+                    "expression": "slight shudder of distaste"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.2,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": -0.2,
+                      "y": 1.44,
+                      "z": 1.95
+                    },
+                    "to_pos": {
+                      "x": -0.12,
+                      "y": 1.43,
+                      "z": 1.55
+                    },
+                    "focus_target": "prop-paw",
+                    "fov_deg": 38,
+                    "easing": "easeInOut"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch1-sc2-sh03",
+              "index": 7,
+              "mode": "continue",
+              "parent_shot_id": "ch1-sc2-sh02",
+              "transition_in": "continuous_latent",
+              "transition_out": "match_cut",
+              "character_ids": [
+                "char-morris",
+                "char-mr-white"
+              ],
+              "background_character_ids": [
+                "char-herbert",
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-morris",
+              "target_seconds": 8.0,
+              "seed": 32003,
+              "camera": "continuous slow push-in into a tense medium close-up two-shot keeping Morris on screen-left, the paw centered in amber firelight, and Mr. White's profile on screen-right",
+              "visual_prompt": "Holding both men in frame over the hearth, Morris keeps the curled mummified paw steady in his right hand and delivers his solemn warning with haunted eyes while Mr. White stares spellbound on screen-right.",
+              "dialog_text": "An old fakir put a spell on it, so that three separate men could each have three wishes from it.",
+              "vocal_direction": "low grave urgent baritone-bass, hushed weight on every phrase",
+              "soundscape": "distant low thunder roll over storm rain, pulsing amber firelight crackle, deep cello drone",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-morris",
+                    "start_sec": 0.0,
+                    "end_sec": 8.0,
+                    "action": "holding_prop",
+                    "posture": "standing",
+                    "from_mark": "hearth_standing",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "char-mr-white",
+                    "hand_contact": "keeps curled mummified paw steady in right hand",
+                    "prop_id": "prop-paw",
+                    "attach_bone": "right_hand",
+                    "expression": "intense haunted dread",
+                    "dialogue_id": "d-2-3"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 8.0,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "prop-paw",
+                    "expression": "breathless fascination"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 8.0,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "char-morris",
+                    "expression": "raised skeptical eyebrow"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 8.0,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "prop-paw",
+                    "expression": "uneasy stillness"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 8.0,
+                    "framing": "medium_close_up",
+                    "from_pos": {
+                      "x": -0.12,
+                      "y": 1.43,
+                      "z": 1.55
+                    },
+                    "to_pos": {
+                      "x": -0.1,
+                      "y": 1.42,
+                      "z": 1.25
+                    },
+                    "focus_target": "prop-paw",
+                    "fov_deg": 36,
+                    "easing": "easeOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 2.6,
+                    "event": "low distant thunder roll over the rainstorm",
+                    "source_mark": "storm_window"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch1-sc2-sh04",
+              "index": 8,
+              "mode": "continue",
+              "parent_shot_id": "ch1-sc2-sh03",
+              "transition_in": "match_cut",
+              "transition_out": "match_cut",
+              "character_ids": [
+                "char-herbert",
+                "char-mrs-white"
+              ],
+              "background_character_ids": [
+                "char-morris",
+                "char-mr-white"
+              ],
+              "speaker_id": "char-herbert",
+              "target_seconds": 6.4,
+              "seed": 32004,
+              "camera": "medium reverse shot framing Herbert leaning forward from the chess table with Mrs. White seated beside the hearth",
+              "visual_prompt": "Herbert rests his elbows beside the chessboard, looking across toward Morris with lively skeptical curiosity while Mrs. White looks on nervously from her hearth armchair.",
+              "dialog_text": "Well, why do you keep it, Sergeant-Major, if you have had your three wishes already?",
+              "vocal_direction": "bright inquisitive British tenor, lightly teasing",
+              "soundscape": "quiet hearth crackle, steady rain on windows",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 6.4,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "char-morris",
+                    "expression": "skeptical half-amused inquiry",
+                    "dialogue_id": "d-2-4"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.4,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "char-morris",
+                    "expression": "quiet concern"
+                  },
+                  {
+                    "character_id": "char-morris",
+                    "start_sec": 0.0,
+                    "end_sec": 6.4,
+                    "action": "holding_prop",
+                    "posture": "standing",
+                    "from_mark": "hearth_standing",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "prop-paw",
+                    "prop_id": "prop-paw",
+                    "attach_bone": "right_hand",
+                    "expression": "darkening grimace"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.4,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "char-morris",
+                    "expression": "eager curiosity"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.4,
+                    "framing": "reverse_angle",
+                    "from_pos": {
+                      "x": -0.35,
+                      "y": 1.35,
+                      "z": 1.45
+                    },
+                    "to_pos": {
+                      "x": -0.2,
+                      "y": 1.35,
+                      "z": 1.35
+                    },
+                    "focus_target": "char-herbert",
+                    "fov_deg": 40,
+                    "easing": "easeInOut"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch1-sc2-sh05",
+              "index": 9,
+              "mode": "continue",
+              "parent_shot_id": "ch1-sc2-sh04",
+              "transition_in": "match_cut",
+              "transition_out": "match_cut",
+              "character_ids": [
+                "char-morris",
+                "char-mr-white"
+              ],
+              "background_character_ids": [
+                "char-herbert",
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-morris",
+              "target_seconds": 6.8,
+              "seed": 32005,
+              "camera": "tense medium two-shot across the fireplace as Morris tosses the paw toward the flames and Mr. White snatches it back",
+              "visual_prompt": "With a sudden shudder Morris flings the mummified paw toward the glowing coal fire; Mr. White darts forward with a cry, snatches the paw swiftly from the hearth edge in his right hand, and clutches it as Morris glares grimly.",
+              "dialog_text": "Better let it burn! If you keep it, do not blame me for what happens.",
+              "vocal_direction": "sharp urgent gravelly warning, tense rising intensity",
+              "soundscape": "sharp spark hiss from coal fire, swift coat rustle, tense cello sting",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-morris",
+                    "start_sec": 0.0,
+                    "end_sec": 2.2,
+                    "action": "reaching",
+                    "posture": "standing",
+                    "from_mark": "hearth_standing",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "hearth",
+                    "hand_contact": "flings monkey paw toward coal fire",
+                    "prop_id": "prop-paw",
+                    "expression": "grim revulsion"
+                  },
+                  {
+                    "character_id": "char-morris",
+                    "start_sec": 2.2,
+                    "end_sec": 6.8,
+                    "action": "standing_talk",
+                    "posture": "standing",
+                    "from_mark": "hearth_standing",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "char-mr-white",
+                    "expression": "grave warning while speaking",
+                    "dialogue_id": "d-2-5"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 2.4,
+                    "action": "reaching",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "hearth",
+                    "expression": "startled impulse"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 2.4,
+                    "end_sec": 6.8,
+                    "action": "holding_prop",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "prop-paw",
+                    "hand_contact": "snatches paw cleanly from hearth edge into right hand",
+                    "prop_id": "prop-paw",
+                    "attach_bone": "right_hand",
+                    "expression": "defiant wonder"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "hearth",
+                    "expression": "startled leaning forward"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "char-mr-white",
+                    "expression": "alarmed hand raised"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": -0.15,
+                      "y": 1.4,
+                      "z": 2.05
+                    },
+                    "to_pos": {
+                      "x": 0.05,
+                      "y": 1.38,
+                      "z": 1.75
+                    },
+                    "focus_target": "hearth",
+                    "fov_deg": 40,
+                    "easing": "easeOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 1.9,
+                    "event": "sparks hiss fiercely as paw nears coal fire",
+                    "source_mark": "hearth"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch1-sc2-sh06",
+              "index": 10,
+              "mode": "continue",
+              "parent_shot_id": "ch1-sc2-sh05",
+              "transition_in": "match_cut",
+              "transition_out": "dissolve",
+              "character_ids": [
+                "char-morris",
+                "char-mr-white"
+              ],
+              "background_character_ids": [
+                "char-herbert",
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-morris",
+              "target_seconds": 6.5,
+              "seed": 32006,
+              "camera": "medium shot at the open parlour door as Morris exits into the storm while Mr. White holds the paw inside",
+              "visual_prompt": "Sergeant-Major Morris crosses to the front parlour door, turns his wet collar up against the night wind, pauses with one final solemn glance back at Mr. White clutching the paw, and steps out closing the door behind him.",
+              "dialog_text": "Wish for something sensible, White \u2014 and pray you never regret it.",
+              "vocal_direction": "low grave farewell warning over the storm wind",
+              "soundscape": "gust of cold storm rain as front door opens, heavy latch thud closing behind Morris, sudden hush inside",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-morris",
+                    "start_sec": 0.0,
+                    "end_sec": 4.2,
+                    "action": "walking",
+                    "posture": "standing",
+                    "from_mark": "hearth_standing",
+                    "to_mark": "parlour_door",
+                    "gaze_target": "char-mr-white",
+                    "expression": "grave lingering warning",
+                    "dialogue_id": "d-2-6"
+                  },
+                  {
+                    "character_id": "char-morris",
+                    "start_sec": 4.2,
+                    "end_sec": 6.5,
+                    "action": "exit",
+                    "posture": "offscreen",
+                    "from_mark": "parlour_door",
+                    "to_mark": "parlour_door",
+                    "gaze_target": "parlour_door",
+                    "expression": "disappearing into rain"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.5,
+                    "action": "holding_prop",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "parlour_door",
+                    "prop_id": "prop-paw",
+                    "attach_bone": "right_hand",
+                    "expression": "troubled fascination"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 6.5,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "parlour_door",
+                    "expression": "watching Morris depart"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.5,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "parlour_door",
+                    "expression": "relief mixed with unease"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.5,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": -0.35,
+                      "y": 1.44,
+                      "z": 2.35
+                    },
+                    "to_pos": {
+                      "x": -1.1,
+                      "y": 1.44,
+                      "z": 2.25
+                    },
+                    "focus_target": "parlour_door",
+                    "fov_deg": 42,
+                    "easing": "easeInOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 5.6,
+                    "event": "heavy oak front door shuts behind Morris",
+                    "source_mark": "parlour_door"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "ch1-sc3",
+          "index": 3,
+          "title": "Part I, Scene 3 \u2014 The First Wish",
+          "location_id": "loc-parlour-night",
+          "mood": "playful skepticism turning into chilling dread",
+          "time_of_day": "late stormy night",
+          "lighting_key": "dying amber coal glow casting longer shadows across the parlour",
+          "color_palette": "deep burnt amber, charcoal shadow, crimson drapery",
+          "music_motif": "playful silence shattered by a crashing minor piano chord",
+          "set_layout": {
+            "marks": [
+              {
+                "id": "hearth",
+                "label": "Coal Fireplace Hearth",
+                "kind": "fireplace",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.9,
+                  "z": -1.8
+                },
+                "size": {
+                  "x": 1.4,
+                  "y": 1.8,
+                  "z": 0.5
+                }
+              },
+              {
+                "id": "hearth_mantel",
+                "label": "Mahogany Fireplace Mantel",
+                "kind": "table",
+                "pos": {
+                  "x": 0.0,
+                  "y": 1.35,
+                  "z": -1.65
+                },
+                "size": {
+                  "x": 1.4,
+                  "y": 0.2,
+                  "z": 0.3
+                }
+              },
+              {
+                "id": "chess_table",
+                "label": "Mahogany Chess Table",
+                "kind": "table",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.4,
+                  "z": 0.2
+                },
+                "size": {
+                  "x": 1.0,
+                  "y": 0.78,
+                  "z": 0.7
+                }
+              },
+              {
+                "id": "chair_west",
+                "label": "Mr. White Chair (West)",
+                "kind": "seat",
+                "pos": {
+                  "x": -0.85,
+                  "y": 0.0,
+                  "z": 0.2
+                },
+                "facing_yaw_deg": 90
+              },
+              {
+                "id": "chair_east",
+                "label": "Herbert Chair (East)",
+                "kind": "seat",
+                "pos": {
+                  "x": 0.85,
+                  "y": 0.0,
+                  "z": 0.2
+                },
+                "facing_yaw_deg": -90
+              },
+              {
+                "id": "armchair_hearth",
+                "label": "Mrs. White Hearth Armchair",
+                "kind": "seat",
+                "pos": {
+                  "x": 1.55,
+                  "y": 0.0,
+                  "z": -0.85
+                },
+                "facing_yaw_deg": -35
+              },
+              {
+                "id": "parlour_door",
+                "label": "Front Parlour Door",
+                "kind": "door",
+                "pos": {
+                  "x": -2.4,
+                  "y": 1.0,
+                  "z": 1.6
+                },
+                "size": {
+                  "x": 1.0,
+                  "y": 2.1,
+                  "z": 0.15
+                },
+                "facing_yaw_deg": 60
+              },
+              {
+                "id": "hearth_standing",
+                "label": "Visitor Hearthside Mark",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": -0.55,
+                  "y": 0.0,
+                  "z": -0.55
+                },
+                "facing_yaw_deg": 45
+              },
+              {
+                "id": "table_standing",
+                "label": "Mr. White Table-Side Mark",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": 0.65,
+                  "y": 0.0,
+                  "z": -0.25
+                },
+                "facing_yaw_deg": -65
+              },
+              {
+                "id": "storm_window",
+                "label": "Leaded Bay Window",
+                "kind": "window",
+                "pos": {
+                  "x": -1.65,
+                  "y": 1.3,
+                  "z": -1.7
+                },
+                "size": {
+                  "x": 1.1,
+                  "y": 1.6,
+                  "z": 0.1
+                }
+              },
+              {
+                "id": "piano",
+                "label": "Upright Parlour Piano",
+                "kind": "table",
+                "pos": {
+                  "x": 2.1,
+                  "y": 0.9,
+                  "z": 1.1
+                },
+                "size": {
+                  "x": 1.3,
+                  "y": 1.2,
+                  "z": 0.6
+                }
+              }
+            ],
+            "practical_lights": [
+              {
+                "id": "light-hearth",
+                "label": "Coal Fire",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.6,
+                  "z": -1.5
+                },
+                "warmth": 0.92,
+                "intensity": 0.95,
+                "color_temp_k": 2400
+              },
+              {
+                "id": "light-storm",
+                "label": "Storm Moonlight",
+                "pos": {
+                  "x": -1.8,
+                  "y": 1.8,
+                  "z": -2.2
+                },
+                "warmth": 0.15,
+                "intensity": 0.45,
+                "color_temp_k": 7200
+              }
+            ],
+            "initial_cast": [
+              {
+                "character_id": "char-mr-white",
+                "mark": "table_standing",
+                "posture": "standing",
+                "facing_target": "chess_table"
+              },
+              {
+                "character_id": "char-herbert",
+                "mark": "chair_east",
+                "posture": "seated",
+                "facing_target": "char-mr-white"
+              },
+              {
+                "character_id": "char-mrs-white",
+                "mark": "armchair_hearth",
+                "posture": "seated",
+                "facing_target": "char-mr-white"
+              }
+            ],
+            "props": [
+              {
+                "prop_id": "prop-paw",
+                "label": "The Cursed Mummified Monkey's Paw",
+                "owner_character_id": "char-mr-white",
+                "attach_bone": "right_hand"
+              }
+            ]
+          },
+          "shots": [
+            {
+              "id": "ch1-sc3-sh01",
+              "index": 11,
+              "mode": "t2v",
+              "transition_in": "dissolve",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-mr-white",
+                "char-herbert"
+              ],
+              "background_character_ids": [
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-herbert",
+              "target_seconds": 6.4,
+              "seed": 33001,
+              "camera": "medium two-shot across the parlour table (Mr. White left holding the paw, Herbert right grinning, Mrs. White watching by fire)",
+              "visual_prompt": "Alone again in the quiet firelit parlour, Herbert leans back from the chessboard laughing lightly at his father's solemn face as Mr. White examines the dried paw in his right hand and Mrs. White watches uneasily from the hearth.",
+              "dialog_text": "Well, wish for two hundred pounds, then \u2014 that will just pay off the house!",
+              "vocal_direction": "light teasing British tenor, affectionate humor",
+              "soundscape": "quiet coal hearth crackle, soft rain tapping glass",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 6.4,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "char-mr-white",
+                    "expression": "playful amused grin",
+                    "dialogue_id": "d-3-1"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.4,
+                    "action": "holding_prop",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "prop-paw",
+                    "prop_id": "prop-paw",
+                    "attach_bone": "right_hand",
+                    "expression": "hesitant half-embarrassed resolve"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.4,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "char-mr-white",
+                    "expression": "anxious curiosity"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.4,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": 0.1,
+                      "y": 1.42,
+                      "z": 2.35
+                    },
+                    "to_pos": {
+                      "x": 0.05,
+                      "y": 1.42,
+                      "z": 2.05
+                    },
+                    "focus_target": "char-mr-white",
+                    "fov_deg": 40,
+                    "easing": "easeInOut"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch1-sc3-sh02",
+              "index": 12,
+              "mode": "continue",
+              "parent_shot_id": "ch1-sc3-sh01",
+              "transition_in": "continuous_latent",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-mr-white",
+                "char-herbert"
+              ],
+              "background_character_ids": [
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-mr-white",
+              "target_seconds": 5.2,
+              "seed": 33002,
+              "camera": "continuous slow push-in onto Mr. White raising the mummified paw in the flickering amber firelight",
+              "visual_prompt": "Holding the screen-left/right framing, Mr. White lifts the dried monkey's paw clearly in his right hand, clears his throat, and speaks his wish aloud as Herbert slips playfully toward the upright piano.",
+              "dialog_text": "I wish for two hundred pounds.",
+              "vocal_direction": "solemn slightly sheepish British baritone, clear deliberate articulation",
+              "soundscape": "hushed parlour stillness, soft ember pop, sudden dramatic bass piano chord right at the end of the line",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 5.2,
+                    "action": "holding_prop",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "prop-paw",
+                    "hand_contact": "holds dried paw aloft in right hand",
+                    "prop_id": "prop-paw",
+                    "attach_bone": "right_hand",
+                    "expression": "solemn earnest concentration",
+                    "dialogue_id": "d-3-2"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 5.2,
+                    "action": "walking",
+                    "posture": "standing",
+                    "from_mark": "chair_east",
+                    "to_mark": "piano",
+                    "gaze_target": "piano",
+                    "expression": "mischievous theatrical grin"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 5.2,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "prop-paw",
+                    "expression": "tense silence"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 5.2,
+                    "framing": "medium_close_up",
+                    "from_pos": {
+                      "x": 0.05,
+                      "y": 1.42,
+                      "z": 2.05
+                    },
+                    "to_pos": {
+                      "x": 0.15,
+                      "y": 1.42,
+                      "z": 1.55
+                    },
+                    "focus_target": "prop-paw",
+                    "fov_deg": 38,
+                    "easing": "easeInOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 4.6,
+                    "event": "crashing dramatic minor chord struck on upright piano",
+                    "source_mark": "piano",
+                    "is_sound_bridge": true
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch1-sc3-sh03",
+              "index": 13,
+              "mode": "continue",
+              "parent_shot_id": "ch1-sc3-sh02",
+              "transition_in": "continuous_latent",
+              "transition_out": "match_cut",
+              "character_ids": [
+                "char-mr-white",
+                "char-mrs-white"
+              ],
+              "background_character_ids": [
+                "char-herbert"
+              ],
+              "speaker_id": "char-mr-white",
+              "target_seconds": 6.8,
+              "seed": 33003,
+              "camera": "jolt push-in onto Mr. White recoiling in pale shock as the paw drops from his hand onto the rug and Mrs. White rises in alarm",
+              "visual_prompt": "As the dramatic piano chord rings out, Mr. White cries out in pale terror and flings the mummified paw onto the hearth rug; Mrs. White springs up beside him staring down at the motionless paw in dread while Herbert turns from the piano surprised.",
+              "dialog_text": "It moved! As I wished, it twisted in my hand like a snake!",
+              "vocal_direction": "shaken breathless British baritone, genuine sudden terror",
+              "soundscape": "reverberating piano chord fading into tense silence, sharp intake of breath, soft thud of paw on carpet",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "hearth",
+                    "hand_contact": "drops paw onto rug and stares at shaking palm",
+                    "prop_id": "prop-paw",
+                    "expression": "pale terrified shock",
+                    "dialogue_id": "d-3-3"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "hearth",
+                    "expression": "alarmed hand pressed to chest"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "piano",
+                    "to_mark": "piano",
+                    "gaze_target": "char-mr-white",
+                    "expression": "surprised sobering gaze"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": 0.15,
+                      "y": 1.42,
+                      "z": 1.55
+                    },
+                    "to_pos": {
+                      "x": 0.25,
+                      "y": 1.4,
+                      "z": 1.75
+                    },
+                    "focus_target": "char-mr-white",
+                    "fov_deg": 40,
+                    "easing": "easeOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 0.4,
+                    "event": "dry leathery thud as paw hits hearth rug",
+                    "source_mark": "hearth"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch1-sc3-sh04",
+              "index": 14,
+              "mode": "continue",
+              "parent_shot_id": "ch1-sc3-sh03",
+              "transition_in": "match_cut",
+              "transition_out": "dissolve",
+              "character_ids": [
+                "char-herbert",
+                "char-mr-white"
+              ],
+              "background_character_ids": [
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-herbert",
+              "target_seconds": 7.0,
+              "seed": 33004,
+              "camera": "quiet medium shot as Herbert picks the paw up calmly, places it on the mahogany mantel, and bids his parents good night",
+              "visual_prompt": "Herbert crosses calmly from the piano, lifts the dried paw carefully from the rug and sets it on the mahogany fireplace mantel, then smiles warmly to steady his shaken father and mother as the coal fire burns low.",
+              "dialog_text": "Well, I do not see the money, and I bet I never shall. Good night, both of you.",
+              "vocal_direction": "warm reassuring British tenor, gentle affectionate calm",
+              "soundscape": "dying hearth embers settling, soft wind outside, quiet eerie cello note fading to black",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 3.5,
+                    "action": "walking",
+                    "posture": "standing",
+                    "from_mark": "piano",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "hearth_mantel",
+                    "hand_contact": "sets paw neatly on mahogany fireplace mantel",
+                    "prop_id": "prop-paw",
+                    "attach_bone": "right_hand",
+                    "expression": "calm gentle reassurance"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 3.5,
+                    "end_sec": 7.0,
+                    "action": "standing_talk",
+                    "posture": "standing",
+                    "from_mark": "hearth_standing",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "char-mr-white",
+                    "expression": "warm loving smile",
+                    "dialogue_id": "d-3-4"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 7.0,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_west",
+                    "to_mark": "chair_west",
+                    "gaze_target": "hearth_mantel",
+                    "expression": "uneasy gaze lingering on paw"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 7.0,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "char-herbert",
+                    "expression": "fond tired nod"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 7.0,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": 0.0,
+                      "y": 1.4,
+                      "z": 2.35
+                    },
+                    "to_pos": {
+                      "x": 0.0,
+                      "y": 1.38,
+                      "z": 2.65
+                    },
+                    "focus_target": "hearth_mantel",
+                    "fov_deg": 42,
+                    "easing": "easeInOut"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ch2",
+      "index": 2,
+      "title": "Part II \u2014 The Morning After and Maw and Meggins",
+      "summary": "In crisp winter daylight Herbert jokes about the wish and leaves for the factory. That afternoon a solemn representative from Maw and Meggins arrives with devastating news: Herbert died in the machinery, and the firm sends two hundred pounds compensation.",
+      "scenes": [
+        {
+          "id": "ch2-sc1",
+          "index": 1,
+          "title": "Part II, Scene 1 \u2014 The Morning After",
+          "location_id": "loc-parlour-morning",
+          "mood": "bright brisk winter daylight slowly turning uneasy",
+          "time_of_day": "bright cold winter morning",
+          "lighting_key": "crisp pale winter morning sunlight streaming through leaded bay windows",
+          "color_palette": "cool ivory daylight, warm porcelain, mahogany, muted slate",
+          "music_motif": "clear morning room tone with faint birdsong giving way to quiet suspense",
+          "set_layout": {
+            "marks": [
+              {
+                "id": "hearth",
+                "label": "Coal Fireplace Hearth",
+                "kind": "fireplace",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.9,
+                  "z": -1.8
+                },
+                "size": {
+                  "x": 1.4,
+                  "y": 1.8,
+                  "z": 0.5
+                }
+              },
+              {
+                "id": "hearth_mantel",
+                "label": "Mahogany Fireplace Mantel",
+                "kind": "table",
+                "pos": {
+                  "x": 0.0,
+                  "y": 1.35,
+                  "z": -1.65
+                },
+                "size": {
+                  "x": 1.4,
+                  "y": 0.2,
+                  "z": 0.3
+                }
+              },
+              {
+                "id": "chess_table",
+                "label": "Mahogany Chess Table",
+                "kind": "table",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.4,
+                  "z": 0.2
+                },
+                "size": {
+                  "x": 1.0,
+                  "y": 0.78,
+                  "z": 0.7
+                }
+              },
+              {
+                "id": "chair_west",
+                "label": "Mr. White Chair (West)",
+                "kind": "seat",
+                "pos": {
+                  "x": -0.85,
+                  "y": 0.0,
+                  "z": 0.2
+                },
+                "facing_yaw_deg": 90
+              },
+              {
+                "id": "chair_east",
+                "label": "Herbert Chair (East)",
+                "kind": "seat",
+                "pos": {
+                  "x": 0.85,
+                  "y": 0.0,
+                  "z": 0.2
+                },
+                "facing_yaw_deg": -90
+              },
+              {
+                "id": "armchair_hearth",
+                "label": "Mrs. White Hearth Armchair",
+                "kind": "seat",
+                "pos": {
+                  "x": 1.55,
+                  "y": 0.0,
+                  "z": -0.85
+                },
+                "facing_yaw_deg": -35
+              },
+              {
+                "id": "parlour_door",
+                "label": "Front Parlour Door",
+                "kind": "door",
+                "pos": {
+                  "x": -2.4,
+                  "y": 1.0,
+                  "z": 1.6
+                },
+                "size": {
+                  "x": 1.0,
+                  "y": 2.1,
+                  "z": 0.15
+                },
+                "facing_yaw_deg": 60
+              },
+              {
+                "id": "hearth_standing",
+                "label": "Visitor Hearthside Mark",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": -0.55,
+                  "y": 0.0,
+                  "z": -0.55
+                },
+                "facing_yaw_deg": 45
+              },
+              {
+                "id": "table_standing",
+                "label": "Mr. White Table-Side Mark",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": 0.65,
+                  "y": 0.0,
+                  "z": -0.25
+                },
+                "facing_yaw_deg": -65
+              },
+              {
+                "id": "storm_window",
+                "label": "Leaded Bay Window",
+                "kind": "window",
+                "pos": {
+                  "x": -1.65,
+                  "y": 1.3,
+                  "z": -1.7
+                },
+                "size": {
+                  "x": 1.1,
+                  "y": 1.6,
+                  "z": 0.1
+                }
+              },
+              {
+                "id": "piano",
+                "label": "Upright Parlour Piano",
+                "kind": "table",
+                "pos": {
+                  "x": 2.1,
+                  "y": 0.9,
+                  "z": 1.1
+                },
+                "size": {
+                  "x": 1.3,
+                  "y": 1.2,
+                  "z": 0.6
+                }
+              }
+            ],
+            "practical_lights": [
+              {
+                "id": "light-sun",
+                "label": "Cold Winter Morning Sun",
+                "pos": {
+                  "x": -1.9,
+                  "y": 2.0,
+                  "z": -1.8
+                },
+                "warmth": 0.45,
+                "intensity": 0.9,
+                "color_temp_k": 5600
+              },
+              {
+                "id": "light-embers",
+                "label": "Low Morning Hearth",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.5,
+                  "z": -1.5
+                },
+                "warmth": 0.85,
+                "intensity": 0.25,
+                "color_temp_k": 2600
+              }
+            ],
+            "initial_cast": [
+              {
+                "character_id": "char-mr-white",
+                "mark": "chair_west",
+                "posture": "seated",
+                "facing_target": "chess_table"
+              },
+              {
+                "character_id": "char-herbert",
+                "mark": "table_standing",
+                "posture": "standing",
+                "facing_target": "char-mrs-white"
+              },
+              {
+                "character_id": "char-mrs-white",
+                "mark": "armchair_hearth",
+                "posture": "seated",
+                "facing_target": "char-herbert"
+              }
+            ],
+            "props": [
+              {
+                "prop_id": "prop-paw",
+                "label": "The Cursed Mummified Monkey's Paw",
+                "mark": "hearth_mantel"
+              }
+            ]
+          },
+          "shots": [
+            {
+              "id": "ch2-sc1-sh01",
+              "index": 15,
+              "mode": "t2v",
+              "transition_in": "dissolve",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-mr-white",
+                "char-herbert"
+              ],
+              "background_character_ids": [
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-herbert",
+              "target_seconds": 7.0,
+              "seed": 34001,
+              "camera": "bright natural medium two-shot in morning winter sunlight across the breakfast table",
+              "visual_prompt": "In crisp cold winter sunlight streaming through the parlour windows, Herbert buttons his wool jacket laughing cheerfully beside the breakfast table while Mr. White chuckles softly over his tea and Mrs. White smiles from the fireside.",
+              "dialog_text": "I expect you will find the cash tied up in a big bag in the middle of your bed!",
+              "vocal_direction": "cheerful bright British tenor, warm morning laughter",
+              "soundscape": "porcelain teacup clink, faint winter birdsong outside, crisp morning room ambience",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 7.0,
+                    "action": "standing_talk",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "char-mr-white",
+                    "expression": "bright teasing morning grin",
+                    "dialogue_id": "d-4-1"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 7.0,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_west",
+                    "to_mark": "chair_west",
+                    "gaze_target": "char-herbert",
+                    "expression": "relieved daylight chuckle"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 7.0,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "armchair_hearth",
+                    "gaze_target": "char-herbert",
+                    "expression": "fond amused shake of head"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 7.0,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": 0.0,
+                      "y": 1.4,
+                      "z": 2.55
+                    },
+                    "to_pos": {
+                      "x": -0.2,
+                      "y": 1.4,
+                      "z": 2.35
+                    },
+                    "focus_target": "char-herbert",
+                    "fov_deg": 42,
+                    "easing": "easeInOut"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch2-sc1-sh02",
+              "index": 16,
+              "mode": "continue",
+              "parent_shot_id": "ch2-sc1-sh01",
+              "transition_in": "continuous_latent",
+              "transition_out": "match_cut",
+              "character_ids": [
+                "char-herbert",
+                "char-mrs-white"
+              ],
+              "background_character_ids": [
+                "char-mr-white"
+              ],
+              "speaker_id": "char-herbert",
+              "target_seconds": 6.8,
+              "seed": 34002,
+              "camera": "tracking medium shot following Herbert to the sunlit front parlour door as he waves goodbye and exits to work",
+              "visual_prompt": "Herbert crosses cheerfully to the open front parlour door in pale morning sunlight, waves fondly back at Mrs. White and Mr. White, and steps out down the garden path closing the door behind him.",
+              "dialog_text": "Goodbye, Mother. Mind you do not spend all two hundred pounds before I am home!",
+              "vocal_direction": "warm upbeat farewell, youthful lightness",
+              "soundscape": "crisp footsteps on hallway boards, front door latch closing cleanly, fading steps on garden gravel",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 0.0,
+                    "end_sec": 4.6,
+                    "action": "walking",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "parlour_door",
+                    "gaze_target": "char-mrs-white",
+                    "expression": "warm parting wave",
+                    "dialogue_id": "d-4-2"
+                  },
+                  {
+                    "character_id": "char-herbert",
+                    "start_sec": 4.6,
+                    "end_sec": 6.8,
+                    "action": "exit",
+                    "posture": "offscreen",
+                    "from_mark": "parlour_door",
+                    "to_mark": "parlour_door",
+                    "gaze_target": "parlour_door",
+                    "expression": "exiting happily into morning"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "walking",
+                    "posture": "standing",
+                    "from_mark": "armchair_hearth",
+                    "to_mark": "storm_window",
+                    "gaze_target": "parlour_door",
+                    "expression": "loving maternal smile"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_west",
+                    "to_mark": "chair_west",
+                    "gaze_target": "parlour_door",
+                    "expression": "warm wave from table"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": -0.2,
+                      "y": 1.4,
+                      "z": 2.35
+                    },
+                    "to_pos": {
+                      "x": -1.15,
+                      "y": 1.42,
+                      "z": 2.2
+                    },
+                    "focus_target": "parlour_door",
+                    "fov_deg": 42,
+                    "easing": "easeInOut"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch2-sc1-sh03",
+              "index": 17,
+              "mode": "continue",
+              "parent_shot_id": "ch2-sc1-sh02",
+              "transition_in": "match_cut",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-mrs-white",
+                "char-mr-white"
+              ],
+              "background_character_ids": [],
+              "speaker_id": "char-mrs-white",
+              "target_seconds": 6.8,
+              "seed": 34003,
+              "camera": "medium shot of Mrs. White gazing out the sunlit leaded bay window with Mr. White seated quietly behind her",
+              "visual_prompt": "Later in the quiet afternoon light, Mrs. White stands at the bay window watching the empty wet lane as Mr. White sits reading quietly by the table; her expression shifts from amused dismissal to sudden stillness.",
+              "dialog_text": "Silly old tales \u2014 after all, how could two hundred pounds possibly hurt anyone?",
+              "vocal_direction": "soft reflective British matron, quiet half-reassuring tone",
+              "soundscape": "quiet parlour clock ticking slowly, faint distant street breeze",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "standing_talk",
+                    "posture": "standing",
+                    "from_mark": "storm_window",
+                    "to_mark": "storm_window",
+                    "gaze_target": "storm_window",
+                    "expression": "quiet musing turning still",
+                    "dialogue_id": "d-4-3"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "chair_west",
+                    "to_mark": "chair_west",
+                    "gaze_target": "char-mrs-white",
+                    "expression": "calm pensive nod"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": -0.35,
+                      "y": 1.42,
+                      "z": 1.65
+                    },
+                    "to_pos": {
+                      "x": -0.85,
+                      "y": 1.42,
+                      "z": 0.85
+                    },
+                    "focus_target": "char-mrs-white",
+                    "fov_deg": 40,
+                    "easing": "easeInOut"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch2-sc1-sh04",
+              "index": 18,
+              "mode": "continue",
+              "parent_shot_id": "ch2-sc1-sh03",
+              "transition_in": "continuous_latent",
+              "transition_out": "match_cut",
+              "character_ids": [
+                "char-mrs-white",
+                "char-mr-white"
+              ],
+              "background_character_ids": [],
+              "speaker_id": "char-mrs-white",
+              "target_seconds": 6.8,
+              "seed": 34004,
+              "camera": "slow ominous push-in over Mrs. White's shoulder toward the leaded window as a figure in black hesitates at the front gate",
+              "visual_prompt": "Mrs. White presses closer to the windowpane, her smile vanishing as she watches a tall stranger in a black overcoat and silk hat pause indecisively at the iron garden gate before slowly opening it; Mr. White rises behind her.",
+              "dialog_text": "Who is that gentleman in black at our gate? He has paused three times.",
+              "vocal_direction": "hushed uneasy tone, growing apprehension",
+              "soundscape": "slow clock tick, faint iron gate latch creaking open, low ominous string note",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "standing_talk",
+                    "posture": "standing",
+                    "from_mark": "storm_window",
+                    "to_mark": "storm_window",
+                    "gaze_target": "storm_window",
+                    "expression": "rising uneasy dread",
+                    "dialogue_id": "d-4-4"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "walking",
+                    "posture": "standing",
+                    "from_mark": "chair_west",
+                    "to_mark": "table_standing",
+                    "gaze_target": "storm_window",
+                    "expression": "frowning curiosity"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "framing": "medium_close_up",
+                    "from_pos": {
+                      "x": -0.85,
+                      "y": 1.42,
+                      "z": 0.85
+                    },
+                    "to_pos": {
+                      "x": -1.1,
+                      "y": 1.42,
+                      "z": 0.35
+                    },
+                    "focus_target": "storm_window",
+                    "fov_deg": 36,
+                    "easing": "easeInOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 3.8,
+                    "event": "iron garden gate creaks slowly open",
+                    "source_mark": "storm_window"
+                  },
+                  {
+                    "start_sec": 6.1,
+                    "event": "soft hesitant knock on front parlour door",
+                    "source_mark": "parlour_door",
+                    "is_sound_bridge": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "ch2-sc2",
+          "index": 2,
+          "title": "Part II, Scene 2 \u2014 The Representative from Maw and Meggins",
+          "location_id": "loc-parlour-morning",
+          "mood": "suffocating dread shattering into grief",
+          "time_of_day": "overcast winter afternoon",
+          "lighting_key": "cold grey flat daylight through bay window, drained of warmth",
+          "color_palette": "cold slate grey, mourning black, pale skin, muted mahogany",
+          "music_motif": "dead silence broken by a single hollow low string sustain",
+          "set_layout": {
+            "marks": [
+              {
+                "id": "hearth",
+                "label": "Coal Fireplace Hearth",
+                "kind": "fireplace",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.9,
+                  "z": -1.8
+                },
+                "size": {
+                  "x": 1.4,
+                  "y": 1.8,
+                  "z": 0.5
+                }
+              },
+              {
+                "id": "hearth_mantel",
+                "label": "Mahogany Fireplace Mantel",
+                "kind": "table",
+                "pos": {
+                  "x": 0.0,
+                  "y": 1.35,
+                  "z": -1.65
+                },
+                "size": {
+                  "x": 1.4,
+                  "y": 0.2,
+                  "z": 0.3
+                }
+              },
+              {
+                "id": "chess_table",
+                "label": "Mahogany Chess Table",
+                "kind": "table",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.4,
+                  "z": 0.2
+                },
+                "size": {
+                  "x": 1.0,
+                  "y": 0.78,
+                  "z": 0.7
+                }
+              },
+              {
+                "id": "chair_west",
+                "label": "Mr. White Chair (West)",
+                "kind": "seat",
+                "pos": {
+                  "x": -0.85,
+                  "y": 0.0,
+                  "z": 0.2
+                },
+                "facing_yaw_deg": 90
+              },
+              {
+                "id": "chair_east",
+                "label": "Herbert Chair (East)",
+                "kind": "seat",
+                "pos": {
+                  "x": 0.85,
+                  "y": 0.0,
+                  "z": 0.2
+                },
+                "facing_yaw_deg": -90
+              },
+              {
+                "id": "armchair_hearth",
+                "label": "Mrs. White Hearth Armchair",
+                "kind": "seat",
+                "pos": {
+                  "x": 1.55,
+                  "y": 0.0,
+                  "z": -0.85
+                },
+                "facing_yaw_deg": -35
+              },
+              {
+                "id": "parlour_door",
+                "label": "Front Parlour Door",
+                "kind": "door",
+                "pos": {
+                  "x": -2.4,
+                  "y": 1.0,
+                  "z": 1.6
+                },
+                "size": {
+                  "x": 1.0,
+                  "y": 2.1,
+                  "z": 0.15
+                },
+                "facing_yaw_deg": 60
+              },
+              {
+                "id": "hearth_standing",
+                "label": "Visitor Hearthside Mark",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": -0.55,
+                  "y": 0.0,
+                  "z": -0.55
+                },
+                "facing_yaw_deg": 45
+              },
+              {
+                "id": "table_standing",
+                "label": "Mr. White Table-Side Mark",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": 0.65,
+                  "y": 0.0,
+                  "z": -0.25
+                },
+                "facing_yaw_deg": -65
+              },
+              {
+                "id": "storm_window",
+                "label": "Leaded Bay Window",
+                "kind": "window",
+                "pos": {
+                  "x": -1.65,
+                  "y": 1.3,
+                  "z": -1.7
+                },
+                "size": {
+                  "x": 1.1,
+                  "y": 1.6,
+                  "z": 0.1
+                }
+              },
+              {
+                "id": "piano",
+                "label": "Upright Parlour Piano",
+                "kind": "table",
+                "pos": {
+                  "x": 2.1,
+                  "y": 0.9,
+                  "z": 1.1
+                },
+                "size": {
+                  "x": 1.3,
+                  "y": 1.2,
+                  "z": 0.6
+                }
+              }
+            ],
+            "practical_lights": [
+              {
+                "id": "light-sun",
+                "label": "Cold Winter Morning Sun",
+                "pos": {
+                  "x": -1.9,
+                  "y": 2.0,
+                  "z": -1.8
+                },
+                "warmth": 0.45,
+                "intensity": 0.9,
+                "color_temp_k": 5600
+              },
+              {
+                "id": "light-embers",
+                "label": "Low Morning Hearth",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.5,
+                  "z": -1.5
+                },
+                "warmth": 0.85,
+                "intensity": 0.25,
+                "color_temp_k": 2600
+              }
+            ],
+            "initial_cast": [
+              {
+                "character_id": "char-stranger",
+                "mark": "hearth_standing",
+                "posture": "standing",
+                "facing_target": "table_standing"
+              },
+              {
+                "character_id": "char-mr-white",
+                "mark": "table_standing",
+                "posture": "standing",
+                "facing_target": "hearth_standing"
+              },
+              {
+                "character_id": "char-mrs-white",
+                "mark": "chair_east",
+                "posture": "standing",
+                "facing_target": "hearth_standing"
+              }
+            ],
+            "props": [
+              {
+                "prop_id": "prop-paw",
+                "label": "The Cursed Mummified Monkey's Paw",
+                "mark": "hearth_mantel"
+              }
+            ]
+          },
+          "shots": [
+            {
+              "id": "ch2-sc2-sh01",
+              "index": 19,
+              "mode": "t2v",
+              "transition_in": "match_cut",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-stranger",
+                "char-mr-white"
+              ],
+              "background_character_ids": [
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-stranger",
+              "target_seconds": 5.8,
+              "seed": 35001,
+              "camera": "still formal medium two-shot in cold grey afternoon daylight",
+              "visual_prompt": "Standing stiffly near the cold hearth, the pale representative in black overcoat turns his silk top hat nervously in gloved hands as Mr. White and Mrs. White stare at him in sudden frozen dread.",
+              "dialog_text": "I was asked to call. I come from Maw and Meggins.",
+              "vocal_direction": "quiet strained formal British baritone, reluctant hesitation",
+              "soundscape": "hushed cold parlour stillness, slow clock tick",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-stranger",
+                    "start_sec": 0.0,
+                    "end_sec": 5.8,
+                    "action": "standing_talk",
+                    "posture": "standing",
+                    "from_mark": "hearth_standing",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "char-mr-white",
+                    "hand_contact": "turns black silk hat nervously",
+                    "expression": "pained formal gravity",
+                    "dialogue_id": "d-5-1"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 5.8,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "char-stranger",
+                    "expression": "sudden pale alarm"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 5.8,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "char-stranger",
+                    "expression": "breath catching in terror"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 5.8,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": 0.0,
+                      "y": 1.44,
+                      "z": 2.25
+                    },
+                    "to_pos": {
+                      "x": 0.05,
+                      "y": 1.44,
+                      "z": 2.05
+                    },
+                    "focus_target": "char-stranger",
+                    "fov_deg": 40,
+                    "easing": "linear"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch2-sc2-sh02",
+              "index": 20,
+              "mode": "continue",
+              "parent_shot_id": "ch2-sc2-sh01",
+              "transition_in": "continuous_latent",
+              "transition_out": "match_cut",
+              "character_ids": [
+                "char-mr-white",
+                "char-mrs-white"
+              ],
+              "background_character_ids": [
+                "char-stranger"
+              ],
+              "speaker_id": "char-mrs-white",
+              "target_seconds": 6.2,
+              "seed": 35002,
+              "camera": "tightening medium two-shot onto Mrs. White clutching Mr. White's arm in frantic terror",
+              "visual_prompt": "Mrs. White steps swiftly beside Mr. White, gripping his tweed sleeve tightly with trembling fingers, her eyes fixed wide on the visitor in desperate dread.",
+              "dialog_text": "Is anything the matter? Has anything happened to Herbert? What is it?",
+              "vocal_direction": "trembling breathless English matron, voice breaking with fear",
+              "soundscape": "hushed silence, faint tremor of breath",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.2,
+                    "action": "standing_talk",
+                    "posture": "standing",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "char-stranger",
+                    "hand_contact": "clutches Mr. White's arm tightly",
+                    "expression": "frantic maternal terror",
+                    "dialogue_id": "d-5-2"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.2,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "char-stranger",
+                    "expression": "ashen dread"
+                  },
+                  {
+                    "character_id": "char-stranger",
+                    "start_sec": 0.0,
+                    "end_sec": 6.2,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "hearth_standing",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "chess_table",
+                    "expression": "eyes dropping in sorrow"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.2,
+                    "framing": "medium_close_up",
+                    "from_pos": {
+                      "x": 0.05,
+                      "y": 1.44,
+                      "z": 2.05
+                    },
+                    "to_pos": {
+                      "x": 0.35,
+                      "y": 1.42,
+                      "z": 1.65
+                    },
+                    "focus_target": "char-mrs-white",
+                    "fov_deg": 38,
+                    "easing": "easeOut"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch2-sc2-sh03",
+              "index": 21,
+              "mode": "continue",
+              "parent_shot_id": "ch2-sc2-sh02",
+              "transition_in": "match_cut",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-stranger",
+                "char-mr-white"
+              ],
+              "background_character_ids": [
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-stranger",
+              "target_seconds": 7.6,
+              "seed": 35003,
+              "camera": "somber medium close-up on the representative looking down as he delivers the fatal news, Mr. White's stricken profile on screen-right",
+              "visual_prompt": "The representative in black lowers his gaze solemnly, swallowing hard before speaking the devastating words; on screen-right Mr. White's face drains of all color as the meaning strikes home.",
+              "dialog_text": "He was badly hurt \u2014 caught in the machinery. I am sorry to tell you he is past all pain.",
+              "vocal_direction": "quiet heavy compassionate British baritone, slow painful pauses",
+              "soundscape": "hollow room silence, faint choked gasp, low mournful cello sustain",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-stranger",
+                    "start_sec": 0.0,
+                    "end_sec": 7.6,
+                    "action": "standing_talk",
+                    "posture": "standing",
+                    "from_mark": "hearth_standing",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "char-mr-white",
+                    "expression": "deep solemn sorrow",
+                    "dialogue_id": "d-5-3"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 7.6,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "char-stranger",
+                    "expression": "devastated disbelief"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 7.6,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "char-stranger",
+                    "expression": "silent collapsing grief"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 7.6,
+                    "framing": "medium_close_up",
+                    "from_pos": {
+                      "x": -0.2,
+                      "y": 1.44,
+                      "z": 1.75
+                    },
+                    "to_pos": {
+                      "x": -0.15,
+                      "y": 1.43,
+                      "z": 1.45
+                    },
+                    "focus_target": "char-stranger",
+                    "fov_deg": 36,
+                    "easing": "easeInOut"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch2-sc2-sh04",
+              "index": 22,
+              "mode": "continue",
+              "parent_shot_id": "ch2-sc2-sh03",
+              "transition_in": "continuous_latent",
+              "transition_out": "dissolve",
+              "character_ids": [
+                "char-stranger",
+                "char-mr-white"
+              ],
+              "background_character_ids": [
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-stranger",
+              "target_seconds": 8.4,
+              "seed": 35004,
+              "camera": "continuous slow push onto Mr. White collapsing into horror as the exact sum is named, the monkey's paw faintly visible on the mantel behind",
+              "visual_prompt": "Continuing directly, the representative speaks the compensation amount softly; Mr. White's eyes dart in sheer horror toward the dried monkey's paw resting on the fireplace mantel, and his knees buckle into the chair as Mrs. White cries out.",
+              "dialog_text": "The firm wishes me to convey their sincere sympathy, and a certain sum as compensation \u2014 two hundred pounds.",
+              "vocal_direction": "quiet careful formal voice landing softly on 'two hundred pounds'",
+              "soundscape": "dead stunned silence, sharp hollow cello chord, muffled sobbing fading into darkness",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-stranger",
+                    "start_sec": 0.0,
+                    "end_sec": 8.4,
+                    "action": "standing_talk",
+                    "posture": "standing",
+                    "from_mark": "hearth_standing",
+                    "to_mark": "hearth_standing",
+                    "gaze_target": "char-mr-white",
+                    "expression": "quiet grave sympathy",
+                    "dialogue_id": "d-5-4"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 5.5,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "table_standing",
+                    "to_mark": "table_standing",
+                    "gaze_target": "hearth_mantel",
+                    "expression": "dawning unspeakable horror"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 5.5,
+                    "end_sec": 8.4,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "table_standing",
+                    "to_mark": "chair_west",
+                    "gaze_target": "hearth_mantel",
+                    "expression": "collapsing pale shock"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 8.4,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "chair_east",
+                    "to_mark": "chair_east",
+                    "gaze_target": "char-mr-white",
+                    "expression": "shattered weeping grief"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 8.4,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": -0.15,
+                      "y": 1.43,
+                      "z": 1.45
+                    },
+                    "to_pos": {
+                      "x": 0.15,
+                      "y": 1.38,
+                      "z": 1.55
+                    },
+                    "focus_target": "char-mr-white",
+                    "fov_deg": 38,
+                    "easing": "easeOut"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ch3",
+      "index": 3,
+      "title": "Part III \u2014 Ten Days Later: The Knocking and the Third Wish",
+      "summary": "Ten nights after the burial, Mrs. White compels a terrified Mr. White to wish Herbert alive again. Stealthy knocking builds to a thunderous pounding at the front door; as Mrs. White wrenches back the bolt, Mr. White finds the fallen paw and gasps his third wish, opening the door onto an empty, silent, lamp-lit street.",
+      "scenes": [
+        {
+          "id": "ch3-sc1",
+          "index": 1,
+          "title": "Part III, Scene 1 \u2014 Ten Days Later: The Second Wish",
+          "location_id": "loc-bedroom-stairs",
+          "mood": "claustrophobic midnight terror and desperate grief",
+          "time_of_day": "pitch-dark midnight",
+          "lighting_key": "single trembling candle flame carving shadows against cold blue midnight moonlight",
+          "color_palette": "pitch black, candlelit gold, cold lunar silver",
+          "music_motif": "thin trembling violin harmonic over moaning night wind",
+          "set_layout": {
+            "marks": [
+              {
+                "id": "bed",
+                "label": "Brass Iron Bedstead",
+                "kind": "seat",
+                "pos": {
+                  "x": -0.5,
+                  "y": 0.5,
+                  "z": -0.4
+                },
+                "facing_yaw_deg": 45
+              },
+              {
+                "id": "bedroom_window",
+                "label": "Frosted Midnight Window",
+                "kind": "window",
+                "pos": {
+                  "x": -1.8,
+                  "y": 1.4,
+                  "z": -1.6
+                },
+                "size": {
+                  "x": 1.0,
+                  "y": 1.5,
+                  "z": 0.1
+                }
+              },
+              {
+                "id": "stair_landing",
+                "label": "Dark Stairwell Landing",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": 0.6,
+                  "y": 0.0,
+                  "z": 0.4
+                },
+                "facing_yaw_deg": -70
+              },
+              {
+                "id": "candle_stand",
+                "label": "Bedroom Candle Stand",
+                "kind": "table",
+                "pos": {
+                  "x": 0.0,
+                  "y": 0.8,
+                  "z": -0.2
+                },
+                "size": {
+                  "x": 0.4,
+                  "y": 0.8,
+                  "z": 0.4
+                }
+              }
+            ],
+            "practical_lights": [
+              {
+                "id": "light-candle",
+                "label": "Trembling Tallow Candle",
+                "pos": {
+                  "x": 0.0,
+                  "y": 1.0,
+                  "z": -0.2
+                },
+                "warmth": 0.95,
+                "intensity": 0.55,
+                "color_temp_k": 2100
+              },
+              {
+                "id": "light-moon",
+                "label": "Cold Midnight Moonlight",
+                "pos": {
+                  "x": -1.9,
+                  "y": 1.8,
+                  "z": -1.8
+                },
+                "warmth": 0.1,
+                "intensity": 0.35,
+                "color_temp_k": 7600
+              }
+            ],
+            "initial_cast": [
+              {
+                "character_id": "char-mr-white",
+                "mark": "bed",
+                "posture": "seated",
+                "facing_target": "bedroom_window"
+              },
+              {
+                "character_id": "char-mrs-white",
+                "mark": "bedroom_window",
+                "posture": "standing",
+                "facing_target": "bed"
+              }
+            ],
+            "props": [
+              {
+                "prop_id": "prop-paw",
+                "label": "The Cursed Mummified Monkey's Paw",
+                "mark": "candle_stand"
+              }
+            ]
+          },
+          "shots": [
+            {
+              "id": "ch3-sc1-sh01",
+              "index": 23,
+              "mode": "t2v",
+              "transition_in": "dissolve",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-mrs-white",
+                "char-mr-white"
+              ],
+              "background_character_ids": [],
+              "speaker_id": "char-mrs-white",
+              "target_seconds": 7.2,
+              "seed": 36001,
+              "camera": "dark candlelit medium two-shot in the midnight bedroom as Mrs. White rushes from the frosted window to seize Mr. White's arm",
+              "visual_prompt": "Ten nights later in the pitch-dark bedroom lit only by a flickering candle and blue moonlight, Mrs. White whirls from the frosted window in feverish desperation, seizing Mr. White's arm with wild tear-streaked eyes.",
+              "dialog_text": "The paw! The monkey's paw! We still have two wishes left \u2014 go down and get it!",
+              "vocal_direction": "breathless frantic whisper-cry, fierce desperate urgency",
+              "soundscape": "cold night wind moaning outside, creaking floorboards, trembling violin harmonic",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 7.2,
+                    "action": "walking",
+                    "posture": "standing",
+                    "from_mark": "bedroom_window",
+                    "to_mark": "candle_stand",
+                    "gaze_target": "char-mr-white",
+                    "expression": "feverish wild desperation",
+                    "dialogue_id": "d-6-1"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 7.2,
+                    "action": "reacting",
+                    "posture": "seated",
+                    "from_mark": "bed",
+                    "to_mark": "bed",
+                    "gaze_target": "char-mrs-white",
+                    "expression": "haggard trembling alarm"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 7.2,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": 0.45,
+                      "y": 1.38,
+                      "z": 1.95
+                    },
+                    "to_pos": {
+                      "x": 0.25,
+                      "y": 1.38,
+                      "z": 1.55
+                    },
+                    "focus_target": "char-mrs-white",
+                    "fov_deg": 40,
+                    "easing": "easeOut"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch3-sc1-sh02",
+              "index": 24,
+              "mode": "continue",
+              "parent_shot_id": "ch3-sc1-sh01",
+              "transition_in": "continuous_latent",
+              "transition_out": "match_cut",
+              "character_ids": [
+                "char-mrs-white",
+                "char-mr-white"
+              ],
+              "background_character_ids": [],
+              "speaker_id": "char-mr-white",
+              "target_seconds": 7.2,
+              "seed": 36002,
+              "camera": "continuous candlelit close two-shot holding Mrs. White left and Mr. White trembling in horror on screen-right",
+              "visual_prompt": "Mr. White shrinks back in flickering golden candlelight, his weathered face slick with cold dread as he pleads desperately with Mrs. White on screen-left.",
+              "dialog_text": "He has been dead ten days \u2014 and besides, I could only recognize him by his clothing.",
+              "vocal_direction": "hoarse shaking British baritone, choked terror and grief",
+              "soundscape": "hushed midnight room, wind rattling window sash, slow ominous heartbeat bass",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 7.2,
+                    "action": "seated",
+                    "posture": "seated",
+                    "from_mark": "bed",
+                    "to_mark": "bed",
+                    "gaze_target": "char-mrs-white",
+                    "expression": "pale horrified pleading",
+                    "dialogue_id": "d-6-2"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 7.2,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "candle_stand",
+                    "to_mark": "candle_stand",
+                    "gaze_target": "char-mr-white",
+                    "expression": "unyielding fierce grief"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 7.2,
+                    "framing": "medium_close_up",
+                    "from_pos": {
+                      "x": 0.25,
+                      "y": 1.38,
+                      "z": 1.55
+                    },
+                    "to_pos": {
+                      "x": 0.15,
+                      "y": 1.38,
+                      "z": 1.25
+                    },
+                    "focus_target": "char-mr-white",
+                    "fov_deg": 36,
+                    "easing": "easeInOut"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch3-sc1-sh03",
+              "index": 25,
+              "mode": "continue",
+              "parent_shot_id": "ch3-sc1-sh02",
+              "transition_in": "match_cut",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-mrs-white",
+                "char-mr-white"
+              ],
+              "background_character_ids": [],
+              "speaker_id": "char-mrs-white",
+              "target_seconds": 6.6,
+              "seed": 36003,
+              "camera": "tight candlelit two-shot as Mrs. White presses the shriveled monkey's paw into Mr. White's trembling right hand",
+              "visual_prompt": "Mrs. White snatches the dried monkey's paw from the candle stand and forces it firmly into Mr. White's shaking right hand, her eyes blazing through tears in the trembling flame.",
+              "dialog_text": "Bring him back! Do you think I fear the child I have nursed? Wish!",
+              "vocal_direction": "fierce commanding trembling cry, unbearable maternal longing",
+              "soundscape": "candle flame fluttering loudly, creak of stairs, rising taut string tension",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.6,
+                    "action": "reaching",
+                    "posture": "standing",
+                    "from_mark": "candle_stand",
+                    "to_mark": "candle_stand",
+                    "gaze_target": "char-mr-white",
+                    "hand_contact": "forces dried paw into Mr. White's right hand",
+                    "expression": "fierce tearful command",
+                    "dialogue_id": "d-6-3"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.6,
+                    "action": "holding_prop",
+                    "posture": "standing",
+                    "from_mark": "bed",
+                    "to_mark": "stair_landing",
+                    "gaze_target": "prop-paw",
+                    "prop_id": "prop-paw",
+                    "attach_bone": "right_hand",
+                    "expression": "broken terrified surrender"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.6,
+                    "framing": "medium_close_up",
+                    "from_pos": {
+                      "x": 0.2,
+                      "y": 1.4,
+                      "z": 1.45
+                    },
+                    "to_pos": {
+                      "x": 0.1,
+                      "y": 1.4,
+                      "z": 1.25
+                    },
+                    "focus_target": "prop-paw",
+                    "fov_deg": 36,
+                    "easing": "easeOut"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch3-sc1-sh04",
+              "index": 26,
+              "mode": "continue",
+              "parent_shot_id": "ch3-sc1-sh03",
+              "transition_in": "continuous_latent",
+              "transition_out": "dissolve",
+              "character_ids": [
+                "char-mrs-white",
+                "char-mr-white"
+              ],
+              "background_character_ids": [],
+              "speaker_id": "char-mr-white",
+              "target_seconds": 5.8,
+              "seed": 36004,
+              "camera": "continuous slow push onto Mr. White whispering the second wish as the candle blows out into cold moonlight",
+              "visual_prompt": "Holding the shriveled paw in his shaking right hand while Mrs. White watches breathlessly on screen-left, Mr. White whispers his second wish; instantly a cold draft snuffs out the candle flame, plunging them into pale silver shadow.",
+              "dialog_text": "I wish my son alive again.",
+              "vocal_direction": "weak broken whisper, trembling with dread",
+              "soundscape": "hushed whisper, sudden cold puff snuffing candle flame, oppressive midnight silence",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 5.8,
+                    "action": "holding_prop",
+                    "posture": "standing",
+                    "from_mark": "stair_landing",
+                    "to_mark": "stair_landing",
+                    "gaze_target": "prop-paw",
+                    "prop_id": "prop-paw",
+                    "attach_bone": "right_hand",
+                    "expression": "weak haunted dread",
+                    "dialogue_id": "d-6-4"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 5.8,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "candle_stand",
+                    "to_mark": "candle_stand",
+                    "gaze_target": "char-mr-white",
+                    "expression": "breathless straining silence"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 5.8,
+                    "framing": "close_up",
+                    "from_pos": {
+                      "x": 0.1,
+                      "y": 1.4,
+                      "z": 1.25
+                    },
+                    "to_pos": {
+                      "x": 0.05,
+                      "y": 1.4,
+                      "z": 1.05
+                    },
+                    "focus_target": "char-mr-white",
+                    "fov_deg": 35,
+                    "easing": "easeInOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 4.2,
+                    "event": "cold draft blows out tallow candle flame",
+                    "source_mark": "candle_stand"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "ch3-sc2",
+          "index": 2,
+          "title": "Part III, Scene 2 \u2014 The Knocking and the Third Wish",
+          "location_id": "loc-hallway-door",
+          "mood": "escalating unbearable horror resolving into desolate silence",
+          "time_of_day": "midnight",
+          "lighting_key": "silver moonlight through hallway fanlight, opening onto cold empty gas-lit street",
+          "color_palette": "midnight blue-black, cold silver, faint amber gaslamp",
+          "music_motif": "rhythmic escalating knocks driving percussive dread, cut dead into hollow wind",
+          "set_layout": {
+            "marks": [
+              {
+                "id": "hall_stairs",
+                "label": "Bottom of Dark Stairs",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": 0.8,
+                  "y": 0.0,
+                  "z": 0.9
+                },
+                "facing_yaw_deg": -120
+              },
+              {
+                "id": "front_door",
+                "label": "Heavy Bolted Oak Front Door",
+                "kind": "door",
+                "pos": {
+                  "x": -1.2,
+                  "y": 1.1,
+                  "z": -0.9
+                },
+                "size": {
+                  "x": 1.1,
+                  "y": 2.2,
+                  "z": 0.15
+                },
+                "facing_yaw_deg": 35
+              },
+              {
+                "id": "hall_floor",
+                "label": "Dark Hallway Floorboards",
+                "kind": "standing_mark",
+                "pos": {
+                  "x": 0.2,
+                  "y": 0.0,
+                  "z": 0.1
+                },
+                "facing_yaw_deg": -90
+              },
+              {
+                "id": "empty_road",
+                "label": "Deserted Lamp-Lit Street",
+                "kind": "window",
+                "pos": {
+                  "x": -2.4,
+                  "y": 1.2,
+                  "z": -2.1
+                },
+                "size": {
+                  "x": 2.0,
+                  "y": 2.2,
+                  "z": 0.2
+                }
+              }
+            ],
+            "practical_lights": [
+              {
+                "id": "light-fanlight",
+                "label": "Silver Fanlight Moonlight",
+                "pos": {
+                  "x": -1.2,
+                  "y": 2.3,
+                  "z": -1.1
+                },
+                "warmth": 0.12,
+                "intensity": 0.5,
+                "color_temp_k": 7500
+              },
+              {
+                "id": "light-streetlamp",
+                "label": "Distant Gas Streetlamp",
+                "pos": {
+                  "x": -2.8,
+                  "y": 2.2,
+                  "z": -2.6
+                },
+                "warmth": 0.65,
+                "intensity": 0.4,
+                "color_temp_k": 3200
+              }
+            ],
+            "initial_cast": [
+              {
+                "character_id": "char-mrs-white",
+                "mark": "hall_stairs",
+                "posture": "standing",
+                "facing_target": "front_door"
+              },
+              {
+                "character_id": "char-mr-white",
+                "mark": "hall_floor",
+                "posture": "standing",
+                "facing_target": "front_door"
+              }
+            ],
+            "props": [
+              {
+                "prop_id": "prop-paw",
+                "label": "The Cursed Mummified Monkey's Paw",
+                "mark": "hall_floor"
+              }
+            ]
+          },
+          "shots": [
+            {
+              "id": "ch3-sc2-sh01",
+              "index": 27,
+              "mode": "t2v",
+              "transition_in": "dissolve",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-mrs-white",
+                "char-mr-white"
+              ],
+              "background_character_ids": [],
+              "speaker_id": "char-mrs-white",
+              "target_seconds": 6.4,
+              "seed": 37001,
+              "camera": "shadowy moonlit medium two-shot in the dark hallway as a single quiet, stealthy knock sounds at the front door",
+              "visual_prompt": "In the cold moonlit hallway, a single quiet, stealthy knock echoes from the heavy oak front door; Mrs. White freezes with ecstatic widening eyes and lunges toward the stairs as Mr. White grabs her shoulder in terror.",
+              "dialog_text": "What was that? Wait \u2014 listen! It is Herbert! It is my boy!",
+              "vocal_direction": "breathless stunned whisper rising into ecstatic cry",
+              "soundscape": "dead midnight hush broken by one quiet eerie knock on heavy oak, second louder knock building",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.4,
+                    "action": "walking",
+                    "posture": "standing",
+                    "from_mark": "hall_stairs",
+                    "to_mark": "front_door",
+                    "gaze_target": "front_door",
+                    "expression": "ecstatic frantic joy",
+                    "dialogue_id": "d-7-1"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.4,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "hall_floor",
+                    "to_mark": "hall_floor",
+                    "gaze_target": "front_door",
+                    "expression": "paralyzing sheer terror"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.4,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": 0.45,
+                      "y": 1.44,
+                      "z": 1.85
+                    },
+                    "to_pos": {
+                      "x": -0.1,
+                      "y": 1.44,
+                      "z": 1.35
+                    },
+                    "focus_target": "front_door",
+                    "fov_deg": 40,
+                    "easing": "easeInOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 0.6,
+                    "event": "single quiet stealthy knock on front oak door",
+                    "source_mark": "front_door"
+                  },
+                  {
+                    "start_sec": 4.4,
+                    "event": "louder heavy second knock echoing through hallway",
+                    "source_mark": "front_door",
+                    "is_sound_bridge": true
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch3-sc2-sh02",
+              "index": 28,
+              "mode": "continue",
+              "parent_shot_id": "ch3-sc2-sh01",
+              "transition_in": "continuous_latent",
+              "transition_out": "match_cut",
+              "character_ids": [
+                "char-mrs-white",
+                "char-mr-white"
+              ],
+              "background_character_ids": [],
+              "speaker_id": "char-mr-white",
+              "target_seconds": 6.8,
+              "seed": 37002,
+              "camera": "urgent handheld-feel medium two-shot at the shaking oak door as Mrs. White wrenches at the high brass bolt",
+              "visual_prompt": "Thunderous knocking shakes the heavy front door on its hinges; Mrs. White strains up on tiptoe wrenching back the stiff iron chain and top bolt while Mr. White pleads wildly behind her in cold moonlight.",
+              "dialog_text": "For God's sake do not let it in! Remember what it was after ten days!",
+              "vocal_direction": "desperate cracking baritone shout over thunderous knocking",
+              "soundscape": "thunderous reverberating knocks shaking heavy oak door, iron chain rattling, stiff brass bolt scraping",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "reaching",
+                    "posture": "standing",
+                    "from_mark": "front_door",
+                    "to_mark": "front_door",
+                    "gaze_target": "front_door",
+                    "hand_contact": "wrenches stiff high brass door bolt",
+                    "expression": "frantic unstoppable desperation"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "standing_talk",
+                    "posture": "standing",
+                    "from_mark": "hall_floor",
+                    "to_mark": "hall_floor",
+                    "gaze_target": "char-mrs-white",
+                    "expression": "wild terrified pleading",
+                    "dialogue_id": "d-7-2"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "framing": "medium_two_shot",
+                    "from_pos": {
+                      "x": -0.1,
+                      "y": 1.44,
+                      "z": 1.35
+                    },
+                    "to_pos": {
+                      "x": -0.35,
+                      "y": 1.46,
+                      "z": 0.95
+                    },
+                    "focus_target": "front_door",
+                    "fov_deg": 38,
+                    "easing": "easeOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 0.3,
+                    "event": "thunderous volley of knocks shaking the entire house",
+                    "source_mark": "front_door"
+                  },
+                  {
+                    "start_sec": 4.8,
+                    "event": "metallic screech of brass top bolt sliding halfway back",
+                    "source_mark": "front_door",
+                    "is_sound_bridge": true
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch3-sc2-sh03",
+              "index": 29,
+              "mode": "continue",
+              "parent_shot_id": "ch3-sc2-sh02",
+              "transition_in": "match_cut",
+              "transition_out": "continuous_latent",
+              "character_ids": [
+                "char-mr-white"
+              ],
+              "background_character_ids": [
+                "char-mrs-white"
+              ],
+              "speaker_id": "char-mr-white",
+              "target_seconds": 7.4,
+              "seed": 37003,
+              "camera": "frantic low-angle close-up on the moonlit floorboards as Mr. White drops to his knees groping for the fallen paw",
+              "visual_prompt": "Dropping frantically to his knees on the cold dark floorboards while the thunderous knocking peaks and the bolt rasps open above, Mr. White's shaking hands sweep the darkness, seize the cold shriveled monkey's paw, and he gasps his third wish.",
+              "dialog_text": "No \u2014 I make my third and last wish! Take it back! Let him rest in peace!",
+              "vocal_direction": "desperate gasping breathless cry, raw terror and love",
+              "soundscape": "peak thunderous knocking and rasping iron bolt CUT DEAD INTO TOTAL SILENCE on the final word",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 2.6,
+                    "action": "reaching",
+                    "posture": "seated",
+                    "from_mark": "hall_floor",
+                    "to_mark": "hall_floor",
+                    "gaze_target": "hall_floor",
+                    "hand_contact": "gropes frantically across floorboards for fallen paw",
+                    "expression": "panicked desperation"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 2.6,
+                    "end_sec": 7.4,
+                    "action": "holding_prop",
+                    "posture": "seated",
+                    "from_mark": "hall_floor",
+                    "to_mark": "hall_floor",
+                    "gaze_target": "prop-paw",
+                    "hand_contact": "clutches shriveled paw tightly in right hand",
+                    "prop_id": "prop-paw",
+                    "attach_bone": "right_hand",
+                    "expression": "anguished pleading cry",
+                    "dialogue_id": "d-7-3"
+                  },
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 7.4,
+                    "action": "reaching",
+                    "posture": "standing",
+                    "from_mark": "front_door",
+                    "to_mark": "front_door",
+                    "gaze_target": "front_door",
+                    "hand_contact": "pulls final bolt free",
+                    "expression": "straining breathlessly"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 7.4,
+                    "framing": "close_up",
+                    "from_pos": {
+                      "x": 0.45,
+                      "y": 0.55,
+                      "z": 0.95
+                    },
+                    "to_pos": {
+                      "x": 0.25,
+                      "y": 0.52,
+                      "z": 0.65
+                    },
+                    "focus_target": "prop-paw",
+                    "fov_deg": 35,
+                    "easing": "easeOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 5.8,
+                    "event": "knocking ceases instantaneously into dead midnight silence",
+                    "source_mark": "front_door"
+                  },
+                  {
+                    "start_sec": 6.6,
+                    "event": "heavy front door latch clicks open",
+                    "source_mark": "front_door",
+                    "is_sound_bridge": true
+                  }
+                ]
+              }
+            },
+            {
+              "id": "ch3-sc2-sh04",
+              "index": 30,
+              "mode": "continue",
+              "parent_shot_id": "ch3-sc2-sh03",
+              "transition_in": "continuous_latent",
+              "transition_out": "dissolve",
+              "character_ids": [
+                "char-mrs-white",
+                "char-mr-white"
+              ],
+              "background_character_ids": [],
+              "speaker_id": "char-mr-white",
+              "target_seconds": 6.8,
+              "seed": 37004,
+              "camera": "slow haunting pullback through the wide-open front doorway onto the cold, empty, gas-lit street",
+              "visual_prompt": "The heavy oak door swings wide onto a rush of freezing night wind; Mrs. White stares out in shattered disbelief at the completely empty, silent street lit only by a lone flickering gas lamp, and sinks weeping against Mr. White's shoulder as he holds her at the threshold.",
+              "dialog_text": "Empty... the road is completely deserted and quiet.",
+              "vocal_direction": "hollow broken whisper, exhausted sorrow",
+              "soundscape": "cold hollow wind rushing up the stairs, distant gaslamp hiss, single fading elegiac cello note into silence",
+              "direction": {
+                "actor_cues": [
+                  {
+                    "character_id": "char-mrs-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "reacting",
+                    "posture": "standing",
+                    "from_mark": "front_door",
+                    "to_mark": "front_door",
+                    "gaze_target": "empty_road",
+                    "expression": "shattered desolate weeping"
+                  },
+                  {
+                    "character_id": "char-mr-white",
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "action": "walking",
+                    "posture": "standing",
+                    "from_mark": "hall_floor",
+                    "to_mark": "front_door",
+                    "gaze_target": "empty_road",
+                    "prop_id": "prop-paw",
+                    "attach_bone": "right_hand",
+                    "expression": "hollow devastated grief",
+                    "dialogue_id": "d-7-4"
+                  }
+                ],
+                "camera_cues": [
+                  {
+                    "start_sec": 0.0,
+                    "end_sec": 6.8,
+                    "framing": "wide",
+                    "from_pos": {
+                      "x": 0.25,
+                      "y": 1.38,
+                      "z": 0.85
+                    },
+                    "to_pos": {
+                      "x": 0.55,
+                      "y": 1.45,
+                      "z": 1.95
+                    },
+                    "focus_target": "empty_road",
+                    "fov_deg": 44,
+                    "easing": "easeInOut"
+                  }
+                ],
+                "sound_cues": [
+                  {
+                    "start_sec": 0.3,
+                    "event": "freezing midnight wind sweeps through open doorway",
+                    "source_mark": "front_door"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

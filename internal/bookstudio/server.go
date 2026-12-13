@@ -74,6 +74,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/{id}/backup", s.handleBackupProject)
 	s.mux.HandleFunc("POST /api/projects/{id}/export", s.handleExportProject)
 	s.mux.HandleFunc("GET /api/projects/{id}/continuity", s.handleContinuityAudit)
+	s.mux.HandleFunc("POST /api/projects/{id}/import-screenplan", s.handleImportScreenplan)
 	s.mux.HandleFunc("POST /api/projects/{id}/script-auto-repair", s.handleAutoRepairScript)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/script-edit", s.handleEditShotScript)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/fix-frame", s.handleFixShotFrame)
@@ -631,6 +632,68 @@ func (s *Server) handleUpdateCharacter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleImportScreenplan(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Load(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	var req struct {
+		ExampleID  string            `json:"example_id"`
+		Screenplan *ScreenPlanResult `json:"screenplan"`
+		AutoRepair bool              `json:"auto_repair"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res := req.Screenplan
+	if res == nil && strings.TrimSpace(req.ExampleID) != "" {
+		res, err = BuiltinScreenplan(req.ExampleID)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	if res == nil || len(res.Chapters) == 0 {
+		writeErr(w, http.StatusBadRequest, "provide example_id or screenplan with chapters")
+		return
+	}
+	p.Characters = res.Characters
+	p.Locations = res.Locations
+	p.Chapters = res.Chapters
+	assignReferenceLines(p)
+	linkContinuousFlow(r.Context(), p)
+	if err := s.store.Save(p); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if req.AutoRepair {
+		if repaired, _, rErr := s.runner.AutoRepairScriptContinuity(r.Context(), p.ID); rErr == nil {
+			p = repaired
+		}
+	}
+	report := ValidateScreenplayContinuity(p)
+	if p.StageStatus == nil {
+		p.StageStatus = map[Stage]StageSummary{}
+	}
+	ss := p.StageStatus[StageScreenPlan]
+	ss.Status = StatusCompleted
+	ss.Total = 1
+	ss.Completed = 1
+	ss.Note = fmt.Sprintf("imported %d chapters, %d shots, %d characters (continuity issues: %d)",
+		len(p.Chapters), countShots(p), len(p.Characters), len(report.Issues))
+	p.StageStatus[StageScreenPlan] = ss
+	if err := s.store.Save(p); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"project":    p,
+		"continuity": report,
+	})
 }
 
 func (s *Server) handleEventsSSE(w http.ResponseWriter, r *http.Request) {

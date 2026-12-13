@@ -6,8 +6,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"overgo/internal/bookstudio/director"
 )
 
 func TestCanonicalParlourFixturePassesContinuityAudit(t *testing.T) {
@@ -182,5 +186,75 @@ func TestM6ScriptEditFixFrameRepairRangeAndTakeCompingHTTP(t *testing.T) {
 	resp.Body.Close()
 	if switched.Chapters[0].Scenes[0].Shots[0].SelectedAttemptID != origTake {
 		t.Fatalf("expected non-destructive switch back to %q, got %q", origTake, switched.Chapters[0].Scenes[0].Shots[0].SelectedAttemptID)
+	}
+}
+
+func TestFullMonkeysPawThreeActScreenplayZeroIssues(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("examples", "monkeys_paw_full_screenplay.json"))
+	if err != nil {
+		t.Fatalf("read monkeys_paw_full_screenplay.json: %v", err)
+	}
+	var fx struct {
+		Title      string          `json:"title"`
+		Characters []CharacterCard `json:"characters"`
+		Locations  []AssetCard     `json:"locations"`
+		Chapters   []Chapter       `json:"chapters"`
+	}
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatalf("unmarshal full screenplay: %v", err)
+	}
+	cfg := DefaultConfig()
+	cfg.Width = 960
+	cfg.Height = 544
+	cfg.FPS = 24
+	cfg.UseSparseAttention = true
+	p := &Project{
+		ID:         "monkeys-paw-full-3act",
+		Title:      fx.Title,
+		Config:     cfg,
+		VRAMPlan:   DeriveVRAMPlan(cfg),
+		Characters: fx.Characters,
+		Locations:  fx.Locations,
+		Chapters:   fx.Chapters,
+	}
+
+	rep := ValidateScreenplayContinuity(p)
+	if !rep.Pass || len(rep.Issues) != 0 {
+		t.Fatalf("expected full 3-act screenplay to pass with 0 continuity/direction issues, got pass=%v errors=%d warns=%d issues=%+v",
+			rep.Pass, rep.ErrorCount, rep.WarningCount, rep.Issues)
+	}
+	if rep.TotalShots != 30 {
+		t.Fatalf("expected 30 total shots across 3 acts, got %d", rep.TotalShots)
+	}
+	if rep.TotalDuration < 180 || rep.TotalDuration > 240 {
+		t.Fatalf("expected ~3-4 min dramatic runtime, got %.1fs", rep.TotalDuration)
+	}
+
+	// Verify every single shot compiles cleanly through M5 CompileSceneDirection + H3 TwoPassDirect!
+	compiledTotal := 0
+	for ci := range p.Chapters {
+		for si := range p.Chapters[ci].Scenes {
+			sc := &p.Chapters[ci].Scenes[si]
+			compiled, issues := CompileSceneDirection(p, sc)
+			if len(issues) != 0 {
+				t.Fatalf("scene %s direction issues: %+v", sc.ID, issues)
+			}
+			for hi := range sc.Shots {
+				sh := &sc.Shots[hi]
+				if compiled[sh.ID] == nil {
+					t.Fatalf("missing compiled StageScene for %s", sh.ID)
+				}
+				sh.StageBlocking = compiled[sh.ID]
+				req := buildDirectRequest(p, sc, sh)
+				res, err := director.TwoPassDirect(context.Background(), nil, req)
+				if err != nil || res.PromptText == "" {
+					t.Fatalf("TwoPassDirect failed for %s: err=%v", sh.ID, err)
+				}
+				compiledTotal++
+			}
+		}
+	}
+	if compiledTotal != 30 {
+		t.Fatalf("expected all 30 shots compiled, got %d", compiledTotal)
 	}
 }

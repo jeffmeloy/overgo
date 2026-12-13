@@ -565,11 +565,17 @@ func (b *OvergoHTTPBackend) GenerateScreenPlan(ctx context.Context, p *Project) 
 
 	sysPrompt := `You are a master film director adapting a book section into a structured, continuous-flow JSON screenplay.
 Create ONE distinct shot for EACH numbered beat so the entire story flows seamlessly from shot to shot without jarring jumps.
-For every shot, define ordered action_beats, entry_state (continuing smoothly from the prior shot's exit_state), exit_state (exact ending pose/camera/gaze for the next shot), transition_in ("continuous_latent"|"match_cut"|"j_cut"|"l_cut"|"dissolve"), vocal_direction (for expressive lip-synced speech), and continuous soundscape.
+STRICT CONTINUITY & PACING RULES:
+1. CAST PRESENCE LEDGER: Never let an established character silently vanish from a room. Keep non-speaking characters who remain in the room in "background_character_ids" until an explicit exit beat occurs.
+2. 180-DEGREE SCREEN-DIRECTION LOCK: Keep "character_ids" in consistent [screen-left, screen-right] order across "continuous_latent" cuts unless an intentional reverse_angle/match_cut is scripted.
+3. FAITHFUL SPEAKER ATTRIBUTION: Assign "speaker_id" strictly to the character who actually speaks the quoted line in the prose, and ensure speaker_id is listed in "character_ids".
+4. DRAMATIC PACING: Set "target_seconds" to at least max(4.0, word_count*0.33 + 1.35) capped at 8.4s so dialogue breathes naturally without rushing.
+5. HERO PROPS: List recurring story props (e.g. a cursed talisman) in "locations" with "kind":"prop", separate from empty room locations ("kind":"location").
+For every shot, define ordered action_beats, entry_state, exit_state, transition_in ("continuous_latent"|"match_cut"|"j_cut"|"l_cut"|"dissolve"), vocal_direction, and continuous soundscape.
 Return ONLY valid JSON matching:
 {"characters":[{"id":"char-1","name":"...","description":"...","visual_prompt":"...","voice_profile":"...","slot_index":1}],
- "locations":[{"id":"loc-1","kind":"location","name":"...","visual_prompt":"...","slot_index":1}],
- "chapters":[{"id":"ch1","index":1,"title":"...","summary":"...","scenes":[{"id":"ch1-sc1","index":1,"title":"...","location_id":"loc-1","mood":"...","time_of_day":"...","lighting_key":"...","color_palette":"...","music_motif":"...","shots":[{"id":"ch1-sc1-sh01","index":1,"mode":"t2v","parent_shot_id":"","visual_prompt":"...","action_beats":["..."],"entry_state":"...","exit_state":"...","transition_in":"continuous_latent","transition_out":"continuous_latent","camera":"...","character_ids":["char-1"],"speaker_id":"char-1","dialog_text":"...","vocal_direction":"...","soundscape":"...","audio_hint":"...","target_seconds":5.0,"seed":4201}]}]}]}`
+ "locations":[{"id":"loc-1","kind":"location","name":"...","visual_prompt":"...","reverse_visual_prompt":"...","slot_index":1}],
+ "chapters":[{"id":"ch1","index":1,"title":"...","summary":"...","scenes":[{"id":"ch1-sc1","index":1,"title":"...","location_id":"loc-1","mood":"...","time_of_day":"...","lighting_key":"...","color_palette":"...","music_motif":"...","shots":[{"id":"ch1-sc1-sh01","index":1,"mode":"t2v","parent_shot_id":"","visual_prompt":"...","action_beats":["..."],"entry_state":"...","exit_state":"...","transition_in":"continuous_latent","transition_out":"continuous_latent","camera":"...","character_ids":["char-1"],"background_character_ids":["char-2"],"speaker_id":"char-1","dialog_text":"...","vocal_direction":"...","soundscape":"...","audio_hint":"...","target_seconds":5.5,"seed":4201}]}]}]}`
 
 	var (
 		allChars   []CharacterCard
@@ -608,7 +614,11 @@ Return ONLY valid JSON matching:
 		}
 		id := fmt.Sprintf("loc-%d", len(allLocs)+1)
 		l.ID = id
-		l.Kind = "location"
+		if !strings.EqualFold(l.Kind, "prop") {
+			l.Kind = "location"
+		} else {
+			l.Kind = "prop"
+		}
 		l.SlotIndex = len(allLocs) + 1
 		allLocs = append(allLocs, l)
 		locByName[key] = id
@@ -790,13 +800,27 @@ Return ONLY valid JSON matching:
 				mappedChars = []string{allChars[(globalShot-1)%len(allChars)].ID}
 			}
 			sh.CharacterIDs = mappedChars
+			var mappedBG []string
+			for _, cid := range sh.BackgroundCharacterIDs {
+				if canon, ok := localCharMap[cid]; ok {
+					mappedBG = append(mappedBG, canon)
+				} else if cid != "" {
+					mappedBG = append(mappedBG, cid)
+				}
+			}
+			sh.BackgroundCharacterIDs = mappedBG
 			if canon, ok := localCharMap[sh.SpeakerID]; ok {
 				sh.SpeakerID = canon
 			} else if sh.SpeakerID == "" && len(mappedChars) > 0 {
 				sh.SpeakerID = mappedChars[0]
 			}
-			if sh.TargetSeconds <= 0 {
-				sh.TargetSeconds = 4.5
+			words := len(strings.Fields(sh.DialogText))
+			minNaturalSec := round2(math.Max(4.0, float64(words)*0.33+1.35))
+			if minNaturalSec > 8.4 {
+				minNaturalSec = 8.4
+			}
+			if sh.TargetSeconds <= 0 || (words > 0 && sh.TargetSeconds+0.15 < minNaturalSec) {
+				sh.TargetSeconds = minNaturalSec
 			}
 			if sh.Seed == 0 {
 				sh.Seed = int64(4200 + globalShot*17)

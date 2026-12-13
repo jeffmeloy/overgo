@@ -80,6 +80,9 @@ type ControlRecords struct {
 	Standing         *RestorationControlVerdict
 	CandidateStarted time.Time
 	Others           []string
+	// Stale says why the protocol frozen for the key is no control of it any more, none where it is: it builds another
+	// commit than the one whose attempt set the target.
+	Stale string
 }
 
 // ReplacedRestoration is a restoration target as its history says it (Restoration, which nothing here changes) and as
@@ -97,7 +100,8 @@ type ReplacedRestoration struct {
 // holds stays held, and one its history judges open for any cause but an unrecorded start stays judged by its history:
 // replacement evidence verifies no history and rewrites none. A target its history cannot verify, and no protocol is
 // frozen for, is blocked where blocker records why its control cannot be had and omitted where nothing does; one a
-// protocol is frozen for is judged by its evidence, whatever a blocker says:
+// protocol is frozen for is judged by its evidence, whatever a blocker says, and unmeasured where that protocol is stale
+// (ControlRecords.Stale);
 // unmeasured where no record of its protocol stands for the code judged; inconclusive where the record that stands is
 // short or rejected (ControlOutcome.Complete); unapproved where no owner's decision approves replacing exactly its pin, the target value and
 // filing the plan holds, with exactly the protocol the record measured; approved late where the trunk first held the
@@ -118,6 +122,8 @@ func DecideReplacement(restoration Restoration, blocker string, records ControlR
 		return say(ReplacementBlocked, "%s", blocker)
 	case records.Protocol == nil:
 		return say(ReplacementOmitted, "no matched control is frozen for it and nothing records why")
+	case records.Stale != "":
+		return say(ReplacementUnmeasured, "%s", records.Stale)
 	case records.Standing == nil:
 		return say(ReplacementUnmeasured, "no record of its frozen protocol %s stands for the code judged%s", records.Protocol.ID, others(records.Others))
 	case !records.Standing.Outcome.Complete():

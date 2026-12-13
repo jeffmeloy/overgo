@@ -199,8 +199,8 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return checkRestorationControls(ctx, output, *root, roots.Store, *restorationCheck, flags.Args())
 	}
 	if *restoration != "" {
-		if flags.NArg() != 0 {
-			return fmt.Errorf("-restoration-controls takes no argument after the flags, not %q", flags.Args())
+		if flags.NArg() > 1 || flags.NArg() == 1 && *restoration == restorationRunVerb {
+			return fmt.Errorf("-restoration-controls plan and freeze take at most a pinned plan revision after the flags, and run none, not %q", flags.Args())
 		}
 		roots, err := resolveRoots()
 		if err != nil {
@@ -210,7 +210,11 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		if *restorationKeys != "" {
 			keys = strings.Split(*restorationKeys, ",")
 		}
-		return restorationControls(ctx, output, *root, roots, restorationOptions{verb: *restoration, substitution: *substitution, candidate: *candidate, keys: keys})
+		pinned := restorationPlan
+		if flags.NArg() == 1 {
+			pinned = flags.Arg(0)
+		}
+		return restorationControls(ctx, output, *root, roots, restorationOptions{verb: *restoration, substitution: *substitution, candidate: *candidate, keys: keys, pinned: pinned})
 	}
 	if *checkCycle {
 		if flags.NArg() > 1 || flags.NArg() == 1 && flags.Arg(0) != linuxBaseline {

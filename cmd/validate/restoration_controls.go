@@ -59,10 +59,11 @@ const (
 )
 
 // restorationOptions are what -restoration-controls is asked: its verb, the keys it acts on (every target's where
-// none), the allowance a substitution carries, and, for a plan, the commit judged (the checkout's where none).
+// none), the allowance a substitution carries, for a plan the commit judged (the checkout's where none), and the plan
+// revision the targets are held since (restorationPlan where none).
 type restorationOptions struct {
-	verb, substitution, candidate string
-	keys                          []string
+	verb, substitution, candidate, pinned string
+	keys                                  []string
 }
 
 // controlDraft is a control a restoration target asks for, before it is frozen: the comparisons of the keys it decides,
@@ -89,11 +90,12 @@ func (draft controlDraft) keys() []string {
 	return keys
 }
 
-// controlDrafts are the controls the restorations ask for, keys that set their targets from one cell under one commit
-// sharing one control, as two readings of one attempt share it; and, by key, why a restoration asks for none that can
-// be frozen: a target set by no reading or by several, a column no control reads, attempts that measured different
-// cells or name no commit. A target set to a reading by hand
-// takes the margin substitution names (substitutionBare, substitutionMeasured), and awaits it where it names none.
+// controlDrafts are the controls the restorations ask for, each built from the commit of the attempt whose reading is
+// its target's value, keys that set their targets from one cell under one commit sharing one control, as two readings of
+// one attempt share it; and, by key, why a restoration asks for none that can be frozen: a target set by no reading or by
+// several, a column no control reads, attempts that measured different cells or name no commit, a value no one commit's
+// attempts read. A target set to a reading by hand takes the
+// margin substitution names (substitutionBare, substitutionMeasured), and awaits it where it names none.
 func controlDrafts(ctx context.Context, store artifact.Reader, restorations []scorecard.Restoration, substitution string) ([]controlDraft, map[string]string, error) {
 	var drafts []controlDraft
 	unresolved := map[string]string{}
@@ -153,7 +155,7 @@ func draftOf(ctx context.Context, store artifact.Reader, restoration scorecard.R
 		observations = append(observations, observation)
 	}
 	slices.SortFunc(observations, func(a, b runrecord.ServingObservation) int { return cmp.Compare(a.StartedUnixNS, b.StartedUnixNS) })
-	first, newest := observations[0], observations[len(observations)-1]
+	first := observations[0]
 	for _, observation := range observations {
 		switch {
 		case observation.Model != first.Model || observation.Recipe != first.Recipe || observation.Task != first.Task || observation.UserSize != first.UserSize ||
@@ -163,14 +165,34 @@ func draftOf(ctx context.Context, store artifact.Reader, restoration scorecard.R
 			return controlDraft{}, fmt.Sprintf("attempt %s, which set its target, names no commit to build its control from", observation.ID), nil
 		}
 	}
-	draft := controlDraft{model: first.Model, recipe: first.Recipe, policy: first.Policy, task: first.Task, userSize: first.UserSize, preset: first.Preset,
-		control: newest.CodeCommit}
 	walls := make([]float64, len(observations))
 	values := make([]float64, len(observations))
+	var setBy []runrecord.ServingObservation
 	for index, observation := range observations {
 		walls[index] = float64(observation.MeasuredNS)
 		values[index] = scorecard.AttemptReading(observation, reading)
+		if values[index] == source.Value {
+			setBy = append(setBy, observation)
+		}
 	}
+	// The control is the code whose attempt's reading the target's value is: a reference's level is the median of three
+	// consecutive readings, one of them, and a reading set by hand is its run's median attempt. The newest attempt had
+	// stood in for it, and on Un-0's picture that was a commit already past the slowdown its target was filed against.
+	commits := map[string]bool{}
+	for _, observation := range setBy {
+		commits[observation.CodeCommit] = true
+	}
+	switch len(commits) {
+	case 0:
+		return controlDraft{}, fmt.Sprintf("no attempt that set its target read its value %g, so no one commit's code set it", source.Value), nil
+	case 1:
+	default:
+		return controlDraft{}, fmt.Sprintf("attempts of %d commits read its target's value %g (%s), so no one commit's code set it", len(commits), source.Value,
+			strings.Join(slices.Sorted(maps.Keys(commits)), ", ")), nil
+	}
+	set := setBy[0]
+	draft := controlDraft{model: first.Model, recipe: first.Recipe, policy: first.Policy, task: first.Task, userSize: first.UserSize, preset: first.Preset,
+		control: set.CodeCommit}
 	draft.wall = time.Duration(tensorstats.Median(walls))
 	margin, from := source.Allowed, fmt.Sprintf("the allowance %s gave it", source.From)
 	if source.ByHand {
@@ -189,7 +211,8 @@ func draftOf(ctx context.Context, store artifact.Reader, restoration scorecard.R
 	draft.sources = map[string]string{
 		"comparisons": fmt.Sprintf("%s: target %g as the plan holds it, margin %g ms, %s", restoration.Key, restoration.Target.Value, margin, from),
 		"model":       sameCell, "recipe": sameCell, "task": sameCell, "user_size": sameCell, "preset": sameCell, "policy": sameCell,
-		"control": fmt.Sprintf("the commit the newest of them, %s started %s, ran", newest.ID, time.Unix(0, newest.StartedUnixNS).UTC().Format(time.RFC3339)),
+		"control": fmt.Sprintf("the commit the attempt whose reading is the target's value %g, %s started %s, ran", source.Value, set.ID,
+			time.Unix(0, set.StartedUnixNS).UTC().Format(time.RFC3339)),
 	}
 	return draft, "", nil
 }
@@ -274,7 +297,7 @@ func restorationControls(ctx context.Context, output io.Writer, root string, roo
 	history, err := scorecard.ReadHistory(ctx, reader, scorecard.Directory(roots.Store))
 	if err == nil {
 		var targets map[string]scorecard.Target
-		if targets, err = restorationTargets(ctx, root, restorationPlan); err == nil {
+		if targets, err = restorationTargets(ctx, root, cmp.Or(options.pinned, restorationPlan)); err == nil {
 			var drafts []controlDraft
 			var unresolved map[string]string
 			var restorations []scorecard.Restoration
@@ -345,6 +368,11 @@ func planControls(ctx context.Context, output io.Writer, root string, store arti
 		for _, comparison := range draft.comparisons {
 			fmt.Fprintf(output, "   %s %s: target %g, margin %g ms\n", comparison.Key, comparison.Reading, comparison.Target, comparison.Margin)
 		}
+		stale := standing.protocol != nil && standing.protocol.Control != draft.control
+		if stale {
+			fmt.Fprintf(output, "   its frozen protocol %s builds %.12s, not %.12s, whose attempt set its target: freeze it again\n", standing.protocol.ID,
+				standing.protocol.Control, draft.control)
+		}
 		active, found, err := modelrecipe.ActiveRecord(ctx, store, draft.model, draft.task)
 		if err != nil {
 			return err
@@ -355,6 +383,7 @@ func planControls(ctx context.Context, output io.Writer, root string, store arti
 			continue
 		}
 		switch {
+		case stale:
 		case standing.split != "":
 			fmt.Fprintf(output, "   refused: %s; freeze them again together\n", standing.split)
 		case standing.reused != nil:
@@ -368,10 +397,10 @@ func planControls(ctx context.Context, output io.Writer, root string, store arti
 		if len(draft.awaiting) > 0 {
 			freeze += " -substitution-allowance <" + substitutionBare + "|" + substitutionMeasured + ": the owner's decision substitution-allowance>"
 		}
-		if standing.protocol == nil || len(draft.awaiting) > 0 {
+		if standing.protocol == nil || stale || len(draft.awaiting) > 0 {
 			fmt.Fprintf(output, "   %s\n", freeze)
 		}
-		if standing.protocol != nil {
+		if standing.protocol != nil && !stale {
 			// The owner's scope-change decision that approves this control names it and each key's pin (plan.Replacement),
 			// and is answered and landed before the run measures its candidate (scorecard.DecideReplacement).
 			for _, comparison := range draft.comparisons {

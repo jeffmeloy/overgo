@@ -20,20 +20,6 @@
       "title": "Prove what Linux closure can establish before spending a full measurement cycle",
       "steps": [
         {
-          "id": "control-commit",
-          "title": "A restoration control rebuilds the commit the target was read from, the median attempt's, and an even window with two such commits restores only against both",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestAControlRebuildsTheCommitItsTargetWasReadFrom$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/validate",
-            "internal/plan"
-          ],
-          "rationale": "From the shakedown: the control commit was the newest attempt's, past the slowdown (9fc75293d reproduces 426-432 ms while the target 93 ms was read from the window's median at the fast level). The control is the median attempt's commit; an even window whose middle attempts ran different commits freezes a control for each and restores only against both. Affected: 2af660c2, 4f4c71f5, e1b6dd8e, 32302de5, 081dfaaf, 59d564ea, dbb460b2.",
-          "depends_on": [
-            "linux-evidence/control-costs"
-          ]
-        },
-        {
           "id": "audit",
           "title": "Implement loop -preflight -check-campaign and the full -check-campaign verdict. Verify current behavior separately from historical violations.",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightRejectsUnresolvedRestorationControls$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignRejectsLostObservationsAndUnsupportedPairedCredit$'",

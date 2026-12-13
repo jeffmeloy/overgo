@@ -24,13 +24,19 @@ import (
 )
 
 // restorationLoad is one cell of a restoration fixture: its row's name, the column its timing is in, the start its
-// attempts record and the commit they name, none where they name none.
+// attempts record and the commit they name, none where they name none; and, where a test sets them, the eight readings
+// its records hold in place of the fixture's (restorationReadings) and the commit each record's attempt names.
 type restorationLoad struct {
-	name   string
-	column metric.Name
-	start  runrecord.LoadStart
-	commit string
+	name     string
+	column   metric.Name
+	start    runrecord.LoadStart
+	commit   string
+	readings []float64
+	commitAt func(index int) string
 }
+
+// restorationReadings are a fixture load's eight readings: six near 100 ms, then 130 ms, a decline, then 95 ms.
+var restorationReadings = []float64{100, 101, 99, 100, 102, 100, 130, 95}
 
 // restorationFixture is a data root whose published records file a decline of each of its loads, six readings near
 // 100 ms and then 130 ms, and read 95 ms after; a repository whose plan holds each decline's restoration target from its
@@ -72,15 +78,27 @@ func newRestorationFixture(t *testing.T, loads []restorationLoad) *restorationFi
 	attempts := 0
 	machine := runrecord.Machine{Host: "restoration-check", OS: "linux", Arch: "amd64"}
 	published := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
-	for index, value := range []float64{100, 101, 99, 100, 102, 100, 130, 95} {
+	for index := range restorationReadings {
 		record := scorecard.Record{Commit: fixture.historical, Machine: machine}
 		for _, load := range loads {
 			attempts++
+			value, commit := restorationReadings[index], load.commit
+			if load.readings != nil {
+				value = load.readings[index]
+			}
+			if load.commitAt != nil {
+				commit = load.commitAt(index)
+			}
 			observation := runrecord.ServingObservation{Version: artifact.InitialDocumentVersion, Model: fixture.models[load.name], Recipe: fixture.scopes[load.name],
-				Environment: fixture.environment, Task: recipe.TaskForecast, Outcome: runrecord.OutcomeSucceeded, CodeCommit: load.commit,
+				Environment: fixture.environment, Task: recipe.TaskForecast, Outcome: runrecord.OutcomeSucceeded, CodeCommit: commit,
 				StartedUnixNS: time.Unix(int64(attempts), 0).UnixNano(), MeasuredNS: uint64(time.Second)}
 			if load.start == runrecord.LoadStartDropped {
 				observation.LoadCache = runrecord.LoadCache{FileBytes: 1000}
+			}
+			// Each attempt reads the record's value, as its load phase or as its whole output, the cell's reading.
+			observation.Phases = []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(value * float64(time.Millisecond))}}
+			if load.column == metric.FirstOutput {
+				observation.MeasuredNS = uint64(value * float64(time.Millisecond))
 			}
 			read := testcheck.Must(runrecord.PublishServingObservation(ctx, store, observation))(t).ID
 			row := scorecard.Row{Model: fixture.models[load.name], Name: load.name, Task: recipe.TaskForecast, Cells: map[metric.Name]scorecard.Cell{}}
@@ -403,5 +421,66 @@ func TestRestorationControlCheckAccountsForEveryKeyOfTheMetric(t *testing.T) {
 	controls, _, output, err = fixture.check(metric.FirstOutput)
 	if err != nil || len(controls) != 1 || !strings.HasPrefix(controls["output"], "restored: ") {
 		t.Errorf("-check-restoration-controls first-output listed %v (%v):\n%s\nwant the whole output alone, restored", controls, err, output)
+	}
+}
+
+// TestAControlRebuildsTheCommitItsTargetWasReadFrom holds a restoration control to the code that set its target: the
+// commit of the attempt whose reading is the target's value, never the newest that the target's reference read. A load
+// read 100 ms at an old commit and then near 101 to 104 ms at a new one has its reference's level, the lowest median of
+// three consecutive readings, at the old commit's 100 ms, so its control is drafted from the old commit, though the new
+// one ran the newest attempt; on Un-0's picture the newest commit was already past the slowdown the target was filed
+// against, and a candidate as slow as it would have read restored. A load whose value two commits' attempts read has no
+// one commit that set it: no control is drafted, and why is said. A protocol frozen from another commit is no control
+// of its key: the plan says to freeze it again, and the check reads the key unmeasured.
+func TestAControlRebuildsTheCommitItsTargetWasReadFrom(t *testing.T) {
+	t.Parallel()
+	old, current, other := strings.Repeat("1", 40), strings.Repeat("2", 40), strings.Repeat("3", 40)
+	fixture := newRestorationFixture(t, []restorationLoad{
+		{name: "stepped", column: metric.Load, readings: []float64{100, 101, 99, 103, 102, 104, 130, 95}, commitAt: func(index int) string {
+			if index == 0 {
+				return old
+			}
+			return current
+		}},
+		{name: "twice", column: metric.Load, readings: []float64{100, 101, 99, 100, 102, 104, 130, 95}, commitAt: func(index int) string {
+			switch index {
+			case 0:
+				return old
+			case 3:
+				return other
+			}
+			return current
+		}},
+	})
+	targets := map[string]scorecard.Target{}
+	for name, key := range fixture.keys {
+		targets[key] = scorecard.Target{Value: fixture.targets[name]}
+	}
+	store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+	history := testcheck.Must(scorecard.ReadHistory(fixture.ctx, store, scorecard.Directory(fixture.roots.Store)))(t)
+	drafts, unresolved, err := controlDrafts(fixture.ctx, store, testcheck.Must(history.Restorations(targets))(t), "")
+	testcheck.NoError(t, store.Close())
+	testcheck.NoError(t, err)
+	at := slices.IndexFunc(drafts, func(draft controlDraft) bool { return slices.Contains(draft.keys(), fixture.keys["stepped"]) })
+	if at < 0 || drafts[at].control != old {
+		t.Fatalf("the stepped load's control is drafted as %+v (unresolved %v); want it built from %.12s, whose attempt read its target's value, not %.12s, the newest",
+			drafts, unresolved, old, current)
+	}
+	if why := unresolved[fixture.keys["twice"]]; !strings.Contains(why, "attempts of 2 commits read its target's value 100") {
+		t.Errorf("the load whose value two commits' attempts read is unresolved for %q; want no control drafted, naming both commits", why)
+	}
+
+	// A protocol frozen from another commit than the one whose attempt set the target, as the newest attempt's rule froze
+	// eight, is no control of it: the plan says to freeze it again, and the check judges nothing by it.
+	frozen := fixture.freeze("stepped")
+	var output bytes.Buffer
+	testcheck.NoError(t, runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "plan", fixture.pinned}, &output))
+	stale := fmt.Sprintf("its frozen protocol %s builds %.12s, not %.12s, whose attempt set its target: freeze it again", frozen.ID, frozen.Control, old)
+	if !strings.Contains(output.String(), stale) {
+		t.Errorf("-restoration-controls plan said:\n%s\nwant it to say %q", output.String(), stale)
+	}
+	controls, _, checked, _ := fixture.check(metric.Load)
+	if controls["stepped"] != "unmeasured: "+stale {
+		t.Errorf("-check-restoration-controls said:\n%s\nwant the stepped load unmeasured: %q", checked, stale)
 	}
 }

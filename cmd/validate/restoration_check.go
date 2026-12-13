@@ -126,10 +126,25 @@ func replacedRestorations(ctx context.Context, root string, store artifact.Reade
 	}
 	code := sync.OnceValues(func() (*codeReach, error) { return newCodeReach(ctx, root) })
 	replaced := make([]scorecard.ReplacedRestoration, 0, len(restorations))
+	controls := map[string]string{}
+	for _, draft := range drafts {
+		for _, key := range draft.keys() {
+			controls[key] = draft.control
+		}
+	}
 	for _, restoration := range restorations {
 		records, err := controlRecords(ctx, store, code, restoration.Key, judged)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", restoration.Key, err)
+		}
+		switch control := controls[restoration.Key]; {
+		case records.Protocol == nil || records.Protocol.Control == control:
+		case control == "":
+			records.Stale = fmt.Sprintf("its frozen protocol %s builds %.12s, and no one commit's attempt set its target now: %s", records.Protocol.ID, records.Protocol.Control,
+				cmp.Or(blockers[restoration.Key], "no draft names one"))
+		default:
+			records.Stale = fmt.Sprintf("its frozen protocol %s builds %.12s, not %.12s, whose attempt set its target: freeze it again", records.Protocol.ID,
+				records.Protocol.Control, control)
 		}
 		replaced = append(replaced, scorecard.DecideReplacement(restoration, blockers[restoration.Key], records, approvals))
 	}

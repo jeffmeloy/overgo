@@ -554,7 +554,8 @@ func (r heldRunner) generateHeld(
 		}
 		var event TokenEvent
 		if deviceGreedy {
-			event = TokenEvent{ID: deviceCache.Selected}
+			// Logits are the card's rows only where a check reads them back (deviceOutputPlan.rows).
+			event = TokenEvent{ID: deviceCache.Selected, Logits: deviceCache.Logits}
 			if awaitsTrigger {
 				if loopErr = options.Sampler.AcceptToken(int(event.ID)); loopErr != nil {
 					break

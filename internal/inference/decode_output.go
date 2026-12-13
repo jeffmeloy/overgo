@@ -38,6 +38,9 @@ type deviceOutputPlan struct {
 	// promptExperts marks a prompt read's routed nodes (tensor.Builder.SetPromptExperts): the second part of a
 	// two-part read, whose few tokens follow the part before it.
 	promptExperts bool
+	// rows reads a greedy plan's logits rows back beside the card's choice, the rows its argmax read: a check's alone
+	// (Runner.strataTestGreedyRows), which compares them with a host-chosen decode's.
+	rows bool
 }
 
 func compileDeviceOutputPlan(mode deviceOutputMode, topK, vocabulary uint32) (deviceOutputPlan, error) {
@@ -61,7 +64,9 @@ func compileDeviceOutputPlan(mode deviceOutputMode, topK, vocabulary uint32) (de
 func (r *Runner) decodeStepPlan(greedy bool, topK uint32) (deviceOutputPlan, error) {
 	switch {
 	case greedy:
-		return compileDeviceOutputPlan(deviceOutputGreedy, 0, r.spec.VocabularySize)
+		plan, err := compileDeviceOutputPlan(deviceOutputGreedy, 0, r.spec.VocabularySize)
+		plan.rows = r.strataTestGreedyRows
+		return plan, err
 	case topK != 0:
 		return compileDeviceOutputPlan(deviceOutputTopK, topK, r.spec.VocabularySize)
 	}
@@ -101,12 +106,41 @@ func (p deviceOutputPlan) graphOutput(graph deviceBatchGraph) *tensor.Tensor {
 	}
 }
 
+// graphOutputs are the graph's outputs the plan publishes: its own (graphOutput), and a greedy plan's logits beside its
+// selection where it reads its rows back.
+func (p deviceOutputPlan) graphOutputs(graph deviceBatchGraph) []*tensor.Tensor {
+	if p.rows && p.is(deviceOutputGreedy) {
+		return []*tensor.Tensor{graph.selection, graph.logits}
+	}
+	return []*tensor.Tensor{p.graphOutput(graph)}
+}
+
+// collectRows reads each sequence's logits row back into its cache.
+func collectRows(ctx context.Context, r heldRunner, retained *executor.RetainedOutputs, logits *tensor.Tensor, caches []*deviceKVCache) error {
+	value, err := retained.CopyToHost(ctx, logits)
+	if err != nil {
+		return err
+	}
+	count, vocabulary := len(caches), int(r.spec.VocabularySize)
+	if vocabulary <= 0 || len(value.Data) != vocabulary*count {
+		return errors.New("inference: decode logits shape is incompatible")
+	}
+	for index, cache := range caches {
+		row := value.Data[index*vocabulary : (index+1)*vocabulary]
+		if count > 1 {
+			row = slices.Clone(row)
+		}
+		cache.Logits = r.finalizeLogits(row)
+	}
+	return nil
+}
+
 // readBack names to a decode run's compiled graph the outputs collect reads on the host, which then come down with
 // the run: each branch's selection, candidates or logits, and a span's hidden rows.
 func (p deviceOutputPlan) readBack(compiled *executor.CompiledGraph, graphs ...deviceBatchGraph) error {
 	var outputs []*tensor.Tensor
 	for _, graph := range graphs {
-		outputs = append(outputs, p.graphOutput(graph))
+		outputs = append(outputs, p.graphOutputs(graph)...)
 		if p.span() && graph.hidden != nil {
 			outputs = append(outputs, graph.hidden)
 		}
@@ -173,6 +207,11 @@ func (p deviceOutputPlan) collect(ctx context.Context, r heldRunner, retained *e
 			}
 			cache.Selected = selected[index]
 		}
+		if p.rows {
+			if err := collectRows(ctx, r, retained, graph.logits, caches); err != nil {
+				return err
+			}
+		}
 	case deviceOutputTopK:
 		value, err := retained.CopyToHost(ctx, graph.candidates)
 		if err != nil {
@@ -186,19 +225,8 @@ func (p deviceOutputPlan) collect(ctx context.Context, r heldRunner, retained *e
 			cache.Candidates = sets[index]
 		}
 	default:
-		value, err := retained.CopyToHost(ctx, graph.logits)
-		if err != nil {
+		if err := collectRows(ctx, r, retained, graph.logits, caches); err != nil {
 			return err
-		}
-		if vocabulary <= 0 || len(value.Data) != vocabulary*count {
-			return errors.New("inference: decode logits shape is incompatible")
-		}
-		for index, cache := range caches {
-			logits := value.Data[index*vocabulary : (index+1)*vocabulary]
-			if count > 1 {
-				logits = slices.Clone(logits)
-			}
-			cache.Logits = r.finalizeLogits(logits)
 		}
 	}
 	// A span's rows' hidden streams come down beside its outputs, for the next draft.

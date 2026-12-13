@@ -265,6 +265,9 @@ func (r heldRunner) loadCardLocked(ctx context.Context) error {
 		// The round's adaptive tier places the experts, as Strata's.
 		if plan.strataRound {
 			r.rawWeights.TierExperts()
+			if r.strataTestRouteOrder {
+				r.rawWeights.OrderTierByRoutes()
+			}
 		}
 		// The pass that fell back to streaming stopped before it hashed the whole file.
 		if recovered && len(claims) != 0 {
@@ -306,8 +309,8 @@ func (r heldRunner) loadCardLocked(ctx context.Context) error {
 }
 
 // readyCard makes at the load what a first request would otherwise make on the card: the Strata round's stores, the
-// judgement of the model's own drafts (a restore decodes once in the mode the first load's verdict serves), and the
-// experts' copies in host memory.
+// judgement of the model's own drafts (a restore decodes once in the mode the first load's verdict serves), the
+// experts' copies in host memory, and a held runner's decode (readyHeldDecode).
 func (r *Runner) readyCard(ctx context.Context) error {
 	plan := &r.card
 	if plan.strataRound {
@@ -330,7 +333,7 @@ func (r *Runner) readyCard(ctx context.Context) error {
 	// The card's experts get their copies in host memory last, from the machine's commit the rest of the open left:
 	// Windows counts a card byte against it as it counts a pinned one, and Flash-Next's every expert pinned beside its
 	// card share, the round's staging for the full context and the drafter outran a 98 GB machine's (flash-next-load).
-	return r.onCard(func(held heldRunner) error {
+	if err := r.onCard(func(held heldRunner) error {
 		if !held.rawWeights.HasExpertResidency() {
 			return nil
 		}
@@ -340,7 +343,14 @@ func (r *Runner) readyCard(ctx context.Context) error {
 			_, err := held.rawWeights.HomeExperts(ctx, state)
 			return err
 		})
-	})
+	}); err != nil || !plan.holdExperts {
+		return err
+	}
+	// A held runner's decode reserves its memory now, after the homing, so its reservations move experts that have
+	// their copies, as a first request's did.
+	readied := processmeasure.Stage(ctx, "held decode")
+	defer readied()
+	return r.readyHeldDecode(ctx)
 }
 
 // ReleaseDevice gives back everything the runner holds on the card (cardState), its device context with it, and keeps

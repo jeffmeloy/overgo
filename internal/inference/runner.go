@@ -306,6 +306,12 @@ type runnerState struct {
 	strataTestOvergo bool
 	// strataTestShare is the PCIe share a check sets, nil for Strata's.
 	strataTestShare *float64
+	// strataTestRouteOrder orders the experts of every load after a check sets it as the tier ordered them before
+	// strata-placement-state (modeldevice's OrderTierByRoutes), where the check compares the two orders.
+	strataTestRouteOrder bool
+	// strataTestGreedyRows reads a greedy decode's logits rows back beside the card's choice of each token
+	// (deviceOutputPlan.rows), where a check compares the card's argmax input with a host-chosen decode's rows.
+	strataTestGreedyRows bool
 	// strataTestRows takes each round window's final residual rows, its streams over the hidden width a row, where a
 	// check holds them: the window's first position and its rows.
 	strataTestRows func(position int64, rows []float32)
@@ -376,7 +382,8 @@ type OpenOptions struct {
 	// HoldExperts keeps every expert of a file-backed residency where the load placed it, with no promotion
 	// between runs, so runs of one prompt compute the same experts in the same places and decode the same
 	// tokens: a library validation records and replays under it, where host and card products differ by
-	// a rounding that flips a near tie.
+	// a rounding that flips a near tie. The open readies the held decode (readyHeldDecode), so a first run's
+	// decode moves no expert its prompt read did not see.
 	HoldExperts bool
 	// StrataRound decodes through Strata's round (strata-port/decode): the draft file Draft names feeds the round's
 	// drafter, placed on the card as Strata's rt pack holds it before the experts are, and is not attached as the trunk's

@@ -334,6 +334,8 @@ type expertResidency struct {
 	// Strata's cache changes by nothing else: every advance reads its routes as a prompt's, promoting no miss and
 	// keeping the experts a reclaim moved for the next refill.
 	tiered bool
+	// routeOrder keeps a tier's experts in ordinary decode's order (OrderTierByRoutes), a probe's alone.
+	routeOrder bool
 	// probing excludes the open's trial decodes from the request's route history.
 	probing bool
 }
@@ -840,6 +842,20 @@ func (w *DeviceWeights) TierExperts() {
 	}
 }
 
+// OrderTierByRoutes keeps a tiered residency's experts in ordinary decode's order, as the tier kept them before
+// strata-placement-state: the routes' recency, a short class's spare slots, and ties left as they lie. A tier counts no
+// usage, so without a profile every expert ties and a reclaim takes one layer whole. It is a probe's, which compares
+// the two orders' tokens on the card (flash-next-agreement), never serving's; it is set before the open's homing.
+func (w *DeviceWeights) OrderTierByRoutes() {
+	if w != nil && w.experts != nil {
+		w.experts.routeOrder = true
+	}
+}
+
+// tierOrdered reports whether a tier's own order holds: no recency, refills of the slots reclaimed alone, and ties
+// broken by index and bank.
+func (c *expertResidency) tierOrdered() bool { return c.tiered && !c.routeOrder }
+
 // ExpertMemory reports the card bytes of experts, which a reservation can release.
 // Pointer tables remain resident and are excluded.
 func (w *DeviceWeights) ExpertMemory(state *device.State) (uint64, error) {
@@ -1106,7 +1122,7 @@ func (c *expertResidency) advance(ctx context.Context, prompt bool) error {
 					c.cardRoutes++
 					// Only the adaptive tier knows which routes committed. It never
 					// promotes by recency, so leave its list alone.
-					if !c.tiered {
+					if !c.tierOrdered() {
 						entry.Value.(*residentExpert).step = c.step
 						bank.class.order.MoveToBack(entry)
 					}
@@ -1250,7 +1266,7 @@ func (c *expertResidency) spare(ctx context.Context, missed []expertKey) error {
 		// Only ordinary decode advances fill spare slots. A tier swaps in place, so its
 		// refill takes just the slots reclaimed, even when more memory has become free.
 		need := wanted[class] - uint64(len(class.free))
-		if !c.tiered {
+		if !c.tierOrdered() {
 			need = max(need, expertSpareSlots)
 		}
 		need = min(need, (c.limit-min(c.limit, c.bytes))/class.stride)
@@ -1517,7 +1533,7 @@ func (c *expertResidency) colderKey(x, y expertKey) int {
 	if order == 0 && x.bank.blob.rank != nil && y.bank.blob.rank != nil {
 		order = cmp.Compare(y.bank.blob.rank[y.index], x.bank.blob.rank[x.index])
 	}
-	if order != 0 || !c.tiered {
+	if order != 0 || !c.tierOrdered() {
 		return order
 	}
 	// Reclaimed chunks can come back in any order. Break a tier's ties as

@@ -189,22 +189,6 @@
       ]
     },
     {
-      "id": "flash-next-agreement",
-      "title": "Explain the Flash Next token change before using it as the MoE control",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Isolate the first divergent token with fixed inputs and placement. Preserve held-out quality, failure-rate and serving bounds.",
-          "verify": "go test ./internal/inference -count=1 -run '^TestPlacementChangesCannotMaskDecodeDrift$' \u0026\u0026 go test ./internal/inference -count=1 -run '^TestDraftProbesRestorePlacementPolicy$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^(TestFlashNextDecodeRoundIsStratas|TestFlashNextRoundIsReadyAtOpen)$'",
-          "files": [
-            "internal/inference",
-            "internal/modeldevice"
-          ],
-          "rationale": "960fab261 reports agreement fell from 58/83 to 48/83 between e197402c0 and 8be8e634b while plain decoding stayed fixed. Reuse the digests. Isolate 1040ca634 and 0f1a231ce with the same checkpoint, prompt, seed, budget and expert placement. Compare logits, tokens and fallback before attributing harm. Require a regression assertion for a reproduced defect. Preserve bounded polling and worker handoff. Confirm served quality on the closing publication. Agreement alone grants no gain."
-        }
-      ]
-    },
-    {
       "id": "gemma-native-precision",
       "title": "Restore native BF16 Gemma first-output, throughput, peak-device-memory and usable context against aa109b1a8 while preserving the full answer and FP8 checks.",
       "steps": [

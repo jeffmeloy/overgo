@@ -40,23 +40,29 @@ func (l strataPlanTestLayer) Parts() []modeldevice.ExpertBlobPart {
 	}
 }
 
-// strataServePlaces serves a window's routes of one layer through the pool and reads where each is computed: the CPU,
-// the card's blob or the PCIe share's.
-func strataServePlaces(t *testing.T, pool *strataRoundPool, layer int, window []int32) []string {
+// strataServe serves a window's routes of one layer through the pool, the tokens' inputs x, into out, the CPU's rows,
+// and answers the plan the card reads.
+func strataServe(t *testing.T, pool *strataRoundPool, layer int, x []float32, window []int32, out []float32) *executor.StrataRoundPlan {
 	t.Helper()
-	tokens := len(window) / strataPoolRouted
 	capacity := strataRoundMaxTokens * strataPoolRouted
 	sink := &executor.StrataRoundPlan{
 		Counts: make([]int32, strataPlanFetches+1), Start: make([]int32, capacity+1), Dst: make([]int32, capacity), Tok: make([]int32, capacity),
 		PCIeStart: make([]int32, capacity+1), Pointers: make([]uint64, capacity), PCIe: make([]uint64, capacity),
 		Cap: int64(capacity), StagingCap: strataPoolMaxEntries, Publish: func() {}, Fetch: func(int) {},
 	}
-	x := make([]float32, tokens*strataPoolHidden)
+	testcheck.NoError(t, pool.ServeLayer(layer, x, window, len(window)/strataPoolRouted, sink, out))
+	return sink
+}
+
+// strataServePlaces serves a window's routes of one layer through the pool and reads where each is computed: the CPU,
+// the card's blob or the PCIe share's.
+func strataServePlaces(t *testing.T, pool *strataRoundPool, layer int, window []int32) []string {
+	t.Helper()
+	x := make([]float32, len(window)/strataPoolRouted*strataPoolHidden)
 	for index := range x {
 		x[index] = float32(index%7) - 3
 	}
-	out := make([]float32, len(window)*strataPoolHidden)
-	testcheck.NoError(t, pool.ServeLayer(layer, x, window, tokens, sink, out))
+	sink := strataServe(t, pool, layer, x, window, make([]float32, len(window)*strataPoolHidden))
 	where := make([]string, len(window))
 	for entry := range where {
 		where[entry] = "cpu"

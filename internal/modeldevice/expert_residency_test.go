@@ -875,6 +875,69 @@ func TestExpertReclaimFollowsRoutesAlone(t *testing.T) {
 	}
 }
 
+// TestATierReclaimFollowsTheBudgetAlone replays a held tier without a profile, as Flash-Next's round checks open it,
+// through one reservation after a homing that copied part or all of the card experts. The tier gives up the highest
+// index of every layer whatever the homing copied. The probe's route order (OrderTierByRoutes) is the tier's order
+// before strata-placement-state, where a tier counted no usage and every expert tied: a reclaim took one layer whole,
+// the first under the partial homing and the last under the full one, so where the experts computed followed the host
+// memory free at the open.
+func TestATierReclaimFollowsTheBudgetAlone(t *testing.T) {
+	const (
+		layers, experts, perLayer = 3, 4, 3
+		stride                    = 256
+	)
+	var tensors []fixtureTensor
+	var banks []string
+	for layer := range layers {
+		banks = append(banks, fmt.Sprintf("blk.%d.ffn_gate_exps.weight", layer))
+		tensors = append(tensors, fixtureTensor{name: banks[layer], shape: []uint64{2, 2, experts}, kind: dtype.BF16})
+	}
+	f := writeFixture(t, rand.New(rand.NewPCG(5, 7)), tensors, 0, 0)
+	file := f.parse(t)
+	kept, routes := make([][]uint32, layers), make([][]uint32, layers)
+	for layer := range layers {
+		kept[layer], routes[layer] = []uint32{0, 1}, []uint32{0, 1, 2}
+	}
+	partial, full := slices.Clone(routes), slices.Clone(routes)
+	partial[0], full[layers-1] = nil, nil
+	for _, c := range []struct {
+		byRoutes bool
+		homed    uint64
+		want     [][]uint32
+	}{
+		{false, perLayer, kept}, {false, layers * perLayer, kept},
+		{true, perLayer, partial}, {true, layers * perLayer, full},
+	} {
+		mem := newFakeExpertDevice()
+		// The load's commit holds no copy, so the homing alone gives the card experts theirs.
+		mem.commitLeft = 0
+		weights := mem.weights()
+		loader := NewLoader(file)
+		loader.Experts(weights, file.Tensors, layers*experts*8+layers*perLayer*stride)
+		testcheck.NoError(t, loader.Load(t.Context(), nil))
+		cache := weights.experts
+		t.Cleanup(residencyClosed(t, cache, mem))
+		weights.HoldExperts()
+		weights.TierExperts()
+		if c.byRoutes {
+			weights.OrderTierByRoutes()
+		}
+		mem.commitLeft = expertHomeCommitReserveBytes + c.homed*stride
+		testcheck.Must(weights.HomeExperts(t.Context(), nil))(t)
+		// One layer's allocation frees, as a request's first reservation frees the last.
+		mem.trackFreeCard, mem.freeBytes = true, expertSpareHeadroomBytes
+		testcheck.NoError(t, weights.ReserveExpertMemory(nil, 1))
+		got := make([][]uint32, layers)
+		for layer, bank := range banks {
+			got[layer] = onCard(cache, bank)
+		}
+		if !slices.EqualFunc(got, c.want, slices.Equal) {
+			t.Errorf("route order %t, %d copies: the reservation left %v on the card, want %v", c.byRoutes, c.homed, got, c.want)
+		}
+		readsItsBytes(t, cache, mem, f.payloads)
+	}
+}
+
 // TestRefillKeepsWhatItCannotPlace refills the experts a release moved to host memory as the card's free memory
 // allows: the hottest first, and those it has no room for at the next refill that has.
 func TestRefillKeepsWhatItCannotPlace(t *testing.T) {

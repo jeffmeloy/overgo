@@ -3,9 +3,7 @@
 package inference
 
 import (
-	"encoding/binary"
 	"errors"
-	"hash/fnv"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -60,25 +58,10 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 	// compare at a glance: the pool plans each route by the experts' places (and the share, none here).
 	digest := func(name string, ids []tokenizer.TokenID) {
 		t.Helper()
-		tokens, places := fnv.New64a(), fnv.New64a()
-		for _, id := range ids {
-			testcheck.NoError(t, binary.Write(tokens, binary.LittleEndian, int32(id)))
-		}
-		held := heldForTest(runner)
-		for layer := range int(held.spec.BlockCount) {
-			blobs, found := held.rawWeights.ExpertBlobLayer(layer)
-			if !found {
-				continue
-			}
-			for expert := range blobs.Experts() {
-				_, onCard := blobs.Blob(expert)
-				testcheck.NoError(t, binary.Write(places, binary.LittleEndian, onCard))
-			}
-		}
 		memory := testcheck.Must(runner.DeviceMemory(t.Context()))(t)
 		stats := testcheck.Must(runner.DeviceMemoryStats(t.Context()))(t)
 		t.Logf("%s: peak-device-memory %d, experts %+v", name, stats.PeakBytes, memory.Experts)
-		t.Logf("digest %s: tokens %016x, experts on the card %016x", name, tokens.Sum64(), places.Sum64())
+		t.Logf("digest %s: tokens %016x, experts on the card %016x", name, strataTokensDigest(t, ids), strataPlacementDigest(t, runner))
 	}
 	decode := func(round, plain bool, drafts strataDraftSource, spans func(int, int)) []tokenizer.TokenID {
 		t.Helper()

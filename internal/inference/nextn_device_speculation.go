@@ -115,6 +115,59 @@ func (r *Runner) JudgeOwnDrafts(ctx context.Context, recorded *bool) (refused, j
 	return r.judgeOwnDraftsBy(ctx, recorded, func(held heldRunner, plain bool) (float64, bool, error) { return held.probeDecodeRate(ctx, plain) })
 }
 
+// holdForProbes holds the runner for the open's trial decodes with its route accounting suspended (BeginExpertProbe),
+// and its release gives both back: no request may run with route accounting suspended, even between probes.
+func (r *Runner) holdForProbes() (heldRunner, func(), error) {
+	held, err := r.lockOpen()
+	if err != nil {
+		return heldRunner{}, nil, err
+	}
+	resume := func() {}
+	if held.rawWeights.HasExpertResidency() {
+		resume = held.rawWeights.BeginExpertProbe()
+	}
+	return held, func() {
+		resume()
+		r.mu.Unlock()
+	}, nil
+}
+
+// heldReadyTokens is the tokens each of a held runner's readiness decodes returns (readyHeldDecode): the prompt
+// read's and one decode step's, whose run makes the decode's allocations.
+const heldReadyTokens = 2
+
+// readyHeldDecode makes at a held runner's load what its first request otherwise made after its prompt read - the
+// decode's arena, graph room, doorbell and live state - for each way a request's tokens are chosen, the card's argmax
+// and the host's from the rows read back, so their reservations move the held experts before any request runs: a
+// request then reads its prompt and decodes under one placement, as every later request of its prompt does. Flash-Next's
+// first request had read its prompt under one placement and decoded under another, choosing " box" where the next,
+// under one placement throughout, chose " fridge" (flash-next-agreement). It decodes the open's probe text
+// (ownDraftProbe) with route accounting suspended, as the open's other trial decodes do.
+func (r *Runner) readyHeldDecode(ctx context.Context) error {
+	held, release, err := r.holdForProbes()
+	if err != nil {
+		return err
+	}
+	defer release()
+	if !held.rawWeights.HasExpertResidency() {
+		return nil
+	}
+	for _, card := range []bool{true, false} {
+		options := GenerateOptions{MaxNewTokens: heldReadyTokens, DeviceGreedy: card, ContinueAfterEOG: true, PlainDecode: true}
+		if !card {
+			// A callback without DeviceGreedy reads the rows back (deviceGreedyOn).
+			options.OnToken = func(TokenEvent) error { return nil }
+		}
+		if err := normalizeGenerateOptions(&options, r.runtimePolicy.Serving.Limits.StopSequences); err != nil {
+			return err
+		}
+		if _, _, err := held.generateHeld(ctx, ownDraftProbe, options); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // errDraftProbeRelease: a judgement refused drafting and could not give back what its probes made (releaseDraftProbe).
 var errDraftProbeRelease = errors.New("inference: a refused judgement could not give back its drafted probe")
 
@@ -125,15 +178,11 @@ var errDraftProbeRelease = errors.New("inference: a refused judgement could not 
 //     its first open reading 9905024640 bytes at a 4096-token request's peak and every later one 9762234880
 //   - a judgement that keeps drafting keeps its drafted probe's state, through which its first request drafts
 func (r *Runner) judgeOwnDraftsBy(ctx context.Context, recorded *bool, decode func(heldRunner, bool) (float64, bool, error)) (refused, judged bool, err error) {
-	// No request may run with route accounting suspended, even between probes.
-	held, err := r.lockOpen()
+	held, release, err := r.holdForProbes()
 	if err != nil {
 		return false, false, err
 	}
-	defer r.mu.Unlock()
-	if held.rawWeights.HasExpertResidency() {
-		defer held.rawWeights.BeginExpertProbe()()
-	}
+	defer release()
 	probe := func(plain bool) (float64, bool, error) { return decode(held, plain) }
 	refused, judged, err = judgeDrafts(recorded, probe)
 	if !refused {

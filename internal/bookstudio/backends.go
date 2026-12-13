@@ -1477,8 +1477,24 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	}
 
 	customUNet := ""
+	useSpeedLoRA := p.Config.UseSpeedLoRA
+	samplerName := ""
+	schedulerName := ""
+	var shiftVideo, shiftAudio float64
 	if vm := strings.TrimSpace(p.Config.VideoModel); strings.HasSuffix(strings.ToLower(vm), ".safetensors") {
 		customUNet = vm
+		lowVM := strings.ToLower(vm)
+		// Baked-in 8-step PRISM-DMAD-PDMD / 10Eros-Max merges need no external Turbo LoRA and use 8 steps, euler/beta, 12/3 shift.
+		if strings.Contains(lowVM, "prism") || strings.Contains(lowVM, "10eros") {
+			useSpeedLoRA = false
+			if steps <= 0 || steps > 12 {
+				steps = 8
+			}
+			samplerName = "euler"
+			schedulerName = "beta"
+			shiftVideo = 12.0
+			shiftAudio = 3.0
+		}
 	}
 	mp4Bytes, err := worker.Render(ctx, h3.RenderSpec{
 		Graph:               graph,
@@ -1490,7 +1506,11 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		FPS:                 fps,
 		Steps:               steps,
 		Seed:                shot.Seed,
-		UseSpeedLoRA:        p.Config.UseSpeedLoRA,
+		SamplerName:         samplerName,
+		SchedulerName:       schedulerName,
+		ShiftVideo:          shiftVideo,
+		ShiftAudio:          shiftAudio,
+		UseSpeedLoRA:        useSpeedLoRA,
 		LoRAs:               loraNodes,
 		RefImagePaths:       refPaths,
 		StartGuideImagePath: startGuideAbs,

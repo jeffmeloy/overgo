@@ -1041,21 +1041,6 @@
       "title": "No test reads or writes the live store: test binaries get no path to it",
       "steps": [
         {
-          "id": "reasons-first",
-          "title": "The four real-weight tests that read the live store get a recorded reference or a tiny fixture, then stores of their own",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/inference",
-            "internal/server",
-            "internal/evaluation"
-          ],
-          "rationale": "served_nine_b, continuation_score, activity_detection and generation_store_workspace first get a recorded reference or a tiny fixture, as TestOnlyANumericCheckLoadsRealWeights requires, then move to stores of their own.",
-          "depends_on": [
-            "store-pins/mixed"
-          ]
-        },
-        {
           "id": "no-live-path",
           "title": "No test binary receives the live store's path: models are found by name read-only and the live-store rule and its list are deleted",
           "verify": "go test ./internal/dataroot -count=1 -run '^TestATestBinaryCannotResolveTheLiveStore$'",

@@ -1,0 +1,7 @@
+{
+  "source": "https://huggingface.co/FireRedTeam/FireRedVAD at 7990aaccc6b7aec1e527743bd30201f2c4a03b8c, README.md, Non-streaming VAD: FireRedVad on pretrained_models/FireRedVAD/VAD under the configuration the README states, which is the offline policy internal/audioparity/recipes/firered_vad_policy.json ships",
+  "recording": "FireRedVAD/assets/hello_zh.wav",
+  "recording_sha256": "e09abc88000e7186e9e11b4ba9ae04ea79af2173e2fc583cf8b25e0d36199061",
+  "resolution_seconds": 0.01,
+  "speech_seconds": [[0.44, 1.82]]
+}

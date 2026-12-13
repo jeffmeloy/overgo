@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/media"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest/activated"
 	"overgo/internal/testcheck"
@@ -35,9 +37,10 @@ const (
 
 var residencyFrames = []int{10, 20, 30, 40, 50, 60}
 
-// drawResidencyPictures has the Wan student draw residencyClips VidGen captions in this process into directory, and
-// writes residencyFrames frames of each under root as pictures, with the suite that asks the judge of each whether it
-// is sharp. The student's sessions stay resident in the process that draws.
+// drawResidencyPictures has the Wan student draw residencyClips VidGen captions in this process into directory, holds
+// each clip to the MP4 a person's request is given and the judge's runtime reads, and writes residencyFrames frames of
+// each under root as pictures, with the suite that asks the judge of each whether it is sharp. The student's sessions
+// stay resident in the process that draws.
 func drawResidencyPictures(t *testing.T, roots dataroot.Roots, root, directory string) evaluation.GeneratedAnswerSuite {
 	t.Helper()
 	ctx := t.Context()
@@ -58,11 +61,31 @@ func drawResidencyPictures(t *testing.T, roots dataroot.Roots, root, directory s
 	keys := testcheck.Must(renderMedia(ctx, studentRoots.Store, roots.ResolveModelPath("Self-Forcing"), recipe.TaskVideoGen, directory, prompts, settings, renderArm{}, residencyCommit))(t)
 	var manifest renderManifest
 	testcheck.NoError(t, jsonfile.Decode(filepath.Join(directory, renderManifestFile), &manifest))
+	// Each clip is an MP4 named by the digest of its bytes and written by FFmpeg through libx264, the format a person's
+	// request is given, and the judge's runtime binds it as it binds any rendered clip (verifyRendered) and reads it
+	// through FFmpeg, named by its bytes (videoDecode), its frames at the clip's size: TestARenderedClipIsAnMP4TheJudgeReads
+	// had drawn two more clips into the live store to hold this (store-pins/reasons-first).
+	if manifest.clipFormat() != "mp4" {
+		t.Fatalf("the render's manifest names clips written as %q", manifest.clipFormat())
+	}
+	tool := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, ffmpeg))(t)
+	rendered := overgodbtest.OpenReadOnly(t, studentRoots.Store)
 	suite := evaluation.GeneratedAnswerSuite{Kind: "generated-answer", Schema: "overgo/judge-residency/v1", Source: "judge-speed/residency",
 		Transforms: []string{"trim-space", "lowercase"}}
 	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "frames"), renderDirectoryMode))
 	for _, item := range items {
-		frames := testcheck.Must(media.DecodeVideoFile(ctx, filepath.Join(directory, manifest.Draws[keys[item.ID]].File), ffmpeg, motionFrameRate, motionFrames))(t)
+		held := testcheck.Must(verifyRendered(ctx, rendered, directory, manifest.Model, manifest.Recipe, keys[item.ID]))(t)
+		path := filepath.Join(directory, held.File)
+		data := testcheck.Must(os.ReadFile(path))(t)
+		named := testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, data))(t).DigestHex() + drawnExtensions[media.MP4MediaType]
+		if held.File != named || !media.OpensAsMP4(data) || held.Encoding.Tool != tool || !strings.Contains(strings.Join(held.Encoding.Args, " "), "libx264") {
+			t.Fatalf("%s drew %s (%d bytes, written by %+v), want an MP4 named %s written by FFmpeg %s", item.ID, held.File, len(data), held.Encoding, named, tool)
+		}
+		decode := testcheck.Must(videoDecode(path, "", motionFrameRate, motionFrames))(t)
+		frames := testcheck.Must(media.DecodeVideoFile(ctx, path, ffmpeg, decode.FPS, decode.Frames))(t)
+		if decode.Format != "ffmpeg" || decode.Tool != tool || len(frames) != motionFrames || frames[0].Bounds().Dx() != residencyWidth || frames[0].Bounds().Dy() != residencyHeight {
+			t.Fatalf("the judge reads %s as %+v: %d frames of %v, want FFmpeg %s and %d frames of %dx%d", held.File, decode, len(frames), frames[0].Bounds(), tool, motionFrames, residencyWidth, residencyHeight)
+		}
 		for _, at := range residencyFrames {
 			var encoded bytes.Buffer
 			testcheck.NoError(t, png.Encode(&encoded, frames[at]))

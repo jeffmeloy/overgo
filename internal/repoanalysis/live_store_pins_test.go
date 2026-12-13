@@ -112,25 +112,16 @@ func readsLiveStore(source string) (bool, error) {
 	return reads, nil
 }
 
-// liveStoreInputs are the test files that still read the live store (readsLiveStore), each with what it reads there.
-// store-pins/mixed moved the rest to the folders' own files and stores of their own, or deleted them where the store's
-// reading was their only value, store-pins/frozen-inputs the frozen requests to references, and
+// liveStoreInputs are the test files that still read the live store (readsLiveStore), each with what it reads there:
+// none. store-pins/mixed moved the rest to the folders' own files and stores of their own, or deleted them where the
+// store's reading was their only value, store-pins/frozen-inputs the frozen requests to references,
 // store-pins/activated-store and render-request the served and rendering models to stores of their own activated from
 // the models' files, store-pins/producers E4B's protocol producer to recipe verify over a committed input,
-// store-pins/audio-references the audio acceptances' references to testdata and files read by name, and
-// store-pins/browser-journey the browser journeys' store to the models a committed list names; these wait on a reason
-// to load real weights.
-var liveStoreInputs = map[string]string{
-	// Each reads its model's location or activation there, and loads real weights with no reason
-	// TestOnlyANumericCheckLoadsRealWeights recognizes: a change that moves it to the model's own files touches it, and
-	// owes it a recorded reference or a tiny fixture first (render_mp4 then renders as judge_residency does, through
-	// activated.Capability).
-	"cmd/evaluate/render_mp4_model_test.go":                     "Self-Forcing's active recipe and verified request, rendering into the live store",
-	"internal/hybridtrain/served_nine_b_model_test.go":          "the 9B's activation, served against the host reference",
-	"internal/inference/continuation_score_model_test.go":       "the smallest local servable GGUF in the live store's catalog",
-	"internal/mediacapability/activity_detection_model_test.go": "FireRedVAD's registered directory",
-	"internal/server/generation_store_workspace_model_test.go":  "the live store's media activations and the oscillator's location",
-}
+// store-pins/audio-references the audio acceptances' references to testdata and files read by name,
+// store-pins/browser-journey the browser journeys' store to the models a committed list names, and
+// store-pins/reasons-first the last real-weight tests to recorded references, a tiny fixture or a test that already
+// renders, before stores of their own.
+var liveStoreInputs = map[string]string{}
 
 // TestTheLiveStoreIsFoundByWhatATestHandsACall holds readsLiveStore to the live store's path handed to a call (SQA-719):
 // through a name bound to the resolved folders or to their store, or a resolution chained, a store opened after its

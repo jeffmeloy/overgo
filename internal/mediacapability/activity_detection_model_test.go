@@ -3,10 +3,8 @@
 package mediacapability
 
 import (
-	"cmp"
 	"encoding/json"
-	"errors"
-	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +15,7 @@ import (
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
+	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -26,22 +25,18 @@ import (
 )
 
 // TestActivityDetectionHonoursRequestOverrides runs the catalog's activity
-// detector end to end on a recording the model's own repository ships. The
-// default policy is the one the model's tools ship and finds the speech; a
-// request that names a field replaces that field alone, and a stricter
-// threshold keeps less of the recording; a field the policy does not have is
-// refused rather than ignored; and weights no reviewed declaration answers
-// for are refused before any tensor is bound.
+// detector end to end on recordings the model's own repository ships. The
+// default policy is the one the model's tools ship and finds the speech its
+// README publishes for one of them, to the hundredth of a second it is
+// published to; a request that names a field replaces that field alone, and a
+// stricter threshold keeps less of the recording; a field the policy does not
+// have is refused rather than ignored; and weights no reviewed declaration
+// answers for are refused before any tensor is bound. The model is read by
+// name and held to the weights the reviewed policy names: the store had
+// located them (store-pins/reasons-first).
 func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 	repository := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	// The registration records where the reviewed weights live; the test
-	// asks the store for them by the digest the reviewed policy names.
-	reference := cmp.Or(os.Getenv("OVERGO_AUDIO_REFERENCE_STORE"), roots.Store)
-	if _, err := os.Stat(reference); errors.Is(err, fs.ErrNotExist) {
-		t.Fatal("no audio reference store holds the activity model's registration here")
-	}
-	registrations := overgodbtest.OpenReadOnly(t, reference)
 	var policy struct {
 		Source struct {
 			Weights string `json:"offline_weights_sha256"`
@@ -49,14 +44,20 @@ func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 	}
 	testcheck.NoError(t, jsonfile.Decode(filepath.Join(repository, "internal", "audioparity", "recipes", "firered_vad_policy.json"), &policy))
 	weights := testcheck.Must(artifact.ParseID("tensor-set:sha256:" + policy.Source.Weights))(t)
-	offline := testcheck.Must(artifact.AvailablePath(t.Context(), registrations, weights, artifact.LocationDirectory))(t)
-	// The recording and the streaming checkpoint ship in the same model
-	// repository as the registered offline checkpoint.
-	root := filepath.Dir(offline)
+	var published struct {
+		Recording       string       `json:"recording"`
+		RecordingSHA256 string       `json:"recording_sha256"`
+		Resolution      float64      `json:"resolution_seconds"`
+		Speech          [][2]float64 `json:"speech_seconds"`
+	}
+	testcheck.NoError(t, jsonfile.Decode(filepath.Join("testdata", "firered_vad_published.json"), &published))
+	// The offline checkpoint, the recordings and the streaming checkpoint ship in one model repository.
+	root := filepath.Join(roots.Models, "FireRedVAD")
+	offline := filepath.Join(root, "VAD")
 	recording := testcheck.Must(os.ReadFile(filepath.Join(root, "FireRedVAD", "assets", "hello_en.wav")))(t)
 	store := overgodbtest.Open(t, t.TempDir())
 	capability := Catalog()[recipe.TaskActivityDetection]
-	detect := func(t *testing.T, directory, policy string) ([]recipecontract.ActivitySegment, error) {
+	detectIn := func(t *testing.T, directory string, recording []byte, policy string) ([]recipecontract.ActivitySegment, error) {
 		t.Helper()
 		source := testcheck.Must(capability.Resolve(t.Context(), directory, nil))(t)
 		definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskActivityDetection, source.Inventory.Manifest.ID))(t)
@@ -74,6 +75,10 @@ func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 		}
 		return segments, nil
 	}
+	detect := func(t *testing.T, directory, policy string) ([]recipecontract.ActivitySegment, error) {
+		t.Helper()
+		return detectIn(t, directory, recording, policy)
+	}
 	speech := func(segments []recipecontract.ActivitySegment) uint64 {
 		var total uint64
 		for _, segment := range segments {
@@ -85,11 +90,33 @@ func TestActivityDetectionHonoursRequestOverrides(t *testing.T) {
 	if len(defaults) == 0 {
 		t.Fatal("the shipped policy found no speech in a spoken greeting")
 	}
+	reference := testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(published.Recording))))(t)
+	if testutil.ArtifactBytesID(t, artifact.KindFile, reference).DigestHex() != published.RecordingSHA256 {
+		t.Fatalf("%s is not the recording the README's result was published for", published.Recording)
+	}
+	// Each boundary is compared in the hundredths of a second the README prints.
+	decoded, _, err := media.DecodeAudio(t.Context(), reference, uint64(len(reference)))
+	testcheck.NoError(t, err)
+	steps := func(seconds float64) int64 { return int64(math.Round(seconds / published.Resolution)) }
+	var heard, publishedSteps [][2]int64
+	for _, segment := range testcheck.Must(detectIn(t, offline, reference, `{}`))(t) {
+		rate := float64(decoded.Format.SampleRate)
+		heard = append(heard, [2]int64{steps(float64(segment.Span.Start) / rate), steps(float64(segment.Span.End) / rate)})
+	}
+	for _, span := range published.Speech {
+		publishedSteps = append(publishedSteps, [2]int64{steps(span[0]), steps(span[1])})
+	}
+	if !slices.Equal(heard, publishedSteps) {
+		t.Fatalf("the shipped policy heard speech at %v hundredths of a second in %s; the model's README publishes %v", heard, published.Recording, publishedSteps)
+	}
 	// A page's request names the recording where the store holds it, and is answered as the request that carries it
 	// is (page-voice/hears-stop).
 	kept := artifact.Content{Descriptor: artifact.Descriptor{ID: testutil.ArtifactBytesID(t, artifact.KindFile, recording), Size: uint64(len(recording)), MediaType: "audio/wav"}, Data: recording}
 	testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "activity/recording", Contents: []artifact.Content{kept}}))(t)
 	source := testcheck.Must(capability.Resolve(t.Context(), offline, nil))(t)
+	if !slices.ContainsFunc(source.Inventory.Manifest.Components, func(component artifact.Component) bool { return component.Artifact == weights }) {
+		t.Fatalf("%s holds no weights %s, the ones the reviewed policy answers for", offline, weights)
+	}
 	program := testcheck.Must(modelrecipe.CompileCapability(testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskActivityDetection, source.Inventory.Manifest.ID))(t)))(t)
 	named := testcheck.Must(capability.Execute(t.Context(), store, offline, modelrecipe.CapabilityEvidenceSelection{Program: program}, `{"recording":"`+kept.Descriptor.ID.String()+`"}`))(t)
 	if spans, _ := capabilityruntime.Unwrap(named).([]recipecontract.ActivitySegment); !slices.Equal(spans, defaults) {

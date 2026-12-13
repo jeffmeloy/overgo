@@ -3,39 +3,36 @@
 package inference
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
 	"math"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"overgo/internal/dataroot"
-	"overgo/internal/discovery"
+	"overgo/internal/mediatest"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/overgodb"
+	"overgo/internal/modeltest"
 	"overgo/internal/recipe"
+	"overgo/internal/sequencescore"
 	"overgo/internal/servingtest"
 	"overgo/internal/testcheck"
 )
 
-// parityModel is the GGUF the parity tests score: the store's smallest local
-// servable GGUF, the model the scorecard slice measures. The models lane runs
-// these tests with no variable of their own.
-func parityModel(t *testing.T) string {
+// holdScoresPin holds scored, the device's scores of one request, to their exact pin on the card's numeric environment,
+// recorded where they agree with reference as the test compares them, by at most gap a token: the tests had scored the
+// live store's smallest local servable GGUF (store-pins/reasons-first).
+func holdScoresPin(t *testing.T, scored []sequencescore.Score, reference string, gap float64) {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store, err := overgodb.OpenReadOnly(roots.Store)
-	if err != nil {
-		t.Fatal("no store to find a local model in: " + err.Error())
+	var encoded []byte
+	for _, score := range scored {
+		encoded = binary.LittleEndian.AppendUint64(binary.LittleEndian.AppendUint64(encoded, score.Tokens), math.Float64bits(score.LogProbability))
 	}
-	defer store.Close()
-	entries := testcheck.Must(discovery.LocalServable(t.Context(), store))(t)
-	for _, entry := range entries {
-		if strings.EqualFold(filepath.Ext(entry.Location), ".gguf") {
-			return entry.Location
-		}
-	}
-	t.Fatal("the store serves no local GGUF")
-	return ""
+	digest := sha256.Sum256(encoded)
+	mediatest.HoldExactPin(t, "inference/"+t.Name(), hex.EncodeToString(digest[:]), mediatest.NumericalInputs{}, func() mediatest.Parity {
+		return mediatest.Parity{Reference: reference, Gap: fmt.Sprintf("at most %.3g nats a token", gap), Holds: !t.Failed()}
+	})
 }
 
 // scoringParityRequest is one scoring request the parity tests put to
@@ -89,7 +86,7 @@ func openParityRunner(t *testing.T, path string, residency recipe.ResidencyPolic
 }
 
 func TestContinuationScoringMatchesReferenceBackend(t *testing.T) {
-	path := parityModel(t)
+	path := modeltest.GGUF(t, "llama")
 	// The host-reference residency runs every operator on the CPU
 	// reference backend; the device runner scores through its kernels.
 	// The two must agree on a long single sequence from the model's
@@ -102,13 +99,16 @@ func TestContinuationScoringMatchesReferenceBackend(t *testing.T) {
 		t.Run(request.name, func(t *testing.T) {
 			want := testcheck.Must(reference.ScoreContinuations(t.Context(), request.prompt, request.candidates))(t)
 			got := testcheck.Must(device.ScoreContinuations(t.Context(), request.prompt, request.candidates))(t)
+			largest := 0.0
 			for index := range request.candidates {
 				delta := math.Abs(want[index].LogProbability - got[index].LogProbability)
+				largest = max(largest, delta/float64(want[index].Tokens))
 				t.Logf("candidate %d tokens=%d reference=%.4f device=%.4f delta=%.3g", index, want[index].Tokens, want[index].LogProbability, got[index].LogProbability, delta)
 				if want[index].Tokens != got[index].Tokens || delta > 5e-2*float64(want[index].Tokens) {
 					t.Fatalf("candidate %d: reference %+v, device %+v", index, want[index], got[index])
 				}
 			}
+			holdScoresPin(t, got, "the host-reference residency's scores of the same request, every operator on the CPU reference backend", largest)
 		})
 	}
 }
@@ -120,7 +120,7 @@ func TestContinuationScoringMatchesReferenceBackend(t *testing.T) {
 // suite's shape). The hermetic fixture test holds the same parity on a toy
 // model; this one holds it where the numbers are recorded.
 func TestContinuationScoringPathsAgreeOnAModel(t *testing.T) {
-	path := parityModel(t)
+	path := modeltest.GGUF(t, "llama")
 	runner := openParityRunner(t, path, recipe.ResidencyHybridNative)
 	if !runner.hasPreloadedWeights() || !runner.forwardProgram().PersistentDeviceCache() {
 		t.Skip("model holds no resident device cache")
@@ -133,8 +133,10 @@ func TestContinuationScoringPathsAgreeOnAModel(t *testing.T) {
 			defer runner.mu.Unlock()
 			host := testcheck.Must(heldForTest(runner).scoreContinuationsHostLocked(t.Context(), promptIDs, continuations))(t)
 			device := testcheck.Must(heldForTest(runner).scoreContinuationsDeviceLocked(t.Context(), promptIDs, continuations))(t)
+			largest := 0.0
 			for index := range continuations {
 				delta := math.Abs(host[index].LogProbability - device[index].LogProbability)
+				largest = max(largest, delta/float64(host[index].Tokens))
 				t.Logf("candidate %d tokens=%d host=%.4f device=%.4f delta=%.3g", index, host[index].Tokens, host[index].LogProbability, device[index].LogProbability, delta)
 				// The host path prefills a longer candidate through the
 				// tensor-core GEMM while the device path decodes it a token at
@@ -145,6 +147,7 @@ func TestContinuationScoringPathsAgreeOnAModel(t *testing.T) {
 					t.Fatalf("candidate %d: host %+v, device %+v", index, host[index], device[index])
 				}
 			}
+			holdScoresPin(t, device, "the host-cache path's scores of the same request on the same runner", largest)
 		})
 	}
 }

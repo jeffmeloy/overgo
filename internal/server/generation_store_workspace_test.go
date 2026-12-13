@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/jsonfile"
 	"overgo/internal/latentimage"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
@@ -27,6 +29,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -97,6 +100,85 @@ func candidateModelAt(t *testing.T, store *overgodb.Store, location string, defi
 		t.Fatal(err)
 	}
 	return manifest.ID, definition
+}
+
+// writeOscillator writes into a folder of models an oscillator image model of Un-0's geometry with decoder blocks of four
+// channels, its weights drawn from a fixed seed, and returns its weights file: a model the oscillator's runtime loads
+// and runs on the host, for a test of the path a generation takes rather than of the numbers it makes.
+func writeOscillator(t *testing.T, models string) string {
+	t.Helper()
+	const n, conditioning, classes, channels, side, width, taps = 6, 2, 2, 3, 2, 4, 9
+	directory := filepath.Join(models, "oscillator")
+	testcheck.NoError(t, os.MkdirAll(directory, 0o755))
+	testcheck.NoError(t, jsonfile.Write(filepath.Join(directory, "config.json"), map[string]any{
+		"model_type": "un0", "n": n, "n_cond": conditioning, "n_classes": classes, "in_channels": channels, "in_h": side, "in_w": side,
+		"out_channels": channels, "num_steps": 4, "dt": 0.25, "k_scale": 1, "k_cond_scale": 1, "k_drive_scale": 1,
+		"relativization": "ref_oscillator", "encoding": "sin_cos", "tanh_out": true, "block_channels": []int{width, width},
+	}, 0o644))
+	random := rand.New(rand.NewPCG(1, 2))
+	tensors, shapes := map[string][]float32{}, map[string][]int{}
+	draw := func(name string, elements int, scale float32) {
+		values := make([]float32, elements)
+		for index := range values {
+			values[index] = scale * (2*random.Float32() - 1)
+		}
+		tensors["un0."+name], shapes["un0."+name] = values, []int{elements}
+	}
+	draw("omega", n, 1)
+	draw("omega_cond", conditioning, 1)
+	draw("k", n*n, 1)
+	draw("k_cond", conditioning*conditioning, 1)
+	draw("k_drive", classes*n*conditioning, 1)
+	for block, in := range []int{channels, width} {
+		draw(fmt.Sprintf("blocks.%d.w1", block), width*in*taps, 0.2)
+		draw(fmt.Sprintf("blocks.%d.b1", block), width, 1)
+		draw(fmt.Sprintf("blocks.%d.w2", block), width*width*taps, 0.2)
+		draw(fmt.Sprintf("blocks.%d.b2", block), width, 1)
+	}
+	draw("to_out.weight", channels*width*taps, 0.2)
+	draw("to_out.bias", channels, 1)
+	weights := filepath.Join(directory, "model.safetensors")
+	testcheck.NoError(t, safetensors.Save(weights, tensors, shapes, nil))
+	return weights
+}
+
+// TestGenerationWorkspaceGeneratesAndReplaysAnImage generates an image through the workspace with an oscillator image
+// model written for the test (writeOscillator), published as a PNG artifact whose run's input is the runtime's own
+// request document; the request resubmitted unchanged answers with the same output behind the same request document (a
+// page's regenerate), and the request with another seed with a different output. The test had listed the live store's
+// media activations and generated with the oscillator's weights there (store-pins/reasons-first): the listing was the
+// live store's state, and the weights' numbers are the oscillator's golden tests' to hold.
+func TestGenerationWorkspaceGeneratesAndReplaysAnImage(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	_, store := overgodbtest.DataRoot(t)
+	activateModelAt(t, store, writeOscillator(t, store.DataRoots().Models), oscillatorImageDefinition)
+	workspace := NewStoreGenerationWorkspace(store, BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), 256)
+	capabilities, err := workspace.WorkflowCapabilities(ctx, workflowGeneration)
+	if err != nil || len(capabilities) != 1 || capabilities[0].Refusal != "" {
+		t.Fatalf("capabilities = %+v, %v", capabilities, err)
+	}
+	reporter := &recordingReporter{}
+	completion := testcheck.Must(workspace.ExecuteWorkflow(ctx, workflowGeneration, capabilities[0], json.RawMessage(`{"class":1,"seed":424242}`), reporter))(t)
+	descriptor, found, err := store.Artifact(ctx, completion.Outputs[0])
+	if err != nil || !found || descriptor.MediaType != media.PNGMediaType {
+		t.Fatalf("output artifact = %+v found=%v err=%v", descriptor, found, err)
+	}
+	// The runtime's own input document (the decoded request under the capability's input schema) is the run's input,
+	// never a second record.
+	request, err := requireRecordedRequest(ctx, store, completion.Run)
+	if err != nil || !strings.HasSuffix(request.Schema, "-input.v1") {
+		t.Fatalf("request record = %+v, %v", request, err)
+	}
+	replayed := testcheck.Must(workspace.ExecuteWorkflow(ctx, workflowGeneration, capabilities[0], json.RawMessage(`{"class":1,"seed":424242}`), reporter))(t)
+	again, err := requireRecordedRequest(ctx, store, replayed.Run)
+	if err != nil || again.ID != request.ID || replayed.Outputs[0] != completion.Outputs[0] {
+		t.Fatalf("replay = %+v request %s, %v; want output %s behind %s", replayed, again.ID, err, completion.Outputs[0], request.ID)
+	}
+	varied, err := workspace.ExecuteWorkflow(ctx, workflowGeneration, capabilities[0], json.RawMessage(`{"class":1,"seed":424243}`), reporter)
+	if err != nil || varied.Outputs[0] == completion.Outputs[0] {
+		t.Fatalf("varied = %+v, %v", varied, err)
+	}
 }
 
 // tinyPNG is a valid one-pixel RGB PNG as an executor would encode it.

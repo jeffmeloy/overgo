@@ -3,18 +3,23 @@
 package hybridtrain
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
 	"math"
 	"slices"
 	"testing"
 
-	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/hostmath"
 	"overgo/internal/inference"
+	"overgo/internal/mediatest"
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/modeltest"
+	"overgo/internal/servingtest/activated"
 	"overgo/internal/testcheck"
 )
 
@@ -22,13 +27,17 @@ import (
 // layer's output gate, to the runner serving that file on the card. A prompt opens with two placeholders whose
 // embeddings are replaced by other tokens' rows, as a composite's bridge replaces them. At the last position the
 // reference's logits over the served greedy token and ids spread through the vocabulary lead with the served token, and
-// replacing the placed rows with others moves the reference state.
+// replacing the placed rows with others moves the reference state. The served tokens are held to their exact pin on
+// the card's numeric environment, recorded where the reference leads with them; the 9B is served over a store of the
+// test's own in which it is activated from its own file, where it had been served over the live store's activation
+// (store-pins/reasons-first).
 func TestTheHybridReferenceIsTheServedNineB(t *testing.T) {
 	// Serial: holds the 9B on the card and its F32 layers on the host.
 	const placeholder, probes = "<|image_pad|>", 512
 	path := modeltest.Directory(t, "Qwen3.5-9B-Q8_0.gguf")
-	roots := testcheck.Must(dataroot.Resolve())(t)
 	ctx := t.Context()
+	roots, store := activated.Root(t)
+	activated.Inference(t, store, path, "", "")
 	runner := testcheck.Must(modelcli.OpenRunner(ctx, roots.Store, path, inference.OpenOptions{}))(t)
 	defer runner.Close()
 	prompt := placeholder + placeholder + "Describe this image in detail. The video shows a woman walking a dog along a beach at sunset, the waves rolling in behind them while gulls circle overhead and"
@@ -99,16 +108,26 @@ func TestTheHybridReferenceIsTheServedNineB(t *testing.T) {
 		}
 		return difference
 	}
+	leads := make([]uint32, len(placedRows))
 	for index := range placedRows {
 		got := hostmath.Linear2(states[index], head, 1, hidden, len(probed))
-		ownLead := probed[slices.Index(got, slices.Max(got))]
-		t.Logf("placed rows %d: reference leads with id %d, served greedy id %d", index, ownLead, servedTokens[index])
-		if ownLead != servedTokens[index] {
-			t.Errorf("placed rows %d: reference leads with id %d where served leads with %d", index, ownLead, servedTokens[index])
+		leads[index] = probed[slices.Index(got, slices.Max(got))]
+		t.Logf("placed rows %d: reference leads with id %d, served greedy id %d", index, leads[index], servedTokens[index])
+		if leads[index] != servedTokens[index] {
+			t.Errorf("placed rows %d: reference leads with id %d where served leads with %d", index, leads[index], servedTokens[index])
 		}
 	}
 	referenceMove := norm(gap(states[1], states[0]))
 	if referenceMove == 0 {
 		t.Errorf("other placed rows did not move the reference state")
 	}
+	var served []byte
+	for _, token := range servedTokens {
+		served = binary.LittleEndian.AppendUint32(served, token)
+	}
+	digest := sha256.Sum256(served)
+	mediatest.HoldExactPin(t, "hybridtrain/"+t.Name(), hex.EncodeToString(digest[:]), mediatest.NumericalInputs{}, func() mediatest.Parity {
+		return mediatest.Parity{Reference: "the host hybrid reference loaded from the same file: its logits at the last position over the served token and 512 ids through the vocabulary",
+			Gap: fmt.Sprintf("reference leads with %v, served greedy %v; other placed rows moved the reference state by %g", leads, servedTokens, referenceMove), Holds: !t.Failed()}
+	})
 }

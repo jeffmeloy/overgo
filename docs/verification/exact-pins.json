@@ -243,6 +243,30 @@
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/two-blocks"
     },
     {
+      "case": "hybridtrain/TestTheHybridReferenceIsTheServedNineB",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "0666ae861b885bfca72989f158d4f4241acb3280af7c62481910322a8e99419e",
+      "reference": "the host hybrid reference loaded from the same file: its logits at the last position over the served token and 512 ids through the vocabulary",
+      "gap": "reference leads with [279 279], served greedy [279 279]; other placed rows moved the reference state by 16.866228299345153",
+      "recorded_by": "TestTheHybridReferenceIsTheServedNineB"
+    },
+    {
+      "case": "inference/TestContinuationScoringMatchesReferenceBackend/sequence_from_the_scoring_prefix",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "8c1d2860c12d2170a17612b43e5b195d018bd667e6e1e0de8062b39e2a89105f",
+      "reference": "the host-reference residency's scores of the same request, every operator on the CPU reference backend",
+      "gap": "at most 0.000446 nats a token",
+      "recorded_by": "TestContinuationScoringMatchesReferenceBackend/sequence_from_the_scoring_prefix"
+    },
+    {
+      "case": "inference/TestContinuationScoringPathsAgreeOnAModel/sequence_from_the_scoring_prefix",
+      "environment": "cublaslt-130800-sm89-114sm",
+      "sha256": "8c1d2860c12d2170a17612b43e5b195d018bd667e6e1e0de8062b39e2a89105f",
+      "reference": "the host-cache path's scores of the same request on the same runner",
+      "gap": "at most 0.000379 nats a token",
+      "recorded_by": "TestContinuationScoringPathsAgreeOnAModel/sequence_from_the_scoring_prefix"
+    },
+    {
       "case": "latentimage/TestTheUltraEncoderDecodesItsWeightsOnTheCard/conditioning",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "a4770c327e0bdd05ebe71fdd93e7d3d5cdcdcabd03ed6fcd7b077707403bea33",

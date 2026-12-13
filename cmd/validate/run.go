@@ -544,23 +544,25 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		// As in a landing, take the machine before the card. If a newer commit is due, bypass the
 		// remaining waits and let the step record the stop without running its test (SQA-805).
-		outer := func(work func() error) error { return work() }
-		wrap := func(hold func(string, func() error) error) {
-			if hold == nil {
-				return
+		purpose := "the cycle lane " + suite.Name
+		card := func(work func() error) error {
+			if !landing.OnCard(suite.Environment) || selected.HoldsCard == nil || stopped() != nil {
+				return work()
 			}
-			next := outer
-			outer = func(work func() error) error {
-				if stopped() != nil {
-					return work()
-				}
-				return hold("the cycle lane "+suite.Name, func() error { return next(work) })
+			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: stopped}
+			err := selected.HoldsCard(request, work)
+			if errors.Is(err, errYielded) || errors.Is(err, errInterrupted) {
+				// Admission stopped before taking the turn. Let the step record the remaining verdicts.
+				return work()
 			}
+			return err
 		}
-		if landing.OnCard(suite.Environment) {
-			wrap(selected.HoldsCard)
+		outer := func(work func() error) error {
+			if selected.SharesMachine == nil || stopped() != nil {
+				return card(work)
+			}
+			return selected.SharesMachine(purpose, func() error { return card(work) })
 		}
-		wrap(selected.SharesMachine)
 		// A turn of the card or the quiet machine that the run's stop ended is unfinished, as a step it ended is.
 		err := judged(ctx, runSteps(outer, runs))
 		if retest {
@@ -883,8 +885,10 @@ func measureCell(ctx context.Context, output io.Writer, storeRoot string, store 
 
 // shareCardTurn runs a lane's work of the run under ctx in the card's turn for purpose (landing.ShareLaneTurn): a cycle
 // lane on the card (Plan.HoldsCard).
-func shareCardTurn(ctx context.Context) func(purpose string, work func() error) error {
-	return func(purpose string, work func() error) error { return landing.ShareLaneTurn(ctx, purpose, work) }
+func shareCardTurn(ctx context.Context) func(processcontrol.TurnRequest, func() error) error {
+	return func(request processcontrol.TurnRequest, work func() error) error {
+		return landing.ShareLaneTurn(ctx, request, work)
+	}
 }
 
 // shareQuietMachine runs work on the quiet machine's shared side for purpose, as overgo's workloads run

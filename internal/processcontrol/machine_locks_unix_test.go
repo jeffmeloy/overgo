@@ -30,7 +30,7 @@ func TestUnixLocksMeetAcrossDifferentTMPDIR(t *testing.T) {
 	releaseTurn := testcheck.Must(TakeTurn(turnName, "holder-in-tmpdir-a", nil))(t)
 	t.Cleanup(func() { _ = releaseTurn() })
 
-	releaseCard, shared, err := TakeCardShare(cardName, "card-holder-in-tmpdir-a", nil)
+	releaseCard, shared, err := (TurnRequest{Purpose: "card-holder-in-tmpdir-a"}).TakeCardShare(cardName)
 	testcheck.NoError(t, err)
 	if !shared {
 		t.Fatal("TakeCardShare did not take a dynamic share")

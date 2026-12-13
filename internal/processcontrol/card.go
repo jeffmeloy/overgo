@@ -222,14 +222,19 @@ var (
 // that fit run together and a taker of the whole card behind them waits for them all and holds off those after it.
 // A process its holder started rides its place, as with TakeTurn, and later holds in one process share its place.
 func TakeCard(name string, capacity uint64, purpose string, output io.Writer) (func() error, error) {
+	return (TurnRequest{Purpose: purpose, Output: output}).TakeCard(name, capacity)
+}
+
+// TakeCard holds the card for the request, checking it before queueing for a new turn.
+func (r TurnRequest) TakeCard(name string, capacity uint64) (func() error, error) {
 	if !strings.HasPrefix(name, CardTurnPrefix) {
-		return TakeTurn(name, purpose, output)
+		return r.takeTurn(name)
 	}
 	claim, err := cardClaim()
 	if err != nil {
 		return nil, err
 	}
-	release, _, err := holdCard(name, capacity, cardNeed(claim, capacity), false, purpose, output)
+	release, _, err := r.holdCard(name, capacity, cardNeed(claim, capacity), false)
 	return release, err
 }
 
@@ -245,12 +250,12 @@ const leastParts = 2
 // own starter holds the card it rides that place. It says whether the place is a share of its own: the holder of one
 // reads whether a process under it was refused memory (CardRefused), which says nothing of the work, and runs the work
 // again with the whole card.
-func TakeCardShare(name, purpose string, output io.Writer) (release func() error, shared bool, err error) {
+func (r TurnRequest) TakeCardShare(name string) (release func() error, shared bool, err error) {
 	if !strings.HasPrefix(name, CardTurnPrefix) {
-		release, err := TakeTurn(name, purpose, output)
+		release, err := r.takeTurn(name)
 		return release, false, err
 	}
-	return holdCard(name, 0, leastParts, true, purpose, output)
+	return r.holdCard(name, 0, leastParts, true)
 }
 
 // heldCard is this process's hold of the card named once it is taken, nil where it holds none.
@@ -302,7 +307,7 @@ func NoteCardRefusal(name string) {
 
 // holdCard takes this process's place on the card named, need of its parts where the place is its own, and says
 // whether the place is a share of its own.
-func holdCard(name string, capacity uint64, need int, carry bool, purpose string, output io.Writer) (release func() error, shared bool, err error) {
+func (r TurnRequest) holdCard(name string, capacity uint64, need int, carry bool) (release func() error, shared bool, err error) {
 	cardMu.Lock()
 	hold, placed := cardHolds[name]
 	if !placed {
@@ -313,7 +318,7 @@ func holdCard(name string, capacity uint64, need int, carry bool, purpose string
 	cardMu.Unlock()
 	if !placed {
 		hold.capacity = capacity
-		hold.cardPlace, hold.err = takeCardPlace(name, need, carry, purpose, output)
+		hold.cardPlace, hold.err = r.takeCardPlace(name, need, carry)
 		close(hold.taken)
 	}
 	<-hold.taken
@@ -351,7 +356,7 @@ func shareCarryTurn(name string) string { return name + "#carry" }
 
 // takeCardPlace gives this process its place on a card: its holder's, where the holder started it, and
 // nothing to give up, else need parts of the card, taken while it holds the turn.
-func takeCardPlace(name string, need int, carry bool, purpose string, output io.Writer) (cardPlace, error) {
+func (r TurnRequest) takeCardPlace(name string, need int, carry bool) (cardPlace, error) {
 	if rides, err := ridesTurn(name); err != nil || rides {
 		held := heldTurns()
 		shared := rides && held[shareTurn(name)] == held[name]
@@ -361,11 +366,11 @@ func takeCardPlace(name string, need int, carry bool, purpose string, output io.
 		}
 		return cardPlace{shared: shared, carry: carried}, err
 	}
-	gate, err := TakeTurn(name, purpose, output)
+	gate, err := r.takeTurn(name)
 	if err != nil {
 		return cardPlace{}, err
 	}
-	parts, err := holdCardParts(name, need, output)
+	parts, err := holdCardParts(name, need, r.Output)
 	if err != nil {
 		return cardPlace{}, errors.Join(err, gate())
 	}
@@ -377,7 +382,7 @@ func takeCardPlace(name string, need int, carry bool, purpose string, output io.
 	if err := gate(); err != nil {
 		return cardPlace{}, errors.Join(err, parts.release())
 	}
-	record := turnRecord{Name: name, Process: uint32(os.Getpid()), Purpose: purpose + ", sharing the card", Since: time.Now()}
+	record := turnRecord{Name: name, Process: uint32(os.Getpid()), Purpose: r.Purpose + ", sharing the card", Since: time.Now()}
 	_, unrecord, err := recordTurn(name, record)
 	if err != nil {
 		return cardPlace{}, errors.Join(err, parts.release())

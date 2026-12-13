@@ -52,7 +52,7 @@ func TestAYieldTakesNoMoreTurns(t *testing.T) {
 					due = due || tc.due == "machine"
 					return work()
 				},
-				HoldsCard: func(_ string, work func() error) error {
+				HoldsCard: func(_ processcontrol.TurnRequest, work func() error) error {
 					cards++
 					due = due || tc.due == "card"
 					err := work()
@@ -70,5 +70,35 @@ func TestAYieldTakesNoMoreTurns(t *testing.T) {
 				t.Fatalf("planned %d, machine %d, card %d, results %+v, ended %v, want %+v and incomplete\n%s", planned, machines, cards, results, err, tc, out.String())
 			}
 		})
+	}
+}
+
+// TestYieldAfterCommitAttemptSkipsCardTurn covers a newer commit arriving inside card admission (SQA-805).
+func TestYieldAfterCommitAttemptSkipsCardTurn(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	passingPackages(t, root, "card")
+	commitFixture(t, root, "the card lane")
+	due := false
+	queued := 0
+	lanes := Plan{
+		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
+		Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./card"}, Environment: []string{"OVERGO_CUDA_TEST=1"}}},
+		Yields:    func() (string, bool) { return "newer", due },
+		HoldsCard: func(request processcontrol.TurnRequest, work func() error) error {
+			due = true
+			release, _, err := request.TakeCardShare(processcontrol.CardTurnPrefix + testcheck.MachineName("yield-attempt"))
+			if err != nil {
+				return err
+			}
+			queued++
+			return errors.Join(work(), release())
+		},
+	}
+	var out bytes.Buffer
+	err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
+	results := testcheck.Must(plan.ReadTestResults(lanes.LanesKept))(t)
+	if !due || queued != 0 || !errors.Is(err, processcontrol.ErrIncompleteRun) || len(results) != 0 {
+		t.Fatalf("due %t, queued %d times, results %+v, ended %v, want yield before queue with no credit\n%s", due, queued, results, err, out.String())
 	}
 }

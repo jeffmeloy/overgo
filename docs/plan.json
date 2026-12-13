@@ -16,6 +16,24 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "audio-child-reach",
+      "title": "Reuse verified audio checkouts and collect real child execution",
+      "steps": [
+        {
+          "id": "do",
+          "title": "SQA-806. Avoid cloning clean re-test trees and verify coverage follows the actual audio child code.",
+          "verify": "go test ./internal/processcontrol -count=1 -run '^TestAudioChildCoverageFollowsVerifiedSource$'",
+          "files": [
+            "internal/audioparity/live_service_test.go",
+            "internal/processcontrol/module_child.go",
+            "internal/processcontrol/module_child_test.go",
+            "internal/landing/lane_spawners_wholetree_test.go"
+          ],
+          "rationale": "Note: Use the verified root in snapshotAudioSource. Preserve exact dirty fixture snapshots. Check real clones against synthetic modules and refuse unattributable coverage. Inspect server shutdown and child flush. Confirm nonempty executed reach and no package fallback on all four audio service tests in the models lane. Reuse existing tests."
+        }
+      ]
+    },
+    {
       "id": "strata-wait-cost",
       "title": "Measure Strata polling and remove demonstrated worker overhead (SQA-799)",
       "steps": [
@@ -34,72 +52,12 @@
             "internal/cuda/executor/strata_round_run.go",
             "internal/inference/strata_round_generate.go",
             "internal/cuda/executor/strata_round.go",
-            "internal/cuda/executor/strata_drafter.go"
+            "internal/cuda/executor/strata_drafter.go",
+            "internal/inference/strata_round_model_test.go"
           ],
           "rationale": "Note: SQA-799/803. Reuse one Flash Next pair. Match budgets and log homes and placement after reclaim/refill. On drift locate the first differing token before timing. Separately sample launches, host gaps, allocations, queries and blocked handoffs per token. Change only costly waits. Preserve flush, wrap, completion, errors, cleanup and cancellation latency. Verify greedy tokens, first-output, throughput and peak-device-memory uninstrumented. Record misses and delete losing paths.",
           "depends_on": [
             "strata-placement-state/do"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "wan-baseline",
-      "title": "Establish the actual Wan bottleneck on Ada",
-      "steps": [
-        {
-          "id": "profile",
-          "title": "Record the four ComfyUI 0.46.0 Wan2.1 workflows by Linux machine in internal/scorecard/workflow_references.json. Bind wall time, peak memory and executed attention before BF16 and 8-bit comparisons. The old Windows gaps of 1.04x to 1.21x are unproven here. Record launches, host submission gaps, device time and denoiser allocations separately.",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestWanProfileBindsFourLinuxReferencesAndExecutedAttention$'",
-          "card_work": true,
-          "files": [
-            "internal/scorecard"
-          ],
-          "rationale": "Note: Reserve the card for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames and 50 steps. Bind machine, kernels, masks and matched Q/K/V. Trace tiled, native, register, kernelAttentionFlashBf16F32 and eight-bit dispatch. Split self and cross attention, preparation, transfers and kernels. Reuse sampled captures across lengths, heads and stages. Separate fit and held-out clips before tuning. Check records on host. Refresh changed inputs and require parity."
-        }
-      ]
-    },
-    {
-      "id": "linux-close",
-      "title": "Verify media, reference and serving bounds first, reconcile each gap and publish the full Linux comparison",
-      "steps": [
-        {
-          "id": "measure",
-          "title": "Publish one full Linux scorecard. Compare the same record to the frozen Linux baseline and the rolling reference without a second cycle.",
-          "verify": "go run ./cmd/validate -scorecard",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Note: Reuse the scorecard comparator on each compatible cell. Preserve the seven-case limit in b8e6d3057 and the six matched cases in 11e4f6a25. Keep original restoration targets and history. Compare identical contracts, environments and load boundaries. Flag cumulative drift even when adjacent readings pass. Missing, stale or unmatched required evidence stays unresolved. File each new gap once. Report coverage, waits, refusals, time and memory. Exclude experimental scores.",
-          "depends_on": [
-            "scorecard-uncompared-inference-20261207t042856z/do",
-            "scorecard-regressed-dbb460b2b672d2ab/do",
-            "scorecard-regressed-4f4c71f5d82471cf/do",
-            "scorecard-regressed-e1b6dd8ef99a22ad/do",
-            "scorecard-regressed-2af660c27dcb3d51/do",
-            "scorecard-regressed-081dfaaf34e1c67a/do",
-            "scorecard-regressed-255b61214e7f9bda/do",
-            "scorecard-regressed-32302de5df125913/do",
-            "scorecard-regressed-59d564ead45b5f58/do",
-            "scorecard-regressed-7c1f81e862bd12f9/do",
-            "scorecard-regressed-c24f1dc88d442313/do",
-            "scorecard-regressed-ff9470d1916d140b/do",
-            "flow-euler-rounding/do"
-          ]
-        },
-        {
-          "id": "close",
-          "title": "Close when no Linux cell is worse than its baseline cell by more than that cell allows, no gap is open, and the records since campaign 0 show a brittleness count of zero (no landing refused for anything but its own change), every commit with a recorded re-test, no test rerun without an input change, every red re-test naming its failing tests, no long run repeated at the inputs it failed at, and no hand-picked number deciding Linux serving, measurement or acceptance; report against 189885c1a and the campaign's start the size of the code, the tests, the flags and the test-selection code, the gate's minutes per landing and the hours spent on refused attempts",
-          "verify": "go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$'",
-          "files": [
-            "docs/plan.json",
-            "internal/scorecard",
-            "internal/plan",
-            "internal/landing"
-          ],
-          "rationale": "Note: SQA-779. Derive closure from the published record and landing history. Replay gradual losses, missing rows and changed protocols. Reject dropped obligations and unknown required cells even when the newest comparison is green. Reconcile findings. Check SQA-805 time to first test and completions across landings. Report avoidable cost, coverage and size against 189885c1a and campaign start. Verify green backup ancestry and resolve master versus origin/main before authorized publication.",
-          "depends_on": [
-            "linux-close/measure"
           ]
         }
       ]
@@ -283,6 +241,70 @@
             "docs/plan.json"
           ],
           "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\nNote: Scorecard scorecard-20261212T035053Z.json. Check page cache, actual I/O and load stages. Outside the seven approvals. Keep this target and require separate evidence."
+        }
+      ]
+    },
+    {
+      "id": "linux-close",
+      "title": "Verify media, reference and serving bounds first, reconcile each gap and publish the full Linux comparison",
+      "steps": [
+        {
+          "id": "measure",
+          "title": "Publish one full Linux scorecard. Compare the same record to the frozen Linux baseline and the rolling reference without a second cycle.",
+          "verify": "go run ./cmd/validate -scorecard",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Note: Reuse the scorecard comparator on each compatible cell. Preserve the seven-case limit in b8e6d3057 and the six matched cases in 11e4f6a25. Keep original restoration targets and history. Compare identical contracts, environments and load boundaries. Flag cumulative drift even when adjacent readings pass. Missing, stale or unmatched required evidence stays unresolved. File each new gap once. Report coverage, waits, refusals, time and memory. Exclude experimental scores.",
+          "depends_on": [
+            "scorecard-uncompared-inference-20261207t042856z/do",
+            "scorecard-regressed-dbb460b2b672d2ab/do",
+            "scorecard-regressed-4f4c71f5d82471cf/do",
+            "scorecard-regressed-e1b6dd8ef99a22ad/do",
+            "scorecard-regressed-2af660c27dcb3d51/do",
+            "scorecard-regressed-081dfaaf34e1c67a/do",
+            "scorecard-regressed-255b61214e7f9bda/do",
+            "scorecard-regressed-32302de5df125913/do",
+            "scorecard-regressed-59d564ead45b5f58/do",
+            "scorecard-regressed-7c1f81e862bd12f9/do",
+            "scorecard-regressed-c24f1dc88d442313/do",
+            "scorecard-regressed-ff9470d1916d140b/do",
+            "flow-euler-rounding/do"
+          ]
+        },
+        {
+          "id": "close",
+          "title": "Close when no Linux cell is worse than its baseline cell by more than that cell allows, no gap is open, and the records since campaign 0 show a brittleness count of zero (no landing refused for anything but its own change), every commit with a recorded re-test, no test rerun without an input change, every red re-test naming its failing tests, no long run repeated at the inputs it failed at, and no hand-picked number deciding Linux serving, measurement or acceptance; report against 189885c1a and the campaign's start the size of the code, the tests, the flags and the test-selection code, the gate's minutes per landing and the hours spent on refused attempts",
+          "verify": "go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$'",
+          "files": [
+            "docs/plan.json",
+            "internal/scorecard",
+            "internal/plan",
+            "internal/landing"
+          ],
+          "rationale": "Note: SQA-779. Derive closure from the published record and landing history. Replay gradual losses, missing rows and changed protocols. Reject dropped obligations and unknown required cells even when the newest comparison is green. Reconcile findings. Check SQA-805 time to first test and completions across landings. Report avoidable cost, coverage and size against 189885c1a and campaign start. Verify green backup ancestry and resolve master versus origin/main before authorized publication.",
+          "depends_on": [
+            "linux-close/measure"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wan-baseline",
+      "title": "Establish the actual Wan bottleneck on Ada",
+      "steps": [
+        {
+          "id": "profile",
+          "title": "Record the four ComfyUI 0.46.0 Wan2.1 workflows by Linux machine in internal/scorecard/workflow_references.json. Bind wall time, peak memory and executed attention before BF16 and 8-bit comparisons. The old Windows gaps of 1.04x to 1.21x are unproven here. Record launches, host submission gaps, device time and denoiser allocations separately.",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestWanProfileBindsFourLinuxReferencesAndExecutedAttention$'",
+          "card_work": true,
+          "files": [
+            "internal/scorecard"
+          ],
+          "rationale": "Note: SQA-807. Use Linux closure identities for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames and 50 steps. Bind machine, kernels, masks and matched Q/K/V. Trace tiled, native, register, Flash BF16 and eight-bit dispatch. Split self and cross attention, preparation, transfers and kernels. Reuse sampled captures across lengths, heads and stages. Split fit from held-out clips before tuning. Check records on host. Refresh changed inputs and require parity.",
+          "depends_on": [
+            "linux-close/close"
+          ]
         }
       ]
     },

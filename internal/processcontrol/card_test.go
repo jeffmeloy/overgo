@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"overgo/internal/envsetting"
@@ -94,7 +95,7 @@ func TestCardProcess(t *testing.T) {
 		take = func() (func() error, error) { return TakeTurn(probe.Name, "a legacy card holder", os.Stdout) }
 	} else if probe.Share {
 		take = func() (func() error, error) {
-			release, _, err := TakeCardShare(probe.Name, "a card probe", os.Stdout)
+			release, _, err := (TurnRequest{Purpose: "a card probe", Output: os.Stdout}).TakeCardShare(probe.Name)
 			return release, err
 		}
 	}
@@ -424,4 +425,55 @@ func TestCardShareHoldsAndGrowsParts(t *testing.T) {
 // TestCardShareRefusalReachesHolder verifies card-memory refusal signaling to the share holder on Linux and Windows.
 func TestCardShareRefusalReachesHolder(t *testing.T) {
 	TestAHolderReadsThatAProcessUnderItsShareWasRefused(t)
+}
+
+// TestAttemptEndsBeforeCardAdmission holds a commit attempt until the background lane reports waiting on it.
+// A superseding commit must stop both shared admission and a whole-card retry before either takes the card.
+func TestAttemptEndsBeforeCardAdmission(t *testing.T) {
+	prefix := AttemptTurnPrefix + testcheck.MachineName("admission")
+	t.Setenv(BackgroundEnvironment, prefix)
+	testcheck.SetenvUnlogged(t, envsetting.TurnEnvironment, "")
+	name := sharedCard(t, "admission")
+	for _, share := range []bool{true, false} {
+		attempt := startCard(t, cardProbe{Name: prefix + ":attempt", LegacyTurn: true})
+		attempt.untilTakenNoWait()
+		wait := make(waitSaid, 1)
+		superseded := errors.New("newer commit")
+		var due atomic.Bool
+		request := TurnRequest{Purpose: "background lane", Output: wait, BeforeQueue: func() error {
+			if due.Load() {
+				return superseded
+			}
+			return nil
+		}}
+		ended := make(chan error, 1)
+		go func() {
+			var release func() error
+			var err error
+			if share {
+				release, _, err = request.TakeCardShare(name)
+			} else {
+				release, err = request.TakeCard(name, 0)
+			}
+			if release != nil {
+				err = errors.Join(err, release())
+			}
+			ended <- err
+		}()
+		select {
+		case err := <-ended:
+			t.Fatalf("admission ended before the attempt cleared: %v", err)
+		case <-wait:
+			due.Store(true)
+			attempt.says("give")
+			attempt.until("given")
+		}
+		if err := <-ended; !errors.Is(err, superseded) {
+			t.Fatalf("share %t after attempt: got %v, want superseded", share, err)
+		}
+		due.Store(false)
+		release, _, err := request.TakeCardShare(name)
+		testcheck.NoError(t, err)
+		testcheck.NoError(t, release())
+	}
 }

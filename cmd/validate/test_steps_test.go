@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/landing"
+	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 	"overgo/internal/testskip"
@@ -202,7 +203,7 @@ func TestLaterLane(t *testing.T) {
 			{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./p"}, Environment: env},
 			{Name: "later", Command: []string{"test", "-count=1"}, Packages: []string{"./q"}, Environment: env},
 		},
-		HoldsCard: func(_ string, work func() error) error {
+		HoldsCard: func(_ processcontrol.TurnRequest, work func() error) error {
 			err := work()
 			if !rerunDone {
 				if _, statErr := os.Stat(marker); statErr == nil {

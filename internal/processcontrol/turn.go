@@ -96,6 +96,13 @@ var (
 	turns  = map[string]*turnHold{}
 )
 
+// TurnRequest describes a turn and the check to make after yielding to commit attempts, before joining its queue.
+type TurnRequest struct {
+	Purpose     string
+	Output      io.Writer
+	BeforeQueue func() error
+}
+
 // TakeTurn takes the turn named, one place every user of a resource queues for (a card's, taken where a CUDA context is
 // created): the process holds it until the release it returns runs as many times as TakeTurn was called, or until the
 // process ends, which the system learns as the turn's abandonment and hands the turn on. While another process holds it
@@ -104,6 +111,10 @@ var (
 // takes it in the holder's place without waiting (envsetting.TurnEnvironment), and later holds in one process share its
 // place.
 func TakeTurn(name, purpose string, output io.Writer) (func() error, error) {
+	return (TurnRequest{Purpose: purpose, Output: output}).takeTurn(name)
+}
+
+func (r TurnRequest) takeTurn(name string) (func() error, error) {
 	if !validResourceName(name) {
 		return nil, errors.New("processcontrol: invalid turn name")
 	}
@@ -116,7 +127,7 @@ func TakeTurn(name, purpose string, output io.Writer) (func() error, error) {
 	hold.holds++
 	turnMu.Unlock()
 	if !placed {
-		hold.give, hold.count, hold.err = takePlace(name, purpose, output)
+		hold.give, hold.count, hold.err = r.takePlace(name)
 		close(hold.taken)
 	}
 	<-hold.taken
@@ -259,7 +270,8 @@ func ridesTurn(name string) (bool, error) {
 // (envsetting.TurnEnvironment) holds the turn where it holds the turn's record open (turnUsers), whatever the record
 // reads while its count is rewritten (TurnCount): a child that read a record cut short by a rewrite took its holder for
 // gone and waited for the turn its own parent held (SQA-394).
-func takePlace(name, purpose string, output io.Writer) (give func() error, count func(done, total int) error, err error) {
+func (r TurnRequest) takePlace(name string) (give func() error, count func(done, total int) error, err error) {
+	output := r.Output
 	if rides, err := ridesTurn(name); err != nil || rides {
 		return nil, nil, err
 	}
@@ -269,6 +281,11 @@ func takePlace(name, purpose string, output io.Writer) (give func() error, count
 	if prefix := envsetting.Neutral(BackgroundEnvironment, "marks work no one waits on, which waits for commit attempts and computes nothing otherwise"); prefix != "" &&
 		!strings.HasPrefix(name, prefix) && !holdsAnyTurn() {
 		if err := yieldToAttempts(prefix, output); err != nil {
+			return nil, nil, err
+		}
+	}
+	if r.BeforeQueue != nil {
+		if err := r.BeforeQueue(); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -317,7 +334,7 @@ func takePlace(name, purpose string, output io.Writer) (give func() error, count
 	if busy {
 		fmt.Fprintf(output, "%s took the turn %s after %s\n", processLabel(uint32(os.Getpid())), name, time.Since(started).Round(time.Millisecond))
 	}
-	record := turnRecord{Name: name, Process: uint32(os.Getpid()), Purpose: purpose, Since: time.Now()}
+	record := turnRecord{Name: name, Process: uint32(os.Getpid()), Purpose: r.Purpose, Since: time.Now()}
 	rewrite, unrecord, err := recordTurn(name, record)
 	if err != nil {
 		return nil, nil, errors.Join(err, leave())

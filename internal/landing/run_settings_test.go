@@ -36,7 +36,7 @@ func TestTwoRunsAtOnceKeepTheirOwnSettings(t *testing.T) {
 		entered := sync.OnceFunc(inside.Done)
 		runs.Go(func() {
 			defer entered()
-			ended[index] = ShareLaneTurn(ctx, "the "+name+" run", func() error {
+			ended[index] = ShareLaneTurn(ctx, processcontrol.TurnRequest{Purpose: "the " + name + " run"}, func() error {
 				entered()
 				inside.Wait()
 				other := names[len(names)-1-index]

@@ -111,8 +111,8 @@ func TestRunsAfterWaiter(t *testing.T) {}
 			Command: []string{"test", "-count=1"}, Packages: []string{"./slow", "./fast"}, Environment: []string{"OVERGO_CUDA_TEST=1"},
 		}},
 		LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
-		HoldsCard: func(purpose string, work func() error) error {
-			release, err := processcontrol.TakeTurn(turnName, purpose, io.Discard)
+		HoldsCard: func(request processcontrol.TurnRequest, work func() error) error {
+			release, err := processcontrol.TakeTurn(turnName, request.Purpose, io.Discard)
 			if err != nil {
 				return err
 			}

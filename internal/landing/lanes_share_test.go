@@ -22,7 +22,7 @@ func TestCardLanesShareTheCard(t *testing.T) {
 	// how many times the work ran and how it ended.
 	ran := func(refused bool) (int, error) {
 		runs := 0
-		err := ShareLaneTurn(ctx, "a lane of the test", func() error {
+		err := ShareLaneTurn(ctx, processcontrol.TurnRequest{Purpose: "a lane of the test"}, func() error {
 			if !strings.Contains(uncachedHeldTurns(), name) {
 				t.Errorf("the work's processes start in %q, want them to ride the lane's place on %s", uncachedHeldTurns(), name)
 			}
@@ -44,7 +44,7 @@ func TestCardLanesShareTheCard(t *testing.T) {
 	}
 	// Passing work never reruns with the whole card even if a subtest exercised and noted a card refusal (SQA-626).
 	passedRuns := 0
-	testcheck.NoError(t, ShareLaneTurn(ctx, "a lane of the test", func() error {
+	testcheck.NoError(t, ShareLaneTurn(ctx, processcontrol.TurnRequest{Purpose: "a lane of the test"}, func() error {
 		passedRuns++
 		processcontrol.NoteCardRefusal(name)
 		return nil

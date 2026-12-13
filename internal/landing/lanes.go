@@ -491,17 +491,17 @@ type laneTurnKey struct{}
 // takeLaneTurn takes the lane turn of the run under ctx for purpose, saying on output, once, whom it waits for and how
 // long it waited: the whole card, or where share is asked a share of it, for work nothing times
 // (processcontrol.TakeCardShare). It says whether what it took is a share.
-func takeLaneTurn(ctx context.Context, purpose string, share bool, output io.Writer) (release func() error, shared bool, err error) {
+func takeLaneTurn(ctx context.Context, request processcontrol.TurnRequest, share bool) (release func() error, shared bool, err error) {
 	name, err := laneTurn(ctx)
 	if err != nil {
 		return nil, false, err
 	}
 	if share {
-		return processcontrol.TakeCardShare(name, purpose, output)
+		return request.TakeCardShare(name)
 	}
 	// The whole card: a measurement run's phase and a benchmark state no claim, and where the card is shared hold
 	// every part of it (processcontrol.TakeCard).
-	release, err = processcontrol.TakeCard(name, 0, purpose, output)
+	release, err = request.TakeCard(name, 0)
 	return release, false, err
 }
 
@@ -522,7 +522,7 @@ func HoldLaneTurn(ctx context.Context, purpose string, work func() error) error 
 func laneCardTurn(ctx context.Context) CardTurn {
 	return CardTurn{
 		Take: func(purpose string, output io.Writer) (func() error, error) {
-			release, _, err := takeLaneTurn(ctx, purpose, false, output)
+			release, _, err := takeLaneTurn(ctx, processcontrol.TurnRequest{Purpose: purpose, Output: output}, false)
 			return release, err
 		},
 		Holders: func() ([]string, error) { return readLaneTurn(ctx, processcontrol.TurnsHeld) },
@@ -536,8 +536,8 @@ func laneCardTurn(ctx context.Context) CardTurn {
 // (card-held/lanes). A process
 // of the work can then be refused memory that another run holds, which says nothing of what the work checks: where
 // one was, the work runs again holding the whole card, and that run is its answer.
-func ShareLaneTurn(ctx context.Context, purpose string, work func() error) error {
-	release, shared, err := takeLaneTurn(ctx, purpose, true, os.Stderr)
+func ShareLaneTurn(ctx context.Context, request processcontrol.TurnRequest, work func() error) error {
+	release, shared, err := takeLaneTurn(ctx, request, true)
 	if err != nil {
 		return err
 	}
@@ -553,8 +553,12 @@ func ShareLaneTurn(ctx context.Context, purpose string, work func() error) error
 	if ran == nil || !refused {
 		return ran
 	}
-	fmt.Fprintf(os.Stderr, "%s was refused memory of the card that other runs held: it runs again with the whole card\n", purpose)
-	return HoldLaneTurn(ctx, purpose, work)
+	fmt.Fprintf(os.Stderr, "%s was refused memory of the card that other runs held: it runs again with the whole card\n", request.Purpose)
+	release, _, err = takeLaneTurn(ctx, request, false)
+	if err != nil {
+		return err
+	}
+	return errors.Join(work(), release())
 }
 
 // readLaneTurn reads, of the lane turn of the run under ctx (laneTurn), what read reads of a turn by its name: whether a
@@ -631,7 +635,7 @@ func (l *landing) holdCard(ctx context.Context) error {
 		}
 	}
 	waiting := time.Now()
-	release, _, err := takeLaneTurn(ctx, "the commit checks of "+l.Ref, false, l.Log)
+	release, _, err := takeLaneTurn(ctx, processcontrol.TurnRequest{Purpose: "the commit checks of " + l.Ref, Output: l.Log}, false)
 	if err != nil {
 		return err
 	}

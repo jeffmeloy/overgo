@@ -22,10 +22,13 @@
         {
           "id": "comparison",
           "title": "Implement the full-cycle publication check and the missing scorecard test. Compare every required cell with its own allowance against the frozen and rolling references and its original restoration target.",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestTheCampaignClosesOnlyWhenEveryCellHolds$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestFullPublicationBindsTheMeasuredCycle|TestAPublicationNamesTheCycleThatCreditedItsCells)$'",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestTheCampaignClosesOnlyWhenEveryCellHolds$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestFullPublicationBindsTheMeasuredCycle|TestAPublicationNamesTheCycleThatCreditedItsCells)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestPublicationReadsTheCellsPhasesChoice$'",
           "files": [
             "cmd/validate",
             "internal/scorecard",
+            "internal/plan/measurement_run.go",
+            "cmd/loop/improve.go",
+            "cmd/loop/chosen_handoff_test.go",
             "docs/api_manifest.json"
           ],
           "rationale": "Note: Add validate -check-cycle to confirm the full Linux run published the record covering the measured inputs. Refuse partial runs, manual publishes and stale credit. Pin scorecard-20261211T004147Z.json at fc0a24612 (c17eacac5). Reuse Pairs, Compare and Earlier. Test cumulative drift, removed cells and incompatible protocols, environments or load starts. Preserve b8e6d3057's seven-case limit and 11e4f6a25's six matched cases. No new allowances."
@@ -149,6 +152,22 @@
       ]
     },
     {
+      "id": "ring-wait-bounded",
+      "title": "A ring wait asks its stream at a fixed cadence, so a failed or unrung run is noticed within one interval (SQA-811)",
+      "steps": [
+        {
+          "id": "do",
+          "title": "SQA-811. Delete awaitRing's doubling query gate. Detect a stream failure or errUnrung at the next ringPolls boundary however long the wait.",
+          "verify": "go test ./internal/cuda/executor -count=1 -run '^(TestDoorbellWaitFollowsLaunchOutcome|TestStrataWaitQueryCost)$'",
+          "files": [
+            "internal/cuda/executor/ring_wait.go",
+            "internal/cuda/executor/ring_wait_test.go"
+          ],
+          "rationale": "Note: aa109b1a8 doubled the interval between stream queries without bound in all three ring waits (MoE doorbell, Strata round, Strata drafter). Paired Flash Next runs (791f22c77; lead's five passes) showed no serving gain from it: short first output 355.039 vs 356.895 ms. Keep the handoff reuse. Assert detection at the next boundary after many intervals. Confirm Flash Next token and placement digests on the card before the Linux cycle."
+        }
+      ]
+    },
+    {
       "id": "linux-close",
       "title": "Publish one full Linux cycle and certify that same record against measured and historical obligations",
       "steps": [
@@ -167,7 +186,8 @@
             "scorecard-regressed-7c1f81e862bd12f9/do",
             "scorecard-regressed-c24f1dc88d442313/do",
             "scorecard-regressed-ff9470d1916d140b/do",
-            "gemma-native-precision/do"
+            "gemma-native-precision/do",
+            "ring-wait-bounded/do"
           ]
         },
         {

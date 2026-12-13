@@ -57,7 +57,7 @@ func (history History) CheckCampaign(baseline string, targets map[string]Target)
 //   - against the rolling reference of the campaign's own records, those from the baseline on of the newest record's
 //     machine, judged as Reference judges, so a loss of a level reached since the baseline is found
 //   - against each decline's restoration target in targets, by its key, under the conditions of the reading that set
-//     it (History.Restored)
+//     it (History.Restored), a key an approved matched control restores read as restored (WithReplacements)
 //
 // A cell either reference measured that the newest record lacks, measures on another contract, environment or load
 // start, or that too few readings judge, is unknown (holds), and an unknown is a problem here as a decline is, though a
@@ -113,5 +113,5 @@ func (history History) CampaignFindings(baseline string, targets map[string]Targ
 		return nil, err
 	}
 	restorations, err := history.restorations(now.Rows, targets, sources, unbound)
-	return append(findings, restorations...), err
+	return append(findings, history.unreplaced(restorations)...), err
 }

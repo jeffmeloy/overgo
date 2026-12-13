@@ -19,8 +19,11 @@ import (
 // (planLives), where a target the plan moved keeps the target its decline was filed with and the readings that set it;
 // each reading that set a target, what the target adds to it, the conditions it was read under and the serving attempts
 // it was read from, with what their own records state of its page-cache start (scorecard.RestorationSource.Recovery),
-// the one reading of it -gap and a campaign's close judge by; and why the target is open. It reads, and grants nothing.
-func restorationInventory(ctx context.Context, output io.Writer, root string, history scorecard.History, targets map[string]scorecard.Target) error {
+// the one reading of it -gap and a campaign's close judge by; why the target is open; and what its matched control says
+// beside that history (replaced, scorecard.DecideReplacement), which leaves the history's own verdict as it is. It reads,
+// and grants nothing.
+func restorationInventory(ctx context.Context, output io.Writer, root string, history scorecard.History, targets map[string]scorecard.Target,
+	replaced []scorecard.ReplacedRestoration) error {
 	keys := slices.Sorted(maps.Keys(targets))
 	lives, err := planLives(ctx, root, keys)
 	if err != nil {
@@ -63,9 +66,12 @@ func restorationInventory(ctx context.Context, output io.Writer, root string, hi
 		}
 		if restoration.Open == "" {
 			fmt.Fprintf(output, "  back at its target\n")
-			continue
+		} else {
+			fmt.Fprintf(output, "  open: %s\n", strings.TrimPrefix(restoration.Open, restoration.Key+" is open: "))
 		}
-		fmt.Fprintf(output, "  open: %s\n", strings.TrimPrefix(restoration.Open, restoration.Key+" is open: "))
+		if at := slices.IndexFunc(replaced, func(one scorecard.ReplacedRestoration) bool { return one.Key == restoration.Key }); at >= 0 {
+			fmt.Fprintf(output, "  control: %s: %s\n", replaced[at].Outcome, replaced[at].Why)
+		}
 	}
 	return nil
 }

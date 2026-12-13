@@ -20,27 +20,6 @@
       "title": "Prove what Linux closure can establish before spending a full measurement cycle",
       "steps": [
         {
-          "id": "decisions",
-          "title": "Require an explicit decision for each replacement control and preserve the historical verdict in every check.",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestRestorationControlsRequireTheExactScopeDecision$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestReplacementEvidenceCannotRewriteHistoricalRecovery$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$'",
-          "files": [
-            "cmd/validate",
-            "internal/scorecard",
-            "internal/plan",
-            "cmd/loop",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "Implement read-only -check-restoration-controls by metric. Share its verdict with -gap, replay, preflight and close. Require evidence or a recorded blocker per key. Test omissions, faster mismatches and losses after approval. Require an owner scope-change decision per replacement naming reason, pin and control before judging the candidate. Reject blanket or late answers. Keep unverifiable history visible beside approved results. Accounting grants no recovery or cycle credit.",
-          "depends_on": [
-            "linux-evidence/reconstruct",
-            "linux-evidence/filing",
-            "linux-evidence/refiled-keys",
-            "serving-evidence/losses",
-            "serving-evidence/starts",
-            "landing-pace/references"
-          ]
-        },
-        {
           "id": "audit",
           "title": "Implement loop -preflight -check-campaign and the full -check-campaign verdict. Verify current behavior separately from historical violations.",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightRejectsUnresolvedRestorationControls$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignRejectsLostObservationsAndUnsupportedPairedCredit$'",

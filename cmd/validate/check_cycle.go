@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/artifact"
 	"overgo/internal/discovery"
 	"overgo/internal/gitauthority"
 	"overgo/internal/overgodb"
@@ -97,7 +98,7 @@ func checkPublication(ctx context.Context, output io.Writer, root, storeRoot str
 	if !closing {
 		return nil
 	}
-	return checkCampaign(ctx, output, root, history)
+	return checkCampaign(ctx, output, root, store, history, record.Commit)
 }
 
 // fullPublication refuses record unless the measurement run published it whole on this Linux machine:
@@ -273,7 +274,7 @@ func keepCoverage(ctx context.Context, root string, selected Plan, credit *cellC
 // checkCampaign judges the history's newest record for the campaign's close (scorecard.History.CheckCampaign): against
 // the Linux baseline, published as it was pinned, the rolling reference and every decline's restoration target as the
 // plan filed it (restorationTargets) in the checkout at root.
-func checkCampaign(ctx context.Context, output io.Writer, root string, history scorecard.History) error {
+func checkCampaign(ctx context.Context, output io.Writer, root string, store artifact.Reader, history scorecard.History, measured string) error {
 	if !slices.ContainsFunc(history.Records(), func(record scorecard.Record) bool {
 		return record.Name == linuxBaseline && record.Commit == linuxBaselineCommit && record.Digest == linuxBaselineDigest
 	}) {
@@ -283,7 +284,12 @@ func checkCampaign(ctx context.Context, output io.Writer, root string, history s
 	if err != nil {
 		return fmt.Errorf("validate -check-cycle: %w", err)
 	}
-	if err := history.CheckCampaign(linuxBaseline, targets); err != nil {
+	replaced, err := replacedRestorations(ctx, root, store, history, targets, measured, restorationPlan)
+	if err != nil {
+		return fmt.Errorf("validate -check-cycle: %w", err)
+	}
+	replacementLines(output, replaced)
+	if err := history.WithReplacements(replaced).CheckCampaign(linuxBaseline, targets); err != nil {
 		return fmt.Errorf("validate -check-cycle: the campaign does not close:\n%w", err)
 	}
 	now, _ := history.Newest()
@@ -327,7 +333,11 @@ func replayCampaign(ctx context.Context, output io.Writer, root, storeRoot, at s
 	if err != nil {
 		return err
 	}
-	findings, err := replayed.CampaignFindings(baseline, targets)
+	replaced, err := replacedRestorations(ctx, root, store, replayed, targets, named[0].Commit, pinned)
+	if err != nil {
+		return err
+	}
+	findings, err := replayed.WithReplacements(replaced).CampaignFindings(baseline, targets)
 	if err != nil {
 		return err
 	}
@@ -350,7 +360,7 @@ func replayCampaign(ctx context.Context, output io.Writer, root, storeRoot, at s
 			fmt.Fprintf(output, "  - %s\n", strings.Join(append(cell, finding.Why), " "))
 		}
 	}
-	return restorationInventory(ctx, output, root, replayed, targets)
+	return restorationInventory(ctx, output, root, replayed, targets, replaced)
 }
 
 // restorationTargets are the declines whose restoration a campaign's close holds, each by its key, at the target the

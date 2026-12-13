@@ -1,0 +1,407 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
+	"overgo/internal/overgodb"
+	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
+	"overgo/internal/scorecard"
+	"overgo/internal/scorecard/metric"
+	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
+)
+
+// restorationLoad is one cell of a restoration fixture: its row's name, the column its timing is in, the start its
+// attempts record and the commit they name, none where they name none.
+type restorationLoad struct {
+	name   string
+	column metric.Name
+	start  runrecord.LoadStart
+	commit string
+}
+
+// restorationFixture is a data root whose published records file a decline of each of its loads, six readings near
+// 100 ms and then 130 ms, and read 95 ms after; a repository whose plan holds each decline's restoration target from its
+// first commit, the pinned revision; and the store's matched controls of the keys a test freezes.
+type restorationFixture struct {
+	t           *testing.T
+	ctx         context.Context
+	roots       dataroot.Roots
+	repo        string
+	pinned      string
+	environment artifact.ID
+	keys        map[string]string
+	targets     map[string]float64
+	models      map[string]artifact.ID
+	scopes      map[string]artifact.ID
+	columns     map[string]metric.Name
+	historical  string
+	frozen      time.Time
+	rows        []string
+	protocols   map[string]runrecord.RestorationProtocol
+}
+
+// newRestorationFixture publishes the loads' records and commits the plan that files their declines.
+func newRestorationFixture(t *testing.T, loads []restorationLoad) *restorationFixture {
+	t.Helper()
+	ctx := t.Context()
+	fixture := &restorationFixture{t: t, ctx: ctx, roots: scorecardFixture(t), keys: map[string]string{}, targets: map[string]float64{}, models: map[string]artifact.ID{},
+		scopes: map[string]artifact.ID{}, columns: map[string]metric.Name{}, historical: strings.Repeat("a", 40), frozen: time.Now().Add(-2 * time.Hour),
+		protocols: map[string]runrecord.RestorationProtocol{}}
+	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+	fixture.environment = testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t).ID
+	for _, load := range loads {
+		fixture.models[load.name] = testutil.ArtifactID(t, artifact.KindModel, "restoration check "+load.name)
+		fixture.scopes[load.name] = testutil.ArtifactID(t, artifact.KindRecipe, "restoration check recipe "+load.name)
+		fixture.columns[load.name] = load.column
+		testutil.PublishArtifact(t, store, fixture.models[load.name])
+		testutil.PublishArtifact(t, store, fixture.scopes[load.name])
+	}
+	attempts := 0
+	machine := runrecord.Machine{Host: "restoration-check", OS: "linux", Arch: "amd64"}
+	published := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	for index, value := range []float64{100, 101, 99, 100, 102, 100, 130, 95} {
+		record := scorecard.Record{Commit: fixture.historical, Machine: machine}
+		for _, load := range loads {
+			attempts++
+			observation := runrecord.ServingObservation{Version: artifact.InitialDocumentVersion, Model: fixture.models[load.name], Recipe: fixture.scopes[load.name],
+				Environment: fixture.environment, Task: recipe.TaskForecast, Outcome: runrecord.OutcomeSucceeded, CodeCommit: load.commit,
+				StartedUnixNS: time.Unix(int64(attempts), 0).UnixNano(), MeasuredNS: uint64(time.Second)}
+			if load.start == runrecord.LoadStartDropped {
+				observation.LoadCache = runrecord.LoadCache{FileBytes: 1000}
+			}
+			read := testcheck.Must(runrecord.PublishServingObservation(ctx, store, observation))(t).ID
+			row := scorecard.Row{Model: fixture.models[load.name], Name: load.name, Task: recipe.TaskForecast, Cells: map[metric.Name]scorecard.Cell{}}
+			for _, column := range metric.Columns {
+				row.Cells[column] = scorecard.Cell{Reason: "not read by this test"}
+			}
+			measure := "load phase"
+			if load.column == metric.FirstOutput {
+				measure = "time to the whole output"
+			}
+			row.Cells[load.column] = scorecard.Cell{Value: value, Unit: "ms", Environment: fixture.environment, Start: load.start, Source: read, Repeats: []float64{value},
+				RepeatSources: []artifact.ID{read}, RunRepeats: 1, Contract: scorecard.Contract{Metric: measure, Origin: "serving", Scope: fixture.scopes[load.name]}}
+			record.Rows = append(record.Rows, row)
+		}
+		testcheck.Must(scorecard.Publish(scorecard.Directory(fixture.roots.Store), published.Add(time.Duration(index)*time.Hour), record))(t)
+	}
+	testcheck.NoError(t, store.Close())
+	history := testcheck.Must(scorecard.OpenHistory(ctx, fixture.roots.Store))(t)
+	records := history.Records()
+	filing, _ := history.Through(records[6].Name)
+	for _, gap := range records[6].Gaps(scorecard.Reference(filing)) {
+		if gap.Kind == metric.Regressed {
+			name := strings.Fields(gap.Title)[1]
+			fixture.keys[name], fixture.targets[name] = gap.Key, gap.Target
+		}
+	}
+	if len(fixture.keys) != len(loads) {
+		t.Fatalf("130 ms after six readings near 100 ms filed %v; want a decline of each of the %d loads", fixture.keys, len(loads))
+	}
+	fixture.repo, _ = fixtureRepository(t)
+	for _, load := range loads {
+		fixture.rows = append(fixture.rows, `{"id": "row-`+load.name+`", "steps": [{"id": "do", "verify": "go run ./cmd/validate -scorecard -gap `+fixture.keys[load.name]+
+			` -target `+strconv.FormatFloat(fixture.targets[load.name], 'g', -1, 64)+`"}]}`)
+	}
+	fixture.pinned = fixture.commitPlan("the plan files the declines", "")
+	return fixture
+}
+
+// writePlan writes the plan of the fixture's rows with extra, the plan's decisions or replacements as JSON members.
+func (fixture *restorationFixture) writePlan(extra string) {
+	fixture.t.Helper()
+	members := []string{`"items": [` + strings.Join(fixture.rows, ", ") + `]`}
+	if extra != "" {
+		members = append(members, extra)
+	}
+	testcheck.WriteTextFile(fixture.t, fixture.repo, "docs/plan.json", "{"+strings.Join(members, ", ")+"}\n")
+}
+
+// commitPlan writes the plan with extra and commits it, returning the commit.
+func (fixture *restorationFixture) commitPlan(message, extra string) string {
+	fixture.t.Helper()
+	fixture.writePlan(extra)
+	runTestGit(fixture.t, fixture.repo, "add", "-A")
+	runTestGit(fixture.t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", message)
+	return runTestGit(fixture.t, fixture.repo, "rev-parse", "HEAD")
+}
+
+// freeze publishes a matched control of load's key, its margin 10 ms, frozen two hours ago.
+func (fixture *restorationFixture) freeze(name string) runrecord.RestorationProtocol {
+	fixture.t.Helper()
+	reading := runrecord.ReadingLoad
+	if fixture.columns[name] == metric.FirstOutput {
+		reading = runrecord.ReadingWholeOutput
+	}
+	protocol := runrecord.RestorationProtocol{
+		Version: artifact.InitialDocumentVersion, Comparisons: []runrecord.RestorationComparison{{Key: fixture.keys[name], Reading: reading, Target: fixture.targets[name], Margin: 10}},
+		Model: fixture.models[name], Recipe: fixture.scopes[name], Task: recipe.TaskForecast, Inputs: []runrecord.RestorationInput{{Path: "/models/" + name, Bytes: 1000}},
+		Machine: "host fixture", Control: fixture.historical, Package: "./cmd/recipe", Arguments: []string{"measure", "-task", "forecast", "/models/" + name},
+		Start: runrecord.LoadStartDropped, Trials: scorecard.RestorationTrials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
+		Stop: runrecord.RestorationEveryTrial, FrozenUnixNS: fixture.frozen.UnixNano(), Sources: map[string]string{},
+	}
+	for _, field := range []string{"comparisons", "model", "recipe", "task", "user_size", "preset", "policy", "inputs", "machine", "control", "package", "arguments", "start",
+		"trials", "order", "protected", "stop", "frozen_unix_ns"} {
+		protocol.Sources[field] = "the fixture"
+	}
+	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(fixture.t)
+	defer func() { testcheck.NoError(fixture.t, store.Close()) }()
+	protocol = testcheck.Must(runrecord.PublishRestorationProtocol(fixture.ctx, store, protocol))(fixture.t)
+	fixture.protocols[name] = protocol
+	return protocol
+}
+
+// measure publishes a run of name's frozen control for candidate, every trial in its order, the candidate's first
+// beginning at started: the control's loads at 100 ms of 200, the candidate's at candidateLoad of 210, all from dropped
+// files; trials keeps the run's leading trials alone.
+func (fixture *restorationFixture) measure(name, candidate string, candidateLoad float64, started time.Time, trials int) {
+	fixture.t.Helper()
+	protocol := fixture.protocols[name]
+	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(fixture.t)
+	defer func() { testcheck.NoError(fixture.t, store.Close()) }()
+	record := runrecord.RestorationRecord{Version: artifact.InitialDocumentVersion, Protocol: protocol.ID, Candidate: candidate,
+		Builds: []runrecord.RestorationBuild{{Arm: runrecord.ArmControl, Commit: protocol.Control, SetupNS: 1}, {Arm: runrecord.ArmCandidate, Commit: candidate, SetupNS: 1}}}
+	for index := range min(trials, 2*protocol.Trials) {
+		arm, code, load, whole := runrecord.ArmControl, protocol.Control, 100.0, 200.0
+		if index%2 == 1 {
+			arm, code, load, whole = runrecord.ArmCandidate, candidate, candidateLoad, 210
+		}
+		observation := runrecord.ServingObservation{Version: artifact.InitialDocumentVersion, Model: protocol.Model, Recipe: protocol.Recipe, Environment: fixture.environment,
+			Task: protocol.Task, CodeCommit: code, Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: started.Add(time.Duration(index) * time.Second).UnixNano(),
+			MeasuredNS: uint64(whole * float64(time.Millisecond)), Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(load * float64(time.Millisecond))}},
+			Resources: runrecord.ServingResources{PeakDeviceBytes: 1 << 20}}
+		attempt := testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, observation))(fixture.t)
+		record.Trials = append(record.Trials, runrecord.RestorationTrial{Sequence: index + 1, Arm: arm, Cache: runrecord.LoadCache{FileBytes: 1000}, SetupNS: 1, Attempt: attempt.ID,
+			WallNS: uint64(time.Second), UserNS: uint64(time.Second), SystemNS: 1, PeakHostBytes: 1 << 30})
+	}
+	testcheck.Must(runrecord.PublishRestorationRecord(fixture.ctx, store, record))(fixture.t)
+}
+
+// replacement is a replacement of name's pin as a plan writes it, by decision, of pin and control, with reason.
+func (fixture *restorationFixture) replacement(name, decision string, pin float64, control artifact.ID, reason string) map[string]any {
+	return map[string]any{"key": fixture.keys[name], "pin": pin, "control": control.String(), "reason": reason, "decision": decision}
+}
+
+// planMembers is the plan's members holding approvals, each approved, and decisions, each open, as JSON.
+func planMembers(t *testing.T, approvals []map[string]any, decisions []map[string]any) string {
+	t.Helper()
+	var members []string
+	if len(approvals) > 0 {
+		members = append(members, `"replacements": `+string(testcheck.Must(json.Marshal(approvals))(t)))
+	}
+	if len(decisions) > 0 {
+		members = append(members, `"decisions": `+string(testcheck.Must(json.Marshal(decisions))(t)))
+	}
+	return strings.Join(members, ", ")
+}
+
+// check runs -check-restoration-controls column against the pinned revision, returning what each key's control says by
+// the load's name, what its history says, the output and the error.
+func (fixture *restorationFixture) check(column metric.Name) (controls, histories map[string]string, output string, err error) {
+	fixture.t.Helper()
+	var said bytes.Buffer
+	err = runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-check-restoration-controls", string(column), fixture.pinned}, &said)
+	controls, histories = map[string]string{}, map[string]string{}
+	names := map[string]string{}
+	for name, key := range fixture.keys {
+		names[key] = name
+	}
+	var current string
+	for line := range strings.Lines(said.String()) {
+		switch {
+		case strings.HasPrefix(line, "- "):
+			current = names[strings.Fields(line)[1]]
+			if _, twice := controls[current]; twice {
+				fixture.t.Errorf("the check lists %s twice", current)
+			}
+			controls[current] = ""
+		case strings.HasPrefix(line, "  history: ") && current != "":
+			histories[current] = strings.TrimSpace(strings.TrimPrefix(line, "  history: "))
+		case strings.HasPrefix(line, "  control: ") && current != "":
+			controls[current] = strings.TrimSpace(strings.TrimPrefix(line, "  control: "))
+		}
+	}
+	return controls, histories, said.String(), err
+}
+
+// TestRestorationControlsRequireTheExactScopeDecision holds a matched control to standing in for a pin only under an
+// owner's scope-change decision that approved replacing exactly that pin with exactly that control, on the trunk before
+// the candidate was measured (linux-evidence/decisions). Seven loads' pins cannot be verified, their attempts having
+// recorded no start, and each control shows its candidate back. One approval, held by the trunk before the candidate's
+// first trial, restores its key. A control with no decision, one whose decision is still open, one whose approval names
+// another pin, one whose approval names another control, one approved only after its candidate began, and one approved
+// only in the checkout, on no commit, each restores nothing and fails the check by name. A blanket approval, of two keys
+// at once, is refused outright.
+func TestRestorationControlsRequireTheExactScopeDecision(t *testing.T) {
+	t.Parallel()
+	names := []string{"approved", "undecided", "open", "pin", "control", "late", "local"}
+	var loads []restorationLoad
+	for _, name := range names {
+		loads = append(loads, restorationLoad{name: name, column: metric.Load, commit: strings.Repeat("a", 40)})
+	}
+	fixture := newRestorationFixture(t, loads)
+	for _, name := range names {
+		fixture.freeze(name)
+	}
+	another := testutil.ArtifactID(t, artifact.KindEvidence, "another control")
+	reason := "its load start was never recorded"
+	approvals := []map[string]any{
+		fixture.replacement("approved", "replace-approved", fixture.targets["approved"], fixture.protocols["approved"].ID, reason),
+		fixture.replacement("pin", "replace-pin", fixture.targets["pin"]+1, fixture.protocols["pin"].ID, reason),
+		fixture.replacement("control", "replace-control", fixture.targets["control"], another, reason),
+	}
+	open := []map[string]any{{"id": "replace-open", "question": "Replace the pin of the open load with its matched control?", "options": []string{"replace the pin with the matched control", "keep the pin"},
+		"recommendation": "replace the pin with the matched control", "asked": "2026-12-13", "owners_act": "scope-change",
+		"replaces": map[string]any{"key": fixture.keys["open"], "pin": fixture.targets["open"], "control": fixture.protocols["open"].ID.String(), "reason": reason}}}
+	fixture.commitPlan("the owner approves three replacements and asks of a fourth", planMembers(t, approvals, open))
+	// The late load's candidate began an hour before its approval reached the trunk; the others' begin a minute after.
+	fixture.measure("late", strings.Repeat("0", 40), 105, time.Now().Add(-time.Hour), 2*scorecard.RestorationTrials)
+	late := append(slices.Clone(approvals), fixture.replacement("late", "replace-late", fixture.targets["late"], fixture.protocols["late"].ID, reason))
+	head := fixture.commitPlan("the owner approves the late replacement", planMembers(t, late, open))
+	testcheck.NoError(t, rewriteCandidate(fixture, "late", head))
+	for _, name := range names {
+		if name != "late" {
+			fixture.measure(name, head, 105, time.Now().Add(time.Minute), 2*scorecard.RestorationTrials)
+		}
+	}
+	local := append(slices.Clone(late), fixture.replacement("local", "replace-local", fixture.targets["local"], fixture.protocols["local"].ID, reason))
+	fixture.writePlan(planMembers(t, local, open))
+
+	controls, histories, output, err := fixture.check(metric.Load)
+	if len(controls) != len(names) {
+		t.Fatalf("-check-restoration-controls load-time listed %v (%v):\n%s\nwant each of the %d loads once", slices.Sorted(maps.Keys(controls)), err, output, len(names))
+	}
+	for name, want := range map[string]string{
+		"approved": "restored: ", "undecided": "unapproved: no owner's scope-change decision approves", "open": "unapproved: ", "pin": "unapproved: ",
+		"control": "unapproved: ", "late": "approved late: the trunk first held replace-late's approval", "local": "unapproved: ",
+	} {
+		if !strings.HasPrefix(controls[name], want) {
+			t.Errorf("the %s load's control says %q; want %q", name, controls[name], want)
+		}
+		if !strings.Contains(histories[name], "timed its load from a state its attempts did not record") {
+			t.Errorf("the %s load's history reads %q; want what its history says, that its start was never recorded", name, histories[name])
+		}
+	}
+	if err == nil || strings.Contains(err.Error(), fixture.keys["approved"]) || slices.ContainsFunc(names[1:], func(name string) bool { return !strings.Contains(err.Error(), fixture.keys[name]) }) {
+		t.Errorf("the check ends %v; want it to fail naming every load but the approved one", err)
+	}
+
+	blanket := append(slices.Clone(local), map[string]any{"key": fixture.keys["undecided"] + "," + fixture.keys["open"], "pin": fixture.targets["undecided"],
+		"control": fixture.protocols["undecided"].ID.String(), "reason": reason, "decision": "replace-both"})
+	fixture.writePlan(planMembers(t, blanket, open))
+	if _, _, _, err := fixture.check(metric.Load); err == nil || !strings.Contains(err.Error(), "names one restoration key") {
+		t.Errorf("a blanket approval of two keys is read as %v; want it refused", err)
+	}
+}
+
+// rewriteCandidate republishes name's newest record as measured for candidate: the late load's control was measured
+// before the commit that approved it, which is the commit later judged, so its record names that commit.
+func rewriteCandidate(fixture *restorationFixture, name, candidate string) error {
+	store, err := overgodb.Open(fixture.roots.Store)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	records, err := runrecord.RestorationRecordsOf(fixture.ctx, store, fixture.protocols[name].ID)
+	if err != nil || len(records) != 1 {
+		return fmt.Errorf("the late load holds records %v (%v)", records, err)
+	}
+	record := records[0]
+	record.ID, record.Candidate = artifact.ID{}, candidate
+	record.Builds[1].Commit = candidate
+	for index, trial := range record.Trials {
+		if trial.Arm != runrecord.ArmCandidate {
+			continue
+		}
+		observation, err := runrecord.RequireServingObservation(fixture.ctx, store, trial.Attempt)
+		if err != nil {
+			return err
+		}
+		observation.ID, observation.CodeCommit = artifact.ID{}, candidate
+		published, err := runrecord.PublishServingObservation(fixture.ctx, store, observation)
+		if err != nil {
+			return err
+		}
+		record.Trials[index].Attempt = published.ID
+	}
+	_, err = runrecord.PublishRestorationRecord(fixture.ctx, store, record)
+	return err
+}
+
+// TestRestorationControlCheckAccountsForEveryKeyOfTheMetric holds -check-restoration-controls to accounting for every
+// restoration target of its column once, by its key, and granting nothing (linux-evidence/decisions). Of eight loads,
+// seven are load timings and one a whole output. Each load timing is listed once with what its history says beside what
+// its control says: one its history holds; one an approved control restores; one blocked, its attempts naming no commit
+// to build a control from, a recorded reason; one with no control and no reason though its cell now reads faster than
+// its pin, an omission; one frozen and never measured; one whose approved control shows a loss; and one whose record is
+// short of its trials. The check fails naming exactly the omitted, unmeasured, lost and short keys; the whole output is
+// accounted for by the first-output check alone, which it passes. A second run says the same: the check writes nothing.
+func TestRestorationControlCheckAccountsForEveryKeyOfTheMetric(t *testing.T) {
+	t.Parallel()
+	commit := strings.Repeat("a", 40)
+	loads := []restorationLoad{
+		{name: "held", column: metric.Load, start: runrecord.LoadStartDropped, commit: commit}, {name: "restored", column: metric.Load, commit: commit},
+		{name: "blocked", column: metric.Load}, {name: "omitted", column: metric.Load, commit: commit}, {name: "unmeasured", column: metric.Load, commit: commit},
+		{name: "lost", column: metric.Load, commit: commit}, {name: "short", column: metric.Load, commit: commit}, {name: "output", column: metric.FirstOutput, commit: commit},
+	}
+	fixture := newRestorationFixture(t, loads)
+	for _, name := range []string{"restored", "unmeasured", "lost", "short", "output"} {
+		fixture.freeze(name)
+	}
+	reason := "its load start was never recorded"
+	var approvals []map[string]any
+	for _, name := range []string{"restored", "lost", "short", "output"} {
+		approvals = append(approvals, fixture.replacement(name, "replace-"+name, fixture.targets[name], fixture.protocols[name].ID, reason))
+	}
+	head := fixture.commitPlan("the owner approves four replacements", planMembers(t, approvals, nil))
+	started := time.Now().Add(time.Minute)
+	fixture.measure("restored", head, 105, started, 2*scorecard.RestorationTrials)
+	fixture.measure("output", head, 105, started, 2*scorecard.RestorationTrials)
+	fixture.measure("lost", head, 140, started, 2*scorecard.RestorationTrials)
+	fixture.measure("short", head, 105, started, 2*scorecard.RestorationTrials-1)
+
+	controls, histories, output, err := fixture.check(metric.Load)
+	want := map[string]string{"held": "held by its history: ", "restored": "restored: ", "blocked": "blocked: ", "omitted": "omitted: ", "unmeasured": "unmeasured: ",
+		"lost": "regressed: ", "short": "inconclusive: "}
+	if !slices.Equal(slices.Sorted(maps.Keys(controls)), slices.Sorted(maps.Keys(want))) {
+		t.Fatalf("-check-restoration-controls load-time listed %v (%v):\n%s\nwant each load timing once, and no whole output", slices.Sorted(maps.Keys(controls)), err, output)
+	}
+	for name, prefix := range want {
+		if !strings.HasPrefix(controls[name], prefix) {
+			t.Errorf("the %s load's control says %q; want %q", name, controls[name], prefix)
+		}
+	}
+	if histories["held"] != "it holds its cell back at its target" || !strings.Contains(histories["restored"], "timed its load from a state its attempts did not record") {
+		t.Errorf("the histories read %q and %q; want the held load's history holding it and the restored load's saying its start was never recorded, beside its control",
+			histories["held"], histories["restored"])
+	}
+	failing := []string{"omitted", "unmeasured", "lost", "short"}
+	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%d of 7 keys are not accounted for", len(failing))) ||
+		slices.ContainsFunc(failing, func(name string) bool { return !strings.Contains(err.Error(), fixture.keys[name]) }) ||
+		slices.ContainsFunc([]string{"held", "restored", "blocked"}, func(name string) bool { return strings.Contains(err.Error(), fixture.keys[name]) }) {
+		t.Errorf("the check ends %v; want it to fail naming exactly %v", err, failing)
+	}
+	if !strings.Contains(output, "the accounting grants no restoration and no cycle credit") {
+		t.Errorf("the check says %q; want it to say its accounting grants nothing", output)
+	}
+	if _, _, again, _ := fixture.check(metric.Load); again != output {
+		t.Errorf("a second check says\n%s\nwant what the first said, the check writing nothing:\n%s", again, output)
+	}
+
+	controls, _, output, err = fixture.check(metric.FirstOutput)
+	if err != nil || len(controls) != 1 || !strings.HasPrefix(controls["output"], "restored: ") {
+		t.Errorf("-check-restoration-controls first-output listed %v (%v):\n%s\nwant the whole output alone, restored", controls, err, output)
+	}
+}

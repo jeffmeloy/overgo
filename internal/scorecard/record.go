@@ -940,6 +940,9 @@ func (target Target) String() string {
 //     once, the same for -gap, a campaign's close and its replay.
 //   - and then by value: back when it is not worse than the target by more than a reading of its column states
 //     (Cell.allows), the target holding already what the cell's readings allowed (Gap)
+//
+// A target open only for an unrecorded start that an approved matched control restores is restored
+// (WithReplacements, DecideReplacement): the history still says it cannot verify it (Restorations).
 func (history History) Restored(rows []Row, targets map[string]Target) error {
 	sources, unbound, err := history.restorationSources(targets)
 	if err != nil {
@@ -950,7 +953,7 @@ func (history History) Restored(rows []Row, targets map[string]Target) error {
 		return err
 	}
 	var open []error
-	for _, finding := range findings {
+	for _, finding := range history.unreplaced(findings) {
 		open = append(open, errors.New(finding.Why))
 	}
 	return errors.Join(open...)
@@ -958,14 +961,15 @@ func (history History) Restored(rows []Row, targets map[string]Target) error {
 
 // Restoration is what the history says of one restoration target (History.Restorations): its key and target, the cell
 // the key names, by its row's name and task, its column and its measure, the readings that set the target, and why the
-// newest record does not hold the cell back at it, as a campaign's close says it (History.Restored), empty where it does.
+// newest record does not hold the cell back at it, as a campaign's close says it (History.Restored), with the kind of
+// cause, both empty where it does.
 type Restoration struct {
 	Key                string
 	Target             Target
 	Row, Task, Measure string
 	Column             metric.Name
 	Sources            []RestorationSource
-	Open               string
+	Open, Cause        string
 }
 
 // Restorations are what the history says of each restoration target of targets, once each, in the order of their keys
@@ -982,9 +986,9 @@ func (history History) Restorations(targets map[string]Target) ([]Restoration, e
 	if err != nil {
 		return nil, err
 	}
-	open := map[string]string{}
+	open := map[string]CampaignFinding{}
 	for _, finding := range findings {
-		open[finding.Key] = finding.Why
+		open[finding.Key] = finding
 	}
 	named := map[string]keyedCell{}
 	for _, record := range history.records {
@@ -994,7 +998,7 @@ func (history History) Restorations(targets map[string]Target) ([]Restoration, e
 	for _, key := range slices.Sorted(maps.Keys(targets)) {
 		keyed := named[key]
 		inventory = append(inventory, Restoration{Key: key, Target: targets[key], Row: keyed.row.Name, Task: string(keyed.row.Task), Column: keyed.column,
-			Measure: keyed.cell.Contract.Metric, Sources: sources[key], Open: open[key]})
+			Measure: keyed.cell.Contract.Metric, Sources: sources[key], Open: open[key].Why, Cause: open[key].Cause})
 	}
 	return inventory, nil
 }
@@ -1046,7 +1050,7 @@ func (history History) restorations(rows []Row, targets map[string]Target, sourc
 			}
 			finding.Cause, finding.Why = "an ambiguous target", fmt.Sprintf("%d different readings set its target %g, so which conditions hold it is not known: %s", len(set), target, strings.Join(froms, "; "))
 		case unrecorded >= 0:
-			finding.Cause, finding.Why = "a target from an unrecorded load start", fmt.Sprintf("%s, which set its target %g, timed its load from %s, and so does its cell: two loads whose starts nobody recorded may have started from any, so neither matches the other (%s)",
+			finding.Cause, finding.Why = causeUnrecordedStart, fmt.Sprintf("%s, which set its target %g, timed its load from %s, and so does its cell: two loads whose starts nobody recorded may have started from any, so neither matches the other (%s)",
 				set[unrecorded].From, target, startText(""), set[unrecorded].Recovery)
 		case worse(cmp.Or(now.cell.Direction, columnDirections[now.column]), now.cell.Value, target, Cell{Value: target}.allows(now.column, now.cell.Value)):
 			finding.Verdict, finding.Cause, finding.Why = regressed, string(regressed), fmt.Sprintf("its cell reads %.9g, not back at its restoration target %g", now.cell.Value, target)

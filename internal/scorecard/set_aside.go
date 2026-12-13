@@ -55,6 +55,8 @@ func setAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool,
 type History struct {
 	records []Record
 	attempt func(artifact.ID) (runrecord.ServingObservation, bool, error)
+	// replaced is what each key's matched control says beside the history (WithReplacements), none where nothing does.
+	replaced map[string]ReplacementOutcome
 }
 
 // ReadHistory is the records published in directory, oldest first, as the store judges their serving readings now

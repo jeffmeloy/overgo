@@ -142,9 +142,12 @@ func draftOf(ctx context.Context, store artifact.Reader, restoration scorecard.R
 	}
 	observations := make([]runrecord.ServingObservation, 0, len(source.Attempts))
 	for _, attempt := range source.Attempts {
-		observation, err := runrecord.RequireServingObservation(ctx, store, attempt)
-		if err != nil {
+		observation, found, err := runrecord.ReadServingObservation(ctx, store, attempt)
+		switch {
+		case err != nil:
 			return controlDraft{}, "", err
+		case !found:
+			return controlDraft{}, fmt.Sprintf("attempt %s, which set its target, has no serving record in the store", attempt), nil
 		}
 		observations = append(observations, observation)
 	}
@@ -283,7 +286,7 @@ func restorationControls(ctx context.Context, output io.Writer, root string, roo
 			if err == nil {
 				drafts, unresolved = selectedDrafts(drafts, unresolved, options.keys)
 				if options.verb == restorationPlanVerb {
-					err = planControls(ctx, output, root, reader, drafts, unresolved, options)
+					err = planControls(ctx, output, root, reader, drafts, unresolved, targets, options)
 				} else {
 					err = errors.Join(reader.Close(), freezeControls(ctx, output, root, roots, drafts, unresolved))
 					return err
@@ -312,7 +315,8 @@ func selectedDrafts(drafts []controlDraft, unresolved map[string]string, keys []
 // one is exact evidence (controlEvidence), or the freeze and run that measure it with the wall its trials are expected
 // to take, two arms of scorecard.RestorationTrials trials at the median wall of the attempts that set its targets; the
 // records kept as history; and, last, each key no control can be frozen for, with why.
-func planControls(ctx context.Context, output io.Writer, root string, store artifact.Reader, drafts []controlDraft, unresolved map[string]string, options restorationOptions) error {
+func planControls(ctx context.Context, output io.Writer, root string, store artifact.Reader, drafts []controlDraft, unresolved map[string]string,
+	targets map[string]scorecard.Target, options restorationOptions) error {
 	candidate := options.candidate
 	if candidate == "" {
 		head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
@@ -368,6 +372,18 @@ func planControls(ctx context.Context, output io.Writer, root string, store arti
 		}
 		if standing.protocol == nil || len(draft.awaiting) > 0 {
 			fmt.Fprintf(output, "   %s\n", freeze)
+		}
+		if standing.protocol != nil {
+			// The owner's scope-change decision that approves this control names it and each key's pin (plan.Replacement),
+			// and is answered and landed before the run measures its candidate (scorecard.DecideReplacement).
+			for _, comparison := range draft.comparisons {
+				replaces, err := json.Marshal(plan.Replacement{Key: comparison.Key, Pin: targets[comparison.Key].Value, Filing: targets[comparison.Key].Filing(),
+					Control: standing.protocol.ID.String(), Reason: "<why the pin is replaced>"})
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(output, "   before the run, a decision of the owner's (scope-change, options %q and %q) replaces: %s\n", plan.ReplaceThePin, plan.KeepThePin, replaces)
+			}
 		}
 		fmt.Fprintf(output, "   go run ./cmd/validate -restoration-controls run -keys %s\n", strings.Join(keys, ","))
 	}

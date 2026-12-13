@@ -423,7 +423,15 @@ func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key st
 		return err
 	}
 	if target != nil {
-		if err := history.Restored(current.Rows, map[string]scorecard.Target{key: *target}); err != nil {
+		targets := map[string]scorecard.Target{key: *target}
+		// The code judged is the checkout's: a checkout git cannot read judges none, and no control stands for it.
+		head, _ := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
+		replaced, err := replacedRestorations(ctx, root, store, history, targets, strings.TrimSpace(string(head)), restorationPlan)
+		if err != nil {
+			return err
+		}
+		replacementLines(output, replaced)
+		if err := history.WithReplacements(replaced).Restored(current.Rows, targets); err != nil {
 			return err
 		}
 		_, err = fmt.Fprintf(output, "%s is closed.\n", key)

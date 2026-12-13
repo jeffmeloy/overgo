@@ -105,6 +105,10 @@ type Plan struct {
 	// Answered are the decisions answered since the last landing: the plan's save moves an answer here from Decisions,
 	// and the next landing states each in its message and publishes the plan without it, so git keeps the record.
 	Answered []Decision `json:"answered,omitempty"`
+	// Replacements are the replacements of restoration pins by matched controls the owner approved, each by the
+	// decision that asked (Decision.Replaces): the plan's save keeps one here as it moves its decision's answer to
+	// Answered, and every landing keeps them, so the trunk's history says when each was first held.
+	Replacements []Replacement `json:"replacements,omitempty"`
 	// cardHolder names who holds the graphics card at this reading (cardHolder), empty while it is free: the machine's
 	// state, not the plan's.
 	cardHolder string
@@ -245,6 +249,9 @@ type Decision struct {
 	// the owner's answer while the others run, and no recommendation stands in
 	// for it.
 	OwnersAct OwnersAct `json:"owners_act,omitzero"`
+	// Replaces is the replacement of one restoration key's pin by its matched control the decision asks to approve,
+	// a scope-change answered ReplaceThePin or KeepThePin; none where it asks for none.
+	Replaces *Replacement `json:"replaces,omitempty"`
 }
 
 // Covers reports whether the decision blocks ref: its blocks name ref's item, or ref itself. Next, prompt, status,
@@ -291,6 +298,9 @@ func Save(path string, d Plan) error {
 	for _, decision := range d.Decisions {
 		if decision.Answer != "" {
 			d.Answered = append(d.Answered, decision)
+		}
+		if approved, replaces := approvedReplacement(decision); replaces {
+			d.Replacements = append(d.Replacements, approved)
 		}
 	}
 	d.Decisions = slices.DeleteFunc(slices.Clone(d.Decisions), func(decision Decision) bool { return decision.Answer != "" })
@@ -359,6 +369,9 @@ func Validate(d Plan) error {
 			return fmt.Errorf("plan decision %q has invalid owners_act %q; want one of %s", decision.ID, decision.OwnersAct, listed(ValidOwnersActs))
 		}
 		seen[decision.ID] = true
+	}
+	if err := ValidateReplacements(d); err != nil {
+		return err
 	}
 	return validateDependencies(d)
 }

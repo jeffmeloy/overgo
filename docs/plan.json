@@ -178,16 +178,6 @@
           ]
         },
         {
-          "id": "workbench",
-          "title": "The campaign obligation TestTrainingCommandRunsAWorkbenchRewardRun passes again: a root a test hands its child lies under the child's temporary directory",
-          "verify": "go test -tags modeltest -count=1 ./cmd/train -run '^TestTrainingCommandRunsAWorkbenchRewardRun$'",
-          "files": [
-            "cmd/train/command_run_test.go",
-            "cmd/train/command_run_model_test.go"
-          ],
-          "rationale": "Campaign obligation (SQA-814) failing at the trunk since fe1f1dcd8: the child gets a fixture root beside, not under, the TMPDIR the test set after its first TempDir, so dataroot.reach withholds its store. Fix the tests, not the guard: a root handed to a child lies under that child's TMPDIR. Sweep every test that sets TMP/TMPDIR and hands a child a root. Test-only before the close."
-        },
-        {
           "id": "preflight",
           "title": "SQA-827. Check that all 17 historical targets, Gemma and owed tests still stand before the Linux cycle.",
           "verify": "go test -count=1 ./internal/plan -run '^(TestWhileTheCardIsHeldDispatchGivesAStepThatNeedsNone|TestFullScorecardDispatchYieldsToReadyHostWork)$' \u0026\u0026 go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",

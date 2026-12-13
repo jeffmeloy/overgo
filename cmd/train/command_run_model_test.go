@@ -50,9 +50,14 @@ import (
 // is recorded cancelled. And no run leaves its scratch directory behind.
 func TestTrainingCommandRunsAWorkbenchRewardRun(t *testing.T) {
 	ctx := t.Context()
-	// The starter's scratch goes under a temporary directory of this test's
-	// own, so that what a run leaves there can be seen.
-	scratch := t.TempDir()
+	// The starter's scratch, and each child's temporary directory with it, is
+	// the folder this test's temporary directories are made in, so that what a
+	// run leaves there can be seen by its name, and the data roots the fixtures
+	// below make there, which each child is handed as its live root, lie under
+	// the child's temporary directory, where dataroot's guard takes them for the
+	// fixtures they are (dataroot.reach): a root made beside the scratch, not
+	// under it, read as the live root, and the child's store was withheld.
+	scratch := filepath.Dir(t.TempDir())
 	for _, variable := range []string{"TMP", "TMPDIR"} {
 		t.Setenv(variable, scratch)
 	}

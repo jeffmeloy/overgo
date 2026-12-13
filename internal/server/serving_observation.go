@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
+	"slices"
 	"time"
 
 	"overgo/internal/artifact"
@@ -48,37 +50,21 @@ func (h *Handler) publishServing(ctx context.Context, observation runrecord.Serv
 	}
 	h.servingEvents.mu.Lock()
 	defer h.servingEvents.mu.Unlock()
-	// Named as the attempt is recorded, once its work has run: a handler made over a host-only startup model names no
-	// libraries as it is made, and the card model a workspace serves later loads on libraries its attempts name
-	// (libraries-everywhere/named-after-load).
-	environment, err := servingattempt.Environment(context.WithoutCancel(ctx), h.repository, h.environment)
-	if err != nil {
-		h.observationErrors.Add(1)
-		log.Printf("server: the environment of a %s attempt: %v", observation.Task, err)
-		h.servingEvents.lost = append(h.servingEvents.lost, fmt.Sprintf("a %s attempt before this one, whose environment could not be named: %v", observation.Task, err))
-		return artifact.ID{}
+	// An attempt of its recipe measured before this one whose record was lost is named in this one, the record a close
+	// reads, and in no attempt of another recipe, whose cells it says nothing of.
+	pending := h.servingEvents.lost[observation.Recipe]
+	for _, earlier := range pending {
+		observation.Lost = append(observation.Lost, earlier.named())
 	}
-	observation.Environment = environment.ID
-	if h.host.realizedResidency != nil {
-		observation.RealizedResidency = h.host.realizedResidency()
-	}
-	if h.host.runtimePolicy != nil && h.host.runtimePolicy().ID.Valid() {
-		if err := modelrecipe.BindServingPolicy(context.WithoutCancel(ctx), h.repository, &observation, h.host.runtimePolicy()); err != nil {
-			h.observationErrors.Add(1)
-			log.Printf("server: bind the serving policy of a %s attempt: %v", observation.Task, err)
-			observation.Lost = append(observation.Lost, "its serving policy, which could not be bound: "+err.Error())
+	published, why := h.recordServing(ctx, observation)
+	if why != "" {
+		if h.servingEvents.lost == nil {
+			h.servingEvents.lost = map[artifact.ID][]lostAttempt{}
 		}
-	}
-	// An attempt measured before this one whose record was lost is named in this one, the record a close reads.
-	observation.Lost = append(observation.Lost, h.servingEvents.lost...)
-	published, err := servingattempt.Record(context.WithoutCancel(ctx), h.repository, observation)
-	if err != nil {
-		h.observationErrors.Add(1)
-		log.Printf("server: record a %s attempt: %v", observation.Task, err)
-		h.servingEvents.lost = append(h.servingEvents.lost, fmt.Sprintf("a %s attempt before this one, whose record failed: %v", observation.Task, err))
+		h.servingEvents.lost[observation.Recipe] = append(pending, lostAttempt{observation: observation, why: why})
 		return artifact.ID{}
 	}
-	h.servingEvents.lost = nil
+	delete(h.servingEvents.lost, observation.Recipe)
 	if !published.ID.Valid() {
 		return artifact.ID{}
 	}
@@ -88,6 +74,64 @@ func (h *Handler) publishServing(ctx context.Context, observation runrecord.Serv
 		Activity: &servingActivity{ID: published.ID, ServingObservation: published},
 	})
 	return published.ID
+}
+
+// recordServing records observation as the attempt it was, under the environment named as it is recorded, once its work
+// has run: a handler made over a host-only startup model names no libraries as it is made, and the card model a
+// workspace serves later loads on libraries its attempts name (libraries-everywhere/named-after-load). It says why, in
+// words that follow "whose", where the record was lost, which it counts (PublishFail) and logs.
+func (h *Handler) recordServing(ctx context.Context, observation runrecord.ServingObservation) (runrecord.ServingObservation, string) {
+	ctx = context.WithoutCancel(ctx)
+	environment, err := servingattempt.Environment(ctx, h.repository, h.environment)
+	if err != nil {
+		h.observationErrors.Add(1)
+		log.Printf("server: the environment of a %s attempt: %v", observation.Task, err)
+		return runrecord.ServingObservation{}, "environment could not be named: " + err.Error()
+	}
+	observation.Environment = environment.ID
+	if h.host.realizedResidency != nil {
+		observation.RealizedResidency = h.host.realizedResidency()
+	}
+	if h.host.runtimePolicy != nil && h.host.runtimePolicy().ID.Valid() {
+		if err := modelrecipe.BindServingPolicy(ctx, h.repository, &observation, h.host.runtimePolicy()); err != nil {
+			h.observationErrors.Add(1)
+			log.Printf("server: bind the serving policy of a %s attempt: %v", observation.Task, err)
+			observation.Lost = append(observation.Lost, "its serving policy, which could not be bound: "+err.Error())
+		}
+	}
+	published, err := servingattempt.Record(ctx, h.repository, observation)
+	if err != nil {
+		h.observationErrors.Add(1)
+		log.Printf("server: record a %s attempt: %v", observation.Task, err)
+		return runrecord.ServingObservation{}, "record failed: " + err.Error()
+	}
+	return published, ""
+}
+
+// recordLost records, as the handler closes, each recipe's attempts whose record was lost and that no later attempt of
+// the recipe named (servingEvents.lost): the newest as the attempt it was, holding none of its samples or its peak, as an
+// attempt that lost a sample holds none, and naming why it keeps none of its readings and each lost before it. It is
+// the newest record of its recipe, as no later attempt of it was recorded, so its recipe's cells and failure share read
+// it as their newest attempt, which lost its record. One whose record is lost again is counted and logged: the handler
+// ends.
+func (h *Handler) recordLost(ctx context.Context) {
+	h.servingEvents.mu.Lock()
+	defer h.servingEvents.mu.Unlock()
+	for _, recipeID := range slices.SortedFunc(maps.Keys(h.servingEvents.lost), artifact.CompareID) {
+		pending := h.servingEvents.lost[recipeID]
+		newest := pending[len(pending)-1]
+		kept := newest.observation
+		kept.Hardware, kept.Resources.PeakDeviceBytes, kept.Lost = nil, 0, nil
+		if kept.Outcome != runrecord.OutcomeFailed {
+			kept.Failure = ""
+		}
+		for _, earlier := range pending[:len(pending)-1] {
+			kept.Lost = append(kept.Lost, earlier.named())
+		}
+		kept.Lost = append(kept.Lost, "its readings, since its "+newest.why)
+		h.recordServing(ctx, kept)
+	}
+	h.servingEvents.lost = nil
 }
 
 // errOperationStoreUnavailable refuses an operation on a server with no store: nothing would hold the run its

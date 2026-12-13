@@ -420,3 +420,63 @@ func TestAServingObservationNamesWhatItLost(t *testing.T) {
 		t.Errorf("after an attempt whose record failed, the store holds %q; want the next attempt naming it", held)
 	}
 }
+
+// TestALostAttemptIsNamedUnderItsOwnRecipe holds a lost serving attempt to its own recipe (serving-lost-recipe): its
+// loss had been named in the next attempt the server recorded, whatever recipe that served, so the next recipe read
+// unknown while the lost attempt's own recipe read complete, and a loss no later attempt carried was recorded nowhere.
+// An attempt of another recipe than the one the handler serves whose record is refused is named in none of the served
+// recipe's attempts, and is recorded under its own recipe as the handler closes: an attempt with no sample that names
+// why it keeps none of its readings.
+func TestALostAttemptIsNamedUnderItsOwnRecipe(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	modelID := testutil.ArtifactID(t, artifact.KindModel, "lost recipe model")
+	served := testutil.ArtifactID(t, artifact.KindRecipe, "lost recipe served")
+	other := testutil.ArtifactID(t, artifact.KindRecipe, "lost recipe other")
+	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "serving/lost-recipe", Artifacts: []artifact.Descriptor{{ID: modelID}, {ID: served}, {ID: other}}}))(t)
+	inspector := &recipeInspectorGenerator{
+		fakeGenerator: &fakeGenerator{promptDuration: time.Nanosecond},
+		description:   modelrecipe.RuntimeDescription{Task: recipe.TaskInference, Identity: modelrecipe.ProgramIdentity{Model: modelID, Recipe: served}},
+	}
+	handler := testcheck.Must(New(Config{Repository: store}, inspector))(t)
+	// records are the observations the store holds of the model, by the recipe each served.
+	records := func() map[artifact.ID][]runrecord.ServingObservation {
+		t.Helper()
+		result := testcheck.Must(store.Query(ctx, overgodb.Query{
+			Artifact: &modelID, Follow: overgodb.FollowChildren, MaxDepth: 1,
+			MediaType: runrecord.ServingObservationMediaType, Schema: runrecord.ServingObservationSchema,
+			MaxResults: 8, Projection: overgodb.ProjectArtifacts,
+		}))(t)
+		byRecipe := map[artifact.ID][]runrecord.ServingObservation{}
+		for _, descriptor := range result.Artifacts {
+			observation := testcheck.Must(runrecord.RequireServingObservation(ctx, store, descriptor.ID))(t)
+			byRecipe[observation.Recipe] = append(byRecipe[observation.Recipe], observation)
+		}
+		return byRecipe
+	}
+	// A record no store holds: a sample that holds more than its peak.
+	lost := runrecord.ServingObservation{
+		Model: modelID, Recipe: other, Task: recipe.TaskInference, Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: time.Now().UnixNano(), MeasuredNS: 2,
+		Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwareFinish, ElapsedNS: 1, DeviceCurrentBytes: 2, DevicePeakBytes: 1}},
+	}
+	if id := handler.publishServing(ctx, lost); id.Valid() {
+		t.Fatalf("an attempt no record can hold was recorded as %s", id)
+	}
+	if response := serveTestRequest(handler, http.MethodPost, "/v1/completions", `{"prompt":"lost","max_tokens":1}`); response.Code != http.StatusOK {
+		t.Fatalf("completion status=%d body=%s", response.Code, response.Body.String())
+	}
+	held := records()
+	if len(held[served]) != 1 || len(held[served][0].Lost) != 0 || len(held[other]) != 0 {
+		t.Errorf("after an attempt of another recipe whose record failed, the served recipe holds %+v and the other %+v; want the served attempt naming no loss, and the other nothing yet", held[served], held[other])
+	}
+	testcheck.NoError(t, handler.Close())
+	held = records()
+	if len(held[other]) != 1 || len(held[other][0].Hardware) != 0 || held[other][0].Outcome != runrecord.OutcomeSucceeded ||
+		!slices.ContainsFunc(held[other][0].Lost, func(why string) bool { return strings.HasPrefix(why, "its readings, since its record failed: ") }) {
+		t.Errorf("once the handler closed, the other recipe holds %+v; want one succeeded attempt with no sample, naming that its record failed", held[other])
+	}
+	if len(held[served]) != 1 {
+		t.Errorf("once the handler closed, the served recipe holds %d attempts; want its one", len(held[served]))
+	}
+}

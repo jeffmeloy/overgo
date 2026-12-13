@@ -832,6 +832,9 @@ func (h *Handler) Close() error {
 	if h.operations != nil {
 		h.operations.Close()
 	}
+	// No attempt is measured after the requests and operations above, so an attempt whose record was lost and that no
+	// later attempt of its recipe named is recorded now, before the store goes.
+	h.recordLost(context.Background())
 	// Every stream's queue closes after the last operation transition.
 	h.events.close()
 	if tools, ok := h.tools.(*workflowruntime.ToolExecutor); ok {

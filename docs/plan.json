@@ -16,19 +16,19 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-uncompared-inference-20261207t042856z",
-      "title": "Verify the scored Gemma inference path against its own reference",
+      "id": "speech-load",
+      "title": "Reduce BF16 expansion cost on the pocket-tts load path",
       "steps": [
         {
           "id": "do",
-          "title": "Compare gemma-4-12B-it on its scored BF16 weights and template through the existing Transformers comparison.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-uncompared-inference",
+          "title": "Dispatch by storage type once per block and reuse conversion storage across tensors. Keep the speech load target.",
+          "verify": "go test ./internal/safetensors -count=1 -run '^(TestReadF32PromotesIntoFinalSlab|TestTensorRowsF32ReadsEveryFloatWidth|TestF32ReaderPromotes16BitStorage|TestReadF32RejectsTruncatedPayload)$'",
           "files": [
-            "internal/scorecard/path_comparisons.json",
-            "fixtures/prompt_ids/gemma-4-12B-it.json",
-            "fixtures/answer_log_probabilities/gemma-4-12B-it.json"
+            "internal/safetensors/convert.go",
+            "internal/safetensors/rows.go",
+            "internal/safetensors/convert_test.go"
           ],
-          "rationale": "Note: Check the BF16 prompt and answer fixtures from overgo-pathcmp 6b3252b5b against the scored weights and template. Reuse overgo_lead/pathcmp diagnostics. Reproduce case 2406 first (INT8 KV changes token 1) and case 0 (F32 cache still misses token 4). Keep the full 24-case prompt and answer checks, decisive margins and 0.05 per-token limit. Bind only a passing served path. A mismatch requires repair, never a wider bound or a deferral. Read the stored scorecard after the comparison."
+          "rationale": "The speech checkpoint holds 117856962 BF16 values. ReadF32 calls a function per value. Compare paired real loads, matched cache starts and allocations. Preserve every bit pattern and partial read errors. Pass the result to the existing gap check without changing its target."
         }
       ]
     },
@@ -43,7 +43,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Note: 32725959b measured 161.751 ms primed against 132.470 ms warm. Removing the pre-read alone did not explain 178.85079 ms in scorecard-20261212T013459Z.json. Reuse overgo_lead/loadcold/pair_results.txt. Match recipe, inputs, environment, repeats, residency and load boundary. Isolate the residual by stage. Only verified equivalence under b8e6d3057 allows the published unprimed baseline. Never extend approval to another case."
+          "rationale": "Note: 32725959b measured 161.751 ms primed against 132.470 ms warm. Removing the pre-read alone did not explain 178.85079 ms in scorecard-20261212T013459Z.json. Reuse overgo_lead/loadcold/pair_results.txt. Match recipe, inputs, environment, repeats, residency and load boundary. Isolate the residual by stage. Only verified equivalence under b8e6d3057 allows the published unprimed baseline. Never extend approval to another case.",
+          "depends_on": [
+            "speech-load/do"
+          ]
         }
       ]
     },
@@ -221,8 +224,7 @@
             "scorecard-regressed-59d564ead45b5f58/do",
             "scorecard-regressed-7c1f81e862bd12f9/do",
             "scorecard-regressed-c24f1dc88d442313/do",
-            "scorecard-regressed-ff9470d1916d140b/do",
-            "flow-euler-rounding/do"
+            "scorecard-regressed-ff9470d1916d140b/do"
           ]
         },
         {
@@ -585,7 +587,7 @@
           "files": [
             "internal/inference"
           ],
-          "rationale": "Verify prefix invariance across future suffixes and chunk boundaries, including scale selection and masking. Restore any per-page K offset as a query-dependent logit correction before the online maximum. Compare first-output, throughput and peak-device-memory by prompt length, cache format, mask and precision on real requests. Share implementations unless measured benefit or compatibility requires specialization.",
+          "rationale": "Verify prefix invariance over future suffixes and chunk boundaries, including scale selection and masks. Restore per-page K offsets as query-dependent logit corrections before the online maximum. Compare first-output, throughput and peak-device-memory by length, cache, mask and precision on real requests. Share code unless compatibility or measured gains require otherwise. Compare compensated tensor cores to F32 inputs on native BF16 tied K/V under existing answer bounds.",
           "depends_on": [
             "wan-integration/compile-binding"
           ]
@@ -597,7 +599,7 @@
           "files": [
             "internal/inference"
           ],
-          "rationale": "When decode is bandwidth limited, compare sealed pages with fixed local V scales and a writable tail against the incumbent. Reuse qualified mass restoration only with causal parity. Check append, page sealing, partial pages, reuse and rollback against reference decode. Require valid storage by construction, held-out-quality and an end-to-end decode gain including metadata, tail conversion and peak-device-memory.",
+          "rationale": "For bandwidth-limited decode compare sealed pages, local V scales and a writable tail to the incumbent. Restore mass only with causal parity. Check storage, append, seal, partial pages, reuse and rollback against reference decode. Require held-out-quality and faster decode including metadata and conversion. Measure peak-device-memory. Restore bounded sliding windows for native BF16 tied K/V against F32. Test long contexts and all 24 Transformers cases including 0 and 2406.",
           "depends_on": [
             "general-inference/language-prefill"
           ]

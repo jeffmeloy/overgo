@@ -131,6 +131,13 @@
       "holds": "the eight tokens the scored file generates greedily for 24 of its reading's questions, from the tokens the model's own template and tokenizer give for each, to the likeliest tokens by transformers running the model's own weights in float32, token for token wherever the reference's choice was not a near tie, and the log-probability it gives the reference's answer within 0.05 a token; the questions' tokens are held by TestPromptsReachEachModelAsItsOwnTokenizerGivesThem; past the one shape a reading asks in, TestChatModesReachAModelAsItsOwnTemplateGivesThem holds ten conversations to its own template, with the thinking switch on and off, a system turn, tools offered and a tool called and answered, and this test holds the 24 tokens it answers each with to the same reference; internal/server TestE4BHTTPModalities holds one served text request, from the request to the complete output over the three served protocols, to captures of transformers running the model"
     },
     {
+      "model": "gemma-4-12B-it",
+      "task": "inference",
+      "package": "cmd/evaluate",
+      "test": "TestModelsAnswerAsTransformersDoes",
+      "holds": "TestPromptsReachEachModelAsItsOwnTokenizerGivesThem checks 24 MMLU-Pro prompts against the checkpoint's chat template and tokenizer. On the same BF16 safetensors the served runner must match Transformers in float32 on each decisive greedy choice and score each eight-token answer within 0.05 per token. The IFEval reading uses the same template and greedy decoding. The IFEval questions themselves are outside this comparison."
+    },
+    {
       "model": "gemma-4-12B-it-fp8",
       "task": "inference",
       "package": "cmd/evaluate",

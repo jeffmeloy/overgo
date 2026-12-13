@@ -160,9 +160,11 @@ func loRAScale(loaded loadedLoRA, weight model.LoRAWeight) float32 {
 
 func (r *Runner) newGraphBuilder() *tensor.Builder {
 	builder := tensor.NewBuilder()
-	// Inference graphs multiply half-precision weights in their own dtype
-	// on tensor cores; the host reference executes the same graph exactly.
-	builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
+	// Keep the builder's F32 inputs for nativeBF16TiedKV. Other half-precision
+	// weights take tensor cores in their own dtype.
+	if r == nil || !r.card.exactProjections {
+		builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
+	}
 	if r == nil || len(r.loraAdapters) == 0 {
 		return builder
 	}

@@ -7,9 +7,43 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/model"
+	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
+
+func TestNativeBF16TiedKVPreservesProjectionInputs(t *testing.T) {
+	t.Parallel()
+	bf16 := &gguf.TensorInfo{Type: dtype.BF16}
+	tied := model.LayerWeights{AttentionQ: bf16, AttentionK: bf16, AttentionOutput: bf16,
+		FeedForwardGate: bf16, FeedForwardUp: bf16, FeedForwardDown: bf16}
+	separate := tied
+	separate.AttentionV = bf16
+	quantized := tied
+	quantized.FeedForwardDown = &gguf.TensorInfo{Type: dtype.F8E4M3}
+	for _, tc := range []struct {
+		name      string
+		directory string
+		layer     model.LayerWeights
+		want      tensor.MulMatCompute
+	}{
+		{"native tied", "source", tied, tensor.MulMatComputeExact},
+		{"converted", "", tied, tensor.MulMatComputeNativeTensorCore},
+		{"native quantized", "source", quantized, tensor.MulMatComputeNativeTensorCore},
+		{"separate", "source", separate, tensor.MulMatComputeNativeTensorCore},
+		{"shared", "source", model.LayerWeights{}, tensor.MulMatComputeNativeTensorCore},
+	} {
+		r := &Runner{}
+		r.card.exactProjections = nativeBF16TiedKV(tc.directory, []model.LayerWeights{separate, tc.layer})
+		b := r.newGraphBuilder()
+		product := b.MulMat(b.Input("w", dtype.BF16, tensor.MustShape(64, 64)), b.Input("x", dtype.F32, tensor.MustShape(64, 16)))
+		testcheck.NoError(t, b.Err())
+		attrs, _ := product.Attrs.(tensor.MulMatAttributes)
+		if attrs.Compute != tc.want {
+			t.Errorf("%s: projection compute %v, want %v", tc.name, attrs.Compute, tc.want)
+		}
+	}
+}
 
 // TestNativeExpertBankTensors covers native storage and complete-layer eligibility.
 func TestNativeExpertBankTensors(t *testing.T) {

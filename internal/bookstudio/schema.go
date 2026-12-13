@@ -217,9 +217,45 @@ type Scene struct {
 	ColorPalette    string       `json:"color_palette,omitempty"`
 	MusicMotif      string       `json:"music_motif,omitempty"`
 	SceneState      *SceneState  `json:"scene_state,omitempty"`
+	World           *SceneWorld  `json:"world,omitempty"` // shared continuous world-building bible inherited by every compiled clip in the scene
+	Beats           []StoryBeat  `json:"beats,omitempty"` // hardware-agnostic sequential start-to-end beats compiled into VRAM-sized clips after full story & world are defined
 	Lines           []ScriptLine `json:"lines,omitempty"`
 	SetLayout       *SetLayout   `json:"set_layout,omitempty"`
 	Shots           []Shot       `json:"shots"`
+}
+
+// SceneWorld captures persistent environmental, architectural, lighting, acoustic, and background-life
+// world-building elements shared continuously across every clip compiled from a scene.
+type SceneWorld struct {
+	Architecture       string            `json:"architecture,omitempty"`        // fixed room layout, walls, doors, windows, furniture sightlines
+	LightingPhysics    string            `json:"lighting_physics,omitempty"`    // practical light sources, color temperature contrast, shadow falloff
+	PeriodRules        string            `json:"period_rules,omitempty"`        // anachronism guardrails (e.g. strictly no overhead electric/recessed lights)
+	AmbientSoundscape  string            `json:"ambient_soundscape,omitempty"`  // continuous room tone, hearth, storm, clock, exterior ambience
+	AtmosphereArc      string            `json:"atmosphere_arc,omitempty"`      // how weather, firelight, and tension evolve continuously across the scene
+	BackgroundRoutines map[string]string `json:"background_routines,omitempty"` // character_id -> persistent non-speaking physical routine so background cast stays alive
+	SharedMotifs       []string          `json:"shared_motifs,omitempty"`       // recurring tactile/visual motifs anchored across clips (e.g. rain-streaked leaded panes, crackling coal embers)
+}
+
+// StoryBeat is one hardware-agnostic narrative/world-building beat in a continuous sequential screenplay.
+// The clip compiler packs consecutive StoryBeats into maximal continuous clips sized to the GPU's
+// VRAMPlan.MaxFramesPerSegment and wires 50% last-half latent overlap between consecutive clips.
+type StoryBeat struct {
+	ID                     string   `json:"id"`
+	Kind                   string   `json:"kind"` // "atmosphere", "dialogue", "action", "reaction", "prop_handoff"
+	Title                  string   `json:"title,omitempty"`
+	DurationSec            float64  `json:"duration_sec"`
+	SpeakerID              string   `json:"speaker_id,omitempty"`
+	DialogText             string   `json:"dialog_text,omitempty"`
+	VocalDirection         string   `json:"vocal_direction,omitempty"`
+	VisualBeat             string   `json:"visual_beat"`
+	WorldCue               string   `json:"world_cue,omitempty"` // environmental/world-building progression during this beat
+	CameraNote             string   `json:"camera_note,omitempty"`
+	SoundscapeCue          string   `json:"soundscape_cue,omitempty"`
+	CharacterIDs           []string `json:"character_ids,omitempty"`
+	BackgroundCharacterIDs []string `json:"background_character_ids,omitempty"`
+	AssetRefs              []string `json:"asset_refs,omitempty"`
+	EntryState             string   `json:"entry_state,omitempty"`
+	ExitState              string   `json:"exit_state,omitempty"`
 }
 
 // SceneState tracks physical room continuity across a scene so characters, props,

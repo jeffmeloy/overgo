@@ -1429,6 +1429,12 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 			blockingNote += fmt.Sprintf("ROOM CONTINUITY (do NOT let established characters vanish): %s remain(s) physically present in the room at their fixed mark.", strings.Join(bgNames, ", "))
 		}
 	}
+	if worldBlock := FormatSceneWorldBlock(sc, byID); worldBlock != "" {
+		if blockingNote != "" {
+			blockingNote += "\n"
+		}
+		blockingNote += worldBlock
+	}
 	if roomPos := formatRoomPositionsBlock(byID, sc, sh); roomPos != "" {
 		if blockingNote != "" {
 			blockingNote += "\n"

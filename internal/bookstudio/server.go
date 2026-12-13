@@ -76,6 +76,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/{id}/export", s.handleExportProject)
 	s.mux.HandleFunc("GET /api/projects/{id}/continuity", s.handleContinuityAudit)
 	s.mux.HandleFunc("POST /api/projects/{id}/table-read", s.handleTableRead)
+	s.mux.HandleFunc("POST /api/projects/{id}/compile-clips", s.handleCompileClips)
 	s.mux.HandleFunc("POST /api/projects/{id}/import-screenplan", s.handleImportScreenplan)
 	s.mux.HandleFunc("POST /api/projects/{id}/script-auto-repair", s.handleAutoRepairScript)
 	s.mux.HandleFunc("POST /api/projects/{id}/checkpoints", s.handleCreateCheckpoint)
@@ -716,6 +717,36 @@ func (s *Server) handleTableRead(w http.ResponseWriter, r *http.Request) {
 	rep := RunTableRead(p)
 	_ = s.store.Save(p)
 	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleCompileClips(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Load(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	var req struct {
+		VRAMBudgetGB             float64 `json:"vram_budget_gb,omitempty"`
+		ContinuationOverlapRatio float64 `json:"continuation_overlap_ratio,omitempty"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if req.VRAMBudgetGB > 0 {
+		p.Config.VRAMBudgetGB = req.VRAMBudgetGB
+	}
+	if req.ContinuationOverlapRatio > 0 {
+		p.Config.ContinuationOverlapRatio = req.ContinuationOverlapRatio
+	}
+	compileRep := CompileContinuousScenesToClips(p)
+	tableRead := RunTableRead(p)
+	if err := s.store.Save(p); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"project":    p,
+		"compile":    compileRep,
+		"table_read": tableRead,
+	})
 }
 
 func (s *Server) handleShotAssets(w http.ResponseWriter, r *http.Request) {

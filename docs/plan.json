@@ -16,42 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-regressed-59d564ead45b5f58",
-      "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Krea-2-Turbo image-gen first-output to 15938.4015 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-59d564ead45b5f58 -target 15938.401498999994",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "time to the whole output in ms, recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee. 14191.9037 to 15980.2265.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Batch both Krea sizes. Trace the short request separately. Compare dropped-file reads, CPU work and transfers on the same recipe before changing compute. Keep both targets.",
-          "depends_on": [
-            "image-weight-buffer/do"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-081dfaaf34e1c67a",
-      "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-081dfaaf34e1c67a -target 63332.68963200002",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "time to the whole output, at the size a person asks for in ms, recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee. 58009.7972 to 64945.202.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Batch both Krea sizes. Last attempts in 013459Z and 035053Z: prompt encoding took 6.70 then 13.16 s reading 32.45 GB. Denoising took 49.06 then 48.85 s. Check actual cache starts, file reads and transfer overlap. Keep the target. Separate prepareGeneration binding from encoding.",
-          "depends_on": [
-            "image-weight-buffer/do"
-          ]
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-32302de5df125913",
       "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
       "steps": [

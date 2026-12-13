@@ -1,15 +1,24 @@
 package repoanalysis
 
 import (
+	"errors"
+	"fmt"
 	"go/ast"
 	"go/build/constraint"
 	"go/parser"
+	"go/scanner"
 	"go/token"
+	"io/fs"
+	"os"
+	"os/exec"
 	"path"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"overgo/internal/gomodule"
 	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
 )
@@ -296,17 +305,225 @@ func TestOnlyANumericCheckLoadsRealWeights(t *testing.T) {
 	}
 
 	live := testcheck.Must(realWeightCensus(testcheck.Must(liveTree())(t)))(t)
-	added := readAddedLines(t, checkoutRoot)
-	owed := 0
-	for _, test := range unreasonedLoads(live) {
-		if slices.ContainsFunc(test.touched, func(site lineSite) bool { return added.has(site.file, site.line) }) {
-			t.Errorf("%s (%s) loads real weights (%s) and reaches no recorded reference, card or integration program: check it against a recorded reference, or hold its plumbing on a tiny fixture", test.Name, test.File, strings.Join(test.Loads, ", "))
-			continue
-		}
-		owed++
+	touched, owed := realWeightTouches(t, checkoutRoot, live)
+	for _, test := range touched {
+		t.Errorf("%s (%s) loads real weights (%s) and reaches no recorded reference, card or integration program: check it against a recorded reference, or hold its plumbing on a tiny fixture", test.Name, test.File, strings.Join(test.Loads, ", "))
+	}
+	for _, test := range owed {
 		t.Logf("owed: %s %s loads %s with no reason", test.Package, test.Name, strings.Join(test.Loads, ", "))
 	}
-	t.Logf("%d tests load real weights; %d of them show no reason and are untouched by this change", len(live), owed)
+	t.Logf("%d tests load real weights; %d of them show no reason and are untouched by this change", len(live), len(owed))
+}
+
+// realWeightTouches parts the census's tests that load real weights with no reason (unreasonedLoads) by the change in
+// the checkout at root: those whose declaration, body or loads it touches, and the rest, owed. A line the change only
+// requalifies (requalifiedLines) touches nothing: the test computes what it computed.
+func realWeightTouches(t *testing.T, root string, census []realWeightTest) (touched, owed []realWeightTest) {
+	t.Helper()
+	added, requalified := readAddedLines(t, root), requalifiedLines(t, root)
+	for _, test := range unreasonedLoads(census) {
+		if slices.ContainsFunc(test.touched, func(site lineSite) bool { return added.has(site.file, site.line) && !requalified[site] }) {
+			touched = append(touched, test)
+		} else {
+			owed = append(owed, test)
+		}
+	}
+	return touched, owed
+}
+
+// requalifiedLines are the lines the change in the checkout at root adds that only requalify a moved declaration: each
+// pairs with a line its hunk removes whose tokens differ from it only in the package of a selector, where the old
+// package no longer declares the selected name and the new one does (runtime-types-apart/requalified-names). A type
+// move rewrote inference.GenerateOptions as modelapi.GenerateOptions in four card tests, which then counted as edited.
+func requalifiedLines(t *testing.T, root string) map[lineSite]bool {
+	t.Helper()
+	module := gomodule.Declared(root)
+	declared := map[string]map[string]bool{}
+	declares := func(importPath, name string) bool {
+		directory, inModule := strings.CutPrefix(importPath, module+"/")
+		if !inModule {
+			return false
+		}
+		if declared[directory] == nil {
+			declared[directory] = packageDeclarations(t, filepath.Join(root, filepath.FromSlash(directory)))
+		}
+		return declared[directory][name]
+	}
+	diff := testcheck.Must(exec.Command("git", "-C", root, "diff", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--unified=0", "--ignore-space-change", "HEAD").Output())(t)
+	requalified := map[lineSite]bool{}
+	var previous, current string
+	var before, after map[string]string
+	var removed []string
+	next := 0
+	for line := range strings.Lines(string(diff)) {
+		line = strings.TrimRight(line, "\r\n")
+		switch {
+		case strings.HasPrefix(line, "--- "):
+			previous, current = "", ""
+			if was, tracked := strings.CutPrefix(line, "--- a/"); tracked && strings.HasSuffix(was, ".go") {
+				previous = was
+			}
+		case strings.HasPrefix(line, "+++ "):
+			if is, kept := strings.CutPrefix(line, "+++ b/"); kept && previous != "" && strings.HasSuffix(is, ".go") {
+				current = is
+				old := testcheck.Must(exec.Command("git", "-C", root, "show", "HEAD:"+previous).Output())(t)
+				before = importNames(testcheck.Must(parser.ParseFile(token.NewFileSet(), previous, old, parser.ImportsOnly))(t))
+				after = importNames(testcheck.Must(parser.ParseFile(token.NewFileSet(), filepath.Join(root, filepath.FromSlash(is)), nil, parser.ImportsOnly))(t))
+			}
+		case current == "":
+		case strings.HasPrefix(line, "@@ "):
+			_, span, _ := strings.Cut(line, " +")
+			span, _, _ = strings.Cut(span, " ")
+			span, _, _ = strings.Cut(span, ",")
+			next, removed = testcheck.Must(strconv.Atoi(span))(t), nil
+		case strings.HasPrefix(line, "-"):
+			removed = append(removed, line[1:])
+		case strings.HasPrefix(line, "+"):
+			for index, old := range removed {
+				if requalifies(old, line[1:], func(oldPackage, newPackage, name string) bool {
+					return before[oldPackage] != "" && after[newPackage] != "" && !declares(before[oldPackage], name) && declares(after[newPackage], name)
+				}) {
+					requalified[lineSite{file: current, line: next}] = true
+					removed = slices.Delete(removed, index, index+1)
+					break
+				}
+			}
+			next++
+		}
+	}
+	return requalified
+}
+
+// requalifies says the line added differs from the line removed only in selectors' packages, at least one, each of
+// which moved accepts: the old package's name, the new one's and the name they select.
+func requalifies(removed, added string, moved func(oldPackage, newPackage, name string) bool) bool {
+	before, after := lineTokens(removed), lineTokens(added)
+	if len(before) != len(after) {
+		return false
+	}
+	changed := false
+	for index := range before {
+		if before[index] == after[index] {
+			continue
+		}
+		selects := index+2 < len(before) && before[index].kind == token.IDENT && after[index].kind == token.IDENT &&
+			before[index+1].kind == token.PERIOD && after[index+1].kind == token.PERIOD &&
+			before[index+2].kind == token.IDENT && before[index+2] == after[index+2]
+		if !selects || !moved(before[index].text, after[index].text, before[index+2].text) {
+			return false
+		}
+		changed = true
+	}
+	return changed
+}
+
+// lexeme is one token of a line: its kind and, for a name or a literal, its text.
+type lexeme struct {
+	kind token.Token
+	text string
+}
+
+// lineTokens are the tokens of one line of Go, its comments among them.
+func lineTokens(line string) []lexeme {
+	fset := token.NewFileSet()
+	var lexer scanner.Scanner
+	lexer.Init(fset.AddFile("", fset.Base(), len(line)), []byte(line), nil, scanner.ScanComments)
+	var tokens []lexeme
+	for {
+		_, kind, text := lexer.Scan()
+		if kind == token.EOF {
+			return tokens
+		}
+		tokens = append(tokens, lexeme{kind: kind, text: text})
+	}
+}
+
+// packageDeclarations are the names a package's production files in directory declare at the top level, none where
+// the directory holds no Go.
+func packageDeclarations(t *testing.T, directory string) map[string]bool {
+	t.Helper()
+	names := map[string]bool{}
+	entries, err := os.ReadDir(directory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return names
+	}
+	testcheck.NoError(t, err)
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		file := testcheck.Must(parser.ParseFile(token.NewFileSet(), filepath.Join(directory, entry.Name()), nil, parser.SkipObjectResolution))(t)
+		for _, declaration := range file.Decls {
+			switch typed := declaration.(type) {
+			case *ast.FuncDecl:
+				if typed.Recv == nil {
+					names[typed.Name.Name] = true
+				}
+			case *ast.GenDecl:
+				for _, specification := range typed.Specs {
+					switch spec := specification.(type) {
+					case *ast.TypeSpec:
+						names[spec.Name.Name] = true
+					case *ast.ValueSpec:
+						for _, name := range spec.Names {
+							names[name.Name] = true
+						}
+					}
+				}
+			}
+		}
+	}
+	return names
+}
+
+// TestARequalifiedNameLeavesARealWeightTestUntouched holds the census's reading of a change to a test that loads real
+// weights with no reason (runtime-types-apart/requalified-names): a line that only names a moved declaration by its new
+// package leaves the test untouched, as a type move rewrote modelapi.GenerateOptions for inference.GenerateOptions in
+// four card tests that compute what they computed; a line that also changes what the test does still touches it, and
+// so does one that names another package's declaration of the same name where the old one stays.
+func TestARequalifiedNameLeavesARealWeightTestUntouched(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		command := exec.Command("git", args...)
+		command.Dir = repo
+		command.Env = append(os.Environ(), "GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com")
+		if out, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	loads := func(imported string, uses ...string) string {
+		var tests strings.Builder
+		for index, name := range []string{"TestMoves", "TestEdits", "TestSwitches"} {
+			fmt.Fprintf(&tests, "\nfunc %s(t *testing.T) {\n\tdirectory := modeltest.Directory(t, \"model\")\n\t_, _ = directory, %s\n}\n", name, uses[index])
+		}
+		return "//go:build modeltest\n\npackage p\n\nimport (\n\t\"testing\"\n\n\t\"fixture/internal/modeltest\"\n\t\"fixture/internal/" + imported + "\"\n)\n" + tests.String()
+	}
+	testcheck.WriteTextFile(t, repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, repo, "internal/old/old.go", "package old\n\ntype Options struct{ Steps int }\n\ntype Kept struct{ Steps int }\n")
+	testcheck.WriteTextFile(t, repo, "internal/moved/moved.go", "package moved\n\ntype Kept struct{ Steps int }\n")
+	testcheck.WriteTextFile(t, repo, "internal/p/load_model_test.go", loads("old", "old.Options{Steps: 1}", "old.Options{Steps: 1}", "old.Kept{Steps: 1}"))
+	git("init", "-q")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	// Options moves from old to moved; Kept is declared in both before and after.
+	testcheck.WriteTextFile(t, repo, "internal/old/old.go", "package old\n\ntype Kept struct{ Steps int }\n")
+	testcheck.WriteTextFile(t, repo, "internal/moved/moved.go", "package moved\n\ntype Options struct{ Steps int }\n\ntype Kept struct{ Steps int }\n")
+	testcheck.WriteTextFile(t, repo, "internal/p/load_model_test.go", loads("moved", "moved.Options{Steps: 1}", "moved.Options{Steps: 2}", "moved.Kept{Steps: 1}"))
+	census := testcheck.Must(realWeightCensus(testcheck.Must(gosyntax.DiscoverGo(repo, "internal"))(t)))(t)
+	touched, owed := realWeightTouches(t, repo, census)
+	names := func(tests []realWeightTest) []string {
+		named := testcheck.Map(tests, func(test realWeightTest) string { return test.Name })
+		slices.Sort(named)
+		return named
+	}
+	if got := names(touched); !slices.Equal(got, []string{"TestEdits", "TestSwitches"}) {
+		t.Errorf("the change touches %v; want TestEdits, whose line changes what it builds, and TestSwitches, whose name the old package still declares, and not TestMoves, which only names Options where it moved", got)
+	}
+	if got := names(owed); !slices.Equal(got, []string{"TestMoves"}) {
+		t.Errorf("the change leaves %v owed; want TestMoves alone", got)
+	}
 }
 
 // plantedRealWeightFiles are test files the census's recognition is held to.

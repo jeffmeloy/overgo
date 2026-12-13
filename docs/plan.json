@@ -1055,15 +1055,6 @@
       "title": "The types the web UI layer shares with the runtimes live beneath them, so capabilityruntime and the packages that only name those types link no CUDA",
       "steps": [
         {
-          "id": "requalified-names",
-          "title": "A real-weight test whose lines change only by a moved declaration's new package stays untouched",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestARequalifiedNameLeavesARealWeightTestUntouched$'",
-          "files": [
-            "internal/repoanalysis/real_weight_tests_test.go"
-          ],
-          "rationale": "TestOnlyANumericCheckLoadsRealWeights treats a real-weight test's whole body as touched when any line changes, so a type move that only requalifies names (modelapi.GenerateOptions for inference.GenerateOptions) refuses four card tests that compute the same thing (runtime-types-apart/do). A changed line whose tokens differ only in a selector's package, naming the same declaration moved, leaves the body untouched; any other change still needs a recorded reference."
-        },
-        {
           "id": "do",
           "title": "The types the web UI layer shares with the runtimes live beneath them, so capabilityruntime and the packages that only name those types link no CUDA",
           "verify": "go test -tags wholetree ./internal/server -count=1 -run '^TestTheWebUILayerImportsNoRuntime$'",

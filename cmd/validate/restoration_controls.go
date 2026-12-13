@@ -227,6 +227,27 @@ type controlStanding struct {
 	history  []scorecard.RestorationControlVerdict
 }
 
+// trialAttempts are the serving attempts the trials of record handed off, read from store by their identities, a trial
+// that handed off none skipped; an attempt the store does not hold is left out, for the judge to say
+// (scorecard.JudgeRestorationControl), and one it cannot read is the error. controlEvidence, controlRecords and
+// publishControl each read a record's attempts through it.
+func trialAttempts(ctx context.Context, store artifact.Reader, record runrecord.RestorationRecord) (map[artifact.ID]runrecord.ServingObservation, error) {
+	attempts := map[artifact.ID]runrecord.ServingObservation{}
+	for _, trial := range record.Trials {
+		if !trial.Attempt.Valid() {
+			continue
+		}
+		observation, found, err := runrecord.ReadServingObservation(ctx, store, trial.Attempt)
+		if err != nil {
+			return nil, fmt.Errorf("trial %d's attempt %s: %w", trial.Sequence, trial.Attempt, err)
+		}
+		if found {
+			attempts[trial.Attempt] = observation
+		}
+	}
+	return attempts, nil
+}
+
 // controlEvidence is what the store holds of the control that decides keys, for candidate. A record is reused only
 // where it is exact evidence: of the protocol frozen now for every key, and no other, for the commit judged, and judged
 // complete, restored, regressed or its cost displaced (scorecard.ControlOutcome.Complete): a record measured under a
@@ -255,18 +276,9 @@ func controlEvidence(ctx context.Context, store artifact.Reader, keys []string, 
 		return standing, err
 	}
 	for _, record := range records {
-		attempts := map[artifact.ID]runrecord.ServingObservation{}
-		for _, trial := range record.Trials {
-			if !trial.Attempt.Valid() {
-				continue
-			}
-			observation, found, err := runrecord.ReadServingObservation(ctx, store, trial.Attempt)
-			if err != nil {
-				return standing, err
-			}
-			if found {
-				attempts[trial.Attempt] = observation
-			}
+		attempts, err := trialAttempts(ctx, store, record)
+		if err != nil {
+			return standing, err
 		}
 		verdict := scorecard.JudgeRestorationControl(*standing.protocol, record, attempts)
 		exact := record.Candidate == candidate && verdict.Outcome.Complete()
@@ -347,8 +359,12 @@ func planControls(ctx context.Context, output io.Writer, root string, store arti
 		candidate = strings.TrimSpace(string(head))
 	}
 	slices.SortStableFunc(drafts, func(a, b controlDraft) int { return cmp.Compare(a.wall, b.wall) })
+	keys := len(unresolved)
+	for _, draft := range drafts {
+		keys += len(draft.comparisons)
+	}
 	fmt.Fprintf(output, "restoration controls for %.12s: %d controls for %d keys, %d keys no control can be frozen for; a plan grants nothing\n",
-		candidate, len(drafts), len(drafts)+len(unresolved), len(unresolved))
+		candidate, len(drafts), keys, len(unresolved))
 	for index, draft := range drafts {
 		keys := draft.keys()
 		standing, err := controlEvidence(ctx, store, keys, candidate)
@@ -706,11 +722,9 @@ func publishControl(ctx context.Context, output io.Writer, storeRoot string, pro
 	if err != nil {
 		return err
 	}
-	attempts := map[artifact.ID]runrecord.ServingObservation{}
-	for _, trial := range record.Trials {
-		if observation, found, err := runrecord.ReadServingObservation(ctx, store, trial.Attempt); err == nil && found {
-			attempts[trial.Attempt] = observation
-		}
+	attempts, err := trialAttempts(ctx, store, record)
+	if err != nil {
+		return err
 	}
 	verdict := scorecard.JudgeRestorationControl(protocol, record, attempts)
 	fmt.Fprintf(output, "restoration control %s: published %s: %s\n", protocol.ID, record.ID, verdict.Outcome)

@@ -95,7 +95,8 @@ type controlRead struct {
 // another commit than its arm's, a trial started before the protocol was frozen, or an attempt fell back to another
 // residency or lost part of its record. It is inconclusive when it ran fewer trials than the protocol froze, a trial
 // handed off no attempt or recorded no wall, processor time or peak memory, an arm's build failed, or fewer than the
-// frozen trials of an arm both succeeded and started from the protocol's page-cache state: a partly resident or
+// frozen trials of an arm both succeeded, read every reading it compares (unreadReadings), and started from the
+// protocol's page-cache state: a partly resident or
 // unrecorded start is kept apart (Starts), never compared with a dropped one. A failed trial is counted (Failed) and
 // compared as a cost. Otherwise each key is regressed when its candidate's median is more than its control's median plus
 // its margin, its cost displaced when it is not but a protected cost rose beyond what the control's own trials allow
@@ -210,16 +211,15 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 		if start != protocol.Start {
 			continue
 		}
-		if AttemptReading(observation, runrecord.ReadingLoad) == 0 && slices.ContainsFunc(protocol.Comparisons, func(comparison runrecord.RestorationComparison) bool {
-			return comparison.Reading == runrecord.ReadingLoad
-		}) {
-			short("trial %d's attempt names no load phase", trial.Sequence)
+		if unread := unreadReadings(protocol, observation); unread != "" {
+			short("trial %d's attempt %s", trial.Sequence, unread)
 			continue
 		}
+		peak, _ := devicePeakRead(observation)
 		read := controlRead{
 			readings: map[runrecord.RestorationReading]float64{runrecord.ReadingLoad: AttemptReading(observation, runrecord.ReadingLoad),
 				runrecord.ReadingWholeOutput: AttemptReading(observation, runrecord.ReadingWholeOutput)},
-			costs: map[runrecord.RestorationCost]float64{runrecord.CostPeakDevice: float64(observedPeak(observation)), runrecord.CostPeakHost: float64(trial.PeakHostBytes),
+			costs: map[runrecord.RestorationCost]float64{runrecord.CostPeakDevice: float64(peak), runrecord.CostPeakHost: float64(trial.PeakHostBytes),
 				runrecord.CostProcessor: float64(trial.UserNS + trial.SystemNS)},
 		}
 		compared[arm] = append(compared[arm], read)
@@ -296,6 +296,27 @@ func (verdict *RestorationControlVerdict) judge(protocol runrecord.RestorationPr
 	default:
 		verdict.Outcome = outcome
 	}
+}
+
+// unreadReadings names what an attempt read none of that the protocol compares, empty where it read all: a timing its
+// comparisons take (AttemptReading) that its record names as zero, no load phase or no wall, and, where the protocol
+// protects device memory, a peak its device was never sampled for (devicePeakRead). A zero read so is no reading, and a
+// trial with one is short, never compared: a 0 ms candidate would have restored its key, and a control whose peak went
+// unsampled, as builds from before ServingObservation.Lost dropped a failed sample silently, regressed a healthy one.
+func unreadReadings(protocol runrecord.RestorationProtocol, observation runrecord.ServingObservation) string {
+	var unread []string
+	for _, comparison := range protocol.Comparisons {
+		if AttemptReading(observation, comparison.Reading) == 0 && !slices.Contains(unread, "no "+string(comparison.Reading)) {
+			unread = append(unread, "no "+string(comparison.Reading))
+		}
+	}
+	if _, read := devicePeakRead(observation); !read && slices.Contains(protocol.Protected, runrecord.CostPeakDevice) {
+		unread = append(unread, "no device peak, its device never sampled")
+	}
+	if len(unread) == 0 {
+		return ""
+	}
+	return "names " + strings.Join(unread, " and ")
 }
 
 // controlInputsDiffer names what of the cell an attempt measured differs from the protocol's: its model, recipe, task,

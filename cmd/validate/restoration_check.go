@@ -166,18 +166,14 @@ func controlRecords(ctx context.Context, store artifact.Reader, code func() (*co
 		return records, err
 	}
 	for _, record := range published {
-		attempts := map[artifact.ID]runrecord.ServingObservation{}
+		attempts, err := trialAttempts(ctx, store, record)
+		if err != nil {
+			return records, err
+		}
 		var started time.Time
 		for _, trial := range record.Trials {
-			observation, found, err := runrecord.ReadServingObservation(ctx, store, trial.Attempt)
-			if err != nil {
-				return records, err
-			}
-			if !found {
-				continue
-			}
-			attempts[trial.Attempt] = observation
-			if at := time.Unix(0, observation.StartedUnixNS); trial.Arm == runrecord.ArmCandidate && (started.IsZero() || at.Before(started)) {
+			observation, found := attempts[trial.Attempt]
+			if at := time.Unix(0, observation.StartedUnixNS); found && trial.Arm == runrecord.ArmCandidate && (started.IsZero() || at.Before(started)) {
 				started = at
 			}
 		}

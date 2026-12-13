@@ -109,16 +109,6 @@
           ]
         },
         {
-          "id": "readings",
-          "title": "A restoration control counts no unread reading: a zero whole output or an unsampled device peak makes its trial short",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestARestorationControlCountsNoUnreadReading$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestARestorationControlSaysWhatItCouldNotRead$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/validate"
-          ],
-          "rationale": "SQA-821. JudgeRestorationControl checks a zero load reading but not a zero whole-output reading, and reads an unsampled 0-byte device peak (old control commits predate ServingObservation.Lost) as a real one, so a 0 ms or missing-peak trial could restore or falsely regress a key; publishControl swallows ReadServingObservation errors; planControls miscounts keys. Fix before any control run counts."
-        },
-        {
           "id": "outputs",
           "title": "Compare all seven first-output timings including load, keeping each original workload and preset.",
           "verify": "go run ./cmd/validate -check-restoration-controls first-output",

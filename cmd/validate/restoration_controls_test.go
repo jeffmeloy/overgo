@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"maps"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -328,4 +330,42 @@ func TestRestorationReusesOnlyExactEvidence(t *testing.T) {
 			t.Fatalf("keys frozen apart stand as %+v (%v), want them refused together and nothing reused", standing, err)
 		}
 	})
+}
+
+// TestARestorationControlSaysWhatItCouldNotRead holds a control's run and plan to saying what they read (SQA-821): a
+// record whose trial's attempt cannot be read as a serving attempt makes publishControl return the error, where it had
+// judged the record without that attempt and said nothing; and a plan of one control deciding two keys, a load and a
+// whole output read from the same attempts, beside one key no control can be frozen for counts three keys, where it had
+// counted one a control.
+func TestARestorationControlSaysWhatItCouldNotRead(t *testing.T) {
+	t.Parallel()
+	fixture := newControlFixture(t, nil)
+	root := filepath.Join(t.TempDir(), "store")
+	store := testcheck.Must(overgodb.Create(root))(t)
+	testcheck.Must(store.Commit(fixture.ctx, artifact.Batch{Key: "restoration/authorities",
+		Artifacts: []artifact.Descriptor{{ID: fixture.model}, {ID: fixture.recipe}, {ID: fixture.environment}}}))(t)
+	protocol := testcheck.Must(runrecord.PublishRestorationProtocol(fixture.ctx, store, fixture.protocol))(t)
+	testcheck.NoError(t, store.Close())
+	// The trial names the protocol as its attempt: the store holds it, and it is no serving attempt.
+	record := runrecord.RestorationRecord{Version: artifact.InitialDocumentVersion, Protocol: protocol.ID, Candidate: fixture.candidate,
+		Builds: []runrecord.RestorationBuild{{Arm: runrecord.ArmControl, Commit: fixture.historical}, {Arm: runrecord.ArmCandidate, Commit: fixture.candidate}},
+		Trials: []runrecord.RestorationTrial{{Sequence: 1, Arm: runrecord.ArmControl, Attempt: protocol.ID, Cache: runrecord.LoadCache{FileBytes: 1000}, SetupNS: 1,
+			WallNS: 1, UserNS: 1, PeakHostBytes: 1}}}
+	var said bytes.Buffer
+	if err := publishControl(fixture.ctx, &said, root, protocol, record); err == nil || !strings.Contains(err.Error(), protocol.ID.String()) {
+		t.Errorf("publishing a record whose attempt reads as no serving attempt ended %v:\n%s\nwant the read's error, naming the attempt", err, said.String())
+	}
+
+	said.Reset()
+	draft := controlDraft{comparisons: fixture.protocol.Comparisons, model: fixture.model, recipe: fixture.recipe, task: recipe.TaskImageGen, control: fixture.historical,
+		wall: time.Second}
+	targets := map[string]scorecard.Target{}
+	for _, comparison := range fixture.protocol.Comparisons {
+		targets[comparison.Key] = scorecard.Target{Value: comparison.Target}
+	}
+	testcheck.NoError(t, planControls(fixture.ctx, &said, "", fixture.store, []controlDraft{draft}, map[string]string{"scorecard-regressed-unresolved": "no command names its files"},
+		targets, restorationOptions{candidate: fixture.candidate}))
+	if header, _, _ := strings.Cut(said.String(), "\n"); !strings.Contains(header, "1 controls for 3 keys, 1 keys no control can be frozen for") {
+		t.Errorf("the plan of one control of two keys beside one unresolved key opens %q; want it to count 3 keys", header)
+	}
 }

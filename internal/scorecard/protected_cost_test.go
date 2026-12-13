@@ -45,7 +45,9 @@ func TestAProtectedCostIsHeldByTheControlsOwnNoise(t *testing.T) {
 			id := testutil.ArtifactID(t, artifact.KindEvidence, fmt.Sprintf("protected cost attempt %d", index))
 			attempts[id] = runrecord.ServingObservation{ID: id, Model: protocol.Model, Recipe: protocol.Recipe, Task: protocol.Task, CodeCommit: code,
 				Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: frozen.Add(time.Duration(index+1) * time.Second).UnixNano(), MeasuredNS: uint64(whole * float64(time.Millisecond)),
-				Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(200 * time.Microsecond)}}}
+				Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(200 * time.Microsecond)}},
+				// Un-0 runs on the host: each of the shakedown's attempts sampled its device at its finish, holding nothing.
+				Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwareFinish, ElapsedNS: uint64(whole * float64(time.Millisecond))}}}
 			record.Trials = append(record.Trials, runrecord.RestorationTrial{Sequence: index + 1, Arm: arm, Cache: runrecord.LoadCache{FileBytes: 119892}, SetupNS: 1, Attempt: id,
 				WallNS: uint64(time.Second), UserNS: uint64(processor * float64(time.Millisecond)), SystemNS: 1, PeakHostBytes: 917442560})
 		}

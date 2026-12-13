@@ -1389,6 +1389,16 @@ func observedPeak(observation runrecord.ServingObservation) uint64 {
 	return peak
 }
 
+// devicePeakRead is the device memory an attempt peaked at (observedPeak), and whether that is a reading: a peak above
+// zero, or a zero its device was sampled for at its finish, a run held on the host (peakMemoryCell reads the same). A
+// zero no sample backs is no reading: the device went unsampled.
+func devicePeakRead(observation runrecord.ServingObservation) (uint64, bool) {
+	peak := observedPeak(observation)
+	return peak, peak != 0 || slices.ContainsFunc(observation.Hardware, func(sample runrecord.ServingHardwareSample) bool {
+		return sample.Stage == runrecord.ServingHardwareFinish
+	})
+}
+
 // repeatedBy says an older attempt is a repeat of the one that opened the summary's window, so it joins the median:
 // it ran under the same environment and the same runtime policy, and its load started from the same page-cache state.
 func (summary *servingSummary) repeatedBy(observation runrecord.ServingObservation) bool {

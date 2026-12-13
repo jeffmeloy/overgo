@@ -47,6 +47,69 @@
           ]
         },
         {
+          "id": "recover",
+          "title": "Trace all 17 pinned targets and every later filing to the attempts that set them.",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestRestorationInventoryAccountsForEveryFiledKey$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestMissingLoadStatesCannotProveRestoration$'",
+          "files": [
+            "cmd/validate",
+            "internal/scorecard",
+            "internal/runrecord"
+          ],
+          "rationale": "Extend read-only replay. Resolve keys from 11e4f6a25^ and later filings, including aliases and removed rows. Show each target, filing, source attempts, allowance and conditions. Retain both pins and the decision for substitutions. All 17 lack a recorded start. Recover only from immutable evidence for that attempt. Equal values, dates, a pre-read or two missing starts cannot prove a match. Distinguish timings excluding load. Reject omissions, duplicates and ambiguous sources.",
+          "depends_on": [
+            "linux-evidence/replay"
+          ]
+        },
+        {
+          "id": "filing",
+          "title": "Keep the reference and measurement conditions with every future restoration target when the loop files it.",
+          "verify": "go test ./cmd/loop -count=1 -run '^TestDeclineFilingPreservesItsReferenceAcrossRepublication$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestRestorationReplaysTheFiledAllowanceOnce$'",
+          "files": [
+            "cmd/loop",
+            "internal/scorecard",
+            "internal/runrecord",
+            "cmd/validate"
+          ],
+          "rationale": "Bind the key and exact target to immutable scorecard and observation IDs, reference window, source commit, model, recipe, workload, preset, protocol, policy, environment and libraries, cache state where applicable, direction, units, value and margin. Reuse stored records. Prove restart, refiling and row removal preserve the binding and apply the margin once. File incomplete evidence as an open obligation. Reject changed or missing bindings even if a later reading has the same value.",
+          "depends_on": [
+            "linux-evidence/recover"
+          ]
+        },
+        {
+          "id": "reconstruct",
+          "title": "Implement matched reconstruction of missing controls with the historical implementation. Freeze the comparison before measuring current code.",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestReconstructedControlsRequireMatchedAttempts$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestRestorationReusesOnlyExactEvidence$'",
+          "files": [
+            "cmd/validate",
+            "cmd/recipe",
+            "internal/scorecard",
+            "internal/runrecord",
+            "internal/servingattempt",
+            "docs/api_manifest.json"
+          ],
+          "rationale": "Test on host fixtures. Reuse exact attempts first. Isolate old and current builds with identical timing and cache instrumentation. Freeze inputs, hardware, libraries, recipe, policy, request, trials, order, margins, protected costs and stop rule before candidate results. Record resident and file bytes before timing. Separate dropped, partly resident and unknown starts. Include setup, failures, CPU and peak memory. Reject fallback and changed inputs. Keep controls out of live scorecards.",
+          "depends_on": [
+            "linux-evidence/recover"
+          ]
+        },
+        {
+          "id": "decisions",
+          "title": "Require an explicit decision for each replacement control and preserve the historical verdict in every check.",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestRestorationControlsRequireTheExactScopeDecision$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestReplacementEvidenceCannotRewriteHistoricalRecovery$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$'",
+          "files": [
+            "cmd/validate",
+            "internal/scorecard",
+            "internal/plan",
+            "cmd/loop",
+            "docs/api_manifest.json"
+          ],
+          "rationale": "Implement read-only -check-restoration-controls by metric. Share its verdict with -gap, replay, preflight and close. Require evidence or a recorded blocker per key. Test omissions, faster mismatches and losses after approval. Require an owner scope-change decision per replacement naming reason, pin and control before judging the candidate. Reject blanket or late answers. Keep unverifiable history visible beside approved results. Accounting grants no recovery or cycle credit.",
+          "depends_on": [
+            "linux-evidence/reconstruct",
+            "linux-evidence/filing"
+          ]
+        },
+        {
           "id": "history",
           "title": "Audit the campaign history from campaign 0 and distinguish violations from missing records.",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestCampaignHistorySeparatesUnknownsFromViolations$'",
@@ -60,7 +123,7 @@
         {
           "id": "audit",
           "title": "Implement loop -preflight -check-campaign and the full -check-campaign verdict. Verify current behavior separately from historical violations.",
-          "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$'",
+          "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightRejectsUnresolvedRestorationControls$'",
           "files": [
             "cmd/loop",
             "internal/landing",
@@ -75,19 +138,25 @@
             "child-coverage/probe",
             "child-coverage/ready",
             "journey-stall/drain",
-            "journey-stall/do"
+            "journey-stall/do",
+            "linux-evidence/decisions"
           ]
         },
         {
           "id": "preflight",
-          "title": "Show that a full Linux run can meet the historical criteria before reserving the card.",
+          "title": "Check that the historical criteria are achievable before reserving the GPU for a full Linux cycle.",
           "verify": "go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Implement the read-only preflight in linux-evidence/audit. Check frozen evidence and historical obligations without requiring the future publication. List current work separately. Refuse irrecoverable gaps or violated historical requirements. File a scope decision naming affected cells or events and matched replacement controls where justified. Keep independent work ready. No automatic rebaseline, exemptions, extra rounds or certification from this check.",
+          "rationale": "Check frozen and rolling evidence read-only. Account for all 17 and later filings once per key with sources and reasons. Report restored, regressed or historically unverifiable. Show approved replacements separately. Block losses, inconclusive comparisons, unapproved gaps and historical violations. File each regression or decision by key. Require no future publication here. Keep independent work ready. No automatic rebaseline, exemptions, extra rounds or certification.",
           "depends_on": [
-            "linux-evidence/audit"
+            "linux-evidence/audit",
+            "restoration-controls/loads",
+            "restoration-controls/outputs",
+            "scorecard-regressed-c24f1dc88d442313/do",
+            "scorecard-regressed-ff9470d1916d140b/do",
+            "scorecard-regressed-7c1f81e862bd12f9/do"
           ]
         }
       ]
@@ -166,10 +235,11 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nOutside the seven approvals. Match the original load conditions or surface the conflict. Include preparation and failures. Reuse one qualifying run for all applicable checks.",
+          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nKeep the original pin. Use the matched control and record preparation and failures. Share exact attempts with restoration-controls/loads. File any conflict by key.",
           "depends_on": [
             "scorecard-regressed-c24f1dc88d442313/finite-pass",
-            "linux-evidence/restoration"
+            "linux-evidence/restoration",
+            "linux-evidence/decisions"
           ]
         }
       ]
@@ -196,10 +266,11 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\nOutside the seven approvals. Match the original load conditions or surface the conflict. Include preparation and failures. Reuse one qualifying run for all applicable checks.",
+          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\nKeep the original pin. Use the matched control and record preparation and failures. Share exact attempts with restoration-controls/loads. File any conflict by key.",
           "depends_on": [
             "scorecard-regressed-ff9470d1916d140b/umt5-payload",
-            "linux-evidence/restoration"
+            "linux-evidence/restoration",
+            "linux-evidence/decisions"
           ]
         }
       ]
@@ -225,10 +296,11 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nOutside the seven approvals. Match the original load conditions or surface the conflict. Include preparation and failures. Reuse one qualifying run for all applicable checks.",
+          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nKeep the original pin. Use the matched control and record preparation and failures. Share exact attempts with restoration-controls/loads. File any conflict by key.",
           "depends_on": [
             "scorecard-regressed-7c1f81e862bd12f9/promotion-blocks",
-            "linux-evidence/restoration"
+            "linux-evidence/restoration",
+            "linux-evidence/decisions"
           ]
         }
       ]
@@ -287,6 +359,41 @@
       ]
     },
     {
+      "id": "restoration-controls",
+      "title": "Run only missing comparisons and account for every historical target before Linux preflight",
+      "steps": [
+        {
+          "id": "loads",
+          "title": "Compare the ten load times against their own controls. Preserve exactly the six approved substitutions.",
+          "verify": "go run ./cmd/validate -check-restoration-controls load-time",
+          "card_work": true,
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Keep 32725959b's pins for needle, Un-0, Fractale, timesfm, webssl and ViTXL. Verify each with a recorded cold start. An unprimed run may still have resident pages. Keep the original limits for Pocket-TTS, Nemotron, Wan and TabFM. Recheck 75fd41057 and isolate remaining loader costs, including TabFM's actual training residency. Reuse exact evidence with the three open load checks. Run only missing pairs, smallest first. File unresolved keys separately so independent work continues.",
+          "depends_on": [
+            "linux-evidence/decisions",
+            "scorecard-regressed-c24f1dc88d442313/finite-pass",
+            "scorecard-regressed-ff9470d1916d140b/umt5-payload",
+            "scorecard-regressed-7c1f81e862bd12f9/promotion-blocks"
+          ]
+        },
+        {
+          "id": "outputs",
+          "title": "Compare all seven first-output timings including load, keeping each original workload and preset.",
+          "verify": "go run ./cmd/validate -check-restoration-controls first-output",
+          "card_work": true,
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Cover Un-0 image and both video requests, both Krea-2-Turbo requests, ViTXL reconstruction and SenseNova. Match dimensions, frames, steps, seeds, quality and cache state. Share a load reading only from the exact same attempt. Check SenseNova at 2048×2048 and 50 steps. Its 110.3 s beats 129580.115941 ms numerically but cannot establish recovery without matching provenance. Keep partial, failed and contended attempts visible. Run missing pairs one model at a time.",
+          "depends_on": [
+            "linux-evidence/decisions"
+          ]
+        }
+      ]
+    },
+    {
       "id": "linux-close",
       "title": "Publish one full Linux cycle and certify that same record against measured and historical obligations",
       "steps": [
@@ -297,7 +404,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Run loop -improve once after green lanes and historical preflight. Reuse only exact credit, resume interruptions and keep failed and contended attempts. Exclude experimental scores and file new gaps once. Bind publication and cycle identities for both comparisons. Refresh only affected inputs. Check Flash Next serving quality, failure-rate and placement and the original SenseNova request against comparable controls.",
+          "rationale": "Run loop -improve once after green lanes and preflight. Resume interruptions, retaining failures and contention. Reuse exact credit and refresh only affected inputs. Exclude experiments and file new gaps once. Bind both references and every target verdict to this publication and cycle. Check Flash Next quality, failures and placement and SenseNova's original request. Keep Windows comparisons separate until matched on hardware, models, requests and cache protocol.",
           "depends_on": [
             "linux-evidence/preflight",
             "linux-evidence/audit",

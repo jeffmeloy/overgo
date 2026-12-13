@@ -307,15 +307,6 @@
       "title": "Develop lexical, vector and media parity independently on pinned inputs before assigning roles",
       "steps": [
         {
-          "id": "lexical",
-          "title": "Update document frequencies and BM25 by cleaned record and verify against a rebuild.",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestIncrementalLexicalScoresMatchTheM2Rebuild$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "Note: Match M2 counts, scores and stable ties. Retract postings on edits, deletion, duplicate or prefix demotion and source priority changes. Remove vanished units only after a complete pass. Recompute affected corpus statistics and rankings even for unchanged documents. Compare incremental, resumed and clean outputs. Report touched records and avoid rewriting unchanged postings."
-        },
-        {
           "id": "embeddings",
           "title": "Reuse exact vectors by input and recipe identity, then verify deterministic nearest neighbors.",
           "verify": "go test ./internal/inference -count=1 -run '^TestEmbeddingIndexRefusesIncompatibleVectorSpaces$'",

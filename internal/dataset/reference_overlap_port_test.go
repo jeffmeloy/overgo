@@ -64,24 +64,10 @@ func (ingest referenceIngest) cleanedConversations(registry cleanRegistry) (map[
 	conversations := map[string]referenceConversation{}
 	for id, occurrences := range ingest.conversations {
 		cleaned, _, _ := registry.cleanTurns(ingest.storedTurns(id))
-		identity := make([]artifact.RecordTurn, len(cleaned))
-		for index, turn := range cleaned {
-			identity[index] = artifact.RecordTurn{Role: turn.Role, Kind: turn.Kind, Text: turn.Text, ToolName: turn.ToolName, ToolCallID: turn.ToolCallID}
-		}
-		cleanHash, err := artifact.ConversationHash(identity)
+		primary := ingest.primary(id)
+		conversation, err := cleanedConversation(id, primary.source.Path, primary.source.Priority, cleaned)
 		if err != nil {
 			return nil, err
-		}
-		primary := ingest.primary(id)
-		conversation := referenceConversation{id: id, cleanHash: cleanHash, primarySource: primary.source.Path, priority: primary.source.Priority, cleaned: cleaned}
-		for index, turn := range cleaned[:len(cleaned)-1] {
-			if turn.Role == "assistant" && turn.Kind == turnText {
-				prefix, err := artifact.ConversationHash(identity[:index+1])
-				if err != nil {
-					return nil, err
-				}
-				conversation.prefixes = append(conversation.prefixes, prefix)
-			}
 		}
 		for _, occurrence := range occurrences {
 			if occurrence.source.Use == sourceUseEval {
@@ -93,6 +79,31 @@ func (ingest referenceIngest) cleanedConversations(registry cleanRegistry) (map[
 		conversations[id] = conversation
 	}
 	return conversations, nil
+}
+
+// cleanedConversation is a conversation of cleaned turns as the exact stages read it, without its eval-use sources: its
+// clean hash, the identity of its turns read back without payloads, and the clean hashes of its proper prefixes that end
+// on an assistant text turn.
+func cleanedConversation(id, primarySource string, priority int64, cleaned []ReferenceTurn) (referenceConversation, error) {
+	identity := make([]artifact.RecordTurn, len(cleaned))
+	for index, turn := range cleaned {
+		identity[index] = artifact.RecordTurn{Role: turn.Role, Kind: turn.Kind, Text: turn.Text, ToolName: turn.ToolName, ToolCallID: turn.ToolCallID}
+	}
+	cleanHash, err := artifact.ConversationHash(identity)
+	if err != nil {
+		return referenceConversation{}, err
+	}
+	conversation := referenceConversation{id: id, cleanHash: cleanHash, primarySource: primarySource, priority: priority, cleaned: cleaned}
+	for index, turn := range cleaned[:len(cleaned)-1] {
+		if turn.Role == "assistant" && turn.Kind == turnText {
+			prefix, err := artifact.ConversationHash(identity[:index+1])
+			if err != nil {
+				return referenceConversation{}, err
+			}
+			conversation.prefixes = append(conversation.prefixes, prefix)
+		}
+	}
+	return conversation, nil
 }
 
 // exactEligibility runs dedup-exact and then eval-overlap over the conversations, with the evaluation reference

@@ -59,7 +59,7 @@
       "handle": "@parlour_night",
       "kind": "location",
       "name": "Laburnam Villa Parlour (Stormy Night)",
-      "visual_prompt": "Empty 1902 Victorian parlour at night during a winter storm: roaring coal fireplace beneath carved mahogany mantel with framed landscape oil painting and twin brass wall sconces, wooden chessboard on central mahogany table, crimson velvet drapes framing rain-streaked blue leaded windows, floral wingback hearth armchair, dark paneled mahogany parlour door on far-right wall, upright dark wood piano on right side, warm aged dark-plaster ceiling in shadow.",
+      "visual_prompt": "Dry warm cozy empty 1902 Victorian parlour at night: roaring orange coal fireplace beneath carved dark mahogany mantel with framed landscape oil painting and twin glowing brass wall candle sconces, polished dry mahogany wainscoting and wooden chessboard on central mahogany table, heavy crimson velvet drapes framing dark indigo night leaded windows, floral wingback hearth armchair, closed dark paneled mahogany parlour door on far-right wall, warm aged dark-plaster ceiling in shadow.",
       "sheet_layout": "grid_2x2",
       "slot_index": 6
     },
@@ -86,7 +86,7 @@
       "handle": "@hallway_door",
       "kind": "location",
       "name": "Laburnam Villa Front Hallway & Bolted Oak Door (Midnight)",
-      "visual_prompt": "Empty 1902 Victorian front hallway at midnight: heavy dark paneled oak front door fitted with a high brass slide bolt near the top and heavy iron chain, tall leaded glass fanlight pouring cold silver-blue moonlight over worn wooden floorboards and woven hallway runner, shadowy patterned Victorian wallpaper, small wooden hall chair beside the staircase foot, empty cold gas-lit winter street visible when the door stands open.",
+      "visual_prompt": "Empty pitch-dark 1902 Victorian front hallway at midnight: firmly closed heavy dark paneled oak front door centered ahead fitted with a high gleaming brass slide bolt near the top and heavy iron security chain across the jamb, tall arched leaded glass fanlight above the closed door pouring cold silver-blue winter moonlight onto worn dark wooden floorboards and woven hallway runner, shadowy damask Victorian wallpaper, small wooden hall chair resting beside the narrow dark oak staircase on the right.",
       "sheet_layout": "grid_2x2",
       "slot_index": 9
     },

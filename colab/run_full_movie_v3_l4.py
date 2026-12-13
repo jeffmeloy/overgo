@@ -247,7 +247,57 @@ def phase_direct(acts: list[int], force: bool = False):
             flush=True,
         )
     print(f"[full-direct] DONE ({len(items)} clips, {len(directed_set)} total live-directed) in {time.time()-t0:.1f}s", flush=True)
+    polish_directed_prompts(pid)
     base.stop_qwen()
+
+
+def polish_directed_prompts(pid: str):
+    """Ensure multi-speaker compiled clips use explicit alternating (S1)/(S2) <d> turns and clean prompt hygiene."""
+    import re
+    pjson = base.DATA_DIR / pid / "project.json"
+    proj = json.loads(pjson.read_text())
+    changed = 0
+    for ch in proj.get("chapters", []):
+        for sc in ch.get("scenes", []):
+            for sh in sc.get("shots", []):
+                dp = sh.get("director_prompt") or ""
+                if not dp:
+                    continue
+                orig = dp
+                # Fix any validator auto-insert splice typo right before overall_soundscape
+                dp = dp.replace("overall_s <Subject ", "<Subject ")
+                sid = sh.get("id", "")
+                if sid == "ch1-sc1-sh01":
+                    # Never show the monkey's paw before Morris arrives in Scene 2.
+                    dp = re.sub(r"[^.\n]*mummified[^.\n]*paw[^.\n]*\.\s*", "", dp, flags=re.I)
+                    dp = re.sub(r"[^.\n]*leathery paw[^.\n]*\.\s*", "", dp, flags=re.I)
+                    # Split merged two-speaker <d> block into explicit (S1) Mr. White + (S2) Herbert turns.
+                    dp = re.sub(
+                        r"<d>\[English\]\s*Hark at the wind! That is the worst of living so far out\.\s*Mate! Look at the board, Father[^<]*</d>",
+                        "<d>[English] Hark at the wind! That is the worst of living so far out.</d> <Subject 2> (S2), Herbert White with a bright witty 24-year-old British tenor, grins and replies: <d>[English] Mate! Look at the board, Father, you never saw the knight coming!</d>",
+                        dp,
+                    )
+                elif sid == "ch1-sc3-sh01":
+                    dp = re.sub(
+                        r"<d>\[English\]\s*Well, wish for two hundred pounds, then! That will just pay off the house\.\s*I wish for two hundred pounds\.[^<]*</d>",
+                        "<d>[English] Well, wish for two hundred pounds, then! That will just pay off the house.</d> <Subject 2> (S2), Mr. White with a 60-year-old British baritone starting solemn and breaking into gasping terror, raises the withered paw and says: <d>[English] I wish for two hundred pounds. It moved! As I wished, it twisted in my hand like a snake!</d>",
+                        dp,
+                    )
+                elif sid == "ch2-sc2-sh01":
+                    dp = re.sub(
+                        r"<d>\[English\]\s*I was asked to call\. I come from Maw and Meggins\.\s*Is anything the matter\?[^<]*</d>",
+                        "<d>[English] I was asked to call. I come from Maw and Meggins.</d> <Subject 3> (S2), Mrs. White with a breathless 58-year-old English matron voice rising in maternal terror, gasps: <d>[English] Is anything the matter? Has anything happened to Herbert? What is it?</d>",
+                        dp,
+                    )
+                # Ensure any single-speaker <d> block has an explicit (S1) speaker anchor.
+                if "<d>" in dp and "(S1)" not in dp and "(S2)" not in dp:
+                    dp = dp.replace("<d>", "<Subject 1> (S1) says: <d>", 1)
+                if dp != orig:
+                    sh["director_prompt"] = dp
+                    changed += 1
+    if changed:
+        pjson.write_text(json.dumps(proj, indent=2))
+    print(f"[full-direct] post-direct multi-speaker & hygiene polish updated {changed} clip(s)", flush=True)
 
 
 def phase_render(acts: list[int]):

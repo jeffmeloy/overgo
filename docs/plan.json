@@ -968,22 +968,6 @@
       ]
     },
     {
-      "id": "test-selection",
-      "title": "Review selector cost alongside deferred runtime cleanup",
-      "steps": [
-        {
-          "id": "selection-check",
-          "title": "Every test is compiled by exactly one run's build, read from the lane table, and no tagged test sits where it only skips",
-          "verify": "go test -tags=wholetree ./internal/landing -count=1 -run '^TestSelectionPreservesPortableBuildsAndCoverage$'",
-          "files": [
-            "internal/landing/test_selection_wholetree_test.go",
-            "internal/landing/cuda_synthetic_wholetree_test.go"
-          ],
-          "rationale": "From test-selection/tags-decision's work: keep every selector (6,437 tests, each run by exactly one run; no consolidation saves a run). The check reads the runs' builds from landing's lane table, so it lives in internal/landing (repoanalysis's external tests may not import landing, and a second table was SQA-737's defect); it replaces TestEveryTestFileBuildsWhereARunBuildsIt."
-        }
-      ]
-    },
-    {
       "id": "no-magic-numbers",
       "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
       "steps": [

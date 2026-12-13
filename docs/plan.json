@@ -96,24 +96,6 @@
       ]
     },
     {
-      "id": "scorecard-regressed-32302de5df125913",
-      "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-32302de5df125913 -target 129580.115941",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Note: Keep the 2048 × 2048 request and recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee. Five usable readings are in. Latest 136.49 s includes 14.70 s load and 120.65 s integration. Branch upload landed at 78e011deb. Euler rounding explains about 0.48 s and fused guidance timings overlap. Preserve bitwise parity. Test a changed load or integration path only. Keep contended evidence without setting it aside twice.",
-          "depends_on": [
-            "sensenova-vision-rope/do"
-          ]
-        }
-      ]
-    },
-    {
       "id": "gemma-native-precision",
       "title": "Restore native BF16 Gemma first-output, throughput, peak-device-memory and usable context against aa109b1a8 while preserving the full answer and FP8 checks.",
       "steps": [

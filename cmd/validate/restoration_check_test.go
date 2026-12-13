@@ -64,6 +64,8 @@ type restorationFixture struct {
 	inputs map[string]runrecord.RestorationInput
 	// machine is the machine a control is frozen on where a test gives one in place of the fixture's (freeze).
 	machine string
+	// start is the page-cache start a control is frozen from where a test gives one in place of the fixture's (freeze).
+	start runrecord.LoadStart
 }
 
 // newRestorationFixture publishes the loads' records and commits the plan that files their declines.
@@ -189,7 +191,7 @@ func (fixture *restorationFixture) freeze(name string, together ...string) runre
 		Version: artifact.InitialDocumentVersion, Comparisons: comparisons,
 		Model: fixture.models[name], Recipe: fixture.scopes[name], Task: recipe.TaskForecast, Inputs: []runrecord.RestorationInput{cmp.Or(fixture.inputs[name], runrecord.RestorationInput{Path: "/models/" + name, Bytes: 1000})},
 		Machine: cmp.Or(fixture.machine, "host fixture"), Control: fixture.historical, Package: "./cmd/recipe", Arguments: []string{"measure", "-task", "forecast", "/models/" + name},
-		Start: runrecord.LoadStartDropped, Trials: scorecard.RestorationTrials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
+		Start: cmp.Or(fixture.start, runrecord.LoadStartDropped), Trials: scorecard.RestorationTrials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
 		Stop: runrecord.RestorationEveryTrial, FrozenUnixNS: fixture.frozen.UnixNano(), Sources: map[string]string{},
 	}
 	for _, field := range []string{"comparisons", "model", "recipe", "task", "user_size", "preset", "policy", "inputs", "machine", "control", "package", "arguments", "start",

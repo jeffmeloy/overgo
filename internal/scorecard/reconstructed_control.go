@@ -66,7 +66,7 @@ type ControlCost struct {
 // ControlStarts are the trials of one arm by the page-cache state their load started from, as the run's own drop
 // recorded it just before the arm's process started: dropped, partly or wholly resident, or unknown where nothing was
 // recorded. Only trials started from the protocol's state are compared, and of a resident start only trials whose
-// resident bytes match (residentResolution); the others stay visible here.
+// inputs were resident whole, to the count's own resolution (residentResolution); the others stay visible here.
 type ControlStarts struct {
 	Dropped, PartlyResident, Unknown []int
 }
@@ -86,8 +86,9 @@ type RestorationControlVerdict struct {
 }
 
 // ControlTrial is what one trial of a record cost, whether it was compared or not: its place and arm, the attempt it
-// handed off, its process's wall, processor time and peak resident memory, its failure, and whether its readings were
-// compared. A failed, short or rejected trial keeps its costs here, where no comparison reads them.
+// handed off, its process's wall, processor time and peak resident memory, its failure, whether its readings were
+// compared, and why it was kept apart where it was, though it succeeded: a resident start it did not begin from. A
+// failed, short, kept apart or rejected trial keeps its costs here, where no comparison reads them.
 type ControlTrial struct {
 	Sequence                           int
 	Arm                                runrecord.RestorationArm
@@ -95,6 +96,7 @@ type ControlTrial struct {
 	WallNS, ProcessorNS, PeakHostBytes uint64
 	Failure                            string
 	Compared                           bool
+	Apart                              string
 }
 
 // controlRead is what one compared trial read: each reading the protocol's comparisons take, and each cost.
@@ -116,9 +118,11 @@ type controlRead struct {
 // handed off no attempt or recorded no wall, processor time or peak memory, an arm's build failed, or fewer than the
 // frozen trials of an arm both succeeded, read every reading it compares (unreadReadings), and started from the
 // protocol's page-cache state: a partly resident or unrecorded start is kept apart (Starts), never compared with a
-// dropped one, and where the protocol starts resident, trials whose resident bytes lie further apart than the count
-// can tell (residentResolution) started from unequal states, a cold control against a warm candidate, and are not
-// compared. A trial that counts more resident bytes than its inputs hold is an impossible count, and rejects it. A failed trial is counted (Failed) and
+// dropped one, and where the protocol starts resident, a trial whose inputs were not resident whole as it began, to the
+// count's own resolution (residentResolution), did not begin from that start, which the run prepares before each trial:
+// it is kept apart, saying so (ControlTrial.Apart), and voids nothing, so a cold control is never compared with a warm
+// candidate and the record is short only where too few trials of an arm remain. A trial that counts more resident bytes
+// than its inputs hold is an impossible count, and rejects it. A failed trial is counted (Failed) and
 // compared as a cost. Otherwise each key is regressed when its candidate's median is more than its control's median plus
 // its margin, its cost displaced when it is not but a protected cost rose beyond what the control's own trials allow
 // (judge), and restored when neither.
@@ -159,7 +163,6 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 	residencies := map[recipe.RealizedResidency][]int{}
 	environments := map[artifact.ID][]int{}
 	handed := map[artifact.ID]int{}
-	var residents []uint64
 	var before struct {
 		sequence int
 		started  int64
@@ -259,6 +262,12 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 		if start != protocol.Start {
 			continue
 		}
+		if protocol.Start == runrecord.LoadStartResident && trial.Cache.ResidentBytes < trial.Cache.FileBytes &&
+			trial.Cache.FileBytes-trial.Cache.ResidentBytes > residentResolution(protocol) {
+			verdict.Trials[len(verdict.Trials)-1].Apart = fmt.Sprintf("trial %d began with %d of its inputs' %d bytes resident, not the whole resident start its protocol froze",
+				trial.Sequence, trial.Cache.ResidentBytes, trial.Cache.FileBytes)
+			continue
+		}
 		if unread := unreadReadings(protocol, observation); unread != "" {
 			short("trial %d's attempt %s", trial.Sequence, unread)
 			continue
@@ -272,14 +281,6 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 		}
 		compared[arm] = append(compared[arm], read)
 		verdict.Trials[len(verdict.Trials)-1].Compared = true
-		residents = append(residents, trial.Cache.ResidentBytes)
-	}
-	if protocol.Start == runrecord.LoadStartResident && len(residents) > 0 {
-		low, high := slices.Min(residents), slices.Max(residents)
-		if resolution := residentResolution(protocol); high-low > resolution {
-			short("its compared trials started with %d to %d of their inputs' %d bytes resident, further apart than the %d bytes a page of each input resolves: loads started from unequal states are not compared",
-				low, high, protocol.InputBytes(), resolution)
-		}
 	}
 	if len(residencies) > 1 {
 		reject("its attempts realized %d residencies, so some fell back: %v", len(residencies), residencies)
@@ -358,10 +359,10 @@ func (verdict *RestorationControlVerdict) judge(protocol runrecord.RestorationPr
 	}
 }
 
-// residentResolution is how far apart two resident starts of the protocol's inputs may count and still be one state:
-// the page-cache count resolves a page of each input (processmeasure.PageCacheResident counts whole pages, the last of
-// a file in part), so starts no further apart than a page of each file are as alike as the count can tell. It is the
-// count's own resolution, read from the inputs the protocol froze and the page the system maps, no tolerance chosen.
+// residentResolution is how far short of its inputs' bytes a resident start may count and still be whole: the page-cache
+// count resolves a page of each input (processmeasure.PageCacheResident counts whole pages, the last of a file in part),
+// so a start no further short than a page of each file is as whole as the count can tell. It is the count's own
+// resolution, read from the inputs the protocol froze and the page the system maps, no tolerance chosen.
 func residentResolution(protocol runrecord.RestorationProtocol) uint64 {
 	return uint64(len(protocol.Inputs)) * uint64(os.Getpagesize())
 }

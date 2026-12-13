@@ -5,6 +5,7 @@ package processmeasure
 import (
 	"errors"
 	"os"
+	"runtime"
 	"syscall"
 	"unsafe"
 )
@@ -23,6 +24,34 @@ func DropFromPageCache(path string) (size, resident uint64, err error) {
 	}
 	_, _, errno := syscall.Syscall6(syscall.SYS_FADVISE64, file.Fd(), 0, 0, dontNeed, 0, 0)
 	if err := errors.Join(file.Close(), errnoError(errno)); err != nil {
+		return 0, 0, err
+	}
+	return PageCacheResident(path)
+}
+
+// ReadIntoPageCache brings the file at path into the page cache, as a load that reads it whole would leave it, and
+// returns its size and how many of its bytes are resident after (PageCacheResident), which memory pressure may leave
+// short. It reads each page through a shared mapping, a fault that fills the page where a read of a hole would not: a
+// tmpfs serves a read of a hole from the zero page and keeps no page of it, and a disk's file is read in as by any read.
+func ReadIntoPageCache(path string) (size, resident uint64, err error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return 0, 0, err
+	}
+	info, err := file.Stat()
+	if err != nil || info.Size() == 0 {
+		return 0, 0, errors.Join(err, file.Close())
+	}
+	mapped, err := syscall.Mmap(int(file.Fd()), 0, int(info.Size()), syscall.PROT_READ, syscall.MAP_SHARED)
+	if err != nil {
+		return 0, 0, errors.Join(err, file.Close())
+	}
+	var touched byte
+	for offset := 0; offset < len(mapped); offset += os.Getpagesize() {
+		touched ^= mapped[offset]
+	}
+	runtime.KeepAlive(touched)
+	if err := errors.Join(syscall.Munmap(mapped), file.Close()); err != nil {
 		return 0, 0, err
 	}
 	return PageCacheResident(path)

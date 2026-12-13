@@ -1085,7 +1085,8 @@ func publishControl(ctx context.Context, output io.Writer, storeRoot string, pro
 	}
 	for _, trial := range verdict.Trials {
 		fmt.Fprintf(output, "  trial %d (%s): wall %s, processor %s, peak host %d bytes, compared %t%s\n", trial.Sequence, trial.Arm, time.Duration(trial.WallNS),
-			time.Duration(trial.ProcessorNS), trial.PeakHostBytes, trial.Compared, cmp.Or(map[bool]string{true: ", failed: " + trial.Failure}[trial.Failure != ""], ""))
+			time.Duration(trial.ProcessorNS), trial.PeakHostBytes, trial.Compared, cmp.Or(map[bool]string{true: ", failed: " + trial.Failure}[trial.Failure != ""],
+				map[bool]string{true: ", kept apart: " + trial.Apart}[trial.Apart != ""]))
 	}
 	for _, why := range slices.Concat(verdict.Rejected, verdict.Short) {
 		fmt.Fprintf(output, "  %s\n", why)
@@ -1109,10 +1110,15 @@ func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, proto
 		return trial, nil
 	}
 	clock := processmeasure.NewStopwatch()
+	// A trial begins from the start its protocol froze, prepared here after the bytes were read against their
+	// identities: dropped, or read whole into the page cache, where the count after says whether every page is resident;
+	// one memory pressure left short begins from another start, and the judge keeps it apart (scorecard's Apart). The
+	// previous trial's load and the identity read had warmed a resident start by chance, and TabFM's first trial began
+	// with 5.74 of its 6.56 GB resident.
 	for _, input := range protocol.Inputs {
 		read := processmeasure.DropFromPageCache
 		if protocol.Start == runrecord.LoadStartResident {
-			read = processmeasure.PageCacheResident
+			read = processmeasure.ReadIntoPageCache
 		}
 		size, resident, err := read(input.Path)
 		if err != nil {

@@ -222,8 +222,9 @@ func TestControlTrialsRequireDistinctOrderedAttempts(t *testing.T) {
 // page-cache state. Where its protocol starts each load resident, as a training proof's does (TabFM's), a control whose
 // trials started with 1 MiB of its 1 GiB input resident and a candidate whose trials started with all of it were both
 // read as "partly resident" and compared, a cold control against a warm candidate; so is a run whose first trial alone
-// started cold, the control always going first. Each is inconclusive now, its loads started from unequal states, while
-// trials resident to within a page of each input (the count's own resolution) are compared and restore. A trial that
+// started cold, the control always going first. A trial that did not begin with its inputs resident whole is kept
+// apart now, saying so, and the record is short of the arm it leaves too few trials (restoration-trials/resident-start),
+// while trials resident to within a page of each input (the count's own resolution) are compared and restore. A trial that
 // counts more resident bytes than its inputs hold is an impossible count and rejects the record, and a dropped
 // protocol's trials, every one dropped, restore as before. Every judging of a record reads it alike.
 func TestMatchedLoadsRejectUnequalResidentBytes(t *testing.T) {
@@ -271,13 +272,13 @@ func TestMatchedLoadsRejectUnequalResidentBytes(t *testing.T) {
 				return 1 << 20
 			}
 			return inputBytes
-		}, ControlInconclusive, "started with 1048576 to 1073741824 of their inputs' 1073741824 bytes resident"},
+		}, ControlInconclusive, "trial 1 began with 1048576 of its inputs' 1073741824 bytes resident, not the whole resident start its protocol froze"},
 		{"a first trial alone started cold", runrecord.LoadStartResident, func(index int) uint64 {
 			if index == 0 {
 				return 1 << 20
 			}
 			return inputBytes
-		}, ControlInconclusive, "loads started from unequal states are not compared"},
+		}, ControlInconclusive, "4 of its control arm's trials succeeded"},
 		{"a count of more resident bytes than the inputs hold", runrecord.LoadStartResident, func(index int) uint64 {
 			if index == 3 {
 				return inputBytes + page
@@ -289,6 +290,11 @@ func TestMatchedLoadsRejectUnequalResidentBytes(t *testing.T) {
 		for judging := range 2 {
 			verdict := judge(test.start, test.resident)
 			said := strings.Join(slices.Concat(verdict.Rejected, verdict.Short), "; ")
+			for _, trial := range verdict.Trials {
+				if trial.Apart != "" {
+					said += "; " + trial.Apart
+				}
+			}
 			if verdict.Outcome != test.outcome || test.says != "" && !strings.Contains(said, test.says) {
 				t.Errorf("%s, judging %d: the control reads %s (%s); want %s, saying %q", test.name, judging+1, verdict.Outcome, said, test.outcome, test.says)
 			}

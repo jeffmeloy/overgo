@@ -17,12 +17,30 @@
   "items": [
     {
       "id": "restoration-trials",
-      "title": "Check the smallest approved request before longer comparisons",
+      "title": "Protect timed trials and restore Un-0 before the longer comparisons",
       "steps": [
         {
+          "id": "quiet-machine",
+          "title": "SQA-828 and SQA-830. Reserve the machine before preparing trials or taking the GPU. Keep builds and lane planning out of timed work. Test the deadlock between a CUDA retest and a paired benchmark.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestRestorationPreparesInsideMeasurement$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestQuietLanePlanningAndArmBuildsWait$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestStartLanesRunnerAndToolBuildsWait$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^(TestAControlTrialReadsItsInputsBytesBeforeItsDrop|TestAResidentStartIsPreparedBeforeEachTrial|TestALaneStepSharesTheQuietMachineBeforeTheCard)$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestAPairedMeasurementTakesTheMachineBeforeTheCard$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^(TestAPairedMeasurementHoldsTheMachinesTurn|TestPairedCaptureBindsTheExecutedArms)$'",
+          "files": [
+            "cmd/validate/restoration_controls.go",
+            "cmd/validate/restoration_controls_test.go",
+            "cmd/validate/main.go",
+            "cmd/validate/quiet_lane_test.go",
+            "cmd/loop/land.go",
+            "cmd/loop/improve.go",
+            "cmd/loop/lanes_on_close_test.go",
+            "cmd/benchmark/main.go",
+            "cmd/benchmark/paired_capture.go",
+            "cmd/benchmark/paired_capture_test.go"
+          ],
+          "rationale": "Move runTrial input checks, cache setup, counts, SetupNS and the training store head inside landing.Measuring through execution. Preserve early failures. Use quietmachine.Run for buildChecker, validateTo builds, cycleSuites/reachedStanding and arm builds. For calibration and comparison take one exclusive turn before OpenRunner through close, matching lane order. Retain per-pass WorkBeside. Test both cache starts, exclusion, cancellation and release. Check sibling paths. Add no locks."
+        },
+        {
           "id": "un0-processor",
-          "title": "Un-0's eight-frame candidate spends no more processor time than its control allows while keeping its restored whole output",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
+          "title": "Restore Un-0’s eight-frame processor budget by bounding concurrent store decoding. Keep the improved time to whole output.",
+          "verify": "go test -count=1 ./internal/overgodb -run '^(TestCheckpointDecodeSharesTheCoreBudget|TestCheckpointSetLoadsConcurrently|TestCheckpointGenerationsSurviveATornWrite)$' \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
           "files": [
             "internal/hostmath",
             "internal/oscillatorimage",
@@ -31,7 +49,10 @@
             "internal/processmeasure",
             "docs/plan.json"
           ],
-          "rationale": "The pilot (record 5e233d18) restored Un-0's 8-frame whole output, 67.9 ms control to 58.9 ms candidate, but displaced processor time, 1.29 s to 1.93 s a run against an allowance of 0.44 s. Find the change since 62281ce1e that spends it (parallel host kernels are the first suspect), measure both builds on the host, and remove the overhead without giving back the wall. Same machinery for every model."
+          "rationale": "The eight-frame pair cut elapsed time from 67.9 to 58.9 ms but raised CPU from 1.29 to 1.93 s against a 0.44 s allowance. Isolated decoding points to checkpoint fan-out across SMT siblings after fbc9f51f4. Bound aggregate workers from available cores. Preserve concurrent reads, deterministic errors and catalog identity. Compare against 62281ce1e. Reuse one eligible pair for first-pair and outputs. Keep format changes after certification.",
+          "depends_on": [
+            "restoration-trials/quiet-machine"
+          ]
         },
         {
           "id": "first-pair",
@@ -41,11 +62,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Read standing evidence first. Otherwise run the approved 16 by 16, four-step request. Inspect ten distinct ordered attempts, matched starts, setup, failures and protected costs. Stop on a shared harness fault. File a model loss by key so other models can proceed. Share this record with outputs. Check wide margins before measuring. Changed terms require a fresh ID and approval.",
+          "rationale": "SQA-829. Freeze the recipe and train builds after the host fixes. Recheck standing evidence by key, including cache preparation under the same hold. Reuse the Un-0 record or run the approved 16 by 16, four-step request once. Inspect ten ordered attempts, matched starts, setup, failures, margins and protected costs. Stop on a shared harness fault. Share this pair with outputs. File model losses separately. Changed terms require a fresh ID and approval.",
           "depends_on": [
-            "retest-progress/affected",
-            "restoration-evidence/admission",
-            "paired-evidence/limits"
+            "restoration-trials/quiet-machine",
+            "restoration-trials/un0-processor"
           ]
         }
       ]
@@ -62,11 +82,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nCheck the 300.363 ms legacy allowance before measuring. Keep finite-pass evidence. Use the approved pair once. Share it with restoration-controls/loads. Keep setup and failures.",
+          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nCheck 0ef1ef2a against the fixed build, cache setup and 300.363 ms legacy allowance. Retain the earlier result. If ineligible, run one approved pair and share it with loads. Keep setup and failures.",
           "depends_on": [
-            "retest-progress/affected",
-            "restoration-evidence/admission",
-            "paired-evidence/limits"
+            "restoration-trials/quiet-machine",
+            "restoration-trials/un0-processor"
           ]
         }
       ]
@@ -83,11 +102,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\nPreserve the 21-frame request and the measured UMT5 payload improvement. Use the approved pair once. Share it with restoration-controls/loads. Keep setup and failures.",
+          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\n363e5eb0 lost trials to link and go. Keep it inconclusive. After exclusion is fixed, check for an eligible pair or run once. Preserve 21 frames and the UMT5 payload improvement. Share with loads.",
           "depends_on": [
-            "retest-progress/affected",
-            "restoration-evidence/admission",
-            "paired-evidence/limits"
+            "restoration-trials/quiet-machine",
+            "restoration-trials/un0-processor"
           ]
         }
       ]
@@ -104,11 +122,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nKeep 79d7299c6 serial. Check the margin and match resident fractions first. If needed check free 2 MiB blocks and faults locally. Keep setup, CPU, wall, peaks and failures. Reuse the pair in loads.",
+          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nCheck 23b35a53 against the final build. Verify resident fractions under the same hold. Preserve 79d7299c6. Share one eligible pair with loads. Investigate faults locally only for residual variation.",
           "depends_on": [
-            "retest-progress/affected",
-            "restoration-evidence/admission",
-            "paired-evidence/limits"
+            "restoration-trials/quiet-machine",
+            "restoration-trials/un0-processor"
           ]
         }
       ]
@@ -134,9 +151,8 @@
           ],
           "rationale": "Keep 32725959b pins. Freeze load caps in ms at needle 4.255, Un-0 image 0.06, Fractale 84.396, TimesFM 68.69, webssl 100 and ViTXL 100. Reuse exact evidence. Calibrate with 16 independent controls per arm at 0.95 confidence and 0.80 power. Apply min(noise, cap) once. Refuse unknown modes, low power and three-attempt margins. Check all six records. Each new ID needs its own approval before candidate timing, blocking only restoration-controls/loads. No transfers.",
           "depends_on": [
-            "retest-progress/affected",
-            "restoration-evidence/admission",
-            "paired-evidence/limits"
+            "restoration-trials/quiet-machine",
+            "restoration-trials/un0-processor"
           ]
         },
         {
@@ -176,16 +192,15 @@
       "steps": [
         {
           "id": "preflight",
-          "title": "SQA-827. Check that all 17 historical targets, Gemma and owed tests still stand before the Linux cycle.",
+          "title": "SQA-827. Check all 17 targets, Gemma and test credit before the Linux cycle. Screen live blockers first, including the Linux close selectors, ASR fixtures, MOSS inventory and Flash Next pinned memory.",
           "verify": "go test -count=1 ./internal/plan -run '^(TestWhileTheCardIsHeldDispatchGivesAStepThatNeedsNone|TestFullScorecardDispatchYieldsToReadyHostWork)$' \u0026\u0026 go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Keep shared runtime edits and tree-wide sweeps behind linux-close/close. During measurement allow only isolated fixture work. Check dispatch with the card held. Use read-only preflight. Confirm TestModelJourneyFirstRun (SQA-812), TestTrainingCommandRunsAWorkbenchRewardRun (SQA-814) and the four audio passes. Include later filings. Show historical results beside approved comparisons. Resolve stale, missing or inconclusive evidence by key. No new publication here.",
+          "rationale": "SQA-829. Resume owed tests with loop -lanes-due after shared fixes. Check four audio tests, TestModelJourneyFirstRun, TestTrainingCommandRunsAWorkbenchRewardRun and later obligations. Verify all 17 original targets and replacements by key. Recheck Gemma 21b827e8 against the final inference build, FP8, quality and failed-stream detection. Resolve stale or contended evidence before read-only preflight. Check card-held dispatch. Keep runtime and GUI edits off master during certification.",
           "depends_on": [
             "restoration-controls/loads",
-            "restoration-controls/outputs",
-            "linux-close/gemma"
+            "restoration-controls/outputs"
           ]
         },
         {
@@ -207,7 +222,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Report every refusal, red test and missing verdict since campaign start. Check for zero test matches since measurement. Reject open campaign gaps, stale evidence and unsupported thresholds. Compare gate cost, empty runs, tests owed, code and peak memory with 189885c1a and campaign start. Require undo assertions or focused mutations. Report heldout intake separately. Review SQA and backup ancestry before any authorized push.",
+          "rationale": "Account for every refusal and owed test since campaign start. Check for zero test matches and stale, partial or inconclusive credit. Reconcile loop -status, overgodb query -findings and SQA against current evidence. Resolve blockers by cause and file independent work once. Compare gate cost, repeated work, code and peak memory to 189885c1a and campaign start. Require undo assertions or focused mutations. Report held-out intake separately. Check backup ancestry before any authorized push.",
           "depends_on": [
             "linux-close/measure"
           ]
@@ -215,12 +230,35 @@
       ]
     },
     {
+      "id": "gui",
+      "title": "Integrate the embedded Overgo workbench after Linux certification and before the Wan attention baseline",
+      "steps": [
+        {
+          "id": "integrate",
+          "title": "Integrate overgo_gui on master. Reopen two saved runs, inspect requests, compare synchronized clips, quality, latency and peak memory, and follow actual kernel, precision, device and fallback evidence to the scorecard.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test ./internal/server -count=1 -run '^TestWebUIBrowserWorkbenchJourney$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test ./internal/server -count=1 -run '^(TestWebUIBrowserTaskNavigation|TestWebUIBrowserResultHistory|TestWebUIBrowserExperimentReview|TestWebUIBrowserGalleryUsesRecordedRequest|TestWebUIBrowserVideoComparesTwoClips|TestWebUIBrowserScorecardView|TestWebUIServesEmbeddedAssets|TestWebUIContentSecurityPolicy)$' \u0026\u0026 go test ./internal/webuilane -count=1 \u0026\u0026 go test ./cmd/recipe -count=1 -run '^TestVerifyPublishesProtocolAcceptance$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestCycleSurfaceNamesTheFilesItsCommandsEmbed$' \u0026\u0026 go build ./cmd/server ./cmd/swap",
+          "files": [
+            "internal/server",
+            "internal/webuilane",
+            "cmd/server",
+            "cmd/swap",
+            "cmd/recipe/inference_verify.go",
+            "internal/scorecard/surface_test.go"
+          ],
+          "rationale": "Develop and hand off from ../overgo_gui. Land a clean code and test ref with -from. Preserve master’s plan, SQA, embedded Go, browser suite and execution APIs. Check master history compatibility, module failures, actionable refusals and required inputs. Separate UI assets from headless recipe builds only with protocol parity and accurate credit. Verify the full Web UI lane, real-model journey, cold and repeat opens. Show regressions, missing data and inconclusive results separately.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        }
+      ]
+    },
+    {
       "id": "host-throughput",
-      "title": "Remove the host bottlenecks every model pays: pageable synchronous weight uploads, JSON store checkpoints, reflective launches and scalar decoders",
+      "title": "Improve load and store costs before profiling Wan. Extend proven launch and decoder changes after attention qualification.",
       "steps": [
         {
           "id": "pinned-upload",
-          "title": "A weight load streams through pinned reader buffers on its own copy stream and overlaps hashing and conversion across lanes, as expert residency already uploads (expert_residency.go:1858-1878): one upload mechanism for every model.",
+          "title": "Stream weights through a bounded ring of pinned buffers. Size readers and slots from measured capacity, overlap hashing and conversion, and reuse expert residency uploads.",
           "verify": "go test -tags cudatest -count=1 ./internal/modeldevice -run '^TestALoadStreamsPinnedBuffersOnACopyStream$'",
           "card_work": true,
           "files": [
@@ -228,22 +266,21 @@
             "internal/quant",
             "internal/cuda/driver"
           ],
-          "rationale": "device_load.go:440 reads into pageable buffers and :609/:683 upload each slice through worker.Do's blocking MemcpyHtoD (device_tensor_store.go:61-65), a hidden driver staging copy per piece; :554-564 hashes serially before dispatch and :667-688 dequantizes on the uploading goroutine. Back the ring with MemHostAlloc, MemcpyHtoDAsync on a copy stream synced at wrap, hash and convert in parallel. Measure cold and warm loads (Flash Next 34.6 s, image/VQA ~13 s) before and after.",
+          "rationale": "SQA-829. Derive reader count here. Compare pageable worker.Do copies and serial hashing with MemHostAlloc and MemcpyHtoDAsync on a copy stream. Fence reuse at wrap. Bound total pinned bytes under Flash Next memory pressure. Verify explicit fallback, cancellation, cleanup and exact bytes. Compare cold and warm Flash Next and image/VQA loads, peak host and device memory and CPU time. Keep the incumbent on a protected loss.",
           "depends_on": [
-            "linux-close/close",
-            "no-magic-numbers/machine-bounds"
+            "linux-close/close"
           ]
         },
         {
           "id": "store-checkpoints",
           "title": "The store opens from compact binary checkpoints without decoding JSON, its small blobs live in small.pack, and scorecard history and dataset materialization decode only what they keep.",
-          "verify": "go test -count=1 ./internal/overgodb -run '^TestABinaryCheckpointOpensWithoutDecodingJSON$'",
+          "verify": "go test -count=1 ./internal/overgodb -run '^TestABinaryCheckpointOpensWithoutDecodingJSON$' \u0026\u0026 go test -count=1 ./internal/overgodb -run '^(TestCheckpointGenerationsSurviveATornWrite|TestCheckpointSetLoadsConcurrently|TestSmallBlobsArePacked|TestBackupPinsContentAcrossReleaseAndRepack)$' \u0026\u0026 go test -count=1 ./internal/trainingdata -run '^TestMaterializeIndexesMembershipAndDeduplicates$'",
           "files": [
             "internal/overgodb",
             "internal/scorecard",
             "internal/trainingdata"
           ],
-          "rationale": "Every Open parses 199.1 MiB of JSON checkpoints (artifacts 60.2M, commits 55.5M with [32]byte IDs as integer arrays, contents 35.8M, lineage 31.2M for 2.15M edges, aliases 14.8M) into the heap; a binary, mmap-able form is ~65 MiB. PackSmallBlobs exists but small.pack is empty beside 31k loose blobs. History pages decode 21.2 MB / 172k objects; materializer.go:348 resolves before filtering. Same bytes read back; JSON kept until the binary form is verified.",
+          "rationale": "Open parses 199.1 MiB of JSON. History pages decode 21.2 MB across 172k objects. Compare on a copy using the bounded Un-0 decoder as control. Size rebuilds from capacity, reuse PackSmallBlobs and filter before resolving. Test old stores, parity, torn writes, rollback, stable run IDs and pagination. Measure cold and warm open, allocations, memory, CPU and history latency. Keep only measured gains. A live migration or deleting originals needs separate approval.",
           "depends_on": [
             "linux-close/close",
             "restoration-trials/un0-processor"
@@ -251,7 +288,7 @@
         },
         {
           "id": "launch-path",
-          "title": "Every ungraphed kernel launch, GEMM and cuDNN call submits with no reflection, boxing or per-call pinning, folding in the pattern wan-experiments/launch-abi proves.",
+          "title": "Only after a measured launch-abi win, extend typed arguments and reusable pinning to ungraphed kernels, GEMM and cuDNN calls that still pay the cost.",
           "verify": "go test -tags cudatest -count=1 ./internal/cuda/executor -run '^TestAnUngraphedLaunchAllocatesNothing$'",
           "card_work": true,
           "files": [
@@ -261,9 +298,10 @@
             "internal/cuda/cudnn",
             "internal/cuda/cublaslt"
           ],
-          "rationale": "fallback.go:93-147 boxes every scalar into ...any, allocates []unsafe.Pointer and calls reflect.ValueOf(...).Elem().Size() per argument per ungraphed launch. 30 runtime.Pinner sites pin per call: driver 19, cublas 4, cudnn 4, cublaslt 1, card 1, resource 1. A worker-owned pinned argument area serves them all. Measure allocations and host submission time per launch before and after.",
+          "rationale": "SQA-829. If launch-abi is retired or fails to improve end-to-end cost, retire this expansion with the same evidence. Otherwise start where fallback.go boxes scalars and reflects per argument. Reuse worker-owned pinned storage. Preserve width, lifetime, trace, cancellation and cleanup across all paths. Measure warm allocations, CPU time, peak memory and served latency against the qualified build. Refresh affected comparisons only.",
           "depends_on": [
-            "wan-experiments/launch-abi"
+            "wan-experiments/launch-abi",
+            "wan-integration/compile-binding"
           ]
         },
         {
@@ -280,7 +318,8 @@
           "depends_on": [
             "host-throughput/pinned-upload",
             "wan-experiments/packing",
-            "wan-experiments/ada-scheduling"
+            "wan-experiments/ada-scheduling",
+            "wan-integration/compile-binding"
           ]
         }
       ]
@@ -297,11 +336,35 @@
           "files": [
             "internal/scorecard"
           ],
-          "rationale": "SQA-807. Use Linux closure identities for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames, 50 steps. Bind machine, kernels, masks and Q/K/V. Trace tiled, native, register, Flash BF16 and eight-bit dispatch. Split self and cross attention, preparation, transfers and kernels. Reuse captures. Keep fit and held-out clips separate. Check parity on host. Compare Windows only on matched hardware, models, requests, cache and quality. Report unmatched results separately.",
+          "rationale": "SQA-807. Freeze the integrated GUI and host build. Keep Linux certification as reference and refresh affected controls. Bind run IDs, machine, kernels, masks and Q/K/V for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames, 50 steps. Trace tiled, native, register, Flash BF16 and eight-bit dispatch. Split self/cross attention, prep, transfers and kernels. Reuse captures. Separate fit and held-out clips. Check host parity. Match Windows or report apart.",
           "depends_on": [
             "linux-close/close",
+            "gui/integrate",
             "host-throughput/pinned-upload",
             "host-throughput/store-checkpoints"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "finding-review",
+      "title": "Reconcile parked master findings by evidence while the card is busy. Keep unrelated history off the Linux and attention paths.",
+      "steps": [
+        {
+          "id": "reconcile",
+          "title": "Refresh overgodb query -findings. Review the 1,282 proposals by their 47 proofs and examine all 182 remaining IDs by cause. Recount on the current trunk. Report every disposition and every ID still open.",
+          "verify": "go test -count=1 ./cmd/finding -run '^(TestDispositionBatchResumesOnlyMatchingResolutions|TestOneResolutionDisposesEveryFindingItProves)$' \u0026\u0026 go test -count=1 ./cmd/overgodb -run '^TestFindingsRequireEvidenceForEveryDisposition$' \u0026\u0026 go run ./cmd/overgodb query -findings",
+          "files": [
+            "cmd/finding/main.go",
+            "cmd/finding/main_test.go",
+            "internal/finding",
+            "cmd/overgodb/query_findings.go",
+            "cmd/overgodb/query_findings_test.go",
+            "docs/plan.json"
+          ],
+          "rationale": "Check each later path change against what was left out and each success against the failed recipe. Batch finding -close only by identical proof. Test interruption between commits, safe resume and conflicting resolutions. Preserve originals, unknowns and the active advisory. Inspect the eight unproved paths separately, including four missing commits. Reproduce current defects once per cause, attach to owning steps or file a focused check. Keep SQA independent. No blanket closure.",
+          "depends_on": [
+            "linux-close/close"
           ]
         }
       ]
@@ -363,7 +426,6 @@
           ],
           "rationale": "Note: Replay all attempts in stable order with a fixed tie rule. Use paired uncertainty to separate seed noise from specialization. Advance only on the frozen quality target with prior levels, swaps and rare cases retained. Count first-output, fallback and peak device memory. Missing evidence, exhausted candidates or cap stop search. Prove a failed attempt cannot disappear and comparison or audit results cannot affect selection. Similarity alone cannot qualify.",
           "depends_on": [
-            "planokeys-replay/capture",
             "linux-close/close"
           ]
         }
@@ -471,7 +533,7 @@
         },
         {
           "id": "launch-abi",
-          "title": "Only if Wan or Strata traces show material host launch cost, trial typed arguments and worker-owned reusable storage on one hot kernel family. Retire with evidence otherwise.",
+          "title": "If Wan or Strata traces show material host launch cost, trial typed arguments and reusable storage on one hot kernel family. Otherwise retire this trial and host-throughput/launch-path together with the profile evidence.",
           "verify": "go test ./internal/cuda/executor -count=1 -run '^(TestAWrongArgumentWidthIsRefused|TestGeneratedKernelArgumentCountValidation|TestALaunchCensusCountsEachKernelByName)$' \u0026\u0026 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestReusedLaunchArgumentsPreserveTraceAndDeviceResults$'",
           "files": [
             "internal/cuda/executor",
@@ -529,8 +591,10 @@
             "internal/cuda/executor",
             "internal/latentvideo"
           ],
-          "rationale": "Note: Include only qualified robust variants. Check V-only changes by output error. Freeze a worst-frame PSNR floor from separate matched controls before held-out evaluation. Enforce it alongside the 22 dB mean floor per clip. Pair by prompt and seed. Record dispatch, elapsed time, failure-rate and peak-device-memory. Keep the incumbent on a miss. Recheck affected baselines after kernel or pin changes. Apply both bounds to later scales and require held-out evidence for wider claims.",
+          "rationale": "Include qualified variants only. Match workflow, prompt, seed, shape and machine. Link run IDs for synchronized GUI review. Record actual dispatch, first-output, elapsed time, failure-rate and peak-device-memory. Check V-only output error. Freeze a worst-frame PSNR floor on independent controls and require it plus the 22 dB mean floor per clip at every scale. Keep the incumbent on a miss. Recheck affected controls after kernel or pin changes. Require held-out evidence for broader claims.",
           "depends_on": [
+            "wan-experiments/robust-quantization",
+            "wan-experiments/launch-abi",
             "wan-experiments/packing",
             "wan-experiments/ada-scheduling"
           ]
@@ -561,7 +625,7 @@
           "files": [
             "internal/latentimage"
           ],
-          "rationale": "Show a real second workload using the same compiled mechanism. Bind any low-precision eligibility to its own recipe and evidence.",
+          "rationale": "Recheck MOSS Ultra step cost against a matched reference at its own size. Separate preprocessing and copies from attention. Prove the same compiled mechanism on a second workload. Compare dispatch, masks, outputs, first-output, throughput and peak-device-memory to native. Bind precision eligibility per recipe. Keep the incumbent on protected loss. Refresh only affected vectors before release.",
           "depends_on": [
             "wan-integration/compile-binding"
           ]
@@ -585,7 +649,7 @@
           "files": [
             "internal/inference"
           ],
-          "rationale": "For bandwidth-limited decode compare sealed pages, local V scales and a writable tail to the incumbent. Restore mass only with causal parity. Check storage, append, seal, partial pages, reuse and rollback against reference decode. Require held-out-quality and faster decode including metadata and conversion. Measure peak-device-memory. Restore bounded sliding windows for native BF16 tied K/V against F32. Test long contexts and all 24 Transformers cases including 0 and 2406.",
+          "rationale": "For bandwidth-limited decode compare sealed pages, local V scales and a writable tail with the incumbent. Check storage, append, seal, reuse, rollback and causal parity. Isolate cache precision from matrix arithmetic for Gemma cases 0 and 2406. Check all 24 Transformers cases, native BF16 tied K/V, sliding windows and long contexts against F32. Require held-out-quality, peak-device-memory and faster decode including metadata. A fragile oracle alone cannot justify a global fallback.",
           "depends_on": [
             "general-inference/language-prefill"
           ]
@@ -659,10 +723,9 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Note: Check imported owners against Linux close and pin final image, text and scoring paths. Require general-inference/cache-aware-decode when a role reaches it. Reject stale vectors and unqualified routes. Prove protected role views exclude exploratory and related families from audits. Change one binding and compare selective requalification with a full run. Reuse only identical contracts and report invalidation causes and avoided work.",
+          "rationale": "Pin actual text, image, scoring and kernel identities after Wan. Check any reachable decode path before freezing views. Verify native Qwen3-VL embeddings. Reject stale vectors, related audit families and exploratory data in protected views. Change one binding and compare selective requalification with a full run. Reuse identical evidence only. Carry release and run IDs into the GUI and both handoff receipts.",
           "depends_on": [
             "rewrite-export/parity-run",
-            "bind/real-slice",
             "eligibility/qwen3-vl-serving",
             "general-inference/image-and-encoder",
             "general-inference/language-prefill"
@@ -676,7 +739,7 @@
       "steps": [
         {
           "id": "prove",
-          "title": "Seal immutable role views and publish only after the text and MOSS receipts and denied audit reads verify.",
+          "title": "Prove text and MOSS consumers from one immutable candidate. Verify denied audit reads and recovery before publishing the authorized role views.",
           "verify": "go test ./internal/dataset -count=1 -run '^TestCandidateReleaseSealsMembershipAndRoleViews$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads$'",
           "files": [
             "internal/dataset",
@@ -817,7 +880,6 @@
           ],
           "rationale": "Record which ranks preserved native behavior and which Qwen recovered, with an explicit diagnostic candidate or a scoped decline. The ordinary conditioning bridge can qualify independently.",
           "depends_on": [
-            "planokeys-replay/capture",
             "forward-fit/tensor-interventions"
           ]
         },
@@ -884,14 +946,15 @@
       "steps": [
         {
           "id": "qualify-options",
-          "title": "Screen two compatible qualified options with resolved dependencies and paired seeds. Fit a request-only policy only on a positive screen. Compare against fixed and category controls on disjoint development families. Freeze choices before scoring and keep ranking outside the execution binder.",
+          "title": "Screen qualified options per task on paired seeds. Compare a request-only policy with fixed and category controls on disjoint development families. Freeze it before scoring. Keep ranking outside the execution binder.",
           "verify": "go test ./internal/modelrecipe -count=1 -run '^TestRoutingRequiresTwoQualifiedOptionsForOneTask$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingScreenRejectsSeedNoiseAndKeepsFixedOption$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingPolicyUsesOnlyContextAvailableAtRequestTime$'",
           "files": [
             "internal/modelrecipe"
           ],
-          "rationale": "Note: Reuse one replay. Report coverage, paired uncertainty and costs by task and context. Use only request features and resident inventory. Exclude labels, family IDs, unavailable tags and later telemetry. Try resident conditioning first. Charge loads, switching, fallback, first output and memory. Emit a qualified identity or fallback outside the binder. On a tie, weak evidence or one option keep fixed and retire dependent trials with the verdict. With none return unavailable.",
+          "rationale": "Read both pilot verdicts. A decline supplies no option. Count native and compatible qualified alternatives per task. Reuse one development replay with paired uncertainty. Allow only request features and available inventory. Exclude labels, family IDs and later telemetry. Charge loading, switching, fallback, first-output and memory. Keep fixed on ties, uncertainty or one option. With none report unavailable. Retire unsupported invocation and audit work with the verdict.",
           "depends_on": [
-            "composition-admission/bind"
+            "planokeys-pilot/audit",
+            "weight-space-pilot/audit"
           ]
         },
         {
@@ -914,7 +977,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Note: Reuse the frozen fixed, category and request policies on paired fresh prompts and seeds. Require two qualified options, replay and component-loss fallback. Include the two-site MOSS probe, image and Wan replays. Charge cold loads, switches, parking, failures and fallback. Require net gain within quality, throughput, first-output and peak memory limits. Keep fixed on uncertainty. No token or execution routing before held-out benefit.",
+          "rationale": "On fresh paired requests compare the frozen route with fixed and category policies. Require two qualified options, the two-site MOSS probe, image and Wan replay, and component-loss fallback. Reopen the exact decisions, served recipes and costs by run ID. Charge cold loads, switching, parking, failures and fallback. Require gain within quality, throughput, first-output and peak-device-memory limits. Keep fixed on doubt. No finer routing before held-out benefit.",
           "depends_on": [
             "behavior-routing/invoke",
             "forward-fit/media-latent-inspection"
@@ -961,7 +1024,7 @@
     },
     {
       "id": "no-magic-numbers",
-      "title": "Trace numerical choices to definitions, measurements, machine inputs or recorded decisions",
+      "title": "Resolve remaining constants by source. Batch changes in the same package and run the full census once after the focused checks.",
       "steps": [
         {
           "id": "owner-numbers",
@@ -1062,9 +1125,10 @@
             "cmd/swap",
             "internal/trainingworkflow"
           ],
-          "rationale": "Size device load readers, store rebuild batches and card units from measured capacity. Replace the four ComfyUI polls with its events. Bind swap ReadHeaderTimeout to a declared external limit and training chain expiry to the delivery event window. Verify cancellation and resource release.",
+          "rationale": "Verify the capacity limits established by the upload and checkpoint work. Derive card units from measured capacity. Replace the four ComfyUI polls with events. Bind swap ReadHeaderTimeout to a declared external limit and training chain expiry to the delivery event window. Verify cancellation and resource release.",
           "depends_on": [
-            "linux-close/close"
+            "host-throughput/pinned-upload",
+            "host-throughput/store-checkpoints"
           ]
         },
         {
@@ -1109,7 +1173,7 @@
     },
     {
       "id": "implicit-invariants",
-      "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
+      "title": "Fix lost errors at the call site. Review the two patterns together by package, starting with evidence, storage and resource release. Preserve both checks.",
       "steps": [
         {
           "id": "blank-errors",
@@ -1156,7 +1220,7 @@
           ],
           "rationale": "Note: Pin https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF at dbc6fe05b1d4f517c2a7f166f092b7ff91c844fd. Bind both root Qwen4-35B-A3B-Uncensored-Q8_0 shards and mmproj-Qwen4-35B-A3B-BF16.gguf. Verify hashes, tokenizer, template, processor, expert layout and MTP inventory. Reuse the Unsloth Engram bytes only after digest and split checks. Compare tensor payloads separately from metadata. Reject undeclared mixtures and isolate caches by recipe.",
           "depends_on": [
-            "linux-close/close"
+            "qwen4/inference"
           ]
         },
         {
@@ -1243,20 +1307,21 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Conditional on a reproducible failure from any one of planokeys-pilot/audit, weight-space-pilot/audit or composition-follow-ons/combined-recipe. Bind the exact failure and reference. Confirm recovery and retained gains with controls on fresh families, or record a scoped decline.",
+          "rationale": "Use a reproduced failure from either pilot or their compatible combination. Reuse one matched probe. Bind the failing recipe, reference and error to an executed site. Retain original gains and check recovery on fresh families. If neither pilot fails, inspect the combination verdict when available before retiring. No repair based on audit feedback may reuse the exposed families for qualification.",
           "depends_on": [
-            "forward-fit/probe-sweep"
+            "forward-fit/probe-sweep",
+            "composition-follow-ons/combined-recipe"
           ]
         }
       ]
     },
     {
       "id": "heldout-intake",
-      "title": "Batch compatible runs and landings by shared inputs or harness. Reuse VidGen-1M for video and reconstruction, LibriSpeech for speech and transcription, caption pairs for VQA and projection, and route setup for forecast and tabular. Keep each task verifier and separate training authorization.",
+      "title": "Use available licensed fixtures first. Share VidGen, caption pairs, LibriSpeech and forecast or tabular setup within their groups. Keep separate metrics, exclusions and gap checks. Use disjoint TIFA families for development and held-out tests. Isolate missing permissions to the affected task.",
       "steps": [
         {
           "id": "unscored-image-gen-20261210t062902z",
-          "title": "Define the held-out evaluation that measures image-gen quality",
+          "title": "Measure image-gen held-out-quality. Verify TIFA terms and hold back whole prompt families. Use the frozen local judge, keep failed renders and report each model separately.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-image-gen",
           "files": [
             "docs/plan.json"
@@ -1268,7 +1333,7 @@
         },
         {
           "id": "unscored-image-embedding-20261210t062902z",
-          "title": "Define the held-out evaluation that measures image-embedding quality",
+          "title": "Measure image-embedding held-out-quality. Check existing image labels and source terms first. Separate index and query families and record retrieval coverage alongside accuracy.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-image-embedding",
           "files": [
             "docs/plan.json"
@@ -1280,7 +1345,7 @@
         },
         {
           "id": "unscored-generation-20261210t062902z",
-          "title": "Define the held-out evaluation that measures generation quality",
+          "title": "Measure generation held-out-quality. Score a frozen text split with the served tokenizer. State windowing, counted tokens, failures and perplexity.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-generation",
           "files": [
             "docs/plan.json"
@@ -1292,7 +1357,7 @@
         },
         {
           "id": "unscored-video-gen-20261210t062902z",
-          "title": "Define the held-out evaluation that measures video-gen quality",
+          "title": "Measure video-gen held-out-quality. Reuse local VidGen inputs. Judge complete outputs for instruction adherence, temporal order and preservation. Keep generation and editing verdicts separate.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-video-gen",
           "files": [
             "docs/plan.json"
@@ -1304,7 +1369,7 @@
         },
         {
           "id": "unscored-reconstruction",
-          "title": "Define the held-out evaluation that measures reconstruction quality",
+          "title": "Measure reconstruction held-out-quality. Reuse the video manifest and report paired pixel error per decoder, shape and frame. Preserve all failed reconstructions.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-reconstruction",
           "files": [
             "docs/plan.json"
@@ -1316,7 +1381,7 @@
         },
         {
           "id": "unscored-vqa-20261210t062902z",
-          "title": "Define the held-out evaluation that measures vqa quality",
+          "title": "Measure vqa held-out-quality. Start with admitted caption pairs. Keep multiple-choice accuracy separate and bind answer normalization, model and split.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa",
           "files": [
             "docs/plan.json"
@@ -1328,7 +1393,7 @@
         },
         {
           "id": "unscored-projection-20261210t062902z",
-          "title": "Define the held-out evaluation that measures projection quality",
+          "title": "Measure projection held-out-quality. Reuse admitted caption pairs with fixed negatives. Report image, video, multi-image and mixed retrieval separately.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-projection",
           "files": [
             "docs/plan.json"
@@ -1340,7 +1405,7 @@
         },
         {
           "id": "unscored-seq2seq-20261210t062902z",
-          "title": "Define the held-out evaluation that measures seq2seq quality",
+          "title": "Measure seq2seq held-out-quality. Check exact parsed tool calls on an admitted fixed split. Count missing, malformed and duplicate calls.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-seq2seq",
           "files": [
             "docs/plan.json"
@@ -1352,7 +1417,7 @@
         },
         {
           "id": "unscored-forecast-20261210t062902z",
-          "title": "Define the held-out evaluation that measures forecast quality",
+          "title": "Measure forecast held-out-quality. Use chronological splits with no overlapping targets. Bind horizons, scaling, missing windows and the existing forecast metric.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-forecast",
           "files": [
             "docs/plan.json"
@@ -1364,7 +1429,7 @@
         },
         {
           "id": "unscored-tabular-20261210t062902z",
-          "title": "Define the held-out evaluation that measures tabular quality",
+          "title": "Measure tabular held-out-quality. Reuse route setup with a fixed test split. Fit preprocessing on training rows only. Record per-table accuracy and failures.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-tabular",
           "files": [
             "docs/plan.json"
@@ -1376,7 +1441,7 @@
         },
         {
           "id": "unscored-speech-20261210t062902z",
-          "title": "Define the held-out evaluation that measures speech quality",
+          "title": "Measure speech held-out-quality. Use local LibriSpeech text with a frozen recognizer. Report round-trip word error and failed syntheses separately from recognition.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-speech",
           "files": [
             "docs/plan.json"
@@ -1388,7 +1453,7 @@
         },
         {
           "id": "unscored-transcription",
-          "title": "Define the held-out evaluation that measures transcription quality",
+          "title": "Measure transcription held-out-quality. Share the local LibriSpeech manifest and normalization. Score complete utterances by model with missing output retained.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-transcription",
           "files": [
             "docs/plan.json"
@@ -1402,6 +1467,7 @@
           "id": "train-abf3e440cf2c66e0",
           "title": "Only after training authorization, train Qwen2.5-0.5B on objective.registered.text-text to a supported gain of 0.01",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
+          "card_work": true,
           "files": [
             "docs/plan.json"
           ],
@@ -1493,9 +1559,11 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Proceed only if quantized-projection or pruned-block delivers a measured smaller parent with a serving benefit and task headroom. Compare a localized edit against compression alone. Prefer the simplest qualifying recipe and retain exact parent, edit and cost evidence.",
+          "rationale": "Use an eligible smaller parent from either single-change study and its compression-only control. A recorded decline settles that study without supplying a parent. If neither has a serving benefit and task headroom, retire the edit with the evidence. Otherwise compare one localized correction against the intact and compressed recipes on fresh cases.",
           "depends_on": [
-            "forward-fit/probe-sweep"
+            "forward-fit/probe-sweep",
+            "compression-repair/quantized-projection",
+            "compression-repair/pruned-block"
           ]
         },
         {
@@ -1533,7 +1601,7 @@
             "internal/inference",
             "internal/modelrecipe"
           ],
-          "rationale": "Note: Reuse 391bfc239 for hash, collision, chunk and rollback checks. For storage pressure compare selective quantization with intact rows. For a repeatable gap key a residual by exact token span without remapping rows. Compare off, matched, shuffled and removed on a disposable development slice. Recall there is diagnostic only. Require independent rare-token and domain transfer or resource gain after reload with protected quality, latency and memory. Revert on failure.",
+          "rationale": "Reuse 391bfc239 for hash, collision, chunk and rollback checks. For memory pressure compare quantized and intact rows. For a repeatable gap try an exact-span residual bound to the admitted dataset, tokenizer and parent. Use development data only. Compare off, matched, shuffled and removed. Reject stale bindings and audit leakage. Require independent rare-token or domain transfer or lower cost after reload with protected quality, latency and memory. Revert on failure.",
           "depends_on": [
             "qwen4/encoder",
             "composition-admission/bind"
@@ -1579,7 +1647,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Note: With scope approval replay control-study/compare against fixed order on fresh matched families. Freeze policies and difficulty first. Count all failed, withdrawn and resumed attempts, preparation, GPU, CPU and human work once. Report gains by level separately from search efficiency. Require repeated lower cost at matched quality or higher qualified yield at equal budget with retention. Preserve fixed order on uncertainty.",
+          "rationale": "With scope approval replay control-study/compare against fixed order on fresh matched families. Freeze policies and difficulty first. Count failures, withdrawals, resumptions, preparation, GPU, CPU and human work once. Separate quality from efficiency. Require repeated savings at matched quality or higher yield at equal budget with retention. Keep fixed on uncertainty. At campaign close reconcile ../overgo_plans/future_plan.json for an independent repair retrieval pilot.",
           "depends_on": [
             "behavior-routing/served-audit",
             "control-study/compare"

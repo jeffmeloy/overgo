@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/recipe"
@@ -74,6 +75,9 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 				testcheck.NoError(t, binary.Write(places, binary.LittleEndian, onCard))
 			}
 		}
+		memory := testcheck.Must(runner.DeviceMemory(t.Context()))(t)
+		stats := testcheck.Must(runner.DeviceMemoryStats(t.Context()))(t)
+		t.Logf("%s: peak-device-memory %d, experts %+v", name, stats.PeakBytes, memory.Experts)
 		t.Logf("digest %s: tokens %016x, experts on the card %016x", name, tokens.Sum64(), places.Sum64())
 	}
 	decode := func(round, plain bool, drafts strataDraftSource, spans func(int, int)) []tokenizer.TokenID {
@@ -81,17 +85,27 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 		greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 		runner.strataTestDrafts = drafts
 		var delivered []tokenizer.TokenID
+		var first time.Time
+		started := time.Now()
 		ids, _, err := runner.Generate(t.Context(), prompt, GenerateOptions{
 			MaxNewTokens: generated, Sampler: greedy, DeviceGreedy: true, ContinueAfterEOG: true, PlainDecode: plain,
 			StrataRound: round, OnDraftSpan: spans,
-			OnToken: func(event TokenEvent) error { delivered = append(delivered, event.ID); return nil },
+			OnToken: func(event TokenEvent) error {
+				if len(delivered) == 0 {
+					first = time.Now()
+				}
+				delivered = append(delivered, event.ID)
+				return nil
+			},
 		})
+		elapsed := time.Since(first)
 		runner.strataTestDrafts = nil
 		testcheck.NoError(t, err)
 		// the tokens reach the callback in order, every one before the request ends
 		if !slices.Equal(delivered, ids[len(ids)-generated:]) {
 			t.Fatalf("the callback saw %v of the request's %v", delivered, ids[len(ids)-generated:])
 		}
+		t.Logf("first-output %s, throughput %.2f tokens/s after first", first.Sub(started), float64(len(delivered)-1)/elapsed.Seconds())
 		return ids
 	}
 	runner.strataTestOvergo = true

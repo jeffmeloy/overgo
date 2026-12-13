@@ -35,17 +35,13 @@ type Worker struct {
 	stop     chan chan error
 	done     chan struct{}
 	close    func() error
-	// spinning holds the worker polling handed for a request (Spin), which handing lets one caller at a time fill.
+	// handing admits one caller through completion and keeps Spin from switching modes
+	// during a handoff. Setting handed publishes function, clearing it publishes result.
 	spinning atomic.Bool
 	handing  sync.Mutex
-	handed   atomic.Pointer[handedRequest]
-}
-
-// handedRequest is a request handed over to a spinning worker: its function, its error once ran is set.
-type handedRequest struct {
+	handed   atomic.Bool
 	function func(*State) error
-	err      error
-	ran      atomic.Bool
+	result   error
 }
 
 // workerPolls is the polls of handed a spinning worker, or a caller waiting on its request, makes between looks at
@@ -86,10 +82,13 @@ func (w *Worker) Do(ctx context.Context, function func(*State) error) error {
 		}
 		w.handing.Lock()
 		if w.spinning.Load() {
-			defer w.handing.Unlock()
-			handed := &handedRequest{function: function}
-			w.handed.Store(handed)
-			for polls := 1; !handed.ran.Load(); polls++ {
+			defer func() {
+				w.function, w.result = nil, nil
+				w.handing.Unlock()
+			}()
+			w.function = function
+			w.handed.Store(true)
+			for polls := 1; w.handed.Load(); polls++ {
 				if polls%workerPolls == 0 {
 					select {
 					case <-w.done:
@@ -98,7 +97,7 @@ func (w *Worker) Do(ctx context.Context, function func(*State) error) error {
 					}
 				}
 			}
-			return handed.err
+			return w.result
 		}
 		w.handing.Unlock()
 	}
@@ -210,10 +209,10 @@ func (w *Worker) run(open func() (*State, error), stop func(*State) error, initi
 	for polls := 1; ; polls++ {
 		// A spinning worker runs what is handed to it, and looks at its channels now and then; it runs a request still
 		// handed over before it stops.
-		if w.spinning.Load() || w.handed.Load() != nil {
-			if handed := w.handed.Swap(nil); handed != nil {
-				handed.err = callSafely(handed.function, state)
-				handed.ran.Store(true)
+		if w.spinning.Load() {
+			if w.handed.Load() {
+				w.result = callSafely(w.function, state)
+				w.handed.Store(false)
 				continue
 			}
 			if polls%workerPolls != 0 {

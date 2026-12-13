@@ -87,30 +87,33 @@ func moduleChild(path string, args ...string) *exec.Cmd { return exec.Command(pa
 // this module but lies outside the checkout, as the landing's do, is not the tree. Nothing is read as the process
 // starts: a package-level reading of the starting directory had owed every test of the 150 packages that import this
 // one (SQA-759). A working directory that cannot be read, or a binary that names no module of its own, is taken as the
-// module's.
-func treeRead(path, directory string, args []string) (whole bool, own string) {
+// module's. For a command outside the checkout, outside names the checkout against which to verify a snapshot.
+func treeRead(path, directory string, args []string) (whole bool, own, outside string) {
 	verb, named := GoVerb(args)
 	if filepath.Base(path) != "go" || !named || !slices.Contains(goVerbsLoadingPackages, verb) {
-		return false, ""
+		return false, "", ""
 	}
 	working, err := os.Getwd()
 	directory = goDirectory(directory, args)
 	built, known := debug.ReadBuildInfo()
 	if err != nil || !known || built.Main.Path == "" {
-		return true, ""
+		return true, "", ""
 	}
 	root, module, found := gomodule.Enclosing(working)
 	if !found || module != built.Main.Path {
 		root, module, found = gomodule.Enclosing(directory)
 	}
 	relative, relErr := filepath.Rel(root, filepath.Clean(directory))
-	if !found || module != built.Main.Path || relErr != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return false, ""
+	if !found || module != built.Main.Path {
+		return false, "", ""
+	}
+	if relErr != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return false, "", root
 	}
 	if pathpkg.Join(module, filepath.ToSlash(relative)) == strings.TrimSuffix(built.Path, ".test") && ownPackageOnly(verb, args) {
-		return false, filepath.Clean(directory)
+		return false, filepath.Clean(directory), ""
 	}
-	return true, ""
+	return true, "", ""
 }
 
 // goFlagsWithValue are the go flags, the build's and go test's, whose value is the next argument where no "=" joins it.
@@ -209,6 +212,31 @@ func within(directory, named string) string {
 	return filepath.Join(directory, named)
 }
 
+// coveredSnapshot accepts a separate build tree only when its clean Git snapshot also describes the working
+// module exactly. Audio tests snapshot dirty candidates. A same-named fixture or a changed clone must still
+// report an uncovered child. The common in-tree build never needs Git.
+func coveredSnapshot(ctx context.Context, root, directory string, args []string) bool {
+	verb, _ := GoVerb(args)
+	if verb != "build" && verb != "run" && !(verb == "test" && slices.Contains(args, "-c")) {
+		return false
+	}
+	clone, module, found := gomodule.Enclosing(goDirectory(directory, args))
+	if !found || module != gomodule.Declared(root) {
+		return false
+	}
+	// Read both directories against the snapshot's index without refreshing it or changing either tree.
+	for _, tree := range []string{clone, root} {
+		status, err := Output(ctx, Command{Path: "git", Dir: clone, Args: []string{
+			"--no-optional-locks", "--git-dir=" + filepath.Join(clone, ".git"), "--work-tree=" + tree,
+			"status", "--porcelain=v1", "--untracked-files=normal",
+		}})
+		if err != nil || len(status) != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // commandFor is the command that starts path with args in directory under env, and the coverage folder of the run it
 // is part of where the process is one of the module's code that its starter names there (coveredChild; named says the
 // starter can). Under such a folder, a go command that builds the module's packages builds them covered (coveredBuild)
@@ -220,7 +248,7 @@ func within(directory, named string) string {
 // child built or listed (SQA-692: go list guards and a command a test reached through a helper replayed passes over
 // broken code).
 func commandFor(ctx context.Context, path, directory string, env, args []string, named bool) (*exec.Cmd, string, error) {
-	whole, own := treeRead(path, directory, args)
+	whole, own, outside := treeRead(path, directory, args)
 	switch {
 	case whole:
 		_ = envsetting.Neutral(envsetting.TreeIdentity, "keys a test that starts go on the module's packages on the tree, which go test's cache does not see")
@@ -231,7 +259,7 @@ func commandFor(ctx context.Context, path, directory string, env, args []string,
 	if named {
 		folder = CoverFolder()
 	}
-	if folder != "" && (whole || own != "") {
+	if folder != "" && (whole || own != "" || outside != "" && coveredSnapshot(ctx, outside, directory, args)) {
 		args = coveredBuild(args)
 		var err error
 		if path, args, err = coveredRun(ctx, folder, path, directory, env, args); err != nil {

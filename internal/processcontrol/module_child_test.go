@@ -75,7 +75,7 @@ func TestAGoCommandOnTheModuleKeysItsStarterOnTheTree(t *testing.T) {
 		{"go", "", []string{"tool", "dist", "list"}, false},
 		{"git", "", []string{"status"}, false},
 	} {
-		if got, _ := treeRead(command.path, command.directory, command.args); got != command.reads {
+		if got, _, _ := treeRead(command.path, command.directory, command.args); got != command.reads {
 			t.Errorf("%s %v in %q reads the tree: %t; want %t", command.path, command.args, command.directory, got, command.reads)
 		}
 	}
@@ -101,7 +101,7 @@ func TestAGoCommandOnItsOwnPackageKeysNoTree(t *testing.T) {
 		{"", []string{"run", "../../cmd/plan", "-help"}, false},
 		{"..", []string{"build", "."}, false},
 	} {
-		whole, own := treeRead("go", command.directory, command.args)
+		whole, own, _ := treeRead("go", command.directory, command.args)
 		if (own == working) != command.own || whole == command.own {
 			t.Errorf("go %v in %q reads the tree %t and keys on the package in %q; want the test's own package alone %t", command.args, command.directory, whole, own, command.own)
 		}
@@ -132,7 +132,7 @@ func TestAFixtureModuleIsNotTheTree(t *testing.T) {
 		{filepath.Join(started, "..", ".."), []string{"vet", "./..."}, true, ""},
 		{started, []string{"test", "-run", "^TestA$", "."}, false, started},
 	} {
-		if whole, own := treeRead("go", command.directory, command.args); whole != command.whole || own != command.own {
+		if whole, own, _ := treeRead("go", command.directory, command.args); whole != command.whole || own != command.own {
 			t.Errorf("go %v in %q, run from a fixture module, reads the tree %t and keys on the package in %q; want %t and %q", command.args, command.directory, whole, own, command.whole, command.own)
 		}
 	}
@@ -189,4 +189,42 @@ func TestAGoCommandRunsTheModulesCodeWhereItsModuleCanLoadIt(t *testing.T) {
 			t.Errorf("a go command in %s loads this module: %t; want %t", name, got, row.loads)
 		}
 	}
+}
+
+// TestAudioChildCoverageFollowsVerifiedSource checks both the clean audio build and its independent source snapshot.
+// Naming the module alone must never attribute a fixture's counters to the checkout.
+func TestAudioChildCoverageFollowsVerifiedSource(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv(CoverFolderEnvironment, t.TempDir())
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := CombinedOutput(t.Context(), Command{Path: "git", Args: args, Dir: root}); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	module := []byte("module overgo\n\ngo 1.26\n")
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"), module, 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc main() {}\n"), 0o600))
+	git("init", "-q")
+	git("add", ".")
+	git("-c", "user.name=fixture", "-c", "user.email=fixture@invalid", "commit", "--no-gpg-sign", "-qm", "source")
+	clone, fixture := t.TempDir(), t.TempDir()
+	git("clone", "-q", "--shared", root, clone)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(fixture, "go.mod"), module, 0o600))
+	check := func(dir string, want bool) {
+		t.Helper()
+		cmd, _, err := commandFor(t.Context(), "go", dir, nil, []string{"build", "-buildvcs=true", "-trimpath", "."}, true)
+		testcheck.NoError(t, err)
+		if slices.Contains(cmd.Args, "-coverpkg=overgo/...") != want {
+			t.Errorf("build in %s got %q, want module coverage %t", dir, cmd.Args, want)
+		}
+	}
+	check(clone, true)
+	check(fixture, false)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(clone, "extra.go"), []byte("package main\n"), 0o600))
+	check(clone, false)
+	testcheck.NoError(t, os.Remove(filepath.Join(clone, "extra.go")))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\nfunc main() { panic(1) }\n"), 0o600))
+	check(clone, false)
 }

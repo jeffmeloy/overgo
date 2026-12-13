@@ -36,18 +36,14 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-// snapshotAudioSource captures a clean, independent source fixture for both
-// real server execution and source-bound library acceptance: one commit of a
-// shared clone holding exactly the checkout's working tree, made by git in an
-// index of its own, and checked out. Candidate verification worktrees
-// intentionally differ from HEAD; attributing their executable to that parent
-// would falsify run provenance. The tests that build from it run in the models
-// lane, where what they executed decides when they rerun, so nothing is copied
-// in-process and no list of a build closure is kept. The fixture commit changes
-// no campaign refs and no campaign worktree bytes.
+// snapshotAudioSource reuses a clean checkout so child builds share the lane's coverage and source identity.
+// Only a dirty candidate needs a fixture commit. Naming its parent would misattribute the executable.
 func snapshotAudioSource(t *testing.T) (string, string) {
 	t.Helper()
 	root := testcheck.RepoRoot(t)
+	if commit, err := runrecord.VerifyingCommit(root); err == nil {
+		return root, commit
+	}
 	directory := filepath.Join(t.TempDir(), "source")
 	baselineCommand(t, root, "git", "clone", "--quiet", "--shared", "--no-checkout", root, directory)
 	// The checkout's working tree, every file git does not ignore, becomes one commit of the fixture repository in an

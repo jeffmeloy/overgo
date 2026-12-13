@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"errors"
+	"math/bits"
 	"sync/atomic"
 	"testing"
 )
@@ -94,5 +95,41 @@ func TestDoorbellWaitFollowsLaunchOutcome(t *testing.T) {
 				t.Fatalf("the wait asked the stream again after its outcome (%s)", c.name)
 			}
 		})
+	}
+}
+
+// TestStrataWaitQueryCost counts stream queries separately from ring reads and cancellation checks.
+func TestStrataWaitQueryCost(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	const intervals = 64
+	polls, asks := 0, 0
+	err := awaitRing(ctx, func() bool {
+		polls++
+		if polls == (intervals+1)*ringPolls+1 {
+			cancel()
+		}
+		return false
+	}, func() (bool, error) {
+		asks++
+		return false, nil
+	})
+	if !errors.Is(err, context.Canceled) || polls != (intervals+2)*ringPolls || asks != bits.Len(intervals) {
+		t.Fatalf("cancellation after %d polls, %d queries: %v, want %d polls and %d queries", polls, asks, err, (intervals+2)*ringPolls, bits.Len(intervals))
+	}
+	// A late ring across wrap is visible on its very first read, even between queries.
+	var word = ^uint32(0)
+	reached := ringReached(&word, 0)
+	polls = 0
+	const at = intervals*ringPolls + 1
+	err = awaitRing(t.Context(), func() bool {
+		polls++
+		if polls == at {
+			atomic.AddUint32(&word, 1)
+		}
+		return reached()
+	}, func() (bool, error) { return false, nil })
+	if err != nil || polls != at {
+		t.Fatalf("wrapped ring at %d, seen after %d polls: %v", at, polls, err)
 	}
 }

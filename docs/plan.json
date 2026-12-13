@@ -16,53 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "audio-child-reach",
-      "title": "Reuse verified audio checkouts and collect real child execution",
-      "steps": [
-        {
-          "id": "do",
-          "title": "SQA-806. Avoid cloning clean re-test trees and verify coverage follows the actual audio child code.",
-          "verify": "go test ./internal/processcontrol -count=1 -run '^TestAudioChildCoverageFollowsVerifiedSource$'",
-          "files": [
-            "internal/audioparity/live_service_test.go",
-            "internal/processcontrol/module_child.go",
-            "internal/processcontrol/module_child_test.go",
-            "internal/landing/lane_spawners_wholetree_test.go"
-          ],
-          "rationale": "Note: Use the verified root in snapshotAudioSource. Preserve exact dirty fixture snapshots. Check real clones against synthetic modules and refuse unattributable coverage. Inspect server shutdown and child flush. Confirm nonempty executed reach and no package fallback on all four audio service tests in the models lane. Reuse existing tests."
-        }
-      ]
-    },
-    {
-      "id": "strata-wait-cost",
-      "title": "Measure Strata polling and remove demonstrated worker overhead (SQA-799)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "SQA-802. Compare polling and handoffs only on repeatable Flash Next output. Separate setup, draft packing, load and decode.",
-          "verify": "go test ./internal/cuda/executor ./internal/cuda/device -count=1 -run '^(TestStrataWaitQueryCost|TestWorkerHandoffCost)$'",
-          "card_work": true,
-          "files": [
-            "internal/cuda/device/worker.go",
-            "internal/cuda/device/worker_test.go",
-            "internal/cuda/executor/moe_doorbell.go",
-            "internal/cuda/executor/ring_wait.go",
-            "internal/cuda/executor/ring_wait_test.go",
-            "internal/cuda/executor/strata_drafter_run.go",
-            "internal/cuda/executor/strata_round_run.go",
-            "internal/inference/strata_round_generate.go",
-            "internal/cuda/executor/strata_round.go",
-            "internal/cuda/executor/strata_drafter.go",
-            "internal/inference/strata_round_model_test.go"
-          ],
-          "rationale": "Note: SQA-799/803. Reuse one Flash Next pair. Match budgets and log homes and placement after reclaim/refill. On drift locate the first differing token before timing. Separately sample launches, host gaps, allocations, queries and blocked handoffs per token. Change only costly waits. Preserve flush, wrap, completion, errors, cleanup and cancellation latency. Verify greedy tokens, first-output, throughput and peak-device-memory uninstrumented. Record misses and delete losing paths.",
-          "depends_on": [
-            "strata-placement-state/do"
-          ]
-        }
-      ]
-    },
-    {
       "id": "scorecard-uncompared-inference-20261207t042856z",
       "title": "Verify the scored Gemma inference path against its own reference",
       "steps": [
@@ -75,7 +28,7 @@
             "fixtures/prompt_ids/gemma-4-12B-it.json",
             "fixtures/answer_log_probabilities/gemma-4-12B-it.json"
           ],
-          "rationale": "Note: See c187334c5 and scorecard-20261207T042856Z.json. Reuse cmd/evaluate TestModelsAnswerAsTransformersDoes with the matched prompt IDs and answer log probabilities. The FP8 fixture uses different weights and template. Bind the comparison in path_comparisons.json or document why unavailable and what would reopen it. The verifier reads the stored scorecard."
+          "rationale": "Note: Check the BF16 prompt and answer fixtures from overgo-pathcmp 6b3252b5b against the scored weights and template. Reuse overgo_lead/pathcmp diagnostics. Reproduce case 2406 first (INT8 KV changes token 1) and case 0 (F32 cache still misses token 4). Keep the full 24-case prompt and answer checks, decisive margins and 0.05 per-token limit. Bind only a passing served path. A mismatch requires repair, never a wider bound or a deferral. Read the stored scorecard after the comparison."
         }
       ]
     },
@@ -246,7 +199,7 @@
     },
     {
       "id": "linux-close",
-      "title": "Verify media, reference and serving bounds first, reconcile each gap and publish the full Linux comparison",
+      "title": "Reconcile the remaining path and regression gaps, then publish one full Linux comparison",
       "steps": [
         {
           "id": "measure",
@@ -282,7 +235,7 @@
             "internal/plan",
             "internal/landing"
           ],
-          "rationale": "Note: SQA-779. Derive closure from the published record and landing history. Replay gradual losses, missing rows and changed protocols. Reject dropped obligations and unknown required cells even when the newest comparison is green. Reconcile findings. Check SQA-805 time to first test and completions across landings. Report avoidable cost, coverage and size against 189885c1a and campaign start. Verify green backup ancestry and resolve master versus origin/main before authorized publication.",
+          "rationale": "Note: SQA-779. From published and landing records reject gradual losses, changed protocols, dropped obligations and unknown required cells. Reconcile findings. Check SQA-805 startup, heap and completions across landings and SQA-806 executed reach on all four clean audio tests. Report avoidable cost, coverage and size against 189885c1a and campaign start. Verify green backup ancestry and resolve master versus origin/main before authorized publication.",
           "depends_on": [
             "linux-close/measure"
           ]

@@ -70,3 +70,33 @@ func TestCommitCheckTestsHoldUnderTrimmedBuilds(t *testing.T) {
 		}
 	}
 }
+
+// TestVetSurvivesDeletedCGOCheckout holds the vet stage to the checkout it vets (SQA-819). A trimmed build keys its cgo
+// work without the package's directory, while what cgo writes names the raw cgo files by their absolute paths: a
+// temporary checkout of the same bytes, built and tested trimmed as a run's lanes, a test's fixture or an undo tree
+// build, left that work in the shared cache naming its own files, and once it was removed, vet in the candidate
+// replayed it and its cgo check could not open them, refusing every landing until the cache forgot it. The minimal cgo
+// package here holds bytes of the run's own, so no entry an earlier run left answers it. The candidate's vet passes after
+// the temporary checkout is gone, and its analyzers still refuse a misused format.
+func TestVetSurvivesDeletedCGOCheckout(t *testing.T) {
+	// Serial: it asks for trimmed builds in the process environment, which the go commands the vet stage starts read.
+	t.Setenv("GOFLAGS", strings.TrimSpace(os.Getenv("GOFLAGS")+" -trimpath"))
+	ctx := t.Context()
+	files := map[string]string{"internal/c/c.go": "// Package c doubles in C.\npackage c\n\n/*\nstatic int twice(int x) { return 2 * x; }\n*/\nimport \"C\"\n\n" +
+		"// Twice doubles x in C, in the run " + rand.Text() + ".\nfunc Twice(x int) int { return int(C.twice(C.int(x))) }\n"}
+	temporary := filepath.Join(t.TempDir(), "checkout")
+	writeModule(t, temporary, map[string]string{"go.mod": "module fixture\n\ngo 1.26\n"})
+	writeModule(t, temporary, files)
+	for _, arguments := range [][]string{{"build", "./..."}, {"test", "-count=1", "-run", "^$", "./..."}} {
+		if output, err := clioptions.CombinedOutputIn(temporary, nil, "go", arguments...); err != nil {
+			t.Fatalf("go %v in the temporary checkout: %v\n%s", arguments, err, output)
+		}
+	}
+	testcheck.NoError(t, os.RemoveAll(temporary))
+	candidate := newRowFixture(t, files)
+	testcheck.NoError(t, candidate.candidate().vet(ctx))
+	candidate.write("internal/c/format.go", "package c\n\nimport \"fmt\"\n\n// Say says x.\nfunc Say(x int) string { return fmt.Sprintf(\"%s\", x) }\n")
+	if err := candidate.candidate().vet(ctx); err == nil || !strings.Contains(err.Error(), "Sprintf") {
+		t.Fatalf("vet passed a misused format in the candidate (%v); want its analyzers to refuse it", err)
+	}
+}

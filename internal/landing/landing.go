@@ -1051,9 +1051,9 @@ func (l *landing) fix(ctx context.Context) error {
 			// go fix keeps what it fixed under the names of the files it was given, in an entry whose
 			// key forgets the directory once a build is trimmed. Another checkout of the same bytes
 			// would then have the first checkout's files written and its own left as they were. So
-			// this one command is never trimmed, whatever the environment asks of the others.
+			// it is never trimmed, whatever the environment asks of the others (untrimmedBuilds).
 			if err := l.recordWrites(directories, func() error {
-				_, err := l.run(ctx, nil, "go", append([]string{"fix", "-trimpath=false", "-tags", checkedTags}, packages...)...)
+				_, err := l.run(ctx, nil, "go", append([]string{"fix", untrimmedBuilds, "-tags", checkedTags}, packages...)...)
 				return err
 			}); err != nil {
 				return err
@@ -1104,9 +1104,10 @@ func (l *landing) generators() []generator {
 	return held
 }
 
+// vet reads the candidate with every tag, untrimmed, so its cgo check parses the candidate's own files (untrimmedBuilds).
 func (l *landing) vet(ctx context.Context) error {
 	// Overgo is built and run on Linux alone, which the host is (linux-only/windows-code-goes).
-	_, err := l.runIn(ctx, l.stageRoot(), nil, "go", "vet", "-tags", checkedTags, "./...")
+	_, err := l.runIn(ctx, l.stageRoot(), nil, "go", "vet", untrimmedBuilds, "-tags", checkedTags, "./...")
 	return err
 }
 

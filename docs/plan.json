@@ -46,23 +46,6 @@
       ]
     },
     {
-      "id": "landing-pace",
-      "title": "Keep independent steps runnable and remove avoidable landing refusals and GPU reruns",
-      "steps": [
-        {
-          "id": "vet",
-          "title": "P1. SQA-819. Keep go vet from reading obsolete cgo paths after temporary checkouts disappear.",
-          "verify": "go test -tags=wholetree ./internal/landing -count=1 -run '^TestVetSurvivesDeletedCGOCheckout$' \u0026\u0026 go test -tags=wholetree ./internal/landing -count=1 -run '^TestCommitCheckTestsHoldUnderTrimmedBuilds$'",
-          "files": [
-            "internal/landing/landing.go",
-            "internal/landing/trimpath.go",
-            "internal/landing/trimmed_wholetree_test.go"
-          ],
-          "rationale": "SQA-819. Reproduce with a trimmed minimal cgo package, delete its temporary checkout, then vet identical sources in the reused candidate with the same cache. Set -trimpath=false on vet as for fix. Exercise shared trimmed builds, test and undo checkouts. Preserve cache reuse and analyzers. No global cache flush or disabled checks. Verify that restoring the original flag behavior reproduces the stale-path failure."
-        }
-      ]
-    },
-    {
       "id": "linux-evidence",
       "title": "Prove what Linux closure can establish before spending a full measurement cycle",
       "steps": [

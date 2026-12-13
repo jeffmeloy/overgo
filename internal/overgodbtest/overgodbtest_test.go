@@ -24,19 +24,11 @@ func TestStagingCreatesNothingUnderTheDataRoot(t *testing.T) {
 	liveModelDir := filepath.Join(liveRoots.Models, "demo-model")
 	testcheck.WriteTextFile(t, liveModelDir, "weights.bin", "demo weights")
 	testcheck.WriteTextFile(t, liveRoots.Checkpoints, "demo.gguf", "demo conversion")
-	tree := func() []string {
-		var paths []string
-		testcheck.NoError(t, filepath.WalkDir(liveBase, func(path string, _ fs.DirEntry, err error) error {
-			paths = append(paths, path)
-			return err
-		}))
-		return paths
-	}
-	before := tree()
+	before := testcheck.Tree(t, liveBase)
 	privateRoots, store := ScratchDataRoot(t, liveBase)
 	stagedDir := StageModel(t, privateRoots, liveModelDir)
 	stagedFile := StageModel(t, privateRoots, filepath.Join(liveRoots.Checkpoints, "demo.gguf"))
-	if after := tree(); !slices.Equal(after, before) {
+	if after := testcheck.Tree(t, liveBase); !slices.Equal(after, before) {
 		t.Fatalf("staging made %v under the data root it reads from, which held %v", after, before)
 	}
 	for path, want := range map[string]string{

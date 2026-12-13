@@ -46,3 +46,15 @@ func WriteTextFile(t testing.TB, root, name, content string, permissions ...fs.F
 	}
 	NoError(t, os.WriteFile(path, []byte(content), mode))
 }
+
+// Tree is every path under root, root among them, in walk order: what a test compares before and after an act to show
+// the act made nothing there (staging and activation leave the data root they read from as it was).
+func Tree(t testing.TB, root string) []string {
+	t.Helper()
+	var paths []string
+	NoError(t, filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
+		paths = append(paths, path)
+		return err
+	}))
+	return paths
+}

@@ -114,21 +114,19 @@ func readsLiveStore(source string) (bool, error) {
 
 // liveStoreInputs are the test files that still read the live store (readsLiveStore), each with what it reads there.
 // store-pins/mixed moved the rest to the folders' own files and stores of their own, or deleted them where the store's
-// reading was their only value, and store-pins/frozen-inputs the frozen requests to references; these wait on a change
-// outside a test: a producer that writes the store moved out of its test, a store of the test's own activated as the
-// live one is, the browser journey's store prepared without the live one, or a reason to load real weights.
+// reading was their only value, store-pins/frozen-inputs the frozen requests to references and store-pins/activated-store
+// the served models to stores of their own activated from the models' files; these wait on a change outside a test: a
+// render that reads its request apart from its store, a producer that writes the store moved out of its test, the
+// browser journey's store prepared without the live one, or a reason to load real weights.
 var liveStoreInputs = map[string]string{
-	"cmd/evaluate/reader_model_test.go":                        "Unlimited-OCR's active projection and recipe, which the reader opens through",
 	"cmd/evaluate/render_mp4_model_test.go":                    "Self-Forcing's active recipe and verified request, rendering into the live store",
 	"cmd/evaluate/judge_residency_model_test.go":               "Self-Forcing's active recipe and verified request, rendering into the live store",
 	"internal/audioparity/reference_roots_test.go":             "the reference store it hands the CPU acceptances, and the retained alignment annotation located there",
 	"internal/audioparity/second_asr_test.go":                  "the second ASR's captures and their tensors, kept as store content",
-	"internal/evaluation/flashnext_long_context_model_test.go": "Flash-Next's activation and projector, served by a server over the live store",
 	"internal/server/e4b_resource_test.go":                     "E4B's activation and locations, and a publication its switch writes into the live store",
 	"internal/server/e4b_modalities_test.go":                   "E4B's activation and locations, the protocol producer validate -run publishes through",
 	"internal/server/webui_browser_library_validation_test.go": "the browser journey's store, prepared from the live one",
 	"internal/server/webui_browser_preparation_test.go":        "the browser journey's store, prepared from the live one",
-	"internal/server/webui_served_projector_test.go":           "the smallest declared projector in the live store's catalog, served by a server over the live store",
 	// Each reads its model's location there, and loads real weights with no reason TestOnlyANumericCheckLoadsRealWeights
 	// recognizes: a change that moves it to the model's own path touches it, and owes it a recorded reference or a tiny
 	// fixture first.

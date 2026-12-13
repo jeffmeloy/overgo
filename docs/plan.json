@@ -1060,18 +1060,6 @@
       "title": "No test reads or writes the live store: test binaries get no path to it",
       "steps": [
         {
-          "id": "activated-store",
-          "title": "One servingtest helper activates a model and its projector from their own files in a store of the test's own",
-          "verify": "go test ./internal/servingtest -count=1 -run '^TestAnActivatedStoreServesFromTheModelsOwnFiles$'",
-          "files": [
-            "internal/servingtest"
-          ],
-          "rationale": "One servingtest helper activates a model and its projector from their own files in a store of the test's own (profile catalog, model config, inference and projection candidates). It serves the reader test, flashnext, webui_served_projector and openJudge with its callers (judge_model, gemma_judge, judge_residency).",
-          "depends_on": [
-            "store-pins/mixed"
-          ]
-        },
-        {
           "id": "render-request",
           "title": "A render test activates its model in a store of its own with the request its verification ran on, so renderMedia reads nothing from the live store",
           "verify": "go test ./cmd/evaluate -count=1 -run '^TestRenderReadsItsRequestApartFromItsStore$'",

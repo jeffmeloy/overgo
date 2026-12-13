@@ -1,28 +1,22 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
-	"overgo/internal/discovery"
-	"overgo/internal/hfconvert"
 	"overgo/internal/modelswap"
-	"overgo/internal/overgodb"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
-	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
+	"overgo/internal/servingtest/activated"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
-	"overgo/internal/testutil"
 )
 
 // TestModelJourneyServedProjector proves that a model whose store declares a
@@ -30,28 +24,31 @@ import (
 // any command line (professional GUI campaign, gui-serve-projectors): the
 // server resolves the active projection recipe's bytes itself, and the
 // capability document the front page derives from reports the image
-// modality. The smallest servable model with a projection activation and
-// bytes on disk is served; without a store, a buildable server or such a
-// model the check reports UNAVAILABLE. It serves a model, so it runs in the
-// lane's journey mode with the serving owners, not with every server suite.
+// modality. The smallest model that serves a projector is served from a store
+// of the test's own in which it and its projector are activated; without a
+// buildable server the check reports UNAVAILABLE. It serves a model, so it
+// runs in the lane's journey mode with the serving owners, not with every
+// server suite.
 func TestModelJourneyServedProjector(t *testing.T) {
 	t.Parallel()
 	if os.Getenv(clioptions.ModelJourneyEnvironment) != "1" {
 		testskip.NotApplicable(t, "a served model runs in the model-journey lane")
 	}
+	if !dataroot.RealDataTests {
+		t.Fatalf("served projector unavailable: a model journey reads the live data root's models, which only a binary built with -tags %s opens, as the model-journey lane builds it", runrecord.CycleTags)
+	}
 	roots, err := dataroot.Resolve()
 	if err != nil {
 		t.Fatalf("served projector unavailable: %v", err)
 	}
-	store := roots.Store
-	if _, err := os.Stat(store); err != nil {
-		t.Fatalf("served projector unavailable: no store at %s", store)
-	}
 	ctx := t.Context()
-	name, location, projectorPath := smallestDeclaredProjector(t, ctx, store)
-	if location == "" {
-		t.Fatal("served projector unavailable: no servable model declares a projector with bytes on disk")
-	}
+	// The smallest model that serves a projector, Unlimited-OCR's conversion, and its projector, activated from their own
+	// files in a store of the test's own: the live store's catalog had chosen it and its server had served the live
+	// store (store-pins/activated-store).
+	converted := filepath.Join(roots.Checkpoints, dataroot.ConversionDirectory)
+	location, projectorPath := filepath.Join(converted, "Unlimited-OCR-bf16.gguf"), filepath.Join(converted, "Unlimited-OCR-mmproj-bf16.gguf")
+	name := filepath.Base(location)
+	served, repository, _ := activated.Store(t, location, projectorPath, "")
 	binary := filepath.Join(t.TempDir(), "overgo-server.exe")
 	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path: "go", Args: []string{"build", "-o", binary, "overgo/cmd/server"}, Stdout: os.Stderr, Stderr: os.Stderr,
@@ -60,9 +57,8 @@ func TestModelJourneyServedProjector(t *testing.T) {
 		t.Fatalf("served projector unavailable: the server binary did not build: %v (exit %d)", err, receipt.ExitCode)
 	}
 	t.Logf("served projector: model %s at %s, declared projector %s", name, location, projectorPath)
-	supervisor := testcheck.Must(modelswap.New(modelswap.ServerLauncher{Binary: binary, Store: store, Dir: filepath.Dir(store)}, 0))(t)
+	supervisor := testcheck.Must(modelswap.New(modelswap.ServerLauncher{Binary: binary, Store: served.Store, Dir: filepath.Dir(served.Store)}, 0))(t)
 	defer supervisor.Close()
-	repository := overgodbtest.OpenReadOnly(t, store)
 	proxy := &modelswap.Proxy{
 		Supervisor: supervisor, Resolver: &modelswap.CatalogResolver{Store: repository, Limit: 256},
 		Default: modelswap.Servable{Name: name, Location: location},
@@ -97,50 +93,4 @@ func TestModelJourneyServedProjector(t *testing.T) {
 			name, document.Model.Media.Refusals, document.Model.Media.Accept)
 	}
 	t.Logf("served projector: %s accepts %v", name, document.Model.Media.Accept)
-}
-
-// smallestDeclaredProjector picks the servable inference model with bytes
-// on disk, a projection activation and that projector's bytes on disk,
-// smallest model file first; empty when the store declares none.
-func smallestDeclaredProjector(t *testing.T, ctx context.Context, store string) (name, location, projectorPath string) {
-	t.Helper()
-	db, err := overgodb.OpenReadOnly(store)
-	if err != nil {
-		t.Fatalf("served projector unavailable: the store did not open: %v", err)
-	}
-	defer db.Close()
-	memo := discovery.LoadMemo(ctx, db)
-	entries, _, err := discovery.CapabilityCatalog(ctx, db, 256, memo)
-	testcheck.NoError(t, err)
-	var best int64
-	for _, entry := range entries {
-		if !entry.Present || entry.Location == "" {
-			continue
-		}
-		inference := false
-		for _, capability := range entry.Capabilities {
-			inference = inference || capability.Task == recipe.TaskInference && capability.Stale == ""
-		}
-		size, sizeErr := testutil.ModelBytes(entry.Location, hfconvert.OpenDirectory)
-		if !inference || sizeErr != nil {
-			continue
-		}
-		declared, ok, err := discovery.ActiveProjector(ctx, db, entry.Model, memo)
-		if err != nil {
-			// A projector whose bytes are not on disk is passed over (discovery names no error of its own for it but says
-			// so); any other refusal is the store's defect.
-			if !strings.Contains(err.Error(), "has no recorded bytes on disk") {
-				t.Fatalf("served projector: %s declares a projector the store cannot serve: %v", filepath.Base(entry.Location), err)
-			}
-			t.Logf("served projector: %s declares a projector with no bytes on disk: %v", filepath.Base(entry.Location), err)
-			continue
-		}
-		if !ok {
-			continue
-		}
-		if location == "" || size < best {
-			name, location, projectorPath, best = filepath.Base(entry.Location), entry.Location, declared, size
-		}
-	}
-	return name, location, projectorPath
 }

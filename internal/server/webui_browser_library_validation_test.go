@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,18 +11,24 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
+	"overgo/internal/discovery"
+	"overgo/internal/hfconvert"
 	"overgo/internal/libraryintake"
 	"overgo/internal/modelswap"
 	"overgo/internal/operation"
+	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
+	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
+	"overgo/internal/testutil"
 	"overgo/internal/webuilane"
 	"overgo/internal/webuilane/chromium"
 )
@@ -212,4 +219,50 @@ func TestModelJourneyLibraryValidation(t *testing.T) {
   return true;
 })()`)
 	settle("the chosen model serves", `document.querySelector("#model-pill").textContent === `+strconv.Quote(name)+` && !!document.querySelector("#panel-chat.active .composer textarea") && !window.overgo.modelSwitching()`)
+}
+
+// smallestDeclaredProjector picks the servable inference model with bytes
+// on disk, a projection activation and that projector's bytes on disk,
+// smallest model file first; empty when the store declares none.
+func smallestDeclaredProjector(t *testing.T, ctx context.Context, store string) (name, location, projectorPath string) {
+	t.Helper()
+	db, err := overgodb.OpenReadOnly(store)
+	if err != nil {
+		t.Fatalf("served projector unavailable: the store did not open: %v", err)
+	}
+	defer db.Close()
+	memo := discovery.LoadMemo(ctx, db)
+	entries, _, err := discovery.CapabilityCatalog(ctx, db, 256, memo)
+	testcheck.NoError(t, err)
+	var best int64
+	for _, entry := range entries {
+		if !entry.Present || entry.Location == "" {
+			continue
+		}
+		inference := false
+		for _, capability := range entry.Capabilities {
+			inference = inference || capability.Task == recipe.TaskInference && capability.Stale == ""
+		}
+		size, sizeErr := testutil.ModelBytes(entry.Location, hfconvert.OpenDirectory)
+		if !inference || sizeErr != nil {
+			continue
+		}
+		declared, ok, err := discovery.ActiveProjector(ctx, db, entry.Model, memo)
+		if err != nil {
+			// A projector whose bytes are not on disk is passed over (discovery names no error of its own for it but says
+			// so); any other refusal is the store's defect.
+			if !strings.Contains(err.Error(), "has no recorded bytes on disk") {
+				t.Fatalf("served projector: %s declares a projector the store cannot serve: %v", filepath.Base(entry.Location), err)
+			}
+			t.Logf("served projector: %s declares a projector with no bytes on disk: %v", filepath.Base(entry.Location), err)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		if location == "" || size < best {
+			name, location, projectorPath, best = filepath.Base(entry.Location), entry.Location, declared, size
+		}
+	}
+	return name, location, projectorPath
 }

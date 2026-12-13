@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
+	"overgo/internal/servingtest/activated"
 	"overgo/internal/testcheck"
 )
 
@@ -28,9 +30,9 @@ type calibration struct {
 	answers *overgodb.Store
 }
 
-// openCalibration opens Qwen3.8-27B with its projector over the outputs under root, with the models and recipes the
-// data root's store holds, and its answers kept apart: their records name the judge's definition, recipes and model as
-// their parents, which the store of the test's own holds as bare authorities.
+// openCalibration opens Qwen3.8-27B with its projector over the outputs under root, activated in a store of the test's
+// own (openJudge), and its answers kept apart: their records name the judge's definition, recipes and model as their
+// parents, which the store of the test's own holds as bare authorities.
 func openCalibration(t *testing.T, ctx context.Context, roots dataroot.Roots, root string) calibration {
 	t.Helper()
 	judge := filepath.Join(roots.ResolveModelPath("Qwen3.8-27B-UD-Q6_K"), "Qwen3.8-27B-UD-Q6_K.gguf")
@@ -38,12 +40,18 @@ func openCalibration(t *testing.T, ctx context.Context, roots dataroot.Roots, ro
 }
 
 // openJudge opens the model at path with the projector at projector as a judge over the outputs under root, as
-// openCalibration opens Qwen3.8-27B.
-func openJudge(t *testing.T, ctx context.Context, roots dataroot.Roots, root, path, projector string) calibration {
+// openCalibration opens Qwen3.8-27B, over a store of the test's own in which both are activated from their own files
+// with the model config the model's own directory declares (activated.Store): it had opened them through the activation
+// of the live store the roots it was given name (store-pins/activated-store).
+func openJudge(t *testing.T, ctx context.Context, _ dataroot.Roots, root, path, projector string) calibration {
 	t.Helper()
-	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
+	source := path
+	if info := testcheck.Must(os.Stat(path))(t); !info.IsDir() {
+		source = filepath.Dir(path)
+	}
+	judgeRoots, store, _ := activated.Store(t, path, projector, source)
 	answers := overgodbtest.Open(t, t.TempDir())
-	session := testcheck.Must(openProjectionInto(ctx, store, answers, manifest{Repository: roots.Store, CodeCommit: runrecord.RunningCommit()},
+	session := testcheck.Must(openProjectionInto(ctx, store, answers, manifest{Repository: judgeRoots.Store, CodeCommit: runrecord.RunningCommit()},
 		modelRequest{Path: path, Projector: projector, MediaRoot: root}))(t)
 	t.Cleanup(func() { testcheck.NoError(t, session.Close()) })
 	authorities := session.campaign.Authorities()

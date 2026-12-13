@@ -13,7 +13,7 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/modelapi"
-	"overgo/internal/overgodb"
+	"overgo/internal/servingtest/activated"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -35,9 +35,10 @@ func TestUnlimitedOCRReadsAPictureForTheSuite(t *testing.T) {
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(fixtures, "unlimitedocr_golden.json")))(t), &golden))
 	model := filepath.Join(roots.ResolveModelPath("Unlimited-OCR-bf16"), "Unlimited-OCR-bf16.gguf")
 	projectorPath := filepath.Join(filepath.Dir(model), "Unlimited-OCR-mmproj-bf16.gguf")
-	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
-	t.Cleanup(func() { testcheck.NoError(t, store.Close()) })
-	reader := testcheck.Must(openTextReader(ctx, store, roots.Store, model, projectorPath, 0))(t)
+	// The reader opens through Unlimited-OCR's projection and recipe activated in a store of the test's own: it had
+	// opened through the live store's activation (store-pins/activated-store).
+	activatedRoots, store, _ := activated.Store(t, model, projectorPath, "")
+	reader := testcheck.Must(openTextReader(ctx, store, activatedRoots.Store, model, projectorPath, 0))(t)
 	t.Cleanup(func() { testcheck.NoError(t, reader.Close()) })
 
 	page := decodePicture(t, filepath.Join(fixtures, "unlimitedocr_image.png"))

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,15 +35,7 @@ func TestResolveActiveGGUFStagesNothingUnderTheDataRoot(t *testing.T) {
 	modelDir := filepath.Join(roots.Models, "not-a-safetensors-dir")
 	testcheck.NoError(t, os.MkdirAll(modelDir, 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(modelDir, "config.json"), []byte("{}"), 0o600))
-	tree := func() []string {
-		var paths []string
-		testcheck.NoError(t, filepath.WalkDir(dataRoot, func(path string, _ fs.DirEntry, err error) error {
-			paths = append(paths, path)
-			return err
-		}))
-		return paths
-	}
-	before := tree()
+	before := testcheck.Tree(t, dataRoot)
 	for _, target := range []string{modelPath, modelDir} {
 		_, err := ResolveActiveGGUFWithPolicy(
 			t, target, recipe.PlacementHybrid, modelrecipe.DecodeSessionRequest, recipe.ResidencyDeviceNative,
@@ -56,7 +47,7 @@ func TestResolveActiveGGUFStagesNothingUnderTheDataRoot(t *testing.T) {
 			t.Fatalf("ResolveActiveGGUFWithPolicy(%s) failed staging: %v", target, err)
 		}
 	}
-	if after := tree(); !slices.Equal(after, before) {
+	if after := testcheck.Tree(t, dataRoot); !slices.Equal(after, before) {
 		t.Fatalf("staging made %v under the data root, which held %v", after, before)
 	}
 }

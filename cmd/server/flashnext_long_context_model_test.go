@@ -1,6 +1,6 @@
 //go:build modeltest
 
-package evaluation
+package main
 
 import (
 	"bufio"
@@ -20,11 +20,9 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
-	"overgo/internal/discovery"
 	"overgo/internal/modelswap"
-	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
-	"overgo/internal/recipe"
+	"overgo/internal/servingtest/activated"
 	"overgo/internal/testcheck"
 )
 
@@ -38,7 +36,6 @@ const (
 	longContextAnswerTokens = 16
 	longContextImageCase    = "screenshot"
 	longContextModel        = "Qwen3.8-Flash-Next"
-	longContextCatalogBound = 256
 	// The cancelled summary's token allowance, more than its chunks, and the longest streamed line read.
 	longContextSummaryTokens = 800
 	longContextLineBytes     = 1 << 20
@@ -50,7 +47,7 @@ var longContextCodes = []struct {
 	at         float64
 }{{"Amber", "418273", 0.05}, {"Cobalt", "590614", 0.25}, {"Juniper", "273958", 0.50}, {"Saffron", "846102", 0.75}, {"Indigo", "631795", 0.95}}
 
-// TestFlashNextLongContextAcceptance serves the registered Flash-Next model and holds it to the campaign's
+// TestFlashNextLongContextAcceptance serves the Flash-Next model and holds it to the campaign's
 // long-context acceptance: real articles with five archive codes placed through them, read in one request that asks
 // for the middle code; follow-ups in the same conversation asking for the first and the last; a long generation
 // cancelled part-way and a follow-up after it; an image request beside the retained context and a last follow-up.
@@ -61,7 +58,11 @@ func TestFlashNextLongContextAcceptance(t *testing.T) {
 	// Serial: serves 48 GiB Flash-Next long context alone on the card.
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	ctx := t.Context()
-	name, location := flashNextServable(t, ctx, roots.Store)
+	// Flash-Next and its projector, served over a store of the test's own in which both are activated from their own
+	// files: the server had served the live store's registration (store-pins/activated-store).
+	location := roots.ResolveModelPath(filepath.Join(longContextModel, "unsloth-UD-IQ4_XS", longContextModel+"-UD-IQ4_XS-00001-of-00003.gguf"))
+	name := filepath.Base(location)
+	served, _, _ := activated.Store(t, location, roots.ResolveModelPath(filepath.Join(longContextModel, "mmproj-"+longContextModel+"-BF16.gguf")), "")
 	articles := filepath.Join(roots.Datasets, "wikitext2_train_articles")
 	if _, err := os.Stat(articles); err != nil {
 		t.Fatal("no article directory at " + articles)
@@ -78,7 +79,7 @@ func TestFlashNextLongContextAcceptance(t *testing.T) {
 	if err != nil || receipt.ExitCode != 0 {
 		t.Fatalf("the server binary did not build: %v (exit %d)", err, receipt.ExitCode)
 	}
-	supervisor := testcheck.Must(modelswap.New(modelswap.ServerLauncher{Binary: binary, Store: roots.Store, Dir: testcheck.RepoRoot(t)}, 0))(t)
+	supervisor := testcheck.Must(modelswap.New(modelswap.ServerLauncher{Binary: binary, Store: served.Store, Dir: testcheck.RepoRoot(t)}, 0))(t)
 	defer supervisor.Close()
 	lease := testcheck.Must(supervisor.Acquire(ctx, modelswap.Servable{Name: name, Location: location}))(t)
 	defer lease.Release()
@@ -124,30 +125,6 @@ func TestFlashNextLongContextAcceptance(t *testing.T) {
 		t.Fatalf("the card's peak %d bytes against its %d total, want a peak reported under the total", peak, total)
 	}
 	t.Logf("card peak %d MiB of %d MiB", peak>>20, total>>20)
-}
-
-// flashNextServable is the registered Flash-Next model the store serves for inference, by the discovery the server's
-// own catalog reads: its name and its on-disk location. A store that registers none cannot apply the test and says so.
-func flashNextServable(t *testing.T, ctx context.Context, store string) (name, location string) {
-	t.Helper()
-	if _, err := os.Stat(store); err != nil {
-		t.Fatal("no store at " + store)
-	}
-	db := testcheck.Must(overgodb.OpenReadOnly(store))(t)
-	defer db.Close()
-	entries, _, err := discovery.CapabilityCatalog(ctx, db, longContextCatalogBound, discovery.LoadMemo(ctx, db))
-	testcheck.NoError(t, err)
-	for _, entry := range entries {
-		inference := false
-		for _, capability := range entry.Capabilities {
-			inference = inference || capability.Task == recipe.TaskInference && capability.Stale == ""
-		}
-		if inference && entry.Present && strings.Contains(filepath.Base(entry.Location), longContextModel) {
-			return filepath.Base(entry.Location), entry.Location
-		}
-	}
-	t.Fatal("no servable " + longContextModel + " model is registered here")
-	return "", ""
 }
 
 // longContextCorpus reads the articles in order until the characters are read, placing each code at its share.

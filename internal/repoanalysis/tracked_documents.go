@@ -42,8 +42,10 @@ type TrackedDocument struct {
 	// Tests are the readers among Readers whose tests alone name it, whose reads compile into their own test binary.
 	Tests []string `json:"tests,omitempty"`
 	// Unbound are the packages whose Go reads a directory above it by a name the census cannot follow (computedReads),
-	// so what reads it is not known from its readers.
-	Unbound []string `json:"unbound,omitempty"`
+	// so what reads it is not known from its readers, and UnboundTests those of them whose every such read is made by
+	// their tests, which compile into their own test binary alone.
+	Unbound      []string `json:"unbound,omitempty"`
+	UnboundTests []string `json:"unbound_tests,omitempty"`
 	// ReferencedBy are the documents whose text names this one.
 	ReferencedBy []string `json:"referenced_by,omitempty"`
 }
@@ -188,7 +190,7 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	// it is in that one's reach already wherever its read runs: its tests run a read of its tests, and its importers' a
 	// read of its production code where it reads the document there too. Such a read leaves no reader unknown.
 	for pkg, computed := range unbound {
-		walked := map[int]bool{}
+		walked, production := map[int]bool{}, map[int]bool{}
 		for _, read := range computed {
 			beneath := map[int]bool{}
 			if read.directory != wholeCheckout {
@@ -199,17 +201,21 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 			}
 			for at, held := range beneath {
 				covered := !held || read.directory == wholeCheckout && slices.Contains(census[at].Readers, pkg) && (read.test || !slices.Contains(census[at].Tests, pkg))
-				walked[at] = walked[at] || !covered && strings.HasSuffix(census[at].Path, read.suffix)
+				reads := !covered && strings.HasSuffix(census[at].Path, read.suffix)
+				walked[at], production[at] = walked[at] || reads, production[at] || reads && !read.test
 			}
 		}
 		for at, read := range walked {
 			if read {
 				census[at].Unbound = append(census[at].Unbound, pkg)
 			}
+			if read && !production[at] {
+				census[at].UnboundTests = append(census[at].UnboundTests, pkg)
+			}
 		}
 	}
 	for index := range census {
-		for _, packages := range []*[]string{&census[index].Writers, &census[index].Readers, &census[index].Tests, &census[index].Unbound} {
+		for _, packages := range []*[]string{&census[index].Writers, &census[index].Readers, &census[index].Tests, &census[index].Unbound, &census[index].UnboundTests} {
 			slices.Sort(*packages)
 		}
 	}
@@ -999,8 +1005,9 @@ type DocumentReach struct {
 	Production, Tests []string
 	// Unbound are the packages that may read it though the census cannot show they do: those whose Go reads a directory
 	// above it, or above a manifest it is read through, by a name the census cannot follow, and those that read a prose
-	// document naming it, which a tool may follow.
-	Unbound []string
+	// document naming it, which a tool may follow. UnboundTests are those of them whose every such read is their tests',
+	// which reaches their tests alone.
+	Unbound, UnboundTests []string
 	// Proven says no package reads it, nor any manifest it is read through, by a directory it reads unbound (Unbound), and
 	// no document a package reads other than through a manifest names it (prose a tool may follow): a change to it
 	// reaches its readers alone, none where nothing reads it. Where it is false, what reads it is not known.
@@ -1024,11 +1031,15 @@ func DocumentReaches(census []TrackedDocument) map[string]DocumentReach {
 // reachOf is what reads the document at path among byPath, following the manifests that name it (DocumentReach).
 func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 	seen, pending, production, tests, unbound, proven := map[string]bool{document: true}, []string{document}, map[string]bool{}, map[string]bool{}, map[string]bool{}, true
+	// unboundProduction are the unbound readers that may read it in production code: those of a manifest it is read
+	// through, or its own, whose read is not their tests' alone, and every reader of prose naming it.
+	unboundProduction := map[string]bool{}
 	for len(pending) > 0 {
 		named := byPath[pending[0]]
 		pending, proven = pending[1:], proven && len(named.Unbound) == 0
 		for _, reader := range named.Unbound {
 			unbound[reader] = true
+			unboundProduction[reader] = unboundProduction[reader] || !slices.Contains(named.UnboundTests, reader)
 		}
 		for _, reader := range named.Readers {
 			if slices.Contains(named.Tests, reader) {
@@ -1045,7 +1056,7 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 				prose := byPath[referrer]
 				proven = proven && len(prose.Readers)+len(prose.Unbound) == 0
 				for _, reader := range slices.Concat(prose.Readers, prose.Unbound) {
-					unbound[reader] = true
+					unbound[reader], unboundProduction[reader] = true, true
 				}
 				continue
 			}
@@ -1056,8 +1067,9 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 	for reader := range production {
 		delete(tests, reader)
 	}
+	unboundTests := slices.DeleteFunc(slices.Sorted(maps.Keys(unbound)), func(reader string) bool { return unboundProduction[reader] })
 	return DocumentReach{Production: slices.Sorted(maps.Keys(production)), Tests: slices.Sorted(maps.Keys(tests)),
-		Unbound: slices.Sorted(maps.Keys(unbound)), Proven: proven}
+		Unbound: slices.Sorted(maps.Keys(unbound)), UnboundTests: unboundTests, Proven: proven}
 }
 
 // AbsentReaches returns what reads each of absent, documents the checkout no longer holds, against census, the
@@ -1092,7 +1104,7 @@ func AbsentReaches(snapshot gosyntax.Snapshot, census []TrackedDocument, absent 
 // trackedDocument says the census measures a file at the slash path name, as documentPathspecs select it: one it does
 // not, as a kernel's module or a compiled source, is read by nothing it knows of, held or not, and proves nothing.
 func trackedDocument(name string) bool {
-	return slices.ContainsFunc(documentPathspecs, func(spec string) bool {
+	return Testdata(name) || slices.ContainsFunc(documentPathspecs, func(spec string) bool {
 		if extension, isExtension := strings.CutPrefix(spec, "*"); isExtension {
 			return path.Ext(name) == extension
 		}
@@ -1143,7 +1155,7 @@ func LiveDocuments(census []TrackedDocument) map[string]bool {
 // source and the documents that name each. A commit's checks and a listing of
 // what the checkout holds read the same measure through it.
 func CheckoutDocuments(ctx context.Context, root string) ([]TrackedDocument, error) {
-	snapshot, err := gosyntax.DiscoverGo(root, "internal", "cmd")
+	snapshot, err := CensusSource(root)
 	documents, listErr := TrackedDocuments(ctx, root)
 	if err = errors.Join(err, listErr); err != nil {
 		return nil, err
@@ -1157,16 +1169,41 @@ func CheckoutDocuments(ctx context.Context, root string) ([]TrackedDocument, err
 	})
 }
 
+// CensusSource is the Go of the checkout at root the census reads names in: every file beneath internal and cmd but
+// those beneath a testdata directory, which the go tool builds into no package and the census measures as data
+// (Testdata), a parser's fixture that does not parse among them, whose failure to parse had failed the whole census.
+func CensusSource(root string) (gosyntax.Snapshot, error) {
+	snapshot, err := gosyntax.DiscoverGo(root, "internal", "cmd")
+	snapshot.Files = slices.DeleteFunc(snapshot.Files, func(file gosyntax.File) bool { return Testdata(file.Path) })
+	return snapshot, err
+}
+
 // assetsRoot holds the media samples the README shows, each named by the
 // digest of its bytes.
 const assetsRoot = "assets"
 
 // documentPathspecs select what the census covers: documents by their
 // extension wherever they are, compressed archives among them, which a reader
-// opens by name as it opens a page, and everything beneath docs, beneath
+// opens by name as it opens a page, everything beneath docs, beneath
 // fixtures and beneath assets whatever it is: a golden tensor and a sample are
-// held to a reader as a page is.
-var documentPathspecs = []string{"*.json", "*.md", "*.txt", "*.jsonl", "*.gz", documentsRoot, fixturesRoot, assetsRoot}
+// held to a reader as a page is; and every file beneath a testdata directory
+// (testdataPattern), whatever its kind.
+var documentPathspecs = []string{"*.json", "*.md", "*.txt", "*.jsonl", "*.gz", documentsRoot, fixturesRoot, assetsRoot, testdataPattern}
+
+// testdataPattern selects every file beneath a testdata directory (Testdata), as git reads a pathspec, its wildcards
+// spanning directories.
+const testdataPattern = "*/testdata/*"
+
+// Testdata says whether the slash path name lies beneath a testdata directory, which the go tool builds into no
+// package: a file there is data some test reads, a Go file and a model, a template or a capture script alike, and the
+// census measures each (testdataPattern), so a change to it reaches the tests that read it, never the importers of the
+// package it lies beneath. 25 tracked files beneath testdata had no extension the census measured (10 chat templates, 4
+// grammars, 3 pictures, 2 C++ reference sources, 2 Arrow tables, a model, a capture script, a Go fixture and an export
+// template), and a change to one, the Euler capture internal/routedlm/testdata/sensenova_euler_step_oracle.py at
+// e9d7a1d53, ran 8 cmd/evaluate tests again that executed nothing it changed.
+func Testdata(name string) bool {
+	return strings.Contains("/"+name, "/testdata/")
+}
 
 // TrackedDocuments lists the documents of the checkout at root: what git
 // tracks and what it would track if added, so a stray document is measured

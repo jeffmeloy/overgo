@@ -1100,7 +1100,8 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 			// so it reaches the lane only when that package is the lane's and
 			// the lane's build compiles it; a deleted one no longer says
 			// which builds did, so its package's lane is reached.
-			if strings.HasSuffix(name, "_test.go") {
+			testdata := repoanalysis.Testdata(name)
+			if strings.HasSuffix(name, "_test.go") && !testdata {
 				_, absent := os.Stat(filepath.Join(repo, filepath.FromSlash(name)))
 				if candidate.owns(path.Dir(name)) && (selection.Files[name] || errors.Is(absent, fs.ErrNotExist)) {
 					return name, nil, []string{path.Dir(name)}
@@ -1125,15 +1126,26 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 			if reach, proven := readers.proven(name); proven {
 				return readIn(reach)
 			}
-			// Any other data file nested under a closure package, testdata or
-			// an embedded recipe, is that package's input; a Go file belongs
-			// to its own package, so only data walks up, and data beneath no
-			// closure package, as under fixtures/, enters the lane's packages
-			// that read it. One beneath the package rather than in its directory, as testdata is, that the census
-			// measures enters what may read it (census.known), the rule the re-test's kept passes read too
-			// (codeChanges.dataChanges), never the lane packages that build the package in (census-unbound-readers: over the
-			// 300 commits to d4e5ee82c, combine_sharegpt's archives, an eval reference and a tensorstats jsonl, which
-			// docs/verification/test-data-origins.json lists and storepolicy walks docs/ for, owed 1,928 models-lane runs).
+			// A file beneath a testdata directory, which no build compiles (repoanalysis.Testdata), enters what the census
+			// says reads it (census.known), the rule the re-test's kept passes read too (codeChanges.dataChanges): an
+			// embedding package with the lane packages that build it in, as the census names an embedder a reader, a
+			// package whose production code reads it the same way, and a test that reads it, bound or unbound, itself alone.
+			// The census measures every such file, so only a census that cannot be read leaves one to the package reach
+			// below (testdata-reach: the Euler capture beneath internal/routedlm's testdata, of a kind the census had
+			// measured none of, reached 11 models packages through routedlm and ran 8 cmd/evaluate tests again that executed
+			// nothing it changed).
+			if testdata {
+				if reach, known := readers.known(name); known {
+					return readIn(reach)
+				}
+			}
+			// Any other data file nested under a closure package, an embedded recipe, is that package's input; a Go
+			// file belongs to its own package, so only data walks up, and data beneath no closure package, as under
+			// fixtures/, enters the lane's packages that read it. One beneath the package rather than in its directory
+			// that the census measures enters what may read it (census.known), never the lane packages that build the
+			// package in (census-unbound-readers: over the 300 commits to d4e5ee82c, combine_sharegpt's archives, an
+			// eval reference and a tensorstats jsonl, which docs/verification/test-data-origins.json lists and
+			// storepolicy walks docs/ for, owed 1,928 models-lane runs).
 			for parent := path.Dir(name); ; parent = path.Dir(parent) {
 				if owner, held := closure[parent]; held {
 					if parent != path.Dir(name) {
@@ -1146,7 +1158,7 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 					}
 					return name + " through " + owner, []string{parent}, nil
 				}
-				if strings.HasSuffix(name, ".go") {
+				if strings.HasSuffix(name, ".go") && !testdata {
 					return "", nil, nil
 				}
 				if parent == "." {
@@ -1212,7 +1224,7 @@ type documentCensus struct {
 func checkoutCensus(repo string) census {
 	return sync.OnceValues(func() (*documentCensus, error) {
 		taken := &documentCensus{root: repo, reaches: map[string]repoanalysis.DocumentReach{},
-			source: sync.OnceValues(func() (gosyntax.Snapshot, error) { return gosyntax.DiscoverGo(repo, "internal", "cmd") })}
+			source: sync.OnceValues(func() (gosyntax.Snapshot, error) { return repoanalysis.CensusSource(repo) })}
 		if _, err := os.Stat(filepath.Join(repo, ".git")); errors.Is(err, fs.ErrNotExist) {
 			return taken, nil
 		}
@@ -1279,27 +1291,36 @@ func (readers census) measure(name string) (repoanalysis.DocumentReach, bool, er
 // Web UI tests and invalidated 156 kept passes). Where it is not proven, or the census cannot be read, each reads the
 // broad reach it had.
 func (readers census) proven(name string) (repoanalysis.DocumentReach, bool) {
-	if strings.HasSuffix(name, ".go") || slices.Contains(repoanalysis.WorkRecords, name) {
+	if !censusData(name) {
 		return repoanalysis.DocumentReach{}, false
 	}
 	reach, err := readers.reach(name)
 	return reach, err == nil && reach.Proven
 }
 
-// known is what may read the data file name where the census measures it (measure), neither Go nor a work record: its
-// readers where the census proves them (proven), and otherwise its readers with the packages that may read it unbound
-// (repoanalysis.DocumentReach.Unbound), each in its production code and its tests alike, since the census cannot say
-// which. A file the census does not measure, as a kernel's module, is not known.
+// known is what may read the data file name where the census measures it (measure), data the census reads as such
+// (censusData): its readers where the census proves them (proven), and otherwise its readers with the packages that may
+// read it unbound (repoanalysis.DocumentReach.Unbound), in their tests, and in their production code too where any read
+// of theirs is not their tests' alone (repoanalysis.DocumentReach.UnboundTests): a test's read compiles into its own
+// binary, never an importer's. A file the census does not measure, as a kernel's module, is not known.
 func (readers census) known(name string) (repoanalysis.DocumentReach, bool) {
-	if strings.HasSuffix(name, ".go") || slices.Contains(repoanalysis.WorkRecords, name) {
+	if !censusData(name) {
 		return repoanalysis.DocumentReach{}, false
 	}
 	reach, measured, err := readers.measure(name)
 	if err != nil || !measured || reach.Proven {
 		return reach, err == nil && measured
 	}
-	return repoanalysis.DocumentReach{Production: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Production, reach.Unbound)))),
+	production := slices.DeleteFunc(slices.Clone(reach.Unbound), func(reader string) bool { return slices.Contains(reach.UnboundTests, reader) })
+	return repoanalysis.DocumentReach{Production: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Production, production)))),
 		Tests: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Tests, reach.Unbound))))}, true
+}
+
+// censusData says the census reads a change to the file name through its readers: neither a work record, whose changes
+// reach nothing, nor Go, which its package compiles, but for Go beneath a testdata directory, which no package compiles
+// (repoanalysis.Testdata).
+func censusData(name string) bool {
+	return !slices.Contains(repoanalysis.WorkRecords, name) && (!strings.HasSuffix(name, ".go") || repoanalysis.Testdata(name))
 }
 
 // readBy marks in c what a change to a data file reaches whose readers reach holds (census.proven, census.known): the

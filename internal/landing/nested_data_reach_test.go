@@ -33,8 +33,9 @@ const (
 // (moved-code-reach: e8eee2345 moved unicodenorm's NormalizationTest corpus, which its own tests read and NFC.md names,
 // and the cuda lane owed 444 of its 494 tests; over the 300 trunk commits to d4e5ee82c such files owed 23.7 of 263.1
 // recorded hours alone, moved declarations at most 3.3). So a change to the corpus, or its move with its reader and the
-// note that names it, owes TestCorpus and the note's reader's TestNotes, not TestTok, which only ran norm's code; a file
-// the census does not measure, an archive, keeps the package reach, as every unknown reader does.
+// note that names it, owes TestCorpus and the note's reader's TestNotes, not TestTok, which only ran norm's code; and an
+// archive beneath testdata, which the census measures as every file beneath testdata whatever its kind, owes its reader
+// TestCorpus alone (testdata-reach: its package reach had owed TestTok too).
 func TestADataFileBeneathAPackageOwesWhatMayReadIt(t *testing.T) {
 	// Serial: the data root is set to one of the test's own.
 	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
@@ -81,8 +82,8 @@ func TestADataFileBeneathAPackageOwesWhatMayReadIt(t *testing.T) {
 			"internal/norm/testdata/v16/corpus.txt": "a\n"},
 			added: []string{"internal/norm/testdata/v16/corpus.txt"}, deleted: []string{"internal/norm/testdata/corpus.txt"},
 			owed: []string{"TestCorpus", "TestNotes"}},
-		{name: "an archive the census does not measure", edits: map[string]string{"internal/norm/testdata/blob.bin": "\x00\x02"},
-			owed: []string{"TestCorpus", "TestTok"}},
+		{name: "an archive of a kind beneath testdata alone", edits: map[string]string{"internal/norm/testdata/blob.bin": "\x00\x02"},
+			owed: []string{"TestCorpus"}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			t.Cleanup(func() {

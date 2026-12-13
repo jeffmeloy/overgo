@@ -29,6 +29,7 @@ import (
 	"overgo/internal/gosource"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
+	"overgo/internal/repoanalysis"
 )
 
 // codeChanges are what changed in a checkout's Go code between two commits, as a pass's reach reads it: the functions
@@ -275,6 +276,11 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		}
 		changes.paths = append(changes.paths, path)
 		directory := filepath.ToSlash(filepath.Dir(path))
+		// A file beneath a testdata directory, Go among them, is data no package compiles (repoanalysis.Testdata).
+		if repoanalysis.Testdata(path) {
+			data = append(data, path)
+			continue
+		}
 		// An added or deleted Go file is read as a changed one against an empty file for the side that lacks it, so a
 		// file of comments and a package clause reaches nothing, and its functions, helpers, declarations, imports and
 		// directives reach what a change to them would (SQA-666).
@@ -401,11 +407,12 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 			elsewhere = append(elsewhere, name)
 			continue
 		}
+		testdata := repoanalysis.Testdata(name)
 		goDirectory, err := holdsGo(base, tree, directory)
 		if err != nil {
 			return nil, nil, err
 		}
-		if goDirectory && compiledByName(name) {
+		if goDirectory && compiledByName(name) && !testdata {
 			c.packages[directory] = true
 			packageLevel = append(packageLevel, name)
 			continue
@@ -413,6 +420,17 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 		embedding, err := embedders(base, tree, name)
 		if err != nil {
 			return nil, nil, err
+		}
+		// A file beneath a testdata directory that nothing embeds changes what the census says reads it (census.known), the
+		// rule the lanes' reach reads too: never what imports the package it lies beneath, nor that package's code, unless
+		// the census cannot be read at all, which leaves it to the lanes' reach (elsewhere).
+		if testdata && len(embedding) == 0 {
+			if reach, known := tree.readers.known(name); known {
+				c.readBy(reach)
+			} else {
+				elsewhere = append(elsewhere, name)
+			}
+			continue
 		}
 		// A file no //go:embed fills whose readers the census proves changes them alone (census.proven): the packages that
 		// read it in production code at their level, as each function of theirs might, and the test code of those whose

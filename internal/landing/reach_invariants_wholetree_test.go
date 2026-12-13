@@ -24,8 +24,8 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
-	"overgo/internal/gosyntax"
 	"overgo/internal/plan"
+	"overgo/internal/repoanalysis"
 	"overgo/internal/testcheck"
 )
 
@@ -187,7 +187,7 @@ func provenReadersComplete(t *testing.T, repo string, readers census) {
 	for _, document := range taken.documents {
 		byBase[path.Base(document.Path)] = append(byBase[path.Base(document.Path)], document.Path)
 	}
-	snapshot := testcheck.Must(gosyntax.DiscoverGo(repo, "internal", "cmd"))(t)
+	snapshot := testcheck.Must(repoanalysis.CensusSource(repo))(t)
 	for _, file := range snapshot.Files {
 		syntax := testcheck.Must(file.Syntax())(t)
 		pkg := path.Dir(file.Path)

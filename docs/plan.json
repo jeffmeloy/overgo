@@ -1011,17 +1011,6 @@
       "title": "Trace numerical choices to definitions, measurements, machine inputs or recorded decisions",
       "steps": [
         {
-          "id": "reference-binding",
-          "title": "Require evidence for definitions and owner-decided constants in the existing census.",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^(TestADefinitionIsBoundToWhatItStates|TestADecidedNumberIsTheAnswerItsCommitHolds)$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/extent",
-            "internal/decided"
-          ],
-          "rationale": "Accept a definitions package only where a test binds its value to the reference or parity case. For internal/decided, use the cited landing's recorded answer and original question. Test the real plan lifecycle, where the answer moves to the landing message. Reject missing provenance, a mismatched value or a renamed threshold. Share the existing Git reader."
-        },
-        {
           "id": "comfy-boundary",
           "title": "Use one ComfyUI denoise boundary and bind the sampler's remaining guards to their sources.",
           "verify": "go test ./internal/sampling -count=1 -run '^TestADenoiseAtComfysBoundaryCutsTheSchedule$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestSamplingNumbersAreBoundOrDerived$'",

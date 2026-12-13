@@ -483,15 +483,7 @@ func packageDeclarations(t *testing.T, directory string) map[string]bool {
 func TestARequalifiedNameLeavesARealWeightTestUntouched(t *testing.T) {
 	t.Parallel()
 	repo := t.TempDir()
-	git := func(args ...string) {
-		t.Helper()
-		command := exec.Command("git", args...)
-		command.Dir = repo
-		command.Env = append(os.Environ(), "GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com", "GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com")
-		if out, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
+	git := fixtureGit(t, repo)
 	loads := func(imported string, uses ...string) string {
 		var tests strings.Builder
 		for index, name := range []string{"TestMoves", "TestEdits", "TestSwitches"} {

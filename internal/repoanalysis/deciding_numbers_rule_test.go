@@ -84,8 +84,8 @@ func Declared(ctx context.Context, budget time.Duration, o options) {
 }
 
 // numberFixture is a module whose places each hold a number of one provenance, a line holding one without saying
-// where it comes from marked "// want <place>". internal/extent declares only constants, a definitions package, and
-// internal/layout declares a function beside its constants. internal/wire declares a format's width beside an exported
+// where it comes from marked "// want <place>". internal/extent declares only constants, a definitions package whose
+// test binds its constant, and internal/layout declares a function beside its constants. internal/wire declares a format's width beside an exported
 // timeout, threshold and retry count: its code lays an array out by the width alone, so only the width is a definition,
 // and neither its tests' arrays, an array a sum of a constant lays out nor a constant local to a function makes one.
 var numberFixture = map[string]string{
@@ -113,6 +113,16 @@ var laidOutByATest [Retries]byte
 	"internal/extent/extent.go": `package extent
 
 const Triple = 3
+`,
+	"internal/extent/extent_test.go": `package extent
+
+import "testing"
+
+func TestTripleIsThree(t *testing.T) {
+	if Triple != len([...]int{1, 2, 3}) {
+		t.Fatal(Triple)
+	}
+}
 `,
 	"internal/layout/layout.go": `package layout
 
@@ -348,8 +358,8 @@ func normalized(value, epsilon float64) float64 {
 // TestEveryDecidingNumberSaysWhereItComesFrom holds that a number deciding behaviour says where it comes from where it
 // is written (decidingNumbers): derived from an input (a parameter, a field, a flag, a computation over them), read
 // from a record by the function that reads it (a measurement's or an owner's decision), or fixed by a definition
-// (zero, iota, a constant of the language, the OS or a protocol, the compiler's sizes, a count a package of constants
-// alone declares, a width the module's code lays an array out by). A format's width stands beside an exported timeout,
+// (zero, iota, a constant of the language, the OS or a protocol, the compiler's sizes, a constant a package of
+// constants alone declares and its tests bind, a width the module's code lays an array out by). A format's width stands beside an exported timeout,
 // threshold and retry count, and a copy of the threshold, which stay without provenance. A timer, an elapsed duration's bound, a window, any other duration production code sets, a loop's
 // cap, a numeric flag's default, a float threshold and a test's tolerance count; the whole tree's count of each is
 // logged, falling as each class is derived or decided, and a change that adds one, or changes the number an old one
@@ -414,6 +424,133 @@ func TestEveryDecidingNumberSaysWhereItComesFrom(t *testing.T) {
 	}
 }
 
+// definitionFixture is a module whose definitions package, internal/units, declares five constants and binds two in
+// its tests, each held in a comparison to what it states: Bound in a test function of the package, External in a test
+// function of its external test package. Helper is read only by a helper of its tests, Elsewhere only by a test of
+// another package and Logged only as a test's log says it, so none of them is bound, and a loop's cap reading any of
+// them holds a number without provenance, marked "// want cap".
+var definitionFixture = map[string]string{
+	"internal/units/units.go": `package units
+
+const (
+	Bound     = 3
+	External  = 5
+	Helper    = 7
+	Elsewhere = 9
+	Logged    = 11
+)
+`,
+	"internal/units/units_test.go": `package units
+
+import "testing"
+
+func TestBoundIsATriple(t *testing.T) {
+	if Bound != len([...]int{1, 2, 3}) {
+		t.Fatal(Bound)
+	}
+}
+
+func helper() int { return Helper }
+
+func TestLoggedIsSaid(t *testing.T) {
+	t.Log(Logged)
+}
+`,
+	"internal/units/external_test.go": `package units_test
+
+import (
+	"testing"
+
+	"overgo/internal/units"
+)
+
+func TestExternalIsFive(t *testing.T) {
+	if units.External != len("abcde") {
+		t.Fatal(units.External)
+	}
+}
+`,
+	"internal/other/other_test.go": `package other
+
+import (
+	"testing"
+
+	"overgo/internal/units"
+)
+
+func TestElsewhere(t *testing.T) {
+	t.Log(units.Elsewhere)
+}
+`,
+	"internal/probe/probe.go": `package probe
+
+import "overgo/internal/units"
+
+func Places(try func() bool) {
+	for range units.Bound {
+		if try() {
+			break
+		}
+	}
+	for range units.External {
+		if try() {
+			break
+		}
+	}
+	for range units.Helper { // want cap
+		if try() {
+			break
+		}
+	}
+	for range units.Elsewhere { // want cap
+		if try() {
+			break
+		}
+	}
+	for range units.Logged { // want cap
+		if try() {
+			break
+		}
+	}
+}
+`,
+}
+
+// TestADefinitionIsBoundToWhatItStates holds that a package of constants alone defines a number only where a test
+// function of that package binds the constant to what it states, as roundoff's test binds each unit roundoff to the
+// gap above one: a constant a test of the package or of its external test package compares with the reference it
+// states is a definition, and one read only by a test helper, by another package's test or in a log is a number
+// renamed, its places without provenance (definitionFixture). The checkout's definitions packages hold no constant their tests leave unbound.
+func TestADefinitionIsBoundToWhatItStates(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	var want []string
+	for name, source := range definitionFixture {
+		testcheck.WriteTextFile(t, root, name, source)
+		for index, line := range strings.Split(source, "\n") {
+			if _, class, marked := strings.Cut(line, "// want "); marked {
+				want = append(want, fmt.Sprintf("%s:%d %s", name, index+1, class))
+			}
+		}
+	}
+	snapshot := testcheck.Must(gosyntax.DiscoverGo(root, "internal"))(t)
+	var got []string
+	for _, number := range testcheck.Must(decidingNumbers(snapshot, "overgo"))(t) {
+		got = append(got, fmt.Sprintf("%s:%d %s", number.file, number.line, number.class))
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("the fixture's numbers without provenance:\n%s\nwant the places reading Helper, Elsewhere and Logged:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if unbound := testcheck.Must(unboundDefinitions(snapshot, "overgo"))(t); !slices.Equal(unbound, []string{"internal/units.Elsewhere", "internal/units.Helper", "internal/units.Logged"}) {
+		t.Errorf("the fixture's unbound definitions = %q, want Elsewhere, Helper and Logged", unbound)
+	}
+	for _, name := range testcheck.Must(unboundDefinitions(testcheck.Must(liveTree())(t), "overgo"))(t) {
+		t.Errorf("%s: a definitions package's constant that no test function of its package binds to what it states; bind it there, or move it to the code that decides it", name)
+	}
+}
+
 // refusedNumbers are the numbers without provenance a change adds: its place, or a line where its number is written,
 // is among the added lines.
 func refusedNumbers(found []decidingNumber, added addedLineSet) []string {
@@ -432,6 +569,6 @@ func numberRefusal(number decidingNumber) string {
 	for index, site := range number.written {
 		written[index] = fmt.Sprintf("%s:%d", site.file, site.line)
 	}
-	return fmt.Sprintf("%s:%d: the %s number in %s has no provenance (written at %s): %s, or take it from a definition (zero, a constant of the language, the OS or a protocol, a count a package of constants alone declares, or a width the code lays an array out by)",
+	return fmt.Sprintf("%s:%d: the %s number in %s has no provenance (written at %s): %s, or take it from a definition (zero, a constant of the language, the OS or a protocol, a constant a package of constants alone declares and its tests bind to what it states, or a width the code lays an array out by)",
 		number.file, number.line, number.class, number.function, strings.Join(written, ", "), numberCures[number.class])
 }

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"overgo/internal/gosyntax"
 )
@@ -154,6 +156,13 @@ type numberCensus struct {
 	// definitions are the module's definitions packages: a package whose code declares constants and nothing but
 	// constants and their types.
 	definitions map[string]bool
+	// bound are the package-level names, by directory and name (layoutKey), a test function of their own package reads:
+	// a definitions package's constant is a definition only where its tests bind it to what it states (formatCount).
+	bound map[string]bool
+	// decided are the constants of the decided package, by directory and name (layoutKey), that cite the decision they
+	// are and the landing that recorded its answer: the owner's decision, which TestADecidedNumberIsTheAnswerItsCommitHolds
+	// holds to that answer, and no definition a test need bind.
+	decided map[string]bool
 	// layouts are the package-level constants, by directory and name, that the module's code lays memory out by: an
 	// array type's length, a width the format it stores fixes.
 	layouts map[string]bool
@@ -191,10 +200,52 @@ var liveDecidingNumbers = sync.OnceValues(func() ([]decidingNumber, error) {
 // decidingNumbers lists every number at a place that decides behaviour (numberClasses) whose provenance the source
 // does not say, in the snapshot's Go files outside testdata, module naming the module the files' imports belong to.
 func decidingNumbers(snapshot gosyntax.Snapshot, module string) ([]decidingNumber, error) {
+	census, files, err := readNumberCensus(snapshot, module)
+	if err != nil {
+		return nil, err
+	}
+	var found []decidingNumber
+	for _, file := range files {
+		found = append(found, census.scan(file)...)
+	}
+	slices.SortFunc(found, func(left, right decidingNumber) int {
+		return cmp.Or(strings.Compare(left.file, right.file), cmp.Compare(left.line, right.line), strings.Compare(left.class, right.class))
+	})
+	return found, nil
+}
+
+// unboundDefinitions are the numbers of the snapshot's definitions packages that no test function of their package
+// reads, as "dir.Name": a constant whose value has no provenance of its own (a zero, a one or a string needs none)
+// held unbound in a definitions package is a number renamed, not a definition.
+func unboundDefinitions(snapshot gosyntax.Snapshot, module string) ([]string, error) {
+	census, _, err := readNumberCensus(snapshot, module)
+	if err != nil {
+		return nil, err
+	}
+	var unbound []string
+	for dir, definitions := range census.definitions {
+		for name, named := range census.packages[dir] {
+			key := layoutKey(dir, name)
+			if !definitions || !named.constant || named.file.test || named.value == nil || census.bound[key] || census.decided[key] {
+				continue
+			}
+			if reading := census.follow(named.value, func() numberReading { return census.read(named.file, named.value) }); len(reading.unproven()) > 0 {
+				unbound = append(unbound, layoutKey(dir, name))
+			}
+		}
+	}
+	slices.Sort(unbound)
+	return unbound, nil
+}
+
+// readNumberCensus indexes the snapshot's Go files outside testdata for the census: their package-level names, the
+// definitions packages, the layouts, the names tests bind and the tolerance helpers.
+func readNumberCensus(snapshot gosyntax.Snapshot, module string) (*numberCensus, []*censusFile, error) {
 	census := &numberCensus{
-		module: module, packages: map[string]map[string]censusName{}, definitions: map[string]bool{}, layouts: map[string]bool{},
-		specValues: map[*ast.ValueSpec][]ast.Expr{}, mutated: map[*ast.Object]bool{}, following: map[ast.Node]bool{},
-		helperTolerances: map[string][]int{},
+		module: module, packages: map[string]map[string]censusName{}, definitions: map[string]bool{}, bound: map[string]bool{},
+		decided: map[string]bool{},
+		layouts: map[string]bool{}, specValues: map[*ast.ValueSpec][]ast.Expr{}, mutated: map[*ast.Object]bool{},
+		following: map[ast.Node]bool{}, helperTolerances: map[string][]int{},
 	}
 	var files []*censusFile
 	declares := map[string]map[token.Token]bool{}
@@ -204,7 +255,7 @@ func decidingNumbers(snapshot gosyntax.Snapshot, module string) ([]decidingNumbe
 		}
 		syntax, err := file.Syntax()
 		if err != nil {
-			return nil, fmt.Errorf("deciding numbers: parse %s: %w", file.Path, err)
+			return nil, nil, fmt.Errorf("deciding numbers: parse %s: %w", file.Path, err)
 		}
 		read := &censusFile{path: file.Path, dir: path.Dir(file.Path), test: file.Test, file: file, syntax: syntax, imports: map[string]string{}}
 		for _, spec := range syntax.Imports {
@@ -222,19 +273,12 @@ func decidingNumbers(snapshot gosyntax.Snapshot, module string) ([]decidingNumbe
 		census.definitions[dir] = kinds[token.CONST] && !kinds[token.FUNC] && !kinds[token.VAR]
 	}
 	census.toleranceHelpers(files)
-	var found []decidingNumber
-	for _, file := range files {
-		found = append(found, census.scan(file)...)
-	}
-	slices.SortFunc(found, func(left, right decidingNumber) int {
-		return cmp.Or(strings.Compare(left.file, right.file), cmp.Compare(left.line, right.line), strings.Compare(left.class, right.class))
-	})
-	return found, nil
+	return census, files, nil
 }
 
 // index records a file's package-level names, its constant specs' expressions, the variables it changes after their
-// declaration, the constants its code (outside tests) lays an array out by, and the kinds of declaration its package's
-// code makes.
+// declaration, the constants its code (outside tests) lays an array out by, the names its test functions bind
+// (bind), and the kinds of declaration its package's code makes.
 func (census *numberCensus) index(file *censusFile, declares map[string]map[token.Token]bool) {
 	names := census.packages[file.dir]
 	if names == nil {
@@ -259,6 +303,7 @@ func (census *numberCensus) index(file *censusFile, declares map[string]map[toke
 					above = values.Values
 				}
 				census.specValues[values] = above
+				census.cite(file, typed, values)
 			}
 		case *ast.AssignStmt:
 			for _, target := range typed.Lhs {
@@ -290,6 +335,7 @@ func (census *numberCensus) index(file *censusFile, declares map[string]map[toke
 	for _, declaration := range file.syntax.Decls {
 		switch typed := declaration.(type) {
 		case *ast.FuncDecl:
+			census.bind(file, typed)
 			kinds[token.FUNC] = kinds[token.FUNC] || !file.test
 			if typed.Recv == nil && typed.Type.Params.NumFields() == 0 && typed.Type.Results.NumFields() == 1 {
 				names[typed.Name.Name] = censusName{file: file, function: typed}
@@ -318,6 +364,68 @@ func (census *numberCensus) index(file *censusFile, declares map[string]map[toke
 	}
 }
 
+// cite records a constant spec of the decided package's code that cites the decision it is (decidedCitationOf): the owner's
+// decision, as its readers take it.
+func (census *numberCensus) cite(file *censusFile, declaration *ast.GenDecl, spec *ast.ValueSpec) {
+	if file.test || file.dir != decidedDir {
+		return
+	}
+	groups := []*ast.CommentGroup{spec.Doc, spec.Comment}
+	if len(declaration.Specs) == 1 {
+		groups = append(groups, declaration.Doc)
+	}
+	if _, _, cited := decidedCitationOf(groups...); cited {
+		for _, name := range spec.Names {
+			census.decided[layoutKey(file.dir, name.Name)] = true
+		}
+	}
+}
+
+// bind records the package-level names a test function of a test file compares with what they state, read from its own
+// package: a name its package declares in another file, or one its external test package selects from the package, read
+// in a comparison's operands (a constant held to the reference it states, as roundoff's test holds each roundoff to
+// the gap above one). A name only said (a log's argument), a test elsewhere, and a helper that is no test function,
+// bind nothing.
+func (census *numberCensus) bind(file *censusFile, function *ast.FuncDecl) {
+	rest, isTest := strings.CutPrefix(function.Name.Name, "Test")
+	if first, _ := utf8.DecodeRuneInString(rest); !file.test || !isTest || function.Recv != nil || function.Body == nil || unicode.IsLower(first) {
+		return
+	}
+	ast.Inspect(function.Body, func(node ast.Node) bool {
+		if comparison, isBinary := node.(*ast.BinaryExpr); isBinary && slices.Contains(comparisonOperators, comparison.Op) {
+			census.bindCompared(file, comparison)
+			return false
+		}
+		return true
+	})
+}
+
+// comparisonOperators are the operators that hold one value to another.
+var comparisonOperators = []token.Token{token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ}
+
+// bindCompared records the package-level names of file's own package that a comparison of one of its test functions
+// reads (bind).
+func (census *numberCensus) bindCompared(file *censusFile, comparison *ast.BinaryExpr) {
+	ast.Inspect(comparison, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.SelectorExpr:
+			pkg, isIdent := typed.X.(*ast.Ident)
+			if !isIdent || pkg.Obj != nil {
+				return true
+			}
+			if dir, inModule := census.moduleDir(file.imports[pkg.Name]); inModule && dir == file.dir {
+				census.bound[layoutKey(dir, typed.Sel.Name)] = true
+			}
+			return false
+		case *ast.Ident:
+			if typed.Obj == nil {
+				census.bound[layoutKey(file.dir, typed.Name)] = true
+			}
+		}
+		return true
+	})
+}
+
 // layOut records the package-level constant an array's length names, by where it is declared: the file's package, or
 // a package of the module it imports. A length computed from it, or a constant local to a function, is no layout.
 func (census *numberCensus) layOut(file *censusFile, length ast.Expr) {
@@ -337,10 +445,10 @@ func (census *numberCensus) layOut(file *censusFile, length ast.Expr) {
 
 func layoutKey(dir, name string) string { return dir + "." + name }
 
-// formatCount says a package-level constant of dir is a format's count: its package is a definitions package, or the
-// module's code lays an array out by it.
+// formatCount says a package-level constant of dir is a format's count: its package is a definitions package and a
+// test function there binds it to what it states (bind), or the module's code lays an array out by it.
 func (census *numberCensus) formatCount(dir, name string) bool {
-	return census.definitions[dir] || census.layouts[layoutKey(dir, name)]
+	return census.definitions[dir] && census.bound[layoutKey(dir, name)] || census.layouts[layoutKey(dir, name)]
 }
 
 // read is the provenance of expression as file writes it, following names to where their numbers are written.
@@ -538,7 +646,11 @@ func (census *numberCensus) readIdent(file *censusFile, ident *ast.Ident) number
 	case *ast.ValueSpec:
 		values := decl.Values
 		if ident.Obj.Kind == ast.Con {
-			if !file.test && file.syntax.Scope.Lookup(ident.Name) == ident.Obj && census.formatCount(file.dir, ident.Name) {
+			own := !file.test && file.syntax.Scope.Lookup(ident.Name) == ident.Obj
+			if own && census.decided[layoutKey(file.dir, ident.Name)] {
+				return numberReading{input: true}
+			}
+			if own && census.formatCount(file.dir, ident.Name) {
 				return numberReading{count: true}
 			}
 			values = census.specValues[decl]
@@ -571,6 +683,9 @@ func (census *numberCensus) readName(dir, name string) numberReading {
 	named, known := census.packages[dir][name]
 	switch {
 	case !known || named.function != nil || named.typeName:
+		return numberReading{input: true}
+	case named.constant && !named.file.test && census.decided[layoutKey(dir, name)]:
+		// The owner's decision, read from the landing that recorded it.
 		return numberReading{input: true}
 	case named.constant && !named.file.test && census.formatCount(dir, name):
 		return numberReading{count: true}

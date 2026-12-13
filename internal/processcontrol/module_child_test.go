@@ -15,8 +15,16 @@ import (
 // test in a module that cannot load this one run none of it, and a test that starts only those keeps the functions it
 // executed.
 func TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning(t *testing.T) {
-	t.Parallel()
 	self := testcheck.Must(os.Executable())(t)
+	// A plain go test nested in a covered lane inherits the folder. Its own
+	// binary must still start without a flag only a covered binary accepts.
+	folder := t.TempDir()
+	t.Setenv(CoverFolderEnvironment, folder)
+	cmd, _, err := commandFor(t.Context(), self, "", nil, []string{"-test.run=^TestChild$"}, true)
+	testcheck.NoError(t, err)
+	if slices.Contains(cmd.Args, "-test.gocoverdir="+folder) != (testing.CoverMode() != "") {
+		t.Errorf("self with cover mode %q started with %q", testing.CoverMode(), cmd.Args)
+	}
 	other := t.TempDir()
 	testcheck.NoError(t, os.WriteFile(filepath.Join(other, "go.mod"), []byte("module elsewhere\n\ngo 1.26\n"), 0o600))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(other, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600))

@@ -17,11 +17,11 @@
   "items": [
     {
       "id": "gemma-native-precision",
-      "title": "Restore the cost of native Gemma BF16 serving with protected quality.",
+      "title": "Restore native BF16 Gemma first-output, throughput, peak-device-memory and usable context against aa109b1a8 while preserving the full answer and FP8 checks.",
       "steps": [
         {
           "id": "do",
-          "title": "Restore the cost of native Gemma BF16 serving with protected quality.",
+          "title": "Restore native BF16 Gemma first-output, throughput, peak-device-memory and usable context against aa109b1a8 while preserving the full answer and FP8 checks.",
           "verify": "go test -tags=modeltest ./cmd/evaluate -count=1 -run '^TestModelsAnswerAsTransformersDoes$/^gemma-4-12B-it$'",
           "card_work": true,
           "files": [

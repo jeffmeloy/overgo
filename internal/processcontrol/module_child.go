@@ -59,16 +59,19 @@ func runsModuleCode(path, directory string, args []string) (runs, self, covered 
 	started, startedErr := os.Stat(resolved)
 	running, selfErr := os.Executable()
 	runningInfo, runningErr := os.Stat(running)
+	own, known := debug.ReadBuildInfo()
+	cover := debug.BuildSetting{Key: "-cover", Value: "true"}
 	if lookErr == nil && startedErr == nil && selfErr == nil && runningErr == nil && os.SameFile(started, runningInfo) {
-		return true, true, false
+		// A nested go test may inherit a covered caller's folder even when
+		// its own binary was built plain and would refuse -test.gocoverdir.
+		return true, true, known && slices.Contains(own.Settings, cover)
 	}
 	// A file go wrote is read for the module it was built from; one it did not write is no module's.
 	child, readErr := buildinfo.ReadFile(resolved)
-	own, known := debug.ReadBuildInfo()
 	if lookErr != nil || readErr != nil || !known || child.Main.Path == "" || child.Main.Path != own.Main.Path {
 		return false, false, false
 	}
-	return true, false, slices.Contains(child.Settings, debug.BuildSetting{Key: "-cover", Value: "true"})
+	return true, false, slices.Contains(child.Settings, cover)
 }
 
 // moduleChild is the command that starts a process running the module's own code (runsModuleCode) that writes no
@@ -241,7 +244,7 @@ func coveredSnapshot(ctx context.Context, root, directory string, args []string)
 // is part of where the process is one of the module's code that its starter names there (coveredChild; named says the
 // starter can). Under such a folder, a go command that builds the module's packages builds them covered (coveredBuild)
 // and go run of them runs the binary so built (coveredRun), so every child of the module's code a covered run starts
-// writes its counters there: the running binary again, and a binary built covered. Every other process that runs the
+// writes its counters there when built covered, including the running binary again. Every other process that runs the
 // module's own code is moduleChild. A go command that loads the module's packages reads the tree's identity the gate
 // gives the tests it runs (envsetting.TreeIdentity), so go test's cache keys the pass of a test that starts one, through
 // any helper, on the tree the child read: it keys a pass on the test binary and the files the test opens, not on what a
@@ -266,8 +269,8 @@ func commandFor(ctx context.Context, path, directory string, env, args []string,
 			return nil, "", err
 		}
 	}
-	switch runs, self, covered := runsModuleCode(path, directory, args); {
-	case runs && folder != "" && (self || covered):
+	switch runs, _, covered := runsModuleCode(path, directory, args); {
+	case runs && folder != "" && covered:
 		args = coveredArguments(args, folder)
 	case runs:
 		return moduleChild(path, args...), folder, nil

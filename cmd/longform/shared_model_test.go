@@ -3,11 +3,13 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
@@ -34,15 +36,26 @@ func TestSharedModelValidationAdmission(t *testing.T) {
 	if err != nil || generated != options.MaxNewTokens {
 		t.Fatalf("initial generation: generated=%d: %v", generated, err)
 	}
-	report := testcheck.Must(testevidence.RunGoTestCommand(t.Context(), processcontrol.Command{
-		Path: "go", Dir: root,
-		Env:  append(os.Environ(), "OVERGO_CUDA_TEST=1"),
-		Args: []string{"test", "-tags=cudatest", "-json", "./internal/cuda/device", "-run", "^TestCUDAContextSharedAdmission$", "-count=1"},
-	}, testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes}))(t)
-	testcheck.NoError(t, testevidence.RequireComplete(report))
-	if !report.PackagePassed("overgo/internal/cuda/device") {
-		t.Fatal("independent CUDA validation supplied no complete package evidence")
+	// Start the validator itself through processcontrol so a covered lane
+	// records it and its consumers. A nested go test owns a private folder.
+	const pkg, check = "internal/cuda/device", "TestCUDAContextSharedAdmission"
+	binary := filepath.Join(t.TempDir(), artifact.ExecutableName("device.test"))
+	if out, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{
+		Path: "go", Dir: root, Args: []string{"test", "-c", "-tags=cudatest", "-o", binary, "./" + pkg},
+	}); err != nil {
+		t.Fatalf("build CUDA validation: %v\n%s", err, out)
 	}
+	out, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{
+		Path: binary, Dir: filepath.Join(root, pkg), Env: append(os.Environ(), "OVERGO_CUDA_TEST=1"),
+		Args: []string{"-test.v=test2json", "-test.paniconexit0", "-test.run=^" + check + "$"},
+	})
+	if err != nil {
+		t.Fatalf("CUDA validation: %v\n%s", err, out)
+	}
+	report := testcheck.Must(testevidence.RunGoTestCommand(t.Context(), processcontrol.Command{
+		Path: "go", Dir: root, Args: []string{"tool", "test2json", "-p", "overgo/" + pkg}, Stdin: bytes.NewReader(out),
+	}, testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes}))(t)
+	testcheck.NoError(t, testevidence.RequiredPass(report, []string{"./" + pkg}, func(name string) bool { return name == check }))
 	generated = 0
 	after, _, err := runner.Generate(t.Context(), prompt, options)
 	if err != nil || generated != options.MaxNewTokens || !slices.Equal(before, after) {

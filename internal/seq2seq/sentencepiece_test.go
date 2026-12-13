@@ -1,6 +1,7 @@
 package seq2seq
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,26 +15,51 @@ import (
 // piece with its text and type, the trainer's model type, and, when collapse
 // is not the default, whether runs of spaces are collapsed.
 func modelBytes(pieces []string, kinds []int, modelType int, collapse *bool) []byte {
-	field := func(number, wire int, body ...byte) []byte {
-		return append([]byte{byte(number<<wireBits | wire)}, body...)
-	}
-	sized := func(number int, body []byte) []byte {
-		return field(number, wireBytes, append([]byte{byte(len(body))}, body...)...)
-	}
 	var model []byte
 	for index, piece := range pieces {
-		entry := append(sized(pieceText, []byte(piece)), field(pieceType, wireVarint, byte(kinds[index]))...)
-		model = append(model, sized(modelPieces, entry)...)
+		entry := append(sizedField(pieceText, []byte(piece)), varintField(pieceType, uint64(kinds[index]))...)
+		model = append(model, sizedField(modelPieces, entry)...)
 	}
-	model = append(model, sized(modelTrainer, field(trainerModelType, wireVarint, byte(modelType)))...)
+	model = append(model, sizedField(modelTrainer, varintField(trainerModelType, uint64(modelType)))...)
 	if collapse != nil {
-		value := byte(0)
+		value := uint64(0)
 		if *collapse {
 			value = 1
 		}
-		model = append(model, sized(modelNormalizer, field(normalizerCollapseSpaces, wireVarint, value))...)
+		model = append(model, sizedField(modelNormalizer, varintField(normalizerCollapseSpaces, value))...)
 	}
 	return model
+}
+
+// The protobuf wire types the fixtures write, and how far a field's number is shifted past its wire type in its key.
+const fixtureVarintWire, fixtureBytesWire, fixtureKeyShift = 0, 2, 3
+
+// fieldKey is a protobuf field's key: its number and wire type.
+func fieldKey(number, wire int) []byte {
+	return binary.AppendUvarint(nil, uint64(number)<<fixtureKeyShift|uint64(wire))
+}
+
+// varintField is a varint field holding value.
+func varintField(number int, value uint64) []byte {
+	return binary.AppendUvarint(fieldKey(number, fixtureVarintWire), value)
+}
+
+// sizedField is a length-delimited field holding body.
+func sizedField(number int, body []byte) []byte {
+	return append(binary.AppendUvarint(fieldKey(number, fixtureBytesWire), uint64(len(body))), body...)
+}
+
+// TestAnOverflowingIntegerInAMergeModelIsRefused holds the merge table's reader to the varint's one definition,
+// encoding/binary's Uvarint (tokenizer.ProtoFields): a piece whose type is written in ten bytes, the last carrying a
+// bit past the 64th, refuses the model, where a reader of its own kept the low 64 bits and read the piece as typed 0.
+func TestAnOverflowingIntegerInAMergeModelIsRefused(t *testing.T) {
+	t.Parallel()
+	overflowing := append(fieldKey(pieceType, fixtureVarintWire), append(slices.Repeat([]byte{0x80}, binary.MaxVarintLen64-1), 0x02)...)
+	path := filepath.Join(t.TempDir(), "tokenizer.model")
+	testcheck.NoError(t, os.WriteFile(path, sizedField(modelPieces, append(sizedField(pieceText, []byte("a")), overflowing...)), 0o600))
+	if table, _, err := loadPieceMerges(path, []tokenizer.UnigramPiece{{Piece: "a"}}, 0); err == nil {
+		t.Fatalf("a piece type overflowing 64 bits read as the table %+v, want the model refused", table)
+	}
 }
 
 // TestPieceMergesSegmentAsByteMergesDo holds the segmentation of a tokenizer

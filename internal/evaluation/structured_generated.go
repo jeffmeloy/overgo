@@ -242,7 +242,10 @@ func normalizeFractionLatex(value string) string {
 			return value
 		}
 		index += offset + len(`\frac`)
-		for operand := 0; operand < 2 && index < len(value); operand++ {
+		for range [...]string{"numerator", "denominator"} {
+			if index >= len(value) {
+				break
+			}
 			if value[index] == '{' {
 				end := latexGroupEnd(value, index)
 				if end < 0 {

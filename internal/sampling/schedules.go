@@ -157,7 +157,8 @@ func BetaSchedule(table []float32, steps int, alpha, beta float64) ([]float32, e
 }
 
 // betaQuantile is the p-quantile of the beta distribution of alpha and beta: the x in [0, 1] whose regularized
-// incomplete beta function is p, found by bisection to the precision of a float64.
+// incomplete beta function is p, found by bisection until the interval's midpoint is one of its ends, the precision of
+// a float64.
 func betaQuantile(p, alpha, beta float64) float64 {
 	if p <= 0 {
 		return 0
@@ -166,11 +167,7 @@ func betaQuantile(p, alpha, beta float64) float64 {
 		return 1
 	}
 	low, high := 0.0, 1.0
-	for range 200 {
-		middle := (low + high) / 2
-		if middle == low || middle == high {
-			break
-		}
+	for middle := (low + high) / 2; middle != low && middle != high; middle = (low + high) / 2 {
 		if regularizedBeta(middle, alpha, beta) < p {
 			low = middle
 		} else {

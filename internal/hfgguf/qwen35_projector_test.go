@@ -21,7 +21,7 @@ func TestQwen35ProjectorMappingAndTemporalSplit(t *testing.T) {
 			t.Fatalf("map %q = %q/%v, want %q", source, got, ok, want)
 		}
 	}
-	config := qwen35VisionConfig{HiddenSize: 2, PatchSize: 1, TemporalPatchSize: 2}
+	config := qwen35VisionConfig{HiddenSize: 2, InChannels: qwen35VisionChannels, PatchSize: 1, TemporalPatchSize: 2}
 	raw := []byte{
 		0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
 		12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,

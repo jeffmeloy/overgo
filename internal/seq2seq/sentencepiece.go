@@ -22,14 +22,8 @@ import (
 // This file reads what the model file declares and segments as it says.
 
 // The fields of the model file this reader takes, by their numbers in
-// SentencePiece's ModelProto, and the wire types they are written in.
+// SentencePiece's ModelProto, read through tokenizer.ProtoFields.
 const (
-	wireVarint, wireFixed64, wireBytes, wireFixed32 = 0, 1, 2, 5
-	wireBits                                        = 3
-	fixed32Bytes, fixed64Bytes                      = 4, 8
-	varintBits, varintLimit                         = 7, 64
-	varintMore, varintValue                         = 0x80, 0x7f
-
 	modelPieces, modelTrainer, modelNormalizer = 1, 2, 3
 	pieceText, pieceType                       = 1, 3
 	trainerModelType                           = 3
@@ -46,64 +40,6 @@ const (
 
 // spaceMarker stands for a space in a piece, and opens the text.
 const spaceMarker = "▁"
-
-// protoFields walks one protobuf message, giving each field's number with its
-// integer value or its bytes.
-func protoFields(message []byte, visit func(field int, value uint64, body []byte) error) error {
-	for at := 0; at < len(message); {
-		key, next, err := protoVarint(message, at)
-		if err != nil {
-			return err
-		}
-		at = next
-		field, wire := int(key>>wireBits), int(key&(1<<wireBits-1))
-		var value uint64
-		var body []byte
-		switch wire {
-		case wireVarint:
-			if value, at, err = protoVarint(message, at); err != nil {
-				return err
-			}
-		case wireBytes:
-			size, start, err := protoVarint(message, at)
-			if err != nil || size > uint64(len(message)-start) {
-				return fmt.Errorf("seq2seq: tokenizer model field %d is truncated", field)
-			}
-			body, at = message[start:start+int(size)], start+int(size)
-		case wireFixed32, wireFixed64:
-			width := fixed32Bytes
-			if wire == wireFixed64 {
-				width = fixed64Bytes
-			}
-			if at+width > len(message) {
-				return fmt.Errorf("seq2seq: tokenizer model field %d is truncated", field)
-			}
-			at += width
-		default:
-			return fmt.Errorf("seq2seq: tokenizer model field %d has wire type %d", field, wire)
-		}
-		if err := visit(field, value, body); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func protoVarint(message []byte, at int) (uint64, int, error) {
-	var value uint64
-	for shift := 0; shift < varintLimit; shift += varintBits {
-		if at >= len(message) {
-			break
-		}
-		octet := message[at]
-		at++
-		value |= uint64(octet&varintValue) << shift
-		if octet < varintMore {
-			return value, at, nil
-		}
-	}
-	return 0, 0, fmt.Errorf("seq2seq: tokenizer model holds a truncated integer")
-}
 
 // pieceMerges segments text the way a SentencePiece model of byte-pair merges
 // does: the text is cut into characters, a user-defined symbol kept whole, and
@@ -130,19 +66,19 @@ func loadPieceMerges(path string, pieces []tokenizer.UnigramPiece, unknown int) 
 	// of spaces is the default: only a file that says otherwise turns it off.
 	table = &pieceMerges{ids: make(map[string]int, len(pieces)), bytes: map[byte]int{}, scores: make([]float64, len(pieces)), unknown: unknown, collapse: true}
 	index := 0
-	err = protoFields(raw, func(field int, _ uint64, body []byte) error {
-		switch field {
+	err = tokenizer.ProtoFields(raw, func(field tokenizer.ProtoField) error {
+		switch field.Number {
 		case modelPieces:
 			if index >= len(pieces) {
 				return fmt.Errorf("seq2seq: tokenizer model holds more pieces than were read")
 			}
 			text, kind := "", uint64(pieceNormal)
-			if err := protoFields(body, func(field int, value uint64, body []byte) error {
-				switch field {
+			if err := tokenizer.ProtoFields(field.Body, func(field tokenizer.ProtoField) error {
+				switch field.Number {
 				case pieceText:
-					text = string(body)
+					text = string(field.Body)
 				case pieceType:
-					kind = value
+					kind = field.Value
 				}
 				return nil
 			}); err != nil {
@@ -167,14 +103,14 @@ func loadPieceMerges(path string, pieces []tokenizer.UnigramPiece, unknown int) 
 			}
 			index++
 		case modelTrainer:
-			return protoFields(body, func(field int, value uint64, _ []byte) error {
-				merges = merges || field == trainerModelType && value == modelTypeMerges
+			return tokenizer.ProtoFields(field.Body, func(field tokenizer.ProtoField) error {
+				merges = merges || field.Number == trainerModelType && field.Value == modelTypeMerges
 				return nil
 			})
 		case modelNormalizer:
-			return protoFields(body, func(field int, value uint64, _ []byte) error {
-				if field == normalizerCollapseSpaces {
-					table.collapse = value != 0
+			return tokenizer.ProtoFields(field.Body, func(field tokenizer.ProtoField) error {
+				if field.Number == normalizerCollapseSpaces {
+					table.collapse = field.Value != 0
 				}
 				return nil
 			})
@@ -182,7 +118,7 @@ func loadPieceMerges(path string, pieces []tokenizer.UnigramPiece, unknown int) 
 		return nil
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, false, fmt.Errorf("seq2seq: tokenizer model %s: %w", path, err)
 	}
 	if index != len(pieces) {
 		return nil, false, fmt.Errorf("seq2seq: tokenizer model holds %d pieces of %d", index, len(pieces))

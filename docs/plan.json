@@ -1166,20 +1166,6 @@
       "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
       "steps": [
         {
-          "id": "protobuf-varint",
-          "title": "A SentencePiece model's protobuf is read by one walker whose integers are binary.Uvarint, and an integer that overflows refuses the model",
-          "verify": "go test ./internal/tokenizer ./internal/seq2seq -count=1 -run '^(TestAnOverflowingSentencePieceIntegerIsRefused|TestAnOverflowingIntegerInAMergeModelIsRefused)$'",
-          "files": [
-            "internal/tokenizer",
-            "internal/seq2seq",
-            "internal/sampling",
-            "internal/evaluation",
-            "internal/hfgguf",
-            "internal/torchrng"
-          ],
-          "rationale": "Part 1 of derive-or-decide: two hand-rolled protobuf varint readers (seq2seq, tokenizer) kept the low 64 bits of an overflowing integer; tokenizer.ProtoFields is the one walker, read by encoding/binary's Uvarint. betaQuantile bisects to its fixed point without the 200 cap; \\frac's operands are walked; the Qwen 3.5 temporal patch reads InChannels; cpuSqrtHalf is 1/math.Sqrt2."
-        },
-        {
           "id": "reference-binding",
           "title": "The census accepts a definitions package's constant only where a test in that package binds it to the definition it states",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestADefinitionIsBoundToWhatItStates$'",

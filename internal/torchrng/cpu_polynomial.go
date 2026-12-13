@@ -43,7 +43,7 @@ const (
 	cpuExponentBias         = 127
 	cpuExponentMask         = 0x7f800000
 	cpuHalf         float32 = 0.5
-	cpuSqrtHalf     float32 = 0.707106781186547524
+	cpuSqrtHalf     float32 = 1 / math.Sqrt2
 	cpuLogP0        float32 = 7.0376836292e-2
 	cpuLogP1        float32 = -1.1514610310e-1
 	cpuLogP2        float32 = 1.1676998740e-1

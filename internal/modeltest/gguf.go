@@ -2,71 +2,41 @@ package modeltest
 
 import (
 	"bufio"
-	"context"
 	"encoding/binary"
-	"errors"
-	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 
-	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
 	"overgo/internal/testcheck"
 )
 
-// ggufExtension names a registered location a GGUF header can be read from.
-const ggufExtension = ".gguf"
-
-// GGUF returns the smallest registered GGUF file whose header declares the
-// architecture: a test names the architecture it exercises, and the store's
-// registrations say where such a model is. A missing architecture fails the
-// test rather than silently skipping.
-func GGUF(t testing.TB, architecture string) string {
-	t.Helper()
-	roots, err := dataroot.Resolve()
-	testcheck.NoError(t, err)
-	locations, err := registeredLocations(context.Background(), roots.Store)
-	testcheck.NoError(t, err)
-	smallest, err := smallestGGUF(locations, architecture)
-	testcheck.NoError(t, err)
-	if smallest == "" {
-		t.Fatalf("no GGUF registered here declares the architecture %s", architecture)
-	}
-	return smallest
+// architectureModels names, for each architecture a structural test exercises through GGUF, the smallest GGUF of it
+// the data root holds, by its path under the models or checkpoints root (Directory): the live store's registrations
+// had chosen it, the smallest registered file declaring the architecture.
+var architectureModels = map[string]string{
+	"llama":  "overgo-hfconvert/Carbon-500M-f16.gguf",
+	"qwen2":  "overgo-hfconvert/Qwen2.5-0.5B-f16.gguf",
+	"qwen35": "bonzai/Bonsai-27B-Q1_0.gguf",
 }
 
-// smallestGGUF returns the smallest registered GGUF location whose header
-// declares the architecture, or "" when none does. An absent file is no
-// candidate; a present one whose header cannot be read is an error, never an
-// architecture it lacks.
-func smallestGGUF(locations []string, architecture string) (string, error) {
-	var smallest string
-	var smallestSize int64
-	for _, location := range locations {
-		if !strings.EqualFold(filepath.Ext(location), ggufExtension) {
-			continue
-		}
-		info, err := os.Stat(location)
-		if errors.Is(err, fs.ErrNotExist) || err == nil && smallest != "" && info.Size() >= smallestSize {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		declared, err := declaredArchitecture(location)
-		if err != nil {
-			return "", fmt.Errorf("registered GGUF %s: %w", location, err)
-		}
-		if declared == architecture {
-			smallest, smallestSize = location, info.Size()
-		}
+// GGUF returns the GGUF named for the architecture (architectureModels), held to its header declaring it: a test names
+// the architecture it exercises, and only that file is read. An architecture no file is named for, or a file that
+// declares another, fails the test.
+func GGUF(t testing.TB, architecture string) string {
+	t.Helper()
+	name, named := architectureModels[architecture]
+	if !named {
+		t.Fatalf("no GGUF is named for the architecture %s", architecture)
 	}
-	return smallest, nil
+	path := Directory(t, name)
+	declared, err := declaredArchitecture(path)
+	testcheck.NoError(t, err)
+	if declared != architecture {
+		t.Fatalf("%s declares the architecture %q, not %s", path, declared, architecture)
+	}
+	return path
 }
 
 var (

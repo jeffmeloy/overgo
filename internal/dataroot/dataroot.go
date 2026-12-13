@@ -17,6 +17,10 @@ import (
 // Env names the single base directory holding all overgo data roots.
 const Env = "OVERGO_DATA_ROOT"
 
+// ConversionDirectory is the folder under the checkpoints root holding the converter's GGUF conversions of Hugging Face
+// directories, each named for its source.
+const ConversionDirectory = "overgo-hfconvert"
+
 // Roots holds the fixed role directories under one OVERGO_DATA_ROOT folder.
 type Roots struct {
 	Store       string `json:"store"`

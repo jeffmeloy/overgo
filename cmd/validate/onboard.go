@@ -28,10 +28,6 @@ import (
 // validated; the inventory names it for a directory nothing has registered.
 const onboardCommand = "go run ./cmd/validate -onboard "
 
-// conversionDirectory holds the GGUF conversions of Hugging Face directories,
-// beneath the data root's checkpoints.
-const conversionDirectory = "overgo-hfconvert"
-
 // ggufExtension marks the one weights format the library validation serves.
 const ggufExtension = ".gguf"
 
@@ -191,7 +187,7 @@ func (steps onboarding) benchmark(ctx context.Context, output io.Writer, model s
 // admit is onboarding up to the guard: the model a directory serves converted when it must be, registered, validated and
 // activated. It returns the model's path.
 func (steps onboarding) admit(ctx context.Context, output io.Writer, directory string) (string, error) {
-	model, projector, convert, err := onboardingModel(directory, filepath.Join(steps.checkpoints, conversionDirectory))
+	model, projector, convert, err := onboardingModel(directory, filepath.Join(steps.checkpoints, dataroot.ConversionDirectory))
 	if err != nil {
 		return "", err
 	}

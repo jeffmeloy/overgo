@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/operation"
 	"overgo/internal/recipe"
@@ -34,7 +35,7 @@ func newOnboardingFixture(t *testing.T) *onboardingFixture {
 	t.Helper()
 	checkpoints := t.TempDir()
 	fixture := &onboardingFixture{
-		converted: filepath.Join(checkpoints, conversionDirectory, "Tiny-LM.gguf"),
+		converted: filepath.Join(checkpoints, dataroot.ConversionDirectory, "Tiny-LM.gguf"),
 		tied:      map[string][]InventoryModel{},
 	}
 	fixture.steps = onboarding{

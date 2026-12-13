@@ -25,7 +25,7 @@ func TestAServedModelDraftsOnlyWhereDraftingIsFaster(t *testing.T) {
 		drafts bool
 	}{
 		{"Qwen3.5-4B", false},
-		{"Qwen3.8-27B-UD-Q6_K.gguf", true},
+		{"Qwen3.8-27B-UD-Q6_K/Qwen3.8-27B-UD-Q6_K.gguf", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			runner := testcheck.Must(openNativeFixtureRunner(t, modeltest.Directory(t, test.name), OpenOptions{JudgeOwnDrafts: true}))(t)

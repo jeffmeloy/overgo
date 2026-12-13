@@ -8,71 +8,71 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/gguf"
-	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 	"overgo/internal/testlog"
-	"overgo/internal/testutil"
 )
 
-// lookupChild names, to a process of this test binary, the store whose models TestATestStatsOnlyTheModelItNames looks up.
-const lookupChild = "OVERGO_MODELTEST_LOOKUP_STORE"
+// lookupChild says, to a process of this test binary, to run the lookups TestAModelIsFoundByNameWithoutAStore holds;
+// conversions and qwen2Model are where the data root keeps the converter's output and the GGUF named for qwen2.
+const (
+	lookupChild = "OVERGO_MODELTEST_LOOKUP_CHILD"
+	conversions = "overgo-hfconvert"
+	qwen2Model  = "Qwen2.5-0.5B-f16.gguf"
+)
 
-// TestATestStatsOnlyTheModelItNames holds a test's lookup of a registered model to looking at the model it names alone
-// (SQA-745): a model directory found by its name, and a GGUF found by its architecture, leave every other registered
-// model unread in the test's log, the log go test keeps a pass by, so an edit to another model owes the test nothing.
-// Every registered model had been looked at, and 150 real-model tests were owed a rerun by an edit to any of 35 models
-// they never used. The lookup runs in a process of this binary that keeps such a log.
-func TestATestStatsOnlyTheModelItNames(t *testing.T) {
+// TestAModelIsFoundByNameWithoutAStore holds a test's lookup of a model to the name it gives, read-only, in a data root
+// whose store holds nothing (store-pins/no-live-path): a directory under the models root, a file by its path under it,
+// a conversion of that name, and the GGUF named for an architecture, held to its header. The lookups had read the live
+// store's registrations. Only the named models are looked at, and nothing in the store, in the log go test keeps a pass
+// by, so an edit to another model owes the test nothing (SQA-745). The lookups run in a process of this binary that
+// keeps that log, on the data root it is started with.
+func TestAModelIsFoundByNameWithoutAStore(t *testing.T) {
 	t.Parallel()
-	if store := os.Getenv(lookupChild); store != "" {
-		models := dataroot.ForBase(filepath.Dir(store)).Models
-		if directory := testcheck.Must(registeredDirectory(t.Context(), store, "wanted"))(t); directory != filepath.Join(models, "wanted") {
-			t.Fatalf("the model named wanted is found at %q", directory)
+	if os.Getenv(lookupChild) != "" {
+		started := testcheck.Must(dataroot.Resolve())(t)
+		for name, want := range map[string]string{
+			"wanted":             filepath.Join(started.Models, "wanted"),
+			"nested/wanted.gguf": filepath.Join(started.Models, "nested", "wanted.gguf"),
+			"converted.gguf":     filepath.Join(started.Checkpoints, conversions, "converted.gguf"),
+		} {
+			if got := Directory(t, name); got != want {
+				t.Errorf("the model named %s is found at %q, want %q", name, got, want)
+			}
 		}
-		locations := testcheck.Must(registeredLocations(t.Context(), store))(t)
-		if smallest := testcheck.Must(smallestGGUF(locations, "fixture"))(t); smallest != filepath.Join(models, "wanted.gguf") {
-			t.Fatalf("the GGUF declaring the fixture architecture is found at %q", smallest)
+		if got, want := GGUF(t, "qwen2"), filepath.Join(started.Checkpoints, conversions, qwen2Model); got != want {
+			t.Errorf("the GGUF named for qwen2 is found at %q, want %q", got, want)
 		}
 		return
 	}
 	base := t.TempDir()
 	roots := dataroot.ForBase(base)
-	var header bytes.Buffer
-	testcheck.NoError(t, gguf.Write(&header, []gguf.Metadata{{Key: architectureKey, Value: gguf.Value{Type: gguf.ValueTypeString, Data: "fixture"}}}, nil, gguf.WriteOptions{}))
+	header := func(architecture string) string {
+		var written bytes.Buffer
+		testcheck.NoError(t, gguf.Write(&written, []gguf.Metadata{{Key: architectureKey, Value: gguf.Value{Type: gguf.ValueTypeString, Data: architecture}}}, nil, gguf.WriteOptions{}))
+		return written.String()
+	}
+	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o700))
 	testcheck.WriteTextFile(t, filepath.Join(roots.Models, "wanted"), "weights.bin", "weights")
 	testcheck.WriteTextFile(t, filepath.Join(roots.Models, "other"), "weights.bin", "other weights")
-	testcheck.WriteTextFile(t, roots.Models, "wanted.gguf", header.String())
-	testcheck.WriteTextFile(t, roots.Models, "other.bin", "other single-file weights")
-	store := testcheck.Must(overgodb.Create(roots.Store))(t)
-	for name, location := range map[string]artifact.Location{
-		"wanted":      {Kind: artifact.LocationDirectory, Value: filepath.Join(roots.Models, "wanted")},
-		"other":       {Kind: artifact.LocationDirectory, Value: filepath.Join(roots.Models, "other")},
-		"wanted.gguf": {Kind: artifact.LocationFile, Value: filepath.Join(roots.Models, "wanted.gguf")},
-		"other.bin":   {Kind: artifact.LocationFile, Value: filepath.Join(roots.Models, "other.bin")},
-	} {
-		component := testutil.ArtifactBytesID(t, artifact.KindTensorSet, []byte(name))
-		manifest := testcheck.Must(artifact.NewManifest(artifact.KindModel, []artifact.Component{{Role: artifact.ComponentWeights, Name: "weights", Artifact: component}}))(t)
-		location.Artifact = manifest.ID
-		_, err := artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "fixture/modeltest/" + name,
-			Artifacts: []artifact.Descriptor{{ID: component, Size: uint64(len(name))}}, Manifests: []artifact.Manifest{manifest},
-			Locations: []artifact.LocationEvent{{Location: location, Action: artifact.LocationAdd}}})
-		testcheck.NoError(t, err)
-	}
-	testcheck.NoError(t, store.Close())
+	testcheck.WriteTextFile(t, filepath.Join(roots.Models, "nested"), "wanted.gguf", header("fixture"))
+	testcheck.WriteTextFile(t, filepath.Join(roots.Models, "nested"), "other.gguf", header("qwen2"))
+	testcheck.WriteTextFile(t, filepath.Join(roots.Checkpoints, conversions), "converted.gguf", header("fixture"))
+	testcheck.WriteTextFile(t, filepath.Join(roots.Checkpoints, conversions), qwen2Model, header("qwen2"))
 	testLog := filepath.Join(t.TempDir(), "test.log")
-	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestATestStatsOnlyTheModelItNames$", "-test.testlogfile="+testLog)
-	child.Env = append(os.Environ(), lookupChild+"="+roots.Store)
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestAModelIsFoundByNameWithoutAStore$", "-test.testlogfile="+testLog)
+	child.Env = append(dataroot.EnvWith(os.Environ(), base), lookupChild+"=1")
 	if output, err := child.CombinedOutput(); err != nil {
 		t.Fatalf("the lookup failed: %v\n%s", err, output)
 	}
 	reads := testcheck.Must(testlog.Read(testLog, testcheck.Must(os.Getwd())(t)))(t)
 	for _, paths := range []map[string]bool{reads.Opened, reads.Looked} {
 		for path := range paths {
-			if strings.Contains(path, filepath.Join(roots.Models, "other")) {
-				t.Errorf("the lookup of the model named wanted and the fixture GGUF read %s", path)
+			for _, unnamed := range []string{filepath.Join(roots.Models, "other"), filepath.Join(roots.Models, "nested", "other.gguf"), roots.Store + string(filepath.Separator)} {
+				if strings.HasPrefix(path, unnamed) {
+					t.Errorf("the lookups of the named models read %s", path)
+				}
 			}
 		}
 	}

@@ -46,12 +46,12 @@ func (r *Runner) ForwardCached(
 
 // The GGUFs the pinned oracles were recorded on: the validated fixture
 // compatibility.json names for each architecture, and the Q6_K sibling of the
-// Qwen3 one. A test holding one of them to its oracle resolves it by name
-// through the store's registrations; a structural test takes the smallest
-// GGUF of its architecture instead.
+// Qwen3 one. A test holding one of them to its oracle resolves it by its path
+// under the models root (modeltest.Directory); a structural test takes the
+// GGUF named for its architecture instead (modeltest.GGUF).
 const (
 	qwen35Fixture = "Qwen3.5-9B-Q8_0.gguf"
-	bonsaiFixture = "Bonsai-27B-Q1_0.gguf"
+	bonsaiFixture = "bonzai/Bonsai-27B-Q1_0.gguf"
 )
 
 func TestBindResidency(t *testing.T) {

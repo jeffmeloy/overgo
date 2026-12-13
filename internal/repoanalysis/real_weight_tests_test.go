@@ -78,11 +78,12 @@ const (
 	reasonIntegration = "integration"
 )
 
-// weightLoaders are the calls that open a registered model's own files (modeltest) or stage a live model into a
-// test's root (overgodbtest.StageModel); referenceReaders are the calls that read a recorded reference; programStarters
-// are the packages whose calls start the program a test drives.
+// weightLoaders are the calls that find a model's own files by name (modeltest, testutil.ModelArtifactDir) or stage a
+// live model into a test's root (overgodbtest.StageModel); referenceReaders are the calls that read a recorded
+// reference; programStarters are the packages whose calls start the program a test drives. testutil.ModelArtifactDir
+// had found a model by name unseen (store-pins/no-live-path).
 var (
-	weightLoaders    = []string{"modeltest.Directory", "modeltest.GGUF", "overgodbtest.StageModel"}
+	weightLoaders    = []string{"modeltest.Directory", "modeltest.GGUF", "testutil.ModelArtifactDir", "overgodbtest.StageModel"}
 	referenceReaders = []string{"mediatest.HoldExactPin", "mediatest.AcceptedOutput", "mediatest.Parity", "testcheck.FixturePath"}
 	programStarters  = []string{"processcontrol", "exec", "httptest"}
 )

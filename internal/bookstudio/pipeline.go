@@ -395,6 +395,7 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 		p.Chapters = res.Chapters
 		assignReferenceLines(p)
 		linkContinuousFlow(ctx, p)
+		NormalizeScreenplayAssetsAndLines(p)
 		// Run deterministic screenplay continuity audit right after StageScreenPlan so
 		// vanishing cast, 180-degree flips, speaker mismatches, and rushed pacing are fixed before GPU render.
 		if preRep := ValidateScreenplayContinuity(p); len(preRep.Issues) > 0 {
@@ -676,6 +677,10 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 					sh.ContinuationMode = res.ContinuationMode
 					sh.QAScore = res.QAScore
 					sh.QANotes = res.QANotes
+					sh.InputDigest = ComputeShotInputDigest(p, &p.Chapters[ci].Scenes[si], sh)
+					sh.RenderedDigest = sh.InputDigest
+					sh.Stale = false
+					sh.StaleReason = ""
 					prevTail = res.LatentTailPath
 					done++
 					ss.Completed = done
@@ -726,6 +731,11 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 			rev, err := r.executeShotReview(ctx, backend, p, tgt.scene, tgt.shot, 1, nil)
 			if err != nil {
 				return err
+			}
+			if tgt.shot.Review != nil {
+				for fi := range tgt.shot.Review.Findings {
+					tgt.shot.Review.Findings[fi] = ClassifyFinding(tgt.shot.Review.Findings[fi], tgt.shot)
+				}
 			}
 			done++
 			ss.Completed = done
@@ -910,6 +920,23 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 							}
 						}
 					}
+					trimEnd := 0.0
+					overlapFade := 0.0
+					fpsF := float64(maxInt(1, p.Config.FPS))
+					if sh.NLE != nil {
+						if sh.NLE.TrimInFrames > 0 {
+							trimStart += float64(sh.NLE.TrimInFrames) / fpsF
+							if dur > trimStart+0.5 {
+								dur -= float64(sh.NLE.TrimInFrames) / fpsF
+							}
+						}
+						if sh.NLE.TrimOutFrames > 0 {
+							trimEnd = float64(sh.NLE.TrimOutFrames) / fpsF
+						}
+						if sh.NLE.OverlapSwitch != nil && sh.NLE.OverlapSwitch.Enabled && sh.NLE.OverlapSwitch.FadeFrames > 0 {
+							overlapFade = float64(sh.NLE.OverlapSwitch.FadeFrames) / fpsF
+						}
+					}
 					item := ShotTimelineItem{
 						ShotID:             sh.ID,
 						VideoAbs:           vidAbs,
@@ -918,6 +945,8 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 						TransitionIn:       sh.TransitionIn,
 						PreserveVideoAudio: isH3NativeAV,
 						TrimStartSec:       trimStart,
+						TrimEndSec:         trimEnd,
+						OverlapFadeSec:     overlapFade,
 					}
 					if sh.AudioPath != "" && !isH3NativeAV {
 						item.AudioAbs = filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(sh.AudioPath))

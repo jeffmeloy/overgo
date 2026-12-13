@@ -96,11 +96,13 @@ func SnapRangeToH3Grid(inSec, outSec, totalSec float64, fps int) RangeGridPlan {
 // RangeEditSpec configures an M6 surgical in-place [In, Out] MiniMax H3 range edit.
 type RangeEditSpec struct {
 	RenderSpec
+	PatchKind         string   // "ai_chunk" (@chunk video ref), "keyframe_chunk" (Fix Frame), or "audio_ai"
+	ExitMode          string   // "keep_ending" (default dual-end pin) or "continue_to_end" (prefix-only pin)
 	InSec             float64  // range start in source clip (seconds)
 	OutSec            float64  // range end in source clip (seconds)
 	TotalSec          float64  // total source clip duration (seconds)
 	PrefixFramePaths  []string // 1..5 closing frames right before InSec -> anchored at frame_idx=0
-	SuffixFramePaths  []string // 1..5 opening frames right after OutSec -> anchored at frame_idx=-1
+	SuffixFramePaths  []string // 1..5 opening frames right after OutSec -> anchored at frame_idx=-1 (ignored when ExitMode=="continue_to_end")
 	FixFrameImagePath string   // optional VLM-verified MiniMax-H3-Image repaired keyframe
 	FixFrameSec       float64  // timestamp of FixFrame inside source clip
 	SourceLatentPath  string   // optional persisted .safetensors AV latent for latent-grid editing
@@ -135,8 +137,10 @@ func BuildRangeEditWorkflowGraph(
 	guiderInputs, _ := guider["inputs"].(map[string]any)
 	condRef := guiderInputs["conditioning"]
 
-	// Anchor locked suffix frames at frame_idx = -1 so the edit rejoins the untouched tail seamlessly!
-	if len(uploadedSuffix) > 0 {
+	// Anchor locked suffix frames at frame_idx = -1 for dual-end keep_ending edits;
+	// omit suffix pinning when ExitMode == "continue_to_end" so reveals persist cleanly to clip end.
+	keepEnding := !strings.EqualFold(strings.TrimSpace(spec.ExitMode), "continue_to_end")
+	if keepEnding && len(uploadedSuffix) > 0 {
 		var suffixImgRef []any
 		if len(uploadedSuffix) == 1 {
 			graph["101"] = map[string]any{

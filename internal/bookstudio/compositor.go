@@ -20,7 +20,9 @@ type ShotTimelineItem struct {
 	DurationSec        float64
 	TransitionIn       string  // "continuous_latent", "match_cut", "dissolve", "j_cut", "l_cut"
 	PreserveVideoAudio bool    // true for MiniMax H3 native lip-synced joint AV clips
-	TrimStartSec       float64 // optional head trim (e.g. 0.042s = 1 frame) to eliminate anchor-frame duplicate on continuous_latent joins
+	TrimStartSec       float64 // non-destructive head trim (from ShotNLE.TrimInFrames or 1-frame anchor dedupe)
+	TrimEndSec         float64 // non-destructive tail trim (from ShotNLE.TrimOutFrames)
+	OverlapFadeSec     float64 // optional multi-lane centered crossfade duration (from ShotNLE.OverlapSwitch)
 }
 
 // WriteSubtitlesSRT writes a standard SubRip (.srt) file aligned to cumulative shot durations.
@@ -94,6 +96,9 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		dur := it.DurationSec
 		if dur <= 0 {
 			dur = 4.0
+		}
+		if it.TrimEndSec > 0 && dur-it.TrimEndSec >= 0.5 {
+			dur = dur - it.TrimEndSec
 		}
 		// Pad trailing video frames via clone hold if clip < dur, and pad trailing audio with silence (apad)
 		// instead of -shortest so rendered GPU video frames are never truncated by shorter audio clips.
@@ -464,6 +469,115 @@ func SpliceRangeWithFFmpeg(ctx context.Context, origMP4, patchMP4 string, inSec,
 	concatCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", "-movflags", "+faststart", outMP4)
 	if out, err := concatCmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("splice concat: %v (%s)", err, truncateText(string(out), 200))
+	}
+	return nil
+}
+
+// ApplyCPUAudioRangePatch mutes or ducks (gainDB in [-60, +12], <= -60 = full mute)
+// an [inSec, outSec] range instantaneously on CPU with smooth cosine ramps (default 20ms)
+// and zero video re-encoding (-c:v copy).
+func ApplyCPUAudioRangePatch(ctx context.Context, inMP4, outMP4 string, inSec, outSec, gainDB float64, rampMs int) error {
+	ffmpegPath, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(outMP4), 0o755); err != nil {
+		return err
+	}
+	if inSec < 0 {
+		inSec = 0
+	}
+	if outSec <= inSec {
+		return fmt.Errorf("invalid audio patch range [%.3f, %.3f]", inSec, outSec)
+	}
+	if gainDB < -60 {
+		gainDB = -60
+	}
+	if gainDB > 12 {
+		gainDB = 12
+	}
+	if rampMs <= 0 {
+		rampMs = 20
+	}
+	rampSec := float64(rampMs) / 1000.0
+	if rampSec*2 > (outSec - inSec) {
+		rampSec = (outSec - inSec) / 2.0
+	}
+	targetGain := math.Pow(10.0, gainDB/20.0)
+	if gainDB <= -60 {
+		targetGain = 0.0
+	}
+	// Piecewise smooth cosine ramp into targetGain at [inSec, inSec+ramp], hold on [inSec+ramp, outSec-ramp],
+	// and cosine ramp back to 1.0 on [outSec-ramp, outSec].
+	rInEnd := inSec + rampSec
+	rOutStart := outSec - rampSec
+	volExpr := fmt.Sprintf(
+		"if(between(t,%.4f,%.4f), 1.0+(%.6f-1.0)*0.5*(1-cos(PI*(t-%.4f)/%.4f)), "+
+			"if(between(t,%.4f,%.4f), %.6f, "+
+			"if(between(t,%.4f,%.4f), %.6f+(1.0-%.6f)*0.5*(1-cos(PI*(t-%.4f)/%.4f)), 1.0)))",
+		inSec, rInEnd, targetGain, inSec, math.Max(0.001, rampSec),
+		rInEnd, rOutStart, targetGain,
+		rOutStart, outSec, targetGain, targetGain, rOutStart, math.Max(0.001, rampSec),
+	)
+	cmd := exec.CommandContext(ctx, ffmpegPath, "-y",
+		"-i", inMP4,
+		"-map", "0:v:0", "-map", "0:a:0?",
+		"-c:v", "copy",
+		"-af", fmt.Sprintf("volume='%s':eval=frame", volExpr),
+		"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "256k",
+		"-movflags", "+faststart",
+		outMP4,
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("ffmpeg cpu audio range patch: %v (%s)", err, truncateText(string(out), 280))
+	}
+	return nil
+}
+
+// CompositeDraftPacketCopy builds an instant on-demand Draft MP4 using stream-copy concat
+// (zero video re-encoding stall after renders or edits). Falls back cleanly if clips are non-MP4.
+func CompositeDraftPacketCopy(ctx context.Context, ffmpegPath string, workDir string, items []ShotTimelineItem, outMP4, outSRT string) error {
+	if len(items) == 0 {
+		return fmt.Errorf("no clips for draft export")
+	}
+	if err := WriteSubtitlesSRT(outSRT, items); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(outMP4), 0o755); err != nil {
+		return err
+	}
+	var list strings.Builder
+	mp4Count := 0
+	for _, it := range items {
+		ext := strings.ToLower(filepath.Ext(it.VideoAbs))
+		if ext != ".mp4" && ext != ".mov" && ext != ".mkv" {
+			continue
+		}
+		if _, err := os.Stat(it.VideoAbs); err != nil {
+			continue
+		}
+		list.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(it.VideoAbs, "'", "'\\''")))
+		if it.TrimStartSec > 0 {
+			list.WriteString(fmt.Sprintf("inpoint %.3f\n", it.TrimStartSec))
+		}
+		if it.DurationSec > 0 && it.TrimEndSec > 0 && it.DurationSec-it.TrimEndSec >= 0.5 {
+			list.WriteString(fmt.Sprintf("outpoint %.3f\n", it.TrimStartSec+it.DurationSec-it.TrimEndSec))
+		}
+		mp4Count++
+	}
+	if mp4Count == 0 {
+		return fmt.Errorf("no rendered MP4 clips available for packet-copy draft")
+	}
+	listPath := filepath.Join(workDir, "draft_concat.txt")
+	if err := os.WriteFile(listPath, []byte(list.String()), 0o644); err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", "-movflags", "+faststart", outMP4)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("ffmpeg draft packet-copy concat: %v (%s)", err, truncateText(string(out), 280))
 	}
 	return nil
 }

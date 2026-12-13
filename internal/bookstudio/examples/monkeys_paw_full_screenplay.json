@@ -8,7 +8,9 @@
       "slot_index": 1,
       "description": "60-year-old retired English gentleman, affectionate yet impulsive and haunted once the paw's curse takes hold.",
       "voice_profile": "warm gravelly 60-year-old British baritone, shifting from genial warmth to trembling dread",
-      "visual_prompt": "Mr. White, 60-year-old 1902 English gentleman with silver-white combed hair, thick white handlebar moustache, weathered expressive eyes, wearing a brown herringbone wool tweed jacket over a burgundy waistcoat and white wingtip collar, 35mm cinema portrait."
+      "visual_prompt": "Mr. White, 60-year-old 1902 English gentleman with silver-white combed hair, thick white handlebar moustache, weathered expressive eyes, wearing a brown herringbone wool tweed jacket over a burgundy waistcoat and white wingtip collar, 35mm cinema portrait.",
+      "handle": "@mr_white",
+      "sheet_layout": "turnaround_16x9"
     },
     {
       "id": "char-herbert",
@@ -16,7 +18,9 @@
       "slot_index": 2,
       "description": "24-year-old son of Mr. and Mrs. White, bright, affectionate, and playfully skeptical factory worker.",
       "voice_profile": "bright witty 24-year-old British tenor, warm amused charm",
-      "visual_prompt": "Herbert White, 24-year-old 1902 Englishman with neatly parted chestnut hair, warm intelligent eyes, wearing a charcoal wool waistcoat over a crisp white shirt and dark silk cravat, 35mm cinema portrait."
+      "visual_prompt": "Herbert White, 24-year-old 1902 Englishman with neatly parted chestnut hair, warm intelligent eyes, wearing a charcoal wool waistcoat over a crisp white shirt and dark silk cravat, 35mm cinema portrait.",
+      "handle": "@herbert",
+      "sheet_layout": "turnaround_16x9"
     },
     {
       "id": "char-mrs-white",
@@ -24,7 +28,9 @@
       "slot_index": 3,
       "description": "58-year-old devoted Victorian mother, calm and sharp-witted at first, then consumed by fierce maternal grief.",
       "voice_profile": "gentle crisp 58-year-old English matron, shifting from warm calm to desperate trembling anguish",
-      "visual_prompt": "Mrs. White, 58-year-old 1902 English woman with silver-streaked hair pinned in a neat Victorian bun, kind tired eyes, wearing a forest-green wool dress with white lace collar and dark knitted shawl, 35mm cinema portrait."
+      "visual_prompt": "Mrs. White, 58-year-old 1902 English woman with silver-streaked hair pinned in a neat Victorian bun, kind tired eyes, wearing a forest-green wool dress with white lace collar and dark knitted shawl, 35mm cinema portrait.",
+      "handle": "@mrs_white",
+      "sheet_layout": "turnaround_16x9"
     },
     {
       "id": "char-morris",
@@ -32,7 +38,9 @@
       "slot_index": 4,
       "description": "52-year-old retired British Army veteran returned from twenty-one years in India, bearing the cursed talisman.",
       "voice_profile": "deep weathered raspy 52-year-old British military bass, solemn haunted urgency",
-      "visual_prompt": "Sergeant-Major Morris, 52-year-old retired British Army veteran with close-cropped salt-and-pepper hair and beard, sun-lined weathered face, dark haunted eyes, wearing a rain-slicked dark olive wool military trench coat over a worn tweed vest, 35mm cinema portrait."
+      "visual_prompt": "Sergeant-Major Morris, 52-year-old retired British Army veteran with close-cropped salt-and-pepper hair and beard, sun-lined weathered face, dark haunted eyes, wearing a rain-slicked dark olive wool military trench coat over a worn tweed vest, 35mm cinema portrait.",
+      "handle": "@morris",
+      "sheet_layout": "turnaround_16x9"
     },
     {
       "id": "char-stranger",
@@ -40,7 +48,9 @@
       "slot_index": 5,
       "description": "42-year-old formal Victorian company emissary bearing tragic news and \u00a3200 compensation.",
       "voice_profile": "quiet measured 42-year-old educated British baritone, strained formal sympathy",
-      "visual_prompt": "Victorian company representative, 42-year-old pale English gentleman with neatly combed dark hair, somber apologetic eyes, wearing a tailored black wool overcoat, stiff white collar, black mourning tie, holding a black silk top hat in gloved hands, 35mm cinema portrait."
+      "visual_prompt": "Victorian company representative, 42-year-old pale English gentleman with neatly combed dark hair, somber apologetic eyes, wearing a tailored black wool overcoat, stiff white collar, black mourning tie, holding a black silk top hat in gloved hands, 35mm cinema portrait.",
+      "handle": "@stranger",
+      "sheet_layout": "turnaround_16x9"
     }
   ],
   "locations": [
@@ -50,7 +60,9 @@
       "name": "Laburnam Villa Parlour (Stormy Night)",
       "slot_index": 1,
       "visual_prompt": "Empty 1902 Victorian parlour at night during a storm: roaring coal fireplace beneath carved mahogany mantel with framed landscape oil painting and twin brass sconces, wooden chessboard on mahogany table, crimson velvet drapes over rain-streaked blue leaded windows, floral hearth armchair.",
-      "reverse_visual_prompt": "Reverse-angle empty 1902 Victorian parlour at night looking toward the heavy dark mahogany front parlour door, coat rack, upright piano against panelled wall, and rain-lashed leaded bay window glowing with cold blue storm light."
+      "reverse_visual_prompt": "Reverse-angle empty 1902 Victorian parlour at night looking toward the heavy dark mahogany front parlour door, coat rack, upright piano against panelled wall, and rain-lashed leaded bay window glowing with cold blue storm light.",
+      "handle": "@parlour_night",
+      "sheet_layout": "grid_2x2"
     },
     {
       "id": "loc-parlour-morning",
@@ -58,7 +70,9 @@
       "name": "Laburnam Villa Parlour (Cold Winter Morning)",
       "slot_index": 2,
       "visual_prompt": "Empty 1902 Victorian parlour in crisp cold winter morning sunlight: same carved mahogany fireplace with dying embers, oil painting, crimson drapes drawn open to pale wintry daylight, tidy breakfast table with porcelain teacups and wooden chessboard set aside.",
-      "reverse_visual_prompt": "Reverse-angle empty 1902 Victorian parlour in bright cold morning light looking through the leaded bay window toward the wet front garden path and iron gate."
+      "reverse_visual_prompt": "Reverse-angle empty 1902 Victorian parlour in bright cold morning light looking through the leaded bay window toward the wet front garden path and iron gate.",
+      "handle": "@parlour_morning",
+      "sheet_layout": "grid_2x2"
     },
     {
       "id": "loc-bedroom-stairs",
@@ -66,7 +80,9 @@
       "name": "Laburnam Villa Dark Bedroom & Stairwell (Midnight)",
       "slot_index": 3,
       "visual_prompt": "Empty 1902 Victorian upstairs bedroom and narrow wooden stairwell at midnight: pitch-dark shadows pierced by one trembling tallow candle flame, brass iron bedstead, pale blue storm moonlight through frosted windowpanes.",
-      "reverse_visual_prompt": "Reverse-angle looking down the steep creaking Victorian wooden staircase into the shadowy parlour hallway below."
+      "reverse_visual_prompt": "Reverse-angle looking down the steep creaking Victorian wooden staircase into the shadowy parlour hallway below.",
+      "handle": "@bedroom_stairs",
+      "sheet_layout": "grid_2x2"
     },
     {
       "id": "loc-hallway-door",
@@ -74,14 +90,18 @@
       "name": "Laburnam Villa Front Hallway & Bolted Door (Midnight)",
       "slot_index": 4,
       "visual_prompt": "Empty 1902 Victorian front hallway at midnight: heavy dark oak front door fitted with a high brass slide bolt and iron chain, shadowy patterned wallpaper, cold floorboards lit by silver moonlight through the fanlight.",
-      "reverse_visual_prompt": "Reverse-angle looking out through the wide-open front doorway of Laburnam Villa onto a deserted, rain-slicked 1902 English suburban road lit only by a lone flickering gas streetlamp."
+      "reverse_visual_prompt": "Reverse-angle looking out through the wide-open front doorway of Laburnam Villa onto a deserted, rain-slicked 1902 English suburban road lit only by a lone flickering gas streetlamp.",
+      "handle": "@hallway_door",
+      "sheet_layout": "grid_2x2"
     },
     {
       "id": "prop-paw",
       "kind": "prop",
       "name": "The Cursed Mummified Monkey's Paw",
       "slot_index": 5,
-      "visual_prompt": "Macro 35mm cinema prop photograph of a small ancient dried mummified monkey's paw with three withered curled fingers, dark leathery parchment skin, resting on weathered oak under dramatic amber firelight."
+      "visual_prompt": "Macro 35mm cinema prop photograph of a small ancient dried mummified monkey's paw with three withered curled fingers, dark leathery parchment skin, resting on weathered oak under dramatic amber firelight.",
+      "handle": "@paw",
+      "sheet_layout": "macro_prop"
     }
   ],
   "chapters": [
@@ -407,7 +427,18 @@
                     "source_mark": "storm_window"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ],
+              "video_continuity": false,
+              "line_ids": [
+                "ch1-sc1-sh01-act",
+                "ch1-sc1-sh01-dlg"
+              ]
             },
             {
               "id": "ch1-sc1-sh02",
@@ -513,7 +544,18 @@
                     "is_sound_bridge": true
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch1-sc1-sh02-act",
+                "ch1-sc1-sh02-dlg"
+              ]
             },
             {
               "id": "ch1-sc1-sh03",
@@ -620,7 +662,18 @@
                     "is_sound_bridge": true
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch1-sc1-sh03-act",
+                "ch1-sc1-sh03-dlg"
+              ]
             },
             {
               "id": "ch1-sc1-sh04",
@@ -709,7 +762,135 @@
                     "is_sound_bridge": true
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch1-sc1-sh04-act",
+                "ch1-sc1-sh04-dlg"
+              ]
+            }
+          ],
+          "scene_state": {
+            "present_character_ids": [
+              "char-herbert",
+              "char-mr-white",
+              "char-mrs-white"
+            ],
+            "prop_owners": {},
+            "lighting_state": "warm_coal_hearth_vs_blue_storm_window",
+            "weather_state": "dry_indoors",
+            "wardrobe_states": {
+              "char-mr-white": "dry_brown_tweed",
+              "char-herbert": "dry_grey_wool_vest",
+              "char-mrs-white": "dry_plum_shawl"
+            }
+          },
+          "lines": [
+            {
+              "id": "ch1-sc1-sh01-act",
+              "kind": "action",
+              "shot_id": "ch1-sc1-sh01",
+              "text": "Mr. White on screen-left frowns down at his trapped king, glances ruefully toward the rain-lashed window, and speaks; Herbert on screen-right watches warmly and hovers his fingers above his wooden knight while Mrs. White knits peacefully by the hearth.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ]
+            },
+            {
+              "id": "ch1-sc1-sh01-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc1-sh01",
+              "character_id": "char-mr-white",
+              "text": "Hark at the wind! That is the worst of living so far out.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ]
+            },
+            {
+              "id": "ch1-sc1-sh02-act",
+              "kind": "action",
+              "shot_id": "ch1-sc1-sh02",
+              "text": "Maintaining exact screen-left/right placement, Herbert leans forward from screen-right, places his wooden chess knight cleanly onto the winning square with a crisp tap, and grins warmly at Mr. White on screen-left who lifts his eyebrows in resigned defeat.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ]
+            },
+            {
+              "id": "ch1-sc1-sh02-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc1-sh02",
+              "character_id": "char-herbert",
+              "text": "Mate! Look at the board, Father \u2014 you never saw the knight coming.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ]
+            },
+            {
+              "id": "ch1-sc1-sh03-act",
+              "kind": "action",
+              "shot_id": "ch1-sc1-sh03",
+              "text": "Mrs. White looks warmly toward Mr. White with comforting amusement, then stills her wooden knitting needles as heavy boots crunch up the wet gravel path outside and turns intently toward the mahogany parlour door.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ]
+            },
+            {
+              "id": "ch1-sc1-sh03-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc1-sh03",
+              "character_id": "char-mrs-white",
+              "text": "Never mind, dear, perhaps you will win the next one. Listen \u2014 there is the gate! Sergeant-Major Morris at last.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ]
+            },
+            {
+              "id": "ch1-sc1-sh04-act",
+              "kind": "action",
+              "shot_id": "ch1-sc1-sh04",
+              "text": "Mr. White stands up briskly from his west chess chair and steps toward the front parlour door to greet their guest, while Herbert stays seated at the chessboard smiling expectantly and Mrs. White sets her knitting beside the hearth.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ]
+            },
+            {
+              "id": "ch1-sc1-sh04-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc1-sh04",
+              "character_id": "char-mr-white",
+              "text": "Come in out of that storm, Morris \u2014 there is a warm fire waiting.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ]
             }
           ]
         },
@@ -1043,7 +1224,19 @@
                     "source_mark": "parlour_door"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch1-sc2-sh01-act",
+                "ch1-sc2-sh01-dlg"
+              ]
             },
             {
               "id": "ch1-sc2-sh02",
@@ -1139,7 +1332,20 @@
                     "easing": "easeInOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch1-sc2-sh02-act",
+                "ch1-sc2-sh02-dlg"
+              ]
             },
             {
               "id": "ch1-sc2-sh03",
@@ -1242,7 +1448,20 @@
                     "source_mark": "storm_window"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch1-sc2-sh03-act",
+                "ch1-sc2-sh03-dlg"
+              ]
             },
             {
               "id": "ch1-sc2-sh04",
@@ -1337,7 +1556,20 @@
                     "easing": "easeInOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch1-sc2-sh04-act",
+                "ch1-sc2-sh04-dlg"
+              ]
             },
             {
               "id": "ch1-sc2-sh05",
@@ -1464,7 +1696,20 @@
                     "source_mark": "hearth"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch1-sc2-sh05-act",
+                "ch1-sc2-sh05-dlg"
+              ]
             },
             {
               "id": "ch1-sc2-sh06",
@@ -1577,7 +1822,228 @@
                     "source_mark": "parlour_door"
                   }
                 ]
+              },
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch1-sc2-sh06-act",
+                "ch1-sc2-sh06-dlg"
+              ]
+            }
+          ],
+          "scene_state": {
+            "present_character_ids": [
+              "char-herbert",
+              "char-morris",
+              "char-mr-white",
+              "char-mrs-white"
+            ],
+            "prop_owners": {
+              "prop-paw": "char-mr-white"
+            },
+            "lighting_state": "dramatic_flickering_coal_hearth",
+            "weather_state": "dry_indoors",
+            "wardrobe_states": {
+              "char-mr-white": "dry_brown_tweed",
+              "char-herbert": "dry_grey_wool_vest",
+              "char-mrs-white": "dry_plum_shawl",
+              "char-morris": "drying_olive_trench_coat_by_hearth"
+            }
+          },
+          "lines": [
+            {
+              "id": "ch1-sc2-state-morris-dry",
+              "kind": "state_cue",
+              "shot_id": "ch1-sc2-sh01",
+              "character_id": "char-morris",
+              "text": "@morris shakes rain from his olive trench coat at the doorway and dries cleanly by the roaring hearth inside @parlour_night so no rain carries into subsequent indoor shots.",
+              "asset_refs": [
+                "@morris",
+                "@parlour_night"
+              ],
+              "state_changes": {
+                "char-morris.wardrobe": "drying_olive_trench_coat_by_hearth",
+                "scene.weather": "dry_indoors"
               }
+            },
+            {
+              "id": "ch1-sc2-sh01-act",
+              "kind": "action",
+              "shot_id": "ch1-sc2-sh01",
+              "text": "Sergeant-Major Morris steps in from the storm shaking rain from his olive trench coat and crosses to the roaring hearth while Mr. White stands attentively beside the chess table, Herbert watches curiously from his chair, and Mrs. White listens by the fire.",
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ]
+            },
+            {
+              "id": "ch1-sc2-sh01-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc2-sh01",
+              "character_id": "char-morris",
+              "text": "Twenty-one years in India, and I have seen things no sensible man wants to remember.",
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night"
+              ]
+            },
+            {
+              "id": "ch1-sc2-sh02-act",
+              "kind": "action",
+              "shot_id": "ch1-sc2-sh02",
+              "text": "Continuing directly by the glowing hearth, Sergeant-Major Morris on screen-left reaches into his wool pocket and lifts the small dried mummified monkey's paw in his right hand; Mr. White on screen-right leans closer in fascination while Herbert and Mrs. White watch from behind.",
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc2-sh02-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc2-sh02",
+              "character_id": "char-morris",
+              "text": "To look at, it is just an ordinary little paw, dried to a mummy.",
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc2-sh03-act",
+              "kind": "action",
+              "shot_id": "ch1-sc2-sh03",
+              "text": "Holding both men in frame over the hearth, Morris keeps the curled mummified paw steady in his right hand and delivers his solemn warning with haunted eyes while Mr. White stares spellbound on screen-right.",
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc2-sh03-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc2-sh03",
+              "character_id": "char-morris",
+              "text": "An old fakir put a spell on it, so that three separate men could each have three wishes from it.",
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc2-sh04-act",
+              "kind": "action",
+              "shot_id": "ch1-sc2-sh04",
+              "text": "Herbert rests his elbows beside the chessboard, looking across toward Morris with lively skeptical curiosity while Mrs. White looks on nervously from her hearth armchair.",
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc2-sh04-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc2-sh04",
+              "character_id": "char-herbert",
+              "text": "Well, why do you keep it, Sergeant-Major, if you have had your three wishes already?",
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc2-sh05-act",
+              "kind": "action",
+              "shot_id": "ch1-sc2-sh05",
+              "text": "With a sudden shudder Morris flings the mummified paw toward the glowing coal fire; Mr. White darts forward with a cry, snatches the paw swiftly from the hearth edge in his right hand, and clutches it as Morris glares grimly.",
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc2-sh05-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc2-sh05",
+              "character_id": "char-morris",
+              "text": "Better let it burn! If you keep it, do not blame me for what happens.",
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc2-sh06-act",
+              "kind": "action",
+              "shot_id": "ch1-sc2-sh06",
+              "text": "Sergeant-Major Morris crosses to the front parlour door, turns his wet collar up against the night wind, pauses with one final solemn glance back at Mr. White clutching the paw, and steps out closing the door behind him.",
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc2-sh06-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc2-sh06",
+              "character_id": "char-morris",
+              "text": "Wish for something sensible, White \u2014 and pray you never regret it.",
+              "asset_refs": [
+                "@herbert",
+                "@morris",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
             }
           ]
         },
@@ -1876,7 +2342,19 @@
                     "easing": "easeInOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ],
+              "video_continuity": false,
+              "line_ids": [
+                "ch1-sc3-sh01-act",
+                "ch1-sc3-sh01-dlg"
+              ]
             },
             {
               "id": "ch1-sc3-sh02",
@@ -1968,7 +2446,19 @@
                     "is_sound_bridge": true
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch1-sc3-sh02-act",
+                "ch1-sc3-sh02-dlg"
+              ]
             },
             {
               "id": "ch1-sc3-sh03",
@@ -2058,7 +2548,19 @@
                     "source_mark": "hearth"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch1-sc3-sh03-act",
+                "ch1-sc3-sh03-dlg"
+              ]
             },
             {
               "id": "ch1-sc3-sh04",
@@ -2153,7 +2655,146 @@
                     "easing": "easeInOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch1-sc3-sh04-act",
+                "ch1-sc3-sh04-dlg"
+              ]
+            }
+          ],
+          "scene_state": {
+            "present_character_ids": [
+              "char-herbert",
+              "char-mr-white",
+              "char-mrs-white"
+            ],
+            "prop_owners": {
+              "prop-paw": "hearth_mantel"
+            },
+            "lighting_state": "low_amber_firelight_deep_shadows",
+            "weather_state": "dry_indoors",
+            "wardrobe_states": {
+              "char-mr-white": "dry_brown_tweed",
+              "char-herbert": "dry_grey_wool_vest",
+              "char-mrs-white": "dry_plum_shawl"
+            }
+          },
+          "lines": [
+            {
+              "id": "ch1-sc3-sh01-act",
+              "kind": "action",
+              "shot_id": "ch1-sc3-sh01",
+              "text": "Alone again in the quiet firelit parlour, Herbert leans back from the chessboard laughing lightly at his father's solemn face as Mr. White examines the dried paw in his right hand and Mrs. White watches uneasily from the hearth.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc3-sh01-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc3-sh01",
+              "character_id": "char-herbert",
+              "text": "Well, wish for two hundred pounds, then \u2014 that will just pay off the house!",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc3-sh02-act",
+              "kind": "action",
+              "shot_id": "ch1-sc3-sh02",
+              "text": "Holding the screen-left/right framing, Mr. White lifts the dried monkey's paw clearly in his right hand, clears his throat, and speaks his wish aloud as Herbert slips playfully toward the upright piano.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc3-sh02-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc3-sh02",
+              "character_id": "char-mr-white",
+              "text": "I wish for two hundred pounds.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc3-sh03-act",
+              "kind": "action",
+              "shot_id": "ch1-sc3-sh03",
+              "text": "As the dramatic piano chord rings out, Mr. White cries out in pale terror and flings the mummified paw onto the hearth rug; Mrs. White springs up beside him staring down at the motionless paw in dread while Herbert turns from the piano surprised.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc3-sh03-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc3-sh03",
+              "character_id": "char-mr-white",
+              "text": "It moved! As I wished, it twisted in my hand like a snake!",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc3-sh04-act",
+              "kind": "action",
+              "shot_id": "ch1-sc3-sh04",
+              "text": "Herbert crosses calmly from the piano, lifts the dried paw carefully from the rug and sets it on the mahogany fireplace mantel, then smiles warmly to steady his shaken father and mother as the coal fire burns low.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch1-sc3-sh04-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch1-sc3-sh04",
+              "character_id": "char-herbert",
+              "text": "Well, I do not see the money, and I bet I never shall. Good night, both of you.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_night",
+                "@paw"
+              ]
             }
           ]
         }
@@ -2457,7 +3098,18 @@
                     "easing": "easeInOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning"
+              ],
+              "video_continuity": false,
+              "line_ids": [
+                "ch2-sc1-sh01-act",
+                "ch2-sc1-sh01-dlg"
+              ]
             },
             {
               "id": "ch2-sc1-sh02",
@@ -2549,7 +3201,18 @@
                     "easing": "easeInOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch2-sc1-sh02-act",
+                "ch2-sc1-sh02-dlg"
+              ]
             },
             {
               "id": "ch2-sc1-sh03",
@@ -2617,7 +3280,17 @@
                     "easing": "easeInOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch2-sc1-sh03-act",
+                "ch2-sc1-sh03-dlg"
+              ]
             },
             {
               "id": "ch2-sc1-sh04",
@@ -2698,7 +3371,132 @@
                     "is_sound_bridge": true
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch2-sc1-sh04-act",
+                "ch2-sc1-sh04-dlg"
+              ]
+            }
+          ],
+          "scene_state": {
+            "present_character_ids": [
+              "char-herbert",
+              "char-mr-white",
+              "char-mrs-white"
+            ],
+            "prop_owners": {
+              "prop-paw": "hearth_mantel"
+            },
+            "lighting_state": "crisp_cold_winter_morning_sunlight",
+            "weather_state": "dry_indoors",
+            "wardrobe_states": {
+              "char-mr-white": "morning_cardigan",
+              "char-herbert": "factory_overcoat_and_cap",
+              "char-mrs-white": "morning_apron_and_shawl"
+            }
+          },
+          "lines": [
+            {
+              "id": "ch2-sc1-sh01-act",
+              "kind": "action",
+              "shot_id": "ch2-sc1-sh01",
+              "text": "In crisp cold winter sunlight streaming through the parlour windows, Herbert buttons his wool jacket laughing cheerfully beside the breakfast table while Mr. White chuckles softly over his tea and Mrs. White smiles from the fireside.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning"
+              ]
+            },
+            {
+              "id": "ch2-sc1-sh01-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch2-sc1-sh01",
+              "character_id": "char-herbert",
+              "text": "I expect you will find the cash tied up in a big bag in the middle of your bed!",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning"
+              ]
+            },
+            {
+              "id": "ch2-sc1-sh02-act",
+              "kind": "action",
+              "shot_id": "ch2-sc1-sh02",
+              "text": "Herbert crosses cheerfully to the open front parlour door in pale morning sunlight, waves fondly back at Mrs. White and Mr. White, and steps out down the garden path closing the door behind him.",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning"
+              ]
+            },
+            {
+              "id": "ch2-sc1-sh02-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch2-sc1-sh02",
+              "character_id": "char-herbert",
+              "text": "Goodbye, Mother. Mind you do not spend all two hundred pounds before I am home!",
+              "asset_refs": [
+                "@herbert",
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning"
+              ]
+            },
+            {
+              "id": "ch2-sc1-sh03-act",
+              "kind": "action",
+              "shot_id": "ch2-sc1-sh03",
+              "text": "Later in the quiet afternoon light, Mrs. White stands at the bay window watching the empty wet lane as Mr. White sits reading quietly by the table; her expression shifts from amused dismissal to sudden stillness.",
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning"
+              ]
+            },
+            {
+              "id": "ch2-sc1-sh03-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch2-sc1-sh03",
+              "character_id": "char-mrs-white",
+              "text": "Silly old tales \u2014 after all, how could two hundred pounds possibly hurt anyone?",
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning"
+              ]
+            },
+            {
+              "id": "ch2-sc1-sh04-act",
+              "kind": "action",
+              "shot_id": "ch2-sc1-sh04",
+              "text": "Mrs. White presses closer to the windowpane, her smile vanishing as she watches a tall stranger in a black overcoat and silk hat pause indecisively at the iron garden gate before slowly opening it; Mr. White rises behind her.",
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning"
+              ]
+            },
+            {
+              "id": "ch2-sc1-sh04-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch2-sc1-sh04",
+              "character_id": "char-mrs-white",
+              "text": "Who is that gentleman in black at our gate? He has paused three times.",
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning"
+              ]
             }
           ]
         },
@@ -2995,7 +3793,18 @@
                     "easing": "linear"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning",
+                "@stranger"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch2-sc2-sh01-act",
+                "ch2-sc2-sh01-dlg"
+              ]
             },
             {
               "id": "ch2-sc2-sh02",
@@ -3077,7 +3886,18 @@
                     "easing": "easeOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning",
+                "@stranger"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch2-sc2-sh02-act",
+                "ch2-sc2-sh02-dlg"
+              ]
             },
             {
               "id": "ch2-sc2-sh03",
@@ -3158,7 +3978,18 @@
                     "easing": "easeInOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning",
+                "@stranger"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch2-sc2-sh03-act",
+                "ch2-sc2-sh03-dlg"
+              ]
             },
             {
               "id": "ch2-sc2-sh04",
@@ -3250,7 +4081,140 @@
                     "easing": "easeOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning",
+                "@paw",
+                "@stranger"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch2-sc2-sh04-act",
+                "ch2-sc2-sh04-dlg"
+              ]
+            }
+          ],
+          "scene_state": {
+            "present_character_ids": [
+              "char-mr-white",
+              "char-mrs-white",
+              "char-stranger"
+            ],
+            "prop_owners": {
+              "prop-paw": "hearth_mantel"
+            },
+            "lighting_state": "pale_overcast_winter_afternoon",
+            "weather_state": "dry_indoors",
+            "wardrobe_states": {
+              "char-mr-white": "morning_cardigan",
+              "char-mrs-white": "morning_shawl",
+              "char-stranger": "dry_black_wool_greatcoat"
+            }
+          },
+          "lines": [
+            {
+              "id": "ch2-sc2-sh01-act",
+              "kind": "action",
+              "shot_id": "ch2-sc2-sh01",
+              "text": "Standing stiffly near the cold hearth, the pale representative in black overcoat turns his silk top hat nervously in gloved hands as Mr. White and Mrs. White stare at him in sudden frozen dread.",
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning",
+                "@stranger"
+              ]
+            },
+            {
+              "id": "ch2-sc2-sh01-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch2-sc2-sh01",
+              "character_id": "char-stranger",
+              "text": "I was asked to call. I come from Maw and Meggins.",
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning",
+                "@stranger"
+              ]
+            },
+            {
+              "id": "ch2-sc2-sh02-act",
+              "kind": "action",
+              "shot_id": "ch2-sc2-sh02",
+              "text": "Mrs. White steps swiftly beside Mr. White, gripping his tweed sleeve tightly with trembling fingers, her eyes fixed wide on the visitor in desperate dread.",
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning",
+                "@stranger"
+              ]
+            },
+            {
+              "id": "ch2-sc2-sh02-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch2-sc2-sh02",
+              "character_id": "char-mrs-white",
+              "text": "Is anything the matter? Has anything happened to Herbert? What is it?",
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning",
+                "@stranger"
+              ]
+            },
+            {
+              "id": "ch2-sc2-sh03-act",
+              "kind": "action",
+              "shot_id": "ch2-sc2-sh03",
+              "text": "The representative in black lowers his gaze solemnly, swallowing hard before speaking the devastating words; on screen-right Mr. White's face drains of all color as the meaning strikes home.",
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning",
+                "@stranger"
+              ]
+            },
+            {
+              "id": "ch2-sc2-sh03-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch2-sc2-sh03",
+              "character_id": "char-stranger",
+              "text": "He was badly hurt \u2014 caught in the machinery. I am sorry to tell you he is past all pain.",
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning",
+                "@stranger"
+              ]
+            },
+            {
+              "id": "ch2-sc2-sh04-act",
+              "kind": "action",
+              "shot_id": "ch2-sc2-sh04",
+              "text": "Continuing directly, the representative speaks the compensation amount softly; Mr. White's eyes dart in sheer horror toward the dried monkey's paw resting on the fireplace mantel, and his knees buckle into the chair as Mrs. White cries out.",
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning",
+                "@paw",
+                "@stranger"
+              ]
+            },
+            {
+              "id": "ch2-sc2-sh04-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch2-sc2-sh04",
+              "character_id": "char-stranger",
+              "text": "The firm wishes me to convey their sincere sympathy, and a certain sum as compensation \u2014 two hundred pounds.",
+              "asset_refs": [
+                "@mr_white",
+                "@mrs_white",
+                "@parlour_morning",
+                "@paw",
+                "@stranger"
+              ]
             }
           ]
         }
@@ -3441,7 +4405,18 @@
                     "easing": "easeOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@bedroom_stairs",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ],
+              "video_continuity": false,
+              "line_ids": [
+                "ch3-sc1-sh01-act",
+                "ch3-sc1-sh01-dlg"
+              ]
             },
             {
               "id": "ch3-sc1-sh02",
@@ -3509,7 +4484,17 @@
                     "easing": "easeInOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@bedroom_stairs",
+                "@mr_white",
+                "@mrs_white"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch3-sc1-sh02-act",
+                "ch3-sc1-sh02-dlg"
+              ]
             },
             {
               "id": "ch3-sc1-sh03",
@@ -3580,7 +4565,18 @@
                     "easing": "easeOut"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@bedroom_stairs",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch3-sc1-sh03-act",
+                "ch3-sc1-sh03-dlg"
+              ]
             },
             {
               "id": "ch3-sc1-sh04",
@@ -3657,7 +4653,133 @@
                     "source_mark": "candle_stand"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@bedroom_stairs",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch3-sc1-sh04-act",
+                "ch3-sc1-sh04-dlg"
+              ]
+            }
+          ],
+          "scene_state": {
+            "present_character_ids": [
+              "char-mr-white",
+              "char-mrs-white"
+            ],
+            "prop_owners": {
+              "prop-paw": "char-mr-white"
+            },
+            "lighting_state": "single_trembling_candle_and_blue_moonlight",
+            "weather_state": "dry_indoors",
+            "wardrobe_states": {
+              "char-mr-white": "nightshirt_and_dressing_gown",
+              "char-mrs-white": "dark_shawl_over_nightdress"
+            }
+          },
+          "lines": [
+            {
+              "id": "ch3-sc1-sh01-act",
+              "kind": "action",
+              "shot_id": "ch3-sc1-sh01",
+              "text": "Ten nights later in the pitch-dark bedroom lit only by a flickering candle and blue moonlight, Mrs. White whirls from the frosted window in feverish desperation, seizing Mr. White's arm with wild tear-streaked eyes.",
+              "asset_refs": [
+                "@bedroom_stairs",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch3-sc1-sh01-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch3-sc1-sh01",
+              "character_id": "char-mrs-white",
+              "text": "The paw! The monkey's paw! We still have two wishes left \u2014 go down and get it!",
+              "asset_refs": [
+                "@bedroom_stairs",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch3-sc1-sh02-act",
+              "kind": "action",
+              "shot_id": "ch3-sc1-sh02",
+              "text": "Mr. White shrinks back in flickering golden candlelight, his weathered face slick with cold dread as he pleads desperately with Mrs. White on screen-left.",
+              "asset_refs": [
+                "@bedroom_stairs",
+                "@mr_white",
+                "@mrs_white"
+              ]
+            },
+            {
+              "id": "ch3-sc1-sh02-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch3-sc1-sh02",
+              "character_id": "char-mr-white",
+              "text": "He has been dead ten days \u2014 and besides, I could only recognize him by his clothing.",
+              "asset_refs": [
+                "@bedroom_stairs",
+                "@mr_white",
+                "@mrs_white"
+              ]
+            },
+            {
+              "id": "ch3-sc1-sh03-act",
+              "kind": "action",
+              "shot_id": "ch3-sc1-sh03",
+              "text": "Mrs. White snatches the dried monkey's paw from the candle stand and forces it firmly into Mr. White's shaking right hand, her eyes blazing through tears in the trembling flame.",
+              "asset_refs": [
+                "@bedroom_stairs",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch3-sc1-sh03-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch3-sc1-sh03",
+              "character_id": "char-mrs-white",
+              "text": "Bring him back! Do you think I fear the child I have nursed? Wish!",
+              "asset_refs": [
+                "@bedroom_stairs",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch3-sc1-sh04-act",
+              "kind": "action",
+              "shot_id": "ch3-sc1-sh04",
+              "text": "Holding the shriveled paw in his shaking right hand while Mrs. White watches breathlessly on screen-left, Mr. White whispers his second wish; instantly a cold draft snuffs out the candle flame, plunging them into pale silver shadow.",
+              "asset_refs": [
+                "@bedroom_stairs",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch3-sc1-sh04-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch3-sc1-sh04",
+              "character_id": "char-mr-white",
+              "text": "I wish my son alive again.",
+              "asset_refs": [
+                "@bedroom_stairs",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ]
             }
           ]
         },
@@ -3854,7 +4976,17 @@
                     "is_sound_bridge": true
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@hallway_door",
+                "@mr_white",
+                "@mrs_white"
+              ],
+              "video_continuity": false,
+              "line_ids": [
+                "ch3-sc2-sh01-act",
+                "ch3-sc2-sh01-dlg"
+              ]
             },
             {
               "id": "ch3-sc2-sh02",
@@ -3936,7 +5068,17 @@
                     "is_sound_bridge": true
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@hallway_door",
+                "@mr_white",
+                "@mrs_white"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch3-sc2-sh02-act",
+                "ch3-sc2-sh02-dlg"
+              ]
             },
             {
               "id": "ch3-sc2-sh03",
@@ -4034,7 +5176,18 @@
                     "is_sound_bridge": true
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@hallway_door",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch3-sc2-sh03-act",
+                "ch3-sc2-sh03-dlg"
+              ]
             },
             {
               "id": "ch3-sc2-sh04",
@@ -4111,7 +5264,131 @@
                     "source_mark": "front_door"
                   }
                 ]
-              }
+              },
+              "asset_refs": [
+                "@hallway_door",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ],
+              "video_continuity": true,
+              "line_ids": [
+                "ch3-sc2-sh04-act",
+                "ch3-sc2-sh04-dlg"
+              ]
+            }
+          ],
+          "scene_state": {
+            "present_character_ids": [
+              "char-mr-white",
+              "char-mrs-white"
+            ],
+            "prop_owners": {
+              "prop-paw": "char-mr-white"
+            },
+            "lighting_state": "cold_silver_fanlight_moonlight_and_match_flare",
+            "weather_state": "dry_indoors",
+            "wardrobe_states": {
+              "char-mr-white": "nightshirt_and_dressing_gown",
+              "char-mrs-white": "dark_shawl_over_nightdress"
+            }
+          },
+          "lines": [
+            {
+              "id": "ch3-sc2-sh01-act",
+              "kind": "action",
+              "shot_id": "ch3-sc2-sh01",
+              "text": "In the cold moonlit hallway, a single quiet, stealthy knock echoes from the heavy oak front door; Mrs. White freezes with ecstatic widening eyes and lunges toward the stairs as Mr. White grabs her shoulder in terror.",
+              "asset_refs": [
+                "@hallway_door",
+                "@mr_white",
+                "@mrs_white"
+              ]
+            },
+            {
+              "id": "ch3-sc2-sh01-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch3-sc2-sh01",
+              "character_id": "char-mrs-white",
+              "text": "What was that? Wait \u2014 listen! It is Herbert! It is my boy!",
+              "asset_refs": [
+                "@hallway_door",
+                "@mr_white",
+                "@mrs_white"
+              ]
+            },
+            {
+              "id": "ch3-sc2-sh02-act",
+              "kind": "action",
+              "shot_id": "ch3-sc2-sh02",
+              "text": "Thunderous knocking shakes the heavy front door on its hinges; Mrs. White strains up on tiptoe wrenching back the stiff iron chain and top bolt while Mr. White pleads wildly behind her in cold moonlight.",
+              "asset_refs": [
+                "@hallway_door",
+                "@mr_white",
+                "@mrs_white"
+              ]
+            },
+            {
+              "id": "ch3-sc2-sh02-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch3-sc2-sh02",
+              "character_id": "char-mr-white",
+              "text": "For God's sake do not let it in! Remember what it was after ten days!",
+              "asset_refs": [
+                "@hallway_door",
+                "@mr_white",
+                "@mrs_white"
+              ]
+            },
+            {
+              "id": "ch3-sc2-sh03-act",
+              "kind": "action",
+              "shot_id": "ch3-sc2-sh03",
+              "text": "Dropping frantically to his knees on the cold dark floorboards while the thunderous knocking peaks and the bolt rasps open above, Mr. White's shaking hands sweep the darkness, seize the cold shriveled monkey's paw, and he gasps his third wish.",
+              "asset_refs": [
+                "@hallway_door",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch3-sc2-sh03-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch3-sc2-sh03",
+              "character_id": "char-mr-white",
+              "text": "No \u2014 I make my third and last wish! Take it back! Let him rest in peace!",
+              "asset_refs": [
+                "@hallway_door",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch3-sc2-sh04-act",
+              "kind": "action",
+              "shot_id": "ch3-sc2-sh04",
+              "text": "The heavy oak door swings wide onto a rush of freezing night wind; Mrs. White stares out in shattered disbelief at the completely empty, silent street lit only by a lone flickering gas lamp, and sinks weeping against Mr. White's shoulder as he holds her at the threshold.",
+              "asset_refs": [
+                "@hallway_door",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ]
+            },
+            {
+              "id": "ch3-sc2-sh04-dlg",
+              "kind": "dialogue",
+              "shot_id": "ch3-sc2-sh04",
+              "character_id": "char-mr-white",
+              "text": "Empty... the road is completely deserted and quiet.",
+              "asset_refs": [
+                "@hallway_door",
+                "@mr_white",
+                "@mrs_white",
+                "@paw"
+              ]
             }
           ]
         }

@@ -58,6 +58,7 @@ const (
 // Project is the durable root record for one book-to-video production.
 type Project struct {
 	ID            string                  `json:"id"`
+	Revision      int                     `json:"revision"` // monotonically increasing optimistic-concurrency revision (expected_revision)
 	Title         string                  `json:"title"`
 	CreatedAt     time.Time               `json:"created_at"`
 	UpdatedAt     time.Time               `json:"updated_at"`
@@ -72,10 +73,22 @@ type Project struct {
 	Locations     []AssetCard             `json:"locations"`
 	Chapters      []Chapter               `json:"chapters"`
 	CompositePath string                  `json:"composite_path,omitempty"`
+	DraftPath     string                  `json:"draft_path,omitempty"`
 	SubtitlesPath string                  `json:"subtitles_path,omitempty"`
 	UpscaledPath  string                  `json:"upscaled_path,omitempty"`
 	ReviewSummary *ReviewSummary          `json:"review_summary,omitempty"`
+	Checkpoints   []ProjectCheckpoint     `json:"checkpoints,omitempty"`
 	Events        []TimelineEvent         `json:"events,omitempty"`
+}
+
+// ProjectCheckpoint is a lightweight JSON metadata snapshot of screenplay, asset refs,
+// and non-destructive NLE/edit stacks without duplicating MP4 or .safetensors media files.
+type ProjectCheckpoint struct {
+	ID           string    `json:"id"`
+	Label        string    `json:"label"`
+	ShotCount    int       `json:"shot_count"`
+	SnapshotPath string    `json:"snapshot_path"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 // ControllingModel returns the project's primary controlling LLM/VLM (e.g. Qwen4-35B-A3B-Q8_0)
@@ -145,28 +158,36 @@ type StageSummary struct {
 }
 
 // CharacterCard holds canonical identity anchors for cross-shot consistency.
+// Screenplays reference characters via canonical @handles (e.g. @mr_white) bound to
+// multi-view 16:9 turnaround sheets (2 portraits + 4 full-body views).
 type CharacterCard struct {
-	ID              string   `json:"id"`
-	Name            string   `json:"name"`
-	Description     string   `json:"description"`
-	VisualPrompt    string   `json:"visual_prompt"`
-	VoiceProfile    string   `json:"voice_profile"`
-	FaceImagePath   string   `json:"face_image_path,omitempty"`
-	BodyImagePath   string   `json:"body_image_path,omitempty"`
-	ConsistencyNote string   `json:"consistency_note,omitempty"`
-	ConsistencyPass bool     `json:"consistency_pass"`
-	SlotIndex       int      `json:"slot_index"`
-	Tags            []string `json:"tags,omitempty"`
+	ID                  string   `json:"id"`
+	Handle              string   `json:"handle,omitempty"` // canonical screenplay token e.g. "@mr_white"
+	Name                string   `json:"name"`
+	Description         string   `json:"description"`
+	VisualPrompt        string   `json:"visual_prompt"`
+	VoiceProfile        string   `json:"voice_profile"`
+	SheetLayout         string   `json:"sheet_layout,omitempty"` // "turnaround_16x9" (2 portraits + 4 full-body) or "portrait_fullbody"
+	TurnaroundSheetPath string   `json:"turnaround_sheet_path,omitempty"`
+	FaceImagePath       string   `json:"face_image_path,omitempty"`
+	BodyImagePath       string   `json:"body_image_path,omitempty"`
+	ConsistencyNote     string   `json:"consistency_note,omitempty"`
+	ConsistencyPass     bool     `json:"consistency_pass"`
+	SlotIndex           int      `json:"slot_index"`
+	Tags                []string `json:"tags,omitempty"`
 }
 
-// AssetCard holds a canonical location or prop reference image (plus optional reverse angle
-// for Filmworkbench-style two-view room consistency across shot and reverse-shot cuts).
+// AssetCard holds a canonical location (2x2 empty set grid + optional reverse angle)
+// or hero prop reference sheet referenced in the screenplay via @handles (e.g. @parlour_night, @paw).
 type AssetCard struct {
 	ID                  string `json:"id"`
-	Kind                string `json:"kind"` // "location" or "prop"
+	Handle              string `json:"handle,omitempty"` // canonical screenplay token e.g. "@parlour_night", "@paw"
+	Kind                string `json:"kind"`             // "location" or "prop"
 	Name                string `json:"name"`
+	SheetLayout         string `json:"sheet_layout,omitempty"` // "grid_2x2", "dual_view", or "macro_prop"
 	VisualPrompt        string `json:"visual_prompt"`
 	ReverseVisualPrompt string `json:"reverse_visual_prompt,omitempty"`
+	GridSheetPath       string `json:"grid_sheet_path,omitempty"`
 	ImagePath           string `json:"image_path,omitempty"`
 	ReverseImagePath    string `json:"reverse_image_path,omitempty"`
 	SlotIndex           int    `json:"slot_index"`
@@ -181,20 +202,45 @@ type Chapter struct {
 	Scenes []Scene `json:"scenes"`
 }
 
-// Scene groups continuous shots sharing a location, lighting anchor, set layout, and continuity chain.
+// Scene groups continuous shots sharing a location, lighting anchor, set layout, scene state, and continuity chain.
 type Scene struct {
-	ID              string     `json:"id"`
-	Index           int        `json:"index"`
-	Title           string     `json:"title"`
-	LocationID      string     `json:"location_id"`
-	Mood            string     `json:"mood"`
-	TimeOfDay       string     `json:"time_of_day,omitempty"`
-	WeatherAmbience string     `json:"weather_ambience,omitempty"`
-	LightingKey     string     `json:"lighting_key,omitempty"`
-	ColorPalette    string     `json:"color_palette,omitempty"`
-	MusicMotif      string     `json:"music_motif,omitempty"`
-	SetLayout       *SetLayout `json:"set_layout,omitempty"`
-	Shots           []Shot     `json:"shots"`
+	ID              string       `json:"id"`
+	Index           int          `json:"index"`
+	Title           string       `json:"title"`
+	LocationID      string       `json:"location_id"`
+	Mood            string       `json:"mood"`
+	TimeOfDay       string       `json:"time_of_day,omitempty"`
+	WeatherAmbience string       `json:"weather_ambience,omitempty"`
+	LightingKey     string       `json:"lighting_key,omitempty"`
+	ColorPalette    string       `json:"color_palette,omitempty"`
+	MusicMotif      string       `json:"music_motif,omitempty"`
+	SceneState      *SceneState  `json:"scene_state,omitempty"`
+	Lines           []ScriptLine `json:"lines,omitempty"`
+	SetLayout       *SetLayout   `json:"set_layout,omitempty"`
+	Shots           []Shot       `json:"shots"`
+}
+
+// SceneState tracks physical room continuity across a scene so characters, props,
+// lighting, and wet/dry wardrobe states never drift silently between shots.
+type SceneState struct {
+	PresentCharacterIDs []string          `json:"present_character_ids,omitempty"`
+	PropOwners          map[string]string `json:"prop_owners,omitempty"`    // prop_id -> character_id or mark
+	LightingState       string            `json:"lighting_state,omitempty"` // e.g. "warm_coal_hearth"
+	WeatherState        string            `json:"weather_state,omitempty"`  // e.g. "dry_indoors", "storm_outside"
+	WardrobeStates      map[string]string `json:"wardrobe_states,omitempty"` // character_id -> e.g. "dry_wool", "wet_trench_coat", "drying_by_hearth"
+}
+
+// ScriptLine is an immutable screenplay line with a stable ID (action, dialogue, or explicit state_cue)
+// so edits invalidate only the shots whose compiled InputDigest depends on that line.
+type ScriptLine struct {
+	ID           string            `json:"id"`
+	Kind         string            `json:"kind"` // "action", "dialogue", "state_cue"
+	ShotID       string            `json:"shot_id,omitempty"`
+	CharacterID  string            `json:"character_id,omitempty"`
+	Text         string            `json:"text"`
+	AssetRefs    []string          `json:"asset_refs,omitempty"`    // @handles referenced in this line
+	StateChanges map[string]string `json:"state_changes,omitempty"` // e.g. {"char-morris.wardrobe": "drying_by_hearth"}
+	ContentHash  string            `json:"content_hash,omitempty"`
 }
 
 // Shot is one atomic renderable clip in the timeline with immutable attempt history,
@@ -213,6 +259,16 @@ type Shot struct {
 	Camera             string                     `json:"camera"`
 	CharacterIDs           []string                   `json:"character_ids"`
 	BackgroundCharacterIDs []string                   `json:"background_character_ids,omitempty"` // characters physically present in room/background (prevents vanishing cast)
+	LineIDs                []string                   `json:"line_ids,omitempty"`                 // stable screenplay ScriptLine IDs this shot compiles from
+	AssetRefs              []string                   `json:"asset_refs,omitempty"`               // canonical screenplay @handles (@mr_white, @parlour_night, @paw, @chunk)
+	InputDigest            string                     `json:"input_digest,omitempty"`             // SHA-256 of lines + scene state + bound @assets + timing for exact staleness checks
+	RenderedDigest         string                     `json:"rendered_digest,omitempty"`          // InputDigest when selected take was rendered
+	Stale                  bool                       `json:"stale,omitempty"`                    // true when InputDigest != RenderedDigest
+	StaleReason            string                     `json:"stale_reason,omitempty"`
+	VideoContinuity        *bool                      `json:"video_continuity,omitempty"`         // inherits rendered parent video continuity frame into I2I still anchor composition (default true on continue)
+	FrameAnchors           []ShotFrameAnchor          `json:"frame_anchors,omitempty"`            // screenplay-referenced I2I anchor frames (first/last/shot/fix) composed from active cast+set+video continuity
+	EditStack              []ClipEditPatch            `json:"edit_stack,omitempty"`               // non-destructive surgical range edits (ai_chunk, keyframe_chunk, audio_cpu, audio_ai) with A/B eye toggle
+	NLE                    *ShotNLE                   `json:"nle,omitempty"`                      // non-destructive trim_in/out, independent video lane, overlap crossfade switch, and markers
 	ReferenceLine          string                     `json:"reference_line,omitempty"`
 	SpeakerID          string                     `json:"speaker_id,omitempty"`
 	DialogText         string                     `json:"dialog_text,omitempty"`
@@ -258,12 +314,79 @@ type FixFrame struct {
 	CreatedAt         time.Time `json:"created_at"`
 }
 
+// ShotFrameAnchor is a screenplay-referenced still image anchor (first, last, shot, or fix)
+// composed by binding only the shot's active @cast turnaround sheets, @location 2x2 grid,
+// @prop sheet, and optional inherited parent video continuity frame into any pluggable still_image backend.
+type ShotFrameAnchor struct {
+	ID                 string    `json:"id"`
+	Role               string    `json:"role"` // "first", "last", "shot", "fix"
+	TimeSec            float64   `json:"time_sec,omitempty"`
+	Prompt             string    `json:"prompt"`
+	ImageModel         string    `json:"image_model,omitempty"` // e.g. "MiniMax-H3-Image", "Qwen-Image-2.1", "MOSS-Image-SFT", "Krea", "Flux"
+	BoundAssetRefs     []string  `json:"bound_asset_refs,omitempty"`
+	InheritedFromShot  string    `json:"inherited_from_shot,omitempty"`
+	ContinuitySource   string    `json:"continuity_source,omitempty"` // "continue", "scene_tail", "selected", "cast", "none"
+	ImagePath          string    `json:"image_path,omitempty"`
+	CreatedAt          time.Time `json:"created_at"`
+}
+
+// ClipEditPatch records one non-destructive surgical range edit layered on a shot,
+// supporting Visual AI (@chunk), Fix Still Frame (keyframe_chunk), instant CPU Audio Mute/Duck
+// (audio_cpu with 20ms cosine ramps), and Arm D AI Audio Regen (audio_ai).
+type ClipEditPatch struct {
+	ID          string    `json:"id"`
+	Kind        string    `json:"kind"`                // "ai_chunk", "keyframe_chunk", "audio_cpu", "audio_ai"
+	ExitMode    string    `json:"exit_mode,omitempty"` // "keep_ending" (dual-end pin) or "continue_to_end" (prefix-only pin)
+	InSec       float64   `json:"in_sec"`
+	OutSec      float64   `json:"out_sec"`
+	GainDB      float64   `json:"gain_db,omitempty"` // for audio_cpu: -60..+12 dB (<= -60 = mute)
+	RampMs      int       `json:"ramp_ms,omitempty"` // cosine ramp duration in ms (default 20)
+	Instruction string    `json:"instruction,omitempty"`
+	UsesChunk   bool      `json:"uses_chunk,omitempty"` // true when prompt references @chunk existing clip video
+	FixFrameID  string    `json:"fix_frame_id,omitempty"`
+	Enabled     bool      `json:"enabled"` // A/B eye toggle in DAW/Edits tray
+	AttemptID   string    `json:"attempt_id,omitempty"`
+	VideoPath   string    `json:"video_path,omitempty"`
+	LatentPath  string    `json:"latent_path,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// ShotNLE holds non-destructive timeline controls inspired by H3 Continuity Studio v2.2:
+// trim_in/trim_out, independent multi-lane video overlap switches, ruler markers, and branching.
+type ShotNLE struct {
+	TrimInFrames     int              `json:"trim_in_frames,omitempty"`
+	TrimOutFrames    int              `json:"trim_out_frames,omitempty"`
+	VideoLane        int              `json:"video_lane,omitempty"` // 1 (default) or 2 for overlapped A/B transitions
+	OverlapSwitch    *OverlapSwitch   `json:"overlap_switch,omitempty"`
+	Markers          []TimelineMarker `json:"markers,omitempty"`
+	BranchedFromShot string           `json:"branched_from_shot,omitempty"`
+	BranchedAtFrame  int              `json:"branched_at_frame,omitempty"`
+}
+
+// OverlapSwitch configures a frame-accurate centered crossfade between overlapping video lanes.
+type OverlapSwitch struct {
+	Enabled       bool   `json:"enabled"`
+	SwitchAtFrame int    `json:"switch_at_frame"`
+	FadeFrames    int    `json:"fade_frames"`            // e.g. 6-frame centered crossfade
+	AudioFollow   string `json:"audio_follow,omitempty"` // "video_on_screen", "j_cut", "l_cut"
+}
+
+// TimelineMarker marks a beat, VFX cue, or edit boundary on a shot's timeline ruler.
+type TimelineMarker struct {
+	Frame int    `json:"frame"`
+	Label string `json:"label"`
+	Color string `json:"color,omitempty"`
+}
+
 // ConsistencyFinding records one concrete visual, character, setting, or screenplay mismatch
-// detected by the controlling model (e.g. Qwen4-35B-A3B-Q8_0).
+// detected by the controlling model (e.g. Qwen4-35B-A3B-Q8_0), routed either back to the
+// screenplay (script_defect) or to a targeted range patch / re-take (render_defect).
 type ConsistencyFinding struct {
-	Category string `json:"category"` // "character", "setting", "action", "lighting", "temporal", "dialog"
-	Severity string `json:"severity"` // "minor", "major", "critical"
-	Detail   string `json:"detail"`
+	Category    string `json:"category"`               // "character", "setting", "action", "lighting", "temporal", "dialog", "state"
+	DefectClass string `json:"defect_class,omitempty"` // "script_defect" or "render_defect"
+	LineID      string `json:"line_id,omitempty"`      // stable screenplay line responsible (when script_defect)
+	Severity    string `json:"severity"`               // "minor", "major", "critical"
+	Detail      string `json:"detail"`
 }
 
 // ShotReview stores the controlling model's multimodal consistency inspection for one shot,

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -74,8 +75,17 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/{id}/backup", s.handleBackupProject)
 	s.mux.HandleFunc("POST /api/projects/{id}/export", s.handleExportProject)
 	s.mux.HandleFunc("GET /api/projects/{id}/continuity", s.handleContinuityAudit)
+	s.mux.HandleFunc("POST /api/projects/{id}/table-read", s.handleTableRead)
 	s.mux.HandleFunc("POST /api/projects/{id}/import-screenplan", s.handleImportScreenplan)
 	s.mux.HandleFunc("POST /api/projects/{id}/script-auto-repair", s.handleAutoRepairScript)
+	s.mux.HandleFunc("POST /api/projects/{id}/checkpoints", s.handleCreateCheckpoint)
+	s.mux.HandleFunc("POST /api/projects/{id}/checkpoints/{ckptId}/restore", s.handleRestoreCheckpoint)
+	s.mux.HandleFunc("POST /api/projects/{id}/export-draft", s.handleExportDraft)
+	s.mux.HandleFunc("GET /api/projects/{id}/shots/{shotId}/assets", s.handleShotAssets)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/split", s.handleSplitShot)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/prompt-assist", s.handlePromptAssist)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/audio-patch", s.handleAudioPatch)
+	s.mux.HandleFunc("PUT /api/projects/{id}/shots/{shotId}/nle", s.handleUpdateShotNLE)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/script-edit", s.handleEditShotScript)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/fix-frame", s.handleFixShotFrame)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/repair-range", s.handleRepairShotRange)
@@ -666,6 +676,7 @@ func (s *Server) handleImportScreenplan(w http.ResponseWriter, r *http.Request) 
 	p.Chapters = res.Chapters
 	assignReferenceLines(p)
 	linkContinuousFlow(r.Context(), p)
+	NormalizeScreenplayAssetsAndLines(p)
 	if err := s.store.Save(p); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -694,6 +705,188 @@ func (s *Server) handleImportScreenplan(w http.ResponseWriter, r *http.Request) 
 		"project":    p,
 		"continuity": report,
 	})
+}
+
+func (s *Server) handleTableRead(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Load(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	rep := RunTableRead(p)
+	_ = s.store.Save(p)
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleShotAssets(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Load(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	NormalizeScreenplayAssetsAndLines(p)
+	sh, sc := findShotAndScene(p, r.PathValue("shotId"))
+	if sh == nil || sc == nil {
+		writeErr(w, http.StatusNotFound, "shot not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, ResolveShotAssets(p, sc, sh))
+}
+
+func (s *Server) handleSplitShot(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Load(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	var req struct {
+		ExpectedRevision int     `json:"expected_revision,omitempty"`
+		MaxSeconds       float64 `json:"max_seconds,omitempty"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	NormalizeScreenplayAssetsAndLines(p)
+	if err := CheckExpectedRevision(p, req.ExpectedRevision); err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	split, err := SplitOversizedShot(p, r.PathValue("shotId"), req.MaxSeconds)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.store.Save(p); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"split": split, "project": p})
+}
+
+func (s *Server) handlePromptAssist(w http.ResponseWriter, r *http.Request) {
+	var req PromptAssistRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, res, err := s.runner.AssistShotPrompt(r.Context(), r.PathValue("id"), r.PathValue("shotId"), req)
+	if err != nil {
+		if strings.Contains(err.Error(), ErrRevisionConflict.Error()) {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"project": p, "assist": res})
+}
+
+func (s *Server) handleAudioPatch(w http.ResponseWriter, r *http.Request) {
+	var req AudioPatchRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, patch, err := s.runner.PatchShotAudioCPU(r.Context(), r.PathValue("id"), r.PathValue("shotId"), req)
+	if err != nil {
+		if strings.Contains(err.Error(), ErrRevisionConflict.Error()) {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"project": p, "patch": patch})
+}
+
+func (s *Server) handleUpdateShotNLE(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ExpectedRevision int     `json:"expected_revision,omitempty"`
+		NLE              ShotNLE `json:"nle"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, err := s.runner.UpdateShotNLE(r.PathValue("id"), r.PathValue("shotId"), req.NLE, req.ExpectedRevision)
+	if err != nil {
+		if strings.Contains(err.Error(), ErrRevisionConflict.Error()) {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleCreateCheckpoint(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Label string `json:"label"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	p, ckpt, err := s.runner.CreateCheckpoint(r.PathValue("id"), req.Label)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"checkpoint": ckpt, "project": p})
+}
+
+func (s *Server) handleRestoreCheckpoint(w http.ResponseWriter, r *http.Request) {
+	p, stale, err := s.runner.RestoreCheckpoint(r.PathValue("id"), r.PathValue("ckptId"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"project": p, "stale_shots": stale})
+}
+
+func (s *Server) handleExportDraft(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.Load(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	var items []ShotTimelineItem
+	fpsF := float64(maxInt(1, p.Config.FPS))
+	for _, ch := range p.Chapters {
+		for _, sc := range ch.Scenes {
+			for _, sh := range sc.Shots {
+				att := selectedAttempt(sh)
+				if att == nil || att.VideoPath == "" {
+					continue
+				}
+				trimStart, trimEnd := 0.0, 0.0
+				if sh.NLE != nil {
+					trimStart = float64(sh.NLE.TrimInFrames) / fpsF
+					trimEnd = float64(sh.NLE.TrimOutFrames) / fpsF
+				}
+				items = append(items, ShotTimelineItem{
+					ShotID:       sh.ID,
+					VideoAbs:     filepath.Join(s.store.ProjectDir(p.ID), filepath.FromSlash(att.VideoPath)),
+					DialogText:   sh.DialogText,
+					DurationSec:  sh.TargetSeconds,
+					TrimStartSec: trimStart,
+					TrimEndSec:   trimEnd,
+				})
+			}
+		}
+	}
+	draftRel := "composite/draft_cut.mp4"
+	srtRel := "composite/draft_subtitles.srt"
+	draftAbs := filepath.Join(s.store.ProjectDir(p.ID), filepath.FromSlash(draftRel))
+	srtAbs := filepath.Join(s.store.ProjectDir(p.ID), filepath.FromSlash(srtRel))
+	ffmpegPath, lookErr := exec.LookPath("ffmpeg")
+	if lookErr != nil {
+		writeErr(w, http.StatusServiceUnavailable, "ffmpeg not found")
+		return
+	}
+	if err := CompositeDraftPacketCopy(r.Context(), ffmpegPath, filepath.Join(s.store.ProjectDir(p.ID), "composite", "draft_work"), items, draftAbs, srtAbs); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p.DraftPath = draftRel
+	_ = s.store.Save(p)
+	writeJSON(w, http.StatusOK, map[string]any{"draft_path": draftRel, "subtitles_path": srtRel, "clips": len(items)})
 }
 
 func (s *Server) handleEventsSSE(w http.ResponseWriter, r *http.Request) {

@@ -296,9 +296,9 @@ func checkCampaign(ctx context.Context, output io.Writer, root string, history s
 // published: against the frozen baseline, the Linux baseline or the record args name first, compared with itself when at
 // names it; the rolling reference; and each restoration target the plan has held since the pinned revision,
 // restorationPlan or the revision args name second, in the checkout at root (restorationTargets). Each problem is listed
-// under what found it, its verdict and its kind, by its exact cell. It opens the store read-only, which takes no lock,
-// and reads the plan's history with git: it runs, admits and writes nothing, and grants no cycle credit, its counts
-// being diagnostics.
+// under what found it, its verdict and its kind, by its exact cell, and then each restoration target once, by its key,
+// with what set it (restorationInventory). It opens the store read-only, which takes no lock, and reads the plan's
+// history with git: it runs, admits and writes nothing, and grants no cycle credit, its counts being diagnostics.
 func replayCampaign(ctx context.Context, output io.Writer, root, storeRoot, at string, args []string) error {
 	if len(args) > 2 {
 		return fmt.Errorf("-replay-campaign takes at most a baseline and a pinned plan revision after the flags, not %q", args)
@@ -350,7 +350,7 @@ func replayCampaign(ctx context.Context, output io.Writer, root, storeRoot, at s
 			fmt.Fprintf(output, "  - %s\n", strings.Join(append(cell, finding.Why), " "))
 		}
 	}
-	return nil
+	return restorationInventory(ctx, output, root, store, replayed, targets)
 }
 
 // restorationTargets are the declines whose restoration a campaign's close holds, each by its key, at the target the

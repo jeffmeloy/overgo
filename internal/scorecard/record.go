@@ -301,12 +301,13 @@ func (record *Record) judge(earlier []Record, frozen bool) {
 // few, from the cell's own attempts (Cell.Repeats).
 func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(Row) Cell) Cell {
 	var readings []float64
+	var readFrom []artifact.ID
 	// A zero timing sampled nothing, and is no reading. A zero peak memory is one: a model whose device memory was
 	// sampled and never rose above zero runs on the host (peakMemoryCell), and every one of the 644 such cells of the 61
 	// records published to 2026-12-12 says so. Read as none, a host model's peak memory had no readings, and stood
 	// unjudged, so unknown, in every comparison: 13 cells of the Linux baseline compared with itself.
 	for _, one := range readingsOf(earlier, row, cell, read, func(reading Cell) bool { return column == metric.PeakMemory || reading.Value != 0 }) {
-		readings = append(readings, one.Value)
+		readings, readFrom = append(readings, one.Value), append(readFrom, one.runAttempts()...)
 	}
 	if len(readings) < fewestReadings {
 		if len(cell.Repeats) < fewestReadings {
@@ -316,9 +317,10 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 		}
 		// A reading of a record is the median of attempts, and an attempt is no reading of one: the cell is judged by
 		// its attempts alone, oldest first as readings are.
-		readings = slices.Clone(cell.Repeats)
+		readings, readFrom = slices.Clone(cell.Repeats), slices.Clone(cell.RepeatSources)
 		slices.Reverse(readings)
 	}
+	cell.readFrom = readFrom
 	direction := cmp.Or(cell.Direction, columnDirections[column])
 	cell.Value, cell.allowed = median(slices.Clone(readings[:levelReadings])), noiseMultiple*tensorstats.ConsecutiveSpread(readings)
 	for from := 1; from+levelReadings <= len(readings); from++ {
@@ -871,43 +873,101 @@ func KnownGapKey(key string) bool {
 //     is an alias of, was judged against when its record was published, whose bar the target is; or, where no decline
 //     sets it, a published reading of the key's cell whose value it is, as a plan sets a target to a reading by hand
 //   - a target nothing in the history sets is open: nothing says under what conditions it was read
+//   - a cell two keys of targets name is open under each: one decline holds two targets
 //   - the cell the key names in rows, by its own keys first and then by those of a model it took the place of
 //     (cellsByKey), is judged against each reading that set the target by the rule a comparison judges by (unjudgeable),
 //     and one measured on another contract or serving environment, at another request, with its load started from
 //     another page-cache state, or improving in another direction is open, faster or not
+//   - a target two different readings set is open: which conditions hold it is not known
+//   - a target set by a timing that includes its load (Contract.timesItsLoad) from a start its attempts did not record is
+//     open: the cell judged against it records none either, and two loads whose starts nobody recorded may have started
+//     from any, however equal their values or near their dates. A timing that excludes its load has no start to miss.
 //   - and then by value: back when it is not worse than the target by more than a reading of its column states
 //     (Cell.allows), the target holding already what the cell's readings allowed (Gap)
 func (history History) Restored(rows []Row, targets map[string]float64) error {
 	var open []error
-	for _, finding := range history.restorations(rows, targets) {
+	for _, finding := range history.restorations(rows, targets, history.restorationSources(targets)) {
 		open = append(open, errors.New(finding.Why))
 	}
 	return errors.Join(open...)
 }
 
+// Restoration is what the history says of one restoration target (History.Restorations): its key and target, the cell
+// the key names, by its row's name and task, its column and its measure, the readings that set the target, and why the
+// newest record does not hold the cell back at it, as a campaign's close says it (History.Restored), empty where it does.
+type Restoration struct {
+	Key                string
+	Target             float64
+	Row, Task, Measure string
+	Column             metric.Name
+	Sources            []RestorationSource
+	Open               string
+}
+
+// Restorations are what the history says of each restoration target of targets, once each, in the order of their keys
+// (Restoration): the cell the key names in the newest record that holds one, the readings that set its target
+// (restorationSources), and why the newest record does not hold it back at its target (History.Restored). It reads
+// the records alone and grants nothing.
+func (history History) Restorations(targets map[string]float64) []Restoration {
+	now, _ := history.Newest()
+	sources := history.restorationSources(targets)
+	open := map[string]string{}
+	for _, finding := range history.restorations(now.Rows, targets, sources) {
+		open[finding.Key] = finding.Why
+	}
+	named := map[string]keyedCell{}
+	for _, record := range history.records {
+		maps.Copy(named, cellsByKey(record.Rows, targets))
+	}
+	inventory := make([]Restoration, 0, len(targets))
+	for _, key := range slices.Sorted(maps.Keys(targets)) {
+		keyed := named[key]
+		inventory = append(inventory, Restoration{Key: key, Target: targets[key], Row: keyed.row.Name, Task: string(keyed.row.Task), Column: keyed.column,
+			Measure: keyed.cell.Contract.Metric, Sources: sources[key], Open: open[key]})
+	}
+	return inventory
+}
+
 // restorations are the findings of each decline of targets that rows do not hold back at its target (History.Restored),
-// by key: against the restoration, of the cell the key names in rows where one does, unknown where nothing judges it and
-// regressed where it is not back.
-func (history History) restorations(rows []Row, targets map[string]float64) []CampaignFinding {
-	sources, cells := history.restorationSources(targets), cellsByKey(rows, targets)
+// by key, judged against the readings that set each target (sources): against the restoration, of the cell the key
+// names in rows where one does, unknown where nothing judges it and regressed where it is not back.
+func (history History) restorations(rows []Row, targets map[string]float64, sources map[string][]RestorationSource) []CampaignFinding {
+	cells := cellsByKey(rows, targets)
+	byCell := map[string][]string{}
+	for _, key := range slices.Sorted(maps.Keys(cells)) {
+		own := regressionKey(cells[key].row, cells[key].column, cells[key].cell)
+		byCell[own] = append(byCell[own], key)
+	}
 	var open []CampaignFinding
 	for _, key := range slices.Sorted(maps.Keys(targets)) {
-		target := targets[key]
+		target, set := targets[key], sources[key]
 		now, found := cells[key]
-		finding := CampaignFinding{Against: againstRestoration, Row: now.row.Name, Task: string(now.row.Task), Column: now.column, Measure: now.cell.Contract.Metric, Verdict: Unknown}
-		unlike := slices.IndexFunc(sources[key], func(source restorationSource) bool {
+		finding := CampaignFinding{Against: againstRestoration, Key: key, Row: now.row.Name, Task: string(now.row.Task), Column: now.column, Measure: now.cell.Contract.Metric, Verdict: Unknown}
+		twice := byCell[regressionKey(now.row, now.column, now.cell)]
+		unlike := slices.IndexFunc(set, func(source RestorationSource) bool {
 			cause, _ := unjudgeable(now.column, source.cell, now.cell)
 			return cause != ""
 		})
+		unrecorded := slices.IndexFunc(set, func(source RestorationSource) bool { return source.TimesItsLoad && source.Start == "" })
 		switch {
 		case !found:
 			finding.Cause, finding.Why = "no cell carries the key", "no measured cell carries its key"
-		case len(sources[key]) == 0:
+		case len(twice) > 1:
+			finding.Cause, finding.Why = "a decline filed twice", fmt.Sprintf("%s name its one cell, so one decline holds two targets", strings.Join(twice, " and "))
+		case len(set) == 0:
 			finding.Cause, finding.Why = "a target nothing set", fmt.Sprintf("no decline the history filed and no reading it holds sets its target %g, so nothing says under what conditions the target was read", target)
 		case unlike >= 0:
-			source := sources[key][unlike]
-			cause, why := unjudgeable(now.column, source.cell, now.cell)
-			finding.Cause, finding.Why = cause, fmt.Sprintf("its cell is not judged against %s, which set its target %g: %s", source.from, target, why)
+			cause, why := unjudgeable(now.column, set[unlike].cell, now.cell)
+			finding.Cause, finding.Why = cause, fmt.Sprintf("its cell is not judged against %s, which set its target %g: %s", set[unlike].From, target, why)
+		case len(set) > 1:
+			froms := make([]string, len(set))
+			for index, source := range set {
+				froms[index] = source.From
+			}
+			finding.Cause, finding.Why = "an ambiguous target", fmt.Sprintf("%d different readings set its target %g, so which conditions hold it is not known: %s", len(set), target, strings.Join(froms, "; "))
+		case unrecorded >= 0:
+			finding.Cause, finding.Why = "a target from an unrecorded load start", fmt.Sprintf("%s, which set its target %g, timed its load from %s, and so does its cell: two loads whose starts nobody recorded may have started from any, so neither matches the other",
+				set[unrecorded].From, target, startText(""))
 		case worse(cmp.Or(now.cell.Direction, columnDirections[now.column]), now.cell.Value, target, Cell{Value: target}.allows(now.column, now.cell.Value)):
 			finding.Verdict, finding.Cause, finding.Why = regressed, string(regressed), fmt.Sprintf("its cell reads %.9g, not back at its restoration target %g", now.cell.Value, target)
 		default:
@@ -919,26 +979,86 @@ func (history History) restorations(rows []Row, targets map[string]float64) []Ca
 	return open
 }
 
-// restorationSource is a reading that set a restoration target (History.Restored), and where the history holds it.
-type restorationSource struct {
-	cell Cell
-	from string
+// RestorationSource is a reading that set a restoration target (restorationSources): where the history holds it, the
+// value the target was read from, in its unit, and what the target adds to it, a reference's allowance where a decline
+// set it and none where a plan set the target to the reading, the page-cache state its load started from where its
+// timing includes its load (Contract.timesItsLoad), and the serving attempts its value and allowance were read from:
+// each earlier reading's run's where earlier readings judged it, its own window's where they were too few (judged), and
+// its own run's where a plan set the target to it.
+type RestorationSource struct {
+	From           string
+	Value, Allowed float64
+	Unit           string
+	Start          runrecord.LoadStart
+	TimesItsLoad   bool
+	Attempts       []artifact.ID
+	cell           Cell
 }
 
-// restorationSources are the readings that set each target of targets, by key (History.Restored). The history is read
-// again as the loop filed it: each record's declines against the reference of the records through it (Reference), a
-// decline under the key, or under a key it is an alias of, with the target setting the target by its reference. Only
-// the rows of the tasks whose rows carry a key are read, as a row is compared only with rows of its task (successor,
-// predecessor). Where no decline sets a key's target, each published reading of the cell the key names (cellsByKey)
-// whose value is the target sets it.
-func (history History) restorationSources(targets map[string]float64) map[string][]restorationSource {
+// Conditions says in words what the source was read under: its serving environment, runtime policy and recipe, the
+// request it ran, and the page-cache state its load started from, or that its timing excludes its load.
+func (source RestorationSource) Conditions() string {
+	load := "a timing that excludes its load"
+	if source.TimesItsLoad {
+		load = "its load from " + startText(source.Start)
+	}
+	named := func(id artifact.ID) string {
+		if !id.Valid() {
+			return "none"
+		}
+		return id.String()
+	}
+	return fmt.Sprintf("environment %s, policy %s, recipe %s, %s, %s", named(source.cell.Environment), named(source.cell.Policy), named(source.cell.Contract.Scope),
+		presetText(source.cell.Preset), load)
+}
+
+// restorationSource is the reading cell as a source of a restoration target, from where the history holds it, read
+// from attempts.
+func restorationSource(cell Cell, from string, attempts []artifact.ID) RestorationSource {
+	return RestorationSource{From: from, Value: cell.Value, Allowed: cell.allowed, Unit: cell.Unit, Start: cell.Start, TimesItsLoad: cell.Contract.timesItsLoad(),
+		Attempts: attempts, cell: cell}
+}
+
+// withSource is sources with source after them, unless one of them is the same reading, read under the same conditions
+// from the same attempts, wherever the history holds it: a reading carried from record to record sets its target once.
+func withSource(sources []RestorationSource, source RestorationSource) []RestorationSource {
+	if slices.ContainsFunc(sources, func(held RestorationSource) bool {
+		return held.Value == source.Value && held.Allowed == source.Allowed && held.cell.Environment == source.cell.Environment && held.cell.Policy == source.cell.Policy &&
+			held.cell.Contract == source.cell.Contract && held.cell.Preset == source.cell.Preset && held.Start == source.Start && held.cell.Direction == source.cell.Direction &&
+			slices.Equal(held.Attempts, source.Attempts)
+	}) {
+		return sources
+	}
+	return append(sources, source)
+}
+
+// runAttempts are the serving attempts a published reading was read from: those of its run its value is read from
+// (Cell.RunRepeats), or the one it names where it names no repeats.
+func (c Cell) runAttempts() []artifact.ID {
+	if c.RunRepeats > 0 {
+		return slices.Clone(c.RepeatSources[:c.RunRepeats])
+	}
+	if c.Source.Valid() {
+		return []artifact.ID{c.Source}
+	}
+	return nil
+}
+
+// restorationSources are the readings that set each target of targets, by key, each once, oldest first
+// (History.Restored). The history is read again as the loop filed it: each record's declines against the reference of
+// the records through it (Reference), the first decline under the key, or under a key it is an alias of, with the
+// target setting the target by its reference. The loop files a decline once and never rewrites its row, so a later
+// record that finds the same decline at the same value sets nothing. Only the rows of the tasks whose rows carry a key
+// are read, as a row is compared only with rows of its task (successor, predecessor). Where no decline sets a key's target, each published reading of the
+// cell the key names (cellsByKey) whose value is the target sets it.
+func (history History) restorationSources(targets map[string]float64) map[string][]RestorationSource {
 	tasks := map[recipe.Task]bool{}
-	readings := map[string][]restorationSource{}
+	readings := map[string][]RestorationSource{}
 	for _, record := range history.records {
 		for key, keyed := range cellsByKey(record.Rows, targets) {
 			tasks[keyed.row.Task] = true
 			if keyed.cell.Value == targets[key] {
-				readings[key] = append(readings[key], restorationSource{keyed.cell, "the reading of " + record.Name + " it was set to"})
+				readings[key] = withSource(readings[key], restorationSource(keyed.cell, "the reading of "+record.Name+" it was set to", keyed.cell.runAttempts()))
 			}
 		}
 	}
@@ -947,12 +1067,13 @@ func (history History) restorationSources(targets map[string]float64) map[string
 		record.Rows = slices.DeleteFunc(slices.Clone(record.Rows), func(row Row) bool { return !tasks[row.Task] })
 		records[at] = record
 	}
-	sources := map[string][]restorationSource{}
+	sources := map[string][]RestorationSource{}
 	for at := 1; at < len(records); at++ {
 		for _, gap := range records[at].gaps(Reference(History{records: records[:at+1]})) {
 			for _, key := range append([]string{gap.Key}, gap.Aliases...) {
-				if target, held := targets[key]; held && gap.filed != nil && gap.Target == target {
-					sources[key] = append(sources[key], restorationSource{gap.filed.Then, "the reference " + records[at].Name + " filed it against"})
+				if target, held := targets[key]; held && len(sources[key]) == 0 && gap.filed != nil && gap.Target == target {
+					reference := gap.filed.Then
+					sources[key] = []RestorationSource{restorationSource(reference, "the reference "+records[at].Name+" filed it against", reference.readFrom)}
 				}
 			}
 		}

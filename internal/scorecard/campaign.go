@@ -10,15 +10,16 @@ import (
 )
 
 // CampaignFinding is one problem a campaign's close finds in the history's newest record (History.CampaignFindings):
-// what found it (Against), the cell by its row's name and task, its column and its measure (the contract's metric, which
-// tells a longer prompt's or a warm request's cell from the row's own), the verdict, the kind of problem, shared by every
-// cell kept from holding the same way (Comparison.Cause), and why, in words. Cell parts nothing names are empty.
+// what found it (Against), the key of the decline whose restoration it is where a restoration target found it, the cell
+// by its row's name and task, its column and its measure (the contract's metric, which tells a longer prompt's or a warm
+// request's cell from the row's own), the verdict, the kind of problem, shared by every cell kept from holding the same
+// way (Comparison.Cause), and why, in words. Cell parts nothing names are empty.
 type CampaignFinding struct {
-	Against, Row, Task string
-	Column             metric.Name
-	Measure            string
-	Verdict            Verdict
-	Cause, Why         string
+	Against, Key, Row, Task string
+	Column                  metric.Name
+	Measure                 string
+	Verdict                 Verdict
+	Cause, Why              string
 }
 
 // What found a campaign finding (CampaignFinding.Against): the frozen baseline, the rolling reference, a decline's
@@ -107,5 +108,5 @@ func (history History) CampaignFindings(baseline string, targets map[string]floa
 			}
 		}
 	}
-	return append(findings, history.restorations(now.Rows, targets)...), nil
+	return append(findings, history.restorations(now.Rows, targets, history.restorationSources(targets))...), nil
 }

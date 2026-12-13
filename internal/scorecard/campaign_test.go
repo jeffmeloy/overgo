@@ -29,14 +29,16 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 	t.Parallel()
 	model := testutil.ArtifactID(t, artifact.KindModel, "served")
 	environment := testutil.ArtifactID(t, artifact.KindEvidence, "device")
-	// record is one publication of the served row: its load, its first output at a long prompt and its warm rate, each
-	// a reading of its own with five equal attempts, and its held-out accuracy.
+	// record is one publication of the served row: its load, timed from its files dropped, its first output at a long
+	// prompt and its warm rate, each a reading of its own with five equal attempts, and its held-out accuracy.
 	record := func(name string, load float64) Record {
 		timing := func(measure string, value float64) Cell {
 			return Cell{Source: testutil.ArtifactID(t, artifact.KindEvidence, name+measure), Environment: environment,
 				Contract: Contract{Metric: measure, Origin: originServing}, Value: value, Repeats: slices.Repeat([]float64{value}, fewestReadings)}
 		}
-		row := measuredFixture(model, map[metric.Name]Cell{metric.Load: timing("load", load)})
+		loaded := timing("load", load)
+		loaded.Start = runrecord.LoadStartDropped
+		row := measuredFixture(model, map[metric.Name]Cell{metric.Load: loaded})
 		row.Lengths = []Cell{timing(lengthFirstMetric(4096), 80)}
 		row.Warm = []Cell{timing(warmRateMetric, 50)}
 		row.Cells[metric.Quality] = Cell{Contract: Contract{Metric: "accuracy", Origin: originEvaluation, Suite: "choices", Protocol: "original",
@@ -96,7 +98,7 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 		{"a long prompt read on another environment", "measured under environment", func(row *Row) { row.Lengths[0].Environment = artifact.ID{} }},
 		{"a load timed from another start", "its load started from", func(row *Row) {
 			cell := row.Cells[metric.Load]
-			cell.Start = runrecord.LoadStartDropped
+			cell.Start = runrecord.LoadStartResident
 			row.Cells[metric.Load] = cell
 		}},
 		{"an accuracy scored under another protocol", "the protocol is", func(row *Row) {

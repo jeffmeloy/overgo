@@ -175,12 +175,14 @@ type Cell struct {
 	// Preset is what the attempts a generated picture's or clip's timing or memory reads ran: its size, steps, guidance,
 	// sampler and shift. None for every other cell.
 	Preset media.Preset `json:"preset,omitzero"`
-	// allowed and unjudged are a reference's alone (Reference) and are never
+	// allowed, unjudged and readFrom are a reference's alone (Reference) and are never
 	// published: how far, in the cell's unit, a later reading may stand worse
-	// than the reference's value, and why nothing is judged against it, said
-	// where its earlier readings are too few to say what the cell holds.
+	// than the reference's value, why nothing is judged against it, said
+	// where its earlier readings are too few to say what the cell holds, and the
+	// attempts its value and allowance were read from (judged).
 	allowed  float64
 	unjudged string
+	readFrom []artifact.ID
 }
 
 // Motion is a suite's clips' similarity of each frame's image embedding to the next: the mean over its clips of each
@@ -335,6 +337,14 @@ func (c Contract) measures(other Contract) bool {
 		c.Scope, other.Scope = artifact.ID{}, artifact.ID{}
 	}
 	return c == other
+}
+
+// timesItsLoad says a timing measured on the contract includes its model's load, so it is of the page-cache state the
+// load started from (Cell.Start): a load's own time, served or benchmarked, and a whole output's, at the request a cell
+// times and at the size a person asks for. Every other timing starts after the load, so its cell has no start to record
+// and none missing.
+func (c Contract) timesItsLoad() bool {
+	return slices.Contains([]string{loadPhaseMetric, benchmarkLoadMetric, wholeOutputMetric, userSizeTimeMetric}, c.Metric)
 }
 
 // The kinds of record a cell's value comes from.
@@ -495,6 +505,14 @@ const rateTokens = 16
 const (
 	userSizeTimeMetric   = "time to the whole output, at the size a person asks for"
 	userSizeMemoryMetric = "peak device memory, at the size a person asks for"
+)
+
+// The measures of a load's time, served and benchmarked, and of a whole output's at the request a cell times, which with
+// the whole output's at the size a person asks for are the timings that include their load (Contract.timesItsLoad).
+const (
+	loadPhaseMetric     = "load phase"
+	benchmarkLoadMetric = "load"
+	wholeOutputMetric   = "time to the whole output"
 )
 
 // AtUserSize says the cell reads the request of the size a person asks for.
@@ -1127,7 +1145,7 @@ func (summary *servingSummary) timed(timing int, unit, metric, label string) (Ce
 	}
 	cell := summary.readRun(func(sample servingSample) float64 { return sample.took[timing] }, medianOfRun, unit, metric, label)
 	// A load's time, and a whole output's, which includes its load, is of the page-cache state the load started from.
-	if timing == timingLoad || timing == timingWholeOutput {
+	if cell.Contract.timesItsLoad() {
 		cell.Start = summary.start
 	}
 	return cell, true
@@ -1534,7 +1552,7 @@ func firstOutputCell(task recipe.Task, benchmark evaluation.BenchmarkSummary, be
 	if benchmarked && benchmark.FirstTokenMS != 0 {
 		return benchmarkCell(benchmark.FirstTokenMS, "ms", "time to first token, median", benchmark)
 	}
-	if cell, measured := observed.timed(timingWholeOutput, "ms", "time to the whole output", "serving time to the whole output, the median of its run's attempts"); measured {
+	if cell, measured := observed.timed(timingWholeOutput, "ms", wholeOutputMetric, "serving "+wholeOutputMetric+", the median of its run's attempts"); measured {
 		// A generated picture's or clip's time says what it is a time of only with the preset it ran.
 		if (task == recipe.TaskImageGen || task == recipe.TaskVideoGen) && !cell.Preset.Ran() {
 			return gap("its measured attempt recorded no preset, the size and steps it ran, so it is measured again")
@@ -1970,11 +1988,11 @@ func failureCell(observed *servingSummary) Cell {
 }
 
 func loadCell(benchmark evaluation.BenchmarkSummary, benchmarked bool, observed *servingSummary) Cell {
-	if cell, measured := observed.timed(timingLoad, "ms", "load phase", "load phase, the median of its run's attempts"); measured {
+	if cell, measured := observed.timed(timingLoad, "ms", loadPhaseMetric, loadPhaseMetric+", the median of its run's attempts"); measured {
 		return cell
 	}
 	if benchmarked && benchmark.LoadMS != 0 {
-		return benchmarkCell(benchmark.LoadMS, "ms", "load", benchmark)
+		return benchmarkCell(benchmark.LoadMS, "ms", benchmarkLoadMetric, benchmark)
 	}
 	return gap("no benchmark load time and no recorded load phase")
 }

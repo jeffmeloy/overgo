@@ -19,7 +19,8 @@ import (
 // A load time read 100, 101, 99, 100 and 101 ms and then 104, 109 and 114: three declines of about
 // 4%, each within any allowance of the reading before it. The first holds the 100 ms its readings held
 // and the 8 ms eight of their steps allow. The second and third do not, and are filed under the one key,
-// the second with a target of 108 ms, at which the cell is restored. Three declines of 30% each, the case that
+// the second with a target of 108 ms, at which the cell is restored where its loads and those that set the target
+// were timed from their files dropped. Three declines of 30% each, the case that
 // passed before, are caught at the first.
 //
 // Two cells of one column at 110 ms from 100: the one whose readings step by half a millisecond is a
@@ -76,8 +77,13 @@ func TestScorecardUsesCompatibleFixedReferencesAndMetricSpecificEvidence(t *test
 		key = filed[0].Key
 	}
 	filing := History{records: timed(append(slices.Clone(steady), 104, 109)...)}
+	for _, record := range filing.records {
+		cell := record.Rows[0].Cells[metric.Load]
+		cell.Start = runrecord.LoadStartDropped
+		record.Rows[0].Cells[metric.Load] = cell
+	}
 	for ms, want := range map[float64]bool{108: true, 109: false} {
-		rows := read(metric.Load, Cell{Value: ms, Unit: "ms", Contract: load}).Rows
+		rows := read(metric.Load, Cell{Value: ms, Unit: "ms", Contract: load, Start: runrecord.LoadStartDropped}).Rows
 		if err := filing.Restored(rows, map[string]float64{key: 108}); (err == nil) != want || err != nil && !strings.Contains(err.Error(), "not back at its restoration target 108") {
 			t.Errorf("the cell at %v ms against its target of 108 = %v, want restored %t", ms, err, want)
 		}

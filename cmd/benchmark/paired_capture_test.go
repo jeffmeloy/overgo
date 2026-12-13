@@ -27,15 +27,27 @@ import (
 )
 
 // fakePairedLoad passes each arm as a load on the arm's path would (pairedLoad): the arithmetic digest of the path it
-// is on, the same times and peak on either path unless change makes a pass otherwise, a decode that captures its graph
-// once and replays it after, and the usable context each path's layout holds. It logs each pass it ran by path and
-// prompt length, and with ignore set its switch takes no effect.
+// is on, and of its decode, the path's own unless sameDecode makes it one for both paths, the same times and peak on
+// either path unless change makes a pass otherwise, a decode that captures its graph once and replays it after, and
+// the usable context each path's layout holds. It logs each pass it ran by path and prompt length, and with ignore set
+// its switch takes no effect.
 type fakePairedLoad struct {
-	path     inference.ProjectionPath
-	ignore   bool
-	contexts map[inference.ProjectionPath]uint32
-	change   func(pass int, path inference.ProjectionPath, measured *inference.MeasuredPass) error
-	log      []string
+	path       inference.ProjectionPath
+	ignore     bool
+	sameDecode bool
+	contexts   map[inference.ProjectionPath]uint32
+	change     func(pass int, path inference.ProjectionPath, measured *inference.MeasuredPass) error
+	log        []string
+}
+
+// fakeDecodeDigest is the decode arithmetic's digest a fake load reports for path, or for every path with same.
+func fakeDecodeDigest(path inference.ProjectionPath, same bool) string {
+	name := "decode on " + path.String()
+	if same {
+		name = "decode"
+	}
+	sum := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(sum[:])
 }
 
 func (l *fakePairedLoad) ServeProjections(_ context.Context, path inference.ProjectionPath) error {
@@ -51,8 +63,9 @@ func (l *fakePairedLoad) MeasurePass(_ context.Context, prompt, forced []tokeniz
 	sum := sha256.Sum256([]byte(l.path.String()))
 	measured := inference.MeasuredPass{
 		FirstOutput: 80 * time.Millisecond, Decode: time.Duration(len(forced)) * 30 * time.Millisecond, PeakDeviceBytes: 24 << 30,
-		Executed:      executor.ExecutedPrecision{Digest: hex.EncodeToString(sum[:])},
-		GraphLaunches: uint64(len(forced)), GraphInstantiations: 1,
+		Executed:       executor.ExecutedPrecision{Digest: hex.EncodeToString(sum[:])},
+		DecodeExecuted: executor.ExecutedPrecision{Digest: fakeDecodeDigest(l.path, l.sameDecode)},
+		GraphLaunches:  uint64(len(forced)), GraphInstantiations: 1,
 	}
 	if l.change != nil {
 		if err := l.change(pass, l.path, &measured); err != nil {
@@ -108,7 +121,9 @@ func newFakePairedLoad() *fakePairedLoad {
 // and commits and judges what it writes as benchmark -record-paired and -check-paired do. The load passes the arms in
 // the protocol's order, each prompt's warmup and five rounds with the control first in even passes, each pass on its
 // arm's path, and the record numbers every reading by its place on the load, names each arm's projections and the
-// usable context its layout holds, and passes. A switch that does not take leaves both arms one executed path,
+// usable context its layout holds, and each reading's decode arithmetic, and passes. Throughput rounds that a candidate
+// decoding slower every other turn makes mixed are inconclusive, unless both arms decoded with the same arithmetic,
+// which holds the bound. A switch that does not take leaves both arms one executed path,
 // inconclusive; a candidate pass the load refuses for computing otherwise than its path, whose decode replayed no
 // captured graph, or whose decode left a step uncaptured, as a served greedy decode's never does, is kept as that arm's
 // failure at its place and fails it, as a shorter context does. Relabelled
@@ -152,11 +167,34 @@ func TestPairedCaptureBindsTheExecutedArms(t *testing.T) {
 		}
 	}
 	judged(t, record, benchmarkrecord.PairedServingPass, "")
+	for _, prompt := range record.Prompts {
+		for _, turn := range prompt.Rounds {
+			if turn.Control.DecodeExecuted != fakeDecodeDigest(inference.NativeProjections, false) ||
+				turn.Candidate.DecodeExecuted != fakeDecodeDigest(inference.ExactProjections, false) {
+				t.Fatalf("the record names decodes %q and %q, not each arm's own", turn.Control.DecodeExecuted, turn.Candidate.DecodeExecuted)
+			}
+		}
+	}
 
 	captured := func(t *testing.T, load *fakePairedLoad) benchmarkrecord.PairedServingRecord {
 		t.Helper()
 		return testcheck.Must(capturePaired(t.Context(), load, inputs, io.Discard))(t)
 	}
+	t.Run("the same decode", func(t *testing.T) {
+		// The candidate decodes slower every other turn: mixed throughput rounds against a control that does not move.
+		slower := func(pass int, path inference.ProjectionPath, measured *inference.MeasuredPass) error {
+			if path == inference.ExactProjections && pass/2%2 == 0 {
+				measured.Decode += 30 * time.Millisecond
+			}
+			return nil
+		}
+		mixed := newFakePairedLoad()
+		mixed.change = slower
+		judged(t, captured(t, mixed), benchmarkrecord.PairedServingInconclusive, "throughput")
+		same := newFakePairedLoad()
+		same.change, same.sameDecode = slower, true
+		judged(t, captured(t, same), benchmarkrecord.PairedServingPass, "")
+	})
 	t.Run("a switch that does not take", func(t *testing.T) {
 		stuck := newFakePairedLoad()
 		stuck.ignore, stuck.path = true, inference.NativeProjections

@@ -169,6 +169,7 @@ func measurePairedPass(ctx context.Context, load pairedLoad, path inference.Proj
 		ThroughputTokensPerSecond: float64(len(forced)) / pass.Decode.Seconds(),
 		PeakDeviceBytes:           pass.PeakDeviceBytes,
 		Executed:                  pass.Executed.Digest,
+		DecodeExecuted:            pass.DecodeExecuted.Digest,
 		GraphLaunches:             pass.GraphLaunches,
 		GraphInstantiations:       pass.GraphInstantiations,
 	}, names

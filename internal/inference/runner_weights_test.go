@@ -12,7 +12,11 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func TestNativeBF16TiedKVPreservesProjectionInputs(t *testing.T) {
+// TestNativeBF16TiedKVReadsPromptsFresh serves a native BF16 checkpoint whose layers use one projection for keys and
+// values on native products over int8 cells, a prompt chunk that starts them read over its own keys and values
+// (FreshProjections), and every other - a converted file, a quantized feed-forward weight, separate value projections
+// or no projections - on the native path; each multiplies its BF16 projections natively.
+func TestNativeBF16TiedKVReadsPromptsFresh(t *testing.T) {
 	t.Parallel()
 	bf16 := &gguf.TensorInfo{Type: dtype.BF16}
 	tied := model.LayerWeights{AttentionQ: bf16, AttentionK: bf16, AttentionOutput: bf16,
@@ -25,13 +29,13 @@ func TestNativeBF16TiedKVPreservesProjectionInputs(t *testing.T) {
 		name      string
 		directory string
 		layer     model.LayerWeights
-		want      tensor.MulMatCompute
+		want      ProjectionPath
 	}{
-		{"native tied", "source", tied, tensor.MulMatComputeExact},
-		{"converted", "", tied, tensor.MulMatComputeNativeTensorCore},
-		{"native quantized", "source", quantized, tensor.MulMatComputeNativeTensorCore},
-		{"separate", "source", separate, tensor.MulMatComputeNativeTensorCore},
-		{"shared", "source", model.LayerWeights{}, tensor.MulMatComputeNativeTensorCore},
+		{"native tied", "source", tied, FreshProjections},
+		{"converted", "", tied, NativeProjections},
+		{"native quantized", "source", quantized, NativeProjections},
+		{"separate", "source", separate, NativeProjections},
+		{"shared", "source", model.LayerWeights{}, NativeProjections},
 	} {
 		r := &Runner{}
 		r.card.projections = servedProjections(tc.directory, []model.LayerWeights{separate, tc.layer})
@@ -39,8 +43,8 @@ func TestNativeBF16TiedKVPreservesProjectionInputs(t *testing.T) {
 		product := b.MulMat(b.Input("w", dtype.BF16, tensor.MustShape(64, 64)), b.Input("x", dtype.F32, tensor.MustShape(64, 16)))
 		testcheck.NoError(t, b.Err())
 		attrs, _ := product.Attrs.(tensor.MulMatAttributes)
-		if attrs.Compute != tc.want {
-			t.Errorf("%s: projection compute %v, want %v", tc.name, attrs.Compute, tc.want)
+		if r.card.projections != tc.want || attrs.Compute != tensor.MulMatComputeNativeTensorCore {
+			t.Errorf("%s: served on %s computing %v, want %s computing natively", tc.name, r.card.projections, attrs.Compute, tc.want)
 		}
 	}
 }

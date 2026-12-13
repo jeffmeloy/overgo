@@ -1,16 +1,22 @@
 package inference
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/gguf"
+	"overgo/internal/model"
+	"overgo/internal/modeldevice"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 	"overgo/internal/servingtest"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -168,5 +174,89 @@ func TestProjectionSwitchChangesOnlyTheArithmetic(t *testing.T) {
 			path.Cache != BF16Cache && realized != path || (realized.Cache == BF16Cache) != (runner.cacheType == dtype.BF16) {
 			t.Fatalf("the %s path parses as %s (%v) and realized %s over a %s cache", path, parsed, err, realized, runner.cacheType)
 		}
+	}
+}
+
+// promptLayers builds, on the runner's path, its layers over a prompt of tokens from cell 0 as a prompt read builds
+// them (buildDeviceCachedBatchBranch): each layer's weights bound by its catalog
+// (modeldevice.BindDeviceLayerGraphInputs) with its projections in BF16, as a native BF16 checkpoint keeps them, its
+// side inputs bound (bindLayerSideInputs), a layer over cells reading them (cellStateInputs), and its compiled program
+// building it (model.CompiledLayerProgram.Build). It answers the last layer's output.
+func promptLayers(t *testing.T, runner *Runner, path ProjectionPath, tokens uint32) *tensor.Tensor {
+	t.Helper()
+	testcheck.NoError(t, runner.ServeProjections(t.Context(), path))
+	builder := runner.newGraphBuilder()
+	bind := func(builder *tensor.Builder, info gguf.TensorInfo) (*tensor.Tensor, driver.DevicePtr, error) {
+		shape, err := tensor.NewShape(info.Extents()...)
+		if err != nil {
+			return nil, 0, err
+		}
+		storage := dtype.F32
+		if shape.Rank == tensor.PairedExtent {
+			storage = dtype.BF16
+		}
+		return builder.Input(info.Name, storage, shape), 0, builder.Err()
+	}
+	positions := make([]uint32, tokens)
+	for index := range positions {
+		positions[index] = uint32(index)
+	}
+	cells := cellCapacity(tokens)
+	current := builder.Input("hidden", dtype.F32, tensor.MustShape(uint64(runner.spec.EmbeddingLength), uint64(tokens)))
+	for layer, info := range runner.weights.Layers {
+		program := runner.layerProgram(layer)
+		weights, _, err := modeldevice.BindDeviceLayerGraphInputs(builder, info, bind)
+		testcheck.NoError(t, err)
+		sides := testcheck.Must(bindLayerSideInputs(builder, runner.spec, positions, program.Layer(),
+			map[*tensor.Tensor]reference.Value{}, &weights, layerSideInputs{}))(t)
+		var binding *model.CellBinding
+		if runner.holdsCells(layer) {
+			kvHeads, width, _ := program.AttentionCells()
+			state, _ := cellStateInputs(builder, func(suffix string) string { return fmt.Sprintf("blk.%d.%s", layer, suffix) },
+				kvHeads, width, cells, uint64(cells))
+			binding = &model.CellBinding{State: state, Capacity: cells}
+		}
+		result := testcheck.Must(program.Build(model.CachedBlockContext{
+			Builder: builder, Input: current, Positions: positions, CurrentPositions: sides.currentPositions,
+			Layer: uint32(layer), CacheWrite: tensor.CacheWriteConcat, Sequences: tensor.SingletonExtent, Cells: binding,
+		}, weights))(t)
+		current = result.Output
+	}
+	testcheck.NoError(t, builder.Err())
+	return current
+}
+
+// TestFreshPathExecutesItsArithmetic builds the hermetic Gemma 4 12B miniature's layers - a sliding layer of 8 K/V heads
+// of 256 and a global layer of one of 512, both over int8 cells, 12B's layer kinds - over a prompt of 40 tokens from
+// cell 0 as a prompt read builds them, its projections in BF16 as gemma-4-12B-it's native checkpoint keeps them, on the
+// path that checkpoint serves (FreshProjections) and on the native path, and records how a card-less executor would
+// have computed each. On the served path the prompt reads its own keys and values over native products: its own
+// arithmetic, and a fallback on the native path, which reads the cells as stored. The native path's arithmetic is its
+// own and a fallback on the served path.
+func TestFreshPathExecutesItsArithmetic(t *testing.T) {
+	runner := cardlessGemma4Runner(t, 1<<10)
+	card := new(executor.Executor)
+	record := func(path ProjectionPath) []executor.PrecisionKey {
+		t.Helper()
+		compiled := testcheck.Must(executor.Compile(promptLayers(t, runner, path, 40)))(t)
+		stop := card.RecordPrecision()
+		if _, err := card.ExecuteCompiled(t.Context(), compiled, nil, nil); err == nil {
+			t.Fatal("a card-less executor ran a graph")
+		}
+		return stop().Keys
+	}
+	served, native := record(FreshProjections), record(NativeProjections)
+	fresh := slices.ContainsFunc(served, func(key executor.PrecisionKey) bool { return key.FreshPrompt })
+	if err := FreshProjections.fellBack(served); err != nil || !fresh {
+		t.Fatalf("the served arithmetic on its path = %v (fresh %t)", err, fresh)
+	}
+	if err := NativeProjections.fellBack(served); err == nil {
+		t.Fatal("the served arithmetic was no fallback on the native path")
+	}
+	if err := NativeProjections.fellBack(native); err != nil {
+		t.Fatalf("the native arithmetic on its path = %v", err)
+	}
+	if err := FreshProjections.fellBack(native); err == nil {
+		t.Fatal("the native arithmetic was no fallback on the served path")
 	}
 }

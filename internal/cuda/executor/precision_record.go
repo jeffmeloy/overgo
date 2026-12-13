@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -18,14 +19,16 @@ import (
 const precisionDigestDomain = "overgo/executor/precision/v1"
 
 // PrecisionKey is how one node computes where a precision choice decides it (precisionKey): its operation, the type it
-// writes and the types it reads, for a product the compute it multiplies at, and Name, the key's text, which the digest
-// of a recording reads.
+// writes and the types it reads, for a product the compute it multiplies at, for a cell attention whether a prompt
+// chunk that starts the cells reads its own keys and values (tensor.CellAttentionAttributes.FreshPrompt), and Name, the
+// key's text, which the digest of a recording reads.
 type PrecisionKey struct {
-	Op      tensor.Op
-	Output  dtype.Type
-	Inputs  []dtype.Type
-	Compute tensor.MulMatCompute
-	Name    string
+	Op          tensor.Op
+	Output      dtype.Type
+	Inputs      []dtype.Type
+	Compute     tensor.MulMatCompute
+	FreshPrompt bool
+	Name        string
 }
 
 // ExecutedPrecision is how the graphs a recording kept computed (RecordPrecision): each precision key once, in the order
@@ -49,17 +52,61 @@ func (r *precisionRecord) add(graph *CompiledGraph) {
 	r.mu.Unlock()
 }
 
+// precisionRecords are the recordings running at once (RecordPrecision): a list a run reads with one load and adds its
+// graph to each of, which a start or a stop replaces whole under mu.
+type precisionRecords struct {
+	mu      sync.Mutex
+	running atomic.Pointer[[]*precisionRecord]
+}
+
+// add keeps graph in every running recording.
+func (r *precisionRecords) add(graph *CompiledGraph) {
+	if running := r.running.Load(); running != nil {
+		for _, record := range *running {
+			record.add(graph)
+		}
+	}
+}
+
+// start runs record beside the recordings running.
+func (r *precisionRecords) start(record *precisionRecord) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var running []*precisionRecord
+	if current := r.running.Load(); current != nil {
+		running = slices.Clone(*current)
+	}
+	running = append(running, record)
+	r.running.Store(&running)
+}
+
+// stop ends record, leaving every other recording running; with none left, a run reads none.
+func (r *precisionRecords) stop(record *precisionRecord) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current := r.running.Load()
+	if current == nil {
+		return
+	}
+	running := slices.DeleteFunc(slices.Clone(*current), func(held *precisionRecord) bool { return held == record })
+	if len(running) == 0 {
+		r.running.Store(nil)
+		return
+	}
+	r.running.Store(&running)
+}
+
 // RecordPrecision starts keeping every graph the executor runs, and stop ends the recording and answers how they
 // computed: the precision key of each of their nodes whose arithmetic a precision choice decides (precisionKey), each
 // once whatever its shape or how often it ran, and their digest. A pass that runs the same arithmetic over a longer
 // prompt, or replays a captured graph, answers the same digest; one whose product, attention or cache fell to other
-// types or another compute answers another. One recording runs at a time: a start replaces the recording before it,
-// whose stop then answers what it kept until then.
+// types or another compute answers another. Recordings may overlap, each keeping every graph run while it lasts, so a
+// pass records a part of itself apart inside its whole: a measured pass its decode (inference.MeasuredPass).
 func (e *Executor) RecordPrecision() (stop func() ExecutedPrecision) {
 	record := &precisionRecord{graphs: make(map[*CompiledGraph]struct{})}
-	e.precision.Store(record)
+	e.precision.start(record)
 	return func() ExecutedPrecision {
-		e.precision.CompareAndSwap(record, nil)
+		e.precision.stop(record)
 		record.mu.Lock()
 		defer record.mu.Unlock()
 		var executed ExecutedPrecision
@@ -118,7 +165,12 @@ func precisionKey(node *tensor.Tensor) (PrecisionKey, bool) {
 			attributes.NativeMath, attributes.NaiveF32, attributes.MemoryEfficientF32, attributes.TensorCores,
 			attributes.EightBit, attributes.ScoresInRegisters, attributes.Int8)
 	case tensor.CellAttentionAttributes:
+		// A prompt chunk read over its own keys and values names it; one that reads the cells keeps the key it had.
+		_, key.FreshPrompt = freshPromptOf(node)
 		decided = true
+		if key.FreshPrompt {
+			name.WriteString(" fresh-prompt")
+		}
 	}
 	if !decided {
 		return PrecisionKey{}, false

@@ -153,29 +153,6 @@
       ]
     },
     {
-      "id": "gemma-native-precision",
-      "title": "Restore native BF16 Gemma first-output, throughput, peak-device-memory and usable context against aa109b1a8 while preserving the full answer and FP8 checks.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore native BF16 serving against aa109b1a8 at 312, 4096 and 8504 tokens across the 8192 chunk. Keep all 24 answers including 0 and 2406, decisive choices, the 0.05 mean per-token bound and separate FP8 controls.",
-          "verify": "go run ./cmd/benchmark -check-paired docs/verification/gemma-native-precision.json \u0026\u0026 go test -tags=modeltest ./cmd/evaluate -count=1 -run '^TestModelsAnswerAsTransformersDoes$/^gemma-4-12B-it$' \u0026\u0026 go test -tags=modeltest ./cmd/evaluate -count=1 -run '^TestModelsAnswerAsTransformersDoes$/^gemma-4-12B-it-fp8(-native)?([.]conversations)?$'",
-          "card_work": true,
-          "files": [
-            "internal/inference",
-            "cmd/evaluate/answers_model_test.go",
-            "internal/cuda/executor",
-            "internal/tensor",
-            "internal/scorecard/path_comparisons.json"
-          ],
-          "rationale": "Compare aa109b1a8, exact 4a5cebea1 and candidate on the same BF16 load. Keep 312, 4096 and 8504 tokens, chunk 8192, seven forced IDs, one warmup and five interleaved rounds per prompt. Packed TF32 lost 9–11 ms at 312 despite 23/24 exact and 0.0167 worst. FFN down rose from 14.8 to 27.2 ms. Retry only for a credible reduction. Check reuse and fallback. Require every quality and cost bound independently. Keep the incumbent on inconclusive results.",
-          "depends_on": [
-            "gemma-native-precision/isolate"
-          ]
-        }
-      ]
-    },
-    {
       "id": "restoration-controls",
       "title": "Run only missing comparisons and account for every historical target before Linux preflight",
       "steps": [

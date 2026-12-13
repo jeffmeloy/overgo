@@ -73,6 +73,12 @@ type CellAttentionAttributes struct {
 	// attention block reads to its block's end, its window still beginning where its own cell's begins, as the masked
 	// attention reads later keys of the query's own block. Empty where every token reads to its own cell.
 	Reach []uint32
+	// FreshPrompt reads a prompt chunk that starts the cells, at cell 0 with no reach, over the keys and values the
+	// chunk computed, unrounded, rather than the int8 cells it writes them to (Builder.SetFreshPromptCells): a precision
+	// choice the CUDA executor takes for a chunk past its decode span that its prompt attention admits, as a product's
+	// compute is one (MulMatAttributes.Compute). A decode step, a chunk after another, and the reference executor read
+	// the cells.
+	FreshPrompt bool
 }
 
 func (CellAttentionAttributes) validFor(op Op) bool { return sameOp(op, OpCellAttention) }
@@ -113,6 +119,7 @@ func (b *Builder) CellAttention(query, key, value *Tensor, state CellState, attr
 		return nil
 	}
 	attributes.Cells, attributes.Reach = slices.Clone(attributes.Cells), slices.Clone(attributes.Reach)
+	attributes.FreshPrompt = attributes.FreshPrompt || b.freshPromptCells
 	inputs := []*Tensor{query, key, value, state.KeyCodes, state.ValueCodes, state.KeyScales, state.ValueScales, state.PageTable}
 	return b.add("", dtype.F32, query.Shape, OpCellAttention, inputs, attributes)
 }

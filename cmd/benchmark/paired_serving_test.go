@@ -28,9 +28,11 @@ import (
 // both rounds by more than the control moved between them, although it gained 180 and 410 ms at 4096 and 8504 tokens.
 // Within every bound the same evidence passes: the 312-token first output within the control's noise, and the
 // 8504-token throughput, whose rounds the probe read 0.281 worse against a noise of 0.184 and then 0.08 better, mixed
-// evidence, tied with the control's. With a prompt missing, fewer rounds than its protocol freezes, other code than the
-// checked tree, or no record, it is inconclusive; a failed pass, one more byte of peak in every round or a shorter
-// usable context fails it; and a tree other than the one it measured cannot commit it.
+// evidence, tied with the control's. Arms whose readings name the same decode arithmetic in every round (decode_executed,
+// as the producer writes it) hold that mixed throughput by the equality and pass; arms whose decodes differ, or whose
+// readings name none, leave it to the rounds, mixed. With a prompt missing, fewer rounds than its protocol freezes,
+// other code than the checked tree, or no record, it is inconclusive; a failed pass, one more byte of peak in every
+// round or a shorter usable context fails it; and a tree other than the one it measured cannot commit it.
 func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
 	var probe struct {
 		Provenance string `json:"provenance"`
@@ -114,6 +116,13 @@ func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
 		t.Errorf("committing the record from a tree other than the one it measured = %v, want a refusal", err)
 	}
 
+	// mixed keeps the 8504-token throughput's mixed rounds with every other bound within the control's noise.
+	mixed := changedPaired(record, func(record *benchmarkrecord.PairedServingRecord) {
+		for index, round := range record.Prompts[0].Rounds {
+			round.Candidate.FirstOutputMilliseconds = round.Control.FirstOutputMilliseconds + verdictNoise(t, verdict, metric.FirstOutput, 312)/2
+			record.Prompts[0].Rounds[index] = round
+		}
+	})
 	frozen := protocol
 	frozen.Rounds = 5
 	for name, test := range map[string]struct {
@@ -141,6 +150,9 @@ func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
 		"shorter context": {protocol, changedPaired(*within, func(record *benchmarkrecord.PairedServingRecord) {
 			record.Candidate.ContextTokens = probe.Context - probe.Chunk
 		}), surface, benchmarkrecord.PairedServingFail, "usable-context"},
+		"same decode":       {protocol, withDecode(t, *mixed, digest("decode"), digest("decode")), surface, benchmarkrecord.PairedServingPass, ""},
+		"other decode":      {protocol, withDecode(t, *mixed, digest("decode"), digest("another decode")), surface, benchmarkrecord.PairedServingInconclusive, "throughput at 8504 tokens"},
+		"unrecorded decode": {protocol, mixed, surface, benchmarkrecord.PairedServingInconclusive, "throughput at 8504 tokens"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := check(t, test.protocol, test.record, test.checked)
@@ -149,6 +161,32 @@ func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withDecode is record with every reading naming the decode arithmetic it executed, the control's control and the
+// candidate's candidate, written into each reading's JSON where the producer writes it (decode_executed).
+func withDecode(t *testing.T, record benchmarkrecord.PairedServingRecord, control, candidate string) *benchmarkrecord.PairedServingRecord {
+	t.Helper()
+	named := func(reading benchmarkrecord.PairedServingReading, decode string) benchmarkrecord.PairedServingReading {
+		var fields map[string]any
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(reading))(t), &fields))
+		fields["decode_executed"] = decode
+		var changed benchmarkrecord.PairedServingReading
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(fields))(t), &changed))
+		return changed
+	}
+	changed := record
+	changed.Prompts = slices.Clone(record.Prompts)
+	for index := range changed.Prompts {
+		prompt := &changed.Prompts[index]
+		prompt.Warmups, prompt.Rounds = slices.Clone(prompt.Warmups), slices.Clone(prompt.Rounds)
+		for _, turns := range [][]benchmarkrecord.PairedServingTurn{prompt.Warmups, prompt.Rounds} {
+			for turn := range turns {
+				turns[turn].Control, turns[turn].Candidate = named(turns[turn].Control, control), named(turns[turn].Candidate, candidate)
+			}
+		}
+	}
+	return &changed
 }
 
 // verdictNoise is how far the control's own rounds moved on metric at tokens in verdict.

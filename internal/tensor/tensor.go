@@ -511,6 +511,16 @@ type Builder struct {
 	cacheAppend   *CacheAppendPlan
 	mulMatCompute MulMatCompute
 	promptExperts bool
+	// freshPromptCells is the policy SetFreshPromptCells sets.
+	freshPromptCells bool
+}
+
+// SetFreshPromptCells marks each cell attention built from now on to read a prompt chunk that starts the cells over
+// the keys and values the chunk computed, unrounded, rather than the int8 cells it writes them to, where the executor's
+// prompt attention takes the chunk (CellAttentionAttributes.FreshPrompt); every later read, a decode step's or a later
+// chunk's, reads the cells.
+func (b *Builder) SetFreshPromptCells(fresh bool) {
+	b.freshPromptCells = fresh
 }
 
 // SetPromptExperts marks the routed-expert nodes built from now on as a prompt read's (MoEAttributes.Prompt): a read

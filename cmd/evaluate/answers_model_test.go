@@ -277,14 +277,14 @@ func judgeAnswer(own answerCase, score float64, generated []tokenizer.TokenID, t
 }
 
 // TestGemmaPrecisionAxes measures gemma-4-12B-it's native BF16 checkpoint on every projection path its load's switch
-// runs (inference.ProjectionPaths: native or exact products, each over int8 cells, a BF16 cache and an F32 cache), one
-// load for all of them, each path's 24 answers read and judged as TestModelsAnswerAsTransformersDoes reads and judges
-// them (answerOnRunner, judgeAnswer) with each reference token's log-probability kept, the arithmetic each path
-// executed, the layout its load realized, a fallback where either is not the path's (inference.RunOnProjections), and
-// the context each layout holds at the card's free bytes with the model loaded. It logs the measured arms, which
-// testdata/precision_evidence.json takes to keep them, and their comparison with the recorded arms
-// (comparePrecision). A path whose answers fail is evidence, not a failure: only a run that cannot read the answers
-// fails.
+// runs (inference.ProjectionPaths: native or exact products, each over int8 cells, a BF16 cache, an F32 cache and int8
+// cells a prompt reads fresh), a subtest a path, one load for all of them, each path's 24 answers
+// read and judged as TestModelsAnswerAsTransformersDoes reads and judges them (answerOnRunner, judgeAnswer) with each
+// reference token's log-probability kept, the arithmetic each path executed, the layout its load realized, a fallback
+// where either is not the path's (inference.RunOnProjections), and the context each layout holds at the card's free
+// bytes with the model loaded. It logs the measured arms, which testdata/precision_evidence.json takes to keep them,
+// and their comparison with the recorded arms (comparePrecision). A path whose answers fail is evidence, not a failure:
+// only a run that cannot read the answers fails, or one whose subtests ran no path.
 func TestGemmaPrecisionAxes(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
@@ -299,61 +299,12 @@ func TestGemmaPrecisionAxes(t *testing.T) {
 	budget := testcheck.Must(runner.DeviceMemory(t.Context()))(t).FreeBytes
 	var measured []precisionArm
 	for _, path := range inference.ProjectionPaths() {
-		arm := precisionArm{Label: "measured " + path.String(), Path: path.String(), Complete: true,
-			Source: "TestGemmaPrecisionAxes on one load of " + reference.File}
-		run, err := runner.RunOnProjections(t.Context(), path, func() error {
-			usable, err := runner.UsableContext(budget)
-			if err != nil {
-				return err
-			}
-			arm.Context = int(usable)
-			for index, own := range reference.Cases {
-				ids := prompts.Cases[index].IDs
-				score, generated, err := answerOnRunner(t.Context(), runner, ids, own, reference.NewTokens, greedy)
-				if err != nil {
-					return err
-				}
-				judged := judgeAnswer(own, score, generated, answerTolerance, decisiveMargin)
-				// Each reference token's log-probability is its prefix's score less the shorter prefix's.
-				prefixes := make([][]tokenizer.TokenID, len(own.Generated))
-				for length := range prefixes {
-					prefixes[length] = own.Generated[:length+1]
-				}
-				scores, err := runner.ScoreContinuationTokens(t.Context(), ids, prefixes)
-				if err != nil {
-					return err
-				}
-				previous := 0.0
-				for _, prefix := range scores {
-					judged.Tokens = append(judged.Tokens, prefix.LogProbability-previous)
-					previous = prefix.LogProbability
-				}
-				if judged.PartsAt == nil {
-					arm.Same++
-				}
-				arm.Cases = append(arm.Cases, judged)
-			}
-			return nil
+		t.Run(path.String(), func(t *testing.T) {
+			measured = append(measured, measurePrecisionPath(t, runner, path, evidence, reference, prompts, greedy, budget))
 		})
-		arm.Realized, arm.Executed = run.Realized.String(), run.Executed.Digest
-		switch {
-		case errors.Is(err, inference.ErrProjectionFallback):
-			arm.Fallback = err.Error()
-		case err != nil:
-			t.Fatalf("the %s path: %v", path, err)
-		}
-		arm.Precision = map[string]string{"prompt attention reads": "stored"}
-		for _, component := range evidence.Components {
-			switch {
-			case component.Axis == "matrix":
-				arm.Precision[component.Name] = run.Realized.Products.String()
-			case component.Stores && run.Realized.Cache == inference.CellCache:
-				arm.Precision[component.Name] = "int8"
-			case component.Stores:
-				arm.Precision[component.Name] = run.Realized.Cache.String()
-			}
-		}
-		measured = append(measured, arm)
+	}
+	if len(measured) == 0 {
+		t.Fatal("no subtest ran a path")
 	}
 	evidence.Arms = append(evidence.Arms, measured...)
 	testcheck.NoError(t, bindPrecisionEvidence(evidence, reference))
@@ -362,4 +313,57 @@ func TestGemmaPrecisionAxes(t *testing.T) {
 	if !slices.ContainsFunc(measured, func(arm precisionArm) bool { return arm.Fallback == "" }) {
 		t.Fatal("every path fell back: the load ran none of them")
 	}
+}
+
+// measurePrecisionPath is TestGemmaPrecisionAxes's arm of one path on the runner (TestGemmaPrecisionAxes).
+func measurePrecisionPath(
+	t *testing.T, runner *inference.Runner, path inference.ProjectionPath, evidence precisionEvidence, reference answerReference,
+	prompts promptReference, greedy *sampling.Sampler, budget uint64,
+) precisionArm {
+	t.Helper()
+	arm := precisionArm{Label: "measured " + path.String(), Path: path.String(), Complete: true,
+		Source: "TestGemmaPrecisionAxes on one load of " + reference.File}
+	run, err := runner.RunOnProjections(t.Context(), path, func() error {
+		usable, err := runner.UsableContext(budget)
+		if err != nil {
+			return err
+		}
+		arm.Context = int(usable)
+		for index, own := range reference.Cases {
+			ids := prompts.Cases[index].IDs
+			score, generated, err := answerOnRunner(t.Context(), runner, ids, own, reference.NewTokens, greedy)
+			if err != nil {
+				return err
+			}
+			judged := judgeAnswer(own, score, generated, answerTolerance, decisiveMargin)
+			// Each reference token's log-probability is its prefix's score less the shorter prefix's.
+			prefixes := make([][]tokenizer.TokenID, len(own.Generated))
+			for length := range prefixes {
+				prefixes[length] = own.Generated[:length+1]
+			}
+			scores, err := runner.ScoreContinuationTokens(t.Context(), ids, prefixes)
+			if err != nil {
+				return err
+			}
+			previous := 0.0
+			for _, prefix := range scores {
+				judged.Tokens = append(judged.Tokens, prefix.LogProbability-previous)
+				previous = prefix.LogProbability
+			}
+			if judged.PartsAt == nil {
+				arm.Same++
+			}
+			arm.Cases = append(arm.Cases, judged)
+		}
+		return nil
+	})
+	arm.Realized, arm.Executed = run.Realized.String(), run.Executed.Digest
+	switch {
+	case errors.Is(err, inference.ErrProjectionFallback):
+		arm.Fallback = err.Error()
+	case err != nil:
+		t.Fatalf("the %s path: %v", path, err)
+	}
+	arm.Precision = precisionLevels(run.Realized, evidence.Components)
+	return arm
 }

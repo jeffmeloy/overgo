@@ -35,8 +35,8 @@ type Executor struct {
 	resources  executorResources
 	// preloaded closes once the newest background preload has ended (preload).
 	preloaded chan struct{}
-	// precision is the recording a pass keeps of the graphs it runs (RecordPrecision), nil while none records.
-	precision atomic.Pointer[precisionRecord]
+	// precision is the recordings passes keep of the graphs they run (RecordPrecision), none while none records.
+	precision precisionRecords
 }
 
 type executorResources struct {
@@ -595,6 +595,8 @@ type RuntimeAttributes struct {
 	// launchArguments holds whether an override reaches its kernel as a launch argument.
 	//   - a captured graph replays its launch arguments unchanged, so such a graph is never captured
 	//   - an attention the decode kernel does not serve is such an override (a multi-token span, sinks, ALiBi, a block mask)
+	//   - so is a cell attention whose prompt chunk reads its own keys and values where it starts the cells
+	//     (freshPromptOf): its first cell decides on host which attention it launches
 	launchArguments bool
 }
 
@@ -634,6 +636,8 @@ func (a *RuntimeAttributes) Set(node *tensor.Tensor, attributes tensor.Attribute
 	// record_window's is.
 	qsa, isQSA := resolved.(tensor.QSAAttentionAttributes)
 	a.launchArguments = a.launchArguments || isQSA && len(qsa.Cells) > 1 && !qsa.InPlace
+	_, fresh := freshPromptOf(node)
+	a.launchArguments = a.launchArguments || fresh
 	return nil
 }
 
@@ -1362,6 +1366,12 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 		// layers that takes no cuBLAS product opens no cuBLAS (its open and handle took 70 ms of Qwen3.5-9B's first prompt).
 		if node.Op == tensor.OpCellAttention {
 			compiled.attentionScoreBytes = max(compiled.attentionScoreBytes, cellScratchBytes(node))
+		}
+		// A fresh prompt chunk the strided-batched path reads keeps its scores in the matmul staging, a query row at
+		// least.
+		if read, fresh := freshPromptOf(node); fresh && !read.flash {
+			compiled.needBlas = true
+			compiled.matmulStagingBytes = max(compiled.matmulStagingBytes, read.rowBytes)
 		}
 		if node.Op == tensor.OpGatedDeltaNet && node.Attrs.(tensor.GatedDeltaNetAttributes).Chunked {
 			bytes, err := deltaChunkStagingBytes(node)
@@ -2114,9 +2124,7 @@ func (e *Executor) runCompiled(
 	if deviceInputs != nil && (deviceInputs.compiled != compiled || len(deviceInputs.Pointers) != int(compiled.inputCount)) {
 		return nil, errors.New("CUDA device inputs belong to another compiled graph")
 	}
-	if record := e.precision.Load(); record != nil {
-		record.add(compiled)
-	}
+	e.precision.add(compiled)
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	if e.closed || e.worker == nil {

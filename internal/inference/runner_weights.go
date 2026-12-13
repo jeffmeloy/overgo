@@ -8,12 +8,15 @@ import (
 	"overgo/internal/tensor/dtype"
 )
 
-// servedProjections is the path a checkpoint is served on: exact (ExactProjections) for one served from its own BF16
-// projections where a layer uses the same projection for keys and values, native (NativeProjections) for every other.
-// The directory loader preserves FP8 feed-forward weights, while a converted file may have widened them to BF16. The
-// two sources have separate reference comparisons. On the native source, int8 K/V changed a choice leading by 0.713.
-// Keeping F32 K/V alone still changed one leading by 1.211 after prompt inputs were rounded to BF16. Keep both in F32
-// (TestModelsAnswerAsTransformersDoes).
+// servedProjections is the path a checkpoint is served on: native products over int8 cells, a prompt chunk that starts
+// them read over its own keys and values (FreshProjections), for one served from its own BF16 projections where a
+// layer uses the same projection for keys and values; native (NativeProjections) for every other. The directory loader
+// preserves FP8 feed-forward weights, while a converted file may have widened them to BF16. The two sources have
+// separate reference comparisons. On the native source, the prompt attention over int8 K/V changed a choice leading
+// by 0.713 (case 2406); read over the prompt's own keys and values, gemma-4-12B-it answers its 24 cases as
+// transformers does (TestModelsAnswerAsTransformersDoes, TestGemmaPrecisionAxes), and against native it read every
+// prompt of its paired protocol sooner at the same peak and context (docs/verification/gemma-native-precision.json),
+// where the exact projections it served before lost every bound.
 func servedProjections(directory string, layers []model.LayerWeights) ProjectionPath {
 	if directory == "" {
 		return NativeProjections
@@ -33,7 +36,7 @@ func servedProjections(directory string, layers []model.LayerWeights) Projection
 		}
 	}
 	if tied {
-		return ExactProjections
+		return FreshProjections
 	}
 	return NativeProjections
 }

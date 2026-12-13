@@ -164,7 +164,8 @@ type PairedServingTurn struct {
 
 // PairedServingReading is what one arm read in one pass, the pass's place in the load's order (Sequence): the time to
 // its first output, the forced tokens it decoded a second after that, the most device memory it held from the pass's
-// start, a digest of the arithmetic its graphs executed (executor.RecordPrecision), which a fallback changes, and the
+// start, a digest of the arithmetic its graphs executed (executor.RecordPrecision), which a fallback changes, a digest
+// of the arithmetic its forced decode alone executed (DecodeExecuted), absent from records made before it, and the
 // captured graphs its decode launched and instantiated, which show it reused them; or why it failed, with no reading.
 type PairedServingReading struct {
 	Sequence                  int     `json:"sequence"`
@@ -172,6 +173,7 @@ type PairedServingReading struct {
 	ThroughputTokensPerSecond float64 `json:"throughput_tokens_per_second,omitzero"`
 	PeakDeviceBytes           uint64  `json:"peak_device_bytes,omitzero"`
 	Executed                  string  `json:"executed,omitzero"`
+	DecodeExecuted            string  `json:"decode_executed,omitzero"`
 	GraphLaunches             uint64  `json:"graph_launches,omitzero"`
 	GraphInstantiations       uint64  `json:"graph_instantiations,omitzero"`
 	Failure                   string  `json:"failure,omitzero"`
@@ -306,7 +308,8 @@ func validReading(reading PairedServingReading) bool {
 		return reading == PairedServingReading{Sequence: reading.Sequence, Failure: reading.Failure}
 	}
 	return finitePositive(reading.FirstOutputMilliseconds) && finitePositive(reading.ThroughputTokensPerSecond) &&
-		reading.PeakDeviceBytes > 0 && validLowerDigest(reading.Executed, 32) && reading.GraphInstantiations <= reading.GraphLaunches
+		reading.PeakDeviceBytes > 0 && validLowerDigest(reading.Executed, 32) && reading.GraphInstantiations <= reading.GraphLaunches &&
+		(reading.DecodeExecuted == "" || validLowerDigest(reading.DecodeExecuted, 32))
 }
 
 // PairedServingOutcome is what a paired serving record says of its candidate.
@@ -336,7 +339,9 @@ type PairedServingVerdict struct {
 // when the candidate read worse in every round by more than the control moves alone, and held when it read worse by no
 // more than that in every round: positive evidence, round by round, that the candidate keeps the bound. A bound neither
 // broken nor held is mixed, rounds of harm beside rounds within the control's own movement, or unread, a prompt the
-// record holds no complete passes of (no harms): evidence of neither.
+// record holds no complete passes of (no harms): evidence of neither. A bound on the forced decode alone (throughput)
+// is held by SameDecode, whatever its rounds read, where both arms executed the same decode in every round
+// (sameDecode): the same work, whose rounds differ by the load's own movement alone.
 type PairedServingBound struct {
 	Tokens    int         `json:"tokens,omitzero"`
 	Metric    metric.Name `json:"metric"`
@@ -346,21 +351,24 @@ type PairedServingBound struct {
 	Harms     []float64   `json:"harms"`
 	Broken    bool        `json:"broken"`
 	Held      bool        `json:"held"`
+	// SameDecode is the throughput bound held because both arms executed the same decode in every round.
+	SameDecode bool `json:"same_decode,omitzero"`
 }
 
 // usableContext names the longest context a load serves on an arm: no scorecard column, and a bound of the load.
 const usableContext metric.Name = "usable-context"
 
-// pairedServingMetrics are the bounds each prompt protects, each read from an arm's reading, and whether more of it is
-// better.
+// pairedServingMetrics are the bounds each prompt protects, each read from an arm's reading, whether more of it is
+// better, and whether it reads the forced decode alone, which arms that executed the same decode do alike.
 var pairedServingMetrics = []struct {
 	name   metric.Name
 	read   func(PairedServingReading) float64
 	higher bool
+	decode bool
 }{
-	{metric.FirstOutput, func(reading PairedServingReading) float64 { return reading.FirstOutputMilliseconds }, false},
-	{metric.Throughput, func(reading PairedServingReading) float64 { return reading.ThroughputTokensPerSecond }, true},
-	{metric.PeakMemory, func(reading PairedServingReading) float64 { return float64(reading.PeakDeviceBytes) }, false},
+	{metric.FirstOutput, func(reading PairedServingReading) float64 { return reading.FirstOutputMilliseconds }, false, false},
+	{metric.Throughput, func(reading PairedServingReading) float64 { return reading.ThroughputTokensPerSecond }, true, true},
+	{metric.PeakMemory, func(reading PairedServingReading) float64 { return float64(reading.PeakDeviceBytes) }, false, false},
 }
 
 // CheckPairedServing judges the newest record in reader of the protocol that a tree whose inference surface is surface
@@ -400,8 +408,10 @@ func CheckPairedServing(ctx context.Context, reader artifact.Reader, protocol Pa
 // neither breaks a bound nor holds it: four rounds that lose 10 ms and one that ties, against a control that does not
 // move, are no evidence the candidate keeps its first output, and no more evidence it loses it than the tie denies. A
 // peak memory or context that repeats to the unit has no noise: the candidate breaks it by holding more memory, or
-// serving less context, in every round, and holds it by holding no more, or serving no less, in every round. The rule is
-// frozen before the measurements it judges: no more rounds than the protocol's, no margin past the control's own.
+// serving less context, in every round, and holds it by holding no more, or serving no less, in every round. Arms that
+// executed the same decode in every round hold the throughput bound by that equality (sameDecode): their decodes are
+// the same work, so their rounds differ by the load's movement alone. The rule is frozen before the measurements it
+// judges: no more rounds than the protocol's, no margin past the control's own.
 func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record PairedServingRecord, surface, host string) PairedServingVerdict {
 	verdict := PairedServingVerdict{Protocol: id, Record: record.ID}
 	var mismatched, harmed, short []string
@@ -494,6 +504,9 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 				controls[round], candidates[round] = protected.read(pass.Control), protected.read(pass.Candidate)
 			}
 			bound := pairedServingBound(want.Tokens, protected.name, controls, candidates, protected.higher)
+			if protected.decode && sameDecode(prompt.Rounds) {
+				bound.Broken, bound.Held, bound.SameDecode = false, true, true
+			}
 			verdict.Bounds = append(verdict.Bounds, bound)
 			switch {
 			case bound.Broken:
@@ -519,6 +532,19 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 		verdict.Outcome = PairedServingPass
 	}
 	return verdict
+}
+
+// sameDecode reports whether both arms executed the same decode in every round: one decode arithmetic, read
+// (PairedServingReading.DecodeExecuted), and as many captured graphs launched and instantiated.
+func sameDecode(rounds []PairedServingTurn) bool {
+	for _, turn := range rounds {
+		control, candidate := turn.Control, turn.Candidate
+		if control.DecodeExecuted == "" || control.DecodeExecuted != candidate.DecodeExecuted ||
+			control.GraphLaunches != candidate.GraphLaunches || control.GraphInstantiations != candidate.GraphInstantiations {
+			return false
+		}
+	}
+	return len(rounds) > 0
 }
 
 // executedPaths adds the path a reading executed to paths, once; a failure executed none it names.

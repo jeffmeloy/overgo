@@ -152,6 +152,9 @@ func (r *Runner) newGraphBuilder() *tensor.Builder {
 	if r == nil || r.card.projections.Products != ExactProducts {
 		builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 	}
+	if r != nil {
+		builder.SetFreshPromptCells(r.card.projections.Cache == FreshCellCache)
+	}
 	if r == nil || len(r.loraAdapters) == 0 {
 		return builder
 	}

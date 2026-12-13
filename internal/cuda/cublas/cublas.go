@@ -37,6 +37,9 @@ const (
 	gemmAccumulatorScale               = float32(0)
 )
 
+// MathDefault is cuBLAS CUBLAS_DEFAULT_MATH, a handle's mode at its creation: F32 products in F32.
+const MathDefault MathMode = 0
+
 // LtHandle is a cuBLASLt context.
 type LtHandle uintptr
 

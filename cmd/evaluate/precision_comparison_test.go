@@ -103,6 +103,30 @@ type precisionArm struct {
 	Cases     []precisionCase   `json:"cases"`
 }
 
+// precisionLevels are the levels of the components a projection path's arm records (TestGemmaPrecisionAxes), by the
+// names of its products and its cache: its products' level on every product; int8 for the keys and values where it
+// keeps cells, fresh or not, else its cache's level; and the prompt attention reading the stored keys and values, or
+// the chunk's own where its cells are read fresh.
+func precisionLevels(path inference.ProjectionPath, components []precisionComponent) map[string]string {
+	products, cache := path.Products.String(), path.Cache.String()
+	levels := make(map[string]string, len(components))
+	for _, component := range components {
+		switch {
+		case component.Axis == "matrix":
+			levels[component.Name] = products
+		case component.Stores && (cache == inference.CellCache.String() || cache == "fresh-cells"):
+			levels[component.Name] = "int8"
+		case component.Stores:
+			levels[component.Name] = cache
+		case cache == "fresh-cells":
+			levels[component.Name] = "fresh"
+		default:
+			levels[component.Name] = "stored"
+		}
+	}
+	return levels
+}
+
 // precisionCase is one case's answer on an arm, as the answer comparison judged it: how far the reference's answer
 // stood from its reference score a token, whether past the tolerance, the token where the arm's greedy answer parted
 // from the reference's and whether the reference held its token there decisively; and, where measured, each reference
@@ -434,7 +458,8 @@ func comparePrecision(evidence precisionEvidence, reference answerReference) pre
 // near-tie partings fail nothing, the flips fail their arms. Of the arms that hold every case, the least precise that
 // keep the control's usable context are the packed arms, which hold the undecided case 0. An arm that executed the same
 // arithmetic as an arm of other levels, one whose load realized another path than it asked, and one that fell back
-// are set aside, and hold nothing. Every arm the load's switch can run is a projection path it names.
+// are set aside, and hold nothing. Every arm the load's switch can run is a projection path it names, at levels the
+// evidence holds: native products over cells a prompt reads fresh at direct-native's.
 func TestPrecisionComparisonSeparatesCacheAndProjectionEffects(t *testing.T) {
 	evidence, reference, err := readPrecisionInputs(testcheck.RepoRoot(t), filepath.Join("testdata", "precision_evidence.json"))
 	testcheck.NoError(t, err)
@@ -535,6 +560,24 @@ func TestPrecisionComparisonSeparatesCacheAndProjectionEffects(t *testing.T) {
 		path, err := inference.ParseProjectionPath(name)
 		if err != nil || path.String() != name {
 			t.Fatalf("the projection path %s parses as %s: %v", name, path, err)
+		}
+	}
+	// Each path's measured arm records levels the evidence holds; native's are aa109b1a8's, exact's 4a5cebea1's, and
+	// native products over int8 cells a prompt chunk that starts them reads fresh, direct-native's.
+	for _, path := range inference.ProjectionPaths() {
+		levels := precisionLevels(path, evidence.Components)
+		for _, component := range evidence.Components {
+			if !slices.Contains(component.Levels, levels[component.Name]) {
+				t.Fatalf("the %s path records %s at %q, no level of it", path, component.Name, levels[component.Name])
+			}
+		}
+	}
+	for name, label := range map[string]string{"native": "aa109b1a8", "exact": "4a5cebea1", "native-products-fresh-cells-cache": "direct-native"} {
+		path, err := inference.ParseProjectionPath(name)
+		recorded := evidence.Arms[slices.IndexFunc(evidence.Arms, func(arm precisionArm) bool { return arm.Label == label })]
+		if err != nil || path.String() != name || !maps.Equal(precisionLevels(path, evidence.Components), recorded.Precision) {
+			t.Fatalf("the projection path %s parses as %s (%v) and records %v, want %s's %v", name, path, err,
+				precisionLevels(path, evidence.Components), label, recorded.Precision)
 		}
 	}
 	if testing.Verbose() {

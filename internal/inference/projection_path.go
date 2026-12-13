@@ -55,6 +55,9 @@ const (
 	BF16Cache
 	// F32Cache keeps them as F32 with no cells.
 	F32Cache
+	// FreshCellCache keeps them as CellCache does, and a prompt chunk that starts the cells reads its own keys and
+	// values, unrounded (tensor.Builder.SetFreshPromptCells).
+	FreshCellCache
 )
 
 // String names the cache as a record of it does.
@@ -66,9 +69,14 @@ func (c CachePrecision) String() string {
 		return "bf16"
 	case F32Cache:
 		return "f32"
+	case FreshCellCache:
+		return "fresh-cells"
 	}
 	return "unknown"
 }
+
+// cells reports whether the cache keeps int8 cells where every layer holds them.
+func (c CachePrecision) cells() bool { return c == CellCache || c == FreshCellCache }
 
 // ProjectionPath is how a load multiplies its projections and keeps its keys and values, an axis each: the open's
 // choice for its checkpoint (servedProjections), which a measurement switches on one load (ServeProjections) to read
@@ -82,16 +90,20 @@ var (
 	// NativeProjections multiplies natively and keeps the runner's own layout: every checkpoint's path before 4a5cebea1,
 	// aa109b1a8's among them, and every checkpoint's but a native BF16 one with a tied K/V projection since.
 	NativeProjections = ProjectionPath{NativeProducts, CellCache}
-	// ExactProjections keeps each projection's input in F32 and the keys and values in an F32 cache with no cells
-	// (servedProjections).
+	// ExactProjections keeps each projection's input in F32 and the keys and values in an F32 cache with no cells: a
+	// native BF16 checkpoint with a tied K/V projection's path from 4a5cebea1 until FreshProjections.
 	ExactProjections = ProjectionPath{ExactProducts, F32Cache}
+	// FreshProjections multiplies natively and keeps the runner's cells, a prompt chunk that starts them read over its
+	// own keys and values (FreshCellCache): a native BF16 checkpoint with a tied K/V projection's path
+	// (servedProjections).
+	FreshProjections = ProjectionPath{NativeProducts, FreshCellCache}
 )
 
 // ProjectionPaths are the paths a load can be put on (ServeProjections), every products with every cache, each once.
 func ProjectionPaths() []ProjectionPath {
 	var paths []ProjectionPath
 	for _, products := range []ProductPrecision{NativeProducts, ExactProducts} {
-		for _, cache := range []CachePrecision{CellCache, BF16Cache, F32Cache} {
+		for _, cache := range []CachePrecision{CellCache, BF16Cache, F32Cache, FreshCellCache} {
 			paths = append(paths, ProjectionPath{products, cache})
 		}
 	}
@@ -126,19 +138,22 @@ var ErrProjectionFallback = errors.New("inference: the run fell back from its pr
 
 // fellBack names how executed is not the realized path p's arithmetic, nil where it is: a product of a half-precision
 // weight and an F32 input multiplied otherwise than p's products multiply it, attention read over cells where p keeps
-// none or none where it keeps them, or keys and values stored as BF16 where p keeps none or none where it keeps them.
+// none or none where it keeps them, a prompt chunk read over its own keys and values where p reads none so or none
+// where it does, or keys and values stored as BF16 where p keeps none or none where it keeps them.
 func (p ProjectionPath) fellBack(executed []executor.PrecisionKey) error {
-	cells, bf16 := false, false
+	cells, fresh, bf16 := false, false, false
 	for _, key := range executed {
 		cells = cells || key.Op == tensor.OpCellAttention
+		fresh = fresh || key.FreshPrompt
 		bf16 = bf16 || key.Op == tensor.OpCacheStore && key.Output == dtype.BF16
 		half := len(key.Inputs) == tensor.PairedExtent && (key.Inputs[0] == dtype.BF16 || key.Inputs[0] == dtype.F16) && key.Inputs[1] == dtype.F32
 		if key.Op == tensor.OpMulMat && half && key.Compute != p.Products.compute() {
 			return fmt.Errorf("inference: the %s path multiplied %q", p, key.Name)
 		}
 	}
-	if cells != (p.Cache == CellCache) || bf16 != (p.Cache == BF16Cache) {
-		return fmt.Errorf("inference: the %s path read attention cells %t and stored BF16 keys and values %t", p, cells, bf16)
+	if cells != p.Cache.cells() || fresh != (p.Cache == FreshCellCache) || bf16 != (p.Cache == BF16Cache) {
+		return fmt.Errorf("inference: the %s path read attention cells %t, prompts over their own keys and values %t and stored BF16 keys and values %t",
+			p, cells, fresh, bf16)
 	}
 	return nil
 }
@@ -184,10 +199,12 @@ func (r *Runner) RunOnProjections(ctx context.Context, path ProjectionPath, run 
 }
 
 // realizedProjections is the path the load is on as its layout realized it: its products, and its cache as cells,
-// BF16 or F32 by what the layout holds.
+// BF16 or F32 by what the layout holds, cells the path reads fresh where it asks so.
 func (r heldRunner) realizedProjections() ProjectionPath {
 	realized := ProjectionPath{Products: r.card.projections.Products, Cache: F32Cache}
 	switch {
+	case r.cellLayers != nil && r.card.projections.Cache == FreshCellCache:
+		realized.Cache = FreshCellCache
 	case r.cellLayers != nil:
 		realized.Cache = CellCache
 	case r.cacheType == dtype.BF16:

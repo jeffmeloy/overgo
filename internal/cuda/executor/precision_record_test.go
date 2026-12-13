@@ -46,7 +46,47 @@ func TestRecordedPrecisionNamesArithmeticNotShape(t *testing.T) {
 			t.Fatalf("another arithmetic recorded the native graph's digest: %+v", got.Keys)
 		}
 	}
-	if card.precision.Load() != nil {
+	if card.precision.running.Load() != nil {
 		t.Fatal("a stopped recording still keeps the graphs the executor runs")
+	}
+}
+
+// TestOverlappingRecordingsKeepTheirOwnRuns records a card-less executor's graphs in two overlapping recordings, as a
+// measured pass records its decode inside its whole pass: a recording started while another runs keeps only the graphs
+// run while it lasts, answering the digest a recording of those graphs alone answers, and the recording around it keeps
+// every graph run while it lasts, those before, inside and after the inner one. With both stopped, a run is recorded by
+// none.
+func TestOverlappingRecordingsKeepTheirOwnRuns(t *testing.T) {
+	graph := func(compute tensor.MulMatCompute, weight dtype.Type) *CompiledGraph {
+		t.Helper()
+		builder := tensor.NewBuilder()
+		builder.SetMulMatCompute(compute)
+		product := builder.MulMat(builder.Input("w", weight, tensor.MustShape(64, 64)), builder.Input("x", dtype.F32, tensor.MustShape(64, 16)))
+		return testcheck.Must(Compile(product))(t)
+	}
+	card := new(Executor)
+	run := func(compiled *CompiledGraph) {
+		t.Helper()
+		if _, err := card.ExecuteCompiled(t.Context(), compiled, nil, nil); err == nil {
+			t.Fatal("a card-less executor ran a graph")
+		}
+	}
+	before, inside, after := graph(tensor.MulMatComputeNativeTensorCore, dtype.BF16), graph(tensor.MulMatComputeExact, dtype.BF16),
+		graph(tensor.MulMatComputeNativeTensorCore, dtype.F16)
+	alone := card.RecordPrecision()
+	run(inside)
+	insideAlone := alone()
+	outer := card.RecordPrecision()
+	run(before)
+	inner := card.RecordPrecision()
+	run(inside)
+	innerKept := inner()
+	run(after)
+	outerKept := outer()
+	if innerKept.Digest != insideAlone.Digest || len(innerKept.Keys) != 1 || len(outerKept.Keys) != 3 {
+		t.Fatalf("the inner recording kept %+v (alone %s) and the outer %+v", innerKept.Keys, insideAlone.Digest, outerKept.Keys)
+	}
+	if card.precision.running.Load() != nil {
+		t.Fatal("stopped recordings still keep the graphs the executor runs")
 	}
 }

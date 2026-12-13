@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 
+	"overgo/internal/cuda/cublas"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
@@ -142,6 +143,9 @@ func launchCellAttention(
 		int32(geometry.kvHeads*geometry.width)); err != nil {
 		return err
 	}
+	if read, fresh := freshPromptOf(node); fresh && attributes.Cells[0] == 0 && len(attributes.Reach) == 0 {
+		return launchFreshPrompt(state, functions, blas, node, read, pointers)
+	}
 	capacity, scale := cellReadCapacity(node), attributes.Scale
 	if !cellDecodes(node) {
 		return launchStrataCellPrompt(state, functions, geometry, pointers.input(cellInputQuery), pools, 0, steps, capacity,
@@ -152,6 +156,87 @@ func launchCellAttention(
 	}
 	return launchStrataCellDecode(state, functions, geometry, pointers.input(cellInputQuery), pools, 0, steps, capacity, scale,
 		blas.scores, pointers.output(), tokens)
+}
+
+// freshPromptRead is how a cell attention node's prompt chunk reads its own keys and values (freshPromptOf): on the
+// tensor-core kernel, or on the strided-batched path with rowBytes of the matmul staging for each query row's scores.
+type freshPromptRead struct {
+	flash    bool
+	rowBytes uint64
+}
+
+// freshPromptAttention is the attention a prompt chunk that starts the cells reads under
+// tensor.CellAttentionAttributes.FreshPrompt: causal over the chunk's own keys and values, in the layer's window, at
+// its scale, its queries, keys and values the cell attention's first three inputs.
+func freshPromptAttention(node *tensor.Tensor) (*tensor.Tensor, tensor.AttentionAttributes) {
+	cells := node.Attrs.(tensor.CellAttentionAttributes)
+	attributes := tensor.AttentionAttributes{Causal: true, TensorCores: true, Scale: cells.Scale, Window: cells.Window}
+	fresh := *node
+	fresh.Op, fresh.Attrs, fresh.Inputs = tensor.OpAttention, attributes, node.Inputs[:cellInputKeyCodes]
+	return &fresh, attributes
+}
+
+// freshPromptBlas is the strided-batched launch of a fresh prompt chunk (freshPromptAttention), its query chunk the
+// rows whose scores stagingBytes holds, and the bytes each row's scores take.
+func freshPromptBlas(node *tensor.Tensor, stagingBytes uint64) (blasAttentionLaunch, uint64, bool) {
+	geometry := cellGeometry(node)
+	width, queryHeads, keyValueHeads := uint32(geometry.width), uint32(geometry.kvHeads*geometry.group), uint32(geometry.kvHeads)
+	tokens := uint32(node.Shape.Dims[tensor.CellTokenAxis])
+	_, attributes := freshPromptAttention(node)
+	chunk, keys, bytes, ok := blasAttentionGeometry(queryHeads, keyValueHeads, tokens, tokens, tokens, width, width, attributes)
+	if !ok {
+		return blasAttentionLaunch{}, 0, false
+	}
+	row := bytes / uint64(chunk)
+	chunk = uint32(min(uint64(chunk), stagingBytes/row))
+	return blasAttentionLaunch{
+		queryHeads: queryHeads, keyValueHeads: keyValueHeads, queryTokens: tokens, keyValueTokens: tokens,
+		keyCapacityTokens: tokens, keyWidth: width, sequences: 1, chunk: chunk, keyChunk: keys, scale: attributes.Scale,
+		causal: kernelBool(attributes.Causal), window: attributes.Window,
+	}, row, chunk > 0
+}
+
+// freshPromptOf answers whether a cell attention node reads a prompt chunk that starts the cells over the chunk's own
+// keys and values (tensor.CellAttentionAttributes.FreshPrompt), and how: a chunk past the decode span the tensor-core
+// kernel or the strided-batched path takes. A decode step, or a chunk neither takes, reads the cells.
+func freshPromptOf(node *tensor.Tensor) (freshPromptRead, bool) {
+	attributes, ok := node.Attrs.(tensor.CellAttentionAttributes)
+	if !ok || !attributes.FreshPrompt || cellDecodes(node) {
+		return freshPromptRead{}, false
+	}
+	if fresh, freshAttributes := freshPromptAttention(node); flashAttention(fresh, freshAttributes) {
+		return freshPromptRead{flash: true}, true
+	}
+	_, row, ok := freshPromptBlas(node, math.MaxUint64)
+	return freshPromptRead{rowBytes: row}, ok
+}
+
+// launchFreshPrompt runs a prompt chunk that starts the cells over its own keys and values (freshPromptOf): the
+// tensor-core kernel, or the strided-batched path in TF32 with the matmul staging as its score tile, as many query rows
+// a tile as the staging holds, the products it stages then staged again.
+func launchFreshPrompt(
+	state *device.State, functions functionSet, blas *blasState, node *tensor.Tensor, read freshPromptRead,
+	pointers launchPointerFrame,
+) error {
+	fresh, attributes := freshPromptAttention(node)
+	if read.flash {
+		return launchAttentionLayout(state, functions, blas, nil, fresh, attributes, pointers)
+	}
+	if blas == nil || blas.staging == 0 || blas.stagingBytes < read.rowBytes {
+		return errors.New("fresh prompt attention staging is unavailable")
+	}
+	launch, _, ok := freshPromptBlas(node, blas.stagingBytes)
+	if !ok {
+		return errors.New("fresh prompt attention has no strided-batched geometry")
+	}
+	blas.stagedNode = nil
+	scores := blasState{library: blas.library, handle: blas.handle, scores: blas.staging, scoreBytes: blas.stagingBytes}
+	if err := blas.library.SetMathMode(blas.handle, cublas.MathTF32TensorOp); err != nil {
+		return err
+	}
+	err := launchBlasFullAttention(state, functions, &scores, pointers.input(cellInputQuery), pointers.input(cellInputKey),
+		pointers.input(cellInputValue), 0, pointers.output(), launch)
+	return errors.Join(err, blas.library.SetMathMode(blas.handle, cublas.MathDefault))
 }
 
 // launchStrataCellDecode is launchStrataDecodeAttention at a layer's geometry: the int8 chunks over each query's

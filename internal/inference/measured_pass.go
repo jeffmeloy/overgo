@@ -23,6 +23,9 @@ type MeasuredPass struct {
 	PeakDeviceBytes uint64
 	// Executed is how the pass's graphs computed (executor.RecordPrecision), its path's arithmetic (fellBack).
 	Executed executor.ExecutedPrecision
+	// DecodeExecuted is how the forced tokens' decode steps alone computed, recorded inside Executed: two passes whose
+	// decodes computed alike did the same decode work.
+	DecodeExecuted executor.ExecutedPrecision
 	// GraphLaunches and GraphInstantiations are the captured graphs the decode steps launched and the captures they
 	// instantiated: a decode that reuses its graphs launches more than it instantiates.
 	GraphLaunches, GraphInstantiations uint64
@@ -106,20 +109,28 @@ func (r heldRunner) measurePassLocked(ctx context.Context, plan deviceOutputPlan
 	if err != nil {
 		return pass, err
 	}
-	for _, token := range forced {
-		if err := r.forcePick(ctx, past, token); err != nil {
-			return pass, err
+	stopDecode := r.cuda.RecordPrecision()
+	err = func() error {
+		for _, token := range forced {
+			if err := r.forcePick(ctx, past, token); err != nil {
+				return err
+			}
+			next, err := r.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedy, []tokenizer.TokenID{token}, past, nil)
+			if err != nil {
+				return err
+			}
+			previous := past
+			past = next
+			if err := previous.Release(ctx); err != nil {
+				return err
+			}
+			pass.Selected = append(pass.Selected, past.Selected)
 		}
-		next, err := r.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedy, []tokenizer.TokenID{token}, past, nil)
-		if err != nil {
-			return pass, err
-		}
-		previous := past
-		past = next
-		if err := previous.Release(ctx); err != nil {
-			return pass, err
-		}
-		pass.Selected = append(pass.Selected, past.Selected)
+		return nil
+	}()
+	pass.DecodeExecuted = stopDecode()
+	if err != nil {
+		return pass, err
 	}
 	decoded, err := processmeasure.Counter()
 	if err != nil {

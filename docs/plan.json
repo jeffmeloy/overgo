@@ -124,23 +124,6 @@
       ]
     },
     {
-      "id": "child-coverage",
-      "title": "Recover precise test selection after a child process changes (SQA-814)",
-      "steps": [
-        {
-          "id": "ready",
-          "title": "Arm the training stand-in's interrupt handler before announcing readiness and flush child counters on cancellation.",
-          "verify": "go test ./cmd/train -count=1 -run '^TestTrainingCommandCancellationFlushesChildCoverage$' \u0026\u0026 go test ./cmd/train -count=1 -run '^TestTrainingCommandRefusesRewardTrainingHeldToTheHost$'",
-          "files": [
-            "cmd/train/main.go",
-            "cmd/train/command_run_test.go",
-            "cmd/train/command_run_model_test.go"
-          ],
-          "rationale": "SQA-814. Reproduce cancellation on the first readiness byte in TestTrainingCommandRunsAWorkbenchRewardRun. Use the real signal setup and a covered stand-in without training. Verify process exit and readable nonempty child functions, including the writer wait. Check sibling supervised launchers for early announcements. Batch with probe if ready together."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-c24f1dc88d442313",
       "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
       "steps": [

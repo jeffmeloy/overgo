@@ -33,6 +33,13 @@ var denseDevice trainingworkflow.DeviceTrainer
 // measuredStore is the store whose trained models this run's end measures, empty for a run that keeps no model.
 var measuredStore string
 
+// armed runs once the command takes an interrupt or a SIGTERM as a request to end, before it reads a flag. A test's
+// stand-in announces itself there (TestMain), so a starter that stops the child at its first output, as a cancelled
+// reward run does, reaches a command that ends by its own hand and writes the coverage counters it holds: announced
+// before main, the stop had landed first and killed the child, and its run was read as one whose child's code is not
+// known (SQA-814).
+var armed = func() {}
+
 func main() {
 	clioptions.MainNamed("train", func() error {
 		// An interrupt or a SIGTERM ends every run cooperatively: a route's, the dense workflow's and an objective run's
@@ -40,6 +47,7 @@ func main() {
 		// keeps what it measured; the measurement had run on a context no signal reached, and been killed (SQA-731).
 		ctx, stop := processcontrol.SignalContext(context.Background())
 		defer stop()
+		armed()
 		if err := quietmachine.Workload("train", os.Stderr, func() error { return run(ctx) })(); err != nil {
 			return err
 		}

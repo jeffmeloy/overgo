@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
@@ -39,7 +41,9 @@ const commandChildEnvironment = "OVERGO_TEST_TRAIN_COMMAND"
 const (
 	// childStandIn runs the command's own main with a device trainer that
 	// steps on no gradient, so a run off the host needs no graphics card. It
-	// prints childStartedLine first, so what it prints is more than its error.
+	// prints childStartedLine once the command takes an interrupt as a request
+	// to end (armed), so what it prints is more than its error, and a starter
+	// that stops it at that line reaches a command that ends by its own hand.
 	childStandIn     = "stand-in"
 	childStartedLine = "the stand-in training command started"
 	// childAnnouncesStoreWait is childStandIn that also prints storeWaitLine
@@ -91,7 +95,7 @@ func TestMain(m *testing.M) {
 		go announceStoreWait()
 		fallthrough
 	case childStandIn:
-		fmt.Fprintln(os.Stderr, childStartedLine)
+		armed = func() { fmt.Fprintln(os.Stderr, childStartedLine) }
 		denseDevice = stepsOnNoGradient
 	case childUnrevisioned:
 		codeRevision = func(string) (string, error) { return "", errors.New(unrevisionedReason) }
@@ -320,4 +324,87 @@ func TestTrainingCommandRefusesRewardTrainingHeldToTheHost(t *testing.T) {
 	if sessions := fixture.sessions(t); len(sessions) != 1 || sessions[0].Outcome != runrecord.OutcomeFailed {
 		t.Fatalf("after the refused run the store holds the training sessions %+v; want the one session the command admitted, recorded as failed", sessions)
 	}
+}
+
+// TestTrainingCommandCancellationFlushesChildCoverage holds the training command a reward run starts to ending by its
+// own hand when the run is cancelled at the child's first output, as the cancelled run of
+// TestTrainingCommandRunsAWorkbenchRewardRun is, and when it is cancelled while the child waits for the store's writer
+// lock. The child is this package's test binary built covered (processcontrol's coveredBuild under a covered run's
+// folder) and run as the command's stand-in, its signals set up by the command's own main; the store's writer lock is
+// held throughout, so it trains nothing. Each run comes back as the context's error, and its child, asked to end
+// (processcontrol's Terminate, which waits for a covered child to exit), has written counters that name what it ran: the
+// command's main, and the writer wait where it was stopped there. The stand-in had announced itself before main set its
+// signals up, so a stop at its first output could kill it before they were, and the lane read
+// TestTrainingCommandRunsAWorkbenchRewardRun as a test whose child's code is not known (SQA-814).
+func TestTrainingCommandCancellationFlushesChildCoverage(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv(processcontrol.CoverFolderEnvironment, t.TempDir())
+	binary := filepath.Join(t.TempDir(), "train.test")
+	if out, err := processcontrol.CombinedOutput(ctx, processcontrol.Command{Path: "go", Args: []string{"test", "-c", "-o", binary, "."}}); err != nil {
+		t.Fatalf("building this package's test binary covered: %v: %s", err, out)
+	}
+	fixture := newRewardCommandFixture(t)
+	held := testcheck.Must(processlock.AcquireContext(ctx, fixture.storePath+".lock", clioptions.PrivateFileMode))(t)
+	defer held.Close()
+	for _, leg := range []struct {
+		name, child, stopAt string
+		ran                 []string
+	}{
+		{"cancelled at its first output", childStandIn, "", []string{"cmd/train/main.go main"}},
+		{"cancelled in the writer wait", childAnnouncesStoreWait, storeWaitLine, []string{"cmd/train/main.go main", "internal/processlock/lock_unix.go AcquireContext"}},
+	} {
+		folder := t.TempDir()
+		t.Setenv(processcontrol.CoverFolderEnvironment, folder)
+		t.Setenv(commandChildEnvironment, leg.child)
+		cancelled, cancel := context.WithCancel(ctx)
+		request := fixture.request("cancelled")
+		request.Progress = writeFunc(func(data []byte) (int, error) {
+			if bytes.Contains(data, []byte(leg.stopAt)) {
+				cancel()
+			}
+			return len(data), nil
+		})
+		_, err := trainingworkflow.ExecuteInCommand(cancelled, binary, fixture.storePath, request)
+		cancel()
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("a run %s = %v; want the context's error", leg.name, err)
+		}
+		ran := childFunctions(t, folder)
+		for _, function := range leg.ran {
+			if !slices.Contains(ran, function) {
+				t.Errorf("the child of a run %s ran %d functions, as its counters say, not %s", leg.name, len(ran), function)
+			}
+		}
+	}
+}
+
+// childFunctions are the functions of the module the one child a covered run started under folder executed, each by its
+// file and name ("cmd/train/main.go main"), as the counters it wrote there as it ended say; a child killed before it
+// could end writes none.
+func childFunctions(t *testing.T, folder string) []string {
+	t.Helper()
+	started := strings.Fields(string(testcheck.Must(os.ReadFile(filepath.Join(folder, processcontrol.StartedFile)))(t)))
+	if len(started) != 1 {
+		t.Fatalf("the run named the children %v; want the one training command", started)
+	}
+	if counters, err := filepath.Glob(filepath.Join(folder, "covcounters.*."+started[0]+".*")); err != nil || len(counters) == 0 {
+		t.Fatalf("the child %s wrote no counters (%v): it did not end by its own hand", started[0], err)
+	}
+	out, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: "go", Args: []string{"tool", "covdata", "func", "-i=" + folder}})
+	if err != nil {
+		t.Fatalf("reading the child's counters: %v: %s", err, out)
+	}
+	var ran []string
+	// "overgo/cmd/train/main.go:41:  main  50.0%": a function's file and line, its name, and the share of it that ran.
+	for line := range strings.Lines(string(out)) {
+		fields := strings.Fields(line)
+		if len(fields) != 3 || fields[2] == "0.0%" {
+			continue
+		}
+		if location, inModule := strings.CutPrefix(fields[0], "overgo/"); inModule {
+			file, _, _ := strings.Cut(location, ":")
+			ran = append(ran, file+" "+fields[1])
+		}
+	}
+	return ran
 }

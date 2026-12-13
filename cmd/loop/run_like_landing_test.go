@@ -14,8 +14,31 @@ import (
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
+
+// TestRunTestsWaitsBeforeTakingTheCard cancels a standalone command at machine
+// admission. It must reach neither the card queue nor go test.
+func TestRunTestsWaitsBeforeTakingTheCard(t *testing.T) {
+	t.Setenv(quietmachine.HeldEnvironment, "")
+	ctx, cancel := context.WithCancelCause(t.Context())
+	stop := errors.New("stopped before machine admission")
+	cancel(stop)
+	turn := landing.CardTurn{
+		Take:    func(string, io.Writer) (func() error, error) { return nil, errors.New("entered the card queue") },
+		Holders: func() ([]string, error) { return nil, nil },
+	}
+	for _, card := range []bool{false, true} {
+		var output bytes.Buffer
+		err := runTestsCommand(ctx, landing.RunLikeOptions{Repo: t.TempDir(), Card: card, Turn: turn, Log: io.Discard}, "./pkg", &output)
+		var report landing.RunLikeReport
+		testcheck.NoError(t, json.Unmarshal(output.Bytes(), &report))
+		if !errors.Is(err, stop) || report.TempDir != "" || report.Queued != 0 || report.Executed != 0 {
+			t.Fatalf("card=%t: got %v, %+v, want cancellation before test setup", card, err, report)
+		}
+	}
+}
 
 // TestARunLikeALandingRecordsWhatItRan verifies cmd/loop's -run-tests command
 // runs packages in the landing's environment, emits a structured report, and

@@ -1402,7 +1402,7 @@ func (l *landing) verify(ctx context.Context) error {
 		}
 		// The check shows its progress in the landing's log as it runs, as each stage does.
 		started := time.Now()
-		if _, err := planverify.ExecuteShowing(ctx, l.stageRoot(), verifier, l.roots, l.Log, nil); err != nil {
+		if _, err := planverify.ExecuteShowing(ctx, l.stageRoot(), verifier, l.commandEnvironment(l.stageRoot(), []string{}), l.Log, nil); err != nil {
 			return err
 		}
 		if l.passedWalls == nil {

@@ -158,7 +158,7 @@ func (l *landing) undo(ctx context.Context) error {
 					said, check, (undoOverrun * wall).Round(time.Second), wall.Round(time.Second), tree)
 			})
 		}
-		_, err := planverify.ExecuteShowing(ctx, tree, check, l.roots, l.Log, began)
+		_, err := planverify.ExecuteShowing(ctx, tree, check, l.commandEnvironment(tree, []string{}), l.Log, began)
 		stop()
 		failure, _, _ := strings.Cut(fmt.Sprint(err), "\n")
 		switch {

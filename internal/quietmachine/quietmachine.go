@@ -120,7 +120,13 @@ func Await(ctx context.Context, name string, alone bool, waiting func()) (releas
 // work to end. A command whose holder has the machine for it takes no side
 // (HeldEnvironment), and neither does one on a system that has no holds.
 func Workload(name string, output io.Writer, work func() error) func() error {
-	return func() error { return sharing(context.Background(), Name, name, output, work) }
+	return func() error { return Run(context.Background(), name, output, work) }
+}
+
+// Run shares the machine for work unless the caller already holds it. Cancellation
+// while waiting returns the caller's cause without starting work.
+func Run(ctx context.Context, name string, output io.Writer, work func() error) error {
+	return sharing(ctx, Name, name, output, work)
 }
 
 // sharing is Workload's run on the machine named.

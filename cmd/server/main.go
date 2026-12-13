@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -65,7 +66,7 @@ func deviceStartupError(err error) error {
 // nil, and the workspace lists reward training with the reason it cannot
 // run: a missing command is no reason to stop the server.
 func rewardTrainer(path, store string) func(context.Context, trainingworkflow.Request) (trainingworkflow.Result, error) {
-	if _, err := os.Stat(path); err != nil {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	return func(ctx context.Context, request trainingworkflow.Request) (trainingworkflow.Result, error) {
@@ -411,7 +412,7 @@ func run() error {
 		if rootsErr == nil {
 			sourceCommit, commitErr := runrecord.ExecutableCodeCommit(".")
 			if commitErr != nil {
-				sourceCommit = ""
+				log.Printf("server: GGUF exports and merges bind no source commit: %v", commitErr)
 			}
 			workflowWorkspaces = append(workflowWorkspaces, llamaserver.NewGGUFWorkspace(workspaceStore, roots.Models, generationCatalogLimit,
 				llamaserver.GGUFWriters{Types: export.GGUFTypes(), Export: export.GGUF, Merge: export.MergeGGUF,

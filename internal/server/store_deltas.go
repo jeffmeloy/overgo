@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -48,8 +49,12 @@ func (h *Handler) storeDeltas(response http.ResponseWriter, request *http.Reques
 	var previousHead artifact.CommitID
 	if value := query.Get("head"); value != "" {
 		decoded, err := hex.DecodeString(value)
-		if err != nil || len(decoded) != len(previousHead) {
-			writeInvalidRequestMessage(response, "invalid consumer head")
+		if err != nil {
+			writeInvalidRequestMessage(response, "invalid consumer head: "+err.Error())
+			return
+		}
+		if len(decoded) != len(previousHead) {
+			writeInvalidRequestMessage(response, fmt.Sprintf("invalid consumer head: %d bytes, not %d", len(decoded), len(previousHead)))
 			return
 		}
 		copy(previousHead[:], decoded)
@@ -58,7 +63,7 @@ func (h *Handler) storeDeltas(response http.ResponseWriter, request *http.Reques
 	if value := query.Get("sequence"); value != "" {
 		parsed, err := strconv.ParseUint(value, 10, 64)
 		if err != nil {
-			writeInvalidRequestMessage(response, "invalid consumer sequence")
+			writeInvalidRequestMessage(response, "invalid consumer sequence: "+err.Error())
 			return
 		}
 		previousSequence = parsed

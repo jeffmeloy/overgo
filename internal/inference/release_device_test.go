@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"overgo/internal/capabilityruntime"
+	"overgo/internal/devicestats"
 	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/sampling"
@@ -301,7 +302,7 @@ func TestNoCardStateIsReadOutsideTheRunnersLock(t *testing.T) {
 		for _, read := range readings {
 			// The hermetic runner holds no device worker: a reading of the worker is refused, and only how it takes the
 			// card is under test.
-			if err := read(ctx); err != nil && !errors.Is(err, errNoDeviceWorker) {
+			if err := read(ctx); err != nil && !errors.Is(err, devicestats.ErrNoDeviceWorker) {
 				t.Errorf("a reading of the card failed: %v", err)
 			}
 		}

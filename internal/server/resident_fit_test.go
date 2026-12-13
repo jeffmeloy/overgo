@@ -81,9 +81,17 @@ func (workspace *residentFitWorkspace) executions(recipeID artifact.ID) int {
 	return workspace.runs[recipeID]
 }
 
-// unreadableDeviceGenerator serves the fake model and cannot read a device's
-// memory, as a model served on the host processor cannot.
+// unreadableDeviceGenerator serves the fake model on a device whose memory
+// its reading cannot read.
 type unreadableDeviceGenerator struct{ *fakeGenerator }
+
+// hostHeldGenerator serves the fake model with its weights on the host: its
+// runner holds no device worker to read the card through.
+type hostHeldGenerator struct{ *fakeGenerator }
+
+func (hostHeldGenerator) DeviceMemory(context.Context) (devicestats.DeviceMemory, error) {
+	return devicestats.DeviceMemory{}, devicestats.ErrNoDeviceWorker
+}
 
 func (unreadableDeviceGenerator) DeviceMemory(context.Context) (devicestats.DeviceMemory, error) {
 	return devicestats.DeviceMemory{}, errors.New("fixture: no device serves the model")
@@ -361,9 +369,10 @@ const parkedModelRequest = `{"prompt":"hi","n_predict":1}`
 // numbered submission that was refused runs under the same number once memory
 // is free. On the full device a host run, a run no succeeded training session
 // measured (no session, a failed one, a cancelled one, or only an inference
-// turn) and a workflow that is no training run are admitted, as are a
-// measured run on a server whose model is on no device and on one that cannot
-// read its device's memory.
+// turn) and a workflow that is no training run are admitted, as is a
+// measured run on a server whose model is on no device or never held the card;
+// one on a server that cannot read the memory of the device its model holds is
+// weighed against nothing, so it is refused saying why, and does not run.
 func TestResidentFitAdmitsADeviceRunOnlyBesideTheServedModel(t *testing.T) {
 	t.Parallel()
 	free := func(bytes uint64) devicestats.DeviceMemory {
@@ -420,8 +429,16 @@ func TestResidentFitAdmitsADeviceRunOnlyBesideTheServedModel(t *testing.T) {
 
 	hostServed := newResidentFitFixture(t, &fakeGenerator{})
 	hostServed.admitted(t, hostServed.measured, "", "a 6 GiB run beside a model on no device")
+	hostHeld := newResidentFitFixture(t, hostHeldGenerator{&fakeGenerator{}})
+	hostHeld.admitted(t, hostHeld.measured, "", "a 6 GiB run beside a model whose weights stay on the host")
 	unreadable := newResidentFitFixture(t, unreadableDeviceGenerator{&fakeGenerator{}})
-	unreadable.admitted(t, unreadable.measured, "", "a 6 GiB run on a server that cannot read its device's memory")
+	code, body, _ := unreadable.post(t, "/training/run", unreadable.measured, "")
+	if code != http.StatusServiceUnavailable || !strings.Contains(body, "it cannot be weighed: fixture: no device serves the model") {
+		t.Fatalf("a 6 GiB run on a server that cannot read its device's memory: status=%d body=%s, want it refused saying why it cannot be weighed", code, body)
+	}
+	if got := unreadable.workspace.executions(unreadable.measured); got != 0 {
+		t.Fatalf("a run that cannot be weighed executed %d times", got)
+	}
 }
 
 // TestResidentFitNeedsThePeakWithItsMarginAndReserveFree: the rule's

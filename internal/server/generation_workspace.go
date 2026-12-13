@@ -201,13 +201,20 @@ func (set WorkflowWorkspaceSet) PreviewWorkflow(ctx context.Context, kind Workfl
 		if err != nil {
 			return nil, err
 		}
-		if _, err = selectWorkflowCapability(capabilities, task, recipeID); err != nil {
+		_, err = selectWorkflowCapability(capabilities, task, recipeID)
+		if errors.Is(err, errWorkflowNotAdmitted) {
 			continue
+		}
+		if err != nil {
+			return nil, err
 		}
 		return previewWorkflowIn(ctx, workspace, kind, task, recipeID, raw, position, limit)
 	}
-	return nil, errors.New("workflow workspace: task and recipe are not admitted")
+	return nil, errWorkflowNotAdmitted
 }
+
+// errWorkflowNotAdmitted: no workspace lists the task and recipe a request names.
+var errWorkflowNotAdmitted = errors.New("workflow workspace: task and recipe are not admitted")
 
 // errWorkflowPreviewUnavailable: the workflow reads its input only when it runs.
 var errWorkflowPreviewUnavailable = errors.New("workflow workspace: this workflow has no input preview")
@@ -258,7 +265,7 @@ func (set WorkflowWorkspaceSet) WorkflowCapabilities(ctx context.Context, kind W
 // ExecuteWorkflow runs the capability in the member workspace that listed it.
 func (set WorkflowWorkspaceSet) ExecuteWorkflow(ctx context.Context, kind WorkflowKind, capability WorkflowCapability, raw json.RawMessage, reporter operation.Reporter) (operation.Completion, error) {
 	if capability.workspace == nil {
-		return operation.Completion{}, errors.New("workflow workspace: task and recipe are not admitted")
+		return operation.Completion{}, errWorkflowNotAdmitted
 	}
 	return capability.workspace.ExecuteWorkflow(ctx, kind, capability, raw, reporter)
 }
@@ -672,11 +679,13 @@ func (h *Handler) submitWorkflow(
 func validateWorkflowCapabilities(capabilities []WorkflowCapability) error {
 	// A task is served by every model activated for it, so the recipe is
 	// the identity; a task listed twice under one recipe is the fault.
-	// One listed with a refusal and no stages is shown and never run.
+	// One listed with a refusal and no stages is shown and never run, and only such a one may have no task: a model
+	// the workspace cannot say what it would run (unlistable).
 	seen := make(map[artifact.ID]bool, len(capabilities))
 	for _, capability := range capabilities {
 		shown := capability.Refusal != "" && len(capability.Stages) == 0
-		if !capability.Task.Valid() || !shown && (capability.Recipe.Kind() != artifact.KindRecipe || len(capability.Stages) == 0) {
+		tasked := capability.Task.Valid() || shown && capability.Task == ""
+		if !tasked || !shown && (capability.Recipe.Kind() != artifact.KindRecipe || len(capability.Stages) == 0) {
 			return errors.New("workflow workspace: invalid runtime capability")
 		}
 		if shown {
@@ -760,7 +769,7 @@ func selectWorkflowCapability(capabilities []WorkflowCapability, task recipe.Tas
 			return capability, nil
 		}
 	}
-	return WorkflowCapability{}, errors.New("workflow workspace: task and recipe are not admitted")
+	return WorkflowCapability{}, errWorkflowNotAdmitted
 }
 
 func validateWorkflowInput(controls []workflowControl, raw json.RawMessage) error {
@@ -860,9 +869,13 @@ func withDefaults(controls []workflowControl, input json.RawMessage) (json.RawMe
 // anything beside the control is refused.
 func wholeRequest(controls []workflowControl, input json.RawMessage) (json.RawMessage, error) {
 	index := slices.IndexFunc(controls, func(control workflowControl) bool { return control.Whole })
-	var fields map[string]json.RawMessage
-	if index < 0 || json.Unmarshal(input, &fields) != nil {
+	trimmed := bytes.TrimSpace(input)
+	if index < 0 || !bytes.HasPrefix(trimmed, []byte("{")) && !bytes.Equal(trimmed, []byte("null")) {
 		return input, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &fields); err != nil {
+		return nil, fmt.Errorf("workflow workspace: the request's controls: %w", err)
 	}
 	value, held := fields[controls[index].Name]
 	if !held || len(fields) != 1 {
@@ -939,7 +952,7 @@ func (h *Handler) speechOutputStream(response http.ResponseWriter, request *http
 	ctx, cancel := context.WithCancel(request.Context())
 	defer cancel()
 	ready := make(chan struct{})
-	var stream sseEmitter
+	var stream *sseEmitter
 	sequence := 0
 	ctx = media.WithAudioOutput(ctx, func(execution context.Context, audio media.DecodedAudio) error {
 		select {
@@ -948,14 +961,14 @@ func (h *Handler) speechOutputStream(response http.ResponseWriter, request *http
 			return context.Cause(execution)
 		}
 		defer interruptResponseWrite(execution, response)()
-		err := stream.named("audio", struct {
+		stream.named("audio", struct {
 			Sequence   int    `json:"sequence"`
 			SampleRate uint64 `json:"sample_rate"`
 			Channels   uint32 `json:"channels"`
 			PCM        []byte `json:"pcm_f32le"`
 		}{sequence, audio.Format.SampleRate, audio.Format.Channels, binaryschema.LittleEndian.Float32s(audio.Samples)})
 		sequence++
-		return err
+		return stream.stopped()
 	})
 	id, owner, err := h.startWorkflow(ctx, ctx, workflowGeneration, capability, body)
 	if err != nil {
@@ -972,12 +985,12 @@ func (h *Handler) speechOutputStream(response http.ResponseWriter, request *http
 	flusher, _ := beginSSE(response)
 	stream = newSSEEmitter(ctx, response, flusher)
 	defer interruptResponseWrite(ctx, response)()
-	if stream.named("created", workflowResponse{Operation: id}) != nil {
-		return
-	}
+	stream.named("created", workflowResponse{Operation: id})
 	close(ready)
 	status, err := h.operations.Wait(ctx, id)
 	if err != nil {
+		// A wait its client's departure ended writes nothing; any other end of it is the stream's error.
+		emitNamedGenerationError(stream.named, "error", err)
 		return
 	}
 	if status.State == operation.StateCompleted {
@@ -990,5 +1003,5 @@ func (h *Handler) speechOutputStream(response http.ResponseWriter, request *http
 			status.State, status.Failure = operation.StateFailed, "speech output requires one stored audio artifact"
 		}
 	}
-	_ = stream.named(string(status.State), status)
+	stream.named(string(status.State), status)
 }

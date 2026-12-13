@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -90,7 +91,14 @@ func (h *Handler) conversations(response http.ResponseWriter, request *http.Requ
 	if value := values.Get("cursor"); value != "" {
 		var continuation conversationCursor
 		data, err := base64.RawURLEncoding.DecodeString(value)
-		if err != nil || json.Unmarshal(data, &continuation) != nil || continuation.Search != search || continuation.View != view {
+		if err == nil {
+			err = json.Unmarshal(data, &continuation)
+		}
+		if err != nil {
+			writeInvalidRequest(response, fmt.Errorf("conversation cursor: %w", err))
+			return
+		}
+		if continuation.Search != search || continuation.View != view {
 			writeInvalidRequest(response, errors.New("conversation cursor does not match this search"))
 			return
 		}
@@ -140,7 +148,9 @@ func (h *Handler) conversations(response http.ResponseWriter, request *http.Requ
 				summary.Title, summary.Archived = label.Title, label.Archived
 			}
 			if summary.Title == "" {
-				summary.Title = conversationTitle(request.Context(), read, root)
+				if summary.Title, err = conversationTitle(request.Context(), read, root); err != nil {
+					return err
+				}
 			}
 			if (view == "active" && summary.Archived) || (view == "archived" && !summary.Archived) || !strings.Contains(strings.ToLower(summary.Title), search) {
 				return nil
@@ -216,20 +226,20 @@ func (h *Handler) conversationRepository(response http.ResponseWriter, request *
 	return ok
 }
 
-// conversationTitle derives a title from the chain's first user message.
-func conversationTitle(ctx context.Context, reader artifact.Reader, root runrecord.Interaction) string {
+// conversationTitle derives a title from the chain's first user message, the root's response where it has none.
+func conversationTitle(ctx context.Context, reader artifact.Reader, root runrecord.Interaction) (string, error) {
 	transcript, err := runrecord.RequireInteractionTranscript(ctx, reader, root.Message)
 	if err != nil {
-		return root.Response
+		return "", fmt.Errorf("conversation %s's transcript: %w", root.Response, err)
 	}
 	for _, message := range transcript.Messages {
 		if message.Role == string(modelapi.ChatRoleUser) && strings.TrimSpace(message.Content) != "" {
 			for line := range strings.Lines(strings.TrimSpace(message.Content)) {
-				return strings.TrimSpace(line)
+				return strings.TrimSpace(line), nil
 			}
 		}
 	}
-	return root.Response
+	return root.Response, nil
 }
 
 // conversationMessages materializes one chain's visible messages up to the
@@ -467,14 +477,13 @@ func (h *Handler) conversationCancel(response http.ResponseWriter, request *http
 		writeJSON(response, http.StatusOK, turn.stop())
 		return
 	}
-	_, id, found := h.loadResponseInteraction(request.Context(), body.Response)
-	if !found {
-		writeError(response, http.StatusNotFound, "not_found", "turn not found")
-		return
-	}
-	interaction, err := runrecord.RequireInteraction(request.Context(), h.repository, id)
+	_, interaction, found, err := h.loadResponseInteraction(request.Context(), body.Response)
 	if err != nil {
 		writeGenerationError(response, err)
+		return
+	}
+	if !found {
+		writeError(response, http.StatusNotFound, "not_found", "turn not found")
 		return
 	}
 	status, _ := responseTerminal(request.Context(), h.repository, interaction)
@@ -490,14 +499,13 @@ func (h *Handler) conversationFollow(response http.ResponseWriter, request *http
 	responseID := request.URL.Query().Get("response")
 	turn, inflight := h.inflight.lookup(responseID)
 	if !inflight {
-		_, id, found := h.loadResponseInteraction(request.Context(), responseID)
-		if !found {
-			writeError(response, http.StatusNotFound, "not_found", "turn not found")
-			return
-		}
-		interaction, err := runrecord.RequireInteraction(request.Context(), h.repository, id)
+		_, interaction, found, err := h.loadResponseInteraction(request.Context(), responseID)
 		if err != nil {
 			writeGenerationError(response, err)
+			return
+		}
+		if !found {
+			writeError(response, http.StatusNotFound, "not_found", "turn not found")
 			return
 		}
 		transcript, err := runrecord.RequireInteractionTranscript(request.Context(), h.repository, interaction.Message)
@@ -512,17 +520,15 @@ func (h *Handler) conversationFollow(response http.ResponseWriter, request *http
 		}
 		stream := newSSEEmitter(request.Context(), response, flusher)
 		final := responsesProgress{ID: responseID, Object: "response", Status: status, IncompleteDetails: responseLimitDetails(interaction.TerminalReason)}
-		_ = stream.named("response.created", responsesStreamEvent{Type: "response.created", Response: final})
+		stream.named("response.created", responsesStreamEvent{Type: "response.created", Response: final})
 		// Only this turn's assistant text is output; an interrupted initial
 		// record holds the user's prompt and must never replay it as an answer.
 		for _, message := range transcript.Messages {
 			if message.Role == string(modelapi.ChatRoleAssistant) {
-				if err := stream.named("response.output_text.delta", responsesStreamEvent{Type: "response.output_text.delta", ResponseID: responseID, Delta: message.Content}); err != nil {
-					return
-				}
+				stream.named("response.output_text.delta", responsesStreamEvent{Type: "response.output_text.delta", ResponseID: responseID, Delta: message.Content})
 			}
 		}
-		_ = stream.named("response."+status, responsesStreamEvent{Type: "response." + status, Response: final, Delta: failure})
+		stream.named("response."+status, responsesStreamEvent{Type: "response." + status, Response: final, Delta: failure})
 		return
 	}
 	flusher, ok := beginSSE(response)
@@ -530,20 +536,17 @@ func (h *Handler) conversationFollow(response http.ResponseWriter, request *http
 		return
 	}
 	stream := newSSEEmitter(request.Context(), response, flusher)
-	if err := stream.named("response.created", responsesStreamEvent{Type: "response.created", Response: responsesProgress{ID: responseID, Object: "response", Status: "in_progress"}}); err != nil {
-		return
-	}
+	stream.named("response.created", responsesStreamEvent{Type: "response.created", Response: responsesProgress{ID: responseID, Object: "response", Status: "in_progress"}})
 	sent := 0
-	for {
+	// The turn is followed while its client is there to read it.
+	for stream.open() {
 		text, done, final, failed, changed := turn.snapshot()
 		if len(text) > sent {
-			if err := stream.named("response.output_text.delta", responsesStreamEvent{Type: "response.output_text.delta", ResponseID: responseID, Delta: text[sent:]}); err != nil {
-				return
-			}
+			stream.named("response.output_text.delta", responsesStreamEvent{Type: "response.output_text.delta", ResponseID: responseID, Delta: text[sent:]})
 			sent = len(text)
 		}
 		if done {
-			_ = stream.named("response."+final.Status, responsesStreamEvent{Type: "response." + final.Status, Response: final, Delta: failed})
+			stream.named("response."+final.Status, responsesStreamEvent{Type: "response." + final.Status, Response: final, Delta: failed})
 			return
 		}
 		select {

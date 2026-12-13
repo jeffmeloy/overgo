@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
@@ -10,22 +11,22 @@ import (
 // workspaceSuiteNames maps suite dataset identities to their derived
 // source names through the evaluation workspace's compiled suites, so
 // evidence rows name the suite a human recognizes.
-func (h *Handler) workspaceSuiteNames(ctx context.Context) map[artifact.ID]string {
+func (h *Handler) workspaceSuiteNames(ctx context.Context) (map[artifact.ID]string, error) {
 	names := map[artifact.ID]string{}
 	workspace := h.config.Evaluation
 	if workspace == nil {
-		return names
+		return names, nil
 	}
 	capabilities, err := workspace.EvaluationCapabilities(ctx)
 	if err != nil {
-		return names
+		return nil, fmt.Errorf("the evaluation workspace's suites: %w", err)
 	}
 	for _, capability := range capabilities {
 		if capability.Suite.Dataset.Valid() {
 			names[capability.Suite.Dataset] = capability.Suite.Source
 		}
 	}
-	return names
+	return names, nil
 }
 
 // catalogEvidence joins the store's committed evidence onto catalog

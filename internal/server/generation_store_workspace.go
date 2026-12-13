@@ -256,6 +256,7 @@ func (workspace *storeGenerationWorkspace) WorkflowCapabilities(ctx context.Cont
 		}
 		directory, err := workspace.executionPath(ctx, entry.Model, entry.Location)
 		if err != nil {
+			capabilities = append(capabilities, unlistable(entry, "", err))
 			continue
 		}
 		candidates := workspace.candidates(ctx, entry, directory)
@@ -328,10 +329,16 @@ func (workspace *storeGenerationWorkspace) candidates(ctx context.Context, entry
 func unrecipedMedia(entry discovery.CatalogEntry, directory string) []WorkflowCapability {
 	identity, err := hfrepo.InspectIdentity(directory)
 	if err != nil {
-		return nil
+		return []WorkflowCapability{unlistable(entry, directory, fmt.Errorf("its files' identity: %w", err))}
 	}
 	source, err := modelrecipe.ResolveGenerationSource("", identity)
-	if err != nil || !slices.Contains(generationTasks, source.Task) {
+	if errors.Is(err, modelrecipe.ErrGenerationSourceAbsent) {
+		return nil
+	}
+	if err != nil {
+		return []WorkflowCapability{unlistable(entry, directory, err)}
+	}
+	if !slices.Contains(generationTasks, source.Task) {
 		return nil
 	}
 	return []WorkflowCapability{{
@@ -340,6 +347,20 @@ func unrecipedMedia(entry discovery.CatalogEntry, directory string) []WorkflowCa
 			source.Task, filepath.ToSlash(directory)),
 		Verification: modelrecipe.StateNotVerified,
 	}}
+}
+
+// unlistable is a present model the workspace cannot say what it would run, listed with no task and why, so the
+// page names the model it leaves out rather than leaving it out unsaid.
+func unlistable(entry discovery.CatalogEntry, directory string, err error) WorkflowCapability {
+	capability := WorkflowCapability{
+		Model: entry.Model, Location: entry.Location, Verification: modelrecipe.StateNotVerified,
+		Refusal: fmt.Sprintf("the workspace cannot say what this model would run: %v", err),
+	}
+	capability.Name = entry.Model.String()
+	if directory != "" {
+		capability.Name = filepath.Base(directory)
+	}
+	return capability
 }
 
 // ExecuteWorkflow runs a listed capability against its model bytes with the

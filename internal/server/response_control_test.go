@@ -166,7 +166,8 @@ func TestStoredResponseDisconnectFinalization(t *testing.T) {
 					t.Fatalf("durable conversations: %s (%v)", listed.Body, err)
 				}
 				id := list.Conversations[0].Latest
-				messages, _, found := handler.loadResponseInteraction(t.Context(), id)
+				messages, _, found, err := handler.loadResponseInteraction(t.Context(), id)
+				testcheck.NoError(t, err)
 				if !found || len(messages) != 2 || messages[0].Content != "Keep my prompt" || messages[1].Content != "AB" {
 					t.Fatalf("disconnected transcript = %+v, found=%v", messages, found)
 				}
@@ -259,7 +260,8 @@ func TestStoredResponseTerminalControl(t *testing.T) {
 			if !strings.Contains(follow.Body.String(), "event: response."+status) || !strings.Contains(follow.Body.String(), "Partial answer") || strings.Contains(follow.Body.String(), "event: response.completed") {
 				t.Fatalf("terminal state lost on restart: %s", follow.Body)
 			}
-			messages, _, found := restarted.loadResponseInteraction(t.Context(), id)
+			messages, _, found, err := restarted.loadResponseInteraction(t.Context(), id)
+			testcheck.NoError(t, err)
 			if !found || len(messages) != 2 || messages[0].Content != "Keep this failed prompt" {
 				t.Fatalf("failed prompt lost: %+v", messages)
 			}

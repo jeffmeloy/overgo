@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 
@@ -212,12 +213,12 @@ func (h *Handler) streamAnthropicMessages(
 	stream := newSSEEmitter(request.Context(), response, flusher)
 	writeEvent := stream.named
 	messageStarted := false
-	startMessage := func() error {
+	startMessage := func() {
 		if messageStarted {
-			return nil
+			return
 		}
 		messageStarted = true
-		return writeEvent("message_start", anthropicStreamEvent{
+		writeEvent("message_start", anthropicStreamEvent{
 			Type: "message_start",
 			Message: anthropicMessageStart{
 				ID: messageID, Type: "message", Role: modelapi.ChatRoleAssistant, Content: []any{},
@@ -233,26 +234,25 @@ func (h *Handler) streamAnthropicMessages(
 	textStopped := false
 	toolStream, streamErr := newToolDeltaStream(h.host, tools)
 	if streamErr != nil {
-		_ = emitNamedGenerationError(writeEvent, "error", streamErr)
+		emitNamedGenerationError(writeEvent, "error", streamErr)
 		return
 	}
 	emitText := func(piece string) error {
 		if piece == "" {
-			return nil
+			return stream.stopped()
 		}
 		if !textStarted {
-			if err := writeEvent("content_block_start", anthropicStreamEvent{
+			writeEvent("content_block_start", anthropicStreamEvent{
 				Type: "content_block_start", Index: new(firstEventIndex),
 				ContentBlock: anthropicContentBlockStart{Type: "text", Text: new("")},
-			}); err != nil {
-				return err
-			}
+			})
 			textStarted = true
 		}
-		return writeEvent("content_block_delta", anthropicStreamEvent{
+		writeEvent("content_block_delta", anthropicStreamEvent{
 			Type: "content_block_delta", Index: new(firstEventIndex),
 			Delta: anthropicContentDelta{Type: "text_delta", Text: new(piece)},
 		})
+		return stream.stopped()
 	}
 	emitToolPiece := func(piece string) error {
 		identity := anthropicCallIdentity(messageID)
@@ -260,11 +260,9 @@ func (h *Handler) streamAnthropicMessages(
 			Content: emitText,
 			Tool: func(delta modelapi.ChatToolCallDelta) error {
 				if delta.Started && textStarted && !textStopped {
-					if err := writeEvent("content_block_stop", anthropicStreamEvent{
+					writeEvent("content_block_stop", anthropicStreamEvent{
 						Type: "content_block_stop", Index: new(firstEventIndex),
-					}); err != nil {
-						return err
-					}
+					})
 					textStopped = true
 				}
 				blockIndex := delta.Index
@@ -272,101 +270,84 @@ func (h *Handler) streamAnthropicMessages(
 					blockIndex++
 				}
 				if delta.Started {
-					if err := writeEvent("content_block_start", anthropicStreamEvent{
+					writeEvent("content_block_start", anthropicStreamEvent{
 						Type: "content_block_start", Index: new(blockIndex),
 						ContentBlock: anthropicContentBlockStart{
 							Type: "tool_use", ID: identity(delta.Index),
 							Name: delta.Name, Input: new(map[string]any{}),
 						},
-					}); err != nil {
-						return err
-					}
+					})
 				}
 				if delta.Arguments != "" {
-					if err := writeEvent("content_block_delta", anthropicStreamEvent{
+					writeEvent("content_block_delta", anthropicStreamEvent{
 						Type: "content_block_delta", Index: new(blockIndex),
 						Delta: anthropicContentDelta{
 							Type: "input_json_delta", PartialJSON: new(delta.Arguments),
 						},
-					}); err != nil {
-						return err
-					}
+					})
 				}
-				return nil
+				return stream.stopped()
 			},
 		})
 	}
 	emitCompletedBlock := func(index int, block anthropicContentBlock) error {
 		switch block.Type {
 		case "thinking":
-			if err := writeEvent("content_block_start", anthropicStreamEvent{
+			writeEvent("content_block_start", anthropicStreamEvent{
 				Type: "content_block_start", Index: new(index),
 				ContentBlock: anthropicContentBlockStart{
 					Type: "thinking", Thinking: new(""), Signature: new(""),
 				},
-			}); err != nil {
-				return err
-			}
+			})
 			if block.Thinking != "" {
-				if err := writeEvent("content_block_delta", anthropicStreamEvent{
+				writeEvent("content_block_delta", anthropicStreamEvent{
 					Type: "content_block_delta", Index: new(index),
 					Delta: anthropicContentDelta{Type: "thinking_delta", Thinking: new(block.Thinking)},
-				}); err != nil {
-					return err
-				}
+				})
 			}
-			if err := writeEvent("content_block_delta", anthropicStreamEvent{
+			writeEvent("content_block_delta", anthropicStreamEvent{
 				Type: "content_block_delta", Index: new(index),
 				Delta: anthropicContentDelta{Type: "signature_delta", Signature: new(block.Signature)},
-			}); err != nil {
-				return err
-			}
+			})
 		case "text":
-			if err := writeEvent("content_block_start", anthropicStreamEvent{
+			writeEvent("content_block_start", anthropicStreamEvent{
 				Type: "content_block_start", Index: new(index),
 				ContentBlock: anthropicContentBlockStart{Type: "text", Text: new("")},
-			}); err != nil {
-				return err
-			}
+			})
 			if block.Text != "" {
-				if err := writeEvent("content_block_delta", anthropicStreamEvent{
+				writeEvent("content_block_delta", anthropicStreamEvent{
 					Type: "content_block_delta", Index: new(index),
 					Delta: anthropicContentDelta{Type: "text_delta", Text: new(block.Text)},
-				}); err != nil {
-					return err
-				}
+				})
 			}
 		default:
 			return fmt.Errorf("unsupported completed Anthropic block %q", block.Type)
 		}
-		return writeEvent("content_block_stop", anthropicStreamEvent{
+		writeEvent("content_block_stop", anthropicStreamEvent{
 			Type: "content_block_stop", Index: new(index),
 		})
+		return nil
 	}
 	result, err := plan.run(
 		func(piece string) error {
-			if err := startMessage(); err != nil {
-				return err
-			}
+			startMessage()
 			if thinkingEnabled {
-				return request.Context().Err()
+				return cmp.Or(request.Context().Err(), stream.stopped())
 			}
 			if len(tools) != 0 {
 				if streamErr := emitToolPiece(piece); streamErr != nil {
 					return streamErr
 				}
-				return request.Context().Err()
+				return cmp.Or(request.Context().Err(), stream.stopped())
 			}
 			return emitText(piece)
 		},
 	)
 	if err != nil {
-		_ = emitNamedGenerationError(writeEvent, "error", err)
+		emitNamedGenerationError(writeEvent, "error", err)
 		return
 	}
-	if err := startMessage(); err != nil {
-		return
-	}
+	startMessage()
 	pump := result.pump
 	// finished: the parsed turn, whose tool calls end it as calls.
 	var finished modelapi.ChatMessage
@@ -376,16 +357,17 @@ func (h *Handler) streamAnthropicMessages(
 			if parseErr == nil {
 				parseErr = errors.New("model output omitted required thinking content")
 			}
-			_ = emitNamedGenerationError(writeEvent, "error", parseErr)
+			emitNamedGenerationError(writeEvent, "error", parseErr)
 			return
 		}
 		blocks, blockErr := h.anthropicBlocks(message, "")
 		if blockErr != nil {
-			_ = emitNamedGenerationError(writeEvent, "error", blockErr)
+			emitNamedGenerationError(writeEvent, "error", blockErr)
 			return
 		}
 		for index, block := range blocks {
-			if emitErr := emitCompletedBlock(index, block); emitErr != nil {
+			if blockErr := emitCompletedBlock(index, block); blockErr != nil {
+				emitNamedGenerationError(writeEvent, "error", blockErr)
 				return
 			}
 		}
@@ -394,13 +376,13 @@ func (h *Handler) streamAnthropicMessages(
 	} else if len(tools) != 0 {
 		message, parseErr := toolStream.parse(parser, tools)
 		if parseErr != nil {
-			_ = emitNamedGenerationError(writeEvent, "error", parseErr)
+			emitNamedGenerationError(writeEvent, "error", parseErr)
 			return
 		}
 		h.issueToolCalls(message.ToolCalls, anthropicCallIdentity(messageID))
 		blocks, blockErr := h.anthropicBlocks(message, "")
 		if blockErr != nil {
-			_ = emitNamedGenerationError(writeEvent, "error", blockErr)
+			emitNamedGenerationError(writeEvent, "error", blockErr)
 			return
 		}
 		for index, block := range blocks {
@@ -411,11 +393,9 @@ func (h *Handler) streamAnthropicMessages(
 						streamIndex--
 					}
 					if toolStream.streamed(streamIndex) {
-						if err := writeEvent("content_block_stop", anthropicStreamEvent{
+						writeEvent("content_block_stop", anthropicStreamEvent{
 							Type: "content_block_stop", Index: new(index),
-						}); err != nil {
-							return
-						}
+						})
 					}
 				}
 				continue
@@ -428,11 +408,9 @@ func (h *Handler) streamAnthropicMessages(
 				startBlock.Name = block.Name
 				startBlock.Input = new(map[string]any{})
 			}
-			if err := writeEvent("content_block_start", anthropicStreamEvent{
+			writeEvent("content_block_start", anthropicStreamEvent{
 				Type: "content_block_start", Index: new(index), ContentBlock: startBlock,
-			}); err != nil {
-				return
-			}
+			})
 			var delta anthropicContentDelta
 			if block.Type == "text" {
 				delta = anthropicContentDelta{Type: "text_delta", Text: new(block.Text)}
@@ -441,38 +419,30 @@ func (h *Handler) streamAnthropicMessages(
 					Type: "input_json_delta", PartialJSON: new(string(block.Input)),
 				}
 			}
-			if err := writeEvent("content_block_delta", anthropicStreamEvent{
+			writeEvent("content_block_delta", anthropicStreamEvent{
 				Type: "content_block_delta", Index: new(index), Delta: delta,
-			}); err != nil {
-				return
-			}
-			if err := writeEvent("content_block_stop", anthropicStreamEvent{
+			})
+			writeEvent("content_block_stop", anthropicStreamEvent{
 				Type: "content_block_stop", Index: new(index),
-			}); err != nil {
-				return
-			}
+			})
 		}
 		finished = message
 	} else if textStarted && !textStopped {
-		if err := writeEvent("content_block_stop", anthropicStreamEvent{
+		writeEvent("content_block_stop", anthropicStreamEvent{
 			Type: "content_block_stop", Index: new(firstEventIndex),
-		}); err != nil {
-			return
-		}
+		})
 	}
 	stopReason, sequence := anthropicStop(result.end(plan.maxTokens, finished), pump)
 	var stopSequence any
 	if sequence != nil {
 		stopSequence = *sequence
 	}
-	if err := writeEvent("message_delta", anthropicStreamEvent{
+	writeEvent("message_delta", anthropicStreamEvent{
 		Type:  "message_delta",
 		Delta: anthropicMessageDelta{StopReason: stopReason, StopSequence: stopSequence},
 		Usage: anthropicOutputUsage{OutputTokens: result.completionTokens()},
-	}); err != nil {
-		return
-	}
-	_ = writeEvent("message_stop", anthropicStreamEvent{Type: "message_stop"})
+	})
+	writeEvent("message_stop", anthropicStreamEvent{Type: "message_stop"})
 }
 
 func (h *Handler) anthropicInputTokens(response http.ResponseWriter, request *http.Request) {

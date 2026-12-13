@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"os"
@@ -146,7 +147,12 @@ func (h *Handler) analyzeTensorsSimilar(response http.ResponseWriter, request *h
 	// Both pools name each profile's model by its inventory's owner, so the
 	// served model is preferred by that name, never by its display name.
 	targetIndex := -1
-	targetModel, served := request.URL.Query().Get("model"), h.servedTensorModel()
+	served, err := h.servedTensorModel()
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, "analysis_error", err.Error())
+		return
+	}
+	targetModel := request.URL.Query().Get("model")
 	pool := make([]tensorstats.Characterization, len(profiles))
 	for i, profile := range profiles {
 		pool[i] = profile.Characterization
@@ -252,17 +258,17 @@ type tensorFile struct {
 
 // servedTensorModel names the served model as the tensor pool names each
 // model, by its inventory's owner, from the cached inventory; empty when no
-// model file is served.
-func (h *Handler) servedTensorModel() string {
+// model file is served, and why its inventory cannot be read where it cannot.
+func (h *Handler) servedTensorModel() (string, error) {
 	path := h.host.properties().Path
 	if path == "" {
-		return ""
+		return "", nil
 	}
 	inventory, err := h.servedTensorInventory(path, nil)
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("the served model's tensor inventory: %w", err)
 	}
-	return inventory.Owner.String()
+	return inventory.Owner.String(), nil
 }
 
 // servedTensorInventory answers the model file's tensor inventory, hashing

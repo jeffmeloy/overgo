@@ -107,7 +107,7 @@ func (h *Handler) nativeStreamingTranscriptions(response http.ResponseWriter, re
 	}
 	release, err := httpstream.OpenDuplex(response, request)
 	if err != nil {
-		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "bidirectional transcription transport is unavailable")
+		writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "bidirectional transcription transport is unavailable: "+err.Error())
 		return
 	}
 	defer release()
@@ -147,10 +147,9 @@ func (h *Handler) nativeStreamingTranscriptions(response http.ResponseWriter, re
 		return
 	}
 	emitter := newSSEEmitter(request.Context(), response, flusher)
-	if err := emitter.named(streamEventCreated, input); err != nil {
-		return
-	}
-	for scanner.Scan() {
+	emitter.named(streamEventCreated, input)
+	// The stream reads its client's audio while the client is there to read what it transcribes.
+	for emitter.open() && scanner.Scan() {
 		var chunk workflowruntime.AudioStreamChunk
 		err := strictjson.DecodeBytes(scanner.Bytes(), &chunk)
 		var event transcriptionStreamEvent
@@ -158,17 +157,18 @@ func (h *Handler) nativeStreamingTranscriptions(response http.ResponseWriter, re
 			event, err = session.process(request.Context(), chunk)
 		}
 		if err != nil {
-			_ = emitter.named(streamEventError, map[string]string{"message": err.Error()})
+			emitter.named(streamEventError, map[string]string{"message": err.Error()})
 			return
 		}
 		name := streamEventToken
 		if chunk.Final {
 			name = streamEventDone
 		}
-		if err := emitter.named(name, event); err != nil || chunk.Final {
+		emitter.named(name, event)
+		if chunk.Final {
 			return
 		}
 	}
 	err = cmp.Or(scanner.Err(), io.ErrUnexpectedEOF)
-	_ = emitter.named(streamEventError, map[string]string{"message": err.Error()})
+	emitter.named(streamEventError, map[string]string{"message": err.Error()})
 }

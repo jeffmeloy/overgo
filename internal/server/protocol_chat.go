@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -746,8 +747,8 @@ func (h *Handler) streamChatCompletion(
 	created := time.Now().Unix()
 	var usage *completionUsage
 	var timings *slotStatusTimings
-	writeChunk := func(index int, delta chatStreamDelta, reason *string) error {
-		return stream.write(chatStreamResponse{
+	writeChunk := func(index int, delta chatStreamDelta, reason *string) {
+		stream.write(chatStreamResponse{
 			ID:      id,
 			Object:  "chat.completion.chunk",
 			Created: created,
@@ -761,29 +762,28 @@ func (h *Handler) streamChatCompletion(
 			}},
 		})
 	}
-	for choiceIndex := range n {
+	// Each choice is generated while its client is there to read it.
+	for choiceIndex := 0; choiceIndex < n && stream.open(); choiceIndex++ {
 		usage = nil
 		timings = nil
-		if err := writeChunk(choiceIndex, chatStreamDelta{Role: modelapi.ChatRoleAssistant}, nil); err != nil {
-			// The choice's opening fails as its generation does: answered as the stream's error, then its end.
-			_ = emitGenerationError(stream.write, err)
-			break
-		}
+		writeChunk(choiceIndex, chatStreamDelta{Role: modelapi.ChatRoleAssistant}, nil)
 		toolStream, err := newPromptChatDeltaStream(plan, tools)
 		if err == nil && toolStream == nil {
 			toolStream, err = newToolDeltaStream(h.host, tools)
 		}
 		if err != nil {
-			_ = emitGenerationError(stream.write, err)
+			emitGenerationError(stream.write, err)
 			break
 		}
 		emitToolPiece := func(piece string) error {
 			return toolStream.route(piece, toolDeltaSink{
 				Reasoning: func(text string) error {
-					return writeChunk(choiceIndex, chatStreamDelta{ReasoningContent: text}, nil)
+					writeChunk(choiceIndex, chatStreamDelta{ReasoningContent: text}, nil)
+					return stream.stopped()
 				},
 				Content: func(text string) error {
-					return writeChunk(choiceIndex, chatStreamDelta{Content: text}, nil)
+					writeChunk(choiceIndex, chatStreamDelta{Content: text}, nil)
+					return stream.stopped()
 				},
 				Tool: func(delta modelapi.ChatToolCallDelta) error {
 					call := chatStreamToolCall{
@@ -797,9 +797,10 @@ func (h *Handler) streamChatCompletion(
 						call.Type = modelapi.ChatToolTypeFunction
 						call.Function.Name = delta.Name
 					}
-					return writeChunk(choiceIndex, chatStreamDelta{
+					writeChunk(choiceIndex, chatStreamDelta{
 						ToolCalls: []chatStreamToolCall{call},
 					}, nil)
+					return stream.stopped()
 				},
 			})
 		}
@@ -815,16 +816,14 @@ func (h *Handler) streamChatCompletion(
 							return streamErr
 						}
 					} else {
-						if writeErr := writeChunk(choiceIndex, chatStreamDelta{Content: piece}, nil); writeErr != nil {
-							return writeErr
-						}
+						writeChunk(choiceIndex, chatStreamDelta{Content: piece}, nil)
 					}
 				}
-				return request.Context().Err()
+				return cmp.Or(request.Context().Err(), stream.stopped())
 			},
 		)
 		if err != nil {
-			_ = emitGenerationError(stream.write, err)
+			emitGenerationError(stream.write, err)
 			break
 		}
 		// finished: the parsed turn, whose tool calls end it as calls.
@@ -832,27 +831,19 @@ func (h *Handler) streamChatCompletion(
 		if toolStream.promptAware || len(tools) != 0 {
 			message, parseErr := toolStream.parse(parser, tools)
 			if parseErr != nil {
-				_ = emitGenerationError(stream.write, parseErr)
+				emitGenerationError(stream.write, parseErr)
 				break
 			}
 			message, parseErr = toolStream.remaining(message)
 			if parseErr != nil {
-				_ = emitGenerationError(stream.write, parseErr)
+				emitGenerationError(stream.write, parseErr)
 				break
 			}
 			if message.ReasoningContent != "" {
-				if err := writeChunk(choiceIndex, chatStreamDelta{
-					ReasoningContent: message.ReasoningContent,
-				}, nil); err != nil {
-					return
-				}
+				writeChunk(choiceIndex, chatStreamDelta{ReasoningContent: message.ReasoningContent}, nil)
 			}
 			if message.Content != "" {
-				if err := writeChunk(choiceIndex, chatStreamDelta{
-					Content: message.Content,
-				}, nil); err != nil {
-					return
-				}
+				writeChunk(choiceIndex, chatStreamDelta{Content: message.Content}, nil)
 			}
 			for callIndex, call := range message.ToolCalls {
 				if toolStream.started {
@@ -862,7 +853,7 @@ func (h *Handler) streamChatCompletion(
 				if callID == "" {
 					callID = chatCallIdentity(id, choiceIndex)(callIndex)
 				}
-				if err := writeChunk(choiceIndex, chatStreamDelta{
+				writeChunk(choiceIndex, chatStreamDelta{
 					ToolCalls: []chatStreamToolCall{{
 						Index: callIndex,
 						ID:    callID,
@@ -872,9 +863,7 @@ func (h *Handler) streamChatCompletion(
 							Arguments: call.Function.Arguments,
 						},
 					}},
-				}, nil); err != nil {
-					return
-				}
+				}, nil)
 			}
 			// Issue every parsed call under the same identity rule the
 			// stream used, whether it went out incrementally or here.
@@ -891,9 +880,9 @@ func (h *Handler) streamChatCompletion(
 		terminalTimings := h.slotStats[plan.session.ID].metrics(true).Timings
 		usage = &terminalUsage
 		timings = &terminalTimings
-		_ = writeChunk(choiceIndex, chatStreamDelta{}, &reason)
+		writeChunk(choiceIndex, chatStreamDelta{}, &reason)
 	}
-	_ = stream.done()
+	stream.done()
 }
 
 // chatCallIdentity names a chat turn's unnamed calls by the completion, the

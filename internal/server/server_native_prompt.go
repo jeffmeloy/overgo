@@ -48,8 +48,7 @@ func (h *Handler) parseNativePrompts(ctx context.Context, raw json.RawMessage) (
 	allStrings := true
 	hasNested := false
 	for _, part := range parts {
-		var partText string
-		if json.Unmarshal(part, &partText) != nil {
+		if !jsonStringPart(part) {
 			allStrings = false
 		}
 		trimmed := strings.TrimSpace(string(part))
@@ -596,8 +595,7 @@ func (h *Handler) parseNativePrompt(raw json.RawMessage) (nativePrompt, error) {
 	}
 	allStrings := true
 	for _, part := range parts {
-		var partText string
-		if json.Unmarshal(part, &partText) != nil {
+		if !jsonStringPart(part) {
 			allStrings = false
 			break
 		}
@@ -644,4 +642,10 @@ func (h *Handler) parseNativePrompt(raw json.RawMessage) (nativePrompt, error) {
 		TokenIDs: tokenIDs,
 		Response: processed,
 	}, nil
+}
+
+// jsonStringPart reports whether an element of a decoded JSON list is a string: the decode read it whole, so its first
+// byte says its kind.
+func jsonStringPart(part json.RawMessage) bool {
+	return bytes.HasPrefix(bytes.TrimSpace(part), []byte(`"`))
 }

@@ -121,21 +121,26 @@ func (h *Handler) publishResponseInteraction(
 	return nil
 }
 
-func (h *Handler) loadResponseInteraction(ctx context.Context, responseID string) ([]modelapi.ChatMessage, artifact.ID, bool) {
+// loadResponseInteraction answers the recorded turn the response names and its visible messages; found is false for a
+// response the store does not hold or that the served recipe did not answer, and err a record that cannot be read.
+func (h *Handler) loadResponseInteraction(ctx context.Context, responseID string) ([]modelapi.ChatMessage, runrecord.Interaction, bool, error) {
 	if h.repository == nil {
-		return nil, artifact.ID{}, false
+		return nil, runrecord.Interaction{}, false, nil
 	}
 	interaction, found, err := runrecord.ResolveInteraction(ctx, h.repository, responseID)
-	if err != nil || !found {
-		return nil, artifact.ID{}, false
+	if err != nil {
+		return nil, runrecord.Interaction{}, false, fmt.Errorf("server: response %q: %w", responseID, err)
+	}
+	if !found {
+		return nil, runrecord.Interaction{}, false, nil
 	}
 	description, admitted := h.interactionDescription()
 	if !admitted || interaction.Recipe != description.Identity.Recipe {
-		return nil, artifact.ID{}, false
+		return nil, runrecord.Interaction{}, false, nil
 	}
 	messages, err := runrecord.VisibleInteractionMessages(ctx, h.repository, description.Interaction, interaction)
 	if err != nil {
-		return nil, artifact.ID{}, false
+		return nil, runrecord.Interaction{}, false, fmt.Errorf("server: response %q's messages: %w", responseID, err)
 	}
 	h.observeResponseID(responseID)
 	restored := responseMessages(messages)
@@ -146,7 +151,7 @@ func (h *Handler) loadResponseInteraction(ctx context.Context, responseID string
 			h.issuedCalls.record(message.ToolCalls...)
 		}
 	}
-	return restored, interaction.ID, true
+	return restored, interaction, true, nil
 }
 
 func (h *Handler) interactionDescription() (modelrecipe.RuntimeDescription, bool) {
@@ -173,13 +178,16 @@ func (h *Handler) seedResponseIdentifiers(ctx context.Context) error {
 	return err
 }
 
+// observeResponseID advances the identifier counter past a recorded response it could issue again. One not named
+// resp_ and a counter value (another writer's, such as an agent step) is no identifier the counter issues, so it
+// holds the counter at nothing.
 func (h *Handler) observeResponseID(responseID string) {
 	suffix, found := strings.CutPrefix(responseID, "resp_")
 	if !found {
 		return
 	}
 	value, err := strconv.ParseUint(suffix, identifierRadix, identifierBits)
-	if err != nil {
+	if errors.Is(err, strconv.ErrSyntax) || errors.Is(err, strconv.ErrRange) {
 		return
 	}
 	for current := h.nextID.Load(); current < value && !h.nextID.CompareAndSwap(current, value); current = h.nextID.Load() {

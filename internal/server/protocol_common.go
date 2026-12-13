@@ -21,16 +21,14 @@ func writeInvalidRequestMessage(response http.ResponseWriter, message string) {
 	writeError(response, http.StatusBadRequest, "invalid_request_error", message)
 }
 
-func emitGenerationError(write func(any) error, err error) error {
-	return write(errorEnvelope("generation_error", err.Error()))
+// emitGenerationError writes err as the stream's generation error.
+func emitGenerationError(write func(any), err error) {
+	write(errorEnvelope("generation_error", err.Error()))
 }
 
-func emitNamedGenerationError(
-	write func(string, any) error,
-	event string,
-	err error,
-) error {
-	return write(event, map[string]any{
+// emitNamedGenerationError writes err as the stream's generation error under event.
+func emitNamedGenerationError(write func(string, any), event string, err error) {
+	write(event, map[string]any{
 		"type": event, "error": errorEnvelope("generation_error", err.Error()).Error,
 	})
 }

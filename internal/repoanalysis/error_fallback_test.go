@@ -302,7 +302,9 @@ func comparedWithNil(cond ast.Expr, alone bool) (name string, call bool) {
 // namedAreas are the directories whose error branches have been read (implicit-invariants/rest-of-tree): the rule refuses
 // every unnamed one there, not only an added one, so an area once read stays named. The list grows area by area until it
 // holds the tree.
-var namedAreas = []string{"internal/inference", "internal/jinja", "internal/latentimage", "internal/overgodbimport"}
+var namedAreas = []string{
+	"cmd/server", "internal/inference", "internal/jinja", "internal/latentimage", "internal/overgodbimport", "internal/server",
+}
 
 func TestNoErrorFallsBackToABuiltInValue(t *testing.T) {
 	t.Parallel()

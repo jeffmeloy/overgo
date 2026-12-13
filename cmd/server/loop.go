@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -37,9 +40,14 @@ func (loop checkoutLoop) StopLoop(ctx context.Context, detail string) error {
 func serverLoop(ctx context.Context) llamaserver.LoopControl {
 	root, err := gitauthority.RepositoryRoot(ctx, ".")
 	if err != nil {
+		log.Printf("server: no loop is shown: the server runs outside a checkout (%v)", err)
 		return nil
 	}
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(plan.Path))); err != nil {
+	// A checkout without a plan runs no loop.
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(plan.Path))); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		log.Printf("server: no loop is shown: the plan of %s cannot be read (%v)", root, err)
 		return nil
 	}
 	return checkoutLoop{root: root}

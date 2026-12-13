@@ -363,7 +363,7 @@ func (h *Handler) streamResponses(
 	var turnBuffer *inflightTurn
 	finished := false
 	completionStatus := "completed"
-	var writeEvent func(string, any) error
+	var writeEvent func(string, any)
 	// generated: the run's ids and pump once it returns, for a stopped turn's context.
 	var generated protocolGenerationResult
 	fail := func(err error) {
@@ -401,7 +401,7 @@ func (h *Handler) streamResponses(
 		}
 		finished = true
 		if writeEvent != nil {
-			_ = writeEvent("response."+status, responsesStreamEvent{
+			writeEvent("response."+status, responsesStreamEvent{
 				Type: "response." + status, Response: responsesProgress{ID: responseID, Object: "response", Status: status}, Delta: err.Error(),
 			})
 		}
@@ -442,27 +442,25 @@ func (h *Handler) streamResponses(
 		defer interruptResponseWrite(plan.context(), response)()
 	}
 	stream := newSSEEmitter(request.Context(), response, flusher)
-	disconnected := false
-	writeEvent = func(name string, value any) error {
-		if disconnected {
+	writeEvent = stream.named
+	// stopped is what the generation's producer returns: a stored response is generated whether or not its client is
+	// there to read it, and any other stops once its stream closes.
+	stopped := func() error {
+		if store {
 			return nil
 		}
-		err := stream.named(name, value)
-		if store && err != nil {
-			disconnected = true
-			return nil
-		}
-		return err
+		return stream.stopped()
 	}
 	inProgress := responsesProgress{ID: responseID, Object: "response", Status: "in_progress"}
-	if err := writeEvent("response.created", responsesStreamEvent{
+	writeEvent("response.created", responsesStreamEvent{
 		Type: "response.created", Response: inProgress,
-	}); err != nil {
-		return
-	}
-	if err := writeEvent("response.in_progress", responsesStreamEvent{
+	})
+	writeEvent("response.in_progress", responsesStreamEvent{
 		Type: "response.in_progress", Response: inProgress,
-	}); err != nil {
+	})
+	// A response whose client is gone before its turn begins is given no generation.
+	if err := stopped(); err != nil {
+		fail(err)
 		return
 	}
 
@@ -477,39 +475,38 @@ func (h *Handler) streamResponses(
 		fail(streamErr)
 		return
 	}
-	emitText := func(piece string) error {
+	emitText := func(piece string) {
 		if piece == "" {
-			return nil
+			return
 		}
 		if !textStarted {
-			if err := writeEvent("response.output_item.added", responsesStreamEvent{
+			writeEvent("response.output_item.added", responsesStreamEvent{
 				Type: "response.output_item.added",
 				Item: responsesMessageStart{
 					Content: []any{}, ID: messageID, Role: modelapi.ChatRoleAssistant, Status: "in_progress", Type: "message",
 				},
-			}); err != nil {
-				return err
-			}
-			if err := writeEvent("response.content_part.added", responsesStreamEvent{
+			})
+			writeEvent("response.content_part.added", responsesStreamEvent{
 				Type: "response.content_part.added", ItemID: messageID,
 				Part: responsesTextStart{Type: "output_text", Text: ""},
-			}); err != nil {
-				return err
-			}
+			})
 			textStarted = true
 		}
 		output.WriteString(piece)
 		if turnBuffer != nil {
 			turnBuffer.append(piece)
 		}
-		return writeEvent("response.output_text.delta", responsesStreamEvent{
+		writeEvent("response.output_text.delta", responsesStreamEvent{
 			Type: "response.output_text.delta", ItemID: messageID, Delta: piece,
 		})
 	}
 	emitToolPiece := func(piece string) error {
 		idSuffix := strings.TrimPrefix(responseID, "resp_")
 		return toolStream.route(piece, toolDeltaSink{
-			Content: emitText,
+			Content: func(text string) error {
+				emitText(text)
+				return stopped()
+			},
 			Tool: func(delta modelapi.ChatToolCallDelta) error {
 				outputIndex := delta.Index
 				if textStarted {
@@ -518,7 +515,7 @@ func (h *Handler) streamResponses(
 				itemID := fmt.Sprintf("fc_%s_%d", idSuffix, delta.Index)
 				callID := responseCallIdentity(idSuffix)(delta.Index)
 				if delta.Started {
-					if err := writeEvent(
+					writeEvent(
 						"response.output_item.added",
 						responsesStreamEvent{
 							Type: "response.output_item.added", ResponseID: responseID,
@@ -532,75 +529,58 @@ func (h *Handler) streamResponses(
 								Type:      "function_call",
 							},
 						},
-					); err != nil {
-						return err
-					}
+					)
 				}
 				if delta.Arguments != "" {
-					if err := writeEvent(
+					writeEvent(
 						"response.function_call_arguments.delta",
 						responsesStreamEvent{
 							Type: "response.function_call_arguments.delta", ResponseID: responseID,
 							ItemID: itemID, OutputIndex: new(outputIndex), Delta: delta.Arguments,
 						},
-					); err != nil {
-						return err
-					}
+					)
 				}
-				return nil
+				return stopped()
 			},
 		})
 	}
-	emitReasoning := func(text string) error {
+	emitReasoning := func(text string) {
 		if text == "" {
-			return nil
+			return
 		}
 		idSuffix := strings.TrimPrefix(responseID, "resp_")
 		itemID := "rs_" + idSuffix
 		part := responseReasoningSummary{Type: "summary_text", Text: text}
 		added := responseOutputItem{ID: itemID, Status: "in_progress", Type: "reasoning"}
-		if err := writeEvent("response.output_item.added", responsesStreamEvent{
+		writeEvent("response.output_item.added", responsesStreamEvent{
 			Type: "response.output_item.added", ResponseID: responseID,
 			OutputIndex: new(firstEventIndex), Item: added,
-		}); err != nil {
-			return err
-		}
-		if err := writeEvent("response.reasoning_summary_part.added", responsesStreamEvent{
+		})
+		writeEvent("response.reasoning_summary_part.added", responsesStreamEvent{
 			Type: "response.reasoning_summary_part.added", ItemID: itemID,
 			OutputIndex: new(firstEventIndex), SummaryIndex: new(firstEventIndex),
 			Part: responseReasoningSummary{Type: "summary_text", Text: ""},
-		}); err != nil {
-			return err
-		}
-		if err := writeEvent("response.reasoning_summary_text.delta", responsesStreamEvent{
+		})
+		writeEvent("response.reasoning_summary_text.delta", responsesStreamEvent{
 			Type: "response.reasoning_summary_text.delta", ItemID: itemID,
 			OutputIndex: new(firstEventIndex), SummaryIndex: new(firstEventIndex), Delta: text,
-		}); err != nil {
-			return err
-		}
-		if err := writeEvent("response.reasoning_summary_text.done", responsesStreamEvent{
+		})
+		writeEvent("response.reasoning_summary_text.done", responsesStreamEvent{
 			Type: "response.reasoning_summary_text.done", ItemID: itemID,
 			OutputIndex: new(firstEventIndex), SummaryIndex: new(firstEventIndex), Text: new(text),
-		}); err != nil {
-			return err
-		}
-		if err := writeEvent("response.reasoning_summary_part.done", responsesStreamEvent{
+		})
+		writeEvent("response.reasoning_summary_part.done", responsesStreamEvent{
 			Type: "response.reasoning_summary_part.done", ItemID: itemID,
 			OutputIndex: new(firstEventIndex), SummaryIndex: new(firstEventIndex), Part: part,
-		}); err != nil {
-			return err
-		}
+		})
 		completed := responseOutputItem{
 			ID: itemID, Status: completionStatus, Summary: []responseReasoningSummary{part}, Type: "reasoning",
 		}
-		if err := writeEvent("response.output_item.done", responsesStreamEvent{
+		writeEvent("response.output_item.done", responsesStreamEvent{
 			Type: "response.output_item.done", ResponseID: responseID,
 			OutputIndex: new(firstEventIndex), Item: completed,
-		}); err != nil {
-			return err
-		}
+		})
 		reasoningOutput = &completed
-		return nil
 	}
 	result, err := plan.run(
 		func(piece string) error {
@@ -619,7 +599,8 @@ func (h *Handler) streamResponses(
 			if err := plan.context().Err(); err != nil {
 				return err
 			}
-			return emitText(piece)
+			emitText(piece)
+			return stopped()
 		},
 	)
 	generated = result
@@ -642,13 +623,9 @@ func (h *Handler) streamResponses(
 			return
 		}
 		if reasoningSummary {
-			if err := emitReasoning(remaining.ReasoningContent); err != nil {
-				return
-			}
+			emitReasoning(remaining.ReasoningContent)
 		}
-		if err := emitText(remaining.Content); err != nil {
-			return
-		}
+		emitText(remaining.Content)
 	} else {
 		parsedMessage = modelapi.ChatMessage{
 			Role:    modelapi.ChatRoleAssistant,
@@ -674,21 +651,15 @@ func (h *Handler) streamResponses(
 			Status:  completionStatus,
 			Type:    "message",
 		}
-		if err := writeEvent("response.output_text.done", responsesStreamEvent{
+		writeEvent("response.output_text.done", responsesStreamEvent{
 			Type: "response.output_text.done", ItemID: messageID, Text: new(text),
-		}); err != nil {
-			return
-		}
-		if err := writeEvent("response.content_part.done", responsesStreamEvent{
+		})
+		writeEvent("response.content_part.done", responsesStreamEvent{
 			Type: "response.content_part.done", ItemID: messageID, Part: part,
-		}); err != nil {
-			return
-		}
-		if err := writeEvent("response.output_item.done", responsesStreamEvent{
+		})
+		writeEvent("response.output_item.done", responsesStreamEvent{
 			Type: "response.output_item.done", Item: item,
-		}); err != nil {
-			return
-		}
+		})
 		outputItems = append(outputItems, item)
 	}
 	idSuffix := strings.TrimPrefix(responseID, "resp_")
@@ -717,37 +688,29 @@ func (h *Handler) streamResponses(
 		added.Arguments = ""
 		added.Status = "in_progress"
 		if !streamed {
-			if err := writeEvent("response.output_item.added", responsesStreamEvent{
+			writeEvent("response.output_item.added", responsesStreamEvent{
 				Type: "response.output_item.added", ResponseID: responseID,
 				OutputIndex: new(outputIndex), Item: added,
-			}); err != nil {
-				return
-			}
-			if err := writeEvent(
+			})
+			writeEvent(
 				"response.function_call_arguments.delta",
 				responsesStreamEvent{
 					Type: "response.function_call_arguments.delta", ResponseID: responseID,
 					ItemID: item.ID, OutputIndex: new(outputIndex), Delta: item.Arguments,
 				},
-			); err != nil {
-				return
-			}
+			)
 		}
-		if err := writeEvent(
+		writeEvent(
 			"response.function_call_arguments.done",
 			responsesStreamEvent{
 				Type: "response.function_call_arguments.done", ResponseID: responseID,
 				ItemID: item.ID, OutputIndex: new(outputIndex), Arguments: new(item.Arguments),
 			},
-		); err != nil {
-			return
-		}
-		if err := writeEvent("response.output_item.done", responsesStreamEvent{
+		)
+		writeEvent("response.output_item.done", responsesStreamEvent{
 			Type: "response.output_item.done", ResponseID: responseID,
 			OutputIndex: new(outputIndex), Item: item,
-		}); err != nil {
-			return
-		}
+		})
 		outputItems = append(outputItems, item)
 	}
 	now := time.Now().Unix()
@@ -791,7 +754,7 @@ func (h *Handler) streamResponses(
 		h.events.sessionsMoved()
 	}
 	finished = true
-	_ = writeEvent("response."+final.Status, responsesStreamEvent{
+	writeEvent("response."+final.Status, responsesStreamEvent{
 		Type: "response." + final.Status, Response: final,
 	})
 }
@@ -868,12 +831,16 @@ func (h *Handler) previousResponseMessages(
 			return nil, artifact.ID{}, false
 		}
 	}
-	messages, parent, ok := h.loadResponseInteraction(ctx, id)
+	messages, parent, ok, err := h.loadResponseInteraction(ctx, id)
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, "server_error", err.Error())
+		return nil, artifact.ID{}, false
+	}
 	if !ok {
 		writeError(response, http.StatusNotFound, "not_found_error", "previous response not found")
 		return nil, artifact.ID{}, false
 	}
-	return messages, parent, true
+	return messages, parent.ID, true
 }
 
 func responseRequestMessages(

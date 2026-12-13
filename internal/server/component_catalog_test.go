@@ -22,13 +22,15 @@ import (
 // similarity endpoint retrieves from the store's committed cross-model
 // measurement catalog -- neighbors span every measured model, labeled and
 // inspectable -- and the algorithm is unchanged (rank-footrule over
-// distribution-free descriptors).
+// distribution-free descriptors). Where several models hold the tensor, the
+// served model's is the target.
 func TestSimilarComponentsSpanStoreCatalog(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	store := testcheck.Must(overgodb.Create(root))(t)
 	ctx := t.Context()
 	generator := rand.New(rand.NewSource(11))
+	var servedPath, servedModel string
 	for index, name := range []string{"catalog-model-alpha", "catalog-model-beta"} {
 		path := filepath.Join(t.TempDir(), name+".gguf")
 		var tensors []gguf.TensorData
@@ -49,6 +51,9 @@ func TestSimilarComponentsSpanStoreCatalog(t *testing.T) {
 		}))(t)
 		testcheck.NoError(t, file.Close())
 		modelID := inv.Manifest.ID
+		if index == 0 {
+			servedPath, servedModel = path, inv.TensorInventory.Owner.String()
+		}
 		if _, err := store.Commit(ctx, artifact.Batch{
 			Key:       fmt.Sprintf("catalog/model/%d", index),
 			Artifacts: []artifact.Descriptor{{ID: modelID}},
@@ -72,7 +77,8 @@ func TestSimilarComponentsSpanStoreCatalog(t *testing.T) {
 	}
 	testcheck.NoError(t, store.Close())
 
-	handler := testcheck.Must(New(Config{ModelID: testModelID, MaxTokens: testMaxTokens, OvergoDBPath: root}, &fakeGenerator{}))(t)
+	handler := testcheck.Must(New(Config{ModelID: testModelID, MaxTokens: testMaxTokens, OvergoDBPath: root},
+		tensorPathGenerator{fakeGenerator: &fakeGenerator{}, path: servedPath}))(t)
 	t.Cleanup(func() { _ = handler.Close() })
 	response := serveTestRequest(handler, http.MethodGet, "/analyze/tensors/similar?name=blk.0.attn_q.weight&k=5", "")
 	if response.Code != http.StatusOK {
@@ -86,7 +92,7 @@ func TestSimilarComponentsSpanStoreCatalog(t *testing.T) {
 	if result.Metric != "rank-footrule" {
 		t.Fatalf("metric = %q; the pool source changes, the algorithm does not", result.Metric)
 	}
-	if result.Target.Model == "" || len(result.Neighbors) != 5 {
+	if result.Target.Model != servedModel || len(result.Neighbors) != 5 {
 		t.Fatalf("target=%+v neighbors=%d", result.Target, len(result.Neighbors))
 	}
 	models := map[string]bool{}

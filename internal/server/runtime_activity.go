@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -223,33 +224,32 @@ func (h *Handler) runtimeActivityStream(response http.ResponseWriter, request *h
 		if err != nil {
 			return err
 		}
-		if err := stream.named("runtime.activity", snapshot); err != nil {
-			return err
-		}
+		stream.named("runtime.activity", snapshot)
 		cursor = snapshot.Cursor
 		return nil
 	}
 	snapshots := func() error {
-		if err := stream.named("runtime.sessions", h.runtimeSessionsSnapshot()); err != nil {
-			return err
-		}
+		stream.named("runtime.sessions", h.runtimeSessionsSnapshot())
 		if err := activity(); err != nil {
 			return err
 		}
-		if err := stream.named("operation.snapshot", h.operations.List()); err != nil {
-			return err
-		}
-		if err := stream.named("hub.downloads", h.downloads.snapshot()); err != nil {
-			return err
-		}
+		stream.named("operation.snapshot", h.operations.List())
+		stream.named("hub.downloads", h.downloads.snapshot())
 		// A change the queue dropped is in no snapshot: the page reads what it holds again.
-		return stream.named(hubResync, struct{}{})
+		stream.named(hubResync, struct{}{})
+		return nil
 	}
-	if snapshots() != nil {
+	// unread ends the stream on an activity snapshot it cannot read, saying why: the page sees its stream end.
+	unread := func(err error) {
+		log.Printf("server: the runtime activity stream ends, its snapshot unread: %v", err)
+	}
+	if err := snapshots(); err != nil {
+		unread(err)
 		return
 	}
 	subscriber.account.handle()
-	for {
+	// The stream runs while its client reads it.
+	for stream.open() {
 		var event hubEvent
 		var open bool
 		select {
@@ -261,9 +261,7 @@ func (h *Handler) runtimeActivityStream(response http.ResponseWriter, request *h
 			case <-request.Context().Done():
 				return
 			case <-subscriber.requests:
-				if stream.named(hubRequestsChanged, struct{}{}) != nil {
-					return
-				}
+				stream.named(hubRequestsChanged, struct{}{})
 				subscriber.account.handle()
 				continue
 			case event, open = <-subscriber.events:
@@ -280,12 +278,14 @@ func (h *Handler) runtimeActivityStream(response http.ResponseWriter, request *h
 		case "runtime.serving":
 			// A serving event at or before the cursor is in what the stream has sent.
 			if serving := event.value.(runtimeServingEvent); serving.Cursor > cursor {
-				cursor, err = serving.Cursor, stream.named(event.name, serving)
+				cursor = serving.Cursor
+				stream.named(event.name, serving)
 			}
 		default:
-			err = stream.named(event.name, event.value)
+			stream.named(event.name, event.value)
 		}
 		if err != nil {
+			unread(err)
 			return
 		}
 		subscriber.account.handle()

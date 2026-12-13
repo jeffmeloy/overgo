@@ -107,7 +107,7 @@ func (h *Handler) nativeAudioTranscriptions(response http.ResponseWriter, reques
 	}
 	transcription, err := speechrecognition.RequireTranscription(request.Context(), h.repository, status.Outputs[0])
 	if err != nil {
-		writeError(response, http.StatusInternalServerError, "invalid_output", "transcription output is unavailable or invalid")
+		writeError(response, http.StatusInternalServerError, "invalid_output", "transcription output is unavailable or invalid: "+err.Error())
 		return
 	}
 	writeJSON(response, http.StatusOK, struct {

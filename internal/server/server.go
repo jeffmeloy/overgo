@@ -504,6 +504,8 @@ type operatorWorkspace struct {
 // and its durable session registry.
 type agentWorkspace struct {
 	agentCoordinator *agentloop.Coordinator
+	// agentUnavailable is why no agent coordinator was made (buildAgentRuntime), which the agent routes answer with.
+	agentUnavailable error
 	agentSessions    agentSessions
 }
 
@@ -1366,11 +1368,12 @@ func (h *Handler) streamCompletion(
 					Index: choiceIndex,
 				}},
 			}
-			return stream.write(chunk)
+			stream.write(chunk)
+			return cmp.Or(request.Context().Err(), stream.stopped())
 		},
 		func(turn *protocolGenerationPlan, _ int, choiceIndex int, result protocolGenerationResult) error {
 			reason := chatFinish(result.end(turn.maxTokens, modelapi.ChatMessage{}))
-			_ = stream.write(streamResponse{
+			stream.write(streamResponse{
 				ID:      id,
 				Object:  "text_completion",
 				Created: created,
@@ -1384,7 +1387,7 @@ func (h *Handler) streamCompletion(
 		},
 	)
 	if err != nil {
-		_ = emitGenerationError(stream.write, err)
+		emitGenerationError(stream.write, err)
 	}
-	_ = stream.done()
+	stream.done()
 }

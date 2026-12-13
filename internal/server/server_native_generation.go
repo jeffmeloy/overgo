@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -483,22 +484,21 @@ func (h *Handler) streamNativeCompletion(
 	defer stopHeartbeat()
 	resultIndex := 0
 	for _, prompt := range plan.prompts {
-		for range plan.body.NCmpl {
+		// Each result is generated while its client is there to read it.
+		for completion := 0; completion < plan.body.NCmpl && stream.stopped() == nil; completion++ {
 			result, err := plan.run(
 				prompt,
 				resultIndex,
 				true,
 				func(chunk nativeCompletionChunk) error {
-					if err := stream.write(chunk); err != nil {
-						return err
-					}
-					return plan.request.Context().Err()
+					stream.write(chunk)
+					return cmp.Or(plan.request.Context().Err(), stream.stopped())
 				},
 				func(progress nativePromptProgress) error {
 					if !plan.body.ReturnProgress {
 						return nil
 					}
-					return stream.write(nativeCompletionChunk{
+					stream.write(nativeCompletionChunk{
 						Index:           resultIndex,
 						Content:         "",
 						Tokens:          []tokenizer.TokenID{},
@@ -508,10 +508,11 @@ func (h *Handler) streamNativeCompletion(
 						TokensEvaluated: progress.Processed,
 						PromptProgress:  &progress,
 					})
+					return stream.stopped()
 				},
 			)
 			if err != nil {
-				_ = emitGenerationError(stream.write, err)
+				emitGenerationError(stream.write, err)
 				return
 			}
 			// native llama.cpp stream terminates with full metadata
@@ -523,9 +524,7 @@ func (h *Handler) streamNativeCompletion(
 			if len(plan.body.ResponseFields) > 0 {
 				final = projectNativeResponse(result, plan.body.ResponseFields)
 			}
-			if err := stream.write(final); err != nil {
-				return
-			}
+			stream.write(final)
 			resultIndex++
 		}
 	}

@@ -89,6 +89,22 @@ func TestFrontPageImport(t *testing.T) {
 	}
 }
 
+// TestAPDFWhoseStreamDoesNotInflateIsRefused: a document a compressed content stream of which does not inflate is
+// refused naming that object (implicit-invariants/census-serving), not read as the text of its other streams as if the
+// broken one held none.
+func TestAPDFWhoseStreamDoesNotInflateIsRefused(t *testing.T) {
+	t.Parallel()
+	whole := testPDF(t, "BT /F1 12 Tf (kept) Tj ET")
+	if text, err := pdfText(whole); err != nil || text != "kept" {
+		t.Fatalf("the whole document reads as %q (%v), want kept", text, err)
+	}
+	broken := bytes.Replace(whole, []byte("trailer"),
+		[]byte("6 0 obj\n<< /Length 9 /Filter /FlateDecode >>\nstream\nnot zlib!\nendstream\nendobj\ntrailer"), 1)
+	if text, err := pdfText(broken); err == nil || !strings.Contains(err.Error(), "the document's object 6 in order: its compressed content does not inflate") {
+		t.Fatalf("a document with a stream that does not inflate reads as %q (%v), want it refused naming the object", text, err)
+	}
+}
+
 // testPDF builds a one-page document whose content stream is deflated.
 func testPDF(t *testing.T, content string) []byte {
 	t.Helper()

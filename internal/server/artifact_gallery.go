@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"image/gif"
 	"io"
 	"math"
@@ -34,6 +35,9 @@ type artifactSummary struct {
 	Producers  []artifact.ID       `json:"producers,omitempty"`
 	Payload    bool                `json:"payload"`
 	Clip       *artifactClipShape  `json:"clip,omitempty"`
+	// ClipUnread is why a stored clip's shape could not be read (clipShapeOf); none for a clip read and for any other
+	// artifact.
+	ClipUnread string `json:"clip_unread,omitzero"`
 }
 
 type artifactGalleryResponse struct {
@@ -100,48 +104,59 @@ func (h *Handler) artifactGallery(response http.ResponseWriter, request *http.Re
 				producers = append(producers, edge.Parent)
 			}
 		}
-		var clip *artifactClipShape
+		summary := artifactSummary{Descriptor: descriptor, Producers: producers, Payload: payload}
 		if query.Artifact != nil && payload {
-			clip = clipShapeOf(request.Context(), read, descriptor)
+			if shape, err := clipShapeOf(request.Context(), read, descriptor); err != nil {
+				summary.ClipUnread = err.Error()
+			} else {
+				summary.Clip = shape
+			}
 		}
-		items = append(items, artifactSummary{Descriptor: descriptor, Producers: producers, Payload: payload, Clip: clip})
+		items = append(items, summary)
 	}
 	writeJSON(response, http.StatusOK, artifactGalleryResponse{
 		Count: result.Matched, Limit: limit, Truncated: result.Truncated, Next: next, Artifacts: items,
 	})
 }
 
-// clipShapeOf inspects stored MP4 or GIF bytes to report width, height, frame count, and frame rate.
-// Invalid or non-clip payloads return nil so artifact detail queries remain infallible.
-func clipShapeOf(ctx context.Context, store artifact.Reader, descriptor artifact.Descriptor) *artifactClipShape {
+// clipShapeOf inspects stored MP4 or GIF bytes to report width, height, frame count, and frame rate: none for an
+// artifact that is no clip or too large to inspect, and why a stored clip's shape cannot be read, which its detail
+// query names beside it (artifactSummary.ClipUnread) and stays answered.
+func clipShapeOf(ctx context.Context, store artifact.Reader, descriptor artifact.Descriptor) (*artifactClipShape, error) {
 	if descriptor.Size == 0 || descriptor.Size > maxClipShapeInspectBytes {
-		return nil
+		return nil, nil
 	}
 	if descriptor.MediaType != media.MP4MediaType && descriptor.MediaType != media.GIFMediaType {
-		return nil
+		return nil, nil
 	}
 	_, reader, found, err := store.OpenContent(ctx, descriptor.ID)
-	if err != nil || !found {
-		return nil
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("the store holds no content of clip %s", descriptor.ID)
 	}
 	if closer, ok := reader.(io.Closer); ok {
 		defer closer.Close()
 	}
 	data, err := io.ReadAll(io.LimitReader(reader, maxClipShapeInspectBytes+1))
-	if err != nil || len(data) == 0 || len(data) > maxClipShapeInspectBytes {
-		return nil
+	if err != nil {
+		return nil, err
 	}
 	switch descriptor.MediaType {
 	case media.MP4MediaType:
 		shape, err := media.DecodeMP4Shape(data)
 		if err != nil {
-			return nil
+			return nil, err
 		}
-		return &artifactClipShape{Width: shape.Width, Height: shape.Height, Frames: shape.Frames, FPS: shape.FPS}
+		return &artifactClipShape{Width: shape.Width, Height: shape.Height, Frames: shape.Frames, FPS: shape.FPS}, nil
 	case media.GIFMediaType:
 		decoded, err := gif.DecodeAll(bytes.NewReader(data))
-		if err != nil || len(decoded.Image) == 0 {
-			return nil
+		if err != nil {
+			return nil, err
+		}
+		if len(decoded.Image) == 0 {
+			return nil, errors.New("the GIF holds no frame")
 		}
 		width, height := decoded.Config.Width, decoded.Config.Height
 		if width <= 0 || height <= 0 {
@@ -156,9 +171,9 @@ func clipShapeOf(ctx context.Context, store artifact.Reader, descriptor artifact
 		if delaySum > 0 {
 			fps = max(1, int(math.Round(100.0*float64(len(decoded.Delay))/float64(delaySum))))
 		}
-		return &artifactClipShape{Width: width, Height: height, Frames: len(decoded.Image), FPS: fps}
+		return &artifactClipShape{Width: width, Height: height, Frames: len(decoded.Image), FPS: fps}, nil
 	default:
-		return nil
+		return nil, nil
 	}
 }
 
@@ -252,7 +267,7 @@ func (h *Handler) requireBrowseStore(response http.ResponseWriter, request *http
 		return nil, false
 	}
 	if err != nil {
-		writeError(response, http.StatusInternalServerError, "overgodb_error", "cannot refresh the artifact store")
+		writeError(response, http.StatusInternalServerError, "overgodb_error", "cannot refresh the artifact store: "+err.Error())
 		return nil, false
 	}
 	return store, true

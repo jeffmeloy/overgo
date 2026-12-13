@@ -123,8 +123,9 @@ func (h *Handler) keptConversation(ctx context.Context, interaction runrecord.In
 // (dataset.PublishGeneration) or the dataset's folder itself, as a kept reply made one before generations. A dataset
 // registered from another place is its owner's, and a kept reply is not written there.
 func keepsExamples(root string, row dataset.CatalogCoverageEntry) bool {
+	// The name must be one path element: its folder is a child of root.
 	if root == "" || row.Location == "" || row.Entry.Modality != dataset.ModalityStructured || !slices.Equal(row.Entry.Formats, []string{"json"}) ||
-		fsatomic.PathComponent(row.Entry.Name) != nil {
+		filepath.Dir(filepath.Join(root, row.Entry.Name)) != filepath.Clean(root) || strings.ContainsAny(row.Entry.Name, "\x00\r\n") {
 		return false
 	}
 	return slices.ContainsFunc([]string{row.Location, filepath.Dir(row.Location)}, func(held string) bool {

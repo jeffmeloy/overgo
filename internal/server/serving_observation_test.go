@@ -319,11 +319,12 @@ func (recorder *countingRecorder) Flush() {
 	}
 }
 
-// losingMemory is a served model whose device answers its first memory reading and refuses every one after it, under
-// a request that is still live.
+// losingMemory is a served model whose device answers its first memory reading and its first transfer counters, and
+// refuses every one after each, under a request that is still live.
 type losingMemory struct {
 	*recipeInspectorGenerator
-	readings atomic.Int32
+	readings   atomic.Int32
+	executions atomic.Int32
 }
 
 func (memory *losingMemory) DeviceMemoryStats(ctx context.Context) (devicestats.MemoryStats, error) {
@@ -333,12 +334,21 @@ func (memory *losingMemory) DeviceMemoryStats(ctx context.Context) (devicestats.
 	return memory.recipeInspectorGenerator.DeviceMemoryStats(ctx)
 }
 
+// DeviceExecutionStats answers the counters before an attempt and no reading after it.
+func (memory *losingMemory) DeviceExecutionStats(ctx context.Context) (devicestats.ExecutionStats, error) {
+	if memory.executions.Add(1) > 1 {
+		return devicestats.ExecutionStats{}, errors.New("the device's counters did not answer")
+	}
+	return memory.recipeInspectorGenerator.DeviceExecutionStats(ctx)
+}
+
 // TestAServingObservationNamesWhatItLost holds a serving observation to everything its record lost
 // (linux-evidence/serving-observation): a hardware sample the device gave no reading of was dropped, so the published
 // peak device memory could read lower than the attempt held with no reason given; and an attempt whose record failed
 // was counted (PublishFail) but kept nowhere a close reads. A completion whose device answers only its start sample
 // is recorded with no sample and no peak, naming its prefill and finish samples as lost; and after an attempt whose
-// record is refused, the next recorded attempt names it.
+// record is refused, the next recorded attempt names it. A device whose transfer counters answer before an attempt and
+// not after it leaves the attempt's transfers unmeasured, and the record names them as lost rather than a zero.
 func TestAServingObservationNamesWhatItLost(t *testing.T) {
 	t.Parallel()
 	// served is a handler over a store of its own, serving model, and the raw records of the observations its store holds.
@@ -389,9 +399,11 @@ func TestAServingObservationNamesWhatItLost(t *testing.T) {
 	}
 	observation := testcheck.Must(runrecord.ParseServingObservation([]byte(held[0])))(t)
 	if len(observation.Hardware) != 0 || observation.Resources.PeakDeviceBytes != 0 ||
-		!strings.Contains(held[0], `"lost"`) || !strings.Contains(held[0], "the prefill hardware sample") || !strings.Contains(held[0], "the finish hardware sample") {
-		t.Errorf("an attempt that lost its prefill and finish samples is recorded with samples %+v and peak %d as %s; want neither, and both samples named as lost",
-			observation.Hardware, observation.Resources.PeakDeviceBytes, held[0])
+		!strings.Contains(held[0], `"lost"`) || !strings.Contains(held[0], "the prefill hardware sample") || !strings.Contains(held[0], "the finish hardware sample") ||
+		!strings.Contains(held[0], "its host and device transfers, which the device did not read: the device's counters did not answer") ||
+		observation.Resources.HostToDeviceBytes != 0 || observation.Resources.DeviceToHostBytes != 0 {
+		t.Errorf("an attempt that lost its prefill and finish samples and its transfers is recorded with samples %+v, peak %d and resources %+v as %s; want none, and each named as lost",
+			observation.Hardware, observation.Resources.PeakDeviceBytes, observation.Resources, held[0])
 	}
 
 	refusing, records := served("refusing", func(inspector *recipeInspectorGenerator) modelapi.Generator { return inspector })

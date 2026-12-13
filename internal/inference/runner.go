@@ -12,6 +12,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/devicestats"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
@@ -431,15 +432,12 @@ func readCard[T any](r *Runner, read func(cardReading) (T, error)) (T, error) {
 	return read(cardReading{worker: r.held.worker, cuda: r.held.cuda, rawWeights: r.held.rawWeights})
 }
 
-// errNoDeviceWorker refuses a reading of a runner holding no device worker: parked, or never on the card.
-var errNoDeviceWorker = errors.New("inference: CUDA worker is unavailable")
-
 // readWorker runs read on the runner's card (readCard) where it holds a device worker, and refuses it otherwise.
 func readWorker[T any](r *Runner, read func(cardReading) (T, error)) (T, error) {
 	return readCard(r, func(card cardReading) (T, error) {
 		if card.worker == nil {
 			var none T
-			return none, errNoDeviceWorker
+			return none, devicestats.ErrNoDeviceWorker
 		}
 		return read(card)
 	})

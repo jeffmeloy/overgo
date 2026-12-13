@@ -100,7 +100,7 @@ func (h *Handler) infill(
 	if strictjson.HasValue(body.Prompt) {
 		var promptText string
 		if err := json.Unmarshal(body.Prompt, &promptText); err != nil {
-			writeInvalidRequestMessage(response, "prompt must be a string")
+			writeInvalidRequestMessage(response, "prompt must be a string: "+err.Error())
 			return
 		}
 		prompt, err = api.tokenizeText(promptText, false, true)
@@ -171,7 +171,7 @@ func (h *Handler) infill(
 			response,
 			http.StatusInternalServerError,
 			"internal_error",
-			"encode formatted infill prompt",
+			"encode formatted infill prompt: "+err.Error(),
 		)
 		return
 	}
@@ -181,7 +181,7 @@ func (h *Handler) infill(
 			response,
 			http.StatusInternalServerError,
 			"internal_error",
-			"encode infill completion request",
+			"encode infill completion request: "+err.Error(),
 		)
 		return
 	}

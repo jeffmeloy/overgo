@@ -1185,17 +1185,6 @@
       "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
       "steps": [
         {
-          "id": "census-serving",
-          "title": "The web UI layer and the server command fall back on no error they do not name",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
-          "files": [
-            "internal/server",
-            "cmd/server",
-            "internal/repoanalysis"
-          ],
-          "rationale": "Part 1 of the census (71 sites): internal/server and cmd/server become clean and join namedAreas. Stream writes stop at their source: the emitter reports a gone client as a state and a failed encode loudly, and the 35 handler branches go. Refusals name their error. resident_fit admits no device run it could not weigh; workflow capabilities name a model they leave out."
-        },
-        {
           "id": "census-results",
           "title": "The results packages fall back on no error they do not name",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",

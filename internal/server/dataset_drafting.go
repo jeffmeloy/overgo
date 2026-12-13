@@ -98,19 +98,23 @@ func (h *Handler) draftDataset(response http.ResponseWriter, request *http.Reque
 		turns = append(turns, turn)
 	}
 	var conversations []dataset.Conversation
+	var skipped []string
 	for index, turn := range turns {
 		result, err := turn.run(nil)
 		if err != nil {
 			writeGenerationError(response, err)
 			return
 		}
-		// An answer that holds no pair is skipped and counted, never guessed at.
-		if conversation, drafted := draftedConversation(string(passages[index]), result.pump.text()); drafted {
-			conversations = append(conversations, conversation)
+		// An answer that holds no pair is skipped and counted with its reason, never guessed at.
+		conversation, err := draftedConversation(string(passages[index]), result.pump.text())
+		if err != nil {
+			skipped = append(skipped, fmt.Sprintf("passage %d: %v", index+1, err))
+			continue
 		}
+		conversations = append(conversations, conversation)
 	}
 	if len(conversations) == 0 {
-		writeError(response, http.StatusInternalServerError, "generation_error", "the served model drafted no question and answer pair")
+		writeError(response, http.StatusInternalServerError, "generation_error", "the served model drafted no question and answer pair: "+strings.Join(skipped, "; "))
 		return
 	}
 	registered, err := h.registerDrafted(request.Context(), body.Name, conversations)
@@ -163,19 +167,26 @@ func (h *Handler) draftPassages(ctx context.Context, body datasetDraftRequest) (
 }
 
 // draftedConversation reads the pair from a model's reply as the JSON object between its first and last brace, so
-// prose around the object is ignored, and answers the conversation that asks the question of the passage.
-func draftedConversation(passage, reply string) (dataset.Conversation, bool) {
+// prose around the object is ignored, and answers the conversation that asks the question of the passage, or why the
+// reply holds no pair.
+func draftedConversation(passage, reply string) (dataset.Conversation, error) {
 	var pair struct {
 		Question string `json:"question"`
 		Answer   string `json:"answer"`
 	}
 	start, end := strings.IndexByte(reply, '{'), strings.LastIndexByte(reply, '}')
-	if start < 0 || end < start || json.Unmarshal([]byte(reply[start:end+1]), &pair) != nil || pair.Question == "" || pair.Answer == "" {
-		return dataset.Conversation{}, false
+	if start < 0 || end < start {
+		return dataset.Conversation{}, errors.New("the reply holds no JSON object")
+	}
+	if err := json.Unmarshal([]byte(reply[start:end+1]), &pair); err != nil {
+		return dataset.Conversation{}, fmt.Errorf("the reply's object: %w", err)
+	}
+	if pair.Question == "" || pair.Answer == "" {
+		return dataset.Conversation{}, errors.New("the reply's object holds no question and answer")
 	}
 	return dataset.Conversation{Messages: []dataset.ChatMessage{
 		{Role: "user", Content: passage + "\n\n" + pair.Question}, {Role: "assistant", Content: pair.Answer},
-	}}, true
+	}}, nil
 }
 
 // registerDrafted registers the conversations as the dataset name through the common-format import, which checks

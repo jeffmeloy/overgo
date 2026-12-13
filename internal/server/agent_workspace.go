@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -119,7 +120,7 @@ func (h *Handler) agentStep(response http.ResponseWriter, request *http.Request)
 	if body.Approval != "" {
 		approved, parseErr := artifact.ParseID(body.Approval)
 		if parseErr != nil {
-			writeError(response, http.StatusBadRequest, "invalid_request", "approval must name the previewed operation identity")
+			writeError(response, http.StatusBadRequest, "invalid_request", "approval must name the previewed operation identity: "+parseErr.Error())
 			return
 		}
 		if body.Agent == "" {
@@ -243,7 +244,8 @@ func (h *Handler) agentSessionList(response http.ResponseWriter, request *http.R
 		}
 		step, err := strconv.Atoi(stepText)
 		if err != nil {
-			continue
+			writeError(response, http.StatusInternalServerError, "agent_error", fmt.Sprintf("agent response %s names a step that is no number: %v", name, err))
+			return
 		}
 		if step > steps[base] {
 			steps[base] = step
@@ -355,29 +357,37 @@ func (h *Handler) agentProvenance(response http.ResponseWriter, request *http.Re
 // unavailability rather than serve a runtime with no durable identity.
 func (h *Handler) buildAgentRuntime() {
 	if h.repository == nil {
+		h.agentUnavailable = errors.New("the server holds no store")
 		return
 	}
 	description, ok := h.interactionDescription()
 	if !ok {
+		h.agentUnavailable = errors.New("the served model has no durable interaction identity")
 		return
 	}
 	executor := agenttool.NewExecutor()
 	if err := agenttool.RegisterStandardBuiltins(executor, h.repository); err != nil {
+		h.agentUnavailable = fmt.Errorf("its standard tools cannot be registered: %w", err)
 		return
 	}
 	// The standard manuals publish idempotently at boot: a fresh store
 	// serves a working agent workspace out of the box instead of
 	// refusing every tool until an operator runs the CLI.
-	if manuals, err := agenttool.StandardManuals(); err == nil {
-		if _, err := agenttool.PublishManualCatalog(context.Background(), h.repository, manuals); err != nil {
-			return
-		}
+	manuals, err := agenttool.StandardManuals()
+	if err != nil {
+		h.agentUnavailable = fmt.Errorf("its standard manuals cannot be read: %w", err)
+		return
+	}
+	if _, err := agenttool.PublishManualCatalog(context.Background(), h.repository, manuals); err != nil {
+		h.agentUnavailable = fmt.Errorf("its standard manuals cannot be published: %w", err)
+		return
 	}
 	coordinator, err := agentloop.New(h.repository, executor, agentloop.Identity{
 		Recipe: description.Identity.Recipe, Model: description.Identity.Model,
 		Node: description.Interaction.Node,
 	}, h.config.MaxStoredResponses)
 	if err != nil {
+		h.agentUnavailable = fmt.Errorf("its coordinator cannot be made: %w", err)
 		return
 	}
 	h.agentCoordinator = coordinator

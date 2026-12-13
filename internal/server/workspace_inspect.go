@@ -91,8 +91,12 @@ func (h *Handler) conversationInspect(response http.ResponseWriter, request *htt
 		result.IncompleteDetails = final.IncompleteDetails
 		result.Timings, result.Sampling = final.Timings, final.Sampling
 	}
-	if messages, _, found := h.loadResponseInteraction(request.Context(), responseID); found {
-		interaction, _, _ := runrecord.ResolveInteraction(request.Context(), h.repository, responseID)
+	messages, interaction, found, err := h.loadResponseInteraction(request.Context(), responseID)
+	if err != nil {
+		writeGenerationError(response, err)
+		return
+	}
+	if found {
 		if result.Status == "" {
 			status, failure := responseTerminal(request.Context(), h.repository, interaction)
 			result.Status = turnStatusDone

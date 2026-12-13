@@ -1021,9 +1021,12 @@ func (h *Handler) generate(
 	hardware.sample(ctx, runrecord.ServingHardwareStart)
 	var promptTokens, cachedTokens, outputTokens, promptEvaluated atomic.Uint64
 	var promptDuration atomic.Int64
+	// The transfers a generation moved are its device's counters after it less before it; a counter the device did
+	// not read leaves them unmeasured, and the observation says so (Lost).
 	before := devicestats.ExecutionStats{}
+	var transfersUnread error
 	if h.host.deviceExecutionStats != nil {
-		before, _ = h.host.deviceExecutionStats(ctx)
+		before, transfersUnread = h.host.deviceExecutionStats(ctx)
 	}
 	h.generationRequests.Add(1)
 	var stats *slotRuntimeStats
@@ -1087,14 +1090,14 @@ func (h *Handler) generate(
 	h.requests.addTokens(ctx, promptTokens.Load(), cachedTokens.Load(), outputTokens.Load(),
 		time.Duration(promptDuration.Load()), time.Duration(finished-min(promptEvaluated.Load(), finished)))
 	hardware.finish(ctx)
-	if err != nil {
-		h.generationErrors.Add(1)
-	}
+	err = h.countedGeneration(err)
 	if modelID, recipeID, ok := h.servingIdentity(recipe.TaskInference); ok {
 		after := before
 		if h.host.deviceExecutionStats != nil {
 			// A cancelled request still reads what it moved: the device refuses a read under a cancelled context.
-			after, _ = h.host.deviceExecutionStats(context.WithoutCancel(ctx))
+			var afterUnread error
+			after, afterUnread = h.host.deviceExecutionStats(context.WithoutCancel(ctx))
+			transfersUnread = errors.Join(transfersUnread, afterUnread)
 		}
 		wall, wallErr := clock.Elapsed()
 		if wallErr = errors.Join(wallErr, hardware.walls.Err); wallErr != nil {
@@ -1114,10 +1117,23 @@ func (h *Handler) generate(
 			},
 			Phases: servingPhases(uint64(promptDuration.Load()), promptEvaluated.Load(), wall),
 		}
+		if transfersUnread != nil {
+			observation.Resources.HostToDeviceBytes, observation.Resources.DeviceToHostBytes = 0, 0
+			observation.Lost = append(observation.Lost, "its host and device transfers, which the device did not read: "+transfersUnread.Error())
+		}
 		hardware.observe(&observation)
 		h.publishServing(ctx, observation)
 	}
 	return ids, text, err
+}
+
+// countedGeneration counts a generation that ended in err (generationErrors) and hands err on.
+func (h *Handler) countedGeneration(err error) error {
+	if err != nil {
+		h.generationErrors.Add(1)
+		return err
+	}
+	return nil
 }
 
 func (h *Handler) models(response http.ResponseWriter, request *http.Request) {

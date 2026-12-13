@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"io/fs"
 	"net/http"
 	"os"
@@ -150,8 +151,12 @@ func serveWebUIAssets(response http.ResponseWriter, request *http.Request, dir s
 	cache, status := "no-cache", http.StatusOK
 	if dir != "" {
 		data, err := fs.ReadFile(os.DirFS(dir), name)
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrInvalid) {
 			writeError(response, http.StatusNotFound, "not_found", "route not found")
+			return
+		}
+		if err != nil {
+			writeError(response, http.StatusInternalServerError, "webui_unreadable", err.Error())
 			return
 		}
 		asset, cache = webuiAsset{data: data}, "no-store"

@@ -44,7 +44,12 @@ func (h *Handler) catalogModels(response http.ResponseWriter, request *http.Requ
 		return
 	}
 	h.keepMemo()
-	evidence := h.catalogEvidence(request.Context(), h.workspaceSuiteNames(request.Context()))
+	suiteNames, err := h.workspaceSuiteNames(request.Context())
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, "catalog_error", err.Error())
+		return
+	}
+	evidence := h.catalogEvidence(request.Context(), suiteNames)
 	writeJSON(response, http.StatusOK, map[string]any{
 		"models": catalogListing(entries, evidence), "truncated": truncated, "coverage": h.catalogCoverage(request.Context()),
 	})

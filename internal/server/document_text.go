@@ -72,7 +72,9 @@ func pdfText(data []byte) (string, error) {
 		return "", errors.New("not a PDF document")
 	}
 	var out strings.Builder
+	index := 0
 	for object := range bytes.SplitSeq(data, []byte("endobj")) {
+		index++
 		found, body, stream := pdfStreamObject(object)
 		if !stream {
 			continue
@@ -90,7 +92,7 @@ func pdfText(data []byte) (string, error) {
 		if strings.Contains(dictionary, "/FlateDecode") {
 			inflated, err := inflatePDFStream(body)
 			if err != nil {
-				continue
+				return "", fmt.Errorf("the document's object %d in order: its compressed content does not inflate: %w", index, err)
 			}
 			body = inflated
 		} else if strings.Contains(dictionary, "/Filter") {

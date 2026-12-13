@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"sync"
 	"time"
@@ -41,72 +43,112 @@ func interruptResponseWrite(ctx context.Context, response http.ResponseWriter) f
 	}
 }
 
+// sseEmitter writes a stream's events in order. A stream closes once a write fails, its client gone: every later write
+// does nothing. A stream that closed or whose context ended is no longer open, a state its handler stops on (open), not
+// a failure to answer, and a producer writing into it, as a generation's token callback, stops on stopped. An event that
+// cannot be encoded, as one holding a model's NaN or infinite float, is logged with its name and type and closes the
+// stream too.
 type sseEmitter struct {
 	ctx     context.Context
 	writer  io.Writer
 	flusher http.Flusher
+	// closed is why the stream closed, a write's failure or an event's encoding; none while it is open.
+	closed error
 }
 
-func newSSEEmitter(ctx context.Context, writer io.Writer, flusher http.Flusher) sseEmitter {
-	return sseEmitter{ctx: ctx, writer: writer, flusher: flusher}
+func newSSEEmitter(ctx context.Context, writer io.Writer, flusher http.Flusher) *sseEmitter {
+	return &sseEmitter{ctx: ctx, writer: writer, flusher: flusher}
 }
 
-func (stream sseEmitter) write(value any) error { return stream.named("", value) }
+func (stream *sseEmitter) write(value any) { stream.named("", value) }
 
-func (stream sseEmitter) named(name string, value any) error {
-	if err := writeSSEEvent(stream.writer, name, value); err != nil {
-		return err
+// named writes value as the event name (none for a data-only event).
+func (stream *sseEmitter) named(name string, value any) {
+	if stream.closed != nil {
+		return
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		stream.closed = fmt.Errorf("server: the %q event %T cannot be encoded: %w", name, value, err)
+		log.Printf("%v; its stream ends", stream.closed)
+		return
+	}
+	var event bytes.Buffer
+	if name != "" {
+		event.WriteString("event: " + name + "\n")
+	}
+	event.WriteString("data: ")
+	event.Write(data)
+	event.WriteString("\n\n")
+	stream.send(event.Bytes())
+}
+
+// done ends the stream with the [DONE] marker a chat stream closes with.
+func (stream *sseEmitter) done() { stream.send([]byte("data: [DONE]\n\n")) }
+
+// ping writes a comment line, which keeps an idle stream's connection alive and carries no event.
+func (stream *sseEmitter) ping() { stream.send([]byte(":\n\n")) }
+
+// send writes text and flushes it; a write that fails closes the stream, its client gone (errStreamClosed).
+func (stream *sseEmitter) send(text []byte) {
+	if stream.closed != nil {
+		return
+	}
+	if _, err := stream.writer.Write(text); err != nil {
+		stream.closed = fmt.Errorf("%w: %w", errStreamClosed, err)
+		return
 	}
 	stream.flusher.Flush()
-	return stream.ctx.Err()
 }
 
-func (stream sseEmitter) done() error {
-	if _, err := io.WriteString(stream.writer, "data: [DONE]\n\n"); err != nil {
-		return err
+// open says the stream still writes: no write of it failed, and its context has not ended.
+func (stream *sseEmitter) open() bool { return stream.closed == nil && stream.ctx.Err() == nil }
+
+// errStreamClosed is what a producer writing into a stream whose write failed returns (sseEmitter.stopped), so a
+// generation whose client is gone stops, and is recorded cancelled as one its client cancelled is (executionOutcome).
+var errStreamClosed = fmt.Errorf("server: the stream's client is gone: %w", context.Canceled)
+
+// stopped is what a producer writing into the stream returns: nothing while it is open; why it closed once it did, a
+// failed write (errStreamClosed) or an event that did not encode, which fails the generation; and its context's cause
+// once that ended.
+func (stream *sseEmitter) stopped() error {
+	if stream.closed != nil {
+		return stream.closed
 	}
-	stream.flusher.Flush()
-	return stream.ctx.Err()
+	return context.Cause(stream.ctx)
 }
 
+// synchronizedSSE is a stream two writers share, a generation's events and its heartbeat, one writing at a time.
 type synchronizedSSE struct {
-	mu      sync.Mutex
-	writer  io.Writer
-	flusher http.Flusher
-	err     error
+	mu     sync.Mutex
+	stream *sseEmitter
 }
 
+// newSynchronizedSSE is a shared stream over writer, open until a write of it fails: its context never ends.
 func newSynchronizedSSE(writer io.Writer, flusher http.Flusher) *synchronizedSSE {
-	return &synchronizedSSE{writer: writer, flusher: flusher}
+	return &synchronizedSSE{stream: newSSEEmitter(context.Background(), writer, flusher)}
 }
 
-func (stream *synchronizedSSE) write(value any) error {
-	stream.mu.Lock()
-	defer stream.mu.Unlock()
-	if stream.err != nil {
-		return stream.err
-	}
-	stream.err = writeSSEEvent(stream.writer, "", value)
-	if stream.err == nil {
-		stream.flusher.Flush()
-	}
-	return stream.err
+// held runs do on the stream with the shared stream's lock held, so one writer writes at a time.
+func (shared *synchronizedSSE) held(do func(*sseEmitter)) {
+	shared.mu.Lock()
+	defer shared.mu.Unlock()
+	do(shared.stream)
 }
 
-func (stream *synchronizedSSE) ping() error {
-	stream.mu.Lock()
-	defer stream.mu.Unlock()
-	if stream.err != nil {
-		return stream.err
-	}
-	_, stream.err = io.WriteString(stream.writer, ":\n\n")
-	if stream.err == nil {
-		stream.flusher.Flush()
-	}
-	return stream.err
+func (shared *synchronizedSSE) write(value any) {
+	shared.held(func(stream *sseEmitter) { stream.write(value) })
 }
 
-func (stream *synchronizedSSE) startHeartbeat(ctx context.Context, interval time.Duration) func() {
+func (shared *synchronizedSSE) ping() { shared.held((*sseEmitter).ping) }
+
+// stopped is what a producer writing into the shared stream returns (sseEmitter.stopped).
+func (shared *synchronizedSSE) stopped() (err error) {
+	shared.held(func(stream *sseEmitter) { err = stream.stopped() })
+	return err
+}
+
+func (shared *synchronizedSSE) startHeartbeat(ctx context.Context, interval time.Duration) func() {
 	if interval <= 0 {
 		return func() {}
 	}
@@ -117,14 +159,12 @@ func (stream *synchronizedSSE) startHeartbeat(ctx context.Context, interval time
 	go func() {
 		defer close(stopped)
 		ticker := time.Tick(interval)
-		for {
+		for shared.stopped() == nil {
 			select {
 			case <-stop:
 				return
 			case <-ticker:
-				if stream.ping() != nil {
-					return
-				}
+				shared.ping()
 			}
 		}
 	}()
@@ -164,26 +204,6 @@ func writeJSON(response http.ResponseWriter, status int, value any) {
 	response.Header().Set("Content-Type", "application/json")
 	response.WriteHeader(status)
 	_, _ = response.Write(body.Bytes())
-}
-
-func writeSSEEvent(response io.Writer, event string, value any) error {
-	data, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	if event != "" {
-		if _, err = io.WriteString(response, "event: "+event+"\n"); err != nil {
-			return err
-		}
-	}
-	if _, err = io.WriteString(response, "data: "); err != nil {
-		return err
-	}
-	if _, err = response.Write(data); err != nil {
-		return err
-	}
-	_, err = io.WriteString(response, "\n\n")
-	return err
 }
 
 type apiError struct {

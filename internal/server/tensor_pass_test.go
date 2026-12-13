@@ -43,7 +43,7 @@ func TestTensorPassSurvivesPublishFailure(t *testing.T) {
 	if first.Spectra != spectraComplete || len(first.Tensors) == 0 || again.Spectra != spectraComplete {
 		t.Fatalf("answers = %s then %s with %d profiles", first.Spectra, again.Spectra, len(first.Tensors))
 	}
-	if served := serving.servedTensorModel(); served == "" || first.Tensors[0].Model != served {
+	if served := testcheck.Must(serving.servedTensorModel())(t); served == "" || first.Tensors[0].Model != served {
 		t.Fatalf("profile model %q, served model %q: the pool and the served model name models alike", first.Tensors[0].Model, served)
 	}
 	inventories := 0

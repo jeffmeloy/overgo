@@ -1,5 +1,7 @@
 package devicestats
 
+import "errors"
+
 // ExpertPlacement is where a residency's experts are and where its runs found the experts they routed.
 //   - experts are blobs, a layer's banks' expert once; bytes are slot bytes, card memory and pinned host memory;
 //     HostExperts and HostBytes count every pinned copy, a card expert's too, so they overlap CardExperts and
@@ -27,6 +29,10 @@ type DeviceMemory struct {
 	Owners     []DeviceMemoryOwner `json:"owners"`
 	Experts    *ExpertPlacement    `json:"experts,omitempty"`
 }
+
+// ErrNoDeviceWorker refuses a reading of a runner holding no device worker: parked, or never on the card (one whose
+// weights stay on the host).
+var ErrNoDeviceWorker = errors.New("inference: CUDA worker is unavailable")
 
 // DeviceMemoryOwner is one owner of the runner's live device bytes.
 type DeviceMemoryOwner struct {

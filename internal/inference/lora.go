@@ -162,7 +162,7 @@ func (r *Runner) newGraphBuilder() *tensor.Builder {
 	builder := tensor.NewBuilder()
 	// Keep the builder's F32 inputs on exact projections (servedProjections). Other half-precision
 	// weights take tensor cores in their own dtype.
-	if r == nil || r.card.projections != ExactProjections {
+	if r == nil || r.card.projections.Products != ExactProducts {
 		builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 	}
 	if r == nil || len(r.loraAdapters) == 0 {

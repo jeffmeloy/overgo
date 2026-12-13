@@ -104,8 +104,10 @@ func TestUsableContextIsTheCacheArithmetic(t *testing.T) {
 
 // TestProjectionSwitchChangesOnlyTheArithmetic builds a BF16 projection over F32 inputs on each path of one runner: the
 // two graphs differ in the product's compute alone, and a card-less executor's recording of them answers two digests,
-// the same for each path over a longer input. The native path's arithmetic is a fallback on the exact path, and the
-// exact's on the native; a pass that read no cells where its layout holds them fell back too.
+// the same for each path over a longer input. The native products' arithmetic is a fallback on exact products, and the
+// exact's on native ones; a pass that read no cells where its layout holds them, or stored no BF16 keys and values
+// where it keeps them, fell back too. Every path of products and cache parses by its name, and the load realizes it:
+// cells over both layers, an F32 cache, and BF16 where the miniature's attention reads it.
 func TestProjectionSwitchChangesOnlyTheArithmetic(t *testing.T) {
 	runner := cardlessGemma4Runner(t, 1<<10)
 	card := new(executor.Executor)
@@ -141,16 +143,30 @@ func TestProjectionSwitchChangesOnlyTheArithmetic(t *testing.T) {
 	if longer := build(NativeProjections, 48); longer.executed.Digest != native.executed.Digest {
 		t.Fatalf("the native path over 48 tokens executed %s, over 16 %s", longer.executed.Digest, native.executed.Digest)
 	}
-	if err := ExactProjections.fellBack(native.executed.Keys, false); err == nil || !strings.Contains(err.Error(), tensor.OpMulMat.String()) {
+	if err := ExactProjections.fellBack(native.executed.Keys); err == nil || !strings.Contains(err.Error(), tensor.OpMulMat.String()) {
 		t.Fatalf("the native arithmetic on the exact path = %v, want a fallback naming its product", err)
 	}
-	if err := NativeProjections.fellBack(exact.executed.Keys, false); err == nil {
-		t.Fatal("the exact arithmetic on the native path was no fallback")
+	nativeF32 := ProjectionPath{NativeProducts, F32Cache}
+	if err := nativeF32.fellBack(exact.executed.Keys); err == nil {
+		t.Fatal("the exact arithmetic on native products was no fallback")
 	}
-	if err := NativeProjections.fellBack(native.executed.Keys, false); err != nil {
-		t.Fatalf("the native arithmetic on the native path = %v", err)
+	if err := nativeF32.fellBack(native.executed.Keys); err != nil {
+		t.Fatalf("the native arithmetic on native products over an F32 cache = %v", err)
 	}
-	if err := NativeProjections.fellBack(native.executed.Keys, true); err == nil {
-		t.Fatal("a pass that read no cells where its layout holds them was no fallback")
+	for _, path := range []ProjectionPath{NativeProjections, {NativeProducts, BF16Cache}} {
+		if err := path.fellBack(native.executed.Keys); err == nil {
+			t.Fatalf("a pass that read no cells and stored no BF16 keys and values was no fallback on the %s path", path)
+		}
+	}
+	for _, path := range ProjectionPaths() {
+		testcheck.NoError(t, runner.ServeProjections(t.Context(), path))
+		held := runner.lockCard()
+		realized := held.realizedProjections()
+		runner.mu.Unlock()
+		parsed, err := ParseProjectionPath(path.String())
+		if err != nil || parsed != path || realized.Products != path.Products ||
+			path.Cache != BF16Cache && realized != path || (realized.Cache == BF16Cache) != (runner.cacheType == dtype.BF16) {
+			t.Fatalf("the %s path parses as %s (%v) and realized %s over a %s cache", path, parsed, err, realized, runner.cacheType)
+		}
 	}
 }

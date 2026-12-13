@@ -13,26 +13,93 @@ import (
 	"overgo/internal/tensor/dtype"
 )
 
-// ProjectionPath is how a load multiplies its projections and keeps its keys and values: the open's choice for its
-// checkpoint (servedProjections), which a paired serving measurement switches on one load (ServeProjections) to read
-// two paths over the same weights.
-type ProjectionPath uint8
+// ProductPrecision is how a load multiplies a half-precision weight and an F32 input: the matrix axis of its projection
+// path.
+type ProductPrecision uint8
 
 const (
-	// NativeProjections multiplies each half-precision projection in its weight's own precision on tensor cores, its
-	// input rounded to it, and keeps the cache the runner's layers allow: attention cells where every layer holds them
-	// (cellLayerSet), else the cache type the runner's attention reads (cacheTypeOf). Every checkpoint's path before
-	// 4a5cebea1, aa109b1a8's among them, and every checkpoint's but a native BF16 one with a tied K/V projection since.
-	NativeProjections ProjectionPath = iota + 1
-	// ExactProjections keeps each projection's input in F32 and the keys and values in an F32 cache with no cells
-	// (servedProjections).
-	ExactProjections
+	// NativeProducts multiplies in the weight's own precision on tensor cores, the input rounded to it
+	// (tensor.MulMatComputeNativeTensorCore).
+	NativeProducts ProductPrecision = iota + 1
+	// ExactProducts keeps the input in F32 (tensor.MulMatComputeExact).
+	ExactProducts
 )
 
-// projectionPaths are the paths a load can be put on (ServeProjections), each once.
-var projectionPaths = []ProjectionPath{NativeProjections, ExactProjections}
+// String names the products as a record of them does.
+func (p ProductPrecision) String() string {
+	switch p {
+	case NativeProducts:
+		return "native"
+	case ExactProducts:
+		return "exact"
+	}
+	return "unknown"
+}
 
-// String names the path as a record of it does.
+// compute is the arithmetic a product of a half-precision weight and an F32 input takes at the precision.
+func (p ProductPrecision) compute() tensor.MulMatCompute {
+	if p == ExactProducts {
+		return tensor.MulMatComputeExact
+	}
+	return tensor.MulMatComputeNativeTensorCore
+}
+
+// CachePrecision is what a load keeps its keys and values as: the KV axis of its projection path.
+type CachePrecision uint8
+
+const (
+	// CellCache keeps them as int8 cells where every layer holds them (cellLayerSet), else as the type the runner's
+	// attention reads (cacheTypeOf): the runner's own layout.
+	CellCache CachePrecision = iota + 1
+	// BF16Cache keeps them as BF16 with no cells, where every read of them widens BF16 (cacheTypeOf), else as F32.
+	BF16Cache
+	// F32Cache keeps them as F32 with no cells.
+	F32Cache
+)
+
+// String names the cache as a record of it does.
+func (c CachePrecision) String() string {
+	switch c {
+	case CellCache:
+		return "cells"
+	case BF16Cache:
+		return "bf16"
+	case F32Cache:
+		return "f32"
+	}
+	return "unknown"
+}
+
+// ProjectionPath is how a load multiplies its projections and keeps its keys and values, an axis each: the open's
+// choice for its checkpoint (servedProjections), which a measurement switches on one load (ServeProjections) to read
+// several paths over the same weights.
+type ProjectionPath struct {
+	Products ProductPrecision
+	Cache    CachePrecision
+}
+
+var (
+	// NativeProjections multiplies natively and keeps the runner's own layout: every checkpoint's path before 4a5cebea1,
+	// aa109b1a8's among them, and every checkpoint's but a native BF16 one with a tied K/V projection since.
+	NativeProjections = ProjectionPath{NativeProducts, CellCache}
+	// ExactProjections keeps each projection's input in F32 and the keys and values in an F32 cache with no cells
+	// (servedProjections).
+	ExactProjections = ProjectionPath{ExactProducts, F32Cache}
+)
+
+// ProjectionPaths are the paths a load can be put on (ServeProjections), every products with every cache, each once.
+func ProjectionPaths() []ProjectionPath {
+	var paths []ProjectionPath
+	for _, products := range []ProductPrecision{NativeProducts, ExactProducts} {
+		for _, cache := range []CachePrecision{CellCache, BF16Cache, F32Cache} {
+			paths = append(paths, ProjectionPath{products, cache})
+		}
+	}
+	return paths
+}
+
+// String names the path as a record of it does: native and exact for the two a checkpoint is served on, which the
+// paired serving records name so, and the products' and the cache's names for the others.
 func (p ProjectionPath) String() string {
 	switch p {
 	case NativeProjections:
@@ -40,40 +107,93 @@ func (p ProjectionPath) String() string {
 	case ExactProjections:
 		return "exact"
 	}
-	return "unknown"
+	return p.Products.String() + "-products-" + p.Cache.String() + "-cache"
 }
 
 // ParseProjectionPath is the path a record names (ProjectionPath.String).
 func ParseProjectionPath(name string) (ProjectionPath, error) {
-	for _, path := range projectionPaths {
+	for _, path := range ProjectionPaths() {
 		if path.String() == name {
 			return path, nil
 		}
 	}
-	return 0, fmt.Errorf("inference: no projection path is named %q", name)
+	return ProjectionPath{}, fmt.Errorf("inference: no projection path is named %q", name)
 }
 
-// fellBack names how executed is not the path's arithmetic, nil where it is: a product of a half-precision weight and
-// an F32 input multiplied otherwise than the path multiplies it (tensor.MulMatComputeNativeTensorCore on native
-// projections, tensor.MulMatComputeExact on exact ones), or attention read over cells where the layout keeps none, or
-// none where it keeps them (cells).
-func (p ProjectionPath) fellBack(executed []executor.PrecisionKey, cells bool) error {
-	compute := tensor.MulMatComputeNativeTensorCore
-	if p == ExactProjections {
-		compute = tensor.MulMatComputeExact
-	}
-	read := false
+// ErrProjectionFallback marks evidence a path did not produce: a load that realized another layout than the path asks,
+// or graphs whose arithmetic is not the realized path's (fellBack).
+var ErrProjectionFallback = errors.New("inference: the run fell back from its projection path")
+
+// fellBack names how executed is not the realized path p's arithmetic, nil where it is: a product of a half-precision
+// weight and an F32 input multiplied otherwise than p's products multiply it, attention read over cells where p keeps
+// none or none where it keeps them, or keys and values stored as BF16 where p keeps none or none where it keeps them.
+func (p ProjectionPath) fellBack(executed []executor.PrecisionKey) error {
+	cells, bf16 := false, false
 	for _, key := range executed {
-		read = read || key.Op == tensor.OpCellAttention
+		cells = cells || key.Op == tensor.OpCellAttention
+		bf16 = bf16 || key.Op == tensor.OpCacheStore && key.Output == dtype.BF16
 		half := len(key.Inputs) == tensor.PairedExtent && (key.Inputs[0] == dtype.BF16 || key.Inputs[0] == dtype.F16) && key.Inputs[1] == dtype.F32
-		if key.Op == tensor.OpMulMat && half && key.Compute != compute {
+		if key.Op == tensor.OpMulMat && half && key.Compute != p.Products.compute() {
 			return fmt.Errorf("inference: the %s path multiplied %q", p, key.Name)
 		}
 	}
-	if read != cells {
-		return fmt.Errorf("inference: the %s path read attention cells %t where its layout holds them %t", p, read, cells)
+	if cells != (p.Cache == CellCache) || bf16 != (p.Cache == BF16Cache) {
+		return fmt.Errorf("inference: the %s path read attention cells %t and stored BF16 keys and values %t", p, cells, bf16)
 	}
 	return nil
+}
+
+// ProjectionRun is how a run on a projection path went (RunOnProjections): the path the load realized and how the
+// run's graphs computed.
+type ProjectionRun struct {
+	Realized ProjectionPath
+	Executed executor.ExecutedPrecision
+}
+
+// RunOnProjections puts the loaded runner on path (ServeProjections), runs run on it and answers the path the load
+// realized and how run's graphs computed (executor.RecordPrecision). A load that realized another layout than path asks,
+// as a runner without cells does for CellCache or one whose attention reads no BF16 for BF16Cache, or graphs whose
+// arithmetic is not the realized path's (fellBack), is a fallback: run's evidence is no evidence of path, and the error
+// wraps ErrProjectionFallback. An error of run's own is answered as it is.
+func (r *Runner) RunOnProjections(ctx context.Context, path ProjectionPath, run func() error) (ProjectionRun, error) {
+	if err := r.ServeProjections(ctx, path); err != nil {
+		return ProjectionRun{}, err
+	}
+	held, err := r.lockOpen()
+	if err != nil {
+		return ProjectionRun{}, err
+	}
+	realized, card := held.realizedProjections(), held.cuda
+	r.mu.Unlock()
+	if card == nil {
+		return ProjectionRun{}, errors.New("inference: a projection run records the card's arithmetic")
+	}
+	stop := card.RecordPrecision()
+	err = run()
+	result := ProjectionRun{Realized: realized, Executed: stop()}
+	if err != nil {
+		return result, err
+	}
+	if realized != path {
+		return result, fmt.Errorf("%w: the load realized %s for %s", ErrProjectionFallback, realized, path)
+	}
+	if err := realized.fellBack(result.Executed.Keys); err != nil {
+		return result, fmt.Errorf("%w: %w", ErrProjectionFallback, err)
+	}
+	return result, nil
+}
+
+// realizedProjections is the path the load is on as its layout realized it: its products, and its cache as cells,
+// BF16 or F32 by what the layout holds.
+func (r heldRunner) realizedProjections() ProjectionPath {
+	realized := ProjectionPath{Products: r.card.projections.Products, Cache: F32Cache}
+	switch {
+	case r.cellLayers != nil:
+		realized.Cache = CellCache
+	case r.cacheType == dtype.BF16:
+		realized.Cache = BF16Cache
+	}
+	return realized
 }
 
 // PromptChunkTokens is the most tokens the runner reads of a prompt a chunk (devicePromptChunkTokens), a fact of its
@@ -89,7 +209,7 @@ func (r *Runner) PromptChunkTokens() int {
 func (r *Runner) Projections() (ProjectionPath, error) {
 	held, err := r.lockOpen()
 	if err != nil {
-		return 0, err
+		return ProjectionPath{}, err
 	}
 	defer r.mu.Unlock()
 	return held.card.projections, nil
@@ -117,13 +237,13 @@ func (r *Runner) ServeProjections(ctx context.Context, path ProjectionPath) erro
 }
 
 // layOutCache decides the layers' cache layout on the card for the load's projection path: attention cells where every
-// layer holds them, unless the open asked for the F32 cache or the path keeps it (ExactProjections), the type the cache
-// the cells leave keeps its keys and values at, and whether the runner decodes through Strata's verifier, which cells
-// decide.
+// layer holds them, unless the open asked for the F32 cache or the path keeps BF16 or F32 (CachePrecision), the type the
+// cache the cells leave keeps its keys and values at, and whether the runner decodes through Strata's verifier, which
+// cells decide.
 func (r heldRunner) layOutCache() {
-	f32Cache := r.card.f32Cache || r.card.projections == ExactProjections
+	f32Cache := r.card.f32Cache || r.card.projections.Cache == F32Cache
 	r.cellLayers = nil
-	if !f32Cache {
+	if !f32Cache && r.card.projections.Cache != BF16Cache {
 		r.cellLayers = r.cellLayerSet()
 	}
 	r.cacheType = r.cacheTypeOf(f32Cache)

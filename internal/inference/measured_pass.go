@@ -2,7 +2,9 @@ package inference
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"math"
 	"time"
 
 	"overgo/internal/cuda/device"
@@ -30,47 +32,49 @@ type MeasuredPass struct {
 
 // MeasurePass reads prompt uncached on the runner's projection path and decodes forced after it a token a step, the
 // pass a paired serving measurement takes of each arm (cmd/benchmark -measure-paired), as a request reads and decodes on
-// the card (readDevicePromptLocked, forwardDeviceCachedModeLocked). It starts from the load's resting state, with no
-// prompt caches, kept decode sessions, captured graphs, arenas or staging, so its peak is its own and neither path
-// inherits the other's memory or graphs. A pass whose graphs computed otherwise than its path's arithmetic (fellBack)
-// is refused with what it ran.
+// the card (readDevicePromptLocked, forwardDeviceCachedModeLocked): each forced token decodes as a served greedy step
+// does, in the card's own pick's place (forcePick). It runs on the load's path (RunOnProjections) from the load's
+// resting state, with no prompt caches, kept decode sessions, captured graphs, arenas or staging, so its peak is its
+// own and neither path inherits the other's memory or graphs; a load that realized another layout than its path, or a
+// pass whose graphs computed otherwise than its path's arithmetic, is a fallback (ErrProjectionFallback).
 func (r *Runner) MeasurePass(ctx context.Context, prompt, forced []tokenizer.TokenID) (MeasuredPass, error) {
 	if len(prompt) == 0 {
 		return MeasuredPass{}, errors.New("inference: a measured pass reads a prompt")
 	}
-	held, err := r.lockOpen()
+	path, err := r.Projections()
 	if err != nil {
 		return MeasuredPass{}, err
 	}
-	defer r.mu.Unlock()
-	if !r.persistentDeviceCache() || held.cuda == nil || held.worker == nil {
-		return MeasuredPass{}, errors.New("inference: a measured pass reads its prompt into the card's cache")
-	}
-	if _, err := releasePromptCaches(ctx, held.detachPromptCaches()); err != nil {
-		return MeasuredPass{}, err
-	}
-	if err := held.cuda.ReleaseStageMemory(ctx); err != nil {
-		return MeasuredPass{}, err
-	}
-	if err := held.worker.Do(ctx, func(state *device.State) error {
-		state.Driver.ResetPeakBytes()
-		return nil
-	}); err != nil {
-		return MeasuredPass{}, err
-	}
-	plan, err := held.decodeStepPlan(true, 0)
+	var pass MeasuredPass
+	run, err := r.RunOnProjections(ctx, path, func() error {
+		held, err := r.lockOpen()
+		if err != nil {
+			return err
+		}
+		defer r.mu.Unlock()
+		if !r.persistentDeviceCache() || held.cuda == nil || held.worker == nil {
+			return errors.New("inference: a measured pass reads its prompt into the card's cache")
+		}
+		if err := held.cuda.ReleaseStageMemory(ctx); err != nil {
+			return err
+		}
+		if err := held.worker.Do(ctx, func(state *device.State) error {
+			state.Driver.ResetPeakBytes()
+			return nil
+		}); err != nil {
+			return err
+		}
+		plan, err := held.decodeStepPlan(true, 0)
+		if err != nil {
+			return err
+		}
+		pass, err = held.measurePassLocked(ctx, plan, prompt, forced)
+		return err
+	})
 	if err != nil {
 		return MeasuredPass{}, err
 	}
-	stop := held.cuda.RecordPrecision()
-	pass, err := held.measurePassLocked(ctx, plan, prompt, forced)
-	pass.Executed = stop()
-	if err != nil {
-		return MeasuredPass{}, err
-	}
-	if err := held.card.projections.fellBack(pass.Executed.Keys, held.cellLayers != nil); err != nil {
-		return MeasuredPass{}, err
-	}
+	pass.Executed = run.Executed
 	return pass, nil
 }
 
@@ -103,6 +107,9 @@ func (r heldRunner) measurePassLocked(ctx context.Context, plan deviceOutputPlan
 		return pass, err
 	}
 	for _, token := range forced {
+		if err := r.forcePick(ctx, past, token); err != nil {
+			return pass, err
+		}
 		next, err := r.forwardDeviceCachedModeLocked(ctx, deviceOutputGreedy, []tokenizer.TokenID{token}, past, nil)
 		if err != nil {
 			return pass, err
@@ -131,4 +138,24 @@ func (r heldRunner) measurePassLocked(ctx context.Context, plan deviceOutputPlan
 	}
 	pass.PeakDeviceBytes = memory.PeakBytes
 	return pass, nil
+}
+
+// forcePick puts token in the place of past's greedy pick, on the card where the next step gathers its row (greedy
+// feedback) and in the cache, so the step that decodes it is a served greedy step whatever the arm picked. A served
+// greedy decode feeds each step the card's own pick, so every step replays the graph its feedback was captured with;
+// a token other than the pick takes no feedback (newGreedyFeedback) and no replay (cacheAppendPlan), and its step runs
+// once, uncaptured: a forced continuation the model did not pick had decoded 2 of 7 steps as served at 4096 tokens and
+// 3 at 8504 (the paired record of 7cad2def9). Every step takes the same write, so neither arm's agreement with the
+// forced tokens changes its cost.
+func (r heldRunner) forcePick(ctx context.Context, past *deviceKVCache, token tokenizer.TokenID) error {
+	if past == nil || past.Selection.Pointer == 0 {
+		return errors.New("inference: a forced token has no greedy pick to take the place of")
+	}
+	var pick [f32Bytes]byte
+	binary.LittleEndian.PutUint32(pick[:], math.Float32bits(float32(token)))
+	if err := r.cuda.WriteDeviceBytes(ctx, []executor.DeviceBytes{{Pointer: past.Selection.Pointer, Data: pick[:]}}); err != nil {
+		return err
+	}
+	past.Selected = token
+	return nil
 }

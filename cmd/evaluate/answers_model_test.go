@@ -3,9 +3,12 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -73,31 +76,6 @@ var knownAnswerDifferences = map[string]struct {
 		"scale to a 64-value group (237b60f02), which the reference's cache does not round. Measured over the cells: 9 of 10 answers the " +
 		"reference's token for token, within 0.0086 a token, and one tenth token other than the reference's, which held it 0.358 above its next; " +
 		"with the cells off, 10 of 10 within 0.0052. The cells hold the held-out answers of the F32 cache (TestAttentionCellsHoldHeldOut)"},
-}
-
-// answerReference is one model's fixture: for each case of its prompt
-// fixture, the tokens transformers generates greedily from the case's tokens
-// with the log-probability of each and its margin over the next likeliest,
-// or the log-probability of each continuation the case holds.
-type answerReference struct {
-	Schema        string `json:"schema"`
-	Model         string `json:"model"`
-	File          string `json:"file"`
-	Protocol      string `json:"protocol"`
-	NewTokens     int    `json:"new_tokens"`
-	Source        string `json:"source"`
-	Prompts       string `json:"prompts"`
-	PromptsSHA256 string `json:"prompts_sha256"`
-	Cases         []struct {
-		Name           string              `json:"name"`
-		Generated      []tokenizer.TokenID `json:"generated"`
-		Margins        []float64           `json:"margins"`
-		LogProbability float64             `json:"log_probability"`
-		Continuations  []struct {
-			Tokens         int     `json:"tokens"`
-			LogProbability float64 `json:"log_probability"`
-		} `json:"continuations"`
-	} `json:"cases"`
 }
 
 // TestModelsAnswerAsTransformersDoes holds the second stretch of the
@@ -210,45 +188,31 @@ func TestModelsAnswerAsTransformersDoes(t *testing.T) {
 					}
 					continue
 				}
-				scores, err := runner.ScoreContinuationTokens(t.Context(), given.IDs, [][]tokenizer.TokenID{own.Generated})
+				score, generated, err := answerOnRunner(t.Context(), runner, given.IDs, own, reference.NewTokens, greedy)
 				if err != nil {
-					t.Fatalf("%s: the reference's answer was not scored: %v", own.Name, err)
+					t.Fatalf("%s: %v", own.Name, err)
 				}
-				apart := math.Abs(scores[0].LogProbability-own.LogProbability) / float64(len(own.Generated))
+				judged := judgeAnswer(own, score, generated, tolerance, margin)
+				apart := judged.Apart
 				widest = max(widest, apart)
 				tokens += len(own.Generated)
 				outside = outside || apart > answerTolerance
 				if apart > tolerance {
 					t.Errorf("%s: the reference's answer is given %.4f where the reference gives it %.4f: %.4f a token apart, over %.2f",
-						own.Name, scores[0].LogProbability, own.LogProbability, apart, tolerance)
+						own.Name, score, own.LogProbability, apart, tolerance)
 				}
-				// The evaluation's own generation, but for the stop at an end of turn:
-				// the reference wrote its whole length, so both are read to it.
-				ids, _, err := runner.Generate(t.Context(), "", inference.GenerateOptions{
-					PromptTokenIDs: given.IDs, MaxNewTokens: reference.NewTokens, Sampler: greedy, DeviceGreedy: true, ContinueAfterEOG: true,
-				})
-				if err != nil || len(ids) != len(given.IDs)+reference.NewTokens {
-					t.Fatalf("%s: %d tokens came back for %d given and %d asked: %v", own.Name, len(ids), len(given.IDs), reference.NewTokens, err)
-				}
-				// A reference may end its answer at the end of turn, where a served request stops.
-				generated := ids[len(given.IDs):]
-				if slices.Equal(generated[:len(own.Generated)], own.Generated) {
+				if judged.PartsAt == nil {
 					same++
 					continue
 				}
-				for position, token := range own.Generated {
-					if generated[position] == token {
-						continue
-					}
-					outside = outside || own.Margins[position] > decisiveMargin
-					if own.Margins[position] > margin {
-						t.Errorf("%s: token %d of the answer is %d where the reference's is %d, which it held %.3f above its next",
-							own.Name, position, generated[position], token, own.Margins[position])
-					} else {
-						t.Logf("%s: token %d of the answer parts from the reference's where its first two stood %.4f apart",
-							own.Name, position, own.Margins[position])
-					}
-					break
+				position := *judged.PartsAt
+				outside = outside || own.Margins[position] > decisiveMargin
+				if judged.Flipped {
+					t.Errorf("%s: token %d of the answer is %d where the reference's is %d, which it held %.3f above its next",
+						own.Name, position, generated[position], own.Generated[position], own.Margins[position])
+				} else {
+					t.Logf("%s: token %d of the answer parts from the reference's where its first two stood %.4f apart",
+						own.Name, position, own.Margins[position])
 				}
 			}
 			switch {
@@ -269,5 +233,127 @@ func TestModelsAnswerAsTransformersDoes(t *testing.T) {
 			}
 			t.Logf("%s: %d sequences are scored within %.6f a token of the reference over %d tokens", reference.Model, len(reference.Cases), widest, tokens)
 		})
+	}
+}
+
+// answerOnRunner is the answer comparison's reading of one chat case on runner: the reference's answer scored whole,
+// and the runner's own greedy answer to the case's tokens, the evaluation's own generation but for the stop at an end
+// of turn, read to newTokens, the length the reference wrote.
+func answerOnRunner(ctx context.Context, runner *inference.Runner, ids []tokenizer.TokenID, own answerCase, newTokens int, greedy *sampling.Sampler) (float64, []tokenizer.TokenID, error) {
+	scores, err := runner.ScoreContinuationTokens(ctx, ids, [][]tokenizer.TokenID{own.Generated})
+	if err != nil {
+		return 0, nil, fmt.Errorf("the reference's answer was not scored: %w", err)
+	}
+	answer, _, err := runner.Generate(ctx, "", inference.GenerateOptions{
+		PromptTokenIDs: ids, MaxNewTokens: newTokens, Sampler: greedy, DeviceGreedy: true, ContinueAfterEOG: true,
+	})
+	if err != nil || len(answer) != len(ids)+newTokens {
+		return 0, nil, fmt.Errorf("%d tokens came back for %d given and %d asked: %w", len(answer), len(ids), newTokens, err)
+	}
+	return scores[0].LogProbability, answer[len(ids):], nil
+}
+
+// judgeAnswer judges an answer as the comparison holds a model to its reference: the reference's answer, scored at
+// score on the model, stands apart from the reference's own score by its mean a token, past tolerance or not; and the
+// model's greedy tokens part from the reference's, if they do, at the first token that differs, a flip where the
+// reference held its token there by more than margin and a near tie where by no more. A reference may end its answer
+// at the end of turn, where a served request stops, so only its own length is compared.
+func judgeAnswer(own answerCase, score float64, generated []tokenizer.TokenID, tolerance, margin float64) precisionCase {
+	judged := precisionCase{Name: own.Name, Apart: math.Abs(score-own.LogProbability) / float64(len(own.Generated)),
+		Generated: slices.Clone(generated[:len(own.Generated)])}
+	judged.Over = judged.Apart > tolerance
+	for position, token := range own.Generated {
+		if generated[position] != token {
+			judged.PartsAt, judged.Flipped = &position, own.Margins[position] > margin
+			break
+		}
+	}
+	return judged
+}
+
+// TestGemmaPrecisionAxes measures gemma-4-12B-it's native BF16 checkpoint on every projection path its load's switch
+// runs (inference.ProjectionPaths: native or exact products, each over int8 cells, a BF16 cache and an F32 cache), one
+// load for all of them, each path's 24 answers read and judged as TestModelsAnswerAsTransformersDoes reads and judges
+// them (answerOnRunner, judgeAnswer) with each reference token's log-probability kept, the arithmetic each path
+// executed, the layout its load realized, a fallback where either is not the path's (inference.RunOnProjections), and
+// the context each layout holds at the card's free bytes with the model loaded. It logs the measured arms, which
+// testdata/precision_evidence.json takes to keep them, and their comparison with the recorded arms
+// (comparePrecision). A path whose answers fail is evidence, not a failure: only a run that cannot read the answers
+// fails.
+func TestGemmaPrecisionAxes(t *testing.T) {
+	root := testcheck.RepoRoot(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	evidence, reference, err := readPrecisionInputs(root, filepath.Join("testdata", "precision_evidence.json"))
+	testcheck.NoError(t, err)
+	var prompts promptReference
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(reference.Prompts))))(t), &prompts))
+	runner := testcheck.Must(modelcli.OpenRunner(t.Context(), roots.Store, roots.ResolveModelPath(reference.File), inference.OpenOptions{}))(t)
+	t.Cleanup(func() { _ = runner.Close() })
+	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
+	budget := testcheck.Must(runner.DeviceMemory(t.Context()))(t).FreeBytes
+	var measured []precisionArm
+	for _, path := range inference.ProjectionPaths() {
+		arm := precisionArm{Label: "measured " + path.String(), Path: path.String(), Complete: true,
+			Source: "TestGemmaPrecisionAxes on one load of " + reference.File}
+		run, err := runner.RunOnProjections(t.Context(), path, func() error {
+			usable, err := runner.UsableContext(budget)
+			if err != nil {
+				return err
+			}
+			arm.Context = int(usable)
+			for index, own := range reference.Cases {
+				ids := prompts.Cases[index].IDs
+				score, generated, err := answerOnRunner(t.Context(), runner, ids, own, reference.NewTokens, greedy)
+				if err != nil {
+					return err
+				}
+				judged := judgeAnswer(own, score, generated, answerTolerance, decisiveMargin)
+				// Each reference token's log-probability is its prefix's score less the shorter prefix's.
+				prefixes := make([][]tokenizer.TokenID, len(own.Generated))
+				for length := range prefixes {
+					prefixes[length] = own.Generated[:length+1]
+				}
+				scores, err := runner.ScoreContinuationTokens(t.Context(), ids, prefixes)
+				if err != nil {
+					return err
+				}
+				previous := 0.0
+				for _, prefix := range scores {
+					judged.Tokens = append(judged.Tokens, prefix.LogProbability-previous)
+					previous = prefix.LogProbability
+				}
+				if judged.PartsAt == nil {
+					arm.Same++
+				}
+				arm.Cases = append(arm.Cases, judged)
+			}
+			return nil
+		})
+		arm.Realized, arm.Executed = run.Realized.String(), run.Executed.Digest
+		switch {
+		case errors.Is(err, inference.ErrProjectionFallback):
+			arm.Fallback = err.Error()
+		case err != nil:
+			t.Fatalf("the %s path: %v", path, err)
+		}
+		arm.Precision = map[string]string{"prompt attention reads": "stored"}
+		for _, component := range evidence.Components {
+			switch {
+			case component.Axis == "matrix":
+				arm.Precision[component.Name] = run.Realized.Products.String()
+			case component.Stores && run.Realized.Cache == inference.CellCache:
+				arm.Precision[component.Name] = "int8"
+			case component.Stores:
+				arm.Precision[component.Name] = run.Realized.Cache.String()
+			}
+		}
+		measured = append(measured, arm)
+	}
+	evidence.Arms = append(evidence.Arms, measured...)
+	testcheck.NoError(t, bindPrecisionEvidence(evidence, reference))
+	t.Logf("measured arms:\n%s", testcheck.Must(json.MarshalIndent(measured, "", " "))(t))
+	t.Logf("comparison:\n%s", testcheck.Must(json.MarshalIndent(comparePrecision(evidence, reference), "", " "))(t))
+	if !slices.ContainsFunc(measured, func(arm precisionArm) bool { return arm.Fallback == "" }) {
+		t.Fatal("every path fell back: the load ran none of them")
 	}
 }

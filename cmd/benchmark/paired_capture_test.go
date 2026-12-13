@@ -109,8 +109,9 @@ func newFakePairedLoad() *fakePairedLoad {
 // the protocol's order, each prompt's warmup and five rounds with the control first in even passes, each pass on its
 // arm's path, and the record numbers every reading by its place on the load, names each arm's projections and the
 // usable context its layout holds, and passes. A switch that does not take leaves both arms one executed path,
-// inconclusive; a candidate pass the load refuses for computing otherwise than its path, or whose decode replayed no
-// captured graph, is kept as that arm's failure at its place and fails it, as a shorter context does. Relabelled
+// inconclusive; a candidate pass the load refuses for computing otherwise than its path, whose decode replayed no
+// captured graph, or whose decode left a step uncaptured, as a served greedy decode's never does, is kept as that arm's
+// failure at its place and fails it, as a shorter context does. Relabelled
 // evidence - arms swapped, or two readings of a pass swapped - and a record of another machine are inconclusive;
 // a record whose environment names no device libraries, whose load is not on its environment's card, or of the earlier
 // record schema, is refused at its commit. Prompts the protocol does not freeze, or a tree serving the control's
@@ -183,7 +184,19 @@ func TestPairedCaptureBindsTheExecutedArms(t *testing.T) {
 			}
 			return nil
 		}
-		judged(t, captured(t, recaptured), benchmarkrecord.PairedServingFail, "replaying none")
+		judged(t, captured(t, recaptured), benchmarkrecord.PairedServingFail, "the steps after its captures replay them")
+	})
+	t.Run("uncaptured decode steps", func(t *testing.T) {
+		// A forced token that is not the arm's own pick had decoded without greedy feedback, its step run once and
+		// uncaptured, as the 4096-token decodes of 7cad2def9's record did: two launches over seven steps.
+		uncaptured := newFakePairedLoad()
+		uncaptured.change = func(_ int, path inference.ProjectionPath, measured *inference.MeasuredPass) error {
+			if path == inference.ExactProjections {
+				measured.GraphLaunches = measured.GraphLaunches - 1
+			}
+			return nil
+		}
+		judged(t, captured(t, uncaptured), benchmarkrecord.PairedServingFail, "where each step launches one")
 	})
 	t.Run("a shorter context", func(t *testing.T) {
 		shorter := newFakePairedLoad()

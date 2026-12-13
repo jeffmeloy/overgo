@@ -151,9 +151,10 @@ func measurePairedPass(ctx context.Context, load pairedLoad, path inference.Proj
 	if err != nil {
 		return failed(err)
 	}
-	// Every decode step after the first replays the graph the first captured, unless the path cannot keep one.
-	if len(forced) > 1 && pass.GraphLaunches <= pass.GraphInstantiations {
-		return failed(fmt.Errorf("benchmark: the decode launched %d captured graphs and instantiated %d, replaying none", pass.GraphLaunches, pass.GraphInstantiations))
+	// Each step of a served greedy decode launches a captured graph, as each forced step does (MeasurePass), and the
+	// steps after its captures replay them, unless the path cannot keep one.
+	if pass.GraphLaunches < uint64(len(forced)) || len(forced) > 1 && pass.GraphLaunches <= pass.GraphInstantiations {
+		return failed(fmt.Errorf("benchmark: the decode of %d steps launched %d captured graphs and instantiated %d, where each step launches one and the steps after its captures replay them", len(forced), pass.GraphLaunches, pass.GraphInstantiations))
 	}
 	if pass.FirstOutput <= 0 || pass.Decode <= 0 {
 		return failed(errors.New("benchmark: the pass read no time"))

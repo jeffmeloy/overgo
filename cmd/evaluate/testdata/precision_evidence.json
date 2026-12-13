@@ -1,0 +1,610 @@
+{
+ "fixture": "gemma-4-12B-it",
+ "control": "aa109b1a8",
+ "provenance": "The answer comparisons recorded on the card on 2026-12-12 (TestModelsAnswerAsTransformersDoes and the probe's TestGemmaPrecisionSearch, the same judgement: a mean per token over 0.05 stands apart, a parting where the reference held its token by more than 0.25 is a flip), every arm over gemma-4-12B-it's native BF16 checkpoint, the prompts of fixtures/prompt_ids/gemma-4-12B-it.json and the reference answers of fixtures/answer_log_probabilities/gemma-4-12B-it.json. A recorded arm names the cases its log names, a flip, a stand apart or a near-tie parting; every other case was the reference's token for token within the tolerance, as its log's count says (same). Per-token scores were not kept then; an arm benchmark measures now keeps them (TestGemmaPrecisionAxes).",
+ "components": [
+  {
+   "name": "attention products",
+   "axis": "matrix",
+   "levels": [
+    "native",
+    "fp16",
+    "compensated",
+    "exact"
+   ]
+  },
+  {
+   "name": "gate products",
+   "axis": "matrix",
+   "levels": [
+    "native",
+    "fp16",
+    "compensated",
+    "exact"
+   ]
+  },
+  {
+   "name": "up products",
+   "axis": "matrix",
+   "levels": [
+    "native",
+    "fp16",
+    "compensated",
+    "exact"
+   ]
+  },
+  {
+   "name": "down products",
+   "axis": "matrix",
+   "levels": [
+    "native",
+    "fp16",
+    "compensated",
+    "exact"
+   ]
+  },
+  {
+   "name": "sliding keys and values",
+   "axis": "kv",
+   "stores": true,
+   "levels": [
+    "int8",
+    "bf16",
+    "f32"
+   ]
+  },
+  {
+   "name": "global keys and values",
+   "axis": "kv",
+   "stores": true,
+   "levels": [
+    "int8",
+    "bf16",
+    "f32"
+   ]
+  },
+  {
+   "name": "prompt attention reads",
+   "axis": "kv",
+   "levels": [
+    "stored",
+    "fresh"
+   ]
+  }
+ ],
+ "contexts": [
+  {
+   "storage": {
+    "sliding keys and values": "int8",
+    "global keys and values": "int8"
+   },
+   "tokens": 262144,
+   "source": "the paired serving record evidence:sha256:74588fce9c22 (7cad2def9): the control's usable context, int8 cells on every layer"
+  },
+  {
+   "storage": {
+    "sliding keys and values": "f32",
+    "global keys and values": "f32"
+   },
+   "tokens": 32768,
+   "source": "the paired serving record evidence:sha256:74588fce9c22 (7cad2def9): the exact arm's usable context, an F32 cache on every layer"
+  }
+ ],
+ "sensitivities": [
+  {
+   "case": "mmlu-pro/default/test/0",
+   "token": 4,
+   "note": "rounding-sensitive",
+   "shift": 0.2094,
+   "bf16_margin": 0.3125,
+   "source": "/home/ai/Projects/overgo_lead/pathcmp: perturb_tf_f32.out, a perturbation of 0.001 of layer 24's row at position 170 moved token 4 (108) from -0.3821 to -0.1727; layers_tf_bf16.out, transformers in bfloat16 keeps 108 at -0.5595 over 45518 at -0.872"
+  },
+  {
+   "case": "mmlu-pro/default/test/2406",
+   "token": 1,
+   "note": "int8 keys and values flip it",
+   "margin": 0.7126,
+   "source": "/home/ai/Projects/overgo_lead/pathcmp/case2406_stability.out: sdpa and eager both hold 236811 over 236777 by 0.7126"
+  }
+ ],
+ "arms": [
+  {
+   "label": "aa109b1a8",
+   "precision": {
+    "attention products": "native",
+    "gate products": "native",
+    "up products": "native",
+    "down products": "native",
+    "sliding keys and values": "int8",
+    "global keys and values": "int8",
+    "prompt attention reads": "stored"
+   },
+   "same": 19,
+   "source": "the unmodified runner at aa109b1a8 (overgo_lead/pathcmp/card_fail_2026-12-12.txt; 4a5cebea1's message: 19/24, case 2406 at a 0.713 margin and 0.1179 a token)",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/481",
+     "parts_at": 1
+    },
+    {
+     "name": "mmlu-pro/default/test/2406",
+     "apart": 0.1179,
+     "over": true,
+     "parts_at": 1,
+     "flipped": true
+    },
+    {
+     "name": "mmlu-pro/default/test/3368",
+     "parts_at": 2
+    },
+    {
+     "name": "mmlu-pro/default/test/4812",
+     "parts_at": 3
+    },
+    {
+     "name": "mmlu-pro/default/test/9625",
+     "parts_at": 7
+    }
+   ]
+  },
+  {
+   "label": "cache-only",
+   "precision": {
+    "attention products": "native",
+    "gate products": "native",
+    "up products": "native",
+    "down products": "native",
+    "sliding keys and values": "f32",
+    "global keys and values": "f32",
+    "prompt attention reads": "stored"
+   },
+   "same": 22,
+   "source": "the attention cells off, OpenOptions.F32Cache (overgo_lead/pathcmp/card_f32cache_2026-12-12.txt; 4a5cebea1's message: F32 cache alone missed case 0 at a 1.211 margin and 0.1855 a token)",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/0",
+     "apart": 0.1855,
+     "over": true,
+     "parts_at": 4,
+     "flipped": true
+    },
+    {
+     "name": "mmlu-pro/default/test/10588",
+     "parts_at": 6
+    }
+   ]
+  },
+  {
+   "label": "4a5cebea1",
+   "precision": {
+    "attention products": "exact",
+    "gate products": "exact",
+    "up products": "exact",
+    "down products": "exact",
+    "sliding keys and values": "f32",
+    "global keys and values": "f32",
+    "prompt attention reads": "stored"
+   },
+   "same": 24,
+   "source": "exact projections and an F32 cache, the default since 4a5cebea1 (its message: 24/24, every token within 0.0169 a token)",
+   "cases": []
+  },
+  {
+   "label": "projection-only",
+   "precision": {
+    "attention products": "exact",
+    "gate products": "exact",
+    "up products": "exact",
+    "down products": "exact",
+    "sliding keys and values": "int8",
+    "global keys and values": "int8",
+    "prompt attention reads": "stored"
+   },
+   "same": 18,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/exact-int8.details: exact projections over the int8 cells (overlay runner_lifecycle.go, OVERGO_GEMMA_SCREEN=exact-int8)",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/0",
+     "apart": 0.1781,
+     "over": true,
+     "parts_at": 4,
+     "flipped": true
+    },
+    {
+     "name": "mmlu-pro/default/test/481",
+     "parts_at": 1
+    },
+    {
+     "name": "mmlu-pro/default/test/2406",
+     "parts_at": 1,
+     "flipped": true
+    },
+    {
+     "name": "mmlu-pro/default/test/3368",
+     "parts_at": 2
+    },
+    {
+     "name": "mmlu-pro/default/test/4812",
+     "parts_at": 3
+    },
+    {
+     "name": "mmlu-pro/default/test/10588",
+     "parts_at": 6
+    }
+   ]
+  },
+  {
+   "label": "native-ffn",
+   "precision": {
+    "attention products": "exact",
+    "gate products": "native",
+    "up products": "native",
+    "down products": "native",
+    "sliding keys and values": "f32",
+    "global keys and values": "f32",
+    "prompt attention reads": "stored"
+   },
+   "same": 22,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/native-ffn.details: feed-forward products native, attention products exact, F32 cache (overlay builder_linear.go)",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/0",
+     "apart": 0.1245,
+     "over": true,
+     "parts_at": 4,
+     "flipped": true
+    },
+    {
+     "name": "mmlu-pro/default/test/10588",
+     "parts_at": 6
+    }
+   ]
+  },
+  {
+   "label": "native-attention",
+   "precision": {
+    "attention products": "native",
+    "gate products": "exact",
+    "up products": "exact",
+    "down products": "exact",
+    "sliding keys and values": "f32",
+    "global keys and values": "f32",
+    "prompt attention reads": "stored"
+   },
+   "same": 23,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/native-attention.details: attention products native, feed-forward products exact, F32 cache",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/10588",
+     "parts_at": 6
+    }
+   ]
+  },
+  {
+   "label": "compensated",
+   "precision": {
+    "attention products": "compensated",
+    "gate products": "compensated",
+    "up products": "compensated",
+    "down products": "compensated",
+    "sliding keys and values": "f32",
+    "global keys and values": "f32",
+    "prompt attention reads": "stored"
+   },
+   "same": 24,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/compensated.details: every half-precision product compensated (a BF16 high part and its F32 remainder through the same weights), F32 cache",
+   "cases": []
+  },
+  {
+   "label": "compensated-sliding-cells",
+   "precision": {
+    "attention products": "compensated",
+    "gate products": "compensated",
+    "up products": "compensated",
+    "down products": "compensated",
+    "sliding keys and values": "int8",
+    "global keys and values": "f32",
+    "prompt attention reads": "stored"
+   },
+   "same": 21,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/compensated-sliding-cells.details: compensated products, int8 cells on the sliding layers alone",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/481",
+     "parts_at": 1
+    },
+    {
+     "name": "mmlu-pro/default/test/2406",
+     "apart": 0.0524,
+     "over": true,
+     "parts_at": 1,
+     "flipped": true
+    },
+    {
+     "name": "mmlu-pro/default/test/9625",
+     "parts_at": 7
+    }
+   ]
+  },
+  {
+   "label": "compensated-global-cells",
+   "precision": {
+    "attention products": "compensated",
+    "gate products": "compensated",
+    "up products": "compensated",
+    "down products": "compensated",
+    "sliding keys and values": "f32",
+    "global keys and values": "int8",
+    "prompt attention reads": "stored"
+   },
+   "same": 23,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/compensated-global-cells.details: compensated products, int8 cells on the global layers alone",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/10588",
+     "parts_at": 6
+    }
+   ]
+  },
+  {
+   "label": "compensated-gate",
+   "precision": {
+    "attention products": "native",
+    "gate products": "compensated",
+    "up products": "native",
+    "down products": "native",
+    "sliding keys and values": "f32",
+    "global keys and values": "f32",
+    "prompt attention reads": "stored"
+   },
+   "same": 22,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/search.details (compensated-gate): the gate products compensated, the rest native, F32 cache",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/0",
+     "apart": 0.1691,
+     "over": true,
+     "parts_at": 4,
+     "flipped": true
+    },
+    {
+     "name": "mmlu-pro/default/test/10588",
+     "parts_at": 6
+    }
+   ]
+  },
+  {
+   "label": "compensated-up",
+   "precision": {
+    "attention products": "native",
+    "gate products": "native",
+    "up products": "compensated",
+    "down products": "native",
+    "sliding keys and values": "f32",
+    "global keys and values": "f32",
+    "prompt attention reads": "stored"
+   },
+   "same": 22,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/search.details (compensated-up): the up products compensated, the rest native, F32 cache",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/0",
+     "apart": 0.1986,
+     "over": true,
+     "parts_at": 4,
+     "flipped": true
+    },
+    {
+     "name": "mmlu-pro/default/test/10588",
+     "parts_at": 6
+    }
+   ]
+  },
+  {
+   "label": "compensated-down",
+   "precision": {
+    "attention products": "native",
+    "gate products": "native",
+    "up products": "native",
+    "down products": "compensated",
+    "sliding keys and values": "f32",
+    "global keys and values": "f32",
+    "prompt attention reads": "stored"
+   },
+   "same": 23,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/search.details (compensated-down): the down products compensated, the rest native, F32 cache",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/10588",
+     "parts_at": 6
+    }
+   ]
+  },
+  {
+   "label": "compensated-bf16",
+   "precision": {
+    "attention products": "compensated",
+    "gate products": "compensated",
+    "up products": "compensated",
+    "down products": "compensated",
+    "sliding keys and values": "bf16",
+    "global keys and values": "bf16",
+    "prompt attention reads": "stored"
+   },
+   "same": 24,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/search.details (compensated-bf16): compensated products, BF16 cache",
+   "cases": []
+  },
+  {
+   "label": "compensated-ffn-bf16",
+   "precision": {
+    "attention products": "native",
+    "gate products": "compensated",
+    "up products": "compensated",
+    "down products": "compensated",
+    "sliding keys and values": "bf16",
+    "global keys and values": "bf16",
+    "prompt attention reads": "stored"
+   },
+   "same": 24,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/search.details (compensated-ffn-bf16): the feed-forward products compensated, attention products native, BF16 cache",
+   "cases": []
+  },
+  {
+   "label": "compensated-down-global-cells-bf16",
+   "precision": {
+    "attention products": "native",
+    "gate products": "native",
+    "up products": "native",
+    "down products": "compensated",
+    "sliding keys and values": "bf16",
+    "global keys and values": "int8",
+    "prompt attention reads": "stored"
+   },
+   "same": 22,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/down-bf16.resumed.details: the down products compensated, int8 cells on the global layers, BF16 on the sliding",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/0",
+     "apart": 0.144,
+     "over": true,
+     "parts_at": 4,
+     "flipped": true
+    },
+    {
+     "name": "mmlu-pro/default/test/10588",
+     "parts_at": 6
+    }
+   ]
+  },
+  {
+   "label": "direct-native",
+   "precision": {
+    "attention products": "native",
+    "gate products": "native",
+    "up products": "native",
+    "down products": "native",
+    "sliding keys and values": "int8",
+    "global keys and values": "int8",
+    "prompt attention reads": "fresh"
+   },
+   "same": 22,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/direct/quality.details (direct-native): native products over int8 cells, the prompt's attention over the keys and values it computed rather than their cells (direct/launch_cell_attention.go)",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/0",
+     "apart": 0.3105,
+     "over": true,
+     "parts_at": 4,
+     "flipped": true
+    },
+    {
+     "name": "mmlu-pro/default/test/3368",
+     "parts_at": 2
+    }
+   ]
+  },
+  {
+   "label": "direct-down",
+   "precision": {
+    "attention products": "native",
+    "gate products": "native",
+    "up products": "native",
+    "down products": "compensated",
+    "sliding keys and values": "int8",
+    "global keys and values": "int8",
+    "prompt attention reads": "fresh"
+   },
+   "same": 22,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/direct/quality.details (direct-down): the down products compensated as two graph products (BF16Round and its remainder), int8 cells, the prompt's attention over its own keys and values",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/0",
+     "apart": 0.147,
+     "over": true,
+     "parts_at": 4,
+     "flipped": true
+    },
+    {
+     "name": "mmlu-pro/default/test/3368",
+     "parts_at": 2
+    }
+   ]
+  },
+  {
+   "label": "packed",
+   "precision": {
+    "attention products": "native",
+    "gate products": "native",
+    "up products": "native",
+    "down products": "compensated",
+    "sliding keys and values": "int8",
+    "global keys and values": "int8",
+    "prompt attention reads": "fresh"
+   },
+   "same": 22,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/packed/quality.details: the down products compensated as one product over the packed high and low parts, int8 cells, the prompt's attention over its own keys and values",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/3368",
+     "parts_at": 2
+    },
+    {
+     "name": "mmlu-pro/default/test/4812",
+     "parts_at": 3
+    }
+   ]
+  },
+  {
+   "label": "packed-tf32",
+   "precision": {
+    "attention products": "native",
+    "gate products": "native",
+    "up products": "native",
+    "down products": "compensated",
+    "sliding keys and values": "int8",
+    "global keys and values": "int8",
+    "prompt attention reads": "fresh"
+   },
+   "same": 23,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/packed-tf32/quality.details: as packed, the global prompt attention's products in TF32 (packed-tf32/launch_cell_attention.go)",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/3368",
+     "parts_at": 2
+    }
+   ]
+  },
+  {
+   "label": "half-exact",
+   "precision": {
+    "attention products": "native",
+    "gate products": "native",
+    "up products": "native",
+    "down products": "fp16",
+    "sliding keys and values": "int8",
+    "global keys and values": "int8",
+    "prompt attention reads": "fresh"
+   },
+   "same": 21,
+   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/half-exact/quality.details: the down products in FP16 over weights exact in FP16 by a shift a layer (40 layers; the other 8 compensated), int8 cells, the prompt's attention over its own keys and values",
+   "cases": [
+    {
+     "name": "mmlu-pro/default/test/0",
+     "apart": 0.2581,
+     "over": true,
+     "parts_at": 4,
+     "flipped": true
+    },
+    {
+     "name": "mmlu-pro/default/test/3368",
+     "parts_at": 2
+    },
+    {
+     "name": "mmlu-pro/default/test/10588",
+     "parts_at": 6
+    }
+   ]
+  }
+ ]
+}

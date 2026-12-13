@@ -438,9 +438,10 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 			}
 			ordered = ordered && first.Sequence == sequence && second.Sequence == sequence+1
 			sequence += 2
-			// A decode of more than one forced token replays the graph its first step captured.
+			// A served greedy decode launches a captured graph each step and replays its captures after the first steps.
 			for _, reading := range []PairedServingReading{turn.Control, turn.Candidate} {
-				reused = reused && (reading.Failure != "" || protocol.Forced.Tokens <= 1 || reading.GraphLaunches > reading.GraphInstantiations)
+				reused = reused && (reading.Failure != "" || reading.GraphLaunches >= uint64(protocol.Forced.Tokens) &&
+					(protocol.Forced.Tokens <= 1 || reading.GraphLaunches > reading.GraphInstantiations))
 			}
 		}
 	}
@@ -448,7 +449,7 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 		mismatched = append(mismatched, "the record's passes did not run one after another on one load in the protocol's order, the control leading each prompt's even passes")
 	}
 	if !reused {
-		mismatched = append(mismatched, "a pass's decode replayed no graph it captured, which a measured pass's does")
+		mismatched = append(mismatched, "a pass's decode launched fewer captured graphs than its steps, or replayed none, which a served greedy decode's does")
 	}
 	if len(controlPaths) > 1 || len(candidatePaths) > 1 || len(controlPaths) == 1 && slices.Equal(controlPaths, candidatePaths) {
 		mismatched = append(mismatched, fmt.Sprintf("the control executed %d paths and the candidate %d, which must be one each and differ", len(controlPaths), len(candidatePaths)))

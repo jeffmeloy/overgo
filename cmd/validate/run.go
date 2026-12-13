@@ -379,6 +379,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// lanes-first/yield): no step after runs, and a lane after runs none.
 	// failedFast names the first failing test that ended the lanes phase (SQA-618).
 	var yielded, failedFast string
+	machine := sync.OnceValue(plan.MachineIdentity)
 	for _, lane := range lanes {
 		suite := lane.suite
 		// A lane after the run's stop does not run and stays due, its tests' results and reaches as they were (SQA-801).
@@ -450,12 +451,34 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			}
 			return nil
 		}
+		// As in a landing, take the machine before the card. If a newer commit is due, bypass the
+		// remaining waits and let the step record the stop without running its test (SQA-805).
+		purpose := "the cycle lane " + suite.Name
+		card := func(step laneStep, work func() error) error {
+			if !landing.OnCard(suite.Environment) || selected.HoldsCard == nil || stopped() != nil {
+				return work()
+			}
+			// Only a re-test has a previous result here. Keep the CUDA test environment:
+			// an unexpected context still queues in driver.ContextCreate. A mixed
+			// speech package held a share for 388 seconds of CPU training.
+			if last := stepResult(step, owedBefore); last.Lane == suite.Name && step.fallback == "" &&
+				landing.RanOnHost(reaches.known[testKey(step.path, step.test)], last, machine()) {
+				return work()
+			}
+			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: stopped}
+			err := selected.HoldsCard(request, work)
+			if errors.Is(err, errYielded) || errors.Is(err, errInterrupted) {
+				// Admission stopped before taking the turn. Let the step record the remaining verdicts.
+				return work()
+			}
+			return err
+		}
 		// answered are the steps whose test's outcome the run kept: a pass or a declared inapplicability pays what the
 		// lane owes for it, and a failure stands in its place.
 		answered := make([]bool, len(steps))
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
-			runs[index] = func() error {
+			run := func() error {
 				if why := stopped(); why != nil {
 					if yielded != "" {
 						fmt.Fprintf(output, "validate -run: cycle lane %s yields to %.12s, a newer commit due, before its next test\n", suite.Name, yielded)
@@ -545,27 +568,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				failedFast = ""
 				return nil
 			}
-		}
-		// As in a landing, take the machine before the card. If a newer commit is due, bypass the
-		// remaining waits and let the step record the stop without running its test (SQA-805).
-		purpose := "the cycle lane " + suite.Name
-		card := func(work func() error) error {
-			if !landing.OnCard(suite.Environment) || selected.HoldsCard == nil || stopped() != nil {
-				return work()
-			}
-			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: stopped}
-			err := selected.HoldsCard(request, work)
-			if errors.Is(err, errYielded) || errors.Is(err, errInterrupted) {
-				// Admission stopped before taking the turn. Let the step record the remaining verdicts.
-				return work()
-			}
-			return err
+			runs[index] = func() error { return card(step, run) }
 		}
 		outer := func(work func() error) error {
 			if selected.SharesMachine == nil || stopped() != nil {
-				return card(work)
+				return work()
 			}
-			return selected.SharesMachine(purpose, func() error { return card(work) })
+			return selected.SharesMachine(purpose, work)
 		}
 		// A turn of the card or the quiet machine that the run's stop ended is unfinished, as a step it ended is.
 		err := judged(ctx, runSteps(outer, runs))

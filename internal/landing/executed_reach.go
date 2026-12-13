@@ -1544,6 +1544,27 @@ func reachFallback(reach plan.TestReach, recorded bool, result plan.TestResult) 
 	return ""
 }
 
+// RanOnHost reports whether a matching pass ran module code without entering CUDA.
+// Package initialization alone (including cuBLAS workspace setup) shows no test work.
+// Missing function keys cannot rule out device work.
+func RanOnHost(reach plan.TestReach, result plan.TestResult, machine string) bool {
+	if !result.Passed() || reach.Machine != machine || reachFallback(reach, reach.Commit != "", result) != "" {
+		return false
+	}
+	seen, ran := 0, false
+	for key := range reach.Functions() {
+		seen++
+		if strings.HasSuffix(key, " init") {
+			continue
+		}
+		if strings.HasPrefix(key, "internal/cuda/") {
+			return false
+		}
+		ran = true
+	}
+	return ran && seen == len(reach.Executed)
+}
+
 // executedReach is the ReachJudge of the records kept at kept, over the changes since each result's commit as changes
 // reads them. A result holds only on the machine its run kept with its reach: one whose reach at its commit names
 // another machine holds nothing, and neither does an inapplicability that kept no reach at its commit, which names no

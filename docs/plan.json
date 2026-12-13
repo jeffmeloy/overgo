@@ -1071,6 +1071,121 @@
           "rationale": "store-pins/are-measurements kept 10 cmd/validate test files that run product code on the live store (liveStoreInputs). They still assert what the store holds measured beside that code. Those assertions leave, the inputs come from fixtures, and the list empties.\n\nNote: SQA-701: internal/evaluation holds 11 more live-store files and its own retainedReferenceStore. The rule scans every _test.go under cmd/ and internal/."
         },
         {
+          "id": "models-by-name",
+          "title": "A model's files are found by name, read-only, and no model lookup opens a store",
+          "verify": "go test ./internal/modeltest -count=1 -run '^TestAModelIsFoundByNameWithoutAStore$'",
+          "files": [
+            "internal/modeltest",
+            "internal/dataroot",
+            "cmd/validate/onboard.go"
+          ],
+          "rationale": "modeltest.Directory and GGUF opened the live store to read its registrations (about 89 tests unseen by the rule). A model's files are found by name under the models or checkpoints root, else among the converter's conversions, read-only; the registration readers go; dataroot.ConversionDirectory is the converter folder's one home.",
+          "depends_on": [
+            "store-pins/mixed"
+          ]
+        },
+        {
+          "id": "frozen-inputs",
+          "title": "The frozen requests are references held to their digests, and overgodbtest.LiveStore goes",
+          "verify": "go test ./internal/mediatest -count=1 -run '^TestAFrozenInputMatchesItsDigest$'",
+          "files": [
+            "internal/mediatest",
+            "internal/overgodbtest"
+          ],
+          "rationale": "The frozen requests of latentvideo, krea and sensenova (11-22 MB each, too big to commit) are hard-linked once into references/frozen-inputs/\u003csha256\u003e with plain ln; one reader holds each to its digest, and overgodbtest.LiveStore goes.",
+          "depends_on": [
+            "store-pins/mixed"
+          ]
+        },
+        {
+          "id": "staging",
+          "title": "A test's private store reaches live model files through a read-only view, and staging creates nothing under the data root",
+          "verify": "go test ./internal/overgodbtest -count=1 -run '^TestStagingCreatesNothingUnderTheDataRoot$'",
+          "files": [
+            "internal/overgodbtest"
+          ],
+          "rationale": "SQA-622 staged live models by hard links into \u003clive\u003e/scratch because a store records only managed:\u003crole\u003e/\u003crelative\u003e locations. A test's private root is a view whose role folders resolve to the live ones read-only, so a private store reaches live files with no link or copy (fallback: record read-only sources outside the root). Every ScratchDataRoot caller migrates.",
+          "depends_on": [
+            "store-pins/mixed"
+          ]
+        },
+        {
+          "id": "activated-store",
+          "title": "One servingtest helper activates a model and its projector from their own files in a store of the test's own",
+          "verify": "go test ./internal/servingtest -count=1 -run '^TestAnActivatedStoreServesFromTheModelsOwnFiles$'",
+          "files": [
+            "internal/servingtest"
+          ],
+          "rationale": "One servingtest helper activates a model and its projector from their own files in a store of the test's own (profile catalog, model config, inference and projection candidates). It serves the reader test, flashnext, webui_served_projector and openJudge with its callers (judge_model, gemma_judge, judge_residency).",
+          "depends_on": [
+            "store-pins/mixed"
+          ]
+        },
+        {
+          "id": "render-request",
+          "title": "renderMedia reads its verified request apart from the store it renders into",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestRenderReadsItsRequestApartFromItsStore$'",
+          "files": [
+            "cmd/evaluate"
+          ],
+          "rationale": "renderMedia (cmd/evaluate/render.go) reads the verified request from the store it renders into and publishes renders there; it reads the request apart from its output store, so render_mp4 and judge_residency render into stores of their own.",
+          "depends_on": [
+            "store-pins/mixed"
+          ]
+        },
+        {
+          "id": "producers",
+          "title": "cmd/validate produces the E4B protocol and resource proofs itself, and the tests that did keep checks over stores of their own",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestE4BProofsAreProducedByValidate$'",
+          "files": [
+            "cmd/validate",
+            "internal/server"
+          ],
+          "rationale": "cmd/validate produces the E4B protocol proof (projection_proof.go) and the resource proof media_coverage.go reads itself; e4b_modalities and e4b_resource keep their checks over stores of their own.",
+          "depends_on": [
+            "store-pins/mixed"
+          ]
+        },
+        {
+          "id": "audio-references",
+          "title": "The audioparity references are testdata and references, and no audioparity test opens the live store",
+          "verify": "go test ./internal/audioparity -count=1 -run '^TestAudioReferencesReadNoStore$'",
+          "files": [
+            "internal/audioparity"
+          ],
+          "rationale": "The audioparity reference store's captures, annotations and registrations move to testdata and references, closing the struct-field hole: cpu_asr, cpu_baseline, frozen_adapter, recognizer_reference and vad_numerical open the live store through resolveReferenceRoots(t).store.",
+          "depends_on": [
+            "store-pins/mixed"
+          ]
+        },
+        {
+          "id": "browser-journey",
+          "title": "The browser journey's store is built from fixtures, not copied from the live store",
+          "verify": "go test ./internal/server -count=1 -run '^TestBrowserJourneyStoreIsBuiltFromFixtures$'",
+          "files": [
+            "internal/server"
+          ],
+          "rationale": "prepareBrowserJourneyStore (internal/server/webui_browser_store_test.go) copies the live store; the journey's store is built from fixtures. The browser lane runs it.",
+          "depends_on": [
+            "store-pins/mixed"
+          ]
+        },
+        {
+          "id": "reasons-first",
+          "title": "The four real-weight tests that read the live store get a recorded reference or a tiny fixture, then stores of their own",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyANumericCheckLoadsRealWeights$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/inference",
+            "internal/server",
+            "internal/evaluation"
+          ],
+          "rationale": "served_nine_b, continuation_score, activity_detection and generation_store_workspace first get a recorded reference or a tiny fixture, as TestOnlyANumericCheckLoadsRealWeights requires, then move to stores of their own.",
+          "depends_on": [
+            "store-pins/mixed"
+          ]
+        },
+        {
           "id": "no-live-path",
           "title": "No test binary receives the live store's path: models are found by name read-only and the live-store rule and its list are deleted",
           "verify": "go test ./internal/dataroot -count=1 -run '^TestATestBinaryCannotResolveTheLiveStore$'",
@@ -1083,7 +1198,16 @@
           ],
           "rationale": "From store-pins/mixed (part): 18 tests still read the live store and six still write it (renderMedia publishes renders; servers and modelcli.OpenRunner over the live store; e4b producers), through holes a syntax rule cannot close (Roots parameters, struct fields, modeltest helpers). Make it impossible: a test binary gets no live store path, modeltest finds model files by name read-only, frozen inputs become hard-linked references, producers leave tests; then delete the rule and liveStoreInputs.",
           "depends_on": [
-            "store-pins/mixed"
+            "store-pins/mixed",
+            "store-pins/models-by-name",
+            "store-pins/frozen-inputs",
+            "store-pins/staging",
+            "store-pins/activated-store",
+            "store-pins/render-request",
+            "store-pins/producers",
+            "store-pins/audio-references",
+            "store-pins/browser-journey",
+            "store-pins/reasons-first"
           ]
         }
       ]

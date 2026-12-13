@@ -83,6 +83,13 @@ func (history History) Then(current Record) History {
 	return History{records: append(slices.Clip(history.records), current)}
 }
 
+// Through is the history as it stood when the record named was published: that record and those published before it,
+// it the newest; false where no record is so named.
+func (history History) Through(name string) (History, bool) {
+	at := slices.IndexFunc(history.records, func(record Record) bool { return record.Name == name })
+	return History{records: slices.Clip(history.records[:at+1])}, at >= 0
+}
+
 // Newest is the history's newest record, false where it holds none.
 func (history History) Newest() (Record, bool) {
 	if len(history.records) == 0 {

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/testutil"
@@ -105,8 +106,8 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 		}},
 		{"a long prompt lost", "first-output unknown: no current value", func(row *Row) { row.Lengths = nil }},
 		{"a warm request lost", "throughput unknown: no current value", func(row *Row) { row.Warm = nil }},
-		{"a stale row", "served inference is stale: changed recipe", func(row *Row) { row.Stale = "changed recipe" }},
-		{"a carried reading", "throughput is carried", func(row *Row) { row.Warm[0].Carried = true }},
+		{"a stale row", "row: served inference unknown: the row is stale: changed recipe", func(row *Row) { row.Stale = "changed recipe" }},
+		{"a carried reading", "row: served inference throughput unknown: carried from its reading of", func(row *Row) { row.Warm[0].Carried = true }},
 	} {
 		now := record(test.name, 99)
 		test.change(&now.Rows[0])
@@ -118,4 +119,68 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 	young := record("frozen", 100)
 	young.Rows[0].Lengths[0].Repeats = nil
 	check("a cell too few readings judge", []Record{young, record("young", 99)}, target, "each fewer than the 5 that say what it holds", "")
+}
+
+// TestHistoricalReplayCannotCertifyMissingEvidence replays a campaign's close over history (History.CheckCampaign), the
+// baseline against itself and a later record against it, and holds the replay to what the records can say. Modelled on
+// scorecard-20261211T004147Z: a load published as the median of attempts its record does not name, and a first output
+// with two readings, stay unknown against the baseline itself, each saying why, as they would against any record: a
+// replay certifies no cell its evidence cannot judge. A host model's peak device memory, sampled at zero in every one of
+// its seven readings, is judged and holds: a zero peak is a reading (peakMemoryCell), and the replay had counted none of
+// them, leaving every host model's peak unknown for ever. A later record measured under another environment, and a
+// held-out accuracy scored under another comparison authority, are unknown, never holding.
+func TestHistoricalReplayCannotCertifyMissingEvidence(t *testing.T) {
+	t.Parallel()
+	served, host, scored := testutil.ArtifactID(t, artifact.KindModel, "replay-served"), testutil.ArtifactID(t, artifact.KindModel, "replay-host"), testutil.ArtifactID(t, artifact.KindModel, "replay-scored")
+	before, after := testutil.ArtifactID(t, artifact.KindEvidence, "replay-environment"), testutil.ArtifactID(t, artifact.KindEvidence, "replay-library-aware")
+	judge, recalibrated := testutil.ArtifactID(t, artifact.KindProfile, "replay-judge"), testutil.ArtifactID(t, artifact.KindProfile, "replay-recalibrated")
+	// record is one publication: the served model's load, a median its record names no attempts of, and, from the record
+	// before the baseline on, its first output of one attempt; the host model's peak, sampled at zero; and an accuracy.
+	record := func(name string, index int, environment, authority artifact.ID) Record {
+		attempt := func(measure string) artifact.ID { return testutil.ArtifactID(t, artifact.KindEvidence, name+measure) }
+		servedRow := measuredFixture(served, map[metric.Name]Cell{metric.Load: {Value: float64(100 + index%2), Unit: "ms", Spread: 0.01, Source: attempt("load"), Environment: environment,
+			Contract: Contract{Metric: "load phase", Origin: originServing}}})
+		servedRow.Name = "unnamed"
+		if index >= 5 {
+			servedRow.Cells[metric.FirstOutput] = Cell{Value: 50, Unit: "ms", Source: attempt("first"), Environment: environment, Contract: Contract{Metric: "time to prefill", Origin: originServing}}
+		}
+		hostRow := measuredFixture(host, map[metric.Name]Cell{metric.PeakMemory: {Unit: "bytes", Label: "0 bytes: runs on the host", Source: attempt("peak"), Environment: environment,
+			Contract: Contract{Metric: "peak device memory", Origin: originServing}}})
+		hostRow.Name, hostRow.Task = "host", recipe.TaskForecast
+		scoredRow := measuredFixture(scored, map[metric.Name]Cell{metric.Quality: {Value: 0.8, Direction: runrecord.DirectionMaximize, Source: attempt("answer"),
+			Contract: Contract{Metric: "accuracy", Origin: originEvaluation, Suite: "choices", Protocol: "original", Comparison: authority}}})
+		scoredRow.Name, scoredRow.Task = "scored", recipe.TaskVQA
+		return Record{Name: name, Rows: []Row{servedRow, hostRow, scoredRow}}
+	}
+	var records []Record
+	for index := range 6 {
+		records = append(records, record(fmt.Sprint("earlier ", index), index, before, judge))
+	}
+	baseline := record("baseline", 6, before, judge)
+	records = append(records, baseline)
+
+	itself := (History{records: append(slices.Clone(records), baseline)}).CheckCampaign("baseline", nil)
+	for _, want := range []string{
+		"frozen: unnamed inference load-time unknown: the reference is a median of attempts its record does not name",
+		"rolling: unnamed inference load-time unknown: the reference is a median of attempts its record does not name",
+		"frozen: unnamed inference first-output unknown: 2 earlier readings on its contract and 0 attempts of its own, each fewer than the 5",
+	} {
+		if itself == nil || !strings.Contains(itself.Error(), want) {
+			t.Errorf("the baseline replayed against itself = %v; want it to say %q", itself, want)
+		}
+	}
+	if itself != nil && strings.Contains(itself.Error(), "host forecast peak-device-memory") {
+		t.Errorf("the baseline replayed against itself = %v; want the host model's peak, seven readings of zero, judged and holding", itself)
+	}
+
+	later := (History{records: append(slices.Clone(records), record("later", 7, after, recalibrated))}).CheckCampaign("baseline", nil)
+	for _, want := range []string{
+		"frozen: unnamed inference load-time unknown: measured under environment",
+		"frozen: host forecast peak-device-memory unknown: measured under environment",
+		"frozen: scored vqa held-out-quality unknown: measured on another contract: the comparison authority is",
+	} {
+		if later == nil || !strings.Contains(later.Error(), want) {
+			t.Errorf("a later record of another environment and judge = %v; want it to say %q", later, want)
+		}
+	}
 }

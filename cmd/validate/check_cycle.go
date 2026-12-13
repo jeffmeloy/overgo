@@ -291,36 +291,115 @@ func checkCampaign(ctx context.Context, output io.Writer, root string, history s
 	return nil
 }
 
+// replayCampaign prints what a campaign's close (scorecard.History.CampaignFindings) finds in the record published beside
+// the store at storeRoot that at names, by its file name or a prefix of its commit, as the history stood when it was
+// published: against the frozen baseline, the Linux baseline or the record args name first, compared with itself when at
+// names it; the rolling reference; and each restoration target the plan has held since the pinned revision,
+// restorationPlan or the revision args name second, in the checkout at root (restorationTargets). Each problem is listed
+// under what found it, its verdict and its kind, by its exact cell. It opens the store read-only, which takes no lock,
+// and reads the plan's history with git: it runs, admits and writes nothing, and grants no cycle credit, its counts
+// being diagnostics.
+func replayCampaign(ctx context.Context, output io.Writer, root, storeRoot, at string, args []string) error {
+	if len(args) > 2 {
+		return fmt.Errorf("-replay-campaign takes at most a baseline and a pinned plan revision after the flags, not %q", args)
+	}
+	pins := []string{linuxBaseline, restorationPlan}
+	copy(pins, args)
+	baseline, pinned := pins[0], pins[1]
+	store, err := overgodb.OpenReadOnly(storeRoot)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	history, err := scorecard.ReadHistory(ctx, store, scorecard.Directory(storeRoot))
+	if err != nil {
+		return err
+	}
+	named := slices.DeleteFunc(history.Records(), func(record scorecard.Record) bool { return record.Name != at && !strings.HasPrefix(record.Commit, at) })
+	if len(named) != 1 {
+		return fmt.Errorf("-replay-campaign %s names %d published records, not one", at, len(named))
+	}
+	replayed, _ := history.Through(named[0].Name)
+	if named[0].Name == baseline {
+		replayed = replayed.Then(named[0])
+	}
+	targets, err := restorationTargets(ctx, root, pinned)
+	if err != nil {
+		return err
+	}
+	findings, err := replayed.CampaignFindings(baseline, targets)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(output, "%s (commit %.12s) against the frozen baseline %s, the rolling reference and %d restoration targets the plan has held since %s: %d problems. A replay grants no cycle credit; its counts are diagnostics.\n",
+		named[0].Name, named[0].Commit, baseline, len(targets), pinned, len(findings))
+	type group struct{ against, verdict, cause string }
+	var order []group
+	grouped := map[group][]scorecard.CampaignFinding{}
+	for _, finding := range findings {
+		key := group{finding.Against, string(finding.Verdict), finding.Cause}
+		if _, seen := grouped[key]; !seen {
+			order = append(order, key)
+		}
+		grouped[key] = append(grouped[key], finding)
+	}
+	for _, key := range order {
+		fmt.Fprintf(output, "%s, %s, %s: %d\n", key.against, key.verdict, key.cause, len(grouped[key]))
+		for _, finding := range grouped[key] {
+			cell := slices.DeleteFunc([]string{finding.Row, finding.Task, string(finding.Column), strconv.Quote(finding.Measure)}, func(part string) bool { return part == "" || part == `""` })
+			fmt.Fprintf(output, "  - %s\n", strings.Join(append(cell, finding.Why), " "))
+		}
+	}
+	return nil
+}
+
 // restorationTargets are the declines whose restoration a campaign's close holds, each by its key, at the target the
-// plan at revision pinned filed it with, and those the plan in the checkout at root files since at theirs. A decline the
-// checkout's plan holds to another target than the pinned plan's, or checks with no target, has had its target moved.
+// plan at revision pinned filed it with, and those every revision of the plan since, and the plan in the checkout at
+// root, file at theirs: a decline filed since whose row has left the plan, landed or retired, keeps its target, which the
+// checkout's plan alone had lost. A decline a later plan holds to another target than an earlier one, or checks with no
+// target, has had its target moved.
 func restorationTargets(ctx context.Context, root, pinned string) (map[string]float64, error) {
-	original, err := gitauthority.Query(ctx, root, "show", pinned+":"+plan.Path)
+	revisions, err := gitauthority.Query(ctx, root, "rev-list", "--reverse", pinned+"..HEAD", "--", plan.Path)
 	if err != nil {
 		return nil, err
+	}
+	targets := map[string]float64{}
+	held := map[string]string{}
+	take := func(name string, data []byte) error {
+		filed, untargeted, err := planTargets(data)
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		for _, key := range untargeted {
+			if target, kept := targets[key]; kept {
+				return fmt.Errorf("%s is checked with no target in %s where %s filed %g", key, name, held[key], target)
+			}
+		}
+		for _, key := range slices.Sorted(maps.Keys(filed)) {
+			if was, kept := targets[key]; kept && was != filed[key] {
+				return fmt.Errorf("%s is held to %g in %s where %s filed %g", key, filed[key], name, held[key], was)
+			}
+			if _, kept := targets[key]; !kept {
+				targets[key], held[key] = filed[key], name
+			}
+		}
+		return nil
+	}
+	for _, revision := range append([]string{pinned}, strings.Fields(string(revisions))...) {
+		data, err := gitauthority.Query(ctx, root, "show", revision+":"+plan.Path)
+		if err != nil {
+			return nil, err
+		}
+		if err := take(revision+":"+plan.Path, data); err != nil {
+			return nil, err
+		}
 	}
 	live, err := os.ReadFile(filepath.Join(root, plan.Path))
 	if err != nil {
 		return nil, err
 	}
-	targets, _, err := planTargets(original)
-	if err != nil {
-		return nil, fmt.Errorf("%s:%s: %w", pinned, plan.Path, err)
-	}
-	filed, untargeted, err := planTargets(live)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", plan.Path, err)
-	}
-	for _, key := range untargeted {
-		if target, held := targets[key]; held {
-			return nil, fmt.Errorf("%s is checked with no target where %s filed %g", key, pinned, target)
-		}
-	}
-	for key, target := range filed {
-		if was, held := targets[key]; held && was != target {
-			return nil, fmt.Errorf("%s is held to %g where %s filed %g", key, target, pinned, was)
-		}
-		targets[key] = target
+	if err := take(plan.Path, live); err != nil {
+		return nil, err
 	}
 	return targets, nil
 }

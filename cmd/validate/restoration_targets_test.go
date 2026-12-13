@@ -33,7 +33,7 @@ func TestACloseHoldsEachDeclineToTheTargetItWasFiledWith(t *testing.T) {
 			live:    document(row(held, held, "2.5"), row(reopened+"-20261214t000000z", reopened, "7e-05"), `{"id": "other", "steps": [{"id": "do", "verify": "go test ./internal/plan"}]}`),
 			targets: map[string]float64{landed: 0.245679, held: 2.5, reopened: 7e-05},
 		},
-		"a target moved":         {live: document(row(held, held, "2.75")), want: held + " is held to 2.75 where"},
+		"a target moved":         {live: document(row(held, held, "2.75")), want: held + " is held to 2.75 in docs/plan.json where"},
 		"a target dropped":       {live: document(row(held, held, "")), want: held + " is checked with no target"},
 		"one key at two targets": {live: document(row(reopened, reopened, "1"), row(reopened+"-again", reopened, "2")), want: "is held to 1 and to 2"},
 	} {

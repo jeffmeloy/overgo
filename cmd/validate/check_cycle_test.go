@@ -2,6 +2,10 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -213,4 +217,104 @@ func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCampaignReplayPreservesEveryFiledTargetAndWritesNothing holds -replay-campaign to every restoration target the
+// plan has held since its pinned revision, and to reading alone. The fixture's plan pins one decline's target; a later
+// revision files a second decline with its target, and the next lands it, so its row leaves the plan: the close's
+// targets keep both (restorationTargets), and the replay lists both, each under what found it. The replay of the store's
+// record against an earlier publication, and of that publication against itself, runs while another process holds the
+// store's writer lock, and leaves every file of the data root and of the checkout as it found them: it takes no lock,
+// writes nothing, and says it grants no cycle credit.
+func TestCampaignReplayPreservesEveryFiledTargetAndWritesNothing(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	const pinnedKey, leftKey = "scorecard-regressed-0123456789abcdef", "scorecard-regressed-1123456789abcdef"
+	row := func(key, target string) string {
+		return `{"id": "` + key + `", "steps": [{"id": "do", "verify": "go run ./cmd/validate -scorecard -gap ` + key + ` -target ` + target + `"}]}`
+	}
+	document := func(rows ...string) string { return `{"items": [` + strings.Join(rows, ", ") + `]}` + "\n" }
+	repo, _ := fixtureRepository(t)
+	commit := func(plan, message string) string {
+		testcheck.WriteTextFile(t, repo, "docs/plan.json", plan)
+		runTestGit(t, repo, "add", "-A")
+		runTestGit(t, repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", message)
+		return runTestGit(t, repo, "rev-parse", "HEAD")
+	}
+	pinned := commit(document(row(pinnedKey, "2.5")), "pinned")
+	commit(document(row(pinnedKey, "2.5"), row(leftKey, "7e-05")), "filed")
+	commit(document(row(pinnedKey, "2.5")), "landed")
+	if targets, err := restorationTargets(ctx, repo, pinned); err != nil || !maps.Equal(targets, map[string]float64{pinnedKey: 2.5, leftKey: 7e-05}) {
+		t.Fatalf("restoration targets after the second decline's row left = %v, %v; want both declines at the targets they were filed with", targets, err)
+	}
+
+	roots := scorecardFixture(t)
+	var output bytes.Buffer
+	testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish"}, &output))
+	directory := scorecard.Directory(roots.Store)
+	own := testcheck.Must(scorecard.OpenHistory(ctx, roots.Store))(t).Records()[0]
+	published, _ := own.Published()
+	earlier := testcheck.Must(scorecard.Publish(directory, published.Add(-time.Hour), own))(t)
+	baseline := filepath.Base(earlier)
+	lock := testcheck.Must(processlock.Acquire(roots.Store+".lock", 0o644))(t)
+	defer lock.Close()
+	before := map[string]string{}
+	for _, tree := range []string{filepath.Dir(roots.Store), repo} {
+		maps.Copy(before, filesUnder(t, tree))
+	}
+	for _, at := range []string{own.Name, baseline} {
+		output.Reset()
+		if err := runArgsIn(ctx, roots, []string{"-root", repo, "-replay-campaign", at, baseline, pinned}, &output); err != nil {
+			t.Fatalf("the replay of %s against %s: %v", at, baseline, err)
+		}
+		for _, want := range []string{at + " (commit", "against the frozen baseline " + baseline, "2 restoration targets", "A replay grants no cycle credit",
+			"restoration, unknown, no cell carries the key: 2", pinnedKey + " is open: no measured cell carries its key", leftKey + " is open: no measured cell carries its key"} {
+			if !strings.Contains(output.String(), want) {
+				t.Errorf("the replay of %s against %s printed %q; want it to say %q", at, baseline, output.String(), want)
+			}
+		}
+	}
+	after := map[string]string{}
+	for _, tree := range []string{filepath.Dir(roots.Store), repo} {
+		maps.Copy(after, filesUnder(t, tree))
+	}
+	if !maps.Equal(before, after) {
+		for path, state := range after {
+			if before[path] != state {
+				t.Errorf("the replay changed %s: %q to %q", path, before[path], state)
+			}
+		}
+		for path := range before {
+			if _, kept := after[path]; !kept {
+				t.Errorf("the replay removed %s", path)
+			}
+		}
+	}
+}
+
+// filesUnder is each file and directory beneath tree, by its path, with its mode, size, modification time and the
+// SHA-256 of a file's bytes.
+func filesUnder(t *testing.T, tree string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	testcheck.NoError(t, filepath.WalkDir(tree, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		state := fmt.Sprintf("%s %d %d", info.Mode(), info.Size(), info.ModTime().UnixNano())
+		if entry.Type().IsRegular() {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			state += fmt.Sprintf(" %x", sha256.Sum256(data))
+		}
+		files[path] = state
+		return nil
+	}))
+	return files
 }

@@ -20,20 +20,6 @@
       "title": "Prove what Linux closure can establish before spending a full measurement cycle",
       "steps": [
         {
-          "id": "replay",
-          "title": "Replay frozen and rolling comparisons before measuring. Separate recoverable evidence from decisions and current regressions.",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestHistoricalReplayCannotCertifyMissingEvidence$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestCampaignReplayPreservesEveryFiledTargetAndWritesNothing$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/validate",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "Replay fc0a24612 against itself (119 unnamed medians, 56 short histories) and 0d367fde9 (316 frozen unknowns). Reconcile the library-aware run accepted by 3f14bffb8. Group by cause and exact cell, including superseded calibration contracts. Preserve immutable records and all targets from Git even after rows leave, allowing only proven substitutions. Recover exact bindings only. Prove no writes, including discovery memo updates. Replays grant no cycle credit. Counts are diagnostics.",
-          "depends_on": [
-            "linux-evidence/restoration"
-          ]
-        },
-        {
           "id": "recover",
           "title": "Trace all 17 pinned targets and every later filing to the attempts that set them.",
           "verify": "go test ./cmd/validate -count=1 -run '^TestRestorationInventoryAccountsForEveryFiledKey$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestMissingLoadStatesCannotProveRestoration$'",

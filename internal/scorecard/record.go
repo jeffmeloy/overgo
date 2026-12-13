@@ -301,7 +301,11 @@ func (record *Record) judge(earlier []Record, frozen bool) {
 // few, from the cell's own attempts (Cell.Repeats).
 func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(Row) Cell) Cell {
 	var readings []float64
-	for _, one := range readingsOf(earlier, row, cell, read, func(reading Cell) bool { return reading.Value != 0 }) {
+	// A zero timing sampled nothing, and is no reading. A zero peak memory is one: a model whose device memory was
+	// sampled and never rose above zero runs on the host (peakMemoryCell), and every one of the 644 such cells of the 61
+	// records published to 2026-12-12 says so. Read as none, a host model's peak memory had no readings, and stood
+	// unjudged, so unknown, in every comparison: 13 cells of the Linux baseline compared with itself.
+	for _, one := range readingsOf(earlier, row, cell, read, func(reading Cell) bool { return column == metric.PeakMemory || reading.Value != 0 }) {
 		readings = append(readings, one.Value)
 	}
 	if len(readings) < fewestReadings {
@@ -616,7 +620,10 @@ func predecessor(rows []Row, later Row) int {
 // its verdict, regressed or Unknown, why, and the two cells compared (the
 // reference's is empty where the record has no row to compare).
 type Comparison struct {
-	Verdict   Verdict
+	Verdict Verdict
+	// Cause names the kind of problem, the same for every cell kept from holding the same way (unjudgeable), and
+	// "regressed" for a decline: what a replay of a campaign's comparisons groups its cells by.
+	Cause     string
 	Why       string
 	Then, Now Cell
 }
@@ -634,7 +641,7 @@ func (pair Pair) Compare(column metric.Name) []Comparison {
 	}
 	required := pair.Before.Measured(column)
 	if pair.After == nil && len(required) != 0 {
-		return []Comparison{{Verdict: Unknown, Why: "the record has no row for this model and task"}}
+		return []Comparison{{Verdict: Unknown, Cause: "no row", Why: "the record has no row for this model and task"}}
 	}
 	var comparisons []Comparison
 	for _, then := range required {
@@ -643,7 +650,8 @@ func (pair Pair) Compare(column metric.Name) []Comparison {
 			now = measured[at]
 		}
 		if verdict, why := holds(column, then, now); verdict != holding {
-			comparisons = append(comparisons, Comparison{verdict, why, then, now})
+			cause, _ := unjudgeable(column, then, now)
+			comparisons = append(comparisons, Comparison{Verdict: verdict, Cause: cmp.Or(cause, string(verdict)), Why: why, Then: then, Now: now})
 		}
 	}
 	return comparisons
@@ -653,17 +661,23 @@ func (pair Pair) Compare(column metric.Name) []Comparison {
 // that does: the measure, where its value comes from, the suite and protocol it
 // was scored on, the comparison authority, and the recipe it was measured under.
 func ContractDifference(now, then Contract) string {
-	var differing []string
+	_, said := contractDifferences(now, then)
+	return "measured on another contract: " + strings.Join(said, "; ")
+}
+
+// contractDifferences are the parts in which two contracts differ, each by its name and said in words
+// (ContractDifference).
+func contractDifferences(now, then Contract) (names, said []string) {
 	for _, part := range []struct{ name, now, then string }{
 		{"the measure", now.Metric, then.Metric}, {"the origin", now.Origin, then.Origin},
 		{"the suite", now.Suite, then.Suite}, {"the protocol", now.Protocol, then.Protocol},
 		{"the comparison authority", now.Comparison.String(), then.Comparison.String()}, {"the recipe", now.Scope.String(), then.Scope.String()},
 	} {
 		if part.now != part.then {
-			differing = append(differing, fmt.Sprintf("%s is %q, the reference's %q", part.name, part.now, part.then))
+			names, said = append(names, part.name), append(said, fmt.Sprintf("%s is %q, the reference's %q", part.name, part.now, part.then))
 		}
 	}
-	return "measured on another contract: " + strings.Join(differing, "; ")
+	return names, said
 }
 
 // holds reports how now holds the reference's measured cell then of a column,
@@ -674,7 +688,7 @@ func ContractDifference(now, then Contract) string {
 // for the attempts counted now, by more than one. It is Unknown where nothing judges
 // now against then (unjudgeable).
 func holds(column metric.Name, then, now Cell) (Verdict, string) {
-	if why := unjudgeable(column, then, now); why != "" {
+	if _, why := unjudgeable(column, then, now); why != "" {
 		return Unknown, why
 	}
 	allowed := then.allows(column, now.Value)
@@ -698,44 +712,45 @@ func holds(column metric.Name, then, now Cell) (Verdict, string) {
 	return holding, ""
 }
 
-// unjudgeable says why nothing judges now against the reference's measured cell then of a column, empty where its
-// value can be: the one rule a comparison (holds) and a restoration (History.Restored) share. It is not when now is not
-// measured, measured only another contract, then has no contract, a serving cell's environment is not its reference's,
-// as when only one of the two names any (two that both name none still compare), the two ran other requests, their loads
-// started from other page-cache states, they improve in other directions, or the reference's earlier readings are too
-// few to judge by.
-func unjudgeable(column metric.Name, then, now Cell) string {
+// unjudgeable says why nothing judges now against the reference's measured cell then of a column, and the kind of
+// cause, the same for every cell kept so; both empty where its value can be judged. It is the one rule a comparison
+// (holds) and a restoration (History.Restored) share. Nothing judges now when it is not measured, measured only another
+// contract, then has no contract, a serving cell's environment is not its reference's, as when only one of the two
+// names any (two that both name none still compare), the two ran other requests, their loads started from other
+// page-cache states, they improve in other directions, or the reference's earlier readings are too few to judge by.
+func unjudgeable(column metric.Name, then, now Cell) (cause, why string) {
 	switch {
 	case !now.Measured():
-		return "no current value: " + now.Reason
+		return "no current value", "no current value: " + now.Reason
 	case then.Contract == (Contract{}):
-		return "the reference cell was published without a contract"
+		return "a reference without a contract", "the reference cell was published without a contract"
 	case (then.Contract.Origin == originEvaluation || then.Contract.Origin == originBenchmark) && !then.Contract.Comparison.Valid():
-		return then.Contract.Origin + " comparison authority is unknown"
+		return "an unknown comparison authority", then.Contract.Origin + " comparison authority is unknown"
 	case !now.Contract.measures(then.Contract):
-		return ContractDifference(now.Contract, then.Contract)
+		names, _ := contractDifferences(now.Contract, then.Contract)
+		return "another contract: " + strings.Join(names, ", "), ContractDifference(now.Contract, then.Contract)
 	case then.Contract.Origin == originServing && now.Environment != then.Environment:
-		return fmt.Sprintf("measured under environment %q, the reference under %q", now.Environment, then.Environment)
+		return "another environment", fmt.Sprintf("measured under environment %q, the reference under %q", now.Environment, then.Environment)
 	case now.Preset != then.Preset:
 		// A generated picture's or clip's timing or memory is of the request its attempts ran (Cell.Preset): one at
 		// another request, or at one its reading did not record, is no reference for it. Un-0's 8 x 8 picture in 4
 		// steps and SimpleDiffusion's 256 x 256 in 8 were filed at 3a7b3877d as declines from readings of 2026-10-31
 		// that recorded no request (preset-reference).
-		return fmt.Sprintf("measured at %s, the reference at %s", presetText(now.Preset), presetText(then.Preset))
+		return "another request", fmt.Sprintf("measured at %s, the reference at %s", presetText(now.Preset), presetText(then.Preset))
 	case now.Start != then.Start:
 		// A load timed from its files dropped from the page cache is no reference for one timed from whatever the cell
 		// before it left resident, nor the other way (Cell.Start).
-		return fmt.Sprintf("its load started from %s, the reference's from %s", startText(now.Start), startText(then.Start))
+		return "another load start", fmt.Sprintf("its load started from %s, the reference's from %s", startText(now.Start), startText(then.Start))
 	case now.Direction != then.Direction:
-		return fmt.Sprintf("improves in direction %q, the reference in %q", now.Direction, then.Direction)
+		return "another direction", fmt.Sprintf("improves in direction %q, the reference in %q", now.Direction, then.Direction)
 	case column == metric.Failures && (then.Attempts == 0 || now.Attempts == 0):
-		return "the failed share was published without the attempts it counts"
+		return "no attempts counted", "the failed share was published without the attempts it counts"
 	case then.unnamedMedian():
-		return "the reference is a median of attempts its record does not name, so the store cannot judge them"
+		return "a reference median of unnamed attempts", "the reference is a median of attempts its record does not name, so the store cannot judge them"
 	case then.unjudged != "":
-		return then.unjudged
+		return "too few readings", then.unjudged
 	}
-	return ""
+	return "", ""
 }
 
 // worse reports whether value is worse than reference in direction by more than
@@ -863,29 +878,45 @@ func KnownGapKey(key string) bool {
 //   - and then by value: back when it is not worse than the target by more than a reading of its column states
 //     (Cell.allows), the target holding already what the cell's readings allowed (Gap)
 func (history History) Restored(rows []Row, targets map[string]float64) error {
-	sources, cells := history.restorationSources(targets), cellsByKey(rows, targets)
 	var open []error
+	for _, finding := range history.restorations(rows, targets) {
+		open = append(open, errors.New(finding.Why))
+	}
+	return errors.Join(open...)
+}
+
+// restorations are the findings of each decline of targets that rows do not hold back at its target (History.Restored),
+// by key: against the restoration, of the cell the key names in rows where one does, unknown where nothing judges it and
+// regressed where it is not back.
+func (history History) restorations(rows []Row, targets map[string]float64) []CampaignFinding {
+	sources, cells := history.restorationSources(targets), cellsByKey(rows, targets)
+	var open []CampaignFinding
 	for _, key := range slices.Sorted(maps.Keys(targets)) {
 		target := targets[key]
 		now, found := cells[key]
-		why := ""
-		switch unlike := slices.IndexFunc(sources[key], func(source restorationSource) bool { return unjudgeable(now.column, source.cell, now.cell) != "" }); {
+		finding := CampaignFinding{Against: againstRestoration, Row: now.row.Name, Task: string(now.row.Task), Column: now.column, Measure: now.cell.Contract.Metric, Verdict: Unknown}
+		unlike := slices.IndexFunc(sources[key], func(source restorationSource) bool {
+			cause, _ := unjudgeable(now.column, source.cell, now.cell)
+			return cause != ""
+		})
+		switch {
 		case !found:
-			why = "no measured cell carries its key"
+			finding.Cause, finding.Why = "no cell carries the key", "no measured cell carries its key"
 		case len(sources[key]) == 0:
-			why = fmt.Sprintf("no decline the history filed and no reading it holds sets its target %g, so nothing says under what conditions the target was read", target)
+			finding.Cause, finding.Why = "a target nothing set", fmt.Sprintf("no decline the history filed and no reading it holds sets its target %g, so nothing says under what conditions the target was read", target)
 		case unlike >= 0:
 			source := sources[key][unlike]
-			why = fmt.Sprintf("its cell is not judged against %s, which set its target %g: %s", source.from, target, unjudgeable(now.column, source.cell, now.cell))
+			cause, why := unjudgeable(now.column, source.cell, now.cell)
+			finding.Cause, finding.Why = cause, fmt.Sprintf("its cell is not judged against %s, which set its target %g: %s", source.from, target, why)
+		case worse(cmp.Or(now.cell.Direction, columnDirections[now.column]), now.cell.Value, target, Cell{Value: target}.allows(now.column, now.cell.Value)):
+			finding.Verdict, finding.Cause, finding.Why = regressed, string(regressed), fmt.Sprintf("its cell reads %.9g, not back at its restoration target %g", now.cell.Value, target)
+		default:
+			continue
 		}
-		if why == "" && worse(cmp.Or(now.cell.Direction, columnDirections[now.column]), now.cell.Value, target, Cell{Value: target}.allows(now.column, now.cell.Value)) {
-			why = fmt.Sprintf("its cell reads %.9g, not back at its restoration target %g", now.cell.Value, target)
-		}
-		if why != "" {
-			open = append(open, fmt.Errorf("%s is open: %s", key, why))
-		}
+		finding.Why = key + " is open: " + finding.Why
+		open = append(open, finding)
 	}
-	return errors.Join(open...)
+	return open
 }
 
 // restorationSource is a reading that set a restoration target (History.Restored), and where the history holds it.

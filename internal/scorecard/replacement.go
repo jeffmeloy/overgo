@@ -51,8 +51,11 @@ const (
 	ReplacementUnapproved ReplacementOutcome = "unapproved"
 	// ReplacementLate is a key whose approval the trunk first held after its candidate began to be measured.
 	ReplacementLate ReplacementOutcome = "approved late"
-	// ReplacementRegressed is a key whose approved control shows its candidate slower or costlier: a loss.
+	// ReplacementRegressed is a key whose approved control shows its candidate slower than the margin allows: a loss.
 	ReplacementRegressed ReplacementOutcome = "regressed"
+	// ReplacementDisplaced is a key whose approved control shows its timing back while the candidate raised a protected
+	// cost beyond what the control's own trials allow: not restored.
+	ReplacementDisplaced ReplacementOutcome = "cost displaced"
 	// ReplacementRestored is a key whose approved control, approved before its candidate was measured, shows it back.
 	ReplacementRestored ReplacementOutcome = "restored"
 )
@@ -96,10 +99,10 @@ type ReplacedRestoration struct {
 // frozen for, is blocked where blocker records why its control cannot be had and omitted where nothing does; one a
 // protocol is frozen for is judged by its evidence, whatever a blocker says:
 // unmeasured where no record of its protocol stands for the code judged; inconclusive where the record that stands is
-// short or rejected; unapproved where no owner's decision approves replacing exactly its pin, the target value and
+// short or rejected (ControlOutcome.Complete); unapproved where no owner's decision approves replacing exactly its pin, the target value and
 // filing the plan holds, with exactly the protocol the record measured; approved late where the trunk first held the
-// approval no earlier than its candidate's first trial began; regressed where the approved control shows a loss; and
-// restored only where it shows the candidate back.
+// approval no earlier than its candidate's first trial began; regressed where the approved control shows a loss; its cost
+// displaced where it shows the timing back and a protected cost raised; and restored only where it shows neither.
 func DecideReplacement(restoration Restoration, blocker string, records ControlRecords, approvals []Replacement) ReplacedRestoration {
 	decided := ReplacedRestoration{Restoration: restoration, Records: records}
 	say := func(outcome ReplacementOutcome, format string, args ...any) ReplacedRestoration {
@@ -117,7 +120,7 @@ func DecideReplacement(restoration Restoration, blocker string, records ControlR
 		return say(ReplacementOmitted, "no matched control is frozen for it and nothing records why")
 	case records.Standing == nil:
 		return say(ReplacementUnmeasured, "no record of its frozen protocol %s stands for the code judged%s", records.Protocol.ID, others(records.Others))
-	case records.Standing.Outcome != ControlRestored && records.Standing.Outcome != ControlRegressed:
+	case !records.Standing.Outcome.Complete():
 		return say(ReplacementInconclusive, "its record %s is %s: %s", records.Standing.Record, records.Standing.Outcome,
 			strings.Join(append(append([]string{}, records.Standing.Rejected...), records.Standing.Short...), "; "))
 	}
@@ -141,8 +144,11 @@ func DecideReplacement(restoration Restoration, blocker string, records ControlR
 			decided.Approval.Approved.UTC().Format(time.RFC3339), records.CandidateStarted.UTC().Format(time.RFC3339))
 	}
 	verdict := records.Standing
-	if verdict.Outcome == ControlRegressed {
+	switch verdict.Outcome {
+	case ControlRegressed:
 		return say(ReplacementRegressed, "its approved control %s shows a loss: %s", records.Protocol.ID, comparisonsSaid(*verdict))
+	case ControlDisplaced:
+		return say(ReplacementDisplaced, "its approved control %s shows its timing back at the cost of another: %s", records.Protocol.ID, comparisonsSaid(*verdict))
 	}
 	return say(ReplacementRestored, "its approved control %s (%s) shows it back: %s", records.Protocol.ID, decided.Approval.Decision, comparisonsSaid(*verdict))
 }
@@ -164,7 +170,7 @@ func comparisonsSaid(verdict RestorationControlVerdict) string {
 	}
 	for _, cost := range verdict.Costs {
 		if !cost.Held {
-			said = append(said, fmt.Sprintf("%s rose from %.6g to %.6g", cost.Cost, cost.Control, cost.Candidate))
+			said = append(said, fmt.Sprintf("%s rose from %.6g to %.6g, past the %.6g the control's trials allow", cost.Cost, cost.Control, cost.Candidate, cost.Allowance))
 		}
 	}
 	return strings.Join(said, "; ")

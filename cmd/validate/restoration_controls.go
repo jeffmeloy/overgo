@@ -206,10 +206,10 @@ type controlStanding struct {
 
 // controlEvidence is what the store holds of the control that decides keys, for candidate. A record is reused only
 // where it is exact evidence: of the protocol frozen now for every key, and no other, for the commit judged, and judged
-// complete, restored or regressed (scorecard.JudgeRestorationControl): a record measured under a protocol frozen
-// before, for another commit, short of its trials, or rejected is history, which the plan shows and never reuses. No
-// serving attempt outside a record is evidence, whatever its value: the live scorecard's attempts ran under no frozen
-// protocol and no control beside them.
+// complete, restored, regressed or its cost displaced (scorecard.ControlOutcome.Complete): a record measured under a
+// protocol frozen before, for another commit, short of its trials, or rejected is history, which the plan shows and
+// never reuses. No serving attempt outside a record is evidence, whatever its value: the live scorecard's attempts ran
+// under no frozen protocol and no control beside them.
 func controlEvidence(ctx context.Context, store artifact.Reader, keys []string, candidate string) (controlStanding, error) {
 	var standing controlStanding
 	for _, key := range keys {
@@ -246,7 +246,7 @@ func controlEvidence(ctx context.Context, store artifact.Reader, keys []string, 
 			}
 		}
 		verdict := scorecard.JudgeRestorationControl(*standing.protocol, record, attempts)
-		exact := record.Candidate == candidate && (verdict.Outcome == scorecard.ControlRestored || verdict.Outcome == scorecard.ControlRegressed)
+		exact := record.Candidate == candidate && verdict.Outcome.Complete()
 		if exact && standing.reused == nil {
 			standing.reused = &verdict
 			continue
@@ -678,7 +678,7 @@ func publishControl(ctx context.Context, output io.Writer, storeRoot string, pro
 			comparison.Candidate, comparison.Margin, comparison.Target, comparison.Outcome)
 	}
 	for _, cost := range verdict.Costs {
-		fmt.Fprintf(output, "  %s: control %.6g, candidate %.6g, held %t\n", cost.Cost, cost.Control, cost.Candidate, cost.Held)
+		fmt.Fprintf(output, "  %s: control %.6g, candidate %.6g, allowed %.6g above the control, held %t\n", cost.Cost, cost.Control, cost.Candidate, cost.Allowance, cost.Held)
 	}
 	for _, why := range slices.Concat(verdict.Rejected, verdict.Short) {
 		fmt.Fprintf(output, "  %s\n", why)

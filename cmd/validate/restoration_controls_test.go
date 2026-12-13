@@ -127,8 +127,9 @@ func (fixture *controlFixture) run(candidate string, candidateLoad float64, atte
 // resident or unrecorded cache, measured beside other work, or missing its processor time or peak memory; and one
 // rejected as no evidence: on changed inputs or machine, out of the frozen order, past its stop rule, by another commit
 // than its arm's, before the freeze, or by a fallback. Attempts of the cell at the same values with no record are no
-// evidence, and keys frozen under two protocols are decided by neither. A candidate that fails a trial its control
-// passed is evidence too: it regressed.
+// evidence, and keys frozen under two protocols are decided by neither. A candidate that fails one trial its control
+// passed is short of its trials, one failure being chance (failureNoise); one that fails two displaced its cost, which
+// is evidence too.
 func TestRestorationReusesOnlyExactEvidence(t *testing.T) {
 	t.Parallel()
 	keys := []string{"scorecard-regressed-load", "scorecard-regressed-output"}
@@ -145,10 +146,18 @@ func TestRestorationReusesOnlyExactEvidence(t *testing.T) {
 			publish: func(fixture *controlFixture) { fixture.run(fixture.candidate, 105, nil, nil, nil) }},
 		{name: "an exact regressed record is reused as the regression it measured", reused: scorecard.ControlRegressed,
 			publish: func(fixture *controlFixture) { fixture.run(fixture.candidate, 140, nil, nil, nil) }},
-		{name: "a candidate that fails a trial its control passed regressed", reused: scorecard.ControlRegressed,
+		{name: "a candidate that fails one trial its control passed is short of its trials", history: scorecard.ControlInconclusive, says: "4 of its candidate arm's trials",
 			publish: func(fixture *controlFixture) {
 				fixture.run(fixture.candidate, 105, nil, func(index int, trial *runrecord.RestorationTrial) {
 					if index == 9 {
+						trial.Failure = "exit 1: device lost"
+					}
+				}, nil)
+			}},
+		{name: "a candidate that fails two trials its control passed displaced its cost", reused: scorecard.ControlOutcome("cost displaced"),
+			publish: func(fixture *controlFixture) {
+				fixture.run(fixture.candidate, 105, nil, func(index int, trial *runrecord.RestorationTrial) {
+					if index == 7 || index == 9 {
 						trial.Failure = "exit 1: device lost"
 					}
 				}, nil)

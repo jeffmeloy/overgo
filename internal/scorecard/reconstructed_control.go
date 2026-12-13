@@ -23,8 +23,11 @@ type ControlOutcome string
 const (
 	// ControlRestored is a candidate no slower than its control by more than the margin, raising no protected cost.
 	ControlRestored ControlOutcome = "restored"
-	// ControlRegressed is a candidate slower than its control by more than the margin, or one that raised a protected cost.
+	// ControlRegressed is a candidate slower than its control by more than the margin.
 	ControlRegressed ControlOutcome = "regressed"
+	// ControlDisplaced is a candidate within its margin that raised a protected cost beyond what the control's own
+	// trials allow: the timing's cost moved elsewhere, so it is not restored.
+	ControlDisplaced ControlOutcome = "cost displaced"
 	// ControlInconclusive is a record short of what the protocol froze: a trial missing, failed in both arms, or
 	// started from another page-cache state, so fewer trials than judge a cell are compared.
 	ControlInconclusive ControlOutcome = "inconclusive"
@@ -32,6 +35,12 @@ const (
 	// out of its order, past its stop rule, by another commit, before the freeze, or by a fallback.
 	ControlRejected ControlOutcome = "rejected"
 )
+
+// Complete says a record judged so measured all its protocol froze and decides its keys: restored, regressed or its cost
+// displaced, as against one rejected or short of its protocol.
+func (outcome ControlOutcome) Complete() bool {
+	return outcome == ControlRestored || outcome == ControlRegressed || outcome == ControlDisplaced
+}
 
 // ControlComparison is one key's comparison: the reading, the target the plan holds it to, the margin, the medians of
 // the two arms' compared trials, and the outcome.
@@ -43,12 +52,13 @@ type ControlComparison struct {
 	Outcome            ControlOutcome
 }
 
-// ControlCost is one protected cost: the control's largest reading of it, the candidate's median, and whether the
-// candidate held it (its median no higher than the control's largest). Failures compare their counts.
+// ControlCost is one protected cost: the control's median and the candidate's, how far the candidate may stand above
+// the control (the allowance the control's own trials give, ReadingAllowance; for failures, failureNoise, their counts
+// compared), and whether the candidate held it.
 type ControlCost struct {
-	Cost               runrecord.RestorationCost
-	Control, Candidate float64
-	Held               bool
+	Cost                          runrecord.RestorationCost
+	Control, Candidate, Allowance float64
+	Held                          bool
 }
 
 // ControlStarts are the trials of one arm by the page-cache state their load started from, as the run's own drop
@@ -87,8 +97,9 @@ type controlRead struct {
 // handed off no attempt or recorded no wall, processor time or peak memory, an arm's build failed, or fewer than the
 // frozen trials of an arm both succeeded and started from the protocol's page-cache state: a partly resident or
 // unrecorded start is kept apart (Starts), never compared with a dropped one. A failed trial is counted (Failed) and
-// compared as a cost. Otherwise each key is restored when its candidate's median is no more than its control's median
-// plus its margin and no protected cost rose over the control's largest reading of it, and regressed when either fails.
+// compared as a cost. Otherwise each key is regressed when its candidate's median is more than its control's median plus
+// its margin, its cost displaced when it is not but a protected cost rose beyond what the control's own trials allow
+// (judge), and restored when neither.
 func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runrecord.RestorationRecord, attempts map[artifact.ID]runrecord.ServingObservation) RestorationControlVerdict {
 	verdict := RestorationControlVerdict{Protocol: protocol.ID, Record: record.ID, Starts: map[runrecord.RestorationArm]ControlStarts{}, Failed: map[runrecord.RestorationArm][]int{}}
 	reject := func(format string, args ...any) {
@@ -225,7 +236,11 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 	return verdict
 }
 
-// judge sets each comparison, each cost and the outcome from what each arm's compared trials read.
+// judge sets each comparison, each cost and the outcome from what each arm's compared trials read. A protected cost is
+// held by the rule every allowance of the scorecard is derived by: the candidate's median stands no higher than the
+// control's median by more than the control's own trials allow (ReadingAllowance, read in the order they ran), and a
+// count of failures no higher than the control's by more than chance (failureNoise). A key whose timing is within its
+// margin but whose candidate raised a protected cost displaced the cost: not restored, and no timing regression.
 func (verdict *RestorationControlVerdict) judge(protocol runrecord.RestorationProtocol, compared map[runrecord.RestorationArm][]controlRead) {
 	of := func(arm runrecord.RestorationArm, read func(controlRead) float64) []float64 {
 		values := make([]float64, 0, len(compared[arm]))
@@ -240,11 +255,13 @@ func (verdict *RestorationControlVerdict) judge(protocol runrecord.RestorationPr
 		judgedCost := ControlCost{Cost: cost}
 		if cost == runrecord.CostFailures {
 			judgedCost.Control, judgedCost.Candidate = float64(len(verdict.Failed[runrecord.ArmControl])), float64(len(verdict.Failed[runrecord.ArmCandidate]))
-			judgedCost.Held = judgedCost.Candidate <= judgedCost.Control
+			judgedCost.Allowance = failureNoise
+			judgedCost.Held = judgedCost.Candidate <= judgedCost.Control+judgedCost.Allowance
 		} else if judged {
 			read := func(one controlRead) float64 { return one.costs[cost] }
-			judgedCost.Control, judgedCost.Candidate = slices.Max(of(runrecord.ArmControl, read)), median(of(runrecord.ArmCandidate, read))
-			judgedCost.Held = judgedCost.Candidate <= judgedCost.Control
+			control := of(runrecord.ArmControl, read)
+			judgedCost.Control, judgedCost.Candidate, judgedCost.Allowance = median(slices.Clone(control)), median(of(runrecord.ArmCandidate, read)), ReadingAllowance(control)
+			judgedCost.Held = judgedCost.Candidate <= judgedCost.Control+judgedCost.Allowance
 		}
 		held = held && (judgedCost.Held || !judged && cost != runrecord.CostFailures)
 		verdict.Costs = append(verdict.Costs, judgedCost)
@@ -255,9 +272,16 @@ func (verdict *RestorationControlVerdict) judge(protocol runrecord.RestorationPr
 		if judged {
 			read := func(one controlRead) float64 { return one.readings[comparison.Reading] }
 			judgedComparison.Control, judgedComparison.Candidate = median(of(runrecord.ArmControl, read)), median(of(runrecord.ArmCandidate, read))
-			judgedComparison.Outcome = ControlRestored
-			if judgedComparison.Candidate > judgedComparison.Control+comparison.Margin || !held {
+			switch {
+			case judgedComparison.Candidate > judgedComparison.Control+comparison.Margin:
 				judgedComparison.Outcome, outcome = ControlRegressed, ControlRegressed
+			case !held:
+				judgedComparison.Outcome = ControlDisplaced
+				if outcome != ControlRegressed {
+					outcome = ControlDisplaced
+				}
+			default:
+				judgedComparison.Outcome = ControlRestored
 			}
 		}
 		verdict.Comparisons = append(verdict.Comparisons, judgedComparison)
@@ -268,7 +292,7 @@ func (verdict *RestorationControlVerdict) judge(protocol runrecord.RestorationPr
 	case len(verdict.Short) > 0 && held:
 		verdict.Outcome = ControlInconclusive
 	case len(verdict.Short) > 0:
-		verdict.Outcome = ControlRegressed
+		verdict.Outcome = ControlDisplaced
 	default:
 		verdict.Outcome = outcome
 	}

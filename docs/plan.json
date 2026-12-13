@@ -20,16 +20,6 @@
       "title": "Prove what Linux closure can establish before spending a full measurement cycle",
       "steps": [
         {
-          "id": "control-costs",
-          "title": "A restoration control holds every protected cost by the control's own noise, and a risen cost reads displaced, not regressed",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestAProtectedCostIsHeldByTheControlsOwnNoise$'",
-          "files": [
-            "internal/scorecard",
-            "cmd/validate"
-          ],
-          "rationale": "From the restoration-control shakedown (record 02fc990b33f6): a protected cost was held only when the candidate's median stayed under the control's largest trial, not by the scorecard's rule, so a candidate 7.6x faster read regressed on CPU inside its noise. Every protected cost is held by the control's own allowance (scorecard.ReadingAllowance over its trials in run order); a candidate within its margin that raises a cost reads cost displaced, not regressed."
-        },
-        {
           "id": "control-commit",
           "title": "A restoration control rebuilds the commit the target was read from, the median attempt's, and an even window with two such commits restores only against both",
           "verify": "go test ./cmd/validate -count=1 -run '^TestAControlRebuildsTheCommitItsTargetWasReadFrom$'",

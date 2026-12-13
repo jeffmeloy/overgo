@@ -2023,6 +2023,14 @@ func (b *OvergoHTTPBackend) EditShotVideo(ctx context.Context, p *Project, shot 
 	}, nil
 }
 
+func effectiveOutputDimensions(cfg ProjectConfig) (int, int) {
+	w, h := cfg.Width, cfg.Height
+	if cfg.LatentUpscale && cfg.RefineWidth > w && cfg.RefineHeight > h {
+		return cfg.RefineWidth, cfg.RefineHeight
+	}
+	return w, h
+}
+
 func (b *OvergoHTTPBackend) CompositeTimeline(ctx context.Context, p *Project, items []ShotTimelineItem, outRel, srtRel string) (CompositeResult, error) {
 	ffmpegPath, err := exec.LookPath("ffmpeg")
 	if err != nil || len(items) == 0 {
@@ -2042,7 +2050,8 @@ func (b *OvergoHTTPBackend) CompositeTimeline(ctx context.Context, p *Project, i
 		NormalizeAudio: p.Config.NormalizeAudio,
 		BurnSubtitles:  p.Config.BurnSubtitles,
 	}
-	if err := CompositeWithFFmpeg(ctx, ffmpegPath, workDir, p.Config.Width, p.Config.Height, maxInt(1, p.Config.FPS), items, opts, absOut, absSRT); err != nil {
+	outW, outH := effectiveOutputDimensions(p.Config)
+	if err := CompositeWithFFmpeg(ctx, ffmpegPath, workDir, outW, outH, maxInt(1, p.Config.FPS), items, opts, absOut, absSRT); err != nil {
 		return CompositeResult{}, err
 	}
 	return CompositeResult{VideoRelPath: relOut, SubtitlesRelPath: relSRT}, nil
@@ -2058,8 +2067,15 @@ func (b *OvergoHTTPBackend) UpscaleVideo(ctx context.Context, p *Project, inputR
 	if err != nil {
 		return "", err
 	}
-	targetW := p.Config.Width * maxInt(1, scale)
-	targetH := p.Config.Height * maxInt(1, scale)
+	if scale <= 1 {
+		if err := copyFileAtomic(inAbs, absOut); err != nil {
+			return "", err
+		}
+		return relOut, nil
+	}
+	baseW, baseH := effectiveOutputDimensions(p.Config)
+	targetW := baseW * maxInt(1, scale)
+	targetH := baseH * maxInt(1, scale)
 	if err := UpscaleWithFFmpeg(ctx, ffmpegPath, inAbs, absOut, targetW, targetH); err != nil {
 		return "", err
 	}

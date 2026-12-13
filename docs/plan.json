@@ -83,6 +83,16 @@
           ]
         },
         {
+          "id": "history-counts",
+          "title": "History counts only the re-tests that ran, one retry per refused landing, and a failed subtest under its asserted test",
+          "verify": "go test -count=1 ./internal/landing -run '^(TestCampaignHistorySeparatesUnknownsFromViolations|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$'",
+          "files": [
+            "internal/landing/history.go",
+            "internal/landing/history_test.go"
+          ],
+          "rationale": "SQA-815. History misreports three counts against the live records: re-tests count planned package-reach owes that never ran (183 counted, 10 ran), a refused dry-run stays refused across a passing preflight so one retry counts twice, and failing subtests are classed as unasserted failures because only the asserted side drops '/...'. Count an owe only when the run ran it, clear the refusal on a passing preflight, and match a failed subtest by its exact or top-level name. No new log formats or side files."
+        },
+        {
           "id": "audit",
           "title": "Implement loop -preflight -check-campaign and the full -check-campaign verdict. Verify current behavior separately from historical violations.",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightRejectsUnresolvedRestorationControls$'",
@@ -101,24 +111,8 @@
             "child-coverage/ready",
             "journey-stall/drain",
             "journey-stall/do",
-            "linux-evidence/decisions"
-          ]
-        },
-        {
-          "id": "preflight",
-          "title": "Check that the historical criteria are achievable before reserving the GPU for a full Linux cycle.",
-          "verify": "go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Check frozen and rolling evidence read-only. Account for all 17 and later filings once per key with sources and reasons. Report restored, regressed or historically unverifiable. Show approved replacements separately. Block losses, inconclusive comparisons, unapproved gaps and historical violations. File each regression or decision by key. Require no future publication here. Keep independent work ready. No automatic rebaseline, exemptions, extra rounds or certification.",
-          "depends_on": [
-            "linux-evidence/audit",
-            "restoration-controls/loads",
-            "restoration-controls/outputs",
-            "scorecard-regressed-c24f1dc88d442313/do",
-            "scorecard-regressed-ff9470d1916d140b/do",
-            "scorecard-regressed-7c1f81e862bd12f9/do"
+            "linux-evidence/decisions",
+            "linux-evidence/history-counts"
           ]
         }
       ]
@@ -273,6 +267,23 @@
       "title": "Publish one full Linux cycle and certify that same record against measured and historical obligations",
       "steps": [
         {
+          "id": "preflight",
+          "title": "Check that the historical criteria are achievable before reserving the GPU for a full Linux cycle.",
+          "verify": "go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Check frozen and rolling evidence read-only. Account for all 17 and later filings once per key with sources and reasons. Report restored, regressed or historically unverifiable. Show approved replacements separately. Block losses, inconclusive comparisons, unapproved gaps and historical violations. File each regression or decision by key. Require no future publication here. Keep independent work ready. No automatic rebaseline, exemptions, extra rounds or certification.",
+          "depends_on": [
+            "linux-evidence/audit",
+            "restoration-controls/loads",
+            "restoration-controls/outputs",
+            "scorecard-regressed-c24f1dc88d442313/do",
+            "scorecard-regressed-ff9470d1916d140b/do",
+            "scorecard-regressed-7c1f81e862bd12f9/do"
+          ]
+        },
+        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
@@ -281,7 +292,7 @@
           ],
           "rationale": "Run loop -improve once after green lanes and preflight. Resume interruptions, retaining failures and contention. Reuse exact credit and refresh only affected inputs. Exclude experiments and file new gaps once. Bind both references and every target verdict to this publication and cycle. Check Flash Next quality, failures and placement and SenseNova's original request. Keep Windows comparisons separate until matched on hardware, models, requests and cache protocol.",
           "depends_on": [
-            "linux-evidence/preflight",
+            "linux-close/preflight",
             "linux-evidence/audit",
             "scorecard-regressed-c24f1dc88d442313/do",
             "scorecard-regressed-ff9470d1916d140b/do",
@@ -369,6 +380,33 @@
       ]
     },
     {
+      "id": "planokeys-replay",
+      "title": "Replay recorded donor pairs offline and select the next fit before the control study compares",
+      "steps": [
+        {
+          "id": "capture",
+          "title": "Bind recorded Qwen3.5-4B and native MOSS pairs for offline replay only",
+          "verify": "go test ./internal/composition -count=1 -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$'",
+          "files": [
+            "internal/composition"
+          ],
+          "rationale": "Note: Use https://github.com/Nynxz/ComfyUI-PlatoKeys at 0749065bca41213d0a3c54b3ce8b887e346cf029 for streaming statistics, layer choice and UTF-8 alignment. Fixtures or approved recordings only. Bind source, recipe, processor, templates, token roles, special tokens, masks, positions, layers and precision. Verify exact and cross-tokenizer spans, report exclusions and reject ambiguity. Reuse one exact capture per pair. Charge live capture to control-study/compare after binding."
+        },
+        {
+          "id": "select",
+          "title": "Replay paired development results offline. Compare native MOSS, small donor, shuffled matches, scaled Procrustes, ridge and robust fits at matched seeds. For each family select on one seed split, score on the other and swap. Never maximize over noisy per-example scores. Isolate layer and token alignment effects. Select the next unmet problem and untried fit from recorded failures.",
+          "verify": "go test ./internal/composition -count=1 -run '^TestBridgeSelectionUsesPairedNativeDevelopmentEvidence$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestProblemProgressionReplaysAdvancementRetentionAndStops$'",
+          "files": [
+            "internal/composition"
+          ],
+          "rationale": "Note: Replay all attempts in stable order with a fixed tie rule. Use paired uncertainty to separate seed noise from specialization. Advance only on the frozen quality target with prior levels, swaps and rare cases retained. Count first-output, fallback and peak device memory. Missing evidence, exhausted candidates or cap stop search. Prove a failed attempt cannot disappear and comparison or audit results cannot affect selection. Similarity alone cannot qualify.",
+          "depends_on": [
+            "planokeys-pilot/capture"
+          ]
+        }
+      ]
+    },
+    {
       "id": "control-study",
       "title": "Automate progressively harder MOSS problems and measure whether each search makes the next cheaper",
       "steps": [
@@ -394,7 +432,7 @@
           ],
           "rationale": "Note: Require permits and the bound protocol. Match prompts, options, seeds, cache and stops. Charge each capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search across all levels. Reject missing attempts and compare once on fresh families. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.",
           "depends_on": [
-            "planokeys-pilot/select",
+            "planokeys-replay/select",
             "control-study/levels",
             "preset-evidence/do"
           ]
@@ -714,6 +752,24 @@
       ]
     },
     {
+      "id": "panels",
+      "title": "Prepare one frozen release view for retrieval, media and evaluation panels",
+      "steps": [
+        {
+          "id": "retrieval",
+          "title": "Use one admitted view and shared recordings. Verify retrieval, media and evaluation independently.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestSealedFamiliesCannotChangeDevelopmentRetrieval$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestMediaPanelsBindCalibrationAndModalityEvidence$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestReleasedPanelsReproduceIntervalsAndContinuationScores$'",
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Note: Match pinned retrieval selections and hit rates. Adding rare terms or close vectors solely to sealed families must leave development scores and ranks unchanged. Bind caption scores, flags and thresholds to calibrated modality evidence. Reproduce areas, coverage, sampling allocation, intervals, suite audits and multi-turn continuation scores. Report each verdict separately. Prepare once per exact view and exclude held-out rows from fitted statistics.",
+          "depends_on": [
+            "eligibility/splits"
+          ]
+        }
+      ]
+    },
+    {
       "id": "rewrite-export",
       "title": "Replay rewrites on shared fixtures, then verify export readers, offline parity and live qualification separately",
       "steps": [
@@ -772,24 +828,6 @@
             "general-inference/image-and-encoder",
             "general-inference/language-prefill",
             "linux-close/close"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "panels",
-      "title": "Prepare one frozen release view for retrieval, media and evaluation panels",
-      "steps": [
-        {
-          "id": "retrieval",
-          "title": "Use one admitted view and shared recordings. Verify retrieval, media and evaluation independently.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestSealedFamiliesCannotChangeDevelopmentRetrieval$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestMediaPanelsBindCalibrationAndModalityEvidence$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestReleasedPanelsReproduceIntervalsAndContinuationScores$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Note: Match pinned retrieval selections and hit rates. Adding rare terms or close vectors solely to sealed families must leave development scores and ranks unchanged. Bind caption scores, flags and thresholds to calibrated modality evidence. Reproduce areas, coverage, sampling allocation, intervals, suite audits and multi-turn continuation scores. Report each verdict separately. Prepare once per exact view and exclude held-out rows from fitted statistics.",
-          "depends_on": [
-            "eligibility/splits"
           ]
         }
       ]
@@ -891,27 +929,6 @@
       "title": "Select and audit a frozen donor conditioning recipe",
       "steps": [
         {
-          "id": "capture",
-          "title": "Bind recorded Qwen3.5-4B and native MOSS pairs for offline replay only",
-          "verify": "go test ./internal/composition -count=1 -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$'",
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "Note: Use https://github.com/Nynxz/ComfyUI-PlatoKeys at 0749065bca41213d0a3c54b3ce8b887e346cf029 for streaming statistics, layer choice and UTF-8 alignment. Fixtures or approved recordings only. Bind source, recipe, processor, templates, token roles, special tokens, masks, positions, layers and precision. Verify exact and cross-tokenizer spans, report exclusions and reject ambiguity. Reuse one exact capture per pair. Charge live capture to control-study/compare after binding."
-        },
-        {
-          "id": "select",
-          "title": "Replay paired development results offline. Compare native MOSS, small donor, shuffled matches, scaled Procrustes, ridge and robust fits at matched seeds. For each family select on one seed split, score on the other and swap. Never maximize over noisy per-example scores. Isolate layer and token alignment effects. Select the next unmet problem and untried fit from recorded failures.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestBridgeSelectionUsesPairedNativeDevelopmentEvidence$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestProblemProgressionReplaysAdvancementRetentionAndStops$'",
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "Note: Replay all attempts in stable order with a fixed tie rule. Use paired uncertainty to separate seed noise from specialization. Advance only on the frozen quality target with prior levels, swaps and rare cases retained. Count first-output, fallback and peak device memory. Missing evidence, exhausted candidates or cap stop search. Prove a failed attempt cannot disappear and comparison or audit results cannot affect selection. Similarity alone cannot qualify.",
-          "depends_on": [
-            "planokeys-pilot/capture"
-          ]
-        },
-        {
           "id": "fold-and-calibrate",
           "title": "Compare legal bridge packaging and freeze request-level fallback",
           "verify": "go test ./internal/composition -count=1 -run '^TestFoldedBridgeSealsRepresentationFallbackAndCost$'",
@@ -920,7 +937,7 @@
           ],
           "rationale": "Note: Re-run selection on qualified development views with the frozen protocol, admitted recipes and final kernels. Recompute mismatched captures and fits. Check the actual packaged candidate against its explicit form, then freeze representation, request fallback and resource limit before a single sealed audit. An early result cannot qualify a bridge. Record a scoped terminal outcome if none qualifies.",
           "depends_on": [
-            "planokeys-pilot/select",
+            "planokeys-replay/select",
             "composition-admission/bind",
             "control-study/compare"
           ]
@@ -962,7 +979,7 @@
           ],
           "rationale": "Record which ranks preserved native behavior and which Qwen recovered, with an explicit diagnostic candidate or a scoped decline. The ordinary conditioning bridge can qualify independently.",
           "depends_on": [
-            "planokeys-pilot/capture",
+            "planokeys-replay/capture",
             "forward-fit/tensor-interventions"
           ]
         },
@@ -1678,6 +1695,39 @@
           ]
         }
       ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "linux-restoration-scope",
+      "question": "All 17 pinned Linux restoration targets came from loads with no recorded start state, and the frozen scorecard 20261211T004147Z names no device libraries on 182 serving cells. Pay for matched controls (build the historical commits, reconstruct on the card each control linux-evidence/recover cannot recover from immutable evidence, record an environment substitution for the frozen scorecard), or re-pin the Linux baseline to a new library-aware dropped-files scorecard and certify current behaviour separately, keeping the old verdicts visible as history? (linux-evidence/reconstruct, a step the plan cannot block alone, is not dispatched before the answer.)",
+      "options": [
+        "matched controls: reconstruct every key recover cannot recover, keeping 32725959b's six substitutions and the other eleven pins (the owner's plan 499fc308d)",
+        "re-pin: a clean library-aware dropped-files scorecard becomes the Linux baseline; the 17 targets stay visible as unverifiable history; close certifies current behaviour only"
+      ],
+      "recommendation": "matched controls: reconstruct every key recover cannot recover, keeping 32725959b's six substitutions and the other eleven pins (the owner's plan 499fc308d)",
+      "blocks": [
+        "restoration-controls",
+        "scorecard-regressed-c24f1dc88d442313",
+        "scorecard-regressed-ff9470d1916d140b",
+        "scorecard-regressed-7c1f81e862bd12f9"
+      ],
+      "asked": "2026-12-13",
+      "owners_act": "scope-change"
+    },
+    {
+      "id": "gemma-serving-default",
+      "question": "Gemma 4 12B serves exact F32 projections since 4a5cebea1, landed unmeasured. Paired at 7cad2def9 against native on one load: first output 307.0 vs 82.5 ms at 312 tokens and 7622 vs 2941 ms at 8504, peak 39.3 vs 28.1 GB at 8504, usable context 32,768 vs 262,144 tokens. Native parts from transformers' answer on two recorded cases (2406, decided by the int8 KV cells; 0, decided by neither axis). Keep exact until gemma-native-precision/do lands a cheaper path that holds both, or restore native now and record the two cases as a known answer difference?",
+      "options": [
+        "keep exact serving until gemma-native-precision/do lands a path that holds both cases within the paired bounds",
+        "restore native serving now and record cases 0 and 2406 as a known answer difference from transformers until gemma-native-precision/do closes it"
+      ],
+      "recommendation": "restore native serving now and record cases 0 and 2406 as a known answer difference from transformers until gemma-native-precision/do closes it",
+      "blocks": [
+        "linux-close"
+      ],
+      "asked": "2026-12-13",
+      "owners_act": "scope-change"
     }
   ]
 }

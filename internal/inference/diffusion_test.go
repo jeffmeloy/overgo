@@ -169,11 +169,11 @@ func TestDiffusionConfidenceAndSelection(t *testing.T) {
 	if got := diffusionConfidence(result, DiffusionConfidence, rng); got != 0.25 {
 		t.Fatalf("confidence = %g", got)
 	}
-	if got := diffusionConfidence(result, DiffusionMargin, rng); math.Abs(got-0.2) > 1e-12 {
+	if got := diffusionConfidence(result, DiffusionMargin, rng); got != 0.2 {
 		t.Fatalf("margin = %g", got)
 	}
 	wantEntropy := -(0.5*math.Log(0.5+1e-10) + 0.3*math.Log(0.3+1e-10) + 0.2*math.Log(0.2+1e-10))
-	if got := diffusionConfidence(result, DiffusionEntropy, rng); math.Abs(got-wantEntropy) > 1e-12 {
+	if got := diffusionConfidence(result, DiffusionEntropy, rng); got != wantEntropy {
 		t.Fatalf("entropy = %g, want %g", got, wantEntropy)
 	}
 	candidates := []diffusionCandidate{
@@ -311,11 +311,9 @@ func TestDiffusionShiftLogitsMetadata(t *testing.T) {
 func diffusionMetadataFile(t *testing.T, value gguf.Value) *gguf.File {
 	t.Helper()
 	var encoded bytes.Buffer
-	if err := gguf.Write(&encoded, []gguf.Metadata{{
+	testcheck.NoError(t, gguf.Write(&encoded, []gguf.Metadata{{
 		Key: "diffusion.shift_logits", Value: value,
-	}}, nil, gguf.WriteOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	}}, nil, gguf.WriteOptions{}))
 	file := testcheck.Must(gguf.Parse(bytes.NewReader(encoded.Bytes()), uint64(encoded.Len()), gguf.DefaultOptions()))(t)
 	return file
 }

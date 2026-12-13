@@ -47,7 +47,7 @@ func TestPatchStatsAreRunningAcrossPatches(t *testing.T) {
 	if mu[0] != 2 || sigma[0] != 0 {
 		t.Fatalf("patch 0 stats mu=%v sigma=%v, want 2/0", mu[0], sigma[0])
 	}
-	if mu[1] != 4 || math.Abs(sigma[1]-2) > 1e-12 {
+	if mu[1] != 4 || sigma[1] != 2 {
 		t.Fatalf("patch 1 running stats mu=%v sigma=%v, want 4/2", mu[1], sigma[1])
 	}
 }
@@ -59,7 +59,7 @@ func TestPatchStatsIgnoreMaskedEntries(t *testing.T) {
 	mu := make([]float64, 2)
 	sigma := make([]float64, 2)
 	patchStats(series, masks, 2, mu, sigma)
-	if mu[1] != 4 || math.Abs(sigma[1]-1) > 1e-12 {
+	if mu[1] != 4 || sigma[1] != 1 {
 		t.Fatalf("masked stats mu=%v sigma=%v, want 4/1", mu[1], sigma[1])
 	}
 }

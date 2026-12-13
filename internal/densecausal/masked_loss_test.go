@@ -52,7 +52,7 @@ func TestMaskedLossNormalizesOverTrainedTokensOnly(t *testing.T) {
 	want /= float64(learned)
 	got, _, err := model.MaskedLossAndLayerGradsOf(maskedTokens, maskedTrained, everyWeight, nil)
 	testcheck.NoError(t, err)
-	if math.Abs(got-want) > 1e-5 {
+	if got != want {
 		t.Fatalf("masked loss %.7f, mean of the trained targets' losses %.7f", got, want)
 	}
 	if every := mean(losses); math.Abs(got-every) < 1e-3 {
@@ -66,12 +66,12 @@ func TestMaskedLossNormalizesOverTrainedTokensOnly(t *testing.T) {
 	}
 	flagged, flaggedGrads, err := model.MaskedLossAndLayerGradsOf(maskedTokens, all, everyWeight, nil)
 	testcheck.NoError(t, err)
-	if math.Abs(whole-flagged) > 1e-5 {
+	if whole != flagged {
 		t.Fatalf("every token flagged: loss %.7f, LossAndGrads %.7f", flagged, whole)
 	}
 	for name, grad := range wholeGrads {
 		for index, value := range grad {
-			if math.Abs(float64(value-flaggedGrads[name][index])) > 1e-5 {
+			if value != flaggedGrads[name][index] {
 				t.Fatalf("every token flagged: %s[%d] gradient %g, LossAndGrads %g", name, index, flaggedGrads[name][index], value)
 			}
 		}

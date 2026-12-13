@@ -84,7 +84,7 @@ func TestReconstructionScoresTheMeanLevelErrorOfEveryClip(t *testing.T) {
 	// Every value off by one level is a mean squared error of 1, and by ten of 100. Sums of
 	// whole squares are exact, so the errors are held to their values and not to a tolerance.
 	if len(report.Observations) != 2 || report.Observations[0].LevelError != 1 || report.Observations[1].LevelError != 100 ||
-		report.LevelError != 50.5 || math.Abs(report.LatentShare-1.0/12) > 1e-12 {
+		report.LevelError != 50.5 || report.LatentShare != 1.0/12 {
 		t.Fatalf("report = %+v, want level errors of 1 and 100, their mean 50.5, and a latent share of a twelfth", report)
 	}
 	if len(autoencoder.asked) != 2 || autoencoder.asked[0] != suite.Cut || autoencoder.asked[1] != suite.Cut {
@@ -167,7 +167,7 @@ func TestReconstructionScoresAClipThatCameBackAsItWentIn(t *testing.T) {
 			testcheck.NoError(t, json.Unmarshal(content.Data, &stored))
 			if content.Descriptor.Schema != "overgo/reconstruction-report/v2" || stored.Version != artifact.SecondDocumentVersion ||
 				len(stored.Observations) != len(test.clips) || stored.LevelError == nil || *stored.LevelError != want.Value ||
-				math.Abs(stored.LatentShare-1.0/12) > 1e-12 {
+				stored.LatentShare != 1.0/12 {
 				t.Fatalf("the stored report is %s under schema %q, want version two of the report with the suite's error written", content.Data, content.Descriptor.Schema)
 			}
 			for clip, observation := range stored.Observations {

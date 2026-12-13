@@ -16,6 +16,7 @@ import (
 
 	"overgo/internal/adaptiveparity"
 	"overgo/internal/processcontrol"
+	"overgo/internal/roundoff"
 	"overgo/internal/runrecord"
 	"overgo/internal/scratchmodel"
 	"overgo/internal/scratchmodeltest"
@@ -213,7 +214,7 @@ func f32Bound(reference []float32) float64 {
 	for _, value := range reference {
 		scale = max(scale, math.Abs(float64(value)))
 	}
-	return math.Sqrt(float64(math.Nextafter32(1, 2)-1)) * scale
+	return math.Sqrt(roundoff.F32Epsilon) * scale
 }
 
 func f64AsF32Bound(reference []float64) float64 {
@@ -221,5 +222,5 @@ func f64AsF32Bound(reference []float64) float64 {
 	for _, value := range reference {
 		scale = max(scale, math.Abs(value))
 	}
-	return math.Sqrt(float64(math.Nextafter32(1, 2)-1)) * scale
+	return math.Sqrt(roundoff.F32Epsilon) * scale
 }

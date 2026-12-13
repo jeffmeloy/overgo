@@ -58,7 +58,7 @@ func TestFootruleIsBoundedAndSymmetric(t *testing.T) {
 	// gives 0; the measure is symmetric.
 	lo := [7]float64{0, 0, 0, 0, 0, 0, 0}
 	hi := [7]float64{1, 1, 1, 1, 1, 1, 1}
-	if d := footrule(lo, hi); math.Abs(d-1) > 1e-12 {
+	if d := footrule(lo, hi); d != 1 {
 		t.Errorf("extreme footrule = %.6g, want 1", d)
 	}
 	if d := footrule(hi, hi); d != 0 {
@@ -82,7 +82,7 @@ func TestFeatureRanksAreEmpiricalCDFPositions(t *testing.T) {
 	ranks := featureRanks(pool)
 	want := []float64{0, 1.0 / 3, 2.0 / 3, 1}
 	for i, w := range want {
-		if math.Abs(ranks[i][2]-w) > 1e-12 {
+		if ranks[i][2] != w {
 			t.Errorf("zero-fraction rank[%d] = %.4f, want %.4f", i, ranks[i][2], w)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/token"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -162,6 +163,9 @@ type numberCensus struct {
 	mutated map[*ast.Object]bool
 	// following are the declarations a reading is inside, so a reading that reaches its own declaration ends.
 	following map[ast.Node]bool
+	// helperTolerances are, by function (helperKey), the indexes of the float parameters a test helper holds a measured
+	// value to: the tolerance each call of it gives (toleranceHelpers).
+	helperTolerances map[string][]int
 }
 
 // follow reads what a declaration gives a name: a reading that reaches the declaration it is inside, as a function
@@ -190,6 +194,7 @@ func decidingNumbers(snapshot gosyntax.Snapshot, module string) ([]decidingNumbe
 	census := &numberCensus{
 		module: module, packages: map[string]map[string]censusName{}, definitions: map[string]bool{}, layouts: map[string]bool{},
 		specValues: map[*ast.ValueSpec][]ast.Expr{}, mutated: map[*ast.Object]bool{}, following: map[ast.Node]bool{},
+		helperTolerances: map[string][]int{},
 	}
 	var files []*censusFile
 	declares := map[string]map[token.Token]bool{}
@@ -216,6 +221,7 @@ func decidingNumbers(snapshot gosyntax.Snapshot, module string) ([]decidingNumbe
 	for dir, kinds := range declares {
 		census.definitions[dir] = kinds[token.CONST] && !kinds[token.FUNC] && !kinds[token.VAR]
 	}
+	census.toleranceHelpers(files)
 	var found []decidingNumber
 	for _, file := range files {
 		found = append(found, census.scan(file)...)
@@ -727,6 +733,13 @@ func (walk *censusWalk) call(call *ast.CallExpr) {
 			walk.duration(argument)
 		}
 	}
+	if walk.file.test {
+		for _, index := range walk.census.helperTolerances[walk.census.calleeKey(walk.file, call)] {
+			if index < len(call.Args) {
+				walk.place(numberTolerance, call.Args[index])
+			}
+		}
+	}
 }
 
 // comparison reads a comparison's places: the bound a measured value (one an input reaches) is held to, an elapsed
@@ -969,4 +982,174 @@ func leavesEarly(block ast.Node) bool {
 	}
 	visit(block, false)
 	return leaves
+}
+
+// toleranceHelpers finds the test helpers that take a tolerance: a function without a receiver, of a file that imports
+// testing or is a test, that judges (judges), whose float parameter is the bound a comparison holds another value to, or is handed on as
+// another such helper's tolerance. Each call a test makes of one places the argument it gives that parameter.
+func (census *numberCensus) toleranceHelpers(files []*censusFile) {
+	type helper struct {
+		key    string
+		file   *censusFile
+		body   *ast.BlockStmt
+		params map[*ast.Object]int
+	}
+	var helpers []helper
+	for _, file := range files {
+		if !file.test && !slices.Contains(slices.Collect(maps.Values(file.imports)), "testing") {
+			continue
+		}
+		for _, declaration := range file.syntax.Decls {
+			function, isFunction := declaration.(*ast.FuncDecl)
+			if !isFunction || function.Recv != nil || function.Body == nil || !judges(file, function.Type) {
+				continue
+			}
+			params, index := map[*ast.Object]int{}, 0
+			for _, field := range function.Type.Params.List {
+				kind, isIdent := field.Type.(*ast.Ident)
+				float := isIdent && (kind.Name == "float64" || kind.Name == "float32")
+				for _, name := range field.Names {
+					if float && name.Obj != nil {
+						params[name.Obj] = index
+					}
+					index++
+				}
+				if len(field.Names) == 0 {
+					index++
+				}
+			}
+			if len(params) > 0 {
+				helpers = append(helpers, helper{key: helperKey(file.dir, function.Name.Name), file: file, body: function.Body, params: params})
+			}
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, helper := range helpers {
+			for object, index := range helper.params {
+				if !slices.Contains(census.helperTolerances[helper.key], index) && census.boundOnly(helper.file, helper.body, object, helper.params) {
+					census.helperTolerances[helper.key] = append(census.helperTolerances[helper.key], index)
+					changed = true
+				}
+			}
+		}
+	}
+}
+
+// boundOnly says a helper's parameter is a tolerance: every use of it is a bound, in arithmetic alone, a comparison
+// holds a side with as many of the helper's parameters or more to, an argument another helper takes as its tolerance,
+// or an argument a report says; and it has a use of the first two kinds. A value the helper judges is used otherwise:
+// called, indexed or subtracted from its reference inside a call.
+func (census *numberCensus) boundOnly(file *censusFile, body *ast.BlockStmt, param *ast.Object, params map[*ast.Object]int) bool {
+	count := func(expression ast.Expr) int {
+		found := 0
+		ast.Inspect(expression, func(node ast.Node) bool {
+			if name, isIdent := node.(*ast.Ident); isIdent && name.Obj != nil {
+				if _, isParam := params[name.Obj]; isParam {
+					found++
+				}
+			}
+			return true
+		})
+		return found
+	}
+	bounds, other := 0, 0
+	var stack []ast.Node
+	ast.Inspect(body, func(node ast.Node) bool {
+		if node == nil {
+			stack = stack[:len(stack)-1]
+			return false
+		}
+		stack = append(stack, node)
+		name, isIdent := node.(*ast.Ident)
+		if !isIdent || name.Obj != param {
+			return true
+		}
+		child := ast.Node(name)
+		for depth := len(stack) - 2; depth >= 0; depth-- {
+			switch typed := stack[depth].(type) {
+			case *ast.ParenExpr, *ast.UnaryExpr:
+				child = typed
+				continue
+			case *ast.BinaryExpr:
+				switch typed.Op {
+				case token.LSS, token.LEQ, token.GTR, token.GEQ:
+					side, against := typed.X, typed.Y
+					if child != typed.X {
+						side, against = typed.Y, typed.X
+					}
+					if count(side) <= max(count(against), 1) {
+						bounds++
+						return true
+					}
+				case token.ADD, token.SUB, token.MUL, token.QUO:
+					child = typed
+					continue
+				}
+			case *ast.CallExpr:
+				at := slices.IndexFunc(typed.Args, func(argument ast.Expr) bool { return argument == child })
+				if at >= 0 && slices.Contains(census.helperTolerances[census.calleeKey(file, typed)], at) {
+					bounds++
+					return true
+				}
+				if at >= 0 && reportingCall(typed) {
+					return true
+				}
+			}
+			break
+		}
+		other++
+		return true
+	})
+	return bounds > 0 && other == 0
+}
+
+// judges says a function judges a result: it takes the test (testing.TB, *testing.T or *testing.B) or answers a bool
+// alone. A test's own port of a computation, taking an epsilon or a floor and answering values, is no judge.
+func judges(file *censusFile, function *ast.FuncType) bool {
+	if results := function.Results; results != nil && len(results.List) == 1 && len(results.List[0].Names) <= 1 && isNamed(results.List[0].Type, "bool") {
+		return true
+	}
+	for _, field := range function.Params.List {
+		kind := field.Type
+		if star, isStar := kind.(*ast.StarExpr); isStar {
+			kind = star.X
+		}
+		if selector, isSelector := kind.(*ast.SelectorExpr); isSelector {
+			if pkg, isIdent := selector.X.(*ast.Ident); isIdent && file.imports[pkg.Name] == "testing" && (selector.Sel.Name == "TB" || selector.Sel.Name == "T" || selector.Sel.Name == "B") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// helperKey names a package-level function by its package's directory.
+func helperKey(dir, name string) string { return dir + "." + name }
+
+// calleeKey names the package-level function of the module a call calls (helperKey), or nothing.
+func (census *numberCensus) calleeKey(file *censusFile, call *ast.CallExpr) string {
+	callee := call.Fun
+	switch generic := callee.(type) {
+	case *ast.IndexExpr:
+		callee = generic.X
+	case *ast.IndexListExpr:
+		callee = generic.X
+	}
+	switch typed := callee.(type) {
+	case *ast.Ident:
+		if typed.Obj == nil {
+			return helperKey(file.dir, typed.Name)
+		}
+		if _, isFunction := typed.Obj.Decl.(*ast.FuncDecl); isFunction {
+			return helperKey(file.dir, typed.Name)
+		}
+	case *ast.SelectorExpr:
+		if pkg, isIdent := typed.X.(*ast.Ident); isIdent && pkg.Obj == nil {
+			if dir, inModule := census.moduleDir(file.imports[pkg.Name]); inModule {
+				return helperKey(dir, typed.Sel.Name)
+			}
+		}
+	}
+	return ""
 }

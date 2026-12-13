@@ -1,7 +1,7 @@
 // Finite-difference gates for the training-leg backwards added for the
 // speech-flow port: central FD against the exact forward each claims to
 // differentiate (in-Go FD, no torch fixture — the forwards are already
-// golden-gated).
+// golden-gated), each bound derived from its step and roundings (fd_gradient_test.go).
 package hostmath
 
 import (
@@ -19,43 +19,41 @@ func TestMaskedBidirectionalAttentionBackwardFiniteDifference(t *testing.T) {
 	mask := []bool{true, false, true}
 	dq, dk, dv := make([]float32, len(q)), make([]float32, len(k)), make([]float32, len(v))
 	ScaledMaskedBidirectionalAttentionBackward(dq, dk, dv, q, k, v, dOut, querySeq, keySeq, heads, kvHeads, headDim, 1, mask)
-	objective := func() float64 {
+	forward := func() []float32 {
 		out := make([]float32, len(q))
 		MaskedBidirectionalAttention(out, q, k, v, querySeq, keySeq, heads, kvHeads, headDim, mask)
-		var sum float64
-		for index, value := range out {
-			sum += float64(value) * float64(dOut[index])
-		}
-		return sum
+		return out
 	}
-	const epsilon = float32(1e-3)
-	for name, pair := range map[string]struct{ values, gradients []float32 }{
-		"q": {q, dq}, "k": {k, dk}, "v": {v, dv},
-	} {
-		for index := range pair.values {
-			original := pair.values[index]
-			pair.values[index] = original + epsilon
-			plus := objective()
-			pair.values[index] = original - epsilon
-			minus := objective()
-			pair.values[index] = original
-			finiteDifference := (plus - minus) / (2 * float64(epsilon))
-			if delta := math.Abs(float64(pair.gradients[index]) - finiteDifference); delta > 2e-4 {
-				t.Fatalf("%s[%d] analytic=%g finite_difference=%g delta=%g", name, index, pair.gradients[index], finiteDifference, delta)
-			}
-		}
-	}
+	check := attentionGradient(forward, dOut, q, k, v, keySeq, headDim)
+	check.require(t, "dq", q, dq)
+	check.require(t, "dk", k, dk)
+	check.require(t, "dv", v, dv)
 }
 
-// fdTol: fp32 roundoff plus truncation by accumulation depth (the reference
-// gradCheckTolF32Depth contract, adaptive operators_backward_test.go).
-func fdTol(step float64, accumDepth int) float64 {
-	const epsF32 = 1.1920929e-7
-	const safety = 50.0 // test-only margin, matching the reference
-	return safety * (epsF32*math.Sqrt(float64(accumDepth))/step + step*step/6.0)
+// layerNormGradient is the check of a layer norm over rows of width d: an output is (x-mean)*r*weight+bias, r the
+// reciprocal std. The mean errs by Gamma(d) on mean|x|, the centred value by one more rounding, r relatively by
+// Gamma(d+4) (the variance's d squares and sum, the eps add, the root and the reciprocal), so the output errs by
+// Gamma(d+6) on (max|x|+mean|x|)*r*max|weight|+max|bias|, its store included, r taken at the smallest row's std. A
+// gradient element sums d terms of dy times r, weight and the centred value: twice the path on that magnitude.
+func layerNormGradient(forward func() []float32, dy, x, weight, bias []float32, rows, d int, eps float64) projectedGradient {
+	smallest := math.Inf(1)
+	for row := range rows {
+		var mean, squares float64
+		for _, value := range x[row*d : (row+1)*d] {
+			mean += float64(value) / float64(d)
+		}
+		for _, value := range x[row*d : (row+1)*d] {
+			squares += (float64(value) - mean) * (float64(value) - mean) / float64(d)
+		}
+		smallest = min(smallest, math.Sqrt(squares+eps))
+	}
+	magnitude := (absoluteMax(x)+absoluteSum(x)/float64(len(x)))/smallest*absoluteMax(weight) + absoluteMax(bias)
+	return projectedGradient{
+		forward: forward, dy: dy, step: 1.0 / 8,
+		depth: d + 6, scale: magnitude,
+		gradDepth: 2 * (d + 6), gradScale: absoluteSum(dy) * magnitude * (1 + 1/smallest),
+	}
 }
-
-const fdStep = 1e-2
 
 func TestLayerNormBackwardFiniteDifference(t *testing.T) {
 	const rows, d, eps = 2, 6, 1e-5
@@ -66,14 +64,10 @@ func TestLayerNormBackwardFiniteDifference(t *testing.T) {
 	bias := e4bRandVec(rng, d, 0, 0.1)
 	dy := e4bRandVec(rng, rows*d, 0, 1)
 
-	loss := func(w, b []float32) float64 {
+	forward := func() []float32 {
 		out := make([]float32, rows*d)
-		LayerNormInto(out, x, w, b, rows, d, eps)
-		var s float64
-		for i := range out {
-			s += float64(out[i]) * float64(dy[i])
-		}
-		return s
+		LayerNormInto(out, x, weight, bias, rows, d, eps)
+		return out
 	}
 
 	dx := make([]float32, rows*d)
@@ -81,82 +75,35 @@ func TestLayerNormBackwardFiniteDifference(t *testing.T) {
 	dB := make([]float32, d)
 	LayerNormBackward(dx, dW, dB, x, weight, dy, rows, d, eps, false)
 
-	tol := fdTol(fdStep, rows*d)
+	check := layerNormGradient(forward, dy, x, weight, bias, rows, d, eps)
+	check.require(t, "dx", x, dx)
+	check.require(t, "dW", weight, dW)
+	check.require(t, "dB", bias, dB)
 
-	checkVectorBackwardFD(t, "dx", x, dx, func() float64 { return loss(weight, bias) }, tol)
-	checkVectorBackwardFD(t, "dW", weight, dW, func() float64 { return loss(weight, bias) }, tol)
-	checkVectorBackwardFD(t, "dB", bias, dB, func() float64 { return loss(weight, bias) }, tol)
-
-	// No-affine variant: LN(x) with nil weight, plus the addDX contract.
+	// No-affine variant: LN(x) with nil weight, plus the addDX contract: the gradient lands on the seed, whose
+	// subtraction here rounds once more on its magnitude.
 	dxPlain := make([]float32, rows*d)
 	seed := e4bRandVec(rng, rows*d, 0, 0.5)
 	copy(dxPlain, seed)
 	LayerNormBackward(dxPlain, nil, nil, x, nil, dy, rows, d, eps, true)
-	lossPlain := func() float64 {
+	plain := func() []float32 {
 		out := make([]float32, rows*d)
 		LayerNormInto(out, x, nil, nil, rows, d, eps)
-		var s float64
-		for i := range out {
-			s += float64(out[i]) * float64(dy[i])
-		}
-		return s
+		return out
 	}
-	for i := range x {
-		orig := x[i]
-		x[i] = orig + fdStep
-		lp := lossPlain()
-		x[i] = orig - fdStep
-		lm := lossPlain()
-		x[i] = orig
-		fd := (lp-lm)/(2*fdStep) + float64(seed[i]) // addDX kept the seed
-		if math.Abs(fd-float64(dxPlain[i])) > tol*(1+math.Abs(fd)) {
-			t.Fatalf("no-affine dx[%d]: fd %.6g vs analytic %.6g", i, fd, dxPlain[i])
-		}
+	added := make([]float32, len(dxPlain))
+	for i := range added {
+		added[i] = dxPlain[i] - seed[i]
 	}
+	unit := []float32{1}
+	check = layerNormGradient(plain, dy, x, unit, nil, rows, d, eps)
+	check.gradDepth++
+	check.gradScale += absoluteMax(seed, dxPlain)
+	check.require(t, "no-affine dx", x, added)
 }
 
 func TestGELUErfBackwardFiniteDifference(t *testing.T) {
 	x := []float32{-3, -1.5, -0.5, 0, 0.25, 0.9, 2, 4}
 	dy := []float32{1, -2, 0.5, 3, -1, 0.7, 1.3, -0.4}
-	checkUnaryBackwardFD(t, "gelu-erf", x, dy, GELUErf, GELUErfBackward)
-}
-
-// checkVectorBackwardFD perturbs float32 inputs and restores each before comparison.
-func checkVectorBackwardFD(t *testing.T, name string, values, gradients []float32, loss func() float64, tolerance float64) {
-	t.Helper()
-	for i := range values {
-		original := values[i]
-		values[i] = original + fdStep
-		plus := loss()
-		values[i] = original - fdStep
-		minus := loss()
-		values[i] = original
-		fd := (plus - minus) / (2 * fdStep)
-		if math.IsInf(fd, 0) || !(math.Abs(fd-float64(gradients[i])) <= tolerance*(1+math.Abs(fd))) {
-			t.Fatalf("%s[%d]: fd %.6g vs analytic %.6g (tol %.1e)", name, i, fd, gradients[i], tolerance)
-		}
-	}
-}
-
-// checkUnaryBackwardFD evaluates float64 perturbations and verifies destination aliasing.
-func checkUnaryBackwardFD(t *testing.T, name string, x, dy []float32, forward func(float64) float64, backward func([]float32, []float32, []float32)) {
-	t.Helper()
-	dx := make([]float32, len(x))
-	backward(dx, x, dy)
-	tolerance := fdTol(fdStep, 1)
-	for i := range x {
-		plus := forward(float64(x[i])+fdStep) * float64(dy[i])
-		minus := forward(float64(x[i])-fdStep) * float64(dy[i])
-		fd := (plus - minus) / (2 * fdStep)
-		if math.IsInf(fd, 0) || !(math.Abs(fd-float64(dx[i])) <= tolerance*(1+math.Abs(fd))) {
-			t.Fatalf("%s dx[%d]: fd %.6g vs analytic %.6g (tol %.1e)", name, i, fd, dx[i], tolerance)
-		}
-	}
-	aliased := append([]float32(nil), dy...)
-	backward(aliased, x, aliased)
-	for i := range aliased {
-		if aliased[i] != dx[i] {
-			t.Fatalf("aliased %s backward diverges at %d", name, i)
-		}
-	}
+	requireUnaryGradient(t, "gelu-erf", x, dy, GELUErf, GELUErfBackward)
 }

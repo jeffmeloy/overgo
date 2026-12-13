@@ -62,7 +62,7 @@ func TestScoreSequenceReadsALongSequenceInDisjointWindows(t *testing.T) {
 		tokens += score.Tokens
 		logProbability += score.LogProbability
 	}
-	if tokens != uint64(len(text)-len(windows)) || whole[0].Tokens != tokens || math.Abs(whole[0].LogProbability-logProbability) > 1e-6 {
+	if tokens != uint64(len(text)-len(windows)) || whole[0].Tokens != tokens || whole[0].LogProbability != logProbability {
 		t.Fatalf("whole = %+v, windows sum to %d tokens and %g; want %d tokens", whole[0], tokens, logProbability, len(text)-len(windows))
 	}
 }

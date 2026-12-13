@@ -934,7 +934,7 @@ func TestReadLagunaSpecPreservesPerLayerHeadsAndHybridRoPE(t *testing.T) {
 		spec.LayerKVHeadCount(1) != 1 || spec.IsSlidingLayer(0) || !spec.IsSlidingLayer(1) ||
 		spec.RopeScalingType != "yarn" || spec.SharedExpertFF != 10 ||
 		!spec.ExpertWeightsNorm || spec.ExpertGatingFunc != expertGatingSigmoid ||
-		math.Abs(float64(spec.YaRNAttentionFactor-1/(1+0.1*float32(math.Log(4))))) > 1e-6 {
+		spec.YaRNAttentionFactor != 1/(1+0.1*float32(math.Log(4))) {
 		t.Fatalf("unexpected Laguna spec: %+v", spec)
 	}
 }

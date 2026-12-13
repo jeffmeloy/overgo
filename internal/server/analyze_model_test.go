@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -44,7 +43,7 @@ func TestAnalyzeModelReportsMeasuredStatistics(t *testing.T) {
 	if result.Derived.ParamsPerBlock == nil || *result.Derived.ParamsPerBlock != 4000000000/36 {
 		t.Fatalf("params_per_block = %v", result.Derived.ParamsPerBlock)
 	}
-	if result.Derived.AvgBitsPerWeight == nil || math.Abs(*result.Derived.AvgBitsPerWeight-8.4) > 1e-9 {
+	if result.Derived.AvgBitsPerWeight == nil || *result.Derived.AvgBitsPerWeight != 8.4 {
 		t.Fatalf("avg_bits_per_weight = %v, want 8.4", result.Derived.AvgBitsPerWeight)
 	}
 	if !slices.Contains(result.Capabilities, "rerank") {

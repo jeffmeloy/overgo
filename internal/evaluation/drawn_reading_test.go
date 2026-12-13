@@ -49,7 +49,7 @@ func TestDrawnTextScoresTheCharactersReadBack(t *testing.T) {
 	}
 	whole, short := characterShare(asked[clean], cleanRead), characterShare(asked[flawed], flawedRead)
 	t.Logf("a reading of every asked text scores %.4f; one with a character wrong of %d scores %.4f", whole, characters, short)
-	if whole != 1 || math.Abs(short-float64(characters-1)/float64(characters)) > 1e-12 {
+	if whole != 1 || short != float64(characters-1)/float64(characters) {
 		t.Fatalf("the clean reading scores %v and the one with a character wrong %v, want 1 and %d of %d", whole, short, characters-1, characters)
 	}
 

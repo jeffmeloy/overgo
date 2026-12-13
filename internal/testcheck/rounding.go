@@ -3,31 +3,29 @@ package testcheck
 import (
 	"math"
 	"testing"
+
+	"overgo/internal/roundoff"
 )
 
-// f32Roundoff is float32's unit roundoff: half the gap between one and the next float32, the largest relative error
-// one round-to-nearest into float32 makes.
-func f32Roundoff() float64 { return float64(math.Nextafter32(1, 2)-1) / 2 }
-
-// f64Roundoff is float64's unit roundoff: half the gap between one and the next float64.
-func f64Roundoff() float64 { return (math.Nextafter(1, 2) - 1) / 2 }
-
-// roundingBound is the forward error bound of roundings successive roundings at unit roundoff roundoff on terms whose
-// absolute values sum to magnitude: gamma_n = n*u/(1-n*u) times magnitude (Higham, Accuracy and Stability of Numerical
-// Algorithms, Lemma 3.1). A length-n dot product errs by at most roundingBound(u, n, sum |x_i*y_i|), a recursive sum
-// of n terms by roundingBound(u, n-1, sum |x_i|), and one rounding of x by roundingBound(u, 1, |x|).
-func roundingBound(roundoff float64, roundings int, magnitude float64) float64 {
-	product := float64(roundings) * roundoff
-	return product / (1 - product) * magnitude
+// gamma is the forward error factor of n successive roundings, each erring by at most unit relative to its result:
+// n*unit/(1-n*unit) (Higham, Accuracy and Stability of Numerical Algorithms, Lemma 3.1), infinite where n*unit reaches
+// one. A length-n dot product errs by at most gamma(n, u) times the sum of its terms' absolute values, a recursive sum
+// of n terms by gamma(n-1, u) times theirs.
+func gamma(n int, unit float64) float64 {
+	product := float64(n) * unit
+	if product >= 1 {
+		return math.Inf(1)
+	}
+	return product / (1 - product)
 }
 
 // MixedRoundingBound bounds a value reached through narrow float32 roundings and wide float64 roundings on terms whose
-// absolute values sum to magnitude: each term carries the product of both formats' error factors, so the bound is
-// ((1+gamma_narrow(float32))(1+gamma_wide(float64)) - 1) times magnitude. Comparing two computations of one value, the
+// absolute values sum to magnitude: each term carries the product of both formats' error factors (gamma), so the
+// bound is ((1+gamma_narrow(float32))(1+gamma_wide(float64)) - 1) times magnitude. Comparing two computations of one value, the
 // counts are both computations' roundings together, a float32 store and an input's rounding into float32 among them.
 func MixedRoundingBound(narrow, wide int, magnitude float64) float64 {
-	narrowFactor := 1 + roundingBound(f32Roundoff(), narrow, 1)
-	wideFactor := 1 + roundingBound(f64Roundoff(), wide, 1)
+	narrowFactor := 1 + gamma(narrow, roundoff.F32)
+	wideFactor := 1 + gamma(wide, roundoff.F64)
 	return (narrowFactor*wideFactor - 1) * magnitude
 }
 

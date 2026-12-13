@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/hostmath"
 	"overgo/internal/media"
+	"overgo/internal/roundoff"
 	"overgo/internal/testcheck"
 )
 
@@ -22,7 +23,7 @@ import (
 const gcStep = 1e-2
 
 func gradCheckTol(step float64, accumDepth int) float64 {
-	const epsF32 = 1.1920929e-7
+	const epsF32 = roundoff.F32Epsilon
 	const safety = 50.0
 	return safety * (epsF32*math.Sqrt(float64(accumDepth))/step + step*step/6.0)
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,7 +40,7 @@ func TestMergeLoRAWritesTheMergedCheckpoint(t *testing.T) {
 	got := testcheck.Must(safetensors.ReadF32(source.Tensors[loRAModule+".weight"]))(t)
 	for index, value := range got {
 		want := float64(weights[loRAModule+".weight"][index]) + 3*update[index]
-		if math.Abs(float64(value)-want) > 1e-5 {
+		if float64(value) != want {
 			t.Fatalf("merged[%d] = %v, want %v", index, value, want)
 		}
 	}

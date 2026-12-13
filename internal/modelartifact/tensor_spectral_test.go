@@ -44,10 +44,10 @@ func TestMeasureGGUFComputesEffectiveRank(t *testing.T) {
 	})
 	got := measure(t, file, MeasurementPolicy{MaxSamplesPerTensor: 256, MaxReadBytes: 1 << 20, SpectralMaxDim: 8})
 
-	if m := got["rank1"]; m.SpectralStatus != SpectralComputed || math.Abs(m.EffectiveRank-0.25) > 1e-6 {
+	if m := got["rank1"]; m.SpectralStatus != SpectralComputed || m.EffectiveRank != 0.25 {
 		t.Errorf("rank1: status=%q effective_rank=%.6f, want computed 0.25", m.SpectralStatus, m.EffectiveRank)
 	}
-	if m := got["full"]; m.SpectralStatus != SpectralComputed || math.Abs(m.EffectiveRank-1) > 1e-6 {
+	if m := got["full"]; m.SpectralStatus != SpectralComputed || m.EffectiveRank != 1 {
 		t.Errorf("full: status=%q effective_rank=%.6f, want computed 1.0", m.SpectralStatus, m.EffectiveRank)
 	}
 	if m := got["bias"]; m.SpectralStatus != SpectralNotApplicable || m.EffectiveRank != 0 {

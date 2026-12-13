@@ -73,8 +73,8 @@ func TestEmbeddingPoolingAndNormalizationModes(t *testing.T) {
 		Pooling:   EmbeddingPoolingLast,
 		Normalize: 2,
 	}))(t)
-	if math.Abs(float64(last[0][0]-(-0.6))) > 1e-6 ||
-		math.Abs(float64(last[0][1]-0.8)) > 1e-6 {
+	if last[0][0] != (-0.6) ||
+		last[0][1] != 0.8 {
 		t.Fatalf("last L2 = %v", last)
 	}
 	raw := []float32{-2, 4}
@@ -84,13 +84,13 @@ func TestEmbeddingPoolingAndNormalizationModes(t *testing.T) {
 	}
 	maxAbsolute := []float32{-2, 4}
 	normalizeEmbedding(maxAbsolute, 0)
-	if math.Abs(float64(maxAbsolute[1]-32760)) > 0.01 {
+	if maxAbsolute[1] != 32760 {
 		t.Fatalf("max-absolute normalization = %v", maxAbsolute)
 	}
 	l1 := []float32{-2, 4}
 	normalizeEmbedding(l1, 1)
-	if math.Abs(float64(l1[0]-(-1.0/3))) > 1e-6 ||
-		math.Abs(float64(l1[1]-(2.0/3))) > 1e-6 {
+	if l1[0] != (-1.0/3) ||
+		l1[1] != (2.0/3) {
 		t.Fatalf("L1 normalization = %v", l1)
 	}
 }

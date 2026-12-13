@@ -4,6 +4,8 @@ import (
 	"math"
 	"sort"
 	"testing"
+
+	"overgo/internal/testcheck"
 )
 
 func sortedDesc(v []float64) []float64 {
@@ -51,11 +53,11 @@ func TestSingularValuesKnownMatrices(t *testing.T) {
 
 func TestEffectiveRankOfComposition(t *testing.T) {
 	er, ok := EffectiveRankOf([]float64{1, 0, 0, 1}, 2, 2) // identity -> full
-	if !ok || math.Abs(er-1) > 1e-9 {
+	if !ok || er != 1 {
 		t.Errorf("identity effective rank = %.9g, want 1", er)
 	}
 	er, _ = EffectiveRankOf([]float64{1, 1, 1, 1}, 2, 2) // rank-1 -> 1/2
-	if math.Abs(er-0.5) > 1e-9 {
+	if er != 0.5 {
 		t.Errorf("rank-1 effective rank = %.9g, want 0.5", er)
 	}
 }
@@ -72,7 +74,7 @@ func TestSingularValuesRejectsBadDims(t *testing.T) {
 func TestEffectiveRankUniformSpectrumIsFull(t *testing.T) {
 	// Equal singular values spread energy across every direction -> full rank 1.
 	got, ok := EffectiveRank([]float64{1, 1, 1, 1})
-	if !ok || math.Abs(got-1) > 1e-12 {
+	if !ok || got != 1 {
 		t.Errorf("uniform effective rank = %.6g (ok=%v), want 1", got, ok)
 	}
 }
@@ -80,25 +82,28 @@ func TestEffectiveRankUniformSpectrumIsFull(t *testing.T) {
 func TestEffectiveRankDominantIsMinimal(t *testing.T) {
 	// One direction carries all energy -> effective rank 1 of n -> 1/n.
 	got, ok := EffectiveRank([]float64{5, 0, 0, 0})
-	if !ok || math.Abs(got-0.25) > 1e-12 {
+	if !ok || got != 0.25 {
 		t.Errorf("dominant effective rank = %.6g, want 0.25", got)
 	}
 }
 
 func TestEffectiveRankTwoOfFour(t *testing.T) {
 	got, _ := EffectiveRank([]float64{3, 3, 0, 0}) // exp(ln2)/4 = 2/4
-	if math.Abs(got-0.5) > 1e-12 {
+	if got != 0.5 {
 		t.Errorf("two-of-four effective rank = %.6g, want 0.5", got)
 	}
 }
 
 func TestEffectiveRankIsScaleInvariant(t *testing.T) {
-	a, _ := EffectiveRank([]float64{8, 4, 2, 1})
+	spectrum := []float64{8, 4, 2, 1}
+	a, _ := EffectiveRank(spectrum)
 	b, _ := EffectiveRank([]float64{80, 40, 20, 10})
-	if math.Abs(a-b) > 1e-12 {
-		t.Errorf("scaling changed effective rank: %.9g vs %.9g", a, b)
-	}
-	if a <= 0.25 || a >= 1 {
+	// Each side sums n values, divides, takes n logs, products and sums, an exp and a division: 3n+3 float64
+	// roundings. The entropy's terms sum to at most ln n, and exp turns the entropy's absolute error into the rank's
+	// relative one, so both sides together err by at most twice that count on a*(1+ln n).
+	n := len(spectrum)
+	testcheck.RequireRounded(t, "effective rank under scaling", []float64{a}, []float64{b}, 0, 2*(3*n+3), a*(1+math.Log(float64(n))))
+	if a <= 1/float64(n) || a >= 1 {
 		t.Errorf("power-law effective rank = %.4f, want strictly between 1/n and 1", a)
 	}
 }

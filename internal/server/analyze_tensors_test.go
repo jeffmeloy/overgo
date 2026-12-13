@@ -173,7 +173,7 @@ func TestAnalyzeTensorsSurfacesEffectiveRank(t *testing.T) {
 		t.Fatalf("want 1 tensor, got %d", len(result.Tensors))
 	}
 	m := result.Tensors[0]
-	if m.SpectralStatus != "computed" || math.Abs(m.EffectiveRank-0.25) > 1e-6 {
+	if m.SpectralStatus != "computed" || m.EffectiveRank != 0.25 {
 		t.Errorf("effective rank: status=%q value=%.4f, want computed 0.25", m.SpectralStatus, m.EffectiveRank)
 	}
 }

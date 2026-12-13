@@ -23,7 +23,7 @@ func TestSoftmaxScoresStable(t *testing.T) {
 		}
 		sum += score
 	}
-	if math.Abs(float64(sum-1)) > 1e-6 || scores[1] <= scores[0] || scores[0] <= scores[2] {
+	if sum != 1 || scores[1] <= scores[0] || scores[0] <= scores[2] {
 		t.Fatalf("softmax scores = %v", scores)
 	}
 }

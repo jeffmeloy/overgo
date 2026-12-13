@@ -53,7 +53,7 @@ func TestRSLoRAAndLoRAPlus(t *testing.T) {
 		}{{false, 8.0 / 4}, {true, 8.0 / 2}} {
 			trainer := testcheck.Must(New(model, Config{Rank: 4, Alpha: 8, Seed: 1, RSLoRA: test.rs}))(t)
 			for name := range trainer.Adapter().Modules {
-				if scale, err := trainer.Adapter().Scale(name); err != nil || math.Abs(scale-test.want) > 1e-12 {
+				if scale, err := trainer.Adapter().Scale(name); err != nil || scale != test.want {
 					t.Fatalf("rslora=%t: %s scale %v (%v), want %v", test.rs, name, scale, err, test.want)
 				}
 			}

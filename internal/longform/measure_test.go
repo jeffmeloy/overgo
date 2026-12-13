@@ -1,7 +1,6 @@
 package longform
 
 import (
-	"math"
 	"slices"
 	"testing"
 )
@@ -26,7 +25,7 @@ func TestDegenerationMeasuresSeparateLoopsFromFreshText(t *testing.T) {
 	for index := range loop {
 		loop[index] = int32(index % 4)
 	}
-	if ratio := DistinctNGramRatio(loop, 4); math.Abs(ratio-4.0/37.0) > 1e-12 {
+	if ratio := DistinctNGramRatio(loop, 4); ratio != 4.0/37.0 {
 		t.Fatalf("loop distinct 4-gram ratio = %v, want %v", ratio, 4.0/37.0)
 	}
 	if span := LongestRepeatedSpan(loop); span != 36 {

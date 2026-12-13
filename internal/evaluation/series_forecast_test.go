@@ -68,8 +68,8 @@ func TestSeriesForecastScoresTheMeanAbsoluteErrorOfEveryStep(t *testing.T) {
 	report := testcheck.Must(evaluateSeriesForecast(t.Context(), store, lastValueForecaster{}, compiled, plan))(t)
 	// The first window's forecast is 3, 3 against 4, 5: errors 1 and 2; the
 	// second's is 7, 7, 7 against 7, 9, 7: errors 0, 2 and 0.
-	if want := 5.0 / 5.0; report.Steps != 5 || math.Abs(report.MeanAbsoluteError-want) > 1e-12 ||
-		report.Observations[0].MeanAbsoluteError != 1.5 || math.Abs(report.Observations[1].MeanAbsoluteError-2.0/3.0) > 1e-12 {
+	if want := 5.0 / 5.0; report.Steps != 5 || report.MeanAbsoluteError != want ||
+		report.Observations[0].MeanAbsoluteError != 1.5 || report.Observations[1].MeanAbsoluteError != 2.0/3.0 {
 		t.Fatalf("report = %+v, want 5 steps and a mean absolute error of 1", report)
 	}
 	if _, err := evaluateSeriesForecast(t.Context(), store, textOnlyRuntime{}, compiled, plan); err == nil {

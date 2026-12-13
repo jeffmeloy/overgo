@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/recipecontract"
+	"overgo/internal/roundoff"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 )
@@ -89,7 +90,7 @@ func TestCTCObjectiveAcceptance(t *testing.T) {
 				loss := testcheck.Must(CTCLossF32(t.Context(), gradient, test.Logits, test.Targets, test.Frames, test.Vocabulary, test.Blank, workspace))(t)
 				// Float64 accumulation allowance scales with the DP geometry and
 				// loss magnitude; gradient comparison below allows one float32 ULP at 1.
-				tolerance := 32 * (math.Nextafter(1, 2) - 1) * float64(len(workspace)) * max(1, math.Abs(*test.Loss))
+				tolerance := 32 * roundoff.F64Epsilon * float64(len(workspace)) * max(1, math.Abs(*test.Loss))
 				testcheck.RequireWithin(t, "CTC loss", []float64{loss}, []float64{*test.Loss}, tolerance)
 				withoutGradient, err := CTCLossF32(t.Context(), nil, test.Logits, test.Targets, test.Frames, test.Vocabulary, test.Blank, workspace)
 				if err != nil || withoutGradient != loss || !slices.Equal(test.Logits, original) {
@@ -121,7 +122,7 @@ func TestCTCObjectiveAcceptance(t *testing.T) {
 				workspace := ctcScratch(t, test)
 				gradient := make([]float32, len(test.Logits))
 				loss := testcheck.Must(CTCLossF32(t.Context(), gradient, test.Logits, test.Targets, test.Frames, test.Vocabulary, test.Blank, workspace))(t)
-				epsilon := float64(math.Nextafter32(1, 2) - 1)
+				epsilon := roundoff.F32Epsilon
 				testcheck.RequireElementsWithin(t, "CTC logits gradient", gradient, test.Gradient, epsilon)
 				probe := slices.Clone(test.Logits)
 				for index, value := range probe {
@@ -141,7 +142,7 @@ func TestCTCObjectiveAcceptance(t *testing.T) {
 					// A single-logit third derivative is a difference of Bernoulli
 					// third cumulants (absolute bound < 1). Add float64 cancellation
 					// and the final float32 rounding allowance.
-					tolerance := span*span/24 + 64*(math.Nextafter(1, 2)-1)*float64(len(workspace))*max(1, math.Abs(loss))/span + epsilon
+					tolerance := span*span/24 + 64*roundoff.F64Epsilon*float64(len(workspace))*max(1, math.Abs(loss))/span + epsilon
 					testcheck.RequireWithin(t, "finite difference", []float32{gradient[index]}, []float64{(plus - minus) / span}, tolerance)
 				}
 				for frame := range test.Frames {

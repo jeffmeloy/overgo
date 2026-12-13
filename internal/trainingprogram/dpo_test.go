@@ -1,6 +1,7 @@
 package trainingprogram
 
 import (
+	"fmt"
 	"math"
 	"testing"
 
@@ -9,6 +10,17 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
+
+// preferenceRounding bounds the rounding of a preference loss or its gradient: a float64 margin of four scores (each a
+// sum over its tokens divided by their count), scaled, shifted by margin, and a log-sigmoid or sigmoid of it, at most
+// sixteen float64 roundings on one plus the scaled scores' and the margin's absolute values.
+func preferenceRounding(scores PreferenceScores, scale, margin float64) float64 {
+	magnitude := 1 + math.Abs(margin)
+	for _, score := range []sequencescore.Score{scores.PolicyChosen, scores.PolicyRejected, scores.ReferenceChosen, scores.ReferenceRejected} {
+		magnitude += math.Abs(scale * score.LogProbability)
+	}
+	return testcheck.MixedRoundingBound(0, 16, magnitude)
+}
 
 func continuationScore(value float64) sequencescore.Score {
 	return sequencescore.Score{LogProbability: value, Tokens: 1}
@@ -36,7 +48,7 @@ func TestDPOLossMatchesClosedForm(t *testing.T) {
 	margin := scale * ((scores.PolicyChosen.LogProbability - scores.PolicyRejected.LogProbability) -
 		(scores.ReferenceChosen.LogProbability - scores.ReferenceRejected.LogProbability))
 	want := math.Log1p(math.Exp(-margin))
-	if math.Abs(got.Loss-want) > 1e-15 {
+	if got.Loss != want {
 		t.Fatalf("loss=%g want=%g", got.Loss, want)
 	}
 }
@@ -46,17 +58,17 @@ func TestDPOGradientFiniteDifference(t *testing.T) {
 		PolicyChosen: continuationScore(-2), PolicyRejected: continuationScore(-1),
 		ReferenceChosen: continuationScore(-1.5), ReferenceRejected: continuationScore(-2.5),
 	}
-	const scale, epsilon = 0.4, 1e-6
+	const scale = 0.4
 	result := testcheck.Must(DPOLoss(scores, scale))(t)
-	plus, minus := scores, scores
-	plus.PolicyChosen.LogProbability += epsilon
-	minus.PolicyChosen.LogProbability -= epsilon
-	plusLoss, _ := DPOLoss(plus, scale)
-	minusLoss, _ := DPOLoss(minus, scale)
-	want := (plusLoss.Loss - minusLoss.Loss) / (2 * epsilon)
-	if math.Abs(result.ChosenGradient-want) > 1e-9 {
-		t.Fatalf("chosen gradient=%g want=%g", result.ChosenGradient, want)
+	loss := func(delta float64) float64 {
+		moved := scores
+		moved.PolicyChosen.LogProbability += delta
+		value, _ := DPOLoss(moved, scale)
+		return value.Loss
 	}
+	rounding := preferenceRounding(scores, scale, 0)
+	estimate := testcheck.CentralDerivative(testcheck.Float64Move(loss, 0), 1.0/32, rounding)
+	testcheck.RequireDerivative(t, "chosen gradient", result.ChosenGradient, estimate, rounding)
 }
 
 func TestDPOPreferredUpdateDirection(t *testing.T) {
@@ -119,11 +131,12 @@ func TestORPOLossMatchesHandComputedValues(t *testing.T) {
 	}, DPOResult{Loss: 0.71546153569136628, ChosenGradient: -0.52, RejectedGradient: 0.025})
 }
 
-// requirePreferenceLoss requires policy's loss on scores to match want.
+// requirePreferenceLoss requires policy's loss on scores to match want, a hand-computed value, within the loss's own
+// roundings (preferenceRounding).
 func requirePreferenceLoss(t *testing.T, policy PreferencePolicy, scores PreferenceScores, want DPOResult) {
 	t.Helper()
 	got := testcheck.Must(policy.Loss(scores))(t)
-	const tolerance = 1e-12
+	tolerance := preferenceRounding(scores, policy.Scale, policy.Margin)
 	if math.Abs(got.Loss-want.Loss) > tolerance || math.Abs(got.ChosenGradient-want.ChosenGradient) > tolerance ||
 		math.Abs(got.RejectedGradient-want.RejectedGradient) > tolerance {
 		t.Fatalf("%s loss = %+v, want %+v", policy.Mode, got, want)
@@ -139,7 +152,6 @@ func TestPreferenceModeGradientsFiniteDifference(t *testing.T) {
 		PolicyRejected:  sequencescore.Score{LogProbability: -4, Tokens: 3},
 		ReferenceChosen: sequencescore.Score{LogProbability: -2.5, Tokens: 2}, ReferenceRejected: sequencescore.Score{LogProbability: -4.5, Tokens: 3},
 	}
-	const epsilon = 1e-6
 	for _, policy := range []PreferencePolicy{
 		{Scale: 0.4}, {Mode: PreferenceSimPO, Scale: 2, Margin: 0.5}, {Mode: PreferenceORPO, Scale: 0.1},
 	} {
@@ -158,9 +170,9 @@ func TestPreferenceModeGradientsFiniteDifference(t *testing.T) {
 				value := testcheck.Must(policy.Loss(moved))(t)
 				return value.Loss
 			}
-			if want := (shifted(epsilon) - shifted(-epsilon)) / (2 * epsilon); math.Abs(gradient-want) > 1e-8 {
-				t.Fatalf("%q gradient %d = %g, finite difference %g", policy.Mode, index, gradient, want)
-			}
+			rounding := preferenceRounding(scores, policy.Scale, policy.Margin)
+			estimate := testcheck.CentralDerivative(testcheck.Float64Move(shifted, 0), 1.0/32, rounding)
+			testcheck.RequireDerivative(t, fmt.Sprintf("%q gradient %d", policy.Mode, index), gradient, estimate, rounding)
 		}
 	}
 }

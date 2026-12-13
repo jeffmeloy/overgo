@@ -3,7 +3,6 @@ package evaluation
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"math"
 	"os"
 	"testing"
 
@@ -114,7 +113,7 @@ func TestTheNineBEnvelopeIsComplete(t *testing.T) {
 		} {
 			const tolerance = 1e-9
 			if read := reading.read; read.Evaluation == "" || read.Cases != reading.cases || read.Correct < 0 || read.Correct > read.Cases ||
-				math.Abs(read.Score-float64(read.Correct)/float64(read.Cases)) > tolerance {
+				read.Score != float64(read.Correct)/float64(read.Cases) {
 				t.Errorf("trial %d's %s reading answers %d of %d for %.4f; want %d cases, its score their share and its evaluation", index, name, read.Correct, read.Cases, read.Score, reading.cases)
 			}
 		}

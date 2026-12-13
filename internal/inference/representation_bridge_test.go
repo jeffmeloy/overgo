@@ -172,7 +172,7 @@ func TestACompositionServesThroughARecipe(t *testing.T) {
 	}
 	red, redWant := rows(color.RGBA{R: 200, A: 255})
 	for index := range red {
-		if math.Abs(float64(red[index]-redWant[index])) > 1e-4 {
+		if red[index] != redWant[index] {
 			t.Fatalf("row value %d is %v, the bridge's map gives %v", index, red[index], redWant[index])
 		}
 	}

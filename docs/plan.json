@@ -1249,15 +1249,6 @@
           "depends_on": [
             "no-magic-numbers/delivery"
           ]
-        },
-        {
-          "id": "derived-tolerances",
-          "title": "Enforce tolerance provenance across the remaining tests",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestEveryToleranceSaysWhereItComesFrom$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "Note: Start with the current census and internal/testcheck/rounding.go from 054d89d14. Reconcile prior counts by scope before migrating remaining families. Reuse operation and dtype bounds, environment-pinned reference spread or recorded owner decisions. Replace unsupported thresholds with parity checks. Preserve rejection of loosened bounds and original drift cases before enforcement."
         }
       ]
     },

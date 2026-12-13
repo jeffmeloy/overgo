@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/binaryschema"
+	"overgo/internal/roundoff"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
@@ -77,7 +78,7 @@ func TestEncoderNativeOracle(t *testing.T) {
 				}
 				// A float32 dot-product budget for the largest fixture reduction;
 				// this protocol is not a global nonlinear-network error bound.
-				tolerance := float64(math.Nextafter32(1, 2)-1) * float64(e.blocks[0].first.in.out)
+				tolerance := roundoff.F32Epsilon * float64(e.blocks[0].first.in.out)
 				testcheck.RequireWithin(t, name, trace.Values, want.Values, tolerance)
 				seen++
 				return nil
@@ -87,7 +88,7 @@ func TestEncoderNativeOracle(t *testing.T) {
 			if seen != len(tc.Traces) || len(hidden) != frames*e.input.out || frames != len(tc.Tokens) {
 				t.Fatal("incomplete forward")
 			}
-			testcheck.RequireWithin(t, "logits", logits, tc.Logits, float64(math.Nextafter32(1, 2)-1)*float64(e.blocks[0].first.in.out))
+			testcheck.RequireWithin(t, "logits", logits, tc.Logits, roundoff.F32Epsilon*float64(e.blocks[0].first.in.out))
 			ids := make([]int, frames)
 			if _, err = GreedyCTC(t.Context(), ids, make([]int, frames), logits, frames, e.output.out, 0); err != nil {
 				t.Fatal(err)

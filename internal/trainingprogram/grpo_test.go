@@ -55,7 +55,8 @@ func TestGroupIsWeightedByOrderAlone(t *testing.T) {
 			sum += gradient
 		}
 		best, worst := slices.Index(group.rewards, slices.Max(group.rewards)), slices.Index(group.rewards, slices.Min(group.rewards))
-		if math.Abs(sum) > 1e-15 || best != worst && (got[best] >= 0 || got[worst] <= 0) {
+		// The gradients are exactly the wants; their float64 sum rounds len(got) times on their absolute values.
+		if math.Abs(sum) > testcheck.MixedRoundingBound(0, len(got), absoluteSum(got)) || best != worst && (got[best] >= 0 || got[worst] <= 0) {
 			t.Fatalf("%s: gradients %v sum to %v with the best answer's %v and the worst's %v; want nothing, a fall for the best to descend to and a rise for the worst", name, got, sum, got[best], got[worst])
 		}
 		for change, increasing := range map[string]func(float64) float64{
@@ -132,4 +133,13 @@ func TestGroupIsWeightedByOrderAlone(t *testing.T) {
 	if err != nil || !before.Valid() || before == program.ID() {
 		t.Fatalf("the reward program is %s and was %s before it named its rule (%v), want another identity", program.ID(), before, err)
 	}
+}
+
+// absoluteSum is the sum of |values|.
+func absoluteSum(values []float64) float64 {
+	var sum float64
+	for _, value := range values {
+		sum += math.Abs(value)
+	}
+	return sum
 }

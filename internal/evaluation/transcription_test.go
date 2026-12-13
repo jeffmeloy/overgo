@@ -3,7 +3,6 @@ package evaluation
 import (
 	"bytes"
 	"encoding/json"
-	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -146,11 +145,11 @@ func TestTranscriptionEvaluationUsesStoredPredictionsAndFailureDenominators(t *t
 	if report.Overall.Utterances != 3 || report.Overall.AdmissionFailures != 1 ||
 		report.Overall.InferenceFailures != 0 || report.Overall.SilentControls != 1 ||
 		report.Overall.SilentControlFailures != 0 || report.Overall.SampleCount != 36_000 ||
-		math.Abs(report.Overall.DurationSeconds-2.25) > 1e-12 {
+		report.Overall.DurationSeconds != 2.25 {
 		t.Fatalf("overall accounting = %+v", report.Overall)
 	}
-	if math.Abs(report.Overall.WordErrorRate-3.0/7.0) > 1e-12 ||
-		math.Abs(report.Overall.CharacterErrorRate-11.0/32.0) > 1e-12 {
+	if report.Overall.WordErrorRate != 3.0/7.0 ||
+		report.Overall.CharacterErrorRate != 11.0/32.0 {
 		t.Fatalf("quality = WER %.12f CER %.12f", report.Overall.WordErrorRate, report.Overall.CharacterErrorRate)
 	}
 	if len(report.Groups) != 2 || report.Groups[0].Name != "clean" || report.Groups[1].Name != "control" {

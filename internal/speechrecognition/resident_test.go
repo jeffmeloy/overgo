@@ -6,11 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"testing"
 
 	"overgo/internal/cuda/driver"
+	"overgo/internal/roundoff"
 	"overgo/internal/testcheck"
 )
 
@@ -39,7 +39,7 @@ func TestASRResidentCUDA(t *testing.T) {
 		var w Workspace
 		cases := append(slices.Clone(fixture.Cases), fixture.Cases[0])
 		for _, tc := range cases {
-			tolerance := float64(math.Nextafter32(1, 2)-1) * float64(e.blocks[0].first.in.out)
+			tolerance := roundoff.F32Epsilon * float64(e.blocks[0].first.in.out)
 			hidden, frames, err := e.Encode(t.Context(), tc.Features, tc.Frames, &w, func(trace Trace) error {
 				name := fmt.Sprintf("layer_%d", trace.Block)
 				if trace.Block < 0 {

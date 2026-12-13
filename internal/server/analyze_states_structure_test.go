@@ -9,11 +9,11 @@ func TestDistanceMatricesAreExact(t *testing.T) {
 	t.Parallel()
 	vectors := [][]float32{{1, 0}, {0, 1}, {1, 0}}
 	cos := cosineDistanceMatrix(vectors)
-	if math.Abs(cos[0][1]-1) > 1e-9 || math.Abs(cos[0][2]-0) > 1e-9 {
+	if cos[0][1] != 1 || cos[0][2] != 0 {
 		t.Fatalf("cosine = %v", cos)
 	}
 	euc := euclideanDistanceMatrix(vectors)
-	if math.Abs(euc[0][1]-math.Sqrt2) > 1e-9 || euc[0][2] != 0 {
+	if euc[0][1] != math.Sqrt2 || euc[0][2] != 0 {
 		t.Fatalf("euclidean = %v", euc)
 	}
 	for i := range euc {
@@ -48,7 +48,7 @@ func TestSpearmanIsRankInvariant(t *testing.T) {
 	moved := spearmanDistanceMatrix(transformed)
 	for i := range base {
 		for j := range base {
-			if math.Abs(base[i][j]-moved[i][j]) > 1e-9 {
+			if base[i][j] != moved[i][j] {
 				t.Fatalf("spearman changed under monotone transform at %d,%d: %v vs %v", i, j, base[i][j], moved[i][j])
 			}
 		}
@@ -124,7 +124,7 @@ func TestNonMetricMDSIsRankInvariant(t *testing.T) {
 	coordsA, _, _ := nonMetricMDS(base, 500, 1e-9)
 	coordsB, _, _ := nonMetricMDS(transformed, 500, 1e-9)
 	for i := range coordsA {
-		if math.Abs(coordsA[i][0]-coordsB[i][0]) > 1e-6 || math.Abs(coordsA[i][1]-coordsB[i][1]) > 1e-6 {
+		if coordsA[i][0] != coordsB[i][0] || coordsA[i][1] != coordsB[i][1] {
 			t.Fatalf("rank-variance at %d: %v vs %v", i, coordsA[i], coordsB[i])
 		}
 	}
@@ -163,7 +163,7 @@ func TestIsotonicFitIsMonotone(t *testing.T) {
 		sumIn += values[i]
 		sumOut += fitted[i]
 	}
-	if math.Abs(sumIn-sumOut) > 1e-9 {
+	if sumIn != sumOut {
 		t.Fatalf("sum changed: %v vs %v", sumIn, sumOut)
 	}
 }

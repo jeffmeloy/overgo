@@ -15,6 +15,7 @@ import (
 	"overgo/internal/audiodsp"
 	"overgo/internal/binaryschema"
 	"overgo/internal/media"
+	"overgo/internal/roundoff"
 	"overgo/internal/testcheck"
 )
 
@@ -121,7 +122,7 @@ func TestFrontendIntermediateParity(t *testing.T) {
 		}
 		// Absolute input-quantization propagation through the FIR plus output
 		// float32 rounding; no distributional accumulation assumption.
-		tolerance := float64(math.Nextafter32(1, 2)-1) * (maximum*tapSum + outputMaximum)
+		tolerance := roundoff.F32Epsilon * (maximum*tapSum + outputMaximum)
 		resampled := testcheck.Must(media.ResamplePoly(t.Context(), nil, input, golden.Up, golden.Down, golden.Taps))(t)
 		testcheck.RequireWithin(t, "resampled-waveform", resampled, golden.Y, tolerance)
 		declaration := config
@@ -174,7 +175,7 @@ func TestFrontendIntermediateParity(t *testing.T) {
 					for _, value := range values {
 						maximum = max(maximum, math.Abs(float64(value)))
 					}
-					return float64(math.Nextafter32(1, 2)-1) * float64(config.FFTLength) * maximum
+					return roundoff.F32Epsilon * float64(config.FFTLength) * maximum
 				}
 				for name, width := range map[string]int{"window": int(config.Geometry.WindowSamples), "real": bins, "imaginary": bins, "energy": bins, "mel": bands} {
 					want := probe.Tensors[name].values(t, frames, width)

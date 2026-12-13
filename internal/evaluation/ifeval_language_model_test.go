@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/roundoff"
 	"overgo/internal/testcheck"
 )
 
@@ -91,7 +92,7 @@ func TestIFEvalLanguageAcceptance(t *testing.T) {
 	}
 	// Labels and instruction verdicts are exact. Probability comparisons also
 	// reject changes beyond a conservative operation-count roundoff budget.
-	epsilon := math.Nextafter(1, 2) - 1
+	epsilon := roundoff.F64Epsilon
 	operationBudget := float64(len(p.input.Languages) * p.input.Trials * (p.input.Iterations + 1))
 	roundoffBudget := operationBudget * epsilon / (1 - operationBudget*epsilon)
 	maximumError := 0.0

@@ -1,7 +1,6 @@
 package trainingprogram
 
 import (
-	"math"
 	"strings"
 	"testing"
 )
@@ -26,7 +25,7 @@ func TestNativeEvaluationMetrics(t *testing.T) {
 	}
 	for _, test := range tests {
 		got, err := EvaluateNative(test.metric, test.got, test.want)
-		if err != nil || math.Abs(got-test.value) > 1e-12 {
+		if err != nil || got != test.value {
 			t.Fatalf("metric %s=%g, want %g: %v", test.metric, got, test.value, err)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/roundoff"
 	"overgo/internal/testcheck"
 )
 
@@ -299,7 +300,7 @@ func condition(gram [][]float64) float64 {
 // solveTolerance bounds the float64 forward error of a fit against its closed form: the unit roundoff, accumulated
 // over the pairs a Gram sums and the width a solve eliminates, amplified by the condition number of the problem.
 func solveTolerance(conditionNumber float64, pairs, width int) float64 {
-	return (math.Nextafter(1, 2) - 1) * float64(pairs*width) * conditionNumber
+	return roundoff.F64Epsilon * float64(pairs*width) * conditionNumber
 }
 
 // centering is the cancellation a fit's centering suffers: the rows' energy over their energy about the center, by

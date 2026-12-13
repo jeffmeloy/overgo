@@ -40,7 +40,7 @@ func TestAttentionWeightsHostMath(t *testing.T) {
 	const eps = 1e-4
 	// Causality: query token 0 attends only to key 0 (weight 1), key 1 is zero.
 	for head := range 2 {
-		if math.Abs(weights[head][0][0]-1) > eps || weights[head][0][1] != 0 {
+		if weights[head][0][0] != 1 || weights[head][0][1] != 0 {
 			t.Fatalf("head %d row0 = %v, want [1 0] (causal)", head, weights[head][0])
 		}
 	}
@@ -48,7 +48,7 @@ func TestAttentionWeightsHostMath(t *testing.T) {
 	for head := range 2 {
 		for row := range 2 {
 			sum := weights[head][row][0] + weights[head][row][1]
-			if math.Abs(sum-1) > eps {
+			if sum != 1 {
 				t.Fatalf("head %d row %d sum = %v, want 1", head, row, sum)
 			}
 		}
@@ -56,12 +56,12 @@ func TestAttentionWeightsHostMath(t *testing.T) {
 	// head0 q=(1,0): token1 logits [dot k0, dot k1] = [1,0] → softmax [e/(e+1), 1/(e+1)].
 	wantHi := math.Exp(1) / (math.Exp(1) + 1)
 	wantLo := 1 / (math.Exp(1) + 1)
-	if math.Abs(weights[0][1][0]-wantHi) > eps || math.Abs(weights[0][1][1]-wantLo) > eps {
+	if weights[0][1][0] != wantHi || weights[0][1][1] != wantLo {
 		t.Fatalf("head0 row1 = %v, want [%v %v]", weights[0][1], wantHi, wantLo)
 	}
 	// head1 q=(0,1): token1 logits [0,1] → the mirror. Both heads share kv head 0
 	// (GQA group=2), so this also confirms the head→kv mapping.
-	if math.Abs(weights[1][1][0]-wantLo) > eps || math.Abs(weights[1][1][1]-wantHi) > eps {
+	if weights[1][1][0] != wantLo || weights[1][1][1] != wantHi {
 		t.Fatalf("head1 row1 = %v, want [%v %v]", weights[1][1], wantLo, wantHi)
 	}
 }

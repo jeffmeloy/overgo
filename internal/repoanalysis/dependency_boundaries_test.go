@@ -30,7 +30,8 @@ func listDependencies(t *testing.T, arguments ...string) []string {
 // TestCUDATestClosuresStayFreeOfTheRunRecordClosure holds the CUDA kernel packages' test closure free of the
 // run-record, sampler, model and CLI packages internal/cuda/testutil once pulled in through internal/testevidence
 // (SQA-588); internal/model and internal/cuda/executor free of internal/sampling, so a sampler edit never runs the
-// executor's cuda lane (SQA-598); internal/testcheck free of every other overgo package; and the kernel and pure host
+// executor's cuda lane (SQA-598); internal/testcheck free of every other overgo package but the rounding home
+// (roundoffHome), a leaf its deps would show importing any other; and the kernel and pure host
 // packages' test closures free of internal/artifact, internal/dataroot and internal/testutil (SQA-628).
 func TestCUDATestClosuresStayFreeOfTheRunRecordClosure(t *testing.T) {
 	t.Parallel()
@@ -44,7 +45,7 @@ func TestCUDATestClosuresStayFreeOfTheRunRecordClosure(t *testing.T) {
 		t.Error("internal/model's or internal/cuda/executor's test closure imports overgo/internal/sampling")
 	}
 	for _, dependency := range listDependencies(t, "-deps", "./internal/testcheck") {
-		if strings.HasPrefix(dependency, "overgo/") && dependency != "overgo/internal/testcheck" {
+		if strings.HasPrefix(dependency, "overgo/") && dependency != "overgo/internal/testcheck" && dependency != "overgo/"+roundoffHome {
 			t.Errorf("internal/testcheck imports overgo package %s", dependency)
 		}
 	}

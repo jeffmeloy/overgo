@@ -44,7 +44,8 @@ func TestKTOModeTrainsOnUnpairedFeedback(t *testing.T) {
 		// -β·λ_D·(3/4)(1/4)/2 = -3/32 and β·λ_U·(3/4)(1/4)/2 = 3/64. The
 		// mismatched rewards 3/4 and 1/4 give z0 = 1/2; -1 and -1/2 give a
 		// negative mean, which z0 clamps to 0.
-		policy, err := trainingprogram.KTOPolicy(reference, 0.5, 1, 2)
+		const beta = 0.5
+		policy, err := trainingprogram.KTOPolicy(reference, beta, 1, 2)
 		if err != nil || policy.DesirableWeight != 2 || policy.UndesirableWeight != 1 {
 			t.Fatalf("one desirable and two undesirable completions weigh (%g, %g), %v; want (2, 1)", policy.DesirableWeight, policy.UndesirableWeight, err)
 		}
@@ -58,7 +59,7 @@ func TestKTOModeTrainsOnUnpairedFeedback(t *testing.T) {
 			{"positive", 0.5, [2]float64{-4.25, -5}, [2]float64{-5.75, -6}},
 			{"clamped", 0, [2]float64{-5, -4}, [2]float64{-6, -5.5}},
 		} {
-			got, err := policy.UnpairedLoss([]trainingprogram.UnpairedScores{
+			batch := []trainingprogram.UnpairedScores{
 				{
 					Desirable: true, Policy: score(-3 + kl.z0 + shift), Reference: score(-3),
 					MismatchedPolicy: score(kl.mismatchedDesirable[0]), MismatchedReference: score(kl.mismatchedDesirable[1]),
@@ -67,8 +68,17 @@ func TestKTOModeTrainsOnUnpairedFeedback(t *testing.T) {
 					Policy: score(-1 + kl.z0 - shift), Reference: score(-1),
 					MismatchedPolicy: score(kl.mismatchedUndesirable[0]), MismatchedReference: score(kl.mismatchedUndesirable[1]),
 				},
-			})
-			const tolerance = 1e-12
+			}
+			got, err := policy.UnpairedLoss(batch)
+			// Each value is a few float64 sigmoids and products of beta-scaled score differences over the two examples:
+			// at most sixteen roundings per example on one plus the scaled scores' absolute values.
+			magnitude := 1.0
+			for _, example := range batch {
+				for _, score := range []sequencescore.Score{example.Policy, example.Reference, example.MismatchedPolicy, example.MismatchedReference} {
+					magnitude += beta * math.Abs(score.LogProbability)
+				}
+			}
+			tolerance := testcheck.MixedRoundingBound(0, 16*len(batch), magnitude)
 			if err != nil || math.Abs(got.Loss-0.375) > tolerance || math.Abs(got.KL-kl.z0) > tolerance ||
 				len(got.Gradients) != 2 || math.Abs(got.Gradients[0]+0.09375) > tolerance || math.Abs(got.Gradients[1]-0.046875) > tolerance ||
 				got.Desirable != 1 || got.Undesirable != 1 || math.Abs(got.DesirableReward-(kl.z0+shift)) > tolerance ||
@@ -79,7 +89,8 @@ func TestKTOModeTrainsOnUnpairedFeedback(t *testing.T) {
 	})
 	t.Run("the KL estimate carries no gradient", func(t *testing.T) {
 		// A two-example batch whose mismatched rewards average 0.45 > 0.
-		policy := testcheck.Must(trainingprogram.KTOPolicy(reference, 0.7, 1, 1))(t)
+		const beta = 0.7
+		policy := testcheck.Must(trainingprogram.KTOPolicy(reference, beta, 1, 1))(t)
 		scores := []trainingprogram.UnpairedScores{
 			{Desirable: true, Policy: score(-2.1), Reference: score(-2.4), MismatchedPolicy: score(-3.3), MismatchedReference: score(-3.9)},
 			{Policy: score(-1.6), Reference: score(-1.5), MismatchedPolicy: score(-4.2), MismatchedReference: score(-4.5)},
@@ -88,15 +99,23 @@ func TestKTOModeTrainsOnUnpairedFeedback(t *testing.T) {
 		if err != nil || result.KL <= 0 {
 			t.Fatalf("KTO = %+v, %v; want a positive KL estimate", result, err)
 		}
-		slope := func(move func([]trainingprogram.UnpairedScores, float64)) float64 {
-			const epsilon = 1e-6
+		// The loss is a few float64 sigmoids of scaled score differences averaged over the batch: at most sixteen
+		// roundings per example on one plus the scaled scores' absolute values, and so is each gradient.
+		magnitude := 1.0
+		for _, example := range scores {
+			for _, score := range []sequencescore.Score{example.Policy, example.Reference, example.MismatchedPolicy, example.MismatchedReference} {
+				magnitude += beta * math.Abs(score.LogProbability)
+			}
+		}
+		rounding := testcheck.MixedRoundingBound(0, 16*len(scores), magnitude)
+		slope := func(move func([]trainingprogram.UnpairedScores, float64)) testcheck.Derivative {
 			loss := func(delta float64) float64 {
 				moved := slices.Clone(scores)
 				move(moved, delta)
 				value := testcheck.Must(policy.UnpairedLoss(moved))(t)
 				return value.Loss
 			}
-			return (loss(epsilon) - loss(-epsilon)) / (2 * epsilon)
+			return testcheck.CentralDerivative(testcheck.Float64Move(loss, 0), 1.0/32, rounding)
 		}
 		var sum float64
 		for index, gradient := range result.Gradients {
@@ -106,9 +125,7 @@ func TestKTOModeTrainsOnUnpairedFeedback(t *testing.T) {
 			own := slope(func(moved []trainingprogram.UnpairedScores, delta float64) {
 				moved[index].Policy.LogProbability += delta
 			})
-			if math.Abs(own-gradient) > 1e-8 {
-				t.Fatalf("gradient %d = %g, the slope with z0 held %g", index, gradient, own)
-			}
+			testcheck.RequireDerivative(t, fmt.Sprintf("gradient %d against the slope with z0 held", index), gradient, own, rounding)
 		}
 		// The loss moves with a mismatched policy score through z0, by
 		// -Σ gradients / n, and no gradient is returned for it: the trainer
@@ -117,9 +134,10 @@ func TestKTOModeTrainsOnUnpairedFeedback(t *testing.T) {
 			through := slope(func(moved []trainingprogram.UnpairedScores, delta float64) {
 				moved[index].MismatchedPolicy.LogProbability += delta
 			})
-			if want := -sum / float64(len(scores)); math.Abs(through) < 1e-6 || math.Abs(through-want) > 1e-8 {
-				t.Fatalf("the loss's slope through z0 in mismatched score %d = %g, want %g and nonzero", index, through, want)
+			if math.Abs(through.Value) <= through.Bound {
+				t.Fatalf("the loss's slope through z0 in mismatched score %d = %g, not apart from zero by more than its bound %g", index, through.Value, through.Bound)
 			}
+			testcheck.RequireDerivative(t, fmt.Sprintf("the slope through z0 in mismatched score %d", index), -sum/float64(len(scores)), through, rounding)
 		}
 	})
 	t.Run("trains on unpaired feedback", func(t *testing.T) {

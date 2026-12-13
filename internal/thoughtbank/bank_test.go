@@ -232,7 +232,7 @@ func TestFastWeightEmptyBankIsIdentity(t *testing.T) {
 		t.Fatalf("FastWeightBankRead: %v", err)
 	}
 	for i := range got {
-		if math.Abs(float64(got[i]-h[i])) > 1e-6 {
+		if got[i] != h[i] {
 			t.Fatalf("coord %d changed with an empty bank: %v -> %v", i, h[i], got[i])
 		}
 	}

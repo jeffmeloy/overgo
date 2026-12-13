@@ -1,7 +1,6 @@
 package evaluation
 
 import (
-	"math"
 	"testing"
 
 	"overgo/internal/testcheck"
@@ -58,7 +57,7 @@ func TestHeldoutReadingStatesWhatAConstantAnswerScores(t *testing.T) {
 	}
 	// Each record has three rows, two of class 1 and one of class 0.
 	rows := score(nil, func(int) []float64 { return []float64{1, 0, 1} }, "", []float64{0, 0, 0})
-	if rows.constant == nil || math.Abs(*rows.constant-2.0/3) > 1e-15 {
+	if rows.constant == nil || *rows.constant != 2.0/3 {
 		t.Fatalf("rows two thirds of which are one class read a constant answer of %v", rows.constant)
 	}
 	forecast := newHeldoutFixture(t, trainingprogram.MetricForecastMAE)
@@ -76,7 +75,7 @@ func TestHeldoutReadingStatesWhatAConstantAnswerScores(t *testing.T) {
 		"a case that weighs several": {`{"cases":[{"candidates":["a","b","c"],"positive":[true,true,false]}]}`, 0},
 		"no cases":                   {`{"cases":[]}`, 0},
 	} {
-		if got := choiceChance([]byte(test.suite)); math.Abs(got-test.want) > 1e-15 {
+		if got := choiceChance([]byte(test.suite)); got != test.want {
 			t.Errorf("%s: chance reads %g, want %g", name, got, test.want)
 		}
 	}

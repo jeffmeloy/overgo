@@ -36,7 +36,7 @@ func TestMistral3AttentionTemperatureInput(t *testing.T) {
 		1 + 0.1*float32(math.Log(3)),
 	}
 	for index := range want {
-		if math.Abs(float64(value.Data[index]-want[index])) > 1e-7 {
+		if value.Data[index] != want[index] {
 			t.Fatalf("temperature[%d] = %g, want %g", index, value.Data[index], want[index])
 		}
 	}

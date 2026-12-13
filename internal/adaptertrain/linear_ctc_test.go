@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"overgo/internal/optimizer"
+	"overgo/internal/roundoff"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingprogram"
@@ -84,7 +85,7 @@ func TestLinearCTCReference(t *testing.T) {
 			testcheck.NoError(t, gradients.Run(&example))
 			// Reduction-scaled float32 comparison protocol; the independent
 			// CPU oracle retains float64 intermediates after float32 input quantization.
-			epsilon := float64(math.Nextafter32(1, 2) - 1)
+			epsilon := roundoff.F32Epsilon
 			tolerance := epsilon * float64(tc.Frames+tc.Width+tc.Vocabulary) * max(1, math.Abs(tc.Loss))
 			testcheck.RequireWithin(t, "projection logits", example.Logits, tc.Logits, tolerance)
 			testcheck.RequireWithin(t, "projection loss", []float64{example.Loss}, []float64{tc.Loss}, tolerance)

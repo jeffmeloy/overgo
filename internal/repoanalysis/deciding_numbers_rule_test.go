@@ -320,6 +320,27 @@ func TestPlaces(t *testing.T) {
 		}
 	}
 	synctest.Test(t, func(t *testing.T) { time.Sleep(time.Minute) })
+	within(t, got, want, 1e-6) // want tolerance
+	near(t, got, want, 2*tolerance) // want tolerance
+	within(t, got, want, rounding(got))
+	_ = normalized(got, 1e-6)
+}
+
+func within(t *testing.T, got, want, tolerance float64) {
+	if math.Abs(got-want) > tolerance {
+		t.Fatal(got)
+	}
+}
+
+func near(t testing.TB, got, want, slack float64) { within(t, got, want, slack) }
+
+func rounding(value float64) float64 { return math.Abs(value) * 0x1p-52 }
+
+func normalized(value, epsilon float64) float64 {
+	if value < epsilon {
+		return epsilon
+	}
+	return value
 }
 `,
 }

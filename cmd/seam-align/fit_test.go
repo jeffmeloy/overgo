@@ -1,7 +1,6 @@
 package main
 
 import (
-	"math"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -72,7 +71,7 @@ func TestTheCheapBaselineIsTheCapturesClosedFormFit(t *testing.T) {
 		}
 		mapped := testcheck.Must(bridge.Apply(row))(t)
 		for out, value := range mapped {
-			if want := targets[(index+1)*len(weights)+out]; math.Abs(float64(value-want)) > tolerance {
+			if want := targets[(index+1)*len(weights)+out]; value != want {
 				t.Fatalf("the baseline maps trained sample %d's patch mean to %v; want its caption %v", index, mapped, targets[(index+1)*len(weights):(index+2)*len(weights)])
 			}
 		}

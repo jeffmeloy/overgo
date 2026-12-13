@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/organ"
+	"overgo/internal/roundoff"
 )
 
 // SeamBoundary names the clean seam classes a composite may cut at.
@@ -81,7 +82,7 @@ func seamBoundaryFor(descriptor CanonicalComponentDescriptor) SeamBoundary {
 // the fitted map explains at least half the target energy (residual² at
 // most one half), and a trained bridge beyond that.
 func AdapterRungFor(residual float64) AdapterRung {
-	if residual <= math.Sqrt(math.Nextafter(1, 2)-1) {
+	if residual <= math.Sqrt(roundoff.F64Epsilon) {
 		return AdapterIdentity
 	}
 	if residual <= LinearRungResidual() {

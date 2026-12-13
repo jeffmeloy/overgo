@@ -2,7 +2,6 @@ package bridgegraph
 
 import (
 	"encoding/json"
-	"math"
 	"slices"
 	"testing"
 
@@ -54,7 +53,7 @@ func TestMLPBridgeForwardAndValidation(t *testing.T) {
 	want := make([]float32, len(wantInput))
 	hostmath.LayerNormInto(want, wantInput, nil, nil, 2, 3, float64(target.Normalization.Epsilon))
 	for index, value := range values[output].Data {
-		if math.Abs(float64(value-want[index])) > 1e-6 {
+		if value != want[index] {
 			t.Fatalf("output[%d] = %g, want %g", index, value, want[index])
 		}
 	}

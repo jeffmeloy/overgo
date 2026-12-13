@@ -56,7 +56,7 @@ func TestEncoderBridgeJudgmentScoresAFrameDrawnAsItIsAtNoError(t *testing.T) {
 		"bridged_less_own_level_error":         -1,
 		"bridged_less_own_standard_error":      math.Sqrt(14.0 / 6),
 	} {
-		if got, written := printed[key]; !written || math.Abs(got-want) > 1e-9 {
+		if got, written := printed[key]; !written || got != want {
 			t.Errorf("%s is printed as %v (written %t) in %s, want %v", key, got, written, encoded, want)
 		}
 	}

@@ -44,7 +44,7 @@ func TestBenchmarkSamplingContract(t *testing.T) {
 		sampler := testcheck.Must(benchmarkSampler(options{Temperature: 0.5, TopK: 2}))(t)
 		probabilities := testcheck.Must(sampler.SampleWithHistoryProbabilities([]float32{1, 0, -1}, nil, 3))(t)
 		want := 1 / (1 + math.Exp(-2))
-		if len(probabilities.Top) != 2 || probabilities.Top[0].ID != 0 || math.Abs(probabilities.Top[0].Probability-want) > 1e-12 {
+		if len(probabilities.Top) != 2 || probabilities.Top[0].ID != 0 || probabilities.Top[0].Probability != want {
 			t.Fatalf("top-k/temperature probabilities = %+v, want highest=%g", probabilities.Top, want)
 		}
 		full, _ := benchmarkSampler(options{Temperature: 0.5, TopK: 2})

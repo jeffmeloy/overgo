@@ -310,7 +310,7 @@ func TestReadMiniCPM3Spec(t *testing.T) {
 		spec.RopeDimensionCount != 2 || spec.RopeFrequencyBase != 10000 ||
 		spec.EmbeddingScale != defaults.EmbeddingScale ||
 		spec.LogitScale != defaults.LogitScaleNumerator/float32(spec.EmbeddingLength) ||
-		math.Abs(float64(spec.ResidualScale-defaults.ResidualScalePerSqrtBlock/float32(math.Sqrt(float64(spec.BlockCount))))) > 1e-6 {
+		spec.ResidualScale != defaults.ResidualScalePerSqrtBlock/float32(math.Sqrt(float64(spec.BlockCount))) {
 		t.Fatalf("unexpected MiniCPM3 spec: %+v", spec)
 	}
 }
@@ -352,7 +352,7 @@ func TestReadDeepSeek2Spec(t *testing.T) {
 		t.Fatalf("unexpected DeepSeek2 spec: %+v", spec)
 	}
 	wantAttentionFactor := float32(1 / (1 + 0.1*math.Log(4)))
-	if math.Abs(float64(spec.YaRNAttentionFactor-wantAttentionFactor)) > 1e-6 {
+	if spec.YaRNAttentionFactor != wantAttentionFactor {
 		t.Fatalf("DeepSeek2 YaRN attention factor = %v, want %v", spec.YaRNAttentionFactor, wantAttentionFactor)
 	}
 	profile := spec.Profile()

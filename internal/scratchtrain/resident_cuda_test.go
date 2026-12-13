@@ -10,6 +10,7 @@ import (
 	"overgo/internal/checkpointtest"
 	"overgo/internal/hostmath"
 	"overgo/internal/optimizer"
+	"overgo/internal/roundoff"
 	"overgo/internal/scratchmodel"
 	"overgo/internal/scratchmodeltest"
 	"overgo/internal/testcheck"
@@ -151,7 +152,7 @@ func TestScratchResidentStateParity(t *testing.T) {
 }
 
 func f32ScalarBound(reference float64) float64 {
-	return math.Sqrt(float64(math.Nextafter32(1, 2)-1)) * max(1, math.Abs(reference))
+	return math.Sqrt(roundoff.F32Epsilon) * max(1, math.Abs(reference))
 }
 
 func f32StateBound(reference []float32) float64 {
@@ -159,7 +160,7 @@ func f32StateBound(reference []float32) float64 {
 	for _, value := range reference {
 		scale = max(scale, math.Abs(float64(value)))
 	}
-	return math.Sqrt(float64(math.Nextafter32(1, 2)-1)) * scale
+	return math.Sqrt(roundoff.F32Epsilon) * scale
 }
 
 func f64StateAsF32Bound(reference []float64) float64 {
@@ -167,7 +168,7 @@ func f64StateAsF32Bound(reference []float64) float64 {
 	for _, value := range reference {
 		scale = max(scale, math.Abs(value))
 	}
-	return math.Sqrt(float64(math.Nextafter32(1, 2)-1)) * scale
+	return math.Sqrt(roundoff.F32Epsilon) * scale
 }
 
 func maxF32StateDelta(left, right []float32) float64 {

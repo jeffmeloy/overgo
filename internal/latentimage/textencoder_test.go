@@ -485,7 +485,7 @@ func TestNormalizeHeadsRotaryHalfF64(t *testing.T) {
 	values := []float64{3, 4}
 	normalizeHeadsRotaryHalfF64(values, []float32{1, 1}, 1, 1, 2, 0, []float64{1, 1}, []float64{0, 0})
 	want := []float64{3 / math.Sqrt(12.5), 4 / math.Sqrt(12.5)}
-	if math.Abs(values[0]-want[0]) > 1e-12 || math.Abs(values[1]-want[1]) > 1e-12 {
+	if values[0] != want[0] || values[1] != want[1] {
 		t.Fatalf("normalized=%v want=%v", values, want)
 	}
 }
@@ -494,7 +494,7 @@ func TestStandardRMSNormF64(t *testing.T) {
 	t.Parallel()
 	got := standardRMSNormF64([]float64{3, 4}, []float32{1, 2}, 1, 2, 0)
 	want := []float64{3 / math.Sqrt(12.5), 8 / math.Sqrt(12.5)}
-	if math.Abs(got[0]-want[0]) > 1e-12 || math.Abs(got[1]-want[1]) > 1e-12 {
+	if got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("normalized=%v want=%v", got, want)
 	}
 }

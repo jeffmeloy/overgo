@@ -162,7 +162,7 @@ func TestTrainingLowersTheLossAndFreezesTheBase(t *testing.T) {
 		adapted[name+".weight"] = true
 		delta := moduleDelta(t, trainer.adapter, name)
 		for index, value := range model.Weights[name+".weight"] {
-			if want := original[name+".weight"][index] + delta[index]; math.Abs(float64(value-want)) > 1e-6 {
+			if want := original[name+".weight"][index] + delta[index]; value != want {
 				t.Fatalf("%s[%d] = %v, want the base plus the update %v", name, index, value, want)
 			}
 		}
@@ -223,7 +223,7 @@ func TestAdapterCarriesTheTrainingThroughPEFT(t *testing.T) {
 		fromFile := testcheck.Must(safetensors.ReadF32(source.Tensors[tensor]))(t)
 		for index := range fromFile {
 			trained, resumed := model.Weights[tensor][index], fresh.Weights[tensor][index]
-			if math.Abs(float64(trained-resumed)) > 1e-6 || math.Abs(float64(trained-fromFile[index])) > 1e-5 {
+			if trained != resumed || trained != fromFile[index] {
 				t.Fatalf("%s[%d]: trained %v, resumed %v, merged on disk %v", tensor, index, trained, resumed, fromFile[index])
 			}
 		}

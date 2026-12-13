@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/recipecontract"
+	"overgo/internal/roundoff"
 	"overgo/internal/testcheck"
 )
 
@@ -384,7 +385,7 @@ func TestStandardSTFTInverseReconstructsSource(t *testing.T) {
 						magnitude += math.Abs(value)
 					}
 					// The direct oracle's phase and accumulation error grows with N.
-					limit := 8 * (math.Nextafter(1, 2) - 1) * float64(length) * magnitude
+					limit := 8 * roundoff.F64Epsilon * float64(length) * magnitude
 					for bin := range trace.Real {
 						var real, imaginary float64
 						for index, value := range trace.Window {

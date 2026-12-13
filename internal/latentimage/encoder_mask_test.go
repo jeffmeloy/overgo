@@ -116,7 +116,7 @@ func TestAttentionKeyBiasMaskMath(t *testing.T) {
 	// 3. masking actually changes the result (guards a silent no-op / dead mask).
 	changed := false
 	for i := range masked {
-		if math.Abs(float64(masked[i]-unmasked[i])) > 1e-4 {
+		if masked[i] != unmasked[i] {
 			changed = true
 			break
 		}

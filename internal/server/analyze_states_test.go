@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"math"
 	"net/http"
 	"testing"
 
@@ -63,7 +62,7 @@ func TestAnalyzeStatesReportsStructure(t *testing.T) {
 	if result.Positions != 3 || result.Width != 4 || result.Layer != 5 || result.Metric != "cosine" {
 		t.Fatalf("positions/width/layer/metric = %d/%d/%d/%s", result.Positions, result.Width, result.Layer, result.Metric)
 	}
-	if math.Abs(result.Distance[0][1]) > 1e-6 || math.Abs(result.Distance[0][2]-1) > 1e-6 {
+	if result.Distance[0][1] != 0 || result.Distance[0][2] != 1 {
 		t.Fatalf("distance = %v", result.Distance)
 	}
 	if len(result.Neighbors[0]) == 0 || result.Neighbors[0][0] != 1 {

@@ -17,14 +17,10 @@ func TestWindowedCausalAttentionBackwardFiniteDifference(t *testing.T) {
 	v := testcheck.NormalVectorAbout(rng, seq*kvHeads*headDim, 0, 0.7)
 	dOut := testcheck.NormalVectorAbout(rng, seq*heads*headDim, 0, 1)
 
-	loss := func() float64 {
+	forward := func() []float32 {
 		out := make([]float32, seq*heads*headDim)
 		WindowedCausalAttention(out, q, k, v, seq, heads, kvHeads, headDim, window)
-		var s float64
-		for i := range out {
-			s += float64(out[i]) * float64(dOut[i])
-		}
-		return s
+		return out
 	}
 
 	dq := make([]float32, len(q))
@@ -32,11 +28,13 @@ func TestWindowedCausalAttentionBackwardFiniteDifference(t *testing.T) {
 	dv := make([]float32, len(v))
 	testcheck.WindowedCausalAttentionBackward(dq, dk, dv, q, k, v, dOut, seq, heads, kvHeads, headDim, window)
 
-	tol := fdTol(fdStep, seq*headDim)
-
-	checkVectorBackwardFD(t, "dq", q, dq, loss, tol)
-	checkVectorBackwardFD(t, "dk", k, dk, loss, tol)
-	checkVectorBackwardFD(t, "dv", v, dv, loss, tol)
+	check := attentionGradient(forward, dOut, q, k, v, window, headDim)
+	// Its inputs reach twice the masked tests' magnitude, and so does its rounding: a wider step keeps the bound at the
+	// hand-set one it replaces, the extrapolation carrying the truncation.
+	check.step = 1.0 / 2
+	check.require(t, "dq", q, dq)
+	check.require(t, "dk", k, dk)
+	check.require(t, "dv", v, dv)
 }
 
 // TestWindowedCausalAttentionBackwardReducesToFullCausal holds the windowed VJP with window <= 0 to

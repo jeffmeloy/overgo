@@ -20,25 +20,24 @@ func TestAdaptiveShiftScaleBackwardFiniteDifference(t *testing.T) {
 	scale := e4bRandVec(rng, d, 0, 0.3)
 	dy := e4bRandVec(rng, rows*d, 0, 1)
 
-	loss := func() float64 {
+	forward := func() []float32 {
 		out := make([]float32, rows*d)
 		AdaptiveShiftScale(out, x, shift, scale, rows, d)
-		var s float64
-		for i := range out {
-			s += float64(out[i]) * float64(dy[i])
-		}
-		return s
+		return out
 	}
 	dx := make([]float32, rows*d)
 	dShift := make([]float32, d)
 	dScale := make([]float32, d)
 	AdaptiveShiftScaleBackward(dx, dShift, dScale, x, scale, dy, rows, d)
 
-	tol := fdTol(fdStep, rows*d)
-
-	checkVectorBackwardFD(t, "dx", x, dx, loss, tol)
-	checkVectorBackwardFD(t, "dShift", shift, dShift, loss, tol)
-	checkVectorBackwardFD(t, "dScale", scale, dScale, loss, tol)
+	// out = x*(1+scale)+shift rounds three times on |x|(1+|scale|)+|shift|; dShift and dScale sum rows terms of dy
+	// times one or x.
+	inputs := 1 + absoluteMax(x) + absoluteMax(scale, shift)
+	check := projectedGradient{forward: forward, dy: dy, step: 1.0 / 8, depth: 3, scale: inputs * inputs,
+		gradDepth: rows + 2, gradScale: absoluteSum(dy) * inputs}
+	check.require(t, "dx", x, dx)
+	check.require(t, "dShift", shift, dShift)
+	check.require(t, "dScale", scale, dScale)
 }
 
 func TestMultiplyBackward(t *testing.T) {
@@ -57,20 +56,19 @@ func TestAxisRotaryInterleavedBackwardFiniteDifference(t *testing.T) {
 	x := e4bRandVec(rng, 12, 0, 0.7)
 	dy := e4bRandVec(rng, 12, 0, 1)
 
-	loss := func() float64 {
+	forward := func() []float32 {
 		out := append([]float32(nil), x...)
 		ApplyAxisRotaryInterleaved(out, spans, invFreq, positions)
-		var s float64
-		for i := range out {
-			s += float64(out[i]) * float64(dy[i])
-		}
-		return s
+		return out
 	}
 	dx := append([]float32(nil), dy...)
 	AxisRotaryInterleavedBackward(dx, spans, invFreq, positions)
 
-	tol := fdTol(fdStep, len(x))
-	checkVectorBackwardFD(t, "dx", x, dx, loss, tol)
+	// A rotated pair is x*cos - x'*sin: two products, a sum and the angle's own rounding on at most 2*max|x|, and the
+	// VJP rotates dy back the same way.
+	check := projectedGradient{forward: forward, dy: dy, step: 1.0 / 8, depth: 6, scale: 2 * absoluteMax(x),
+		gradDepth: 6, gradScale: 2 * absoluteMax(dy)}
+	check.require(t, "dx", x, dx)
 	// Empty-span variant (head widths that give an axis zero channels).
 	narrow := [3]int{4, 0, 0}
 	narrowFreq := AxisRotaryInvFreq(10000, narrow)
@@ -89,32 +87,15 @@ func TestScaledMaskedBidirectionalAttentionBackwardFiniteDifference(t *testing.T
 	mask := []bool{true, false, true}
 	dq, dk, dv := make([]float32, len(q)), make([]float32, len(k)), make([]float32, len(v))
 	ScaledMaskedBidirectionalAttentionBackward(dq, dk, dv, q, k, v, dOut, querySeq, keySeq, heads, kvHeads, headDim, scale, mask)
-	objective := func() float64 {
+	forward := func() []float32 {
 		out := make([]float32, len(q))
 		ScaledMaskedBidirectionalAttention(out, q, k, v, querySeq, keySeq, heads, kvHeads, headDim, scale, mask)
-		var sum float64
-		for index, value := range out {
-			sum += float64(value) * float64(dOut[index])
-		}
-		return sum
+		return out
 	}
-	const epsilon = float32(1e-3)
-	for name, pair := range map[string]struct{ values, gradients []float32 }{
-		"q": {q, dq}, "k": {k, dk}, "v": {v, dv},
-	} {
-		for index := range pair.values {
-			original := pair.values[index]
-			pair.values[index] = original + epsilon
-			plus := objective()
-			pair.values[index] = original - epsilon
-			minus := objective()
-			pair.values[index] = original
-			finiteDifference := (plus - minus) / (2 * float64(epsilon))
-			if delta := math.Abs(float64(pair.gradients[index]) - finiteDifference); delta > 2e-4 {
-				t.Fatalf("%s[%d] analytic=%g finite_difference=%g delta=%g", name, index, pair.gradients[index], finiteDifference, delta)
-			}
-		}
-	}
+	check := attentionGradient(forward, dOut, q, k, v, keySeq, headDim)
+	check.require(t, "dq", q, dq)
+	check.require(t, "dk", k, dk)
+	check.require(t, "dv", v, dv)
 }
 
 // TestScaledAttentionScaleOneBitIdentical: the scale-1 path must reproduce

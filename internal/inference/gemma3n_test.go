@@ -38,8 +38,8 @@ func TestGemma3nPredictCoefficientLayout(t *testing.T) {
 		states, layer, spec.AltUpActive, spec.EmbeddingLength, spec.RMSNormEpsilon,
 	))(t)
 	modality := float32(math.Tanh(float64((1 / float32(math.Sqrt(0.5+1e-6))) / 2)))
-	if math.Abs(float64(got[0].Data[0]-(1+modality))) > 1e-6 || got[0].Data[1] != 0 ||
-		got[1].Data[0] != 0 || math.Abs(float64(got[1].Data[1]-(1+2*modality))) > 1e-6 {
+	if got[0].Data[0] != (1+modality) || got[0].Data[1] != 0 ||
+		got[1].Data[0] != 0 || got[1].Data[1] != (1+2*modality) {
 		t.Fatalf("predictions = %v / %v", got[0].Data, got[1].Data)
 	}
 }
@@ -49,7 +49,7 @@ func TestGemma3nMagnitudeMatchAndMerge(t *testing.T) {
 	projected := reference.Value{Shape: tensor.MustShape(2, 1), Data: []float32{0, 2}}
 	mergeInput := projected.Clone()
 	rescaleMagnitudeInPlace(&projected, active)
-	if projected.Data[0] != 0 || math.Abs(float64(projected.Data[1]-5)) > 1e-6 {
+	if projected.Data[0] != 0 || projected.Data[1] != 5 {
 		t.Fatalf("matched = %v", projected.Data)
 	}
 	unembedding := reference.Value{
@@ -57,7 +57,7 @@ func TestGemma3nMagnitudeMatchAndMerge(t *testing.T) {
 		Data:  []float32{1, 0, 0, 1},
 	}
 	merged := testcheck.Must(mergeAlternateStates([]reference.Value{active, mergeInput}, unembedding, 0))(t)
-	if math.Abs(float64(merged.Data[0]-1.5)) > 1e-6 || math.Abs(float64(merged.Data[1]-4.5)) > 1e-6 {
+	if merged.Data[0] != 1.5 || merged.Data[1] != 4.5 {
 		t.Fatalf("merged = %v", merged.Data)
 	}
 }

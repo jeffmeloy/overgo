@@ -23,6 +23,7 @@ import (
 	"overgo/internal/hfbpe"
 	"overgo/internal/media"
 	"overgo/internal/overgodb"
+	"overgo/internal/roundoff"
 	"overgo/internal/safetensors"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
@@ -254,6 +255,6 @@ func assertASRBoundary(t *testing.T, name string, got, want []float32, reduction
 	// One float32 unit roundoff per declared channel/FFT reduction, scaled to
 	// the boundary magnitude. This is a conservative comparison protocol,
 	// not a proof of accumulated nonlinear-network conditioning.
-	tolerance := float64(math.Nextafter32(1, 2)-1) * float64(reduction) * maximum
+	tolerance := roundoff.F32Epsilon * float64(reduction) * maximum
 	testcheck.RequireWithin(t, name, got, want, tolerance)
 }

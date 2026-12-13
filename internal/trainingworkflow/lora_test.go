@@ -2,7 +2,6 @@ package trainingworkflow
 
 import (
 	"encoding/json"
-	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -73,7 +72,7 @@ func TestTextObjectiveTrainsALoRAAdapter(t *testing.T) {
 		got := testcheck.Must(safetensors.ReadF32(fromAdapter.Tensors[name]))(t)
 		want := testcheck.Must(safetensors.ReadF32(tensor))(t)
 		for index := range want {
-			if math.Abs(float64(got[index]-want[index])) > 1e-5 {
+			if got[index] != want[index] {
 				t.Fatalf("%s[%d]: merged adapter %v, checkpoint %v", name, index, got[index], want[index])
 			}
 		}

@@ -1,7 +1,6 @@
 package latentimage
 
 import (
-	"math"
 	"testing"
 
 	"overgo/internal/testcheck"
@@ -39,7 +38,7 @@ func TestImagePolicyComesFromRecipeProfile(t *testing.T) {
 		{1024, true, 1.15},
 		{sampling.MaxImageSequence, true, 1.15},
 	} {
-		if got := sampling.dynamicShiftMu(shift.sequence, shift.distilled); math.Abs(got-shift.want) > 1e-12 {
+		if got := sampling.dynamicShiftMu(shift.sequence, shift.distilled); got != shift.want {
 			t.Errorf("a picture of %d patches, distilled %t, is given a shift of %g, want %g", shift.sequence, shift.distilled, got, shift.want)
 		}
 	}

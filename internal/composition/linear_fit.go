@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"overgo/internal/roundoff"
 	"overgo/internal/tensorstats"
 )
 
@@ -157,7 +158,7 @@ func (moments PairedMoments) fullGram() [][]float64 {
 // roundingFloor is the energy below which a direction of a Gram of the given scale and width is rounding and nothing
 // else: the accumulated float rounding of its scale over its width.
 func roundingFloor(scale float64, width int) float64 {
-	return scale * (math.Nextafter(1, 2) - 1) * float64(width)
+	return scale * roundoff.F64Epsilon * float64(width)
 }
 
 // eigen is the eigendecomposition of a symmetric matrix, largest value first.

@@ -41,8 +41,8 @@ func TestSequenceScoringPerplexity(t *testing.T) {
 		{LogProbability: -4, Tokens: 4}, {LogProbability: -8, Tokens: 4},
 	}}
 	report := testcheck.Must(evaluateSequenceScoring(t.Context(), store, scorer, compiled, plan))(t)
-	if report.TokensScored != 8 || math.Abs(report.MeanNLLPerToken-1.5) > 1e-12 ||
-		math.Abs(report.Perplexity-math.Exp(1.5)) > 1e-9 {
+	if report.TokensScored != 8 || report.MeanNLLPerToken != 1.5 ||
+		report.Perplexity != math.Exp(1.5) {
 		t.Fatalf("report = %+v", report)
 	}
 	if len(report.Observations) != 2 || report.Observations[0].Group != "mrna_evo2" ||

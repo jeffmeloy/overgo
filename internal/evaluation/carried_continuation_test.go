@@ -3,7 +3,6 @@ package evaluation
 import (
 	"context"
 	"errors"
-	"math"
 	"strings"
 	"testing"
 
@@ -64,7 +63,7 @@ func TestCarriedContinuationScoresWhatAMemoryCarried(t *testing.T) {
 	report := testcheck.Must(evaluateCarriedContinuation(t.Context(), store, wordMemory{&asked}, compiled, plan))(t)
 	// A token, the first document loses 4 fresh and 1 carried, the second 8 and
 	// 2: gains of 3 and 6, whose mean is 4.5 and whose standard error is 1.5.
-	near := func(got, want float64) bool { return math.Abs(got-want) < 1e-12 }
+	near := func(got, want float64) bool { return got == want }
 	if len(report.Observations) != 2 || !near(report.Observations[0].ResetLoss, 4) || !near(report.Observations[0].CarriedLoss, 1) ||
 		!near(report.ResetLoss, 6) || !near(report.CarriedLoss, 1.5) || !near(report.CarriedGain, 4.5) || !near(report.GainError, 1.5) {
 		t.Fatalf("report = %+v, want losses of 6 fresh and 1.5 carried and a gain of 4.5 with a standard error of 1.5", report)

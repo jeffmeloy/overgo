@@ -6,8 +6,6 @@ import (
 
 	"overgo/internal/tensor/dtype"
 
-	"math"
-
 	"slices"
 
 	"strings"
@@ -1053,7 +1051,7 @@ func TestBuildGemmaEmbeddingBlocksUseQKNormAndPeriodicSymmetricWindows(t *testin
 			attributes := attention.Attrs.(tensor.AttentionAttributes)
 			if attributes.Causal || attributes.Scale != 1 ||
 				attributes.SymmetricWindow != test.wantWindow || neoX != 2 || rmsNorm != 6 || gelu != 1 ||
-				math.Abs(float64(queryScale-0.5)) > 1e-6 || ropeBase != test.wantBase {
+				queryScale != 0.5 || ropeBase != test.wantBase {
 				t.Fatalf("unexpected Gemma embedding graph: attention=%v RMS=%d NeoX=%d GELU=%d query-scale=%v base=%v", attention, rmsNorm, neoX, gelu, queryScale, ropeBase)
 			}
 		})
@@ -1115,7 +1113,7 @@ func TestBuildTalkieBlockUsesPostRoPEQueryGainAndEmbeddingSkip(t *testing.T) {
 	}
 	attributes := attention.Attrs.(tensor.AttentionAttributes)
 	if !attributes.Causal || attributes.QueryStart != 1 ||
-		math.Abs(float64(attributes.Scale-0.5)) > 1e-6 ||
+		attributes.Scale != 0.5 ||
 		neoX != 2 || rmsNorm != 4 || silu != 1 || skipProducts != 1 {
 		t.Fatalf("unexpected Talkie graph: attention=%v RMS=%d NeoX=%d SiLU=%d skip=%d", attention, rmsNorm, neoX, silu, skipProducts)
 	}

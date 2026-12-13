@@ -53,21 +53,24 @@ func TestSelectedLogProbBackwardFiniteDifference(t *testing.T) {
 	if !slices.Equal(dXOnly, dX) {
 		t.Fatalf("activation-only gradient=%v want=%v", dXOnly, dX)
 	}
-	const epsilon = float32(1e-3)
-	for index := range weight {
-		original := weight[index]
-		weight[index] = original + epsilon
-		plus := make([]float64, rows)
-		_ = SelectedLogProbInto(plus, x, weight, nil, targets, selected, rows, input, output, make([]float32, output))
-		weight[index] = original - epsilon
-		minus := make([]float64, rows)
-		_ = SelectedLogProbInto(minus, x, weight, nil, targets, selected, rows, input, output, make([]float32, output))
-		weight[index] = original
-		want := (plus[0] - minus[0]) / (2 * float64(epsilon))
-		if math.Abs(float64(dWeight[index])-want) > 2e-4 {
-			t.Fatalf("gradient %d=%g want=%g", index, dWeight[index], want)
+	// The selected log probability sums input products per logit in float32 (input+1 roundings with the store) on the
+	// largest logit's terms, then takes the log-sum-exp over output logits in float64; dWeight is (p-onehot)*x stored
+	// in float32, its softmax's output+3 roundings on max|x|.
+	var logitMagnitude float64
+	for column := range output {
+		var terms float64
+		for i := range input {
+			terms += math.Abs(float64(x[i]) * float64(weight[column*input+i]))
 		}
+		logitMagnitude = max(logitMagnitude, terms)
 	}
+	loss := func() float64 {
+		got := make([]float64, rows)
+		testcheck.NoError(t, SelectedLogProbInto(got, x, weight, nil, targets, selected, rows, input, output, make([]float32, output)))
+		return got[0]
+	}
+	testcheck.RequireGradient(t, "dWeight", loss, weight, dWeight, 1.0/8,
+		testcheck.MixedRoundingBound(2*(input+1), output+4, 1+2*logitMagnitude), testcheck.MixedRoundingBound(output+3, 0, 2*absoluteMax(x)))
 }
 
 func TestSelectedLogProbRejectsInvalidContract(t *testing.T) {

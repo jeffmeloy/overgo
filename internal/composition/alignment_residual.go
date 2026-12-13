@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+
+	"overgo/internal/roundoff"
 )
 
 const (
@@ -164,7 +166,7 @@ func solveLinearSystems(gram, moment [][]float64) ([][]float64, error) {
 	}
 	// A pivot below the accumulated float rounding floor of the gram scale
 	// is numerically zero: the activations do not span the source space.
-	epsilon := math.Nextafter(1, 2) - 1
+	epsilon := roundoff.F64Epsilon
 	pivotFloor := scale * epsilon * float64(n)
 	for column := range n {
 		pivot := column

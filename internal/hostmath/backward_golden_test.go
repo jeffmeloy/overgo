@@ -2,6 +2,7 @@ package hostmath
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"testing"
@@ -110,22 +111,15 @@ func TestCausalAttentionBackwardForwardConsistency(t *testing.T) {
 	dk := make([]float32, n)
 	dv := make([]float32, n)
 	CausalAttentionBackward(dq, dk, dv, q, k, v, dOut, seq, heads, heads, hd)
-	loss := func(q []float32) float64 {
+	forward := func() []float32 {
 		out := make([]float32, n)
 		CausalAttention(out, q, k, v, seq, heads, heads, hd)
-		var sum float64
-		for i := range out {
-			sum += float64(out[i]) * float64(dOut[i])
-		}
-		return sum
+		return out
 	}
-	const h = 1e-3
+	check := attentionGradient(forward, dOut, q, k, v, seq, hd)
+	loss := func() float64 { return projection(forward(), dOut) }
 	for _, index := range []int{0, 7, n - 1} {
-		bumped := append([]float32(nil), q...)
-		bumped[index] += h
-		numeric := (loss(bumped) - loss(q)) / h
-		if d := math.Abs(numeric - float64(dq[index])); d > 5e-3 {
-			t.Fatalf("dq[%d] analytic %g vs numeric %g (|diff| %g)", index, dq[index], numeric, d)
-		}
+		estimate := testcheck.CentralDerivative(testcheck.Float32Move(loss, &q[index]), check.step, projectionRounding(dOut, check.depth, check.scale))
+		testcheck.RequireDerivative(t, fmt.Sprintf("dq[%d]", index), float64(dq[index]), estimate, testcheck.MixedRoundingBound(check.gradDepth, 0, check.gradScale))
 	}
 }

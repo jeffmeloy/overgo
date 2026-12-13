@@ -219,7 +219,7 @@ func TestSourceVideoFromGIFRoundTrips(t *testing.T) {
 	}
 	const tolerance = 0.02
 	for index := range want {
-		if math.Abs(float64(source.Pixels[index]-want[index])) > tolerance {
+		if source.Pixels[index] != want[index] {
 			t.Fatalf("pixel %d = %g want %g", index, source.Pixels[index], want[index])
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"overgo/internal/checked"
+	"overgo/internal/roundoff"
 )
 
 // IsMatrix reports the spectral operator's dimensional contract.
@@ -126,7 +127,7 @@ func jacobi(s, rotations []float64, k int) {
 	if k == 1 {
 		return
 	}
-	epsilon := math.Nextafter(1, 2) - 1
+	epsilon := roundoff.F64Epsilon
 	for sweep, sweepLimit := 0, k*k; sweep < sweepLimit; sweep++ {
 		var off float64
 		for p := range k {

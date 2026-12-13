@@ -55,6 +55,16 @@
           ]
         },
         {
+          "id": "serving-observation",
+          "title": "A serving observation names every hardware sample and attempt it lost, so a peak or a failure count never reads low unseen",
+          "verify": "go test ./internal/server -count=1 -run '^TestAServingObservationNamesWhatItLost$'",
+          "files": [
+            "internal/server/serving_observation.go",
+            "internal/server/serving_observation_test.go"
+          ],
+          "rationale": "From the error census: serving_observation.go drops a hardware sample when DeviceMemoryStats fails, so a published peak device-memory cell can understate the real peak with no reason given; and a servingattempt.Record failure is counted (PublishFail) but its error is not kept, so the scorecard misses the attempt and why. A lost sample or attempt is named in the observation the close reads."
+        },
+        {
           "id": "audit",
           "title": "Implement loop -preflight -check-campaign and the full -check-campaign verdict. Verify current behavior separately from historical violations.",
           "verify": "go test ./internal/landing -count=1 -run '^TestTheLandingRecordsShowNoRerunWithoutAnInputChange$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^(TestCampaignVerdictRequiresPublishedAndRetestEvidence|TestAPublicationFilesOnlyItsCampaignsGaps|TestARedRetestIsSaidOnceNamingItsFailure|TestEveryCodeLandingMakesItsCommitDue)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestALaneTestRunsAgainOnlyWhenWhatItReadsChanged|TestAFailedRunIsNotRepeatedAtTheSameInputs|TestTheReTestJudgesEveryTestByWhatItExecuted)$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightSeparatesHistoryFromNewMeasurements$' \u0026\u0026 go test -race ./internal/cuda/device -count=1 -run '^(TestCancelledSpinLeavesWorkerAvailable|TestWorkerHandoffCost)$' \u0026\u0026 go test -race ./internal/cuda/executor -count=1 -run '^TestStrataWaitQueryCost$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestCampaignPreflightRejectsUnresolvedRestorationControls$'",
@@ -75,7 +85,8 @@
             "journey-stall/do",
             "linux-evidence/decisions",
             "linux-evidence/history-counts",
-            "linux-evidence/decline-cases"
+            "linux-evidence/decline-cases",
+            "linux-evidence/serving-observation"
           ]
         }
       ]
@@ -1262,13 +1273,65 @@
       "title": "Nothing assumes what it can check: a fallback or an ignored error fails loud",
       "steps": [
         {
+          "id": "census-serving",
+          "title": "The web UI layer and the server command fall back on no error they do not name",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
+          "files": [
+            "internal/server",
+            "cmd/server",
+            "internal/repoanalysis"
+          ],
+          "rationale": "Part 1 of the census (71 sites): internal/server and cmd/server become clean and join namedAreas. Stream writes stop at their source: the emitter reports a gone client as a state and a failed encode loudly, and the 35 handler branches go. Refusals name their error. resident_fit admits no device run it could not weigh; workflow capabilities name a model they leave out."
+        },
+        {
+          "id": "census-results",
+          "title": "The results packages fall back on no error they do not name",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
+          "files": [
+            "internal/evaluation",
+            "internal/runrecord",
+            "internal/scorecard",
+            "cmd/evaluate",
+            "internal/mediacapability",
+            "internal/discovery",
+            "internal/repoanalysis"
+          ],
+          "rationale": "Part 2 of the census (58 sites): evaluation, runrecord, scorecard, cmd/evaluate, mediacapability and discovery become clean and join namedAreas; each fallback is fixed at its source or named where doctrine allows."
+        },
+        {
+          "id": "census-loop",
+          "title": "The loop machinery falls back on no error it does not name",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
+          "files": [
+            "cmd/validate",
+            "internal/processcontrol",
+            "cmd/loophook",
+            "internal/plan",
+            "internal/landing",
+            "internal/overgodb",
+            "cmd/loop",
+            "cmd/plan",
+            "internal/testevidence",
+            "internal/repoanalysis",
+            "cmd/overgodb",
+            "internal/overgodbtest",
+            "internal/modeltest"
+          ],
+          "rationale": "Part 3 of the census (77 sites): cmd/validate, processcontrol, cmd/loophook, plan, landing, overgodb, cmd/loop, cmd/plan, testevidence, repoanalysis, cmd/overgodb, overgodbtest and modeltest become clean and join namedAreas."
+        },
+        {
           "id": "rest-of-tree",
           "title": "Finish the error census and enforce zero unnamed fallbacks across the tree",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorFallsBackToABuiltInValue$'",
           "files": [
             "internal/repoanalysis/error_fallback_test.go"
           ],
-          "rationale": "Finish server and results coverage and refresh the tree inventory against namedAreas. Add packages only once clean. File distinct failures at the owning boundary with focused checks. Escalate serving and measurement defects to Linux close immediately. Enforce zero unreviewed fallbacks across all packages, including unchanged lines."
+          "rationale": "Finish server and results coverage and refresh the tree inventory against namedAreas. Add packages only once clean. File distinct failures at the owning boundary with focused checks. Escalate serving and measurement defects to Linux close immediately. Enforce zero unreviewed fallbacks across all packages, including unchanged lines.",
+          "depends_on": [
+            "implicit-invariants/census-serving",
+            "implicit-invariants/census-results",
+            "implicit-invariants/census-loop"
+          ]
         }
       ]
     },

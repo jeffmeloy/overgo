@@ -1033,19 +1033,37 @@ func (w *ComfyWorker) pollHistory(ctx context.Context, promptID string) (filenam
 	if strings.EqualFold(entry.Status.StatusStr, "error") {
 		return "", "", "", false, fmt.Errorf("comfy execution error for %s: %v", promptID, entry.Status.Messages)
 	}
-	for _, node := range entry.Outputs {
-		if len(node.Videos) > 0 {
-			v := node.Videos[0]
-			return v.Filename, v.Subfolder, v.Type, true, nil
+	// Prefer explicit final save nodes ("65" SaveVideo, "90" SaveImage) and type=="output"
+	// so intermediate input-node previews (like LoadVideo's has_intermediate_output type=="input")
+	// can never shadow the rendered video output!
+	pickFromNode := func(nodeID string, requireOutputType bool) (string, string, string, bool) {
+		node, ok := entry.Outputs[nodeID]
+		if !ok {
+			return "", "", "", false
 		}
-		if len(node.Gifs) > 0 {
-			v := node.Gifs[0]
-			return v.Filename, v.Subfolder, v.Type, true, nil
+		for _, list := range [][]fileRef{node.Videos, node.Gifs, node.Images} {
+			for _, v := range list {
+				if requireOutputType && v.Type != "" && !strings.EqualFold(v.Type, "output") {
+					continue
+				}
+				return v.Filename, v.Subfolder, v.Type, true
+			}
 		}
-		// Newer ComfyUI SaveVideo nodes emit MP4 files under outputs[node].images.
-		if len(node.Images) > 0 {
-			v := node.Images[0]
-			return v.Filename, v.Subfolder, v.Type, true, nil
+		return "", "", "", false
+	}
+	for _, preferredID := range []string{"65", "90"} {
+		if f, sf, mt, ok := pickFromNode(preferredID, true); ok {
+			return f, sf, mt, true, nil
+		}
+	}
+	for nodeID := range entry.Outputs {
+		if f, sf, mt, ok := pickFromNode(nodeID, true); ok {
+			return f, sf, mt, true, nil
+		}
+	}
+	for nodeID := range entry.Outputs {
+		if f, sf, mt, ok := pickFromNode(nodeID, false); ok {
+			return f, sf, mt, true, nil
 		}
 	}
 	return "", "", "", false, nil

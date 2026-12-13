@@ -237,3 +237,28 @@ func TestBuildWorkflowGraphHalfClipVideoGuideAndContextWindows(t *testing.T) {
 		t.Fatalf("unexpected MiniMaxH3ContextWindows inputs: %+v", cwIn)
 	}
 }
+
+func TestPollHistoryPrefersSaveVideoOverLoadVideoInputPreview(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/history/"):
+			w.Header().Set("Content-Type", "application/json")
+			// Simulate LoadVideo emitting type="input" alongside SaveVideo ("65") emitting type="output".
+			_, _ = w.Write([]byte(`{"pid-1":{"status":{"status_str":"success"},"outputs":{"14":{"images":[{"filename":"prev_tail_clip_175f.mp4","subfolder":"","type":"input"}]},"65":{"images":[{"filename":"bookstudio_h3_final_362f.mp4","subfolder":"video","type":"output"}]}}}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	worker := NewComfyWorker(srv.URL)
+	for i := 0; i < 20; i++ {
+		fn, sf, mt, ready, err := worker.pollHistory(context.Background(), "pid-1")
+		if err != nil || !ready {
+			t.Fatalf("pollHistory: ready=%v err=%v", ready, err)
+		}
+		if fn != "bookstudio_h3_final_362f.mp4" || sf != "video" || mt != "output" {
+			t.Fatalf("pollHistory picked wrong node output: fn=%q sf=%q mt=%q", fn, sf, mt)
+		}
+	}
+}

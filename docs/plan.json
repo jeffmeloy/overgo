@@ -36,6 +36,18 @@
           "rationale": "The pilot's stopped run left trial 7's claim open under journal run-4f0ef73dcb2e-2134ce85defe; a run at any other candidate opens its own journal and dies on the claim's alias, and the printed resume works only at 2134ce85d, where it would keep six harness-faulted trials. Close another candidate's orphaned claim when its holder is provably gone; print what clears it."
         },
         {
+          "id": "resident-start",
+          "title": "A resident-start trial begins from its frozen start, prepared and verified before each trial, or is kept apart",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestAResidentStartIsPreparedBeforeEachTrial$'",
+          "files": [
+            "cmd/validate/restoration_controls.go",
+            "cmd/validate/restoration_controls_test.go",
+            "internal/scorecard/reconstructed_control.go",
+            "internal/scorecard/reconstructed_control_test.go"
+          ],
+          "rationale": "TabFM's load control was inconclusive: trial 1 started with 5.74 of 6.56 GB resident and every later trial fully, so no trial was compared. A resident-start protocol relied on the previous load to warm its inputs. Prepare the frozen start before every trial, verify it by mincore, and keep a trial whose start could not be reached apart instead of voiding the record."
+        },
+        {
           "id": "first-pair",
           "title": "Check Un-0 at eight frames once before longer first-output runs.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
@@ -205,6 +217,22 @@
             "restoration-evidence/admission",
             "paired-evidence/limits"
           ]
+        },
+        {
+          "id": "accounting-reads",
+          "title": "An accounting read takes no request context, and an attempt loses only a reading its recorded peak used",
+          "verify": "go test -count=1 ./internal/latentvideo -run '^TestASessionMeterReadsAfterItsRequestEnds$' \u0026\u0026 go test -count=1 ./cmd/recipe -run '^TestAnAttemptLosesOnlyTheReadingItsPeakUsed$'",
+          "files": [
+            "internal/cuda/device",
+            "internal/graphruntime/resident.go",
+            "internal/inference/measured_pass.go",
+            "internal/vqaserve/pipeline.go",
+            "internal/latentvideo",
+            "internal/scratchtrain",
+            "internal/server/serving_observation.go",
+            "cmd/recipe/main.go"
+          ],
+          "rationale": "Wan's load control was rejected: every candidate attempt lost its executor peak (session MemoryStats through the request's cancelled ctx), and since 255ba75cd attemptCapability records that unread even when the process ledger peak it keeps was read, so the next cycle would publish latentvideo cells unknown. Accounting reads take no context; an unread counts only where the attempt's peak used it."
         },
         {
           "id": "preflight",

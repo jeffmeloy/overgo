@@ -318,7 +318,11 @@ func (r *Runner) RegenerateShot(ctx context.Context, projectID, shotID, editInst
 	}
 	backend := r.backendFor(p)
 	attemptID := fmt.Sprintf("take-%02d-%s", len(shotPtr.Attempts)+1, randomHex(2))
+	isH3 := p.Config.VideoEngine == EngineMiniMaxH3Ref2VA || p.Config.VideoEngine == EngineMiniMaxH3FL2VA
 	fullPrompt := composeShotPrompt(p, *shotPtr)
+	if isH3 && strings.TrimSpace(shotPtr.DirectorPrompt) != "" {
+		fullPrompt = shotPtr.DirectorPrompt
+	}
 	decorated, validLoRAs, err := ValidateAndDecoratePrompt(p.Config.VideoEngine, fullPrompt, p.Config.LoRAs)
 	if err != nil {
 		return nil, err

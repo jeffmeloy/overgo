@@ -175,3 +175,45 @@ func TestTheMonkeysPawBuiltInStoryPipeline(t *testing.T) {
 		t.Fatalf("expected >=3 chapters for full Monkey's Paw, got %d", len(fullChapters))
 	}
 }
+
+func TestRegenerateShotUsesH3DirectorPrompt(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	runner := NewRunner(store)
+	cfg := DefaultConfig()
+	cfg.DryRun = true
+	cfg.VideoEngine = EngineMiniMaxH3Ref2VA
+	proj, err := store.Create("Regen H3 Director Test", "Mr. White rose to open the door.", cfg)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	proj.Chapters = []Chapter{{
+		ID: "ch1", Index: 1, Title: "Act I",
+		Scenes: []Scene{{
+			ID: "ch1-sc1", Index: 1, Title: "Parlour",
+			Shots: []Shot{{
+				ID:             "ch1-sc1-sh04",
+				Index:          1,
+				VisualPrompt:   "Old fallback prompt",
+				DirectorPrompt: "DIRECTED_H3_SIX_SECTION_PROMPT: Eye-level 1902 Victorian parlour lit solely by coal firelight, NO ceiling fixture.",
+				TargetSeconds:  8.0,
+			}},
+		}},
+	}}
+	if err := store.Save(proj); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	updated, err := runner.RegenerateShot(context.Background(), proj.ID, "ch1-sc1-sh04", "", 5555)
+	if err != nil {
+		t.Fatalf("RegenerateShot: %v", err)
+	}
+	sh := updated.Chapters[0].Scenes[0].Shots[0]
+	if len(sh.Attempts) != 1 {
+		t.Fatalf("expected 1 attempt, got %d", len(sh.Attempts))
+	}
+	if !strings.Contains(sh.Attempts[0].Prompt, "DIRECTED_H3_SIX_SECTION_PROMPT") {
+		t.Fatalf("expected RegenerateShot to use sh.DirectorPrompt for MiniMax H3, got %q", sh.Attempts[0].Prompt)
+	}
+}

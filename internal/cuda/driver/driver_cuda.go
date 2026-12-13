@@ -1,6 +1,7 @@
 package driver
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -8,7 +9,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -808,16 +809,19 @@ func (l *Library) accountAllocation(pointer DevicePtr, bytes uint64) {
 
 // ResetPeakBytes lowers the tracked allocation high-water to the current live
 // bytes, so a caller can measure the peak of one bounded phase (e.g. one training
-// step) rather than the library-lifetime high-water.
-func (l *Library) ResetPeakBytes() {
+// step) rather than the library-lifetime high-water. It returns the ledger of the
+// phase it ends, read under the same lock, so no allocation falls between the two.
+func (l *Library) ResetPeakBytes() devicestats.MemoryStats {
 	if l == nil {
-		return
+		return devicestats.MemoryStats{}
 	}
 	l.allocationMu.Lock()
+	defer l.allocationMu.Unlock()
+	ended := l.memoryStatsLocked()
 	l.peakBytes = l.currentBytes
 	l.peakAllocationBytes = 0
 	l.peakSizes = nil
-	l.allocationMu.Unlock()
+	return ended
 }
 
 func (l *Library) MemoryStats() devicestats.MemoryStats {
@@ -826,6 +830,11 @@ func (l *Library) MemoryStats() devicestats.MemoryStats {
 	}
 	l.allocationMu.Lock()
 	defer l.allocationMu.Unlock()
+	return l.memoryStatsLocked()
+}
+
+// memoryStatsLocked is MemoryStats with allocationMu held.
+func (l *Library) memoryStatsLocked() devicestats.MemoryStats {
 	var largest uint64
 	for _, bytes := range l.allocations {
 		largest = max(largest, bytes)
@@ -834,12 +843,8 @@ func (l *Library) MemoryStats() devicestats.MemoryStats {
 	for size, count := range l.peakSizes {
 		ledger = append(ledger, devicestats.AllocationSizeClass{Bytes: size, Count: count})
 	}
-	sort.Slice(ledger, func(left, right int) bool {
-		leftTotal, rightTotal := ledger[left].Bytes*ledger[left].Count, ledger[right].Bytes*ledger[right].Count
-		if leftTotal != rightTotal {
-			return leftTotal > rightTotal
-		}
-		return ledger[left].Bytes > ledger[right].Bytes
+	slices.SortFunc(ledger, func(left, right devicestats.AllocationSizeClass) int {
+		return cmp.Or(cmp.Compare(right.Bytes*right.Count, left.Bytes*left.Count), cmp.Compare(right.Bytes, left.Bytes))
 	})
 	return devicestats.MemoryStats{
 		CurrentBytes:        l.currentBytes,

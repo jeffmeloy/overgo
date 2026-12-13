@@ -77,7 +77,7 @@ func TestDeviceBufferPoolReleaseBound(t *testing.T) {
 					}
 					return nil
 				}))
-				memory := testcheck.Must(cuda.worker.MemoryStats(t.Context()))(t)
+				memory := testcheck.Must(cuda.worker.MemoryStats())(t)
 				if cycle == 0 {
 					warm = memory.CurrentBytes
 				} else if memory.CurrentBytes > warm {

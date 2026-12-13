@@ -267,7 +267,7 @@ func cudaVAERunner(t *testing.T) (graphruntime.Runner, func() uint64, func()) {
 		return executeCUDA(context.WithoutCancel(t.Context()), exec, outputs, feeds)
 	}
 	peak := func() uint64 {
-		stats, _ := worker.MemoryStats(t.Context())
+		stats, _ := worker.MemoryStats()
 		return stats.PeakBytes
 	}
 	return run, peak, func() { exec.Close(); worker.Close() }
@@ -376,7 +376,7 @@ func assertCanceledDecodeStorage(t *testing.T, pipeline *ResidentImagePipeline) 
 	if bridgeChecks.Load() == 0 {
 		t.Fatal("bridge did not exercise cancellation checks")
 	}
-	before := testcheck.Must(pipeline.runtime.Stats(t.Context()))(t)
+	before := testcheck.Must(pipeline.runtime.Stats())(t)
 	for range 3 {
 		ctx, cancel := context.WithCancelCause(t.Context())
 		var checks atomic.Int64
@@ -396,7 +396,7 @@ func assertCanceledDecodeStorage(t *testing.T, pipeline *ResidentImagePipeline) 
 	if height != gotHeight || width != gotWidth || !slices.Equal(got, want) {
 		t.Fatal("canceled decode changed subsequent output")
 	}
-	after := testcheck.Must(pipeline.runtime.Stats(t.Context()))(t)
+	after := testcheck.Must(pipeline.runtime.Stats())(t)
 	t.Logf("decode cancellation: bridge_checks=%d owned_bytes=%d->%d allocations=%d->%d owned_peak=%d->%d",
 		bridgeChecks.Load(), before.Device.CurrentBytes, after.Device.CurrentBytes,
 		before.Device.Allocations, after.Device.Allocations, before.Device.PeakBytes, after.Device.PeakBytes)

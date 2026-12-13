@@ -158,14 +158,14 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 	defer runner.Close()
 	runner.spec.ContextLength = 2
 	sampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	before := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
+	before := testcheck.Must(runner.DeviceExecutionStats())(t)
 	ids, text, err := runner.Generate(t.Context(), "Hello", modelapi.GenerateOptions{
 		MaxNewTokens: 3,
 		Sampler:      sampler,
 		ContextShift: true,
 	})
 	testcheck.NoError(t, err)
-	after := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
+	after := testcheck.Must(runner.DeviceExecutionStats())(t)
 	hostSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
 	hostIDs, hostText, err := runner.Generate(t.Context(), "Hello", modelapi.GenerateOptions{
 		MaxNewTokens: 3,
@@ -188,7 +188,7 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 		)
 	}
 	cachedShiftSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	beforeCachedShift := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
+	beforeCachedShift := testcheck.Must(runner.DeviceExecutionStats())(t)
 	_, _, err = runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens:   2,
 		Sampler:        cachedShiftSampler,
@@ -197,7 +197,7 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 		CachePrompt:    true,
 	})
 	testcheck.NoError(t, err)
-	afterCachedShift := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
+	afterCachedShift := testcheck.Must(runner.DeviceExecutionStats())(t)
 	if afterCachedShift.DeviceToDeviceCopies <=
 		beforeCachedShift.DeviceToDeviceCopies {
 		t.Fatalf(
@@ -226,7 +226,7 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 
 	runner.spec.ContextLength = 5
 	keepSampler := testcheck.Must(sampling.New(sampling.Config{}))(t)
-	beforeKeep := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
+	beforeKeep := testcheck.Must(runner.DeviceExecutionStats())(t)
 	keptIDs, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens:   6,
 		Sampler:        keepSampler,
@@ -239,7 +239,7 @@ func TestNativeQ8DeviceContextShift(t *testing.T) {
 		t.Fatalf("prefix-preserving context shift returned %d IDs, want 7",
 			len(keptIDs))
 	}
-	afterKeep := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
+	afterKeep := testcheck.Must(runner.DeviceExecutionStats())(t)
 	if afterKeep.DeviceToDeviceCopies <= beforeKeep.DeviceToDeviceCopies {
 		t.Fatalf(
 			"prefix-preserving context shift performed no device copies: %+v/%+v",

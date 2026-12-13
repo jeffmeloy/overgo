@@ -36,7 +36,7 @@ func TestADepthMapCostsASecondOnce(t *testing.T) {
 		if sections.encoder == nil || sections.depth == nil {
 			t.Fatalf("the %s control from a picture left its sections without a picture encoder or the depth model on the card", which)
 		}
-		return latent, testcheck.Must(sections.encoder.session.Stats(ctx))(t).Execution.HostToDeviceBytes, driver.ProcessCurrentBytes()
+		return latent, testcheck.Must(sections.encoder.session.Stats())(t).Execution.HostToDeviceBytes, driver.ProcessCurrentBytes()
 	}
 
 	first, encoderUploads, held := controlled("first")
@@ -54,7 +54,7 @@ func TestADepthMapCostsASecondOnce(t *testing.T) {
 			t.Fatalf("the second control's value %d is %v; want the first's %v bit for bit", index, second[index], value)
 		}
 	}
-	stats := testcheck.Must(sections.encoder.session.Stats(ctx))(t)
+	stats := testcheck.Must(sections.encoder.session.Stats())(t)
 	uploads := encoderUploadsAfter - encoderUploads
 	t.Logf("the second control put %d bytes on the encoder's card, of %d the first had, beside its %d bytes of weights; the process held %d device bytes after the first, %d after the second",
 		uploads, encoderUploads, stats.StaticBytes, held, heldAfter)

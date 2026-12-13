@@ -16,13 +16,15 @@ import (
 	"overgo/internal/tokenizer"
 )
 
-func (r *Runner) DeviceMemoryStats(ctx context.Context) (devicestats.MemoryStats, error) {
-	return readWorkerStats(ctx, r, (*device.Worker).MemoryStats)
+// DeviceMemoryStats is the runner's card's allocation ledger, an accounting read that takes no context
+// (device.Worker.MemoryStats).
+func (r *Runner) DeviceMemoryStats() (devicestats.MemoryStats, error) {
+	return readWorkerStats(r, (*device.Worker).MemoryStats)
 }
 
 // readWorkerStats takes one of the device worker's own readings (stats) of the runner's card (readWorker).
-func readWorkerStats[T any](ctx context.Context, r *Runner, stats func(*device.Worker, context.Context) (T, error)) (T, error) {
-	return readWorker(r, func(card cardReading) (T, error) { return stats(card.worker, ctx) })
+func readWorkerStats[T any](r *Runner, stats func(*device.Worker) (T, error)) (T, error) {
+	return readWorker(r, func(card cardReading) (T, error) { return stats(card.worker) })
 }
 
 // ExpertProfile ranks the file-backed experts by the decode runs that routed them since the load: the profile a
@@ -109,8 +111,8 @@ func (r *Runner) DeviceUUID(ctx context.Context) (string, error) {
 	})
 }
 
-func (r *Runner) DeviceExecutionStats(ctx context.Context) (devicestats.ExecutionStats, error) {
-	return readWorkerStats(ctx, r, (*device.Worker).ExecutionStats)
+func (r *Runner) DeviceExecutionStats() (devicestats.ExecutionStats, error) {
+	return readWorkerStats(r, (*device.Worker).ExecutionStats)
 }
 
 // TokenizeSamplingText: expands textual sampling parameter without adding

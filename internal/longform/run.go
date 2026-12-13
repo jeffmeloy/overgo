@@ -106,7 +106,7 @@ func Short(ctx context.Context, runner *inference.Runner, corpus []tokenizer.Tok
 	if err != nil {
 		return ShortShape{}, err
 	}
-	generation.Measure.Memory, err = runner.DeviceMemoryStats(ctx)
+	generation.Measure.Memory, err = runner.DeviceMemoryStats()
 	if err != nil {
 		return ShortShape{}, fmt.Errorf("short allocation accounting: %w", err)
 	}
@@ -136,7 +136,7 @@ func Ladder(ctx context.Context, runner *inference.Runner, corpus []tokenizer.To
 		if err != nil {
 			return climbed, fmt.Sprintf("rung %d score: %v", length, err), nil
 		}
-		generation.Measure.Memory, err = runner.DeviceMemoryStats(ctx)
+		generation.Measure.Memory, err = runner.DeviceMemoryStats()
 		if err != nil {
 			return climbed, "", fmt.Errorf("rung %d allocation accounting: %w", length, err)
 		}
@@ -223,7 +223,7 @@ func Run(ctx context.Context, runner *inference.Runner, prompt []tokenizer.Token
 	)
 	// The device counters are read around the run; a host-resident
 	// runner has none and the counts stay zero.
-	before, _ := runner.DeviceExecutionStats(ctx)
+	before, _ := runner.DeviceExecutionStats()
 	started, err := processmeasure.Counter()
 	if err != nil {
 		return Generation{}, err
@@ -231,7 +231,7 @@ func Run(ctx context.Context, runner *inference.Runner, prompt []tokenizer.Token
 	options.PromptTokenIDs = prompt
 	options.OnPromptEvaluated = func(value modelapi.PromptEvaluation) {
 		evaluation = value
-		afterPrompt, _ = runner.DeviceExecutionStats(ctx)
+		afterPrompt, _ = runner.DeviceExecutionStats()
 	}
 	options.OnToken = func(event modelapi.TokenEvent) error {
 		if len(tokens) == 0 {
@@ -252,7 +252,7 @@ func Run(ctx context.Context, runner *inference.Runner, prompt []tokenizer.Token
 	if err != nil {
 		return Generation{}, err
 	}
-	after, _ := runner.DeviceExecutionStats(ctx)
+	after, _ := runner.DeviceExecutionStats()
 	total := finished - started
 	timeToFirst := total
 	if len(tokens) != 0 {

@@ -29,7 +29,7 @@ func TestDeviceMemoryOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	memory := testcheck.Must(runner.DeviceMemory(ctx))(t)
-	stats := testcheck.Must(runner.DeviceMemoryStats(ctx))(t)
+	stats := testcheck.Must(runner.DeviceMemoryStats())(t)
 	var owned, weights uint64
 	for _, owner := range memory.Owners {
 		owned += owner.Bytes

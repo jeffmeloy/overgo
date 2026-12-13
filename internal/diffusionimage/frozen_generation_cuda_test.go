@@ -93,7 +93,7 @@ func TestFrozenDiffusionGeneration(t *testing.T) {
 			}
 			operation, err := workflowruntime.ExecutionID(definition.ID, t.Name())
 			testcheck.NoError(t, err)
-			before, err := generator.forward.Stats(t.Context())
+			before, err := generator.forward.Stats()
 			testcheck.NoError(t, err)
 			var hostBefore, hostAfter runtime.MemStats
 			runtime.ReadMemStats(&hostBefore)
@@ -102,7 +102,7 @@ func TestFrozenDiffusionGeneration(t *testing.T) {
 			wall := time.Since(started)
 			runtime.ReadMemStats(&hostAfter)
 			testcheck.NoError(t, err)
-			after, err := generator.forward.Stats(t.Context())
+			after, err := generator.forward.Stats()
 			testcheck.NoError(t, err)
 			if result.Run.Outcome != runrecord.OutcomeSucceeded || result.Run.Recipe != definition.ID || len(result.Run.Inputs) != 1 || result.Run.Inputs[0] != input.Descriptor.ID || len(result.Run.Outputs) != 1 {
 				t.Fatalf("frozen lineage changed: %+v", result.Run)

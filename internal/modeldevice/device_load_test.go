@@ -844,6 +844,6 @@ func (d deviceStores) download(t *testing.T, value DeviceTensor) []byte {
 
 func (d deviceStores) currentBytes(t *testing.T) uint64 {
 	t.Helper()
-	stats := testcheck.Must(d.worker.MemoryStats(t.Context()))(t)
+	stats := testcheck.Must(d.worker.MemoryStats())(t)
 	return stats.CurrentBytes
 }

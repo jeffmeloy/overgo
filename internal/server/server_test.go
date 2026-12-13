@@ -184,7 +184,7 @@ func (fakeSessionStub) Capabilities() modelapi.ProjectorCapabilities {
 
 func (fakeSessionStub) Close() error { return nil }
 
-func (fakeSessionStub) DeviceMemoryStats(context.Context, bool) (devicestats.MemoryStats, error) {
+func (fakeSessionStub) DeviceMemoryStats(bool) (devicestats.MemoryStats, error) {
 	return devicestats.MemoryStats{}, errors.New("fake session: device accounting unsupported")
 }
 
@@ -428,7 +428,7 @@ func (recorder *signalingRecorder) Flush() {
 	}
 }
 
-func (f *failingMemoryGenerator) DeviceMemoryStats(context.Context) (devicestats.MemoryStats, error) {
+func (f *failingMemoryGenerator) DeviceMemoryStats() (devicestats.MemoryStats, error) {
 	return devicestats.MemoryStats{}, errors.New("metrics unavailable")
 }
 
@@ -977,11 +977,11 @@ func (f *fakeGenerator) ModelProperties() modelapi.ModelProperties {
 	}
 }
 
-func (f *fakeGenerator) DeviceMemoryStats(context.Context) (devicestats.MemoryStats, error) {
+func (f *fakeGenerator) DeviceMemoryStats() (devicestats.MemoryStats, error) {
 	return devicestats.MemoryStats{CurrentBytes: 123, PeakBytes: 456, Allocations: 2}, nil
 }
 
-func (f *fakeGenerator) DeviceExecutionStats(context.Context) (devicestats.ExecutionStats, error) {
+func (f *fakeGenerator) DeviceExecutionStats() (devicestats.ExecutionStats, error) {
 	return devicestats.ExecutionStats{
 		KernelLaunches:          12,
 		StreamSynchronizations:  3,

@@ -52,7 +52,7 @@ func TestProcessLedgerFollowsDeviceWorkers(t *testing.T) {
 		t.Fatalf("process peak = %d with two workers resident together, want their sum %d", together, alone+size)
 	}
 	for _, resident := range []*Worker{worker, beside} {
-		stats := testcheck.Must(resident.MemoryStats(t.Context()))(t)
+		stats := testcheck.Must(resident.MemoryStats())(t)
 		if stats.PeakBytes != size {
 			t.Fatalf("a worker's own peak = %d, want its one allocation of %d: the sum is the process's alone", stats.PeakBytes, size)
 		}

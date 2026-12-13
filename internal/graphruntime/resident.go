@@ -596,16 +596,17 @@ func (p *ResidentProgram) clearDynamic(count int) {
 	}
 }
 
-// Stats returns session allocation and execution evidence.
-func (s *ResidentSession) Stats(ctx context.Context) (ResidentStats, error) {
+// Stats returns session allocation and execution evidence: accounting reads, which take no context (device.Worker),
+// so a session is read alike after its request ended as during it.
+func (s *ResidentSession) Stats() (ResidentStats, error) {
 	if s == nil || s.worker == nil {
 		return ResidentStats{}, errors.New("resident session is unavailable")
 	}
-	deviceStats, err := s.worker.MemoryStats(ctx)
+	deviceStats, err := s.worker.MemoryStats()
 	if err != nil {
 		return ResidentStats{}, err
 	}
-	executionStats, err := s.worker.ExecutionStats(ctx)
+	executionStats, err := s.worker.ExecutionStats()
 	seen := map[*residentChunk]bool{}
 	var held uint64
 	for _, allocation := range s.allocations {

@@ -112,7 +112,7 @@ func (fixture *servedFixture) Generate(ctx context.Context, prompt string, optio
 }
 
 // DeviceMemoryStats reports the fixture's fixed device memory.
-func (*servedFixture) DeviceMemoryStats(context.Context) (devicestats.MemoryStats, error) {
+func (*servedFixture) DeviceMemoryStats() (devicestats.MemoryStats, error) {
 	return devicestats.MemoryStats{CurrentBytes: servedCurrentBytes, PeakBytes: servedPeakBytes, Allocations: servedAllocations}, nil
 }
 

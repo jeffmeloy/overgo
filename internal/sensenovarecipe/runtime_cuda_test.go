@@ -115,7 +115,7 @@ func runProductionImageGeneration(t testing.TB, request GenerationRequest) produ
 	if datum.Content == nil || datum.Content.Descriptor.MediaType != image.MediaType || !bytes.Equal(datum.Content.Data, image.Data) {
 		t.Fatal("production artifact is not the encoded PNG")
 	}
-	memory, err := generator.worker.MemoryStats(ctx)
+	memory, err := generator.worker.MemoryStats()
 	testcheck.NoError(t, err)
 	stats := generator.Stats()
 	t.Logf("SenseNova production phases: steps=%d prepare=%.3fs vision=%.3fs condition=%.3fs body=%.3fs flow=%.3fs guidance=%.3fs decode=%.3fs",

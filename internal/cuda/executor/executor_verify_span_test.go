@@ -119,10 +119,10 @@ func TestVerifySpanReplaysCaptured(t *testing.T) {
 		freshInputs, freshTargets := bindDecodeStep(t, fresh, launchedData)
 		retained, err := launched.ExecuteRetainedCompiledOnce(t.Context(), fresh.compiled, feed(fresh), freshInputs, freshTargets, nil)
 		want := decodeLogits(t, retained, err, fresh.logits)
-		before := testcheck.Must(replayed.worker.ExecutionStats(t.Context()))(t)
+		before := testcheck.Must(replayed.worker.ExecutionStats())(t)
 		retained, err = replayed.ExecuteRetainedCompiled(t.Context(), g.compiled, feed(g), inputs, targets, attributes)
 		got := decodeLogits(t, retained, err, g.logits)
-		after := testcheck.Must(replayed.worker.ExecutionStats(t.Context()))(t)
+		after := testcheck.Must(replayed.worker.ExecutionStats())(t)
 		if graphs := after.GraphLaunches - before.GraphLaunches; graphs != 1 {
 			t.Fatalf("span %d at %d launched %d graphs, want one", span, start, graphs)
 		}

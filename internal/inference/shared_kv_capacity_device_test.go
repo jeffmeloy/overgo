@@ -41,7 +41,7 @@ func generateSharedKV(t *testing.T, path string, session modelrecipe.DecodeSessi
 	runner := openSharedKVRunner(t, path, session)
 	defer runner.Close()
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
-	before := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
+	before := testcheck.Must(runner.DeviceExecutionStats())(t)
 	ids, _, err := runner.Generate(t.Context(), "", modelapi.GenerateOptions{
 		MaxNewTokens: sharedKVSteps, Sampler: greedy, PromptTokenIDs: sharedKVPrompt,
 		DeviceGreedy: true, ContinueAfterEOG: true,
@@ -49,7 +49,7 @@ func generateSharedKV(t *testing.T, path string, session modelrecipe.DecodeSessi
 	if err != nil {
 		t.Fatalf("%s session generate: %v", session, err)
 	}
-	after := testcheck.Must(runner.DeviceExecutionStats(t.Context()))(t)
+	after := testcheck.Must(runner.DeviceExecutionStats())(t)
 	return ids, after.GraphLaunches - before.GraphLaunches
 }
 

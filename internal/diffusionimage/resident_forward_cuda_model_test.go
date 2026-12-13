@@ -35,7 +35,7 @@ func TestRealResidentForwardLeadership(t *testing.T) {
 	forward := testcheck.Must(CompileResidentForward(t.Context(), model, 0, 1, golden.H, golden.W))(t)
 	defer forward.Close(context.Background())
 	compileWall := time.Since(compileStarted)
-	before := testcheck.Must(forward.Stats(t.Context()))(t)
+	before := testcheck.Must(forward.Stats())(t)
 	coldStarted := time.Now()
 	deviceOutput := testcheck.Must(forward.Execute(t.Context(), golden.X))(t)
 	coldWall := time.Since(coldStarted)
@@ -45,7 +45,7 @@ func TestRealResidentForwardLeadership(t *testing.T) {
 		deviceOutput = testcheck.Must(forward.Execute(t.Context(), golden.X))(t)
 		warmDurations[index] = time.Since(started)
 	}
-	after := testcheck.Must(forward.Stats(t.Context()))(t)
+	after := testcheck.Must(forward.Stats())(t)
 	slices.Sort(hostDurations)
 	slices.Sort(warmDurations)
 	hostMedian, warmMedian := hostDurations[1], warmDurations[1]

@@ -84,7 +84,7 @@ func TestSenseNovaPrefixStackMatchesOracle(t *testing.T) {
 			t.Fatalf("%s prefix state is incomplete", name)
 		}
 	}
-	memory := testcheck.Must(worker.MemoryStats(t.Context()))(t)
+	memory := testcheck.Must(worker.MemoryStats())(t)
 	t.Logf("SenseNova neutral prefix stack: branches=2 layers=%d wall=%.3fs peak=%.3fGiB",
 		cfg.NumHiddenLayers, time.Since(started).Seconds(), float64(memory.PeakBytes)/(1<<30))
 }

@@ -34,9 +34,9 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 			launches := func(chunk int) (*deviceKVCache, uint64) {
 				t.Helper()
 				runner.promptChunkTokens = chunk
-				before := testcheck.Must(runner.DeviceExecutionStats(ctx))(t)
+				before := testcheck.Must(runner.DeviceExecutionStats())(t)
 				read := testcheck.Must(heldForTest(runner).forwardDeviceCachedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens}}, plan))(t)
-				after := testcheck.Must(runner.DeviceExecutionStats(ctx))(t)
+				after := testcheck.Must(runner.DeviceExecutionStats())(t)
 				return read[0], after.KernelLaunches + after.GraphLaunches - before.KernelLaunches - before.GraphLaunches
 			}
 			split, chunked := launches(2)

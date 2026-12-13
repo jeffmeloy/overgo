@@ -23,9 +23,9 @@ func TestASenseNovaRequestUploadsNoBranchWeights(t *testing.T) {
 	for _, prompt := range []string{oracle.Request.Prompt, "a lighthouse on a cliff at dawn"} {
 		request := GenerationRequest{Prompt: prompt, Width: oracle.Request.Width, Height: oracle.Request.Height, Steps: 2,
 			Seed: oracle.Request.Seed, CFGScale: oracle.Request.CFGScale, TimestepShift: oracle.Request.TimestepShift}
-		before := testcheck.Must(generator.worker.ExecutionStats(t.Context()))(t)
+		before := testcheck.Must(generator.worker.ExecutionStats())(t)
 		testcheck.Must(generator.prepare(t.Context(), request))(t)
-		after := testcheck.Must(generator.worker.ExecutionStats(t.Context()))(t)
+		after := testcheck.Must(generator.worker.ExecutionStats())(t)
 		uploaded := after.HostToDeviceBytes - before.HostToDeviceBytes
 		t.Logf("%q prepared in %.2fs, sending the card %.2f GB", prompt, generator.Stats().Prepare.Seconds(), float64(uploaded)/1e9)
 		if uploaded > requestUploadMost {

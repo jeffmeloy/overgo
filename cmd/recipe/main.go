@@ -505,14 +505,15 @@ func attemptCapability(
 	output, err := capability.Execute(ctx, store, path, selected, input)
 	end, _ := processmeasure.Counter()
 	measured, _ := output.(capabilityruntime.Measured)
-	peak, peakMeasured := devicePeak(processDevicePeak(ctx), measured, err)
+	process := processDevicePeak(ctx)
+	peak, peakMeasured := devicePeak(process, measured, err)
 	parts, unstaged := stagedParts(stages, end-begin)
 	defer processmeasure.Stage(ctx, "serving attempt recorded")()
 	recorded, recordErr := servingattempt.RecordWholeOutput(context.WithoutCancel(ctx), store, servingattempt.WholeOutput{
 		Model: modelID, Recipe: selected.Activation.Definition.ID, Run: measured.Run, Task: task, Started: started, Wall: end - begin,
 		Load: measured.Load, Decode: measured.Decode, OutputTokens: measured.OutputTokens,
 		PeakDeviceBytes: peak, PeakMeasured: peakMeasured, UserSize: userSize, Preset: media.PresetOf(measured.Output), Encoding: media.EncodingOf(measured.Output), Stages: parts,
-		LoadCache: cache, Lost: slices.DeleteFunc(append(lostOf(unstaged), measured.PeakUnread), func(lost string) bool { return lost == "" }), Cause: err,
+		LoadCache: cache, Lost: slices.DeleteFunc(append(lostOf(unstaged), executorPeakLost(process, measured)), func(lost string) bool { return lost == "" }), Cause: err,
 	})
 	return output, recorded, errors.Join(err, recordErr)
 }
@@ -575,6 +576,18 @@ func handoffFile(ctx context.Context) string {
 	return os.Getenv(servingattempt.OutputEnvironment)
 }
 
+// executorPeakLost is what the attempt lost where its executor's meter could not be read (measured.PeakUnread): a lost
+// reading only where the attempt's peak is the executor's, the process having allocated nothing on the card
+// (devicePeak). Where the process's own peak was read, the attempt's peak is that one, and a meter that failed beside
+// it lost nothing the attempt records; recorded as lost, it had rejected every Wan control's candidate whose peak the
+// process read.
+func executorPeakLost(process uint64, measured capabilityruntime.Measured) string {
+	if process != 0 {
+		return ""
+	}
+	return measured.PeakUnread
+}
+
 // devicePeak is the device memory a capability attempt peaked at, and
 // whether that is a measurement even when it is zero. The command runs one
 // attempt in one process, so what the process peaked at across every device
@@ -584,12 +597,13 @@ func handoffFile(ctx context.Context) string {
 // executor's figure. That zero is a measurement only of an attempt that
 // succeeded having loaded its model here: the model was placed, and on no
 // device. A failed attempt, or one that served a recorded answer without
-// loading, as vqa's does, placed nothing a peak could be read from.
+// loading, as vqa's does, placed nothing a peak could be read from, and an
+// executor whose meter could not be read (executorPeakLost) measured nothing.
 func devicePeak(process uint64, measured capabilityruntime.Measured, cause error) (uint64, bool) {
 	if process != 0 {
 		return process, true
 	}
-	return measured.PeakDeviceBytes, cause == nil && measured.Load > 0
+	return measured.PeakDeviceBytes, cause == nil && measured.Load > 0 && measured.PeakUnread == ""
 }
 
 // measureCapability runs the active capability once on the request its

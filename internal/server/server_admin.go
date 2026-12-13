@@ -974,7 +974,7 @@ func (h *Handler) metrics(response http.ResponseWriter, request *http.Request) {
 		}
 	}
 	if h.host.deviceMemoryStats != nil {
-		if stats, err := h.host.deviceMemoryStats(request.Context()); err != nil {
+		if stats, err := h.host.deviceMemoryStats(); err != nil {
 			metricUnread(response, "device memory statistics", err)
 		} else {
 			_, _ = fmt.Fprintf(
@@ -994,7 +994,7 @@ func (h *Handler) metrics(response http.ResponseWriter, request *http.Request) {
 		}
 	}
 	if h.host.deviceExecutionStats != nil {
-		if stats, err := h.host.deviceExecutionStats(request.Context()); err != nil {
+		if stats, err := h.host.deviceExecutionStats(); err != nil {
 			metricUnread(response, "device execution statistics", err)
 		} else {
 			_, _ = fmt.Fprintf(
@@ -1037,7 +1037,7 @@ func (h *Handler) generate(
 	if h.host.deviceMemoryStats != nil {
 		hardware.api = h.host.deviceMemoryStats
 	}
-	hardware.sample(ctx, runrecord.ServingHardwareStart)
+	hardware.sample(runrecord.ServingHardwareStart)
 	var promptTokens, cachedTokens, outputTokens, promptEvaluated atomic.Uint64
 	var promptDuration atomic.Int64
 	// The transfers a generation moved are its device's counters after it less before it; a counter the device did
@@ -1045,7 +1045,7 @@ func (h *Handler) generate(
 	before := devicestats.ExecutionStats{}
 	var transfersUnread error
 	if h.host.deviceExecutionStats != nil {
-		before, transfersUnread = h.host.deviceExecutionStats(ctx)
+		before, transfersUnread = h.host.deviceExecutionStats()
 	}
 	h.generationRequests.Add(1)
 	var stats *slotRuntimeStats
@@ -1062,7 +1062,7 @@ func (h *Handler) generate(
 		if promptEvaluated.Load() == 0 {
 			promptEvaluated.CompareAndSwap(0, hardware.walls.Elapsed(clock))
 		}
-		hardware.sample(ctx, runrecord.ServingHardwarePrefill)
+		hardware.sample(runrecord.ServingHardwarePrefill)
 		promptTokens.Add(uint64(max(evaluation.Tokens, 0)))
 		cachedTokens.Add(uint64(max(evaluation.Cached, 0)))
 		promptDuration.Add(max(evaluation.Duration.Nanoseconds(), 0))
@@ -1108,14 +1108,14 @@ func (h *Handler) generate(
 	finished := hardware.walls.Elapsed(clock)
 	h.requests.addTokens(ctx, promptTokens.Load(), cachedTokens.Load(), outputTokens.Load(),
 		time.Duration(promptDuration.Load()), time.Duration(finished-min(promptEvaluated.Load(), finished)))
-	hardware.finish(ctx)
+	hardware.finish()
 	err = h.countedGeneration(err)
 	if modelID, recipeID, ok := h.servingIdentity(recipe.TaskInference); ok {
 		after := before
 		if h.host.deviceExecutionStats != nil {
-			// A cancelled request still reads what it moved: the device refuses a read under a cancelled context.
+			// A cancelled request still reads what it moved: an accounting read takes no context.
 			var afterUnread error
-			after, afterUnread = h.host.deviceExecutionStats(context.WithoutCancel(ctx))
+			after, afterUnread = h.host.deviceExecutionStats()
 			transfersUnread = errors.Join(transfersUnread, afterUnread)
 		}
 		wall, wallErr := clock.Elapsed()
@@ -1220,7 +1220,7 @@ func (h *Handler) health(response http.ResponseWriter, request *http.Request) {
 	}
 	if h.host.deviceMemoryStats != nil {
 		// A model whose weights stay on the host reads no device; a device that does not answer says why.
-		switch stats, err := h.host.deviceMemoryStats(request.Context()); {
+		switch stats, err := h.host.deviceMemoryStats(); {
 		case errors.Is(err, devicestats.ErrNoDeviceWorker):
 		case err != nil:
 			payload["device_unread"] = err.Error()

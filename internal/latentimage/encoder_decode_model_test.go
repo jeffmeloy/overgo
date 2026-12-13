@@ -34,9 +34,9 @@ func TestTheUltraEncoderDecodesItsWeightsOnTheCard(t *testing.T) {
 	request := workflowTextToImage(t, readComfySection(t, "pass-1", "text-to-image"))
 	generator := testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
 	defer closeReporting(t, ctx, generator)
-	before := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution.HostToDeviceBytes
+	before := testcheck.Must(generator.rotary.runtime.Stats())(t).Execution.HostToDeviceBytes
 	testcheck.Must(generator.prepare(ctx, request))(t)
-	copied := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution.HostToDeviceBytes - before
+	copied := testcheck.Must(generator.rotary.runtime.Stats())(t).Execution.HostToDeviceBytes - before
 	var decoded uint64
 	for _, binding := range generator.rotary.conditioner.catalog.Bindings() {
 		decoded += binding.TargetBytes

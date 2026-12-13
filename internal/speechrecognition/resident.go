@@ -195,6 +195,6 @@ func (r *Recognizer) PeakDeviceBytes() (uint64, error) {
 	d := r.encoder.resident
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	stats, err := d.session.Stats(context.Background())
+	stats, err := d.session.Stats()
 	return stats.Device.PeakBytes, err
 }

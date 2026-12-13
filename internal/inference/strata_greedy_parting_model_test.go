@@ -103,7 +103,7 @@ func TestFlashNextGreedyTokensPartOnlyAtNearTies(t *testing.T) {
 	}
 	peak := func() uint64 {
 		t.Helper()
-		return testcheck.Must(runner.DeviceMemoryStats(t.Context()))(t).PeakBytes
+		return testcheck.Must(runner.DeviceMemoryStats())(t).PeakBytes
 	}
 	var first []bool
 	// load logs where a load or restore left the experts, how many lie otherwise than the first load left them, and the

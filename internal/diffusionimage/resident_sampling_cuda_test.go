@@ -61,9 +61,9 @@ func TestResidentSamplingDeviceAcceptance(t *testing.T) {
 	requireWithin(t, "independent vendor forward", actual, golden.Out, tolReal)
 	const steps, seed = 3, int64(7)
 	want := testcheck.Must(samplingHostBoundary(t.Context(), forward, steps, seed))(t)
-	before := testcheck.Must(forward.Stats(t.Context()))(t)
+	before := testcheck.Must(forward.Stats())(t)
 	got := testcheck.Must(forward.Sample(t.Context(), steps, seed))(t)
-	after := testcheck.Must(forward.Stats(t.Context()))(t)
+	after := testcheck.Must(forward.Stats())(t)
 	requireWithin(t, "complete resident sample", got, want, tolTight)
 	download := after.Execution.DeviceToHostBytes - before.Execution.DeviceToHostBytes
 	t.Logf("sampling steps=%d elements=%d h2d_bytes=%d d2h_bytes=%d owned_peak_bytes=%d", steps, len(got), after.Execution.HostToDeviceBytes-before.Execution.HostToDeviceBytes, download, after.Device.PeakBytes)
@@ -75,7 +75,7 @@ func TestResidentSamplingDeviceAcceptance(t *testing.T) {
 		got := testcheck.Must(forward.Sample(t.Context(), count, seed))(t)
 		requireWithin(t, "changed step count", got, want, tolTight)
 	}
-	stable := testcheck.Must(forward.Stats(t.Context()))(t)
+	stable := testcheck.Must(forward.Stats())(t)
 	canceled, cancel := context.WithCancelCause(t.Context())
 	cancel(context.Canceled)
 	if _, err := forward.Sample(canceled, steps, seed); !errors.Is(err, context.Canceled) {
@@ -96,7 +96,7 @@ func TestResidentSamplingDeviceAcceptance(t *testing.T) {
 	}
 	got = testcheck.Must(forward.Sample(t.Context(), steps, seed))(t)
 	requireWithin(t, "post-cancellation sample", got, want, tolTight)
-	recovered := testcheck.Must(forward.Stats(t.Context()))(t)
+	recovered := testcheck.Must(forward.Stats())(t)
 	if recovered.Device.CurrentBytes != stable.Device.CurrentBytes || recovered.Device.PeakBytes != stable.Device.PeakBytes {
 		t.Fatalf("repeated sampling grew storage: stable=%+v recovered=%+v", stable.Device, recovered.Device)
 	}
@@ -204,7 +204,7 @@ func measureSamplingSequence(t *testing.T, directory, mode string) samplingMeasu
 	started = counter()
 	result.Pixels = sample()
 	result.Initialization = counter() - started
-	result.Before = testcheck.Must(forward.Stats(t.Context()))(t)
+	result.Before = testcheck.Must(forward.Stats())(t)
 	for range repeats {
 		started := counter()
 		pixels := sample()
@@ -216,6 +216,6 @@ func measureSamplingSequence(t *testing.T, directory, mode string) samplingMeasu
 		}
 		requireWithin(t, "fresh sample repeat", pixels, result.Pixels, tolTight)
 	}
-	result.After = testcheck.Must(forward.Stats(t.Context()))(t)
+	result.After = testcheck.Must(forward.Stats())(t)
 	return result
 }

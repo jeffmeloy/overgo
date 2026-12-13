@@ -17,7 +17,7 @@ func TestHybridOptimizerResumeDevice(t *testing.T) {
 		verifyOptimizerResume(t, train)
 		verifyOptimizerStop(t, train)
 	}
-	stats := testcheck.Must(worker.MemoryStats(t.Context()))(t)
+	stats := testcheck.Must(worker.MemoryStats())(t)
 	if stats.CurrentBytes != 0 {
 		t.Fatalf("retained %d device bytes", stats.CurrentBytes)
 	}

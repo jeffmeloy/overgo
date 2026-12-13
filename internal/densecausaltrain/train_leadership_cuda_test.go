@@ -71,7 +71,7 @@ func TestCarbonMatchedAdaptiveLeadership(t *testing.T) {
 	testcheck.NoError(t, err)
 	trajectory, measurement := result.Losses, result.Measurement
 	t.Logf("matched Carbon trajectory: %.9f", trajectory)
-	memory := testcheck.Must(worker.MemoryStats(t.Context()))(t)
+	memory := testcheck.Must(worker.MemoryStats())(t)
 	const (
 		adaptiveWall = 6816 * time.Millisecond
 		adaptivePeak = uint64(12315818721)
@@ -146,7 +146,7 @@ func TestCarbonResidentTrainingLeadership(t *testing.T) {
 	wall := time.Since(started)
 	testcheck.NoError(t, err)
 	trajectory := result.Losses
-	memory := testcheck.Must(worker.MemoryStats(t.Context()))(t)
+	memory := testcheck.Must(worker.MemoryStats())(t)
 	for index, loss := range trajectory {
 		if math.IsNaN(loss) || math.IsInf(loss, 0) {
 			t.Fatalf("loss[%d]=%g", index, loss)

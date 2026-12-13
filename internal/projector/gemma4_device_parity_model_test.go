@@ -74,6 +74,6 @@ func TestGemma4RealDeviceHostParity(t *testing.T) {
 		t.Fatalf("device==host maxAbsDiff %.4f exceeds 2x golden band (%.3f)", maxAbs, deviceHostBound)
 	}
 
-	stats := testcheck.Must(cuda.cuda.worker.MemoryStats(ctx))(t)
+	stats := testcheck.Must(cuda.cuda.worker.MemoryStats())(t)
 	t.Logf("device projector: peak=%.1f MiB current=%.1f MiB", float64(stats.PeakBytes)/(1024*1024), float64(stats.CurrentBytes)/(1024*1024))
 }

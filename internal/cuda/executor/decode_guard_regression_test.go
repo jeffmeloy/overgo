@@ -68,9 +68,9 @@ func TestDecodeGuardRegression(t *testing.T) {
 				compiled := testcheck.Must(Compile(output))(t)
 				cuda := newFixtureExecutor(t)
 				inputs := residentDecodeInputs(t, cuda, compiled, feeds)
-				before := testcheck.Must(cuda.worker.ExecutionStats(t.Context()))(t)
+				before := testcheck.Must(cuda.worker.ExecutionStats())(t)
 				got := testcheck.Must(cuda.ExecuteCompiled(t.Context(), compiled, nil, inputs))(t)
-				after := testcheck.Must(cuda.worker.ExecutionStats(t.Context()))(t)
+				after := testcheck.Must(cuda.worker.ExecutionStats())(t)
 				// Uploading even one capacity-sized cache invalidates resident
 				// timing. Scalar runtime attributes remain legitimate traffic.
 				cacheBytes := uint64(shape.capacity) * geometry.width * geometry.keyHeads * scalarBytes

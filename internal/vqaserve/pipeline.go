@@ -291,7 +291,7 @@ func RunPipeline(
 		}
 	}
 	attrs := dCompiled.NewRuntimeAttributes()
-	statsBefore, _ := worker.ExecutionStats(ctx)
+	statsBefore, _ := worker.ExecutionStats()
 
 	eos := map[int]bool{}
 	for _, id := range opts.EOSIDs {
@@ -336,7 +336,7 @@ func RunPipeline(
 	res.E2EWall = time.Since(e2eStart)
 	res.Steps = len(generated) - 1
 	res.Generated = generated
-	statsAfter, _ := worker.ExecutionStats(ctx)
+	statsAfter, _ := worker.ExecutionStats()
 	res.Launches = statsAfter.GraphLaunches - statsBefore.GraphLaunches
 	res.Instantiations = statsAfter.GraphInstantiations - statsBefore.GraphInstantiations
 	res.Updates = statsAfter.GraphUpdates - statsBefore.GraphUpdates

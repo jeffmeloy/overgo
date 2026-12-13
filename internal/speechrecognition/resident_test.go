@@ -60,7 +60,7 @@ func TestASRResidentCUDA(t *testing.T) {
 				t.Fatalf("cancellation: %v", err)
 			}
 		}
-		stats, err := e.resident.session.Stats(t.Context())
+		stats, err := e.resident.session.Stats()
 		if err != nil || stats.Execution.KernelLaunches == 0 || stats.Execution.HostToDeviceBytes == 0 || stats.Execution.DeviceToHostBytes == 0 {
 			t.Fatalf("CUDA execution not established: %+v %v", stats, err)
 		}

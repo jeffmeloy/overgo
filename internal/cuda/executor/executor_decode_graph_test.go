@@ -283,10 +283,10 @@ func TestDecodeStepReplaysAsOneGraph(t *testing.T) {
 		freshInputs, freshTargets := bindDecodeStep(t, fresh, launchedData)
 		retained, err := launched.ExecuteRetainedCompiledOnce(t.Context(), fresh.compiled, feed(fresh), freshInputs, freshTargets, nil)
 		want := decodeLogits(t, retained, err, fresh.logits)
-		before := testcheck.Must(replayed.worker.ExecutionStats(t.Context()))(t)
+		before := testcheck.Must(replayed.worker.ExecutionStats())(t)
 		retained, err = replayed.ExecuteRetainedCompiled(t.Context(), g.compiled, feed(g), inputs, targets, attributes)
 		got := decodeLogits(t, retained, err, g.logits)
-		after := testcheck.Must(replayed.worker.ExecutionStats(t.Context()))(t)
+		after := testcheck.Must(replayed.worker.ExecutionStats())(t)
 		// The first token's capture reads every expert where it is; later tokens hand those on host to the CPU, whose
 		// Q8_K activations moved the logits 0.2% to 0.5% (relative RMS) here.
 		if token == 0 && !bytes.Equal(got, want) {

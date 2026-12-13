@@ -18,7 +18,7 @@ import (
 func TestNativeMathLifetime(t *testing.T) {
 	worker := newFixtureWorker(t)
 	cuda := newFixtureExecutorWithWorker(t, worker)
-	before, err := worker.MemoryStats(t.Context())
+	before, err := worker.MemoryStats()
 	testcheck.NoError(t, err)
 	for _, rows := range []uint64{1, 22, 151} {
 		b := tensor.NewBuilder()
@@ -39,7 +39,7 @@ func TestNativeMathLifetime(t *testing.T) {
 		}
 	}
 	testcheck.NoError(t, cuda.Close())
-	after, err := worker.MemoryStats(t.Context())
+	after, err := worker.MemoryStats()
 	if err != nil || after.CurrentBytes != before.CurrentBytes || cuda.resources.modules != [kernelModuleCount]driver.Module{} {
 		t.Fatalf("native resource release: before=%+v after=%+v error=%v", before, after, err)
 	}

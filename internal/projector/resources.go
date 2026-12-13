@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"image"
 
-	"overgo/internal/cuda/device"
 	"overgo/internal/devicestats"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
@@ -37,19 +36,15 @@ func (r *projectorResources) graphWeight(builder *tensor.Builder) func(name stri
 	}
 }
 
-func (r *projectorResources) deviceMemoryStats(ctx context.Context, resetPeak bool) (devicestats.MemoryStats, error) {
+func (r *projectorResources) deviceMemoryStats(resetPeak bool) (devicestats.MemoryStats, error) {
 	if r == nil || r.cuda == nil || r.cuda.worker == nil {
 		return devicestats.MemoryStats{}, errors.New("projector: device allocation accounting is unavailable")
 	}
-	var stats devicestats.MemoryStats
-	err := r.cuda.worker.Do(ctx, func(state *device.State) error {
-		stats = state.Driver.MemoryStats()
-		if resetPeak {
-			state.Driver.ResetPeakBytes()
-		}
-		return nil
-	})
-	return stats, err
+	// Accounting reads and writes take no context (device.Worker); a reset returns the window it ends.
+	if resetPeak {
+		return r.cuda.worker.ResetPeakBytes()
+	}
+	return r.cuda.worker.MemoryStats()
 }
 
 type rasterPatchEncoder struct {

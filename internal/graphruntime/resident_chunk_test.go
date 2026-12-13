@@ -35,7 +35,7 @@ func TestAResidentProgramHoldsItsWeightsInOneAllocation(t *testing.T) {
 	}
 	testcheck.NoError(t, builder.Err())
 	program := testcheck.Must(session.Compile(ctx, "chunk", nil, outputs...))(t)
-	before := testcheck.Must(session.Stats(ctx))(t)
+	before := testcheck.Must(session.Stats())(t)
 	host := map[*tensor.Tensor]reference.Value{}
 	for index, weight := range weights {
 		values, ones := make([]float32, sizes[index]), make([]float32, sizes[index])
@@ -45,7 +45,7 @@ func TestAResidentProgramHoldsItsWeightsInOneAllocation(t *testing.T) {
 		testcheck.NoError(t, session.BindF32(ctx, program, "chunk", weight, values))
 		host[inputs[index]] = reference.Value{Shape: inputs[index].Shape, Data: ones}
 	}
-	bound := testcheck.Must(session.Stats(ctx))(t)
+	bound := testcheck.Must(session.Stats())(t)
 	if made := bound.Device.Allocations - before.Device.Allocations; made != 1 {
 		t.Fatalf("binding three weights made %d allocations, want one", made)
 	}
@@ -59,7 +59,7 @@ func TestAResidentProgramHoldsItsWeightsInOneAllocation(t *testing.T) {
 	// The run's own execution memory goes first, so what release returns is the weights' alone.
 	testcheck.NoError(t, session.ReleaseStageMemory(ctx))
 	testcheck.NoError(t, session.Release(ctx, program))
-	released := testcheck.Must(session.Stats(ctx))(t)
+	released := testcheck.Must(session.Stats())(t)
 	if released.Device.CurrentBytes > before.Device.CurrentBytes || session.StaticBytes() != 0 {
 		t.Fatalf("after release the session holds %d bytes (%d before) and %d static", released.Device.CurrentBytes, before.Device.CurrentBytes, session.StaticBytes())
 	}
@@ -86,9 +86,9 @@ func TestAResidentProgramTakesNoMoreThanItsInputs(t *testing.T) {
 		out := builder.Add(input, bound)
 		testcheck.NoError(t, builder.Err())
 		program := testcheck.Must(session.Compile(ctx, "bytes", nil, out))(t)
-		before := testcheck.Must(session.Stats(ctx))(t)
+		before := testcheck.Must(session.Stats())(t)
 		testcheck.NoError(t, session.BindF32(ctx, program, "bytes", bound, make([]float32, weight.elements)))
-		after := testcheck.Must(session.Stats(ctx))(t)
+		after := testcheck.Must(session.Stats())(t)
 		if took := after.Device.CurrentBytes - before.Device.CurrentBytes; took != weight.takes {
 			t.Fatalf("binding a weight of %d bytes took %d bytes of the card, want %d", 4*weight.elements, took, weight.takes)
 		}

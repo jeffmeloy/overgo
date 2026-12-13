@@ -104,6 +104,6 @@ type ProjectorSession interface {
 	BuildAudioPrompt(context.Context, ImageTokenizer, []float32, string, string) (MultimodalPrompt, error)
 	BuildMediaHistoryPrompt(context.Context, ImageTokenizer, []MediaInput, []string) (MultimodalPrompt, error)
 	Capabilities() ProjectorCapabilities
-	DeviceMemoryStats(context.Context, bool) (devicestats.MemoryStats, error)
+	DeviceMemoryStats(bool) (devicestats.MemoryStats, error)
 	Close() error
 }

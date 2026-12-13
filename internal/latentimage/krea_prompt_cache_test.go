@@ -24,11 +24,11 @@ func TestAKreaPromptMetAgainPlacesNoTextEncoder(t *testing.T) {
 	// copied is what giving the session request copies to the card, and how long it takes.
 	copied := func(request Request) (uint64, time.Duration) {
 		t.Helper()
-		before := testcheck.Must(generator.pipeline.runtime.Stats(ctx))(t)
+		before := testcheck.Must(generator.pipeline.runtime.Stats())(t)
 		started := time.Now()
 		testcheck.NoError(t, generator.Reset(ctx, request))
 		wall := time.Since(started)
-		after := testcheck.Must(generator.pipeline.runtime.Stats(ctx))(t)
+		after := testcheck.Must(generator.pipeline.runtime.Stats())(t)
 		return after.Execution.HostToDeviceBytes - before.Execution.HostToDeviceBytes, wall
 	}
 	encoded, encodedWall := copied(other)

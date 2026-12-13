@@ -286,11 +286,11 @@ func TestNoCardStateIsReadOutsideTheRunnersLock(t *testing.T) {
 	fixture := newReleaseFixture(t)
 	runner := fixture.runner
 	readings := []func(context.Context) error{
-		func(ctx context.Context) error { _, err := runner.DeviceMemoryStats(ctx); return err },
+		func(ctx context.Context) error { _, err := runner.DeviceMemoryStats(); return err },
 		func(ctx context.Context) error { _, err := runner.DeviceMemory(ctx); return err },
 		func(ctx context.Context) error { _, err := runner.CardReadings(ctx); return err },
 		func(ctx context.Context) error { _, err := runner.DeviceUUID(ctx); return err },
-		func(ctx context.Context) error { _, err := runner.DeviceExecutionStats(ctx); return err },
+		func(ctx context.Context) error { _, err := runner.DeviceExecutionStats(); return err },
 		func(ctx context.Context) error { _, err := runner.ExpertProfile(ctx); return err },
 		func(ctx context.Context) error { return runner.ReserveDeviceMemory(ctx, 1) },
 		func(context.Context) error {

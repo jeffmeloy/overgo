@@ -1155,11 +1155,11 @@ func TestExecutorMoEMissedExpertsKeepResidentBits(t *testing.T) {
 // bytes during the run.
 func moeRunOnce(t *testing.T, cuda *Executor, output *tensor.Tensor, host map[*tensor.Tensor]reference.Value, pointers map[*tensor.Tensor]driver.DevicePtr) ([]byte, devicestats.ExecutionStats) {
 	t.Helper()
-	before := testcheck.Must(cuda.worker.ExecutionStats(t.Context()))(t)
+	before := testcheck.Must(cuda.worker.ExecutionStats())(t)
 	retained := testcheck.Must(cuda.executeRetainedWithDeviceFeeds(t.Context(), []*tensor.Tensor{output}, host, pointers))(t)
 	value, copyErr := retained.CopyToHost(t.Context(), output)
 	testcheck.NoError(t, errors.Join(copyErr, retained.Release(t.Context())))
-	after := testcheck.Must(cuda.worker.ExecutionStats(t.Context()))(t)
+	after := testcheck.Must(cuda.worker.ExecutionStats())(t)
 	return bytes.Clone(driver.Bytes(value.Data)), devicestats.ExecutionStats{
 		StreamSynchronizations: after.StreamSynchronizations - before.StreamSynchronizations,
 		HostToDeviceBytes:      after.HostToDeviceBytes - before.HostToDeviceBytes,

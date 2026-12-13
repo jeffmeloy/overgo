@@ -39,7 +39,7 @@ const (
 // servedModel is what one measured request needs of a loaded model.
 type servedModel interface {
 	modelapi.Generator
-	DeviceMemoryStats(context.Context) (devicestats.MemoryStats, error)
+	DeviceMemoryStats() (devicestats.MemoryStats, error)
 	ModelProperties() modelapi.ModelProperties
 	TokenizeSamplingText(string) ([]tokenizer.TokenID, error)
 	RuntimePolicy() modelrecipe.RuntimePolicy
@@ -535,7 +535,7 @@ func (generation *observedGeneration) sample(ctx context.Context, stage runrecor
 		return
 	}
 	defer processmeasure.Stage(ctx, "device memory sampled")()
-	stats, err := generation.DeviceMemoryStats(ctx)
+	stats, err := generation.DeviceMemoryStats()
 	if errors.Is(err, devicestats.ErrNoDeviceWorker) {
 		return
 	}

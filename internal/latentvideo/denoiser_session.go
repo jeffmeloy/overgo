@@ -632,14 +632,15 @@ func (s *DenoiserCUDASession) ForwardHeadWithSkip(patchTokens, blockE, headE []f
 	return fullOut, value.Data, nil
 }
 
-// MemoryStats: runtime-owned device allocation accounting.
+// MemoryStats: runtime-owned device allocation accounting, read alike after the request that set the session's
+// context ended (device.Worker.MemoryStats takes none).
 func (s *DenoiserCUDASession) MemoryStats() (devicestats.MemoryStats, error) {
-	return s.worker.MemoryStats(s.ctx)
+	return s.worker.MemoryStats()
 }
 
-// ExecutionStats: launch/copy/graph counters for replay evidence.
+// ExecutionStats: launch/copy/graph counters for replay evidence, read as MemoryStats is.
 func (s *DenoiserCUDASession) ExecutionStats() (devicestats.ExecutionStats, error) {
-	return s.worker.ExecutionStats(s.ctx)
+	return s.worker.ExecutionStats()
 }
 
 // ReleaseRequestResources: drop prompt projections; retain model and graphs.

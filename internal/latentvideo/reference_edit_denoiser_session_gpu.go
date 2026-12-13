@@ -448,7 +448,7 @@ func (s *referenceEditDenoiserCUDASession) MemoryStats() (devicestats.MemoryStat
 	if s == nil || s.worker == nil {
 		return devicestats.MemoryStats{}, errors.New("reference edit denoiser: closed")
 	}
-	return s.worker.MemoryStats(s.ctx)
+	return s.worker.MemoryStats()
 }
 
 // ResetHistory starts a new request while retaining weights and text K/V.

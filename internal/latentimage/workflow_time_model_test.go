@@ -120,12 +120,12 @@ func BenchmarkTheUltraWorkflow(b *testing.B) {
 						preparing := processmeasure.Stage(staged, "prepare")
 						session := testcheck.Must(generator.prepare(staged, request))(b)
 						preparing()
-						before := testcheck.Must(generator.rotary.runtime.Stats(ctx))(b).Execution.HostToDeviceBytes
+						before := testcheck.Must(generator.rotary.runtime.Stats())(b).Execution.HostToDeviceBytes
 						sampling, sampleClock := processmeasure.Stage(staged, "sampling"), processmeasure.NewStopwatch()
 						testcheck.Must(generator.integrate(staged, session))(b)
 						sampled := time.Duration(testcheck.Must(sampleClock.Elapsed())(b))
 						sampling()
-						copied := testcheck.Must(generator.rotary.runtime.Stats(ctx))(b).Execution.HostToDeviceBytes - before
+						copied := testcheck.Must(generator.rotary.runtime.Stats())(b).Execution.HostToDeviceBytes - before
 						decoding := processmeasure.Stage(staged, "decode")
 						picture := testcheck.Must(generator.decode(staged, session))(b)
 						decoding()

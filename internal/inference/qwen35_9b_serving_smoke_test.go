@@ -168,7 +168,7 @@ func TestQwen35_9BServingSmoke(t *testing.T) {
 	// Peak device memory (Q8_0 stays resident; BF16 native-dtype prefill lever
 	// keeps the compute path from upcasting the resident weights).
 	peakMiB := 0.0
-	if stats, err := runner.DeviceMemoryStats(ctx); err == nil {
+	if stats, err := runner.DeviceMemoryStats(); err == nil {
 		peakMiB = float64(stats.PeakBytes) / (1024 * 1024)
 	} else {
 		t.Logf("DeviceMemoryStats unavailable: %v", err)

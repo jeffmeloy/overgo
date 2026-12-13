@@ -7,7 +7,6 @@ import (
 	"math"
 	"time"
 
-	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/processmeasure"
 	"overgo/internal/tokenizer"
@@ -61,10 +60,7 @@ func (r *Runner) MeasurePass(ctx context.Context, prompt, forced []tokenizer.Tok
 		if err := held.cuda.ReleaseStageMemory(ctx); err != nil {
 			return err
 		}
-		if err := held.worker.Do(ctx, func(state *device.State) error {
-			state.Driver.ResetPeakBytes()
-			return nil
-		}); err != nil {
+		if _, err := held.worker.ResetPeakBytes(); err != nil {
 			return err
 		}
 		plan, err := held.decodeStepPlan(true, 0)
@@ -101,7 +97,7 @@ func (r heldRunner) measurePassLocked(ctx context.Context, plan deviceOutputPlan
 	if err := r.cuda.ReleasePromptMemory(ctx); err != nil {
 		return pass, err
 	}
-	before, err := r.worker.ExecutionStats(ctx)
+	before, err := r.worker.ExecutionStats()
 	if err != nil {
 		return pass, err
 	}
@@ -137,13 +133,13 @@ func (r heldRunner) measurePassLocked(ctx context.Context, plan deviceOutputPlan
 		return pass, err
 	}
 	pass.Decode = decoded - decodeStarted
-	after, err := r.worker.ExecutionStats(ctx)
+	after, err := r.worker.ExecutionStats()
 	if err != nil {
 		return pass, err
 	}
 	pass.GraphLaunches = after.GraphLaunches - before.GraphLaunches
 	pass.GraphInstantiations = after.GraphInstantiations - before.GraphInstantiations
-	memory, err := r.worker.MemoryStats(ctx)
+	memory, err := r.worker.MemoryStats()
 	if err != nil {
 		return pass, err
 	}

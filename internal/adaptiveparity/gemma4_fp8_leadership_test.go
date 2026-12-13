@@ -100,7 +100,7 @@ func TestGemma4FP8Leadership(t *testing.T) {
 	runner := testcheck.Must(inference.OpenWithProgram(t.Context(), &loaded, inference.OpenOptions{}))(t)
 	defer runner.Close()
 	loadWall := time.Since(started)
-	loadMemory := testcheck.Must(runner.DeviceMemoryStats(t.Context()))(t)
+	loadMemory := testcheck.Must(runner.DeviceMemoryStats())(t)
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	// The reference wall is the MEDIAN of its five recorded runs, so the
 	// candidate measures the same statistic: three greedy generations,
@@ -129,7 +129,7 @@ func TestGemma4FP8Leadership(t *testing.T) {
 			// statistic with its own first-generation peak; later runs
 			// re-stage a prefill on top of run one's retained decode
 			// residency, a coexistence the reference minimum never holds.
-			if memory, err = runner.DeviceMemoryStats(t.Context()); err != nil {
+			if memory, err = runner.DeviceMemoryStats(); err != nil {
 				t.Fatal(err)
 			}
 		}

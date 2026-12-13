@@ -104,17 +104,17 @@ func (s *compiledSession) Close() error { return s.source.Close() }
 // DeviceMemoryStats observes the session's own allocations. With resetPeak,
 // the returned observation ends the preceding window and a new window starts
 // at the current live bytes. Host-only and closed sessions return an error.
-func (s *compiledSession) DeviceMemoryStats(ctx context.Context, resetPeak bool) (devicestats.MemoryStats, error) {
+func (s *compiledSession) DeviceMemoryStats(resetPeak bool) (devicestats.MemoryStats, error) {
 	if s == nil {
 		return devicestats.MemoryStats{}, errors.New("projector: session allocation accounting is unavailable")
 	}
 	owner, ok := s.source.(interface {
-		deviceMemoryStats(context.Context, bool) (devicestats.MemoryStats, error)
+		deviceMemoryStats(bool) (devicestats.MemoryStats, error)
 	})
 	if !ok {
 		return devicestats.MemoryStats{}, errors.New("projector: source allocation accounting is unavailable")
 	}
-	return owner.deviceMemoryStats(ctx, resetPeak)
+	return owner.deviceMemoryStats(resetPeak)
 }
 
 func (s *compiledSession) BuildImagePrompt(

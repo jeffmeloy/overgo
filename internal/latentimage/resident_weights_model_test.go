@@ -41,11 +41,11 @@ func TestASecondMOSSRequestCopiesNoWeights(t *testing.T) {
 		}
 		loaded = false
 		session := testcheck.Must(generator.prepare(ctx, asked))(t)
-		before := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution
+		before := testcheck.Must(generator.rotary.runtime.Stats())(t).Execution
 		start := time.Now()
 		testcheck.Must(generator.integrate(ctx, session))(t)
 		wall := time.Since(start)
-		after := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution
+		after := testcheck.Must(generator.rotary.runtime.Stats())(t).Execution
 		testcheck.Must(generator.decode(ctx, session))(t)
 		return sampled{copied: after.HostToDeviceBytes - before.HostToDeviceBytes, wall: wall}
 	}
@@ -101,9 +101,9 @@ func TestAKeptMergeFollowsItsAdaptersContent(t *testing.T) {
 		}
 		loaded = false
 		session := testcheck.Must(generator.prepare(ctx, request))(t)
-		before := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution
+		before := testcheck.Must(generator.rotary.runtime.Stats())(t).Execution
 		testcheck.Must(generator.integrate(ctx, session))(t)
-		after := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution
+		after := testcheck.Must(generator.rotary.runtime.Stats())(t).Execution
 		testcheck.Must(generator.decode(ctx, session))(t)
 		return after.HostToDeviceBytes - before.HostToDeviceBytes
 	}

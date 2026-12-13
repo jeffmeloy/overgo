@@ -37,11 +37,11 @@ func TestHermeticCUDAContinuationScoringHoldsDeviceMemory(t *testing.T) {
 		}
 	}
 	cycle()
-	warm := testcheck.Must(runner.DeviceMemoryStats(t.Context()))(t)
+	warm := testcheck.Must(runner.DeviceMemoryStats())(t)
 	for range 4 {
 		cycle()
 	}
-	after := testcheck.Must(runner.DeviceMemoryStats(t.Context()))(t)
+	after := testcheck.Must(runner.DeviceMemoryStats())(t)
 	if after.CurrentBytes > warm.CurrentBytes || after.Allocations > warm.Allocations {
 		t.Fatalf("device memory grew over four cycles of every prompt length: %d -> %d bytes, %d -> %d allocations",
 			warm.CurrentBytes, after.CurrentBytes, warm.Allocations, after.Allocations)

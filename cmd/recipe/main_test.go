@@ -406,6 +406,58 @@ func TestCapabilityMeasurementRecordsLoadAndDevicePeak(t *testing.T) {
 	}
 }
 
+// TestAnAttemptLosesOnlyTheReadingItsPeakUsed holds the record of an attempt whose executor's meter could not be read
+// (capabilityruntime.Measured.PeakUnread) to what its peak used. Where the process's own peak was read, that is the
+// attempt's peak, and the meter beside it lost nothing the attempt records: the attempt keeps the process's peak and
+// loses nothing. Where the process allocated nothing, the attempt's peak is the executor's: the meter's failure is a
+// reading the attempt lost, and it records no peak, not a measured zero.
+func TestAnAttemptLosesOnlyTheReadingItsPeakUsed(t *testing.T) {
+	t.Parallel()
+	const processPeak = 5 << 30
+	const unread = "the run's peak device memory, which its meter did not give: context canceled"
+	verified := measuredContent(t, "overgo.fixture-input.v1", `{"prompt":"verified"}`)
+	for name, test := range map[string]struct {
+		process uint64
+		lost    bool
+	}{
+		"the process's peak read":    {process: processPeak},
+		"the executor's peak unread": {lost: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.WithValue(t.Context(), devicePeakKey{}, func() uint64 { return test.process })
+			roots, created := overgodbtest.DataRoot(t)
+			testcheck.NoError(t, created.Close())
+			directory := roots.Store
+			inventory := measuredModel(t, roots.Models)
+			activateMeasured(t, directory, recipe.TaskSeq2Seq, inventory, verified)
+			capability := mediacapability.Capability{
+				Resolve: func(context.Context, string, modelartifact.Identifier) (mediacapability.Source, error) {
+					return mediacapability.Source{Inventory: inventory}, nil
+				},
+				Execute: func(context.Context, artifact.Repository, string, modelrecipe.CapabilityEvidenceSelection, string) (any, error) {
+					started := tick(t, 0)
+					ready := tick(t, started)
+					tick(t, ready)
+					return capabilityruntime.Measured{Output: "measured", Load: ready - started, PeakUnread: unread}, nil
+				},
+			}
+			testcheck.NoError(t, measureCapability(ctx, directory, "fixture-path", recipe.TaskSeq2Seq, capability, false))
+			observed := servingAttempts(t, directory)
+			if len(observed) != 1 || observed[0].Outcome != runrecord.OutcomeSucceeded {
+				t.Fatalf("serving attempts = %+v; want one that succeeded", observed)
+			}
+			attempt := observed[0]
+			if lost := slices.Contains(attempt.Lost, unread); lost != test.lost {
+				t.Fatalf("attempt lost %q; want the executor's unread meter lost: %t", attempt.Lost, test.lost)
+			}
+			if attempt.Resources.PeakDeviceBytes != test.process || len(attempt.Hardware) != 0 {
+				t.Fatalf("attempt peak %d bytes, device samples %+v; want %d bytes and no sample", attempt.Resources.PeakDeviceBytes, attempt.Hardware, test.process)
+			}
+		})
+	}
+}
+
 // TestCapabilityMeasurementRunsTheModel holds a measurement to running the
 // model. The store keeps the stage a request ran, and serving the identical
 // request again recovers it: two runs of the request run the model's one

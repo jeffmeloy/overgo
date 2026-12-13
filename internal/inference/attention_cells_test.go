@@ -101,10 +101,10 @@ func TestAttentionCellsMatchF32Decoding(t *testing.T) {
 		return fed[len(fed)-1]
 	})
 	cellRunner := open(true)
-	before := testcheck.Must(cellRunner.DeviceExecutionStats(t.Context()))(t)
+	before := testcheck.Must(cellRunner.DeviceExecutionStats())(t)
 	cellLogits, cellBytes := run(cellRunner, func(step int, _ []float32) tokenizer.TokenID { return fed[step] })
 	// The decode steps replay their captured graphs, each step's cells read from its staged step record.
-	if after, err := cellRunner.DeviceExecutionStats(t.Context()); err != nil || after.GraphLaunches == before.GraphLaunches {
+	if after, err := cellRunner.DeviceExecutionStats(); err != nil || after.GraphLaunches == before.GraphLaunches {
 		t.Fatalf("the cells' decode replayed no graph: %v", err)
 	}
 	worst := 0.0

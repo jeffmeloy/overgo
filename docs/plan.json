@@ -212,22 +212,6 @@
           ]
         },
         {
-          "id": "accounting-reads",
-          "title": "An accounting read takes no request context, and an attempt loses only a reading its recorded peak used",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestASessionMeterReadsAfterItsRequestEnds$' \u0026\u0026 go test -count=1 ./cmd/recipe -run '^TestAnAttemptLosesOnlyTheReadingItsPeakUsed$'",
-          "files": [
-            "internal/cuda/device",
-            "internal/graphruntime/resident.go",
-            "internal/inference/measured_pass.go",
-            "internal/vqaserve/pipeline.go",
-            "internal/latentvideo",
-            "internal/scratchtrain",
-            "internal/server/serving_observation.go",
-            "cmd/recipe/main.go"
-          ],
-          "rationale": "Wan's load control was rejected: every candidate attempt lost its executor peak (session MemoryStats through the request's cancelled ctx), and since 255ba75cd attemptCapability records that unread even when the process ledger peak it keeps was read, so the next cycle would publish latentvideo cells unknown. Accounting reads take no context; an unread counts only where the attempt's peak used it."
-        },
-        {
           "id": "preflight",
           "title": "SQA-827. Check that all 17 historical targets, Gemma and owed tests still stand before the Linux cycle.",
           "verify": "go test -count=1 ./internal/plan -run '^(TestWhileTheCardIsHeldDispatchGivesAStepThatNeedsNone|TestFullScorecardDispatchYieldsToReadyHostWork)$' \u0026\u0026 go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",

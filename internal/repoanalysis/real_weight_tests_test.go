@@ -69,7 +69,8 @@ func admitsOnlyWith(expression constraint.Expr, tags ...string) bool {
 // A test's reasons to load real weights, each recognized by what its reach does:
 //   - reference: it reads a recorded reference: the data root's references (upstream and ComfyUI captures), a
 //     repository fixture or testdata file, or an exact pin, accepted output or parity record (mediatest)
-//   - device: it runs on the card (cudatest, a device ordinal, the device's own counters)
+//   - device: it runs on the card (cudatest, a device ordinal, the device's own counters: a reading or field named for
+//     the device, a device worker's accounting reads (MemoryStats, ExecutionStats), the copies to the device they count)
 //   - integration: it is built for the integration lane alone, or starts the program it tests (a process or an HTTP
 //     server)
 const (
@@ -156,7 +157,7 @@ func inspectTestFunction(fset *token.FileSet, file string, body *ast.BlockStmt) 
 			switch {
 			case node.Sel.Name == "Models", node.Sel.Name == "Checkpoints":
 				facts.modelRoots = true
-			case strings.HasPrefix(node.Sel.Name, "Device"):
+			case deviceCounter(node.Sel.Name):
 				reason(reasonDevice)
 			}
 		case *ast.KeyValueExpr:
@@ -167,6 +168,13 @@ func inspectTestFunction(fset *token.FileSet, file string, body *ast.BlockStmt) 
 		return true
 	})
 	return facts
+}
+
+// deviceCounter says a selected name reads the device's own counters: a reading or field named for the device, a device
+// worker's accounting reads, or the copies to the device they count. A test that reads them ran on the card, as one
+// that names a device ordinal did.
+func deviceCounter(name string) bool {
+	return strings.HasPrefix(name, "Device") || strings.HasPrefix(name, "HostToDevice") || name == "MemoryStats" || name == "ExecutionStats"
 }
 
 // realWeightCensus is every test of the snapshot whose reach within its package's test files loads real weights: it
@@ -286,6 +294,9 @@ func TestOnlyANumericCheckLoadsRealWeights(t *testing.T) {
 		"TestPlumbing":        nil,
 		"TestParity":          {reasonReference},
 		"TestOnTheCard":       {reasonDevice},
+		"TestTheCardsLedger":  {reasonDevice},
+		"TestTheCardsCounts":  {reasonDevice},
+		"TestTheCardsUploads": {reasonDevice},
 		"TestThroughAHelper":  nil,
 		"TestTheCommand":      {reasonIntegration},
 		"TestResolvedModels":  {reasonReference},
@@ -527,6 +538,12 @@ package planted
 func TestPlumbing(t *testing.T)       { open(modeltest.GGUF(t, "qwen2")) }
 func TestParity(t *testing.T)         { open(modeltest.Directory(t, "m")); compare(testcheck.FixturePath(t, "fixtures/m.json")) }
 func TestOnTheCard(t *testing.T)      { open(modeltest.GGUF(t, "qwen2"), OpenOptions{DeviceOrdinal: 0}) }
+func TestTheCardsLedger(t *testing.T) { open(modeltest.GGUF(t, "qwen2")); peak(worker.MemoryStats()) }
+func TestTheCardsCounts(t *testing.T) { open(modeltest.GGUF(t, "qwen2")); launches(worker.ExecutionStats()) }
+func TestTheCardsUploads(t *testing.T) {
+	open(modeltest.Directory(t, "m"))
+	copied(testcheck.Must(session.Stats())(t).Execution.HostToDeviceBytes)
+}
 func TestThroughAHelper(t *testing.T) { load(t) }
 func load(t *testing.T)               { overgodbtest.StageModel(t, roots, "m") }
 func TestTheCommand(t *testing.T)     { load(t); processcontrol.CombinedOutput(ctx, command) }

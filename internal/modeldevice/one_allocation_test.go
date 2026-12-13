@@ -16,12 +16,12 @@ import (
 func TestAStoreHoldsItsTensorsInOneAllocation(t *testing.T) {
 	source := mixedFixture(t, rand.New(rand.NewPCG(41, 42)))
 	loaded := newDeviceStores(t)
-	before := testcheck.Must(loaded.worker.MemoryStats(t.Context()))(t)
+	before := testcheck.Must(loaded.worker.MemoryStats())(t)
 	file := source.parse(t)
 	loader := NewLoader(file)
 	source.route(loader, loaded.stores, file)
 	testcheck.NoError(t, loader.Load(t.Context(), nil))
-	after := testcheck.Must(loaded.worker.MemoryStats(t.Context()))(t)
+	after := testcheck.Must(loaded.worker.MemoryStats())(t)
 	if routed := source.check(t, file, loaded.stores, loaded.download); routed != loaded.loaded() {
 		t.Fatalf("stores hold %d tensors, want the %d routed", loaded.loaded(), routed)
 	}

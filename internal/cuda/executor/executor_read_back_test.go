@@ -32,7 +32,7 @@ func TestRetainedRunReadsBackItsNamedOutputs(t *testing.T) {
 	feeds := map[*tensor.Tensor]reference.Value{input: {Shape: shape, Data: data}}
 	copies := func() uint64 {
 		t.Helper()
-		return testcheck.Must(cuda.worker.ExecutionStats(ctx))(t).DeviceToHostCopies
+		return testcheck.Must(cuda.worker.ExecutionStats())(t).DeviceToHostCopies
 	}
 	for run := range 2 {
 		retained := testcheck.Must(cuda.ExecuteRetainedCompiled(ctx, compiled, feeds, nil, nil, nil))(t)

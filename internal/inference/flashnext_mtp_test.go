@@ -273,14 +273,14 @@ func TestFlashNextMTPKeepsGreedyText(t *testing.T) {
 				if err != nil {
 					return 0, 0, err
 				}
-				before, err := runner.DeviceExecutionStats(t.Context())
+				before, err := runner.DeviceExecutionStats()
 				if err != nil {
 					return 0, 0, err
 				}
 				if _, _, err := heldForTest(runner).draftDeviceTokenLocked(t.Context(), 4, session); err != nil {
 					return 0, 0, err
 				}
-				after, err := runner.DeviceExecutionStats(t.Context())
+				after, err := runner.DeviceExecutionStats()
 				return after.GraphLaunches - before.GraphLaunches, after.KernelLaunches - before.KernelLaunches, err
 			}
 			graphs, kernels, err := replayed()

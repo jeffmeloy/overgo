@@ -43,6 +43,10 @@ type Worker struct {
 	handed   atomic.Bool
 	function func(*State) error
 	result   error
+	// ledger and stream are the opened State's driver library and compute stream, set once before Start returns: an
+	// accounting read (MemoryStats, ExecutionStats) takes them on the caller's thread.
+	ledger *driver.Library
+	stream driver.Stream
 }
 
 // workerPolls is the polls of handed a spinning worker, or a caller waiting on its request, makes between looks at
@@ -163,23 +167,43 @@ func (w *Worker) stopAndWait() error {
 	}
 }
 
-func (w *Worker) MemoryStats(ctx context.Context) (devicestats.MemoryStats, error) {
-	var result devicestats.MemoryStats
-	err := w.Do(ctx, func(state *State) error {
-		result = state.Driver.MemoryStats()
-		return nil
-	})
-	return result, err
+// MemoryStats is the worker's allocation ledger (driver.Library.MemoryStats). An accounting read takes no context and
+// no turn of the worker's thread: the ledger is the driver library's own state behind its own lock, read on the
+// caller's thread, so no cancelled request can fail it and no busy or hung card can block it. A request's context had
+// failed every read taken after its request ended, and a runtime's peak with it. A closed worker reads none.
+func (w *Worker) MemoryStats() (devicestats.MemoryStats, error) {
+	return accountingRead(w, (*driver.Library).MemoryStats)
 }
 
-func (w *Worker) ExecutionStats(ctx context.Context) (devicestats.ExecutionStats, error) {
-	var result devicestats.ExecutionStats
-	err := w.Do(ctx, func(state *State) error {
-		result = state.Driver.ExecutionStats()
-		result.ComputeStreamSynchronizations = state.Driver.StreamSynchronizations(state.Stream)
-		return nil
+// ExecutionStats is the worker's launch, copy and synchronization counters (driver.Library.ExecutionStats), its
+// compute stream's synchronizations among them: an accounting read, taken as MemoryStats is.
+func (w *Worker) ExecutionStats() (devicestats.ExecutionStats, error) {
+	return accountingRead(w, func(ledger *driver.Library) devicestats.ExecutionStats {
+		result := ledger.ExecutionStats()
+		if ledger != nil {
+			// A host worker (hostworker) opens no driver library, and counts nothing.
+			result.ComputeStreamSynchronizations = ledger.StreamSynchronizations(w.stream)
+		}
+		return result
 	})
-	return result, err
+}
+
+// ResetPeakBytes lowers the worker's allocation high-water to its live bytes (driver.Library.ResetPeakBytes), so a
+// caller reads the peak of one bounded phase, and returns the ledger of the phase it ends: an accounting write, taken
+// as MemoryStats is, on the ledger's own lock.
+func (w *Worker) ResetPeakBytes() (devicestats.MemoryStats, error) {
+	return accountingRead(w, (*driver.Library).ResetPeakBytes)
+}
+
+// accountingRead takes read of the worker's ledger on the caller's thread, refused once the worker is closed.
+func accountingRead[T any](w *Worker, read func(*driver.Library) T) (T, error) {
+	select {
+	case <-w.done:
+		var none T
+		return none, errors.New("CUDA worker is closed")
+	default:
+		return read(w.ledger), nil
+	}
 }
 
 func (w *Worker) run(open func() (*State, error), stop func(*State) error, initialized chan<- error) {
@@ -192,6 +216,7 @@ func (w *Worker) run(open func() (*State, error), stop func(*State) error, initi
 		initialized <- err
 		return
 	}
+	w.ledger, w.stream = state.Driver, state.Stream
 	initialized <- nil
 
 	serve := func(req request) {

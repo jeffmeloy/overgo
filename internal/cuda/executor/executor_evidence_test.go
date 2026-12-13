@@ -69,7 +69,7 @@ func TestExecutorReplayMatchesReference(t *testing.T) {
 	want := testcheck.Must(reference.Execute(program.Outputs(), feeds))(t)
 	compiled := testcheck.Must(CompileProgram(program))(t)
 	cuda := newFixtureExecutor(t)
-	beforeDriver := testcheck.Must(cuda.worker.ExecutionStats(ctx))(t)
+	beforeDriver := testcheck.Must(cuda.worker.ExecutionStats())(t)
 	executions := graphExecCacheCapacity + 2
 	for range executions {
 		retained, executeErr := cuda.ExecuteRetainedCompiled(
@@ -88,7 +88,7 @@ func TestExecutorReplayMatchesReference(t *testing.T) {
 		}
 	}
 	metrics := testcheck.Must(cuda.Metrics(ctx))(t)
-	afterDriver := testcheck.Must(cuda.worker.ExecutionStats(ctx))(t)
+	afterDriver := testcheck.Must(cuda.worker.ExecutionStats())(t)
 	if metrics.GraphCacheHits == 0 || metrics.GraphCacheMisses == 0 {
 		t.Fatalf("graph cache did not report both paths: %+v", metrics)
 	}

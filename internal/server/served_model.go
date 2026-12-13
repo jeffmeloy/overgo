@@ -84,18 +84,18 @@ type servedHost struct {
 	deviceMemoryStats    memoryStatsReading
 	deviceMemory         func(context.Context) (devicestats.DeviceMemory, error)
 	cardReadings         func(context.Context) ([]devicestats.CardReading, error)
-	deviceExecutionStats func(context.Context) (devicestats.ExecutionStats, error)
+	deviceExecutionStats func() (devicestats.ExecutionStats, error)
 }
 
 // chatOutputParse separates a generated turn's content, reasoning and tool calls (chatOutputParser).
 type chatOutputParse func(string, []modelapi.ChatTool) (modelapi.ChatMessage, error)
 
 // memoryStatsReading reads the served model's device allocations (deviceMemoryAPI).
-type memoryStatsReading func(context.Context) (devicestats.MemoryStats, error)
+type memoryStatsReading func() (devicestats.MemoryStats, error)
 
 // DeviceMemoryStats takes the reading (deviceMemoryAPI).
-func (read memoryStatsReading) DeviceMemoryStats(ctx context.Context) (devicestats.MemoryStats, error) {
-	return read(ctx)
+func (read memoryStatsReading) DeviceMemoryStats() (devicestats.MemoryStats, error) {
+	return read()
 }
 
 // tokenizationView is the model's text tokenizer (tokenizationAPI).
@@ -159,8 +159,16 @@ type residentReader interface {
 
 // onCard is read taken with the served model held on the card by sessions, or errServedModelOffCard where none is.
 func onCard[T any](sessions residentReader, read func(context.Context) (T, error)) func(context.Context) (T, error) {
-	return func(ctx context.Context) (value T, err error) {
-		if !sessions.ReadResident(func() { value, err = read(ctx) }) {
+	return func(ctx context.Context) (T, error) {
+		return heldOnCard(sessions, func() (T, error) { return read(ctx) })()
+	}
+}
+
+// heldOnCard is a reading of the served model that takes no context, an accounting read (device.Worker), taken only
+// while sessions hold the model on the card, as onCard takes one that does.
+func heldOnCard[T any](sessions residentReader, read func() (T, error)) func() (T, error) {
+	return func() (value T, err error) {
+		if !sessions.ReadResident(func() { value, err = read() }) {
 			return value, errServedModelOffCard
 		}
 		return value, err
@@ -255,7 +263,7 @@ func newServedHost(model modelapi.Generator, sessions residentReader) servedHost
 		host.attentionCaptureLayers = api.AttentionCaptureLayers
 	}
 	if api, ok := model.(deviceMemoryAPI); ok {
-		host.deviceMemoryStats = onCard(sessions, api.DeviceMemoryStats)
+		host.deviceMemoryStats = heldOnCard(sessions, api.DeviceMemoryStats)
 	}
 	if api, ok := model.(deviceMemoryOwnersAPI); ok {
 		host.deviceMemory = onCard(sessions, api.DeviceMemory)
@@ -264,7 +272,7 @@ func newServedHost(model modelapi.Generator, sessions residentReader) servedHost
 		host.cardReadings = onCard(sessions, api.CardReadings)
 	}
 	if api, ok := model.(deviceExecutionAPI); ok {
-		host.deviceExecutionStats = onCard(sessions, api.DeviceExecutionStats)
+		host.deviceExecutionStats = heldOnCard(sessions, api.DeviceExecutionStats)
 	}
 	return host
 }

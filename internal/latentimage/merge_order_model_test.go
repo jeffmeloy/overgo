@@ -35,9 +35,9 @@ func sampleWorkflow(t *testing.T, runs int, sampled func(run int, section string
 			}
 			generator = resident(t, ctx, ctx, generator, root, profile, request)
 			session := testcheck.Must(generator.prepare(ctx, request))(t)
-			before := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution.HostToDeviceBytes
+			before := testcheck.Must(generator.rotary.runtime.Stats())(t).Execution.HostToDeviceBytes
 			testcheck.Must(generator.integrate(ctx, session))(t)
-			copied := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution.HostToDeviceBytes - before
+			copied := testcheck.Must(generator.rotary.runtime.Stats())(t).Execution.HostToDeviceBytes - before
 			testcheck.Must(generator.decode(ctx, session))(t)
 			sampled(run, section.slug, generator, copied)
 		}

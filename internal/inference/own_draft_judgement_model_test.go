@@ -81,13 +81,13 @@ func TestAJudgedRefusalHoldsWhatARecordedRefusalHolds(t *testing.T) {
 				recorded, refused, judged, runner.SpeculatesByDefault(), heldForTest(runner).speculating)
 		}
 		var held reading
-		held.opened = testcheck.Must(runner.DeviceMemoryStats(ctx))(t)
+		held.opened = testcheck.Must(runner.DeviceMemoryStats())(t)
 		held.capacity = testcheck.Must(heldForTest(runner).cuda.Metrics(ctx))(t).GraphCacheCapacity
 		greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 		ids, _, err := runner.Generate(ctx, "", modelapi.GenerateOptions{MaxNewTokens: 8, Sampler: greedy, DeviceGreedy: true, PromptTokenIDs: prompt})
 		testcheck.NoError(t, err)
 		held.decoded = ids[len(prompt):]
-		held.served = testcheck.Must(runner.DeviceMemoryStats(ctx))(t)
+		held.served = testcheck.Must(runner.DeviceMemoryStats())(t)
 		return held
 	}
 	judged := read(nil)

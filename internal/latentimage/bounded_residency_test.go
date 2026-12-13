@@ -40,7 +40,7 @@ func TestMOSSBoundedResidency(t *testing.T) {
 	}
 	stats := func(g *Generator) graphruntime.ResidentStats {
 		t.Helper()
-		s := testcheck.Must(g.rotary.runtime.Stats(t.Context()))(t)
+		s := testcheck.Must(g.rotary.runtime.Stats())(t)
 		return s
 	}
 	// kept are the static bytes each session's last finished request left: its sampling's programs, the transformer's

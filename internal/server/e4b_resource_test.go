@@ -146,19 +146,19 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 			}()
 			memory := func() (devicestats.MemoryStats, devicestats.MemoryStats) {
 				t.Helper()
-				language := testcheck.Must(runner.DeviceMemoryStats(ctx))(t)
-				media := testcheck.Must(projection.DeviceMemoryStats(ctx, false))(t)
+				language := testcheck.Must(runner.DeviceMemoryStats())(t)
+				media := testcheck.Must(projection.DeviceMemoryStats(false))(t)
 				return language, media
 			}
 			var projectionPeak uint64
 			var phaseSample runrecord.ServingHardwareSample
 			var requestStarted time.Time
 			trace.beforeGenerate = func(callCtx context.Context) error {
-				language, err := runner.DeviceMemoryStats(callCtx)
+				language, err := runner.DeviceMemoryStats()
 				if err != nil {
 					return err
 				}
-				media, err := projection.DeviceMemoryStats(callCtx, false)
+				media, err := projection.DeviceMemoryStats(false)
 				if err != nil {
 					return err
 				}
@@ -168,11 +168,11 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 				return nil
 			}
 			trace.afterPrompt = func(callCtx context.Context) error {
-				language, err := runner.DeviceMemoryStats(callCtx)
+				language, err := runner.DeviceMemoryStats()
 				if err != nil {
 					return err
 				}
-				media, err := projection.DeviceMemoryStats(callCtx, false)
+				media, err := projection.DeviceMemoryStats(false)
 				if err != nil {
 					return err
 				}
@@ -181,7 +181,7 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 			}
 			request := func(test evaluation.ProtocolCase, interrupt string) {
 				t.Helper()
-				if _, err := projection.DeviceMemoryStats(ctx, true); err != nil {
+				if _, err := projection.DeviceMemoryStats(true); err != nil {
 					t.Fatal(err)
 				}
 				projectionPeak, trace.generationErr, trace.ids, trace.observationErr = 0, nil, nil, nil
@@ -264,7 +264,7 @@ func TestE4BMediaResourceRecovery(t *testing.T) {
 			if after < before || after-before < owned {
 				t.Fatalf("close failed to release allocations: free %d -> %d owned=%d", before, after, owned)
 			}
-			if _, err := projection.DeviceMemoryStats(ctx, false); err == nil {
+			if _, err := projection.DeviceMemoryStats(false); err == nil {
 				t.Fatal("closed projector accepted device observation")
 			}
 			if _, _, err := runner.Generate(ctx, "closed", modelapi.GenerateOptions{MaxNewTokens: 1}); err == nil {

@@ -204,7 +204,7 @@ func TestSenseNovaGenerationLeadership(t *testing.T) {
 	})
 	t.Logf("SenseNova terminal PNG: bytes=%d sha256=%s range=[%g,%g]",
 		len(generated.Data), hash, generated.Minimum, generated.Maximum)
-	memory := testcheck.Must(worker.MemoryStats(t.Context()))(t)
+	memory := testcheck.Must(worker.MemoryStats())(t)
 	t.Logf("SenseNova neutral generation leadership: steps=%d wall=%.3fs peak=%.3fGiB", len(oracle.Steps), time.Since(started).Seconds(), float64(memory.PeakBytes)/(1<<30))
 }
 

@@ -114,11 +114,11 @@ func (forward *ResidentForward) Execute(ctx context.Context, input []float32) ([
 	return forward.layout(result[forward.output].Data, graphImageToNCHW), nil
 }
 
-func (forward *ResidentForward) Stats(ctx context.Context) (graphruntime.ResidentStats, error) {
+func (forward *ResidentForward) Stats() (graphruntime.ResidentStats, error) {
 	if forward == nil || forward.session == nil {
 		return graphruntime.ResidentStats{}, errors.New("diffusionimage: resident forward is unavailable")
 	}
-	return forward.session.Stats(ctx)
+	return forward.session.Stats()
 }
 
 func (m *Model) Sample(ctx context.Context, b, imgH, imgW, steps int, seed int64) ([]float32, error) {

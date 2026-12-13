@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
 	"overgo/internal/dataroot"
+	"overgo/internal/devicestats"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/sampling"
 	"overgo/internal/testcheck"
@@ -250,4 +252,12 @@ func latentAgreement(got, want []float32) (cosine, normalizedRMS float64) {
 		deltaNorm += delta * delta
 	}
 	return dot / math.Sqrt(gotNorm*wantNorm), math.Sqrt(deltaNorm / wantNorm)
+}
+
+// ExecutionStats is the session worker's launch and copy counters, an accounting read (device.Worker.ExecutionStats).
+func (s *referenceEditDenoiserCUDASession) ExecutionStats() (devicestats.ExecutionStats, error) {
+	if s == nil || s.worker == nil {
+		return devicestats.ExecutionStats{}, errors.New("reference edit denoiser: closed")
+	}
+	return s.worker.ExecutionStats()
 }

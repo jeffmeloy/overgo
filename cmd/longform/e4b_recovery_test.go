@@ -63,7 +63,7 @@ func TestE4BResourceRecovery(t *testing.T) {
 		// generation allocates workspace. Every later retained byte must be
 		// this footprint plus a named executor owner; an unattributed excess
 		// is a retained buffer no owner accounts for.
-		loaded := testcheck.Must(runner.DeviceMemoryStats(ctx))(t)
+		loaded := testcheck.Must(runner.DeviceMemoryStats())(t)
 		loadMemory := testcheck.Must(runner.DeviceMemory(ctx))(t)
 		loadedFootprint := loaded.CurrentBytes - attributedOwners(loadMemory)
 		var owned, beforeClose uint64
@@ -122,7 +122,7 @@ func TestE4BResourceRecovery(t *testing.T) {
 				if err != nil || !slices.Equal(got, expected[1024]) {
 					t.Fatalf("post-error recovery changed output: %v, %v", got, err)
 				}
-				memory := testcheck.Must(runner.DeviceMemoryStats(ctx))(t)
+				memory := testcheck.Must(runner.DeviceMemoryStats())(t)
 				if reload == 0 && cycle == 0 {
 					ceiling = memory
 				} else if memory.CurrentBytes > ceiling.CurrentBytes || memory.Allocations > ceiling.Allocations {

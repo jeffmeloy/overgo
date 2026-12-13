@@ -263,7 +263,7 @@ func (h *Handler) speculativeDraftTokens() int {
 }
 
 type deviceMemoryAPI interface {
-	DeviceMemoryStats(context.Context) (devicestats.MemoryStats, error)
+	DeviceMemoryStats() (devicestats.MemoryStats, error)
 }
 
 // deviceMemoryOwnersAPI reports the device's total and free memory and the
@@ -273,7 +273,7 @@ type deviceMemoryOwnersAPI interface {
 }
 
 type deviceExecutionAPI interface {
-	DeviceExecutionStats(context.Context) (devicestats.ExecutionStats, error)
+	DeviceExecutionStats() (devicestats.ExecutionStats, error)
 }
 
 // cardReadingsAPI reads the served card's live load for /metrics.

@@ -3,7 +3,6 @@
 package executor
 
 import (
-	"context"
 	"testing"
 
 	"overgo/internal/cuda/device"
@@ -44,7 +43,7 @@ func TestSpatialConvolutionResidency(t *testing.T) {
 		}))
 	}
 	testcheck.NoError(t, cuda.Close())
-	stats := testcheck.Must(worker.MemoryStats(context.WithoutCancel(t.Context())))(t)
+	stats := testcheck.Must(worker.MemoryStats())(t)
 	if stats.CurrentBytes != 0 {
 		t.Fatalf("executor close retained %d device bytes", stats.CurrentBytes)
 	}

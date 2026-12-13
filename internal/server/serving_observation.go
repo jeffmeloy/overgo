@@ -222,16 +222,14 @@ type servingHardwareCollector struct {
 	lost    []string
 }
 
-func (collector *servingHardwareCollector) sample(ctx context.Context, stage runrecord.ServingHardwareStage) {
+func (collector *servingHardwareCollector) sample(stage runrecord.ServingHardwareStage) {
 	if collector == nil || collector.api == nil || stage == runrecord.ServingHardwarePrefill && collector.prefill {
 		return
 	}
-	stats, err := collector.api.DeviceMemoryStats(ctx)
+	// An accounting read takes no context (device.Worker.MemoryStats), so a cancelled request's stages read as any
+	// other's.
+	stats, err := collector.api.DeviceMemoryStats()
 	switch {
-	case err != nil && ctx.Err() != nil:
-		// A cancelled request's stage is not read: the device refuses a read under a cancelled context, and its finish
-		// is read under one the cancel does not end (finish).
-		return
 	case errors.Is(err, devicestats.ErrNoDeviceWorker):
 		// A model whose weights stay on the host holds no card: no stage of it has a device reading, and none is lost.
 		return
@@ -249,11 +247,10 @@ func (collector *servingHardwareCollector) sample(ctx context.Context, stage run
 	})
 }
 
-// finish takes the sample that closes a generation, under a context that a cancel does not end: the device
-// refuses a read under a cancelled context, so a cancelled run's release was never observed, though the cancelled
-// run is exactly the one whose release a person waits for.
-func (collector *servingHardwareCollector) finish(ctx context.Context) {
-	collector.sample(context.WithoutCancel(ctx), runrecord.ServingHardwareFinish)
+// finish takes the sample that closes a generation, a cancelled one's among them, whose release is exactly the one a
+// person waits for.
+func (collector *servingHardwareCollector) finish() {
+	collector.sample(runrecord.ServingHardwareFinish)
 }
 
 // observe writes what the collector read into observation: its samples and their peak, or, where the device gave no

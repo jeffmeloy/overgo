@@ -384,7 +384,7 @@ func measure(ctx context.Context, output io.Writer, options options, target targ
 	// Each stage reports as it completes, with the device memory it left
 	// allocated, so a run that stalls or grows names its stage.
 	stage := func(name string) {
-		memory, err := runner.DeviceMemoryStats(ctx)
+		memory, err := runner.DeviceMemoryStats()
 		if err != nil {
 			fmt.Fprintf(output, "  stage %s (device memory unread: %v)\n", name, err)
 			return

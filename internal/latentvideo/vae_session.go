@@ -774,7 +774,7 @@ func (s *vaeDecoderCUDASession) DecodeContext(ctx context.Context, stats VAELate
 	}
 	decodeStats.OutputFrames = frameIndex
 	decodeStats.DecodeWallSec = time.Since(started).Seconds()
-	memory, err := s.worker.MemoryStats(s.ctx)
+	memory, err := s.worker.MemoryStats()
 	if err != nil {
 		return decodeStats, fmt.Errorf("vae cuda decode memory: %w", err)
 	}
@@ -784,7 +784,7 @@ func (s *vaeDecoderCUDASession) DecodeContext(ctx context.Context, stats VAELate
 
 // MemoryStats: runtime-owned device allocation accounting.
 func (s *vaeDecoderCUDASession) MemoryStats() (devicestats.MemoryStats, error) {
-	return s.worker.MemoryStats(s.ctx)
+	return s.worker.MemoryStats()
 }
 
 // releaseWorkspace frees the session's workspaces once its stage of a request

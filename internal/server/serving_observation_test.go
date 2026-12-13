@@ -279,7 +279,7 @@ func TestServingHardwareEvidenceUsesLifecycleBounds(t *testing.T) {
 		runrecord.ServingHardwarePrefill,
 		runrecord.ServingHardwareFinish,
 	}
-	expected := testcheck.Must(generator.DeviceMemoryStats(t.Context()))(t)
+	expected := testcheck.Must(generator.DeviceMemoryStats())(t)
 	if observation.Resources.PeakDeviceBytes != expected.PeakBytes || len(observation.Hardware) != len(wantStages) {
 		t.Fatalf("hardware=%+v resources=%+v", observation.Hardware, observation.Resources)
 	}
@@ -327,19 +327,19 @@ type losingMemory struct {
 	executions atomic.Int32
 }
 
-func (memory *losingMemory) DeviceMemoryStats(ctx context.Context) (devicestats.MemoryStats, error) {
+func (memory *losingMemory) DeviceMemoryStats() (devicestats.MemoryStats, error) {
 	if memory.readings.Add(1) > 1 {
 		return devicestats.MemoryStats{}, errors.New("the device did not answer")
 	}
-	return memory.recipeInspectorGenerator.DeviceMemoryStats(ctx)
+	return memory.recipeInspectorGenerator.DeviceMemoryStats()
 }
 
 // DeviceExecutionStats answers the counters before an attempt and no reading after it.
-func (memory *losingMemory) DeviceExecutionStats(ctx context.Context) (devicestats.ExecutionStats, error) {
+func (memory *losingMemory) DeviceExecutionStats() (devicestats.ExecutionStats, error) {
 	if memory.executions.Add(1) > 1 {
 		return devicestats.ExecutionStats{}, errors.New("the device's counters did not answer")
 	}
-	return memory.recipeInspectorGenerator.DeviceExecutionStats(ctx)
+	return memory.recipeInspectorGenerator.DeviceExecutionStats()
 }
 
 // TestAServingObservationNamesWhatItLost holds a serving observation to everything its record lost

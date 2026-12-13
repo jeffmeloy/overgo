@@ -281,10 +281,8 @@ func (t *ResidentTrainer) ResetPeakMemory() error {
 	if t == nil || t.closed {
 		return errors.New("scratch model: resident trainer unavailable")
 	}
-	return t.worker.Do(context.Background(), func(state *device.State) error {
-		state.Driver.ResetPeakBytes()
-		return nil
-	})
+	_, err := t.worker.ResetPeakBytes()
+	return err
 }
 
 // MemoryStats reports the device memory the trainer's worker measured.
@@ -292,7 +290,7 @@ func (t *ResidentTrainer) MemoryStats() (devicestats.MemoryStats, error) {
 	if t == nil || t.closed {
 		return devicestats.MemoryStats{}, errors.New("scratch model: resident trainer unavailable")
 	}
-	return t.worker.MemoryStats(context.Background())
+	return t.worker.MemoryStats()
 }
 
 func (t *ResidentTrainer) forward(tokens []int, positions int) (scratchmodel.ForwardGraph, *executor.RetainedOutputs, error) {

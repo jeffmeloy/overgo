@@ -36,14 +36,14 @@ func BenchmarkDecodeAttention(b *testing.B) {
 					if _, err := cuda.ExecuteCompiled(ctx, compiled, nil, inputs); err != nil {
 						b.Fatal(err)
 					}
-					before := testcheck.Must(cuda.worker.ExecutionStats(ctx))(b)
+					before := testcheck.Must(cuda.worker.ExecutionStats())(b)
 					b.ResetTimer()
 					for b.Loop() {
 						if _, err := cuda.ExecuteCompiled(ctx, compiled, nil, inputs); err != nil {
 							b.Fatal(err)
 						}
 					}
-					after := testcheck.Must(cuda.worker.ExecutionStats(ctx))(b)
+					after := testcheck.Must(cuda.worker.ExecutionStats())(b)
 					b.ReportMetric(float64(before.HostToDeviceBytes), "setup-upload-B")
 					b.ReportMetric(float64(after.HostToDeviceBytes-before.HostToDeviceBytes)/float64(b.N), "upload-B/op")
 					b.ReportMetric(float64(after.DeviceToHostBytes-before.DeviceToHostBytes)/float64(b.N), "download-B/op")

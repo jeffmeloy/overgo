@@ -100,7 +100,7 @@ func TestDenseTrainingLeadership(t *testing.T) {
 	}
 	cold := measurement.ForwardBackwardSteps[qwenInitialStep] + measurement.DeviceUpdateSteps[qwenInitialStep]
 	warmStep := measurement.ForwardBackwardSteps[qwenUpdatedStep] + measurement.DeviceUpdateSteps[qwenUpdatedStep]
-	memory := testcheck.Must(worker.MemoryStats(t.Context()))(t)
+	memory := testcheck.Must(worker.MemoryStats())(t)
 	t.Logf("Qwen evidence loss=%v cold=%s warm=%s loop=%s lifecycle=%s peak=%.3fGiB", trajectory, cold, warmStep, measurement.Loop, wall, float64(memory.PeakBytes)/bytesPerGiB)
 	if cold >= 2*qwenAdaptiveWarm {
 		t.Fatalf("Qwen cold execution %s exceeds twice the adaptive %s warm reference", cold, qwenAdaptiveWarm)

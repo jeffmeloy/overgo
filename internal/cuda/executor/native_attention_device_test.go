@@ -15,7 +15,7 @@ import (
 func TestNativeAttentionLifetime(t *testing.T) {
 	worker := newFixtureWorker(t)
 	cuda := newFixtureExecutorWithWorker(t, worker)
-	before, err := worker.MemoryStats(t.Context())
+	before, err := worker.MemoryStats()
 	testcheck.NoError(t, err)
 	for _, tokens := range []uint64{22, 151, 1, 22} {
 		out := nativeAttentionTestGraph(t, tokens)
@@ -37,7 +37,7 @@ func TestNativeAttentionLifetime(t *testing.T) {
 		compare(t, again[out].Data, first[out].Data, accuracyExact)
 	}
 	testcheck.NoError(t, cuda.Close())
-	after, err := worker.MemoryStats(t.Context())
+	after, err := worker.MemoryStats()
 	if err != nil || after.CurrentBytes != before.CurrentBytes {
 		t.Fatalf("native attention resource release: before=%+v after=%+v error=%v", before, after, err)
 	}

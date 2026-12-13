@@ -52,7 +52,7 @@ func TestThePictureSectionsHoldWhatTheirSourcesSay(t *testing.T) {
 	t.Cleanup(func() { testcheck.NoError(t, sections.close(context.Background())) })
 	held := func() uint64 {
 		t.Helper()
-		return testcheck.Must(session.Stats(ctx))(t).Device.CurrentBytes
+		return testcheck.Must(session.Stats())(t).Device.CurrentBytes
 	}
 	control := DepthControl{Picture: base64.StdEncoding.EncodeToString(ultraPictureBytes(t))}
 	controlled := func(which string) []float32 {

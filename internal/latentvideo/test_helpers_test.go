@@ -2,12 +2,10 @@ package latentvideo
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"time"
 
-	"overgo/internal/devicestats"
 	"overgo/internal/graphruntime"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -149,13 +147,6 @@ func (s *DenoiserCUDASession) Denoise(ctx context.Context, request DenoiseReques
 		s.ctx = ctx
 	}
 	return s.Program.DenoiseWithBackend(s, request)
-}
-
-func (s *referenceEditDenoiserCUDASession) ExecutionStats() (devicestats.ExecutionStats, error) {
-	if s == nil || s.worker == nil {
-		return devicestats.ExecutionStats{}, errors.New("reference edit denoiser: closed")
-	}
-	return s.worker.ExecutionStats(s.ctx)
 }
 
 func (s *vaeDecoderCUDASession) Profile() map[string]time.Duration {

@@ -155,7 +155,7 @@ func TestWanDecodeCancellation(t *testing.T) {
 	// The decoder's own MemoryStats reads under its last request's context, here a cancelled one, so the card's
 	// accounting is read from its worker under the test's.
 	held := func() devicestats.MemoryStats {
-		return testcheck.Must(generator.decoder.worker.MemoryStats(t.Context()))(t)
+		return testcheck.Must(generator.decoder.worker.MemoryStats())(t)
 	}
 	idle := held()
 	ctx, cancel := context.WithCancelCause(t.Context())

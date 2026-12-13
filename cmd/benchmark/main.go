@@ -402,7 +402,7 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 	}
 	var afterLoad runtime.MemStats
 	runtime.ReadMemStats(&afterLoad)
-	deviceAfterLoad, err := runner.DeviceMemoryStats(context.Background())
+	deviceAfterLoad, err := runner.DeviceMemoryStats()
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
 	}
@@ -424,7 +424,7 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 		if samplerErr != nil {
 			return runMetrics{}, samplerErr
 		}
-		beforeExecution, statsErr := runner.DeviceExecutionStats(context.Background())
+		beforeExecution, statsErr := runner.DeviceExecutionStats()
 		if statsErr != nil {
 			return runMetrics{}, statsErr
 		}
@@ -452,7 +452,7 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 		if timingErr != nil {
 			return runMetrics{}, timingErr
 		}
-		afterExecution, statsErr := runner.DeviceExecutionStats(context.Background())
+		afterExecution, statsErr := runner.DeviceExecutionStats()
 		if statsErr != nil {
 			return runMetrics{}, statsErr
 		}
@@ -551,7 +551,7 @@ func measureArms(options options, prompts []string, loaded func(benchmarkResult)
 	}
 	var afterRuns runtime.MemStats
 	runtime.ReadMemStats(&afterRuns)
-	deviceAfterRuns, err := runner.DeviceMemoryStats(context.Background())
+	deviceAfterRuns, err := runner.DeviceMemoryStats()
 	if err != nil {
 		return benchmarkResult{}, nil, nil, err
 	}
@@ -662,7 +662,7 @@ func executeContinuousBatch(
 	for sequence := range inputs {
 		inputs[sequence] = inference.SequenceBatchInput{ID: inference.SequenceID(sequence + 1), Tokens: prompt}
 	}
-	beforeExecution, err := runner.DeviceExecutionStats(ctx)
+	beforeExecution, err := runner.DeviceExecutionStats()
 	if err != nil {
 		return runMetrics{}, err
 	}
@@ -733,7 +733,7 @@ func executeContinuousBatch(
 	if err != nil {
 		return runMetrics{}, err
 	}
-	afterExecution, err := runner.DeviceExecutionStats(ctx)
+	afterExecution, err := runner.DeviceExecutionStats()
 	if err != nil {
 		return runMetrics{}, err
 	}

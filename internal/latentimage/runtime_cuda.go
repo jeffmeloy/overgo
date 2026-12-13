@@ -748,7 +748,7 @@ func (g *Generator) PeakDeviceBytes() (uint64, error) {
 	case g.pipeline != nil:
 		session = g.pipeline.runtime
 	}
-	stats, err := session.Stats(context.Background())
+	stats, err := session.Stats()
 	return stats.Device.PeakBytes, err
 }
 

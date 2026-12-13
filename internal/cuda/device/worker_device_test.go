@@ -51,7 +51,7 @@ func TestWorkerMemoryRoundTrip(t *testing.T) {
 	if !bytes.Equal(destination, source) {
 		t.Fatalf("round trip = %q, want %q", destination, source)
 	}
-	stats, err := worker.MemoryStats(t.Context())
+	stats, err := worker.MemoryStats()
 	testcheck.NoError(t, err)
 	if duringBytes != 2*uint64(len(source)) ||
 		stats.CurrentBytes != 0 ||
@@ -59,7 +59,7 @@ func TestWorkerMemoryRoundTrip(t *testing.T) {
 		stats.Allocations != 0 {
 		t.Fatalf("memory stats during=%d after=%+v", duringBytes, stats)
 	}
-	execution, err := worker.ExecutionStats(t.Context())
+	execution, err := worker.ExecutionStats()
 	testcheck.NoError(t, err)
 	if execution.HostToDeviceCopies != 1 ||
 		execution.HostToDeviceBytes != uint64(len(source)) ||

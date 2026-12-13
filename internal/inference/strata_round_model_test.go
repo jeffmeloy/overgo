@@ -60,7 +60,7 @@ func TestFlashNextDecodeRoundIsStratas(t *testing.T) {
 	digest := func(name string, ids []tokenizer.TokenID) {
 		t.Helper()
 		memory := testcheck.Must(runner.DeviceMemory(t.Context()))(t)
-		stats := testcheck.Must(runner.DeviceMemoryStats(t.Context()))(t)
+		stats := testcheck.Must(runner.DeviceMemoryStats())(t)
 		t.Logf("%s: peak-device-memory %d, experts %+v", name, stats.PeakBytes, memory.Experts)
 		t.Logf("digest %s: tokens %016x, experts on the card %016x", name, strataTokensDigest(t, ids), strataPlacementDigest(t, runner))
 	}

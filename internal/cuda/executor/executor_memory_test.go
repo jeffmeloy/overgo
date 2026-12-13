@@ -36,13 +36,13 @@ func TestExecutorRetainedOutputLifetime(t *testing.T) {
 		_, total, err = state.Driver.MemInfo()
 		return err
 	}))
-	admissionBefore, err := cuda.worker.MemoryStats(t.Context())
+	admissionBefore, err := cuda.worker.MemoryStats()
 	testcheck.NoError(t, err)
 	var refused *MemoryCapacityError
 	if err := cuda.CheckRetainedMemory(t.Context(), compiled, nil, nil, []uint64{total}); !errors.As(err, &refused) {
 		t.Fatalf("oversized graph admission = %v", err)
 	}
-	admissionAfter, err := cuda.worker.MemoryStats(t.Context())
+	admissionAfter, err := cuda.worker.MemoryStats()
 	if err != nil || admissionAfter.Allocations != admissionBefore.Allocations || admissionAfter.CurrentBytes != admissionBefore.CurrentBytes {
 		t.Fatalf("refusal allocated memory: before=%+v after=%+v: %v", admissionBefore, admissionAfter, err)
 	}
@@ -50,7 +50,7 @@ func TestExecutorRetainedOutputLifetime(t *testing.T) {
 	outputs := []*tensor.Tensor{output, left, right}
 	rightPointer := copyFixtureDeviceBytes(t, cuda.worker, driver.Bytes(rightValue.Data))
 	delete(feeds, right)
-	before, err := cuda.worker.MemoryStats(t.Context())
+	before, err := cuda.worker.MemoryStats()
 	testcheck.NoError(t, err)
 	retained, err := cuda.executeRetainedWithDeviceFeeds(
 		context.WithoutCancel(t.Context()),
@@ -59,7 +59,7 @@ func TestExecutorRetainedOutputLifetime(t *testing.T) {
 		map[*tensor.Tensor]driver.DevicePtr{right: rightPointer},
 	)
 	testcheck.NoError(t, err)
-	during, err := cuda.worker.MemoryStats(t.Context())
+	during, err := cuda.worker.MemoryStats()
 	testcheck.NoError(t, err)
 	outputBytes, _ := shape.Bytes(dtype.F32)
 	wantBytes, _ := deviceBufferBucket(uint64(len(outputs)-1)*deviceAllocationAlignment + outputBytes)
@@ -86,7 +86,7 @@ func TestExecutorRetainedOutputLifetime(t *testing.T) {
 	cancel()
 	testcheck.NoError(t, retained.Release(canceled))
 	testcheck.NoError(t, retained.Release(t.Context()))
-	after, err := cuda.worker.MemoryStats(t.Context())
+	after, err := cuda.worker.MemoryStats()
 	testcheck.NoError(t, err)
 	if after.CurrentBytes != during.CurrentBytes {
 		t.Fatalf("pooled bytes after release = %d, want %d", after.CurrentBytes, during.CurrentBytes)
@@ -101,7 +101,7 @@ func TestExecutorRetainedOutputLifetime(t *testing.T) {
 		map[*tensor.Tensor]driver.DevicePtr{right: rightPointer},
 	)
 	testcheck.NoError(t, err)
-	reusedStats, err := cuda.worker.MemoryStats(t.Context())
+	reusedStats, err := cuda.worker.MemoryStats()
 	testcheck.NoError(t, err)
 	if reusedStats.Allocations != after.Allocations || reusedStats.CurrentBytes != after.CurrentBytes {
 		t.Fatalf("retained pool did not reuse allocation: before=%+v after=%+v", after, reusedStats)
@@ -116,7 +116,7 @@ func TestExecutorRetainedOnceBypassesGraphCache(t *testing.T) {
 	output := builder.Scale(input, 2)
 	compiled := testcheck.Must(Compile(output))(t)
 	cuda := newFixtureExecutor(t)
-	before := testcheck.Must(cuda.worker.ExecutionStats(t.Context()))(t)
+	before := testcheck.Must(cuda.worker.ExecutionStats())(t)
 	retained := testcheck.Must(cuda.ExecuteRetainedCompiledOnce(t.Context(), compiled,
 		map[*tensor.Tensor]reference.Value{input: {Shape: shape, Data: []float32{1, 2, 3, 4}}},
 		nil, nil, nil))(t)
@@ -127,7 +127,7 @@ func TestExecutorRetainedOnceBypassesGraphCache(t *testing.T) {
 		t.Fatalf("retained output duplicated in arena: %+v", metrics)
 	}
 	testcheck.NoError(t, retained.Release(t.Context()))
-	after := testcheck.Must(cuda.worker.ExecutionStats(t.Context()))(t)
+	after := testcheck.Must(cuda.worker.ExecutionStats())(t)
 	if after.GraphInstantiations != before.GraphInstantiations || after.GraphLaunches != before.GraphLaunches {
 		t.Fatalf("one-shot retained execution mutated graph cache: before=%+v after=%+v", before, after)
 	}

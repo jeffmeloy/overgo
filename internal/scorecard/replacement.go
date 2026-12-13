@@ -22,7 +22,8 @@ func (restoration Restoration) Unverifiable() bool {
 
 // Replacement is an approved replacement of one restoration key's pin by its matched control, as the plan keeps it
 // (plan.Replacement): the key, the pin it replaces, the frozen protocol of the control, why, the owner's decision that
-// approved it, and when the trunk first held the approval.
+// approved it, and when the trunk began to hold the approval as it holds it now: a reapproval after the trunk dropped it
+// starts a new interval.
 type Replacement struct {
 	Key, Reason, Decision string
 	Pin                   Target
@@ -73,12 +74,14 @@ func (outcome ReplacementOutcome) Restores() bool {
 }
 
 // ControlRecords is what the store holds of a key's matched control for the code judged: the protocol frozen for it,
-// none where none is; the record that stands for the code judged and when its candidate's first trial started, none
-// where none stands; and every other record's verdict with why it does not stand.
+// none where none is; the record that stands for the code judged and when the first candidate trial of any record that
+// stands started, none where none stands; why the records that stand disagree, where they do; and every other record's
+// verdict with why it does not stand.
 type ControlRecords struct {
 	Protocol         *runrecord.RestorationProtocol
 	Standing         *RestorationControlVerdict
 	CandidateStarted time.Time
+	Conflict         string
 	Others           []string
 	// Stale says why the protocol frozen for the key is no control of it any more, none where it is: it builds another
 	// commit than the one whose attempt set the target.
@@ -102,8 +105,9 @@ type ReplacedRestoration struct {
 // frozen for, is blocked where blocker records why its control cannot be had and omitted where nothing does; one a
 // protocol is frozen for is judged by its evidence, whatever a blocker says, and unmeasured where that protocol is stale
 // (ControlRecords.Stale);
-// unmeasured where no record of its protocol stands for the code judged; inconclusive where the record that stands is
-// short or rejected (ControlOutcome.Complete); unapproved where no owner's decision approves replacing exactly its pin, the target value and
+// unmeasured where no record of its protocol stands for the code judged; inconclusive where records that stand disagree
+// (ControlRecords.Conflict), none overruling another, or the record that stands is short or rejected
+// (ControlOutcome.Complete); unapproved where no owner's decision approves replacing exactly its pin, the target value and
 // filing the plan holds, with exactly the protocol the record measured; approved late where the trunk first held the
 // approval no earlier than its candidate's first trial began; regressed where the approved control shows a loss; its cost
 // displaced where it shows the timing back and a protected cost raised; and restored only where it shows neither.
@@ -126,26 +130,19 @@ func DecideReplacement(restoration Restoration, blocker string, records ControlR
 		return say(ReplacementUnmeasured, "%s", records.Stale)
 	case records.Standing == nil:
 		return say(ReplacementUnmeasured, "no record of its frozen protocol %s stands for the code judged%s", records.Protocol.ID, others(records.Others))
+	case records.Conflict != "":
+		return say(ReplacementInconclusive, "%s", records.Conflict)
 	case !records.Standing.Outcome.Complete():
 		return say(ReplacementInconclusive, "its record %s is %s: %s", records.Standing.Record, records.Standing.Outcome,
 			strings.Join(append(append([]string{}, records.Standing.Rejected...), records.Standing.Short...), "; "))
 	}
-	var named []string
-	for _, approval := range approvals {
-		if approval.Key != restoration.Key {
-			continue
-		}
-		if approval.Pin != restoration.Target || approval.Control != records.Protocol.ID {
-			named = append(named, fmt.Sprintf("%s approves the pin %v with control %s", approval.Decision, approval.Pin, approval.Control))
-			continue
-		}
-		decided.Approval = &approval
-	}
+	approval, named := ApprovalOf(approvals, restoration.Key, restoration.Target, records.Protocol.ID)
+	decided.Approval = approval
 	switch {
 	case decided.Approval == nil:
 		return say(ReplacementUnapproved, "no owner's scope-change decision approves replacing its pin %v with its control %s, the protocol its record %s measured%s",
 			restoration.Target, records.Protocol.ID, records.Standing.Record, others(named))
-	case !decided.Approval.Approved.Before(records.CandidateStarted):
+	case !decided.Approval.Precedes(records.CandidateStarted):
 		return say(ReplacementLate, "the trunk first held %s's approval at %s, not before its candidate's first trial began at %s", decided.Approval.Decision,
 			decided.Approval.Approved.UTC().Format(time.RFC3339), records.CandidateStarted.UTC().Format(time.RFC3339))
 	}
@@ -157,6 +154,30 @@ func DecideReplacement(restoration Restoration, blocker string, records ControlR
 		return say(ReplacementDisplaced, "its approved control %s shows its timing back at the cost of another: %s", records.Protocol.ID, comparisonsSaid(*verdict))
 	}
 	return say(ReplacementRestored, "its approved control %s (%s) shows it back: %s", records.Protocol.ID, decided.Approval.Decision, comparisonsSaid(*verdict))
+}
+
+// ApprovalOf is the approval, of approvals, of replacing exactly key's pin, the target value and filing the plan holds,
+// with exactly control, the full identity of a frozen protocol; none where none is. named says each other approval of
+// key, which approves nothing here: of another pin, or another control. A launch, a plan and a judgment of a matched
+// control all ask it, so none admits what another refuses.
+func ApprovalOf(approvals []Replacement, key string, pin Target, control artifact.ID) (approval *Replacement, named []string) {
+	for _, held := range approvals {
+		if held.Key != key {
+			continue
+		}
+		if held.Pin != pin || held.Control != control {
+			named = append(named, fmt.Sprintf("%s approves the pin %v with control %s", held.Decision, held.Pin, held.Control))
+			continue
+		}
+		approval = &held
+	}
+	return approval, named
+}
+
+// Precedes says the trunk held the approval, in the interval it has held it since, before started: a candidate first
+// measured from started on is judged under it, and one measured earlier was measured before anyone approved its control.
+func (replacement Replacement) Precedes(started time.Time) bool {
+	return replacement.Approved.Before(started)
 }
 
 // others says, after a reason, the records or approvals that did not count, none where there are none.

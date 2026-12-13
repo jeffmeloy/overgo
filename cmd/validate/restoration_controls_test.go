@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
+	"overgo/internal/scorecard/metric"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -123,16 +126,17 @@ func (fixture *controlFixture) run(candidate string, candidateLoad float64, atte
 }
 
 // TestRestorationReusesOnlyExactEvidence holds a restoration plan to exact evidence: a record of the protocol frozen
-// now for every key it decides, run for the commit judged, complete, and judged restored or regressed
-// (scorecard.JudgeRestorationControl). One record decides both keys of a control whose load and whole output are read
-// from the same attempts. Each other case is history, never reused, and says why: a record for another commit; one
-// under a protocol frozen before the one that stands; one short of its trials, or with a trial started from a partly
-// resident or unrecorded cache, measured beside other work, or missing its processor time or peak memory; and one
-// rejected as no evidence: on changed inputs or machine, out of the frozen order, past its stop rule, by another commit
-// than its arm's, before the freeze, or by a fallback. Attempts of the cell at the same values with no record are no
-// evidence, and keys frozen under two protocols are decided by neither. A candidate that fails one trial its control
-// passed is short of its trials, one failure being chance (failureNoise); one that fails two displaced its cost, which
-// is evidence too.
+// now for every key it decides, run for the commit judged, that measured a trial and is evidence of its protocol
+// (scorecard.JudgeRestorationControl), whatever it found. One record decides both keys of a control whose load and
+// whole output are read from the same attempts. A record short of its trials, or with a trial started from a partly
+// resident or unrecorded cache, measured beside other work, or missing its processor time or peak memory, stands as
+// the inconclusive record it is (restoration-evidence/admission): a plan offers no run in its place, so no later run
+// overrules it. Each other case is history, never reused, and says why: a record for another commit; one under a
+// protocol frozen before the one that stands; one whose arm's build failed and measured nothing; and one rejected as no
+// evidence: on changed inputs or machine, out of the frozen order, past its stop rule, by another commit than its arm's,
+// before the freeze, or by a fallback. Attempts of the cell at the same values with no record are no evidence, and keys
+// frozen under two protocols are decided by neither. A candidate that fails one trial its control passed is short of
+// its trials, one failure being chance (failureNoise); one that fails two displaced its cost, which is evidence too.
 func TestRestorationReusesOnlyExactEvidence(t *testing.T) {
 	t.Parallel()
 	keys := []string{"scorecard-regressed-load", "scorecard-regressed-output"}
@@ -149,7 +153,7 @@ func TestRestorationReusesOnlyExactEvidence(t *testing.T) {
 			publish: func(fixture *controlFixture) { fixture.run(fixture.candidate, 105, nil, nil, nil) }},
 		{name: "an exact regressed record is reused as the regression it measured", reused: scorecard.ControlRegressed,
 			publish: func(fixture *controlFixture) { fixture.run(fixture.candidate, 140, nil, nil, nil) }},
-		{name: "a candidate that fails one trial its control passed is short of its trials", history: scorecard.ControlInconclusive, says: "4 of its candidate arm's trials",
+		{name: "a candidate that fails one trial its control passed is short of its trials", reused: scorecard.ControlInconclusive, says: "4 of its candidate arm's trials",
 			publish: func(fixture *controlFixture) {
 				fixture.run(fixture.candidate, 105, nil, func(index int, trial *runrecord.RestorationTrial) {
 					if index == 9 {
@@ -167,11 +171,11 @@ func TestRestorationReusesOnlyExactEvidence(t *testing.T) {
 			}},
 		{name: "a record for another commit is history", history: scorecard.ControlRestored,
 			publish: func(fixture *controlFixture) { fixture.run(fixture.other, 105, nil, nil, nil) }},
-		{name: "a record short of its trials is history", history: scorecard.ControlInconclusive, says: "ran 9 of the 10 trials",
+		{name: "a record short of its trials stands, inconclusive", reused: scorecard.ControlInconclusive, says: "ran 9 of the 10 trials",
 			publish: func(fixture *controlFixture) {
 				fixture.run(fixture.candidate, 105, nil, nil, func(record *runrecord.RestorationRecord) { record.Trials = record.Trials[:9] })
 			}},
-		{name: "a partly resident start is kept apart from the dropped ones", history: scorecard.ControlInconclusive, says: "succeeded from a dropped start",
+		{name: "a partly resident start is kept apart from the dropped ones", reused: scorecard.ControlInconclusive, says: "succeeded from a dropped start",
 			publish: func(fixture *controlFixture) {
 				fixture.run(fixture.candidate, 105, nil, func(index int, trial *runrecord.RestorationTrial) {
 					if index == 0 {
@@ -179,7 +183,7 @@ func TestRestorationReusesOnlyExactEvidence(t *testing.T) {
 					}
 				}, nil)
 			}},
-		{name: "an unrecorded start is kept apart", history: scorecard.ControlInconclusive, says: "succeeded from a dropped start",
+		{name: "an unrecorded start is kept apart", reused: scorecard.ControlInconclusive, says: "succeeded from a dropped start",
 			publish: func(fixture *controlFixture) {
 				fixture.run(fixture.candidate, 105, nil, func(index int, trial *runrecord.RestorationTrial) {
 					if index == 3 {
@@ -187,7 +191,7 @@ func TestRestorationReusesOnlyExactEvidence(t *testing.T) {
 					}
 				}, nil)
 			}},
-		{name: "a trial measured beside other work is kept apart", history: scorecard.ControlInconclusive, says: "measured beside go.exe",
+		{name: "a trial measured beside other work is kept apart", reused: scorecard.ControlInconclusive, says: "measured beside go.exe",
 			publish: func(fixture *controlFixture) {
 				fixture.run(fixture.candidate, 105, nil, func(index int, trial *runrecord.RestorationTrial) {
 					if index == 4 {
@@ -195,7 +199,7 @@ func TestRestorationReusesOnlyExactEvidence(t *testing.T) {
 					}
 				}, nil)
 			}},
-		{name: "a trial missing its processor time is short", history: scorecard.ControlInconclusive, says: "no wall, processor time or peak memory",
+		{name: "a trial missing its processor time is short", reused: scorecard.ControlInconclusive, says: "no wall, processor time or peak memory",
 			publish: func(fixture *controlFixture) {
 				fixture.run(fixture.candidate, 105, nil, func(index int, trial *runrecord.RestorationTrial) {
 					if index == 2 {
@@ -303,10 +307,14 @@ func TestRestorationReusesOnlyExactEvidence(t *testing.T) {
 			case test.history == "" && test.reused == "" && len(standing.history) != 0:
 				t.Fatalf("the plan keeps as history %+v, want none: the protocol that stands has no record", standing.history)
 			}
-			if test.says != "" && !strings.Contains(strings.Join(append(standing.history[0].Rejected, standing.history[0].Short...), "; "), test.says) {
-				t.Errorf("the record is %s for %q, want it to say %q", standing.history[0].Outcome, append(standing.history[0].Rejected, standing.history[0].Short...), test.says)
+			said := standing.reused
+			if said == nil && len(standing.history) != 0 {
+				said = &standing.history[0]
 			}
-			if test.reused != "" {
+			if test.says != "" && (said == nil || !strings.Contains(strings.Join(append(said.Rejected, said.Short...), "; "), test.says)) {
+				t.Errorf("the record reads %+v, want it to say %q", said, test.says)
+			}
+			if test.reused.Complete() {
 				comparisons := map[string]scorecard.ControlOutcome{}
 				for _, comparison := range standing.reused.Comparisons {
 					comparisons[comparison.Key] = comparison.Outcome
@@ -417,5 +425,248 @@ func TestAControlTrialReadsItsInputsBytesBeforeItsDrop(t *testing.T) {
 	elsewhere := runrecord.RestorationProtocol{Model: manifest.ID, Inputs: []runrecord.RestorationInput{{Path: singlePath, Bytes: uint64(len(singleBytes))}}, Machine: machine}
 	if _, err := controlIdentities(ctx, store, elsewhere); err == nil || !strings.Contains(err.Error(), "records no single identity of "+singlePath) {
 		t.Errorf("an input no artifact of the model is located at resolved with %v, want it named, so the control does not run", err)
+	}
+}
+
+// TestUnapprovedControlsStartNoWork holds -restoration-controls run to starting no control the owner has not approved
+// on the trunk (restoration-evidence/admission, SQA-825), as its judgment would read it (scorecard.ApprovalOf): every
+// key of the protocol it runs approved for exactly its pin, since the pinned plan revision, and for exactly that
+// protocol. Eleven loads' controls are frozen, two of them as one protocol. Run without the pinned revision, which the
+// checkout does not hold, nothing is approved. Then a control with no decision, one whose decision is still open, one
+// whose approval names another pin, one frozen again since its approval so that its key's alias binds a protocol no one
+// approved, one whose approval the trunk dropped, one approved only in the checkout, one approved only on a branch off
+// the trunk, and a protocol of two keys of which only one is approved, are each refused, naming the key without an
+// approval, before any worktree, build, trial or record: the scratch the run builds in is never made, git registers no
+// worktree, the store holds no record of the protocol, and the check reads each key unmeasured, credited nothing. A
+// control the trunk approves, and one it dropped and approves again, pass the approval, to be stopped here only by
+// what their trials could not read, inputs the store records no identity of.
+func TestUnapprovedControlsStartNoWork(t *testing.T) {
+	t.Parallel()
+	names := []string{"approved", "undecided", "open", "pin", "stale", "revoked", "local", "branch", "partial", "partner", "reapproved"}
+	var loads []restorationLoad
+	for _, name := range names {
+		loads = append(loads, restorationLoad{name: name, column: metric.Load, commit: strings.Repeat("a", 40)})
+	}
+	fixture := newRestorationFixture(t, loads)
+	trunk := runTestGit(t, fixture.repo, "symbolic-ref", "--short", "HEAD")
+	runTestGit(t, fixture.repo, "config", "overgo.trunk", "refs/heads/"+trunk)
+	for _, name := range names {
+		if name != "partial" && name != "partner" {
+			fixture.freeze(name)
+		}
+	}
+	fixture.freeze("partial", "partner")
+	reason := "its load start was never recorded"
+	approve := func(name string) map[string]any {
+		return fixture.replacement(name, "replace-"+name, fixture.targets[name], fixture.protocols[name].ID, reason)
+	}
+	approvals := []map[string]any{approve("approved"), fixture.replacement("pin", "replace-pin", fixture.targets["pin"]+1, fixture.protocols["pin"].ID, reason),
+		approve("stale"), approve("revoked"), approve("partial"), approve("reapproved")}
+	open := []map[string]any{openDecision(fixture, "open", reason)}
+	fixture.commitPlan("the owner approves six replacements and asks of a seventh", planMembers(t, approvals, open))
+	// The stale load is frozen again after its approval: its key's alias binds the newer protocol.
+	fixture.frozen = fixture.frozen.Add(time.Minute)
+	fixture.freeze("stale")
+	kept := slices.DeleteFunc(slices.Clone(approvals), func(approval map[string]any) bool {
+		return approval["decision"] == "replace-revoked" || approval["decision"] == "replace-reapproved"
+	})
+	fixture.commitPlan("the owner withdraws two approvals", planMembers(t, kept, open))
+	kept = append(kept, approve("reapproved"))
+	committed := planMembers(t, kept, open)
+	fixture.commitPlan("the owner approves one of them again", committed)
+
+	scratch := filepath.Join(fixture.roots.Scratch(), "restoration")
+	run := func(name string, pinned ...string) error {
+		var said bytes.Buffer
+		return runArgsIn(fixture.ctx, fixture.roots, append([]string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys[name]}, pinned...), &said)
+	}
+	records := func(name string) int {
+		store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+		defer func() { testcheck.NoError(t, store.Close()) }()
+		return len(testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, fixture.protocols[name].ID))(t))
+	}
+	refused := func(name, unapproved string, err error) {
+		t.Helper()
+		_, made := os.Stat(scratch)
+		worktrees := strings.Count(runTestGit(t, fixture.repo, "worktree", "list", "--porcelain"), "worktree ")
+		if err == nil || !strings.Contains(err.Error(), "has not approved") || !strings.Contains(err.Error(), fixture.keys[unapproved]) || made == nil || worktrees != 1 ||
+			records(name) != 0 {
+			t.Errorf("the %s load's run = %v, with its scratch made %t, %d worktrees and %d records; want it refused naming %s's key, and none of them made",
+				name, err, made == nil, worktrees, records(name), unapproved)
+		}
+	}
+	refused("approved", "approved", run("approved"))
+	for _, name := range []string{"undecided", "open", "pin", "stale", "revoked"} {
+		refused(name, name, run(name, fixture.pinned))
+	}
+	refused("partial", "partner", run("partial", fixture.pinned))
+	fixture.writePlan(planMembers(t, append(slices.Clone(kept), approve("local")), open))
+	refused("local", "local", run("local", fixture.pinned))
+	fixture.writePlan(committed)
+	runTestGit(t, fixture.repo, "switch", "-q", "-c", "side")
+	fixture.commitPlan("a branch approves one more", planMembers(t, append(slices.Clone(kept), approve("branch")), open))
+	refused("branch", "branch", run("branch", fixture.pinned))
+	runTestGit(t, fixture.repo, "switch", "-q", trunk)
+
+	controls, _, output, _ := fixture.check(metric.Load)
+	for _, name := range names {
+		if !strings.HasPrefix(controls[name], "unmeasured: ") {
+			t.Errorf("after the refused runs the %s load's control says %q; want it unmeasured, credited nothing:\n%s", name, controls[name], output)
+		}
+	}
+	for _, name := range []string{"approved", "reapproved"} {
+		if err := run(name, fixture.pinned); err == nil || strings.Contains(err.Error(), "has not approved") || !strings.Contains(err.Error(), "records no single identity") {
+			t.Errorf("the %s load's run = %v; want it past the approval, stopped by the identity of inputs the fixture does not record", name, err)
+		}
+	}
+}
+
+// TestControlPlanningAndJudgmentAgreeAcrossRetries holds a plan, a run and a check to one choice of the record that
+// stands for a key's control (restoration-evidence/admission), where the plan had reused the first exact record by
+// identity and the check the newest-measured. Five approved controls are each run twice for the commit judged: one
+// restored both times; one regressed and then restored on a retry; one restored and then regressed; one short of its
+// trials and then restored; and one whose first run found the machine changed, a recorded change that makes it no
+// evidence, and then restored. The plan and the check read the first and the last as restored, and each other as
+// inconclusive, naming the records that disagree: a loss or a short record is kept beside the later run, never
+// overruled by it, and which of two disagreeing records came first changes nothing. A run of the restored control
+// starts nothing, its record standing already, and a second check says what the first did.
+func TestControlPlanningAndJudgmentAgreeAcrossRetries(t *testing.T) {
+	t.Parallel()
+	names := []string{"again", "lost", "won", "short", "changed"}
+	var loads []restorationLoad
+	for _, name := range names {
+		loads = append(loads, restorationLoad{name: name, column: metric.Load, commit: strings.Repeat("a", 40)})
+	}
+	fixture := newRestorationFixture(t, loads)
+	reason := "its load start was never recorded"
+	var approvals []map[string]any
+	for _, name := range names {
+		fixture.freeze(name)
+		approvals = append(approvals, fixture.replacement(name, "replace-"+name, fixture.targets[name], fixture.protocols[name].ID, reason))
+	}
+	head := fixture.commitPlan("the owner approves five replacements", planMembers(t, approvals, nil))
+	first, retry, trials := time.Now().Add(time.Minute), time.Now().Add(time.Hour), 2*scorecard.RestorationTrials
+	for name, loads := range map[string][2]float64{"again": {105, 104}, "lost": {140, 105}, "won": {105, 140}, "short": {105, 105}, "changed": {105, 105}} {
+		measured := trials
+		if name == "short" {
+			measured = trials - 1
+		}
+		fixture.measureWith(name, head, loads[0], first, measured, func(trial *runrecord.RestorationTrial) {
+			if name == "changed" && trial.Sequence == 4 {
+				*trial = runrecord.RestorationTrial{Sequence: trial.Sequence, Arm: trial.Arm, Changed: "the machine: its identity differs"}
+			}
+		})
+		fixture.measure(name, head, loads[1], retry, trials)
+	}
+
+	var planned bytes.Buffer
+	testcheck.NoError(t, runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "plan", fixture.pinned}, &planned))
+	byKey := map[string]string{}
+	for name, key := range fixture.keys {
+		byKey[key] = name
+	}
+	plans, current := map[string]string{}, ""
+	for line := range strings.Lines(planned.String()) {
+		if header, _, found := strings.Cut(line, ": control "); found && !strings.HasPrefix(line, " ") {
+			_, key, _ := strings.Cut(header, ". ")
+			current = byKey[key]
+			continue
+		}
+		if said := strings.TrimSpace(line); current != "" && plans[current] == "" && (strings.HasPrefix(said, "reuses ") || strings.HasPrefix(said, "inconclusive: ")) {
+			plans[current] = said
+		}
+	}
+	controls, _, checked, _ := fixture.check(metric.Load)
+	disagree := "the records that stand for the code judged disagree"
+	for name, want := range map[string][2]string{
+		"again": {"reuses ", "restored: "}, "lost": {"inconclusive: " + disagree, "inconclusive: " + disagree},
+		"won": {"inconclusive: " + disagree, "inconclusive: " + disagree}, "short": {"inconclusive: " + disagree, "inconclusive: " + disagree},
+		"changed": {"reuses ", "restored: "},
+	} {
+		if !strings.HasPrefix(plans[name], want[0]) || !strings.HasPrefix(controls[name], want[1]) {
+			t.Errorf("the %s control is planned as %q and checked as %q; want %q and %q:\n%s\n%s", name, plans[name], controls[name], want[0], want[1], planned.String(), checked)
+		}
+	}
+	if !strings.HasSuffix(plans["again"], ": restored") {
+		t.Errorf("the plan reuses %q for the control restored twice; want a restored record", plans["again"])
+	}
+
+	store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+	before := len(testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, fixture.protocols["again"].ID))(t))
+	testcheck.NoError(t, store.Close())
+	var said bytes.Buffer
+	err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["again"], fixture.pinned}, &said)
+	store = testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+	after := len(testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, fixture.protocols["again"].ID))(t))
+	testcheck.NoError(t, store.Close())
+	if _, made := os.Stat(filepath.Join(fixture.roots.Scratch(), "restoration")); err == nil || !strings.Contains(err.Error(), "a new run needs a recorded change") || after != before || made == nil {
+		t.Errorf("a run of the control whose record stands = %v, with %d records where %d stood and its scratch made %t; want it refused, starting nothing",
+			err, after, before, made == nil)
+	}
+	if _, _, again, _ := fixture.check(metric.Load); again != checked {
+		t.Errorf("a second check says\n%s\nwant what the first said:\n%s", again, checked)
+	}
+}
+
+// TestAResumedControlSetsAsideWhatItsTrialLeft holds a restoration run that ended early to resuming only what it lacks, with the
+// attempts it left set aside before anything reads them (restoration-evidence/admission): a historical arm publishes
+// its attempts as a live run does, so a trial that died left its attempt live, where the next measurement would have
+// read the historical build's reading as the cell's. The run's journal keeps two completed trials and the third,
+// claimed, unfinished; the third's attempt is in the store, handed off by nothing. Run again, the control sets that
+// attempt aside, keeps the two trials, builds both arms and runs from the third on, here ending there as the trial finds
+// the machine changed; it publishes one record of the three trials and removes its journal and folder.
+func TestAResumedControlSetsAsideWhatItsTrialLeft(t *testing.T) {
+	t.Parallel()
+	fixture := newRestorationFixture(t, []restorationLoad{{name: "resumed", column: metric.Load, commit: strings.Repeat("a", 40)}})
+	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", "package main\n\nfunc main() {}\n")
+	runTestGit(t, fixture.repo, "add", "-A")
+	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "the arms' command")
+	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
+	// The control loads one file, a model of its own whose identity the store records where it lies.
+	weights := []byte("the resumed control's model, one file")
+	path := filepath.Join(fixture.roots.Models, "resumed.safetensors")
+	testcheck.NoError(t, os.MkdirAll(fixture.roots.Models, 0o755))
+	testcheck.NoError(t, os.WriteFile(path, weights, 0o600))
+	model := testutil.ArtifactBytesID(t, artifact.KindModel, weights)
+	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+	testcheck.Must(artifact.CommitBatch(fixture.ctx, store, artifact.Batch{Key: "restoration/resumed model", Artifacts: []artifact.Descriptor{{ID: model, Size: uint64(len(weights))}},
+		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: model, Kind: artifact.LocationFile, Value: path}}}}))(t)
+	testcheck.NoError(t, store.Close())
+	fixture.models["resumed"], fixture.inputs = model, map[string]runrecord.RestorationInput{"resumed": {Path: path, Bytes: uint64(len(weights))}}
+	protocol := fixture.freeze("resumed")
+	head := fixture.commitPlan("the owner approves the replacement", planMembers(t, []map[string]any{
+		fixture.replacement("resumed", "replace-resumed", fixture.targets["resumed"], protocol.ID, "its load start was never recorded")}, nil))
+
+	store = testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+	_, after := store.Head()
+	orphan := testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
+		Model: protocol.Model, Recipe: protocol.Recipe, Environment: fixture.environment, Task: protocol.Task, CodeCommit: protocol.Control,
+		Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: time.Now().UnixNano(), MeasuredNS: uint64(time.Second),
+		Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(90 * time.Millisecond)}}}))(t).ID
+	testcheck.NoError(t, store.Close())
+	folder := filepath.Join(fixture.roots.Scratch(), "restoration", "run-"+strings.TrimPrefix(protocol.ID.String(), "evidence:sha256:")[:12]+"-"+head[:12])
+	testcheck.WriteTextFile(t, folder, "journal.json", fmt.Sprintf(`{"record": {"version": 1, "protocol": %q, "candidate": %q, "trials": [
+		{"sequence": 1, "arm": "control", "failure": "exit 1: the first trial"}, {"sequence": 2, "arm": "candidate", "failure": "exit 1: the second trial"}]},
+		"pending": {"version": 1, "protocol": %q, "arm": "control", "sequence": 3, "model": %q, "recipe": %q, "commit": %q, "after": %d}}`,
+		protocol.ID, head, protocol.ID, protocol.Model, protocol.Recipe, protocol.Control, after))
+
+	var said bytes.Buffer
+	err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["resumed"], fixture.pinned}, &said)
+	store = testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+	defer func() { testcheck.NoError(t, store.Close()) }()
+	dependents := testcheck.Must(store.Children(fixture.ctx, orphan))(t)
+	records := testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, protocol.ID))(t)
+	var sequences []int
+	if len(records) == 1 {
+		for _, trial := range records[0].Trials {
+			sequences = append(sequences, trial.Sequence)
+		}
+	}
+	_, left := os.Stat(folder)
+	if err != nil || len(dependents) == 0 || !slices.Equal(sequences, []int{1, 2, 3}) || records[0].Trials[2].Changed == "" || left == nil {
+		t.Fatalf("the resumed run = %v, with the orphan's %d dependents, records %d with trials %v, and its folder left %t:\n%s\n"+
+			"want the orphan set aside, one record of the two kept trials and the third run again, and the folder removed", err, len(dependents), len(records), sequences,
+			left == nil, said.String())
 	}
 }

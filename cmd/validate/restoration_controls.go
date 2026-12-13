@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"overgo/internal/artifact"
@@ -218,12 +220,14 @@ func draftOf(ctx context.Context, store artifact.Reader, restoration scorecard.R
 }
 
 // controlStanding is what the store holds of a draft's control: the protocol frozen for its keys, none where none is,
-// why its keys stand under different protocols where they do, the record a plan reuses for the candidate commit and its
-// verdict, and every other record's verdict, kept as history.
+// why its keys stand under different protocols where they do, the record that stands for the candidate commit and its
+// verdict (standingRecords), why the records that stand disagree where they do, and every other record's verdict, kept
+// as history.
 type controlStanding struct {
 	protocol *runrecord.RestorationProtocol
 	split    string
 	reused   *scorecard.RestorationControlVerdict
+	conflict string
 	history  []scorecard.RestorationControlVerdict
 }
 
@@ -248,13 +252,14 @@ func trialAttempts(ctx context.Context, store artifact.Reader, record runrecord.
 	return attempts, nil
 }
 
-// controlEvidence is what the store holds of the control that decides keys, for candidate. A record is reused only
-// where it is exact evidence: of the protocol frozen now for every key, and no other, for the commit judged, and judged
-// complete, restored, regressed or its cost displaced (scorecard.ControlOutcome.Complete): a record measured under a
-// protocol frozen before, for another commit, short of its trials, or rejected is history, which the plan shows and
-// never reuses. No serving attempt outside a record is evidence, whatever its value: the live scorecard's attempts ran
-// under no frozen protocol and no control beside them.
-func controlEvidence(ctx context.Context, store artifact.Reader, keys []string, candidate string) (controlStanding, error) {
+// controlEvidence is what the store holds of the control that decides keys, for candidate: the record that stands by the
+// one rule a run and a judgment read too (standingRecords), of the protocol frozen now for every key and no other,
+// measured for candidate or for code no change since moves, and evidence of its protocol, whatever its outcome, with
+// any conflict among the records that stand; every other record is history, which the plan shows and never reuses. code,
+// where given, reads which changes move the code a protocol builds; with none, as with a store read alone, only
+// candidate's own records stand. No serving attempt outside a record is evidence, whatever its value: the live
+// scorecard's attempts ran under no frozen protocol and no control beside them.
+func controlEvidence(ctx context.Context, store artifact.Reader, keys []string, candidate string, code ...func() (*codeReach, error)) (controlStanding, error) {
 	var standing controlStanding
 	for _, key := range keys {
 		protocol, found, err := runrecord.RestorationProtocolOf(ctx, store, key)
@@ -271,22 +276,19 @@ func controlEvidence(ctx context.Context, store artifact.Reader, keys []string, 
 	if standing.protocol == nil {
 		return standing, nil
 	}
-	records, err := runrecord.RestorationRecordsOf(ctx, store, standing.protocol.ID)
+	var reach func() (*codeReach, error)
+	if len(code) != 0 {
+		reach = code[0]
+	}
+	stand, others, err := standingRecords(ctx, store, reach, *standing.protocol, candidate)
 	if err != nil {
 		return standing, err
 	}
-	for _, record := range records {
-		attempts, err := trialAttempts(ctx, store, record)
-		if err != nil {
-			return standing, err
-		}
-		verdict := scorecard.JudgeRestorationControl(*standing.protocol, record, attempts)
-		exact := record.Candidate == candidate && verdict.Outcome.Complete()
-		if exact && standing.reused == nil {
-			standing.reused = &verdict
-			continue
-		}
-		standing.history = append(standing.history, verdict)
+	if len(stand) != 0 {
+		standing.reused, standing.conflict, stand = &stand[0].verdict, standingConflict(stand), stand[1:]
+	}
+	for _, one := range slices.Concat(stand, others) {
+		standing.history = append(standing.history, one.verdict)
 	}
 	return standing, nil
 }
@@ -298,7 +300,7 @@ func restorationControls(ctx context.Context, output io.Writer, root string, roo
 	switch options.verb {
 	case restorationPlanVerb, restorationFreezeVerb:
 	case restorationRunVerb:
-		return runControls(ctx, output, root, roots, options.keys)
+		return runControls(ctx, output, root, roots, cmp.Or(options.pinned, restorationPlan), options.keys)
 	default:
 		return fmt.Errorf("-restoration-controls takes %s, %s or %s, not %q", restorationPlanVerb, restorationFreezeVerb, restorationRunVerb, options.verb)
 	}
@@ -348,7 +350,7 @@ func selectedDrafts(drafts []controlDraft, unresolved map[string]string, keys []
 // one is exact evidence (controlEvidence), or the freeze and run that measure it with the wall its trials are expected
 // to take, two arms of scorecard.RestorationTrials trials at the median wall of the attempts that set its targets; the
 // records kept as history; and, last, each key no control can be frozen for, with why.
-func planControls(ctx context.Context, output io.Writer, root string, store artifact.Reader, drafts []controlDraft, unresolved map[string]string,
+func planControls(ctx context.Context, output io.Writer, root string, store *overgodb.Store, drafts []controlDraft, unresolved map[string]string,
 	targets map[string]scorecard.Target, options restorationOptions) error {
 	candidate := options.candidate
 	if candidate == "" {
@@ -358,6 +360,17 @@ func planControls(ctx context.Context, output io.Writer, root string, store arti
 		}
 		candidate = strings.TrimSpace(string(head))
 	}
+	// The plan's approvals are read once, where a frozen protocol asks for them (approvalsOf).
+	type approved struct {
+		approvals []scorecard.Replacement
+		document  plan.Plan
+	}
+	approvals := sync.OnceValues(func() (approved, error) {
+		approvals, document, err := approvalsOf(ctx, root, cmp.Or(options.pinned, restorationPlan))
+		return approved{approvals, document}, err
+	})
+	now := time.Now()
+	code := sync.OnceValues(func() (*codeReach, error) { return newCodeReach(ctx, root) })
 	slices.SortStableFunc(drafts, func(a, b controlDraft) int { return cmp.Compare(a.wall, b.wall) })
 	keys := len(unresolved)
 	for _, draft := range drafts {
@@ -365,9 +378,12 @@ func planControls(ctx context.Context, output io.Writer, root string, store arti
 	}
 	fmt.Fprintf(output, "restoration controls for %.12s: %d controls for %d keys, %d keys no control can be frozen for; a plan grants nothing\n",
 		candidate, len(drafts), keys, len(unresolved))
+	if err := claimLines(ctx, output, store); err != nil {
+		return err
+	}
 	for index, draft := range drafts {
 		keys := draft.keys()
-		standing, err := controlEvidence(ctx, store, keys, candidate)
+		standing, err := controlEvidence(ctx, store, keys, candidate, code)
 		if err != nil {
 			return err
 		}
@@ -389,6 +405,18 @@ func planControls(ctx context.Context, output io.Writer, root string, store arti
 			fmt.Fprintf(output, "   its frozen protocol %s builds %.12s, not %.12s, whose attempt set its target: freeze it again\n", standing.protocol.ID,
 				standing.protocol.Control, draft.control)
 		}
+		// A record that stands is reused whether or not a command could measure the cell now: reuse freezes nothing.
+		switch {
+		case stale:
+		case standing.split != "":
+			fmt.Fprintf(output, "   refused: %s; freeze them again together\n", standing.split)
+		case standing.conflict != "":
+			fmt.Fprintf(output, "   inconclusive: %s; a new run needs a recorded change\n", standing.conflict)
+			continue
+		case standing.reused != nil:
+			fmt.Fprintf(output, "   reuses %s: %s\n", standing.reused.Record, standing.reused.Outcome)
+			continue
+		}
 		active, found, err := modelrecipe.ActiveRecord(ctx, store, draft.model, draft.task)
 		if err != nil {
 			return err
@@ -396,14 +424,6 @@ func planControls(ctx context.Context, output io.Writer, root string, store arti
 		if !found || active.Definition.ID != draft.recipe {
 			fmt.Fprintf(output, "   no freeze: the model's active %s recipe is %s, not the %s its targets were set under, so no command measures that cell now\n",
 				draft.task, active.Definition.ID, draft.recipe)
-			continue
-		}
-		switch {
-		case stale:
-		case standing.split != "":
-			fmt.Fprintf(output, "   refused: %s; freeze them again together\n", standing.split)
-		case standing.reused != nil:
-			fmt.Fprintf(output, "   reuses %s: %s\n", standing.reused.Record, standing.reused.Outcome)
 			continue
 		}
 		for _, verdict := range standing.history {
@@ -418,14 +438,32 @@ func planControls(ctx context.Context, output io.Writer, root string, store arti
 		}
 		if standing.protocol != nil && !stale {
 			// The owner's scope-change decision that approves this control names it and each key's pin (plan.Replacement),
-			// and is answered and landed before the run measures its candidate (scorecard.DecideReplacement).
+			// blocks the steps it gates (plan.ReplacementGates), and is answered and on the trunk before the run starts
+			// (controlRefusal), so before it measures its candidate (scorecard.DecideReplacement).
+			held, err := approvals()
+			if err != nil {
+				return err
+			}
 			for _, comparison := range draft.comparisons {
 				replaces, err := json.Marshal(plan.Replacement{Key: comparison.Key, Pin: targets[comparison.Key].Value, Filing: targets[comparison.Key].Filing(),
 					Control: standing.protocol.ID.String(), Reason: "<why the pin is replaced>"})
 				if err != nil {
 					return err
 				}
-				fmt.Fprintf(output, "   before the run, a decision of the owner's (scope-change, options %q and %q) replaces: %s\n", plan.ReplaceThePin, plan.KeepThePin, replaces)
+				gates := make([]string, 0)
+				for _, gated := range plan.ReplacementGates(held.document, comparison.Key) {
+					gates = append(gates, gated.String())
+				}
+				blocks, err := json.Marshal(gates)
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(output, "   before the run, a decision of the owner's (scope-change, options %q and %q) blocks %s and replaces: %s\n", plan.ReplaceThePin, plan.KeepThePin,
+					blocks, replaces)
+			}
+			if why := controlRefusal(*standing.protocol, targets, held.approvals, now); why != "" {
+				fmt.Fprintf(output, "   no run until the owner's approval is on the trunk: %s\n", why)
+				continue
 			}
 		}
 		fmt.Fprintf(output, "   go run ./cmd/validate -restoration-controls run -keys %s\n", strings.Join(keys, ","))
@@ -461,11 +499,20 @@ func freezeControls(ctx context.Context, output io.Writer, root string, roots da
 			continue
 		}
 		protocol, err := frozenProtocol(ctx, root, roots, cells, draft)
+		var kept bool
 		if err == nil {
+			protocol, kept, err = unchangedFreeze(ctx, store, draft.keys(), protocol)
+		}
+		if err == nil && !kept {
 			protocol, err = runrecord.PublishRestorationProtocol(ctx, store, protocol)
 		}
 		if err != nil {
 			refused = append(refused, strings.Join(draft.keys(), ", ")+": "+err.Error())
+			continue
+		}
+		if kept {
+			fmt.Fprintf(output, "kept %s for %s: nothing it froze has changed, so its records and the approvals that name it still stand\n", protocol.ID,
+				strings.Join(draft.keys(), ", "))
 			continue
 		}
 		fmt.Fprintf(output, "froze %s for %s: control %.12s, %d inputs of %d bytes, %d trials an arm\n", protocol.ID, strings.Join(draft.keys(), ", "), protocol.Control,
@@ -475,6 +522,28 @@ func freezeControls(ctx context.Context, output io.Writer, root string, roots da
 		return fmt.Errorf("-restoration-controls freeze: %d refused:\n  %s", len(refused), strings.Join(refused, "\n  "))
 	}
 	return nil
+}
+
+// unchangedFreeze is the protocol frozen already for every one of keys where it is the protocol a freeze makes now,
+// frozen when it was: a retry keeps it, its identity, its keys' aliases and so the records and approvals that name it,
+// where a second freeze of the same terms would make a new identity no approval names. Otherwise it is protocol, to
+// publish.
+func unchangedFreeze(ctx context.Context, store artifact.Reader, keys []string, protocol runrecord.RestorationProtocol) (runrecord.RestorationProtocol, bool, error) {
+	var standing *runrecord.RestorationProtocol
+	for _, key := range keys {
+		frozen, found, err := runrecord.RestorationProtocolOf(ctx, store, key)
+		if err != nil || !found || standing != nil && frozen.ID != standing.ID {
+			return protocol, false, err
+		}
+		standing = &frozen
+	}
+	again := protocol
+	again.FrozenUnixNS = standing.FrozenUnixNS
+	again, err := runrecord.NewRestorationProtocol(again)
+	if err != nil || again.ID != standing.ID {
+		return protocol, false, err
+	}
+	return *standing, true, nil
 }
 
 // controlCells are the registered cells a control can freeze, each given the command validate -run measures it by: a
@@ -657,8 +726,11 @@ func controlChanges(protocol runrecord.RestorationProtocol, identities map[strin
 }
 
 // runControls runs, once each, the protocols frozen for keys, every key naming one, against the checkout's commit as
-// candidate.
-func runControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, keys []string) error {
+// candidate. It runs none, and makes no worktree, build or trial, unless the trunk approves every key of every one of
+// them for its pin as the plan holds it since pinned and for exactly that protocol (controlAdmission): the protocol a
+// key's alias binds now, so an approval of one frozen before it approves nothing. Nor does it run one a record of which
+// stands for the candidate already (standingRecords), as a plan reuses it: a new run needs a recorded change.
+func runControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, pinned string, keys []string) error {
 	if len(keys) == 0 {
 		return errors.New("-restoration-controls run takes -keys: the keys whose frozen protocols it runs")
 	}
@@ -666,21 +738,16 @@ func runControls(ctx context.Context, output io.Writer, root string, roots datar
 	if err != nil {
 		return err
 	}
+	candidate := strings.TrimSpace(string(head))
 	reader, err := overgodb.OpenReadOnly(roots.Store)
 	if err != nil {
 		return err
 	}
 	var protocols []runrecord.RestorationProtocol
-	identities := map[artifact.ID]map[string]artifact.ID{}
 	for _, key := range keys {
 		protocol, found, err := runrecord.RestorationProtocolOf(ctx, reader, key)
 		if err == nil && !found {
 			err = fmt.Errorf("no protocol is frozen for %s: -restoration-controls freeze -keys %s freezes it", key, key)
-		}
-		if err == nil && identities[protocol.ID] == nil {
-			if identities[protocol.ID], err = controlIdentities(ctx, reader, protocol); err != nil {
-				err = fmt.Errorf("restoration control %s for %s: %w", protocol.ID, key, err)
-			}
 		}
 		if err != nil {
 			return errors.Join(err, reader.Close())
@@ -689,15 +756,55 @@ func runControls(ctx context.Context, output io.Writer, root string, roots datar
 			protocols = append(protocols, protocol)
 		}
 	}
+	refused, err := refusedControls(ctx, root, pinned, reader, protocols, candidate)
+	if err != nil {
+		return errors.Join(fmt.Errorf("-restoration-controls run starts no control of %s the owner has not approved on the trunk: %w", strings.Join(keys, ", "), err), reader.Close())
+	}
+	if len(refused) != 0 {
+		return errors.Join(fmt.Errorf("-restoration-controls run starts no control the owner has not approved on the trunk, and none a record of stands: %s",
+			strings.Join(refused, "; ")), reader.Close())
+	}
+	identities := map[artifact.ID]map[string]artifact.ID{}
+	for _, protocol := range protocols {
+		if identities[protocol.ID], err = controlIdentities(ctx, reader, protocol); err != nil {
+			return errors.Join(fmt.Errorf("restoration control %s: %w", protocol.ID, err), reader.Close())
+		}
+	}
 	if err := reader.Close(); err != nil {
 		return err
 	}
 	for _, protocol := range protocols {
-		if err := runControl(ctx, output, root, roots, protocol, identities[protocol.ID], strings.TrimSpace(string(head))); err != nil {
+		if err := runControl(ctx, output, root, roots, protocol, identities[protocol.ID], candidate); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// refusedControls says, for each of protocols that may not run against candidate, why: its approval (controlAdmission),
+// or a record of it that stands for candidate already, as store holds them (standingRecords).
+func refusedControls(ctx context.Context, root, pinned string, store artifact.Reader, protocols []runrecord.RestorationProtocol, candidate string) ([]string, error) {
+	admits, err := controlAdmission(ctx, root, pinned)
+	if err != nil {
+		return nil, err
+	}
+	code := sync.OnceValues(func() (*codeReach, error) { return newCodeReach(ctx, root) })
+	var refused []string
+	for _, protocol := range protocols {
+		if why := admits(protocol); why != "" {
+			refused = append(refused, fmt.Sprintf("%s: %s", protocol.ID, why))
+			continue
+		}
+		standing, _, err := standingRecords(ctx, store, code, protocol, candidate)
+		if err != nil {
+			return nil, err
+		}
+		if len(standing) != 0 {
+			refused = append(refused, fmt.Sprintf("%s: its record %s stands for %.12s (%s), and a new run needs a recorded change: an input or the machine its trials found changed, "+
+				"a protocol frozen anew, or a change that moves the code it builds", protocol.ID, standing[0].verdict.Record, candidate, standing[0].verdict.Outcome))
+		}
+	}
+	return refused, nil
 }
 
 // controlArm is one arm's build: the worktree it was built in and its binary.
@@ -705,77 +812,160 @@ type controlArm struct {
 	worktree, binary string
 }
 
-// runControl runs a frozen protocol once against candidate: each arm's commit is checked out in a worktree of its own
-// under the data root's scratch, never the checkout, and its package built there by one builder under one environment;
-// then every trial runs in the frozen order (runTrial), each arm's attempts set aside from the live scorecard as soon as
-// its trial ends (scorecard.SetAsideControls); and the record is published with its verdict printed. A trial that finds
-// the machine or an input changed, its bytes read against identities (controlChanges), ends the run, as no later trial
-// can match the protocol.
+// controlJournal is what a run of a frozen protocol has done, kept in its folder until it publishes its record, so a
+// run that ends before then resumes only what is missing (runControl): the record so far, its builds and the trials it
+// completed in order; each arm's worktree and binary; and the trial claimed and not yet completed, none where none is.
+type controlJournal struct {
+	Record  runrecord.RestorationRecord                 `json:"record"`
+	Arms    map[runrecord.RestorationArm]journaledBuild `json:"arms"`
+	Pending *runrecord.RestorationClaim                 `json:"pending,omitempty"`
+}
+
+// journaledBuild is an arm's build as a journal keeps it: the worktree it was built in and its binary.
+type journaledBuild struct {
+	Worktree string `json:"worktree"`
+	Binary   string `json:"binary"`
+}
+
+// runControl runs a frozen protocol once against candidate, in a folder of the data root's scratch of its own, named by
+// the protocol and the candidate, and resumes the run the folder's journal (controlJournal) says ended early. Each arm's
+// commit is checked out in a worktree there, never the checkout, and its package built by one builder under one
+// environment; a resumed run reuses each build whose binary survives and builds again only one gone. Then every trial
+// the record lacks runs in the frozen order (runTrial), each claimed in the store before its arm starts
+// (runrecord.RestorationClaim), so every attempt of the arm's cell at its commit is set aside from the live scorecard
+// from the moment it exists, and closed as it ends (scorecard.CloseControlClaim), its attempts set aside by name; a
+// resumed run first closes the claim of the trial the run it resumes left unfinished, which then runs again. The journal
+// is written as each claim opens and each trial completes. The record is published, with its verdict printed, once
+// every trial ran, or as soon as a trial finds the machine or an input changed, its bytes read against identities
+// (controlChanges), as no later trial can match the protocol; then the folder, its builds and its journal are removed. A run that ends before, cancelled or failing,
+// publishes nothing and keeps its journal: a short record would stand for its keys, and the run resumes instead.
 func runControl(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, protocol runrecord.RestorationProtocol, identities map[string]artifact.ID,
-	candidate string) (err error) {
-	scratch := filepath.Join(roots.Scratch(), "restoration")
-	if err := os.MkdirAll(scratch, 0o755); err != nil {
+	candidate string) error {
+	folder := filepath.Join(roots.Scratch(), "restoration", fmt.Sprintf("run-%.12s-%.12s", strings.TrimPrefix(protocol.ID.String(), "evidence:sha256:"), candidate))
+	journalPath := filepath.Join(folder, "journal.json")
+	journal := controlJournal{Record: runrecord.RestorationRecord{Version: artifact.InitialDocumentVersion, Protocol: protocol.ID, Candidate: candidate}}
+	resumed, err := jsonfile.DecodeKept(journalPath, &journal)
+	switch {
+	case err != nil:
 		return err
+	case resumed && (journal.Record.Protocol != protocol.ID || journal.Record.Candidate != candidate):
+		return fmt.Errorf("the journal %s keeps a run of %s for %.12s, not of %s for %.12s", journalPath, journal.Record.Protocol, journal.Record.Candidate, protocol.ID, candidate)
+	case resumed:
+		fmt.Fprintf(output, "restoration control %s: resuming the run %s kept, %d trials done\n", protocol.ID, journalPath, len(journal.Record.Trials))
+	default:
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			return err
+		}
 	}
-	folder, err := os.MkdirTemp(scratch, protocol.ID.String()[len("evidence:sha256:"):][:12]+"-")
-	if err != nil {
-		return err
+	if journal.Pending != nil {
+		set, err := closeControlClaim(ctx, roots.Store, *journal.Pending)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(output, "restoration control %s: trial %d (%s) ended before it completed: its %d attempts set aside and its claim %s closed; it runs again\n",
+			protocol.ID, journal.Pending.Sequence, journal.Pending.Arm, set, journal.Pending.ID)
+		journal.Pending = nil
 	}
-	defer func() { err = errors.Join(err, os.RemoveAll(folder)) }()
 	var tools gosource.Binaries
-	defer func() { err = errors.Join(err, tools.Remove()) }()
 	environment := []string{"TMPDIR=" + folder}
-	record := runrecord.RestorationRecord{Version: artifact.InitialDocumentVersion, Protocol: protocol.ID, Candidate: candidate}
 	arms := map[runrecord.RestorationArm]controlArm{}
+	if journal.Arms == nil {
+		journal.Arms = map[runrecord.RestorationArm]journaledBuild{}
+	}
 	for _, arm := range []runrecord.RestorationArm{runrecord.ArmControl, runrecord.ArmCandidate} {
+		// A build is reused while its binary survives; one gone is built again, and one that cannot be read is the error.
+		if kept := journal.Arms[arm]; kept.Binary != "" {
+			_, statErr := os.Stat(kept.Binary)
+			if statErr == nil {
+				arms[arm] = controlArm{worktree: kept.Worktree, binary: kept.Binary}
+				continue
+			}
+			if !errors.Is(statErr, fs.ErrNotExist) {
+				return statErr
+			}
+		}
 		commit := map[runrecord.RestorationArm]string{runrecord.ArmControl: protocol.Control, runrecord.ArmCandidate: candidate}[arm]
 		clock := processmeasure.NewStopwatch()
-		worktree := filepath.Join(folder, string(arm))
-		remove, buildErr := gitauthority.DetachedCheckout(ctx, root, worktree, commit)
+		worktree, buildErr := os.MkdirTemp(folder, string(arm)+"-")
 		var binary string
 		if buildErr == nil {
-			defer func() { err = errors.Join(err, remove()) }()
-			binary, buildErr = tools.Binary(ctx, worktree, mergeEnvironment(os.Environ(), environment), protocol.Package)
+			if _, buildErr = gitauthority.DetachedCheckout(ctx, root, worktree, commit); buildErr == nil {
+				binary, buildErr = tools.Binary(ctx, worktree, mergeEnvironment(os.Environ(), environment), protocol.Package)
+			}
 		}
 		setup, _ := clock.Elapsed()
 		build := runrecord.RestorationBuild{Arm: arm, Commit: commit, SetupNS: uint64(setup)}
 		if buildErr != nil {
 			build.Failure = buildErr.Error()
 		}
-		record.Builds = append(record.Builds, build)
-		arms[arm] = controlArm{worktree: worktree, binary: binary}
+		journal.Record.Builds = append(slices.DeleteFunc(journal.Record.Builds, func(held runrecord.RestorationBuild) bool { return held.Arm == arm }), build)
+		arms[arm], journal.Arms[arm] = controlArm{worktree: worktree, binary: binary}, journaledBuild{Worktree: worktree, Binary: binary}
 		fmt.Fprintf(output, "restoration control %s: the %s arm at %.12s set up in %s %s\n", protocol.ID, arm, commit, time.Duration(setup).Round(time.Millisecond),
 			cmp.Or(build.Failure, "and built"))
 	}
-	built := !slices.ContainsFunc(record.Builds, func(build runrecord.RestorationBuild) bool { return build.Failure != "" })
-	for index := 0; built && index < 2*protocol.Trials; index++ {
+	if err := jsonfile.Write(journalPath, journal, 0o600); err != nil {
+		return err
+	}
+	built := !slices.ContainsFunc(journal.Record.Builds, func(build runrecord.RestorationBuild) bool { return build.Failure != "" })
+	ended := slices.ContainsFunc(journal.Record.Trials, func(trial runrecord.RestorationTrial) bool { return trial.Changed != "" })
+	for index := len(journal.Record.Trials); built && !ended && index < 2*protocol.Trials; index++ {
 		arm := runrecord.ArmControl
 		if index%2 == 1 {
 			arm = runrecord.ArmCandidate
 		}
-		trial, attempts := runTrial(ctx, output, roots, protocol, identities, arm, arms[arm], index+1)
-		record.Trials = append(record.Trials, trial)
-		if len(attempts) > 0 {
-			if aside := setAsideControls(ctx, roots.Store, protocol.ID, attempts); aside != nil {
-				return errors.Join(aside, publishControl(ctx, output, roots.Store, protocol, record))
-			}
+		after, err := storeSequence(roots.Store)
+		if err != nil {
+			return err
+		}
+		claim, err := openControlClaim(ctx, roots.Store, runrecord.RestorationClaim{Version: artifact.InitialDocumentVersion, Protocol: protocol.ID, Arm: arm,
+			Sequence: index + 1, Model: protocol.Model, Recipe: protocol.Recipe, Commit: map[runrecord.RestorationArm]string{runrecord.ArmControl: protocol.Control, runrecord.ArmCandidate: candidate}[arm],
+			After: after})
+		if err != nil {
+			return err
+		}
+		journal.Pending = &claim
+		if err := jsonfile.Write(journalPath, journal, 0o600); err != nil {
+			return err
+		}
+		trial, _ := runTrial(ctx, output, roots, protocol, identities, arm, arms[arm], index+1)
+		if ctx.Err() != nil {
+			return fmt.Errorf("restoration control %s: trial %d ended unfinished, its claim %s open until the run resumes (%s): %w", protocol.ID, index+1, claim.ID, journalPath, ctx.Err())
+		}
+		if _, err := closeControlClaim(ctx, roots.Store, claim); err != nil {
+			return err
+		}
+		journal.Record.Trials, journal.Pending = append(journal.Record.Trials, trial), nil
+		if err := jsonfile.Write(journalPath, journal, 0o600); err != nil {
+			return err
 		}
 		fmt.Fprintf(output, "restoration control %s: trial %d (%s): %s\n", protocol.ID, trial.Sequence, arm, trialSaid(trial))
-		if trial.Changed != "" || ctx.Err() != nil {
-			break
-		}
+		ended = trial.Changed != ""
 	}
-	return publishControl(ctx, output, roots.Store, protocol, record)
-}
-
-// setAsideControls sets aside a trial's attempts in the store at storeRoot, opened for the writing alone.
-func setAsideControls(ctx context.Context, storeRoot string, protocol artifact.ID, attempts []artifact.ID) error {
-	store, err := overgodb.Open(storeRoot)
-	if err != nil {
+	if err := publishControl(ctx, output, roots.Store, protocol, journal.Record); err != nil {
 		return err
 	}
-	_, err = scorecard.SetAsideControls(context.WithoutCancel(ctx), store, protocol, attempts)
-	return errors.Join(err, store.Close())
+	return errors.Join(os.Remove(journalPath), tools.Remove(), os.RemoveAll(folder), gitauthority.PruneWorktrees(context.WithoutCancel(ctx), root))
+}
+
+// openControlClaim claims a trial in the store at storeRoot, opened for the writing alone (runrecord.OpenRestorationClaim).
+func openControlClaim(ctx context.Context, storeRoot string, claim runrecord.RestorationClaim) (runrecord.RestorationClaim, error) {
+	store, err := overgodb.Open(storeRoot)
+	if err != nil {
+		return claim, err
+	}
+	claim, err = runrecord.OpenRestorationClaim(context.WithoutCancel(ctx), store, claim)
+	return claim, errors.Join(err, store.Close())
+}
+
+// closeControlClaim closes a trial's claim in the store at storeRoot, opened for the writing alone, setting aside the
+// attempts it held (scorecard.CloseControlClaim), and returns how many.
+func closeControlClaim(ctx context.Context, storeRoot string, claim runrecord.RestorationClaim) (int, error) {
+	store, err := overgodb.Open(storeRoot)
+	if err != nil {
+		return 0, err
+	}
+	set, err := scorecard.CloseControlClaim(context.WithoutCancel(ctx), store, claim)
+	return set, errors.Join(err, store.Close())
 }
 
 // publishControl publishes what a run of protocol measured and prints its verdict.

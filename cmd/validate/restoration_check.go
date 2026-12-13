@@ -16,6 +16,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gitauthority"
+	"overgo/internal/landing"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/runrecord"
@@ -27,12 +28,16 @@ import (
 // margin is a substitution's and that no protocol is frozen for is blocked for that recorded reason.
 const substitutionDecision = "substitution-allowance"
 
-// approvalsOf are the replacements the checkout's plan at root approves (plan.Plan.Replacements), each with when the
-// trunk first held it: the time of the first commit since pinned, of the plan's first-parent history, whose plan holds
-// the same approval. An approval no commit holds, the checkout's alone, is not on the trunk and approves nothing yet;
-// one whose control names no artifact is refused. The plan at root is returned beside them. A checkout that holds no
-// pinned revision has no history since it, and approves nothing. A plan whose replacements are not each one key's, with
-// a pin, a control and a reason (plan.ValidateReplacements), is refused: a blanket answer approves nothing.
+// approvalsOf are the replacements the checkout's plan at root approves (plan.Plan.Replacements) that the trunk holds
+// now, each with when the trunk began to hold it as it does: the time of the first commit of the trunk's first-parent
+// history since pinned from which every commit after it that wrote the plan held the same approval. The trunk is the
+// repository's trunk branch (landing.TrunkBranch), whichever branch the checkout is on. An approval no commit holds, the
+// checkout's alone, one only a branch off the trunk holds, and one the trunk's plan held and then dropped approve
+// nothing; one the trunk dropped and holds again is approved from when it was given again, and one whose control names
+// no artifact is refused. The plan at root is returned beside them. A checkout that holds no pinned revision has no
+// history since it, and approves nothing. A plan whose replacements are not each one key's, with a pin, a control and a
+// reason (plan.ValidateReplacements), is refused: a blanket answer approves nothing. A launch, a plan and a judgment of a
+// matched control all read approvals here, and match them by scorecard.ApprovalOf.
 func approvalsOf(ctx context.Context, root, pinned string) ([]scorecard.Replacement, plan.Plan, error) {
 	document, err := plan.Load(filepath.Join(root, plan.Path))
 	if err == nil {
@@ -46,11 +51,16 @@ func approvalsOf(ctx context.Context, root, pinned string) ([]scorecard.Replacem
 	if err != nil || len(held) == 0 {
 		return nil, document, err
 	}
-	revisions, err := gitauthority.Query(ctx, root, "log", "--first-parent", "--reverse", "--format=%H %ct", pinned+"..HEAD", "--", plan.Path)
+	trunk := "HEAD"
+	if branch := landing.TrunkBranch(ctx, root); branch != trunk {
+		trunk = "refs/heads/" + branch
+	}
+	revisions, err := gitauthority.Query(ctx, root, "log", "--first-parent", "--reverse", "--format=%H %ct", pinned+".."+trunk, "--", plan.Path)
 	if err != nil {
 		return nil, document, err
 	}
-	first := map[plan.Replacement]time.Time{}
+	// since holds each approval the trunk's plan holds as of the revision read, from when it has held it unbroken.
+	since := map[plan.Replacement]time.Time{}
 	for line := range strings.Lines(string(revisions)) {
 		revision, seconds, _ := strings.Cut(strings.TrimSpace(line), " ")
 		at, err := strconv.ParseInt(seconds, 10, 64)
@@ -67,15 +77,15 @@ func approvalsOf(ctx context.Context, root, pinned string) ([]scorecard.Replacem
 		if err := json.Unmarshal(data, &held); err != nil {
 			return nil, document, fmt.Errorf("%s:%s: %w", revision, plan.Path, err)
 		}
+		kept := map[plan.Replacement]time.Time{}
 		for _, replacement := range held.Replacements {
-			if _, kept := first[replacement]; !kept {
-				first[replacement] = time.Unix(at, 0)
-			}
+			kept[replacement] = cmp.Or(since[replacement], time.Unix(at, 0))
 		}
+		since = kept
 	}
 	var approvals []scorecard.Replacement
 	for _, replacement := range document.Replacements {
-		approved, landed := first[replacement]
+		approved, landed := since[replacement]
 		if !landed {
 			continue
 		}
@@ -90,6 +100,51 @@ func approvalsOf(ctx context.Context, root, pinned string) ([]scorecard.Replacem
 		approvals = append(approvals, scorecard.Replacement{Key: replacement.Key, Reason: replacement.Reason, Decision: replacement.Decision, Pin: pin, Control: control, Approved: approved})
 	}
 	return approvals, document, nil
+}
+
+// controlRefusal says why protocol may not run, against any candidate, at now: each key it decides needs an approval the
+// trunk holds of replacing exactly its pin, as the plan has held it since pinned (targets), with exactly the protocol's
+// identity, given before now (scorecard.ApprovalOf, scorecard.Replacement.Precedes). A key with none is named with the
+// approvals of it that do not count, and a protocol any key of which has none runs for none of them: its trials would
+// measure every key it decides, and a key measured before its approval is judged approved late for good. Empty where
+// every key has one.
+func controlRefusal(protocol runrecord.RestorationProtocol, targets map[string]scorecard.Target, approvals []scorecard.Replacement, now time.Time) string {
+	var refused []string
+	for _, comparison := range protocol.Comparisons {
+		target, filed := targets[comparison.Key]
+		approval, named := scorecard.ApprovalOf(approvals, comparison.Key, target, protocol.ID)
+		switch {
+		case !filed:
+			refused = append(refused, fmt.Sprintf("%s: the plan holds no target for it", comparison.Key))
+		case approval == nil:
+			why := fmt.Sprintf("%s: no owner's scope-change decision on the trunk approves replacing its pin %v with %s", comparison.Key, target, protocol.ID)
+			if len(named) != 0 {
+				why += " (" + strings.Join(named, "; ") + ")"
+			}
+			refused = append(refused, why)
+		case !approval.Precedes(now):
+			refused = append(refused, fmt.Sprintf("%s: the trunk holds %s's approval only from %s", comparison.Key, approval.Decision, approval.Approved.UTC().Format(time.RFC3339)))
+		}
+	}
+	return strings.Join(refused, "; ")
+}
+
+// controlAdmission is controlRefusal at now for the checkout at root, its approvals read since pinned (approvalsOf) and
+// its keys' pins as the plan holds them since pinned (restorationTargets), each read once. A plan whose pins cannot be
+// read admits nothing: the error says why.
+func controlAdmission(ctx context.Context, root, pinned string) (func(runrecord.RestorationProtocol) string, error) {
+	approvals, _, err := approvalsOf(ctx, root, pinned)
+	if err != nil {
+		return nil, err
+	}
+	targets, err := restorationTargets(ctx, root, pinned)
+	if err != nil {
+		return nil, fmt.Errorf("no pin the plan holds since %s can be read: %w", pinned, err)
+	}
+	now := time.Now()
+	return func(protocol runrecord.RestorationProtocol) string {
+		return controlRefusal(protocol, targets, approvals, now)
+	}, nil
 }
 
 // replacedRestorations is what each restoration target of targets says beside its history, as -check-restoration-controls,
@@ -152,8 +207,9 @@ func replacedRestorations(ctx context.Context, root string, store artifact.Reade
 }
 
 // controlRecords is what store holds of key's matched control for the commit judged (scorecard.ControlRecords): the
-// protocol frozen for it, and of its records, judged by scorecard.JudgeRestorationControl, the newest-measured that stands
-// for judged (recordStands), with when its candidate's first trial began, the others said with why they do not count.
+// protocol frozen for it and, of its records, those that stand for judged (standingRecords): the first of them decides,
+// with when the first candidate trial of any of them began, and where they disagree the conflict says so; every other
+// record is said with why it does not count.
 func controlRecords(ctx context.Context, store artifact.Reader, code func() (*codeReach, error), key, judged string) (scorecard.ControlRecords, error) {
 	var records scorecard.ControlRecords
 	protocol, found, err := runrecord.RestorationProtocolOf(ctx, store, key)
@@ -161,45 +217,113 @@ func controlRecords(ctx context.Context, store artifact.Reader, code func() (*co
 		return records, err
 	}
 	records.Protocol = &protocol
+	standing, others, err := standingRecords(ctx, store, code, protocol, judged)
+	if err != nil || len(standing) == 0 {
+		records.Others = recordsSaid(others)
+		return records, err
+	}
+	records.Standing, records.CandidateStarted, records.Conflict = &standing[0].verdict, standing[0].started, standingConflict(standing)
+	for _, beside := range standing[1:] {
+		records.Others = append(records.Others, fmt.Sprintf("record %s, %s, stands beside %s", beside.verdict.Record, beside.verdict.Outcome, standing[0].verdict.Record))
+	}
+	records.Others = append(records.Others, recordsSaid(others)...)
+	return records, nil
+}
+
+// judgedRecord is one record of a protocol as standingRecords reads it: its verdict (scorecard.JudgeRestorationControl),
+// when its first candidate trial began, and why it does not stand, empty where it does.
+type judgedRecord struct {
+	verdict scorecard.RestorationControlVerdict
+	started time.Time
+	why     string
+}
+
+// standingRecords judges every record store holds of protocol and parts them by the one rule a plan, a run, a decline's
+// -gap, -check-restoration-controls and a certification all read (restoration-evidence/admission). A record stands for
+// the commit judged where it is evidence of the protocol, judged anything but rejected, and measured a trial, and where
+// recordStands says it measured the code judged runs. Those that stand are judged together, none overruling another
+// (standingConflict), the one whose candidate began first leading, then by identity; the rest keep why they do not
+// stand. The order the store lists them in changes nothing. A run starts only where none stands (runControls): a new
+// run needs a recorded change, an input or the machine its trials found changed, a protocol frozen anew, or a change
+// that moves the code it builds.
+func standingRecords(ctx context.Context, store artifact.Reader, code func() (*codeReach, error), protocol runrecord.RestorationProtocol,
+	judged string) (standing, others []judgedRecord, err error) {
 	published, err := runrecord.RestorationRecordsOf(ctx, store, protocol.ID)
 	if err != nil {
-		return records, err
+		return nil, nil, err
 	}
 	for _, record := range published {
 		attempts, err := trialAttempts(ctx, store, record)
 		if err != nil {
-			return records, err
+			return nil, nil, err
 		}
-		var started time.Time
+		one := judgedRecord{verdict: scorecard.JudgeRestorationControl(protocol, record, attempts)}
 		for _, trial := range record.Trials {
 			observation, found := attempts[trial.Attempt]
-			if at := time.Unix(0, observation.StartedUnixNS); found && trial.Arm == runrecord.ArmCandidate && (started.IsZero() || at.Before(started)) {
-				started = at
+			if at := time.Unix(0, observation.StartedUnixNS); found && trial.Arm == runrecord.ArmCandidate && (one.started.IsZero() || at.Before(one.started)) {
+				one.started = at
 			}
 		}
-		verdict := scorecard.JudgeRestorationControl(protocol, record, attempts)
-		why, err := recordStands(code, protocol, record.Candidate, judged)
 		switch {
-		case err != nil:
-			return records, err
-		case why == "" && (records.Standing == nil || started.After(records.CandidateStarted)):
-			if records.Standing != nil {
-				records.Others = append(records.Others, fmt.Sprintf("record %s, %s, measured before %s", records.Standing.Record, records.Standing.Outcome, record.ID))
-			}
-			records.Standing, records.CandidateStarted = &verdict, started
-		case why == "":
-			records.Others = append(records.Others, fmt.Sprintf("record %s, %s, measured before %s", record.ID, verdict.Outcome, records.Standing.Record))
+		case one.verdict.Outcome == scorecard.ControlRejected:
+			one.why = "no evidence of its protocol: " + strings.Join(one.verdict.Rejected, "; ")
+		case len(attempts) == 0:
+			one.why = "it measured no trial"
 		default:
-			records.Others = append(records.Others, fmt.Sprintf("record %s, %s: %s", record.ID, verdict.Outcome, why))
+			if one.why, err = recordStands(code, protocol, record.Candidate, judged); err != nil {
+				return nil, nil, err
+			}
+		}
+		if one.why == "" {
+			standing = append(standing, one)
+		} else {
+			others = append(others, one)
 		}
 	}
-	return records, nil
+	first := func(a, b judgedRecord) int {
+		return cmp.Or(a.started.Compare(b.started), strings.Compare(a.verdict.Record.String(), b.verdict.Record.String()))
+	}
+	slices.SortFunc(standing, first)
+	slices.SortFunc(others, first)
+	return standing, others, nil
+}
+
+// standingConflict says why records that stand together disagree, empty where each reads what the first does, its
+// outcome and every comparison's (verdictSaid): none overrules another, so a loss or an inconclusive record beside a
+// restored one keeps its keys inconclusive, whichever was measured last.
+func standingConflict(standing []judgedRecord) string {
+	if !slices.ContainsFunc(standing, func(one judgedRecord) bool { return verdictSaid(one.verdict) != verdictSaid(standing[0].verdict) }) {
+		return ""
+	}
+	said := make([]string, len(standing))
+	for index, one := range standing {
+		said[index] = fmt.Sprintf("%s (%s)", one.verdict.Record, verdictSaid(one.verdict))
+	}
+	return "the records that stand for the code judged disagree, and none overrules another: " + strings.Join(said, ", ")
+}
+
+// verdictSaid is a verdict's outcome and each comparison's, the terms two records agree or disagree in.
+func verdictSaid(verdict scorecard.RestorationControlVerdict) string {
+	said := []string{string(verdict.Outcome)}
+	for _, comparison := range verdict.Comparisons {
+		said = append(said, comparison.Key+" "+string(comparison.Outcome))
+	}
+	return strings.Join(said, ", ")
+}
+
+// recordsSaid says each record that does not stand, with its verdict and why.
+func recordsSaid(others []judgedRecord) []string {
+	said := make([]string, len(others))
+	for index, one := range others {
+		said[index] = fmt.Sprintf("record %s, %s: %s", one.verdict.Record, one.verdict.Outcome, one.why)
+	}
+	return said
 }
 
 // recordStands says why a record whose candidate built commit candidate does not stand for the commit judged, empty
 // where it does: it is judged's own, or no change between the two moves the code the protocol's command builds, by the
 // rule a cell's choice and credit read (codeReach.moved), so a landing that moves nothing the candidate ran leaves its
-// control standing. A change that cannot be read moves it.
+// control standing. A change that cannot be read moves it, and so does any where no checkout is read (code is nil).
 func recordStands(code func() (*codeReach, error), protocol runrecord.RestorationProtocol, candidate, judged string) (string, error) {
 	if candidate == judged {
 		return "", nil
@@ -207,9 +331,12 @@ func recordStands(code func() (*codeReach, error), protocol runrecord.Restoratio
 	if judged == "" {
 		return "no commit is judged", nil
 	}
+	if code == nil {
+		return fmt.Sprintf("it measured %.12s, and no checkout is read to say whether a change since moves the code it builds", candidate), nil
+	}
 	reach, err := code()
 	if err != nil {
-		return "", err
+		return fmt.Sprintf("the changes from its candidate %.12s to %.12s cannot be read: %v", candidate, judged, err), nil
 	}
 	build := commandBuild(append([]string{"run", protocol.Package}, protocol.Arguments...))
 	changed, err := reach.changedTo(candidate, judged)
@@ -221,6 +348,31 @@ func recordStands(code func() (*codeReach, error), protocol runrecord.Restoratio
 		return fmt.Sprintf("a change from its candidate %.12s to %.12s moves the code %s builds", candidate, judged, strings.Join(build, " ")), nil
 	}
 	return "", nil
+}
+
+// claimLines says each restoration trial's claim open in store (runrecord.OpenRestorationClaims): the trial, the cell it
+// holds at its commit, whose attempts there read as set aside while it is open, and the run that resumes and closes it,
+// so a claim a run left open never holds a cell silently. -check-restoration-controls, a decline's -gap and a plan of
+// controls each say them.
+func claimLines(ctx context.Context, output io.Writer, store *overgodb.Store) error {
+	claims, err := runrecord.OpenRestorationClaims(ctx, store)
+	if err != nil {
+		return err
+	}
+	for _, claim := range claims {
+		protocol, err := runrecord.RequireRestorationProtocol(ctx, store, claim.Protocol)
+		if err != nil {
+			return err
+		}
+		keys := make([]string, len(protocol.Comparisons))
+		for index, comparison := range protocol.Comparisons {
+			keys[index] = comparison.Key
+		}
+		fmt.Fprintf(output, "open restoration claim %s: trial %d (%s arm) of %s holds the cell of model %s, recipe %s at %.12s, its attempts there set aside "+
+			"until its run resumes: go run ./cmd/validate -restoration-controls run -keys %s\n", claim.ID, claim.Sequence, claim.Arm, claim.Protocol, claim.Model, claim.Recipe,
+			claim.Commit, strings.Join(keys, ","))
+	}
+	return nil
 }
 
 // checkRestorationControls runs -check-restoration-controls column: for every restoration target the plan has held
@@ -260,6 +412,9 @@ func checkRestorationControls(ctx context.Context, output io.Writer, root, store
 	}
 	replaced, err := replacedRestorations(ctx, root, store, history, targets, strings.TrimSpace(string(head)), pinned)
 	if err != nil {
+		return err
+	}
+	if err := claimLines(ctx, output, store); err != nil {
 		return err
 	}
 	replaced = slices.DeleteFunc(replaced, func(one scorecard.ReplacedRestoration) bool {

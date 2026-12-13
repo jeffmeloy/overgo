@@ -199,8 +199,8 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return checkRestorationControls(ctx, output, *root, roots.Store, *restorationCheck, flags.Args())
 	}
 	if *restoration != "" {
-		if flags.NArg() > 1 || flags.NArg() == 1 && *restoration == restorationRunVerb {
-			return fmt.Errorf("-restoration-controls plan and freeze take at most a pinned plan revision after the flags, and run none, not %q", flags.Args())
+		if flags.NArg() > 1 {
+			return fmt.Errorf("-restoration-controls takes at most a pinned plan revision after the flags, not %q", flags.Args())
 		}
 		roots, err := resolveRoots()
 		if err != nil {

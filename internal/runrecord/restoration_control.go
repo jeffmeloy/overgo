@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/media"
+	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 )
 
@@ -372,4 +373,101 @@ func RestorationRecordsOf(ctx context.Context, reader artifact.Reader, id artifa
 	}
 	slices.SortFunc(records, func(a, b RestorationRecord) int { return strings.Compare(a.ID.String(), b.ID.String()) })
 	return records, nil
+}
+
+const (
+	// RestorationClaimMediaType identifies one trial of a restoration control claimed before its arm runs.
+	RestorationClaimMediaType = "application/vnd.overgo.restoration-claim+json"
+	// RestorationClaimSchema identifies its wire contract.
+	RestorationClaimSchema = "overgo/restoration-claim/v1"
+	// RestorationClaimAliasRoot scopes the claim open on each cell and commit (RestorationClaimAlias).
+	RestorationClaimAliasRoot = "restoration/claim/"
+)
+
+// RestorationClaim is one trial of a restoration control, claimed in the store before its arm runs: the protocol, the
+// arm and its place in the frozen order, the cell the arm measures (its model and recipe), the commit the arm built, and
+// the store's head sequence when it was claimed. While the claim is open (RestorationClaimAlias binds it), every serving
+// attempt of that cell by that commit the store introduced after the sequence is the trial's, and scorecard's set-aside
+// rule reads it as set aside from the moment it exists, whatever becomes of the process that ran it: a historical arm
+// cannot be told to publish its attempts set aside, so the run claims them before they exist. Closing the claim
+// (CloseRestorationClaim) leaves set aside only the attempts the trial handed off, which the run sets aside by name
+// first.
+type RestorationClaim struct {
+	Version  uint16         `json:"version"`
+	Protocol artifact.ID    `json:"protocol"`
+	Arm      RestorationArm `json:"arm"`
+	Sequence int            `json:"sequence"`
+	Model    artifact.ID    `json:"model"`
+	Recipe   artifact.ID    `json:"recipe"`
+	Commit   string         `json:"commit"`
+	After    uint64         `json:"after"`
+	ID       artifact.ID    `json:"-"`
+}
+
+var restorationClaimCodec = sync.OnceValue(func() artifact.DocumentCodec[RestorationClaim] {
+	return artifact.JSONDocumentCodec(
+		"restoration claim", artifact.KindEvidence, RestorationClaimMediaType, RestorationClaimSchema,
+		canonicalizeRestorationClaim,
+		func(value RestorationClaim) artifact.ID { return value.ID },
+		func(value *RestorationClaim, id artifact.ID) { value.ID = id },
+	)
+})
+
+// canonicalizeRestorationClaim refuses a claim that names no protocol, arm, place, model, recipe or commit.
+func canonicalizeRestorationClaim(value *RestorationClaim) error {
+	if value == nil || value.Version != artifact.InitialDocumentVersion || value.Protocol.Kind() != artifact.KindEvidence || value.Arm != ArmControl && value.Arm != ArmCandidate ||
+		value.Sequence <= 0 || value.Model.Kind() != artifact.KindModel || value.Recipe.Kind() != artifact.KindRecipe || !validCodeCommit(value.Commit) {
+		return errors.New("run record: a restoration claim names no protocol, arm, place, cell or commit")
+	}
+	return nil
+}
+
+// RestorationClaimAlias names the claim open on the cell of model and recipe at commit.
+func RestorationClaimAlias(model, recipe artifact.ID, commit string) string {
+	return RestorationClaimAliasRoot + model.String() + "/" + recipe.String() + "/" + commit
+}
+
+// OpenRestorationClaim commits the claim and binds its cell's alias to it, citing its protocol. It is refused where a
+// claim is open on the cell and commit already: the run that left it open resumes it, closing it, first.
+func OpenRestorationClaim(ctx context.Context, repository artifact.Repository, value RestorationClaim) (RestorationClaim, error) {
+	claim, err := restorationClaimCodec().NewInitial(value)
+	if err != nil {
+		return RestorationClaim{}, err
+	}
+	batch, err := restorationClaimCodec().Batch("restoration/claims/"+claim.ID.String(), claim, artifact.DependencyLineage(claim.ID, claim.Protocol),
+		[]artifact.AliasBinding{{Name: RestorationClaimAlias(claim.Model, claim.Recipe, claim.Commit), Target: claim.ID}})
+	if err != nil {
+		return RestorationClaim{}, err
+	}
+	_, err = artifact.Publish(ctx, repository, batch)
+	return claim, err
+}
+
+// OpenRestorationClaimOf is the claim open on the cell of model and recipe at commit, and whether one is.
+func OpenRestorationClaimOf(ctx context.Context, reader artifact.Reader, model, recipe artifact.ID, commit string) (RestorationClaim, bool, error) {
+	return restorationClaimCodec().Resolve(ctx, reader, RestorationClaimAlias(model, recipe, commit))
+}
+
+// CloseRestorationClaim unbinds the claim's cell alias, where it binds the claim still: from then on the cell's
+// attempts at its commit are read as the store judges each by name.
+func CloseRestorationClaim(ctx context.Context, repository artifact.Repository, claim RestorationClaim) error {
+	alias := RestorationClaimAlias(claim.Model, claim.Recipe, claim.Commit)
+	current, open, err := repository.ResolveAlias(ctx, alias)
+	if err != nil || !open || current != claim.ID {
+		return err
+	}
+	_, err = artifact.Publish(ctx, repository, artifact.Batch{Key: "restoration/claims/closed/" + claim.ID.String(), Aliases: []artifact.AliasBinding{artifact.AliasRemoval(alias, claim.ID)}})
+	return err
+}
+
+// OpenRestorationClaims are the claims open in store, in the order of their aliases: each a run left open, its trial's
+// cell's attempts at its commit read as set aside until the run resumes and closes it.
+func OpenRestorationClaims(ctx context.Context, store *overgodb.Store) ([]RestorationClaim, error) {
+	var claims []RestorationClaim
+	err := store.VisitAliases(ctx, RestorationClaimAliasRoot, func(alias overgodb.AliasView) error {
+		claim, err := restorationClaimCodec().Require(ctx, store, alias.Target)
+		claims = append(claims, claim)
+		return err
+	})
+	return claims, err
 }

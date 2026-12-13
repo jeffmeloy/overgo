@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,6 +60,8 @@ type restorationFixture struct {
 	frozen      time.Time
 	rows        []string
 	protocols   map[string]runrecord.RestorationProtocol
+	// inputs are the file a key's control loads where a test gives one in place of the fixture's (freeze).
+	inputs map[string]runrecord.RestorationInput
 }
 
 // newRestorationFixture publishes the loads' records and commits the plan that files their declines.
@@ -150,22 +155,37 @@ func (fixture *restorationFixture) writePlan(extra string) {
 // commitPlan writes the plan with extra and commits it, returning the commit.
 func (fixture *restorationFixture) commitPlan(message, extra string) string {
 	fixture.t.Helper()
+	return fixture.commitPlanAt(message, extra, time.Now())
+}
+
+// commitPlanAt is commitPlan committed at at, the time the trunk's history says the commit was made.
+func (fixture *restorationFixture) commitPlanAt(message, extra string, at time.Time) string {
+	fixture.t.Helper()
 	fixture.writePlan(extra)
 	runTestGit(fixture.t, fixture.repo, "add", "-A")
-	runTestGit(fixture.t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", message)
+	command := exec.Command("git", "-C", fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", message)
+	command.Env = append(os.Environ(), "GIT_COMMITTER_DATE="+fmt.Sprintf("@%d +0000", at.Unix()))
+	if said, err := command.CombinedOutput(); err != nil {
+		fixture.t.Fatalf("git commit: %v\n%s", err, said)
+	}
 	return runTestGit(fixture.t, fixture.repo, "rev-parse", "HEAD")
 }
 
-// freeze publishes a matched control of load's key, its margin 10 ms, frozen two hours ago.
-func (fixture *restorationFixture) freeze(name string) runrecord.RestorationProtocol {
+// freeze publishes a matched control of name's key, and of together's with it where a test names them, its margin 10 ms
+// a key, frozen when fixture.frozen says.
+func (fixture *restorationFixture) freeze(name string, together ...string) runrecord.RestorationProtocol {
 	fixture.t.Helper()
-	reading := runrecord.ReadingLoad
-	if fixture.columns[name] == metric.FirstOutput {
-		reading = runrecord.ReadingWholeOutput
+	var comparisons []runrecord.RestorationComparison
+	for _, decided := range append([]string{name}, together...) {
+		reading := runrecord.ReadingLoad
+		if fixture.columns[decided] == metric.FirstOutput {
+			reading = runrecord.ReadingWholeOutput
+		}
+		comparisons = append(comparisons, runrecord.RestorationComparison{Key: fixture.keys[decided], Reading: reading, Target: fixture.targets[decided], Margin: 10})
 	}
 	protocol := runrecord.RestorationProtocol{
-		Version: artifact.InitialDocumentVersion, Comparisons: []runrecord.RestorationComparison{{Key: fixture.keys[name], Reading: reading, Target: fixture.targets[name], Margin: 10}},
-		Model: fixture.models[name], Recipe: fixture.scopes[name], Task: recipe.TaskForecast, Inputs: []runrecord.RestorationInput{{Path: "/models/" + name, Bytes: 1000}},
+		Version: artifact.InitialDocumentVersion, Comparisons: comparisons,
+		Model: fixture.models[name], Recipe: fixture.scopes[name], Task: recipe.TaskForecast, Inputs: []runrecord.RestorationInput{cmp.Or(fixture.inputs[name], runrecord.RestorationInput{Path: "/models/" + name, Bytes: 1000})},
 		Machine: "host fixture", Control: fixture.historical, Package: "./cmd/recipe", Arguments: []string{"measure", "-task", "forecast", "/models/" + name},
 		Start: runrecord.LoadStartDropped, Trials: scorecard.RestorationTrials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
 		Stop: runrecord.RestorationEveryTrial, FrozenUnixNS: fixture.frozen.UnixNano(), Sources: map[string]string{},
@@ -177,7 +197,9 @@ func (fixture *restorationFixture) freeze(name string) runrecord.RestorationProt
 	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(fixture.t)
 	defer func() { testcheck.NoError(fixture.t, store.Close()) }()
 	protocol = testcheck.Must(runrecord.PublishRestorationProtocol(fixture.ctx, store, protocol))(fixture.t)
-	fixture.protocols[name] = protocol
+	for _, decided := range append([]string{name}, together...) {
+		fixture.protocols[decided] = protocol
+	}
 	return protocol
 }
 
@@ -185,6 +207,12 @@ func (fixture *restorationFixture) freeze(name string) runrecord.RestorationProt
 // beginning at started: the control's loads at 100 ms of 200, the candidate's at candidateLoad of 210, all from dropped
 // files; trials keeps the run's leading trials alone.
 func (fixture *restorationFixture) measure(name, candidate string, candidateLoad float64, started time.Time, trials int) {
+	fixture.t.Helper()
+	fixture.measureWith(name, candidate, candidateLoad, started, trials, nil)
+}
+
+// measureWith publishes a run as measure does, with change applied to each trial before the record is published.
+func (fixture *restorationFixture) measureWith(name, candidate string, candidateLoad float64, started time.Time, trials int, change func(*runrecord.RestorationTrial)) {
 	fixture.t.Helper()
 	protocol := fixture.protocols[name]
 	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(fixture.t)
@@ -201,8 +229,12 @@ func (fixture *restorationFixture) measure(name, candidate string, candidateLoad
 			MeasuredNS: uint64(whole * float64(time.Millisecond)), Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(load * float64(time.Millisecond))}},
 			Resources: runrecord.ServingResources{PeakDeviceBytes: 1 << 20}}
 		attempt := testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, observation))(fixture.t)
-		record.Trials = append(record.Trials, runrecord.RestorationTrial{Sequence: index + 1, Arm: arm, Cache: runrecord.LoadCache{FileBytes: 1000}, SetupNS: 1, Attempt: attempt.ID,
-			WallNS: uint64(time.Second), UserNS: uint64(time.Second), SystemNS: 1, PeakHostBytes: 1 << 30})
+		trial := runrecord.RestorationTrial{Sequence: index + 1, Arm: arm, Cache: runrecord.LoadCache{FileBytes: 1000}, SetupNS: 1, Attempt: attempt.ID,
+			WallNS: uint64(time.Second), UserNS: uint64(time.Second), SystemNS: 1, PeakHostBytes: 1 << 30}
+		if change != nil {
+			change(&trial)
+		}
+		record.Trials = append(record.Trials, trial)
 	}
 	testcheck.Must(runrecord.PublishRestorationRecord(fixture.ctx, store, record))(fixture.t)
 }
@@ -256,15 +288,16 @@ func (fixture *restorationFixture) check(column metric.Name) (controls, historie
 
 // TestRestorationControlsRequireTheExactScopeDecision holds a matched control to standing in for a pin only under an
 // owner's scope-change decision that approved replacing exactly that pin with exactly that control, on the trunk before
-// the candidate was measured (linux-evidence/decisions). Seven loads' pins cannot be verified, their attempts having
+// the candidate was measured (linux-evidence/decisions). Nine loads' pins cannot be verified, their attempts having
 // recorded no start, and each control shows its candidate back. One approval, held by the trunk before the candidate's
 // first trial, restores its key. A control with no decision, one whose decision is still open, one whose approval names
-// another pin, one whose approval names another control, one approved only after its candidate began, and one approved
-// only in the checkout, on no commit, each restores nothing and fails the check by name. A blanket approval, of two keys
-// at once, is refused outright.
+// another pin, one whose approval names another control, one approved only after its candidate began, one approved only
+// in the checkout, on no commit, one whose approval the trunk dropped, and one the trunk dropped after its candidate began
+// and holds again, its approval counted from when it was given again (restoration-evidence/admission), each restores
+// nothing and fails the check by name. A blanket approval, of two keys at once, is refused outright.
 func TestRestorationControlsRequireTheExactScopeDecision(t *testing.T) {
 	t.Parallel()
-	names := []string{"approved", "undecided", "open", "pin", "control", "late", "local"}
+	names := []string{"approved", "undecided", "open", "pin", "control", "late", "local", "revoked", "reapproved"}
 	var loads []restorationLoad
 	for _, name := range names {
 		loads = append(loads, restorationLoad{name: name, column: metric.Load, commit: strings.Repeat("a", 40)})
@@ -280,17 +313,27 @@ func TestRestorationControlsRequireTheExactScopeDecision(t *testing.T) {
 		fixture.replacement("pin", "replace-pin", fixture.targets["pin"]+1, fixture.protocols["pin"].ID, reason),
 		fixture.replacement("control", "replace-control", fixture.targets["control"], another, reason),
 	}
-	open := []map[string]any{{"id": "replace-open", "question": "Replace the pin of the open load with its matched control?", "options": []string{"replace the pin with the matched control", "keep the pin"},
-		"recommendation": "replace the pin with the matched control", "asked": "2026-12-13", "owners_act": "scope-change",
-		"replaces": map[string]any{"key": fixture.keys["open"], "pin": fixture.targets["open"], "control": fixture.protocols["open"].ID.String(), "reason": reason}}}
-	fixture.commitPlan("the owner approves three replacements and asks of a fourth", planMembers(t, approvals, open))
+	dropped := []map[string]any{
+		fixture.replacement("revoked", "replace-revoked", fixture.targets["revoked"], fixture.protocols["revoked"].ID, reason),
+		fixture.replacement("reapproved", "replace-reapproved", fixture.targets["reapproved"], fixture.protocols["reapproved"].ID, reason),
+	}
+	open := []map[string]any{openDecision(fixture, "open", reason)}
+	// The trunk held the approvals two hours ago; the reapproved load's candidate began ninety minutes ago, the trunk dropped
+	// two approvals eighty minutes ago, and held one of them again seventy minutes ago.
+	now := time.Now()
+	fixture.commitPlanAt("the owner approves five replacements and asks of a sixth", planMembers(t, slices.Concat(approvals, dropped), open), now.Add(-2*time.Hour))
+	fixture.measure("reapproved", strings.Repeat("0", 40), 105, now.Add(-90*time.Minute), 2*scorecard.RestorationTrials)
+	fixture.commitPlanAt("the owner withdraws two approvals", planMembers(t, approvals, open), now.Add(-80*time.Minute))
+	approvals = append(approvals, dropped[1])
+	fixture.commitPlanAt("the owner approves one of them again", planMembers(t, approvals, open), now.Add(-70*time.Minute))
 	// The late load's candidate began an hour before its approval reached the trunk; the others' begin a minute after.
 	fixture.measure("late", strings.Repeat("0", 40), 105, time.Now().Add(-time.Hour), 2*scorecard.RestorationTrials)
 	late := append(slices.Clone(approvals), fixture.replacement("late", "replace-late", fixture.targets["late"], fixture.protocols["late"].ID, reason))
 	head := fixture.commitPlan("the owner approves the late replacement", planMembers(t, late, open))
 	testcheck.NoError(t, rewriteCandidate(fixture, "late", head))
+	testcheck.NoError(t, rewriteCandidate(fixture, "reapproved", head))
 	for _, name := range names {
-		if name != "late" {
+		if name != "late" && name != "reapproved" {
 			fixture.measure(name, head, 105, time.Now().Add(time.Minute), 2*scorecard.RestorationTrials)
 		}
 	}
@@ -303,7 +346,8 @@ func TestRestorationControlsRequireTheExactScopeDecision(t *testing.T) {
 	}
 	for name, want := range map[string]string{
 		"approved": "restored: ", "undecided": "unapproved: no owner's scope-change decision approves", "open": "unapproved: ", "pin": "unapproved: ",
-		"control": "unapproved: ", "late": "approved late: the trunk first held replace-late's approval", "local": "unapproved: ",
+		"control": "unapproved: ", "late": "approved late: the trunk first held replace-late's approval", "local": "unapproved: ", "revoked": "unapproved: ",
+		"reapproved": "approved late: the trunk first held replace-reapproved's approval",
 	} {
 		if !strings.HasPrefix(controls[name], want) {
 			t.Errorf("the %s load's control says %q; want %q", name, controls[name], want)
@@ -322,6 +366,15 @@ func TestRestorationControlsRequireTheExactScopeDecision(t *testing.T) {
 	if _, _, _, err := fixture.check(metric.Load); err == nil || !strings.Contains(err.Error(), "names one restoration key") {
 		t.Errorf("a blanket approval of two keys is read as %v; want it refused", err)
 	}
+}
+
+// openDecision is the owner's open question whether to replace name's pin with its frozen control, blocking the step
+// that judges its key (plan.ReplacementGates).
+func openDecision(fixture *restorationFixture, name, reason string) map[string]any {
+	return map[string]any{"id": "replace-" + name, "question": "Replace the pin of the " + name + " load with its matched control?",
+		"options": []string{"replace the pin with the matched control", "keep the pin"}, "recommendation": "replace the pin with the matched control", "asked": "2026-12-13",
+		"owners_act": "scope-change", "blocks": []string{"row-" + name + "/do"},
+		"replaces": map[string]any{"key": fixture.keys[name], "pin": fixture.targets[name], "control": fixture.protocols[name].ID.String(), "reason": reason}}
 }
 
 // rewriteCandidate republishes name's newest record as measured for candidate: the late load's control was measured

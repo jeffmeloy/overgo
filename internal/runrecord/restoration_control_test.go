@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
@@ -60,5 +62,44 @@ func TestARestorationProtocolLeavesNothingOpen(t *testing.T) {
 		if _, err := NewRestorationProtocol(changed); err == nil {
 			t.Errorf("a protocol with %s is identified, want it refused", name)
 		}
+	}
+}
+
+// TestARestorationClaimNamesItsTrialAndCell holds a restoration trial's claim to naming exactly what it holds: its
+// protocol, arm, place, cell and commit, refused where any is missing. Opened, it is listed among the open claims under
+// its cell's alias, so a plan, a check and a gap check can say it; closed, it is listed no more, and closing it again,
+// as a resumed run may, changes nothing.
+func TestARestorationClaimNamesItsTrialAndCell(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	model := testutil.ArtifactID(t, artifact.KindModel, "claim model")
+	served := testutil.ArtifactID(t, artifact.KindRecipe, "claim recipe")
+	protocol := testutil.ArtifactID(t, artifact.KindEvidence, "claim protocol")
+	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "claim/authorities", Artifacts: []artifact.Descriptor{{ID: model}, {ID: served}, {ID: protocol}}}))(t)
+	claim := RestorationClaim{Version: artifact.InitialDocumentVersion, Protocol: protocol, Arm: ArmCandidate, Sequence: 2, Model: model, Recipe: served,
+		Commit: strings.Repeat("c", 40), After: 7}
+	for name, change := range map[string]func(*RestorationClaim){
+		"no protocol": func(made *RestorationClaim) { made.Protocol = artifact.ID{} },
+		"no arm":      func(made *RestorationClaim) { made.Arm = "" },
+		"no place":    func(made *RestorationClaim) { made.Sequence = 0 },
+		"no model":    func(made *RestorationClaim) { made.Model = served },
+		"no recipe":   func(made *RestorationClaim) { made.Recipe = model },
+		"no commit":   func(made *RestorationClaim) { made.Commit = "HEAD" },
+	} {
+		broken := claim
+		change(&broken)
+		if _, err := OpenRestorationClaim(ctx, store, broken); err == nil {
+			t.Errorf("a claim with %s was opened", name)
+		}
+	}
+	opened := testcheck.Must(OpenRestorationClaim(ctx, store, claim))(t)
+	if listed := testcheck.Must(OpenRestorationClaims(ctx, store))(t); len(listed) != 1 || listed[0].ID != opened.ID || listed[0].Sequence != 2 {
+		t.Fatalf("the open claims are %+v; want the one opened", listed)
+	}
+	testcheck.NoError(t, CloseRestorationClaim(ctx, store, opened))
+	testcheck.NoError(t, CloseRestorationClaim(ctx, store, opened))
+	if listed := testcheck.Must(OpenRestorationClaims(ctx, store))(t); len(listed) != 0 {
+		t.Fatalf("after the close the open claims are %+v; want none", listed)
 	}
 }

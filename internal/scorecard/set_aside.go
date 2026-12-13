@@ -17,10 +17,20 @@ import (
 // scorecard's reading depends on the artifact. A gate result does, since its
 // run measured the attempt, and so do the record of a contended reading and a
 // restoration control's (runrecord.PublishRestorationRecord), whose trials ran
-// under a protocol of their own.
+// under a protocol of their own; and an attempt a restoration trial's open claim
+// holds is set aside too (claimed), from the moment it exists.
 // Build reads no attempt it sets aside (servingByRecipe), and a comparison
 // reads no published reading of one (History).
 func setAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool, error) {
+	if aside, err := recordedAside(ctx, store, id); err != nil || aside {
+		return aside, err
+	}
+	return claimed(ctx, store, id)
+}
+
+// recordedAside reports whether a record that takes the serving attempt out of the scorecard's reading depends on it
+// (setAside, but for a claim).
+func recordedAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool, error) {
 	children, err := store.Children(ctx, id)
 	if err != nil {
 		return false, err
@@ -39,6 +49,67 @@ func setAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool,
 	}
 	return false, nil
 }
+
+// claimed says a serving attempt is a restoration trial's whose claim is open (runrecord.RestorationClaim): of the
+// claimed cell, by the claimed commit, introduced after the claim. A historical arm publishes its attempts as any run
+// does, so its trial claims them before they exist, and none is read live between the attempt and the run's setting it
+// aside by name, nor after a run that ended before it could.
+func claimed(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool, error) {
+	descriptor, found, err := store.Artifact(ctx, id)
+	if err != nil || !found || descriptor.Schema != runrecord.ServingObservationSchema {
+		return false, err
+	}
+	observation, err := runrecord.RequireServingObservation(ctx, store, id)
+	if err != nil {
+		return false, err
+	}
+	introduced, found, err := store.ArtifactIntroduction(ctx, id)
+	if err != nil || !found {
+		return false, err
+	}
+	return claimedObservation(ctx, store, observation, introduced.Sequence)
+}
+
+// claimedObservation is claimed for an observation read already, which the store introduced at sequence.
+func claimedObservation(ctx context.Context, store *overgodb.Store, observation runrecord.ServingObservation, sequence uint64) (bool, error) {
+	claim, open, err := runrecord.OpenRestorationClaimOf(ctx, store, observation.Model, observation.Recipe, observation.CodeCommit)
+	return open && sequence > claim.After, err
+}
+
+// CloseControlClaim ends a restoration trial's claim: it sets aside, by name, every serving attempt of the claimed cell
+// by the claimed commit the store introduced after the claim, as SetAsideControls does, handed off or not, since no
+// other measurement of the cell runs beside a trial and a trial that ended early hands off nothing; and then unbinds the
+// claim (runrecord.CloseRestorationClaim). It returns how many it set aside. A run closes each trial's claim as the
+// trial ends, and a resumed run closes the claim the run it resumes left open.
+func CloseControlClaim(ctx context.Context, store *overgodb.Store, claim runrecord.RestorationClaim) (int, error) {
+	if err := store.Refresh(ctx); err != nil {
+		return 0, err
+	}
+	var attempts []artifact.ID
+	_, err := overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
+		Contracts: []artifact.DocumentContract{{Kind: artifact.KindEvidence, MediaType: runrecord.ServingObservationMediaType, Schema: runrecord.ServingObservationSchema}},
+		Order:     overgodb.DocumentNewestFirst,
+	}, runrecord.ParseServingObservation, func(view overgodb.DocumentView, observation runrecord.ServingObservation) error {
+		if view.Sequence <= claim.After {
+			return errClaimRead
+		}
+		if observation.Model == claim.Model && observation.Recipe == claim.Recipe && observation.CodeCommit == claim.Commit {
+			attempts = append(attempts, view.Content.Descriptor.ID)
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errClaimRead) {
+		return 0, err
+	}
+	set, err := SetAsideControls(ctx, store, claim.Protocol, attempts)
+	if err != nil {
+		return set, err
+	}
+	return set, runrecord.CloseRestorationClaim(ctx, store, claim)
+}
+
+// errClaimRead stops CloseControlClaim's read at the first attempt the store introduced before the claim.
+var errClaimRead = errors.New("the attempts introduced after the claim are read")
 
 // History is the published records as a comparison of a cell with its earlier readings reads them (Reference,
 // Earlier, Moves): each serving reading whose attempt the store has set aside (setAside) is taken out of the record that

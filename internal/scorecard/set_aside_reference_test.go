@@ -278,3 +278,71 @@ func TestSetAsideInvalidatesEveryAffectedMedian(t *testing.T) {
 		}
 	})
 }
+
+// TestARestorationTrialIsSetAsideFromItsCreation holds a restoration trial's serving attempts out of the live scorecard
+// from the moment they exist (restoration-evidence/admission): a historical arm publishes its attempts as any run does
+// and cannot be told otherwise, so its run claims the trial first. While the claim is open, an attempt of the claimed
+// cell by the claimed commit introduced after it is set aside, by identity and in the scorecard's own read, whether or
+// not any process lives to set it aside by name; one made before the claim, one of another commit and one of another
+// recipe stay live. A second claim of the same cell is refused while the first is open. Closing it, as a run does when
+// its trial ends and a resumed run does for the trial a crash left, sets aside by name every attempt it held, though
+// nothing handed one off, and frees the cell: an attempt made after stays live. Closing it again changes nothing.
+func TestARestorationTrialIsSetAsideFromItsCreation(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	model := testutil.ArtifactID(t, artifact.KindModel, "claimed model")
+	served := testutil.ArtifactID(t, artifact.KindRecipe, "claimed recipe")
+	other := testutil.ArtifactID(t, artifact.KindRecipe, "another recipe")
+	environment := testutil.ArtifactID(t, artifact.KindEvidence, "claimed environment")
+	protocol := testutil.ArtifactID(t, artifact.KindEvidence, "claimed protocol")
+	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "claim/authorities",
+		Artifacts: []artifact.Descriptor{{ID: model}, {ID: served}, {ID: other}, {ID: environment}, {ID: protocol}}}))(t)
+	historical, current := strings.Repeat("a", 40), strings.Repeat("c", 40)
+	started := int64(0)
+	attempt := func(recipeID artifact.ID, commit string) artifact.ID {
+		t.Helper()
+		started++
+		observation := testcheck.Must(runrecord.NewServingObservation(runrecord.ServingObservation{Model: model, Recipe: recipeID, Environment: environment,
+			Task: recipe.TaskInference, Outcome: runrecord.OutcomeSucceeded, CodeCommit: commit, StartedUnixNS: started, MeasuredNS: uint64(time.Millisecond),
+			Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(time.Millisecond)}}}))(t)
+		testcheck.Must(store.Commit(ctx, testcheck.Must(observation.Batch("claim/"+observation.ID.String()))(t)))(t)
+		return observation.ID
+	}
+	aside := func(id artifact.ID) bool {
+		t.Helper()
+		return testcheck.Must(setAside(ctx, store, id))(t)
+	}
+	before := attempt(served, historical)
+	_, after := store.Head()
+	trial := runrecord.RestorationClaim{Version: artifact.InitialDocumentVersion, Protocol: protocol, Arm: runrecord.ArmControl, Sequence: 1, Model: model, Recipe: served,
+		Commit: historical, After: after}
+	claim := testcheck.Must(runrecord.OpenRestorationClaim(ctx, store, trial))(t)
+	again := trial
+	again.Sequence = 3
+	if _, err := runrecord.OpenRestorationClaim(ctx, store, again); err == nil {
+		t.Fatal("a second claim of a cell whose claim is open was accepted")
+	}
+	held, otherCommit, otherRecipe := attempt(served, historical), attempt(served, current), attempt(other, historical)
+	observation := testcheck.Must(runrecord.RequireServingObservation(ctx, store, held))(t)
+	introduced, found, err := store.ArtifactIntroduction(ctx, held)
+	if err != nil || !found {
+		t.Fatalf("the held attempt's introduction is unread (found %t): %v", found, err)
+	}
+	if !aside(held) || !testcheck.Must(claimedObservation(ctx, store, observation, introduced.Sequence))(t) || aside(before) || aside(otherCommit) || aside(otherRecipe) {
+		t.Fatalf("with the claim open, set aside: held %t, before %t, another commit %t, another recipe %t; want the held attempt alone",
+			aside(held), aside(before), aside(otherCommit), aside(otherRecipe))
+	}
+	if set := testcheck.Must(CloseControlClaim(ctx, store, claim))(t); set != 1 {
+		t.Fatalf("closing the claim set aside %d attempts; want the one it held, handed off by nothing", set)
+	}
+	if _, open, err := runrecord.OpenRestorationClaimOf(ctx, store, model, served, historical); err != nil || open {
+		t.Fatalf("after it was closed, the claim is open %t (%v)", open, err)
+	}
+	later := attempt(served, historical)
+	if !testcheck.Must(recordedAside(ctx, store, held))(t) || aside(later) || aside(before) {
+		t.Fatalf("after the close, set aside by name: held %t; live: later %t, before %t; want the held attempt aside by name and the others live",
+			testcheck.Must(recordedAside(ctx, store, held))(t), !aside(later), !aside(before))
+	}
+	testcheck.Must(CloseControlClaim(ctx, store, claim))(t)
+}

@@ -430,6 +430,9 @@ func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key st
 		if err != nil {
 			return err
 		}
+		if err := claimLines(ctx, output, store); err != nil {
+			return err
+		}
 		replacementLines(output, replaced)
 		if err := history.WithReplacements(replaced).Restored(current.Rows, targets); err != nil {
 			return err

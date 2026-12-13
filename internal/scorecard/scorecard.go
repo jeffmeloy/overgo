@@ -1455,7 +1455,10 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 		if !environments[observation.Environment] {
 			return nil
 		}
-		if aside, err := setAside(ctx, store, view.Content.Descriptor.ID); err != nil || aside {
+		if aside, err := recordedAside(ctx, store, view.Content.Descriptor.ID); err != nil || aside {
+			return err
+		}
+		if aside, err := claimedObservation(ctx, store, observation, view.Sequence); err != nil || aside {
 			return err
 		}
 		if aside, err := unverifiedAside(ctx, store, observation, proofs); err != nil || aside {

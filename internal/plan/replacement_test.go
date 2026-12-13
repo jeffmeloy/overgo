@@ -2,6 +2,7 @@ package plan
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"overgo/internal/testcheck"
@@ -12,7 +13,9 @@ import (
 // ReplaceThePin and KeepThePin, of one key, with its pin, its control and a reason. A blanket key naming two, a missing
 // pin, control or reason, another act, other options and a second open decision for the same key are refused. Saved
 // answered with ReplaceThePin, its replacement is kept in the plan's approvals under the decision's name, which landings
-// keep; answered KeepThePin, nothing is approved.
+// keep; answered KeepThePin, nothing is approved. Open, it blocks each step it gates (ReplacementGates,
+// restoration-evidence/admission): the decline its key names and the grouped check of matched controls, refused where
+// it blocks either not, while a decline of another key is no gate of it and is dispatched as the owner considers.
 func TestAReplacementIsApprovedForOneKeyPinAndControl(t *testing.T) {
 	t.Parallel()
 	replacement := Replacement{Key: "scorecard-regressed-c24f1dc88d442313", Pin: 900.563, Control: "evidence:sha256:" + "ab", Reason: "its load start was never recorded"}
@@ -46,6 +49,31 @@ func TestAReplacementIsApprovedForOneKeyPinAndControl(t *testing.T) {
 	}
 	if err := Validate(Plan{Campaign: "fixture", Decisions: []Decision{decision("replace", nil), decision("again", nil)}}); err == nil {
 		t.Errorf("two open decisions replacing one key's pin are accepted, want them refused")
+	}
+
+	row := func(id, step, verify string) Item {
+		return Item{ID: id, Title: id, Steps: []Step{{ID: step, Title: step, Verify: verify}}}
+	}
+	gated := Plan{Campaign: "fixture", Items: []Item{
+		row(replacement.Key, "do", "go run ./cmd/validate -scorecard -gap "+replacement.Key+" -target 900.563"),
+		row("restoration-controls", "loads", "go run ./cmd/validate -check-restoration-controls load-time"),
+		row("scorecard-regressed-ff9470d1916d140b", "do", "go run ./cmd/validate -scorecard -gap scorecard-regressed-ff9470d1916d140b -target 7232.23"),
+	}}
+	gated.Decisions = []Decision{decision("replace", nil)}
+	if err := Validate(gated); err == nil || !strings.Contains(err.Error(), replacement.Key+"/do") || !strings.Contains(err.Error(), "restoration-controls/loads") ||
+		strings.Contains(err.Error(), "scorecard-regressed-ff9470d1916d140b") {
+		t.Errorf("an open replacement blocking nothing is %v; want it refused naming its decline and the grouped check, and not the other key's decline", err)
+	}
+	for _, blocks := range [][]string{{replacement.Key + "/do"}, {"restoration-controls"}} {
+		gated.Decisions = []Decision{decision("replace", func(made *Decision) { made.Blocks = blocks })}
+		if err := Validate(gated); err == nil {
+			t.Errorf("an open replacement blocking only %v is accepted; want it refused for the step it gates and does not block", blocks)
+		}
+	}
+	gated.Decisions = []Decision{decision("replace", func(made *Decision) { made.Blocks = []string{replacement.Key, "restoration-controls/loads"} })}
+	testcheck.NoError(t, Validate(gated))
+	if dispatch := testcheck.Must(selectDispatch(gated, ""))(t); dispatch.Item != "scorecard-regressed-ff9470d1916d140b" {
+		t.Errorf("with the question open, -next dispatched %+v; want the other key's decline", dispatch)
 	}
 
 	path := filepath.Join(t.TempDir(), "plan.json")

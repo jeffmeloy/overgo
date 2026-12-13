@@ -27,20 +27,41 @@ func OnTheCard(verify string) bool {
 // flag (-gap gap) is still a gap read. Its check only reads a publication, so it is not OnTheCard: landing it takes no
 // card lease and sets no CardCheckSetting; its work, the cycle that publishes, is what needs the card (NeedsTheCard).
 func JudgedByEveryModel(verify string) bool {
+	runs, err := validateRuns(verify)
+	return err == nil && slices.ContainsFunc(runs, func(run validateRun) bool { return run.flags["scorecard"] && !run.flags["gap"] })
+}
+
+// validateRun is one command of a verify that runs cmd/validate: the flags it names, by name, and every value its
+// fields carry, a field's after its flag's = where it has one and each of a comma-separated list.
+type validateRun struct {
+	flags  map[string]bool
+	values []string
+}
+
+// validateRuns are the commands of verify that run cmd/validate, and why verify cannot be parsed where it cannot. Only a
+// field that begins with a dash names a flag, written -name, --name or -name=value.
+func validateRuns(verify string) ([]validateRun, error) {
 	parsed, err := runrecord.ParseVerify(verify)
-	return err == nil && slices.ContainsFunc(parsed.Segments, func(segment runrecord.VerifySegment) bool {
+	var runs []validateRun
+	for _, segment := range parsed.Segments {
 		if len(segment.Fields) < 3 || !slices.Equal(segment.Fields[:3], []string{"go", "run", "./cmd/validate"}) {
-			return false
+			continue
 		}
-		flags := map[string]bool{}
+		run := validateRun{flags: map[string]bool{}}
 		for _, field := range segment.Fields[3:] {
 			if flag, named := strings.CutPrefix(field, "-"); named {
-				name, _, _ := strings.Cut(strings.TrimPrefix(flag, "-"), "=")
-				flags[name] = true
+				name, value, valued := strings.Cut(strings.TrimPrefix(flag, "-"), "=")
+				run.flags[name] = true
+				if !valued {
+					continue
+				}
+				field = value
 			}
+			run.values = append(run.values, strings.Split(field, ",")...)
 		}
-		return flags["scorecard"] && !flags["gap"]
-	})
+		runs = append(runs, run)
+	}
+	return runs, err
 }
 
 // NeedsTheCard says the step's work needs the graphics card: its check builds with a card tag (OnTheCard, SQA-620),

@@ -1761,12 +1761,13 @@
     },
     {
       "id": "gemma-serving-default",
-      "question": "Gemma 4 12B serves exact F32 projections since 4a5cebea1, landed unmeasured. Paired at 7cad2def9 against native on one load: first output 307.0 vs 82.5 ms at 312 tokens and 7622 vs 2941 ms at 8504, peak 39.3 vs 28.1 GB at 8504, usable context 32,768 vs 262,144 tokens. Native parts from transformers' answer on two recorded cases (2406, decided by the int8 KV cells; 0, decided by neither axis). Keep exact until gemma-native-precision/do lands a cheaper path that holds both, or restore native now and record the two cases as a known answer difference?",
+      "question": "Gemma 4 12B serves exact F32 projections since 4a5cebea1, landed unmeasured. Paired on one load at 44d87832a (record evidence:sha256:e9ec77fce8f6), exact against native: first output 306 vs 87 ms at 312 tokens, 3614 vs 1310 at 4096, 7570 vs 2940 at 8504; throughput 6, 9 and 17% lower; peak +0.3, +5.2 and +11.2 GB; usable context 32,768 vs 262,144. Native parts from transformers' answer on cases 0 and 2406. The candidate gemma-native-precision/do built (compensated FFN down with prompt attention over fresh keys and values, int8 cells kept; cc9e5838c) holds both, 23 of 24 answers identical, worst token 0.0167, context 262,144, and against native: peak memory equal, first output 13% faster at 4096 and 8504, 8 ms (9.6%) slower at 312, which the frozen bounds refuse. Which should serve?",
       "options": [
         "keep exact serving until gemma-native-precision/do lands a path that holds both cases within the paired bounds",
-        "restore native serving now and record cases 0 and 2406 as a known answer difference from transformers until gemma-native-precision/do closes it"
+        "restore native serving now and record cases 0 and 2406 as a known answer difference from transformers until gemma-native-precision/do closes it",
+        "serve the candidate, accepting 8 ms more first output at 312 tokens for both answers and faster long prompts, while do works on the 312-token cost"
       ],
-      "recommendation": "restore native serving now and record cases 0 and 2406 as a known answer difference from transformers until gemma-native-precision/do closes it",
+      "recommendation": "serve the candidate, accepting 8 ms more first output at 312 tokens for both answers and faster long prompts, while do works on the 312-token cost",
       "blocks": [
         "linux-close"
       ],

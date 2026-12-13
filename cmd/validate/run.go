@@ -383,6 +383,19 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			fmt.Fprintf(output, "validate -run: the lane tests' scratch %s is not removed: %v\n", laneScratch, err)
 		}
 	}()
+	// What each lane test says is kept whole in the checkout that keeps the lanes' results, as loop -run-tests keeps
+	// its tests' (landing.TestOutputs), and a run that did not pass is kept apart from the test's next.
+	var outputs *landing.TestOutputs
+	if selected.LanesKept.Checkout() != "" {
+		if outputs, err = landing.KeepTestOutputs(selected.LanesKept); err != nil {
+			return err
+		}
+		defer func() {
+			if err := outputs.Close(root, selected.LanesKept.Checkout()); err != nil {
+				fmt.Fprintf(output, "validate -run: the lane tests' output is not all kept: %v\n", err)
+			}
+		}()
+	}
 	// yielded is the newer commit due the run yielded to before a test or its turn (Plan.Yields,
 	// lanes-first/yield): no step after runs, and a lane after runs none.
 	// failedFast names the first failing test that ended the lanes phase (SQA-618).
@@ -499,9 +512,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				// though another process waits for the card's turn, which passes to it between steps (HoldsCard): a test
 				// stopped for a waiter was thrown away and run again from its start, four GPU judge tests on 2026-12-06,
 				// so a handoff costs the waiter the running test's end and repeats nothing (long-runs-resume-by-case).
-				options, ended := watchedRun(ctx, output)
+				options, ended := watchedRun(ctx, output, outputs)
 				tested, err := landing.RunLaneTest(ctx, landing.LaneTest{Root: root, Module: reaches.module, Scratch: laneScratch, Lane: suite, Package: step.path,
-					Test: step.test, Environment: testEnvironment(environment), Spawns: plan.StillSpawns(root, step.path, reaches.known[testKey(step.path, step.test)]), Reads: true, Options: options})
+					Test: step.test, Environment: testEnvironment(environment), Spawns: plan.StillSpawns(root, step.path, reaches.known[testKey(step.path, step.test)]), Reads: true, Options: options,
+					Outputs: outputs})
 				report, ran := tested.Report, err
 				// A step the run's stop ended is unfinished, whatever go test said after the stop (judged, SQA-801): the
 				// stop's SIGTERM at 11:48:32 on 2026-12-12 had kept TestUMT5EncodesOnTheCardAsTheHostDoes and the models
@@ -1139,15 +1153,17 @@ var errMeasuredBesideWork = errors.New("measured beside other work both times, t
 // starts and each long test's wall reported, one that fails reported, and recorded in the run this is a phase of, as it
 // fails (laneWatch); and, called once a run failed, what it left without a result and its diagnostics. A failure go test
 // reports once the run is stopped, and a test the stop left without a result, are the stop's and no test's: each is
-// said and none recorded failed (interrupted, SQA-801).
-func watchedRun(ctx context.Context, output io.Writer) (testevidence.GoTestOptions, func(testevidence.GoTestReport, error)) {
+// said and none recorded failed (interrupted, SQA-801). Each test's whole output is named where outputs keeps it.
+func watchedRun(ctx context.Context, output io.Writer, outputs *landing.TestOutputs) (testevidence.GoTestOptions, func(testevidence.GoTestReport, error)) {
 	watch := newLaneWatch(ctx, output)
+	watch.outputs = outputs
 	options := testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Progress: func(done testevidence.PackageProgress) {
 		fmt.Fprintf(output, "%s\t%s\t%s\n", done.Action, done.Package, done.Elapsed)
 		watch.ran(done)
 	}, Tests: func(progress testevidence.TestProgress) {
 		if _, halted := interrupted(ctx); halted != nil && progress.Action == "fail" {
 			fmt.Fprintf(output, "validate -run: %s %s ended by the run's stop, which is no failure of its own: %v\n", progress.Package, progress.Test, halted)
+			watch.sayKept(progress.Package, progress.Test)
 			return
 		}
 		watch.observe(progress)
@@ -1155,6 +1171,8 @@ func watchedRun(ctx context.Context, output io.Writer) (testevidence.GoTestOptio
 	return options, func(report testevidence.GoTestReport, err error) {
 		if _, halted := interrupted(ctx); halted == nil {
 			watch.ended(err)
+		} else {
+			watch.stopped()
 		}
 		for _, diagnostic := range report.Diagnostics {
 			fmt.Fprintf(output, "validate -run: diagnostic: %s\n", diagnostic)
@@ -1203,7 +1221,8 @@ func acquire(ctx context.Context, output io.Writer, root, name string, args []st
 	if !slices.Contains(testArgs, "-failfast") {
 		testArgs = slices.Insert(testArgs, 2, "-failfast")
 	}
-	options, ended := watchedRun(ctx, output)
+	// A cell's output is kept as its tail alone: no file is written beside a timed measurement.
+	options, ended := watchedRun(ctx, output, nil)
 	report, err := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: name, Args: testArgs, Dir: root, Env: testEnvironment(environment)}, options)
 	if err != nil {
 		ended(report, err)

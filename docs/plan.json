@@ -16,22 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "journey-stall",
-      "title": "Stop model swaps cleanly and preserve the cause of stalled lane tests (SQA-812)",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Keep the first failure, phase and full goroutine dump for a stalled test, including TestModelJourneyFirstRun.",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestAStalledLaneTestKeepsItsWholeDump$'",
-          "files": [
-            "cmd/validate",
-            "internal/server"
-          ],
-          "rationale": "The 54e61065a journey stopped after 36m21s. The log tail lost the test frames. Keep the original dump beside the lane record, name the failing child and phase and retain the later 4m46s pass separately. Cover truncation, yields and interrupted runs without adding timers. Use the next covered swap to verify the SQA-812 fix and investigate any residual wait."
-        }
-      ]
-    },
-    {
       "id": "linux-evidence",
       "title": "Prove what Linux closure can establish before spending a full measurement cycle",
       "steps": [

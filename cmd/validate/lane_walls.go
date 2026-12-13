@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/testevidence"
 )
@@ -22,11 +23,15 @@ const reportedTestWall = time.Minute
 // test that runs, reports each test that took reportedTestWall or more when it passes, and reports each test that fails,
 // with its output, when it fails, adding it to the run record at record where a measurement run gives one
 // (recordsOf). A stall report armed from walls an earlier run kept said nothing from 04:10 to
-// 10:20 on 2026-11-14, its record empty, while a journey waited: the running test's name says where a lane stands.
+// 10:20 on 2026-11-14, its record empty, while a journey waited: the running test's name says where a lane stands. A
+// test that fails or ends without its result is reported by its output's tail, and by the file that keeps its output
+// whole where the run keeps it (outputs): a stalled journey's goroutine dump reached the log as its last 2,000 bytes,
+// its test's frames and its server child's last words lost (journey-stall/do).
 type laneWatch struct {
-	output io.Writer
-	record string
-	mu     sync.Mutex
+	output  io.Writer
+	record  string
+	outputs *landing.TestOutputs
+	mu      sync.Mutex
 	// open are the tests that started and have not ended, by package and name, with when each started (ended).
 	open map[string]time.Time
 }
@@ -53,9 +58,21 @@ func (w *laneWatch) observe(progress testevidence.TestProgress) {
 	case progress.Action == "fail":
 		fmt.Fprintf(w.output, "%s\t%s\t%s\t%s\n", progress.Action, progress.Package, progress.Test, progress.Elapsed.Round(time.Second))
 		fmt.Fprintf(w.output, "validate -run: %s failed:\n%s\n", key, strings.TrimRight(progress.Output, "\n"))
+		w.sayKept(progress.Package, progress.Test)
 		w.recordFailure(key)
 	case progress.Action == "pass" && progress.Elapsed >= reportedTestWall:
 		fmt.Fprintf(w.output, "%s\t%s\t%s\t%s\n", progress.Action, progress.Package, progress.Test, progress.Elapsed.Round(time.Second))
+	}
+}
+
+// sayKept names the file that keeps what test, a top-level test of the package pkg, said in the run, where the run
+// keeps it.
+func (w *laneWatch) sayKept(pkg, test string) {
+	if w.outputs == nil {
+		return
+	}
+	if kept := w.outputs.Kept(pkg, test); kept != "" {
+		fmt.Fprintf(w.output, "validate -run: %s %s's whole output is kept in %s\n", pkg, test, kept)
 	}
 }
 
@@ -82,7 +99,20 @@ func (w *laneWatch) ended(err error) {
 		fmt.Fprintf(w.output, "fail\t%s\t%s\t%s\n", pkg, test, time.Since(w.open[key]).Round(time.Second))
 		fmt.Fprintf(w.output, "validate -run: %s ended without its result: %s\n", key,
 			strings.ReplaceAll(err.Error(), "\n", "; "))
+		w.sayKept(pkg, test)
 		w.recordFailure(key)
+	}
+	clear(w.open)
+}
+
+// stopped names the file that keeps what each test the run's stop left running said, where the run keeps it: the stop
+// fails none of them (interrupted, SQA-801).
+func (w *laneWatch) stopped() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, key := range slices.Sorted(maps.Keys(w.open)) {
+		pkg, test, _ := strings.Cut(key, " ")
+		w.sayKept(pkg, test)
 	}
 	clear(w.open)
 }

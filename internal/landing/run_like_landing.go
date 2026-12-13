@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"overgo/internal/clioptions"
@@ -66,8 +67,7 @@ type RunLikeReport struct {
 	// Unkept says why nothing ran was recorded, where nothing was.
 	Unkept string `json:"unkept,omitzero"`
 	// Output is the directory in the trunk's process state that keeps what each test of the run said, passing or not
-	// and its subtests' included, as go test -json attributes it: one file a test (testOutputPath), each holding its
-	// last run's alone.
+	// and its subtests' included, as go test -json attributes it (TestOutputs).
 	Output string `json:"output,omitzero"`
 }
 
@@ -145,19 +145,20 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 	}
 	// What each test says is kept whether or not the run's results are: a passing experiment's measurements were lost,
 	// costing a second card run (run-tests-keep-output).
-	outputs, err := processlock.TestOutput.Place(trunk)
+	said, err := KeepTestOutputs(trunk)
 	if err != nil {
 		return RunLikeReport{}, err
 	}
+	outputs := said.directory
 	_, _ = fmt.Fprintf(log, "run-tests: each test's output is kept in %s\n", outputs)
-	said := &testOutputs{directory: outputs, open: map[string]*os.File{}, written: map[string]bool{}}
 	progress := testProgress(opts.Log, "run-tests")
 	started := time.Now()
 	report, runErr := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: "go", Args: args, Dir: repo, Env: env},
 		testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Output: said.write,
 			Tests: func(test testevidence.TestProgress) { said.end(test); progress(test) }})
 	executed := time.Since(started)
-	outputErr := said.close(repo, trunk.Checkout())
+	said.unfinished()
+	outputErr := said.Close(repo, trunk.Checkout())
 	// Only a test that ran to its end is kept: one a deadline, a cancel or a panic beside it cut off reports no end
 	// (report.Unfinished) and is neither passed nor failed.
 	passed, failed, _ := plan.ReportResults(report)
@@ -208,26 +209,59 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 	return ran, recordErr
 }
 
-// testOutputs keeps what each test of a run says in a file of its own under directory (testOutputPath), as go test
-// -json attributes it, written as it streams so nothing is held or bounded in memory. A test's file is emptied as its
-// first output of the run arrives, so it holds that run's alone, and closed as the test ends.
-type testOutputs struct {
+// TestOutputs keeps what each test of a run says, whole, in a file of its own under the trunk's TestOutput directory
+// (testOutputPath), as go test -json attributes it, written as it streams so nothing is held or bounded in memory: a
+// failure's diagnostic is only its tail (testevidence.GoTestOptions.DiagnosticBytes), and a stalled lane test's
+// goroutine dump had kept the tail's last 2,000 bytes alone, its test's frames and its server child's last words lost
+// (journey-stall/do). A test's file is emptied as its first output of the run arrives, so it holds that run's alone,
+// and closed as the test ends. A run that does not pass, one that failed or that ended without its result (its process
+// killed, crashed or stopped), is kept apart (failedOutputPath), so the test's next run, a pass among them, empties
+// nothing of it: the first such run since the test last passed, as the results record says, stays kept, and a later one
+// that did not pass either stays the test's last run. The run-like runs and the lane tests keep their tests' output
+// through it (RunLikeLanding, LaneTest.Outputs). Its methods may be called from several goroutines.
+type TestOutputs struct {
 	directory string
+	trunk     processlock.Trunk
+	mu        sync.Mutex
 	open      map[string]*os.File
 	written   map[string]bool
-	err       error
+	// kept is where each test that ended keeps its output (Kept).
+	kept map[string]string
+	err  error
 }
 
-// testOutputPath is the file under directory that keeps what test, a top-level test of the package pkg, said.
+// KeepTestOutputs keeps the output of the tests of a run in the trunk's TestOutput directory (TestOutputs).
+func KeepTestOutputs(trunk processlock.Trunk) (*TestOutputs, error) {
+	directory, err := processlock.TestOutput.Place(trunk)
+	if err != nil {
+		return nil, err
+	}
+	return &TestOutputs{directory: directory, trunk: trunk, open: map[string]*os.File{}, written: map[string]bool{}, kept: map[string]string{}}, nil
+}
+
+// testOutputPath is the file under directory that keeps what test, a top-level test of the package pkg, said in its
+// last run.
 func testOutputPath(directory, pkg, test string) string {
 	return filepath.Join(directory, filepath.FromSlash(pkg), test+testOutputExtension)
 }
 
-// testOutputExtension ends the name of each test's output file (testOutputPath).
-const testOutputExtension = ".txt"
+// failedOutputPath is the file under directory that keeps what test, a top-level test of the package pkg, said in its
+// first run since it last passed that did not pass (TestOutputs).
+func failedOutputPath(directory, pkg, test string) string {
+	return filepath.Join(directory, filepath.FromSlash(pkg), test+failedOutputExtension)
+}
+
+// testOutputExtension ends the name of each test's output file (testOutputPath), and failedOutputExtension that of a
+// run kept apart (failedOutputPath).
+const (
+	testOutputExtension   = ".txt"
+	failedOutputExtension = ".failed.txt"
+)
 
 // write appends one piece of a test's output to its file (testevidence.GoTestOptions.Output).
-func (outputs *testOutputs) write(said testevidence.TestProgress) {
+func (outputs *TestOutputs) write(said testevidence.TestProgress) {
+	outputs.mu.Lock()
+	defer outputs.mu.Unlock()
 	key := plan.PassedTest(said.Package, said.Test)
 	file := outputs.open[key]
 	if file == nil {
@@ -244,28 +278,88 @@ func (outputs *testOutputs) write(said testevidence.TestProgress) {
 			return
 		}
 		outputs.open[key], outputs.written[key] = file, true
+		delete(outputs.kept, key)
 	}
 	if _, err := file.WriteString(said.Output); err != nil {
 		outputs.err = errors.Join(outputs.err, fmt.Errorf("keep %s's output: %w", key, err))
 	}
 }
 
-// end closes the file of a test that ended (testevidence.GoTestOptions.Tests).
-func (outputs *testOutputs) end(test testevidence.TestProgress) {
-	key := plan.PassedTest(test.Package, test.Test)
-	if file := outputs.open[key]; file != nil && test.Action != "run" {
-		delete(outputs.open, key)
-		outputs.err = errors.Join(outputs.err, file.Close())
+// end closes the file of a test that ended, keeping a failure's apart (testevidence.GoTestOptions.Tests).
+func (outputs *TestOutputs) end(test testevidence.TestProgress) {
+	if test.Action == "run" {
+		return
+	}
+	outputs.mu.Lock()
+	defer outputs.mu.Unlock()
+	outputs.ended(plan.PassedTest(test.Package, test.Test), test.Package, test.Test, test.Action == "fail")
+}
+
+// unfinished closes the file of each test that started and never ended, as a process that is killed, crashes or is
+// stopped leaves it, and keeps each apart: none of them passed.
+func (outputs *TestOutputs) unfinished() {
+	outputs.mu.Lock()
+	defer outputs.mu.Unlock()
+	for key := range outputs.open {
+		pkg, test, _ := strings.Cut(key, " ")
+		outputs.ended(key, pkg, test, true)
 	}
 }
 
-// close closes what is still open, a test that never ended, and removes the file of each test neither the checkout
+// ended closes the file of the test key names, test of the package pkg, and keeps it apart where it did not pass and is
+// the first such run since the test last passed; the caller holds the lock.
+func (outputs *TestOutputs) ended(key, pkg, test string, unpassed bool) {
+	file := outputs.open[key]
+	if file == nil {
+		return
+	}
+	delete(outputs.open, key)
+	outputs.err = errors.Join(outputs.err, file.Close())
+	path := testOutputPath(outputs.directory, pkg, test)
+	outputs.kept[key] = path
+	if !unpassed {
+		return
+	}
+	apart := failedOutputPath(outputs.directory, pkg, test)
+	if _, err := os.Stat(apart); err == nil {
+		// The results record is read once a run is to keep a run apart, which is rare.
+		results, err := plan.ReadTestResults(outputs.trunk)
+		if err != nil {
+			outputs.err = errors.Join(outputs.err, fmt.Errorf("keep %s's output apart: %w", key, err))
+			return
+		}
+		if results[key].Failed {
+			// The run before failed too: the first since the test passed stays kept.
+			return
+		}
+	}
+	// The run kept apart is what a stall leaves to read, so its name reaches the disk.
+	if err := fsatomic.Replace(path, apart); err != nil {
+		outputs.err = errors.Join(outputs.err, fmt.Errorf("keep %s's output apart: %w", key, err))
+		return
+	}
+	outputs.kept[key] = apart
+}
+
+// Kept is the file that keeps what test, a top-level test of the package pkg, said in the run, once it has ended or the
+// run left it unfinished; empty before then, and for a test that said nothing.
+func (outputs *TestOutputs) Kept(pkg, test string) string {
+	outputs.mu.Lock()
+	defer outputs.mu.Unlock()
+	return outputs.kept[plan.PassedTest(pkg, test)]
+}
+
+// Close closes what is still open, a test that never ended, and removes the files of each test neither the checkout
 // that ran nor the trunk's checkout still holds (plan.HeldTests), as the records of results drop such tests as they are
-// written (SQA-749), so the directory holds no more files than the tests that are: no size bounds it.
-func (outputs *testOutputs) close(ran, trunk string) error {
+// written (SQA-749), so the directory holds no more files than the tests that are, each its last run and the run kept
+// apart: no size bounds it.
+func (outputs *TestOutputs) Close(ran, trunk string) error {
+	outputs.mu.Lock()
+	defer outputs.mu.Unlock()
 	for _, file := range outputs.open {
 		outputs.err = errors.Join(outputs.err, file.Close())
 	}
+	clear(outputs.open)
 	heldHere, heldInTrunk := plan.HeldTests(ran), plan.HeldTests(trunk)
 	walkErr := filepath.WalkDir(outputs.directory, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
@@ -275,7 +369,10 @@ func (outputs *testOutputs) close(ran, trunk string) error {
 		if err != nil {
 			return err
 		}
-		test, named := strings.CutSuffix(filepath.Base(relative), testOutputExtension)
+		test, named := strings.CutSuffix(filepath.Base(relative), failedOutputExtension)
+		if !named {
+			test, named = strings.CutSuffix(filepath.Base(relative), testOutputExtension)
+		}
 		key := plan.PassedTest(filepath.ToSlash(filepath.Dir(relative)), test)
 		if !named || outputs.written[key] || heldHere(key) || heldInTrunk(key) {
 			return nil

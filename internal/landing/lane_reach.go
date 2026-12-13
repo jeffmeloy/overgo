@@ -38,6 +38,9 @@ type LaneTest struct {
 	// with its pass.
 	Reads   bool
 	Options testevidence.GoTestOptions
+	// Outputs, where given, keeps what each test of the run says, whole (TestOutputs): a lane test's failure is
+	// otherwise said by its tail alone.
+	Outputs *TestOutputs
 }
 
 // LaneTestRun is how a lane test ran: go test's report, and what it executed where its module was covered, or why
@@ -84,6 +87,23 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	defer covered.Close()
 	options := test.Options
 	options.DiagnosticBytes = cmp.Or(options.DiagnosticBytes, clioptions.DiagnosticTailBytes)
+	if outputs := test.Outputs; outputs != nil {
+		// A test's output file closes, a failure's kept apart, before the caller hears the test ended, so it can name it.
+		said, tests := options.Output, options.Tests
+		options.Output = func(progress testevidence.TestProgress) {
+			outputs.write(progress)
+			if said != nil {
+				said(progress)
+			}
+		}
+		options.Tests = func(progress testevidence.TestProgress) {
+			outputs.end(progress)
+			if tests != nil {
+				tests(progress)
+			}
+		}
+		defer outputs.unfinished()
+	}
 	command := processcontrol.Command{Path: "go", Args: covered.Arguments, Dir: test.Root, Env: test.Environment}
 	// The package's test binary, built once, runs the test where go test's arguments allow it (binaryRun), and its test
 	// log says what it read, where it can read the data: a test built without the cycle's tags read none of it, whatever

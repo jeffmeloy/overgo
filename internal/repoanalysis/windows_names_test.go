@@ -39,10 +39,7 @@ func TestNoProductionCodeNamesWindows(t *testing.T) {
 				if !isLiteral || literal.Kind != token.STRING {
 					return true
 				}
-				text, err := strconv.Unquote(literal.Value)
-				if err != nil {
-					return true
-				}
+				text := testcheck.Must(strconv.Unquote(literal.Value))(t)
 				lower := strings.ToLower(text)
 				windows := strings.HasSuffix(lower, ".exe") || strings.HasSuffix(lower, ".dll") || lower == "windows" ||
 					slices.ContainsFunc(windowsNames, func(name string) bool { return strings.Contains(text, name) })

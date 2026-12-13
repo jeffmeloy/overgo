@@ -7,6 +7,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -42,8 +44,7 @@ func TestConvRotDecodesAsComfyKitchenDoes(t *testing.T) {
 			Differ       [][2]int64 `json:"differ"`
 		} `json:"readings"`
 	}
-	root := testcheck.RepoRoot(t)
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(root, "fixtures", "comfy", "moss-ultra", "convrot_decode.json")))(t), &golden))
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/comfy/moss-ultra/convrot_decode.json")))(t), &golden))
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	ultra := filepath.Join(roots.Models, "moss-ultra")
 	if len(golden.Readings) == 0 {
@@ -51,8 +52,11 @@ func TestConvRotDecodesAsComfyKitchenDoes(t *testing.T) {
 	}
 	for _, reading := range golden.Readings {
 		path := filepath.Join(ultra, "transformer", reading.File)
-		if _, err := os.Stat(path); err != nil {
+		// A tensor the transformer's files do not hold is the text encoder's.
+		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 			path = filepath.Join(ultra, "text_encoder", reading.File)
+		} else {
+			testcheck.NoError(t, err)
 		}
 		source := testcheck.Must(safetensors.OpenFile(path))(t)
 		decoded, shape, quantized, err := convRotDecoded(source, reading.Tensor+".weight")

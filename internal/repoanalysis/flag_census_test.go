@@ -2,9 +2,11 @@ package repoanalysis
 
 import (
 	"bytes"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -187,9 +189,10 @@ func TestEveryFlagIsSetSomewhere(t *testing.T) {
 			continue
 		}
 		data, err := os.ReadFile(filepath.Join(repository, filepath.FromSlash(path)))
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			continue // a file the change deletes is listed until it lands
 		}
+		testcheck.NoError(t, err)
 		files[path] = data
 	}
 	census := unsetFlags(t, repositoryCommands, files)

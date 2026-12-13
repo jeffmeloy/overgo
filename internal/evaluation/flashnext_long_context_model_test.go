@@ -286,20 +286,16 @@ func (s *longContextServer) memory() (peak, total uint64) {
 	defer response.Body.Close()
 	lines := bufio.NewScanner(response.Body)
 	for lines.Scan() {
-		name, value, found := strings.Cut(lines.Text(), " ")
-		if !found {
+		name, value, _ := strings.Cut(lines.Text(), " ")
+		read := map[string]*uint64{"overgo_cuda_memory_peak_bytes": &peak, "overgo_device_memory_total_bytes": &total}[name]
+		if read == nil {
 			continue
 		}
 		parsed, err := strconv.ParseUint(strings.TrimSpace(value), 10, 64)
 		if err != nil {
-			continue
+			s.t.Fatalf("the server's %s reads %q: %v", name, value, err)
 		}
-		switch name {
-		case "overgo_cuda_memory_peak_bytes":
-			peak = parsed
-		case "overgo_device_memory_total_bytes":
-			total = parsed
-		}
+		*read = parsed
 	}
 	return peak, total
 }

@@ -4,8 +4,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -18,9 +16,12 @@ import (
 // and whose body neither names that error nor fails loud: the failure becomes whatever the branch does instead, a
 // built-in value, a skipped item or a silent return. An error is a name err or one ending in Err, as the tree names them;
 // a branch that returns, wraps, tests (errors.Is) or says the error names it, and so does one whose condition asks more
-// of it; one that returns an error of its own words from a function whose last result is an error, or panics, fails
-// loud.
+// of it; one that returns an error of its own words from a function whose last result is an error, panics, or exits the
+// process failing (exits), fails loud. A test file's branch is read as a test's (unnamedErrorBranch): one that returns,
+// skips, continues, or names the error only to say it or to skip, passes the test on the failure it hides.
 func unnamedErrorBranches(fset *token.FileSet, file *ast.File) []int {
+	test := strings.HasSuffix(fset.Position(file.Package).Filename, "_test.go")
+	packages := fileImports(file)
 	var lines []int
 	var stack []ast.Node
 	ast.Inspect(file, func(node ast.Node) bool {
@@ -28,7 +29,7 @@ func unnamedErrorBranches(fset *token.FileSet, file *ast.File) []int {
 			stack = stack[:len(stack)-1]
 			return true
 		}
-		if statement, isIf := node.(*ast.IfStmt); isIf && unnamedErrorBranch(statement, enclosingResults(stack)) && !carriedOut(stack, statement) {
+		if statement, isIf := node.(*ast.IfStmt); isIf && unnamedErrorBranch(statement, enclosingResults(stack), packages, test) && !carriedOut(stack, statement) {
 			lines = append(lines, fset.Position(statement.Pos()).Line)
 		}
 		stack = append(stack, node)
@@ -158,8 +159,10 @@ func declares(scope ast.Node, name string) bool {
 // unnamedErrorBranch says statement compares an error with nil and its body neither names it nor fails loud, in a
 // function whose results are results: an error named alone in the condition (comparedWithNil), or a call's result
 // anywhere in it, which leaves nothing to name (SQA-685: an unreadable record read as empty through an inline
-// `if jsonfile.Decode(...) != nil` that the rule had not seen).
-func unnamedErrorBranch(statement *ast.IfStmt, results *ast.FieldList) bool {
+// `if jsonfile.Decode(...) != nil` that the rule had not seen). Exiting the process failing fails loud too (exits). In a
+// test, naming the error to say it or to skip answers nothing (unsaid), and failing the test answers it (testFailures),
+// packages naming the packages the file imports, whose functions are no test's handle.
+func unnamedErrorBranch(statement *ast.IfStmt, results *ast.FieldList, packages map[string]string, test bool) bool {
 	name, call := comparedWithNil(statement.Cond, true)
 	if name == "" && !call {
 		return false
@@ -182,13 +185,80 @@ func unnamedErrorBranch(statement *ast.IfStmt, results *ast.FieldList) bool {
 			}
 		case *ast.CallExpr:
 			called, isIdent := typed.Fun.(*ast.Ident)
-			answered = answered || isIdent && called.Name == "panic"
+			answered = answered || isIdent && called.Name == "panic" || exits(typed, packages)
+			if test {
+				handle, method := testHandleCall(typed, packages)
+				// An error's Error method, which takes nothing, says it and fails nothing.
+				answered = answered || handle && slices.Contains(testFailures, method) && (len(typed.Args) > 0 || !strings.HasPrefix(method, "Error"))
+				if !answered && unsaid(typed, packages) {
+					return false
+				}
+			}
 		case *ast.FuncLit:
 			return false
 		}
 		return !answered
 	})
 	return !answered
+}
+
+// testSkips are the methods of a test's handle that skip it, and testSkipPackage the package whose functions skip a test
+// by kind (testskip).
+var testSkips = []string{"Skip", "Skipf", "SkipNow"}
+
+const testSkipPackage = "overgo/internal/testskip"
+
+// testHandleCall says call is a method of a value the file names, as a test's handle (t, b, tb), and not a function of
+// a package it imports, and gives the method's name.
+func testHandleCall(call *ast.CallExpr, packages map[string]string) (bool, string) {
+	method, isMethod := call.Fun.(*ast.SelectorExpr)
+	if !isMethod {
+		return false, ""
+	}
+	receiver, isIdent := method.X.(*ast.Ident)
+	if !isIdent {
+		return false, method.Sel.Name
+	}
+	_, imported := packages[receiver.Name]
+	return !imported, method.Sel.Name
+}
+
+// unsaid says call names what it is given only to say it or to skip a test, so an error it names is unanswered: a test
+// handle's Log, Logf or skip (testSkips), a print of package fmt or log or a write to the standard output or error, or
+// a function of package testskip.
+func unsaid(call *ast.CallExpr, packages map[string]string) bool {
+	method, isMethod := call.Fun.(*ast.SelectorExpr)
+	if !isMethod {
+		return false
+	}
+	if handle, name := testHandleCall(call, packages); handle {
+		return name == "Log" || name == "Logf" || slices.Contains(testSkips, name)
+	}
+	switch receiver := method.X.(type) {
+	case *ast.Ident:
+		switch packages[receiver.Name] {
+		case "fmt", "log":
+			return strings.HasPrefix(method.Sel.Name, "Print") || strings.HasPrefix(method.Sel.Name, "Fprint")
+		case strings.TrimPrefix(testSkipPackage, modulePrefix):
+			return true
+		}
+	case *ast.SelectorExpr:
+		stream, isIdent := receiver.X.(*ast.Ident)
+		return isIdent && packages[stream.Name] == "os" && (receiver.Sel.Name == "Stdout" || receiver.Sel.Name == "Stderr")
+	}
+	return false
+}
+
+// exits says call is os.Exit with a status that is not 0: the process ends failing, as a test's helper process does
+// when what it was started to do fails.
+func exits(call *ast.CallExpr, packages map[string]string) bool {
+	method, isMethod := call.Fun.(*ast.SelectorExpr)
+	if !isMethod || method.Sel.Name != "Exit" || len(call.Args) != 1 {
+		return false
+	}
+	receiver, isIdent := method.X.(*ast.Ident)
+	status, literal := call.Args[0].(*ast.BasicLit)
+	return isIdent && packages[receiver.Name] == "os" && (!literal || status.Value != "0")
 }
 
 // comparedWithNil finds in cond what it compares with nil and answers unnamed: an error named err or ending in Err that
@@ -278,16 +348,7 @@ func read() (int, error) {
 		t.Fatalf("the fixture's unnamed error branches are on lines %v, want the built-in return, the skipped item and the inline call's built-in return, 5, 21 and 25", got)
 	}
 	lines := readAddedLines(t, checkoutRoot)
-	// A named area is read whole: every line of its files is held as an added one.
-	for _, area := range namedAreas {
-		testcheck.NoError(t, filepath.WalkDir(filepath.Join(checkoutRoot, filepath.FromSlash(area)), func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") {
-				return err
-			}
-			lines[filepath.ToSlash(testcheck.Must(filepath.Rel(checkoutRoot, path))(t))] = fileAddedLines{all: true}
-			return nil
-		}))
-	}
+	readWhole(t, checkoutRoot, lines, namedAreas...)
 	total, added := scanGoFiles(t, checkoutRoot, lines, false, unnamedErrorBranches)
 	t.Logf("%sunnamed_error_branch=%d", testevidence.ShapeCountPrefix, total)
 	for _, site := range added {

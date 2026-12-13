@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,8 +86,8 @@ func holdTurnNamed(t *testing.T, name string, held, let chan struct{}) {
 // heldFile is what the checkout holds at the slash path name, or nothing where it holds no such file.
 func heldFile(checkout *repoFixture, name string) string {
 	data, err := os.ReadFile(filepath.Join(checkout.repo, filepath.FromSlash(name)))
-	if err != nil {
-		return ""
+	if !errors.Is(err, fs.ErrNotExist) {
+		testcheck.NoError(checkout.t, err)
 	}
 	return string(data)
 }

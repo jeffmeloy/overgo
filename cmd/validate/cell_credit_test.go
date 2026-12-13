@@ -192,42 +192,36 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 	linked := filepath.Join(roots.References(), "tokenizer.json")
 	write(linked, "{}")
 	link := filepath.Join(directory, "tokenizer.json")
-	if err := os.Symlink(linked, link); err != nil {
-		t.Logf("file-link coverage unavailable: %v", err)
-	} else {
-		directoryModel = creditModel(t, store, weights, beside, link)
-		acquire(proof())
-		if !resumed(proof()) {
-			t.Fatal("declared file link could not earn credit")
-		}
-		replace(linked, "[]")
-		if resumed(proof()) {
-			t.Fatal("changed file-link target retained credit")
-		}
-		testcheck.NoError(t, os.Remove(linked))
-		if withheld := proof().Withheld; !strings.Contains(withheld, link) {
-			t.Fatalf("a broken file link was withheld as %q, naming no %s", withheld, link)
-		}
-		testcheck.NoError(t, os.Remove(link))
+	testcheck.NoError(t, os.Symlink(linked, link))
+	directoryModel = creditModel(t, store, weights, beside, link)
+	acquire(proof())
+	if !resumed(proof()) {
+		t.Fatal("declared file link could not earn credit")
 	}
+	replace(linked, "[]")
+	if resumed(proof()) {
+		t.Fatal("changed file-link target retained credit")
+	}
+	testcheck.NoError(t, os.Remove(linked))
+	if withheld := proof().Withheld; !strings.Contains(withheld, link) {
+		t.Fatalf("a broken file link was withheld as %q, naming no %s", withheld, link)
+	}
+	testcheck.NoError(t, os.Remove(link))
 	directoryModel = creditModel(t, store, weights, beside)
 	acquire(proof())
 	link = filepath.Join(directory, "linked-directory")
 	target := t.TempDir()
-	if linkErr := fsatomictest.LinkDirectory(target, link); linkErr != nil {
-		t.Logf("directory-link coverage unavailable: %v", linkErr)
-	} else {
-		acquire(proof())
-		if resumed(proof()) {
-			t.Fatal("unresolved directory link retained credit")
-		}
-		if withheld := proof().Withheld; !strings.Contains(withheld, link) {
-			t.Fatalf("a directory link was withheld as %q, naming no %s", withheld, link)
-		}
-		write(filepath.Join(target, "new.bin"), "changed")
-		if resumed(proof()) {
-			t.Fatal("changed directory-link target retained credit")
-		}
+	testcheck.NoError(t, fsatomictest.LinkDirectory(target, link))
+	acquire(proof())
+	if resumed(proof()) {
+		t.Fatal("unresolved directory link retained credit")
+	}
+	if withheld := proof().Withheld; !strings.Contains(withheld, link) {
+		t.Fatalf("a directory link was withheld as %q, naming no %s", withheld, link)
+	}
+	write(filepath.Join(target, "new.bin"), "changed")
+	if resumed(proof()) {
+		t.Fatal("changed directory-link target retained credit")
 	}
 	// An input binding cannot judge withholds credit by its name, and a run of it keeps no key no later run finds.
 	for _, location := range []string{filepath.Join(directory, "absent.gguf"), "https://provider.example/v1/models/remote"} {

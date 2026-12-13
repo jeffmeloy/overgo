@@ -153,6 +153,7 @@ func (f *clipFakeComfyUI) serveSocket(w http.ResponseWriter, r *http.Request) {
 	accept := sha1.Sum([]byte(r.Header.Get("Sec-WebSocket-Key") + socketAccept))
 	conn, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	defer conn.Close()

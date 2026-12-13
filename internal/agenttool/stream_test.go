@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -112,7 +113,11 @@ func TestHTTPJSONStreamManualInvokesCollected(t *testing.T) {
 		}, "", nil, "invalid stream JSON"},
 		{"stream.oversized", func(response http.ResponseWriter, _ *http.Request) {
 			for range oversizedEvents {
+				// The caller hangs up once the stream passes its bound; any other failure to write is the fixture's.
 				if _, err := io.WriteString(response, line); err != nil {
+					if !errors.Is(err, syscall.EPIPE) && !errors.Is(err, syscall.ECONNRESET) {
+						t.Errorf("the oversized stream failed before its caller hung up: %v", err)
+					}
 					return
 				}
 			}

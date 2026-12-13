@@ -11,11 +11,9 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func (b blobStore) has(id artifact.ID) bool {
-	destination, err := b.path(id)
-	if err != nil {
-		return false
-	}
+// has says the store holds id's blob, loose or packed.
+func (b blobStore) has(t *testing.T, id artifact.ID) bool {
+	destination := testcheck.Must(b.path(id))(t)
 	if _, statErr := os.Stat(destination); statErr == nil {
 		return true
 	}
@@ -39,7 +37,7 @@ func TestBlobStorePublicationContract(t *testing.T) {
 	if err := blobs.prepare(foreign, payload); err == nil {
 		t.Fatal("payload published under an identity it does not hash to")
 	}
-	if blobs.has(foreign) {
+	if blobs.has(t, foreign) {
 		t.Fatal("refused payload became visible")
 	}
 
@@ -47,7 +45,7 @@ func TestBlobStorePublicationContract(t *testing.T) {
 	if err := blobs.prepare(id, payload); err != nil {
 		t.Fatalf("idempotent re-preparation refused: %v", err)
 	}
-	if !blobs.has(id) {
+	if !blobs.has(t, id) {
 		t.Fatal("published blob is not visible")
 	}
 
@@ -65,7 +63,7 @@ func TestBlobStorePublicationContract(t *testing.T) {
 	staging := filepath.Join(filepath.Dir(path), ".staging-interrupted")
 	testcheck.NoError(t, os.WriteFile(staging, []byte("torn"), storeFileMode))
 	tornID := testcheck.Must(artifact.IdentifyBytes(artifact.KindTensorSet, []byte("torn")))(t)
-	if blobs.has(tornID) {
+	if blobs.has(t, tornID) {
 		t.Fatal("staging file visible as a published blob")
 	}
 

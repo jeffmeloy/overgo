@@ -1,6 +1,7 @@
 package repoanalysis
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -46,8 +47,10 @@ func (s addedLineSet) hasAny(rel string, startLine, endLine int) bool {
 	return false
 }
 
-// parseAddedDiff extracts added line numbers per relative path from `git diff --unified=0`.
-func parseAddedDiff(diff string) addedLineSet {
+// parseAddedDiff extracts added line numbers per relative path from `git diff --unified=0`; a hunk header it cannot
+// read fails the test, as one passed over would hide the lines it adds from every added-line rule.
+func parseAddedDiff(t *testing.T, diff string) addedLineSet {
+	t.Helper()
 	added := addedLineSet{}
 	current := ""
 	for line := range strings.Lines(diff) {
@@ -59,21 +62,15 @@ func parseAddedDiff(diff string) addedLineSet {
 			current = ""
 		case strings.HasPrefix(line, "@@ ") && current != "":
 			_, rest, ok := strings.Cut(line, "+")
-			if !ok {
-				continue
-			}
 			span, _, _ := strings.Cut(rest, " ")
 			startStr, countStr, hasCount := strings.Cut(span, ",")
 			start, err := strconv.Atoi(startStr)
-			if err != nil {
-				continue
-			}
 			count := 1
-			if hasCount {
+			if hasCount && err == nil {
 				count, err = strconv.Atoi(countStr)
-				if err != nil {
-					continue
-				}
+			}
+			if !ok || err != nil {
+				t.Fatalf("git diff's hunk header %q cannot be read: %v", line, err)
 			}
 			if count <= 0 {
 				continue
@@ -98,22 +95,12 @@ func parseAddedDiff(diff string) addedLineSet {
 // value at its first use, sync.OnceValue), and Go's meaning never rests on it.
 func readAddedLines(t *testing.T, root string) addedLineSet {
 	t.Helper()
-	diffCmd := exec.Command("git", "-C", root, "diff", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--unified=0", "--ignore-space-change", "HEAD")
-	diffOut, err := diffCmd.Output()
-	if err != nil {
-		return addedLineSet{}
-	}
-	added := parseAddedDiff(string(diffOut))
-	statusCmd := exec.Command("git", "-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
-	statusOut, err := statusCmd.Output()
-	if err != nil {
-		return added
-	}
-	if dirty, parseErr := ParseDirtyStatus(statusOut); parseErr == nil {
-		for _, entry := range dirty {
-			if entry.IndexStatus == "?" {
-				added[entry.Path] = fileAddedLines{all: true}
-			}
+	diffOut := testcheck.Must(exec.Command("git", "-C", root, "diff", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--unified=0", "--ignore-space-change", "HEAD").Output())(t)
+	added := parseAddedDiff(t, string(diffOut))
+	statusOut := testcheck.Must(exec.Command("git", "-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all").Output())(t)
+	for _, entry := range testcheck.Must(ParseDirtyStatus(statusOut))(t) {
+		if entry.IndexStatus == "?" {
+			added[entry.Path] = fileAddedLines{all: true}
 		}
 	}
 	return added
@@ -131,7 +118,8 @@ func scanGoFiles(t *testing.T, root string, added addedLineSet, tests bool, scan
 	t.Helper()
 	for _, top := range []string{"cmd", "internal"} {
 		topDir := filepath.Join(root, top)
-		if _, err := os.Stat(topDir); err != nil {
+		// A tree a test builds of its own may hold one of the two alone.
+		if _, err := os.Stat(topDir); errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		testcheck.NoError(t, filepath.WalkDir(topDir, func(full string, entry fs.DirEntry, err error) error {

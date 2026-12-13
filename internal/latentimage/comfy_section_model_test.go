@@ -3,6 +3,7 @@
 package latentimage
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -53,6 +54,30 @@ func readComfySectionFile(t *testing.T, recording string) comfySection {
 		t.Fatalf("comfy section path %q must name <run>/<slug>.json", recording)
 	}
 	return readComfySection(t, run, slug)
+}
+
+// resident is the generator that takes request: held where its resident session takes it, else one loaded for it in
+// held's place, as a session director retires a session a request needs another for; a refusal other than for another
+// session (anotherSession) fails tb. ctx closes held, and staged resets and loads.
+func resident(tb testing.TB, ctx, staged context.Context, held *Generator, root string, profile Profile, request Request) *Generator {
+	tb.Helper()
+	if held != nil {
+		err := held.Reset(staged, request)
+		if err == nil {
+			return held
+		}
+		if !anotherSession(err) {
+			tb.Fatalf("the resident session refused a request it should take: %v", err)
+		}
+		closeReporting(tb, ctx, held)
+	}
+	return testcheck.Must(LoadGenerator(staged, root, profile, request))(tb)
+}
+
+// anotherSession says err is a resident session's refusal of a request another session must take, one of another
+// extent or geometry (Generator.Reset), which names no error of its own but says so.
+func anotherSession(err error) bool {
+	return strings.Contains(err.Error(), "requires another resident")
 }
 
 // readComfySection reads the recording of section (its slug) from run, and its section's request.

@@ -50,10 +50,7 @@ var soakRepeats = []int{1, 3, 7, 15, 31, 63, 2, 30, 62, 8, 4, 16}
 // start. It runs under the models lane with the store resolved through the
 // data-root contract.
 func TestGenerationSoakSurvivesLengthSweep(t *testing.T) {
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		t.Skip("data root is not resolvable: " + err.Error())
-	}
+	roots := testcheck.Must(dataroot.Resolve())(t)
 	ctx := t.Context()
 	store := overgodbtest.Create(t, roots.Store)
 	path := soakModelPath(t, ctx, store)
@@ -189,10 +186,7 @@ func soakModelPath(t *testing.T, ctx context.Context, store *overgodb.Store) str
 			continue
 		}
 		// A split model's first shard holds only its metadata, so the model is sized by every shard.
-		size, err := testutil.ModelBytes(entry.Location, hfconvert.OpenDirectory)
-		if err != nil {
-			continue
-		}
+		size := testcheck.Must(testutil.ModelBytes(entry.Location, hfconvert.OpenDirectory))(t)
 		models = append(models, sized{path: entry.Location, bytes: size})
 	}
 	if len(models) == 0 {

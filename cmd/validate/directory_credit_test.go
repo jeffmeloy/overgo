@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -78,12 +80,16 @@ func TestAnUnchangedModelDirectoryKeepsItsCredit(t *testing.T) {
 		"an edited declared input": {"config.json", `{"do_resize":true}`},
 	} {
 		before, err := os.ReadFile(filepath.Join(directory, change.file))
+		added := errors.Is(err, fs.ErrNotExist)
+		if !added {
+			testcheck.NoError(t, err)
+		}
 		write(change.file, change.text)
 		changed := bound()
 		if changed.Consumed == first.Consumed || cellKey(changed.ModelValidation) == cellKey(first.ModelValidation) || bytes.Equal(planned(changed), planned(first)) || credited(changed) {
 			t.Errorf("%s kept the model's cell and its credit", name)
 		}
-		if err != nil {
+		if added {
 			testcheck.NoError(t, os.Remove(filepath.Join(directory, change.file)))
 		} else {
 			write(change.file, string(before))

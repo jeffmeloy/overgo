@@ -17,6 +17,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/media"
+	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
 )
 
@@ -157,10 +158,13 @@ func librispeechUtterances(t *testing.T, parquet string) []utterance {
 		if len(words) == 0 || len(words[0]) < gemmaShortestWord || slices.ContainsFunc(chosen, func(held utterance) bool { return held.first == words[0] }) {
 			return nil
 		}
-		decoded, _, err := media.DecodeAudio(t.Context(), []byte(flac), gemmaSampleRate*gemmaLongestUtterance)
-		if err != nil {
+		decoded, outcome, err := media.DecodeAudio(t.Context(), []byte(flac), gemmaSampleRate*gemmaLongestUtterance)
+		if outcome == recipecontract.AudioDecodeResourceLimit {
 			// Longer than the cases take.
 			return nil
+		}
+		if err != nil {
+			return err
 		}
 		chosen = append(chosen, utterance{samples: decoded.Samples, first: words[0]})
 		return nil

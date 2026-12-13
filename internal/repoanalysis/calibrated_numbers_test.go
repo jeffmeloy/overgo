@@ -210,29 +210,12 @@ func fileFunctions(syntax *ast.File) []*ast.FuncDecl {
 
 // importedAs is the name a file imports the package at importPath by, empty where it does not import it.
 func importedAs(syntax *ast.File, importPath string) string {
-	for name, imported := range importNames(syntax) {
-		if imported == importPath {
+	for name, imported := range fileImports(syntax) {
+		if imported == strings.TrimPrefix(importPath, modulePrefix) {
 			return name
 		}
 	}
 	return ""
-}
-
-// importNames names each package a file imports by the name the file calls it.
-func importNames(syntax *ast.File) map[string]string {
-	names := map[string]string{}
-	for _, spec := range syntax.Imports {
-		imported, err := strconv.Unquote(spec.Path.Value)
-		if err != nil {
-			continue
-		}
-		name := path.Base(imported)
-		if spec.Name != nil {
-			name = spec.Name.Name
-		}
-		names[name] = imported
-	}
-	return names
 }
 
 // size is how many parts of the package's functions and types carry a reading, which grows until every test file is

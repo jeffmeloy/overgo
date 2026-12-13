@@ -131,8 +131,8 @@ func (f *fakeComfyUI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Prompt map[string]apiNode `json:"prompt"`
 			Client string             `json:"client_id"`
 		}
-		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Client != clientID {
-			http.Error(w, "unreadable", http.StatusBadRequest)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Client != clientID {
+			http.Error(w, fmt.Sprintf("unreadable prompt of client %q (%v)", body.Client, err), http.StatusBadRequest)
 			return
 		}
 		f.posted = body.Prompt
@@ -187,6 +187,7 @@ func (f *fakeComfyUI) socket(w http.ResponseWriter, r *http.Request) {
 	accept := sha1.Sum([]byte(r.Header.Get("Sec-WebSocket-Key") + socketAccept))
 	conn, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	defer conn.Close()

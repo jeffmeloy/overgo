@@ -42,6 +42,20 @@ func servedContexts(t testing.TB) []map[string]any {
 	var contexts []map[string]any
 	for _, conversation := range battery.Conversations {
 		messages := testcheck.Must(DecodeJSON(conversation.Messages))(t)
+		// A call's arguments reach a template as the mapping they are, as a request's do in serving and in the goldens
+		// (inference's TestChatTemplatesRenderAsTransformersDoes), not as the JSON text the battery holds them in.
+		for _, message := range messages.([]any) {
+			calls, _ := message.(*Dict).get("tool_calls")
+			listed, _ := calls.([]any)
+			for _, call := range listed {
+				function, _ := call.(*Dict).get("function")
+				held := function.(*Dict)
+				arguments, _ := held.get("arguments")
+				if text, isText := arguments.(string); isText {
+					held.Set("arguments", testcheck.Must(DecodeJSON([]byte(text)))(t))
+				}
+			}
+		}
 		context := map[string]any{
 			"bos_token": battery.BOS, "eos_token": battery.EOS, "messages": messages,
 			"add_generation_prompt": conversation.AddGenerationPrompt, "enable_thinking": conversation.EnableThinking,
@@ -152,10 +166,7 @@ func TestTemplatePastItsLimitsIsRefused(t *testing.T) {
 		most := budget{}
 		for _, context := range contexts {
 			_, left, err := unbounded.render(source, context)
-			if err != nil {
-				// A template refuses some of the battery's conversations itself.
-				continue
-			}
+			testcheck.NoError(t, err)
 			whole := newBudget(Limits{})
 			most.steps, most.bytes = max(most.steps, whole.steps-left.steps), max(most.bytes, whole.bytes-left.bytes)
 		}

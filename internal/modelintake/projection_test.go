@@ -3,6 +3,8 @@
 package modelintake
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -42,8 +44,11 @@ func storedProjectionPair(t *testing.T) (modelPath, projectorPath string, projec
 		if err != nil || !ok {
 			continue
 		}
-		if _, err := os.Stat(entry.Location); err != nil {
+		// A projector whose model's bytes are not on disk pairs with nothing.
+		if _, err := os.Stat(entry.Location); errors.Is(err, fs.ErrNotExist) {
 			continue
+		} else {
+			testcheck.NoError(t, err)
 		}
 		_, program, err := modelrecipe.ResolveActiveCapability(ctx, store, entry.Model, recipe.TaskProjection)
 		testcheck.NoError(t, err)

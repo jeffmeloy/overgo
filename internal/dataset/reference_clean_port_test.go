@@ -2,7 +2,6 @@ package dataset
 
 import (
 	"cmp"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -326,7 +325,7 @@ func jsonValueEnd(text []rune, at int) (int, bool) {
 					if at+5 > len(text) {
 						return 0, false
 					}
-					if _, err := hex.DecodeString(string(text[at+1 : at+5])); err != nil {
+					if !hexOfCase(string(text[at+1:at+5]), "0123456789abcdefABCDEF") {
 						return 0, false
 					}
 					at += 4

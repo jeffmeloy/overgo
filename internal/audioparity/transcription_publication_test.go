@@ -22,7 +22,7 @@ func (p *audioPublication) publishTranscriptionBase(t *testing.T, fixture ctcTra
 	modelRoot := fixture.modelRoot
 	if p.store != nil {
 		roots := p.store.DataRoots()
-		if _, err := artifact.CanonicalManagedLocation(roots, fixture.election.Model.ID, artifact.LocationDirectory, modelRoot); err != nil {
+		if _, managed := artifact.EncodeManagedLocation(roots, modelRoot); !managed {
 			modelRoot = stageDirInRoot(t, filepath.Join(roots.Models, filepath.Base(modelRoot)), modelRoot)
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -171,10 +172,17 @@ func TestFrozenLatentVideoGeneration(t *testing.T) {
 					} else {
 						testcheck.NoError(t, strictjson.DecodeBytes(inputs[0].Data, &wanRequest))
 						request := wanRequest
-						if wan != nil && wan.Reset(t.Context(), request) != nil {
-							closeFrozenVideo(t, wan.Close, wanLibraries)
-							wan = nil
-							wanLibraries = nil
+						if wan != nil {
+							// A request of another checkpoint variant, geometry or attention needs a runtime loaded for it
+							// (WanRuntime.Reset, which names no error of its own but says so); any other refusal is a failure.
+							if err := wan.Reset(t.Context(), request); err != nil {
+								if !strings.Contains(err.Error(), "request differs from") {
+									t.Fatalf("the resident Wan runtime refused a request it should take: %v", err)
+								}
+								closeFrozenVideo(t, wan.Close, wanLibraries)
+								wan = nil
+								wanLibraries = nil
+							}
 						}
 						if wan == nil {
 							wan = testcheck.Must(LoadWanRuntime(t.Context(), fixture.store, fixture.directory, fixture.program, request))(t)

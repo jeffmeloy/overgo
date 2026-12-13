@@ -78,7 +78,7 @@ func TestAppendFaultClosesEveryStoreSurfaceUntilReopen(t *testing.T) {
 	if catalogDigest(t, store.state) != digest {
 		t.Fatal("a faulted append changed the catalog's facets")
 	}
-	if !store.blobs.has(pending.Descriptor.ID) {
+	if !store.blobs.has(t, pending.Descriptor.ID) {
 		t.Fatal("the blob was not durable before the append")
 	}
 	assertFaultedStoreSurfaces(t, store, pending.Descriptor)

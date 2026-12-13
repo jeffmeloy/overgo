@@ -60,17 +60,16 @@ func TestEachSectionStatesTheRequestItsRecordingAsks(t *testing.T) {
 		derived := testcheck.Must(json.Marshal(section.request(t, readComfySection(t, "pass-1", section.slug))))(t)
 		stated := testcheck.Must(json.Marshal(statedRequest(t, section.slug)))(t)
 		if string(stated) != string(derived) {
-			t.Errorf("%s's stated request, filled by its preset, is\n%s\nwhere its recording asks\n%s", section.slug, abridged(stated), abridged(derived))
+			t.Errorf("%s's stated request, filled by its preset, is\n%s\nwhere its recording asks\n%s", section.slug, abridged(t, stated), abridged(t, derived))
 		}
 	}
 }
 
 // abridged is a request's JSON with its pictures' bytes cut to their first characters.
-func abridged(request []byte) string {
+func abridged(t *testing.T, request []byte) string {
+	t.Helper()
 	var fields map[string]any
-	if json.Unmarshal(request, &fields) != nil {
-		return string(request)
-	}
+	testcheck.NoError(t, json.Unmarshal(request, &fields))
 	cut := func(value any) any {
 		if text, ok := value.(string); ok && len(text) > 24 {
 			return text[:24] + "..."
@@ -83,11 +82,7 @@ func abridged(request []byte) string {
 	if control, ok := fields["control"].(map[string]any); ok {
 		control["picture"] = cut(control["picture"])
 	}
-	written, err := json.Marshal(fields)
-	if err != nil {
-		return string(request)
-	}
-	return string(written)
+	return string(testcheck.Must(json.Marshal(fields))(t))
 }
 
 // TestEachDrawnPromptIsTheWorkflowsPromptUsed holds what a picture reports it was drawn from (the generator's prompt and

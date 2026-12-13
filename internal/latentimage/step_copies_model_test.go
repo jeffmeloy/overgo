@@ -50,12 +50,7 @@ func TestMOSSStepsCopyNothingToTheHost(t *testing.T) {
 				request, _ = depthControlSection(t, recording)
 			}
 			request.Steps = steps
-			if generator == nil || generator.Reset(ctx, request) != nil {
-				if generator != nil {
-					closeReporting(t, ctx, generator)
-				}
-				generator = testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
-			}
+			generator = resident(t, ctx, ctx, generator, root, profile, request)
 			session := testcheck.Must(generator.prepare(ctx, request))(t)
 			statistics := func() driver.ExecutionStats {
 				var read driver.ExecutionStats

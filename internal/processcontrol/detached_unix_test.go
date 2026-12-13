@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -36,9 +37,9 @@ func TestDetachedProcess(t *testing.T) {
 		waiter := probe
 		waiter.Part = "wait"
 		pid := testcheck.Must(StartDetached(detachedCommand(t, waiter)))(t)
-		fmt.Printf("%d %s\n", pid, readTestCgroup(0))
+		fmt.Printf("%d %s\n", pid, readTestCgroup(t, 0))
 	case "wait":
-		childCgroup := readTestCgroup(0)
+		childCgroup := readTestCgroup(t, 0)
 		testcheck.NoError(t, ResourceTransaction(probe.Turn, func() error {
 			if err := os.WriteFile(probe.CgroupFile, []byte(childCgroup), 0o600); err != nil {
 				return err
@@ -48,15 +49,17 @@ func TestDetachedProcess(t *testing.T) {
 	}
 }
 
-func readTestCgroup(pid int) string {
+// readTestCgroup is the cgroup of the process pid, this one's at 0, and nothing for a process that has ended.
+func readTestCgroup(t *testing.T, pid int) string {
 	path := "/proc/self/cgroup"
 	if pid > 0 {
 		path = fmt.Sprintf("/proc/%d/cgroup", pid)
 	}
 	data, err := os.ReadFile(path)
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return ""
 	}
+	testcheck.NoError(t, err)
 	for line := range strings.SplitSeq(strings.TrimSpace(string(data)), "\n") {
 		if after, ok := strings.CutPrefix(line, "0::"); ok {
 			return strings.TrimSpace(after)
@@ -108,7 +111,7 @@ func TestADetachedProcessOutlivesTheTreeThatStartedIt(t *testing.T) {
 	pidText, starterCgroup, _ := strings.Cut(line, " ")
 	pid := testcheck.Must(strconv.Atoi(strings.TrimSpace(pidText)))(t)
 	if testInSystemdScope(starterCgroup) {
-		if childCgroup := readTestCgroup(pid); childCgroup != "" && childCgroup == starterCgroup {
+		if childCgroup := readTestCgroup(t, pid); childCgroup != "" && childCgroup == starterCgroup {
 			close(leave)
 			t.Fatalf("detached process %d stayed in starter systemd scope %q", pid, starterCgroup)
 		}
@@ -130,7 +133,7 @@ func TestADetachedProcessOutlivesTheTreeThatStartedIt(t *testing.T) {
 	}
 
 	// Inside a systemd scope, a start that cannot reach the user manager to leave the scope must be refused.
-	if currentCgroup := readTestCgroup(0); testInSystemdScope(currentCgroup) {
+	if currentCgroup := readTestCgroup(t, 0); testInSystemdScope(currentCgroup) {
 		refused := Command{
 			Path: os.Args[0],
 			Args: []string{"-test.run=^TestDetachedProcess$"},

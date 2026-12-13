@@ -256,10 +256,8 @@ func dropUnusedImports(file *ast.File) {
 		}
 		group.Specs = slices.DeleteFunc(group.Specs, func(spec ast.Spec) bool {
 			imported := spec.(*ast.ImportSpec)
-			path, err := strconv.Unquote(imported.Path.Value)
-			if err != nil {
-				return false
-			}
+			// The parser read the path as a string literal, which unquotes.
+			path, _ := strconv.Unquote(imported.Path.Value)
 			name := path[strings.LastIndex(path, "/")+1:]
 			if imported.Name != nil {
 				name = imported.Name.Name

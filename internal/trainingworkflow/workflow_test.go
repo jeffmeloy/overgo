@@ -652,9 +652,13 @@ func trainingAuthority(t *testing.T, store *overgodb.Store, policyDirectory, ref
 	split, _ := artifact.IdentifyBytes(artifact.KindDatasetShard, append([]byte("all\x00"), raw...))
 	processorName := "text-utf8"
 	var evaluators []artifact.ID
+	found, prompts := []artifact.ID(nil), false
+	if objectiveKind == trainingprogram.ObjectiveGRPO {
+		found, prompts = rewardPromptEvaluators(t, raw)
+	}
 	if objectiveKind == trainingprogram.ObjectiveDPO {
 		processorName = "preference-token-pair"
-	} else if found, prompts := rewardPromptEvaluators(raw); objectiveKind == trainingprogram.ObjectiveGRPO && prompts {
+	} else if prompts {
 		// A reward session that samples its own answers reads a suite of prompts.
 		processorName, evaluators = "reward-prompts", found
 	} else if objectiveKind == trainingprogram.ObjectiveGRPO {

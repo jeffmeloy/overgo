@@ -93,7 +93,7 @@ func TestLegacyInlineToBlobRebuildRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !store.blobs.has(newID) {
+	if !store.blobs.has(t, newID) {
 		t.Fatal("new write onto a legacy store did not use the blob format")
 	}
 	journalAfter := testcheck.Must(os.Stat(filepath.Join(root, storeFilename)))(t)
@@ -116,7 +116,7 @@ func TestLegacyInlineToBlobRebuildRoundTrip(t *testing.T) {
 		if err != nil || !found || content.Descriptor != descriptor {
 			t.Fatalf("migrated content %d = (%v, %v)", ordinal, found, err)
 		}
-		if migrated.blobs.has(id) != (descriptor.Size >= inlineContentLimit) {
+		if migrated.blobs.has(t, id) != (descriptor.Size >= inlineContentLimit) {
 			t.Fatalf("migrated content %d of %d bytes is not placed by the size rule", ordinal, descriptor.Size)
 		}
 		if ordinal%scaleAliasStride == 0 {

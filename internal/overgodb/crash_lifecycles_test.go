@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"math/rand/v2"
 	"os"
@@ -214,7 +215,11 @@ func (s *crashSequence) toggleReader(*rand.Rand) {
 		s.reader = nil
 		return
 	}
-	if _, err := os.Stat(filepath.Join(s.root, storeFilename)); err != nil {
+	// A store with no journal yet has nothing for a reader to open.
+	if _, err := os.Stat(filepath.Join(s.root, storeFilename)); errors.Is(err, fs.ErrNotExist) {
+		return
+	} else if err != nil {
+		s.fail("stat the journal: %v", err)
 		return
 	}
 	s.trace = append(s.trace, "open reader")

@@ -164,11 +164,19 @@ func TestAnExternalChildChangeRechecksCoverage(t *testing.T) {
 					testcheck.NoError(t, os.WriteFile(filepath.Join(run.folder, "started"), []byte(unread), 0o600))
 				}
 			}
-			reach, err := run.Reach()
+			// A run that spawns or wrote a profile of what it ran has a reach. One that did neither, or was cut short before
+			// its binary wrote its counters, has none to read (SQA-678), and is kept as a lane keeps a reach its run did not
+			// read: the machine alone (landing's KeptReach).
+			reach := ExecutedReach{Machine: MachineIdentity()}
+			read, err := run.Reach()
 			run.Close()
-			if err != nil {
-				// As a lane keeps a reach its run did not read: the machine alone (landing's KeptReach).
-				reach = ExecutedReach{Machine: MachineIdentity()}
+			if !run.spawns && (!covered[test] || test == cutShort) {
+				if err == nil {
+					t.Errorf("%s: a run of %s that recorded nothing it ran read as reach %+v", stage, test, read)
+				}
+			} else {
+				testcheck.NoError(t, err)
+				reach = read
 			}
 			reach.Commit = at
 			switch {

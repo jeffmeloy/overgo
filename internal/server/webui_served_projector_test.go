@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"overgo/internal/clioptions"
@@ -126,7 +127,12 @@ func smallestDeclaredProjector(t *testing.T, ctx context.Context, store string) 
 		}
 		declared, ok, err := discovery.ActiveProjector(ctx, db, entry.Model, memo)
 		if err != nil {
-			t.Logf("served projector: %s declares a projector the store cannot serve: %v", filepath.Base(entry.Location), err)
+			// A projector whose bytes are not on disk is passed over (discovery names no error of its own for it but says
+			// so); any other refusal is the store's defect.
+			if !strings.Contains(err.Error(), "has no recorded bytes on disk") {
+				t.Fatalf("served projector: %s declares a projector the store cannot serve: %v", filepath.Base(entry.Location), err)
+			}
+			t.Logf("served projector: %s declares a projector with no bytes on disk: %v", filepath.Base(entry.Location), err)
 			continue
 		}
 		if !ok {

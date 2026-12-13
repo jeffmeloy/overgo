@@ -14,7 +14,6 @@ import (
 	"overgo/internal/cuda/nvvfx"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // finishReference is internal/cuda/nvvfx's reference frame, 320 x 180, value ((x (c + 1) + 2 y) mod 255) / 255, and
@@ -52,9 +51,6 @@ func (c *captureEncoder) Close() error { return nil }
 // upscaled by two, is written at twice its frames' size, and its encoding names the levels run in order (denoise
 // before upscale, as NVIDIA's script runs them), the scale, and the runtime's seventeen libraries by their digests.
 func TestAClipIsFinishedOnTheCardBeforeItIsEncoded(t *testing.T) {
-	if _, err := nvvfx.Found(); err != nil {
-		testskip.NotApplicable(t, err.Error())
-	}
 	frame := make([]float32, media.RGBChannels*finishReferenceHeight*finishReferenceWidth)
 	plane := finishReferenceHeight * finishReferenceWidth
 	for channel := range media.RGBChannels {

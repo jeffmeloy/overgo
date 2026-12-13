@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -197,7 +198,7 @@ func TestStoreScaleContract(t *testing.T) {
 func treeBytes(t *testing.T, root string) int64 {
 	t.Helper()
 	var total int64
-	if _, statErr := os.Stat(root); statErr != nil {
+	if _, statErr := os.Stat(root); errors.Is(statErr, fs.ErrNotExist) {
 		return 0
 	}
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {

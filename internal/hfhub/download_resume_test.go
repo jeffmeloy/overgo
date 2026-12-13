@@ -346,7 +346,7 @@ func TestDownloadSameTargetSerializationAndWaitCancellation(t *testing.T) {
 			transport = transport.Clone()
 			transport.DialContext = func(context.Context, string, string) (net.Conn, error) {
 				near, far := net.Pipe()
-				go hubThatGoesSilent(far, answered)
+				go hubThatGoesSilent(t, far, answered)
 				return near, nil
 			}
 			client.http.Transport = transport
@@ -363,13 +363,14 @@ func TestDownloadSameTargetSerializationAndWaitCancellation(t *testing.T) {
 }
 
 // hubThatGoesSilent answers the hub's API requests on conn with listing and, at the first other request (every request
-// when listing is nil), says nothing more until the client hangs up.
-func hubThatGoesSilent(conn net.Conn, listing []byte) {
+// when listing is nil), says nothing more until the client hangs up (hungUp); a failure of any other kind fails t.
+func hubThatGoesSilent(t *testing.T, conn net.Conn, listing []byte) {
 	defer conn.Close()
 	reader := bufio.NewReader(conn)
 	for {
 		request, err := http.ReadRequest(reader)
 		if err != nil {
+			hungUp(t, err)
 			return
 		}
 		if listing == nil || !strings.HasPrefix(request.URL.Path, "/api/") {
@@ -380,9 +381,17 @@ func hubThatGoesSilent(conn net.Conn, listing []byte) {
 			StatusCode: http.StatusOK, ProtoMajor: 1, ProtoMinor: 1, Header: http.Header{},
 			ContentLength: int64(len(listing)), Body: io.NopCloser(bytes.NewReader(listing)),
 		}
-		if response.Write(conn) != nil {
+		if err := response.Write(conn); err != nil {
+			hungUp(t, err)
 			return
 		}
+	}
+}
+
+// hungUp fails t unless err is a pipe's end once its client hung up: the end of what it reads, or its closed pipe.
+func hungUp(t *testing.T, err error) {
+	if !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("the silent hub failed before its client hung up: %v", err)
 	}
 }
 

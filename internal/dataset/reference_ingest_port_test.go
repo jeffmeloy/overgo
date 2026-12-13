@@ -124,8 +124,8 @@ func ingestReferenceSources(dataRoot string, sources []referenceSourceRow) (refe
 		for index, turn := range first.record.Turns {
 			row := map[string]any{"conv_id": id, "turn_idx": int64(index), "role": turn.Role, "kind": turn.Kind, "value": turn.Text,
 				"tool_name": nullable(turn.ToolName), "tool_call_id": nullable(turn.ToolCallID), "payload": nil, "text_hash": nil}
-			if turn.Payload.Bytes() != nil {
-				row["payload"] = string(turn.Payload.Bytes())
+			if payload := turn.Payload.Bytes(); payload != nil {
+				row["payload"] = string(payload)
 			}
 			if turn.Kind == turnText {
 				row["text_hash"] = turn.TextHash
@@ -273,19 +273,25 @@ type byteSource struct {
 // byteChunkLimits are the byte-files stage's record bounds (chunks.py ByteFiles config_keys and Limits(limit, 8)).
 var byteChunkLimits = RecordLimits{MaxRecordBytes: 1 << 20, MaxDepth: 8}
 
-// chunkHex is the hex text of a chunk record: one message of the chunk role holding only the role and content keys.
-func chunkHex(raw []byte) (string, bool) {
+// chunkHex is the hex text of a chunk record: one message of the chunk role holding only the role and content keys. A
+// record that is no JSON object holds none, as chunks.py reads it irregular; any other failure to read it is returned.
+func chunkHex(raw []byte) (string, bool, error) {
 	var record map[string]any
-	if json.Unmarshal(raw, &record) != nil {
-		return "", false
+	if err := json.Unmarshal(raw, &record); err != nil {
+		var syntax *json.SyntaxError
+		var kind *json.UnmarshalTypeError
+		if errors.As(err, &syntax) || errors.As(err, &kind) {
+			return "", false, nil
+		}
+		return "", false, err
 	}
 	messages, _ := record["conversation"].([]any)
 	if len(messages) != 1 {
-		return "", false
+		return "", false, nil
 	}
 	message, _ := messages[0].(map[string]any)
 	value, isText := message["value"].(string)
-	return value, isText && message["from"] == "human" && len(message) == 2
+	return value, isText && message["from"] == "human" && len(message) == 2, nil
 }
 
 func hexOfCase(text string, digits string) bool {
@@ -320,7 +326,10 @@ func readByteChunks(data []byte) (byteSource, error) {
 		previousEnd = record.End
 		value, readable := "", false
 		if record.Problem == "" {
-			value, readable = chunkHex(record.Raw)
+			var err error
+			if value, readable, err = chunkHex(record.Raw); err != nil {
+				return err
+			}
 		}
 		encoded := strings.Map(func(character rune) rune {
 			return map[bool]rune{true: character, false: '?'}[character < utf8.RuneSelf]

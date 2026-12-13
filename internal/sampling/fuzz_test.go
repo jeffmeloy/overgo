@@ -22,16 +22,16 @@ func FuzzJSONSchemaToGrammarNeverPanics(f *testing.F) {
 		if len(input) > maxJSONSchemaBytes+1 {
 			t.Skip()
 		}
-		grammar, err := JSONSchemaToGrammar(input)
-		if err != nil {
-			return
+		// The property is that nothing panics: a schema the converter refuses is an outcome it allows and holds no grammar,
+		// and the grammar of one it converts compiles or is refused.
+		if grammar, err := JSONSchemaToGrammar(input); err == nil {
+			_, _ = newGBNFGrammar(
+				grammar,
+				"root",
+				[][]byte{[]byte("a"), nil},
+				[]int{1},
+			)
 		}
-		_, _ = newGBNFGrammar(
-			grammar,
-			"root",
-			[][]byte{[]byte("a"), nil},
-			[]int{1},
-		)
 	})
 }
 

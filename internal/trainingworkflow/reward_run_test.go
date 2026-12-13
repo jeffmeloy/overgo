@@ -1,7 +1,9 @@
 package trainingworkflow
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -34,15 +36,23 @@ const rewardPrompts = `{"kind":"instruction-rules","schema":"overgo/reward-fixtu
 ]}`
 
 // rewardPromptEvaluators names the scorer of a dataset that is a suite of
-// instruction prompts, and says whether it is one.
-func rewardPromptEvaluators(raw []byte) ([]artifact.ID, bool) {
-	prompts, err := evaluation.ParseInstructionPrompts(raw)
-	if err != nil {
+// instruction prompts, and says whether it is one: a dataset whose first
+// document is of that kind, which then parses as one.
+func rewardPromptEvaluators(t *testing.T, raw []byte) ([]artifact.ID, bool) {
+	t.Helper()
+	var first struct {
+		Kind string `json:"kind"`
+	}
+	testcheck.NoError(t, json.NewDecoder(bytes.NewReader(raw)).Decode(&first))
+	if first.Kind != instructionRulesKind {
 		return nil, false
 	}
-	evaluator, err := prompts.Evaluator()
-	return []artifact.ID{evaluator}, err == nil
+	prompts := testcheck.Must(evaluation.ParseInstructionPrompts(raw))(t)
+	return []artifact.ID{testcheck.Must(prompts.Evaluator())(t)}, true
 }
+
+// instructionRulesKind is the kind a suite of instruction prompts names.
+const instructionRulesKind = "instruction-rules"
 
 // rewardFixture writes the tiny model, which declares token zero its end,
 // and the suite of prompts, and makes the authority of a reward session over
@@ -77,8 +87,11 @@ func rewardFixture(t *testing.T) (string, Request) {
 type neverSampled struct{}
 
 func (neverSampled) Generate(context.Context, string, inference.GenerateOptions) ([]tokenizer.TokenID, string, error) {
-	return nil, "", errors.New("a draw the store was to hold was sampled")
+	return nil, "", errUnheld
 }
+
+// errUnheld is what neverSampled answers a draw with: one the store does not hold, under weights the session never drew from.
+var errUnheld = errors.New("a draw the store was to hold was sampled")
 
 // TestRewardRunSamplesAndScoresItsOwnGroups holds a reward session that is
 // given prompts and no prepared answers to the loop it closes.
@@ -158,9 +171,10 @@ func TestRewardRunSamplesAndScoresItsOwnGroups(t *testing.T) {
 				group.Prompt = append(group.Prompt, tokenizer.TokenID(id))
 			}
 			answers, err := evaluation.SampleGroup(ctx, request.Observations, neverSampled{}, group, request.Rewards.Draws)
-			if err != nil {
+			if errors.Is(err, errUnheld) {
 				continue
 			}
+			testcheck.NoError(t, err)
 			held[name]++
 			for _, answer := range answers {
 				if len(answer.Completion) == 0 || len(answer.Completion) != len(answer.LogProbabilities) || len(answer.Completion) > limit {

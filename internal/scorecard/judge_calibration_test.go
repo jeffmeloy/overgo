@@ -86,7 +86,7 @@ func TestAJudgeCalibrationIsAScorecardCell(t *testing.T) {
 		kept, dropped := Supported(ctx, root, records[1].Gaps(Reference(History{records: records})))
 		filed := 0
 		for _, gap := range kept {
-			if gap.quality() != nil && gap.quality().Now.Version != nil && gap.Key == regressionKey(records[1].Rows[0], metric.Quality, gap.quality().Now) {
+			if declined := gap.quality(); declined != nil && declined.Now.Version != nil && gap.Key == regressionKey(records[1].Rows[0], metric.Quality, declined.Now) {
 				filed++
 				t.Logf("read at %d of %d lower, filed %s: %s", later.lower, pictures, gap.Title, strings.TrimSpace(gap.Detail))
 			}

@@ -28,7 +28,8 @@ func TestAToolResultMarkedAnErrorFailsTheCall(t *testing.T) {
 			ID     string `json:"id"`
 			Method string `json:"method"`
 		}
-		if json.NewDecoder(request.Body).Decode(&rpc) != nil {
+		if err := json.NewDecoder(request.Body).Decode(&rpc); err != nil {
+			t.Errorf("the fixture server read no request: %v", err)
 			response.WriteHeader(http.StatusBadRequest)
 			return
 		}

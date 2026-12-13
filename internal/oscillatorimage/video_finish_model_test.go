@@ -5,10 +5,8 @@ package oscillatorimage
 import (
 	"testing"
 
-	"overgo/internal/cuda/nvvfx"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestTheOscillatorFinishesTheGIFItIsAskedFor holds the oscillator's video to the finish its request asks, a GIF as an
@@ -16,9 +14,6 @@ import (
 // written by, every frame at twice the scaled size, and its record names the finish, where the GIF that finishes
 // nothing wrote it at the scaled size and recorded none.
 func TestTheOscillatorFinishesTheGIFItIsAskedFor(t *testing.T) {
-	if _, err := nvvfx.Found(); err != nil {
-		testskip.NotApplicable(t, err.Error())
-	}
 	const frames, scale = 4, 8
 	m := loadArtifactModel(t)
 	request := VideoRequest{Class: 1, Seed: 202, Frames: frames, Scale: scale, Format: "gif"}

@@ -1243,21 +1243,6 @@
       ]
     },
     {
-      "id": "exact-pins-by-environment",
-      "title": "Every exact output pin names the numeric environment it holds for, and only the tool records one, where parity holds",
-      "steps": [
-        {
-          "id": "test-fallbacks",
-          "title": "An error branch a change adds to a test fails the test, returns the error or tests it (errors.Is): one that returns, skips, continues or only says it is refused as a fallback",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestATestFailsOnTheErrorItAnswers$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "Split from checks-the-agent-cannot-weaken (2c9df0f29): a test's if err != nil that returns, skips, continues or only says the error passes the test on the failure it hides. The rule extends the error-branch reader in error_fallback_test.go, which another session has uncommitted work in; the delegate's version is on branch weaken in overgo-cache."
-        }
-      ]
-    },
-    {
       "id": "no-magic-numbers",
       "title": "Every number that decides behaviour says where it comes from: derived from its inputs, read from a measurement's record, a recorded owner decision, or a definition (a unit, a format, an OS or protocol constant); none is typed by hand",
       "steps": [

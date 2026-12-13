@@ -133,7 +133,7 @@ func loadVADArtifactsFor(t *testing.T, store, target *overgodb.Store, model vadN
 			verifyASRFile(t, filepath.Join(root, registration.License.Path), registration.License.Artifact, license.Descriptor.Size)
 			if target != nil {
 				targetRoots := target.DataRoots()
-				if _, underErr := artifact.CanonicalManagedLocation(targetRoots, registration.Model, artifact.LocationDirectory, root); underErr != nil {
+				if _, managed := artifact.EncodeManagedLocation(targetRoots, root); !managed {
 					root = stageDirInRoot(t, filepath.Join(targetRoots.Models, filepath.Base(root)), root)
 				}
 			}

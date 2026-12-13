@@ -164,11 +164,12 @@ func TestCapabilityCensusContract(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			changed := capabilityCensusCodec().Clone(value)
 			test.change(&changed)
+			// An invalid census is refused where it is made, or else where it is checked.
 			changed, err := capabilityCensusCodec().New(changed)
-			if err != nil {
-				return
+			if err == nil {
+				err = checkCapabilityCensus(ctx, store, changed, catalogLimit)
 			}
-			if err := checkCapabilityCensus(ctx, store, changed, catalogLimit); err == nil {
+			if err == nil {
 				t.Fatal("invalid census accepted")
 			}
 		})

@@ -2,12 +2,14 @@ package webuilane
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strconv"
 	"sync"
+	"syscall"
 	"testing"
 
 	"overgo/internal/apimanifest"
@@ -48,6 +50,7 @@ connect();
 // among them, and writes them only when its reader asks for its account, which answers the bytes written by then. A
 // page that does not ask is never sent them.
 type heldStreams struct {
+	t        testing.TB
 	mu       sync.Mutex
 	numbered int
 	open     map[string]*heldStream
@@ -120,6 +123,10 @@ func (streams *heldStreams) serve(w http.ResponseWriter, r *http.Request) {
 			for _, event := range held {
 				n, err := fmt.Fprintf(w, "data: %s\n\n", event)
 				if err != nil {
+					// A page that dropped this subscription (its reconnect) fails a write; nothing else may.
+					if !errors.Is(err, syscall.EPIPE) && !errors.Is(err, syscall.ECONNRESET) && r.Context().Err() == nil {
+						streams.t.Errorf("the held stream failed to write to a page still subscribed: %v", err)
+					}
 					reply <- written
 					return
 				}
@@ -144,7 +151,7 @@ func TestWebUIBrowserAWaitOnAStreamedEventOutlastsASlowServer(t *testing.T) {
 		testskip.NotApplicable(t, "the idle script runs in a real page through the web UI lane")
 	}
 	ctx := t.Context()
-	streams := &heldStreams{open: map[string]*heldStream{}}
+	streams := &heldStreams{t: t, open: map[string]*heldStream{}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/runtime/activity/stream" {
 			streams.serve(w, r)

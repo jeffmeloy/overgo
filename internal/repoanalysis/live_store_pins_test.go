@@ -15,16 +15,16 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// readsLiveStore says a test file's source reads the live store, as its syntax says: it calls overgodbtest.LiveStore,
+// readsLiveStore says a test file's source reads the live store, as its syntax says, or why it cannot be parsed: it calls overgodbtest.LiveStore,
 // or it hands a call the live store's path, the Store of the live data root's folders (a value a call of
 // dataroot.Resolve made) or a name bound to it, other than a call that reads the path alone (its parent, its name, a
 // stat) or the test's own report of it; folders a test builds of its own (dataroot.ForBase) are none. The rule had
 // matched a store opener's text with .Store inside its parentheses, and missed 15 files that named the store first and
 // opened it after, two of them writing it (SQA-719).
-func readsLiveStore(source string) bool {
+func readsLiveStore(source string) (bool, error) {
 	parsed, err := parser.ParseFile(token.NewFileSet(), "", source, parser.SkipObjectResolution)
 	if err != nil {
-		return false
+		return false, err
 	}
 	named := func(call *ast.CallExpr, owner string, names ...string) bool {
 		selector, isSelector := ast.Unparen(call.Fun).(*ast.SelectorExpr)
@@ -45,7 +45,7 @@ func readsLiveStore(source string) bool {
 		return found
 	}
 	if calls(parsed, "overgodbtest", "LiveStore") {
-		return true
+		return true, nil
 	}
 	// roots are the names bound to the live data root's folders, and stores the names bound to its store's path.
 	roots, stores := map[string]bool{}, map[string]bool{}
@@ -112,7 +112,7 @@ func readsLiveStore(source string) bool {
 		}
 		return !reads
 	})
-	return reads
+	return reads, nil
 }
 
 // liveStoreInputs are the test files that read the live store (liveStoreReader), each with the product code it runs on
@@ -180,7 +180,7 @@ func TestTheLiveStoreIsFoundByWhatATestHandsACall(t *testing.T) {
 		"roots, _ := dataroot.Resolve()\n\t_ = roots.ResolveModelPath(\"x\")":                          false,
 	} {
 		source := "package p\n\nfunc TestP(t *testing.T) {\n\t" + body + "\n}\n"
-		if got := readsLiveStore(source); got != want {
+		if got := testcheck.Must(readsLiveStore(source))(t); got != want {
 			t.Errorf("a test whose body is\n\t%s\nreads the live store: %t; want %t", body, got, want)
 		}
 	}
@@ -201,11 +201,14 @@ func TestNoTestReadsTheLiveStoresMeasurements(t *testing.T) {
 				return err
 			}
 			source, err := os.ReadFile(path)
-			if err == nil && readsLiveStore(string(source)) {
+			if err != nil {
+				return err
+			}
+			if testcheck.Must(readsLiveStore(string(source)))(t) {
 				relative, _ := filepath.Rel(root, path)
 				readers = append(readers, filepath.ToSlash(relative))
 			}
-			return err
+			return nil
 		}))
 	}
 	for _, reader := range readers {

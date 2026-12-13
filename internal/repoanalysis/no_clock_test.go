@@ -105,6 +105,7 @@ func waits(ctx context.Context, cancel func()) {
 		for _, step := range item.Steps {
 			parsed, err := runrecord.ParseVerify(step.Verify)
 			if err != nil {
+				t.Errorf("%s/%s's check cannot be read: %v", item.ID, step.ID, err)
 				continue
 			}
 			for _, test := range parsed.GoTests() {

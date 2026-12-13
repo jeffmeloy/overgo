@@ -41,9 +41,8 @@ func TestRemoveTreeLeavesWhatALinkNames(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(kept, []byte("outside the tree"), 0o600))
 	tree, _ := treeFixture(t, root)
 	link := filepath.Join(tree, "inner", "link")
-	if err := fsatomictest.LinkDirectory(outside, link); err != nil {
-		t.Logf("this host makes no link (%v): the tree is removed without one", err)
-	} else if _, err := os.Stat(filepath.Join(link, "kept")); err != nil {
+	testcheck.NoError(t, fsatomictest.LinkDirectory(outside, link))
+	if _, err := os.Stat(filepath.Join(link, "kept")); err != nil {
 		t.Fatalf("the directory link does not reach the folder it names: %v", err)
 	}
 	testcheck.NoError(t, fsatomic.RemoveTree(tree))

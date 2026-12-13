@@ -31,7 +31,7 @@ func TestMain(m *testing.M) {
 	if suiteFolderPath != "" {
 		if err := os.RemoveAll(suiteFolderPath); err != nil {
 			fmt.Fprintln(os.Stderr, err)
-			code = 1
+			os.Exit(1)
 		}
 	}
 	fmt.Printf("scale corpus: builds=%d copies=%d\n", scaleCorpusBuilds.Load(), scaleCorpusCopies.Load())

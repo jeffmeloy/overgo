@@ -10,7 +10,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // TestAYUVFrameIsBT709LimitedRange holds the YUV 4:2:0 descriptor (describeYUV420) to the frame FFmpeg is told it gets
@@ -20,9 +19,6 @@ import (
 // luma read 27 levels off BT.709 and half a level off BT.601, and with cosited chroma a block's chroma was its top-left
 // pixel's alone, chroma sample 90's U reading 155 against its block's 142.
 func TestAYUVFrameIsBT709LimitedRange(t *testing.T) {
-	if _, err := Found(); err != nil {
-		testskip.NotApplicable(t, err.Error())
-	}
 	const width, height = 64, 32
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()

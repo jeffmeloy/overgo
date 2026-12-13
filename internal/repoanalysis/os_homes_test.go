@@ -1,6 +1,7 @@
 package repoanalysis
 
 import (
+	"errors"
 	"go/ast"
 	"go/build/constraint"
 	"go/parser"
@@ -10,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -123,10 +123,13 @@ func osHomeViolation(rel string, source []byte) (home, reason string) {
 	if hasOSNameAsNoConstraint(rel) {
 		return "", "names an operating system in its file name where Go reads no constraint, so it builds everywhere"
 	}
-	osTag := hasOSBuildConstraint(source)
+	osTag, tagErr := hasOSBuildConstraint(source)
 	osSuffix := hasOSFilenameSuffix(rel)
 	// Production and test files outside osHomes may only record OS: runtime.GOOS facts.
-	osBranch := hasNonFactRuntimeGOOS(rel, source)
+	osBranch, parseErr := hasNonFactRuntimeGOOS(rel, source)
+	if err := errors.Join(tagErr, parseErr); err != nil {
+		return "", "cannot be read for the operating systems it names: " + err.Error()
+	}
 	hasOS := osTag || osSuffix || osBranch
 	for prefix := range osHomes {
 		if strings.HasPrefix(rel, prefix) {
@@ -151,24 +154,25 @@ func osHomeViolation(rel string, source []byte) (home, reason string) {
 	return "", ""
 }
 
-func hasOSBuildConstraint(source []byte) bool {
+// hasOSBuildConstraint says source's //go:build line names an operating system, or why the line cannot be read.
+func hasOSBuildConstraint(source []byte) (bool, error) {
 	for line := range strings.Lines(string(source)) {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "package ") {
-			return false
+			return false, nil
 		}
 		if !constraint.IsGoBuild(trimmed) {
 			continue
 		}
 		expr, err := constraint.Parse(trimmed)
 		if err != nil {
-			continue
+			return false, err
 		}
 		if exprNamesOS(expr) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func exprNamesOS(expr constraint.Expr) bool {
@@ -221,25 +225,21 @@ func hasOSNameAsNoConstraint(rel string) bool {
 	return false
 }
 
-func hasNonFactRuntimeGOOS(rel string, source []byte) bool {
+// hasNonFactRuntimeGOOS says source branches on runtime.GOOS other than to record it as a fact (OS: runtime.GOOS), or
+// why it cannot be parsed.
+func hasNonFactRuntimeGOOS(rel string, source []byte) (bool, error) {
 	file, err := parser.ParseFile(token.NewFileSet(), rel, source, 0)
 	if err != nil {
-		return false
+		return false, err
 	}
 	runtimeAliases := map[string]bool{}
-	for _, spec := range file.Imports {
-		imported, err := strconv.Unquote(spec.Path.Value)
-		if err != nil || imported != "runtime" {
-			continue
-		}
-		if spec.Name != nil {
-			runtimeAliases[spec.Name.Name] = true
-		} else {
-			runtimeAliases["runtime"] = true
+	for local, imported := range fileImports(file) {
+		if imported == "runtime" {
+			runtimeAliases[local] = true
 		}
 	}
 	if len(runtimeAliases) == 0 {
-		return false
+		return false, nil
 	}
 	isGOOS := func(expr ast.Expr) bool {
 		sel, ok := expr.(*ast.SelectorExpr)
@@ -275,5 +275,5 @@ func hasNonFactRuntimeGOOS(rel string, source []byte) bool {
 		}
 		return true
 	})
-	return found
+	return found, nil
 }

@@ -238,8 +238,10 @@ func testSupportFunction(function *types.Func) bool {
 		if pointer, isPointer := parameter.(*types.Pointer); isPointer {
 			parameter = pointer.Elem()
 		}
-		if named, isNamed := parameter.(*types.Named); isNamed && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "testing" {
-			return true
+		if named, isNamed := parameter.(*types.Named); isNamed {
+			if owner := named.Obj().Pkg(); owner != nil && owner.Path() == "testing" {
+				return true
+			}
 		}
 	}
 	return false
@@ -572,7 +574,7 @@ func reachTypesEnv(ctx context.Context, root string, outside map[string]bool, ev
 					break
 				}
 				for _, used := range info.Uses {
-					if used.Pkg() != nil && reaches(used.Pkg().Path()) {
+					if owner := used.Pkg(); owner != nil && reaches(owner.Path()) {
 						if object := byAt[at(used.Pos(), used.Name())]; object != nil {
 							found = append(found, object)
 						}

@@ -28,6 +28,7 @@ func TestAToolResultMarkedAnErrorFailsTheCall(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
 			var rpc mcpRequest
 			if err := strictjson.Decode(request.Body, &rpc); err != nil {
+				t.Errorf("the fixture server read no request: %v", err)
 				response.WriteHeader(http.StatusBadRequest)
 				return
 			}

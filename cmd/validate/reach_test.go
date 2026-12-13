@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +17,9 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
+
+// unboundValidation names a validation no command is bound for.
+const unboundValidation = "no-such-validation"
 
 // TestReachedCellsCoverCommandDependencies holds the cells a change-selected run measures to the command each cell runs
 // (SQA-780): a change reaches a cell when the binary its command builds links the changed package, whichever package
@@ -50,8 +55,10 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 		text := "package " + packageOf(directory) + "\n\n"
 		for _, imported := range imports {
 			text += "import _ \"overgo/internal/" + imported + "\"\n"
-			if _, err := os.Stat(filepath.Join(repository, "internal", imported, "doc.go")); err != nil {
+			if _, err := os.Stat(filepath.Join(repository, "internal", imported, "doc.go")); errors.Is(err, fs.ErrNotExist) {
 				write("internal/"+imported+"/doc.go", "package "+path.Base(imported)+"\n")
+			} else {
+				testcheck.NoError(t, err)
 			}
 		}
 		if strings.HasPrefix(directory, "cmd/") {
@@ -102,7 +109,7 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 	cells = append(cells,
 		cell("benchmark", recipe.TaskInference, "mmlu-pro"), cell("guard", recipe.TaskInference, guardValidation), judge, proof,
 		ModelValidation{ModelName: "upscale", Kind: recipe.TaskVideoGen, Validation: upscaleReading, Consumed: "runtime"},
-		cell("unbound", recipe.TaskVideoGen, "no-such-validation"),
+		cell("unbound", recipe.TaskVideoGen, unboundValidation),
 	)
 	evaluate, everyone := []string{"benchmark", "judge", "upscale"}, []string{"benchmark", "guard", "judge", "proof", "upscale"}
 	everyone = append(everyone, serving...)
@@ -169,10 +176,12 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 		// What the cycle's trigger counts inside a cell's command reaches that cell.
 		trigger, closures := surface(), map[string]map[string]bool{}
 		for _, each := range cells {
-			_, args, _, err := cellCommand(each, "/stores/selected")
-			if err != nil {
+			// No command is bound for the unbound cell, which every change reaches.
+			if each.Validation == unboundValidation {
 				continue
 			}
+			_, args, _, err := cellCommand(each, "/stores/selected")
+			testcheck.NoError(t, err)
 			build := commandBuild(args)
 			closure, listed := closures[strings.Join(build, " ")]
 			if !listed {

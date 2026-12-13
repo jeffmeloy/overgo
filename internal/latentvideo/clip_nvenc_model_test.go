@@ -10,11 +10,9 @@ import (
 	"slices"
 	"testing"
 
-	"overgo/internal/cuda/nvvfx"
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // The Wan student clip a finish is measured on: one the Self-Forcing student drew for the VidGen suite, 81 frames at
@@ -32,9 +30,6 @@ const (
 // it skips where the card, the effects runtime or the clip is absent.
 func studentClipFeed(tb testing.TB) func(VideoFrameSink) error {
 	tb.Helper()
-	if _, err := nvvfx.Found(); err != nil {
-		testskip.NotApplicable(tb, err.Error())
-	}
 	roots := testcheck.Must(dataroot.Resolve())(tb)
 	path := filepath.Join(roots.Datasets, "VidGen", "self-forcing-generated", studentClip)
 	if _, err := os.Stat(path); err != nil {

@@ -33,12 +33,7 @@ func sampleWorkflow(t *testing.T, runs int, sampled func(run int, section string
 			if !turboSlug(section.slug) {
 				request.Steps = 2
 			}
-			if generator == nil || generator.Reset(ctx, request) != nil {
-				if generator != nil {
-					closeReporting(t, ctx, generator)
-				}
-				generator = testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
-			}
+			generator = resident(t, ctx, ctx, generator, root, profile, request)
 			session := testcheck.Must(generator.prepare(ctx, request))(t)
 			before := testcheck.Must(generator.rotary.runtime.Stats(ctx))(t).Execution.HostToDeviceBytes
 			testcheck.Must(generator.integrate(ctx, session))(t)

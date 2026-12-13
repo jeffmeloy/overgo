@@ -26,6 +26,13 @@ const parameterLeast = 3
 // bodyShape reads a body as the checker resolves it: its skeleton, each node's kind and each operator, with each local
 // variable named by the order it first appears and each literal and each other name a hole; and the values that fill
 // the holes, in order. Two bodies that differ only in their locals' names have one skeleton and one list of values.
+// functionLocal says variable is declared within a function: it has a package, and a scope of its own that is not the
+// package's.
+func functionLocal(variable *types.Var) bool {
+	owner, scope := variable.Pkg(), variable.Parent()
+	return owner != nil && scope != nil && scope != owner.Scope()
+}
+
 func bodyShape(body ast.Node, info *types.Info) (skeleton string, values []string, nodes int) {
 	var out strings.Builder
 	locals := map[types.Object]int{}
@@ -42,7 +49,7 @@ func bodyShape(body ast.Node, info *types.Info) (skeleton string, values []strin
 			if object == nil {
 				object = info.Uses[typed]
 			}
-			if local, isVar := object.(*types.Var); isVar && !local.IsField() && local.Pkg() != nil && local.Parent() != nil && local.Parent() != local.Pkg().Scope() {
+			if local, isVar := object.(*types.Var); isVar && !local.IsField() && functionLocal(local) {
 				order, seen := locals[object]
 				if !seen {
 					order = len(locals)

@@ -115,12 +115,7 @@ func BenchmarkTheUltraWorkflow(b *testing.B) {
 					Name: section.slug,
 					Run: func(staged context.Context) (workflowclock.SectionResult, error) {
 						loading := processmeasure.Stage(staged, "load")
-						if generator == nil || generator.Reset(staged, request) != nil {
-							if generator != nil {
-								closeReporting(b, ctx, generator)
-							}
-							generator = testcheck.Must(LoadGenerator(staged, root, profile, request))(b)
-						}
+						generator = resident(b, ctx, staged, generator, root, profile, request)
 						loading()
 						preparing := processmeasure.Stage(staged, "prepare")
 						session := testcheck.Must(generator.prepare(staged, request))(b)

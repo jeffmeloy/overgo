@@ -3,6 +3,7 @@
 package seriesforecast
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"math"
@@ -91,4 +92,25 @@ func supernovaDataset(t *testing.T, split string) string {
 	}
 	directory := testcheck.Must(artifact.AvailablePath(t.Context(), store, id, artifact.LocationDirectory))(t)
 	return filepath.Join(directory, split+".jsonl")
+}
+
+// leadingRecords returns up to limit leading JSONL records.
+func leadingRecords(t *testing.T, path string, limit int) []string {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("Supernova dataset unavailable: %v", err)
+	}
+	defer file.Close()
+	var records []string
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, 1<<20), 1<<24)
+	for len(records) < limit && scanner.Scan() {
+		records = append(records, scanner.Text())
+	}
+	testcheck.NoError(t, scanner.Err())
+	if len(records) == 0 {
+		t.Fatal("Supernova dataset is empty")
+	}
+	return records
 }

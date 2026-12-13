@@ -136,9 +136,12 @@ func TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint(t *testing.T) {
 		renamed.Cases = slices.Clone(inputs.Cases)
 		renamed.Cases[at].Name += "-renamed"
 		frozen, err := FreezeControlSlice(renamed)
-		if err != nil {
+		// A rename that leaves a view without the families its retention is judged on is declined, and moves nothing.
+		var decline *ControlSliceDecline
+		if errors.As(err, &decline) && len(decline.Permissions)+len(decline.Inputs) == 0 {
 			continue
 		}
+		testcheck.NoError(t, err)
 		for _, family := range frozen.Declaration.Families {
 			if family.View != caseView[item.Name] && slices.Contains(family.Cases, testcheck.Must(artifact.JSONID(artifact.KindEvidence, renamed.Cases[at]))(t)) {
 				moved = true

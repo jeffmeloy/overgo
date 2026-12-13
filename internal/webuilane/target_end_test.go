@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"strings"
@@ -27,7 +28,11 @@ func pageSide(t *testing.T) (*webSocket, func(...string) <-chan struct{}) {
 				frame := []byte{webSocketFinalBit | webSocketText, webSocketLength16}
 				frame = binary.BigEndian.AppendUint16(frame, uint16(len(message)))
 				// A pipe's write returns once the other end has read it all.
+				// The lane closes its end once it is done with the page; a pipe fails a write in no other way.
 				if _, err := server.Write(append(frame, message...)); err != nil {
+					if !errors.Is(err, io.ErrClosedPipe) {
+						t.Errorf("the page side failed to send: %v", err)
+					}
 					return
 				}
 			}

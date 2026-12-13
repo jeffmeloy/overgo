@@ -32,23 +32,19 @@ var (
 	platformTags = []string{"linux", "amd64", "unix", "cgo", "gc"}
 )
 
-// buildConstraint is the file's //go:build expression, nil where it has none.
-func buildConstraint(file *ast.File) constraint.Expr {
+// buildConstraint is the file's //go:build expression, nil where it has none, or why its line cannot be read.
+func buildConstraint(file *ast.File) (constraint.Expr, error) {
 	for _, group := range file.Comments {
 		if group.Pos() >= file.Package {
 			break
 		}
 		for _, comment := range group.List {
 			if constraint.IsGoBuild(comment.Text) {
-				expression, err := constraint.Parse(comment.Text)
-				if err != nil {
-					return nil
-				}
-				return expression
+				return constraint.Parse(comment.Text)
 			}
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // realDataFile says a build constraint admits its file to a binary built with the real-data tags and to none without
@@ -187,7 +183,11 @@ func realWeightCensus(snapshot gosyntax.Snapshot) ([]realWeightTest, error) {
 		if err != nil {
 			return nil, err
 		}
-		directory, expression := path.Dir(file.Path), buildConstraint(syntax)
+		expression, err := buildConstraint(syntax)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", file.Path, err)
+		}
+		directory := path.Dir(file.Path)
 		if byPackage[directory] == nil {
 			byPackage[directory] = map[string][]*testFunction{}
 		}
@@ -367,8 +367,8 @@ func requalifiedLines(t *testing.T, root string) map[lineSite]bool {
 			if is, kept := strings.CutPrefix(line, "+++ b/"); kept && previous != "" && strings.HasSuffix(is, ".go") {
 				current = is
 				old := testcheck.Must(exec.Command("git", "-C", root, "show", "HEAD:"+previous).Output())(t)
-				before = importNames(testcheck.Must(parser.ParseFile(token.NewFileSet(), previous, old, parser.ImportsOnly))(t))
-				after = importNames(testcheck.Must(parser.ParseFile(token.NewFileSet(), filepath.Join(root, filepath.FromSlash(is)), nil, parser.ImportsOnly))(t))
+				before = fileImports(testcheck.Must(parser.ParseFile(token.NewFileSet(), previous, old, parser.ImportsOnly))(t))
+				after = fileImports(testcheck.Must(parser.ParseFile(token.NewFileSet(), filepath.Join(root, filepath.FromSlash(is)), nil, parser.ImportsOnly))(t))
 			}
 		case current == "":
 		case strings.HasPrefix(line, "@@ "):

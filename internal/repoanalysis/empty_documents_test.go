@@ -25,7 +25,8 @@ func TestNoDocumentRecordsNothing(t *testing.T) {
 		}
 		data := testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(document))))(t)
 		var value any
-		if json.Unmarshal(data, &value) != nil {
+		if err := json.Unmarshal(data, &value); err != nil {
+			t.Errorf("%s is no JSON document: %v", document, err)
 			continue
 		}
 		checked++

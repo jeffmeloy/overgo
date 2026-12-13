@@ -14,7 +14,6 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/testcheck"
-	"overgo/internal/testskip"
 )
 
 // The frame the binding's reference was drawn on (scripts/python_golden_references/nvvfx_video_super_res.py).
@@ -56,9 +55,6 @@ func sameSize(level uint32) bool { return level >= 8 && level <= 15 }
 // same frame at every level, to the bit: bicubic, the four upscaling levels for compressed video and the four for
 // clean sources at twice the size, and the four denoising and four deblurring levels at the frame's own size.
 func TestVideoSuperResMatchesNvidiasBinding(t *testing.T) {
-	if _, err := Found(); err != nil {
-		testskip.NotApplicable(t, err.Error())
-	}
 	worker := testcheck.Must(device.New(0))(t)
 	defer worker.Close()
 	testcheck.NoError(t, worker.Do(context.Background(), func(state *device.State) (failed error) {

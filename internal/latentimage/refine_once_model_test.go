@@ -52,12 +52,7 @@ func TestThePromptIsRefinedOnceARequest(t *testing.T) {
 		finals := map[bool]string{}
 		for _, once := range []bool{false, true} {
 			samplingRefinesOnce = once
-			if generator == nil || generator.Reset(ctx, request) != nil {
-				if generator != nil {
-					closeReporting(t, ctx, generator)
-				}
-				generator = testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
-			}
+			generator = resident(t, ctx, ctx, generator, root, profile, request)
 			session := testcheck.Must(generator.prepare(ctx, request))(t)
 			testcheck.Must(generator.integrate(ctx, session))(t)
 			final := testcheck.Must(generator.rotary.latent.outputs.CopyToHost(ctx, generator.rotary.latent.node))(t)

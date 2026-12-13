@@ -41,7 +41,7 @@ func TestExternalBlobCommitAtomicity(t *testing.T) {
 	if envelope := after.Size() - before.Size(); envelope >= int64(len(payload)) {
 		t.Fatalf("journal grew %d bytes for a %d-byte content; envelope embeds bytes", envelope, len(payload))
 	}
-	if !store.blobs.has(id) {
+	if !store.blobs.has(t, id) {
 		t.Fatal("committed content has no blob")
 	}
 	_, reader, found, err := store.OpenContent(ctx, id)

@@ -60,8 +60,8 @@ func wordsOf(messages []strataMessage) int {
 
 func (served *strataServed) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	var body strataServedRequest
-	if request.URL.Path != "/v1/chat/completions" || json.NewDecoder(request.Body).Decode(&body) != nil {
-		http.Error(response, "unknown request", http.StatusBadRequest)
+	if err := json.NewDecoder(request.Body).Decode(&body); err != nil || request.URL.Path != "/v1/chat/completions" {
+		http.Error(response, fmt.Sprintf("unknown request to %s (%v)", request.URL.Path, err), http.StatusBadRequest)
 		return
 	}
 	served.mu.Lock()

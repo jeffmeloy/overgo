@@ -209,7 +209,7 @@ func replaySelection(t *testing.T, repo string, readers census, lanes []lane) {
 		changes, err := changesSince(treeAt{ctx: ctx, root: repo, at: commit, readers: readers, reads: newTreeAt(ctx, repo, commit).reads}, commit+"^1")
 		if err != nil {
 			unreadable++
-			t.Logf("history %.9s: its changes cannot be read, so the runner would run every lane test: %v", commit, err)
+			t.Errorf("history %.9s: its changes cannot be read, so the runner would run every lane test: %v", commit, err)
 			continue
 		}
 		kinds := []string{"all"}
@@ -474,6 +474,7 @@ func replayChangedResults(t *testing.T, repo, records string, readers census, te
 				changes, err = changesSince(treeAt{ctx: ctx, root: repo, at: to, readers: readers, reads: newTreeAt(ctx, repo, to).reads}, from)
 				if err != nil {
 					missing++
+					t.Errorf("changed result %s %.9s..%.9s: its changes cannot be read: %v", key, from, to, err)
 					continue
 				}
 				pairs[at] = changes

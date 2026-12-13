@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -19,9 +20,9 @@ const liveDigestChild = "OVERGO_TEST_LIVE_DIGEST_CHILD"
 func TestCurrentDataDigestRefusesLiveRoot(t *testing.T) {
 	t.Parallel()
 	if os.Getenv(liveDigestChild) != "" {
-		if _, err := CurrentDataDigest(); err != nil {
-			os.Stdout.WriteString("refused: " + err.Error() + "\n")
-		}
+		// The child says what refused it, nothing where nothing did, and its parent judges what it said.
+		_, err := CurrentDataDigest()
+		fmt.Printf("refused: %v\n", err)
 		return
 	}
 	// The package's own folder stands for a live root: it is outside the temporary folder, and a guard that walked it

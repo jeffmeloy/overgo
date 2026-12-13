@@ -99,7 +99,7 @@ func (a *mediaAdapter) bf16Tensor(name string) ([]byte, error) {
 	if !found {
 		return nil, fmt.Errorf("adapter %s holds no %s", a.path, name)
 	}
-	return weightPayload(value, dtype.BF16)
+	return new(weightBuffer).read(value, dtype.BF16)
 }
 
 // release closes the adapter's file once the sampling that merged from it ends: the tensors its merges read are kept on

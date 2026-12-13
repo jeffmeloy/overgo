@@ -76,3 +76,41 @@ func TestAConvRotWeightBindsThroughTheResidentPath(t *testing.T) {
 		t.Fatalf("a weight with two scales a row resolved with error %v after %d reads of its values and scales; want it refused from the header, unread", err, payloadReads("wide"))
 	}
 }
+
+// TestResidentUploadsReuseBF16Storage checks the buffer borrowed for one synchronous
+// upload at a time. Another binding pass must own its storage independently.
+func TestResidentUploadsReuseBF16Storage(t *testing.T) {
+	t.Parallel()
+	var pass, other weightBuffer
+	b := tensor.NewBuilder()
+	prepare := func(buf *weightBuffer, name string, data []byte, words uint64) (func() ([]byte, error), *countedReads) {
+		t.Helper()
+		r := &countedReads{data: data}
+		weight := testcheck.Must(safetensors.NewTensor(name, "BF16", []uint64{words}, r, 0, int64(words*2)))(t)
+		src := &safetensors.Source{Tensors: map[string]safetensors.Tensor{name: weight}}
+		node := b.Input(name, dtype.BF16, tensor.MustShape(words))
+		return testcheck.Must(buf.payload(src, node))(t), r
+	}
+	large, a := prepare(&pass, "large", []byte{0, 128, 255, 127, 1, 0}, 3)
+	small, bRead := prepare(&pass, "small", []byte{4, 3}, 1)
+	if a.reads != 0 || bRead.reads != 0 {
+		t.Fatal("binding read a weight before the session requested its payload")
+	}
+	first := testcheck.Must(large())(t)
+	if !bytes.Equal(first, a.data) {
+		t.Fatal("large weight changed")
+	}
+	next := testcheck.Must(small())(t)
+	if !bytes.Equal(next, bRead.data) || &first[0] != &next[0] {
+		t.Fatal("smaller upload must reuse the buffer with the exact payload length and bytes")
+	}
+	short, _ := prepare(&pass, "short", []byte{1, 2}, 2)
+	if _, err := short(); err == nil {
+		t.Fatal("truncated payload reused stale bytes")
+	}
+	another, _ := prepare(&other, "other", bRead.data, 1)
+	independent := testcheck.Must(another())(t)
+	if &independent[0] == &next[0] || !bytes.Equal(independent, bRead.data) {
+		t.Fatal("another binding pass shared storage or changed the payload")
+	}
+}

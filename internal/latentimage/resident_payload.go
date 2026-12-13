@@ -12,13 +12,22 @@ import (
 	"overgo/internal/tensor/dtype"
 )
 
-// residentPayload is how a resident session reads a graph's weight input from a checkpoint: where the weight is stored
+// weightBuffer lends bytes to one synchronous upload at a time. A binding pass
+// owns it until its last weight is placed, so a session keeps no host copy.
+type weightBuffer []byte
+
+// residentPayload returns an independent reader for a single weight.
+func residentPayload(source *safetensors.Source, node *tensor.Tensor) (func() ([]byte, error), error) {
+	return new(weightBuffer).payload(source, node)
+}
+
+// payload is how a resident session reads a graph's weight input from a checkpoint: where the weight is stored
 // and that its shape is the graph's are read from the file's header, before any payload, and the payload is read, and
 // decoded where the file holds the weight quantized, only when the session's Bind calls for it, which a session that
 // holds the weight already does not. A ComfyUI ConvRot file holds a weight in int8, under its own name or as its third
 // of a fused qkv (comfyquant.Find), decoded to the graph's storage, or, for a graph that holds it as the file does
 // (dtype.I8ConvRot), read as its int8 rows and their scales; any other weight is read as the file stores it.
-func residentPayload(source *safetensors.Source, node *tensor.Tensor) (func() ([]byte, error), error) {
+func (buf *weightBuffer) payload(source *safetensors.Source, node *tensor.Tensor) (func() ([]byte, error), error) {
 	stored, quantized, err := comfyquant.Find(source, node.Name)
 	if err != nil {
 		return nil, err
@@ -57,7 +66,7 @@ func residentPayload(source *safetensors.Source, node *tensor.Tensor) (func() ([
 			}
 		}
 	}
-	return func() ([]byte, error) { return weightPayload(value, node.Type) }, nil
+	return func() ([]byte, error) { return buf.read(value, node.Type) }, nil
 }
 
 // bf16Payload is a decoded weight's bfloat16 bits in the storage a graph binds it in.
@@ -77,12 +86,15 @@ func bf16Payload(bits []uint16, storage dtype.Type) []byte {
 	return payload
 }
 
-func weightPayload(value safetensors.Tensor, storage dtype.Type) ([]byte, error) {
+func (buf *weightBuffer) read(value safetensors.Tensor, storage dtype.Type) ([]byte, error) {
 	elements := int(value.Elements())
 	if storage == dtype.BF16 && value.DType == "BF16" {
-		buffer := make([]byte, elements*2)
-		_, err := io.ReadFull(value.Reader(), buffer)
-		return buffer, err
+		if cap(*buf) < elements*2 {
+			*buf = make([]byte, elements*2)
+		}
+		data := (*buf)[:elements*2]
+		_, err := io.ReadFull(value.Reader(), data)
+		return data, err
 	}
 	reader, err := safetensors.F32Reader(value)
 	if err != nil {

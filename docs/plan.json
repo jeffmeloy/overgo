@@ -26,7 +26,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "time to the whole output in ms, recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee. 14191.9037 to 15980.2265.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Batch both Krea sizes. Trace the short request separately. Compare dropped-file reads, CPU work and transfers on the same recipe before changing compute. Keep both targets."
+          "rationale": "time to the whole output in ms, recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee. 14191.9037 to 15980.2265.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Batch both Krea sizes. Trace the short request separately. Compare dropped-file reads, CPU work and transfers on the same recipe before changing compute. Keep both targets.",
+          "depends_on": [
+            "image-weight-buffer/do"
+          ]
         }
       ]
     },
@@ -41,7 +44,10 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "time to the whole output, at the size a person asks for in ms, recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee. 58009.7972 to 64945.202.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Batch both Krea sizes. Last attempts in 013459Z and 035053Z: prompt encoding took 6.70 then 13.16 s reading 32.45 GB. Denoising took 49.06 then 48.85 s. Check actual cache starts, file reads and transfer overlap. Keep the target. Separate prepareGeneration binding from encoding."
+          "rationale": "time to the whole output, at the size a person asks for in ms, recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee. 58009.7972 to 64945.202.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Batch both Krea sizes. Last attempts in 013459Z and 035053Z: prompt encoding took 6.70 then 13.16 s reading 32.45 GB. Denoising took 49.06 then 48.85 s. Check actual cache starts, file reads and transfer overlap. Keep the target. Separate prepareGeneration binding from encoding.",
+          "depends_on": [
+            "image-weight-buffer/do"
+          ]
         }
       ]
     },
@@ -119,7 +125,6 @@
           "rationale": "Note: Reuse the scorecard comparator on each compatible cell. Preserve the seven-case limit in b8e6d3057 and the six matched cases in 11e4f6a25. Keep original restoration targets and history. Compare identical contracts, environments and load boundaries. Flag cumulative drift even when adjacent readings pass. Missing, stale or unmatched required evidence stays unresolved. File each new gap once. Report coverage, waits, refusals, time and memory. Exclude experimental scores.",
           "depends_on": [
             "scorecard-regressed-081dfaaf34e1c67a/do",
-            "scorecard-regressed-255b61214e7f9bda/do",
             "scorecard-regressed-32302de5df125913/do",
             "scorecard-regressed-59d564ead45b5f58/do",
             "scorecard-regressed-7c1f81e862bd12f9/do",

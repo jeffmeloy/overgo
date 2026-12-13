@@ -37,7 +37,7 @@ func compileResidentWeights(
 		return nil, fmt.Errorf("%s: open weights: %w", label, err)
 	}
 	defer source.Close()
-	return program, bindResident(ctx, session, program, label, sourcePath, source, inputs, residentPayload)
+	return program, bindResident(ctx, session, program, label, sourcePath, source, inputs, new(weightBuffer).payload)
 }
 
 // bindMerged binds each projection a compiled program reads with adapters' pairs merged into its int8 weight

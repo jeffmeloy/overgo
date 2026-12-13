@@ -428,15 +428,6 @@
       "title": "Develop lexical, vector and media parity independently on pinned inputs before assigning roles",
       "steps": [
         {
-          "id": "embeddings",
-          "title": "Reuse exact vectors by input and recipe identity, then verify deterministic nearest neighbors.",
-          "verify": "go test ./internal/inference -count=1 -run '^TestEmbeddingIndexRefusesIncompatibleVectorSpaces$'",
-          "files": [
-            "internal/inference"
-          ],
-          "rationale": "Note: Match pinned vectors and exact search. Bind rendered input, modality, processor, model, template, dimensions and numerical policy. Deduplicate identical requests while preserving occurrences, order and ties. Refuse mixed spaces and incomplete batches. Reuse unchanged vectors across membership changes but rebuild affected search results. Count calls and bytes avoided on replay. Keep this independent of SFT parity."
-        },
-        {
           "id": "near-duplicates",
           "title": "Match M2 candidates, calibrated verdicts, clusters, withheld bridges and split families.",
           "verify": "go test ./internal/dataset -count=1 -run '^TestNearDuplicateFamiliesAndWithheldBridgesMatchM2$'",

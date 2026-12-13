@@ -15,6 +15,7 @@ import (
 
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
+	"overgo/internal/inference"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelapi"
@@ -35,7 +36,12 @@ const defaultSceneDistractors = 400
 type embeddingRuntime struct {
 	encoder *vitencoder.Encoder
 	root    string
+	space   inference.VectorSpace
 }
+
+// EmbeddingSpace is the space of the encoder's vectors: the class token after the final
+// norm, of the encoder's width, of the model under the recipe that prepares its pictures.
+func (r embeddingRuntime) EmbeddingSpace() inference.VectorSpace { return r.space }
 
 // Embed is the vector the encoder gives the picture the name denotes, once the picture's
 // bytes are shown to be the digest the name carries.
@@ -75,9 +81,17 @@ func openEmbeddingSession(ctx context.Context, store *overgodb.Store, value mani
 	if err != nil {
 		return nil, fmt.Errorf("evaluate: %s is no image encoder: %w", request.Path, err)
 	}
-	return openCapabilitySession(ctx, store, value, source, recipe.TaskImageEmbedding, nil, processReading(), func(recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
+	return openCapabilitySession(ctx, store, value, source, recipe.TaskImageEmbedding, nil, processReading(), func(definition recipe.Definition) (evaluation.Runtime, func(context.Context) error, error) {
 		encoder, err := vitencoder.Load(request.Path)
-		return embeddingRuntime{encoder: encoder, root: request.MediaRoot}, func(context.Context) error { return nil }, err
+		if err != nil {
+			return nil, nil, err
+		}
+		_, _, width := encoder.Shape()
+		space := inference.VectorSpace{
+			Modality: "image", Processor: definition.ID.String(), Model: definition.Model.String(),
+			Dimensions: width, Numerics: "class token after the final norm, float32",
+		}
+		return embeddingRuntime{encoder: encoder, root: request.MediaRoot, space: space}, func(context.Context) error { return nil }, nil
 	})
 }
 

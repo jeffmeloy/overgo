@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/inference"
 )
 
 const (
@@ -48,9 +48,34 @@ var (
 )
 
 // ImageEmbedder is what an embedding session offers a suite: the vector of a picture the
-// session holds, named by its file.
+// session holds, named by its file, and the vector space every such vector lies in.
 type ImageEmbedder interface {
 	Embed(ctx context.Context, name string) ([]float32, error)
+	EmbeddingSpace() inference.VectorSpace
+}
+
+// imageBatch embeds a batch of pictures one by one through a session, counting each against
+// the suite's progress.
+type imageBatch struct {
+	embedder ImageEmbedder
+	progress *progressTracker
+}
+
+// EmbeddingSpace is the session's.
+func (b imageBatch) EmbeddingSpace() inference.VectorSpace { return b.embedder.EmbeddingSpace() }
+
+// EmbedBatch is the session's vector of each named picture, in order.
+func (b imageBatch) EmbedBatch(ctx context.Context, names []string) ([][]float32, error) {
+	vectors := make([][]float32, len(names))
+	for index, name := range names {
+		vector, err := b.embedder.Embed(ctx, name)
+		if err != nil {
+			return nil, fmt.Errorf("evaluation: image-retrieval picture %q: %w", name, err)
+		}
+		vectors[index] = vector
+		b.progress.advance()
+	}
+	return vectors, nil
 }
 
 // ImageRetrievalCase is one picture and the group it belongs to.
@@ -118,45 +143,23 @@ func bindImageRetrieval(compiled imageRetrievalPlan, authorities ExactAuthoritie
 }
 
 // nearestSameGroup is the share of the pictures with a sibling whose nearest neighbour by
-// cosine similarity, among every other picture, is a sibling, and how many pictures were asked.
-func nearestSameGroup(groups []string, vectors [][]float32) (queries, correct uint64, err error) {
-	normalized := make([][]float64, len(vectors))
-	for index, vector := range vectors {
-		var norm float64
-		for _, value := range vector {
-			norm += float64(value) * float64(value)
-		}
-		if norm == 0 || math.IsNaN(norm) || math.IsInf(norm, 0) || len(vector) != len(vectors[0]) {
-			return 0, 0, fmt.Errorf("evaluation: the embedding of picture %d is empty, not finite or another width", index)
-		}
-		normalized[index] = make([]float64, len(vector))
-		for position, value := range vector {
-			normalized[index][position] = float64(value) / math.Sqrt(norm)
-		}
-	}
+// cosine similarity, among every other picture of the index, is a sibling, and how many
+// pictures were asked. groups gives the group of each member of the index, in its order.
+func nearestSameGroup(index *inference.EmbeddingIndex, groups []string) (queries, correct uint64, err error) {
 	sizes := map[string]int{}
 	for _, group := range groups {
 		sizes[group]++
 	}
-	for query := range vectors {
-		if sizes[groups[query]] < minimumRetrievalGroup {
+	for query, group := range groups {
+		if sizes[group] < minimumRetrievalGroup {
 			continue
 		}
-		best, bestScore := -1, math.Inf(-1)
-		for other := range vectors {
-			if other == query {
-				continue
-			}
-			var score float64
-			for position, value := range normalized[query] {
-				score += value * normalized[other][position]
-			}
-			if score > bestScore {
-				best, bestScore = other, score
-			}
+		nearest, err := index.Nearest(query)
+		if err != nil {
+			return 0, 0, err
 		}
 		queries++
-		if groups[best] == groups[query] {
+		if groups[nearest[0].Position] == group {
 			correct++
 		}
 	}
@@ -187,18 +190,22 @@ func evaluateImageRetrieval(
 		return imageRetrievalReport{}, err
 	}
 	groups := make([]string, len(compiled.suite.Cases))
-	vectors := make([][]float32, len(compiled.suite.Cases))
-	progress := trackProgress(ctx, compiled.suite.Source, len(compiled.suite.Cases))
+	images := make([]string, len(compiled.suite.Cases))
 	for index, testCase := range compiled.suite.Cases {
-		vector, err := embedder.Embed(ctx, testCase.Image)
-		if err != nil {
-			return imageRetrievalReport{}, fmt.Errorf("evaluation: image-retrieval case %q: %w", testCase.Name, err)
-		}
-		groups[index], vectors[index] = testCase.Group, vector
-		progress.advance()
+		groups[index], images[index] = testCase.Group, testCase.Image
+	}
+	// The index embeds each distinct picture once; a picture two cases name is one vector.
+	index, err := inference.NewEmbeddingIndex(embedder.EmbeddingSpace(), 1)
+	if err != nil {
+		return imageRetrievalReport{}, err
+	}
+	distinct := len(slices.Compact(slices.Sorted(slices.Values(images))))
+	batch := imageBatch{embedder: embedder, progress: trackProgress(ctx, compiled.suite.Source, distinct)}
+	if err := index.Admit(ctx, batch, images); err != nil {
+		return imageRetrievalReport{}, err
 	}
 	report := imageRetrievalReport{Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset}
-	if report.Queries, report.Correct, err = nearestSameGroup(groups, vectors); err != nil {
+	if report.Queries, report.Correct, err = nearestSameGroup(index, groups); err != nil {
 		return imageRetrievalReport{}, err
 	}
 	report.Accuracy = float64(report.Correct) / float64(report.Queries)

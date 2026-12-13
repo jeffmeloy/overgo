@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/inference"
 	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sequencescore"
@@ -27,6 +28,22 @@ func (e vectorEmbedder) Embed(_ context.Context, name string) ([]float32, error)
 	return vector, nil
 }
 
+// EmbeddingSpace is a space of the table's width.
+func (e vectorEmbedder) EmbeddingSpace() inference.VectorSpace {
+	space := inference.VectorSpace{Modality: "image", Model: "vector table"}
+	for _, vector := range e {
+		space.Dimensions = len(vector)
+	}
+	return space
+}
+
+// admitted is an index of the table's vectors under names, in order.
+func (e vectorEmbedder) admitted(t *testing.T, names ...string) (*inference.EmbeddingIndex, error) {
+	t.Helper()
+	index := testcheck.Must(inference.NewEmbeddingIndex(e.EmbeddingSpace(), 1))(t)
+	return index, index.Admit(t.Context(), imageBatch{embedder: e}, names)
+}
+
 func (vectorEmbedder) Generate(context.Context, string, modelapi.GenerateOptions) ([]tokenizer.TokenID, string, error) {
 	return nil, "", errors.New("an embedding session generates no text")
 }
@@ -42,19 +59,21 @@ func (vectorEmbedder) ScoreContinuations(context.Context, string, []string) ([]s
 func TestNearestSameGroupCountsTheSiblingsThatAreNearest(t *testing.T) {
 	t.Parallel()
 	groups := []string{"a", "a", "b", "b", "solo"}
-	vectors := [][]float32{
-		{1, 0.1}, {0.9, 0.2}, // a: each other's nearest, though the scales differ
-		{0, 1}, {0.1, 0.2}, // b: both are nearer to the solo picture than to each other
-		{0.05, 0.9}, // solo
-	}
-	queries, correct, err := nearestSameGroup(groups, vectors)
+	names := []string{"a1", "a2", "b1", "b2", "solo"}
+	index, err := vectorEmbedder{
+		"a1": {1, 0.1}, "a2": {0.9, 0.2}, // a: each other's nearest, though the scales differ
+		"b1": {0, 1}, "b2": {0.1, 0.2}, // b: both are nearer to the solo picture than to each other
+		"solo": {0.05, 0.9},
+	}.admitted(t, names...)
+	testcheck.NoError(t, err)
+	queries, correct, err := nearestSameGroup(index, groups)
 	testcheck.NoError(t, err)
 	// Asked: the four pictures with a sibling. The two a's find each other; the first b's
 	// nearest is solo and the second b's nearest is an a.
 	if queries != 4 || correct != 2 {
 		t.Fatalf("asked %d, right %d, want 4 and 2", queries, correct)
 	}
-	if _, _, err := nearestSameGroup(groups, [][]float32{{1, 0}, {0, 0}, {1, 1}, {1, 1}, {1, 1}}); err == nil {
+	if _, err := (vectorEmbedder{"a1": {1, 0}, "a2": {0, 0}}).admitted(t, "a1", "a2"); err == nil {
 		t.Fatal("an empty embedding was scored")
 	}
 }

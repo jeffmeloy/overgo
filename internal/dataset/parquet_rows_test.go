@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"overgo/internal/testcheck"
 )
@@ -104,4 +105,45 @@ func TestParquetWorkspaceAndMalformedPages(t *testing.T) {
 	if _, err := snappyDecode([]byte{1, 4, 'a', 'b'}, nil); err == nil {
 		t.Fatal("Snappy grew beyond declared capacity")
 	}
+}
+
+// parquetRead is one read of a parquet source's selected columns, row by row in the order asked, with what it cost:
+// the bytes the reader requested (the file's framing and footer, then the selected columns' chunks of each row group
+// it decoded, again on every return to a group it had left), the row groups it decoded of the file's, and the time from
+// opening the file to its first row.
+type parquetRead struct {
+	rows           map[uint64]map[string]*string
+	scannedBytes   uint64
+	groupsDecoded  int
+	groups         int
+	timeToFirstRow time.Duration
+}
+
+// readParquetRows reads the rows of a parquet source in order through OpenParquetRows.
+func readParquetRows(t *testing.T, path string, columns []string, budget uint64, order []uint64) parquetRead {
+	t.Helper()
+	start := time.Now()
+	r := testcheck.Must(OpenParquetRows(t.Context(), path, columns, budget))(t)
+	defer r.Close()
+	data := testcheck.Must(os.ReadFile(path))(t)
+	framing := uint64(2*len(parquetMagic) + 4)
+	read := parquetRead{rows: map[uint64]map[string]*string{}, groups: len(r.metadata.rowGroups),
+		scannedBytes: framing + uint64(binary.LittleEndian.Uint32(data[len(data)-int(framing)+len(parquetMagic):]))}
+	decoded := map[int]bool{}
+	last := -1
+	for index, row := range order {
+		values := testcheck.Must(r.Read(t.Context(), row))(t)
+		if index == 0 {
+			read.timeToFirstRow = time.Since(start)
+		}
+		read.rows[row] = values
+		if r.group != last {
+			for _, leaf := range r.leaves {
+				read.scannedBytes += uint64(r.metadata.rowGroups[r.group].columns[leaf].compressedSize)
+			}
+			decoded[r.group], last = true, r.group
+		}
+	}
+	read.groupsDecoded = len(decoded)
+	return read
 }

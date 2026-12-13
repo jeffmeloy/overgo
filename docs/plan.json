@@ -382,23 +382,6 @@
       ]
     },
     {
-      "id": "bind",
-      "title": "Freeze the permitted real qualification slice independently of offline fixture parity",
-      "steps": [
-        {
-          "id": "real-slice",
-          "title": "Check the qualification slice against recorded source, role and split fixtures.",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies$'",
-          "files": [
-            "internal/dataset/reference_intake_test.go",
-            "internal/dataset/parquet_rows_test.go",
-            "internal/dataset/testdata"
-          ],
-          "rationale": "Use existing readers and approved fixtures only. Bind source terms and digests, text and MOSS families, tokenizer, native Qwen3-VL-Embedding-2B, independent judge and rewriter, sealed audits and release criteria. Report selected and scanned bytes, row groups, memory per admitted row and time to first batch. Check identical records, digests, order and splits. Carry production reader changes into eligibility/splits and confirm model roles before live qualification."
-        }
-      ]
-    },
-    {
       "id": "wan-experiments",
       "title": "Improve Wan layout, scheduling and precision independently",
       "steps": [

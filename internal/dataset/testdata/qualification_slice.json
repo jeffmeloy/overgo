@@ -1,0 +1,142 @@
+{
+  "decisions": [
+    {
+      "id": "first-release",
+      "source": "overgo_plans/dataset_upgrade_plan.json, owner_decisions first-release, taken as recommended by the lead for bind/real-slice on 2026-12-13",
+      "recommendation": "Use a small admissible mixed training and eval text corpus and a scoped MOSS panel. Reserve fresh families for sealed audit and include matched context variants."
+    },
+    {
+      "id": "model-roles",
+      "source": "overgo_plans/dataset_upgrade_plan.json, owner_decisions model-roles, taken as recommended by the lead for bind/real-slice on 2026-12-13",
+      "recommendation": "Use native Qwen3-VL-Embedding-2B for text and image retrieval. Select the other roles from locally supported recipes, with a judge distinct from the rewriter. Bind the exact tokenizer and qualify the fluency scoring path for the exports that use it."
+    }
+  ],
+  "sources": [
+    {
+      "path": "conv-openai.jsonl",
+      "sha256": "d7b03023dcf8ec0bbea66e18f91ba9e7b1eb2a14376055cee1c3a34ac16a5fc0",
+      "convention": "openai_messages",
+      "terms": "CC-BY-4.0",
+      "use": "train",
+      "priority": 0
+    },
+    {
+      "path": "eval.jsonl",
+      "sha256": "45aca74486853c7cbe146778e9168cfdefb9213c03fb7cacbd23cc8eb8642939",
+      "convention": "sharegpt",
+      "terms": "evaluation only",
+      "use": "eval",
+      "priority": 0
+    },
+    {
+      "path": "images.parquet",
+      "sha256": "c41daa1f4a6c07279b185091f4c95017e5a62bb1c863482686bf8efb8e0c81bd",
+      "convention": "image_caption",
+      "terms": "",
+      "use": "train",
+      "priority": 0,
+      "columns": [
+        "image.bytes",
+        "image.path",
+        "text",
+        "generated_caption"
+      ]
+    }
+  ],
+  "eval_references": [
+    {
+      "path": "eval_reference.txt",
+      "sha256": "1146f6334fd98e345784cb7f37e5e276deedb19f371b23c59c44b87caefe80ec"
+    }
+  ],
+  "limits": {
+    "max_record_bytes": 16777216,
+    "max_depth": 64,
+    "parquet_decode_bytes": 2786,
+    "admitted_records": 26
+  },
+  "families": {
+    "fit": [
+      "01b5917465c634240ac5c7717a65942c6280182de7e650709a95a2efc7ac0c96",
+      "2bcb7c2785bca138f63d9006a951ed6864554a3db4c55fcad92072c8f4f4f089",
+      "932a61eea76caf28d02a6ff80edf8957b0945287a0725da51ca4a820d390b67c"
+    ],
+    "development": [
+      "1917240dcda5e3d5e608508c80ec7f4c02ef9587908284bcc8248324dca2f9ca",
+      "2003305fce85fb4db6de3810310fd4e3ad9d4466d7a3df411982ac48a6b2566e",
+      "375de40fcf250c25d09c2b39c04df6d4c24e47ce9531abaab2a37450eec7b18e",
+      "7f6d7f263b9e00952099ae7c6b5aa79ee80a8e84eda20b103db343c6dd0fa301",
+      "8d04524b1bb801adcd6d745805f07935b1a311fe4b73eff30eb8ca4158061fd6"
+    ],
+    "comparison": [
+      "06a833d73511ad9a6eeb9b81e02c08323e7d29d461071acb04a0ee96586c76bf",
+      "34f3036f3f24a6ee50638a1ee011eff7e086a5913f640f6877fd3ed14b57d144",
+      "9277936382ceb9027037349077f089e02e99994eb62d2f9e182bcd5597837644",
+      "a4c43c52f7af7f628c562630c3d48211619497b5c1583bc1a21ee9b5bc225e08",
+      "c328ddb210edc8d23b7f1bbd89c3a3575a4cba8779a019a3c83500e98847c2ea"
+    ],
+    "audit": [
+      "0901fa7d801dea47548b89f2fb3455a37920af753a24f6052bbde39958515dce"
+    ],
+    "eval": [
+      "16127155cd1ac785ee417513001098230298b422e9a1f67d9ac8cc245ea8156d",
+      "3889d31742b793461f9e7a73eab699f4f3ffee605c65548362d8c39eb42c5333",
+      "7ef94466d552bfe1da4c3b4cfca6104f93c4980e69b42a0e8006894268adefce",
+      "885121ddda1cebbef863b607697f0fcbb10c746eea25c56f945422513630ce01",
+      "911ca7237953dd87faf387439f301464343b1db44ef73cca346d00faec6fc980",
+      "a514b40a0e8b23d8ff8ae10a0f3b0dffe0ba610c1418aaef0cce2d0e77f28fa2",
+      "ce1356b420acbaf56a6842ddeda445c63a23add7ad77fa488d721a404e4226ad",
+      "e31231fcc7b3d0e7452b2c4c6ef93e43e09de2920c1c1de879c4364848ca9a4e"
+    ]
+  },
+  "moss": {
+    "declaration": {
+      "path": "internal/evaluation/moss_control_slice.json",
+      "sha256": "c96e8de0fad997784aaa359e1243ad355ea57701ef16b81bab33dfe698b3e0ce"
+    },
+    "source": "file:sha256:b793c5193552dd5690c991ce8c2aaedd144799afca757a777261e242a86dfde0",
+    "categories": 12,
+    "native": "model:sha256:fc5fd3cedb681bc901c4b03b9826339375bb94f7d960886833473213358f64c6",
+    "control": "model:sha256:731de849206bdc40565de1b8f596c0a4f581e92f2e6711eb542dbe97e8336256"
+  },
+  "roles": [
+    {
+      "role": "embedder",
+      "model": "Qwen3-VL-Embedding-2B",
+      "recipe": "native text-image retrieval",
+      "identity": "",
+      "bound_by": "eligibility/qwen3-vl-serving"
+    },
+    {
+      "role": "tokenizer",
+      "model": "Qwen3-VL-Embedding-2B's tokenizer",
+      "recipe": "the embedder's processor",
+      "identity": "",
+      "bound_by": "eligibility/qwen3-vl-serving"
+    },
+    {
+      "role": "judge",
+      "model": "",
+      "recipe": "a locally supported recipe, distinct from the rewriter",
+      "identity": "",
+      "bound_by": "role confirmation before live qualification"
+    },
+    {
+      "role": "rewriter",
+      "model": "",
+      "recipe": "a locally supported recipe, distinct from the judge",
+      "identity": "",
+      "bound_by": "role confirmation before live qualification"
+    }
+  ],
+  "release": {
+    "decision": "first-release",
+    "criteria": [
+      "an admissible training source",
+      "eval-only material",
+      "a text development comparison",
+      "fresh families for sealed audit",
+      "matched context variants"
+    ]
+  }
+}

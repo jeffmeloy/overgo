@@ -338,6 +338,17 @@
         "Qwen3.5-4B's tokenizer files, the processor fixtures/chat_modes/Qwen3.5-4B.json names, and its config.json"
       ],
       "recorded": "overgo_lead/recorders/record_moss_donor_requests.py (sha256 2f7a4feaeb9a241d914e3d9311f5a6325c3e541dd0fe65ccd7169493d683cb3d) on the host with the ComfyUI interpreter (Python 3.13.18, transformers 5.24.1, tokenizers 0.23.3, torch 2.14.1+cu130), reading the data root read-only: each processor's files held to the repository fixture that already names them, the native ids held to fixtures/moss/tokenizer.safetensors and the environment to fixtures/chat_modes/Qwen3.5-4B.json's thinking-on ids before anything is written; the reference's byte ends, alignments, preset text, template prefix and suffix, layer choice and streaming statistics computed by the pinned reference itself, the statistics over fixtures/moss/model-small-v3-cuda.safetensors"
+    },
+    {
+      "path": "internal/dataset/testdata/combine_sharegpt_images.parquet",
+      "obtained": [
+        "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/images.parquet, sha256 c41daa1f4a6c07279b185091f4c95017e5a62bb1c863482686bf8efb8e0c81bd"
+      ],
+      "recorded": "the file's bytes unchanged; its test holds them to the pin's inventory digest"
+    },
+    {
+      "path": "internal/dataset/testdata/qualification_slice.json",
+      "recorded": "the real qualification slice's declaration, written for bind/real-slice: its sources' digests are the pin's inventory digests and their convention, terms, use and priority golden m1's source table's; its family digests are what GroupRelated gives the admitted conversations, recorded from the test's first freeze and held by it; the MOSS panel names internal/evaluation/moss_control_slice.json by its sha256 and the identities it holds; the decisions quote overgo_plans/dataset_upgrade_plan.json's owner_decisions first-release and model-roles, taken as recommended by the lead on 2026-12-13; the roles' identities are pending until the steps they name bind them"
     }
   ]
 }

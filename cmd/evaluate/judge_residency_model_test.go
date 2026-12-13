@@ -16,6 +16,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/media"
 	"overgo/internal/recipe"
+	"overgo/internal/servingtest/activated"
 	"overgo/internal/testcheck"
 )
 
@@ -45,7 +46,11 @@ func drawResidencyPictures(t *testing.T, roots dataroot.Roots, root, directory s
 		prompts[index] = renderPrompt{ID: item.ID, Prompt: item.Caption}
 	}
 	settings := map[string]float64{"width": residencyWidth, "height": residencyHeight, "frames": motionFrames}
-	keys := testcheck.Must(renderMedia(ctx, roots.Store, roots.ResolveModelPath("Self-Forcing"), recipe.TaskVideoGen, directory, prompts, settings, renderArm{}, residencyCommit))(t)
+	// The student draws into a store of the test's own in which it is activated from its own files, verified on a request
+	// that states only a caption: it had drawn into the live store (store-pins/render-request).
+	studentRoots, student, _ := activated.Generation(t, roots.ResolveModelPath("Self-Forcing"), recipe.TaskVideoGen, map[string]any{"prompt": ""})
+	testcheck.NoError(t, student.Close())
+	keys := testcheck.Must(renderMedia(ctx, studentRoots.Store, roots.ResolveModelPath("Self-Forcing"), recipe.TaskVideoGen, directory, prompts, settings, renderArm{}, residencyCommit))(t)
 	var manifest renderManifest
 	testcheck.NoError(t, jsonfile.Decode(filepath.Join(directory, renderManifestFile), &manifest))
 	suite := evaluation.GeneratedAnswerSuite{Kind: "generated-answer", Schema: "overgo/judge-residency/v1", Source: "judge-speed/residency",

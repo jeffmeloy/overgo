@@ -93,12 +93,13 @@ func PublishActivation(ctx context.Context, store artifact.Repository, key strin
 
 // ActivateCandidate takes a published candidate, such as one intake
 // registered, through the real validation, evidence and activation
-// lifecycle, without model loading.
-func ActivateCandidate(ctx context.Context, store artifact.Repository, key string, definition recipe.Definition) error {
+// lifecycle, without model loading; its verification run takes evidence as
+// its inputs, as a generation's verification keeps the request it ran.
+func ActivateCandidate(ctx context.Context, store artifact.Repository, key string, definition recipe.Definition, evidence ...artifact.ID) error {
 	if _, _, err := modelrecipe.Transition(ctx, store, key+"/validated", definition, recipe.StatusValidated, nil, nil); err != nil {
 		return err
 	}
-	verification, err := PublishVerification(ctx, store, key+"/verification", definition.ID)
+	verification, err := PublishVerification(ctx, store, key+"/verification", definition.ID, evidence...)
 	if err != nil {
 		return err
 	}

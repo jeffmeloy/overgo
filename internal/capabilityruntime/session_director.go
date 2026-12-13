@@ -1176,8 +1176,14 @@ func decodeJSONInput[Input any](
 	if program.Definition().Model != modelID {
 		return input, artifact.Content{}, errors.New("capability runtime: program model differs from binding")
 	}
-	content, err := InputContent("overgo."+name+requestSchema, input)
+	content, err := RequestContent(name, input)
 	return input, content, err
+}
+
+// RequestContent is the document a run of the capability named name records for its request (InputContent): the
+// request a verification of it keeps and a render draws from (RetainedRequest).
+func RequestContent(name string, value any) (artifact.Content, error) {
+	return InputContent("overgo."+name+requestSchema, value)
 }
 
 // InputContent is the document a run records for a request, or for one of the

@@ -114,22 +114,22 @@ func readsLiveStore(source string) (bool, error) {
 
 // liveStoreInputs are the test files that still read the live store (readsLiveStore), each with what it reads there.
 // store-pins/mixed moved the rest to the folders' own files and stores of their own, or deleted them where the store's
-// reading was their only value, store-pins/frozen-inputs the frozen requests to references and store-pins/activated-store
-// the served models to stores of their own activated from the models' files; these wait on a change outside a test: a
-// render that reads its request apart from its store, a producer that writes the store moved out of its test, the
+// reading was their only value, store-pins/frozen-inputs the frozen requests to references, and
+// store-pins/activated-store and render-request the served and rendering models to stores of their own activated from
+// the models' files; these wait on a change outside a test: a producer that writes the store moved out of its test, the
 // browser journey's store prepared without the live one, or a reason to load real weights.
 var liveStoreInputs = map[string]string{
-	"cmd/evaluate/render_mp4_model_test.go":                    "Self-Forcing's active recipe and verified request, rendering into the live store",
-	"cmd/evaluate/judge_residency_model_test.go":               "Self-Forcing's active recipe and verified request, rendering into the live store",
 	"internal/audioparity/reference_roots_test.go":             "the reference store it hands the CPU acceptances, and the retained alignment annotation located there",
 	"internal/audioparity/second_asr_test.go":                  "the second ASR's captures and their tensors, kept as store content",
 	"internal/server/e4b_resource_test.go":                     "E4B's activation and locations, and a publication its switch writes into the live store",
 	"internal/server/e4b_modalities_test.go":                   "E4B's activation and locations, the protocol producer validate -run publishes through",
 	"internal/server/webui_browser_library_validation_test.go": "the browser journey's store, prepared from the live one",
 	"internal/server/webui_browser_preparation_test.go":        "the browser journey's store, prepared from the live one",
-	// Each reads its model's location there, and loads real weights with no reason TestOnlyANumericCheckLoadsRealWeights
-	// recognizes: a change that moves it to the model's own path touches it, and owes it a recorded reference or a tiny
-	// fixture first.
+	// Each reads its model's location or activation there, and loads real weights with no reason
+	// TestOnlyANumericCheckLoadsRealWeights recognizes: a change that moves it to the model's own files touches it, and
+	// owes it a recorded reference or a tiny fixture first (render_mp4 then renders as judge_residency does, through
+	// activated.Generation).
+	"cmd/evaluate/render_mp4_model_test.go":                     "Self-Forcing's active recipe and verified request, rendering into the live store",
 	"internal/hybridtrain/served_nine_b_model_test.go":          "the 9B's activation, served against the host reference",
 	"internal/inference/continuation_score_model_test.go":       "the smallest local servable GGUF in the live store's catalog",
 	"internal/mediacapability/activity_detection_model_test.go": "FireRedVAD's registered directory",

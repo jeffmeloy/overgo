@@ -1060,18 +1060,6 @@
       "title": "No test reads or writes the live store: test binaries get no path to it",
       "steps": [
         {
-          "id": "render-request",
-          "title": "A render test activates its model in a store of its own with the request its verification ran on, so renderMedia reads nothing from the live store",
-          "verify": "go test ./cmd/evaluate -count=1 -run '^TestRenderReadsItsRequestApartFromItsStore$'",
-          "files": [
-            "cmd/evaluate"
-          ],
-          "rationale": "renderMedia (cmd/evaluate/render.go) reads the verified request from the store it renders into and publishes renders there; it reads the request apart from its output store, so render_mp4 and judge_residency render into stores of their own.",
-          "depends_on": [
-            "store-pins/mixed"
-          ]
-        },
-        {
           "id": "producers",
           "title": "cmd/validate produces the E4B protocol and resource proofs itself, and the tests that did keep checks over stores of their own",
           "verify": "go test ./cmd/validate -count=1 -run '^TestE4BProofsAreProducedByValidate$'",

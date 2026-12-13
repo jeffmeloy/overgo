@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"overgo/internal/binaryschema"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/quant"
@@ -13,7 +14,10 @@ import (
 	"overgo/internal/tensor/dtype"
 )
 
-type convertedTensorEncoder func([]float32, int) []byte
+// convertedTensorEncoder encodes values to a store's storage type and
+// returns the encoded bytes: the values' own when the storage is F32, else in
+// scratch, which it grows to hold them.
+type convertedTensorEncoder func(scratch *[]byte, values []float32) []byte
 
 // DeviceConvertedWeights owns one converted CUDA tensor catalog.
 type DeviceConvertedWeights struct {
@@ -59,23 +63,30 @@ func (w *DeviceConvertedWeights) Input(builder *tensor.Builder, name string) (*t
 	return node, value.Pointer, builder.Err()
 }
 
-func encodeF32(values []float32, _ int) []byte {
+// encodeF32 is the values' own bytes: the device takes F32 as decoded.
+func encodeF32(_ *[]byte, values []float32) []byte {
 	return driver.Bytes(values)
 }
 
 // encodeF16 rounds each value to its nearest f16, ties to even.
-func encodeF16(values []float32, size int) []byte {
-	storage := make([]byte, 0, size)
-	for _, value := range values {
-		storage = binary.LittleEndian.AppendUint16(storage, quant.Float32ToFloat16(value))
-	}
-	return storage
+func encodeF16(scratch *[]byte, values []float32) []byte {
+	return encodeHalves(scratch, values, quant.Float32ToFloat16)
 }
 
-func encodeBF16(values []float32, size int) []byte {
-	storage := make([]byte, 0, size)
-	for _, value := range values {
-		storage = binary.LittleEndian.AppendUint16(storage, dtype.Float32ToBF16(value))
+func encodeBF16(scratch *[]byte, values []float32) []byte {
+	return encodeHalves(scratch, values, dtype.Float32ToBF16)
+}
+
+// encodeHalves writes each value's 16-bit encoding, as half makes it, into
+// scratch grown to hold them.
+func encodeHalves(scratch *[]byte, values []float32, half func(float32) uint16) []byte {
+	size := len(values) * binaryschema.Uint16Bytes
+	if cap(*scratch) < size {
+		*scratch = make([]byte, size)
+	}
+	storage := (*scratch)[:size]
+	for index, value := range values {
+		binary.LittleEndian.PutUint16(storage[index*binaryschema.Uint16Bytes:], half(value))
 	}
 	return storage
 }

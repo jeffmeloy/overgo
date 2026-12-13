@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -19,6 +21,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
+	"overgo/internal/quant"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
@@ -260,13 +263,33 @@ func (f fixture) check(t *testing.T, file *gguf.File, s stores, read func(*testi
 			routed++
 			value, found := converted.store.Lookup(spec.name)
 			size := int(uint64(len(decoded.Data)) * converted.store.bytesPerValue)
-			want := converted.store.encode(decoded.Data, size)
+			want := encodedAs(t, converted.store.storage, decoded.Data)
 			if !found || !bytes.Equal(read(t, value), want) || value.Shape != decoded.Shape || value.Size != uint64(size) {
 				t.Fatalf("%s tensor %q differs from its converted values (found %t)", converted.store.kind, spec.name, found)
 			}
 		}
 	}
 	return routed
+}
+
+// encodedAs is values in storage as a whole-tensor conversion encodes them:
+// F32 as they are, F16 and BF16 each rounded to its nearest, ties to even.
+func encodedAs(t *testing.T, storage dtype.Type, values []float32) []byte {
+	t.Helper()
+	var encoded []byte
+	for _, value := range values {
+		switch storage {
+		case dtype.F32:
+			encoded = binary.LittleEndian.AppendUint32(encoded, math.Float32bits(value))
+		case dtype.F16:
+			encoded = binary.LittleEndian.AppendUint16(encoded, quant.Float32ToFloat16(value))
+		case dtype.BF16:
+			encoded = binary.LittleEndian.AppendUint16(encoded, dtype.Float32ToBF16(value))
+		default:
+			t.Fatalf("no conversion encodes %s", storage)
+		}
+	}
+	return encoded
 }
 
 // checkFake holds the fake device to exactly the routed tensors: every store

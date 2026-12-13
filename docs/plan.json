@@ -788,17 +788,6 @@
           "depends_on": [
             "general-inference/language-prefill"
           ]
-        },
-        {
-          "id": "converted-weights",
-          "title": "Bound temporary host memory on converted routes. Use the existing block decoder and caller-owned output where full-tensor staging dominates. Skip raw and mapped routes.",
-          "verify": "go test ./internal/modeldevice -count=1 -run '^TestConvertedUploadsBoundScratchAndMatchWholeTensors$' \u0026\u0026 go test -tags=cudatest ./internal/modeldevice -count=1 -run '^TestDeviceConvertedWeightsFeedExecutor$'",
-          "files": [
-            "internal/modeldevice",
-            "internal/quant",
-            "internal/model/host_weights.go"
-          ],
-          "rationale": "Profile a real converted load. Compare peak host memory, bytes read, load-time and transfers. Reuse DequantizeInto on complete blocks, convert once for all destinations and carry partial reads across boundaries. Verify exact F32, F16 and BF16 bytes, tails, offsets, shard digests, cancellation and cleanup. Check warm buffer allocations in the existing loader tests. Keep a measured memory or speed win without regressions. Retire on no opportunity."
         }
       ]
     },

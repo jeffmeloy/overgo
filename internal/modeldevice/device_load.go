@@ -11,12 +11,15 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/binaryschema"
 	"overgo/internal/checked"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/gguf"
 	"overgo/internal/model"
+	"overgo/internal/quant"
 	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
 )
 
 const (
@@ -68,7 +71,7 @@ type segment struct {
 	routes   []route
 	pointers []driver.DevicePtr // each route's allocation, made before the pass reads
 	hosts    [][]byte           // a mapped route's pinned host bytes, which the card reads at its pointer
-	storage  []byte             // the whole tensor, gathered for routes that convert
+	carry    []byte             // a converting tensor's partial storage block, which its next bytes complete
 	bank     *expertBank        // the residency's bank, for a tensor routed to experts
 }
 
@@ -151,7 +154,7 @@ func (l *Loader) route(info gguf.TensorInfo, destination route) {
 	known.routes = append(known.routes, destination)
 }
 
-// converts reports whether a route needs the whole tensor decoded.
+// converts reports whether a route takes the tensor decoded.
 func (s *segment) converts() bool {
 	return slices.ContainsFunc(s.routes, func(r route) bool { return r.encode != nil })
 }
@@ -292,6 +295,11 @@ func (r *loadRun) allocate(ctx context.Context) error {
 				value := DeviceTensor{Info: info}
 				size := info.Size
 				if destination.encode != nil {
+					// A conversion decodes whole storage blocks as they arrive (convert): a type that keeps more
+					// for each row than its blocks cannot be decoded so.
+					if traits, known := info.Type.Traits(); !known || traits.TypeSize == 0 || traits.BlockSize == 0 || info.Type.AuxiliaryRowBytes() != 0 {
+						return fmt.Errorf("%s tensor %q: %s storage cannot be converted block by block", destination.store.kind, info.Name, info.Type)
+					}
 					shape, err := tensor.NewShape(info.Extents()...)
 					if err != nil {
 						return fmt.Errorf("%s tensor %q shape: %w", destination.store.kind, info.Name, err)
@@ -442,9 +450,10 @@ func (r *loadRun) pass(parent context.Context, shard int, blockBytes uint64) err
 		defer close(ordered)
 		r.order(ctx, shard, len(blocks), filled, ordered)
 	})
-	cursor := 0
+	// A conversion decodes at most a block's bytes of F32 at once.
+	cursor, scratch := 0, conversion{limit: blockBytes / binaryschema.Uint32Bytes}
 	for next := range ordered {
-		if err := r.dispatch(ctx, routed, &cursor, next); err != nil {
+		if err := r.dispatch(ctx, routed, &cursor, next, &scratch); err != nil {
 			cancel(err)
 			break
 		}
@@ -563,7 +572,7 @@ func (r *loadRun) order(ctx context.Context, shard, count int, filled []chan blo
 
 // dispatch hands the bytes of the routed tensors a block holds to their
 // routes; cursor is the first tensor of the shard not yet complete.
-func (r *loadRun) dispatch(ctx context.Context, routed []*segment, cursor *int, next block) error {
+func (r *loadRun) dispatch(ctx context.Context, routed []*segment, cursor *int, next block, scratch *conversion) error {
 	for ; *cursor < len(routed); *cursor++ {
 		piece := routed[*cursor]
 		end := piece.offset + piece.length
@@ -571,7 +580,7 @@ func (r *loadRun) dispatch(ctx context.Context, routed []*segment, cursor *int, 
 			return nil
 		}
 		if from, to := max(piece.offset, next.from), min(end, next.to); from < to {
-			if err := r.upload(ctx, piece, from-piece.offset, next.buffer[from-next.start:to-next.start]); err != nil {
+			if err := r.upload(ctx, piece, from-piece.offset, next.buffer[from-next.start:to-next.start], scratch); err != nil {
 				return err
 			}
 		}
@@ -583,9 +592,8 @@ func (r *loadRun) dispatch(ctx context.Context, routed []*segment, cursor *int, 
 }
 
 // upload sends bytes of a routed tensor, offset bytes into it, to its raw
-// routes or its expert slots, and converts the tensor for its other routes
-// once its last bytes have arrived.
-func (r *loadRun) upload(ctx context.Context, piece *segment, offset uint64, data []byte) error {
+// routes or its expert slots, and converts them for its other routes.
+func (r *loadRun) upload(ctx context.Context, piece *segment, offset uint64, data []byte, scratch *conversion) error {
 	info := piece.info
 	if piece.bank != nil {
 		return r.experts.place(ctx, r.expertStore.onDevice, piece.bank, offset, data)
@@ -605,37 +613,75 @@ func (r *loadRun) upload(ctx context.Context, piece *segment, offset uint64, dat
 	if !piece.converts() {
 		return nil
 	}
-	if piece.storage == nil {
-		piece.storage = make([]byte, piece.length)
+	return r.convert(ctx, piece, offset, data, scratch)
+}
+
+// conversion is a pass's own memory for converting routes, reused tensor to
+// tensor: the values of up to limit elements, decoded once, and the encoding
+// of them a route copies (convertedTensorEncoder), one route at a time.
+type conversion struct {
+	limit   uint64
+	values  []float32
+	encoded []byte
+}
+
+// convert decodes a tensor's bytes, offset bytes into it, as they arrive: the
+// whole storage blocks among them, no more of them at once than the pass's
+// conversion holds, each decoded once and uploaded through every converting
+// route at its place. A block the bytes end within waits in the tensor's
+// carry for the bytes that complete it.
+func (r *loadRun) convert(ctx context.Context, piece *segment, offset uint64, data []byte, scratch *conversion) error {
+	info := piece.info
+	traits, _ := info.Type.Traits()
+	// Every byte before the carry is in a block already converted.
+	element := (offset - uint64(len(piece.carry))) / traits.TypeSize * traits.BlockSize
+	if len(piece.carry) != 0 {
+		taken := min(traits.TypeSize-uint64(len(piece.carry)), uint64(len(data)))
+		piece.carry, data = append(piece.carry, data[:taken]...), data[taken:]
+		if uint64(len(piece.carry)) < traits.TypeSize {
+			return nil
+		}
+		if err := r.convertBlocks(ctx, piece, traits, element, piece.carry, scratch); err != nil {
+			return err
+		}
+		element, piece.carry = element+traits.BlockSize, nil
 	}
-	copy(piece.storage[offset:], data)
-	if offset+uint64(len(data)) == piece.length {
-		return r.convert(ctx, piece)
+	whole := uint64(len(data)) / traits.TypeSize * traits.TypeSize
+	step := max(scratch.limit/traits.BlockSize, 1) * traits.TypeSize
+	for at := uint64(0); at < whole; at += step {
+		blocks := data[at:min(at+step, whole)]
+		if err := r.convertBlocks(ctx, piece, traits, element, blocks, scratch); err != nil {
+			return err
+		}
+		element += uint64(len(blocks)) / traits.TypeSize * traits.BlockSize
+	}
+	if rest := data[whole:]; len(rest) != 0 {
+		piece.carry = append(make([]byte, 0, traits.TypeSize), rest...)
 	}
 	return nil
 }
 
-// convert dequantizes a tensor once, frees its file bytes, and uploads it
-// through each converting route.
-func (r *loadRun) convert(ctx context.Context, piece *segment) error {
+// convertBlocks decodes whole storage blocks, the tensor's from element on,
+// into the pass's values and writes their encoding through each converting
+// route.
+func (r *loadRun) convertBlocks(ctx context.Context, piece *segment, traits dtype.Traits, element uint64, blocks []byte, scratch *conversion) error {
 	info := piece.info
-	value, err := model.DecodeHostTensor(info, piece.storage)
-	piece.storage = nil
-	if err != nil {
-		return err
+	count := uint64(len(blocks)) / traits.TypeSize * traits.BlockSize
+	if uint64(cap(scratch.values)) < count {
+		scratch.values = make([]float32, count)
+	}
+	values := scratch.values[:count]
+	if err := quant.DequantizeInto(info.Type, blocks, values); err != nil {
+		return fmt.Errorf("dequantize tensor %q at element %d: %w", info.Name, element, err)
 	}
 	for index, destination := range piece.routes {
 		if destination.encode == nil {
 			continue
 		}
 		store := destination.store
-		byteCount := uint64(len(value.Data)) * destination.bytesPerValue
-		encoded := destination.encode(value.Data, int(byteCount))
-		if uint64(len(encoded)) != byteCount {
-			return fmt.Errorf("%s tensor %q encoding size differs", store.kind, info.Name)
-		}
-		if err := store.mem.write(ctx, piece.pointers[index], encoded); err != nil {
-			return fmt.Errorf("upload %s tensor %q: %w", store.kind, info.Name, err)
+		encoded := destination.encode(&scratch.encoded, values)
+		if err := store.mem.write(ctx, piece.pointers[index]+driver.DevicePtr(element*destination.bytesPerValue), encoded); err != nil {
+			return fmt.Errorf("upload %s tensor %q at element %d: %w", store.kind, info.Name, element, err)
 		}
 	}
 	return nil

@@ -1552,6 +1552,38 @@
       ]
     }
   ],
+  "decisions": [
+    {
+      "id": "gemma-throughput-loss",
+      "question": "measured-rounds/2 (86be5a6fb, gemma-throughput-qualification) passes Gemma's native BF16 serving only where, at each of the 312-, 4096- and 8504-token prompts, the one-sided upper confidence bound on the mean paired wall-throughput loss lies below a maximum acceptable loss frozen before any timing: the control-only calibration runs under the protocol that already holds it, so no noise reading or candidate reading can set it. It is a fraction of the control's mean throughput at each prompt, applied separately at each prompt with no averaging across them; the calibration's measured mean turns it into tokens a second. No repository document sets a practical throughput loss: the scorecard's only throughput margin, eight times a cell's noise, is a multiple of noise, which the owner ruled out. Facts: the control (aa109b1a8 serving path, native projections) read a mean of 33.533, 32.979 and 32.470 tokens a second at 312, 4096 and 8504 tokens over its five rounds in 2af20d5bc8a3 (control arm only, a 7-token forced decode after one warmup, GPU-4e639a95), so 1000 generated tokens take 29.8, 30.3 and 30.8 s. A loss of a fraction f makes them take f/(1-f) longer. Measuring costs little at any option: at 0.95/0.80 the rounds are 4 to 40 for a calibrated paired spread of 0.1 to 0.4 tokens a second, and at 0.99/0.90 4 to 82 (benchmarkrecord's pairedServingRounds over the three prompts). One round passes both arms at all three prompts in about 9 s of prefill and decode, so 82 rounds take about 12 minutes on one load. The recommended 0.01 takes at most 24 rounds even at 0.99/0.90 and a spread of 0.4 tokens a second, and leaves room for about three candidates each losing that much before a user waits a whole second longer per 1000 tokens; it weighs only the user's cost and the measurement's, no reading of the control's noise or of the candidate. Which maximum loss does measured-rounds/2 freeze at each prompt?",
+      "options": [
+        "0.005 of the control's mean throughput at each prompt (0.168, 0.165 and 0.162 tokens a second at those means): 1000 generated tokens take 0.15 s longer. Source: the lead's recorded judgement of the user's cost against the measurement's (owner direction 2026-12-13); no repository document sets one.",
+        "0.01 of the control's mean throughput at each prompt (0.335, 0.330 and 0.325 tokens a second at those means): 1000 generated tokens take 0.30 to 0.31 s longer. Source: the lead's recorded judgement of the user's cost against the measurement's (owner direction 2026-12-13); no repository document sets one.",
+        "0.02 of the control's mean throughput at each prompt (0.671, 0.660 and 0.649 tokens a second at those means): 1000 generated tokens take 0.61 to 0.63 s longer. Source: the lead's recorded judgement of the user's cost against the measurement's (owner direction 2026-12-13); no repository document sets one.",
+        "0.05 of the control's mean throughput at each prompt (1.677, 1.649 and 1.624 tokens a second at those means): 1000 generated tokens take 1.57 to 1.62 s longer. Source: the lead's recorded judgement of the user's cost against the measurement's (owner direction 2026-12-13); no repository document sets one."
+      ],
+      "recommendation": "0.01 of the control's mean throughput at each prompt (0.335, 0.330 and 0.325 tokens a second at those means): 1000 generated tokens take 0.30 to 0.31 s longer. Source: the lead's recorded judgement of the user's cost against the measurement's (owner direction 2026-12-13); no repository document sets one.",
+      "blocks": [
+        "linux-close/gemma"
+      ],
+      "asked": "2026-12-13",
+      "owners_act": "scope-change"
+    },
+    {
+      "id": "paired-calibration-rounds",
+      "question": "How many control-only (A/A) rounds a prompt, or trials an arm, does a paired calibration measure before tensorstats.NoninferiorityTrials sizes the comparison from its deviation? It sets how well the deviation is known, not the error rate: BoundLoss holds the confidence whatever the deviation, so an underestimated deviation costs an inconclusive result and a retest, never a false pass. Gemma's measured-rounds/2 and the six restoration load calibrations take the same number.",
+      "options": [
+        "16: the deviation on 14 within-order degrees of freedom (relative standard error about 19%); a restoration calibration takes 16 trials an arm, above the floor of five the substitution-allowance answer set",
+        "32: 30 degrees of freedom (relative standard error about 13%), twice the card time of 16"
+      ],
+      "recommendation": "16: the deviation on 14 within-order degrees of freedom (relative standard error about 19%); a restoration calibration takes 16 trials an arm, above the floor of five the substitution-allowance answer set",
+      "blocks": [
+        "linux-close/gemma",
+        "restoration-controls/allowances"
+      ],
+      "asked": "2026-12-13"
+    }
+  ],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",

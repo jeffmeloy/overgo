@@ -399,10 +399,10 @@ func VerifyGoTestEvidence(command, out string) error {
 	if len(reports) == 0 {
 		return fmt.Errorf("go test selectors require complete per-invocation evidence: targets=%d packages=%d", len(targets), len(reports))
 	}
-	return verifyInvocations(goTestSegments(parsed), reports)
+	return verifyInvocations(parsed.GoTests(), reports)
 }
 
-func verifyTarget(target *runrecord.GoTestTarget, report GoTestReport) error {
+func verifyTarget(target *runrecord.GoTestTarget, report GoTestReport, names map[string]bool) error {
 	if len(report.Failed) != 0 {
 		return fmt.Errorf("go test failed: %s", strings.Join(report.Failed, ", "))
 	}
@@ -417,6 +417,9 @@ func verifyTarget(target *runrecord.GoTestTarget, report GoTestReport) error {
 		switch result.Action {
 		case "pass":
 			passed = true
+			if len(target.Names) == 0 || !strings.Contains(result.Name, "/") {
+				names[result.Name] = true
+			}
 		case "skip":
 			return fmt.Errorf("%s:%s skipped", result.Package, result.Name)
 		case "fail":
@@ -425,7 +428,7 @@ func verifyTarget(target *runrecord.GoTestTarget, report GoTestReport) error {
 			return fmt.Errorf("%s:%s unfinished", result.Package, result.Name)
 		}
 	}
-	if !passed {
+	if !passed && len(target.Names) == 0 {
 		return fmt.Errorf("go test -run %q matched no passing test", target.Pattern)
 	}
 	return nil
@@ -442,43 +445,22 @@ func auxiliaryOutput(parsed runrecord.VerifyCommand) bool {
 	})
 }
 
-// goTestSegment is one go test invocation of a chained verifier: the packages
-// it names and the -run selector it declares, if any.
-type goTestSegment struct {
-	packages []string
-	target   *runrecord.GoTestTarget
-}
-
-// goTestSegments parses the go test invocations of a chained command in
-// order, each with its package arguments and its selector. A segment that is
-// not a go test invocation is auxiliary and yields no report. A verifier that
-// chains a targeted invocation with a broad one is judged invocation by
-// invocation: the selector answers for the reports its packages produced and
-// the broad invocation for its own, so an unselected invocation is not read
-// as the selector matching nothing.
-func goTestSegments(parsed runrecord.VerifyCommand) []goTestSegment {
-	var segments []goTestSegment
-	for _, test := range parsed.GoTests() {
-		item := goTestSegment{target: test.Target}
-		for _, argument := range test.Packages {
-			if relative, found := strings.CutPrefix(argument, "./"); found {
-				item.packages = append(item.packages, relative)
-			}
-		}
-		segments = append(segments, item)
-	}
-	return segments
-}
-
-// owns reports whether the segment's package arguments name a report's
-// package: the import path ends with the argument, or the segment names a
-// pattern or nothing this parser reads and so may own any package.
-func (segment goTestSegment) owns(pkg string) bool {
-	if len(segment.packages) == 0 {
+// ownsReport matches a named import, relative directory, package subtree or Go source file to its report.
+func ownsReport(segment runrecord.VerifySegment, pkg string) bool {
+	if len(segment.Packages) == 0 {
 		return true
 	}
-	for _, arg := range segment.packages {
-		if strings.HasSuffix(arg, "/...") || pkg == arg || strings.HasSuffix(pkg, "/"+arg) {
+	for _, arg := range segment.Packages {
+		if arg == "." || arg == "./..." || arg == "..." || strings.HasSuffix(arg, ".go") && pkg == "command-line-arguments" {
+			return true
+		}
+		base, tree := strings.CutSuffix(arg, "/...")
+		relative := strings.HasPrefix(base, "./")
+		base = strings.TrimPrefix(base, "./")
+		if pkg == base || relative && SamePackage(base, pkg) {
+			return true
+		}
+		if tree && (strings.HasPrefix(pkg, base+"/") || relative && strings.Contains(pkg, "/"+base+"/")) {
 			return true
 		}
 	}
@@ -489,13 +471,15 @@ func (segment goTestSegment) owns(pkg string) bool {
 // and judges it by that invocation's contract: a selector must match a passing
 // test, a broad invocation must complete with a pass. Every invocation must
 // have produced a report.
-func verifyInvocations(segments []goTestSegment, reports []GoTestReport) error {
+func verifyInvocations(segments []runrecord.VerifySegment, reports []GoTestReport) error {
 	// Reports arrive in invocation order. A report stays with the current
 	// invocation until that invocation has one and this report is either a
 	// package it does not name or a package it already reported, which is
-	// the next invocation of the same package. Names guide the pairing but
-	// never refuse it: a file run reports as command-line-arguments.
-	seen := make([]bool, len(segments))
+	// the next invocation of the same package.
+	if len(segments) == 0 {
+		return fmt.Errorf("go test evidence has no invocation")
+	}
+	passed := make([]map[string]bool, len(segments))
 	consumed := map[string]bool{}
 	index := 0
 	for _, report := range reports {
@@ -503,14 +487,20 @@ func verifyInvocations(segments []goTestSegment, reports []GoTestReport) error {
 		for name := range report.packages {
 			pkg = name
 		}
-		if index+1 < len(segments) && seen[index] && (!segments[index].owns(pkg) || consumed[pkg]) {
+		if index+1 < len(segments) && passed[index] != nil && (!ownsReport(segments[index], pkg) || consumed[pkg]) {
 			index++
 			consumed = map[string]bool{}
 		}
-		seen[index] = true
+		if passed[index] == nil {
+			passed[index] = map[string]bool{}
+		}
+		consumedAlready := consumed[pkg]
 		consumed[pkg] = true
-		if target := segments[index].target; target != nil {
-			if err := verifyTarget(target, report); err != nil {
+		if target := segments[index].Target; target != nil {
+			if len(target.Names) > 0 && (!ownsReport(segments[index], pkg) || consumedAlready) {
+				return fmt.Errorf("unexpected package %q for go test -run %q", pkg, target.Pattern)
+			}
+			if err := verifyTarget(target, report, passed[index]); err != nil {
 				return err
 			}
 			continue
@@ -522,9 +512,17 @@ func verifyInvocations(segments []goTestSegment, reports []GoTestReport) error {
 			return fmt.Errorf("go test invocation for %s executed no passing test", pkg)
 		}
 	}
-	for position, ran := range seen {
-		if !ran {
+	for position, names := range passed {
+		if names == nil {
 			return fmt.Errorf("go test selectors require complete per-invocation evidence: invocation %d produced no report", position+1)
+		}
+		if target := segments[position].Target; target != nil {
+			if len(names) == 0 {
+				return fmt.Errorf("go test -run %q matched no passing test", target.Pattern)
+			}
+			if err := target.RequireNames(names); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

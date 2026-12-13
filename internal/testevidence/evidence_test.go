@@ -308,3 +308,33 @@ func TestVerifyGoTestEvidencePairsSelectorsPerInvocation(t *testing.T) {
 		}
 	}
 }
+
+// TestEveryNamedTestNeedsPassingEvidence requires all explicitly selected names within the same invocation.
+func TestEveryNamedTestNeedsPassingEvidence(t *testing.T) {
+	t.Parallel()
+	const command = "go test ./a ./b -run '^(TestA|TestB)$'"
+	report := func(pkg, name, action string) string {
+		return fmt.Sprintf(`{"Action":"start","Package":"fixture/%[1]s"}
+{"Action":"run","Package":"fixture/%[1]s","Test":"%[2]s"}
+{"Action":"%[3]s","Package":"fixture/%[1]s","Test":"%[2]s"}
+{"Action":"pass","Package":"fixture/%[1]s"}
+`, pkg, name, action)
+	}
+	a, b := report("a", "TestA", "pass"), report("b", "TestB", "pass")
+	testcheck.NoError(t, VerifyGoTestEvidence(command, b+a))
+	for name, out := range map[string]string{
+		"missing":       a,
+		"skip":          a + report("b", "TestB", "skip"),
+		"other package": a + report("c", "TestB", "pass"),
+		"only child":    a + report("b", "TestB/child", "pass"),
+		"unfinished":    a + strings.TrimSuffix(b, "{\"Action\":\"pass\",\"Package\":\"fixture/b\"}\n"),
+	} {
+		if err := VerifyGoTestEvidence(command, out); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+	if err := VerifyGoTestEvidence(command+" && "+command, a+a+b); err == nil {
+		t.Fatal("one invocation supplied the other one's missing member")
+	}
+	testcheck.NoError(t, VerifyGoTestEvidence("go test ./a -run '^Test[A-Z]$'", a))
+}

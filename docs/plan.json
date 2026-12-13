@@ -20,20 +20,6 @@
       "title": "Preserve each declared check through batching and changes to a verifier",
       "steps": [
         {
-          "id": "named",
-          "title": "Reject a missing member of an explicitly enumerated test set before an expensive run and in its actual results.",
-          "verify": "go test ./internal/testevidence -count=1 -run '^TestEveryNamedTestNeedsPassingEvidence$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestAChecksFormIsReadBeforeItRuns|TestAnAcceptedCheckRunsAsAccepted)$' \u0026\u0026 go test ./internal/planverify -count=1 -run '^TestACheckRunsOnce$'",
-          "files": [
-            "internal/runrecord/verify_selector.go",
-            "internal/runrecord/verify_command_test.go",
-            "internal/landing/form.go",
-            "internal/landing/form_test.go",
-            "internal/testevidence/evidence.go",
-            "internal/testevidence/evidence_test.go"
-          ],
-          "rationale": "Note: Reproduce ^(TestA|TestB)$ with B absent. form and verifyTarget currently need only one match. Derive explicit literal names once in GoTestTarget. Check the listed package union per invocation, then require every name in its completed passing evidence. Refuse skips, wrong packages and cross-command credit. Preserve general regex, subtest and broad-run semantics. Use existing list and JSON output without another build or run."
-        },
-        {
           "id": "changes",
           "title": "Keep a changed verifier from silently dropping an accepted named test or relaxing a scorecard target.",
           "verify": "go test ./internal/landing -count=1 -run '^TestChangedCheckPreservesAcceptedObligations$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestChangeIsJudgedByCarriedCheckAndWritesChangedCheck|TestAChangeCannotWeakenACheckWithoutTheToolsEvidence|TestTheLandingUndoesItsChangeAndTheCheckFails)$'",
@@ -46,7 +32,7 @@
             "internal/landing/weakened_test.go",
             "internal/runrecord/verify_command.go"
           ],
-          "rationale": "Note: Compare base and candidate in landing.row for plan-only and code edits. Preserve named tests, gap IDs, directions and targets through regrouping and row merges. Reject a green subset, a silent retirement or a relaxed target. Accept additions, file-only edits, explicit retirements without success credit, moves backed by replacement evidence and exact owner decisions. Keep Changed-Check, skip and undo checks. Unknown equivalence cannot earn credit.",
+          "rationale": "Note: Compare base and candidate in landing.row for plan-only and code edits. Reuse GoTestTarget.Names per invocation. Preserve named tests, gap IDs, directions and targets through regrouping and row merges. Reject a green subset, a silent retirement or a relaxed target. Accept additions, file-only edits, explicit retirements without success credit, moves backed by replacement evidence and exact owner decisions. Keep Changed-Check, skip and undo checks. Unknown equivalence cannot earn credit.",
           "depends_on": [
             "acceptance-evidence/named"
           ]

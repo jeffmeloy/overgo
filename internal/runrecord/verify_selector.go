@@ -2,6 +2,7 @@ package runrecord
 
 import (
 	"fmt"
+	"go/token"
 	"regexp"
 	"slices"
 	"strconv"
@@ -13,7 +14,9 @@ import (
 type GoTestTarget struct {
 	// Pattern retains the declared selector for diagnostics.
 	Pattern string
-	paths   [][]*regexp.Regexp
+	// Names lists each required top-level test of an anchored literal selection. General patterns have none.
+	Names []string
+	paths [][]*regexp.Regexp
 }
 
 // GoTestTargets compiles every -run selector of a parsed verifier.
@@ -91,7 +94,45 @@ func compileGoTestSelector(pattern string) (*GoTestTarget, error) {
 		}
 		start = i + 1
 	}
+	target.Names = literalTests(target.paths)
 	return target, nil
+}
+
+// literalTests reads only complete test names, including ^(TestA|TestB)$ and ^TestA$|^TestB$.
+// A subtest path or an expression in any branch leaves the whole selector to the usual Go matcher.
+func literalTests(paths [][]*regexp.Regexp) []string {
+	var names []string
+	for _, path := range paths {
+		if len(path) != 1 {
+			return nil
+		}
+		pattern, anchored := strings.CutPrefix(path[0].String(), "^")
+		body, end := strings.CutSuffix(pattern, "$")
+		if !anchored || !end {
+			return nil
+		}
+		if strings.HasPrefix(body, "(") && strings.HasSuffix(body, ")") {
+			body = strings.TrimPrefix(body[1:len(body)-1], "?:")
+		}
+		for name := range strings.SplitSeq(body, "|") {
+			if !strings.HasPrefix(name, "Test") || !token.IsIdentifier(name) {
+				return nil
+			}
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// RequireNames checks the union of one invocation's packages against its explicit selection.
+func (target *GoTestTarget) RequireNames(found map[string]bool) error {
+	for _, name := range target.Names {
+		if !found[name] {
+			return fmt.Errorf("go test -run %q lacks %s", target.Pattern, name)
+		}
+	}
+	return nil
 }
 
 // RunsTest says the selector runs the top-level test name, the test itself or any subtest of it, as go test -list

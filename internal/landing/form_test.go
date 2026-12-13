@@ -69,6 +69,13 @@ func TestAChecksFormIsReadBeforeItRuns(t *testing.T) {
 			t.Fatalf("the form stage refused a multi-package check whose packages together hold TestValue: %v", err)
 		}
 	})
+	t.Run("one of two named tests is absent", func(t *testing.T) {
+		t.Parallel()
+		err := form(t, "go test ./p ./q -run '^(TestValue|TestMissing)$'", undoneValue, caughtTest)
+		if err == nil || !strings.Contains(err.Error(), "TestMissing") {
+			t.Fatalf("missing member not identified: %v", err)
+		}
+	})
 	t.Run("packages together holding no test the check runs", func(t *testing.T) {
 		t.Parallel()
 		err := form(t, "go test ./p ./q -run '^$' -count=1", strings.Replace(undoneValue, "return 1", "return 2", 1), caughtTest)

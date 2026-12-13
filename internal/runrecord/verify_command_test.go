@@ -56,3 +56,23 @@ func TestParseVerify(t *testing.T) {
 		}
 	}
 }
+
+// TestExplicitTestNames distinguishes a literal set from a pattern or subtest filter.
+func TestExplicitTestNames(t *testing.T) {
+	t.Parallel()
+	for pattern, want := range map[string][]string{
+		"^TestA$":                 {"TestA"},
+		"^(TestB|TestA|TestB)$":   {"TestA", "TestB"},
+		"^(?:TestA|TestB)$":       {"TestA", "TestB"},
+		"^TestA$|^TestB$":         {"TestA", "TestB"},
+		"^TestA|TestB$":           nil,
+		"^Test[A-Z]$":             nil,
+		"^(TestA|TestB)$/^child$": nil,
+		"^TestA$|^TestB.*$":       nil,
+	} {
+		target := testcheck.Must(compileGoTestSelector(pattern))(t)
+		if !slices.Equal(target.Names, want) {
+			t.Errorf("%s requires %v, want %v", pattern, target.Names, want)
+		}
+	}
+}

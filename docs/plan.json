@@ -61,16 +61,6 @@
       "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
       "steps": [
         {
-          "id": "promotion-blocks",
-          "title": "Bound TabFM materialization by the cost of the complete training load, including CPU work.",
-          "verify": "go test ./internal/safetensors -count=1 -run '^TestMaterializeF32ReadsInPromotionBlocks$' \u0026\u0026 go test ./internal/safetensors -count=1 -run '^(TestSourceMaterializeF32SelectsValuesAndShapes|TestReadF32RejectsTruncatedPayload)$'",
-          "files": [
-            "internal/safetensors/convert.go",
-            "internal/safetensors/convert_test.go"
-          ],
-          "rationale": "151c2abf8 reduced host load from 1.50–2.00 s to 1.14–1.19 s while CPU rose from 1.5 to 23 s. Compare bounded block scheduling with serial on matched files. Training does not drop files like serving. Record actual residency. Protect CPU, memory, exact shapes and bytes, tails and cancellation. Derive bounds from controls before testing. Reject displaced cost. A losing candidate leaves the training load-time obligation open."
-        },
-        {
           "id": "do",
           "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7c1f81e862bd12f9 -target 1937.5450040000005",
@@ -79,7 +69,6 @@
           ],
           "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nKeep the original pin. Use the matched control and record preparation and failures. Share exact attempts with restoration-controls/loads. File any conflict by key.",
           "depends_on": [
-            "scorecard-regressed-7c1f81e862bd12f9/promotion-blocks",
             "linux-evidence/restoration",
             "linux-evidence/decisions"
           ]
@@ -103,7 +92,6 @@
             "linux-evidence/decisions",
             "scorecard-regressed-c24f1dc88d442313/finite-pass",
             "scorecard-regressed-ff9470d1916d140b/umt5-payload",
-            "scorecard-regressed-7c1f81e862bd12f9/promotion-blocks",
             "restoration-controls/tabfm-load",
             "restoration-controls/readings"
           ]
@@ -204,6 +192,24 @@
             "internal/capabilityruntime"
           ],
           "rationale": "Note: From implicit-invariants/rest-of-tree (564a4b337): the capability runtime's session director retires a loaded session on any reset error, so a transient failure (a read, an allocation) throws away a session a fresh load would rebuild at full cost, while ErrResidentRefuses now names the one case a fresh session is needed. Retire only on ErrResidentRefuses; any other reset error fails the request loudly and keeps the session."
+        }
+      ]
+    },
+    {
+      "id": "load-conditions",
+      "title": "A load-time attempt records its load's minor faults and the free huge-page memory at its start",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A load-time attempt records its load's minor faults and the free huge-page memory at its start",
+          "verify": "go test ./internal/servingattempt -count=1 -run '^TestALoadRecordsItsFaultsAndFreeHugePages$'",
+          "files": [
+            "internal/servingattempt",
+            "internal/runrecord",
+            "internal/scorecard",
+            "cmd/recipe"
+          ],
+          "rationale": "Note: From promotion-blocks' measurement: a large host load's wall follows free huge-page memory (TabFM warm 507-1,357 ms as free 2 MiB-block memory falls from 4.6 to under 0.5 GiB; minor faults 0.17-1.42 M), so a load-time attempt that records neither reads fragmentation as a regression. Each load-time attempt records its load's minor faults and the free huge-page memory at its start, and the restoration control and scorecard name them beside the reading."
         }
       ]
     },

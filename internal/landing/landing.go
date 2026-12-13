@@ -851,6 +851,9 @@ func (l *landing) row(ctx context.Context) error {
 				l.changedTerms = append(l.changedTerms, retiredRowTrailer+": "+row)
 			}
 		}
+		if err := l.awaitsLanded(ctx, before, document); err != nil {
+			return err
+		}
 	}
 	named, err := rows(l.Ref)
 	if err != nil {
@@ -894,35 +897,78 @@ func (l *landing) row(ctx context.Context) error {
 // save leaves the checkout's, and publishing it would file the landed step again. A step retired is no landing, so a
 // retired step filed again is held to nothing here.
 func (l *landing) landedAgain(ctx context.Context, before, document plan.Plan) error {
-	held := map[string]bool{}
-	for _, item := range before.Items {
-		for _, step := range item.Steps {
-			held[item.ID+"/"+step.ID] = true
-		}
-	}
+	var added []string
 	for _, item := range document.Items {
 		for _, step := range item.Steps {
-			if held[item.ID+"/"+step.ID] {
-				continue
+			if _, held := plan.ExactStep(before, item.ID, step.ID); !held {
+				added = append(added, item.ID+"/"+step.ID)
 			}
-			// The search finds the trailer's text anywhere in a message; the step landed only where a parsed trailer
-			// names it whole, so a step whose name merely contains this one's, or prose quoting it, is no landing.
-			row := item.ID + "/" + step.ID
-			found, err := gitauthority.Query(ctx, l.Repo, "log", "--fixed-strings", "--grep="+plan.LandedRowTrailer+": "+row,
-				"--format=%H %(trailers:key="+plan.LandedRowTrailer+",valueonly,separator=%x1f)", l.builtOn())
-			if err != nil {
-				return err
-			}
-			for line := range strings.Lines(string(found)) {
-				landed, values, _ := strings.Cut(strings.TrimSpace(line), " ")
-				if !slices.Contains(strings.Split(values, trailerSeparator), row) {
-					continue
-				}
-				return fmt.Errorf("land: the change's plan holds %s/%s, which landed as %.12s: the plan is from before that landing, as a landing killed before it saved its plan leaves it; take the trunk's plan (git checkout HEAD -- %s), make this change's own plan edits again, and file new work under a new step", item.ID, step.ID, landed, plan.Path)
-			}
+		}
+	}
+	landed, err := landedRows(ctx, l.Repo, added, l.builtOn())
+	if err != nil {
+		return err
+	}
+	for _, row := range added {
+		if commit, again := landed[row]; again {
+			return fmt.Errorf("land: the change's plan holds %s, which landed as %.12s: the plan is from before that landing, as a landing killed before it saved its plan leaves it; take the trunk's plan (git checkout HEAD -- %s), make this change's own plan edits again, and file new work under a new step", row, commit, plan.Path)
 		}
 	}
 	return nil
+}
+
+// awaitsLanded refuses a change that leaves an open step awaiting, or an open decision blocking, a step the plan does
+// not hold and no Landed-Row trailer names: a misspelled reference, or one to a step retired or deleted without
+// landing, which dispatch counts as done (SQA-816: planokeys-replay/select awaited the retired planokeys-pilot/capture
+// and was dispatched ahead of the step that carried its work). A reference the trunk's plan already left outside it
+// was proven by the landing that left it so; only those the change leaves are searched, in the history of the commits
+// it builds on and merges, once per landing and never per dispatch.
+func (l *landing) awaitsLanded(ctx context.Context, before, document plan.Plan) error {
+	settled := plan.AbsentReferences(before)
+	var unproven []string
+	for _, ref := range plan.AbsentReferences(document) {
+		if !slices.Contains(settled, ref) {
+			unproven = append(unproven, ref.String())
+		}
+	}
+	landed, err := landedRows(ctx, l.Repo, unproven, append([]string{l.builtOn()}, l.merging...)...)
+	if err != nil {
+		return err
+	}
+	for _, row := range unproven {
+		if _, proven := landed[row]; !proven {
+			return fmt.Errorf("land: the plan still awaits %s, a step removed %s or never filed: name the open step that carries its work instead, as go run ./cmd/plan -retire -into <item>/<step> does, or none where no step does", row, removedUnlanded)
+		}
+	}
+	return nil
+}
+
+// landedRows are those of rows, each item/step, that a Landed-Row trailer of a commit reachable from revisions names,
+// each with the newest commit that landed it, found by one search of the history. The search finds the trailer's text
+// anywhere in a message; a row landed only where a parsed trailer names it whole, so a row whose name merely contains
+// another's, or prose quoting it, is no landing.
+func landedRows(ctx context.Context, repo string, rows []string, revisions ...string) (map[string]string, error) {
+	landed := map[string]string{}
+	if len(rows) == 0 {
+		return landed, nil
+	}
+	arguments := []string{"log", "--fixed-strings", "--format=%H %(trailers:key=" + plan.LandedRowTrailer + ",valueonly,separator=%x1f)"}
+	for _, row := range rows {
+		arguments = append(arguments, "--grep="+plan.LandedRowTrailer+": "+row)
+	}
+	found, err := gitauthority.Query(ctx, repo, append(arguments, revisions...)...)
+	if err != nil {
+		return nil, err
+	}
+	for line := range strings.Lines(string(found)) {
+		commit, values, _ := strings.Cut(strings.TrimSpace(line), " ")
+		for value := range strings.SplitSeq(values, trailerSeparator) {
+			if _, newer := landed[value]; !newer && slices.Contains(rows, value) {
+				landed[value] = commit
+			}
+		}
+	}
+	return landed, nil
 }
 
 // ref names one plan step a landing completes.

@@ -225,8 +225,10 @@ func markDecision(document Plan, id string, mark func(*Decision)) (Plan, error) 
 }
 
 // Decision is one question for the owner: its options, the recommended
-// one, which the items it blocks were written for, the day it was asked
-// (YYYY-MM-DD) and, once given, the answer.
+// one, which the rows it blocks were written for, the day it was asked
+// (YYYY-MM-DD) and, once given, the answer. Blocks names items, each of
+// which it holds whole, and exact item/step references, each of which it
+// holds alone while the item's other steps run (Covers).
 type Decision struct {
 	ID             string   `json:"id"`
 	Question       string   `json:"question"`
@@ -243,6 +245,13 @@ type Decision struct {
 	// the owner's answer while the others run, and no recommendation stands in
 	// for it.
 	OwnersAct OwnersAct `json:"owners_act,omitzero"`
+}
+
+// Covers reports whether the decision blocks ref: its blocks name ref's item, or ref itself. Next, prompt, status,
+// named work, advance, batch admission and the landing's check of a changed check all match by it: blocks had named
+// items only, so a decision could not hold one step without holding its siblings (SQA-816).
+func (decision Decision) Covers(ref Ref) bool {
+	return slices.Contains(decision.Blocks, ref.Item) || slices.Contains(decision.Blocks, ref.String())
 }
 
 // IsOwnersAct reports whether decision names an act only the owner takes.
@@ -335,12 +344,16 @@ func Validate(d Plan) error {
 	seen := map[string]bool{}
 	for _, decision := range d.Decisions {
 		// The recommendation is one of the options, so an answer is one
-		// choice; the items it blocks may land and leave the plan, but each
-		// is an item's name: a blank one blocks nothing and says it does.
+		// choice; the rows it blocks may land and leave the plan, but each
+		// is an item's name or an exact item/step: a blank one blocks
+		// nothing and says it does.
 		if _, err := time.Parse(time.DateOnly, decision.Asked); err != nil || decision.ID == "" || seen[decision.ID] ||
 			decision.Question == "" || len(decision.Options) < decisionOptions || !slices.Contains(decision.Options, decision.Recommendation) ||
-			slices.ContainsFunc(decision.Blocks, func(item string) bool { return !worklease.ValidPlanID(item) }) {
-			return fmt.Errorf("plan decision %q needs a unique id, a question, two or more options, one of them recommended, the day it was asked, and item names for what it blocks", decision.ID)
+			slices.ContainsFunc(decision.Blocks, func(row string) bool {
+				_, step := parseRef(row)
+				return !worklease.ValidPlanID(row) && !step
+			}) {
+			return fmt.Errorf("plan decision %q needs a unique id, a question, two or more options, one of them recommended, the day it was asked, and item or item/step names for what it blocks", decision.ID)
 		}
 		if decision.OwnersAct != "" && !slices.Contains(ValidOwnersActs, decision.OwnersAct) {
 			return fmt.Errorf("plan decision %q has invalid owners_act %q; want one of %s", decision.ID, decision.OwnersAct, listed(ValidOwnersActs))
@@ -413,10 +426,11 @@ func validateDependencies(d Plan) error {
 		for _, step := range item.Steps {
 			source := item.ID + "/" + step.ID
 			for _, reference := range step.DependsOn {
-				target, targetStep, hasStep := strings.Cut(reference, "/")
-				if !hasStep || !worklease.ValidPlanID(target) || !worklease.ValidPlanID(targetStep) {
+				ref, exact := parseRef(reference)
+				if !exact {
 					return fmt.Errorf("plan step %s: depends_on %q must name one exact item/step", source, reference)
 				}
+				target, targetStep := ref.Item, ref.Step
 				// Only present targets join the retained cycle graph. An
 				// absent target is a landed step, which dispatch counts as
 				// satisfied (a retirement moves its dependents).
@@ -533,8 +547,8 @@ func normalizedRole(role string) string {
 // only when no doctrine paragraph governs what it closes.
 // A row a decision holds cannot leave: the landing reads no dispatch.
 func Advance(d Plan, itemID, stepID string) (Plan, error) {
-	if decision, held := holdingDecision(d, itemID); held {
-		return Plan{}, fmt.Errorf("plan: %s is held by decision %s: %s", itemID, decision.ID, decision.holds())
+	if decision, held := holdingDecision(d, Ref{Item: itemID, Step: stepID}); held {
+		return Plan{}, fmt.Errorf("plan: %s/%s is held by decision %s: %s", itemID, stepID, decision.ID, decision.holds())
 	}
 	advanced, err := advancePlan(d, itemID, stepID, stepID == ".")
 	if err != nil {

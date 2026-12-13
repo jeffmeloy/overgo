@@ -71,7 +71,7 @@ func main() {
 	note := flag.Bool("note", false, "add a working note to a step's reasoning, before its closing Serves lines, which -prompt shows with the step: -note -rationale-file <file> <item-id> <step-id>")
 	show := flag.Bool("show", false, "print one row whole, with each step's check, what it awaits and the reasoning -prompt leaves out: -show <item-id>")
 	setfiles := flag.Bool("setfiles", false, "replace an open step's files, running no check, so the change that does the step is judged by them; the next landing's message says the change: -setfiles -files <a,b> <item-id> <step-id>")
-	into := flag.String("into", "", "with -retire: the open step (item/step) that carries the retired work, which takes its place in the depends_on of every step that awaited it, or none where no step carries it; a retirement another step awaits is refused without it")
+	into := flag.String("into", "", "with -retire: the open step (item/step) that carries the retired work, which takes its place in the depends_on of every step that awaited it and the blocks of every decision that blocked it, or none where no step carries it; a retirement another step awaits, or a decision blocks, is refused without it")
 	retire := flag.Bool("retire", false, "remove a row, or one step, that will not be worked: -retire -reason <why> <item-id>[/<step-id>]. A landing completes an open step by its check and records it in a Landed-Row trailer; a retirement runs no check, and the plan records it with its reason until the next landing's message says it")
 	move := flag.Bool("move", false, "re-rank an open item: -move <item-id> [-before <id>] (default: top of the plan)")
 	retitle := flag.Bool("retitle", false, "re-scope an open item and its single step: -retitle <item-id> -title <t>")
@@ -602,10 +602,11 @@ func editPlan(role string, c cli, args []string, did string) error {
 // choice the command is told rather than one it makes.
 const intoNone = "none"
 
-// moveDependents makes every step that awaited a step of gone await into instead (none, where into is intoNone), each prerequisite once and no step
-// itself, and refuses where a step awaited one and into names no open step outside gone: a retired step's dependents had
-// been left awaiting a step dispatch counts as done, so cmd/plan -next dispatched them before the step that carried the
-// work (SQA-653).
+// moveDependents makes every step that awaited a step of gone await into instead (none, where into is intoNone), each
+// prerequisite once and no step itself, and every decision that blocked one block into instead, and refuses where a
+// step awaited one, or a decision blocked one, and into names no open step outside gone: a retired step's dependents
+// had been left awaiting a step dispatch counts as done, so cmd/plan -next dispatched them before the step that carried
+// the work (SQA-653), and a landing refuses a reference to a step that left the plan without landing (SQA-816).
 func moveDependents(document *plan.Plan, gone []string, into string) error {
 	var awaiting []string
 	for _, item := range document.Items {
@@ -613,6 +614,11 @@ func moveDependents(document *plan.Plan, gone []string, into string) error {
 			if self := item.ID + "/" + step.ID; !slices.Contains(gone, self) && slices.ContainsFunc(step.DependsOn, func(prerequisite string) bool { return slices.Contains(gone, prerequisite) }) {
 				awaiting = append(awaiting, self)
 			}
+		}
+	}
+	for _, decision := range document.Decisions {
+		if slices.ContainsFunc(decision.Blocks, func(row string) bool { return slices.Contains(gone, row) }) {
+			awaiting = append(awaiting, "decision "+decision.ID)
 		}
 	}
 	if len(awaiting) == 0 {
@@ -638,6 +644,20 @@ func moveDependents(document *plan.Plan, gone []string, into string) error {
 			}
 			step.DependsOn = moved
 		}
+	}
+	document.Decisions = slices.Clone(document.Decisions)
+	for index := range document.Decisions {
+		decision := &document.Decisions[index]
+		var moved []string
+		for _, row := range decision.Blocks {
+			if slices.Contains(gone, row) {
+				row = into
+			}
+			if row != intoNone && !slices.Contains(moved, row) {
+				moved = append(moved, row)
+			}
+		}
+		decision.Blocks = moved
 	}
 	return nil
 }

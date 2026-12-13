@@ -85,7 +85,7 @@ func preserveChecks(before, after plan.Plan) error {
 					}
 				}
 			}
-			if prior.Verify == next.Verify || live && answeredCheck(before, after, item.ID, next.Verify) {
+			if prior.Verify == next.Verify || live && answeredCheck(before, after, plan.Ref{Item: item.ID, Step: prior.ID}, next.Verify) {
 				continue
 			}
 			if err := carriedCheck(prior.Verify, next.Verify); err != nil {
@@ -96,11 +96,11 @@ func preserveChecks(before, after plan.Plan) error {
 	return nil
 }
 
-// answeredCheck requires an answer to a question already blocking this item, with the exact replacement
+// answeredCheck requires an answer to a question already blocking this step, with the exact replacement
 // command offered and chosen. An unrelated answer or a recommendation conveys no permission.
-func answeredCheck(before, after plan.Plan, item, check string) bool {
+func answeredCheck(before, after plan.Plan, step plan.Ref, check string) bool {
 	for _, d := range before.Decisions {
-		if slices.Contains(d.Blocks, item) && slices.Contains(d.Options, check) && slices.ContainsFunc(after.Answered, func(a plan.Decision) bool {
+		if d.Covers(step) && slices.Contains(d.Options, check) && slices.ContainsFunc(after.Answered, func(a plan.Decision) bool {
 			return a.ID == d.ID && a.Question == d.Question && a.Answer == check
 		}) {
 			return true

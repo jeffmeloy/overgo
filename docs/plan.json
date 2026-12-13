@@ -50,20 +50,6 @@
       "title": "Keep independent steps runnable and remove avoidable landing refusals and GPU reruns",
       "steps": [
         {
-          "id": "references",
-          "title": "P0. SQA-816. Enforce decisions per item or step and require proof for prerequisites removed from the plan.",
-          "verify": "go test ./internal/plan -count=1 -run '^TestAStepDecisionLeavesItsSiblingsRunnable$' \u0026\u0026 go test ./internal/plan -count=1 -run '^(TestADecisionBlocksNamedItems|TestDispatchPassesRowsAwaitingADecision|TestADecisionTakesItsDefaultUnlessItIsTheOwners)$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestALandingThatDeletesARowNamesIt|TestALandingRefusesWhatDispatchWouldPass)$' \u0026\u0026 go test ./cmd/plan -count=1 -run '^TestARetiredStepsDependentsMoveToItsSuccessor$'",
-          "files": [
-            "internal/plan",
-            "internal/landing/landing.go",
-            "internal/landing/row_changes_test.go",
-            "internal/landing/dispatch_admission_test.go",
-            "cmd/plan",
-            "cmd/loop"
-          ],
-          "rationale": "SQA-816. Use one item or item/step matcher for next, prompt, status, named work, advance and batch admission. Exercise a held step beside a ready sibling. Preserve owner-only decisions. On plan changes check absent dependencies against Landed-Row evidence. Reject typos or still-referenced retirements and require an explicit successor where work moves. Cover manual edits and -retire -into. Check the repaired planokeys-replay capture edge. Avoid a Git history scan per dispatch."
-        },
-        {
           "id": "applicability",
           "title": "P1. SQA-817. Retain coverage of eligibility checks and skip unrelated GPU reruns safely.",
           "verify": "go test ./internal/landing -count=1 -run '^TestInapplicabilityCannotHideUnreadableCoverage$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestEveryLaneRunsThroughOneRunner|TestALandingLaneRecordsWhatEachTestExecuted)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestARunKeepsADeclaredInapplicableOutcome|TestAnImportedButUnrunChangeKeepsAPass)$' \u0026\u0026 go test ./internal/plan -count=1 -run '^TestAnExternalChildChangeRechecksCoverage$'",

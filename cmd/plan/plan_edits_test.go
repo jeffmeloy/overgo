@@ -422,7 +422,8 @@ Why the second waits.
 // not be done, with a stated reason and no check: one step whatever its
 // state, where a commit completes only an open one; a whole row with every
 // step it has; and a row with its last step. A step that awaited retired work
-// awaits instead the open step -into names, which carries it (SQA-653). The command
+// awaits instead the open step -into names, which carries it (SQA-653), and a
+// decision that blocked it blocks that step instead (SQA-816). The command
 // repeats the reason, and the plan records each retirement with it for the
 // next landing's message; it refuses a retirement with no reason, and a row
 // or a step the plan lacks.
@@ -436,7 +437,8 @@ func TestARetiredStepsDependentsMoveToItsSuccessor(t *testing.T) {
 		{ID: "work", Title: "Work", Steps: []plan.Step{blocked, openStep("open")}},
 		{ID: "dropped", Title: "Dropped", Steps: []plan.Step{openStep("do"), openStep("later")}},
 		{ID: "single", Title: "Single", Steps: []plan.Step{openStep("only")}},
-	}}
+	}, Decisions: []plan.Decision{{ID: "scope", Question: "Which scope?", Options: []string{"a", "b"}, Recommendation: "a",
+		Blocks: []string{"work/blocked", "dropped/later"}, Asked: "2026-12-13"}}}
 	if item, _, ok := plan.Current(held); !ok || item.ID != "work" {
 		t.Fatalf("before any retirement the dispatch is row %q, want the row after the one that waits", item.ID)
 	}
@@ -468,6 +470,9 @@ func TestARetiredStepsDependentsMoveToItsSuccessor(t *testing.T) {
 	if item, step, ok := plan.Current(after); !ok || item.ID != "work" || step.ID != "open" {
 		t.Fatalf("after the retirements the dispatch is %s/%s, want the step that carries the retired work", item.ID, step.ID)
 	}
+	if blocks := after.Decisions[0].Blocks; !slices.Equal(blocks, []string{"work/open"}) {
+		t.Fatalf("after the retirements the decision blocks %v, want the step that carries the work it blocked, and none for work none carries", blocks)
+	}
 	requireNoCheckRan(t, root)
 
 	refusing, written := editFixture(t, held)
@@ -481,6 +486,7 @@ func TestARetiredStepsDependentsMoveToItsSuccessor(t *testing.T) {
 	requireRefused(t, refusing, written, "awaited by waits/do", "-retire", "-reason", reason, "work/blocked")
 	requireRefused(t, refusing, written, "awaited by waits/do", "-retire", "-reason", reason, "-into", "dropped/do", "dropped")
 	requireRefused(t, refusing, written, "awaited by waits/do", "-retire", "-reason", reason, "-into", "absent/do", "work/blocked")
+	requireRefused(t, refusing, written, "awaited by decision scope", "-retire", "-reason", reason, "dropped/later")
 	requireOffered(t, refusing, "-retire", "-retire -reason <why> <item-id>[/<step-id>]",
 		"A landing completes an open step by its check and records it in a Landed-Row trailer; a retirement runs no check, and the plan records it with its reason until the next landing's message says it")
 }

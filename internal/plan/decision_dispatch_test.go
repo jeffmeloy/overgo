@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/testcheck"
+	"overgo/internal/worklease"
 )
 
 // TestAnswerTakesOneOfTheOptions holds an answer to the decision's own
@@ -30,19 +31,20 @@ func TestAnswerTakesOneOfTheOptions(t *testing.T) {
 	}
 }
 
-// TestADecisionBlocksNamedItems holds what a decision blocks to item names:
-// an item that has landed and left the plan is still a name, and a blank
-// entry, which blocks nothing while saying it blocks something, is refused.
+// TestADecisionBlocksNamedItems holds what a decision blocks to item names and
+// exact item/step references: a row that has landed and left the plan is still
+// a name, and a blank entry, which blocks nothing while saying it blocks
+// something, or a reference that is no item/step, is refused.
 func TestADecisionBlocksNamedItems(t *testing.T) {
 	t.Parallel()
 	decision := Decision{ID: "choose", Question: "Which?", Options: []string{"a", "b"}, Recommendation: "a", Asked: "2026-09-28"}
-	for _, blocks := range [][]string{nil, {"a-row-that-landed"}} {
+	for _, blocks := range [][]string{nil, {"a-row-that-landed"}, {"a-row/a-step-that-landed", "a-row"}} {
 		decision.Blocks = blocks
 		if err := Validate(Plan{Campaign: "fixture", Decisions: []Decision{decision}}); err != nil {
 			t.Fatalf("a decision blocking %q was refused: %v", blocks, err)
 		}
 	}
-	for _, blocks := range [][]string{{""}, {"a-row", ""}, {"an/item/path"}} {
+	for _, blocks := range [][]string{{""}, {"a-row", ""}, {"an/item/path"}, {"a-row/"}, {"/a-step"}} {
 		decision.Blocks = blocks
 		if err := Validate(Plan{Campaign: "fixture", Decisions: []Decision{decision}}); err == nil {
 			t.Fatalf("a decision blocking %q was accepted", blocks)
@@ -71,6 +73,52 @@ func TestDispatchPassesRowsAwaitingADecision(t *testing.T) {
 	document.Decisions[0].Answer = "a"
 	if dispatch, err := selectDispatch(document, ""); err != nil || dispatch.Item != "first" || len(dispatch.Decided) != 0 {
 		t.Fatalf("with the decision answered, dispatch = %+v, %v; want first, no decision taken by default", dispatch, err)
+	}
+}
+
+// TestAStepDecisionLeavesItsSiblingsRunnable holds a decision that blocks one step to that step: next and named work
+// pass it for its ready sibling, batch admission refuses it and admits the sibling, and it cannot advance, while the
+// sibling does; once the sibling leaves, dispatch reports the step held by name, and the owner's answer releases it. A
+// decision naming the item still holds every step of it (SQA-816: linux-restoration-scope could not hold
+// linux-evidence/reconstruct, and -next dispatched it before the owner's answer).
+func TestAStepDecisionLeavesItsSiblingsRunnable(t *testing.T) {
+	t.Parallel()
+	document := Plan{Campaign: "fixture", Items: []Item{{ID: "pair", Title: "pair", Steps: []Step{
+		{ID: "held", Title: "held", Verify: "true"}, {ID: "free", Title: "free", Verify: "true"},
+	}}}, Decisions: []Decision{{ID: "scope", Question: "Which scope?", Options: []string{"a", "b"}, Recommendation: "a",
+		Blocks: []string{"pair/held"}, Asked: "2026-12-13", OwnersAct: OwnersActScopeChange}}}
+	held, free := Ref{Item: "pair", Step: "held"}, Ref{Item: "pair", Step: "free"}
+	if dispatch := testcheck.Must(selectDispatch(document, ""))(t); dispatch.Item != "pair" || dispatch.Step != "free" {
+		t.Fatalf("with pair/held awaiting the owner, -next dispatched %+v; want its sibling pair/free", dispatch)
+	}
+	testcheck.NoError(t, Validate(document))
+	if dispatch := testcheck.Must(selectDispatch(document, held.String()))(t); dispatch.Item != "" || dispatch.Waiting == "" {
+		t.Fatalf("pair/held asked for by name dispatched %+v; want it waiting", dispatch)
+	}
+	if dispatch := testcheck.Must(selectDispatch(document, free.String()))(t); dispatch.Step != "free" {
+		t.Fatalf("pair/free asked for by name dispatched %+v; want it", dispatch)
+	}
+	for _, worker := range []bool{false, true} {
+		if err := admits(document, worklease.UnassignedRole, worker, held); err == nil {
+			t.Fatalf("worker=%v: a landing of pair/held was admitted while the owner's decision holds it", worker)
+		}
+		testcheck.NoError(t, admits(document, worklease.UnassignedRole, worker, free))
+	}
+	if _, err := Advance(document, held.Item, held.Step); err == nil || !strings.Contains(err.Error(), "pair/held is held by decision scope") {
+		t.Fatalf("pair/held advanced under the owner's decision: %v", err)
+	}
+	alone := testcheck.Must(Advance(document, free.Item, free.Step))(t)
+	if dispatch := testcheck.Must(selectDispatch(alone, ""))(t); dispatch.Item != "" || !strings.Contains(dispatch.Waiting, "pair/held is held by decision scope") {
+		t.Fatalf("with only pair/held left, dispatch = %+v; want it reported held by name", dispatch)
+	}
+	if dispatch := testcheck.Must(selectDispatch(testcheck.Must(Answer(alone, "scope", "a"))(t), ""))(t); dispatch.Step != "held" {
+		t.Fatalf("answered, dispatch = %+v; want pair/held", dispatch)
+	}
+	whole := document
+	whole.Decisions = slices.Clone(document.Decisions)
+	whole.Decisions[0].Blocks = []string{"pair"}
+	if dispatch := testcheck.Must(selectDispatch(whole, ""))(t); dispatch.Item != "" || !strings.Contains(dispatch.Waiting, "pair is held by decision scope") {
+		t.Fatalf("with the decision blocking the item, dispatch = %+v; want both steps held", dispatch)
 	}
 }
 

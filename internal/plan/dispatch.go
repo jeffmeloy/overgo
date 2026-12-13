@@ -234,7 +234,6 @@ func dispatchPriority(document Plan) ([]Ref, error) {
 	for _, ref := range frontier {
 		ready[ref.String()] = true
 	}
-	awaiting := awaitingDecision(document)
 	visited := map[string]bool{}
 	var ordered, carded []Ref
 	var visit func(Item, Step)
@@ -246,7 +245,7 @@ func dispatchPriority(document Plan) ([]Ref, error) {
 		visited[ref.String()] = true
 		if ready[ref.String()] {
 			switch {
-			case awaiting[item.ID]:
+			case awaitingDecision(document, ref):
 			case document.cardWaits(step):
 				carded = append(carded, ref)
 			default:
@@ -282,17 +281,16 @@ func selectDispatch(document Plan, reference string) (Dispatch, error) {
 		item, step, _ := dispatchStep(document, ref.String())
 		return stepDispatch(item, step), nil
 	}
-	awaiting := awaitingDecision(document)
-	if item, step, open := Current(document); open && !awaiting[item.ID] && reference == "" {
+	if item, step, open := Current(document); open && !awaitingDecision(document, Ref{Item: item.ID, Step: step.ID}) && reference == "" {
 		// Preserve the empty-rung dispatch until the rung is given steps.
 		return stepDispatch(item, step), nil
 	}
-	if decided, taken := byRecommendation(document); taken && slices.ContainsFunc(document.Items, func(item Item) bool {
-		return awaiting[item.ID]
+	if decided, taken := byRecommendation(document); taken && slices.ContainsFunc(document.Decisions, func(decision Decision) bool {
+		return decision.Answer != decision.Recommendation && slices.ContainsFunc(decision.Blocks, document.holdsRow)
 	}) {
 		dispatch, err := selectDispatch(decided, reference)
 		if err == nil && dispatch.Item != "" {
-			dispatch.Decided = decidedFor(document, dispatch.Item)
+			dispatch.Decided = decidedFor(document, Ref{Item: dispatch.Item, Step: dispatch.Step})
 			dispatch.Line = dispatchLine(dispatch)
 		}
 		return dispatch, err
@@ -301,9 +299,15 @@ func selectDispatch(document Plan, reference string) (Dispatch, error) {
 		return finishDispatch(Dispatch{Waiting: "requested row is not ready"}), nil
 	}
 	var held, answer []string
-	for _, item := range document.Items {
-		if decision, holding := holdingDecision(document, item.ID); holding {
-			held = append(held, item.ID+" is held by decision "+decision.ID+": "+decision.holds())
+	for _, decision := range document.Decisions {
+		if !decision.holding() {
+			continue
+		}
+		for _, row := range decision.Blocks {
+			if !document.holdsRow(row) {
+				continue
+			}
+			held = append(held, row+" is held by decision "+decision.ID+": "+decision.holds())
 			if decision.Answer == "" && decision.Doctrine && !decision.IsOwnersAct() && !slices.Contains(answer, decision.ID) {
 				answer = append(answer, decision.ID)
 			}
@@ -424,42 +428,48 @@ func byRecommendation(document Plan) (Plan, bool) {
 	return document, taken
 }
 
-// decidedFor names the unanswered decisions an item goes on under.
-func decidedFor(document Plan, item string) []string {
+// decidedFor names the unanswered decisions a step goes on under.
+func decidedFor(document Plan, ref Ref) []string {
 	var taken []string
 	for _, decision := range document.Decisions {
-		if decision.Answer == "" && !decision.answeredByHand() && slices.Contains(decision.Blocks, item) {
+		if decision.Answer == "" && !decision.answeredByHand() && decision.Covers(ref) {
 			taken = append(taken, decision.ID+": "+decision.Recommendation)
 		}
 	}
 	return taken
 }
 
-// awaitingDecision are the items a decision keeps from running as they stand: its rows were written for the recommended
-// option. Dispatch moves past them while another row is ready (byRecommendation).
-func awaitingDecision(document Plan) map[string]bool {
-	blocked := map[string]bool{}
-	for _, decision := range document.Decisions {
-		if decision.Answer != decision.Recommendation {
-			for _, item := range decision.Blocks {
-				blocked[item] = true
-			}
-		}
-	}
-	return blocked
+// awaitingDecision says a decision keeps ref from running as it stands: its rows were written for the recommended
+// option. Dispatch moves past it while another row is ready (byRecommendation).
+func awaitingDecision(document Plan, ref Ref) bool {
+	return slices.ContainsFunc(document.Decisions, func(decision Decision) bool {
+		return decision.Answer != decision.Recommendation && decision.Covers(ref)
+	})
 }
 
-// holdingDecision is the decision an item cannot run under: one that changes a standing rule and has no answer, or one
-// answered another way than the row was written for, until the row is rewritten or retired.
-func holdingDecision(document Plan, item string) (Decision, bool) {
-	at := slices.IndexFunc(document.Decisions, func(decision Decision) bool {
-		return slices.Contains(decision.Blocks, item) && decision.Answer != decision.Recommendation &&
-			(decision.Answer != "" || decision.answeredByHand())
-	})
+// holdingDecision is the decision ref cannot run under (holding).
+func holdingDecision(document Plan, ref Ref) (Decision, bool) {
+	at := slices.IndexFunc(document.Decisions, func(decision Decision) bool { return decision.holding() && decision.Covers(ref) })
 	if at < 0 {
 		return Decision{}, false
 	}
 	return document.Decisions[at], true
+}
+
+// holding says the decision's rows cannot run: it changes a standing rule or is the owner's act and has no answer, or
+// it was answered another way than its rows were written for, until they are rewritten or retired.
+func (decision Decision) holding() bool {
+	return decision.Answer != decision.Recommendation && (decision.Answer != "" || decision.answeredByHand())
+}
+
+// holdsRow says the plan holds row, an item or an exact item/step as a decision's blocks name it.
+func (document Plan) holdsRow(row string) bool {
+	if ref, step := parseRef(row); step {
+		_, held := ExactStep(document, ref.Item, ref.Step)
+		return held
+	}
+	_, held := exactPlanItem(document, row)
+	return held
 }
 
 // holds says why a holding decision holds its rows.

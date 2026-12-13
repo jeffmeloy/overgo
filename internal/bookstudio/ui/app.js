@@ -1,3 +1,6 @@
+import { renderScriptStudioView } from './view_script_studio.js';
+import { renderNLETimelineView } from './view_nle_timeline.js';
+
 const state = {
   catalog: null,
   examples: [],
@@ -348,9 +351,18 @@ function renderAll() {
   document.getElementById('proj-meta').textContent = `${p.vram_plan.tier_label} · Peak ≤ ${p.vram_plan.peak_across_stages_gb} GB · ${p.config.video_engine} · ${p.config.dry_run ? 'DRY-RUN' : 'LIVE OVERGO'}`;
 
   renderStageRail(p);
+  const viewCtx = {
+    api,
+    onProjectUpdated: (proj) => {
+      state.current = proj;
+      renderAll();
+    },
+  };
+  renderScriptStudioView(document.getElementById('tab-script'), p, viewCtx);
   renderStoryboard(p);
   renderDirectorTab(p);
   renderAssets(p);
+  renderNLETimelineView(document.getElementById('tab-nle'), p, viewCtx);
   renderVRAMPlan(p);
   renderOutput(p);
 }

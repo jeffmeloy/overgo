@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/build"
 	"go/parser"
@@ -1425,16 +1426,22 @@ func reachStillHolds(reach plan.TestReach, pkg string, changes codeChanges) bool
 // where it does not, it says why (ReachFallback), which the judgment of the result then names.
 // Its lanes' reach is discovered with the document census readers gives, nil taking one of its own (discover).
 func StillHolds(ctx context.Context, root string, results map[string]plan.TestResult, dataDigest func() (string, error), diff func(base string) ([]string, error), judge ReachJudge, readers census) func(lane, pkg, key string) (bool, ReachFallback) {
-	// every lane a test can belong to, the cycle's and the gate's, by name, with their package reach, discovered once a
-	// check (SQA-661: the fallback knew only the cycle's lanes, called the others' tests current, and discovered the
-	// reach again for every commit a pass was kept at).
-	type laneIndex struct {
-		lanes   map[string]lane
-		reaches func(lane, []string) reach
-		// tags are every lane's build tags, by which a lane the index lacks is read (reachedBy).
-		tags string
-	}
-	index := sync.OnceValues(func() (laneIndex, error) {
+	return holdsOver(lanesIndexed(ctx, root, readers), root, results, dataDigest, diff, judge, readers)
+}
+
+// laneIndex is every lane a test can belong to, the cycle's and the gate's, by name, with their package reach.
+type laneIndex struct {
+	lanes   map[string]lane
+	reaches func(lane, []string) reach
+	// tags are every lane's build tags, by which a lane the index lacks is read (reachedBy).
+	tags string
+}
+
+// lanesIndexed is the lane index of the checkout at root, its reach discovered with the document census readers gives,
+// once however often it is asked (SQA-661: the fallback knew only the cycle's lanes, called the others' tests current,
+// and discovered the reach again for every commit a pass was kept at).
+func lanesIndexed(ctx context.Context, root string, readers census) func() (laneIndex, error) {
+	return sync.OnceValues(func() (laneIndex, error) {
 		all, err := lanesOf(ctx, root)
 		if err != nil {
 			return laneIndex{}, err
@@ -1451,6 +1458,10 @@ func StillHolds(ctx context.Context, root string, results map[string]plan.TestRe
 		tags = slices.Compact(slices.Sorted(slices.Values(slices.DeleteFunc(tags, func(tag string) bool { return tag == "" }))))
 		return laneIndex{lanes: named, reaches: reaches, tags: strings.Join(tags, ",")}, err
 	})
+}
+
+// holdsOver is StillHolds over the lane index index gives.
+func holdsOver(index func() (laneIndex, error), root string, results map[string]plan.TestResult, dataDigest func() (string, error), diff func(base string) ([]string, error), judge ReachJudge, readers census) func(lane, pkg, key string) (bool, ReachFallback) {
 	// reachedPaths is what paths reach, and why they reach every package where they or the lanes' index cannot be read.
 	type reachedPaths struct {
 		decided func(pkg string) bool
@@ -1747,10 +1758,21 @@ func resultsHolding(ctx context.Context, root, at string, kept processlock.Trunk
 		return nil, err
 	}
 	// The whole data root is walked once, and only where a result asks for it: one that kept no reads (StillHolds).
-	holds := StillHolds(ctx, root, results, sync.OnceValues(plan.CurrentDataDigest), func(base string) ([]string, error) {
+	holds := StillHolds(ctx, root, results, sync.OnceValues(plan.CurrentDataDigest), changedPaths(changes), judge, tree.readers)
+	return ownFunctionHolds(holds, changes, results), nil
+}
+
+// changedPaths are the paths changes read as changed since each base, as StillHolds asks for them.
+func changedPaths(changes func(base string) (codeChanges, error)) func(base string) ([]string, error) {
+	return func(base string) ([]string, error) {
 		changed, err := changes(base)
 		return changed.wholePaths(), err
-	}, judge, tree.readers)
+	}
+}
+
+// ownFunctionHolds is holds where, besides, the test's own function is unchanged since its result's commit
+// (testEntries): a pass whose test was rewritten says nothing of the test now.
+func ownFunctionHolds(holds func(lane, pkg, key string) (bool, ReachFallback), changes func(base string) (codeChanges, error), results map[string]plan.TestResult) func(lane, pkg, key string) (bool, ReachFallback) {
 	return func(lane, pkg, key string) (bool, ReachFallback) {
 		held, fallback := holds(lane, pkg, key)
 		if !held {
@@ -1759,7 +1781,61 @@ func resultsHolding(ctx context.Context, root, at string, kept processlock.Trunk
 		changed, err := changes(results[key].Commit)
 		_, test, _ := strings.Cut(key, " ")
 		return err == nil && !changed.testEntries[strings.TrimPrefix(pkg, "./")+" "+test], fallback
-	}, nil
+	}
+}
+
+// DueReaches is the one rule asked, before a test of a run at the commit own of the checkout at root runs, whether a
+// newer commit due reaches it (SQA-824): whether a pass the run kept of it at own would still hold at due, as a re-test
+// at due reads it (StillHolds, ownFunctionHolds). What the test executes is taken from the reach its last run kept
+// (known, read when first asked), and its lane's package reach judges it where that reach cannot: none is recorded, it
+// started a process, or it names no function (reachFallback). Each due commit's changes since own are read once however
+// many tests and turns ask, and the lanes' package reach once a run, never per test; changes that cannot be read are
+// the error, and the caller takes them as reaching every test.
+func DueReaches(ctx context.Context, root, own string, known func() map[string]plan.TestReach) func(due string) (func(lane, pkg, key string) bool, error) {
+	readers := checkoutCensus(root)
+	index := lanesIndexed(ctx, root, readers)
+	type dueRead struct {
+		reached func(lane, pkg, key string) bool
+		err     error
+	}
+	reads := map[string]dueRead{}
+	return func(due string) (func(lane, pkg, key string) bool, error) {
+		if read, done := reads[due]; done {
+			return read.reached, read.err
+		}
+		tree := newTreeAt(ctx, root, due)
+		tree.readers = readers
+		changes := changesAt(tree)
+		if _, err := changes(own); err != nil {
+			reads[due] = dueRead{err: fmt.Errorf("what changed from %.12s to %.12s: %w", own, due, err)}
+			return nil, reads[due].err
+		}
+		// Each test asked about is a pass the run would keep at own; a commit changes no data, so none is read.
+		next := map[string]plan.TestResult{}
+		holds := ownFunctionHolds(holdsOver(index, root, next, func() (string, error) { return "", nil }, changedPaths(changes), nextRunReach(changes, known), readers), changes, next)
+		reached := func(lane, pkg, key string) bool {
+			next[key] = plan.TestResult{Commit: own, Lane: lane}
+			held, _ := holds(lane, pkg, key)
+			return !held
+		}
+		reads[due] = dueRead{reached: reached}
+		return reached, nil
+	}
+}
+
+// nextRunReach is the ReachJudge of a test's next run at the commit its result names: it executes what its last run
+// executed, as known keeps it, wherever that ran, judged across the changes since as executedReach judges a kept run.
+func nextRunReach(changes func(base string) (codeChanges, error), known func() map[string]plan.TestReach) ReachJudge {
+	return func(pkg, key string, result plan.TestResult) (ReachFallback, bool, []string) {
+		reach, recorded := known()[key]
+		reach.Commit = result.Commit
+		if fallback := reachFallback(reach, recorded, result); fallback != "" {
+			return fallback, false, nil
+		}
+		changed, err := changes(result.Commit)
+		holds, elsewhere := holdsAcross(reach, pkg, changed)
+		return "", err == nil && holds, elsewhere
+	}
 }
 
 // Standing is what the one rule says of a kept result as a re-test reads it (StandingResults): whether it still holds,

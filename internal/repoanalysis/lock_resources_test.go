@@ -29,6 +29,7 @@ var lockResources = map[string]string{
 	"cycle.lock":                          "the measurement cycle's checkout and its state",
 	"checker.lock":                        "the checker worktree a landing's gate is built in, at the trunk's commit",
 	"lanes.lock":                          "the lanes checkout a closing commit's lanes run in, and the commit they last began at",
+	"runner.lock":                         "one lanes runner's directory and the program it runs: held by its start from its making, then by the runner",
 	"internal/hfhub/download.go:.lock":    "one file a download writes",
 	"internal/landing/candidate.go:.lock": "one worktree a landing's stages read its candidate in",
 	"internal/landing/gate_temp.go:.lock": "a data root's gate temporary folder: held shared by its users, exclusive by its sweep",

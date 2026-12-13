@@ -3,7 +3,6 @@ package processcontrol
 import (
 	"context"
 	"debug/buildinfo"
-	"debug/elf"
 	"errors"
 	"io/fs"
 	"os"
@@ -50,7 +49,11 @@ func GoVerbRunsCode(verb string) bool { return slices.Contains(goVerbsRunningCod
 // it writes its counters where GOCOVERDIR says. git, ffmpeg, a browser and go's other verbs run none of it, and a test
 // that starts only those keeps its executed reach (SQA-691: each had been read as spawning, its reach discarded and the
 // test rerun at every commit).
-// A command no file answers starts nothing, so runs none; one whose file cannot be read otherwise is an error.
+// A command no file answers starts nothing, so runs none; one whose file cannot be read otherwise is an error. The
+// running binary unlinked or replaced on disk, as a lanes runner's directory a later start removed, is no file a command
+// names, and a file is read for its build whatever its executable format (SQA-826: a failed stat of the running binary
+// had refused every command, git's among them, and an ELF-only reading had read no Windows binary of the module as
+// one).
 func runsModuleCode(path, directory string, args []string) (runs, self, covered bool, err error) {
 	if filepath.Base(path) == "go" {
 		verb, named := GoVerb(args)
@@ -76,44 +79,36 @@ func runsModuleCode(path, directory string, args []string) (runs, self, covered 
 	if err != nil {
 		return false, false, false, err
 	}
-	runningInfo, err := os.Stat(running)
+	runningInfo, present, err := pathidentity.Present(running)
 	if err != nil {
 		return false, false, false, err
 	}
 	own, known := debug.ReadBuildInfo()
 	cover := debug.BuildSetting{Key: "-cover", Value: "true"}
-	if os.SameFile(started, runningInfo) {
+	if present && os.SameFile(started, runningInfo) {
 		// A nested go test may inherit a covered caller's folder even when
 		// its own binary was built plain and would refuse -test.gocoverdir.
 		return true, true, known && slices.Contains(own.Settings, cover), nil
 	}
-	// A file go wrote is read for the module it was built from; one it did not write is no module's.
-	built, err := goBinary(resolved)
-	if err != nil || !built || !known {
-		return false, false, false, err
+	if !known {
+		return false, false, false, nil
 	}
-	child, err := buildinfo.ReadFile(resolved)
+	// A file go wrote is read for the module it was built from, an ELF, PE or Mach-O file, its symbols stripped or not,
+	// alike (debug/buildinfo); one go did not write, or one buildinfo cannot read, is no module's. Only a failure to
+	// read the file is an error.
+	file, err := os.Open(resolved)
 	if err != nil {
 		return false, false, false, err
 	}
-	if child.Main.Path == "" || child.Main.Path != own.Main.Path {
+	defer file.Close()
+	child, err := buildinfo.Read(file)
+	if _, unread := errors.AsType[*fs.PathError](err); unread {
+		return false, false, false, err
+	}
+	if err != nil || child.Main.Path == "" || child.Main.Path != own.Main.Path {
 		return false, false, false, nil
 	}
 	return true, false, slices.Contains(child.Settings, cover), nil
-}
-
-// goBinary says the file at path is a binary go wrote: an executable that holds go's build information. A file of no
-// executable format, as a script, is none.
-func goBinary(path string) (bool, error) {
-	file, err := elf.Open(path)
-	if _, ok := errors.AsType[*elf.FormatError](err); ok {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	defer file.Close()
-	return file.Section(".go.buildinfo") != nil, nil
 }
 
 // moduleChild is the command that starts a process running the module's own code (runsModuleCode) that writes no

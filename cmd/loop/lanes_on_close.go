@@ -87,23 +87,23 @@ func lanesAfterLanding(trunk processlock.Trunk, reference, commit string, start 
 // one lanes lock keeps to one (SQA-792: one started in the worktree took a lock of its own and ran beside the
 // trunk's). The build runs under ctx, the run's: a run a signal ended starts no runner after it (SQA-736).
 func startLanesRunner(ctx context.Context, trunk processlock.Trunk) (err error) {
-	// Each runner's program is built into a directory of its own. Windows keeps a running program's file: the programs
-	// of runners that ended are removed here, and one still running is left for a later start to remove.
+	// Each runner's program is built into a directory of its own, which its lock keeps (runnerLock): this start holds
+	// it from the directory's making and passes it to the runner, which holds it while it and its tests run. The
+	// directories of runners that ended are removed, each proven ended by its lock (reapRunners).
 	runners, err := processlock.LanesRunner.Place(trunk, "*")
 	if err != nil {
 		return err
 	}
-	built, err := filepath.Glob(runners)
-	if err != nil {
-		return err
-	}
-	for _, directory := range built {
-		_ = os.RemoveAll(directory)
-	}
+	reaped := reapRunners(runners)
 	directory, err := os.MkdirTemp(filepath.Split(runners))
 	if err != nil {
-		return err
+		return errors.Join(err, reaped)
 	}
+	held, err := processlock.AcquireFresh(filepath.Join(directory, runnerLock), clioptions.PrivateFileMode)
+	if err != nil {
+		return errors.Join(err, reaped)
+	}
+	defer func() { err = errors.Join(err, held.Close()) }()
 	runner := filepath.Join(directory, artifact.ExecutableName("loop"))
 	var said bytes.Buffer
 	if refusal, err := buildChecker(ctx, trunk, trunk.Checkout(), runner, "./cmd/loop", func(arguments ...string) (string, error) {
@@ -124,15 +124,59 @@ func startLanesRunner(ctx context.Context, trunk processlock.Trunk) (err error) 
 		return err
 	}
 	defer func() { err = errors.Join(err, gateTemp.Release()) }()
-	// The runner says what it runs and how each run ended in the lanes log.
+	// The runner says what it runs and how each run ended in the lanes log, where a runner's directory that could not
+	// be removed is said too.
 	log, err := os.OpenFile(processlock.LanesLog.Path(trunk), os.O_APPEND|os.O_CREATE|os.O_WRONLY, clioptions.PrivateFileMode)
 	if err != nil {
 		return err
 	}
-	_, err = processcontrol.StartDetached(processcontrol.Command{
-		Path: runner, Args: []string{"-lanes-due"}, Dir: trunk.Checkout(), Env: environment, Stdout: log, Stderr: log,
+	if reaped != nil {
+		fmt.Fprintf(log, "loop: an ended runner's directory is not removed: %v\n", reaped)
+	}
+	err = held.Pass(func(passed string) error {
+		_, started := processcontrol.StartDetached(processcontrol.Command{
+			Path: runner, Args: []string{"-lanes-due"}, Dir: trunk.Checkout(), Env: append(environment, passed), Stdout: log, Stderr: log,
+		})
+		return started
 	})
 	return errors.Join(err, log.Close())
+}
+
+// runnerLock is the lock in each runner's directory (processlock.LanesRunner): the start that makes the directory
+// holds it from the directory's making and passes it to the runner it starts (processlock.Lock.Pass), which keeps it
+// while it runs (runLanesDue, processlock.TakePassed).
+const runnerLock = "runner.lock"
+
+// reapRunners removes the runners' directories pattern names whose lock no process holds, which taking it proves: those
+// of runners that ended, and of starts that failed. A directory whose lock is held stays, the running runner's and one
+// a start is making alike, and so does one holding no lock, which a runner built before runners held their
+// directories may run from still. A runner had removed every runner's directory, its own among them, and the git
+// rev-parse that began its successor's build failed, processcontrol finding its own program gone
+// (retest-progress/affected). Why a directory that holds no runner could not be removed is the error.
+func reapRunners(pattern string) error {
+	built, err := filepath.Glob(pattern)
+	if err != nil {
+		return err
+	}
+	var failed error
+	for _, directory := range built {
+		lock := filepath.Join(directory, runnerLock)
+		if _, err := os.Lstat(lock); errors.Is(err, fs.ErrNotExist) {
+			continue
+		} else if err != nil {
+			failed = errors.Join(failed, err)
+			continue
+		}
+		held, err := processlock.Acquire(lock, clioptions.PrivateFileMode)
+		if errors.Is(err, processlock.ErrBusy) {
+			continue
+		} else if err != nil {
+			failed = errors.Join(failed, err)
+			continue
+		}
+		failed = errors.Join(failed, os.RemoveAll(directory), held.Close())
+	}
+	return failed
 }
 
 // runLanesDue runs the cycle's lanes with run at the commit due (lanesDue), in the lanes checkout moved there, once. A
@@ -143,6 +187,11 @@ func startLanesRunner(ctx context.Context, trunk processlock.Trunk) (err error) 
 // once its run ends. A run that fails is said, and the next commit due still runs. The checkout is moved under ctx, the
 // run's (SQA-736).
 func runLanesDue(ctx context.Context, trunk processlock.Trunk, output io.Writer, run func(checkout string) error, next func() error) error {
+	// The runner keeps the lock on its own directory its start passed it, so no start removes the program it runs, and
+	// the tests it starts inherit no hold on it (runnerLock).
+	if err := processlock.TakePassed(); err != nil {
+		return err
+	}
 	checkout := processlock.Lanes.Path(trunk)
 	locked, err := processlock.LanesLock.Place(trunk)
 	if err != nil {

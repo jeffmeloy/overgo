@@ -16,31 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "retest-progress",
-      "title": "Keep background tests running through new commits and runner handoff",
-      "steps": [
-        {
-          "id": "affected",
-          "title": "SQA-826 and SQA-824. Fix child detection and hand off once while unaffected tests finish.",
-          "verify": "go test -count=1 ./internal/processcontrol -run '^TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^(TestAnUnrelatedCommitKeepsTheLaneRunning|TestALanesRunYieldsAtAPackageToANewerClose|TestARunYieldsBetweenTests|TestAYieldTakesNoMoreTurns|TestYieldAfterCommitAttemptSkipsCardTurn)$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestEveryCodeLandingMakesItsCommitDue|TestTheLanesRunnerSurvivesItsOwnHandoff|TestACanceledLanesRunStartsNoLaterRun|TestALinkedWorktreeLandingStartsNoSecondRunner|TestAnInterruptedLanesRunRemainsDue|TestTheLanesRunnerIsBuiltFromTheCommitItRuns)$'",
-          "files": [
-            "cmd/validate/lanes_yield.go",
-            "cmd/validate/lanes_yield_test.go",
-            "cmd/validate/run.go",
-            "cmd/validate/main.go",
-            "internal/landing/executed_reach.go",
-            "cmd/loop/lanes_on_close.go",
-            "cmd/loop/lanes_on_close_test.go",
-            "cmd/loop/runner_commit_test.go",
-            "internal/processlock",
-            "internal/processcontrol/module_child.go",
-            "internal/processcontrol/module_child_test.go"
-          ],
-          "rationale": "Use pathidentity.Present for missing self and buildinfo.Read without the ELF filter. Test git after unlink, own and foreign Windows PE, stripped Go, coverage and real I/O errors. Protect both runners through detached handoff, cancellation and setup failure. Cache executed reach per due commit across planning, tests and resource turns. Yield on affected or unknown reach. Recheck passes at latest. Skip per-test go list and lane-only store opens. Use roots.Scratch(). Check startup, empty runs and owed tests."
-        }
-      ]
-    },
-    {
       "id": "restoration-trials",
       "title": "Check the smallest approved request before longer comparisons",
       "steps": [

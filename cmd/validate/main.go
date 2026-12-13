@@ -413,40 +413,43 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			return err
 		}
 	}
-	store, err := overgodb.OpenReadOnly(storeRoot)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
 	if *execute {
 		// A run's lanes and cells build in a checkout of their own, trimmed to share the cache (gate-trimpath/do).
 		if err := landing.TrimBuilds(); err != nil {
 			return err
 		}
 		if scope == scopeLanes {
-			// The lanes need no model resolved: only they run.
+			// The lanes need no model resolved and read no store record: only they run, the store left unopened
+			// (SQA-824). Each commit due is read once, by the planning here and by the run (dueReach).
 			kept, err := processlock.RepositoryTrunkOf(ctx, *root)
 			if err != nil {
 				return err
 			}
+			reach := dueReachOf(ctx, *root)
+			ctx = context.WithValue(ctx, dueReachKey{}, reach)
 			lanes := Plan{LanesKept: kept, HoldsCard: shareCardTurn(ctx), SharesMachine: shareQuietMachine, Yields: lanesYield(ctx, *root)}
-			if err := lanes.beforePlanning(); err != nil {
+			if err := lanes.beforePlanning(reach); err != nil {
 				return err
 			}
 			if lanes.Suites, err = cycleSuites(ctx, *root); err != nil {
 				return err
 			}
 			if *reached {
-				if err := lanes.beforePlanning(); err != nil {
+				if err := lanes.beforePlanning(reach); err != nil {
 					return err
 				}
 				if lanes.Standing, err = reachedStanding(ctx, *root, kept); err != nil {
 					return err
 				}
 			}
-			return executeRun(ctx, output, *root, storeRoot, store, lanes, scope)
+			return executeRun(ctx, output, *root, storeRoot, nil, lanes, scope)
 		}
 	}
+	store, err := overgodb.OpenReadOnly(storeRoot)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
 	registered, err := registeredCells(ctx, store)
 	if err != nil {
 		return err

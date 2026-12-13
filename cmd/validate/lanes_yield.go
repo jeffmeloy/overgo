@@ -7,9 +7,11 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+	"sync"
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 )
@@ -77,14 +79,87 @@ func (plan Plan) newerDue() (string, error) {
 	return "", nil
 }
 
-// beforePlanning ends a stale run before it reads reach or plans another lane. It has no results to write yet.
-func (plan Plan) beforePlanning() error {
+// beforePlanning ends a run before it reads reach or plans another lane where a newer commit is due whose changes since
+// the run's own commit cannot be read (dueReach): no test is planned yet, so none can be told unreached, and one whose
+// changes can be read is judged test by test as the run comes to each (SQA-824: a run that yielded here to every newer
+// close ran no test in 11 of 62 runs). It has no results to write yet.
+func (plan Plan) beforePlanning(reach *dueReach) error {
 	to, err := plan.newerDue()
-	if err != nil {
+	if err != nil || to == "" {
 		return err
 	}
-	if to != "" {
-		return fmt.Errorf("validate -run: %w: %w %.12s", processcontrol.ErrIncompleteRun, errYielded, to)
+	if yields, why := reach.yieldsBefore(to, "", nil); yields {
+		return fmt.Errorf("validate -run: %w: %w %.12s: %s", processcontrol.ErrIncompleteRun, errYielded, to, why)
 	}
 	return nil
+}
+
+// dueReach is what each newer commit due reaches of the tests of a run at its own commit (landing.DueReaches), read once
+// a due commit across the run's planning, its tests and its turns of the card and the machine, the reach its tests'
+// last runs kept loaded once with the run's own (keep). A run yields only before a test the commit reaches, or where what
+// the commit changed cannot be read; it runs on through the rest, whose passes the run at the newer commit keeps as
+// current (SQA-824: 62 of 67 runs yielded to every newer close, 11 before their first test).
+type dueReach struct {
+	mu      sync.Mutex
+	read    func() (func(due string) (func(lane, pkg, key string) bool, error), error)
+	known   map[string]plan.TestReach
+	running map[string]bool
+}
+
+// dueReachKey is the key a run's context keeps its dueReach under, so the planning before the run and the run read each
+// due commit once.
+type dueReachKey struct{}
+
+// dueReachOf is the dueReach ctx keeps, or one of the checkout at root, its own commit read when a commit is first due.
+func dueReachOf(ctx context.Context, root string) *dueReach {
+	if reach, kept := ctx.Value(dueReachKey{}).(*dueReach); kept {
+		return reach
+	}
+	reach := &dueReach{running: map[string]bool{}}
+	reach.read = sync.OnceValues(func() (func(due string) (func(lane, pkg, key string) bool, error), error) {
+		head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
+		if err != nil {
+			return nil, fmt.Errorf("the run's own commit: %w", err)
+		}
+		return landing.DueReaches(ctx, root, strings.TrimSpace(string(head)), func() map[string]plan.TestReach { return reach.known }), nil
+	})
+	return reach
+}
+
+// keep keeps the reach the run's tests' last runs kept, which judges what a commit due reaches of each.
+func (reach *dueReach) keep(known map[string]plan.TestReach) {
+	reach.mu.Lock()
+	defer reach.mu.Unlock()
+	reach.known = known
+}
+
+// yieldsBefore says whether a run yields to the commit due before the step of lane, and why: where due reaches the step's
+// test, or where what due changed since the run's own commit cannot be read; asked before any step (step nil), only
+// where the changes cannot be read.
+func (reach *dueReach) yieldsBefore(due, lane string, step *laneStep) (bool, string) {
+	reach.mu.Lock()
+	defer reach.mu.Unlock()
+	reaches, err := reach.read()
+	var reached func(lane, pkg, key string) bool
+	if err == nil {
+		reached, err = reaches(due)
+	}
+	switch {
+	case err != nil:
+		return true, "what it changed cannot be read, so it reaches every test: " + err.Error()
+	case step == nil:
+		return false, ""
+	case reached(lane, step.path, testKey(step.path, step.test)):
+		return true, "it reaches " + strings.TrimSpace(step.path+" "+step.test)
+	}
+	return false, ""
+}
+
+// runsOn says, once for each commit due, that the run runs on past it: it reaches none of the tests asked of it yet.
+func (reach *dueReach) runsOn(due string) bool {
+	reach.mu.Lock()
+	defer reach.mu.Unlock()
+	first := !reach.running[due]
+	reach.running[due] = true
+	return first
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
@@ -136,5 +138,146 @@ func TestAnInterruptedLanesRunRemainsDue(t *testing.T) {
 	}, func() error { return nil }))
 	if runs != 1 {
 		t.Fatalf("runner reran commit %d times after verdict; want 1 total", runs)
+	}
+}
+
+// handoffRunner is the program a fixture trunk's runner is built from: started, it waits while the test holds its
+// gate, then says whether its own program still stands and what git rev-parse HEAD says in its checkout, as the
+// lanes runner's first command in starting its successor asks git (buildChecker) through processcontrol, which stats
+// the running program before each command.
+const handoffRunner = `package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+)
+
+func main() {
+	self, err := os.Executable()
+	if err != nil {
+		panic(err)
+	}
+	gate, err := os.OpenFile(filepath.Join(".overgo-runtime", "fixture-gate.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		panic(err)
+	}
+	if err := syscall.Flock(int(gate.Fd()), syscall.LOCK_SH); err != nil {
+		panic(err)
+	}
+	said := "runs"
+	if _, err := os.Stat(self); err != nil {
+		said = "lost its program: " + err.Error()
+	}
+	head, err := exec.Command("git", "rev-parse", "HEAD").Output()
+	if err != nil {
+		said += "; git rev-parse failed: " + err.Error()
+	}
+	said += "; git rev-parse says " + string(head)
+	if err := os.WriteFile(filepath.Join(".overgo-runtime", "said-"+filepath.Base(filepath.Dir(self))), []byte(said), 0o600); err != nil {
+		panic(err)
+	}
+}
+`
+
+// TestTheLanesRunnerSurvivesItsOwnHandoff holds each lanes runner's directory to the runner while it runs
+// (retest-progress/affected): a start had removed every runner's directory, the running runner's own among them, and its
+// successor's build failed at git rev-parse, processcontrol finding the program it ran gone. Two starts of a fixture
+// trunk's runner, the second while the first runs, as a runner hands off to its successor or two closes overlap, each
+// leave the other's runner its program: each runner holds its directory from its start, though the start that made it
+// let it go, and each runs and asks git once the test lets them. A start whose context ended starts no runner. The
+// directory of a runner that ended, of the canceled start and of each ended runner are removed by the next start; one
+// whose lock another process holds, and one with no lock, a runner built before runners held their directories, stay.
+func TestTheLanesRunnerSurvivesItsOwnHandoff(t *testing.T) {
+	// Serial: a runner's start reads the data root, where it keeps its temporary folder, from this process's environment.
+	t.Setenv(dataroot.Env, t.TempDir())
+	root := t.TempDir()
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "cmd/loop/main.go", handoffRunner)
+	gitFixture(t, root, "init", "-q", "-b", "master")
+	gitFixture(t, root, "add", ".")
+	gitFixture(t, root, "commit", "-q", "-m", "a runner")
+	head := gitFixture(t, root, "rev-parse", "HEAD")
+	trunk := trunkAt(t, root)
+	state := filepath.Join(root, processlock.StateDirectory)
+	testcheck.NoError(t, os.MkdirAll(state, 0o700))
+	// lock is the file a runner's directory is held by (runnerLock), spelled out so the test reads the trunk's code too.
+	lock := func(directory string) string { return filepath.Join(directory, "runner.lock") }
+	held := func(directory string) bool {
+		taken, err := processlock.Acquire(lock(directory), 0o600)
+		if err == nil {
+			testcheck.NoError(t, taken.Close())
+		}
+		return errors.Is(err, processlock.ErrBusy)
+	}
+	stands := func(directory string) bool {
+		_, err := os.Stat(directory)
+		return err == nil
+	}
+	ended, unlocked, busy := filepath.Join(state, processlock.LanesRunner.Name("ended")), filepath.Join(state, processlock.LanesRunner.Name("unlocked")), filepath.Join(state, processlock.LanesRunner.Name("busy"))
+	for _, directory := range []string{ended, unlocked, busy} {
+		testcheck.NoError(t, os.MkdirAll(directory, 0o700))
+	}
+	testcheck.WriteTextFile(t, ended, "runner.lock", "")
+	holder := testcheck.Must(processlock.Acquire(lock(busy), 0o600))(t)
+	defer func() { testcheck.NoError(t, holder.Close()) }()
+	gate := testcheck.Must(processlock.Acquire(filepath.Join(state, "fixture-gate.lock"), 0o600))(t)
+	known := []string{ended, unlocked, busy}
+	started := func(ctx context.Context) (string, error) {
+		err := startLanesRunner(ctx, trunk)
+		made := testcheck.Must(filepath.Glob(filepath.Join(state, processlock.LanesRunner.Name("*"))))(t)
+		made = slices.DeleteFunc(made, func(directory string) bool { return slices.Contains(known, directory) })
+		if len(made) != 1 {
+			listed, _ := os.ReadDir(state)
+			for _, entry := range listed {
+				t.Logf("state holds %s", entry.Name())
+			}
+			log, _ := os.ReadFile(processlock.LanesLog.Path(trunk))
+			t.Fatalf("a start made the runners' directories %v; want one (%v)\n%s", made, err, log)
+		}
+		known = append(known, made[0])
+		return made[0], err
+	}
+	waited := func(directory string) string {
+		ran := testcheck.Must(processlock.AcquireContext(t.Context(), lock(directory), 0o600))(t)
+		testcheck.NoError(t, ran.Close())
+		said, err := os.ReadFile(filepath.Join(state, "said-"+filepath.Base(directory)))
+		if err != nil {
+			return err.Error()
+		}
+		return string(said)
+	}
+
+	first := testcheck.Must(started(t.Context()))(t)
+	if !held(first) {
+		t.Errorf("the runner started in %s does not hold its directory once its start let it go", first)
+	}
+	second := testcheck.Must(started(t.Context()))(t)
+	if !stands(first) || !held(first) || !held(second) {
+		t.Errorf("a start beside a running runner left its directory standing %t, held %t, and holds its own runner's %t; want both held", stands(first), held(first), held(second))
+	}
+	canceled, stop := context.WithCancel(t.Context())
+	stop()
+	abandoned, err := started(canceled)
+	if err == nil || stands(filepath.Join(abandoned, "loop")) || held(abandoned) {
+		t.Errorf("a start whose context ended returned %v and left %s holding a runner; want why, and no runner", err, abandoned)
+	}
+	if stands(ended) || !stands(unlocked) || !stands(busy) {
+		t.Errorf("the starts left the ended runner's directory %t, the unlocked one %t and the busy one %t; want the ended one removed, the others kept", stands(ended), stands(unlocked), stands(busy))
+	}
+
+	testcheck.NoError(t, gate.Close())
+	for _, directory := range []string{first, second} {
+		if said := waited(directory); said != "runs; git rev-parse says "+head+"\n" {
+			t.Errorf("the runner in %s said %q once let go; want its program standing and git answering %s", directory, said, head)
+		}
+	}
+	last := testcheck.Must(started(t.Context()))(t)
+	if stands(first) || stands(second) || stands(abandoned) || !stands(unlocked) || !stands(busy) {
+		t.Errorf("a start after the runners ended left their directories %t, %t and the canceled start's %t; want them removed, the unlocked and busy ones kept", stands(first), stands(second), stands(abandoned))
+	}
+	if said := waited(last); !strings.HasPrefix(said, "runs;") {
+		t.Errorf("the runner started after the others ended said %q", said)
 	}
 }

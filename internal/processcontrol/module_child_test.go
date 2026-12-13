@@ -1,7 +1,10 @@
 package processcontrol
 
 import (
+	"errors"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -9,12 +12,27 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// unlinkedProbeEnvironment tells a copy of this test binary to remove its own program before it starts a command
+// (TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning).
+const unlinkedProbeEnvironment = "OVERGO_TEST_UNLINKED_PROGRAM"
+
 // TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning holds SQA-691: a process the module starts is a child whose code
 // a coverage profile cannot see when it runs the module's own Go code (go run or go test, the running binary again, a
 // binary built from the module), and no other: git, a shell, go list, go test -c, a Go binary of another module and go
 // test in a module that cannot load this one run none of it, and a test that starts only those keeps the functions it
 // executed.
 func TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning(t *testing.T) {
+	// A copy of this binary told so removes its program, as a later start removed a lanes runner's directory, and still
+	// reads git as no child of the module's code and runs it (SQA-826: every command had been refused).
+	if os.Getenv(unlinkedProbeEnvironment) != "" {
+		testcheck.NoError(t, os.Remove(testcheck.Must(os.Executable())(t)))
+		runs, again, _, err := runsModuleCode("git", "", []string{"--version"})
+		if err != nil || runs || again {
+			t.Fatalf("with its program unlinked, git runs the module's code %t, is the program %t (%v); want neither, and no error", runs, again, err)
+		}
+		testcheck.Must(Output(t.Context(), Command{Path: "git", Args: []string{"--version"}}))(t)
+		return
+	}
 	self := testcheck.Must(os.Executable())(t)
 	// A plain go test nested in a covered lane inherits the folder. Its own
 	// binary must still start without a flag only a covered binary accepts.
@@ -55,6 +73,53 @@ func TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning(t *testing.T) {
 		if runs != command.runs || again != (command.path == self) {
 			t.Errorf("%s %v runs the module's code: %t, the running binary: %t; want %t and %t", command.path, command.args, runs, again, command.runs, command.path == self)
 		}
+	}
+
+	// A binary of this module, a program whose main module is this one, is read alike whatever its executable format,
+	// a Windows one, one stripped of its symbols and a covered one among them; another module's Windows binary runs none
+	// of this module's code (SQA-826: an ELF-only reading took no Windows binary for one of the module's).
+	own := t.TempDir()
+	testcheck.NoError(t, os.WriteFile(filepath.Join(own, "go.mod"), []byte("module overgo\n\ngo 1.26\n"), 0o600))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(own, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o600))
+	binaries := t.TempDir()
+	build := func(directory, name string, environment []string, flags ...string) string {
+		output := filepath.Join(binaries, name)
+		arguments := append(append([]string{"build"}, flags...), "-o", output, ".")
+		if out, err := CombinedOutput(t.Context(), Command{Path: "go", Args: arguments, Dir: directory, Env: append(os.Environ(), environment...)}); err != nil {
+			t.Fatalf("go %v: %v\n%s", arguments, err, out)
+		}
+		return output
+	}
+	native := build(own, "own", nil)
+	for _, binary := range []struct {
+		path          string
+		runs, covered bool
+	}{
+		{build(own, "own.exe", []string{"GOOS=windows", "GOARCH=amd64"}), true, false},
+		{build(other, "elsewhere.exe", []string{"GOOS=windows", "GOARCH=amd64"}), false, false},
+		{build(own, "own-stripped", nil, "-ldflags=-s -w"), true, false},
+		{build(own, "own-covered", nil, "-cover"), true, true},
+	} {
+		runs, again, covered, err := runsModuleCode(binary.path, "", nil)
+		if err != nil || runs != binary.runs || again || covered != binary.covered {
+			t.Errorf("%s runs the module's code: %t, covered %t, the running binary %t (%v); want %t, covered %t", filepath.Base(binary.path), runs, covered, again, err, binary.runs, binary.covered)
+		}
+	}
+	// A binary that cannot be read is an error, where a file go did not write is none.
+	unreadable := filepath.Join(binaries, "unreadable")
+	testcheck.NoError(t, os.WriteFile(unreadable, testcheck.Must(os.ReadFile(native))(t), 0o711))
+	testcheck.NoError(t, os.Chmod(unreadable, 0o111))
+	if _, _, _, err := runsModuleCode(unreadable, "", nil); !errors.As(err, new(*fs.PathError)) {
+		t.Errorf("a module binary no one may read read as %v; want the failure to read it", err)
+	}
+
+	// The probe above, in a copy of this binary that removes its own program.
+	probe := filepath.Join(t.TempDir(), "probe.test")
+	testcheck.NoError(t, os.WriteFile(probe, testcheck.Must(os.ReadFile(self))(t), 0o755))
+	child := exec.Command(probe, "-test.run=^TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning$", "-test.count=1")
+	child.Env = append(os.Environ(), unlinkedProbeEnvironment+"=1")
+	if out, err := child.CombinedOutput(); err != nil {
+		t.Errorf("a process whose program was unlinked could not start git: %v\n%s", err, out)
 	}
 }
 

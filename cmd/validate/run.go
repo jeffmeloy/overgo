@@ -223,11 +223,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// its work reached from one the stop caused (stoppable, SQA-801).
 	ctx, release := stoppable(ctx)
 	defer release()
-	if store != nil && (scope == scopeCycle || scope == scopeLanes || scope == scopeCells) {
-		if scratch := store.DataRoots().Scratch(); scratch != "" {
-			if err := cleanStaleScratch(scratch); err != nil {
-				return err
-			}
+	// The scratch beside the store is read from where the store is (dataroot.Roots.Scratch), so a run of the lanes
+	// alone opens no store (SQA-824).
+	if storeRoot != "" && (scope == scopeCycle || scope == scopeLanes || scope == scopeCells) {
+		if err := cleanStaleScratch(dataroot.Roots{Store: storeRoot}.Scratch()); err != nil {
+			return err
 		}
 	}
 	for _, sel := range selected.OperatorOwned {
@@ -303,7 +303,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		return false
 	}
-	if err := selected.beforePlanning(); err != nil {
+	// Each commit due is read once, and asked of before planning and before each test and turn (dueReach).
+	reach := dueReachOf(ctx, root)
+	if err := selected.beforePlanning(reach); err != nil {
 		return err
 	}
 	// The module's imports are read once a run, so a package that imports an edited one runs near it (SQA-716); a module
@@ -321,7 +323,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// lane whose owed tests have waited longest for a verdict first (orderLanesWaitedLongestFirst, plan.CompareWaited).
 	lanes := make([]dueLane, len(suites))
 	for index, suite := range suites {
-		if err := selected.beforePlanning(); err != nil {
+		if err := selected.beforePlanning(reach); err != nil {
 			return err
 		}
 		var standing func(pkg, test string) landing.Standing
@@ -331,7 +333,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		lanes[index].suite = suite
 		lanes[index].steps, lanes[index].left, lanes[index].failing = testSteps(root, suite, standing)
 	}
-	if err := selected.beforePlanning(); err != nil {
+	if err := selected.beforePlanning(reach); err != nil {
 		return err
 	}
 	// A long lane needs the plan it computed, but can release the entire reach snapshot now.
@@ -362,6 +364,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		owe(owed)
 	}
 	reaches, err := reachKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
+	reach.keep(reaches.known)
 	// flush writes what the run's tests kept so far, results and reaches, each record once, as a package, a lane or the
 	// run ends; records writes them between a package's tests too, as their walls outgrow the writing (recordCadence).
 	records := &recordCadence{write: func() { flushResults(); reaches.flush() }}
@@ -467,7 +470,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		}
 		environment := stepEnvironment(selected, suite.Environment)
 		ranStep := false
-		stopped := func() error {
+		// stopped is why the run stops before step, its test or its turn: its stop, or a newer commit due that reaches the
+		// test or whose changes cannot be read (dueReach.yieldsBefore); a commit due that reaches none of it is said once,
+		// and the run runs on (SQA-824).
+		stopped := func(step *laneStep) error {
 			if _, halted := interrupted(ctx); halted != nil {
 				return halted
 			}
@@ -476,7 +482,16 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				if err != nil {
 					return err
 				}
-				yielded = due
+				if due != "" {
+					yields, why := reach.yieldsBefore(due, suite.Name, step)
+					switch {
+					case yields:
+						yielded = due
+						fmt.Fprintf(output, "validate -run: cycle lane %s yields to %.12s, a newer commit due: %s\n", suite.Name, due, why)
+					case reach.runsOn(due):
+						fmt.Fprintf(output, "validate -run: %.12s is due and reaches none of the tests asked of it, so the run keeps on at its own commit\n", due)
+					}
+				}
 			}
 			if yielded != "" {
 				return fmt.Errorf("%w %.12s", errYielded, yielded)
@@ -487,7 +502,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// remaining waits and let the step record the stop without running its test (SQA-805).
 		purpose := "the cycle lane " + suite.Name
 		card := func(step laneStep, work func() error) error {
-			if !landing.OnCard(suite.Environment) || selected.HoldsCard == nil || stopped() != nil {
+			if !landing.OnCard(suite.Environment) || selected.HoldsCard == nil || stopped(&step) != nil {
 				return work()
 			}
 			// Only a re-test has a previous result here. Keep the CUDA test environment:
@@ -497,7 +512,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				landing.RanOnHost(reaches.known[testKey(step.path, step.test)], last, machine()) {
 				return work()
 			}
-			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: stopped}
+			request := processcontrol.TurnRequest{Purpose: purpose, Output: os.Stderr, BeforeQueue: func() error { return stopped(&step) }}
 			err := selected.HoldsCard(request, work)
 			if errors.Is(err, errYielded) || errors.Is(err, errInterrupted) {
 				// Admission stopped before taking the turn. Let the step record the remaining verdicts.
@@ -508,13 +523,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// answered are the steps whose test's outcome the run kept: a pass or a declared inapplicability pays what the
 		// lane owes for it, and a failure stands in its place.
 		answered := make([]bool, len(steps))
+		upcoming := 0
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
 			run := func() error {
-				if why := stopped(); why != nil {
-					if yielded != "" {
-						fmt.Fprintf(output, "validate -run: cycle lane %s yields to %.12s, a newer commit due, before its next test\n", suite.Name, yielded)
-					}
+				if why := stopped(&step); why != nil {
 					return stop(index, why)
 				}
 				ranStep = true
@@ -601,10 +614,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				failedFast = ""
 				return nil
 			}
-			runs[index] = func() error { return card(step, run) }
+			runs[index] = func() error { upcoming = index + 1; return card(step, run) }
 		}
+		// The machine's turn is taken for each step in turn, so it is asked of the step it is taken for (upcoming).
 		outer := func(work func() error) error {
-			if selected.SharesMachine == nil || stopped() != nil {
+			if selected.SharesMachine == nil || stopped(&steps[upcoming]) != nil {
 				return work()
 			}
 			return selected.SharesMachine(purpose, work)

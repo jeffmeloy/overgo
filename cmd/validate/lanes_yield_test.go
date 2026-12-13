@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -85,6 +86,94 @@ func TestARunYieldsBetweenTests(t *testing.T) {
 	_, secondKept := results["fixture/only TestSecond"]
 	if !errors.Is(err, processcontrol.ErrIncompleteRun) || !firstKept || first.Commit != head || first.Failed || secondKept {
 		t.Fatalf("a run told after its first test that a newer commit is due ended %v, kept %+v; want it yielded before the second test, the first's pass kept\n%s", err, results, out.String())
+	}
+}
+
+// TestAnUnrelatedCommitKeepsTheLaneRunning holds a run of the lanes to yielding only to a newer commit that reaches the
+// test it comes to, or whose changes cannot be read (SQA-824): 62 of 67 runs on 2026-12-13 yielded to every newer close,
+// 11 before their first test, d993e9694 among them though it changed only the plan and internal/landing's tests. A run
+// told of two newer commits in turn, one changing a document and one adding a package neither of its packages imports,
+// runs both its tests at its own commit, says each commit once, and ends whole, and both passes stand at the newer
+// commit, as its re-test reads them; a re-test told of one that changes the second package's code runs the first
+// package's test, the reach that test's last run kept untouched, yields before the second's and leaves it alone owed;
+// one with nothing owed ends whole beside that commit; told of a commit it cannot read, a run yields before planning.
+func TestAnUnrelatedCommitKeepsTheLaneRunning(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	for _, pkg := range []string{"first", "second"} {
+		testcheck.WriteTextFile(t, root, pkg+"/"+pkg+".go", "package "+pkg+"\n\n// Value is the package's value.\nfunc Value() int { return 1 }\n")
+		testcheck.WriteTextFile(t, root, pkg+"/"+pkg+"_test.go", "package "+pkg+"\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n")
+	}
+	own := commitFixture(t, root, "the lane's packages")
+	testcheck.WriteTextFile(t, root, "notes.md", "the plan moved on\n")
+	document := commitFixture(t, root, "a document")
+	testcheck.WriteTextFile(t, root, "third/third.go", "package third\n\n// Value is the package's value.\nfunc Value() int { return 3 }\n")
+	unimported := commitFixture(t, root, "a package no lane package imports")
+	testcheck.WriteTextFile(t, root, "second/second.go", "package second\n\n// Value is the package's value.\nfunc Value() int { return 2 - 1 }\n")
+	relevant := commitFixture(t, root, "the second package's code")
+	checkout := func(commit string) {
+		t.Helper()
+		if output, err := exec.Command("git", "-C", root, "checkout", "-q", commit).CombinedOutput(); err != nil {
+			t.Fatalf("git checkout %s: %v: %s", commit, err, output)
+		}
+	}
+	checkout(own)
+	turns := 0
+	run := func(kept processlock.Trunk, standing func(lane, pkg, test string) landing.Standing, due func() string) (string, error) {
+		turns = 0
+		lanes := Plan{
+			Suites:        []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./first", "./second"}}},
+			LanesKept:     kept,
+			Standing:      standing,
+			SharesMachine: func(_ string, work func() error) error { turns++; return work() },
+			Yields:        func() (string, bool, error) { named := due(); return named, named != "", nil },
+		}
+		var out bytes.Buffer
+		err := executeRun(t.Context(), &out, root, "C:/stores/selected", nil, lanes, scopeLanes)
+		return out.String(), err
+	}
+	first, second := "overgo/first TestValue", "overgo/second TestValue"
+
+	kept := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
+	said, err := run(kept, nil, func() string {
+		if turns > 1 {
+			return unimported
+		}
+		return document
+	})
+	results := testcheck.Must(plan.ReadTestResults(kept))(t)
+	if err != nil || turns != 2 || results[first].Commit != own || results[first].Failed || results[second].Commit != own || results[second].Failed ||
+		results[plan.LaneTest("models")].Yielded || strings.Count(said, "reaches none of the tests asked of it") != 2 {
+		t.Errorf("a run told of a document's commit and then of an unimported package's ran %d tests, kept %+v, ended %v; want both tests passed at %.12s, each commit said once, the run whole\n%s", turns, results, err, own, said)
+	}
+
+	checkout(unimported)
+	standing := testcheck.Must(landing.StandingResults(t.Context(), root, kept, results))(t)
+	for pkg, key := range map[string]string{"./first": first, "./second": second} {
+		if stands := standing("models", pkg, key); !stands.Holds || stands.Failed {
+			t.Errorf("the pass of %s kept at %.12s stands at the newer %.12s as %+v; want it current there", key, own, unimported, stands)
+		}
+	}
+	checkout(own)
+
+	owes := func(string, string, string) landing.Standing { return landing.Standing{} }
+	said, err = run(kept, owes, func() string { return relevant })
+	owed := testcheck.Must(plan.ReadLanesOwed(kept))(t)["models"]
+	if !errors.Is(err, processcontrol.ErrIncompleteRun) || turns != 1 || !strings.Contains(said, "yields to "+relevant[:12]) || owed.Owed != 1 || owed.Tests != 2 {
+		t.Errorf("a re-test told of a commit that changes the second package's code ran %d tests, ended %v and owes %+v; want the first package's test run, a yield before the second's and that one owed\n%s", turns, err, owed, said)
+	}
+
+	current := func(string, string, string) landing.Standing { return landing.Standing{Holds: true} }
+	said, err = run(kept, current, func() string { return relevant })
+	if err != nil || turns != 0 || strings.Contains(said, "yields to") {
+		t.Errorf("a re-test owing nothing beside a commit that reaches its lane ran %d tests and ended %v; want it whole, nothing run\n%s", turns, err, said)
+	}
+
+	unread := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
+	said, err = run(unread, nil, func() string { return "a-commit-no-one-can-read" })
+	if !errors.Is(err, processcontrol.ErrIncompleteRun) || turns != 0 || len(testcheck.Must(plan.ReadTestResults(unread))(t)) != 0 {
+		t.Errorf("a run told of a commit it cannot read ran %d tests and ended %v; want a yield before planning, nothing kept\n%s", turns, err, said)
 	}
 }
 

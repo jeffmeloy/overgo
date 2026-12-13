@@ -164,3 +164,30 @@ func TestAcquireCancellationReleaseRace(t *testing.T) {
 		})
 	}
 }
+
+// TestAPassedLockHoldsWhileItsProcessRuns holds a lock made fresh (AcquireFresh) to appearing held, where no file stood
+// before it, and a lock passed to a process (Lock.Pass) to staying held while that process runs, once this one has let
+// its handle go, and to freeing as the process ends: the lanes runner's directory is held so from its making to its
+// runner's end.
+func TestAPassedLockHoldsWhileItsProcessRuns(t *testing.T) {
+	// Serial: a process another test starts while the lock is passed inherits it too, as Pass says, and holds it.
+	path := filepath.Join(t.TempDir(), "runner.lock")
+	lock := testcheck.Must(AcquireFresh(path, 0o600))(t)
+	if _, err := Acquire(path, 0o600); !errors.Is(err, ErrBusy) {
+		t.Fatalf("a lock made fresh was taken again (%v); want it held", err)
+	}
+	if again, err := AcquireFresh(path, 0o600); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("a fresh lock over one that stands was made (%v, %v); want fs.ErrExist", again, err)
+	}
+	child := exec.Command("cat")
+	input := testcheck.Must(child.StdinPipe())(t)
+	testcheck.NoError(t, lock.Pass(func(setting string) error {
+		child.Env = append(os.Environ(), setting)
+		return child.Start()
+	}))
+	if _, err := Acquire(path, 0o600); !errors.Is(err, ErrBusy) {
+		t.Fatalf("a lock passed to a running process was taken (%v); want it held by that process", err)
+	}
+	testcheck.NoError(t, errors.Join(input.Close(), child.Wait()))
+	testcheck.NoError(t, testcheck.Must(Acquire(path, 0o600))(t).Close())
+}

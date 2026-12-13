@@ -1497,29 +1497,28 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	}
 
 	// Reserve the anchored prefix frames (e.g., last half of previous clip) on top of net target
-	// duration so the rendered clip carries the full anchored prefix PLUS the full new story beat!
-	// Whenever total frames exceed MiniMax H3's 362f (15.08s) single-window ceiling, engage
-	// MiniMaxH3ContextWindows with half-window sequential carry_frames automatically.
+	// duration, bounded by BOTH GPU VRAM and host RAM (decoding >362 frames at >=704p allocates
+	// >5.5 GB float32 pixel buffers on top of staged models, which OOMs 52-56 GB swapless hosts).
+	// On 24 GB / 53 GB Colab L4, every clip stays inside H3's native 362f (15.08s) single window
+	// (e.g., 175f = 7.29s locked last-half prefix + 187f = 7.79s seamless continuation); on
+	// >=40 GB VRAM & >=64 GB host RAM, MiniMaxH3ContextWindows scales cleanly up to 668f (27.8s).
 	renderFrames := AlignH3Frames(frames + guideOverlapFrames)
 	ctxWindowFrames := 0
 	ctxWindowOverlap := 0
-	if renderFrames > 362 {
+	canMultiWindow := p.VRAMPlan.BudgetVRAMGB >= 40 && p.VRAMPlan.HostRAMGB >= 64
+	if renderFrames > 362 && canMultiWindow {
 		ctxWindowFrames = p.Config.ContextWindowFrames
 		if ctxWindowFrames < 124 || ctxWindowFrames > 362 {
 			ctxWindowFrames = 362
 		}
 		ctxWindowFrames = AlignH3FramesDown(ctxWindowFrames)
 		ctxWindowOverlap = DeriveHalfClipOverlapFrames(ctxWindowFrames, p.Config.ContinuationOverlapRatio, ctxWindowFrames/2)
-		// Cap total clip length safely so memory/runtime stay bounded (max ~22.2s = 532f on 24GB, ~28s = 668f on 48GB).
-		hardCap := 532
-		if p.VRAMPlan.BudgetVRAMGB >= 40 {
-			hardCap = 668
+		if renderFrames > 668 {
+			renderFrames = AlignH3FramesDown(668)
 		}
-		if renderFrames > hardCap {
-			renderFrames = AlignH3FramesDown(hardCap)
-		}
+	} else if renderFrames > 362 {
+		renderFrames = 362
 	} else if maxSeg > 0 && renderFrames > maxSeg {
-		// Inside single-window mode, if net+overlap exceeds maxSeg but <=362, allow up to 362 when sparse attention is on.
 		if p.Config.UseSparseAttention && renderFrames <= 362 {
 			// keep full native H3 window up to 362f (15.08s)
 		} else {

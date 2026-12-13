@@ -478,8 +478,11 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 	}
 
 	// Optional rolling MiniMaxH3ContextWindows for long (>15s / >362f) shots:
-	// keeps the trailing half of each window fixed during sequential steps before joint finish.
+	// Stage 1 runs sequential steps carrying the trailing half fixed before joint finish;
+	// Stage 2 refine uses joint-only context windows (sequential_steps=0) for 2x faster refine.
+	modelRefRefine := modelRef
 	if spec.ContextWindowFrames >= 22 && length > spec.ContextWindowFrames {
+		baseModelRef := modelRef
 		ctxLen := spec.ContextWindowFrames + (5-(spec.ContextWindowFrames%17)+17)%17
 		ctxOverlap := spec.ContextWindowOverlap
 		if ctxOverlap <= 0 {
@@ -503,7 +506,7 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 		graph["48"] = map[string]any{
 			"class_type": "MiniMaxH3ContextWindows",
 			"inputs": map[string]any{
-				"model":                  modelRef,
+				"model":                  baseModelRef,
 				"context_length":         ctxLen,
 				"context_overlap":        ctxOverlap,
 				"fuse_method":            "pyramid",
@@ -513,7 +516,21 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 				"carry_frames":           ctxOverlap,
 			},
 		}
+		graph["49"] = map[string]any{
+			"class_type": "MiniMaxH3ContextWindows",
+			"inputs": map[string]any{
+				"model":                  baseModelRef,
+				"context_length":         ctxLen,
+				"context_overlap":        ctxOverlap,
+				"fuse_method":            "pyramid",
+				"freenoise":              true,
+				"split_conds_to_windows": false,
+				"sequential_steps":       0,
+				"carry_frames":           ctxOverlap,
+			},
+		}
 		modelRef = []any{"48", 0}
+		modelRefRefine = []any{"49", 0}
 	}
 
 	// Upload & wire up to 9 photorealistic reference images in exact <Picture 1..N> order.
@@ -732,12 +749,12 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 		}
 		graph["85"] = map[string]any{
 			"class_type": "BasicGuider",
-			"inputs":     map[string]any{"model": modelRef, "conditioning": cond2Ref},
+			"inputs":     map[string]any{"model": modelRefRefine, "conditioning": cond2Ref},
 		}
 		graph["86"] = map[string]any{
 			"class_type": "BasicScheduler",
 			"inputs": map[string]any{
-				"model":     modelRef,
+				"model":     modelRefRefine,
 				"scheduler": scheduler,
 				"steps":     refSteps,
 				"denoise":   refDenoise,

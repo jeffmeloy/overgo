@@ -6,7 +6,6 @@ import (
 	"overgo/internal/binaryschema"
 	"overgo/internal/checked"
 	"overgo/internal/extent"
-	"overgo/internal/tensor/dtype"
 )
 
 // Dimension returns one host-representable tensor extent from a source.
@@ -77,12 +76,8 @@ func TensorRowsF32(tensor Tensor, rowWidth int, rows []int) ([]float32, error) {
 		return nil, fmt.Errorf("safetensors: tensor %s shape %v, want [*,%d]", name, tensor.Shape, rowWidth)
 	}
 	elementBytes := binaryschema.Uint16Bytes
-	var half func(uint16) float32
 	switch tensor.DType {
-	case "BF16":
-		half = dtype.BF16ToFloat32
-	case "F16":
-		half = dtype.Float16ToFloat32
+	case "BF16", "F16":
 	case "F32":
 		elementBytes = binaryschema.Uint32Bytes
 	default:
@@ -99,12 +94,12 @@ func TensorRowsF32(tensor Tensor, rowWidth int, rows []int) ([]float32, error) {
 			return nil, fmt.Errorf("safetensors: tensor %s row %d: %w", name, row, err)
 		}
 		destination := output[index*rowWidth : (index+extent.SingletonExtent)*rowWidth]
-		for column := range destination {
-			if half != nil {
-				destination[column] = half(binaryschema.LittleEndian.Uint16(buffer[column*binaryschema.Uint16Bytes:]))
-			} else {
+		if tensor.DType == "F32" {
+			for column := range destination {
 				destination[column] = binaryschema.LittleEndian.Float32(buffer[column*binaryschema.Uint32Bytes:])
 			}
+		} else {
+			decodeHalf(destination, buffer, tensor.DType)
 		}
 	}
 	return output, nil

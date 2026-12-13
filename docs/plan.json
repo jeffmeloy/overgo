@@ -16,34 +16,17 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "speech-load",
-      "title": "Reduce BF16 expansion cost on the pocket-tts load path",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Dispatch by storage type once per block and reuse conversion storage across tensors. Keep the speech load target.",
-          "verify": "go test ./internal/safetensors -count=1 -run '^(TestReadF32PromotesIntoFinalSlab|TestTensorRowsF32ReadsEveryFloatWidth|TestF32ReaderPromotes16BitStorage|TestReadF32RejectsTruncatedPayload)$'",
-          "files": [
-            "internal/safetensors/convert.go",
-            "internal/safetensors/rows.go",
-            "internal/safetensors/convert_test.go"
-          ],
-          "rationale": "The speech checkpoint holds 117856962 BF16 values. ReadF32 calls a function per value. Compare paired real loads, matched cache starts and allocations. Preserve every bit pattern and partial read errors. Pass the result to the existing gap check without changing its target."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-dbb460b2b672d2ab",
       "title": "Restore pocket-tts speech load-time to 171.412041 ms",
       "steps": [
         {
           "id": "do",
-          "title": "Isolate the remaining pocket-tts speech load cost. Preserve the 171.412041 ms target while unexplained.",
+          "title": "Verify pocket-tts speech load-time after BF16 expansion with the original 171.412041 ms target.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-dbb460b2b672d2ab -target 171.412041",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Note: 32725959b measured 161.751 ms primed against 132.470 ms warm. Removing the pre-read alone did not explain 178.85079 ms in scorecard-20261212T013459Z.json. Reuse overgo_lead/loadcold/pair_results.txt. Match recipe, inputs, environment, repeats, residency and load boundary. Isolate the residual by stage. Only verified equivalence under b8e6d3057 allows the published unprimed baseline. Never extend approval to another case.",
+          "rationale": "Note: 32725959b showed that removing the pre-read alone did not explain the residual. Re-measure the same speech recipe, workload, environment, cache start and attempts through the normal measurement command after speech-load/do. Loader-only timing earns no credit. Keep the target and prior evidence. If the gap remains, compare the remaining stages against overgo_lead/loadcold/pair_results.txt.",
           "depends_on": [
             "speech-load/do"
           ]
@@ -213,7 +196,6 @@
           ],
           "rationale": "Note: Reuse the scorecard comparator on each compatible cell. Preserve the seven-case limit in b8e6d3057 and the six matched cases in 11e4f6a25. Keep original restoration targets and history. Compare identical contracts, environments and load boundaries. Flag cumulative drift even when adjacent readings pass. Missing, stale or unmatched required evidence stays unresolved. File each new gap once. Report coverage, waits, refusals, time and memory. Exclude experimental scores.",
           "depends_on": [
-            "scorecard-uncompared-inference-20261207t042856z/do",
             "scorecard-regressed-dbb460b2b672d2ab/do",
             "scorecard-regressed-4f4c71f5d82471cf/do",
             "scorecard-regressed-e1b6dd8ef99a22ad/do",

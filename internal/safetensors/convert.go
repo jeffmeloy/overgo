@@ -6,20 +6,13 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"sync"
 	"unsafe"
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/tensor/dtype"
 )
 
-var f32PromotionBuffers = sync.Pool{
-	New: func() any { return make([]byte, f32PromotionBufferBytes) },
-}
-
-const (
-	f32PromotionBufferBytes = 1 << 20
-)
+const f32PromotionBufferBytes = 1 << 20
 
 // F32Reader: stream F32, F16, or BF16 payload as F32.
 func F32Reader(tensor Tensor) (io.Reader, error) {
@@ -40,50 +33,45 @@ func ReadF32(tensor Tensor) ([]float32, error) {
 		return nil, errors.New("safetensors: tensor is too large for host memory")
 	}
 	values := make([]float32, count)
-	if tensor.DType == "F32" && nativeLittleEndian() {
-		byteCount := tensor.Size()
-		if byteCount < 0 || int64(int(byteCount)) != byteCount {
-			return nil, errors.New("safetensors: tensor byte count exceeds host memory")
-		}
-		payload := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(values))), int(byteCount))
-		if _, err := io.ReadFull(tensor.Reader(), payload); err != nil {
+	slab := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(values))), count*binaryschema.Uint32Bytes)
+	if tensor.DType == "F32" {
+		if _, err := io.ReadFull(tensor.Reader(), slab); err != nil {
 			return nil, err
+		}
+		if !nativeLittleEndian() {
+			for i := range values {
+				values[i] = math.Float32frombits(binary.LittleEndian.Uint32(slab[i*binaryschema.Uint32Bytes:]))
+			}
 		}
 		return values, nil
 	}
-	encoded := f32PromotionBuffers.Get().([]byte)
-	defer f32PromotionBuffers.Put(encoded)
-	switch tensor.DType {
-	case "F32":
-		for offset := 0; offset < count; {
-			batch := min(count-offset, len(encoded)/binaryschema.Uint32Bytes)
-			payload := encoded[:batch*binaryschema.Uint32Bytes]
-			if _, err := tensor.ReadAt(payload, int64(offset)*binaryschema.Uint32Bytes); err != nil {
-				return nil, err
-			}
-			for index := range batch {
-				values[offset+index] = math.Float32frombits(binary.LittleEndian.Uint32(payload[index*binaryschema.Uint32Bytes:]))
-			}
-			offset += batch
+	// Read each block into the upper half of its destination. At element i
+	// the input starts at 2*(batch+i), at or beyond the write at 4*i.
+	// Expanding forwards never touches the next unread word.
+	for offset := 0; offset < count; {
+		batch := min(count-offset, f32PromotionBufferBytes/binaryschema.Uint16Bytes)
+		end := offset + batch
+		payload := slab[end*binaryschema.Uint32Bytes-batch*binaryschema.Uint16Bytes : end*binaryschema.Uint32Bytes]
+		if _, err := tensor.ReadAt(payload, int64(offset)*binaryschema.Uint16Bytes); err != nil {
+			return nil, err
 		}
-	case "F16", "BF16":
-		convert := dtype.Float16ToFloat32
-		if tensor.DType == "BF16" {
-			convert = dtype.BF16ToFloat32
-		}
-		for offset := 0; offset < count; {
-			batch := min(count-offset, len(encoded)/binaryschema.Uint16Bytes)
-			payload := encoded[:batch*binaryschema.Uint16Bytes]
-			if _, err := tensor.ReadAt(payload, int64(offset)*binaryschema.Uint16Bytes); err != nil {
-				return nil, err
-			}
-			for index := range batch {
-				values[offset+index] = convert(binary.LittleEndian.Uint16(payload[index*binaryschema.Uint16Bytes:]))
-			}
-			offset += batch
-		}
+		decodeHalf(values[offset:end], payload, tensor.DType)
+		offset = end
 	}
 	return values, nil
+}
+
+// decodeHalf expands a block of little-endian half words with one format choice per block.
+func decodeHalf(dst []float32, payload []byte, kind string) {
+	if kind == "BF16" {
+		for i := range dst {
+			dst[i] = dtype.BF16ToFloat32(binary.LittleEndian.Uint16(payload[i*binaryschema.Uint16Bytes:]))
+		}
+		return
+	}
+	for i := range dst {
+		dst[i] = dtype.Float16ToFloat32(binary.LittleEndian.Uint16(payload[i*binaryschema.Uint16Bytes:]))
+	}
 }
 
 // F32Selection controls materialization and retained shape inventory.
@@ -150,18 +138,14 @@ func ReadBF16(tensor Tensor) ([]uint16, error) {
 		return nil, errors.New("safetensors: tensor is too large for host memory")
 	}
 	values := make([]uint16, count)
-	encoded := f32PromotionBuffers.Get().([]byte)
-	defer f32PromotionBuffers.Put(encoded)
-	for offset := 0; offset < count; {
-		batch := min(count-offset, len(encoded)/binaryschema.Uint16Bytes)
-		payload := encoded[:batch*binaryschema.Uint16Bytes]
-		if _, err := tensor.ReadAt(payload, int64(offset)*binaryschema.Uint16Bytes); err != nil {
-			return nil, err
+	payload := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(values))), count*binaryschema.Uint16Bytes)
+	if _, err := io.ReadFull(tensor.Reader(), payload); err != nil {
+		return nil, err
+	}
+	if !nativeLittleEndian() {
+		for i := range values {
+			values[i] = binary.LittleEndian.Uint16(payload[i*binaryschema.Uint16Bytes:])
 		}
-		for index := range batch {
-			values[offset+index] = binary.LittleEndian.Uint16(payload[index*binaryschema.Uint16Bytes:])
-		}
-		offset += batch
 	}
 	return values, nil
 }
@@ -171,21 +155,19 @@ func PromoteF32Reader(source io.Reader, dataType string) (io.Reader, error) {
 	switch dataType {
 	case "F32":
 		return source, nil
-	case "F16":
-		return &f32Reader{source: source, convert: dtype.Float16ToFloat32}, nil
-	case "BF16":
-		return &f32Reader{source: source, convert: dtype.BF16ToFloat32}, nil
+	case "F16", "BF16":
+		return &f32Reader{source: source, bf16: dataType == "BF16"}, nil
 	default:
 		return nil, fmt.Errorf("safetensors: cannot promote %s to F32", dataType)
 	}
 }
 
 type f32Reader struct {
-	source  io.Reader
-	convert func(uint16) float32
-	input   []byte
-	output  []byte
-	offset  int
+	source io.Reader
+	bf16   bool
+	input  []byte
+	output []byte
+	offset int
 }
 
 func (r *f32Reader) Read(destination []byte) (int, error) {
@@ -213,7 +195,13 @@ func (r *f32Reader) Read(destination []byte) (int, error) {
 				r.output = r.output[:size]
 			}
 			for index := 0; index < count/binaryschema.Uint16Bytes; index++ {
-				value := r.convert(binary.LittleEndian.Uint16(r.input[index*binaryschema.Uint16Bytes:]))
+				word := binary.LittleEndian.Uint16(r.input[index*binaryschema.Uint16Bytes:])
+				var value float32
+				if r.bf16 {
+					value = dtype.BF16ToFloat32(word)
+				} else {
+					value = dtype.Float16ToFloat32(word)
+				}
 				binary.LittleEndian.PutUint32(r.output[index*binaryschema.Uint32Bytes:], math.Float32bits(value))
 			}
 			r.offset = 0

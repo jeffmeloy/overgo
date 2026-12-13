@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
 
@@ -51,6 +52,33 @@ func TestReadF32PromotesIntoFinalSlab(t *testing.T) {
 				t.Fatalf("values = %v", got)
 			}
 		})
+	}
+
+	// An odd tail after a full block exercises expansion where source and
+	// destination overlap. Include all half words, even NaNs and signed zero.
+	const words = f32PromotionBufferBytes/2 + 3
+	payload := make([]byte, words*2)
+	for i := range words {
+		binary.LittleEndian.PutUint16(payload[i*2:], uint16(i))
+	}
+	for _, kind := range []string{"BF16", "F16"} {
+		input := testcheck.Must(NewTensor("x", kind, []uint64{words}, bytes.NewReader(payload), 0, int64(len(payload))))(t)
+		got := testcheck.Must(ReadF32(input))(t)
+		for i := range words {
+			want := uint32(uint16(i)) << 16
+			if kind == "F16" {
+				want = math.Float32bits(dtype.Float16ToFloat32(uint16(i)))
+			}
+			if actual := math.Float32bits(got[i]); actual != want {
+				t.Fatalf("%s word %d: %08x, want %08x", kind, i, actual, want)
+			}
+		}
+		// Serial: the only allocation is the returned slice.
+		small := testcheck.Must(NewTensor("x", kind, []uint64{3}, bytes.NewReader(payload), 0, 6))(t)
+		var err error
+		if allocs := testing.AllocsPerRun(10, func() { got, err = ReadF32(small) }); err != nil || len(got) != 3 || allocs != 1 {
+			t.Errorf("%s: %d values, %v, %g allocations, want just the result", kind, len(got), err, allocs)
+		}
 	}
 }
 

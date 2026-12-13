@@ -307,7 +307,7 @@
         {
           "id": "do",
           "title": "Group active findings by cause and affected recipe. Show the evidence for each proposed disposition in the existing findings query.",
-          "verify": "go test ./cmd/overgodb -count=1 -run '^TestFindingsRequireEvidenceForEveryDisposition$' \u0026\u0026 go test ./internal/finding -count=1 -run '^(TestDispositionSupersedesAnOpenFinding|TestNewLeftOutBatchDeduplicatesAndRefilesAfterClose)$'",
+          "verify": "go test ./cmd/overgodb -count=1 -run '^TestFindingsRequireEvidenceForEveryDisposition$' \u0026\u0026 go test ./internal/finding -count=1 -run '^(TestDispositionSupersedesAnOpenFinding|TestNewLeftOutBatchDeduplicatesAndRefilesAfterClose)$' \u0026\u0026 go test ./cmd/finding -count=1 -run '^TestOneResolutionDisposesEveryFindingItProves$'",
           "files": [
             "cmd/overgodb",
             "cmd/finding",

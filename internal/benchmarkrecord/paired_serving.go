@@ -302,7 +302,7 @@ func CalibratePairedServing(protocol PairedServingProtocol, record PairedServing
 // pairedServingCalibration reads record as the control-only calibration of protocol: a record of the protocol as
 // Calibrating answers it, on its checkpoint, forced continuation and chunk, whose two arms are both its control, that
 // ran each of its prompts' warmups and its calibration's rounds one after another in its order, each decode replaying
-// its captured graphs, every pass of both arms executing one path and none failing. It answers the calibration with the
+// its captured graphs, every pass of both arms executing one path and none failing, and no round beside other work. It answers the calibration with the
 // record, the mean of the control's throughput readings in the rounds of each prompt and the spread within each order
 // of the paired difference between the pass that led and the one that followed (pairedServingEstimate), or every way the
 // record is not that calibration.
@@ -343,6 +343,9 @@ func pairedServingCalibration(protocol PairedServingProtocol, record PairedServi
 			refused = append(refused, fmt.Sprintf("it holds %d warmups and %d rounds of a %d-token prompt in the place of the protocol's %d-token prompt, not %d and %d", len(prompt.Warmups), len(prompt.Rounds), prompt.Tokens, want.Tokens, protocol.Warmups, calibration.Rounds))
 			continue
 		}
+		if contended, clean, work := contendedRounds(prompt.Rounds); len(contended) > 0 {
+			refused = append(refused, fmt.Sprintf("rounds %v of the %d-token prompt ran beside other work (%s), leaving %d clean of the %d a calibration sizes the protocol from", contended, want.Tokens, strings.Join(work, ", "), len(clean), calibration.Rounds))
+		}
 		var readings, differences []float64
 		for pass, turn := range slices.Concat(prompt.Warmups, prompt.Rounds) {
 			if turn.Control.Failure != "" || turn.Candidate.Failure != "" {
@@ -353,7 +356,11 @@ func pairedServingCalibration(protocol PairedServingProtocol, record PairedServi
 				readings, differences = append(readings, first, second), append(differences, first-second)
 			}
 		}
-		estimate, ok := pairedServingEstimate(differences, protocol.Warmups)
+		every := make([]int, len(differences))
+		for round := range every {
+			every[round] = round
+		}
+		estimate, ok := pairedServingEstimate(differences, protocol.Warmups, every)
 		if !ok {
 			refused = append(refused, fmt.Sprintf("the rounds of the %d-token prompt leave no spread within each order", want.Tokens))
 			continue
@@ -370,17 +377,31 @@ func pairedServingCalibration(protocol PairedServingProtocol, record PairedServi
 	return calibration, nil
 }
 
-// pairedServingEstimate reads losses, a prompt's paired loss in each measured round in order after warmups passes, as
-// the two orders its rounds alternate (tensorstats.EstimateLoss): the control leads even passes and the candidate odd
-// ones, so each round's order is its pass's parity, and what running first or second does to a pass leaves the
-// estimate and its spread.
-func pairedServingEstimate(losses []float64, warmups int) (tensorstats.LossEstimate, bool) {
+// pairedServingEstimate reads losses, a prompt's paired loss in each of rounds, its measured rounds by their place
+// after warmups passes, as the two orders its rounds alternate (tensorstats.EstimateLoss): the control leads even
+// passes and the candidate odd ones, so each round's order is its pass's parity, kept where some rounds are left out,
+// and what running first or second does to a pass leaves the estimate and its spread.
+func pairedServingEstimate(losses []float64, warmups int, rounds []int) (tensorstats.LossEstimate, bool) {
 	var orders [pairedServingOrders][]float64
-	for round, loss := range losses {
-		order := (warmups + round) % pairedServingOrders
+	for at, loss := range losses {
+		order := (warmups + rounds[at]) % pairedServingOrders
 		orders[order] = append(orders[order], loss)
 	}
 	return tensorstats.EstimateLoss(orders[:]...)
+}
+
+// contendedRounds are the rounds a pass of which ran beside other work (PairedServingReading.Competing), the rounds
+// left clean, and the work that ran beside them, each name once.
+func contendedRounds(rounds []PairedServingTurn) (contended, clean []int, work []string) {
+	for round, turn := range rounds {
+		if beside := slices.Concat(turn.Control.Competing, turn.Candidate.Competing); len(beside) > 0 {
+			contended, work = append(contended, round), append(work, beside...)
+			continue
+		}
+		clean = append(clean, round)
+	}
+	slices.Sort(work)
+	return contended, clean, slices.Compact(work)
 }
 
 // PairedServingAlias names the newest record of the protocol identified by protocol that a tree whose inference surface
@@ -449,16 +470,20 @@ type PairedServingTurn struct {
 // start, a digest of the arithmetic its graphs executed (executor.RecordPrecision), which a fallback changes, a digest
 // of the arithmetic its forced decode alone executed (DecodeExecuted), absent from records made before it, and the
 // captured graphs its decode launched and instantiated, which show it reused them; or why it failed, with no reading.
+// Either way it names the build and test work that ran beside it on the machine (Competing, read as it started and as
+// it ended, sorted and each once, absent where none ran and from records made before it): a pass with any is contended,
+// and its round is compared with nothing.
 type PairedServingReading struct {
-	Sequence                  int     `json:"sequence"`
-	FirstOutputMilliseconds   float64 `json:"first_output_ms,omitzero"`
-	ThroughputTokensPerSecond float64 `json:"throughput_tokens_per_second,omitzero"`
-	PeakDeviceBytes           uint64  `json:"peak_device_bytes,omitzero"`
-	Executed                  string  `json:"executed,omitzero"`
-	DecodeExecuted            string  `json:"decode_executed,omitzero"`
-	GraphLaunches             uint64  `json:"graph_launches,omitzero"`
-	GraphInstantiations       uint64  `json:"graph_instantiations,omitzero"`
-	Failure                   string  `json:"failure,omitzero"`
+	Sequence                  int      `json:"sequence"`
+	FirstOutputMilliseconds   float64  `json:"first_output_ms,omitzero"`
+	ThroughputTokensPerSecond float64  `json:"throughput_tokens_per_second,omitzero"`
+	PeakDeviceBytes           uint64   `json:"peak_device_bytes,omitzero"`
+	Executed                  string   `json:"executed,omitzero"`
+	DecodeExecuted            string   `json:"decode_executed,omitzero"`
+	GraphLaunches             uint64   `json:"graph_launches,omitzero"`
+	GraphInstantiations       uint64   `json:"graph_instantiations,omitzero"`
+	Failure                   string   `json:"failure,omitzero"`
+	Competing                 []string `json:"competing,omitzero"`
 }
 
 var pairedServingCodec = sync.OnceValue(func() artifact.DocumentCodec[PairedServingRecord] {
@@ -587,13 +612,15 @@ func validTokens(tokens PairedServingTokens) bool {
 }
 
 // validReading is a pass at its place in the load's order that failed, with no reading, or read every metric, the
-// arithmetic it executed and its decode's graphs, none instantiated past those launched.
+// arithmetic it executed and its decode's graphs, none instantiated past those launched; the work beside it named, if
+// any ran, each name once and in order.
 func validReading(reading PairedServingReading) bool {
-	if reading.Sequence <= 0 {
+	competing := reading.Competing
+	if reading.Sequence <= 0 || slices.Contains(competing, "") || !slices.IsSorted(competing) || len(slices.Compact(slices.Clone(competing))) != len(competing) {
 		return false
 	}
 	if reading.Failure != "" {
-		return reading == PairedServingReading{Sequence: reading.Sequence, Failure: reading.Failure}
+		return reflect.DeepEqual(reading, PairedServingReading{Sequence: reading.Sequence, Failure: reading.Failure, Competing: competing})
 	}
 	return finitePositive(reading.FirstOutputMilliseconds) && finitePositive(reading.ThroughputTokensPerSecond) &&
 		reading.PeakDeviceBytes > 0 && validLowerDigest(reading.Executed, 32) && reading.GraphInstantiations <= reading.GraphLaunches &&
@@ -757,6 +784,11 @@ func calibratedVerdict(ctx context.Context, reader artifact.Reader, protocol Pai
 // look at the candidate's readings stops them early. What ran on the device, the decode's arithmetic and its captured
 // graphs, is reported and decides nothing past the order and reuse every rule requires. A protocol whose calibration is
 // not yet recorded has no limit in tokens a second, and compares nothing.
+//
+// A round either pass of which ran beside other work on the machine (PairedServingReading.Competing) is kept apart from
+// every bound, which the prompt's clean rounds alone judge, each in its own order, and leaves the record fewer clean
+// rounds than the protocol measures: short, never a pass, and no more rounds are taken in its place, while harm the
+// clean rounds show still fails it.
 func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record PairedServingRecord, surface, host string) PairedServingVerdict {
 	verdict := PairedServingVerdict{Protocol: id, Record: record.ID}
 	var mismatched, harmed, short []string
@@ -827,22 +859,30 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 				complete = false
 			}
 		}
-		if !complete || !calibrated {
+		contended, clean, work := contendedRounds(prompt.Rounds)
+		if len(contended) > 0 {
+			short = append(short, fmt.Sprintf("rounds %v of the %d-token prompt ran beside other work (%s): they are kept apart from every bound, and the %d clean rounds left are fewer than the protocol's %d", contended, want.Tokens, strings.Join(work, ", "), len(clean), protocol.Rounds))
+		}
+		if !complete || !calibrated || len(clean) == 0 {
 			unread(want.Tokens)
 			continue
 		}
+		turns := make([]PairedServingTurn, len(clean))
+		for at, round := range clean {
+			turns[at] = prompt.Rounds[round]
+		}
 		for _, protected := range pairedServingMetrics {
-			controls, candidates := make([]float64, len(prompt.Rounds)), make([]float64, len(prompt.Rounds))
-			for round, pass := range prompt.Rounds {
-				controls[round], candidates[round] = protected.read(pass.Control), protected.read(pass.Candidate)
+			controls, candidates := make([]float64, len(turns)), make([]float64, len(turns))
+			for at, pass := range turns {
+				controls[at], candidates[at] = protected.read(pass.Control), protected.read(pass.Candidate)
 			}
 			bound := pairedServingBound(want.Tokens, protected.name, controls, candidates, protected.higher)
-			bound.SameDecode = protected.decode && sameDecode(prompt.Rounds)
+			bound.SameDecode = protected.decode && sameDecode(turns)
 			if bound.SameDecode && protocol.Rule.Version == pairedServingRuleDecodeDigest {
 				bound.Broken, bound.Held = false, true
 			}
 			if limited && protected.name == metric.Throughput {
-				bound = lossLimitBound(bound, protocol, index)
+				bound = lossLimitBound(bound, protocol, index, clean)
 				verdict.Bounds = append(verdict.Bounds, bound)
 				switch {
 				case bound.Broken:
@@ -945,13 +985,14 @@ func ReplayPairedServing(ctx context.Context, reader artifact.Reader, protocol P
 	return PairedServingReplay{Record: record.ID, Protocol: record.Protocol, Historical: then, Current: now}, err
 }
 
-// lossLimitBound judges bound, a throughput bound at the prompt at index of a calibrated loss-limit protocol, by that
-// prompt's limit (judgePairedServing, tensorstats.BoundLoss): held where the one-sided upper bound on the mean paired
-// loss lies below it, broken where the lower lies above it. Rounds with no estimate are neither.
-func lossLimitBound(bound PairedServingBound, protocol PairedServingProtocol, index int) PairedServingBound {
+// lossLimitBound judges bound, a throughput bound at the prompt at index of a calibrated loss-limit protocol whose
+// harms are those of rounds, by that prompt's limit (judgePairedServing, tensorstats.BoundLoss): held where the
+// one-sided upper bound on the mean paired loss lies below it, broken where the lower lies above it. Rounds with no
+// estimate are neither.
+func lossLimitBound(bound PairedServingBound, protocol PairedServingProtocol, index int, rounds []int) PairedServingBound {
 	bound.Limit = protocol.Losses[index] * protocol.Calibration.Means[index]
 	bound.Broken, bound.Held = false, false
-	estimate, ok := pairedServingEstimate(bound.Harms, protocol.Warmups)
+	estimate, ok := pairedServingEstimate(bound.Harms, protocol.Warmups, rounds)
 	if !ok {
 		return bound
 	}

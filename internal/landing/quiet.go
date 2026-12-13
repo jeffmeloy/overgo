@@ -51,7 +51,19 @@ func Measuring(ctx context.Context, output io.Writer, run func() error) (Reading
 	if os.Getenv(quietmachine.HeldEnvironment) != "" {
 		return Reading{}, run()
 	}
-	return timed(ctx, quietmachine.Name, func() []string { return seenBeside(Processes, os.Getpid()) }, output, run)
+	return timed(ctx, quietmachine.Name, WorkBeside, output, run)
+}
+
+// WorkBeside names the build and test work running on this machine beside this
+// process and its own run, read now, as Measuring reads it as a measurement
+// starts and as it ends: a measurement that holds its turn across many timed
+// pieces reads it around each piece, so each piece says what ran beside it.
+// A command a landing started reads none, as Measuring does.
+func WorkBeside() []string {
+	if os.Getenv(quietmachine.HeldEnvironment) != "" {
+		return nil
+	}
+	return seenBeside(Processes, os.Getpid())
 }
 
 // seenBeside names the build and test work that one reading of the process

@@ -34,7 +34,9 @@ import (
 // early at 10 rounds, or measured on to 14, though its rounds hold, is inconclusive. An arm that runs second reading 3
 // tokens a second faster than when it runs first, nearly four times the limit, moves each order's mean oppositely and
 // leaves equal arms passing, and a loss of 2 under it failing; arms run in the other order than the protocol's are
-// inconclusive. A loss of 2 at 8504 tokens behind gains of 3 at 312 and 4096, whose average is a gain, fails at 8504
+// inconclusive. A round run beside a test is kept apart from every bound: the order effect still cancels over the
+// eleven clean rounds, each read in its own order, and throughput holds, but the record is inconclusive, its clean
+// rounds fewer than the protocol's twelve. A loss of 2 at 8504 tokens behind gains of 3 at 312 and 4096, whose average is a gain, fails at 8504
 // alone, and a first output lost at one prompt fails though throughput holds at every prompt. What ran on the device
 // decides nothing: the same decode in both arms leaves a loss failing, and other decodes and more graph instantiations
 // leave equal arms passing. A protocol whose calibration is not yet recorded compares nothing.
@@ -242,6 +244,19 @@ func TestPairedThroughputUsesAFixedLossLimitAtEveryPrompt(t *testing.T) {
 		turn.Control.Sequence, turn.Candidate.Sequence = turn.Candidate.Sequence, turn.Control.Sequence
 	})
 	hidden := losing(func(prompt, round int) float64 { return []float64{-3, -3, 2}[prompt] + noise[round] })
+	// contended is the record with round 4 of each prompt run beside a test, written into each of its readings' JSON as
+	// the producer writes it (competing).
+	contended := changed(measured(id, card, candidate, 12, secondFaster(3, func(_, round int) float64 { return noise[round] })), func(_, round int, turn *PairedServingTurn) {
+		if round != 4 {
+			return
+		}
+		for _, reading := range []*PairedServingReading{&turn.Control, &turn.Candidate} {
+			var fields map[string]any
+			testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(*reading))(t), &fields))
+			fields["competing"] = []string{"evaluate.test"}
+			testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(fields))(t), reading))
+		}
+	})
 	for name, test := range map[string]struct {
 		record PairedServingRecord
 		want   PairedServingOutcome
@@ -267,6 +282,7 @@ func TestPairedThroughputUsesAFixedLossLimitAtEveryPrompt(t *testing.T) {
 		"the same decode losing 2": {changed(measured(id, card, candidate, 12, losing(func(_, round int) float64 { return 2 + noise[round] })), func(_, _ int, turn *PairedServingTurn) {
 			turn.Control.DecodeExecuted, turn.Candidate.DecodeExecuted = digest("decode"), digest("decode")
 		}), PairedServingFail, "throughput at 4096 tokens: the candidate loses", []bool{false, false, false}},
+		"a contended round": {contended, PairedServingInconclusive, "the 11 clean rounds left are fewer than the protocol's 12", []bool{true, true, true}},
 		"other decodes and graphs": {changed(measured(id, card, candidate, 12, equal), func(_, _ int, turn *PairedServingTurn) {
 			turn.Control.DecodeExecuted, turn.Candidate.DecodeExecuted = digest("decode"), digest("another decode")
 			turn.Candidate.GraphInstantiations++

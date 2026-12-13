@@ -17,6 +17,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/inference"
 	"overgo/internal/inferencesurface"
+	"overgo/internal/landing"
 	"overgo/internal/modelcli"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -31,6 +32,33 @@ type pairedLoad interface {
 	MeasurePass(ctx context.Context, prompt, forced []tokenizer.TokenID) (inference.MeasuredPass, error)
 	UsableContext(budget uint64) (uint32, error)
 	PromptChunkTokens() int
+}
+
+// pairedMachine is the machine a paired measurement runs on: its measurement turn, which the whole measurement holds
+// as a timed measurement holds it (landing.Measuring), so the lanes and landings wait for it to end, and the build and
+// test work that runs beside it there all the same, read as each pass starts and as it ends (landing.WorkBeside).
+type pairedMachine interface {
+	Measuring(ctx context.Context, output io.Writer, run func() error) (landing.Reading, error)
+	WorkBeside() []string
+}
+
+// hostMachine is the machine benchmark runs on.
+type hostMachine struct{}
+
+// Measuring holds this machine's measurement turn for run (landing.Measuring).
+func (hostMachine) Measuring(ctx context.Context, output io.Writer, run func() error) (landing.Reading, error) {
+	return landing.Measuring(ctx, output, run)
+}
+
+// WorkBeside names the build and test work beside this process on this machine now (landing.WorkBeside).
+func (hostMachine) WorkBeside() []string { return landing.WorkBeside() }
+
+// machineOf is the machine load runs on: the one it answers for, where it answers for one, or this one.
+func machineOf(load pairedLoad) pairedMachine {
+	if machine, answers := load.(pairedMachine); answers {
+		return machine
+	}
+	return hostMachine{}
 }
 
 // pairedInputs is what a paired capture binds beside its passes: the frozen protocol, its prompts and forced
@@ -64,6 +92,11 @@ type pairedArm struct {
 // replayed no graph it captured, is kept as that arm's failure at its place, never run again. Prompts or a forced
 // continuation whose digests are not the protocol's, or a tree that serves the control's projections, are refused
 // before any pass. It prints each pass to progress.
+//
+// The whole measurement holds its machine's measurement turn (pairedMachine, landing.Measuring), waiting for the work
+// that holds the machine first, so the lanes' tests and the landings wait for it to end; each pass names the build and
+// test work that ran beside it all the same (PairedServingReading.Competing), which keeps its round apart from every
+// bound (benchmarkrecord.CheckPairedServing). No pass is taken again in place of one that was.
 //
 // A loss-limit protocol whose calibration is not yet recorded has no candidate measurement: what it measures is that
 // calibration, the control in both arms, in the same order, for the calibration's rounds, under the protocol as frozen
@@ -100,6 +133,25 @@ func capturePaired(ctx context.Context, load pairedLoad, inputs pairedInputs, pr
 	if calibrating {
 		arms[1] = arms[0]
 	}
+	machine := machineOf(load)
+	var record benchmarkrecord.PairedServingRecord
+	_, err = machine.Measuring(ctx, progress, func() error {
+		measured, err := measurePairedPasses(ctx, load, machine, inputs, arms, rounds, progress)
+		record = measured
+		return err
+	})
+	if err != nil {
+		return benchmarkrecord.PairedServingRecord{}, err
+	}
+	record.Protocol = id
+	return record, nil
+}
+
+// measurePairedPasses is capturePaired's measurement, inside its machine's turn: each arm's usable context, then every
+// pass of every prompt in the protocol's order, rounds rounds a prompt after its warmups, each naming the work beside
+// it as it started and as it ended.
+func measurePairedPasses(ctx context.Context, load pairedLoad, machine pairedMachine, inputs pairedInputs, arms [2]pairedArm, rounds int, progress io.Writer) (benchmarkrecord.PairedServingRecord, error) {
+	protocol := inputs.Protocol
 	for index := range arms {
 		if err := load.ServeProjections(ctx, arms[index].path); err != nil {
 			return benchmarkrecord.PairedServingRecord{}, err
@@ -111,7 +163,7 @@ func capturePaired(ctx context.Context, load pairedLoad, inputs pairedInputs, pr
 		arms[index].record.ContextTokens = int(usable)
 	}
 	record := benchmarkrecord.PairedServingRecord{
-		Version: artifact.InitialDocumentVersion, Protocol: id, Model: inputs.Model, Environment: inputs.Environment,
+		Version: artifact.InitialDocumentVersion, Model: inputs.Model, Environment: inputs.Environment,
 		Load: inputs.Load, Surface: inputs.Surface, Forced: protocol.Forced.Digest, Chunk: load.PromptChunkTokens(),
 		Control: arms[0].record, Candidate: arms[1].record,
 	}
@@ -129,7 +181,13 @@ func capturePaired(ctx context.Context, load pairedLoad, inputs pairedInputs, pr
 			for _, arm := range order {
 				sequence++
 				var keys []string
+				before := machine.WorkBeside()
 				readings[arm], keys = measurePairedPass(ctx, load, arms[arm].path, inputs.Prompts[index], inputs.Forced, sequence)
+				// A pass with nothing beside it names none, as a record made before passes named any.
+				if beside := slices.Concat(before, machine.WorkBeside()); len(beside) > 0 {
+					slices.Sort(beside)
+					readings[arm].Competing = slices.Compact(beside)
+				}
 				fmt.Fprintf(progress, "measure-paired: %s prompt=%d pass=%d %+v\n", arms[arm].record.Path, want.Tokens, pass, readings[arm])
 				if first[arm] == nil {
 					first[arm] = keys

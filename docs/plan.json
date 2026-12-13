@@ -173,19 +173,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "quiet-turn",
-          "title": "A paired serving measurement holds the machine's measurement turn and keeps apart every pass measured beside other work",
-          "verify": "go test -count=1 ./cmd/benchmark -run '^TestAPairedMeasurementHoldsTheMachinesTurn$'",
-          "files": [
-            "cmd/benchmark/paired_capture.go",
-            "cmd/benchmark/paired_capture_test.go",
-            "cmd/benchmark/paired_serving.go",
-            "cmd/benchmark/paired_serving_test.go",
-            "internal/benchmarkrecord"
-          ],
-          "rationale": "benchmark -measure-paired takes no measurement turn (landing.Measuring), so Gemma's calibration and comparison ran beside the lanes' GPU tests: rounds 2, 23-24 and 43-44 fell to 25 tok/s on both arms, tripling the spread. Measure inside the turn, record what ran beside each pass, keep such passes apart, and refuse a calibration or comparison with too few clean rounds. Then measure both once again."
-        },
-        {
           "id": "gemma",
           "title": "Freeze the control record and verify it before one Gemma comparison on a single load.",
           "verify": "go test -tags wholetree -count=1 ./cmd/benchmark -run '^(TestGemmaProtocolBindsItsControlCalibration|TestGemmaProtocolTokensComeFromItsFixtures)$' \u0026\u0026 go run ./cmd/benchmark -check-paired docs/verification/gemma-native-precision.json",

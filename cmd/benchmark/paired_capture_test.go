@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,8 @@ import (
 	"overgo/internal/cuda/executor"
 	"overgo/internal/devicelibraries"
 	"overgo/internal/inference"
+	"overgo/internal/landing"
+	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -30,7 +33,9 @@ import (
 // is on, and of its decode, the path's own unless sameDecode makes it one for both paths, the same times and peak on
 // either path unless change makes a pass otherwise, a decode that captures its graph once and replays it after, and
 // the usable context each path's layout holds. It logs each pass it ran by path and prompt length, and with ignore set
-// its switch takes no effect.
+// its switch takes no effect. It is its own machine (pairedMachine), so no test takes the host's measurement turn: it
+// counts the turns taken of it and the passes measured outside one, and the work beside a reading is beside's answer for
+// the reading's place among its readings, from one, none without it.
 type fakePairedLoad struct {
 	path       inference.ProjectionPath
 	ignore     bool
@@ -38,6 +43,29 @@ type fakePairedLoad struct {
 	contexts   map[inference.ProjectionPath]uint32
 	change     func(pass int, path inference.ProjectionPath, measured *inference.MeasuredPass) error
 	log        []string
+	turns      int
+	held       bool
+	outside    int
+	reads      int
+	beside     func(read int) []string
+}
+
+// Measuring holds the fake machine's measurement turn for run, as landing.Measuring holds the host's.
+func (l *fakePairedLoad) Measuring(_ context.Context, _ io.Writer, run func() error) (landing.Reading, error) {
+	l.turns++
+	l.held = true
+	err := run()
+	l.held = false
+	return landing.Reading{}, err
+}
+
+// WorkBeside is the work the fake machine runs beside the measurement now, beside's for this reading.
+func (l *fakePairedLoad) WorkBeside() []string {
+	l.reads++
+	if l.beside == nil {
+		return nil
+	}
+	return l.beside(l.reads)
 }
 
 // fakeDecodeDigest is the decode arithmetic's digest a fake load reports for path, or for every path with same.
@@ -58,6 +86,9 @@ func (l *fakePairedLoad) ServeProjections(_ context.Context, path inference.Proj
 }
 
 func (l *fakePairedLoad) MeasurePass(_ context.Context, prompt, forced []tokenizer.TokenID) (inference.MeasuredPass, error) {
+	if !l.held {
+		l.outside++
+	}
 	pass := len(l.log)
 	l.log = append(l.log, fmt.Sprintf("%s@%d", l.path, len(prompt)))
 	sum := sha256.Sum256([]byte(l.path.String()))
@@ -368,6 +399,31 @@ func TestPairedEvidencePreservesEarlierCandidates(t *testing.T) {
 	}
 }
 
+// calibratingPairedCase is pairedCaptureCase's protocol as a measured-rounds/2 protocol whose calibration is not yet
+// recorded, written as its file holds it - a loss limit of 0.02 of the control's throughput at each prompt, frozen at
+// 0.95 confidence and 0.8 power before a calibration of 8 rounds - and the inputs a capture of it binds, beside a store
+// of its own holding the checkpoint.
+func calibratingPairedCase(t *testing.T, surface string) (string, pairedInputs, *overgodb.Store) {
+	t.Helper()
+	protocol, inputs := pairedCaptureCase(t, surface)
+	var fields map[string]any
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(protocol))(t), &fields))
+	sources := fields["sources"].(map[string]any)
+	delete(fields, "rounds")
+	delete(sources, "rounds")
+	fields["rule"] = map[string]any{"version": "measured-rounds/2", "metrics": []string{"first-output", "throughput", "peak-device-memory", "usable-context"},
+		"margin": "throughput-loss-limit", "stop": "calibrated-rounds"}
+	fields["losses"], fields["confidence"], fields["power"], fields["calibration"] = []float64{0.02, 0.02, 0.02}, 0.95, 0.8, map[string]any{"rounds": 8}
+	sources["rule"], sources["losses"], sources["confidence"], sources["power"], sources["calibration"] = "measured-rounds/2", "a fiftieth", "the test's confidence", "the test's power", "eight rounds"
+	root := t.TempDir()
+	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "checkpoint", Artifacts: []artifact.Descriptor{{ID: protocol.Model}}}))(t)
+	protocolPath := filepath.Join(root, "protocol.json")
+	testcheck.NoError(t, os.WriteFile(protocolPath, testcheck.Must(json.Marshal(fields))(t), 0o644))
+	inputs.Protocol = testcheck.Must(readPairedProtocol(protocolPath))(t)
+	return protocolPath, inputs, store
+}
+
 // TestPairedCalibrationIsRecordedIntoItsProtocol runs benchmark -measure-paired's producer (capturePaired) on a fake
 // load under a measured-rounds/2 protocol whose calibration is not yet recorded, written as its file holds it: a loss
 // limit of 0.02 of the control's throughput at each prompt, frozen at 0.95 confidence and 0.8 power before a
@@ -384,22 +440,8 @@ func TestPairedEvidencePreservesEarlierCandidates(t *testing.T) {
 // answer.
 func TestPairedCalibrationIsRecordedIntoItsProtocol(t *testing.T) {
 	surface := strings.Repeat("cd", sha256.Size)
-	protocol, inputs := pairedCaptureCase(t, surface)
-	var fields map[string]any
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(protocol))(t), &fields))
-	sources := fields["sources"].(map[string]any)
-	delete(fields, "rounds")
-	delete(sources, "rounds")
-	fields["rule"] = map[string]any{"version": "measured-rounds/2", "metrics": []string{"first-output", "throughput", "peak-device-memory", "usable-context"},
-		"margin": "throughput-loss-limit", "stop": "calibrated-rounds"}
-	fields["losses"], fields["confidence"], fields["power"], fields["calibration"] = []float64{0.02, 0.02, 0.02}, 0.95, 0.8, map[string]any{"rounds": 8}
-	sources["rule"], sources["losses"], sources["confidence"], sources["power"], sources["calibration"] = "measured-rounds/2", "a fiftieth", "the test's confidence", "the test's power", "eight rounds"
-	root := t.TempDir()
-	store := overgodbtest.Create(t, filepath.Join(root, "store"))
-	testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "checkpoint", Artifacts: []artifact.Descriptor{{ID: protocol.Model}}}))(t)
-	protocolPath, recordPath := filepath.Join(root, "protocol.json"), filepath.Join(root, "calibration.json")
-	testcheck.NoError(t, os.WriteFile(protocolPath, testcheck.Must(json.Marshal(fields))(t), 0o644))
-	inputs.Protocol = testcheck.Must(readPairedProtocol(protocolPath))(t)
+	protocolPath, inputs, store := calibratingPairedCase(t, surface)
+	recordPath := filepath.Join(filepath.Dir(protocolPath), "calibration.json")
 	design := testcheck.Must(inputs.Protocol.ID())(t)
 
 	load := newFakePairedLoad()
@@ -447,7 +489,7 @@ func TestPairedCalibrationIsRecordedIntoItsProtocol(t *testing.T) {
 	if candidate.Candidate.Projections != inference.ExactProjections.String() || len(candidate.Prompts[0].Rounds) != written.Rounds {
 		t.Fatalf("the candidate ran on %s for %d rounds, want the served exact projections for the protocol's %d", candidate.Candidate.Projections, len(candidate.Prompts[0].Rounds), written.Rounds)
 	}
-	candidatePath := filepath.Join(root, "candidate.json")
+	candidatePath := filepath.Join(filepath.Dir(protocolPath), "candidate.json")
 	testcheck.NoError(t, os.WriteFile(candidatePath, testcheck.Must(json.Marshal(candidate))(t), 0o644))
 	testcheck.Must(recordPaired(t.Context(), protocolPath, candidatePath, store, surface))(t)
 	if verdict := testcheck.Must(checkPaired(t.Context(), protocolPath, store, surface, testcheck.Must(runrecord.ThisMachine())(t).Host))(t); verdict.Outcome != benchmarkrecord.PairedServingPass {
@@ -472,5 +514,116 @@ func TestPairedCalibrationIsRecordedIntoItsProtocol(t *testing.T) {
 		if _, err := commandOutput(t, "-check-paired", cited(source)); err == nil || !strings.Contains(err.Error(), reason) {
 			t.Errorf("benchmark -check-paired of the protocol whose decided numbers cite %q = %v, want a refusal naming %q", source, err, reason)
 		}
+	}
+}
+
+// TestAPairedMeasurementHoldsTheMachinesTurn runs benchmark -measure-paired's producer (capturePaired) on a fake load
+// that is its own machine (pairedMachine), under the protocol of one warmup and five rounds at the 5-, 9- and 13-token
+// prompts. The whole measurement holds the machine's measurement turn, once: every pass of every prompt runs inside it,
+// so the lanes' tests and the landings wait for it to end, and the machine is read for work beside it as each pass
+// starts and as it ends. A test that ran beside the first warmup alone is named on that pass and judges nothing: the
+// record passes benchmark -check-paired. A test that ran beside the second round of the 9-token prompt is named on both
+// of that round's passes and on no other; the round is kept apart from every bound, whose rounds are the four left,
+// and the record is short of a pass, its clean rounds fewer than the protocol's five, whatever they read. A control-only
+// calibration a test ran beside is refused at its commit, its clean rounds fewer than the eight it sizes the protocol
+// from.
+func TestAPairedMeasurementHoldsTheMachinesTurn(t *testing.T) {
+	const beside = "evaluate.test"
+	// readsBefore is how many times the machine is read before the pass at index of the prompt at index, each prompt
+	// taking passes passes of two arms, each arm's pass read before it and after it: the pass's four readings follow.
+	readsBefore := func(prompt, pass, passes int) int { return 4 * (prompt*passes + pass) }
+	// within is work beside the readings from from through through, counted from one.
+	within := func(from, through int) func(read int) []string {
+		return func(read int) []string {
+			if read >= from && read <= through {
+				return []string{beside}
+			}
+			return nil
+		}
+	}
+	// marked is a pass by its prompt, its place among the prompt's passes and its arm, the control 0.
+	type marked struct{ prompt, pass, arm int }
+	host := testcheck.Must(runrecord.ThisMachine())(t).Host
+	// measured captures the protocol at surface on a load whose machine runs beside where work does, commits the
+	// record as benchmark -record-paired does and judges it as -check-paired does, and answers the load, the record's
+	// JSON readings by prompt, round and arm, and the verdict.
+	measured := func(t *testing.T, surface string, work func(read int) []string) (*fakePairedLoad, [][][2]map[string]any, benchmarkrecord.PairedServingVerdict) {
+		t.Helper()
+		protocol, inputs := pairedCaptureCase(t, surface)
+		load := newFakePairedLoad()
+		load.beside = work
+		record := testcheck.Must(capturePaired(t.Context(), load, inputs, io.Discard))(t)
+		var readings struct {
+			Prompts []struct {
+				Warmups []map[string]map[string]any `json:"warmups"`
+				Rounds  []map[string]map[string]any `json:"rounds"`
+			} `json:"prompts"`
+		}
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(record))(t), &readings))
+		var turns [][][2]map[string]any
+		for _, prompt := range readings.Prompts {
+			var passes [][2]map[string]any
+			for _, turn := range slices.Concat(prompt.Warmups, prompt.Rounds) {
+				passes = append(passes, [2]map[string]any{turn["control"], turn["candidate"]})
+			}
+			turns = append(turns, passes)
+		}
+		store, protocolPath, recordPath := measuredPairedStore(t, protocol, &record)
+		testcheck.Must(recordPaired(t.Context(), protocolPath, recordPath, store, surface))(t)
+		return load, turns, testcheck.Must(checkPaired(t.Context(), protocolPath, store, surface, host))(t)
+	}
+	// named is the work the readings name beside each pass, by prompt, pass and arm, the control first.
+	named := func(turns [][][2]map[string]any) map[marked]any {
+		found := map[marked]any{}
+		for prompt, passes := range turns {
+			for pass, readings := range passes {
+				for arm, reading := range readings {
+					if work, held := reading["competing"]; held {
+						found[marked{prompt, pass, arm}] = work
+					}
+				}
+			}
+		}
+		return found
+	}
+
+	// The first warmup's first arm, the control in an even pass.
+	warmup := marked{0, 0, 0}
+	load, turns, verdict := measured(t, strings.Repeat("a1", sha256.Size), within(1, 1))
+	if load.turns != 1 || load.outside != 0 || load.reads != 2*len(load.log) || len(load.log) != 2*3*(1+5) {
+		t.Fatalf("the measurement took %d turns of its machine, measured %d of its %d passes outside one and read the machine %d times, want one turn holding every pass, read before and after each",
+			load.turns, load.outside, len(load.log), load.reads)
+	}
+	if found := named(turns); !reflect.DeepEqual(found, map[marked]any{warmup: []any{beside}}) || verdict.Outcome != benchmarkrecord.PairedServingPass {
+		t.Fatalf("a test beside the first warmup is named on %v, and the record judges %s (%q), want that pass alone and a pass", found, verdict.Outcome, verdict.Reasons)
+	}
+
+	round := []marked{{1, 2, 0}, {1, 2, 1}}
+	from := readsBefore(1, 2, 1+5)
+	_, turns, verdict = measured(t, strings.Repeat("b2", sha256.Size), within(from+1, from+4))
+	if found := named(turns); !reflect.DeepEqual(found, map[marked]any{round[0]: []any{beside}, round[1]: []any{beside}}) {
+		t.Fatalf("a test beside the 9-token prompt's second round is named on %v, want both of that round's passes and no other", found)
+	}
+	reasons := strings.Join(verdict.Reasons, "; ")
+	if verdict.Outcome != benchmarkrecord.PairedServingInconclusive || !strings.Contains(reasons, "rounds [1] of the 9-token prompt ran beside other work ("+beside+")") ||
+		!strings.Contains(reasons, "the 4 clean rounds left are fewer than the protocol's 5") {
+		t.Fatalf("the record with a contended round judges %s (%q), want it short, naming the round, the work and its clean rounds", verdict.Outcome, verdict.Reasons)
+	}
+	for _, bound := range verdict.Bounds {
+		if bound.Tokens == 9 && len(bound.Harms) != 4 || bound.Tokens != 9 && bound.Tokens != 0 && len(bound.Harms) != 5 {
+			t.Errorf("the bound %s at %d tokens reads %d rounds, want the contended round kept apart at 9 tokens alone", bound.Metric, bound.Tokens, len(bound.Harms))
+		}
+	}
+
+	protocolPath, inputs, store := calibratingPairedCase(t, strings.Repeat("c3", sha256.Size))
+	busy := newFakePairedLoad()
+	from = readsBefore(2, 4, 1+8)
+	busy.beside = within(from+1, from+4)
+	calibration := testcheck.Must(capturePaired(t.Context(), busy, inputs, io.Discard))(t)
+	recordPath := filepath.Join(t.TempDir(), "calibration.json")
+	testcheck.NoError(t, os.WriteFile(recordPath, testcheck.Must(json.Marshal(calibration))(t), 0o644))
+	if _, err := recordPaired(t.Context(), protocolPath, recordPath, store, inputs.Surface); err == nil ||
+		!strings.Contains(err.Error(), "rounds [3] of the 13-token prompt ran beside other work ("+beside+"), leaving 7 clean of the 8") {
+		t.Fatalf("committing a calibration a test ran beside = %v, want a refusal naming the round, the work and its clean rounds", err)
 	}
 }

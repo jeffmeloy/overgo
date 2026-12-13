@@ -80,7 +80,11 @@ func linkFile(dst, src string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return "", err
 	}
-	if existing, err := os.Stat(dst); err == nil {
+	existing, held, err := pathidentity.Present(dst)
+	if err != nil {
+		return "", err
+	}
+	if held {
 		if os.SameFile(srcInfo, existing) {
 			return dst, nil
 		}
@@ -169,12 +173,17 @@ func StageModel(t testing.TB, roots dataroot.Roots, src string) string {
 	if info.IsDir() {
 		return StageDir(t, dst, realSrc)
 	}
+	// A GGUF stages the shards it reads; a file of another kind stages itself.
 	sources := []string{realSrc}
-	if file, openErr := gguf.Open(realSrc); openErr == nil {
+	switch file, openErr := gguf.Open(realSrc); {
+	case errors.Is(openErr, gguf.ErrNotGGUF):
+	case openErr != nil:
+		t.Fatal(openErr)
+	default:
 		if paths := file.SourcePaths(); len(paths) > 0 {
 			sources = paths
 		}
-		_ = file.Close()
+		testcheck.NoError(t, file.Close())
 	}
 	for _, shard := range sources {
 		realShard := testcheck.Must(pathidentity.Canonical(shard))(t)

@@ -12,6 +12,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
 	"overgo/internal/safetensors"
+	"overgo/internal/strictjson"
 )
 
 // The names PEFT gives an adapter's tensors: the wrapped model's module path
@@ -117,10 +118,12 @@ func Load(directory string) (Adapter, error) {
 	if err := doc.supported(); err != nil {
 		return Adapter{}, err
 	}
+	// A string target is a regular expression over module names; the tensors name the adapted ones.
 	var targets []string
-	if err := json.Unmarshal(doc.TargetModules, &targets); err != nil && present(doc.TargetModules) {
-		// A string target is a regular expression over module names; the tensors name the adapted ones.
-		targets = nil
+	if strictjson.Kind(doc.TargetModules) == strictjson.KindArray {
+		if err := json.Unmarshal(doc.TargetModules, &targets); err != nil {
+			return Adapter{}, fmt.Errorf("peft: target_modules: %w", err)
+		}
 	}
 	adapter := Adapter{
 		Config:  Config{BaseModel: doc.BaseModel, Rank: doc.Rank, Alpha: doc.Alpha, Dropout: doc.Dropout, TargetModules: targets, RSLoRA: doc.UseRSLoRA},

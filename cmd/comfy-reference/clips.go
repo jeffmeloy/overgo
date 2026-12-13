@@ -46,29 +46,43 @@ func isClipFile(kind, name string) bool {
 	}
 }
 
-// clipFPS determines the clip's frame rate from MP4 boxes, GIF delays, or the workflow's CreateVideo node.
-func clipFPS(data []byte, name string, request map[string]apiNode) float64 {
-	if shape, err := media.DecodeMP4Shape(data); err == nil && shape.FPS > 0 {
-		return float64(shape.FPS)
-	}
-	if strings.EqualFold(filepath.Ext(name), ".gif") {
-		if decoded, err := gif.DecodeAll(bytes.NewReader(data)); err == nil && len(decoded.Delay) > 0 && decoded.Delay[0] > 0 {
-			return 100.0 / float64(decoded.Delay[0])
+// clipFPS determines the clip's frame rate from MP4 boxes, GIF delays, or the workflow's CreateVideo node. A clip whose
+// container is MP4 or GIF by its name and does not read as one is an error.
+func clipFPS(data []byte, name string, request map[string]apiNode) (float64, error) {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".mp4", ".mov":
+		shape, err := media.DecodeMP4Shape(data)
+		if err != nil {
+			return 0, fmt.Errorf("comfy-reference: clip %s: %w", name, err)
+		}
+		if shape.FPS > 0 {
+			return float64(shape.FPS), nil
+		}
+	case ".gif":
+		decoded, err := gif.DecodeAll(bytes.NewReader(data))
+		if err != nil {
+			return 0, fmt.Errorf("comfy-reference: clip %s: %w", name, err)
+		}
+		if len(decoded.Delay) > 0 && decoded.Delay[0] > 0 {
+			return 100.0 / float64(decoded.Delay[0]), nil
 		}
 	}
 	for _, node := range request {
 		if node.ClassType == "CreateVideo" {
 			if fps, ok := node.Inputs["fps"].(float64); ok && fps > 0 {
-				return fps
+				return fps, nil
 			}
 		}
 	}
-	return 16
+	return 16, nil
 }
 
 // extractClip decodes a kept clip's frames into PNGs in folder and returns its recordedClip metadata.
 func extractClip(ctx context.Context, folder string, kept recordedFile, data []byte, request map[string]apiNode) (recordedClip, error) {
-	fps := clipFPS(data, kept.Name, request)
+	fps, err := clipFPS(data, kept.Name, request)
+	if err != nil {
+		return recordedClip{}, err
+	}
 	frames, err := media.DecodeEncodedVideo(ctx, data, "", fps, maxRecordedClipFrames)
 	if err != nil {
 		return recordedClip{}, fmt.Errorf("comfy-reference: decode clip %s: %w", kept.Name, err)

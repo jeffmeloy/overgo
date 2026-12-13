@@ -217,8 +217,11 @@ func EvaluateTranscriptionResources(
 				ctx, repository, executor, source, plan, model, compiled.suite.Cases[index], input,
 				warmup, repetition, report.Load.Attempt, attempts,
 			)
-			if executeErr != nil && !run.ID.Valid() {
-				return TranscriptionResourceReport{}, executeErr
+			// A case whose run recorded its failure goes on; one that began no run ends the report.
+			if executeErr != nil {
+				if !run.ID.Valid() {
+					return TranscriptionResourceReport{}, executeErr
+				}
 			}
 			if err := recordTranscriptionResourceSignature(signatures, input.Name, signature); err != nil {
 				return TranscriptionResourceReport{}, err

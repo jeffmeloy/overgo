@@ -43,7 +43,12 @@ func (h *Handler) interactionReplay(response http.ResponseWriter, request *http.
 	result := interactionReplayResponse{ID: trace.ID, Trace: trace, TerminalReason: interaction.TerminalReason}
 	for _, mediaID := range interaction.Media {
 		reference := interactionMediaRef{ID: mediaID}
-		if descriptor, present, err := h.repository.Artifact(request.Context(), mediaID); err == nil && present {
+		descriptor, present, err := h.repository.Artifact(request.Context(), mediaID)
+		if err != nil {
+			writeGenerationError(response, err)
+			return
+		}
+		if present {
 			reference.MediaType = descriptor.MediaType
 		}
 		result.Media = append(result.Media, reference)

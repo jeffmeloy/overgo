@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -66,7 +67,12 @@ func Identities(text []byte) []artifact.ID {
 	for part := range bytes.SplitSeq(text, []byte(marker)) {
 		kind := bytes.TrimLeftFunc(before[len(bytes.TrimRightFunc(before, kindRune)):], func(r rune) bool { return !unicode.IsLower(r) })
 		digest := part[:min(len(part), hex.EncodedLen(sha256.Size))]
-		if id, err := artifact.ParseID(string(kind) + marker + string(digest)); err == nil {
+		// Text that spells no identity names none.
+		switch id, err := artifact.ParseID(string(kind) + marker + string(digest)); {
+		case errors.Is(err, artifact.ErrInvalidID):
+		case err != nil:
+			panic("storepolicy: ParseID failed otherwise than as text that spells no identity: " + err.Error())
+		default:
 			found = append(found, id)
 		}
 		before = part

@@ -108,6 +108,8 @@ func Run(t *testing.T, open Factory) {
 		}}}
 		if _, err := repository.Commit(ctx, cycle); err == nil {
 			t.Fatal("lineage cycle admitted")
+		} else {
+			t.Logf("refused, as the contract asks: %v", err)
 		}
 	})
 
@@ -119,9 +121,13 @@ func Run(t *testing.T, open Factory) {
 		ctx := context.Background()
 		if _, err := repository.Commit(ctx, contractBatch(t, "repository-contract/closed", "closed")); err == nil {
 			t.Fatal("closed repository accepted a commit")
+		} else {
+			t.Logf("refused, as the contract asks: %v", err)
 		}
 		if _, _, err := repository.Artifact(ctx, contractBatch(t, "repository-contract/closed-read", "closed-read").Artifacts[0].ID); err == nil {
 			t.Fatal("closed repository answered a read")
+		} else {
+			t.Logf("refused, as the contract asks: %v", err)
 		}
 	})
 

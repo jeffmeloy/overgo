@@ -48,14 +48,17 @@ var cardQueries = []cardQuery{
 // does not start, and why when it lacks the function that starts it.
 var nvml = sync.OnceValues(func() (*dynlib.Library, error) {
 	var dll *dynlib.Library
+	unopened := errNVMLAbsent
 	for _, candidate := range devicelibraries.NVMLCandidates() {
-		if loaded, err := dynlib.Open(candidate); err == nil {
+		loaded, err := dynlib.Open(candidate)
+		if err == nil {
 			dll = loaded
 			break
 		}
+		unopened = errors.Join(unopened, err)
 	}
 	if dll == nil {
-		return nil, nil
+		return nil, unopened
 	}
 	started, err := nvmlCall(dll, "nvmlInit_v2")
 	if err != nil {
@@ -66,6 +69,10 @@ var nvml = sync.OnceValues(func() (*dynlib.Library, error) {
 	}
 	return dll, nil
 })
+
+// errNVMLAbsent is nvml's answer where no candidate of the library opens: the display driver installed none, and a card's
+// load, which is optional, is read from nothing.
+var errNVMLAbsent = errors.New("driver: NVML is absent")
 
 // nvmlCall reports whether an NVML function answered NVML_SUCCESS, and why it cannot be called: the library holds no
 // such function.
@@ -84,6 +91,9 @@ func nvmlCall(dll *dynlib.Library, function string, arguments ...uintptr) (bool,
 // function a reading calls is an error.
 func CardReadings(uuid string) ([]devicestats.CardReading, error) {
 	dll, err := nvml()
+	if errors.Is(err, errNVMLAbsent) {
+		return nil, nil
+	}
 	if err != nil || dll == nil {
 		return nil, err
 	}

@@ -60,7 +60,7 @@ func TestEvaluationSuitesAreSizedForTheirDecisions(t *testing.T) {
 		for index := range drawn {
 			drawn[index].undrawn = false
 		}
-		drawShare(drawn, field)
+		testcheck.NoError(t, drawShare(drawn, field))
 		names := map[string][]string{}
 		for _, entry := range drawn {
 			if !entry.undrawn {
@@ -99,7 +99,7 @@ func TestEvaluationSuitesAreSizedForTheirDecisions(t *testing.T) {
 	}
 
 	drawn := slices.Clone(cases)
-	drawShare(drawn, tenth)
+	testcheck.NoError(t, drawShare(drawn, tenth))
 	assembled, _, err := assembleMMLUProSuite(drawn, nil)
 	testcheck.NoError(t, err)
 	if scored := len(assembled.(GroupedChoiceSuite).Cases); scored != len(first["physics"])+len(first["law"])+len(first["history"])+len(first["math"]) {
@@ -112,7 +112,7 @@ func TestEvaluationSuitesAreSizedForTheirDecisions(t *testing.T) {
 		task = append(task, storeCase{entry: "bbh/navigate/test", subset: "navigate", ordinal: ordinal,
 			fields: rawFields(t, map[string]any{"input": fmt.Sprintf("turn %d", ordinal), "target": answers[ordinal%len(answers)]})})
 	}
-	drawShare(task, suiteShares["bbh"])
+	testcheck.NoError(t, drawShare(task, suiteShares["bbh"]))
 	grouped, _, err := assembleChoiceGroups("bbh", "lm-eval/leaderboard-bbh/v1.0", task)
 	testcheck.NoError(t, err)
 	if scored := grouped.(GroupedChoiceSuite).Cases; len(scored) != 4 || len(scored[0].Candidates) != len(answers) {

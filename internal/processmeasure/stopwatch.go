@@ -2,6 +2,7 @@
 package processmeasure
 
 import (
+	"cmp"
 	"errors"
 	"time"
 )
@@ -46,8 +47,6 @@ type Walls struct {
 // Elapsed reads a stopwatch; a failed read reports zero and is kept for Err.
 func (w *Walls) Elapsed(s Stopwatch) uint64 {
 	elapsed, err := s.Elapsed()
-	if err != nil && w.Err == nil {
-		w.Err = err
-	}
+	w.Err = cmp.Or(w.Err, err)
 	return elapsed
 }

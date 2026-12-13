@@ -7,6 +7,7 @@
 package hfbpe
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/jsonfile"
+	"overgo/internal/strictjson"
 	"overgo/internal/tokenizer"
 	"overgo/internal/unicodenorm"
 )
@@ -119,23 +121,29 @@ func Load(dir string) (*Tokenizer, error) {
 	// Hugging Face's BPE gives the unknown token only for a symbol its vocabulary lacks, which a vocabulary of every
 	// byte symbol never does.
 	unknown := (tj.Model.UnkToken != nil || tj.Model.FuseUnk) && !t.holdsEveryByte()
-	if t.preTokenizerErr == nil && t.preTokenize != nil &&
+	if t.preTokenize != nil &&
 		(tj.Model.ByteFallback || tj.Model.Dropout != nil || unknown ||
 			(tj.Model.ContinuingSubwordPrefix != nil && *tj.Model.ContinuingSubwordPrefix != "") || (tj.Model.EndOfWordSuffix != nil && *tj.Model.EndOfWordSuffix != "")) {
-		t.preTokenizerErr = fmt.Errorf("declared BPE options require an unsupported encoding path")
+		t.preTokenizerErr = cmp.Or(t.preTokenizerErr, fmt.Errorf("declared BPE options require an unsupported encoding path"))
 	}
 	for i, raw := range tj.Model.Merges {
-		var pair [2]string
-		if err := json.Unmarshal(raw, &pair); err == nil {
+		// A merge is a pair of symbols or the text of the two, spaced.
+		switch strictjson.Kind(raw) {
+		case strictjson.KindArray:
+			var pair [2]string
+			if err := json.Unmarshal(raw, &pair); err != nil {
+				return nil, fmt.Errorf("merges[%d]: %w", i, err)
+			}
 			t.mergeRank[pair[0]+" "+pair[1]] = i
-			continue
-		}
-		var pairText string
-		if err := json.Unmarshal(raw, &pairText); err == nil {
+		case strictjson.KindString:
+			pairText, _, err := strictjson.String(raw)
+			if err != nil {
+				return nil, fmt.Errorf("merges[%d]: %w", i, err)
+			}
 			t.mergeRank[pairText] = i
-			continue
+		default:
+			return nil, fmt.Errorf("merges[%d]: unrecognized wire format", i)
 		}
-		return nil, fmt.Errorf("merges[%d]: unrecognized wire format", i)
 	}
 	declared := t.normalizeNFC || t.preTokenize != nil
 	for _, a := range tj.AddedTokens {

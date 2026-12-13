@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"log"
 	"net/http"
 	"slices"
 
@@ -247,7 +248,7 @@ func (h *Handler) workspaceCapability(ctx context.Context, listing workspaceList
 }
 
 // workspaceListing: one request's workflow capabilities by kind, each
-// acquired once; a failed listing lists none.
+// acquired once; a failed listing lists none, and is said.
 type workspaceListing map[WorkflowKind][]WorkflowCapability
 
 func (h *Handler) hasWorkspaceCapability(ctx context.Context, listing workspaceListing, kind WorkflowKind, task recipe.Task) bool {
@@ -257,9 +258,10 @@ func (h *Handler) hasWorkspaceCapability(ctx context.Context, listing workspaceL
 	capabilities, acquired := listing[kind]
 	if !acquired {
 		listed, err := h.config.Workflows.WorkflowCapabilities(ctx, kind)
-		if err == nil {
-			capabilities = listed
+		if err != nil {
+			log.Printf("server: the %s workflows cannot be listed, so the workspace offers none: %v", kind, err)
 		}
+		capabilities = listed
 		listing[kind] = capabilities
 	}
 	if task == "" {

@@ -158,8 +158,11 @@ func loadPieceMerges(path string, pieces []tokenizer.UnigramPiece, unknown int) 
 			if kind == pieceUserDefined {
 				table.symbols = append(table.symbols, text)
 			}
-			var octet byte
-			if _, err := fmt.Sscanf(text, "<0x%02X>", &octet); kind == pieceByte && err == nil {
+			if kind == pieceByte {
+				var octet byte
+				if _, err := fmt.Sscanf(text, "<0x%02X>", &octet); err != nil {
+					return fmt.Errorf("seq2seq: tokenizer model byte piece %d reads %q: %w", index, text, err)
+				}
 				table.bytes[octet] = index
 			}
 			index++

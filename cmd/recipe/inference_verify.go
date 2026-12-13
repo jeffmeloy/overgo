@@ -40,6 +40,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/server"
+	"overgo/internal/strictjson"
 	"overgo/internal/tokenizer"
 )
 
@@ -817,7 +818,8 @@ func serveProtocolCase(ctx context.Context, handler http.Handler, trace *promptT
 	for _, payload := range payloads {
 		var turn protocolTurn
 		parsed = json.Unmarshal([]byte(payload), &turn) == nil && parsed
-		answer, finish := turn.answer()
+		answer, finish, answerErr := turn.answer()
+		parsed = parsed && answerErr == nil
 		test.Answer, test.Finish = test.Answer+answer, cmp.Or(finish, test.Finish)
 	}
 	prepared := len(test.PromptIDs) == 0 || trace != nil && slices.Equal(trace.ids, test.PromptIDs)
@@ -863,16 +865,23 @@ type protocolTurn struct {
 
 // answer is the turn's text and how it finished, stop for a finished turn
 // under every protocol. A turn that ends in one call of a tool with one
-// argument answers the tool's name and the argument's value.
-func (turn protocolTurn) answer() (string, string) {
+// argument answers the tool's name and the argument's value. A turn whose
+// call's arguments or content does not decode is an error.
+func (turn protocolTurn) answer() (string, string, error) {
 	text, finish := "", ""
 	for _, choice := range turn.Choices {
 		text, finish = text+choice.Message.Content+choice.Delta.Content, cmp.Or(choice.FinishReason, finish)
+		calls := choice.Message.ToolCalls
+		if len(calls) != 1 || finish != "tool_calls" {
+			continue
+		}
 		var arguments map[string]string
-		if calls := choice.Message.ToolCalls; len(calls) == 1 && finish == "tool_calls" &&
-			json.Unmarshal([]byte(calls[0].Function.Arguments), &arguments) == nil && len(arguments) == 1 {
+		if err := json.Unmarshal([]byte(calls[0].Function.Arguments), &arguments); err != nil {
+			return "", "", fmt.Errorf("the call of %s: %w", calls[0].Function.Name, err)
+		}
+		if len(arguments) == 1 {
 			for _, value := range arguments {
-				return calls[0].Function.Name + ":" + value, "stop"
+				return calls[0].Function.Name + ":" + value, "stop", nil
 			}
 		}
 	}
@@ -881,11 +890,15 @@ func (turn protocolTurn) answer() (string, string) {
 			text += part.Text
 		}
 	}
-	var whole string
-	var parts []struct{ Text string }
-	if json.Unmarshal(turn.Content, &whole) == nil {
+	if strictjson.HasValue(turn.Content) {
+		var whole string
+		var parts []struct{ Text string }
+		if wholeErr := json.Unmarshal(turn.Content, &whole); wholeErr != nil {
+			if err := json.Unmarshal(turn.Content, &parts); err != nil {
+				return "", "", fmt.Errorf("the turn's content is neither text nor parts: %w", errors.Join(wholeErr, err))
+			}
+		}
 		text += whole
-	} else if json.Unmarshal(turn.Content, &parts) == nil {
 		for _, part := range parts {
 			text += part.Text
 		}
@@ -893,5 +906,5 @@ func (turn protocolTurn) answer() (string, string) {
 	if turn.Status == "completed" || turn.StopReason == "end_turn" || turn.StopType == "eos" || turn.StopType == "word" {
 		finish = "stop"
 	}
-	return text, finish
+	return text, finish, nil
 }

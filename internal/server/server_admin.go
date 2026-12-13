@@ -715,8 +715,11 @@ func tokenizeMixed(
 	if len(raw) == 0 {
 		return []tokenizer.TokenID{}, nil
 	}
-	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
+	text, isText, err := strictjson.String(raw)
+	if err != nil {
+		return nil, fmt.Errorf("content: %w", err)
+	}
+	if isText {
 		tokens, err := api.tokenizeText(text, addSpecial, parseSpecial)
 		if err != nil {
 			return nil, err
@@ -730,20 +733,20 @@ func tokenizeMixed(
 	tokens := make([]tokenizer.TokenID, 0, len(parts))
 	first := true
 	for index, part := range parts {
-		var token int64
-		if err := json.Unmarshal(part, &token); err == nil {
+		partText, isText, err := strictjson.String(part)
+		if err != nil {
+			return nil, fmt.Errorf("content element %d: %w", index, err)
+		}
+		if !isText {
+			var token int64
+			if err := json.Unmarshal(part, &token); err != nil {
+				return nil, fmt.Errorf("content element %d must be an integer token ID or string: %w", index, err)
+			}
 			if token < 0 || token >= int64(api.vocabularySize()) {
 				return nil, fmt.Errorf("content token %d is out of range", token)
 			}
 			tokens = append(tokens, tokenizer.TokenID(token))
 		} else {
-			var partText string
-			if err := json.Unmarshal(part, &partText); err != nil {
-				return nil, fmt.Errorf(
-					"content element %d must be an integer token ID or string",
-					index,
-				)
-			}
 			expanded, err := api.tokenizeText(partText, addSpecial && first, parseSpecial)
 			if err != nil {
 				return nil, fmt.Errorf("tokenize content element %d: %w", index, err)
@@ -818,6 +821,14 @@ func (h *Handler) decodeMultimodalJSON(
 
 func (h *Handler) decodeJSONWithLimit(response http.ResponseWriter, request *http.Request, target any, limit int64) bool {
 	return decodeJSONBounded(response, request, target, limit)
+}
+
+// metricUnread says, as an exposition comment a scraper passes over, which readings of the device the metrics hold
+// none of and why; a model whose weights stay on the host holds none and says nothing.
+func metricUnread(response io.Writer, readings string, err error) {
+	if !errors.Is(err, devicestats.ErrNoDeviceWorker) {
+		_, _ = fmt.Fprintf(response, "# overgo: the %s are unread: %s\n", readings, strings.ReplaceAll(err.Error(), "\n", " "))
+	}
 }
 
 // decodeJSONBounded: the bounded strict decode every JSON route shares (the idle shell decodes the same way).
@@ -930,7 +941,9 @@ func (h *Handler) metrics(response http.ResponseWriter, request *http.Request) {
 		time.Since(h.started).Seconds(),
 	)
 	if h.host.deviceMemory != nil {
-		if memory, err := h.host.deviceMemory(request.Context()); err == nil {
+		if memory, err := h.host.deviceMemory(request.Context()); err != nil {
+			metricUnread(response, "device memory", err)
+		} else {
 			_, _ = fmt.Fprintf(response,
 				"# TYPE overgo_device_memory_total_bytes gauge\novergo_device_memory_total_bytes %d\n"+
 					"# TYPE overgo_device_memory_free_bytes gauge\novergo_device_memory_free_bytes %d\n",
@@ -952,14 +965,18 @@ func (h *Handler) metrics(response http.ResponseWriter, request *http.Request) {
 	}
 	// A reading the card's management library does not answer is left out.
 	if h.host.cardReadings != nil {
-		if readings, err := h.host.cardReadings(request.Context()); err == nil {
+		if readings, err := h.host.cardReadings(request.Context()); err != nil {
+			metricUnread(response, "card readings", err)
+		} else {
 			for _, reading := range readings {
 				_, _ = fmt.Fprintf(response, "# TYPE overgo_card_%[1]s gauge\novergo_card_%[1]s %[2]g\n", reading.Name, reading.Value)
 			}
 		}
 	}
 	if h.host.deviceMemoryStats != nil {
-		if stats, err := h.host.deviceMemoryStats(request.Context()); err == nil {
+		if stats, err := h.host.deviceMemoryStats(request.Context()); err != nil {
+			metricUnread(response, "device memory statistics", err)
+		} else {
 			_, _ = fmt.Fprintf(
 				response,
 				"# HELP overgo_cuda_memory_current_bytes CUDA bytes currently allocated by this Runner.\n"+
@@ -977,7 +994,9 @@ func (h *Handler) metrics(response http.ResponseWriter, request *http.Request) {
 		}
 	}
 	if h.host.deviceExecutionStats != nil {
-		if stats, err := h.host.deviceExecutionStats(request.Context()); err == nil {
+		if stats, err := h.host.deviceExecutionStats(request.Context()); err != nil {
+			metricUnread(response, "device execution statistics", err)
+		} else {
 			_, _ = fmt.Fprintf(
 				response,
 				"# TYPE overgo_cuda_custom_kernel_launches_total counter\n"+
@@ -1200,10 +1219,17 @@ func (h *Handler) health(response http.ResponseWriter, request *http.Request) {
 		payload["parked"] = parked
 	}
 	if h.host.deviceMemoryStats != nil {
-		if stats, err := h.host.deviceMemoryStats(request.Context()); err == nil {
+		// A model whose weights stay on the host reads no device; a device that does not answer says why.
+		switch stats, err := h.host.deviceMemoryStats(request.Context()); {
+		case errors.Is(err, devicestats.ErrNoDeviceWorker):
+		case err != nil:
+			payload["device_unread"] = err.Error()
+		default:
 			device := map[string]any{"current_bytes": stats.CurrentBytes, "peak_bytes": stats.PeakBytes}
 			if h.host.deviceMemory != nil {
-				if memory, err := h.host.deviceMemory(request.Context()); err == nil {
+				if memory, err := h.host.deviceMemory(request.Context()); err != nil {
+					device["unread"] = err.Error()
+				} else {
 					device["total_bytes"], device["free_bytes"], device["owners"] = memory.TotalBytes, memory.FreeBytes, memory.Owners
 				}
 			}

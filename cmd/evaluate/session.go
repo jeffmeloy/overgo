@@ -223,13 +223,14 @@ func (r chatShapedRuntime) ScoreContinuations(
 ) ([]sequencescore.Score, error) {
 	if prompt != "" {
 		shaped, err := modelapi.FormatUserTurn(r.Runner, prompt, false)
-		if err == nil {
-			opening := make([]string, len(candidates))
-			for index, candidate := range candidates {
-				opening[index] = cmp.Or(strings.TrimPrefix(candidate, " "), candidate)
-			}
-			return r.Runner.ScoreContinuationsParsed(ctx, shaped, opening, true)
+		if err != nil {
+			return nil, err
 		}
+		opening := make([]string, len(candidates))
+		for index, candidate := range candidates {
+			opening[index] = cmp.Or(strings.TrimPrefix(candidate, " "), candidate)
+		}
+		return r.Runner.ScoreContinuationsParsed(ctx, shaped, opening, true)
 	}
 	return r.Runner.ScoreContinuations(ctx, prompt, candidates)
 }

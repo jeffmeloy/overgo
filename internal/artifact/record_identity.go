@@ -234,10 +234,12 @@ func recordIntegers(value any) any {
 		if strings.ContainsAny(string(typed), ".eE") {
 			return typed
 		}
-		if integer, err := strconv.ParseInt(string(typed), 10, 64); err == nil {
-			return integer
+		// A whole number past an int64 stays as it is written.
+		integer, err := strconv.ParseInt(string(typed), 10, 64)
+		if errors.Is(err, strconv.ErrRange) || errors.Is(err, strconv.ErrSyntax) {
+			return typed
 		}
-		return typed
+		return integer
 	case map[string]any:
 		for key, item := range typed {
 			typed[key] = recordIntegers(item)

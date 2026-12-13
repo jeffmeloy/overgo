@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
@@ -351,13 +352,18 @@ func (f *facts) offTheTrunk(head, trunk string) (bool, error) {
 			f.offTrunk[commit] = true
 		}
 	}
-	if f.offTrunkErr == nil {
-		return f.offTrunk[head], nil
+	if f.offTrunkErr != nil {
+		// The list could not be read (f.offTrunkErr), so the commit is asked alone, and where that fails too both say so.
+		_, err := gitRead(f.ctx, f.checkout, "merge-base", "--is-ancestor", head, trunk)
+		switch {
+		case errors.Is(err, noAnswer):
+			return true, nil
+		case err != nil:
+			return false, fmt.Errorf("%w (and the commits off the trunk could not be listed: %v)", err, f.offTrunkErr)
+		}
+		return false, nil
 	}
-	if _, err := gitRead(f.ctx, f.checkout, "merge-base", "--is-ancestor", head, trunk); !errors.Is(err, noAnswer) {
-		return false, err
-	}
-	return true, nil
+	return f.offTrunk[head], nil
 }
 
 // copyState decides one registered worktree. It is held by a commit the trunk
@@ -970,7 +976,11 @@ func records(f *facts, line place) []leftover {
 			continue
 		}
 		path := filepath.Join(f.checkout, document)
-		if data, err := os.ReadFile(path); err == nil && utf8.Valid(data) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return failed(f.directory(line), err)
+		}
+		if utf8.Valid(data) {
 			texts[path] = string(data)
 		}
 		found = append(found, leftover{path: path, state: stateKept, rule: line.finished})
@@ -1571,7 +1581,11 @@ func withdrawRegistrations(h hygiene, directory, token string, output io.Writer)
 		if slices.ContainsFunc(owned[location.Artifact], func(folder string) bool { return under(folder, location.Value) }) {
 			entry.state, entry.rule = stateFinished, "a location of "+location.Artifact.String()+", which a checkpoint in the folder accounts for"
 			removed := location
-			if managed, ok := artifact.EncodeManagedLocation(store.DataRoots(), removed.Value); ok {
+			managed, ok, err := artifact.EncodeManagedLocation(store.DataRoots(), removed.Value)
+			if err != nil {
+				return err
+			}
+			if ok {
 				removed.Value = managed.String()
 			}
 			withdrawn = append(withdrawn, artifact.LocationEvent{Location: removed, Action: artifact.LocationRemove})
@@ -1583,8 +1597,12 @@ func withdrawRegistrations(h hygiene, directory, token string, output io.Writer)
 				if location.Kind == artifact.LocationFile {
 					root = filepath.Dir(root)
 				}
-				if _, err := artifact.CanonicalLocalLocation(location.Artifact, artifact.LocationDirectory, root); err == nil {
+				_, err := artifact.CanonicalLocalLocation(location.Artifact, artifact.LocationDirectory, root)
+				switch {
+				case err == nil:
 					staying[location.Artifact]++
+				case !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR):
+					return fmt.Errorf("withdraw: the location %s cannot be read: %w", location.Value, err)
 				}
 			}
 			if !under(directory, location.Value) {

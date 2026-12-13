@@ -1,6 +1,7 @@
 package processmeasure
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -159,9 +160,7 @@ func (s *Stages) held() {
 
 // fail keeps the first fault; the caller holds the lock.
 func (s *Stages) fail(err error) {
-	if s.err == nil {
-		s.err = err
-	}
+	s.err = cmp.Or(s.err, err)
 }
 
 // Report writes where a request of the given wall went: a line for each part

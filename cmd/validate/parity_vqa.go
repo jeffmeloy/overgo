@@ -14,6 +14,7 @@ import (
 	"overgo/internal/hfbpe"
 	"overgo/internal/parity"
 	"overgo/internal/patchtower"
+	"overgo/internal/pathidentity"
 	"overgo/internal/routedlm"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
@@ -158,7 +159,11 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 			if candidate == "" {
 				continue
 			}
-			if _, err := os.Stat(candidate); err == nil {
+			_, present, err := pathidentity.Present(candidate)
+			if err != nil {
+				return "", err
+			}
+			if present {
 				imagePath = candidate
 				break
 			}

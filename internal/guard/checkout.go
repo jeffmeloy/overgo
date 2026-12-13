@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -43,7 +44,12 @@ func within(directory, path string) (string, bool) {
 // trackedWrite is the refusal of who's write of the path relative to checkout, which the repository tracks or would
 // track; a path it ignores is scratch, and nothing.
 func trackedWrite(checkout, relative, who, instead string) string {
-	if _, ignored := gitauthority.Query(context.Background(), checkout, "check-ignore", "-q", relative); ignored == nil {
+	// git check-ignore names a path it ignores and exits 1, saying nothing, for one it does not (Matches).
+	ignored, err := gitauthority.Matches(context.Background(), checkout, "check-ignore", relative)
+	if err != nil {
+		return who + " writes no file the repository tracks or would track (" + filepath.ToSlash(relative) + ", which git cannot say it ignores: " + err.Error() + "); " + instead + ", or write to a scratch path"
+	}
+	if len(bytes.TrimSpace(ignored)) != 0 {
 		return ""
 	}
 	return who + " writes no file the repository tracks or would track (" + filepath.ToSlash(relative) + "); " + instead + ", or write to a scratch path"

@@ -76,7 +76,12 @@ func readProcProcess(pid int) (Process, error) {
 	}
 	name := comm
 	// /proc/<pid>/comm is truncated to 15 bytes, which cuts off longer ".test" binary names; prefer argv[0] when set.
-	if cmdline, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline")); err == nil && len(cmdline) > 0 {
+	cmdline, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ESRCH) {
+		return Process{}, fmt.Errorf("processcontrol: process %d's command line: %w", pid, err)
+	}
+	// A process gone since its stat was read keeps the name its stat gave.
+	if len(cmdline) > 0 {
 		argv0, _, _ := bytes.Cut(cmdline, []byte{0})
 		if base := filepath.Base(strings.TrimSpace(string(argv0))); base != "" && base != "." && base != "/" {
 			name = base

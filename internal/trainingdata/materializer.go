@@ -21,6 +21,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
 	"overgo/internal/dataset"
+	"overgo/internal/pathidentity"
 	"overgo/internal/recipecontract"
 )
 
@@ -172,8 +173,8 @@ func (d *Dataset) Close() error {
 	}
 	var first error
 	for _, file := range d.files {
-		if err := file.close(); err != nil && first == nil {
-			first = err
+		if err := file.close(); err != nil {
+			first = cmp.Or(first, err)
 		}
 	}
 	d.files = nil
@@ -710,8 +711,9 @@ func localLocation(locations []artifact.Location, kind artifact.LocationKind) st
 	if len(paths) == 0 {
 		return ""
 	}
+	// A path that cannot be stated is the one taken, for its reader to say why.
 	for _, raw := range paths {
-		if _, err := os.Stat(raw); err == nil {
+		if _, present, err := pathidentity.Present(raw); present || err != nil {
 			return raw
 		}
 	}

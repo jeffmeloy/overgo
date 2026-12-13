@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/strictjson"
 )
 
 const (
@@ -355,13 +356,16 @@ func tokenIDList(raw json.RawMessage) ([]int64, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
 	}
-	var scalar int64
-	if err := json.Unmarshal(raw, &scalar); err == nil {
+	if strictjson.Kind(raw) == strictjson.KindNumber {
+		var scalar int64
+		if err := json.Unmarshal(raw, &scalar); err != nil {
+			return nil, fmt.Errorf("token ID: %w", err)
+		}
 		return []int64{scalar}, nil
 	}
 	var list []int64
 	if err := json.Unmarshal(raw, &list); err != nil {
-		return nil, errors.New("token IDs must be an integer, a list of integers, or null")
+		return nil, errors.Join(errors.New("token IDs must be an integer, a list of integers, or null"), err)
 	}
 	return list, nil
 }

@@ -85,11 +85,15 @@ func serveTranscription(ctx context.Context, definition recipe.Definition, confi
 	if options.modelID == "" {
 		options.modelID = definition.Model.String()
 	}
+	libraryIntake, err := serverLibraryIntake()
+	if err != nil {
+		return err
+	}
 	handler, err := llamaserver.New(llamaserver.Config{
 		RuntimePolicy: hostPolicy, ModelID: options.modelID, APIKey: options.apiKey,
 		MaxConcurrent: options.maxConcurrent, RequestTimeout: options.requestTimeout,
 		Repository: store, OvergoDBPath: options.repository, WebUIDir: options.webuiDir, Workflows: workspace,
-		LibraryIntake: serverLibraryIntake(), ProviderKeys: providerIntake.Keys,
+		LibraryIntake: libraryIntake, ProviderKeys: providerIntake.Keys,
 	}, &transcriptionRuntime{
 		model:             definition.Model,
 		GenerationRefused: llamaserver.GenerationRefused{Reason: "the selected model serves transcription, not text generation"},

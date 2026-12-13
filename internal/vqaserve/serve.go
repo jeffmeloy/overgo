@@ -20,6 +20,7 @@ import (
 	"overgo/internal/hfbpe"
 	"overgo/internal/patchtower"
 	"overgo/internal/routedlm"
+	"overgo/internal/strictjson"
 )
 
 // Binding is RxBrain's `_v` branch naming contract.
@@ -81,8 +82,11 @@ func readEOSTokenIDs(modelDir string) ([]int, error) {
 	if len(parsed.EOS) == 0 {
 		return nil, fmt.Errorf("generation_config: no eos_token_id")
 	}
-	var list []int
-	if err := json.Unmarshal(parsed.EOS, &list); err == nil {
+	if strictjson.Kind(parsed.EOS) == strictjson.KindArray {
+		var list []int
+		if err := json.Unmarshal(parsed.EOS, &list); err != nil {
+			return nil, fmt.Errorf("generation_config: eos_token_id list: %w", err)
+		}
 		return list, nil
 	}
 	var scalar int

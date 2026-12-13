@@ -112,7 +112,12 @@ func (h *Handler) conversationInspect(response http.ResponseWriter, request *htt
 		}
 		result.Model, result.Recipe, result.Trace = interaction.Model, interaction.Recipe, interaction.Trace
 		result.Operation, result.Run = interaction.Operation, interaction.Run
-		if trace, err := runrecord.RequireInteractionTrace(request.Context(), h.repository, interaction.Trace); err == nil {
+		if interaction.Trace.Valid() {
+			trace, err := runrecord.RequireInteractionTrace(request.Context(), h.repository, interaction.Trace)
+			if err != nil {
+				writeGenerationError(response, err)
+				return
+			}
 			result.Receipt = trace.Request
 		}
 		for _, message := range messages {

@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"overgo/internal/pathidentity"
 )
 
 // Declared is the module the go.mod in root declares, empty where root holds no go.mod or its go.mod declares none.
@@ -30,7 +32,8 @@ func Declared(root string) string {
 // found is false where no folder up to the file system's root holds one.
 func Enclosing(directory string) (root, module string, found bool) {
 	for root = filepath.Clean(directory); ; root = filepath.Dir(root) {
-		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+		// A go.mod that cannot be stated marks its folder too, for its reader to say why.
+		if _, present, err := pathidentity.Present(filepath.Join(root, "go.mod")); present || err != nil {
 			return root, Declared(root), true
 		}
 		if root == filepath.Dir(root) {

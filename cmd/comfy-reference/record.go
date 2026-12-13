@@ -21,6 +21,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
+	"overgo/internal/pathidentity"
 )
 
 // recording is what one run of a section in ComfyUI's own process gave: what ran (the workflow's hash, the section,
@@ -270,8 +271,11 @@ func (r recorder) recordAPIRequest(ctx context.Context, title, workflowFile, wor
 	for _, node := range slices.Sorted(maps.Keys(run.Outputs)) {
 		for _, kind := range slices.Sorted(maps.Keys(run.Outputs[node])) {
 			raw := run.Outputs[node][kind]
-			var texts []string
-			if json.Unmarshal(raw, &texts) == nil {
+			texts, isText, err := outputTexts(raw)
+			if err != nil {
+				return recording{}, fmt.Errorf("comfy-reference: node %s's %s output: %w", node, kind, err)
+			}
+			if isText {
 				if sampled, held := sigmaOf[node]; held {
 					if taken.Sigmas[sampled], err = readSigmas(texts); err != nil {
 						return recording{}, err
@@ -343,11 +347,15 @@ func (h history) events() (int64, []string, error) {
 			Timestamp int64    `json:"timestamp"`
 			Nodes     []string `json:"nodes"`
 		}
-		if len(message) == 2 && json.Unmarshal(message[0], &event) == nil && json.Unmarshal(message[1], &detail) == nil {
-			stamps[event] = detail.Timestamp
-			if event == "execution_cached" {
-				cached = append(cached, detail.Nodes...)
-			}
+		if len(message) != 2 {
+			return 0, nil, fmt.Errorf("comfy-reference: a status message holds %d parts, not an event and its detail", len(message))
+		}
+		if err := errors.Join(json.Unmarshal(message[0], &event), json.Unmarshal(message[1], &detail)); err != nil {
+			return 0, nil, fmt.Errorf("comfy-reference: a status message does not decode: %w", err)
+		}
+		stamps[event] = detail.Timestamp
+		if event == "execution_cached" {
+			cached = append(cached, detail.Nodes...)
 		}
 	}
 	start, started := stamps["execution_start"]
@@ -476,7 +484,11 @@ func commits(ctx context.Context, install string) (map[string]string, error) {
 		return nil, err
 	}
 	for _, pack := range packs {
-		if _, err := os.Stat(filepath.Join(install, "custom_nodes", pack.Name(), ".git")); err == nil {
+		_, tracked, err := pathidentity.Present(filepath.Join(install, "custom_nodes", pack.Name(), ".git"))
+		if err != nil {
+			return nil, err
+		}
+		if tracked {
 			folders = append(folders, "custom_nodes/"+pack.Name())
 		}
 	}
@@ -495,6 +507,28 @@ func commits(ctx context.Context, install string) (map[string]string, error) {
 func hashOf(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// outputTexts reads a node's output as the texts it holds: none for an output that is no list of strings, and why for
+// one that is no JSON.
+func outputTexts(raw json.RawMessage) ([]string, bool, error) {
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, false, err
+	}
+	items, isList := value.([]any)
+	if !isList {
+		return nil, false, nil
+	}
+	texts := make([]string, 0, len(items))
+	for _, item := range items {
+		text, isText := item.(string)
+		if !isText {
+			return nil, false, nil
+		}
+		texts = append(texts, text)
+	}
+	return texts, true, nil
 }
 
 // outputFile is a file a node's output names.

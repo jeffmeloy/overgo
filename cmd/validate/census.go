@@ -288,6 +288,9 @@ func runCapabilityCensus(repository string, publish bool, checkID string, output
 			return err
 		}
 		memo := discovery.LoadMemo(ctx, store)
+		if err := memo.Unread(); err != nil {
+			return err
+		}
 		value, err = buildCapabilityCensus(ctx, store, commit, catalogLimit, memo)
 		if err != nil {
 			return err
@@ -448,6 +451,9 @@ func acceptCensus(repository, commit, path, reason string, output io.Writer) err
 		return err
 	}
 	memo := discovery.LoadMemo(ctx, store)
+	if err := memo.Unread(); err != nil {
+		return err
+	}
 	value, err := buildCapabilityCensus(ctx, store, commit, catalogLimit, memo)
 	if err != nil {
 		return err

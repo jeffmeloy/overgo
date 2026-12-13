@@ -164,7 +164,12 @@ func logReads(test LaneTest, ran LaneTestRun, testLog string) (map[string]string
 	// A test that starts a process keeps no reads: what its processes read is in no log, so its pass is held by the
 	// whole data root (SQA-718: 30 spawning real-data tests had kept their own process's reads alone); a child whose
 	// code its reach holds is such a process.
-	if test.Spawns || ran.Reach.Spawns || ran.Reach.Children > 0 || ran.ReachErr != nil && plan.TestSpawns(test.Root, test.Package, test.Test) {
+	spawns := test.Spawns || ran.Reach.Spawns || ran.Reach.Children > 0
+	if ran.ReachErr != nil {
+		// A reach that could not be read, which the run says (laneTest), leaves whether it spawns to the plan's record.
+		spawns = spawns || plan.TestSpawns(test.Root, test.Package, test.Test)
+	}
+	if spawns {
 		return nil, nil
 	}
 	// A log that cannot be read keeps no reads, and the pass is held by the whole data root, as one kept before.

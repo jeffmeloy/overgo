@@ -162,11 +162,18 @@ func Environment(ctx context.Context, store artifact.Repository, under runrecord
 // finding could not be parked. An attempt whose run is bound to an
 // environment is recorded under that one, where the work was done, and not
 // the recorder's own, where it was only watched from; an attempt with no
-// run, a run that cannot be read or one that names none keeps the recorder's,
+// run, a run that cannot be read (named lost) or one that names none keeps the recorder's,
 // and one that names no recorder's is recorded under the process's, named
 // and published here (Environment).
 func Record(ctx context.Context, store artifact.Repository, observation runrecord.ServingObservation) (runrecord.ServingObservation, error) {
-	if run, err := runrecord.RequireRun(ctx, store, observation.Run); err == nil && run.Environment.Valid() {
+	var run runrecord.Run
+	if observation.Run.Valid() {
+		var err error
+		if run, err = runrecord.RequireRun(ctx, store, observation.Run); err != nil {
+			observation.Lost = append(observation.Lost, "its run's environment, which the run did not give: "+err.Error())
+		}
+	}
+	if run.Environment.Valid() {
 		observation.Environment = run.Environment
 	} else if !observation.Environment.Valid() {
 		environment, err := Environment(ctx, store, runrecord.Environment{})
@@ -175,8 +182,10 @@ func Record(ctx context.Context, store artifact.Repository, observation runrecor
 		}
 		observation.Environment = environment.ID
 	}
-	// A store that cannot say leaves the attempt without a state: a record of what ran stands without one.
-	if state, err := modelrecipe.ReadRecipeState(ctx, store, observation.Model, observation.Recipe); err == nil {
+	// A store that cannot say leaves the attempt without a state, named lost: a record of what ran stands without one.
+	if state, err := modelrecipe.ReadRecipeState(ctx, store, observation.Model, observation.Recipe); err != nil {
+		observation.Lost = append(observation.Lost, "its recipe's state, which the store did not give: "+err.Error())
+	} else {
 		observation.Verification = string(state.Verification)
 	}
 	observation.CodeCommit = runrecord.RunningCommit()

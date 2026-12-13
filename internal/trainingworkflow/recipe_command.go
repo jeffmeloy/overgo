@@ -30,7 +30,11 @@ func (command RecordedCommand) Record(ctx context.Context, repository artifact.R
 	stored := RecordedCommand{Route: command.Route, Args: append([]string{}, command.Args...)}
 	if provider, located := repository.(artifact.DataRootProvider); located {
 		for index, arg := range stored.Args {
-			stored.Args[index] = managedArgument(provider.DataRoots(), arg)
+			managed, err := managedArgument(provider.DataRoots(), arg)
+			if err != nil {
+				return err
+			}
+			stored.Args[index] = managed
 		}
 	}
 	content, err := artifact.JSONContent(recipeCommandContract, stored)
@@ -80,16 +84,16 @@ func RecipeCommand(ctx context.Context, reader artifact.Reader, recipeID artifac
 
 // managedArgument is arg with a path under roots' managed folders spelled as its managed location, whether arg is the
 // path or a flag given it after '='.
-func managedArgument(roots dataroot.Roots, arg string) string {
+func managedArgument(roots dataroot.Roots, arg string) (string, error) {
 	name, value := flagValue(arg)
 	if !filepath.IsAbs(value) {
-		return arg
+		return arg, nil
 	}
-	managed, inRoot := artifact.EncodeManagedLocation(roots, value)
-	if !inRoot {
-		return arg
+	managed, inRoot, err := artifact.EncodeManagedLocation(roots, value)
+	if err != nil || !inRoot {
+		return arg, err
 	}
-	return name + managed.String()
+	return name + managed.String(), nil
 }
 
 // flagValue splits a flag given its value after '=' into the flag with its '=' and the value; any other argument is

@@ -62,7 +62,10 @@ func (s *Store) Backup(ctx context.Context, destinationRoot string) (*BackupRepo
 	for _, candidate := range []string{destinationRoot, destinationRoot + ".partial"} {
 		for _, pair := range [][2]string{{sourceRoot, candidate}, {candidate, sourceRoot}} {
 			relative, err := filepath.Rel(pair[0], pair[1])
-			if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			if err != nil {
+				return report, err
+			}
+			if relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 				return report, errors.New("overgodb: backup source and destination overlap")
 			}
 		}

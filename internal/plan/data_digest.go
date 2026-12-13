@@ -202,7 +202,10 @@ func readDigest(path string, listed bool) string {
 		if dataroot.IsAdmin(entry.Name()) {
 			continue
 		}
-		if entryInfo, err := entry.Info(); err == nil {
+		// An entry that cannot be read is held by its failure, so the digest moves with it.
+		if entryInfo, err := entry.Info(); err != nil {
+			fmt.Fprintf(hasher, "%s\x00unreadable: %v\n", entry.Name(), err)
+		} else {
 			fmt.Fprintf(hasher, "%s\x00%d\x00%d\n", entry.Name(), entryInfo.Size(), entryInfo.ModTime().UnixNano())
 		}
 	}

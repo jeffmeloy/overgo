@@ -99,7 +99,12 @@ func groundProjection(ctx context.Context, root string, store *overgodb.Store, c
 					continue
 				}
 			}
-			if projector, found, err := discovery.ActiveProjector(ctx, store, cell.Model, memo); err == nil && found {
+			// A projector with no bytes on disk is no projector this machine proves with.
+			switch projector, found, err := discovery.ActiveProjector(ctx, store, cell.Model, memo); {
+			case errors.Is(err, discovery.ErrNoBytesOnDisk):
+			case err != nil:
+				return err
+			case found:
 				cells[index].Projector = projector
 			}
 		}

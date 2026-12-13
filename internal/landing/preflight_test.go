@@ -104,7 +104,7 @@ func TestGeneratorsAreThoseTheRepositoryHas(t *testing.T) {
 			testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "cmd", command), 0o755))
 		}
 		var got []string
-		for _, generator := range (&landing{Options: Options{Repo: root}}).generators() {
+		for _, generator := range testcheck.Must((&landing{Options: Options{Repo: root}}).generators())(t) {
 			got = append(got, strings.Join(generator.arguments[1:], " "))
 		}
 		if !slices.Equal(got, test.want) {

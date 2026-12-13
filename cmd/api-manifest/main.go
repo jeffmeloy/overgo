@@ -7,8 +7,10 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,7 +89,11 @@ func run() error {
 // and reports whether it wrote: rewriting the same bytes moves the file's
 // time, and go test reruns every suite that reads it.
 func writeChanged(file string, data []byte) (bool, error) {
-	if previous, err := os.ReadFile(file); err == nil && bytes.Equal(previous, data) {
+	switch previous, err := os.ReadFile(file); {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return false, err
+	case bytes.Equal(previous, data):
 		return false, nil
 	}
 	return true, clioptions.WriteOutputFile(file, data)

@@ -1,12 +1,12 @@
 package driver
 
 import (
-	"os"
 	"path/filepath"
 	"strconv"
 
 	"overgo/internal/devicelibraries"
 	"overgo/internal/envsetting"
+	"overgo/internal/pathidentity"
 )
 
 // IdentityEnvironment names the environment variable a lane that claims the device sets to LibraryIdentity and
@@ -30,7 +30,12 @@ func LibraryIdentity() string {
 			if filepath.IsAbs(name) {
 				continue
 			}
-			if info, err := os.Stat(filepath.Join(directory, name)); err == nil && !info.IsDir() {
+			// A driver file that cannot be stated is known by that, so an identity read past it moves with it.
+			info, present, err := pathidentity.Present(filepath.Join(directory, name))
+			if err != nil {
+				return "unreadable " + filepath.Join(directory, name) + ": " + err.Error()
+			}
+			if present && !info.IsDir() {
 				return strconv.FormatInt(info.Size(), identityBase) + ":" + strconv.FormatInt(info.ModTime().UnixNano(), identityBase)
 			}
 		}

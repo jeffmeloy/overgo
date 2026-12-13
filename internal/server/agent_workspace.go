@@ -322,9 +322,14 @@ func (h *Handler) agentProvenance(response http.ResponseWriter, request *http.Re
 		writeGenerationError(response, err)
 		return
 	}
-	if tip, found, err := runrecord.ResolveStageReceipt(request.Context(), h.repository, operation, h.agentCoordinator.ServingIdentity().Node); err == nil && found {
+	tip, found, err := runrecord.ResolveStageReceipt(request.Context(), h.repository, operation, h.agentCoordinator.ServingIdentity().Node)
+	if err != nil {
+		writeGenerationError(response, err)
+		return
+	}
+	if found {
 		receipts := []map[string]any{}
-		for current, ok := tip, true; ok; {
+		for current := tip; ; {
 			entry := map[string]any{"id": idText(current.ID), "state": string(current.State)}
 			if current.Failure != "" {
 				entry["failure"] = current.Failure
@@ -334,16 +339,27 @@ func (h *Handler) agentProvenance(response http.ResponseWriter, request *http.Re
 				break
 			}
 			content, present, err := artifact.ReadContent(request.Context(), h.repository, current.Previous)
-			if err != nil || !present {
-				break
+			if err != nil {
+				writeGenerationError(response, err)
+				return
 			}
-			current, err = runrecord.ParseStageReceipt(content.Data)
-			ok = err == nil
+			if !present {
+				break // the chain's earlier receipts are not held here
+			}
+			if current, err = runrecord.ParseStageReceipt(content.Data); err != nil {
+				writeGenerationError(response, err)
+				return
+			}
 		}
 		payload["operation"] = idText(operation)
 		payload["receipts"] = receipts
 	}
-	if decision, found, err := runrecord.ResolveHumanDecision(request.Context(), h.repository, operation); err == nil && found {
+	decision, found, err := runrecord.ResolveHumanDecision(request.Context(), h.repository, operation)
+	if err != nil {
+		writeGenerationError(response, err)
+		return
+	}
+	if found {
 		payload["decision"] = map[string]any{
 			"id": idText(decision.ID), "answer": string(decision.Answer),
 			"tool": decision.Tool, "arguments": decision.Arguments,

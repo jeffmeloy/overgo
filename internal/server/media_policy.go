@@ -162,7 +162,8 @@ func normalizeAllowedHost(value string) (string, error) {
 	if before, ok := strings.CutSuffix(value, "."); ok {
 		value = before
 	}
-	if address, err := netip.ParseAddr(value); err == nil {
+	if ip := net.ParseIP(value); ip != nil {
+		address, _ := netip.AddrFromSlice(ip) // a parsed address is four or sixteen bytes, which AddrFromSlice takes
 		return address.Unmap().String(), nil
 	}
 	if host, ok := strings.CutPrefix(value, "*."); ok {

@@ -214,10 +214,15 @@ func (r *runRecorder) write() {
 	r.keep(r.run)
 }
 
-// keep writes run as the trunk's measurement run's record; a record that cannot be kept leaves it as it is.
+// keep writes run as the trunk's measurement run's record; a record that cannot be kept leaves it as it is, and that
+// is said.
 func (r *runRecorder) keep(run plan.MeasurementRun) {
-	if path, err := processlock.MeasurementRun.Place(r.trunk); err == nil {
-		_ = jsonfile.Write(path, run, cycleStateMode)
+	path, err := processlock.MeasurementRun.Place(r.trunk)
+	if err == nil {
+		err = jsonfile.Write(path, run, cycleStateMode)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "loop: the measurement run's record is not kept: %v\n", err)
 	}
 }
 

@@ -84,7 +84,11 @@ func ffmpegCandidates(recorded ClipRuntimes, record string) ([]string, error) {
 		}
 		found = append(found, recorded.FFmpeg)
 	}
-	if path, err := processcontrol.LookPath("ffmpeg"); err == nil {
+	switch path, err := processcontrol.LookPath("ffmpeg"); {
+	case errors.Is(err, processcontrol.ErrCommandNotFound):
+	case err != nil:
+		return nil, err
+	default:
 		found = append(found, path)
 	}
 	return found, nil
@@ -98,7 +102,10 @@ func chooseFFmpeg(candidates, encoders []string) (string, error) {
 	}
 	for _, candidate := range candidates {
 		listed, err := Encoders(candidate)
-		if err == nil && !slices.ContainsFunc(encoders, func(encoder string) bool { return !slices.Contains(listed, encoder) }) {
+		if err != nil {
+			return "", fmt.Errorf("media: the FFmpeg %s does not list its encoders: %w", candidate, err)
+		}
+		if !slices.ContainsFunc(encoders, func(encoder string) bool { return !slices.Contains(listed, encoder) }) {
 			return candidate, nil
 		}
 	}

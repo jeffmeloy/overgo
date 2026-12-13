@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 )
 
@@ -36,15 +37,24 @@ type Process struct {
 func Find(explicit string) (string, error) {
 	if explicit != "" {
 		path, err := filepath.Abs(explicit)
-		if err == nil {
-			if info, statErr := os.Stat(path); statErr == nil && !info.IsDir() {
-				return path, nil
-			}
+		if err != nil {
+			return "", fmt.Errorf("webui lane: explicit browser executable: %w", err)
+		}
+		info, present, err := pathidentity.Present(path)
+		if err != nil {
+			return "", fmt.Errorf("webui lane: explicit browser executable: %w", err)
+		}
+		if present && !info.IsDir() {
+			return path, nil
 		}
 		return "", errors.New("webui lane: explicit browser executable is unavailable")
 	}
 	for _, name := range []string{"chrome", "chromium", "msedge"} {
-		if path, err := processcontrol.LookPath(name); err == nil {
+		switch path, err := processcontrol.LookPath(name); {
+		case errors.Is(err, processcontrol.ErrCommandNotFound):
+		case err != nil:
+			return "", err
+		default:
 			return path, nil
 		}
 	}

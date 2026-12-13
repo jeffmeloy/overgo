@@ -314,12 +314,17 @@ func (l *landing) shrinksProductionGo(ctx context.Context, restored []string) (b
 		if len(fields) < 2 {
 			continue
 		}
+		// A binary file counts no lines (git writes a dash for each).
+		if fields[0] == "-" && fields[1] == "-" {
+			continue
+		}
 		a, errA := strconv.Atoi(fields[0])
 		d, errD := strconv.Atoi(fields[1])
-		if errA == nil && errD == nil {
-			added += a
-			deleted += d
+		if err := errors.Join(errA, errD); err != nil {
+			return false, fmt.Errorf("land: git diff --numstat line %q: %w", line, err)
 		}
+		added += a
+		deleted += d
 	}
 	return added < deleted, nil
 }

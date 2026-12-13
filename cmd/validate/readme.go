@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"overgo/internal/overgodb"
+	"overgo/internal/pathidentity"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -79,7 +80,11 @@ func writeReadme(ctx context.Context, store *overgodb.Store, root, records strin
 	// approve README tables from a record whose re-measured readings do not
 	// cover HEAD's measured surface (SQA-645).
 	if newest.Commit != "" {
-		if _, statErr := os.Stat(filepath.Join(root, ".git")); statErr == nil {
+		_, checkout, statErr := pathidentity.Present(filepath.Join(root, ".git"))
+		if statErr != nil {
+			return statErr
+		}
+		if checkout {
 			if err := scorecard.CheckPublishedCoversSurface(ctx, root, records); err != nil {
 				return err
 			}

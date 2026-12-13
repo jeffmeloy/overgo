@@ -43,7 +43,7 @@ func TestTheStoresMMLUProCasesKeepTheirIdentities(t *testing.T) {
 	whole, wholeRows := asked("mmlu-pro/default/test", fixture.Records)
 	shots, shotRows := asked("mmlu-pro/default/validation", fixture.Shots)
 	share, spaced := slices.Clone(whole), slices.Clone(whole)
-	drawShare(share, suiteShares["mmlu-pro"])
+	testcheck.NoError(t, drawShare(share, suiteShares["mmlu-pro"]))
 	testcheck.NoError(t, drawSpaced(spaced, fixture.Spaced, true))
 	protocols := mmluProProtocols()
 	if len(fixture.Digests) != len(protocols) {

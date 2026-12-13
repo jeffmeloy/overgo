@@ -24,8 +24,11 @@ func chatTemplateMetadata(directory string) ([]gguf.Metadata, error) {
 	}
 	templates := make(map[string]string)
 	if strictjson.HasValue(config.ChatTemplate) {
-		var source string
-		if err := json.Unmarshal(config.ChatTemplate, &source); err == nil {
+		source, isText, err := strictjson.String(config.ChatTemplate)
+		if err != nil {
+			return nil, fmt.Errorf("HF converter: chat_template: %w", err)
+		}
+		if isText {
 			templates["default"] = source
 		} else {
 			var named []struct {

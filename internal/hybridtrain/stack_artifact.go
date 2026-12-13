@@ -402,7 +402,11 @@ func loadStack(ctx context.Context, file *gguf.File, tokens int) (*Model, model.
 		gated := false
 		if recurrent {
 			types[li] = LinearAttention
-		} else if query, err := weights.Layers[li].AttentionQ.ElementCount(); err == nil {
+		} else {
+			query, err := weights.Layers[li].AttentionQ.ElementCount()
+			if err != nil {
+				return nil, model.Weights{}, fmt.Errorf("hybrid stack: layer %d attention query: %w", li, err)
+			}
 			gated = query == uint64(tensor.PairedExtent*geometry.heads*geometry.headDim*geometry.hidden)
 		}
 		mat, vec := geometry.matrixElements(recurrent, weights.Layers[li].SSMConv1DBias != nil, gated)

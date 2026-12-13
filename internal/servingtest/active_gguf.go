@@ -20,6 +20,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/pathidentity"
 	"overgo/internal/recipe"
+	"overgo/internal/testcheck"
 )
 
 // ResolveActiveGGUFWithPolicy resolves a serving fixture with exact session and residency identity.
@@ -39,11 +40,15 @@ func ResolveActiveGGUFWithPolicy(
 		roots dataroot.Roots
 		store *overgodb.Store
 	)
-	if liveRoots, resolveErr := dataroot.Resolve(); resolveErr == nil && liveRoots.Store != "" {
-		if base, baseErr := pathidentity.Canonical(filepath.Dir(liveRoots.Store)); baseErr == nil {
-			if rel, relErr := filepath.Rel(base, realPath); relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				roots, store = overgodbtest.ScratchDataRoot(t, base)
-			}
+	// A test binary the live root is refused to holds none (dataroot.Held), and resolves the fixture in a root of its own.
+	liveRoots, held, err := dataroot.Held()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held && liveRoots.Store != "" {
+		base := testcheck.Must(pathidentity.Canonical(filepath.Dir(liveRoots.Store)))(t)
+		if rel := testcheck.Must(filepath.Rel(base, realPath))(t); rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			roots, store = overgodbtest.ScratchDataRoot(t, base)
 		}
 	}
 	if store == nil {

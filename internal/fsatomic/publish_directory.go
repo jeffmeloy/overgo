@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"overgo/internal/pathidentity"
 )
 
 // DirectoryMode is the traversable mode a directory is published with.
@@ -51,8 +53,10 @@ func PublishDirectory(parent, name string, mode fs.FileMode, populate func(stage
 		return "", errors.Join(err, os.RemoveAll(stage))
 	}
 	if err := os.Rename(stage, target); err != nil {
-		if _, held := os.Lstat(target); held == nil {
+		if _, held, statErr := pathidentity.PresentLink(target); held {
 			err = &fs.PathError{Op: "publish", Path: target, Err: fs.ErrExist}
+		} else if statErr != nil {
+			err = errors.Join(err, statErr)
 		}
 		return "", errors.Join(err, os.RemoveAll(stage))
 	}

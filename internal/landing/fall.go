@@ -1,9 +1,9 @@
 package landing
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"sync"
 
@@ -25,12 +25,17 @@ func WatchFall(directory string, free func(string) (uint64, error)) (fall func()
 	}
 	var mu sync.Mutex
 	least := start
+	// A reading the volume does not give is kept, the first of them, and stop says it.
+	var unread error
 	read := func() {
-		if now, err := free(directory); err == nil {
-			mu.Lock()
-			least = min(least, now)
-			mu.Unlock()
+		now, err := free(directory)
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
+			unread = cmp.Or(unread, err)
+			return
 		}
+		least = min(least, now)
 	}
 	fall = func() uint64 {
 		mu.Lock()
@@ -44,7 +49,9 @@ func WatchFall(directory string, free func(string) (uint64, error)) (fall func()
 	return fall, func() (uint64, error) {
 		ended := end()
 		read()
-		return fall(), ended
+		mu.Lock()
+		defer mu.Unlock()
+		return start - least, errors.Join(ended, unread)
 	}, nil
 }
 
@@ -54,16 +61,25 @@ func WatchFall(directory string, free func(string) (uint64, error)) (fall func()
 // whole-volume free-space deltas eliminates flakes from unrelated processes and
 // compressed filesystems such as btrfs compress=zstd or tmpfs (SQA-565).
 func watchWritten(root string, extraWatch ...string) (written func() uint64, stop func() (uint64, error), err error) {
-	start := directoryBytes(root)
+	start, err := directoryBytes(root)
+	if err != nil {
+		return nil, nil, err
+	}
 	var mu sync.Mutex
 	var peak uint64
+	// A count the tree does not give is kept, the first of them, and stop says it.
+	var unread error
 	read := func() {
-		cur := directoryBytes(root)
+		cur, err := directoryBytes(root)
 		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
+			unread = cmp.Or(unread, err)
+			return
+		}
 		if cur > start {
 			peak = max(peak, cur-start)
 		}
-		mu.Unlock()
 	}
 	dirs := append([]string{root}, extraWatch...)
 	ends := make([]func() error, 0, len(dirs))
@@ -91,28 +107,32 @@ func watchWritten(root string, extraWatch ...string) (written func() uint64, sto
 		read()
 		mu.Lock()
 		defer mu.Unlock()
-		return peak, joined
+		return peak, errors.Join(joined, unread)
 	}
 	return written, stop, nil
 }
 
 // directoryBytes returns the sum of logical sizes of regular files under root,
-// ignoring transient missing entries while files are created or removed.
-func directoryBytes(root string) uint64 {
+// passing over entries removed while it walks, as files are created and
+// removed beside it; a tree it cannot read otherwise is an error.
+func directoryBytes(root string) (uint64, error) {
 	var total uint64
-	_ = filepath.WalkDir(root, func(_ string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			if os.IsNotExist(err) {
-				return nil
-			}
+	err := filepath.WalkDir(root, func(_ string, entry fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		if entry.Type().IsRegular() {
-			if info, statErr := entry.Info(); statErr == nil && info.Size() > 0 {
-				total += uint64(info.Size())
-			}
+		if err != nil || !entry.Type().IsRegular() {
+			return err
 		}
+		info, err := entry.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		total += uint64(max(info.Size(), 0))
 		return nil
 	})
-	return total
+	return total, err
 }

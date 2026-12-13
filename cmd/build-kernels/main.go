@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 )
 
@@ -168,7 +170,11 @@ func buildSM80(nvcc, compiler string) error {
 		if err := normalizePTX(outPath); err != nil {
 			return err
 		}
-		if _, err := os.Stat(ptxas); err == nil {
+		_, assembles, err := pathidentity.Present(ptxas)
+		if err != nil {
+			return err
+		}
+		if assembles {
 			tmpCubin := outPath + ".sm80.cubin"
 			if out, err := runToolOutput(ptxas, "-arch=sm_80", outPath, "-o", tmpCubin); err != nil {
 				_ = os.Remove(tmpCubin)
@@ -193,11 +199,19 @@ func toolchain() (nvcc, compiler string, err error) {
 		filepath.Join("/opt/cuda/bin", nvccName),
 		filepath.Join("/usr/local/cuda/bin", nvccName),
 	)
-	if found, lookErr := processcontrol.LookPath(nvccName); lookErr == nil {
+	switch found, lookErr := processcontrol.LookPath(nvccName); {
+	case errors.Is(lookErr, processcontrol.ErrCommandNotFound):
+	case lookErr != nil:
+		return "", "", lookErr
+	default:
 		candidates = append(candidates, found)
 	}
 	for _, candidate := range candidates {
-		if _, statErr := os.Stat(candidate); statErr == nil {
+		_, present, statErr := pathidentity.Present(candidate)
+		if statErr != nil {
+			return "", "", statErr
+		}
+		if present {
 			nvcc = candidate
 			break
 		}
@@ -209,8 +223,9 @@ func toolchain() (nvcc, compiler string, err error) {
 		return nvcc, cxx, nil
 	}
 	for _, hostCompiler := range []string{"g++", "c++", "clang++"} {
-		if _, lookErr := processcontrol.LookPath(hostCompiler); lookErr == nil {
-			return nvcc, "", nil
+		_, lookErr := processcontrol.LookPath(hostCompiler)
+		if !errors.Is(lookErr, processcontrol.ErrCommandNotFound) {
+			return nvcc, "", lookErr
 		}
 	}
 	return "", "", fmt.Errorf("no CUDA-compatible host C++ compiler found")

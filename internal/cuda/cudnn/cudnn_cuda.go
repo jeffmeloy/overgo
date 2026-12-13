@@ -18,19 +18,23 @@ import (
 // returns ErrAbsent with each place's failure.
 func load(bindings []cublas.Binding) (*dynlib.Library, error) {
 	names := devicelibraries.CuDNNNames()
-	if dll, err := cublas.LoadAny(names, bindings); err == nil {
+	dll, err := cublas.LoadAny(names, bindings)
+	if err == nil {
 		return dll, nil
 	}
-	failed := ErrAbsent
-	if roots, err := dataroot.Resolve(); err == nil {
-		libDir := roots.Libraries()
-		for _, name := range names {
-			dll, loadErr := cublas.Load(filepath.Join(libDir, name), bindings)
-			if loadErr == nil {
-				return dll, nil
-			}
-			failed = errors.Join(failed, loadErr)
+	failed := errors.Join(ErrAbsent, err)
+	// No data root keeps no libraries (dataroot.Held); one that cannot be read is among the places' failures.
+	roots, held, err := dataroot.Held()
+	if !held {
+		return nil, errors.Join(failed, err)
+	}
+	libDir := roots.Libraries()
+	for _, name := range names {
+		dll, loadErr := cublas.Load(filepath.Join(libDir, name), bindings)
+		if loadErr == nil {
+			return dll, nil
 		}
+		failed = errors.Join(failed, loadErr)
 	}
 	return nil, failed
 }

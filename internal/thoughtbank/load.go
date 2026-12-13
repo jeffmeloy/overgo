@@ -1,6 +1,7 @@
 package thoughtbank
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -123,8 +124,8 @@ func bindCheckpoint(config ArchConfig, tensors map[string][]float32) (*FastWeigh
 	var bindErr error
 	get := func(name string) []float32 {
 		values, ok := tensors[name]
-		if !ok && bindErr == nil {
-			bindErr = fmt.Errorf("thoughtbank checkpoint: missing tensor %q", name)
+		if !ok {
+			bindErr = errors.Join(bindErr, fmt.Errorf("thoughtbank checkpoint: missing tensor %q", name))
 		}
 		return values
 	}
@@ -159,9 +160,7 @@ func bindCheckpoint(config ArchConfig, tensors map[string][]float32) (*FastWeigh
 			values := value(name)
 			first, ok := checked.First(values)
 			if !ok {
-				if bindErr == nil {
-					bindErr = fmt.Errorf("thoughtbank checkpoint: tensor %q is empty", prefix+name)
-				}
+				bindErr = errors.Join(bindErr, fmt.Errorf("thoughtbank checkpoint: tensor %q is empty", prefix+name))
 				return first
 			}
 			return first
@@ -233,14 +232,14 @@ func bindCheckpoint(config ArchConfig, tensors map[string][]float32) (*FastWeigh
 			NormAttn: value("norm_attn.weight"), NormMoE: value("norm_moe.weight"),
 			ACrossNet: value("A_cross_net.weight"), ReadBank: true, NormEps: config.NormEps,
 		}
-		if err := block.Bank.Validate(); err != nil && bindErr == nil {
-			bindErr = fmt.Errorf("thoughtbank layer %d bank: %w", layer, err)
+		if err := block.Bank.Validate(); err != nil {
+			bindErr = errors.Join(bindErr, fmt.Errorf("thoughtbank layer %d bank: %w", layer, err))
 		}
-		if err := block.MHCAttn.Validate(); err != nil && bindErr == nil {
-			bindErr = fmt.Errorf("thoughtbank layer %d attention connection: %w", layer, err)
+		if err := block.MHCAttn.Validate(); err != nil {
+			bindErr = errors.Join(bindErr, fmt.Errorf("thoughtbank layer %d attention connection: %w", layer, err))
 		}
-		if err := block.MHCMoE.Validate(); err != nil && bindErr == nil {
-			bindErr = fmt.Errorf("thoughtbank layer %d MoE connection: %w", layer, err)
+		if err := block.MHCMoE.Validate(); err != nil {
+			bindErr = errors.Join(bindErr, fmt.Errorf("thoughtbank layer %d MoE connection: %w", layer, err))
 		}
 		weights.Blocks = append(weights.Blocks, block)
 	}

@@ -68,12 +68,16 @@ var suiteShares = map[string]string{"mmlu-pro": "category", "bbh": "", "ifeval":
 // run scores. Of each group it keeps the cases whose places in the draw come
 // first, one in suiteShare of them rounded up, so every group keeps its
 // share of the family and a group of few cases keeps one. field names the
-// records' field a group is the value of.
-func drawShare(cases []storeCase, field string) {
+// records' field a group is the value of; a record that names no group in it is an error.
+func drawShare(cases []storeCase, field string) error {
 	groups := map[string][]int{}
 	for index, entry := range cases {
 		group := entry.subset
-		if value, err := caseString(entry.fields, field); field != "" && err == nil {
+		if field != "" {
+			value, err := caseString(entry.fields, field)
+			if err != nil {
+				return fmt.Errorf("evaluation: %s case %d: %w", entry.entry, entry.ordinal, err)
+			}
 			group = value
 		}
 		groups[group] = append(groups[group], index)
@@ -88,6 +92,7 @@ func drawShare(cases []storeCase, field string) {
 			cases[index].undrawn = true
 		}
 	}
+	return nil
 }
 
 // spacedFamily reads a family's name ending in "/N" as the family and N, and
@@ -203,7 +208,9 @@ func deriveStoreSuites(
 				return nil, nil, fmt.Errorf("evaluation: %s/%d: %w", name, spaced, err)
 			}
 		case sized && !whole:
-			drawShare(families[name], field)
+			if err := drawShare(families[name], field); err != nil {
+				return nil, nil, err
+			}
 		}
 		source, dropped, err := assemble(families[name])
 		if err != nil {

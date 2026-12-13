@@ -191,7 +191,10 @@ func (r *Runner) buildChatContext(
 func templateTool(tool modelapi.ChatTool) (any, error) {
 	if len(tool.Written()) != 0 {
 		var read modelapi.ChatTool
-		if err := read.UnmarshalJSON(tool.Written()); err == nil && read.Type == tool.Type && read.Function.Name == tool.Function.Name &&
+		if err := read.UnmarshalJSON(tool.Written()); err != nil {
+			return nil, fmt.Errorf("inference: the tool %s as written: %w", tool.Function.Name, err)
+		}
+		if read.Type == tool.Type && read.Function.Name == tool.Function.Name &&
 			read.Function.Description == tool.Function.Description && reflect.DeepEqual(read.Function.Parameters, tool.Function.Parameters) {
 			return jinja.DecodeJSON(tool.Written())
 		}

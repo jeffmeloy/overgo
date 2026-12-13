@@ -21,6 +21,7 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/optimizer"
 	"overgo/internal/overgodb"
+	"overgo/internal/pathidentity"
 	"overgo/internal/projector"
 	"overgo/internal/rae"
 	"overgo/internal/recipecontract"
@@ -97,8 +98,12 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 	if err := jsonfile.DecodeStrict(*capturePath, &capture); err != nil {
 		return err
 	}
-	capture.TextModel = rebaseCapturePath(roots, capture.TextModel)
-	capture.Tokens = rebaseCapturePath(roots, capture.Tokens)
+	if capture.TextModel, err = rebaseCapturePath(roots, capture.TextModel); err != nil {
+		return err
+	}
+	if capture.Tokens, err = rebaseCapturePath(roots, capture.Tokens); err != nil {
+		return err
+	}
 	if capture.EncoderWidth <= 0 || capture.TextWidth <= 0 || len(capture.Samples) == 0 {
 		return fmt.Errorf("%s: the capture holds %d samples of widths %d and %d", name, len(capture.Samples), capture.EncoderWidth, capture.TextWidth)
 	}
@@ -354,12 +359,12 @@ func (t captionTokenizer) TokenizeText(text string, _, parseSpecial bool) ([]tok
 // under the current OVERGO_DATA_ROOT role folders when the literal path does
 // not exist on this host (for example, a Windows-captured file run on Linux),
 // without modifying the capture file bytes or its content identity.
-func rebaseCapturePath(roots dataroot.Roots, recorded string) string {
+func rebaseCapturePath(roots dataroot.Roots, recorded string) (string, error) {
 	if recorded == "" {
-		return recorded
+		return recorded, nil
 	}
-	if _, err := os.Stat(recorded); err == nil {
-		return recorded
+	if _, present, err := pathidentity.Present(recorded); present || err != nil {
+		return recorded, err
 	}
 	slash := strings.ReplaceAll(recorded, "\\", "/")
 	for _, mapping := range []struct {
@@ -372,10 +377,10 @@ func rebaseCapturePath(roots dataroot.Roots, recorded string) string {
 	} {
 		if _, rel, found := strings.Cut(slash, mapping.marker); found && rel != "" {
 			candidate := filepath.Join(mapping.base, filepath.FromSlash(rel))
-			if _, err := os.Stat(candidate); err == nil {
-				return candidate
+			if _, present, err := pathidentity.Present(candidate); present || err != nil {
+				return candidate, err
 			}
 		}
 	}
-	return recorded
+	return recorded, nil
 }

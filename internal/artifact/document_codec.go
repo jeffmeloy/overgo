@@ -140,10 +140,13 @@ func (c DocumentCodec[T]) Require(ctx context.Context, reader Reader, id ID) (T,
 		return value, err
 	}
 	if !ok {
-		return value, fmt.Errorf("%s: document is absent", c.Name)
+		return value, fmt.Errorf("%s: %w", c.Name, ErrDocumentAbsent)
 	}
 	return value, nil
 }
+
+// ErrDocumentAbsent is Require's refusal of a document the store does not hold.
+var ErrDocumentAbsent = errors.New("document is absent")
 
 // RequireVerified requires one canonical document and applies its owner's
 // stored-authority verification before returning it.

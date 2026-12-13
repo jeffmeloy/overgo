@@ -106,7 +106,10 @@ func (run lanesRun) running() bool {
 
 // sayLastLanesRun says on output how the last run ended where it reached no verdict.
 func sayLastLanesRun(trunk processlock.Trunk, output io.Writer) {
-	if run, found, err := lastLanesRun(trunk); err == nil && found && run.String() != "" {
+	switch run, found, err := lastLanesRun(trunk); {
+	case err != nil:
+		fmt.Fprintf(output, "loop: the last run of the lanes cannot be read: %v\n", err)
+	case found && run.String() != "":
 		fmt.Fprintf(output, "loop: %s\n", run)
 	}
 }

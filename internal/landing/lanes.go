@@ -16,7 +16,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +27,7 @@ import (
 	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
 	"overgo/internal/gosyntax"
+	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/repoanalysis"
@@ -295,7 +295,11 @@ func journeyLanePackages(repo string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(filepath.Join(repo, "cmd", "server")); err == nil && !slices.Contains(pkgs, "./cmd/server") {
+	_, serves, err := pathidentity.Present(filepath.Join(repo, "cmd", "server"))
+	if err != nil {
+		return nil, err
+	}
+	if serves && !slices.Contains(pkgs, "./cmd/server") {
 		pkgs = append(pkgs, "./cmd/server")
 		slices.Sort(pkgs)
 	}
@@ -317,7 +321,11 @@ func modelsCardPartition(repo string) (card, host []string, err error) {
 		return nil, nil, err
 	}
 	usesCard := map[string]bool{}
-	if _, statErr := os.Stat(filepath.Join(repo, "go.mod")); statErr == nil {
+	_, module, statErr := pathidentity.Present(filepath.Join(repo, "go.mod"))
+	if statErr != nil {
+		return nil, nil, statErr
+	}
+	if module {
 		selection, listErr := gosource.HostBuildClosure(repo, append([]string{"-tags", CycleTags, "-test"}, pkgs...)...)
 		if listErr != nil {
 			return nil, nil, listErr
@@ -351,7 +359,7 @@ func modelsCardPartition(repo string) (card, host []string, err error) {
 					return nil, nil, parseErr
 				}
 				for _, spec := range parsed.Imports {
-					imported, _ := strconv.Unquote(spec.Path.Value)
+					imported := gosyntax.ImportPath(spec)
 					if strings.HasSuffix(imported, "/internal/cuda") || strings.Contains(imported, "/internal/cuda/") {
 						usesCard[pkg] = true
 						break
@@ -414,8 +422,12 @@ func lanesOf(ctx context.Context, repo string) ([]lane, error) {
 // test's cache does not see (the tree's commands' identity). The external data's digest had been one, which no test
 // read since the lanes' tests that read the data run with -count=1, and it walked the whole data root at every landing
 // (SQA-744).
-func laneEnvironment(gateTemp GateTemp, candidate lane, keys ...string) []string {
-	return append(append(append(stableTestEnvironment(gateTemp, nil), candidate.environment...), driver.IdentityEnvironment+"="+driver.LibraryIdentity()), keys...)
+func laneEnvironment(gateTemp GateTemp, candidate lane, keys ...string) ([]string, error) {
+	environment, err := stableTestEnvironment(gateTemp, nil)
+	if err != nil {
+		return nil, err
+	}
+	return append(append(append(environment, candidate.environment...), driver.IdentityEnvironment+"="+driver.LibraryIdentity()), keys...), nil
 }
 
 // CycleLane is one lane the re-test runs, a set of packages run test by test: its name, the go command it runs a test
@@ -875,7 +887,11 @@ func (l *landing) lanes(ctx context.Context) error {
 			return laneRun{}, err
 		}
 		defer func() { err = errors.Join(err, gateTemp.Release()) }()
-		return l.laneRun(ctx, candidate, laneEnvironment(gateTemp, candidate, keys...), ordered, item.pkgTests)
+		environment, err := laneEnvironment(gateTemp, candidate, keys...)
+		if err != nil {
+			return laneRun{}, err
+		}
+		return l.laneRun(ctx, candidate, environment, ordered, item.pkgTests)
 	})
 	if err != nil {
 		return err
@@ -982,7 +998,11 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 			// A lane package this checkout does not hold, as in a fixture
 			// repository, reaches nothing; one it holds must load.
 			base, _ := strings.CutSuffix(strings.TrimPrefix(pattern, "./"), "/...")
-			if _, err := os.Stat(filepath.Join(repo, filepath.FromSlash(base))); err == nil {
+			_, holds, err := pathidentity.Present(filepath.Join(repo, filepath.FromSlash(base)))
+			if err != nil {
+				return nil, err
+			}
+			if holds {
 				patterns[candidate.tags] = append(patterns[candidate.tags], pattern)
 			}
 		}
@@ -1013,7 +1033,15 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 		}
 		serving[candidate.name] = map[string]bool{}
 		for _, pkg := range candidate.packages {
-			if tests, err := candidate.cycle(nil).Tests(repo, pkg); err == nil && len(tests) == 0 {
+			// A lane package this checkout does not hold, as in a fixture repository, serves nothing.
+			tests, err := candidate.cycle(nil).Tests(repo, pkg)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if len(tests) == 0 {
 				serving[candidate.name][pkg] = true
 			}
 		}

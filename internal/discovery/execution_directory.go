@@ -62,7 +62,7 @@ func ExecutionDirectory(ctx context.Context, reader artifact.Reader, model artif
 		}
 	}
 	if directory == "" {
-		return "", fmt.Errorf("discovery: %s has no live recorded directory", model)
+		return "", fmt.Errorf("discovery: %s has no live recorded directory: %w", model, ErrNoBytesOnDisk)
 	}
 	return directory, nil
 }

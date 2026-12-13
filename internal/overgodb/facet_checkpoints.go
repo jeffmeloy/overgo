@@ -232,6 +232,8 @@ func decodeLineageBody(data []byte) (lineageCheckpointBody, error) {
 	inner, closed := bytes.CutSuffix(inner, []byte("}"))
 	ids, rest, named := bytes.Cut(inner, []byte(`,"relations":`))
 	relations, edges, ordered := bytes.Cut(rest, []byte(`,"edges":`))
+	// A body the split reading cannot decode is read whole, which says why where it cannot either.
+	var split error
 	if opened && closed && named && ordered {
 		var idsErr, relationsErr, edgesErr error
 		var decoding sync.WaitGroup
@@ -239,13 +241,15 @@ func decodeLineageBody(data []byte) (lineageCheckpointBody, error) {
 		decoding.Go(func() { relationsErr = json.Unmarshal(relations, &body.Relations) })
 		decoding.Go(func() { edgesErr = json.Unmarshal(edges, &body.Edges) })
 		decoding.Wait()
-		if idsErr == nil && relationsErr == nil && edgesErr == nil {
+		if split = errors.Join(idsErr, relationsErr, edgesErr); split == nil {
 			return body, nil
 		}
 		body = lineageCheckpointBody{}
 	}
-	err := json.Unmarshal(data, &body)
-	return body, err
+	if err := json.Unmarshal(data, &body); err != nil {
+		return body, errors.Join(err, split)
+	}
+	return body, nil
 }
 
 // restoreEarlier restores the version-1 body, every edge named by both its identities, which a store keeps until its

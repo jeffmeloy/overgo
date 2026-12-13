@@ -82,8 +82,8 @@ func (r *Runner) strataRoundConversions() (bf16, f16 []gguf.TensorInfo, err erro
 	add := func(into *[]gguf.TensorInfo, name string) {
 		if info, found := r.file.Tensor(name); found {
 			*into = append(*into, info)
-		} else if err == nil {
-			err = fmt.Errorf("strata round: %s is missing", name)
+		} else {
+			err = errors.Join(err, fmt.Errorf("strata round: %s is missing", name))
 		}
 	}
 	for layer := range r.spec.BlockCount {
@@ -190,9 +190,7 @@ type strataRoundWeights struct {
 }
 
 func (w *strataRoundWeights) fail(name string) driver.DevicePtr {
-	if w.err == nil {
-		w.err = fmt.Errorf("strata round: %s is not on the card", name)
-	}
+	w.err = errors.Join(w.err, fmt.Errorf("strata round: %s is not on the card", name))
 	return 0
 }
 

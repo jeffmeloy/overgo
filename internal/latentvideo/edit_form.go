@@ -413,9 +413,11 @@ func sourceVideoFromMP4(ctx context.Context, data []byte, policy editPolicy, pro
 			Width: source.Width, Height: source.Height, Frames: source.Frames,
 		}
 		if origWidth != source.Width || origHeight != source.Height {
-			if left, top, croppedW, croppedH, cropErr := media.CropLikeComfyUI(origWidth, origHeight, source.Width, source.Height); cropErr == nil {
-				fitting.CropLeft, fitting.CropTop, fitting.CroppedWidth, fitting.CroppedHeight = left, top, croppedW, croppedH
+			left, top, croppedW, croppedH, cropErr := media.CropLikeComfyUI(origWidth, origHeight, source.Width, source.Height)
+			if cropErr != nil {
+				return SourceVideo{}, cropErr
 			}
+			fitting.CropLeft, fitting.CropTop, fitting.CroppedWidth, fitting.CroppedHeight = left, top, croppedW, croppedH
 		}
 		source.Fitted = fitting
 	}

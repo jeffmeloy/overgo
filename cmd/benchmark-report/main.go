@@ -150,9 +150,10 @@ func generate(ctx context.Context, repository string) ([]byte, error) {
 				if found && descriptor.Schema == evaluation.ReplayReceiptSchema {
 					suite.measuredCases = 0
 					receipt, err := evaluation.RequireReplayReceipt(ctx, store, descriptor.ID)
-					if err == nil {
-						suite.replayScope(bound, receipt)
+					if err != nil {
+						return nil, err
 					}
+					suite.replayScope(bound, receipt)
 				}
 			}
 			for _, reference := range references {

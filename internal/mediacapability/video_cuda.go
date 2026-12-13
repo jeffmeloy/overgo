@@ -195,7 +195,11 @@ func resolveVideoSource(ctx context.Context, path string, identify modelartifact
 		if err != nil {
 			return Source{}, err
 		}
-		return compositeSource(ctx, path, sharedDirectory(path, wan), identify, []modelartifact.FileSpec{
+		shared, err := sharedDirectory(path, wan)
+		if err != nil {
+			return Source{}, err
+		}
+		return compositeSource(ctx, path, shared, identify, []modelartifact.FileSpec{
 			{Path: checkpoint, Name: "student/weights", Role: artifact.ComponentWeights},
 			{Path: filepath.Join(wan, "config.json"), Name: "wan/config", Role: artifact.ComponentConfig},
 			{Path: latentvideo.AutoencoderWeights(wan), Name: "wan/vae", Role: artifact.ComponentWeights},
@@ -249,15 +253,19 @@ func compositeSource(ctx context.Context, path, root string, identify modelartif
 
 // sharedDirectory is the deepest directory holding both paths: a student and its base may sit in different models
 // directories.
-func sharedDirectory(left, right string) string {
+func sharedDirectory(left, right string) (string, error) {
 	directory := filepath.Dir(left)
 	for directory != filepath.Dir(directory) {
-		if relative, err := filepath.Rel(directory, right); err == nil && filepath.IsLocal(relative) {
+		relative, err := filepath.Rel(directory, right)
+		if err != nil {
+			return "", err
+		}
+		if filepath.IsLocal(relative) {
 			break
 		}
 		directory = filepath.Dir(directory)
 	}
-	return directory
+	return directory, nil
 }
 
 // profiledDefinition defines a model by the video profile the directory resolves to, published beside it.

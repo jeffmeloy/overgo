@@ -21,6 +21,8 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/devicelibraries"
 	"overgo/internal/gomodule"
+	"overgo/internal/gosyntax"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 )
 
@@ -221,7 +223,11 @@ func identities(ctx context.Context, root string) (counted map[string]string, re
 	// and one without them counts nothing for them.
 	roots := []string{"./" + capabilityCatalog, "./" + capabilityExecutor}
 	for _, held := range append([]string{textRunner}, evaluationBinders...) {
-		if _, err := os.Stat(filepath.Join(root, held)); err == nil {
+		_, present, err := pathidentity.Present(filepath.Join(root, held))
+		if err != nil {
+			return nil, nil, err
+		}
+		if present {
 			roots = append(roots, "./"+held)
 		}
 	}
@@ -386,7 +392,7 @@ func environmentReads(name string, source []byte) (results, other []string) {
 	// owner is the name the file calls internal/envsetting by: "." where it is imported into the file's own names.
 	owner := ""
 	for _, imported := range parsed.Imports {
-		if path, err := strconv.Unquote(imported.Path.Value); err == nil && strings.HasSuffix(path, "/"+settingPackage) {
+		if strings.HasSuffix(gosyntax.ImportPath(imported), "/"+settingPackage) {
 			owner = settingQualifier
 			if imported.Name != nil {
 				owner = imported.Name.Name

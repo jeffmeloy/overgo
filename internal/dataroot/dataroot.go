@@ -6,6 +6,7 @@
 package dataroot
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"overgo/internal/envsetting"
+	"overgo/internal/pathidentity"
 )
 
 // Env names the single base directory holding all overgo data roots.
@@ -78,8 +80,11 @@ func ForBase(base string) Roots {
 		Datasets:    filepath.Join(clean, string(RoleDatasets)),
 		Checkpoints: filepath.Join(clean, string(RoleCheckpoints)),
 	}
-	if testing.Testing() && liveRoot != "" && clean == filepath.Clean(liveRoot) && !within(liveRoot, os.TempDir()) {
-		roots.Store = filepath.Join(clean, withheldStore)
+	// A live root that cannot be told a fixture is withheld as one that is no fixture is.
+	if testing.Testing() && liveRoot != "" && clean == filepath.Clean(liveRoot) {
+		if fixture, err := within(liveRoot, os.TempDir()); err != nil || !fixture {
+			roots.Store = filepath.Join(clean, withheldStore)
+		}
 	}
 	return roots
 }
@@ -91,7 +96,7 @@ func ForBase(base string) Roots {
 func OpenBase(base string) (Roots, error) {
 	trimmed := strings.TrimSpace(base)
 	if trimmed == "" {
-		return Roots{}, fmt.Errorf("dataroot: %s is unset; set %s to the overgo_data folder", Env, Env)
+		return Roots{}, fmt.Errorf("%w; set %s to the overgo_data folder", ErrUnset, Env)
 	}
 	abs, err := filepath.Abs(trimmed)
 	if err != nil {
@@ -111,6 +116,25 @@ func OpenBase(base string) (Roots, error) {
 		return Roots{}, fmt.Errorf("dataroot: %s=%q holds no overgodb-store directory", Env, abs)
 	}
 	return held, nil
+}
+
+// ErrUnset is OpenBase's and Resolve's refusal where no data root is named: OVERGO_DATA_ROOT is unset, which a caller
+// that runs without a data root takes as none (Held), and any other refusal as the error it is.
+var ErrUnset = errors.New("dataroot: " + Env + " is unset")
+
+// Held resolves the data root this process may hold (Resolve) for a caller that runs without one: false, and no error,
+// where none is named (ErrUnset) and where a test binary built without the real-data tags is refused the live one
+// (ErrLiveRootRefused), which that binary holds as none, as a card's cudatest binary started with the live root in its
+// environment does; a root that cannot be read otherwise is an error.
+func Held() (Roots, bool, error) {
+	roots, err := Resolve()
+	if errors.Is(err, ErrUnset) || errors.Is(err, ErrLiveRootRefused) {
+		return Roots{}, false, nil
+	}
+	if err != nil {
+		return Roots{}, false, err
+	}
+	return roots, true, nil
 }
 
 // Resolve reads OVERGO_DATA_ROOT and returns its validated fixed role layout,
@@ -203,8 +227,9 @@ func (r Roots) ResolveModelPath(reference string) string {
 		if root == "" {
 			continue
 		}
+		// A candidate that cannot be stated is returned too, for its opener to say why.
 		candidate := filepath.Join(root, reference)
-		if _, err := os.Stat(candidate); err == nil {
+		if _, present, err := pathidentity.Present(candidate); present || err != nil {
 			return candidate
 		}
 	}

@@ -53,7 +53,10 @@ func (s *Store) OutsideLocations(ctx context.Context, roots []string) ([]Outside
 				continue
 			}
 			_, err := os.Stat(location.Value)
-			inside := withinRoots(roots, location.Value)
+			inside, insideErr := withinRoots(roots, location.Value)
+			if insideErr != nil {
+				return nil, insideErr
+			}
 			switch {
 			case err == nil && inside:
 				kept = true
@@ -92,14 +95,18 @@ func refuseAbsoluteLocations(batch artifact.Batch) error {
 
 // withinRoots says path lies in one of roots, or is a portable managed
 // location anchored to a managed data root.
-func withinRoots(roots []string, path string) bool {
+func withinRoots(roots []string, path string) (bool, error) {
 	if _, managed := artifact.ParseManagedLocation(path); managed {
-		return true
+		return true, nil
 	}
 	for _, root := range roots {
-		if relative, err := filepath.Rel(root, path); err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative) {
-			return true
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return false, err
+		}
+		if relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative) {
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

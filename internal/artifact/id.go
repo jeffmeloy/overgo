@@ -172,20 +172,24 @@ func ParseID(value string) (ID, error) {
 	kindText, rest, _ := strings.Cut(value, ":")
 	algorithm, digestText, found := strings.Cut(rest, ":")
 	if !found || algorithm != idAlgorithm || len(digestText) != digestHex {
-		return ID{}, fmt.Errorf("artifact: invalid ID %q", value)
+		return ID{}, fmt.Errorf("%w %q", ErrInvalidID, value)
 	}
 	kind, err := ParseKind(kindText)
 	if err != nil {
-		return ID{}, err
+		return ID{}, fmt.Errorf("%w: %w", ErrInvalidID, err)
 	}
 	// The digest decodes into the identity itself: a store open parses
 	// every identity it holds.
 	var digest [digestBytes]byte
 	if _, err := hex.Decode(digest[:], []byte(digestText)); err != nil {
-		return ID{}, fmt.Errorf("artifact: invalid ID digest: %w", err)
+		return ID{}, fmt.Errorf("%w digest: %w", ErrInvalidID, err)
 	}
 	return ID{kind: kind, digest: digest}, nil
 }
+
+// ErrInvalidID is ParseID's refusal of text that spells no identity: every failure of it, so a caller that reads text
+// that may be an identity tells one from other text.
+var ErrInvalidID = errors.New("artifact: invalid ID")
 
 func (id ID) Valid() bool {
 	return id.kind != KindInvalid && int(id.kind) < len(kindNames)

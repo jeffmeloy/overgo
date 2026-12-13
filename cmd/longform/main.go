@@ -232,8 +232,11 @@ func run(args []string, output io.Writer) error {
 	// still names the commit it ran on when the tree is clean.
 	sourceStart := time.Now()
 	commit, commitErr := runrecord.VerifyingCommit(options.Root)
-	if options.Publish && commitErr != nil {
-		return commitErr
+	if commitErr != nil {
+		if options.Publish {
+			return commitErr
+		}
+		fmt.Fprintf(output, "long-form: the dry run names no verifying commit: %v\n", commitErr)
 	}
 	surface, err := longform.Surface(ctx, options.Root)
 	fmt.Fprintf(output, "long-form source resolution: %s\n", time.Since(sourceStart))
@@ -418,7 +421,11 @@ func measure(ctx context.Context, output io.Writer, options options, target targ
 		// The experts a residency holds on the card yield their slots to a longer prompt's memory, as a prompt read borrows
 		// them: counted as held, Flash-Next's stopped its guard at rung 1024 (47,185 MiB of 49,139 predicted).
 		var yielding uint64
-		if placement, err := runner.DeviceMemory(ctx); err == nil && placement.Experts != nil {
+		placement, err := runner.DeviceMemory(ctx)
+		if err != nil {
+			return fmt.Sprintf("the device's placement of the model cannot be read: %v", err)
+		}
+		if placement.Experts != nil {
 			yielding = placement.Experts.CardBytes
 		}
 		if !rungFits(next, yielding, options.deviceInfo.TotalMemoryBytes) {

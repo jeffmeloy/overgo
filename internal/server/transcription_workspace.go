@@ -107,7 +107,11 @@ func NewTranscriptionWorkspace(ctx context.Context, store *overgodb.Store, polic
 	// A source label is optional presentation metadata; the loaded recipe and
 	// model identity remain authoritative when no directory location is recorded.
 	name, location := "Transcription", ""
-	if directory, err := artifact.AvailablePath(ctx, store, definition.Model, artifact.LocationDirectory); err == nil {
+	switch directory, err := artifact.AvailablePath(ctx, store, definition.Model, artifact.LocationDirectory); {
+	case errors.Is(err, artifact.ErrNoAvailablePath):
+	case err != nil:
+		return nil, errors.Join(err, sessions.Close(ctx))
+	default:
 		name, location = filepath.Base(directory), directory
 	}
 	return &TranscriptionWorkspace{store: store, policy: policy, program: program, audio: audio,
@@ -159,8 +163,10 @@ func (workspace *TranscriptionWorkspace) ExecuteWorkflow(ctx context.Context, ki
 		return completion, errors.New("transcription workspace: workflow is not admitted")
 	}
 	defer func() {
-		if err != nil && !completion.Run.Valid() {
-			completion, err = failWorkflow(ctx, workspace.store, recipeID, []artifact.ID{workspace.program.Definition().Model}, "transcription_failed", err)
+		if err != nil {
+			if !completion.Run.Valid() {
+				completion, err = failWorkflow(ctx, workspace.store, recipeID, []artifact.ID{workspace.program.Definition().Model}, "transcription_failed", err)
+			}
 		}
 	}()
 	var input transcriptionWorkflowInput

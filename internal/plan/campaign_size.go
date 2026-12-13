@@ -2,14 +2,17 @@ package plan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go/ast"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosyntax"
+	"overgo/internal/pathidentity"
 )
 
 // CampaignSize records a campaign's baseline syntax-node counts for written
@@ -63,18 +66,27 @@ func MeasureCampaignSize(root string) (CampaignSize, error) {
 		return CampaignSize{}, err
 	}
 	doctrine := 0
-	if raw, err := os.ReadFile(filepath.Join(root, "skill.md")); err == nil {
-		for line := range strings.Lines(string(raw)) {
-			if strings.TrimSpace(line) != "" {
-				doctrine++
-			}
+	// A tree without the doctrine holds none of it, and one outside a checkout names no commit.
+	raw, err := os.ReadFile(filepath.Join(root, "skill.md"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return CampaignSize{}, err
+	}
+	for line := range strings.Lines(string(raw)) {
+		if strings.TrimSpace(line) != "" {
+			doctrine++
 		}
 	}
 	commit := ""
-	if _, err := os.Stat(filepath.Join(root, ".git")); err == nil {
-		if raw, err := gitauthority.Query(context.Background(), root, "rev-parse", "--short", "HEAD"); err == nil {
-			commit = strings.TrimSpace(string(raw))
+	_, checkout, err := pathidentity.Present(filepath.Join(root, ".git"))
+	if err != nil {
+		return CampaignSize{}, err
+	}
+	if checkout {
+		head, err := gitauthority.Query(context.Background(), root, "rev-parse", "--short", "HEAD")
+		if err != nil {
+			return CampaignSize{}, err
 		}
+		commit = strings.TrimSpace(string(head))
 	}
 	return CampaignSize{
 		Commit:     commit,

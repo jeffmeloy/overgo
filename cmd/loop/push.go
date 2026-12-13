@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"overgo/internal/gitauthority"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 	"overgo/internal/quietmachine"
 )
@@ -51,8 +52,11 @@ func hasConfiguredCredentialHelper(ctx context.Context, root string) bool {
 }
 
 func hasGitCredentialManager(ctx context.Context, root string) (bool, error) {
-	if _, err := processcontrol.LookPath("git-credential-manager"); err == nil {
+	switch _, err := processcontrol.LookPath("git-credential-manager"); {
+	case err == nil:
 		return true, nil
+	case !errors.Is(err, processcontrol.ErrCommandNotFound):
+		return false, err
 	}
 	execPath, err := gitauthority.Query(ctx, root, "--exec-path")
 	if err != nil {
@@ -60,8 +64,8 @@ func hasGitCredentialManager(ctx context.Context, root string) (bool, error) {
 	}
 	dir := strings.TrimSpace(string(execPath))
 	for _, name := range []string{"git-credential-manager"} {
-		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-			return true, nil
+		if _, present, err := pathidentity.Present(filepath.Join(dir, name)); present || err != nil {
+			return present, err
 		}
 	}
 	return false, nil

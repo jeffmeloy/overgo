@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
+	"overgo/internal/pathidentity"
 )
 
 // hfCacheFamily declares how one lm_eval benchmark family in the
@@ -203,8 +204,8 @@ func findSplitFile(subsetRoot, base, split string) (path, revision string, found
 		slices.Sort(names)
 		for _, fingerprint := range names {
 			candidate := filepath.Join(subsetRoot, version.Name(), fingerprint, wanted)
-			if _, err := os.Stat(candidate); err == nil {
-				return candidate, version.Name() + "/" + fingerprint, true, nil
+			if _, held, err := pathidentity.Present(candidate); held || err != nil {
+				return candidate, version.Name() + "/" + fingerprint, held, err
 			}
 		}
 	}

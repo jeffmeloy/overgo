@@ -19,6 +19,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/devicelibraries"
 	"overgo/internal/envsetting"
+	"overgo/internal/gosyntax"
 	"overgo/internal/processcontrol"
 )
 
@@ -37,6 +38,8 @@ type CoveredRun struct {
 	// spawns says the run is not covered, as its test starts a process its coverage cannot see; standing, that it is so
 	// because the run lets the mark its last probe kept stand, so it reads nothing (ExecutedReach.Standing).
 	spawns, standing bool
+	// unready is why the run's coverage folder could not be made, which leaves its reach unread.
+	unready error
 }
 
 // NewCoveredRun is the run of the one test the step's arguments, its package last, name in the checkout at root of
@@ -47,7 +50,9 @@ func NewCoveredRun(root, module, scratch string, arguments []string, pkg, test s
 	if run.spawns = spawned || TestSpawns(root, pkg, test); run.spawns || module == "" {
 		return run
 	}
-	if folder, err := os.MkdirTemp(scratch, "overgo-cover-*"); err == nil {
+	if folder, err := os.MkdirTemp(scratch, "overgo-cover-*"); err != nil {
+		run.unready = err
+	} else {
 		run.folder, run.profile = folder, filepath.Join(folder, "profile.out")
 		run.Arguments = coverArguments(arguments, module, run.profile)
 	}
@@ -65,6 +70,8 @@ func (run CoveredRun) Reach() (ExecutedReach, error) {
 	switch {
 	case run.spawns:
 		return ExecutedReach{Machine: MachineIdentity(), Spawns: true, Standing: run.standing}, nil
+	case run.unready != nil:
+		return ExecutedReach{}, fmt.Errorf("the run's coverage folder could not be made: %w", run.unready)
 	case run.profile == "":
 		return ExecutedReach{}, errors.New("the run wrote no coverage profile")
 	}
@@ -334,7 +341,10 @@ func packageCalls(dir string) callGraph {
 	files, _ := filepath.Glob(filepath.Join(dir, "*_test.go"))
 	var stamp strings.Builder
 	for _, path := range files {
-		if info, err := os.Stat(path); err == nil {
+		// A file that cannot be stated stamps its failure, so no parse kept before stands for it.
+		if info, err := os.Stat(path); err != nil {
+			fmt.Fprintf(&stamp, "%s unreadable: %v\n", path, err)
+		} else {
 			fmt.Fprintf(&stamp, "%s %d %d\n", path, info.Size(), info.ModTime().UnixNano())
 		}
 	}
@@ -350,7 +360,7 @@ func packageCalls(dir string) callGraph {
 		}
 		imports := map[string]bool{}
 		for _, spec := range parsed.Imports {
-			imported, _ := strconv.Unquote(spec.Path.Value)
+			imported := gosyntax.ImportPath(spec)
 			if spec.Name != nil {
 				imported = spec.Name.Name
 			}
@@ -523,7 +533,11 @@ func MachineIdentity() string {
 		_ = file.Close()
 	}
 	directories := devicelibraries.ToolkitSearchDirs(envsetting.Result("CUDA_PATH"), envsetting.Result("CUDA_HOME"))
-	if roots, err := dataroot.Resolve(); err == nil {
+	// A machine with no data root keeps no libraries there; one whose data root cannot be read is known by that.
+	switch roots, held, err := dataroot.Held(); {
+	case err != nil:
+		identity = append(identity, "data root: "+err.Error())
+	case held:
 		directories = append(directories, roots.Libraries())
 	}
 	for library := range strings.Lines(devicelibraries.Files(devicelibraries.IdentityLibraries(), directories...)) {

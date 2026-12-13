@@ -16,6 +16,7 @@ import (
 
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
+	"overgo/internal/pathidentity"
 	"overgo/internal/safetensors"
 )
 
@@ -509,7 +510,11 @@ func recordWanSitting(ctx context.Context, fixtureDir, dataOut, server, installD
 		for _, job := range jobs {
 			receiptDir := filepath.Join(fixtureDir, "recordings", job.run)
 			receiptFile := filepath.Join(receiptDir, spec.Name+".json")
-			if _, statErr := os.Stat(receiptFile); statErr == nil {
+			_, recorded, statErr := pathidentity.Present(receiptFile)
+			if statErr != nil {
+				return statErr
+			}
+			if recorded {
 				fmt.Fprintf(out, "comfy-reference: skipping existing %s/%s\n", job.run, spec.Name)
 				if job.run == "pass-1" {
 					var existing recording
@@ -561,7 +566,11 @@ func recordWanSitting(ctx context.Context, fixtureDir, dataOut, server, installD
 
 func recordWanBlock(ctx context.Context, fixtureDir, dataOut, server, installDir string, recipe modelartifact.LocalImport, spec wanVariantSpec, neg, wfHash, wantLatent string, out io.Writer) error {
 	blockReceipt := filepath.Join(fixtureDir, "blocks", spec.BlockWorkflow+".json")
-	if _, err := os.Stat(blockReceipt); err == nil {
+	_, recorded, err := pathidentity.Present(blockReceipt)
+	if err != nil {
+		return err
+	}
+	if recorded {
 		fmt.Fprintf(out, "comfy-reference: skipping existing block %s\n", spec.BlockWorkflow)
 		return nil
 	}

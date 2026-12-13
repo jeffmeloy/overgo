@@ -591,13 +591,13 @@ func TestRebaseCapturePathAcrossDataRoots(t *testing.T) {
 	testcheck.NoError(t, os.MkdirAll(roots.Models, 0o700))
 	testcheck.NoError(t, os.MkdirAll(tokenDir, 0o700))
 	testcheck.NoError(t, os.WriteFile(modelFile, []byte("gguf"), 0o600))
-	if got := rebaseCapturePath(roots, `C:/Users/jeffm/overgo_data/models/Qwen3.5-9B-Q8_0.gguf`); got != modelFile {
+	if got := testcheck.Must(rebaseCapturePath(roots, `C:/Users/jeffm/overgo_data/models/Qwen3.5-9B-Q8_0.gguf`))(t); got != modelFile {
 		t.Fatalf("rebaseCapturePath(model) = %q, want %q", got, modelFile)
 	}
-	if got := rebaseCapturePath(roots, `C:\Users\jeffm\overgo_data\datasets\vision-bridge-capture-9b\cache`); got != tokenDir {
+	if got := testcheck.Must(rebaseCapturePath(roots, `C:\Users\jeffm\overgo_data\datasets\vision-bridge-capture-9b\cache`))(t); got != tokenDir {
 		t.Fatalf("rebaseCapturePath(tokens) = %q, want %q", got, tokenDir)
 	}
-	if got := rebaseCapturePath(roots, modelFile); got != modelFile {
+	if got := testcheck.Must(rebaseCapturePath(roots, modelFile))(t); got != modelFile {
 		t.Fatalf("rebaseCapturePath(existing) = %q, want %q", got, modelFile)
 	}
 }

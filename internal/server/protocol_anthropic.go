@@ -4,20 +4,14 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-
 	"errors"
-
 	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
 
 	"overgo/internal/modelapi"
-
 	"overgo/internal/strictjson"
-
-	"net/http"
-
-	"strconv"
-
-	"strings"
 )
 
 type anthropicTokenCountRequest struct {
@@ -543,8 +537,11 @@ func (h *Handler) parseAnthropicMessages(
 }
 
 func parseAnthropicContent(raw json.RawMessage, label string) (string, error) {
-	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
+	text, isText, err := strictjson.String(raw)
+	if err != nil {
+		return "", fmt.Errorf("%s content: %w", label, err)
+	}
+	if isText {
 		return text, nil
 	}
 	var blocks []json.RawMessage

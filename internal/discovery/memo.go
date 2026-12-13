@@ -30,6 +30,19 @@ type Memo struct {
 	// for a memo that answered purely from what it loaded.
 	loaded int
 	dirty  bool
+	// unread is why the persisted evidence, or the data root its rows are found under, could not be read (Unread).
+	unread error
+}
+
+// Unread is why the memo loaded less than the store keeps: its persisted evidence, or the data root a row from another
+// host is found under, could not be read. A memo that cold-started from no evidence says nothing.
+func (m *Memo) Unread() error {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.unread
 }
 
 type memoEntry struct {

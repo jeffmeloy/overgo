@@ -145,7 +145,12 @@ func (h *Handler) operationInbox(response http.ResponseWriter, request *http.Req
 			"actions": status.Recovery.Actions, "evidence": status.Recovery.Evidence,
 		}
 		if h.repository != nil {
-			if prior, found, err := runrecord.ResolveHumanDecision(request.Context(), h.repository, status.ID); err == nil && found {
+			prior, found, err := runrecord.ResolveHumanDecision(request.Context(), h.repository, status.ID)
+			if err != nil {
+				writeGenerationError(response, err)
+				return
+			}
+			if found {
 				item["prior_decision"] = map[string]any{
 					"id": prior.ID, "answer": prior.Answer, "tool": prior.Tool,
 				}

@@ -588,8 +588,9 @@ func (workspace *storeGenerationWorkspace) observe(ctx context.Context, model, r
 // holds one (a composite's own, never the parent its inventory shares),
 // else the directory holding the present file the catalog resolved.
 func (workspace *storeGenerationWorkspace) executionPath(ctx context.Context, model artifact.ID, location string) (string, error) {
-	if path, err := discovery.ExecutionDirectory(ctx, workspace.store, model); err == nil {
-		return path, nil
+	path, err := discovery.ExecutionDirectory(ctx, workspace.store, model)
+	if !errors.Is(err, discovery.ErrNoBytesOnDisk) {
+		return path, err
 	}
 	if location == "" {
 		return "", fmt.Errorf("generation workspace: model %s has no bytes on disk", model)

@@ -27,6 +27,7 @@ import (
 	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
 	"overgo/internal/overgodb"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
@@ -337,7 +338,11 @@ func run() error {
 	discovered := false
 	if transcriptionPolicy == nil && repoPath != "" {
 		candidate := dataroot.Roots{Store: repoPath}.File(dataroot.TranscriptionPolicy)
-		if _, statErr := os.Stat(candidate); statErr == nil {
+		_, present, statErr := pathidentity.Present(candidate)
+		if statErr != nil {
+			return fmt.Errorf("load transcription policy: %w", statErr)
+		}
+		if present {
 			policy, err := llamaserver.LoadTranscriptionPolicy(candidate)
 			if err != nil {
 				return fmt.Errorf("load transcription policy: %w", err)
@@ -409,7 +414,9 @@ func run() error {
 			llamaserver.BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), generationCatalogLimit))
 		// GGUF exports and merges ride the store too, written under the models root.
 		// Their runs bind the executable's source when it names a clean commit.
-		if rootsErr == nil {
+		if rootsErr != nil {
+			log.Printf("server: GGUF exports and merges are not offered: the data root is unresolved: %v", rootsErr)
+		} else {
 			sourceCommit, commitErr := runrecord.ExecutableCodeCommit(".")
 			if commitErr != nil {
 				log.Printf("server: GGUF exports and merges bind no source commit: %v", commitErr)
@@ -479,6 +486,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	libraryIntake, err := serverLibraryIntake()
+	if err != nil {
+		return err
+	}
 	handler, err := llamaserver.New(llamaserver.Config{
 		Environment:        servingEnvironment,
 		RuntimePolicy:      policy,
@@ -505,7 +516,7 @@ func run() error {
 		WebUIDir:           *webuiDir,
 		Evaluation:         evaluationWorkspace,
 		Workflows:          workflows,
-		LibraryIntake:      serverLibraryIntake(),
+		LibraryIntake:      libraryIntake,
 		Loop:               serverLoop(shutdownContext),
 		Scorecard:          serverScorecard,
 		ScorecardHistory:   scorecardHistory(repoPath),

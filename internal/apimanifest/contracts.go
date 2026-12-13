@@ -9,7 +9,6 @@ import (
 	"go/token"
 	"path"
 	"slices"
-	"strconv"
 
 	"overgo/internal/artifact"
 	"overgo/internal/gosource"
@@ -136,10 +135,7 @@ func contractSources(snapshot gosyntax.Snapshot, selections []gosource.BuildSele
 		}
 		aliases := make(map[string]string, len(syntax.Imports))
 		for _, imported := range syntax.Imports {
-			importPath, err := strconv.Unquote(imported.Path.Value)
-			if err != nil {
-				return nil, err
-			}
+			importPath := gosyntax.ImportPath(imported)
 			alias := path.Base(importPath)
 			if imported.Name != nil {
 				alias = imported.Name.Name

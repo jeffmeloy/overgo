@@ -52,7 +52,7 @@ func (r *Runner) deviceSpeculationReady(options modelapi.GenerateOptions) bool {
 		!r.hasPreloadedWeights() {
 		return false
 	}
-	if r.hyperDraft != nil || r.validateNextNMTP() == nil {
+	if r.hyperDraft != nil || r.hasNextNMTP() {
 		return true
 	}
 	_, catalog, ok := r.lookupSingleHeadMTP()
@@ -287,7 +287,7 @@ func (r *Runner) newDeviceMTPSessionLocked(
 			return nil, errors.New("inference: hyper-connection draft seed has no position")
 		}
 		session.MTPStart, session.Position = position-1, position-1
-	case r.validateNextNMTP() == nil:
+	case r.hasNextNMTP():
 		err = r.validateNextNMTPSession(session)
 	default:
 		err = r.validateMTPSession(session)
@@ -309,7 +309,7 @@ func (r heldRunner) draftDeviceTokenLocked(
 		return r.advanceHyperDraftLocked(ctx, tokenID, session)
 	}
 	advance := r.advanceMTPLocked
-	if r.validateNextNMTP() == nil {
+	if r.hasNextNMTP() {
 		advance = r.advanceNextNMTPLocked
 	}
 	logits, next, err := advance(ctx, tokenID, session)

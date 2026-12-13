@@ -250,7 +250,7 @@ func TestStrataRefusesUnfinishedStreams(t *testing.T) {
 	defer server.Close()
 	var kept bytes.Buffer
 	suite := &strataSuite{url: server.URL, nonce: "agent", kept: &kept}
-	result := suite.agent(strataFiles(""))
+	result := suite.agent(testcheck.Must(strataFiles(""))(t))
 	if sent := len(served.requests); sent != 3+2*(strataAgentTurns+1) {
 		t.Fatalf("%d requests, want the cut session's three and two sessions of %d", sent, strataAgentTurns+1)
 	}

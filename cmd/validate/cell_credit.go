@@ -506,8 +506,9 @@ func (credit *cellCredit) executedReach(cell ModelValidation, build []string, in
 	if err != nil {
 		return "", err
 	}
-	if kept := code.reach(cell, build, ""); kept == nil || kept.Inputs != inputs {
-		return "", nil
+	kept, err := code.reach(cell, build, "")
+	if err != nil || kept == nil || kept.Inputs != inputs {
+		return "", err
 	}
 	return code.executed(cell, build)
 }

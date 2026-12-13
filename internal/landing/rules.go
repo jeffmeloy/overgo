@@ -12,13 +12,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosyntax"
 	"overgo/internal/plan"
 	"overgo/internal/repoanalysis"
+	"overgo/internal/textcheck"
 )
 
 // rules compares the changed files with HEAD: no new style finding, no new
@@ -65,12 +65,18 @@ func (l *landing) rules(ctx context.Context) error {
 	}
 	baselineNote := ""
 	if l.advanced.Baseline != nil {
-		if size, err := plan.MeasureCampaignSize(l.stageRoot()); err == nil {
+		if size, err := plan.MeasureCampaignSize(l.stageRoot()); err != nil {
+			baselineNote = "; vs baseline: unmeasured (" + err.Error() + ")"
+		} else {
 			baselineNote = "; vs baseline: " + size.FormatDelta(*l.advanced.Baseline)
 		}
 	}
+	outside, err := l.outsideGo(ctx)
+	if err != nil {
+		return err
+	}
 	l.details["rules"] = fmt.Sprintf("record schemas %+d, %s%s",
-		recordSchemas(candidate)-recordSchemas(base), l.outsideGo(ctx), baselineNote)
+		recordSchemas(candidate)-recordSchemas(base), outside, baselineNote)
 	return nil
 }
 
@@ -87,7 +93,7 @@ func recordSchemas(snapshot gosyntax.Snapshot) (named int) {
 			if literal, ok := node.(*ast.BasicLit); ok && literal.Kind == token.STRING {
 				name := strings.Trim(literal.Value, "\"`")
 				version, found := strings.CutPrefix(name[strings.LastIndexAny(name, "./")+1:], "v")
-				if _, err := strconv.Atoi(version); found && err == nil && strings.HasPrefix(name, "overgo") {
+				if found && textcheck.Only(version, textcheck.Digits) && strings.HasPrefix(name, "overgo") {
 					named++
 				}
 			}
@@ -112,29 +118,37 @@ const (
 // source and kernel entry points, and fixture files with their bytes, the
 // generators kept beside them among them. A file HEAD lacks, or the tree no
 // longer holds, counts as empty.
-func (l *landing) outsideGo(ctx context.Context) string {
+func (l *landing) outsideGo(ctx context.Context) (string, error) {
 	var lines, entryPoints, fixtures, fixtureBytes int
 	for _, entry := range l.entries {
 		kernel := strings.HasPrefix(entry.Path, kernelSources) && !strings.Contains(entry.Path, generatedKernel)
 		if !kernel && !strings.HasPrefix(entry.Path, rootFixtures) && !strings.Contains("/"+entry.Path, "/testdata/") {
 			continue
 		}
-		before, absent := gitauthority.Query(ctx, l.Repo, "show", l.builtOn()+":"+cmp.Or(entry.OriginalPath, entry.Path))
-		after, gone := os.ReadFile(filepath.Join(l.stageRoot(), filepath.FromSlash(entry.Path)))
+		// A file the base does not hold was added, and one the stage does not hold removed.
+		before, was, err := gitauthority.Blob(ctx, l.Repo, l.builtOn()+":"+cmp.Or(entry.OriginalPath, entry.Path))
+		if err != nil {
+			return "", err
+		}
+		after, err := os.ReadFile(filepath.Join(l.stageRoot(), filepath.FromSlash(entry.Path)))
+		held := err == nil
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
 		if kernel {
 			lines += bytes.Count(after, []byte("\n")) - bytes.Count(before, []byte("\n"))
 			entryPoints += bytes.Count(after, []byte(kernelEntry)) - bytes.Count(before, []byte(kernelEntry))
 			continue
 		}
-		if absent == nil {
+		if was {
 			fixtures--
 		}
-		if gone == nil {
+		if held {
 			fixtures++
 		}
 		fixtureBytes += len(after) - len(before)
 	}
-	return fmt.Sprintf("CUDA source %+d lines and %+d entry points, fixtures %+d files and %+d bytes", lines, entryPoints, fixtures, fixtureBytes)
+	return fmt.Sprintf("CUDA source %+d lines and %+d entry points, fixtures %+d files and %+d bytes", lines, entryPoints, fixtures, fixtureBytes), nil
 }
 
 // changedSource is every Go file of the changed packages as the tree holds
@@ -210,7 +224,7 @@ func legacyFormCounts(snapshot gosyntax.Snapshot) map[string]int {
 		}
 		imports := map[string]string{}
 		for _, spec := range syntax.Imports {
-			importPath, _ := strconv.Unquote(spec.Path.Value)
+			importPath := gosyntax.ImportPath(spec)
 			name := path.Base(importPath)
 			if spec.Name != nil {
 				name = spec.Name.Name

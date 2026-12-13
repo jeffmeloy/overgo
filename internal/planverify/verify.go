@@ -17,6 +17,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/processcontrol"
 	"overgo/internal/runrecord"
+	"overgo/internal/strictjson"
 	"overgo/internal/testevidence"
 	"overgo/internal/testskip"
 )
@@ -158,7 +159,14 @@ func (progress *progressLines) show(line []byte) {
 		Action, Package, Test string
 		Elapsed               float64
 	}
-	if json.Unmarshal(line, &event) == nil && event.Action != "" {
+	// A line that is no go test event is the test's own output, shown below.
+	if strictjson.Kind(line) == strictjson.KindObject {
+		if err := json.Unmarshal(line, &event); err != nil {
+			fmt.Fprintf(progress.shown, "verify: %s (no go test event: %v)\n", line, err)
+			return
+		}
+	}
+	if event.Action != "" {
 		switch {
 		case event.Test == "" && event.Action == "start" && progress.began != nil:
 			progress.began()

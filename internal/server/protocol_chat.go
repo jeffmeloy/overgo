@@ -539,8 +539,11 @@ func selectChatTools(
 		active: body.Tools,
 	}
 	if strictjson.HasValue(body.ToolChoice) {
-		var choice string
-		if json.Unmarshal(body.ToolChoice, &choice) == nil {
+		choice, isText, err := strictjson.String(body.ToolChoice)
+		if err != nil {
+			return chatToolSelection{}, fmt.Errorf("tool_choice: %w", err)
+		}
+		if isText {
 			switch choice {
 			case "auto":
 			case "none":

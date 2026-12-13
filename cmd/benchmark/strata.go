@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"net/http"
 	"os"
@@ -189,13 +190,17 @@ func runStrata(args []string, output, kept io.Writer) error {
 		}
 		suite.sampling = strataSampling
 	}
-	return clioptions.WritePrettyJSON(output, suite.run(append(args, "")[1]))
+	files, err := strataFiles(append(args, "")[1])
+	if err != nil {
+		return err
+	}
+	return clioptions.WritePrettyJSON(output, suite.run(files))
 }
 
 // run warms the model up unmeasured (a short answer, the calibration and a
 // 1K prompt), then measures the short chat, the fresh 4K and 16K prompts and
 // the agent sessions.
-func (s *strataSuite) run(docs string) map[string]any {
+func (s *strataSuite) run(files []strataFile) map[string]any {
 	user := func(content string) []strataMessage { return []strataMessage{{"role": "user", "content": content}} }
 	s.chat(user(strataQuestions[0]), strataWarmTokens, false)
 	low := s.chat(user(fmt.Sprintf("[cal-%d-%s]\n%s", strataCalibrateLow, s.nonce, evaluation.WordList(strataCalibrateLow))), 1, false).Prompt
@@ -227,7 +232,7 @@ func (s *strataSuite) run(docs string) map[string]any {
 		}
 		prompts[part] = strataSummary(requests)
 	}
-	return map[string]any{"sampling": s.sampling, "chat": strataSummary(chat), "prompts": prompts, "agent": s.agent(strataFiles(docs))}
+	return map[string]any{"sampling": s.sampling, "chat": strataSummary(chat), "prompts": prompts, "agent": s.agent(files)}
 }
 
 // prompt is a fresh prompt of about the given tokens: a tagged word list of
@@ -394,20 +399,27 @@ func strataStats(values []float64) *strataStat {
 
 // strataFiles are the files the agent session adds: the first words of each
 // document under docs that holds half a turn's words, then generated word
-// lists, as the reference reads its own folder.
-func strataFiles(docs string) []strataFile {
+// lists, as the reference reads its own folder. A document the folder does not hold is passed over; one it holds and
+// cannot read is an error.
+func strataFiles(docs string) ([]strataFile, error) {
 	var files []strataFile
 	for _, name := range strataDocs {
 		if docs == "" {
 			break
 		}
 		data, err := os.ReadFile(filepath.Join(docs, filepath.FromSlash(name)))
-		if words := strings.Fields(string(data)); err == nil && len(words) >= strataHalfTurn {
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if words := strings.Fields(string(data)); len(words) >= strataHalfTurn {
 			files = append(files, strataFile{name, strings.Join(words[:min(len(words), strataAgentWords)], " ")})
 		}
 	}
 	for index := 0; len(files) < strataAgentTurns; index++ {
 		files = append(files, strataFile{fmt.Sprintf("generated/part%d.txt", index), evaluation.WordList(strataAgentWords)})
 	}
-	return files[:strataAgentTurns]
+	return files[:strataAgentTurns], nil
 }

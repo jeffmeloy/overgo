@@ -20,6 +20,7 @@ import (
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/tensor"
@@ -220,7 +221,12 @@ func openRunner(
 		return nil, errors.Join(resolveErr, closeErr)
 	}
 	if profile := ExpertProfilePath(path); options.ExpertProfile == "" {
-		if _, err := os.Stat(profile); err == nil {
+		_, held, err := pathidentity.Present(profile)
+		if err != nil {
+			_ = loaded.Close()
+			return nil, err
+		}
+		if held {
 			options.ExpertProfile = profile
 		}
 	}

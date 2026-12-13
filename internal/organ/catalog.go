@@ -3,8 +3,9 @@ package organ
 import (
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
+
+	"overgo/internal/textcheck"
 )
 
 // MLPComponent is one indexed, complete gated-MLP organ: the three tensor
@@ -101,9 +102,13 @@ func numericLess(a, b string) bool {
 		if as[i] == bs[i] {
 			continue
 		}
-		an, aErr := strconv.Atoi(as[i])
-		bn, bErr := strconv.Atoi(bs[i])
-		if aErr == nil && bErr == nil {
+		// Two runs of digits compare as the numbers they spell, whatever their size: the shorter, past its leading zeros,
+		// is the smaller.
+		if textcheck.Only(as[i], textcheck.Digits) && textcheck.Only(bs[i], textcheck.Digits) {
+			an, bn := strings.TrimLeft(as[i], "0"), strings.TrimLeft(bs[i], "0")
+			if len(an) != len(bn) {
+				return len(an) < len(bn)
+			}
 			return an < bn
 		}
 		return as[i] < bs[i]

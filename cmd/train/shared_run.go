@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -99,8 +100,11 @@ func (run boundedRun) descend(ctx context.Context) error {
 		if result.GradientL2 <= 0 {
 			return fmt.Errorf("%s: step %d carried no gradient", run.name, step+1)
 		}
-		if err := run.plan.AdmitStepWall(wall); step == 0 && err != nil {
-			return fmt.Errorf("%s: %w", run.name, err)
+		// The first step's wall projects the session's; it is admitted, and the later ones are not asked.
+		if step == 0 {
+			if err := run.plan.AdmitStepWall(wall); err != nil {
+				return fmt.Errorf("%s: %w", run.name, err)
+			}
 		}
 	}
 	after, err := run.loss()
@@ -388,8 +392,8 @@ func (session routeSession) finish(ctx context.Context, plan trainingprogram.Tra
 // records its outcome; a route defers it as soon as its session opens. A
 // finish that fails reports only when nothing failed before it.
 func (session routeSession) settle(ctx context.Context, err *error) {
-	if _, finishErr := session.observer.Finish(context.WithoutCancel(ctx), session.model, session.recipe, *err, 0); *err == nil {
-		*err = finishErr
+	if _, finishErr := session.observer.Finish(context.WithoutCancel(ctx), session.model, session.recipe, *err, 0); finishErr != nil {
+		*err = errors.Join(*err, finishErr)
 	}
 }
 

@@ -1,6 +1,7 @@
 package testcheck
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,8 +15,12 @@ func RepoRoot(t testing.TB) string {
 	directory, err := os.Getwd()
 	NoError(t, err)
 	for {
-		if _, err := os.Stat(filepath.Join(directory, "go.mod")); err == nil {
+		_, err := os.Stat(filepath.Join(directory, "go.mod"))
+		if err == nil {
 			return directory
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
 		}
 		parent := filepath.Dir(directory)
 		if parent == directory {

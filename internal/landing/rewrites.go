@@ -19,6 +19,8 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/gomodule"
+	"overgo/internal/gosyntax"
+	"overgo/internal/pathidentity"
 	"overgo/internal/repoanalysis"
 )
 
@@ -33,7 +35,10 @@ const testcheckPackage = "internal/testcheck"
 // again; a file the stage rewrites is the stage's write, as one gofmt rewrites is.
 func (l *landing) rewriteTests() error {
 	module := gomodule.Declared(l.Repo)
-	_, missing := os.Stat(filepath.Join(l.Repo, filepath.FromSlash(testcheckPackage)))
+	_, checks, err := pathidentity.Present(filepath.Join(l.Repo, filepath.FromSlash(testcheckPackage)))
+	if err != nil {
+		return err
+	}
 	for _, name := range l.paths {
 		if !strings.HasSuffix(name, "_test.go") || slices.Contains(strings.Split(name, "/"), "testdata") {
 			continue
@@ -47,7 +52,7 @@ func (l *landing) rewriteTests() error {
 			return err
 		}
 		written := source
-		if module != "" && missing == nil && path.Dir(name) != testcheckPackage {
+		if module != "" && checks && path.Dir(name) != testcheckPackage {
 			if written, err = oneCallChecks(written, module+"/"+testcheckPackage); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
@@ -80,7 +85,7 @@ type textWrite struct {
 func testcheckImportName(file *ast.File, testcheck string) (name string, imported bool) {
 	name = path.Base(testcheck)
 	for _, spec := range file.Imports {
-		if imports, _ := strconv.Unquote(spec.Path.Value); imports == testcheck {
+		if gosyntax.ImportPath(spec) == testcheck {
 			imported = true
 			if spec.Name != nil {
 				name = spec.Name.Name
@@ -250,7 +255,7 @@ func importOf(source []byte, file *ast.File, at func(token.Pos) int, imported st
 	}
 	for _, v := range slices.Backward(block.Specs) {
 		spec := v.(*ast.ImportSpec)
-		if held, _ := strconv.Unquote(spec.Path.Value); strings.HasPrefix(held, module+"/") {
+		if strings.HasPrefix(gosyntax.ImportPath(spec), module+"/") {
 			return textWrite{at(spec.End()), at(spec.End()), "\n\t" + line}
 		}
 	}

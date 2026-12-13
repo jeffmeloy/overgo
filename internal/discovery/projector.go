@@ -11,8 +11,8 @@ import (
 	"overgo/internal/recipe"
 )
 
-// ErrNoBytesOnDisk is the refusal of an activation whose component, a projector or a draft, has no recorded bytes on
-// disk: the store names it and this machine does not hold it.
+// ErrNoBytesOnDisk is the refusal of a model, or an activation's component (a projector or a draft), that has no
+// recorded bytes on disk: the store names it and this machine does not hold it.
 var ErrNoBytesOnDisk = errors.New("discovery: the component has no recorded bytes on disk")
 
 // ActiveProjector resolves the projector bytes a model's active projection

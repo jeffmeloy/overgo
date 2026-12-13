@@ -25,7 +25,7 @@ func TestAStepCheckRidesOnTheCardTurnItTakes(t *testing.T) {
 	gateTemp := testcheck.Must(HoldGateTemp(nil))(t)
 	t.Cleanup(func() { testcheck.NoError(t, gateTemp.Release()) })
 	rides := func() bool {
-		return slices.ContainsFunc(laneEnvironment(gateTemp, lane{}), func(variable string) bool {
+		return slices.ContainsFunc(testcheck.Must(laneEnvironment(gateTemp, lane{}))(t), func(variable string) bool {
 			return strings.HasPrefix(variable, envsetting.TurnEnvironment+"=") && strings.Contains(variable, name)
 		})
 	}

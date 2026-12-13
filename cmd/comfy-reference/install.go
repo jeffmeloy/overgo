@@ -3,9 +3,12 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"overgo/internal/pathidentity"
 )
 
 // comfyInstallEnv names the environment variable pointing to the local ComfyUI install folder.
@@ -27,11 +30,16 @@ func resolveInstallDir(explicit string) (string, error) {
 		return filepath.Clean(fromEnv), nil
 	}
 	home, err := os.UserHomeDir()
-	if err == nil {
-		candidate := filepath.Join(home, "ComfyUI")
-		if info, statErr := os.Stat(filepath.Join(candidate, comfyEntryScript)); statErr == nil && !info.IsDir() {
-			return candidate, nil
-		}
+	if err != nil {
+		return "", fmt.Errorf("comfy-reference: ComfyUI install folder not set; pass -install or set %s (no home folder holds one: %w)", comfyInstallEnv, err)
+	}
+	candidate := filepath.Join(home, "ComfyUI")
+	info, present, err := pathidentity.Present(filepath.Join(candidate, comfyEntryScript))
+	if err != nil {
+		return "", err
+	}
+	if present && !info.IsDir() {
+		return candidate, nil
 	}
 	return "", fmt.Errorf("comfy-reference: ComfyUI install folder not set; pass -install or set %s", comfyInstallEnv)
 }
@@ -85,14 +93,18 @@ func parseExtraModelPaths(content string) map[string]map[string][]string {
 	return sections
 }
 
-// canonicalPath resolves symlinks where possible so symlinked data roots (e.g. ~/overgo_data/models -> Windows mount)
-// compare equal to their targets.
-func canonicalPath(path string) string {
+// canonicalPath resolves symlinks so symlinked data roots (e.g. ~/overgo_data/models -> Windows mount) compare equal to
+// their targets; a path nothing holds stays as it is spelled, and one that cannot be resolved otherwise is an error.
+func canonicalPath(path string) (string, error) {
 	cleaned := filepath.Clean(path)
-	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
-		return filepath.Clean(resolved)
+	resolved, err := filepath.EvalSymlinks(cleaned)
+	if errors.Is(err, fs.ErrNotExist) {
+		return cleaned, nil // a path nothing holds is compared as it is spelled
 	}
-	return cleaned
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(resolved), nil
 }
 
 // validateExtraModelPaths confirms that installDir/extra_model_paths.yaml has a section whose base_path points to
@@ -103,11 +115,21 @@ func validateExtraModelPaths(installDir, modelsRoot string) error {
 	if err != nil {
 		return fmt.Errorf("comfy-reference: read %s: %w", yamlPath, err)
 	}
-	want := canonicalPath(modelsRoot)
+	want, err := canonicalPath(modelsRoot)
+	if err != nil {
+		return err
+	}
 	sections := parseExtraModelPaths(string(data))
 	for _, entries := range sections {
 		bases := entries["base_path"]
-		if len(bases) == 0 || canonicalPath(bases[0]) != want {
+		if len(bases) == 0 {
+			continue
+		}
+		base, err := canonicalPath(bases[0])
+		if err != nil {
+			return err
+		}
+		if base != want {
 			continue
 		}
 		var missing []string

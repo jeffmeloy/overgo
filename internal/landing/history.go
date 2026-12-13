@@ -14,6 +14,7 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
 	"overgo/internal/testevidence"
+	"overgo/internal/textcheck"
 )
 
 // History is what a window of the trunk's records says against the zero targets of the campaign's close
@@ -415,7 +416,9 @@ func readRetests(path string) ([]retestLogRun, error) {
 			continue
 		}
 		if ended, closing := strings.CutPrefix(said, retestEnded); timed && closing && open != nil && strings.HasPrefix(ended, open.commit+" ") {
-			open.how, open.wall = retestHow(strings.TrimPrefix(ended, open.commit+" "))
+			if open.how, open.wall, err = retestHow(strings.TrimPrefix(ended, open.commit+" ")); err != nil {
+				return nil, fmt.Errorf("the re-test log %s: %w", path, err)
+			}
 			open.ended = at
 			runs = append(runs, *open)
 			open = nil
@@ -439,14 +442,30 @@ func retestSaid(line string) (time.Time, string, bool) {
 	return at, strings.TrimPrefix(rest[len(time.DateTime):], " "), err == nil
 }
 
-// retestHow parts how a run ended from the wall RetestEndedLine says after it; a line from before it said one has none.
-func retestHow(said string) (string, time.Duration) {
-	if at := strings.LastIndex(said, retestAfter); at >= 0 {
-		if wall, err := time.ParseDuration(said[at+len(retestAfter):]); err == nil {
-			return said[:at], wall
+// retestHow parts how a run ended from the wall RetestEndedLine says after it, a whole number of seconds as a Duration
+// writes it (retestWall); a line from before it said one has none, whatever words follow its last "after".
+func retestHow(said string) (string, time.Duration, error) {
+	at := strings.LastIndex(said, retestAfter)
+	if at < 0 || !retestWall(said[at+len(retestAfter):]) {
+		return said, 0, nil
+	}
+	wall, err := time.ParseDuration(said[at+len(retestAfter):])
+	if err != nil {
+		return "", 0, fmt.Errorf("the wall of %q: %w", said, err)
+	}
+	return said[:at], wall, nil
+}
+
+// retestWall says text is a wall as RetestEndedLine writes it, rounded to the second: whole hours and minutes where it
+// has them, then whole seconds.
+func retestWall(text string) bool {
+	for _, unit := range []string{"h", "m"} {
+		if count, rest, found := strings.Cut(text, unit); found && textcheck.Only(count, textcheck.Digits) {
+			text = rest
 		}
 	}
-	return said, 0
+	seconds, found := strings.CutSuffix(text, "s")
+	return found && textcheck.Only(seconds, textcheck.Digits)
 }
 
 // read takes one line the run's log holds between its start and its end: a test it begins or one that failed, as go

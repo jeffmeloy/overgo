@@ -20,7 +20,7 @@ func TestTheFixStageRunsNoClaimTest(t *testing.T) {
 	for _, command := range []string{"api-manifest", "validate"} {
 		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "cmd", command), 0o755))
 	}
-	generators := (&landing{Options: Options{Repo: root}}).generators()
+	generators := testcheck.Must((&landing{Options: Options{Repo: root}}).generators())(t)
 	claims := slices.IndexFunc(generators, func(held generator) bool { return slices.Contains(held.writes, "docs/COMPATIBILITY.md") })
 	if claims < 0 {
 		t.Fatal("the repository's claims generator is not among the fix stage's")

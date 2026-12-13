@@ -21,6 +21,7 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/pathidentity"
 	"overgo/internal/runrecord"
 )
 
@@ -100,7 +101,11 @@ func exportRecipeSamples(
 			return err
 		}
 		path := filepath.Join(directory, sample.Name)
-		if _, statErr := os.Stat(path); statErr == nil {
+		_, exported, statErr := pathidentity.Present(path)
+		if statErr != nil {
+			return statErr
+		}
+		if exported {
 			return validateMediaSampleFile(directory, sample.Name)
 		}
 		if err := os.WriteFile(path, data, 0o644); err != nil {

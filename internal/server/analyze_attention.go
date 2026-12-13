@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"slices"
@@ -119,9 +120,12 @@ func (h *Handler) analyzeAttention(response http.ResponseWriter, request *http.R
 	for index, id := range tokens {
 		text := ""
 		if h.host.tokenPiece != nil {
-			if piece, pieceErr := h.host.tokenPiece(id); pieceErr == nil {
-				text = piece
+			piece, pieceErr := h.host.tokenPiece(id)
+			if pieceErr != nil {
+				writeGenerationError(response, fmt.Errorf("server: token %d's piece: %w", id, pieceErr))
+				return
 			}
+			text = piece
 		}
 		tokenList[index] = analyzeAttentionToken{ID: int32(id), Text: text, Index: index}
 	}

@@ -143,21 +143,23 @@ func (p *deviceBufferPool) acquireBucket(
 
 // idleLimit is the pool's share of device memory (deviceBufferFreeShare), the
 // most an executor holds that no run is using; zero where the card reports
-// no memory.
-func (p *deviceBufferPool) idleLimit(state *device.State) uint64 {
+// no memory, and an error where the card does not answer.
+func (p *deviceBufferPool) idleLimit(state *device.State) (uint64, error) {
 	if p.freeLimit == 0 {
-		if _, total, err := state.Driver.MemInfo(); err == nil {
-			p.freeLimit = total / deviceBufferFreeShare
+		_, total, err := state.Driver.MemInfo()
+		if err != nil {
+			return 0, err
 		}
+		p.freeLimit = total / deviceBufferFreeShare
 	}
-	return p.freeLimit
+	return p.freeLimit, nil
 }
 
 // trim frees free-list buffers, largest class first, until the lists
 // plus the incoming allocation fit the pool's share of device memory.
 func (p *deviceBufferPool) trim(state *device.State, incoming uint64) error {
-	if p.idleLimit(state) == 0 {
-		return nil
+	if limit, err := p.idleLimit(state); limit == 0 || err != nil {
+		return err
 	}
 	for p.freeBytes > 0 && (incoming >= p.freeLimit || p.freeBytes > p.freeLimit-incoming) {
 		largest := uint64(0)

@@ -2,7 +2,9 @@ package landing
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,12 +40,25 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 	if len(named) == 0 {
 		return slices.Clone(reviewerFiles), nil
 	}
+	// A checkout, or a base, that holds no plan holds no step.
 	var document, terms plan.Plan
-	if written, err := os.ReadFile(filepath.Join(l.Repo, filepath.FromSlash(plan.Path))); err == nil {
-		document, _ = plan.Parse(written)
+	written, err := os.ReadFile(filepath.Join(l.Repo, filepath.FromSlash(plan.Path)))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
 	}
-	if held, err := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.builtOn()+":"+plan.Path); err == nil {
-		terms, _ = plan.Parse(held)
+	if len(written) != 0 {
+		if document, err = plan.Parse(written); err != nil {
+			return nil, err
+		}
+	}
+	held, holds, err := gitauthority.Blob(ctx, l.Repo, l.builtOn()+":"+plan.Path)
+	if err != nil {
+		return nil, err
+	}
+	if holds {
+		if terms, err = plan.Parse(held); err != nil {
+			return nil, err
+		}
 	}
 	var listed []string
 	for _, row := range named {
@@ -73,9 +88,8 @@ func (l *landing) commitScope(ctx context.Context) ([]string, error) {
 // change to the plan alone took an API manifest regenerated for uncommitted code, ran every stage as a change to code,
 // derived nothing, since only a change to Go derived, and was refused twice by the manifest's own test
 // (derive-always/do).
-func (l *landing) held(changed []repoanalysis.DirtyPath) (held []repoanalysis.DirtyPath, left []string) {
+func (l *landing) held(changed []repoanalysis.DirtyPath, generated []string) (held []repoanalysis.DirtyPath, left []string) {
 	within, left := inside(l.scope, changed)
-	generated := l.generated()
 	for _, entry := range within {
 		if slices.Contains(generated, entry.Path) {
 			left = append(left, entry.Path)
@@ -100,11 +114,12 @@ func inside(scope []string, entries []repoanalysis.DirtyPath) (held []repoanalys
 }
 
 // generated are the files the repository's generators write, which a landing takes only as derive wrote them.
-func (l *landing) generated() (written []string) {
-	for _, generator := range l.generators() {
+func (l *landing) generated() (written []string, err error) {
+	generators, err := l.generators()
+	for _, generator := range generators {
 		written = append(written, generator.writes...)
 	}
-	return written
+	return written, err
 }
 
 // widen takes into a worktree's scope every path its change writes that the scope does not list, both sides of a
@@ -116,11 +131,10 @@ func (l *landing) generated() (written []string) {
 // commit of its own (SQA-791). The trunk's own checkout, and its index, hold other sessions' edits beside the change,
 // and its scope stays the list (nameLeft). A generator's file is derive's (held), and the plan and the review's files
 // are every landing's (reviewerFiles).
-func (l *landing) widen(changed []repoanalysis.DirtyPath) {
+func (l *landing) widen(changed []repoanalysis.DirtyPath, generated []string) {
 	if l.onto == "" || l.scope == nil {
 		return
 	}
-	generated := l.generated()
 	for _, entry := range changed {
 		for _, name := range []string{entry.Path, entry.OriginalPath} {
 			if name == "" || plan.Lists(l.scope, name) || slices.Contains(generated, name) {
@@ -159,8 +173,7 @@ func (l *landing) widenedTerms(document plan.Plan) plan.Plan {
 // from the candidate, and it had been named left out for a file the step already listed (linux-truth, 2026-12-09). A
 // worktree's change leaves nothing out (widen); the trunk's own checkout leaves another session's edit outside the
 // commit.
-func (l *landing) nameLeft(left []string) {
-	generated := l.generated()
+func (l *landing) nameLeft(left, generated []string) {
 	l.left = slices.DeleteFunc(slices.Clone(left), func(path string) bool { return slices.Contains(generated, path) })
 	if len(l.left) > 0 && !l.leftNamed {
 		fmt.Fprintf(l.Log, "land: left as it stands, outside the commit, since %s lists none of it: %s; a change that needs them lands from a clean ref: go run ./cmd/loop -land %s -from <clone directory>:<branch>\n",
@@ -221,7 +234,10 @@ func (l *landing) fileLeftOut(ctx context.Context, landed string) {
 // store inside the repository directory and falling back to OVERGO_DATA_ROOT.
 func (l *landing) openFindingStore() (*overgodb.Store, error) {
 	candidates := []string{filepath.Join(l.Repo, "overgodb-store")}
-	if roots, err := dataroot.Resolve(); err == nil && roots.Store != "" && roots.Store != candidates[0] {
+	switch roots, held, err := dataroot.Held(); {
+	case err != nil:
+		return nil, err
+	case held && roots.Store != "" && roots.Store != candidates[0]:
 		candidates = append(candidates, roots.Store)
 	}
 	for _, root := range candidates {

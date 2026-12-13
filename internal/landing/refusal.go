@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testevidence"
+	"overgo/internal/textcheck"
 )
 
 // Refusal classes a refused landing by the stage that refused it, the gate
@@ -106,7 +106,7 @@ func styleKinds(said string) []string {
 		if len(parts) < 4 || !strings.HasSuffix(parts[0], ".go") {
 			continue
 		}
-		if _, err := strconv.Atoi(parts[1]); err == nil {
+		if textcheck.Only(parts[1], textcheck.Digits) {
 			kinds = append(kinds, parts[2])
 		}
 	}

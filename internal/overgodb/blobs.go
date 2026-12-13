@@ -13,6 +13,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/fsatomic"
+	"overgo/internal/pathidentity"
 )
 
 // blobStore owns immutable content bytes outside the metadata journal,
@@ -64,7 +65,11 @@ func (b blobStore) prepare(id artifact.ID, payload []byte) error {
 	if err != nil {
 		return err
 	}
-	if info, statErr := os.Stat(destination); statErr == nil {
+	info, held, statErr := pathidentity.Present(destination)
+	if statErr != nil {
+		return statErr
+	}
+	if held {
 		if info.Size() != int64(len(payload)) {
 			return fmt.Errorf("overgodb: blob %s exists with conflicting size", id)
 		}

@@ -97,7 +97,10 @@ func calibrateJudge(ctx context.Context, roots dataroot.Roots, judgePath, projec
 		return err
 	}
 	for _, path := range []string{judgePath, projectorPath} {
-		if _, err := os.Stat(path); path != "" && err != nil {
+		if path == "" {
+			continue
+		}
+		if _, err := os.Stat(path); err != nil {
 			return err
 		}
 	}

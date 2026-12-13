@@ -66,10 +66,16 @@ func SelectPTX(lib *driver.Library, ptx89 []byte) ([]byte, error) {
 		return ptx89, nil
 	}
 	if lib != nil && !strings.EqualFold(strings.TrimSpace(envsetting.Result("OVERGO_PTX_ARCH")), "sm80") {
-		if device, err := lib.CurrentDevice(); err == nil {
-			if major, minor, ccErr := lib.ComputeCapability(device); ccErr == nil && major < 8 {
-				return nil, fmt.Errorf("CUDA device compute capability %d.%d is below Overgo's Ampere (8.0) floor; select an A100, L4, or H100 GPU", major, minor)
-			}
+		device, err := lib.CurrentDevice()
+		if err != nil {
+			return nil, fmt.Errorf("kernel: the current device: %w", err)
+		}
+		major, minor, err := lib.ComputeCapability(device)
+		if err != nil {
+			return nil, fmt.Errorf("kernel: the device's compute capability: %w", err)
+		}
+		if major < 8 {
+			return nil, fmt.Errorf("CUDA device compute capability %d.%d is below Overgo's Ampere (8.0) floor; select an A100, L4, or H100 GPU", major, minor)
 		}
 	}
 	switch {

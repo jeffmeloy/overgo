@@ -28,7 +28,7 @@ func TestAProcessThatOutlivesItsStarterRidesNothingItHolds(t *testing.T) {
 			t.Fatalf("a detached process inherits %q from its starter", setting)
 		}
 	}
-	if holdsAnyTurn() {
+	if testcheck.Must(holdsAnyTurn())(t) {
 		t.Fatal("a turn named by a holder that holds it no more reads as held; want none, so the process yields to a commit attempt")
 	}
 }

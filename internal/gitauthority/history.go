@@ -155,6 +155,17 @@ func CleanHead(ctx context.Context, root string) (commit string, clean bool, err
 	return strings.TrimSpace(string(head)), len(status) == 0, err
 }
 
+// Blob reads the blob name (a revision and a path, commit:path) names in the repository at repository, as Objects reads
+// it: false where the repository holds none, and the error where git cannot be asked.
+func Blob(ctx context.Context, repository, name string) ([]byte, bool, error) {
+	objects, err := Objects(ctx, repository, []string{name})
+	if err != nil {
+		return nil, false, err
+	}
+	data, held := objects[name]
+	return data, held, nil
+}
+
 // Objects reads the objects named (each a revision and a path, commit:path) of the repository at repository in one git
 // cat-file process, as many reads as it is asked for where a git show had run for each: a name the repository holds no
 // object for is left out (SQA-686: a judgment of what changed since a base showed each of 2,000 to 3,000 files by a

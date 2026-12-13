@@ -140,7 +140,9 @@ func printDispatch(c cli, args []string, output io.Writer) error {
 		}
 		if c.next {
 			var docPtr *plan.Plan
-			if loadErr == nil {
+			if loadErr != nil {
+				fmt.Fprintf(output, "plan: the plan is unread, so the notice reads none: %v\n", loadErr)
+			} else {
 				docPtr = &document
 			}
 			// The measurement run is the trunk's, whichever worktree asks (SQA-795).

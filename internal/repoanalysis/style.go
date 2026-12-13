@@ -190,11 +190,7 @@ func inspectStyleFile(
 		if imported.Name == nil || imported.Name.Name == "_" || imported.Name.Name == "." {
 			continue
 		}
-		path, err := strconv.Unquote(imported.Path.Value)
-		if err != nil {
-			// go/parser refuses an import whose path does not unquote, so a file it parsed holds none.
-			panic(fmt.Sprintf("repoanalysis: a parsed import path %s does not unquote: %v", imported.Path.Value, err))
-		}
+		path := gosyntax.ImportPath(imported)
 		rememberStyleName(aliases, path, imported.Name.Name, report.finding(source, goStyleImportAlias, imported.Pos(), path, imported.Name.Name))
 	}
 	for _, declaration := range file.Decls {

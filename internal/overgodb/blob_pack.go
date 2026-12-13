@@ -17,6 +17,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/fsatomic"
+	"overgo/internal/pathidentity"
 )
 
 // A pack holds the blobs too small to deserve a file of their own. It is one
@@ -171,7 +172,11 @@ func (s *Store) VerifyBlobs(ctx context.Context) (int, error) {
 		if err != nil {
 			return checked, err
 		}
-		if _, statErr := os.Stat(path); statErr == nil {
+		_, loose, statErr := pathidentity.Present(path)
+		if statErr != nil {
+			return checked, statErr
+		}
+		if loose {
 			err = s.blobs.verify(ctx, id)
 		} else {
 			var packed bool

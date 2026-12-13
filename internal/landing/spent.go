@@ -75,6 +75,9 @@ type spent struct {
 	// record (processmeasure.ReadTreeCPU), so far where it has not ended; none in a record from before runs kept it, which
 	// a reader counts as unknown, never as no time.
 	CPU time.Duration `json:"cpu_ns,omitzero"`
+	// CPUUnread is why the processor time could not be read when the record was last written, which leaves CPU as it
+	// was read before.
+	CPUUnread string `json:"cpu_unread,omitempty"`
 }
 
 // modelDuration is the time the run's checks held the graphics card: its scorecard stage, and its verify where that
@@ -120,8 +123,14 @@ const (
 // for the records under ctx. A record that cannot be written is said and changes nothing: the landing stands.
 func (l *landing) writeSpent(ctx context.Context) {
 	l.spent.Heard = time.Now()
-	if cpu, err := processmeasure.ReadTreeCPU(); err == nil && l.cpuAt != nil {
-		l.spent.CPU = cpu - *l.cpuAt
+	if l.cpuAt != nil {
+		cpu, err := processmeasure.ReadTreeCPU()
+		l.spent.CPUUnread = ""
+		if err != nil {
+			l.spent.CPUUnread = err.Error()
+		} else {
+			l.spent.CPU = cpu - *l.cpuAt
+		}
 	}
 	if l.fall != nil {
 		l.spent.Fall = l.fall()

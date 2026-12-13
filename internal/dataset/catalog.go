@@ -3,9 +3,9 @@ package dataset
 import (
 	"context"
 	"errors"
-	"os"
 
 	"overgo/internal/artifact"
+	"overgo/internal/pathidentity"
 )
 
 const (
@@ -91,7 +91,11 @@ func InspectCatalog(ctx context.Context, reader artifact.Reader) (CatalogCoverag
 			if location.Kind != artifact.LocationFile && location.Kind != artifact.LocationDirectory {
 				continue
 			}
-			if _, statErr := os.Stat(location.Value); statErr == nil {
+			_, present, statErr := pathidentity.Present(location.Value)
+			if statErr != nil {
+				return CatalogCoverage{}, statErr
+			}
+			if present {
 				row.Available, row.Location = true, location.Value
 				coverage.Available++
 				break

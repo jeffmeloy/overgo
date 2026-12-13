@@ -862,7 +862,9 @@ func LatestEvidence(
 						summary.CodeCommit = headline.CodeCommit
 					}
 					headline.Environment.ID = headline.EnvironmentID
-					if headline.Environment.ValidateIdentity() == nil {
+					if err := headline.Environment.ValidateIdentity(); err != nil {
+						summary.Unknown = append(summary.Unknown, "its environment: "+err.Error())
+					} else {
 						summary.Environment = headline.EnvironmentID
 					}
 					if summary.Comparison, err = benchmarkComparison(document, record.Model, summary); err != nil {

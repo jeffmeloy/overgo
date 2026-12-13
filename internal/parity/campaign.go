@@ -4,6 +4,7 @@
 package parity
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -50,9 +51,13 @@ func NewCampaign(logPath string) *Campaign {
 func (c *Campaign) Log(line string) {
 	full := time.Now().UTC().Format(time.RFC3339) + " " + line + "\n"
 	fmt.Print(full)
-	if file, err := os.OpenFile(c.logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, logFileMode); err == nil {
-		_, _ = file.WriteString(full)
-		_ = file.Close()
+	file, err := os.OpenFile(c.logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, logFileMode)
+	if err == nil {
+		_, err = file.WriteString(full)
+		err = errors.Join(err, file.Close())
+	}
+	if err != nil {
+		fmt.Printf("parity: the line is not kept in %s: %v\n", c.logPath, err)
 	}
 }
 

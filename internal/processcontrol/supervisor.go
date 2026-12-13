@@ -7,6 +7,7 @@
 package processcontrol
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -165,7 +166,9 @@ func Start(ctx context.Context, command Command) (*Supervised, error) {
 		return nil, fmt.Errorf("processcontrol: start %s: %w", command.Path, err)
 	}
 	if folder != "" {
-		nameStarted(folder, run.Process.Pid)
+		if err := nameStarted(folder, run.Process.Pid); err != nil {
+			fmt.Fprintf(cmp.Or(command.Stderr, io.Writer(os.Stderr)), "processcontrol: the started process %d is not named in its coverage folder, so the run's processes' code is read as not known: %v\n", run.Process.Pid, err)
+		}
 	}
 	if sharedWrite != nil {
 		_ = sharedWrite.Close()
@@ -320,8 +323,11 @@ func (s *Supervised) Wait(ctx context.Context) (Receipt, error) {
 	if wallErr != nil {
 		s.receiptErr = fmt.Errorf("processcontrol: wall: %w", wallErr)
 	}
-	if _, ok := errors.AsType[*exec.ExitError](waitErr); waitErr != nil && !ok {
-		s.receiptErr = errors.Join(s.receiptErr, fmt.Errorf("processcontrol: wait: %w", waitErr))
+	// A process that exited failing says so by its exit code (Receipt.ExitCode); any other wait's failure is the receipt's.
+	if waitErr != nil {
+		if _, exited := errors.AsType[*exec.ExitError](waitErr); !exited {
+			s.receiptErr = errors.Join(s.receiptErr, fmt.Errorf("processcontrol: wait: %w", waitErr))
+		}
 	}
 	if ctx.Err() != nil {
 		s.receiptErr = errors.Join(s.receiptErr, fmt.Errorf("processcontrol: cancellation terminated the tree: %w", ctx.Err()))

@@ -101,7 +101,11 @@ func namesFile(path string, f *os.File) (bool, error) {
 // unlock lets f's lock go and closes it, removing path first where it names f and no other process holds a lock on
 // it. While any lock is held on the file path names, nothing removes it, so a holder's file stays its own (lockFile).
 func unlock(path string, f *os.File) error {
-	if flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+	alone, err := tryLock(f)
+	if err != nil {
+		return errors.Join(err, syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
+	}
+	if alone {
 		named, err := namesFile(path, f)
 		if err != nil {
 			return errors.Join(err, syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
@@ -111,6 +115,16 @@ func unlock(path string, f *os.File) error {
 		}
 	}
 	return errors.Join(syscall.Flock(int(f.Fd()), syscall.LOCK_UN), f.Close())
+}
+
+// tryLock takes f's exclusive lock where no other process holds a lock on it, and says whether it did: a lock another
+// process holds refuses it (EWOULDBLOCK), and any other failure is an error, never a lock taken or one held.
+func tryLock(f *os.File) (bool, error) {
+	err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func flockRetry(fd int, how int) error {
@@ -217,7 +231,10 @@ func detach(command *exec.Cmd) error {
 		return command.Err
 	}
 	parentCgroup, err := processCgroup(0)
-	if err == nil && inSystemdScope(parentCgroup) {
+	if err != nil {
+		return err
+	}
+	if inSystemdScope(parentCgroup) {
 		systemdRun, lookErr := exec.LookPath("systemd-run")
 		if lookErr != nil {
 			return fmt.Errorf("processcontrol: the scope this process runs in admits no process leaving it: %w", lookErr)
@@ -293,8 +310,12 @@ func withSystemdSessionEnv(env []string) []string {
 
 func waitLeftCgroup(pid int, parentCgroup string) error {
 	for {
+		// A process gone from /proc is waited for below.
 		cg, err := processCgroup(pid)
-		if err == nil && cg != "" && cg != parentCgroup {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if cg != "" && cg != parentCgroup {
 			return nil
 		}
 		var status syscall.WaitStatus
@@ -371,8 +392,15 @@ func processGroupAlive(pgid int) (bool, error) {
 		if err != nil || pid <= 0 {
 			continue
 		}
+		// A process gone since /proc was read is no member.
 		memberPgid, err := syscall.Getpgid(pid)
-		if err == nil && memberPgid == pgid && ProcessAlive(pid) {
+		if errors.Is(err, syscall.ESRCH) {
+			continue
+		}
+		if err != nil {
+			return false, fmt.Errorf("processcontrol: the group of process %d: %w", pid, err)
+		}
+		if memberPgid == pgid && ProcessAlive(pid) {
 			return true, nil
 		}
 	}

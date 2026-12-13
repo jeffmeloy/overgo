@@ -3,6 +3,7 @@ package artifact
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -141,13 +142,18 @@ var ErrInvalidManagedLocation = errors.New("artifact: invalid managed location")
 // EncodeManagedLocation converts a local path that lies under one of roots'
 // managed directories into its portable ManagedLocation, or, where it lies under
 // none, under one of the directories of the data root roots read from
-// (dataroot.Roots.SourceRoot) into its source location.
-func EncodeManagedLocation(roots dataroot.Roots, localPath string) (ManagedLocation, bool) {
+// (dataroot.Roots.SourceRoot) into its source location. A path or a root nothing
+// holds is compared as it is spelled; one that cannot be resolved otherwise is an
+// error.
+func EncodeManagedLocation(roots dataroot.Roots, localPath string) (ManagedLocation, bool, error) {
 	if managed, ok := ParseManagedLocation(localPath); ok {
-		return managed, true
+		return managed, true, nil
 	}
 	cleanedPath := filepath.Clean(localPath)
-	canonicalPath, _ := pathidentity.Canonical(localPath)
+	canonicalPath, err := pathidentity.Canonical(localPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return ManagedLocation{}, false, err
+	}
 	for _, source := range []bool{false, true} {
 		for _, role := range dataroot.ManagedRoles() {
 			root := roots.RoleRoot(role)
@@ -159,17 +165,27 @@ func EncodeManagedLocation(roots dataroot.Roots, localPath string) (ManagedLocat
 			}
 			rel, ok := relativeWithinRoot(root, cleanedPath)
 			if !ok && canonicalPath != "" {
-				if canonicalRoot, err := pathidentity.Canonical(root); err == nil {
+				canonicalRoot, err := pathidentity.Canonical(root)
+				if err != nil && !errors.Is(err, fs.ErrNotExist) {
+					return ManagedLocation{}, false, err
+				}
+				if canonicalRoot != "" {
 					rel, ok = relativeWithinRoot(canonicalRoot, canonicalPath)
 				}
 			}
-			if loc, err := NewManagedLocation(role, rel); ok && err == nil {
-				loc.Source = source
-				return loc, true
+			if !ok {
+				continue
 			}
+			// A relative path no managed location holds is under the root and managed by none.
+			loc, err := NewManagedLocation(role, rel)
+			if errors.Is(err, ErrInvalidManagedLocation) {
+				continue
+			}
+			loc.Source = source
+			return loc, true, err
 		}
 	}
-	return ManagedLocation{}, false
+	return ManagedLocation{}, false, nil
 }
 
 func relativeWithinRoot(root, target string) (string, bool) {
@@ -241,7 +257,10 @@ func ManagedBatch(repository Repository, batch Batch) (Batch, error) {
 		loc := event.Location
 		if event.Action == LocationAdd && (loc.Kind == LocationFile || loc.Kind == LocationDirectory) {
 			if _, already := ParseManagedLocation(loc.Value); !already {
-				managed, inRoot := EncodeManagedLocation(roots, loc.Value)
+				managed, inRoot, err := EncodeManagedLocation(roots, loc.Value)
+				if err != nil {
+					return Batch{}, err
+				}
 				if !inRoot {
 					return Batch{}, fmt.Errorf("%w: local path %q lies outside data root %q managed role folders", ErrUnmanagedLocation, loc.Value, filepath.Dir(roots.Store))
 				}
@@ -271,7 +290,10 @@ func CanonicalManagedLocation(roots dataroot.Roots, id ID, kind LocationKind, lo
 	if err != nil {
 		return Location{}, err
 	}
-	managed, ok := EncodeManagedLocation(roots, canonical.Value)
+	managed, ok, err := EncodeManagedLocation(roots, canonical.Value)
+	if err != nil {
+		return Location{}, err
+	}
 	if !ok {
 		return Location{}, fmt.Errorf("%w: local path %q lies outside data root %q managed role folders", ErrUnmanagedLocation, canonical.Value, filepath.Dir(roots.Store))
 	}

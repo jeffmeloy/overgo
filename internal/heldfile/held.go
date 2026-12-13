@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/pathidentity"
 )
 
 // Set is the files held for their owners, by their absolute paths. Open, where set, opens a file in place of the open
@@ -99,7 +100,11 @@ func (s *Set) Identity(path string) (artifact.ID, error) {
 		if RefusesWriters {
 			return existing.id, nil
 		}
-		if current, statErr := os.Stat(key); statErr == nil && existing.info != nil &&
+		current, present, statErr := pathidentity.Present(key)
+		if statErr != nil {
+			return artifact.ID{}, statErr
+		}
+		if present && existing.info != nil &&
 			os.SameFile(existing.info, current) && existing.info.Size() == current.Size() && existing.info.ModTime().Equal(current.ModTime()) {
 			return existing.id, nil
 		}

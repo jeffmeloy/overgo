@@ -76,10 +76,13 @@ func trunkOf(ctx context.Context, repo string) (root, branch string, err error) 
 	if err != nil {
 		return "", "", err
 	}
-	if configured, cfgErr := gitauthority.Query(ctx, repo, "config", "--get", trunkBranchConfig); cfgErr == nil {
-		if ref := strings.TrimSpace(string(configured)); strings.HasPrefix(ref, "refs/heads/") {
-			return trees[0].Root, ref, nil
-		}
+	// An unset key is git config's silent exit 1, no error (Matches).
+	configured, err := gitauthority.Matches(ctx, repo, "config", "--get", trunkBranchConfig)
+	if err != nil {
+		return "", "", err
+	}
+	if ref := strings.TrimSpace(string(configured)); strings.HasPrefix(ref, "refs/heads/") {
+		return trees[0].Root, ref, nil
 	}
 	return trees[0].Root, trees[0].Branch, nil
 }

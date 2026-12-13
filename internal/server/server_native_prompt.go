@@ -29,8 +29,7 @@ func (h *Handler) parseNativePrompts(ctx context.Context, raw json.RawMessage) (
 		}
 		return []nativePrompt{prompt}, nil
 	}
-	var text string
-	if json.Unmarshal(raw, &text) == nil {
+	if strictjson.Kind(raw) == strictjson.KindString {
 		prompt, err := h.parseNativePrompt(raw)
 		if err != nil {
 			return nil, err
@@ -579,8 +578,11 @@ func (h *Handler) parseNativePrompt(raw json.RawMessage) (nativePrompt, error) {
 	if len(raw) == 0 {
 		return nativePrompt{}, errors.New("prompt is required")
 	}
-	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
+	text, isText, err := strictjson.String(raw)
+	if err != nil {
+		return nativePrompt{}, fmt.Errorf("prompt: %w", err)
+	}
+	if isText {
 		if text == "" {
 			return nativePrompt{}, errors.New("prompt must not be empty")
 		}
@@ -609,20 +611,20 @@ func (h *Handler) parseNativePrompt(raw json.RawMessage) (nativePrompt, error) {
 	}
 	tokenIDs := make([]tokenizer.TokenID, 0, len(parts))
 	for index, part := range parts {
-		var token int64
-		if err := json.Unmarshal(part, &token); err == nil {
+		partText, isText, err := strictjson.String(part)
+		if err != nil {
+			return nativePrompt{}, fmt.Errorf("prompt element %d: %w", index, err)
+		}
+		if !isText {
+			var token int64
+			if err := json.Unmarshal(part, &token); err != nil {
+				return nativePrompt{}, fmt.Errorf("prompt element %d must be an integer token ID or string: %w", index, err)
+			}
 			if token < 0 || token >= int64(api.vocabularySize()) {
 				return nativePrompt{}, fmt.Errorf("prompt token %d is out of range", token)
 			}
 			tokenIDs = append(tokenIDs, tokenizer.TokenID(token))
 		} else {
-			var partText string
-			if err := json.Unmarshal(part, &partText); err != nil {
-				return nativePrompt{}, fmt.Errorf(
-					"prompt element %d must be an integer token ID or string",
-					index,
-				)
-			}
 			expanded, err := api.tokenizeText(partText, index == 0, false)
 			if err != nil {
 				return nativePrompt{}, fmt.Errorf("tokenize prompt element %d: %w", index, err)

@@ -241,7 +241,12 @@ func launchMoE(
 				// Native execution gives each routed row and each output channel a warp.
 				hiddenThreads, hiddenErr := quantMulMatLaunchCount(dtype.BF16, intermediate, count*topK)
 				nativeDown, downErr := quantMulMatLaunchCount(dtype.BF16, hidden, count)
-				if hiddenErr == nil && downErr == nil {
+				// A launch too wide for a warp each runs on the tiled kernels below.
+				launchErr := errors.Join(hiddenErr, downErr)
+				if launchErr != nil && !errors.Is(launchErr, errLaunchExceedsWord) {
+					return launchErr
+				}
+				if launchErr == nil {
 					hiddenKernel, downKernel = functions[kernelMoeHiddenDotF32], functions[kernelMoeDownDotF32]
 					hiddenGrid = (hiddenThreads-1)/moeThreads + 1
 					sharedBytes = 0

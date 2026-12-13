@@ -3,7 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
 )
@@ -61,6 +62,8 @@ type modelDirectory struct {
 	Weights       bool
 	ModelType     string
 	ConfigDigests []string
+	// Unread says what of the directory's config could not be read.
+	Unread []string
 }
 
 // InventoryModel is one registered model tied to a directory and the
@@ -88,6 +91,9 @@ type DirectoryInventory struct {
 	Proven   string           `json:"proven,omitzero"`
 	Models   []InventoryModel `json:"models,omitempty"`
 	Commands []string         `json:"commands,omitempty"`
+	// Unread says what the inventory could not read of the directory: a config, or the command that would advance a
+	// cell, which then falls back to the verification it asks.
+	Unread []string `json:"unread,omitempty"`
 }
 
 // readModelDirectory reads the facts of one directory: whether it holds
@@ -108,19 +114,23 @@ func readModelDirectory(path string) (modelDirectory, error) {
 		return modelDirectory{}, err
 	}
 	// A directory whose config is absent or malformed still has a standing:
-	// it declares no architecture and is tied to nothing by content.
-	if _, _, sources, err := modelartifact.ReadModelConfigComponents(path); err == nil {
-		for _, source := range sources {
-			directory.ConfigDigests = append(directory.ConfigDigests, source.SHA256)
-		}
+	// it declares no architecture and is tied to nothing by content, and a
+	// malformed one says why (Unread).
+	_, _, sources, err := modelartifact.ReadModelConfigComponents(path)
+	if err != nil {
+		directory.Unread = append(directory.Unread, err.Error())
 	}
-	if data, err := os.ReadFile(filepath.Join(path, modelConfigFile)); err == nil {
-		var declared struct {
-			ModelType string `json:"model_type"`
-		}
-		if json.Unmarshal(data, &declared) == nil {
-			directory.ModelType = declared.ModelType
-		}
+	for _, source := range sources {
+		directory.ConfigDigests = append(directory.ConfigDigests, source.SHA256)
+	}
+	var declared struct {
+		ModelType string `json:"model_type"`
+	}
+	switch kept, err := jsonfile.DecodeKept(filepath.Join(path, modelConfigFile), &declared); {
+	case err != nil:
+		directory.Unread = append(directory.Unread, err.Error())
+	case kept:
+		directory.ModelType = declared.ModelType
 	}
 	return directory, nil
 }
@@ -181,7 +191,9 @@ func buildInventory(directories []modelDirectory, cells []ModelValidation, conve
 			}
 			entry.Models[index].Cells = append(entry.Models[index].Cells, cell)
 		}
-		entry.Standing, entry.Commands = directoryStanding(directory, entry.Models, store)
+		var unread []string
+		entry.Standing, entry.Commands, unread = directoryStanding(directory, entry.Models, store)
+		entry.Unread = slices.Concat(directory.Unread, unread)
 		if entry.Standing != standingRegistered {
 			if proven := slices.IndexFunc(entry.Models, func(model InventoryModel) bool { return model.Standing == entry.Standing }); proven >= 0 {
 				entry.Proven = entry.Models[proven].Location
@@ -196,18 +208,20 @@ func buildInventory(directories []modelDirectory, cells []ModelValidation, conve
 // directoryStanding states the standing and the commands that would advance
 // it: onboarding an unregistered directory, activating a cell that lacks an
 // activation or holds a stale one. It states each model's own standing in
-// place.
-func directoryStanding(directory modelDirectory, models []InventoryModel, store string) (string, []string) {
+// place, and what of a cell's command could not be read.
+func directoryStanding(directory modelDirectory, models []InventoryModel, store string) (string, []string, []string) {
 	if len(models) == 0 {
 		if !directory.Weights {
-			return standingNotAModel, nil
+			return standingNotAModel, nil, nil
 		}
-		return standingUnregistered, []string{onboardCommand + filepath.ToSlash(directory.Path)}
+		return standingUnregistered, []string{onboardCommand + filepath.ToSlash(directory.Path)}, nil
 	}
-	var commands []string
+	var commands, unread []string
 	advance := func(cell ModelValidation, model artifact.ID) {
 		command := verifyCommand + model.String()
-		if name, args, err := reacquireCommand(cell, store); err == nil {
+		if name, args, err := reacquireCommand(cell, store); err != nil {
+			unread = append(unread, fmt.Sprintf("the command of %s %s, so its verification is asked: %v", model, cell.Validation, err))
+		} else {
 			command = name + " " + strings.Join(args, " ")
 		}
 		if !slices.Contains(commands, command) {
@@ -226,7 +240,7 @@ func directoryStanding(directory modelDirectory, models []InventoryModel, store 
 		models[index].Standing = standing
 		best = max(best, slices.Index(standingOrder, standing))
 	}
-	return standingOrder[best], commands
+	return standingOrder[best], commands, unread
 }
 
 // modelDirectories reads every immediate subdirectory of the roots that is no

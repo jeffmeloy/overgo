@@ -1,6 +1,7 @@
 package inferencesurface
 
 import (
+	"fmt"
 	"go/scanner"
 	"go/token"
 	"os"
@@ -45,7 +46,14 @@ func ServingNames(packages []Package) (map[string][]string, error) {
 			scan.Init(token.NewFileSet().AddFile(file, -1, len(source)), source, nil, 0)
 			name := path.Join(pkg.ImportPath, filepath.Base(file))
 			for _, kind, literal := scan.Scan(); kind != token.EOF; _, kind, literal = scan.Scan() {
-				if value, err := strconv.Unquote(literal); kind == token.STRING && err == nil && !slices.Contains(named[value], name) {
+				if kind != token.STRING {
+					continue
+				}
+				value, err := strconv.Unquote(literal)
+				if err != nil {
+					return nil, fmt.Errorf("serving names: %s holds a string %s that does not unquote: %w", name, literal, err)
+				}
+				if !slices.Contains(named[value], name) {
 					named[value] = append(named[value], name)
 				}
 			}

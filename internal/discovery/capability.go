@@ -67,6 +67,9 @@ func CapabilityCatalog(ctx context.Context, store *overgodb.Store, limit int, me
 // minutes and a measurement's preflight 610 GB (catalog-memo, SQA-722).
 func Remembered(ctx context.Context, store *overgodb.Store, pass func(memo *Memo) error) error {
 	memo := LoadMemo(ctx, store)
+	if err := memo.Unread(); err != nil {
+		return err
+	}
 	if err := pass(memo); err != nil {
 		return err
 	}
@@ -242,13 +245,21 @@ func listCapabilities(ctx context.Context, read *overgodb.HeadRead, roots dataro
 			if entry.Location, entry.Present, err = presence(ctx, read, roots, manifest, identities, memo); err != nil {
 				return nil, false, err
 			}
-		} else if path, pathErr := artifact.AvailablePath(ctx, read, model, artifact.LocationFile); pathErr == nil {
+		} else {
 			// Models recorded through location records rather than piece
 			// manifests — safetensors directories and single-file weights —
 			// are present when a recorded location still resolves on disk.
-			entry.Location, entry.Present = path, true
-		} else if path, pathErr := artifact.AvailablePath(ctx, read, model, artifact.LocationDirectory); pathErr == nil {
-			entry.Location, entry.Present = path, true
+			for _, kind := range []artifact.LocationKind{artifact.LocationFile, artifact.LocationDirectory} {
+				path, pathErr := artifact.AvailablePath(ctx, read, model, kind)
+				if errors.Is(pathErr, artifact.ErrNoAvailablePath) {
+					continue
+				}
+				if pathErr != nil {
+					return nil, false, pathErr
+				}
+				entry.Location, entry.Present = path, true
+				break
+			}
 		}
 		tasks := slices.Collect(maps.Keys(tasksByModel[model]))
 		slices.Sort(tasks)

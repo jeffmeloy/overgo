@@ -87,8 +87,7 @@ func selectResponsesTools(
 
 	var openAIChoice json.RawMessage
 	if strictjson.HasValue(rawChoice) {
-		var mode string
-		if json.Unmarshal(rawChoice, &mode) == nil {
+		if strictjson.Kind(rawChoice) == strictjson.KindString {
 			openAIChoice = rawChoice
 		} else {
 			var named struct {
@@ -139,8 +138,11 @@ func (h *Handler) parseResponsesMessages(
 			Content: instructions,
 		})
 	}
-	var textInput string
-	if err := json.Unmarshal(raw, &textInput); err == nil {
+	textInput, isText, err := strictjson.String(raw)
+	if err != nil {
+		return nil, fmt.Errorf("input: %w", err)
+	}
+	if isText {
 		return append(messages, modelapi.ChatMessage{
 			Role:    modelapi.ChatRoleUser,
 			Content: textInput,
@@ -318,8 +320,11 @@ func (h *Handler) parseResponsesMessageContent(
 	raw json.RawMessage,
 	label string,
 ) (string, []modelapi.ChatMediaPart, error) {
-	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
+	text, isText, err := strictjson.String(raw)
+	if err != nil {
+		return "", nil, fmt.Errorf("%s: %w", label, err)
+	}
+	if isText {
 		return text, nil, nil
 	}
 	var rawParts []json.RawMessage
@@ -472,9 +477,11 @@ func (h *Handler) parseResponsesFile(ctx context.Context, raw json.RawMessage, l
 		if err != nil {
 			return "", fmt.Errorf("%s file_url: %w", label, err)
 		}
-		if target, parseErr := url.Parse(part.FileURL); parseErr == nil {
-			file.Filename = path.Base(target.Path)
+		target, parseErr := url.Parse(part.FileURL)
+		if parseErr != nil {
+			return "", fmt.Errorf("%s file_url: %w", label, parseErr)
 		}
+		file.Filename = path.Base(target.Path)
 	default:
 		file, err = decodeResponsesFileData(part.FileData)
 		if err != nil {
@@ -544,8 +551,11 @@ func validResponseFilename(filename string) (string, error) {
 }
 
 func parseResponsesTextContent(raw json.RawMessage, label string) (string, error) {
-	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
+	text, isText, err := strictjson.String(raw)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", label, err)
+	}
+	if isText {
 		return text, nil
 	}
 	var rawParts []json.RawMessage

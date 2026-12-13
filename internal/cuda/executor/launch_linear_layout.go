@@ -1860,6 +1860,10 @@ func quantMulMatSpanRows(storage dtype.Type, leftRows uint32) (uint32, error) {
 	return rows, nil
 }
 
+// errLaunchExceedsWord is a quantized product whose launch, a warp for each row and channel, counts past a launch word's
+// uint32: a kernel that tiles it takes it instead.
+var errLaunchExceedsWord = errors.New("quantized mul_mat launch size exceeds uint32")
+
 // quantMulMatLaunchCount assigns one warp per output, or four inputs for Q8_0.
 func quantMulMatLaunchCount(storage dtype.Type, leftRows, rightRows uint32) (uint32, error) {
 	const (
@@ -1872,7 +1876,7 @@ func quantMulMatLaunchCount(storage dtype.Type, leftRows, rightRows uint32) (uin
 		warps = uint64(leftRows) * uint64(rightTiles)
 	}
 	if warps > uint64(math.MaxUint32/dotProductThreads) {
-		return 0, errors.New("quantized mul_mat launch size exceeds uint32")
+		return 0, errLaunchExceedsWord
 	}
 	return uint32(warps) * dotProductThreads, nil
 }

@@ -72,7 +72,10 @@ func run() (err error) {
 	// The cold start: with no default and no child the proxy serves the shell itself; the picker launches the first child,
 	// and the Library shares the retained repository with the catalog resolver. The workbench behind the shell answers
 	// downloads, validation and operations over the store, so an empty store reaches a served model without a child.
-	intake := providerintake.Intake{CatalogLimit: *catalogLimit}.Library(libraryintake.ModelFiles, libraryintake.Register)
+	intake, err := providerintake.Intake{CatalogLimit: *catalogLimit}.Library(libraryintake.ModelFiles, libraryintake.Register)
+	if err != nil {
+		return err
+	}
 	intake.Validate = libraryintake.Validate
 	workbench, err := idleWorkbench(repository, intake, *catalogLimit)
 	if err != nil {

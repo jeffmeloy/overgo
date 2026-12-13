@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -117,13 +118,11 @@ func bootstrapConstruction(config oscillatorimage.Config, parameters int, seed i
 	if err != nil {
 		return trainingprogram.ScratchConstruction{}, artifact.ID{}, err
 	}
+	// Each identity is computed; the failures join, and the first stops the construction below.
 	identify := func(kind artifact.Kind, value any) artifact.ID {
-		if err == nil {
-			var id artifact.ID
-			id, err = artifact.JSONID(kind, value)
-			return id
-		}
-		return artifact.ID{}
+		id, identifyErr := artifact.JSONID(kind, value)
+		err = errors.Join(err, identifyErr)
+		return id
 	}
 	topology := identify(artifact.KindProfile, struct {
 		Version string                 `json:"version"`

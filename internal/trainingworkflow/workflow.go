@@ -155,8 +155,11 @@ func Execute(ctx context.Context, request Request) (Result, error) {
 		observationID, routerIDs, routerCoverage, observeErr := observer.finishTraining(
 			context.WithoutCancel(ctx), modelID, request.Recipe, runErr, result,
 		)
-		if observeErr != nil && runErr == nil {
-			return Result{}, observeErr
+		if observeErr != nil {
+			if runErr == nil {
+				return Result{}, observeErr
+			}
+			runErr = errors.Join(runErr, observeErr)
 		}
 		result.Observation, result.RouterObservations = observationID, routerIDs
 		result.RouterObservationCoverage = routerCoverage

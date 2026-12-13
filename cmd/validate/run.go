@@ -37,6 +37,7 @@ import (
 	"overgo/internal/scorecard"
 	"overgo/internal/servingattempt"
 	"overgo/internal/testevidence"
+	"overgo/internal/textcheck"
 	"overgo/internal/trainingworkflow"
 )
 
@@ -547,7 +548,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 				passed, broke, inapplicable := plan.ReportResults(report)
 				switch {
 				case halted:
-					broke = failedBefore(ctx, report, broke)
+					broke = failedBefore(ctx, output, report, broke)
 				case step.test != "" && err != nil && !errors.Is(err, testevidence.ErrInapplicable):
 					broke = append(broke, testKey(step.path, step.test))
 				}
@@ -1003,10 +1004,14 @@ func acquireEvaluation(ctx context.Context, output io.Writer, root, name string,
 	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
 	path := filepath.Join(scratch, "refusal.txt")
 	err = runCell(ctx, output, root, name, args, append(slices.Clone(environment), evaluation.RefusalEnvironment+"="+path)...)
-	if refusal, read := os.ReadFile(path); read == nil {
+	switch refusal, read := os.ReadFile(path); {
+	case errors.Is(read, fs.ErrNotExist):
+		return err
+	case read != nil:
+		return errors.Join(err, fmt.Errorf("the cell's refusal cannot be read: %w", read))
+	default:
 		return fmt.Errorf("%w: %s", errProtocolCannotServe, refusal)
 	}
-	return err
 }
 
 // youngCell is a timed cell a run measured, young in the run until the run has taken enough attempts of it: the recipe
@@ -1178,18 +1183,21 @@ func watchedRun(ctx context.Context, output io.Writer, outputs *landing.TestOutp
 		fmt.Fprintf(output, "%s\t%s\t%s\n", done.Action, done.Package, done.Elapsed)
 		watch.ran(done)
 	}, Tests: func(progress testevidence.TestProgress) {
-		if _, halted := interrupted(ctx); halted != nil && progress.Action == "fail" {
-			fmt.Fprintf(output, "validate -run: %s %s ended by the run's stop, which is no failure of its own: %v\n", progress.Package, progress.Test, halted)
-			watch.sayKept(progress.Package, progress.Test)
-			return
+		if progress.Action == "fail" {
+			if _, halted := interrupted(ctx); halted != nil {
+				fmt.Fprintf(output, "validate -run: %s %s ended by the run's stop, which is no failure of its own: %v\n", progress.Package, progress.Test, halted)
+				watch.sayKept(progress.Package, progress.Test)
+				return
+			}
 		}
 		watch.observe(progress)
 	}}
 	return options, func(report testevidence.GoTestReport, err error) {
-		if _, halted := interrupted(ctx); halted == nil {
-			watch.ended(err)
-		} else {
+		if _, halted := interrupted(ctx); halted != nil {
+			fmt.Fprintf(output, "validate -run: the run's stop ended the step, so its open tests are kept as they were: %v\n", halted)
 			watch.stopped()
+		} else {
+			watch.ended(err)
 		}
 		for _, diagnostic := range report.Diagnostics {
 			fmt.Fprintf(output, "validate -run: diagnostic: %s\n", diagnostic)
@@ -1307,14 +1315,20 @@ func judged(ctx context.Context, err error) error {
 
 // failedBefore are those of broke, tests a step's go test reported failed, whose failure it reported before the run
 // under ctx was stopped (interrupted): test2json reports a test whose binary the stop ended as failed, which is the
-// stop's verdict, not the test's, and a failure reported with no time is no verdict either.
-func failedBefore(ctx context.Context, report testevidence.GoTestReport, broke []string) []string {
+// stop's verdict, not the test's, and a failure reported with no time it can be read at is no verdict either, said.
+func failedBefore(ctx context.Context, output io.Writer, report testevidence.GoTestReport, broke []string) []string {
 	stopped, _ := interrupted(ctx)
 	ended := map[string]time.Time{}
 	for _, test := range report.TestCosts() {
-		if at, err := time.Parse(time.RFC3339Nano, test.End); err == nil && test.Action == "fail" {
-			ended[plan.PassedTest(test.Package, test.Name)] = at
+		if test.Action != "fail" || test.End == "" {
+			continue
 		}
+		at, err := time.Parse(time.RFC3339Nano, test.End)
+		if err != nil {
+			fmt.Fprintf(output, "validate -run: %s %s failed at a time that cannot be read, which is no verdict: %v\n", test.Package, test.Name, err)
+			continue
+		}
+		ended[plan.PassedTest(test.Package, test.Name)] = at
 	}
 	return slices.DeleteFunc(broke, func(key string) bool {
 		at, reported := ended[key]
@@ -1763,7 +1777,14 @@ func cleanStaleScratch(scratch string) error {
 		if !hasDash {
 			continue
 		}
-		if pid, parseErr := strconv.Atoi(pidStr); parseErr == nil && pid > 0 && !processcontrol.ProcessAlive(pid) {
+		if !textcheck.Only(pidStr, textcheck.Digits) {
+			continue // no run's scratch: a run names its folder by its process
+		}
+		pid, parseErr := strconv.Atoi(pidStr)
+		if parseErr != nil {
+			return fmt.Errorf("validate -run: the scratch folder %s names no process: %w", name, parseErr)
+		}
+		if pid > 0 && !processcontrol.ProcessAlive(pid) {
 			if err := os.RemoveAll(filepath.Join(scratch, name)); err != nil {
 				return fmt.Errorf("validate -run: an ended run's scratch: %w", err)
 			}

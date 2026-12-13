@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
@@ -123,7 +124,12 @@ func Main(run func() error) {
 // a cell's command had been read by its standard error whole, whose first line, a producer's preamble, named the
 // failure (SQA-695: hostmath's calibration line stood for an Unlimited-OCR projection proof's).
 func CommandCause(errorFile, output string) string {
-	if data, err := os.ReadFile(errorFile); err == nil && len(bytes.TrimSpace(data)) != 0 {
+	// A command that wrote no error file ended outside Main's error path; one whose file cannot be read says so.
+	switch data, err := os.ReadFile(errorFile); {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return "its error file cannot be read: " + err.Error()
+	case len(bytes.TrimSpace(data)) != 0:
 		return strings.Join(strings.Fields(string(data)), " ")
 	}
 	lines := strings.Split(strings.TrimSpace(output), "\n")

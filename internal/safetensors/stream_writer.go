@@ -276,7 +276,8 @@ func (writer *streamWriter) initialize(layouts []streamShardLayout) error {
 		if err != nil {
 			return err
 		}
-		if err := writeHeader(file, layout.header); err == nil {
+		err = writeHeader(file, layout.header)
+		if err == nil {
 			err = file.Truncate(layout.fileSize)
 		}
 		if err == nil {

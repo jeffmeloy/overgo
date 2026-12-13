@@ -18,6 +18,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 	"overgo/internal/strictjson"
 )
@@ -220,7 +221,11 @@ func (r *readings) append(file string, lines map[string]string, name, rest strin
 func (r *readings) arm(ctx context.Context, arm *readingArm) error {
 	if recorded, done := r.records[arm.name]; done {
 		fields := strings.Fields(recorded)
-		arm.record, arm.walls = fields[0], recordedWalls(fields)
+		walls, err := recordedWalls(fields)
+		if err != nil {
+			return fmt.Errorf("readings: %s's record %q: %w", arm.name, recorded, err)
+		}
+		arm.record, arm.walls = fields[0], walls
 		r.say("%s: judged already, %s", arm.name, arm.record)
 		return nil
 	}
@@ -245,16 +250,18 @@ func (r *readings) arm(ctx context.Context, arm *readingArm) error {
 const wallsField = "walls="
 
 // recordedWalls is how long an arm's draw and judging took, as its records line holds it; zero where it holds none,
-// a line written before the campaign timed its arms.
-func recordedWalls(fields []string) time.Duration {
+// a line written before the campaign timed its arms, and an error where its time is no number.
+func recordedWalls(fields []string) (time.Duration, error) {
 	for _, field := range fields {
 		if seconds, held := strings.CutPrefix(field, wallsField); held {
-			if count, err := strconv.ParseInt(seconds, 10, 64); err == nil {
-				return time.Duration(count) * time.Second
+			count, err := strconv.ParseInt(seconds, 10, 64)
+			if err != nil {
+				return 0, err
 			}
+			return time.Duration(count) * time.Second, nil
 		}
 	}
-	return 0
+	return 0, nil
 }
 
 // room reads, before any of a model's arms is drawn, the room its questions' reading against its reference has, from the
@@ -315,7 +322,11 @@ func (r *readings) logged(ctx context.Context, name, step string, args []string,
 // draw draws an arm's suite where it is not drawn; a pairwise arm, cheap to compose and drawing nothing, is composed
 // each time it is not yet judged, so a suite written by an earlier build is not judged by this one.
 func (r *readings) draw(ctx context.Context, arm readingArm) error {
-	if _, err := os.Stat(arm.suite()); err == nil && arm.pairs == nil {
+	_, drawn, err := pathidentity.Present(arm.suite())
+	if err != nil {
+		return err
+	}
+	if drawn && arm.pairs == nil {
 		return nil
 	}
 	r.say("%s: drawing into %s", arm.name, arm.media)

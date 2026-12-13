@@ -122,7 +122,7 @@ func assembleRegistration(ctx context.Context, root, directory, spdx string, sou
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	if spdx == "" && err == nil {
+	if spdx == "" && !errors.Is(err, os.ErrNotExist) {
 		if declared.SourceReceipt != nil {
 			id, err := artifact.IdentifyBytes(artifact.KindFile, card)
 			if err != nil {

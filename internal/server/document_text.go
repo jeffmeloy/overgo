@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"compress/flate"
 	"compress/zlib"
 	"encoding/hex"
 	"errors"
@@ -114,8 +115,13 @@ func inflatePDFStream(body []byte) ([]byte, error) {
 	}
 	defer reader.Close()
 	inflated, err := io.ReadAll(io.LimitReader(reader, maxMediaBytes))
-	if err != nil && len(inflated) == 0 {
-		return nil, err
+	if err != nil {
+		// A stream cut short, with a wrong checksum or with bytes past its end, as PDF writers often leave one, gives the
+		// text it holds; one that gives none, or fails otherwise, is unread.
+		var corrupt flate.CorruptInputError
+		if len(inflated) == 0 || !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, zlib.ErrChecksum) && !errors.As(err, &corrupt) {
+			return nil, err
+		}
 	}
 	return inflated, nil
 }
@@ -172,7 +178,12 @@ func pdfContentText(out *strings.Builder, content []byte) {
 			}
 			// A large negative adjustment inside a TJ array moves the next
 			// glyph right by more than a glyph's width: a word space.
-			if value, err := strconv.ParseFloat(string(content[start:i]), binaryschema.Width64Bits); err == nil && value < -pdfWordGapThousandths {
+			// A number that does not read moves nothing.
+			value, err := strconv.ParseFloat(string(content[start:i]), binaryschema.Width64Bits)
+			if errors.Is(err, strconv.ErrSyntax) || errors.Is(err, strconv.ErrRange) {
+				continue
+			}
+			if value < -pdfWordGapThousandths {
 				pending = append(pending, " ")
 			}
 		case (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '\'' || c == '"' || c == '*':

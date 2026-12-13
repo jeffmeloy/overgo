@@ -67,9 +67,10 @@ func (r heldRunner) promptStreamsLocked(ctx context.Context, shape tensor.Shape)
 	} else {
 		buffer = &r.hyperDraft.prompt.streams
 	}
+	// A buffer too small for the shape grows; any other refusal of it is an error.
 	if *buffer != nil {
-		if value, err := (*buffer).Value(shape); err == nil {
-			return value, nil
+		if value, err := (*buffer).Value(shape); !errors.Is(err, executor.ErrBufferCapacity) {
+			return value, err
 		}
 	}
 	bytes, err := shape.Bytes(dtype.F32)

@@ -130,9 +130,11 @@ func (s *vaeEncoderCUDASession) Encode(ctx context.Context, plan sourceCodecPlan
 		return nil, stats, err
 	}
 	stats = sourceEncodeStats{WallSeconds: time.Since(started).Seconds(), WeightBytes: s.codec.WeightBytes, SourceChunks: len(plan.SourceChunks), LatentFrames: latentFrame}
-	if memory, memoryErr := s.codec.MemoryStats(); memoryErr == nil {
-		stats.PeakDeviceBytes = memory.PeakBytes
+	memory, err := s.codec.MemoryStats()
+	if err != nil {
+		return nil, stats, fmt.Errorf("source codec CUDA memory: %w", err)
 	}
+	stats.PeakDeviceBytes = memory.PeakBytes
 	return latent, stats, nil
 }
 

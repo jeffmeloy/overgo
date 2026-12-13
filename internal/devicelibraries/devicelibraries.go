@@ -10,12 +10,16 @@ package devicelibraries
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+
+	"overgo/internal/pathidentity"
 )
 
 // NumericEnvironment is the numeric environment within which NVIDIA guarantees bit-identical cuBLASLt results: the
@@ -118,11 +122,16 @@ const driverReport = "/proc/driver/nvidia/version"
 // version: NVIDIA UNIX Open Kernel Module for x86_64  615.78.08  Release Build  (root@linux)"; empty where the machine
 // has no NVIDIA driver loaded.
 func DriverReport() string {
-	if version, err := os.ReadFile(driverReport); err == nil {
-		first, _, _ := strings.Cut(string(version), "\n")
-		return strings.TrimSpace(first)
+	// A machine with no NVIDIA driver reports none; one whose report cannot be read says why.
+	version, err := os.ReadFile(driverReport)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ""
 	}
-	return ""
+	if err != nil {
+		return "unreadable: " + err.Error()
+	}
+	first, _, _ := strings.Cut(string(version), "\n")
+	return strings.TrimSpace(first)
 }
 
 // Files describes each of libraries, the device libraries a process may load, as a change to it shows: its place, size
@@ -135,7 +144,10 @@ func Files(libraries []string, directories ...string) string {
 	var facts strings.Builder
 	var searched []string
 	for _, directory := range directories {
-		if real, err := filepath.EvalSymlinks(directory); err == nil {
+		// A directory nothing holds is searched as it is spelled; one that cannot be resolved otherwise is a fact.
+		if real, err := filepath.EvalSymlinks(directory); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			fmt.Fprintf(&facts, "directory %s unreadable: %v\n", directory, err)
+		} else if err == nil {
 			directory = real
 		}
 		if !slices.Contains(searched, directory) {
@@ -145,7 +157,10 @@ func Files(libraries []string, directories ...string) string {
 	for _, library := range libraries {
 		for _, directory := range searched {
 			path := filepath.Join(directory, library)
-			if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			info, present, err := pathidentity.Present(path)
+			if err != nil {
+				fmt.Fprintf(&facts, "library %s %s unreadable: %v\n", library, path, err)
+			} else if present && !info.IsDir() {
 				fmt.Fprintf(&facts, "library %s %s %d %d\n", library, path, info.Size(), info.ModTime().UnixNano())
 			}
 		}

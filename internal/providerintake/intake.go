@@ -74,10 +74,14 @@ func (intake Intake) Keys(ctx context.Context, store *overgodb.Store, reference,
 // the local model intake's file and registration steps and the data root's
 // datasets directory for imports; the validation step, which needs a served
 // model, is the caller's.
-func (intake Intake) Library(modelFiles func(path, explicitProjector string) (string, string, error), register func(context.Context, *overgodb.Store, string, string) (map[string]any, error)) server.LibraryIntake {
+func (intake Intake) Library(modelFiles func(path, explicitProjector string) (string, string, error), register func(context.Context, *overgodb.Store, string, string) (map[string]any, error)) (server.LibraryIntake, error) {
 	library := server.LibraryIntake{ModelFiles: modelFiles, Register: register, DeclareProvider: intake.Declare, ListProviderModels: intake.ListModels, RetireProvider: intake.Retire}
-	if roots, err := dataroot.Resolve(); err == nil {
+	// No data root keeps no datasets; one that cannot be read is an error.
+	switch roots, held, err := dataroot.Held(); {
+	case err != nil:
+		return server.LibraryIntake{}, err
+	case held:
 		library.DatasetRoot = roots.Datasets
 	}
-	return library
+	return library, nil
 }

@@ -14,12 +14,12 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
 	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
+	"overgo/internal/gosyntax"
 )
 
 // startupChanged says an edit of file that added or removed imports changes what runs as a binary its directory builds
@@ -291,9 +291,7 @@ func (tree treeAt) imports(directory string, test bool, tags []string) ([]string
 				return nil, err
 			}
 			for _, spec := range parsed.Imports {
-				if quoted, err := strconv.Unquote(spec.Path.Value); err == nil {
-					imported = append(imported, quoted)
-				}
+				imported = append(imported, gosyntax.ImportPath(spec))
 			}
 		}
 		return slices.Compact(slices.Sorted(slices.Values(imported))), nil

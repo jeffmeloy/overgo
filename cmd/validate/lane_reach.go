@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -238,7 +239,8 @@ type nearFunc func(pkg, commit string, edited, importer, far int) int
 
 // nearness says how near a package (./dir) stands to what changed between a commit and the checkout at root's HEAD:
 // edited where something in its folder changed, importer where it imports a package so edited (imports, by folder),
-// else far. Each commit's changes are read once; a commit that cannot be compared to reads as no change.
+// else far. Each commit's changes are read once; a commit that cannot be compared to reads as a change to every package,
+// so what cannot be placed runs first, and that is said.
 func nearness(root string, imports map[string][]string) nearFunc {
 	changed := map[string]map[string]bool{}
 	return func(pkg, commit string, edited, importer, far int) int {
@@ -247,8 +249,11 @@ func nearness(root string, imports map[string][]string) nearFunc {
 		}
 		dirs, read := changed[commit]
 		if !read {
-			dirs = map[string]bool{}
-			if listed, err := gitauthority.Query(context.Background(), root, "diff", "--name-only", commit, "HEAD"); err == nil {
+			listed, err := gitauthority.Query(context.Background(), root, "diff", "--name-only", commit, "HEAD")
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "validate: the changes since %s cannot be read, so every package stands as edited: %v\n", commit, err)
+			} else {
+				dirs = map[string]bool{}
 				for file := range strings.FieldsSeq(string(listed)) {
 					dirs[path.Dir(file)] = true
 				}
@@ -256,7 +261,7 @@ func nearness(root string, imports map[string][]string) nearFunc {
 			changed[commit] = dirs
 		}
 		dir := strings.TrimPrefix(pkg, "./")
-		if dirs[dir] {
+		if dirs == nil || dirs[dir] {
 			return edited
 		}
 		if slices.ContainsFunc(imports[dir], func(imported string) bool { return dirs[imported] }) {
@@ -274,9 +279,11 @@ func moduleImports(ctx context.Context, root string) (map[string][]string, error
 	}
 	dirOf := map[string]string{}
 	for _, pkg := range listed {
-		if relative, err := filepath.Rel(root, pkg.Dir); err == nil {
-			dirOf[pkg.ImportPath] = filepath.ToSlash(relative)
+		relative, err := filepath.Rel(root, pkg.Dir)
+		if err != nil {
+			return nil, err
 		}
+		dirOf[pkg.ImportPath] = filepath.ToSlash(relative)
 	}
 	imports := map[string][]string{}
 	for _, pkg := range listed {

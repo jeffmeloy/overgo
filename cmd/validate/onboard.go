@@ -20,6 +20,7 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
+	"overgo/internal/pathidentity"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 )
@@ -198,7 +199,11 @@ func (steps onboarding) admit(ctx context.Context, output io.Writer, directory s
 	// activated: the directory itself is activated, a run that a later step
 	// stopped, which goes on from that step and keeps its goldens.
 	activated := false
-	if info, err := os.Stat(directory); err == nil && info.IsDir() {
+	info, present, err := pathidentity.Present(directory)
+	if err != nil {
+		return "", err
+	}
+	if present && info.IsDir() {
 		tied, err := steps.registered(ctx, directory)
 		if err != nil {
 			return "", err

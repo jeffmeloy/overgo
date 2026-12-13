@@ -61,10 +61,10 @@ type serveOptions struct {
 var providerIntake = providerintake.Intake{CatalogLimit: generationCatalogLimit}
 
 // serverLibraryIntake: the library intake with the validation step a served model runs.
-func serverLibraryIntake() llamaserver.LibraryIntake {
-	intake := providerIntake.Library(libraryintake.ModelFiles, libraryintake.Register)
+func serverLibraryIntake() (llamaserver.LibraryIntake, error) {
+	intake, err := providerIntake.Library(libraryintake.ModelFiles, libraryintake.Register)
 	intake.Validate = libraryintake.Validate
-	return intake
+	return intake, err
 }
 
 // serveRemote serves the declared model through the relay: the store's
@@ -88,13 +88,17 @@ func serveRemote(ctx context.Context, remote *remoteServing, options serveOption
 	defer workspaceStore.Close()
 	generation := llamaserver.NewStoreGenerationWorkspace(workspaceStore,
 		llamaserver.BindGenerationCatalog(mediacapability.Catalog(), mediacapability.Controls, mediacapability.OutputContent), generationCatalogLimit)
+	libraryIntake, err := serverLibraryIntake()
+	if err != nil {
+		return err
+	}
 	handler, err := llamaserver.New(llamaserver.Config{
 		RuntimePolicy: remote.policy, ModelID: options.modelID, MaxTokens: options.maxTokens, MaxConcurrent: options.maxConcurrent,
 		APIKey: options.apiKey, RequestTimeout: options.requestTimeout,
 		MaxStoredResponses: options.storedResponses, ResponseStoreBytes: options.responseStoreBytes,
 		OvergoDBPath: options.repository, Repository: workspaceStore, Environment: environment,
 		HubToken: os.Getenv("OVERGO_HF_TOKEN"), WebUIDir: options.webuiDir, Workflows: generation,
-		LibraryIntake: serverLibraryIntake(),
+		LibraryIntake: libraryIntake,
 		ProviderKeys:  providerIntake.Keys,
 	}, generator)
 	if err != nil {

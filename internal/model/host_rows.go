@@ -286,8 +286,11 @@ func (h *HostRows) prefetchBatch(rows []uint32, slots map[uint32]int, done chan 
 	storage := make([]byte, len(rows)*rowBytes)
 	err := h.read(context.Background(), rows, slots, storage)
 	h.mu.Lock()
+	// Rows a failed read did not fill are kept by none: each reader waiting on them reads them again and meets the
+	// failure itself.
+	filled := err == nil
 	for slot, index := range rows {
-		if err == nil {
+		if filled {
 			h.keep(index, storage[slot*rowBytes:(slot+1)*rowBytes])
 		}
 		delete(h.reading, index)

@@ -16,6 +16,7 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/fsatomic"
 	"overgo/internal/modelapi"
+	"overgo/internal/pathidentity"
 )
 
 // draftPairForm closes every drafting instruction, so one reader takes the pair whatever the template.
@@ -139,7 +140,11 @@ func (h *Handler) draftPassages(ctx context.Context, body datasetDraftRequest) (
 		return "", nil, fmt.Errorf("dataset name %w", err)
 	}
 	// A taken name is refused before any passage generates: the import would publish the draft as its next version.
-	if _, err := os.Lstat(filepath.Join(h.config.LibraryIntake.DatasetRoot, body.Name)); err == nil {
+	_, taken, err := pathidentity.PresentLink(filepath.Join(h.config.LibraryIntake.DatasetRoot, body.Name))
+	if err != nil {
+		return "", nil, err
+	}
+	if taken {
 		return "", nil, fmt.Errorf("dataset %s already exists; draft under another name", body.Name)
 	}
 	if (body.Text == "") == (body.Document == "") {

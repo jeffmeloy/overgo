@@ -169,7 +169,13 @@ func (h *Handler) agentChat(response http.ResponseWriter, request *http.Request)
 	buffered := &bufferedResponse{header: http.Header{}}
 	h.chatCompletions(buffered, forwarded)
 	var answered chatResponse
-	if writtenStatus(buffered.status) == http.StatusOK && json.Unmarshal(buffered.body.Bytes(), &answered) == nil && len(answered.Choices) != 0 {
+	if writtenStatus(buffered.status) == http.StatusOK {
+		if err := json.Unmarshal(buffered.body.Bytes(), &answered); err != nil {
+			writeAgentResult(response, http.StatusOK, nil, fmt.Errorf("server: the agent's answered turn does not decode, so it is not kept: %w", err))
+			return
+		}
+	}
+	if len(answered.Choices) != 0 {
 		if err := h.recordAgentTurn(request.Context(), agentSessionID(body.Agent, body.Session), body.Messages[len(body.Messages)-1], answered.Choices[0].Message); err != nil {
 			writeAgentResult(response, http.StatusOK, nil, err)
 			return

@@ -276,8 +276,10 @@ func (runtime *projectorGraphRuntime) execute(outputs ...*tensor.Tensor) (map[*t
 	if err := runtime.builder.Err(); err != nil {
 		return nil, err
 	}
-	if runtime.binding != nil && runtime.binding.err != nil {
-		return nil, runtime.binding.err
+	if binding := runtime.binding; binding != nil {
+		if binding.err != nil {
+			return nil, binding.err
+		}
 	}
 	for node, value := range runtime.hostFeeds {
 		runtime.feeds.SetHost(node, value)

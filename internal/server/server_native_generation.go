@@ -65,9 +65,11 @@ func (h *Handler) runNativeCompletion(
 	if prompt.TokenIDs != nil {
 		promptTokensEstimate = len(prompt.TokenIDs)
 	} else if api := h.host.tokenization; api != nil {
-		if promptIDs, err := api.tokenizeText(prompt.Text, true, false); err == nil {
-			promptTokensEstimate = len(promptIDs)
+		promptIDs, err := api.tokenizeText(prompt.Text, true, false)
+		if err != nil {
+			return nativeCompletionResponse{}, fmt.Errorf("the prompt does not tokenize: %w", err)
 		}
+		promptTokensEstimate = len(promptIDs)
 	}
 	if onPromptProgress != nil {
 		if err := onPromptProgress(nativePromptProgress{

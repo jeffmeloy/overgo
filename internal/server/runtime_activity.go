@@ -23,7 +23,9 @@ import (
 type runtimeSessionsResponse struct {
 	Session   capabilityruntime.SessionSnapshot `json:"session"`
 	Authority *runtimeAuthority                 `json:"authority,omitempty"`
-	Slots     []slotStatusItem                  `json:"slots"`
+	// AuthorityUnread is why the served inference recipe's description could not be read, which then names no authority.
+	AuthorityUnread string           `json:"authority_unread,omitempty"`
+	Slots           []slotStatusItem `json:"slots"`
 	// Recent profiles the finished turns the server holds, oldest first.
 	Recent []turnProfile `json:"recent"`
 }
@@ -64,9 +66,12 @@ func (h *Handler) runtimeSessions(response http.ResponseWriter, request *http.Re
 
 func (h *Handler) runtimeSessionsSnapshot() runtimeSessionsResponse {
 	var authority *runtimeAuthority
+	unread := ""
 	if h.host.recipeRuntimeDescription != nil {
-		if description, err := h.host.recipeRuntimeDescription(recipe.TaskInference); err == nil &&
-			description.Identity.Model.Kind() == artifact.KindModel && description.Identity.Recipe.Kind() == artifact.KindRecipe {
+		description, err := h.host.recipeRuntimeDescription(recipe.TaskInference)
+		if err != nil {
+			unread = err.Error()
+		} else if description.Identity.Model.Kind() == artifact.KindModel && description.Identity.Recipe.Kind() == artifact.KindRecipe {
 			authority = &runtimeAuthority{
 				Model: description.Identity.Model, Recipe: description.Identity.Recipe, Task: description.Task,
 				Runtime: description.Identity.Runtime, Placement: description.Identity.Placement,
@@ -78,7 +83,7 @@ func (h *Handler) runtimeSessionsSnapshot() runtimeSessionsResponse {
 		}
 	}
 	return runtimeSessionsResponse{
-		Session: h.sessions.Snapshot(), Authority: authority, Slots: h.sessionStatus(false), Recent: h.inflight.recent(),
+		Session: h.sessions.Snapshot(), Authority: authority, AuthorityUnread: unread, Slots: h.sessionStatus(false), Recent: h.inflight.recent(),
 	}
 }
 

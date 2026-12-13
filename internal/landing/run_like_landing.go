@@ -18,6 +18,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/fsatomic"
 	"overgo/internal/gitauthority"
+	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
@@ -110,7 +111,11 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 		defer func() { err = errors.Join(err, release()) }()
 		_, _ = fmt.Fprintf(log, "run-tests: holds the card's turn after queueing %s\n", queued.Round(time.Millisecond))
 	}
-	env, tempDir := stableTestEnvironment(gateTemp, nil), gateTemp.Dir()
+	env, err := stableTestEnvironment(gateTemp, nil)
+	if err != nil {
+		return RunLikeReport{TempDir: gateTemp.Dir(), Queued: queued}, err
+	}
+	tempDir := gateTemp.Dir()
 	// The data a run's results are held to is read as it starts, and none for a run built without the cycle's tags.
 	reads, digest, err := plan.DataHeld(opts.Tags, plan.CurrentDataDigest)
 	if err != nil {
@@ -321,7 +326,12 @@ func (outputs *TestOutputs) ended(key, pkg, test string, unpassed bool) {
 		return
 	}
 	apart := failedOutputPath(outputs.directory, pkg, test)
-	if _, err := os.Stat(apart); err == nil {
+	_, kept, err := pathidentity.Present(apart)
+	if err != nil {
+		outputs.err = errors.Join(outputs.err, fmt.Errorf("keep %s's output apart: %w", key, err))
+		return
+	}
+	if kept {
 		// The results record is read once a run is to keep a run apart, which is rare.
 		results, err := plan.ReadTestResults(outputs.trunk)
 		if err != nil {

@@ -24,6 +24,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/strictjson"
+	"overgo/internal/textcheck"
 )
 
 //go:embed recipes/decoders.json
@@ -108,8 +109,12 @@ func loadDecoder(checkpoint, statistics, encoder string) (*vitDecoder, error) {
 	for _, tensor := range catalog.Tensors {
 		shapes[tensor.Name] = tensor.Shape
 		if rest, ok := strings.CutPrefix(tensor.Name, layerPrefix); ok {
-			index, _, _ := strings.Cut(rest, ".")
-			if value, err := strconv.Atoi(index); err == nil {
+			// A layer is named by its index; a name of other words is no layer's.
+			if index, _, _ := strings.Cut(rest, "."); textcheck.Only(index, textcheck.Digits) {
+				value, err := strconv.Atoi(index)
+				if err != nil {
+					return nil, fmt.Errorf("rae: layer %q: %w", index, err)
+				}
 				layers = max(layers, value+1)
 			}
 		}

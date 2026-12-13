@@ -62,9 +62,11 @@ func buildSelection(root string, dependencies bool, env []string, contextID stri
 		Context: contextID, Root: root, Files: map[string]bool{}, Packages: map[string]string{}, Dependencies: map[string][]string{},
 	}
 	if selection.Context == "" {
-		if target, err := goOutputEnv(context.Background(), root, env, "env", "GOOS", "GOARCH"); err == nil {
-			selection.Context = strings.Join(strings.Fields(string(target)), "/")
+		target, err := goOutputEnv(context.Background(), root, env, "env", "GOOS", "GOARCH")
+		if err != nil {
+			return BuildSelection{}, err
 		}
+		selection.Context = strings.Join(strings.Fields(string(target)), "/")
 	}
 	for _, pkg := range graph {
 		if dependencies {
@@ -75,7 +77,11 @@ func buildSelection(root string, dependencies bool, env []string, contextID stri
 			}
 		}
 		groups := [][]string{pkg.GoFiles, pkg.CgoFiles}
-		if relative, err := filepath.Rel(root, pkg.Dir); err == nil && filepath.IsLocal(relative) {
+		relative, err := filepath.Rel(root, pkg.Dir)
+		if err != nil {
+			return BuildSelection{}, err
+		}
+		if filepath.IsLocal(relative) {
 			selection.Dependencies[pkg.ImportPath] = pkg.Deps
 		}
 		if !dependencies {

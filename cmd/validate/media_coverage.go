@@ -501,20 +501,24 @@ func owedQuality(cell modelValidationCell, served artifact.ID) string {
 }
 
 // servedDefinition is the model definition the active inference recipe of model binds, of the models accepted; zero
-// where none is read.
-func servedDefinition(ctx context.Context, reader artifact.Reader, accepted []acceptedModel, model artifact.ID) artifact.ID {
+// where the store holds none, and an error where a recipe it holds cannot be read.
+func servedDefinition(ctx context.Context, reader artifact.Reader, accepted []acceptedModel, model artifact.ID) (artifact.ID, error) {
 	for _, candidate := range accepted {
 		for _, cell := range candidate.Cells {
 			if candidate.Model != model || cell.Task != recipe.TaskInference {
 				continue
 			}
-			if definition, held, err := recipe.ReadDefinition(ctx, reader, cell.Recipe); err == nil && held {
+			definition, held, err := recipe.ReadDefinition(ctx, reader, cell.Recipe)
+			if err != nil {
+				return artifact.ID{}, err
+			}
+			if held {
 				served, _ := definition.PrimaryDependency(recipe.DependencyDefinition)
-				return served
+				return served, nil
 			}
 		}
 	}
-	return artifact.ID{}
+	return artifact.ID{}, nil
 }
 
 func collectModalityProtocols(ctx context.Context, reader artifact.Reader, data []byte, accepted []acceptedModel, models map[artifact.ID][]modalityProtocolProjection) error {
@@ -541,7 +545,10 @@ func collectModalityProtocols(ctx context.Context, reader artifact.Reader, data 
 		if err := json.Unmarshal(data, &spec); err != nil {
 			return err
 		}
-		served := servedDefinition(ctx, reader, accepted, model)
+		served, err := servedDefinition(ctx, reader, accepted, model)
+		if err != nil {
+			return err
+		}
 		for _, cell := range spec.Cells {
 			parts := strings.Split(cell.Name, "/")
 			if len(parts) != 3 {

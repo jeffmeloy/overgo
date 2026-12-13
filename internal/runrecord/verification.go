@@ -101,6 +101,8 @@ func VerifyEvidence(
 			gates = append(gates, id)
 		}
 	}
+	// A gate and run that are no matching successful pair refuse, each saying why, and the absence names them.
+	var refused error
 	for _, gate := range gates {
 		for _, run := range runs {
 			// Lifecycle evidence is immutable and includes records published
@@ -108,10 +110,12 @@ func VerifyEvidence(
 			// admission always enters through VerifyGateRun; replay preserves
 			// those exact historical gate/run bindings without admitting new
 			// identity-only environments.
-			if verified, err := loadGateRunOutcome(ctx, store, recipeID, gate, run, OutcomeSucceeded); err == nil {
+			verified, err := loadGateRunOutcome(ctx, store, recipeID, gate, run, OutcomeSucceeded)
+			if err == nil {
 				return verified, nil
 			}
+			refused = errors.Join(refused, err)
 		}
 	}
-	return Verification{}, errors.New("run record: successful verifier gate/run evidence is absent")
+	return Verification{}, errors.Join(errors.New("run record: successful verifier gate/run evidence is absent"), refused)
 }

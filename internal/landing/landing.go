@@ -58,6 +58,7 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 	"overgo/internal/repoanalysis"
+	"overgo/internal/strictjson"
 	"overgo/internal/testevidence"
 )
 
@@ -298,11 +299,15 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	// ended from outside is read from where it was last heard (settled).
 	l.spent = spent{Reference: options.Ref, Started: time.Now(), Outcome: gateClass, Kind: runKind(options.Preflight), Stages: map[string]time.Duration{},
 		Process: os.Getpid(), Worktree: root}
-	if canonical, err := pathidentity.Canonical(root); err == nil {
-		l.spent.Worktree = canonical
+	canonical, err := pathidentity.Canonical(root)
+	if err != nil {
+		return "", err
 	}
+	l.spent.Worktree = canonical
 	l.spent.Began, _ = processcontrol.ProcessStart(l.spent.Process)
-	if cpu, err := processmeasure.ReadTreeCPU(); err == nil {
+	if cpu, err := processmeasure.ReadTreeCPU(); err != nil {
+		fmt.Fprintf(l.Log, "land: the run's processor time is not measured: %v\n", err)
+	} else {
 		l.cpuAt = &cpu
 	}
 	l.writeSpent(ctx)
@@ -671,11 +676,15 @@ func (l *landing) shipSet(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	entries, left := l.held(changed)
+	generated, err := l.generated()
+	if err != nil {
+		return err
+	}
+	entries, left := l.held(changed, generated)
 	if recapture {
 		entries = l.sinceFirst(entries)
 	}
-	l.nameLeft(left)
+	l.nameLeft(left, generated)
 	l.paths = nil
 	for _, entry := range entries {
 		l.paths = append(l.paths, entry.Path)
@@ -766,8 +775,12 @@ func (l *landing) capture(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	l.widen(changed)
-	held, left := l.held(changed)
+	generated, err := l.generated()
+	if err != nil {
+		return "", err
+	}
+	l.widen(changed, generated)
+	held, left := l.held(changed, generated)
 	if l.first != "" {
 		arguments = append(arguments, "--")
 		for _, entry := range held {
@@ -825,10 +838,13 @@ func (l *landing) row(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	held, heldErr := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.head+":"+plan.Path)
+	held, holds, err := gitauthority.Blob(ctx, l.Repo, l.head+":"+plan.Path)
+	if err != nil {
+		return err
+	}
 	// A plan the commit it builds on does not hold has no terms to change.
 	var before plan.Plan
-	if heldErr == nil {
+	if holds {
 		if before, err = plan.Parse(held); err != nil {
 			return err
 		}
@@ -1070,7 +1086,11 @@ func (l *landing) fix(ctx context.Context) error {
 	}
 	// What the source derives is regenerated from the candidate (derive), whatever the change holds, as go fix is
 	// applied, not refused for a landing again after: a generator's file enters the commit only as derive wrote it.
-	if generators := l.generators(); len(generators) != 0 {
+	generators, err := l.generators()
+	if err != nil {
+		return err
+	}
+	if len(generators) != 0 {
 		if err := l.derive(ctx, generators); err != nil {
 			return err
 		}
@@ -1088,7 +1108,8 @@ type generator struct {
 // compatibility matrices, written from the claims. A repository without the
 // command has nothing to derive with it. None runs a test: a claim's test runs
 // where any test runs, and its last pass is kept (single-source/claim-record).
-func (l *landing) generators() []generator {
+// A command's folder that cannot be read is an error.
+func (l *landing) generators() ([]generator, error) {
 	var held []generator
 	for _, candidate := range []struct {
 		command string
@@ -1097,11 +1118,15 @@ func (l *landing) generators() []generator {
 		{"api-manifest", generator{arguments: []string{"run", "./cmd/api-manifest", "-update"}, writes: []string{"docs/api_manifest.json"}}},
 		{"validate", generator{arguments: []string{"run", "./cmd/validate", "-claims", "-write"}, writes: []string{"docs/COMPATIBILITY.md", "docs/TRAINING_COMPATIBILITY.md"}}},
 	} {
-		if _, err := os.Stat(filepath.Join(l.Repo, "cmd", candidate.command)); err == nil {
+		_, present, err := pathidentity.Present(filepath.Join(l.Repo, "cmd", candidate.command))
+		if err != nil {
+			return nil, err
+		}
+		if present {
 			held = append(held, candidate.generator)
 		}
 	}
-	return held
+	return held, nil
 }
 
 // vet reads the candidate with every tag, untrimmed, so its cgo check parses the candidate's own files (untrimmedBuilds).
@@ -1221,7 +1246,10 @@ func (l *landing) goTestsWith(ctx context.Context, stage string, settings []stri
 		return "", err
 	}
 	defer func() { err = errors.Join(err, gateTemp.Release()) }()
-	environment := stableTestEnvironment(gateTemp, nil)
+	environment, err := stableTestEnvironment(gateTemp, nil)
+	if err != nil {
+		return "", err
+	}
 	// Every stage that runs tests gives them the tree's identity, which a test that runs the tree's code in a child
 	// process reads (SQA-692: the invariants' whole-tree runs had gone without it).
 	tree, err := l.treeIdentity(ctx)
@@ -1240,7 +1268,11 @@ func (l *landing) goTestsWith(ctx context.Context, stage string, settings []stri
 			return "", testFailure(output, err)
 		}
 		outputs.WriteString(output)
-		l.keepPassed(buildTags(arguments), passedTests(output)...)
+		passed, err := passedTests(output)
+		if err != nil {
+			return "", err
+		}
+		l.keepPassed(buildTags(arguments), passed...)
 	}
 	l.details[stage] = ranPackages(outputs.String())
 	return outputs.String(), nil
@@ -1313,11 +1345,15 @@ func (l *landing) treeIdentity(ctx context.Context) (string, error) {
 // stableTestEnvironment builds an environment for gate go test runs, in the held gate's folder, whose PATH and temp
 // directories come from the host rather than the invoking session, so unchanged packages replay from Go's test cache
 // across sessions (SQA-613).
-func stableTestEnvironment(held GateTemp, base []string) []string {
+func stableTestEnvironment(held GateTemp, base []string) ([]string, error) {
 	if base == nil {
 		base = os.Environ()
 	}
-	return withSettings(held.Environment(base), [][2]string{{"PATH", stableGatePath(base)}})
+	path, err := stableGatePath(base)
+	if err != nil {
+		return nil, err
+	}
+	return withSettings(held.Environment(base), [][2]string{{"PATH", path}}), nil
 }
 
 // withSettings returns base without any entry naming one of settings, in any case, followed by settings in order.
@@ -1345,30 +1381,36 @@ func envLookup(env []string, key string) string {
 	return value
 }
 
-func stableGatePath(base []string) string {
-	hasTool := func(dir string, names ...string) bool {
+// stableGatePath is the PATH a gate's go test runs with: the folder of go, of git, and the system's folders, each once
+// and each a folder that is there. A folder this process may not read holds nothing it can start, as exec.LookPath
+// passes it over; one that cannot be read otherwise is an error.
+func stableGatePath(base []string) (string, error) {
+	present := func(path string) (os.FileInfo, bool, error) {
+		info, held, err := pathidentity.Present(path)
+		if errors.Is(err, fs.ErrPermission) {
+			return nil, false, nil
+		}
+		return info, held, err
+	}
+	hasTool := func(dir string, names ...string) (bool, error) {
 		if dir == "" {
-			return false
+			return false, nil
 		}
 		for _, name := range names {
-			if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() {
-				return true
+			info, held, err := present(filepath.Join(dir, name))
+			if err != nil || held && !info.IsDir() {
+				return err == nil, err
 			}
 		}
-		return false
+		return false, nil
 	}
-	findToolDir := func(preferred []string, names ...string) string {
-		for _, dir := range preferred {
-			if hasTool(dir, names...) {
-				return dir
+	findToolDir := func(preferred []string, names ...string) (string, error) {
+		for _, dir := range slices.Concat(preferred, filepath.SplitList(envLookup(base, "PATH"))) {
+			if found, err := hasTool(dir, names...); found || err != nil {
+				return dir, err
 			}
 		}
-		for _, dir := range filepath.SplitList(envLookup(base, "PATH")) {
-			if hasTool(dir, names...) {
-				return dir
-			}
-		}
-		return ""
+		return "", nil
 	}
 	var goCandidates []string
 	for _, root := range []string{envLookup(base, "GOROOT"), runtime.GOROOT()} {
@@ -1379,10 +1421,15 @@ func stableGatePath(base []string) string {
 	systemDirs := []string{
 		"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin", "/opt/cuda/bin",
 	}
-	candidates := append([]string{
-		findToolDir(goCandidates, "go"),
-		findToolDir(systemDirs, "git"),
-	}, systemDirs...)
+	goDir, err := findToolDir(goCandidates, "go")
+	if err != nil {
+		return "", err
+	}
+	gitDir, err := findToolDir(systemDirs, "git")
+	if err != nil {
+		return "", err
+	}
+	candidates := append([]string{goDir, gitDir}, systemDirs...)
 	seen := make(map[string]bool, len(candidates))
 	kept := make([]string, 0, len(candidates))
 	for _, dir := range candidates {
@@ -1394,26 +1441,37 @@ func stableGatePath(base []string) string {
 		if seen[key] {
 			continue
 		}
-		if info, err := os.Stat(cleaned); err != nil || !info.IsDir() {
+		info, held, err := present(cleaned)
+		if err != nil {
+			return "", err
+		}
+		if !held || !info.IsDir() {
 			continue
 		}
 		seen[key] = true
 		kept = append(kept, cleaned)
 	}
-	return strings.Join(kept, string(os.PathListSeparator))
+	return strings.Join(kept, string(os.PathListSeparator)), nil
 }
 
 // passedTests names the tests go test's -json output says passed, a replayed pass among them, as their passes are
-// kept (plan.PassedTest); a subtest is its parent's.
-func passedTests(output string) []string {
+// kept (plan.PassedTest); a subtest is its parent's. A line that is no event, as go's own words beside them, names no
+// test; an event that does not decode is an error.
+func passedTests(output string) ([]string, error) {
 	var passed []string
 	for line := range strings.Lines(output) {
+		if strictjson.Kind([]byte(line)) != strictjson.KindObject {
+			continue
+		}
 		var event struct{ Action, Package, Test string }
-		if json.Unmarshal([]byte(line), &event) == nil && event.Action == "pass" && event.Test != "" && !strings.Contains(event.Test, "/") {
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			return nil, fmt.Errorf("go test's event %q: %w", strings.TrimSpace(line), err)
+		}
+		if event.Action == "pass" && event.Test != "" && !strings.Contains(event.Test, "/") {
 			passed = append(passed, plan.PassedTest(event.Package, event.Test))
 		}
 	}
-	return passed
+	return passed, nil
 }
 
 // measuredLine opens the line of a landing's message that says what each stage took and measured.
@@ -1693,16 +1751,20 @@ func trunkHooked(ctx context.Context, repo string) (carried, on bool) {
 
 // detectedTrunkRef resolves the repository's trunk branch ref from its main
 // worktree, falling back to HEAD's symbolic ref for an unborn clone.
-func detectedTrunkRef(ctx context.Context, repo string) string {
-	if _, branch, err := trunkOf(ctx, repo); err == nil && strings.HasPrefix(branch, "refs/heads/") {
-		return branch
+func detectedTrunkRef(ctx context.Context, repo string) (string, error) {
+	_, branch, err := trunkOf(ctx, repo)
+	if err != nil {
+		return "", err
 	}
-	if sym, err := gitauthority.Query(ctx, repo, "symbolic-ref", "-q", "HEAD"); err == nil {
-		if ref := strings.TrimSpace(string(sym)); strings.HasPrefix(ref, "refs/heads/") {
-			return ref
-		}
+	if strings.HasPrefix(branch, "refs/heads/") {
+		return branch, nil
 	}
-	return ""
+	// A detached HEAD is symbolic-ref -q's silent exit 1, no error (Matches).
+	sym, err := gitauthority.Matches(ctx, repo, "symbolic-ref", "-q", "HEAD")
+	if ref := strings.TrimSpace(string(sym)); err == nil && strings.HasPrefix(ref, "refs/heads/") {
+		return ref, nil
+	}
+	return "", err
 }
 
 // HookTrunk switches the trunk's hook on in the repository at repo, configures overgo.trunk to the repository's trunk
@@ -1728,8 +1790,16 @@ func HookTrunk(ctx context.Context, repo string) (carried, switched bool, err er
 	if err := setConfig("core.hooksPath", trunkHookDirectory); err != nil {
 		return true, false, fmt.Errorf("land: switching the trunk's hook on: %w", err)
 	}
-	if existing, _ := gitauthority.Query(ctx, repo, "config", "--get", trunkBranchConfig); !strings.HasPrefix(strings.TrimSpace(string(existing)), "refs/heads/") {
-		if ref := detectedTrunkRef(ctx, repo); ref != "" {
+	existing, err := gitauthority.Matches(ctx, repo, "config", "--get", trunkBranchConfig)
+	if err != nil {
+		return true, false, err
+	}
+	if !strings.HasPrefix(strings.TrimSpace(string(existing)), "refs/heads/") {
+		ref, err := detectedTrunkRef(ctx, repo)
+		if err != nil {
+			return true, false, err
+		}
+		if ref != "" {
 			if err := setConfig(trunkBranchConfig, ref); err != nil {
 				return true, false, fmt.Errorf("land: recording the trunk branch %s: %w", ref, err)
 			}

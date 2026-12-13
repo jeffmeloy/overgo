@@ -774,9 +774,11 @@ func (s *vaeDecoderCUDASession) DecodeContext(ctx context.Context, stats VAELate
 	}
 	decodeStats.OutputFrames = frameIndex
 	decodeStats.DecodeWallSec = time.Since(started).Seconds()
-	if memory, memErr := s.worker.MemoryStats(s.ctx); memErr == nil {
-		decodeStats.PeakDeviceBytes = memory.PeakBytes
+	memory, err := s.worker.MemoryStats(s.ctx)
+	if err != nil {
+		return decodeStats, fmt.Errorf("vae cuda decode memory: %w", err)
 	}
+	decodeStats.PeakDeviceBytes = memory.PeakBytes
 	return decodeStats, nil
 }
 

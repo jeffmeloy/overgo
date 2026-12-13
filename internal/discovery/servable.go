@@ -26,6 +26,7 @@ import (
 	"overgo/internal/hfconvert"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/pathidentity"
 	"overgo/internal/recipe"
 	"overgo/internal/remoteprovider"
 )
@@ -235,7 +236,14 @@ func presence(
 		// directory ahead of identically-hashed copies in another model directory.
 		if found == "" && len(manifestDirs) > 0 {
 			for _, location := range locations {
-				if location.Kind != artifact.LocationFile || !withinDirectories(location.Value, manifestDirs) {
+				if location.Kind != artifact.LocationFile {
+					continue
+				}
+				within, err := withinDirectories(location.Value, manifestDirs)
+				if err != nil {
+					return "", false, err
+				}
+				if !within {
 					continue
 				}
 				componentRecorded = cmp.Or(componentRecorded, location.Value)
@@ -347,22 +355,26 @@ type directoryView struct {
 // one image, whichever view asks.
 var directoryViews = []directoryView{{"", hfconvert.OpenDirectory}, {"projector", hfconvert.OpenProjectorDirectory}}
 
-func withinDirectories(path string, dirs []string) bool {
+func withinDirectories(path string, dirs []string) (bool, error) {
 	cleanP := filepath.Clean(path)
 	for _, dir := range dirs {
-		if rel, err := filepath.Rel(filepath.Clean(dir), cleanP); err == nil && filepath.IsLocal(rel) {
-			return true
+		rel, err := filepath.Rel(filepath.Clean(dir), cleanP)
+		if err != nil {
+			return false, err
+		}
+		if filepath.IsLocal(rel) {
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 // moved finds bytes whose recorded file is gone by their identity, under the model roots of the data root the store
 // lies in (underModelRoots), so a model directory moved between roots keeps resolving; a candidate that cannot be read
 // is an error.
 func moved(recorded string, roots dataroot.Roots, descriptor artifact.Descriptor, search *bytesSearch) (string, error) {
-	if _, err := os.Stat(recorded); err == nil {
-		return "", nil
+	if _, held, err := pathidentity.Present(recorded); held || err != nil {
+		return "", err
 	}
 	found := underModelRoots(recorded, roots, func(candidate string) bool { return search.holds(candidate, descriptor) })
 	return found, search.failed

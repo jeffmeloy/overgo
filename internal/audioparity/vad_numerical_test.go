@@ -135,7 +135,7 @@ func loadVADArtifactsFor(t *testing.T, target *overgodb.Store, model vadNumerica
 			}
 			if target != nil {
 				targetRoots := target.DataRoots()
-				if _, managed := artifact.EncodeManagedLocation(targetRoots, root); !managed {
+				if _, managed, err := artifact.EncodeManagedLocation(targetRoots, root); err != nil || !managed {
 					root = stageDirInRoot(t, filepath.Join(targetRoots.Models, filepath.Base(root)), root)
 				}
 			}

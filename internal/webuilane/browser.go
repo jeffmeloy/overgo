@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/strictjson"
 	"overgo/internal/webuilane/chromium"
 )
 
@@ -236,8 +237,8 @@ func (browser *Browser) Evaluate(ctx context.Context, expression string, result 
 			"objectId": object, "functionDeclaration": settledWhileBusy, "awaitPromise": true, "returnByValue": true,
 		}, &settled)
 		// An object the page has already let go of with its document needs no release.
-		if released := browser.Call(ctx, "Runtime.releaseObject", map[string]any{"objectId": object}, nil); err == nil && released != nil && !navigationInterrupted(released) {
-			err = released
+		if released := browser.Call(ctx, "Runtime.releaseObject", map[string]any{"objectId": object}, nil); released != nil && !navigationInterrupted(released) {
+			err = errors.Join(err, released)
 		}
 		if err != nil {
 			return err
@@ -332,16 +333,34 @@ func (browser *Browser) Eventually(ctx context.Context, expression string) error
 	for {
 		var answer json.RawMessage
 		err := browser.awaited(ctx, predicateWait(expression), &answer)
+		// The page answers whether the predicate holds, the words a shell that failed to start shows, or what it is idle
+		// on, each by the kind of its answer.
+		kind := strictjson.KindNone
+		if err == nil {
+			kind = strictjson.Kind(answer)
+		}
 		var ready bool
-		if err == nil && json.Unmarshal(answer, &ready) == nil && ready {
+		var shown string
+		var idle struct{ Idle string }
+		var decodeErr error
+		switch kind {
+		case strictjson.KindBool:
+			decodeErr = json.Unmarshal(answer, &ready)
+		case strictjson.KindString:
+			shown, _, decodeErr = strictjson.String(answer)
+		case strictjson.KindObject:
+			decodeErr = json.Unmarshal(answer, &idle)
+		}
+		if decodeErr != nil {
+			return fmt.Errorf("webui lane: the page's answer to the predicate does not decode: %w", decodeErr)
+		}
+		if ready {
 			return nil
 		}
-		var shown string
-		if err == nil && json.Unmarshal(answer, &shown) == nil {
+		if kind == strictjson.KindString {
 			return fmt.Errorf("webui lane: the page's shell failed to start, so the predicate cannot hold: %s%s", shown, browser.loadsFailed())
 		}
-		var idle struct{ Idle string }
-		if err == nil && json.Unmarshal(answer, &idle) == nil && idle.Idle != "" {
+		if idle.Idle != "" {
 			// A frame the browser still loads is a navigation the page started, whose end its own work does not count: a
 			// document that has asked to be replaced (location.reload) reads idle until the new one comes, and the wait
 			// asks again rather than end on it (2026-12-10: TestWebUIBrowserAgentSwitchMidTurn's wait after a reload, in a

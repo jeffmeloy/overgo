@@ -85,9 +85,11 @@ func (l *landing) goFileContents(directories []string) (map[string][]byte, error
 			if err != nil {
 				return nil, err
 			}
-			if relative, err := filepath.Rel(l.Repo, name); err == nil {
-				contents[filepath.ToSlash(relative)] = data
+			relative, err := filepath.Rel(l.Repo, name)
+			if err != nil {
+				return nil, err
 			}
+			contents[filepath.ToSlash(relative)] = data
 		}
 	}
 	return contents, nil

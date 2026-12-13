@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"overgo/internal/tensor/reference"
@@ -140,9 +141,12 @@ func (h *Handler) analyzeStates(response http.ResponseWriter, request *http.Requ
 	for index, id := range tokens {
 		text := ""
 		if h.host.tokenPiece != nil {
-			if piece, pieceErr := h.host.tokenPiece(id); pieceErr == nil {
-				text = piece
+			piece, pieceErr := h.host.tokenPiece(id)
+			if pieceErr != nil {
+				writeGenerationError(response, fmt.Errorf("server: token %d's piece: %w", id, pieceErr))
+				return
 			}
+			text = piece
 		}
 		tokenList[index] = analyzeStatesToken{ID: int32(id), Text: text, Index: index}
 	}

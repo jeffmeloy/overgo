@@ -10,6 +10,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/hostmath"
 	"overgo/internal/pytorchzip"
+	"overgo/internal/textcheck"
 )
 
 // rmsEpsilon is the reference RMSNorm's default epsilon, which every DiT-DH
@@ -120,8 +121,12 @@ func loadDiT(checkpoint string) (*diffusionTransformer, error) {
 	for _, tensor := range catalog.Tensors {
 		shapes[tensor.Name] = tensor.Shape
 		if rest, ok := strings.CutPrefix(tensor.Name, blockPrefix); ok {
-			index, _, _ := strings.Cut(rest, ".")
-			if value, err := strconv.Atoi(index); err == nil {
+			// A layer is named by its index; a name of other words is no layer's.
+			if index, _, _ := strings.Cut(rest, "."); textcheck.Only(index, textcheck.Digits) {
+				value, err := strconv.Atoi(index)
+				if err != nil {
+					return nil, fmt.Errorf("rae: layer %q: %w", index, err)
+				}
 				blocks = max(blocks, value+1)
 			}
 		}

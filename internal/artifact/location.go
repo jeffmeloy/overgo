@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"overgo/internal/pathidentity"
 )
@@ -114,7 +116,7 @@ func CanonicalLocalLocation(id ID, kind LocationKind, path string) (Location, er
 		return Location{}, fmt.Errorf("artifact: inspect canonical local location: %w", err)
 	}
 	if info.IsDir() != (kind == LocationDirectory) {
-		return Location{}, errors.New("artifact: canonical local location kind differs")
+		return Location{}, errLocationKindDiffers
 	}
 	location := Location{Artifact: id, Kind: kind, Value: canonical}
 	if err := location.Validate(); err != nil {
@@ -122,6 +124,10 @@ func CanonicalLocalLocation(id ID, kind LocationKind, path string) (Location, er
 	}
 	return location, nil
 }
+
+// errLocationKindDiffers is a live local path of another kind than the location names: a file where a directory is
+// recorded, or a directory where a file is.
+var errLocationKindDiffers = errors.New("artifact: canonical local location kind differs")
 
 // AvailablePath returns the first recorded live file or directory.
 // For a directory query, an explicit recorded directory wins over a
@@ -152,10 +158,18 @@ func AvailablePath(ctx context.Context, reader Reader, id ID, kind LocationKind)
 				candidate = filepath.Dir(candidate)
 			}
 			canonical, canonicalErr := CanonicalLocalLocation(id, kind, candidate)
-			if canonicalErr == nil {
+			switch {
+			case errors.Is(canonicalErr, fs.ErrNotExist) || errors.Is(canonicalErr, syscall.ENOTDIR) || errors.Is(canonicalErr, errLocationKindDiffers):
+			case canonicalErr != nil:
+				return "", canonicalErr
+			default:
 				return canonical.Value, nil
 			}
 		}
 	}
-	return "", fmt.Errorf("artifact: %s has no available %s", id, kind)
+	return "", fmt.Errorf("artifact: %s has no available %s: %w", id, kind, ErrNoAvailablePath)
 }
+
+// ErrNoAvailablePath is AvailablePath's answer for an artifact none of whose recorded locations of the kind asked is
+// live on this machine.
+var ErrNoAvailablePath = errors.New("artifact: no recorded location is available")

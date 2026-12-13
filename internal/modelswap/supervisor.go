@@ -147,8 +147,10 @@ func (s *Supervisor) Acquire(ctx context.Context, servable Servable) (*Lease, er
 		}
 		// The refusal of the load this request queued on is read first: a newer load begun before it woke is not the
 		// one it waited on.
-		if queued != nil && queued.refusal != nil && queued.servable == servable {
-			return nil, queued.refusal
+		if queued != nil && queued.servable == servable {
+			if queued.refusal != nil {
+				return nil, queued.refusal
+			}
 		}
 		if s.loading != nil {
 			queued = s.loading

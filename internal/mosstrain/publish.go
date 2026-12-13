@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/fsatomic"
+	"overgo/internal/pathidentity"
 	"overgo/internal/peft"
 )
 
@@ -86,7 +87,11 @@ func PublishServed(base, target string, adapter peft.Adapter) error {
 		if filepath.Ext(entry.Name()) == ".safetensors" || strings.HasSuffix(entry.Name(), shardIndexSuffix) || dataroot.IsAdmin(entry.Name()) {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(destination, entry.Name())); err == nil {
+		_, held, err := pathidentity.Present(filepath.Join(destination, entry.Name()))
+		if err != nil {
+			return err
+		}
+		if held {
 			continue
 		}
 		if err := linkTree(filepath.Join(source, entry.Name()), filepath.Join(destination, entry.Name())); err != nil {

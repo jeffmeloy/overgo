@@ -487,26 +487,39 @@ func postProcessorAddsBOS(raw json.RawMessage) (bool, error) {
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return false, fmt.Errorf("hfconvert: tokenizer post_processor does not decode, so whether it prepends BOS is unknown: %w", err)
 	}
-	return templateAddsSpecialPrefix(root), nil
+	return templateAddsSpecialPrefix(root)
 }
 
-func templateAddsSpecialPrefix(node postProcessorNode) bool {
+// templateAddsSpecialPrefix says a post-processor, or one it holds, is a template whose single sequence begins with a
+// special token; a template piece that does not decode is an error.
+func templateAddsSpecialPrefix(node postProcessorNode) (bool, error) {
 	if node.Type == "TemplateProcessing" && len(node.Single) > 0 {
 		var first struct {
 			SpecialToken *struct{} `json:"SpecialToken"`
 		}
-		if json.Unmarshal(node.Single[0], &first) == nil && first.SpecialToken != nil {
-			return true
+		if err := json.Unmarshal(node.Single[0], &first); err != nil {
+			return false, fmt.Errorf("hfconvert: a template's first piece: %w", err)
+		}
+		if first.SpecialToken != nil {
+			return true, nil
 		}
 	}
-	return slices.ContainsFunc(node.Processors, templateAddsSpecialPrefix)
+	for _, processor := range node.Processors {
+		if adds, err := templateAddsSpecialPrefix(processor); adds || err != nil {
+			return adds, err
+		}
+	}
+	return false, nil
 }
 
 func mergeStrings(raw []json.RawMessage) ([]string, error) {
 	merges := make([]string, len(raw))
 	for index, entry := range raw {
-		var joined string
-		if err := json.Unmarshal(entry, &joined); err == nil {
+		joined, isText, err := strictjson.String(entry)
+		if err != nil {
+			return nil, fmt.Errorf("HF converter: merge %d: %w", index, err)
+		}
+		if isText {
 			if strings.Count(joined, " ") == 0 {
 				return nil, fmt.Errorf("HF converter: merge %d is invalid", index)
 			}
@@ -628,10 +641,14 @@ func declaredEOGTokens(raw json.RawMessage, vocabulary int) ([]uint32, error) {
 }
 
 func firstTokenID(rawID, rawContent json.RawMessage, fallback *string, tokenID map[string]int) (int, error) {
-	if id, ok := decodeTokenID(rawID); ok {
-		return id, nil
+	id, ok, err := decodeTokenID(rawID)
+	if err != nil || ok {
+		return id, err
 	}
-	content, ok := decodeTokenContent(rawContent)
+	content, ok, err := decodeTokenContent(rawContent)
+	if err != nil {
+		return -1, err
+	}
 	if !ok && fallback != nil {
 		content, ok = *fallback, true
 	}
@@ -646,37 +663,41 @@ func firstTokenID(rawID, rawContent json.RawMessage, fallback *string, tokenID m
 }
 
 // decodeTokenID: accepts an integer or the first element of an integer array.
-func decodeTokenID(raw json.RawMessage) (int, bool) {
-	if !strictjson.HasValue(raw) {
-		return -1, false
+func decodeTokenID(raw json.RawMessage) (int, bool, error) {
+	switch strictjson.Kind(raw) {
+	case strictjson.KindNumber:
+		var id int
+		if err := json.Unmarshal(raw, &id); err != nil {
+			return -1, false, fmt.Errorf("HF converter: token ID: %w", err)
+		}
+		return id, true, nil
+	case strictjson.KindArray:
+		var ids []int
+		if err := json.Unmarshal(raw, &ids); err != nil {
+			return -1, false, fmt.Errorf("HF converter: token IDs: %w", err)
+		}
+		if len(ids) > 0 {
+			return ids[0], true, nil
+		}
 	}
-	var id int
-	if err := json.Unmarshal(raw, &id); err == nil {
-		return id, true
-	}
-	var ids []int
-	if err := json.Unmarshal(raw, &ids); err == nil && len(ids) > 0 {
-		return ids[0], true
-	}
-	return -1, false
+	return -1, false, nil
 }
 
-// decodeTokenContent: accepts a string or an added-token object with content.
-func decodeTokenContent(raw json.RawMessage) (string, bool) {
-	if !strictjson.HasValue(raw) {
-		return "", false
+func decodeTokenContent(raw json.RawMessage) (string, bool, error) {
+	switch strictjson.Kind(raw) {
+	case strictjson.KindString:
+		content, _, err := strictjson.String(raw)
+		return content, err == nil, err
+	case strictjson.KindObject:
+		var object struct {
+			Content string `json:"content"`
+		}
+		if err := json.Unmarshal(raw, &object); err != nil {
+			return "", false, fmt.Errorf("HF converter: token content: %w", err)
+		}
+		return object.Content, object.Content != "", nil
 	}
-	var content string
-	if err := json.Unmarshal(raw, &content); err == nil {
-		return content, true
-	}
-	var object struct {
-		Content string `json:"content"`
-	}
-	if err := json.Unmarshal(raw, &object); err == nil && object.Content != "" {
-		return object.Content, true
-	}
-	return "", false
+	return "", false, nil
 }
 
 func readOptionalJSON(path string, destination any) error {

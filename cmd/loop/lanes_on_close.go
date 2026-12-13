@@ -227,7 +227,10 @@ func holdingTheLanes(ctx context.Context, trunk processlock.Trunk, output io.Wri
 		// A wait for the re-test says whose it is, as it starts: the Linux baseline's run of 2026-12-09 sat behind the
 		// re-test of c7d16c843 with its log empty.
 		holder := "a run of the lanes"
-		if run, found, readErr := lastLanesRun(trunk); readErr == nil && found && run.running() {
+		switch run, found, readErr := lastLanesRun(trunk); {
+		case readErr != nil:
+			holder += ", whose record cannot be read (" + readErr.Error() + ")"
+		case found && run.running():
 			holder = "the " + run.said(time.Now())
 		}
 		fmt.Fprintf(output, "loop: the measurement waits for %s, which holds the lanes, to finish\n", holder)

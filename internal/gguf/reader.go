@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"slices"
@@ -75,6 +76,10 @@ type DirectoryOpener func(directory string) (*File, error)
 // ErrDirectory is a directory handed to an open whose caller gave no DirectoryOpener: Open reads GGUF files only.
 var ErrDirectory = errors.New("GGUF: a directory, and no directory opener was given")
 
+// ErrNotGGUF is a file that does not begin as a GGUF does: no model file of this format, which a caller that reads
+// files of more than one kind passes on.
+var ErrNotGGUF = errors.New("invalid GGUF magic")
+
 // OpenThrough opens a GGUF file as Open does, and a model directory through directory, the opener its caller gives,
 // whose refusal names the directory; with none a directory is refused with ErrDirectory.
 func OpenThrough(path string, directory DirectoryOpener) (*File, error) {
@@ -121,7 +126,10 @@ func Open(path string) (*File, error) {
 // limits; Split models must be opened through their first
 // <prefix>-00001-of-XXXXX.gguf file
 func OpenWithOptions(path string, options Options) (*File, error) {
-	if info, err := os.Stat(path); err == nil && info.IsDir() {
+	// A path nothing holds is refused below as the file open finds it.
+	if info, err := os.Stat(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	} else if err == nil && info.IsDir() {
 		return nil, fmt.Errorf("%w: %s", ErrDirectory, path)
 	}
 	options = normalizeOptions(options)
@@ -257,7 +265,7 @@ func Parse(source io.ReaderAt, size uint64, options Options) (*File, error) {
 		return nil, fmt.Errorf("read GGUF magic: %w", err)
 	}
 	if magic != "" {
-		return nil, fmt.Errorf("invalid GGUF magic %q", magic)
+		return nil, fmt.Errorf("%w %q", ErrNotGGUF, magic)
 	}
 	version, err := cursor.uint32()
 	if err != nil {

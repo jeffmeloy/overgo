@@ -68,15 +68,16 @@ func (s sampledTensor) samples() (indices []int, values []float32, err error) {
 	return indices, values, nil
 }
 
-// sampleCount: number of probe coordinates.
-func (s sampledTensor) sampleCount() int {
+// sampleCount: number of probe coordinates; indices that do not decode are an error.
+func (s sampledTensor) sampleCount() (int, error) {
 	if s.IndicesLEI64Base64 != "" {
-		if b, err := base64.StdEncoding.DecodeString(s.IndicesLEI64Base64); err == nil {
-			return len(b) / 8
+		b, err := base64.StdEncoding.DecodeString(s.IndicesLEI64Base64)
+		if err != nil {
+			return 0, fmt.Errorf("probe indices: %w", err)
 		}
-		return 0
+		return len(b) / 8, nil
 	}
-	return len(s.Indices)
+	return len(s.Indices), nil
 }
 
 // ---- edit oracle (adaptive_gpt.sensenova_edit_oracle/v1) -------------------

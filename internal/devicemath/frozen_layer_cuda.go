@@ -246,16 +246,18 @@ func (r *frozenRun) rows(name string, count int, values ...any) {
 
 // zero clears count values of buffer.
 func (r *frozenRun) zero(buffer driver.DevicePtr, count int) {
-	if r.err == nil {
-		r.err = r.ops.Zero(buffer, count)
+	if r.err != nil {
+		return
 	}
+	r.err = r.ops.Zero(buffer, count)
 }
 
 // project writes output = input·weightᵀ, input [rows, in] and weight [out, in], as hostmath.Linear does.
 func (r *frozenRun) project(input, weight, output driver.DevicePtr, rows, in, out int) {
-	if r.err == nil {
-		r.err = r.ops.GEMM(false, true, rows, in, out, input, weight, output)
+	if r.err != nil {
+		return
 	}
+	r.err = r.ops.GEMM(false, true, rows, in, out, input, weight, output)
 }
 
 // back writes project's input gradient, output = gradient·weight for gradient [rows, out], or adds it to output when
@@ -278,7 +280,8 @@ func (r *frozenRun) back(gradient, weight, output driver.DevicePtr, rows, out, i
 // batched writes batch products output[b] = left[b]·right[b] of rows, inner and columns, each operand transposed as
 // asked and its matrices strides apart; a stride of 0 reads one matrix for every product.
 func (r *frozenRun) batched(transposeLeft, transposeRight bool, rows, inner, columns, batch int, left driver.DevicePtr, leftStride int, right driver.DevicePtr, rightStride int, output driver.DevicePtr, outputStride int) {
-	if r.err == nil {
-		r.err = r.ops.session.gemmStrided(transposeLeft, transposeRight, rows, inner, columns, batch, left, leftStride, right, rightStride, output, outputStride)
+	if r.err != nil {
+		return
 	}
+	r.err = r.ops.session.gemmStrided(transposeLeft, transposeRight, rows, inner, columns, batch, left, leftStride, right, rightStride, output, outputStride)
 }

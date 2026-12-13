@@ -2,6 +2,7 @@ package devicemath
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"overgo/internal/checked"
@@ -92,9 +93,7 @@ func FreeResident(worker *device.Worker, ptrs ...driver.DevicePtr) error {
 		var err error
 		for _, p := range ptrs {
 			if p != 0 {
-				if e := state.Driver.MemFree(p); e != nil && err == nil {
-					err = e
-				}
+				err = errors.Join(err, state.Driver.MemFree(p))
 			}
 		}
 		return err

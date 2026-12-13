@@ -109,7 +109,11 @@ func (e *Executor) ReserveMemory(ctx context.Context, bytes uint64) error {
 	}
 	resources := &e.resources
 	return e.worker.Do(ctx, func(state *device.State) error {
-		if free, _, err := state.Driver.MemInfo(); err == nil && free < bytes && resources.arenaSize > arenaBytes(resources.arenaUse.requiredBytes) {
+		free, _, err := state.Driver.MemInfo()
+		if err != nil {
+			return err
+		}
+		if free < bytes && resources.arenaSize > arenaBytes(resources.arenaUse.requiredBytes) {
 			if err := resources.releaseArena(state); err != nil {
 				return err
 			}
@@ -208,7 +212,11 @@ func allocateWithReserveOps(
 			// Room the experts cannot free is a capacity refusal, which a prompt's read answers by releasing the prompt
 			// caches it does not extend, then with a smaller chunk (a new 240,000-token prompt asked 15 GB beside the
 			// cache of the last).
-			if free, infoErr := freeMem(); infoErr == nil && free < bytes {
+			free, infoErr := freeMem()
+			if infoErr != nil {
+				return 0, errors.Join(err, infoErr)
+			}
+			if free < bytes {
 				return 0, errors.Join(err, &MemoryCapacityError{Required: bytes, Available: free})
 			}
 			return 0, err
@@ -226,8 +234,13 @@ func allocateWithReserveOps(
 		}
 		after, afterErr := freeMem()
 		pointer, err = alloc(bytes)
-		if err != nil && afterErr == nil && after <= free {
-			return 0, errors.Join(err, &MemoryCapacityError{Required: bytes, Available: after})
+		if err != nil {
+			if afterErr != nil {
+				return 0, errors.Join(err, afterErr)
+			}
+			if after <= free {
+				return 0, errors.Join(err, &MemoryCapacityError{Required: bytes, Available: after})
+			}
 		}
 	}
 	return pointer, err

@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
+	"overgo/internal/strictjson"
 )
 
 // issuedCallRegistry remembers the tool calls this server produced --
@@ -105,8 +106,11 @@ func (h *Handler) executePendingTools(ctx context.Context, messages []modelapi.C
 			return nil, fmt.Errorf("server tool call %q: %w", pending.ID, err)
 		}
 		content := string(result.Output)
-		var text string
-		if json.Unmarshal(result.Output, &text) == nil {
+		text, isText, err := strictjson.String(result.Output)
+		if err != nil {
+			return nil, fmt.Errorf("server tool call %q: its output: %w", pending.ID, err)
+		}
+		if isText {
 			content = text
 		}
 		resolved = append(resolved, modelapi.ChatMessage{

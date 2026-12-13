@@ -90,7 +90,11 @@ func answerReads(ctx context.Context, output io.Writer, root, pkg string) error 
 	// again and keeps no pass of a package that reads one: they are counted, the rest named.
 	temporary, other := 0, []string{}
 	for _, path := range slices.Sorted(maps.Keys(outside)) {
-		if within, err := filepath.Rel(os.TempDir(), path); err == nil && !strings.HasPrefix(within, "..") {
+		within, err := filepath.Rel(os.TempDir(), path)
+		if err != nil {
+			return err
+		}
+		if !strings.HasPrefix(within, "..") {
 			temporary++
 			continue
 		}

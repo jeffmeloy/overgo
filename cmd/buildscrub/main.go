@@ -71,7 +71,11 @@ func run() error {
 			name := relative + entry.Name()
 			if !retained(name) {
 				scrap = append(scrap, filepath.FromSlash(name))
-				scrapBytes += treeBytes(filepath.Join(*root, filepath.FromSlash(name)))
+				size, err := treeBytes(filepath.Join(*root, filepath.FromSlash(name)))
+				if err != nil {
+					return err
+				}
+				scrapBytes += size
 				continue
 			}
 			fullyRetained := false
@@ -117,16 +121,19 @@ func run() error {
 	return nil
 }
 
-func treeBytes(path string) int64 {
+// treeBytes is the bytes of the files under path; a tree it cannot walk is an error, never a smaller count.
+func treeBytes(path string) (int64, error) {
 	var total int64
-	_ = filepath.WalkDir(path, func(_ string, entry os.DirEntry, err error) error {
+	err := filepath.WalkDir(path, func(_ string, entry os.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
-			return nil
+			return err
 		}
-		if info, err := entry.Info(); err == nil {
-			total += info.Size()
+		info, err := entry.Info()
+		if err != nil {
+			return err
 		}
+		total += info.Size()
 		return nil
 	})
-	return total
+	return total, err
 }

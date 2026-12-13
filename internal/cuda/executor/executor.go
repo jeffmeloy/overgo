@@ -194,6 +194,11 @@ func (e *Executor) allocateDeviceBuffer(ctx context.Context, bytes uint64, acqui
 	return &DeviceBuffer{executor: e, lease: lease}, nil
 }
 
+// ErrBufferCapacity is a device buffer's refusal of a value it is released or too small to hold, which a caller that
+// grows its buffer answers with a larger one.
+var ErrBufferCapacity = errors.New("CUDA device buffer capacity is insufficient")
+
+// Value is the buffer as a single-precision value of shape (ValueAs).
 func (b *DeviceBuffer) Value(shape tensor.Shape) (DeviceValue, error) {
 	return b.ValueAs(shape, dtype.F32)
 }
@@ -210,7 +215,7 @@ func (b *DeviceBuffer) ValueAs(shape tensor.Shape, storage dtype.Type) (DeviceVa
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.released || b.lease.pointer == 0 || bytes > b.lease.size {
-		return DeviceValue{}, errors.New("CUDA device buffer capacity is insufficient")
+		return DeviceValue{}, ErrBufferCapacity
 	}
 	return DeviceValue{Pointer: b.lease.pointer, Shape: shape, CapacityBytes: b.lease.size}, nil
 }
@@ -1612,7 +1617,11 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 	// A retained view the run copies out holds its source only to the copy.
 	copiedViews := make(map[*tensor.Tensor]struct{})
 	for index, output := range outputs {
-		if _, aliases, viewErr := tensor.ResolveStorageView(output); viewErr == nil && aliases && !compiled.outputAliases[index] {
+		_, aliases, viewErr := tensor.ResolveStorageView(output)
+		if viewErr != nil {
+			return nil, viewErr
+		}
+		if aliases && !compiled.outputAliases[index] {
 			copiedViews[output] = struct{}{}
 		}
 	}
@@ -3370,8 +3379,9 @@ func (e *Executor) ReleasePromptMemory(ctx context.Context) error {
 	if e.resources.experts == nil {
 		resources := &e.resources
 		return e.worker.Do(ctx, func(state *device.State) error {
-			if resources.arenaSize <= resources.arenaUse.capturedBytes+resources.buffers.idleLimit(state) {
-				return nil
+			idle, err := resources.buffers.idleLimit(state)
+			if err != nil || resources.arenaSize <= resources.arenaUse.capturedBytes+idle {
+				return err
 			}
 			if err := state.Driver.StreamSynchronize(state.Stream); err != nil {
 				return err

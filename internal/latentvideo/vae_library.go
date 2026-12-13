@@ -150,17 +150,20 @@ func (s *vaeDecoderCUDASession) useLibrary(ctx context.Context) error {
 				return errors.Join(fmt.Errorf("vae cuda session kernel %s: %w", entry.name, err), library.Close())
 			}
 		}
-		if blasLib, blasErr := cublas.Open(); blasErr == nil {
-			if handle, handleErr := blasLib.Create(); handleErr == nil {
-				if streamErr := blasLib.SetStream(handle, state.Stream); streamErr == nil {
-					held.blas, held.blasHandle = blasLib, handle
-				} else {
-					_ = errors.Join(blasLib.Destroy(handle), blasLib.Close())
-				}
-			} else {
-				_ = blasLib.Close()
-			}
+		// cuDNN runs on cuBLAS, which a machine that loaded it holds: one that does not open, or gives no handle on the
+		// session's stream, is a failure.
+		blasLib, err := cublas.Open()
+		if err != nil {
+			return errors.Join(fmt.Errorf("vae cuda session cuBLAS: %w", err), library.Close())
 		}
+		handle, err := blasLib.Create()
+		if err != nil {
+			return errors.Join(fmt.Errorf("vae cuda session cuBLAS handle: %w", err), blasLib.Close(), library.Close())
+		}
+		if err := blasLib.SetStream(handle, state.Stream); err != nil {
+			return errors.Join(fmt.Errorf("vae cuda session cuBLAS stream: %w", err), blasLib.Destroy(handle), blasLib.Close(), library.Close())
+		}
+		held.blas, held.blasHandle = blasLib, handle
 		s.library = held
 		return nil
 	})

@@ -3,8 +3,9 @@ package thoughtbank
 import (
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
+
+	"overgo/internal/textcheck"
 )
 
 // ArchConfig is the fast-weight-bank LM architecture. Shape-determined fields
@@ -53,7 +54,7 @@ const DefaultNormEps = 1e-6
 
 // countLayers returns the number of distinct blocks.N indices in the inventory.
 func countLayers(shapes map[string][]int64) int {
-	seen := map[int]bool{}
+	seen := map[string]bool{}
 	for name := range shapes {
 		if !strings.HasPrefix(name, "blocks.") {
 			continue
@@ -63,8 +64,8 @@ func countLayers(shapes map[string][]int64) int {
 		if !ok {
 			continue
 		}
-		if l, err := strconv.Atoi(before); err == nil {
-			seen[l] = true
+		if textcheck.Only(before, textcheck.Digits) {
+			seen[before] = true
 		}
 	}
 	return len(seen)
@@ -185,8 +186,15 @@ func DeriveArchFromShapes(shapes map[string][]int64, swiGLU bool) (ArchConfig, e
 	} else if int(fwB[0]) != c.DModel*c.MemReadRank || int(fwB[1]) != c.MemDim {
 		return c, fmt.Errorf("thoughtbank config: fw_B shape %v disagrees with d_model*rank=%d mem_dim=%d", fwB, c.DModel*c.MemReadRank, c.MemDim)
 	}
-	if nw, err := getVector("blocks.0.norm_fw.weight"); err == nil && int(nw[0]) != c.DModel {
-		return c, fmt.Errorf("thoughtbank config: norm_fw %d != d_model %d", nw[0], c.DModel)
+	// The memory read's norm is optional; one that is there holds d_model values.
+	if _, normed := shapes["blocks.0.norm_fw.weight"]; normed {
+		nw, err := getVector("blocks.0.norm_fw.weight")
+		if err != nil {
+			return c, err
+		}
+		if int(nw[0]) != c.DModel {
+			return c, fmt.Errorf("thoughtbank config: norm_fw %d != d_model %d", nw[0], c.DModel)
+		}
 	}
 
 	// Attention block sizes: layer 0 is sparse (CSA) carrying pos_a [csa_m, d_head];

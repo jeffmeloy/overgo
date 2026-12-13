@@ -48,12 +48,8 @@ func sharedCards() []string {
 	defer cardMu.Unlock()
 	var names []string
 	for name, hold := range cardHolds {
-		select {
-		case <-hold.taken:
-			if hold.err == nil && hold.give != nil {
-				names = append(names, name)
-			}
-		default:
+		if hold.took() && hold.give != nil {
+			names = append(names, name)
 		}
 	}
 	return names
@@ -263,17 +259,21 @@ func heldCard(name string) *cardHold {
 	cardMu.Lock()
 	hold := cardHolds[name]
 	cardMu.Unlock()
-	if hold == nil {
+	if hold == nil || !hold.took() {
 		return nil
 	}
+	return hold
+}
+
+// took says the hold's taking has ended and took the card: one whose taking failed holds nothing, and its takers were
+// given the failure as they waited for it.
+func (hold *cardHold) took() bool {
 	select {
 	case <-hold.taken:
-		if hold.err == nil {
-			return hold
-		}
+		return hold.err == nil
 	default:
+		return false
 	}
-	return nil
 }
 
 // CardRefused says whether a process under the share of the card named that this process holds was refused memory

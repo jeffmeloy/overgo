@@ -24,6 +24,7 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/remoteprovider"
 	"overgo/internal/runrecord"
+	"overgo/internal/strictjson"
 	"overgo/internal/tokenizer"
 )
 
@@ -116,8 +117,18 @@ type completionChunk struct {
 // conversationOf decodes the formatter's conversation, or wraps a plain
 // prompt (the completions route's) as one user message.
 func conversationOf(prompt string) []wireMessage {
+	// A prompt that is no conversation document, the completions route's text, is one user message, though it reads as
+	// a JSON object.
 	var conversation Conversation
-	if err := json.Unmarshal([]byte(prompt), &conversation); err == nil && len(conversation.Messages) != 0 {
+	if strictjson.Kind([]byte(prompt)) == strictjson.KindObject {
+		err := json.Unmarshal([]byte(prompt), &conversation)
+		var syntax *json.SyntaxError
+		var mistyped *json.UnmarshalTypeError
+		if errors.As(err, &syntax) || errors.As(err, &mistyped) || errors.Is(err, io.ErrUnexpectedEOF) {
+			conversation = Conversation{}
+		}
+	}
+	if len(conversation.Messages) != 0 {
 		messages := make([]wireMessage, 0, len(conversation.Messages))
 		for _, message := range conversation.Messages {
 			messages = append(messages, wireMessage{Role: string(message.Role), Content: message.Content, Name: message.Name})

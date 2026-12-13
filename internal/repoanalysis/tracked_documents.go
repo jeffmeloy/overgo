@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/gosyntax"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 )
 
@@ -331,7 +332,7 @@ func linked(from []string, imports map[string][]string) map[string]bool {
 func fileImports(syntax *ast.File) map[string]string {
 	imports := map[string]string{}
 	for _, spec := range syntax.Imports {
-		imported, _ := strconv.Unquote(spec.Path.Value)
+		imported := gosyntax.ImportPath(spec)
 		imported = strings.TrimPrefix(imported, modulePrefix)
 		local := path.Base(imported)
 		if spec.Name != nil {
@@ -663,8 +664,10 @@ func stringLiterals(node ast.Node) (names []string) {
 				names = append(names, joined)
 			}
 		case *ast.BasicLit:
-			if value, err := strconv.Unquote(typed.Value); typed.Kind == token.STRING && err == nil && (strings.ContainsAny(value, "./") || contentDigest(value) != "") {
-				names = append(names, value)
+			if typed.Kind == token.STRING {
+				if value := gosyntax.Unquoted(typed); strings.ContainsAny(value, "./") || contentDigest(value) != "" {
+					names = append(names, value)
+				}
 			}
 		}
 		return true
@@ -874,7 +877,8 @@ func (index documentIndex) named(pkg, name string, into map[int]bool) {
 	index.carried(name, into)
 	if strings.ContainsRune(name, '*') {
 		for document, at := range index.at {
-			if matched, err := path.Match(name, document); err == nil && matched {
+			// A pattern that does not read names no document.
+			if matched, err := path.Match(name, document); matched && !errors.Is(err, path.ErrBadPattern) {
 				into[at] = true
 			}
 		}
@@ -1231,7 +1235,11 @@ func checkoutFiles(ctx context.Context, root string, pathspecs []string) ([]stri
 	var documents []string
 	for line := range strings.Lines(output.String()) {
 		if document := strings.TrimSpace(line); document != "" {
-			if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(document))); err == nil {
+			_, held, err := pathidentity.Present(filepath.Join(root, filepath.FromSlash(document)))
+			if err != nil {
+				return nil, err
+			}
+			if held {
 				documents = append(documents, document)
 			}
 		}

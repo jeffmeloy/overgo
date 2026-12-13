@@ -144,10 +144,15 @@ func (r heldRunner) advanceNextNMTPLocked(
 }
 
 func (r *Runner) validateNextNMTP() error {
-	if r == nil || !r.hasDraftSession(model.DraftAppendedSingle, len(r.weights.AppendedSingleDraft)) {
+	if !r.hasNextNMTP() {
 		return errors.New("inference: model has no supported NextN MTP block")
 	}
 	return nil
+}
+
+// hasNextNMTP says the model holds a NextN MTP block a draft session supports.
+func (r *Runner) hasNextNMTP() bool {
+	return r != nil && r.hasDraftSession(model.DraftAppendedSingle, len(r.weights.AppendedSingleDraft))
 }
 
 func (r *Runner) validateNextNMTPSession(session *NextNMTPSession) error {

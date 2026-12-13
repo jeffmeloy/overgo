@@ -3,6 +3,9 @@ package processcontrol
 import (
 	"context"
 	"debug/buildinfo"
+	"debug/elf"
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	pathpkg "path"
@@ -13,6 +16,7 @@ import (
 
 	"overgo/internal/envsetting"
 	"overgo/internal/gomodule"
+	"overgo/internal/pathidentity"
 )
 
 // goVerbsRunningCode are the go tool's verbs that run the module's code; a build, a list or a vet compiles it and runs
@@ -46,32 +50,70 @@ func GoVerbRunsCode(verb string) bool { return slices.Contains(goVerbsRunningCod
 // it writes its counters where GOCOVERDIR says. git, ffmpeg, a browser and go's other verbs run none of it, and a test
 // that starts only those keeps its executed reach (SQA-691: each had been read as spawning, its reach discarded and the
 // test rerun at every commit).
-func runsModuleCode(path, directory string, args []string) (runs, self, covered bool) {
+// A command no file answers starts nothing, so runs none; one whose file cannot be read otherwise is an error.
+func runsModuleCode(path, directory string, args []string) (runs, self, covered bool, err error) {
 	if filepath.Base(path) == "go" {
 		verb, named := GoVerb(args)
-		return named && GoVerbRunsCode(verb) && !(verb == "test" && slices.Contains(args, "-c")) && loadsModule(goDirectory(directory, args)), false, false
+		return named && GoVerbRunsCode(verb) && !(verb == "test" && slices.Contains(args, "-c")) && loadsModule(goDirectory(directory, args)), false, false, nil
 	}
 	// A relative path with a separator is the command's directory's, as exec reads it.
 	if !filepath.IsAbs(path) && strings.ContainsRune(path, filepath.Separator) && directory != "" {
 		path = filepath.Join(directory, path)
 	}
-	resolved, lookErr := exec.LookPath(path)
-	started, startedErr := os.Stat(resolved)
-	running, selfErr := os.Executable()
-	runningInfo, runningErr := os.Stat(running)
+	// A command no file answers, or one not executable, starts nothing, and its start says why.
+	resolved, err := exec.LookPath(path)
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+		return false, false, false, nil
+	}
+	if err != nil {
+		return false, false, false, err
+	}
+	started, err := os.Stat(resolved)
+	if err != nil {
+		return false, false, false, err
+	}
+	running, err := os.Executable()
+	if err != nil {
+		return false, false, false, err
+	}
+	runningInfo, err := os.Stat(running)
+	if err != nil {
+		return false, false, false, err
+	}
 	own, known := debug.ReadBuildInfo()
 	cover := debug.BuildSetting{Key: "-cover", Value: "true"}
-	if lookErr == nil && startedErr == nil && selfErr == nil && runningErr == nil && os.SameFile(started, runningInfo) {
+	if os.SameFile(started, runningInfo) {
 		// A nested go test may inherit a covered caller's folder even when
 		// its own binary was built plain and would refuse -test.gocoverdir.
-		return true, true, known && slices.Contains(own.Settings, cover)
+		return true, true, known && slices.Contains(own.Settings, cover), nil
 	}
 	// A file go wrote is read for the module it was built from; one it did not write is no module's.
-	child, readErr := buildinfo.ReadFile(resolved)
-	if lookErr != nil || readErr != nil || !known || child.Main.Path == "" || child.Main.Path != own.Main.Path {
-		return false, false, false
+	built, err := goBinary(resolved)
+	if err != nil || !built || !known {
+		return false, false, false, err
 	}
-	return true, false, slices.Contains(child.Settings, cover)
+	child, err := buildinfo.ReadFile(resolved)
+	if err != nil {
+		return false, false, false, err
+	}
+	if child.Main.Path == "" || child.Main.Path != own.Main.Path {
+		return false, false, false, nil
+	}
+	return true, false, slices.Contains(child.Settings, cover), nil
+}
+
+// goBinary says the file at path is a binary go wrote: an executable that holds go's build information. A file of no
+// executable format, as a script, is none.
+func goBinary(path string) (bool, error) {
+	file, err := elf.Open(path)
+	if _, ok := errors.AsType[*elf.FormatError](err); ok {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	return file.Section(".go.buildinfo") != nil, nil
 }
 
 // moduleChild is the command that starts a process running the module's own code (runsModuleCode) that writes no
@@ -198,7 +240,8 @@ func loadsModule(directory string) bool {
 		return true
 	}
 	for above := root; ; above = filepath.Dir(above) {
-		if _, err := os.Stat(filepath.Join(above, "go.work")); err == nil {
+		// A workspace file that cannot be read is taken as one, as a go.mod that cannot be read is.
+		if _, present, err := pathidentity.Present(filepath.Join(above, "go.work")); present || err != nil {
 			return true
 		}
 		if filepath.Dir(above) == above {
@@ -269,7 +312,11 @@ func commandFor(ctx context.Context, path, directory string, env, args []string,
 			return nil, "", err
 		}
 	}
-	switch runs, _, covered := runsModuleCode(path, directory, args); {
+	runs, _, covered, err := runsModuleCode(path, directory, args)
+	if err != nil {
+		return nil, "", err
+	}
+	switch {
 	case runs && folder != "" && covered:
 		args = coveredArguments(args, folder)
 	case runs:

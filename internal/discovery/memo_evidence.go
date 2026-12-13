@@ -77,14 +77,19 @@ func validateIdentityEvidence(value *IdentityEvidence) error {
 }
 
 // LoadMemo returns a memo seeded from the store's persisted identity
-// evidence; an absent or unreadable document yields an empty memo, the
-// same cold start as before persistence existed. Every lookup still
+// evidence; an absent document yields an empty memo, the same cold start
+// as before persistence existed, and an unreadable one an empty memo that
+// says why (Unread). Every lookup still
 // revalidates against the live stat, so loaded rows keep the exact
 // claim: digest of these bytes as last read.
 func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 	memo := NewMemo()
 	evidence, found, err := identityEvidenceCodec().Resolve(ctx, reader, IdentityEvidenceAlias)
-	if err != nil || !found {
+	if err != nil {
+		memo.unread = err
+		return memo
+	}
+	if !found {
 		return memo
 	}
 	memo.mu.Lock()
@@ -106,12 +111,10 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 			held[identityKey{row.Digest, row.Kind}] = true
 		}
 	}
-	// A data root that cannot be resolved holds no models or checkpoints to find a Windows row's bytes in.
-	localRoots := sync.OnceValue(func() dataroot.Roots {
-		if roots, err := dataroot.Resolve(); err == nil {
-			return roots
-		}
-		return dataroot.Roots{}
+	// No data root holds no models or checkpoints to find a Windows row's bytes in; one that cannot be read says why.
+	localRoots := sync.OnceValues(func() (dataroot.Roots, error) {
+		roots, _, err := dataroot.Held()
+		return roots, err
 	})
 	// A Windows row read on another host is found where its bytes are now, by its trailing components under the data
 	// root's models and checkpoints, if the live stat matches its size and modification time, so hundreds of
@@ -123,7 +126,12 @@ func LoadMemo(ctx context.Context, reader artifact.Reader) *Memo {
 			continue
 		}
 		entry := memo.entries[row.Path+"\x00"+row.Kind]
-		mapped := underModelRoots(row.Path, localRoots(), func(candidate string) bool { return statMatches(candidate, entry) })
+		roots, err := localRoots()
+		if err != nil {
+			memo.unread = err
+			break
+		}
+		mapped := underModelRoots(row.Path, roots, func(candidate string) bool { return statMatches(candidate, entry) })
 		if mapped == "" {
 			continue
 		}

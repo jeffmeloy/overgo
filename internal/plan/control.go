@@ -152,9 +152,11 @@ func ReadStop(ctx context.Context, root, head, mode string) (StopStatus, error) 
 		status.State = stopResumed
 	}
 	if head == "" {
-		if _, resolved, headErr := resolveRevision(ctx, root, gitHeadRevision); headErr == nil {
-			status.CurrentHead = resolved
+		_, resolved, headErr := resolveRevision(ctx, root, gitHeadRevision)
+		if headErr != nil {
+			return StopStatus{}, headErr
 		}
+		status.CurrentHead = resolved
 	}
 	status.Blocked = status.State == stopActive && (current.Mode == ExecutionAll || current.Mode == mode)
 	return status, nil

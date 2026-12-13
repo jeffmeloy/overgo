@@ -13,6 +13,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
 	"overgo/internal/fsatomic"
+	"overgo/internal/pathidentity"
 )
 
 const (
@@ -97,7 +98,11 @@ func (h *Handler) captionedFiles(request *http.Request, root string, body datase
 	if err := fsatomic.PathComponent(body.Name); err != nil {
 		return nil, nil, fmt.Errorf("dataset name %w", err)
 	}
-	if _, err := os.Lstat(filepath.Join(root, body.Name)); err == nil {
+	_, taken, err := pathidentity.PresentLink(filepath.Join(root, body.Name))
+	if err != nil {
+		return nil, nil, err
+	}
+	if taken {
 		return nil, nil, fmt.Errorf("dataset %s already exists; make the captioned dataset under another name", body.Name)
 	}
 	if len(body.Pictures) == 0 || len(body.Pictures) > captionMaxPictures {

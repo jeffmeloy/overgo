@@ -388,9 +388,13 @@ func (h *Handler) tensorMeasurement(ctx context.Context, path string, inventory 
 	}
 	pass := &tensorPass{done: make(chan struct{})}
 	found := false
-	if store, err := h.browseStore(ctx); err == nil {
-		pass.full, found, err = findTensorMeasurement(ctx, store, inventory.ID, policy)
-		if err != nil {
+	// A server with no store to browse, or one closed, measures what no store holds.
+	switch store, err := h.browseStore(ctx); {
+	case errors.Is(err, errBrowseRepositoryUnavailable), errors.Is(err, overgodb.ErrClosed):
+	case err != nil:
+		return nil, err
+	default:
+		if pass.full, found, err = findTensorMeasurement(ctx, store, inventory.ID, policy); err != nil {
 			return nil, err
 		}
 	}
@@ -416,20 +420,22 @@ func (h *Handler) tensorMeasurement(ctx context.Context, path string, inventory 
 // completeTensorPass runs the full measuring pass on its own handle of the
 // model file, answers it, then commits it when the server can write.
 func (h *Handler) completeTensorPass(pass *tensorPass, path string, inventory modelartifact.TensorInventoryDocument, policy modelartifact.MeasurementPolicy) {
-	measured := func() error {
+	measure := func() {
 		defer close(pass.done)
 		file, err := gguf.OpenThrough(path, hfconvert.OpenDirectory)
 		if err != nil {
 			pass.failure = err
-			return err
+			return
 		}
 		defer file.Close()
 		pass.full, pass.failure = h.measureGGUF(inventory, file, policy)
-		return pass.failure
 	}
-	if measured() == nil {
-		h.publishTensorPass(pass, inventory)
+	measure()
+	// A pass that failed answers its failure to every request that waits on it, and commits nothing.
+	if pass.failure != nil {
+		return
 	}
+	h.publishTensorPass(pass, inventory)
 }
 
 // publishTensorPass commits a finished measurement once. A failed commit

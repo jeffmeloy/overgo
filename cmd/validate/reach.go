@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"path"
 	"slices"
 	"strings"
@@ -12,6 +11,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
 	"overgo/internal/landing"
+	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/scorecard"
@@ -78,7 +78,11 @@ func reaches(code *codeReach, base, storeRoot string, cell ModelValidation, chan
 	if slices.ContainsFunc(changed, func(file string) bool { return buildsCommands(file) || readBy(reads, file) }) {
 		return true, nil
 	}
-	return code.moved(build, "HEAD", base, changed, code.reach(cell, build, base))
+	reach, err := code.reach(cell, build, base)
+	if err != nil {
+		return false, err
+	}
+	return code.moved(build, "HEAD", base, changed, reach)
 }
 
 // codeReach is the one rule a cell's credit (cellCode) and its choice (reachedCells) read of whether a change moves the
@@ -121,21 +125,28 @@ func newCodeReach(ctx context.Context, root string) (*codeReach, error) {
 }
 
 // cellReaches are the cells' reaches as the record holds them now (plan.CellReach), read again whenever it was written
-// since, as a run's covered runs write it between one cell's credit and the next; a record that cannot be read holds
-// none.
-func (code *codeReach) cellReaches() map[string][]plan.TestReach {
+// since, as a run's covered runs write it between one cell's credit and the next; none where no record is kept, and an
+// error where one is kept and cannot be read.
+func (code *codeReach) cellReaches() (map[string][]plan.TestReach, error) {
 	if code.kept.Checkout() == "" {
-		return nil
+		return nil, nil
 	}
 	stamp := ""
-	if info, err := os.Stat(processlock.TestReach.Path(code.kept)); err == nil {
+	info, kept, err := pathidentity.Present(processlock.TestReach.Path(code.kept))
+	if err != nil {
+		return nil, err
+	}
+	if kept {
 		stamp = fmt.Sprint(info.Size(), info.ModTime().UnixNano())
 	}
 	if code.cells == nil || stamp != code.stamp {
-		code.cells, _ = plan.CellReach(code.kept)
-		code.stamp = stamp
+		cells, err := plan.CellReach(code.kept)
+		if err != nil {
+			return nil, err
+		}
+		code.cells, code.stamp = cells, stamp
 	}
-	return code.cells
+	return code.cells, nil
 }
 
 // changed are the paths changed from base to the checkout's HEAD (changedTo).
@@ -159,17 +170,21 @@ func (code *codeReach) changedTo(base, at string) ([]string, error) {
 // reach is the newest reach kept of cell where it says all a covered run of its command executed, of the build it runs
 // now, on this machine, at the commit at (at any commit where at is empty); none for a go test, whose own tests no
 // coverage of the module counts, and none otherwise.
-func (code *codeReach) reach(cell ModelValidation, build []string, at string) *plan.TestReach {
-	kept := code.cellReaches()[cellIdentity(cell)]
+func (code *codeReach) reach(cell ModelValidation, build []string, at string) (*plan.TestReach, error) {
+	reaches, err := code.cellReaches()
+	if err != nil {
+		return nil, err
+	}
+	kept := reaches[cellIdentity(cell)]
 	if len(kept) == 0 || slices.Contains(build, "-test") {
-		return nil
+		return nil, nil
 	}
 	newest := kept[len(kept)-1]
 	if newest.Spawns || len(newest.Executed) == 0 || newest.Commit == "" || at != "" && newest.Commit != at ||
 		newest.Build != strings.Join(build, " ") || newest.Machine != code.machine() {
-		return nil
+		return nil, nil
 	}
-	return &newest
+	return &newest, nil
 }
 
 // moved says the paths changed from base to at move the code build's binary runs: a changed file its closure names
@@ -203,9 +218,9 @@ func (code *codeReach) moved(build []string, at, base string, changed []string, 
 // run executed has changed in the code since (moved); none where no such reach is kept, and the cell's code is named by
 // its whole build (cellCode).
 func (code *codeReach) executed(cell ModelValidation, build []string) (string, error) {
-	reach := code.reach(cell, build, "")
-	if reach == nil {
-		return "", nil
+	reach, err := code.reach(cell, build, "")
+	if err != nil || reach == nil {
+		return "", err
 	}
 	// A commit whose changes to HEAD cannot be listed moves it.
 	changed, err := code.changed(reach.Commit)

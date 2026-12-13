@@ -88,15 +88,17 @@ func captureBracketSlice(
 		return BracketSlice{}, fmt.Errorf("the evidence index could not read: %s", strings.Join(index.Unread, "; "))
 	}
 	slice := BracketSlice{Evals: index.EvaluationsByRecipe[recipeID]}
-	if locations, err := store.Locations(ctx, model); err == nil {
-		for _, location := range locations {
-			if location.Kind != artifact.LocationFile {
-				continue
-			}
-			if summary, measured := index.BenchmarksByLocation[location.Value]; measured {
-				slice.Benchmark = &summary
-				break
-			}
+	locations, err := store.Locations(ctx, model)
+	if err != nil {
+		return BracketSlice{}, err
+	}
+	for _, location := range locations {
+		if location.Kind != artifact.LocationFile {
+			continue
+		}
+		if summary, measured := index.BenchmarksByLocation[location.Value]; measured {
+			slice.Benchmark = &summary
+			break
 		}
 	}
 	return slice, nil

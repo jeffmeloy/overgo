@@ -2,6 +2,7 @@ package processcontrol
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -57,12 +58,14 @@ const privateFileMode = 0o600
 
 // nameStarted names the started process pid in the run's coverage folder (StartedFile). A name that cannot be written
 // leaves the process's counters unnamed, and the run, whose writers then outnumber its named processes, is read as one
-// whose processes' code is not known (plan's coveredChildren).
-func nameStarted(folder string, pid int) {
-	if started, err := os.OpenFile(filepath.Join(folder, StartedFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, privateFileMode); err == nil {
-		_, _ = started.WriteString(strconv.Itoa(pid) + "\n")
-		_ = started.Close()
+// whose processes' code is not known (plan's coveredChildren); the error says why.
+func nameStarted(folder string, pid int) error {
+	started, err := os.OpenFile(filepath.Join(folder, StartedFile), os.O_APPEND|os.O_CREATE|os.O_WRONLY, privateFileMode)
+	if err != nil {
+		return err
 	}
+	_, err = started.WriteString(strconv.Itoa(pid) + "\n")
+	return errors.Join(err, started.Close())
 }
 
 // coveredBuild are the arguments of a go command that builds the module's packages (go build, go test -c) under a

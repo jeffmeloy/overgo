@@ -144,7 +144,11 @@ func TranscriptionQualities(ctx context.Context, store *overgodb.Store, here fun
 		}
 		// Re-scoring already checked every prediction against the plan. Missing
 		// environment content retains quality but cannot earn comparison credit.
-		if environment, err := runrecord.RequireEnvironment(ctx, store, plan.body.Environment); err == nil {
+		environment, err := runrecord.RequireEnvironment(ctx, store, plan.body.Environment)
+		if err != nil && !errors.Is(err, artifact.ErrDocumentAbsent) {
+			return err
+		}
+		if err == nil {
 			comparison, err := plan.comparisonIdentity()
 			if err != nil {
 				return err

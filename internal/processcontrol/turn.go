@@ -32,20 +32,20 @@ const AttemptTurnPrefix = "overgo-commit-attempt:"
 const BackgroundEnvironment = "OVERGO_BACKGROUND"
 
 // holdsAnyTurn says this process holds a turn in its own place or rides one its starter still holds: a turn named to it
-// whose holder holds it no more is none (SQA-682).
-func holdsAnyTurn() bool {
+// whose holder holds it no more is none (SQA-682). A turn whose holding cannot be read is an error.
+func holdsAnyTurn() (bool, error) {
 	turnMu.Lock()
 	own := len(ownTurns())
 	turnMu.Unlock()
 	if own > 0 {
-		return true
+		return true, nil
 	}
 	for name := range heldTurns() {
-		if riding, err := ridesTurn(name); err == nil && riding {
-			return true
+		if riding, err := ridesTurn(name); riding || err != nil {
+			return riding, err
 		}
 	}
-	return false
+	return false, nil
 }
 
 // yieldToAttempts waits, before work no one waits on takes a turn, until no commit attempt holds a turn under prefix:
@@ -178,16 +178,21 @@ func heldTurnNames() []string {
 	return held
 }
 
-// watchTurn calls onChange whenever the turn's holder record changes while live.
-func watchTurn(name string, onChange func(turnRecord)) (func(), error) {
-	var last turnRecord
-	if rec, held, err := turnHolder(name); err == nil && held {
-		last = rec
+// watchTurn calls onChange whenever the turn's holder record changes while live, and with the error where a change's
+// record cannot be read.
+func watchTurn(name string, onChange func(turnRecord, error)) (func(), error) {
+	last, _, err := turnHolder(name)
+	if err != nil {
+		return nil, err
 	}
 	return watchTurnDir(name, func() {
-		if rec, held, err := turnHolder(name); err == nil && held && rec != last {
+		rec, held, err := turnHolder(name)
+		switch {
+		case err != nil:
+			onChange(turnRecord{}, err)
+		case held && rec != last:
 			last = rec
-			onChange(rec)
+			onChange(rec, nil)
 		}
 	})
 }
@@ -209,7 +214,8 @@ func WatchTurnWaiters(onWaiter func()) (func(), error) {
 		}
 	})
 	check := func() {
-		if waited, err := TurnWaited(); err == nil && waited {
+		// Waiters that cannot be read may wait: the turns are given up to them, as to one that is read.
+		if waited, err := TurnWaited(); waited || err != nil {
 			notify()
 		}
 	}
@@ -243,15 +249,22 @@ func TurnCount(done, total int) error {
 func ownTurns() map[string]*turnHold {
 	own := map[string]*turnHold{}
 	for name, hold := range turns {
-		select {
-		case <-hold.taken:
-			if hold.err == nil && hold.give != nil {
-				own[name] = hold
-			}
-		default:
+		if hold.took() && hold.give != nil {
+			own[name] = hold
 		}
 	}
 	return own
+}
+
+// took says the hold's taking has ended and took the turn: one whose taking failed holds nothing, and its takers were
+// given the failure as they waited for it.
+func (hold *turnHold) took() bool {
+	select {
+	case <-hold.taken:
+		return hold.err == nil
+	default:
+		return false
+	}
 }
 
 // ridesTurn says this process's starter holds the turn named for it (envsetting.TurnEnvironment), and holds it still:
@@ -279,9 +292,15 @@ func (r TurnRequest) takePlace(name string) (give func() error, count func(done,
 	// runs on: a process holding a turn, its own or its starter's, takes the next at once, as one that waited for an
 	// attempt while holding the card would hold the card the attempt waits for.
 	if prefix := envsetting.Neutral(BackgroundEnvironment, "marks work no one waits on, which waits for commit attempts and computes nothing otherwise"); prefix != "" &&
-		!strings.HasPrefix(name, prefix) && !holdsAnyTurn() {
-		if err := yieldToAttempts(prefix, output); err != nil {
+		!strings.HasPrefix(name, prefix) {
+		holds, err := holdsAnyTurn()
+		if err != nil {
 			return nil, nil, err
+		}
+		if !holds {
+			if err := yieldToAttempts(prefix, output); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 	if r.BeforeQueue != nil {
@@ -314,7 +333,11 @@ func (r TurnRequest) takePlace(name string) (give func() error, count func(done,
 		if held {
 			said = record.Process
 		}
-		if stopWatch, err = watchTurn(name, func(next turnRecord) {
+		if stopWatch, err = watchTurn(name, func(next turnRecord, unread error) {
+			if unread != nil {
+				fmt.Fprintf(output, "%s waits for the turn %s, whose holder cannot be read: %v\n", waiter, name, unread)
+				return
+			}
 			if next.Process != said {
 				said = next.Process
 				fmt.Fprintf(output, "%s waits for the turn %s, now held by %s\n", waiter, name, holderSaid(next, true))

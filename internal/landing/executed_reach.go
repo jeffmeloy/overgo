@@ -27,6 +27,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
+	"overgo/internal/gosyntax"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/repoanalysis"
@@ -609,12 +610,18 @@ func embeds(line, directory, name string) bool {
 		relative = strings.TrimPrefix(name, directory+"/")
 	}
 	for pattern := range strings.FieldsSeq(strings.TrimPrefix(line, embedDirective)) {
-		if unquoted, err := strconv.Unquote(pattern); err == nil {
+		// A pattern that does not read, which go build refuses, is taken to embed, as what cannot be placed reaches.
+		if strings.HasPrefix(pattern, `"`) || strings.HasPrefix(pattern, "`") {
+			unquoted, err := strconv.Unquote(pattern)
+			if errors.Is(err, strconv.ErrSyntax) {
+				return true
+			}
 			pattern = unquoted
 		}
 		pattern = strings.TrimPrefix(pattern, "all:")
 		for candidate := relative; candidate != "."; candidate = path.Dir(candidate) {
-			if matched, err := path.Match(pattern, candidate); err == nil && matched {
+			matched, err := path.Match(pattern, candidate)
+			if matched || errors.Is(err, path.ErrBadPattern) {
 				return true
 			}
 		}
@@ -764,9 +771,7 @@ func changedDeclarations(file string, before, after []byte) (functions, names, i
 			general, isGeneral := declaration.(*ast.GenDecl)
 			if isGeneral && general.Tok == token.IMPORT {
 				for _, spec := range general.Specs {
-					if quoted, err := strconv.Unquote(spec.(*ast.ImportSpec).Path.Value); err == nil {
-						read.imports[quoted] = true
-					}
+					read.imports[gosyntax.ImportPath(spec.(*ast.ImportSpec))] = true
 				}
 				read.others = append(read.others, cgoPreambles(general)...)
 				continue
@@ -920,13 +925,12 @@ func pureConstruction(call *ast.CallExpr, imports map[string]string) bool {
 func importNames(file *ast.File) map[string]string {
 	names := map[string]string{}
 	for _, spec := range file.Imports {
-		if quoted, err := strconv.Unquote(spec.Path.Value); err == nil {
-			name := path.Base(quoted)
-			if spec.Name != nil {
-				name = spec.Name.Name
-			}
-			names[name] = quoted
+		quoted := gosyntax.ImportPath(spec)
+		name := path.Base(quoted)
+		if spec.Name != nil {
+			name = spec.Name.Name
 		}
+		names[name] = quoted
 	}
 	return names
 }
@@ -1008,7 +1012,7 @@ func (c codeChanges) nameUsers(tree treeAt, module string, changed map[string][]
 			}
 			qualified := map[string]map[string]bool{}
 			for _, imported := range parsed.Imports {
-				target, _ := strconv.Unquote(imported.Path.Value)
+				target := gosyntax.ImportPath(imported)
 				directory, inModule := strings.CutPrefix(target, module+"/")
 				if !inModule || len(pending[directory]) == 0 {
 					continue
@@ -1298,8 +1302,8 @@ func readTestDeclarations(tree treeAt, directory string) ([]testDeclaration, err
 				case *ast.Ident:
 					used[typed.Name] = true
 				case *ast.BasicLit:
-					if text, err := strconv.Unquote(typed.Value); typed.Kind == token.STRING && err == nil {
-						for _, word := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' }) {
+					if typed.Kind == token.STRING {
+						for _, word := range strings.FieldsFunc(gosyntax.Unquoted(typed), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' }) {
 							used[word] = true
 						}
 					}
@@ -1428,7 +1432,12 @@ func StillHolds(ctx context.Context, root string, results map[string]plan.TestRe
 		tags = slices.Compact(slices.Sorted(slices.Values(slices.DeleteFunc(tags, func(tag string) bool { return tag == "" }))))
 		return laneIndex{lanes: named, reaches: reaches, tags: strings.Join(tags, ",")}, err
 	})
-	reached := map[[3]string]func(pkg string) bool{}
+	// reachedPaths is what paths reach, and why they reach every package where they or the lanes' index cannot be read.
+	type reachedPaths struct {
+		decided func(pkg string) bool
+		unread  ReachFallback
+	}
+	reached := map[[3]string]reachedPaths{}
 	// reachedBy says which packages of lane the paths reach, read once for each commit and lane (and kind of paths); the
 	// empty package asks whether they reach the lane at all; no path is read as reaching nothing without a discovery,
 	// whatever the lane. A package its lane does not own, as a result kept under a lane before its packages moved to
@@ -1436,22 +1445,29 @@ func StillHolds(ctx context.Context, root string, results map[string]plan.TestRe
 	// lacks, as a retired lane's (the real-data lane's, SQA-707) and a result kept with none are, is the package's own: the paths reach it where they
 	// enter its test closure built with every lane's tags, which hold each lane's code (SQA-679: such a result had
 	// read as reached by every change, the plan's among them, and a failure kept so as owed even at the trunk's HEAD).
-	// Paths that cannot be read reach every package, so its tests run.
-	reachedBy := func(commit, laneName, kind string, paths func() ([]string, error)) func(pkg string) bool {
+	// Paths that cannot be read reach every package, so its tests run, and why is the result's fallback.
+	reachedBy := func(commit, laneName, kind string, paths func() ([]string, error)) reachedPaths {
 		at := [3]string{commit, laneName, kind}
 		if decided, read := reached[at]; read {
 			return decided
 		}
-		decided := func(string) bool { return true }
 		listed, err := paths()
-		if err == nil && len(listed) == 0 {
-			decided = func(string) bool { return false }
-			reached[at] = decided
-			return decided
+		if err != nil {
+			reached[at] = reachedPaths{func(string) bool { return true }, ReachFallback("the paths changed since its commit cannot be read, so they reach every package: " + err.Error())}
+			return reached[at]
+		}
+		if len(listed) == 0 {
+			reached[at] = reachedPaths{decided: func(string) bool { return false }}
+			return reached[at]
 		}
 		known, indexErr := index()
+		if indexErr != nil {
+			reached[at] = reachedPaths{func(string) bool { return true }, ReachFallback("the lanes' index cannot be read, so the changed paths reach every package: " + indexErr.Error())}
+			return reached[at]
+		}
+		var decided func(string) bool
 		candidate, indexed := known.lanes[laneName]
-		if err == nil && indexErr == nil {
+		{
 			got, owns := reach{}, map[string]bool{}
 			if indexed {
 				got = known.reaches(candidate, listed)
@@ -1472,8 +1488,8 @@ func StillHolds(ctx context.Context, root string, results map[string]plan.TestRe
 				return owns[pkg]
 			}
 		}
-		reached[at] = decided
-		return decided
+		reached[at] = reachedPaths{decided: decided}
+		return reached[at]
 	}
 	// Each data path is read once a check, as it was read: a lane's passes share the models they read.
 	type dataPath struct {
@@ -1517,10 +1533,12 @@ func StillHolds(ctx context.Context, root string, results map[string]plan.TestRe
 				if !holds || len(elsewhere) == 0 {
 					return holds, ""
 				}
-				return !reachedBy(result.Commit, lane, "elsewhere", func() ([]string, error) { return elsewhere, nil })(pkg), ""
+				reached := reachedBy(result.Commit, lane, "elsewhere", func() ([]string, error) { return elsewhere, nil })
+				return !reached.decided(pkg), reached.unread
 			}
 		}
-		return !reachedBy(result.Commit, lane, "all", func() ([]string, error) { return diff(result.Commit) })(pkg), fallback
+		reached := reachedBy(result.Commit, lane, "all", func() ([]string, error) { return diff(result.Commit) })
+		return !reached.decided(pkg), cmp.Or(fallback, reached.unread)
 	}
 }
 

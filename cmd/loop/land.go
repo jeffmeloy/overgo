@@ -182,8 +182,8 @@ func endedWithout(tool string, err error, tail string) string {
 // the run ends (SQA-736).
 func buildChecker(ctx context.Context, trunk processlock.Trunk, root, output, command string, build func(arguments ...string) (string, error)) (refusal string, err error) {
 	defer func() {
-		if err != nil && refusal == "" {
-			refusal = err.Error()
+		if err != nil {
+			refusal = cmp.Or(refusal, err.Error())
 		}
 	}()
 	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
@@ -228,23 +228,25 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, string, erro
 	refusal, err := buildChecker(w.ctx, w.trunk, loopWorktree, gate, "./cmd/gate", func(arguments ...string) (string, error) {
 		return w.tool(io.Discard, io.Discard, arguments...)
 	})
-	if err == nil {
-		var said bytes.Buffer
-		arguments := []string{gate, "-plan", reference}
-		if w.from != "" {
-			arguments = append(arguments, "-from", w.from)
-		}
-		if messageFile != "" {
-			arguments = append(arguments, "-message-file", messageFile)
-		}
-		// The gate's progress is said as it comes, a wait for the card's turn among it, whom it waits for and since
-		// when: a landing's output had said nothing for the 6.8 hours its lanes waited (card-handover/lane-turn).
-		refusal, _ = w.tool(io.MultiWriter(os.Stderr, &said), os.Stderr, arguments...)
-		if _, commit, found := strings.Cut(said.String(), landedAs); found {
-			// The gate says its commit whatever failed after the trunk moved: what failed is no refusal.
-			w.reported, _, _ = strings.Cut(commit, "\n")
-			return "", refusal, nil
-		}
+	if err != nil {
+		// A checker that cannot be set up refuses with what stopped it.
+		return cmp.Or(refusal, err.Error()), "", nil
+	}
+	var said bytes.Buffer
+	arguments := []string{gate, "-plan", reference}
+	if w.from != "" {
+		arguments = append(arguments, "-from", w.from)
+	}
+	if messageFile != "" {
+		arguments = append(arguments, "-message-file", messageFile)
+	}
+	// The gate's progress is said as it comes, a wait for the card's turn among it, whom it waits for and since
+	// when: a landing's output had said nothing for the 6.8 hours its lanes waited (card-handover/lane-turn).
+	refusal, _ = w.tool(io.MultiWriter(os.Stderr, &said), os.Stderr, arguments...)
+	if _, commit, found := strings.Cut(said.String(), landedAs); found {
+		// The gate says its commit whatever failed after the trunk moved: what failed is no refusal.
+		w.reported, _, _ = strings.Cut(commit, "\n")
+		return "", refusal, nil
 	}
 	return refusal, "", nil
 }

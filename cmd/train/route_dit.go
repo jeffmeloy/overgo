@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -126,19 +128,24 @@ type ditProbeFixture struct {
 func rawTextRows(ctx context.Context, spec latentvideo.TextConditioningSpec, prompt, cacheBase string) ([]float32, int, int, error) {
 	if cacheBase != "" {
 		var meta rawTextCache
-		if err := jsonfile.Decode(cacheBase+".json", &meta); err == nil && meta.Prompt == prompt {
-			raw, err := os.ReadFile(cacheBase + ".f32le")
-			if err == nil {
-				sum := sha256.Sum256(raw)
-				if hex.EncodeToString(sum[:]) == meta.SHA256 && len(raw) == meta.Tokens*meta.TextDim*4 {
-					rows := make([]float32, meta.Tokens*meta.TextDim)
-					for i := range rows {
-						rows[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
-					}
-					fmt.Printf("raw text rows: cache hit (%d tokens x %d)\n", meta.Tokens, meta.TextDim)
-					return rows, meta.Tokens, meta.TextDim, nil
-				}
+		kept, err := jsonfile.DecodeKept(cacheBase+".json", &meta)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		var raw []byte
+		if kept && meta.Prompt == prompt {
+			if raw, err = os.ReadFile(cacheBase + ".f32le"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return nil, 0, 0, err
 			}
+		}
+		// A cache whose rows are absent or are not those its record names is recomputed.
+		if sum := sha256.Sum256(raw); len(raw) != 0 && hex.EncodeToString(sum[:]) == meta.SHA256 && len(raw) == meta.Tokens*meta.TextDim*4 {
+			rows := make([]float32, meta.Tokens*meta.TextDim)
+			for i := range rows {
+				rows[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
+			}
+			fmt.Printf("raw text rows: cache hit (%d tokens x %d)\n", meta.Tokens, meta.TextDim)
+			return rows, meta.Tokens, meta.TextDim, nil
 		}
 	}
 	started := time.Now()
@@ -357,12 +364,16 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 
 	// Evidence: the trainer's own unrounded projection of the raw rows vs
 	// the committed (bf16-disciplined) g1 projected context.
-	if g1Context, err := loadFixtureTensor(*fixturesDir, g1.Conditional.Tensor); err == nil {
-		if projected, err := trainer.ProjectTextContext(rawText, textTokens); err == nil {
-			maxDiff, meanDiff := contextDiff(projected, g1Context)
-			fmt.Printf("text projection vs committed g1 context: max_abs_diff=%.6g mean_abs_diff=%.6g (bf16 serving rounding expected)\n", maxDiff, meanDiff)
-		}
+	g1Context, err := loadFixtureTensor(*fixturesDir, g1.Conditional.Tensor)
+	if err != nil {
+		return err
 	}
+	projected, err := trainer.ProjectTextContext(rawText, textTokens)
+	if err != nil {
+		return err
+	}
+	maxDiff, meanDiff := contextDiff(projected, g1Context)
+	fmt.Printf("text projection vs committed g1 context: max_abs_diff=%.6g mean_abs_diff=%.6g (bf16 serving rounding expected)\n", maxDiff, meanDiff)
 
 	// Real flow-matching batch: x0 from committed sha-pinned real latents,
 	// golden Philox noise, the committed shifted schedule.

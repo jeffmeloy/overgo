@@ -79,8 +79,10 @@ func ReadImage(ctx context.Context, reader artifact.Reader, id artifact.ID) (art
 	if !found {
 		return artifact.Content{}, fmt.Errorf("vqa: image %s is absent from the store", id)
 	}
-	if !strings.HasPrefix(content.Descriptor.MediaType, "image/") && ImageContract.ValidateContent(content, id) != nil {
-		return artifact.Content{}, fmt.Errorf("vqa: image %s is %s, not an image", id, content.Descriptor.MediaType)
+	if !strings.HasPrefix(content.Descriptor.MediaType, "image/") {
+		if err := ImageContract.ValidateContent(content, id); err != nil {
+			return artifact.Content{}, fmt.Errorf("vqa: image %s is %s, not an image: %w", id, content.Descriptor.MediaType, err)
+		}
 	}
 	return content, nil
 }

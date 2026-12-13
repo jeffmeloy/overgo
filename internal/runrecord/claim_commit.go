@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"overgo/internal/artifact"
+	"overgo/internal/pathidentity"
 )
 
 // CommitVerificationClaim lands one verification record with everything
@@ -45,12 +46,19 @@ func CommitVerificationClaim(
 		if managed, ok := artifact.ParseManagedLocation(modelFile); ok {
 			loc = artifact.Location{Artifact: record.Model, Kind: artifact.LocationFile, Value: managed.String()}
 			if provider, hasRoots := store.(artifact.DataRootProvider); hasRoots {
-				if resolved, resErr := managed.Resolve(provider.DataRoots()); resErr == nil {
-					if info, statErr := os.Stat(resolved); statErr == nil {
-						size = uint64(info.Size())
-						if info.IsDir() {
-							loc.Kind = artifact.LocationDirectory
-						}
+				resolved, err := managed.Resolve(provider.DataRoots())
+				if err != nil {
+					return err
+				}
+				// A managed file this machine does not hold keeps no size.
+				info, held, err := pathidentity.Present(resolved)
+				if err != nil {
+					return err
+				}
+				if held {
+					size = uint64(info.Size())
+					if info.IsDir() {
+						loc.Kind = artifact.LocationDirectory
 					}
 				}
 			}

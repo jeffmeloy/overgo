@@ -16,8 +16,11 @@ func (h *Handler) parseStopSequences(raw json.RawMessage) ([]string, error) {
 	if !strictjson.HasValue(raw) {
 		return nil, nil
 	}
-	var single string
-	if err := json.Unmarshal(raw, &single); err == nil {
+	single, isText, err := strictjson.String(raw)
+	if err != nil {
+		return nil, fmt.Errorf("stop: %w", err)
+	}
+	if isText {
 		if single == "" {
 			return nil, errors.New("stop sequence must not be empty")
 		}

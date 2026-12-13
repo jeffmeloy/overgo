@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"overgo/internal/checked"
+	"overgo/internal/pathidentity"
 	"overgo/internal/safetensors"
 	"overgo/internal/tensor"
 )
@@ -125,8 +126,8 @@ func ResolveVoicePath(directory, name string) (string, error) {
 	sort.Sort(sort.Reverse(sort.StringSlice(generations)))
 	for _, generation := range generations {
 		candidate := filepath.Join(directory, generation, trimmed+".safetensors")
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate, nil
+		if _, held, err := pathidentity.Present(candidate); held || err != nil {
+			return candidate, err
 		}
 	}
 	return "", fmt.Errorf("speechsynth: voice %q is not exported by the artifact", name)

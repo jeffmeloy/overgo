@@ -215,17 +215,28 @@ func loadLegacyImportanceMatrix(path string) (*ImportanceMatrix, error) {
 		}
 		result.Entries[name] = values
 	}
-	if _, peekErr := reader.Peek(1); peekErr == nil {
-		calls, trailingErr := readInt32()
-		if trailingErr == nil && calls >= 0 {
-			result.ChunkCount = uint32(calls)
-			length, lengthErr := readInt32()
-			if lengthErr == nil && length > 0 && length <= maxLegacyIMatrixDatasetBytes {
-				dataset := make([]byte, int(length))
-				if _, datasetErr := io.ReadFull(reader, dataset); datasetErr == nil {
-					result.Datasets = []string{string(dataset)}
-				}
+	// A file that ends after its entries holds no trailer; one that holds a trailer holds it whole.
+	if _, peekErr := reader.Peek(1); errors.Is(peekErr, io.EOF) {
+		return result, nil
+	} else if peekErr != nil {
+		return nil, fmt.Errorf("read legacy importance trailer: %w", peekErr)
+	}
+	calls, err := readInt32()
+	if err != nil {
+		return nil, fmt.Errorf("read legacy importance chunk count: %w", err)
+	}
+	if calls >= 0 {
+		result.ChunkCount = uint32(calls)
+		length, err := readInt32()
+		if err != nil {
+			return nil, fmt.Errorf("read legacy importance dataset length: %w", err)
+		}
+		if length > 0 && length <= maxLegacyIMatrixDatasetBytes {
+			dataset := make([]byte, int(length))
+			if _, err := io.ReadFull(reader, dataset); err != nil {
+				return nil, fmt.Errorf("read legacy importance dataset: %w", err)
 			}
+			result.Datasets = []string{string(dataset)}
 		}
 	}
 	return result, nil

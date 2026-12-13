@@ -58,6 +58,8 @@ type workStatus struct {
 type campaignSizeStatus struct {
 	Current  plan.CampaignSize `json:"current"`
 	Baseline plan.CampaignSize `json:"baseline"`
+	// Unread is why the current size could not be measured, which then compares nothing.
+	Unread string `json:"unread,omitempty"`
 }
 
 // laneStanding is a cycle lane as the status says it, from what the re-test keeps (plan.RecordResults, lanes-record):
@@ -273,8 +275,11 @@ func writeStatus(ctx context.Context, root string, trunk processlock.Trunk, said
 	}
 	status.RetestOwes = retestOwesOf(due.Commit, status.Lanes)
 	if document.Baseline != nil {
-		if current, err := plan.MeasureCampaignSize(root); err == nil {
-			status.CampaignSize = &campaignSizeStatus{Current: current, Baseline: *document.Baseline}
+		status.CampaignSize = &campaignSizeStatus{Baseline: *document.Baseline}
+		if current, err := plan.MeasureCampaignSize(root); err != nil {
+			status.CampaignSize.Unread = err.Error()
+		} else {
+			status.CampaignSize.Current = current
 		}
 	}
 	// What it last read is kept in the trunk's process state.
@@ -308,7 +313,11 @@ func writeStatus(ctx context.Context, root string, trunk processlock.Trunk, said
 		}
 	}
 	if status.CampaignSize != nil {
-		if _, err := fmt.Fprintf(said, "campaign size: %s\n", status.CampaignSize.Current.FormatDelta(status.CampaignSize.Baseline)); err != nil {
+		measured := status.CampaignSize.Current.FormatDelta(status.CampaignSize.Baseline)
+		if status.CampaignSize.Unread != "" {
+			measured = "unmeasured: " + status.CampaignSize.Unread
+		}
+		if _, err := fmt.Fprintf(said, "campaign size: %s\n", measured); err != nil {
 			return err
 		}
 	}

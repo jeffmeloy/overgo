@@ -22,6 +22,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/fsatomic"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processlock"
 	"overgo/internal/strictjson"
 )
@@ -636,9 +637,9 @@ func (s *Store) sealLocked() error {
 		return fmt.Errorf("overgodb: copy sealed segment: %w", err)
 	}
 	sealed := segmentPath(s.root, s.sequence)
-	if _, err := os.Stat(sealed); err == nil {
+	if _, held, err := pathidentity.Present(sealed); held || err != nil {
 		_ = os.Remove(stagingPath)
-		return fmt.Errorf("overgodb: sealed segment %s already exists", filepath.Base(sealed))
+		return errors.Join(err, fmt.Errorf("overgodb: sealed segment %s already exists or cannot be read", filepath.Base(sealed)))
 	}
 	// The segment's name reaches the disk before the journal that held its commits is emptied: a rename that had not,
 	// with only the journal's truncation durable, lost every commit the seal held (SyncDirectory does nothing on Windows).
@@ -1125,16 +1126,36 @@ func (s *Store) Close() error {
 		return nil
 	}
 	var maintenance error
-	if s.ready(true) == nil {
-		if lock, err := processlock.Acquire(writerLockPath(s.root), storeFileMode); err == nil {
-			defer lock.Close()
-			if s.refreshLocked() == nil && s.sequence-s.anchored > s.tail {
-				_, maintenance = s.snapshotLocked()
-			}
-		}
+	switch ready := s.ready(true); {
+	case errors.Is(ready, ErrReadOnly), errors.Is(ready, ErrStoreFaulted):
+		// A store opened to read, or one faulted, writes no checkpoint as it closes.
+	case ready != nil:
+		maintenance = ready
+	default:
+		maintenance = s.closingCheckpoint()
 	}
 	s.closed = true
 	return errors.Join(maintenance, s.log.Close())
+}
+
+// closingCheckpoint writes the checkpoint a closing store owes where the journal has outgrown its tail, without
+// waiting for writer admission: a store another writer holds is that writer's to checkpoint.
+func (s *Store) closingCheckpoint() error {
+	lock, err := processlock.Acquire(writerLockPath(s.root), storeFileMode)
+	if errors.Is(err, processlock.ErrBusy) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := s.refreshLocked(); err != nil {
+		return err
+	}
+	if s.sequence-s.anchored > s.tail {
+		_, err = s.snapshotLocked()
+	}
+	return err
 }
 
 func (s *Store) ready(write bool) error {

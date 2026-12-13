@@ -128,10 +128,12 @@ func LoadWanRuntime(ctx context.Context, store artifact.Repository, path string,
 		generator: generator, profile: profile, store: store, modelRoot: path, artifacts: artifacts,
 		text: text, occupancy: occupancy, held: release,
 	}
-	if projWeights, projBytes, projErr := loadProjectionWeights(artifacts.denoiserPath); projErr == nil {
-		rt.memo.proj = &projWeights
-		rt.memo.projBytes = projBytes
+	projWeights, projBytes, err := loadProjectionWeights(artifacts.denoiserPath)
+	if err != nil {
+		return nil, errors.Join(err, generator.Close(), release())
 	}
+	rt.memo.proj = &projWeights
+	rt.memo.projBytes = projBytes
 	if artifacts.mode != "" {
 		metas, err := readWanCatalog(artifacts.vaePath)
 		if err != nil {

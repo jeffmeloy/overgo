@@ -1,6 +1,7 @@
 package tensor
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -891,9 +892,7 @@ func (b *Builder) add(
 }
 
 func (b *Builder) setError(err error) {
-	if b.err == nil {
-		b.err = err
-	}
+	b.err = cmp.Or(b.err, err)
 }
 
 func contiguousStride(dataType dtype.Type, shape Shape) ([MaxDimensions]uint64, error) {

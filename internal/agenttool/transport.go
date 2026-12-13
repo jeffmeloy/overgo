@@ -404,7 +404,13 @@ func (adapter *mcpHTTPAdapter) invoke(ctx context.Context, manual Manual, argume
 			Text string `json:"text"`
 		} `json:"content"`
 	}
-	if json.Unmarshal(result, &outcome) == nil && outcome.IsError {
+	// A result that is no object is no tool's outcome.
+	if strictjson.Kind(result) == strictjson.KindObject {
+		if err := json.Unmarshal(result, &outcome); err != nil {
+			return nil, fmt.Errorf("agent tool: %q's result does not decode: %w", manual.Name, err)
+		}
+	}
+	if outcome.IsError {
 		var said []string
 		for _, part := range outcome.Content {
 			said = append(said, part.Text)

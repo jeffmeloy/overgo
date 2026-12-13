@@ -11,6 +11,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/pytorchzip"
 	"overgo/internal/tensor"
+	"overgo/internal/textcheck"
 )
 
 type referenceEditCheckpoint struct {
@@ -44,8 +45,12 @@ func CompileReferenceEditCheckpoint(path string, base DenoiserConfig) (reference
 		normalized[index] = meta
 		if after, ok := strings.CutPrefix(meta.Name, "blocks."); ok {
 			remainder := after
-			ordinal, parseErr := strconv.Atoi(strings.SplitN(remainder, ".", tensor.PairedExtent)[tensor.FirstOffset])
-			if parseErr == nil {
+			// A block is named by its index; a name of other words is no block's.
+			if index, _, _ := strings.Cut(remainder, "."); textcheck.Only(index, textcheck.Digits) {
+				ordinal, err := strconv.Atoi(index)
+				if err != nil {
+					return plan, fmt.Errorf("reference edit checkpoint: block %q: %w", index, err)
+				}
 				layers[ordinal] = true
 			}
 		}

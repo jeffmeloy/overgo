@@ -50,7 +50,8 @@ func TestOnlyAChildRunningTheModulesCodeIsReadAsSpawning(t *testing.T) {
 		{"go", []string{"-C", other, "test", "./..."}, false},
 		{built, nil, false},
 	} {
-		runs, again, _ := runsModuleCode(command.path, "", command.args)
+		runs, again, _, err := runsModuleCode(command.path, "", command.args)
+		testcheck.NoError(t, err)
 		if runs != command.runs || again != (command.path == self) {
 			t.Errorf("%s %v runs the module's code: %t, the running binary: %t; want %t and %t", command.path, command.args, runs, again, command.runs, command.path == self)
 		}

@@ -306,8 +306,12 @@ func senseNovaLadder(l *parity.Campaign, modelDir, fixturesDir string) error {
 				return "", math.NaN(), "", fmt.Errorf("%s embedder: %w", prefix.name, err)
 			}
 		}
+		samples, err := edit.SourceContract.Pixels.sampleCount()
+		if err != nil {
+			return "", math.NaN(), "", err
+		}
 		return parity.Wired, math.NaN(), fmt.Sprintf("ORACLE-ABSENT: both conv embedders load+shape-validate on real checkpoint; value parity BLOCKED — source_contract.pixels is a %d/%d-sample probe (need external source image to reconstruct the embedder input)",
-			edit.SourceContract.Pixels.sampleCount(), edit.SourceContract.Pixels.Elements), nil
+			samples, edit.SourceContract.Pixels.Elements), nil
 	})
 
 	// ---- text_inputs (real sha256 oracle; renderer ported) ----------------
@@ -364,12 +368,19 @@ func senseNovaLadder(l *parity.Campaign, modelDir, fixturesDir string) error {
 	l.Run("prefix_forward_frontier", func() (parity.Verdict, float64, string, error) {
 		pk := edit.PrefixKV["0"].Conditional.Keys
 		pl := edit.PrefixLayers["0"].Conditional
+		var counts [3]int
+		for index, probe := range []sampledTensor{edit.SourceContract.Embedding, pk, pl} {
+			var err error
+			if counts[index], err = probe.sampleCount(); err != nil {
+				return "", math.NaN(), "", err
+			}
+		}
 		detail := fmt.Sprintf("FRONTIER: prefix_layers/prefix_kv/generation_layers parity (probes at layers %v). "+
 			"BLOCKED (three prerequisites): (1) prefix input = text embeds + source vision embeds spliced, but source embedding is a %d/%d-sample probe (full input needs the external source PNG); "+
 			"(2) block-causal + multi-axis + branch-routed prefix layer-forward NOT ported (routedlm.PromptLayerForward is single-axis Time + VisualSegments windows; the pieces CompileRopePlan/BlockPositions/BlockCausalWindows exist but are not yet wired into a layer stack); "+
 			"(3) generation-branch denoise stack (cross-attn to prefix KV + condition inject + flow head) NOT ported. Each probe is sparse (kv=%d/%d, hidden=%d/%d), so a FULL 42-layer/%d-token forward is required to evaluate any single probe.",
-			sortedLayerKeys(edit.PrefixLayers), edit.SourceContract.Embedding.sampleCount(), edit.SourceContract.Embedding.Elements,
-			pk.sampleCount(), pk.Elements, pl.sampleCount(), pl.Elements, edit.TextInputs.Conditional.IDs.Elements)
+			sortedLayerKeys(edit.PrefixLayers), counts[0], edit.SourceContract.Embedding.Elements,
+			counts[1], pk.Elements, counts[2], pl.Elements, edit.TextInputs.Conditional.IDs.Elements)
 		return parity.Frontier, math.NaN(), detail, nil
 	})
 

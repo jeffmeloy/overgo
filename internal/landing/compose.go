@@ -47,11 +47,12 @@ func (l *landing) compose(ctx context.Context, before, document plan.Plan, named
 	}
 	// A tree without the register has no findings to name; one the landing cannot read is said, and refuses nothing.
 	var touching []string
-	if register, absent := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.candidate+":"+findingsRegister); absent == nil {
-		var unread error
-		if touching, unread = plan.FindingsTouching(register, l.paths); unread != nil {
-			touching = []string{"the register could not be read: " + unread.Error()}
-		}
+	register, held, unread := gitauthority.Blob(ctx, l.Repo, l.candidate+":"+findingsRegister)
+	if held && unread == nil {
+		touching, unread = plan.FindingsTouching(register, l.paths)
+	}
+	if unread != nil {
+		touching = []string{"the register could not be read: " + unread.Error()}
 	}
 	authored := strings.TrimSpace(string(l.Message))
 	changes := planChanges(before, document)

@@ -13,6 +13,7 @@ import (
 	"overgo/internal/authoritylock"
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
+	"overgo/internal/pathidentity"
 	"overgo/internal/runrecord"
 	"overgo/internal/storepolicy"
 )
@@ -44,8 +45,8 @@ func rebuild(flags *flag.FlagSet, args []string) error {
 	}
 	repository := roots.Store
 	*destination = cmp.Or(*destination, filepath.Clean(repository)+".candidate")
-	if _, err := os.Lstat(*destination); err == nil {
-		return fmt.Errorf("overgodb rebuild:%s already exists; use a fresh destination", *destination)
+	if _, held, err := pathidentity.PresentLink(*destination); held || err != nil {
+		return errors.Join(err, fmt.Errorf("overgodb rebuild: %s already exists or cannot be read; use a fresh destination", *destination))
 	}
 	if *swap {
 		// One hold of the gate's authority covers the rebuild, its checks and

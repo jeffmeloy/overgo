@@ -265,14 +265,20 @@ func (l *recordLog) ensureHeader() error {
 		if _, err := l.file.ReadAt(present, 0); err != nil {
 			return fmt.Errorf("overgodb: read log header: %w", err)
 		}
-		if len(l.sealed) != 0 || validateStoreHeader(present) == nil {
+		var unbegun error
+		if len(l.sealed) == 0 {
+			unbegun = validateStoreHeader(present)
+		}
+		if unbegun == nil {
 			return nil
 		}
+		// A header that does not validate (unbegun) is a first write that never reached the disk where it is zeros; a
+		// whole one that is not is replay's to refuse.
 		if unwritten, err := l.zeroFrom(0); info.Size() >= storeHeaderBytes && (err != nil || !unwritten) {
 			return err
 		}
 		if err := l.file.Truncate(0); err != nil {
-			return fmt.Errorf("overgodb: start an unbegun log: %w", err)
+			return fmt.Errorf("overgodb: start an unbegun log (%v): %w", unbegun, err)
 		}
 		if _, err := l.file.Seek(0, io.SeekStart); err != nil {
 			return fmt.Errorf("overgodb: start an unbegun log: %w", err)
@@ -594,7 +600,11 @@ func (l *recordLog) readFrames(result replayResult, anchor replayAnchor, submit 
 		payloadSize, record, err := decodeFrameHeader(frameHeader)
 		if err != nil {
 			// A frame that is zeros to the end of the file never reached the disk, as a cut one never did.
-			if unwritten, zeroErr := l.zeroFrom(frameStart); zeroErr == nil && unwritten {
+			unwritten, zeroErr := l.zeroFrom(frameStart)
+			if zeroErr != nil {
+				return replayResult{}, errors.Join(fmt.Errorf("overgodb: frame at %d: %w", frameStart, err), zeroErr)
+			}
+			if unwritten {
 				result.recovered = true
 				break
 			}
@@ -621,7 +631,11 @@ func (l *recordLog) readFrames(result replayResult, anchor replayAnchor, submit 
 			// A frame whose trailer and everything after it are zeros reached the disk no further than its header and
 			// part of its payload; a flipped bit, with anything after it written, still refuses.
 			trailer := frameStart + int64(frameHeaderBytes) + int64(payloadSize)
-			if unwritten, zeroErr := l.zeroFrom(trailer); zeroErr == nil && unwritten {
+			unwritten, zeroErr := l.zeroFrom(trailer)
+			if zeroErr != nil {
+				return replayResult{}, errors.Join(fmt.Errorf("overgodb: frame at %d has invalid checksum", frameStart), zeroErr)
+			}
+			if unwritten {
 				result.recovered = true
 				break
 			}

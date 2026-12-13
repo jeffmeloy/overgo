@@ -41,6 +41,7 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/sampling"
 	"overgo/internal/strictjson"
+	"overgo/internal/textcheck"
 	"overgo/internal/tokenizer"
 	"overgo/internal/workflowruntime"
 )
@@ -708,7 +709,9 @@ func New(config Config, generator modelapi.Generator) (*Handler, error) {
 					ContextShift: config.ContextShift,
 				},
 			)
-			if schedulerErr == nil {
+			if schedulerErr != nil {
+				log.Printf("server: requests are served one at a time: the continuous generator cannot be made: %v", schedulerErr)
+			} else {
 				generation = candidate
 			}
 		}
@@ -1149,17 +1152,20 @@ func (h *Handler) parseLogitBias(raw json.RawMessage) ([]sampling.LogitBias, err
 		if err != nil {
 			return nil, err
 		}
-		var token int
-		if err := json.Unmarshal(key, &token); err == nil {
+		text, isText, err := strictjson.String(key)
+		if err != nil {
+			return nil, fmt.Errorf("server: logit-bias key: %w", err)
+		}
+		if !isText {
+			var token int
+			if err := json.Unmarshal(key, &token); err != nil {
+				return nil, fmt.Errorf("server: logit-bias key must be a token ID or string: %w", err)
+			}
 			if token < 0 ||
 				(vocabulary != nil && token >= vocabulary.size()) {
 				return nil, fmt.Errorf("server: logit-bias token %d is out of range", token)
 			}
 			return append(result, sampling.LogitBias{Token: token, Bias: bias}), nil
-		}
-		var text string
-		if err := json.Unmarshal(key, &text); err != nil {
-			return nil, errors.New("server: logit-bias key must be a token ID or string")
 		}
 		if vocabulary == nil {
 			return nil, errors.New("server: generator cannot tokenize logit-bias text")
@@ -1174,14 +1180,18 @@ func (h *Handler) parseLogitBias(raw json.RawMessage) ([]sampling.LogitBias, err
 		return result, nil
 	}
 
-	var pairs []json.RawMessage
-	if err := json.Unmarshal(raw, &pairs); err == nil {
+	if strictjson.Kind(raw) == strictjson.KindArray {
+		var pairs []json.RawMessage
+		if err := json.Unmarshal(raw, &pairs); err != nil {
+			return nil, fmt.Errorf("server: logit_bias: %w", err)
+		}
 		result := make([]sampling.LogitBias, 0, len(pairs))
 		for index, encodedPair := range pairs {
 			var pair []json.RawMessage
 			if err := json.Unmarshal(encodedPair, &pair); err != nil || len(pair) != 2 {
-				return nil, fmt.Errorf("server: logit-bias pair %d must contain key and bias", index)
+				return nil, errors.Join(fmt.Errorf("server: logit-bias pair %d must contain key and bias", index), err)
 			}
+			var err error
 			result, err = add(result, pair[0], pair[1])
 			if err != nil {
 				return nil, fmt.Errorf("server: logit-bias pair %d: %w", index, err)
@@ -1201,14 +1211,17 @@ func (h *Handler) parseLogitBias(raw json.RawMessage) ([]sampling.LogitBias, err
 	slices.Sort(keys)
 	result := make([]sampling.LogitBias, 0, len(keys))
 	for _, key := range keys {
-		var encodedKey []byte
-		if token, err := strconv.Atoi(key); err == nil {
-			encodedKey, _ = json.Marshal(token)
-		} else {
-			encodedKey, _ = json.Marshal(key)
+		// A key of digits, signed or not, names a token; any other names text.
+		encodedKey := strconv.Quote(key)
+		if textcheck.Only(strings.TrimPrefix(key, "-"), textcheck.Digits) {
+			token, err := strconv.Atoi(key)
+			if err != nil {
+				return nil, fmt.Errorf("server: logit-bias key %q: %w", key, err)
+			}
+			encodedKey = strconv.Itoa(token)
 		}
 		var err error
-		result, err = add(result, encodedKey, object[key])
+		result, err = add(result, json.RawMessage(encodedKey), object[key])
 		if err != nil {
 			return nil, fmt.Errorf("server: logit-bias key %q: %w", key, err)
 		}
@@ -1217,8 +1230,11 @@ func (h *Handler) parseLogitBias(raw json.RawMessage) ([]sampling.LogitBias, err
 }
 
 func parseBiasValue(raw json.RawMessage) (float32, error) {
-	var enabled bool
-	if err := json.Unmarshal(raw, &enabled); err == nil {
+	if strictjson.Kind(raw) == strictjson.KindBool {
+		var enabled bool
+		if err := json.Unmarshal(raw, &enabled); err != nil {
+			return 0, fmt.Errorf("server: logit bias: %w", err)
+		}
 		if enabled {
 			return 0, errors.New("server: true is not a valid logit bias")
 		}

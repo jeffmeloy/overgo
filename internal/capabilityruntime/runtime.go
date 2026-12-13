@@ -87,11 +87,19 @@ func Reading(execute Executor, beside Beside) Executor {
 // besideName is how Contents names file beside the model at path: by its path from the model's, where it lies under
 // it, so a naming moves with its model, else by its own. A file is named by its name beside its content, so two files
 // of one content read as each other's are told apart (SQA-469).
-func besideName(path, file string) string {
-	if relative, err := filepath.Rel(path, file); err == nil && filepath.IsLocal(relative) {
-		return filepath.ToSlash(relative)
+func besideName(path, file string) (string, error) {
+	// A file spelled from another root than the model's lies under no part of it.
+	if filepath.IsAbs(path) != filepath.IsAbs(file) {
+		return filepath.ToSlash(file), nil
 	}
-	return filepath.ToSlash(file)
+	relative, err := filepath.Rel(path, file)
+	if err != nil {
+		return "", err
+	}
+	if filepath.IsLocal(relative) {
+		return filepath.ToSlash(relative), nil
+	}
+	return filepath.ToSlash(file), nil
 }
 
 // absentFile is a file a request's answer reads beside its model that is not there: the request is refused, naming it,
@@ -140,7 +148,11 @@ func Contents(held *heldfile.Set, files func(ctx context.Context, store artifact
 			if err != nil {
 				return "", nil, errors.Join(err, release())
 			}
-			fmt.Fprintln(named, besideName(path, file), id)
+			beside, err := besideName(path, file)
+			if err != nil {
+				return "", nil, errors.Join(err, release())
+			}
+			fmt.Fprintln(named, beside, id)
 		}
 		return hex.EncodeToString(named.Sum(nil)), release, nil
 	}
@@ -235,15 +247,22 @@ func singleOutput[Output any](definition recipe.Definition, result workflowrunti
 	if ok {
 		return value, nil
 	}
+	// Recorded content decodes through the type's own decoder or as a JSON document; one that decodes neither way says
+	// why each refused it.
+	var refused error
 	if datum.Content != nil {
 		if decoder, ok := any(&zero).(ContentDecoder); ok {
-			if err := decoder.DecodeContent(*datum.Content); err == nil {
+			decodeErr := decoder.DecodeContent(*datum.Content)
+			if decodeErr == nil {
 				return zero, nil
 			}
+			refused = decodeErr
 		}
-		if err := strictjson.DecodeBytes(datum.Content.Data, &zero); err == nil {
+		jsonErr := strictjson.DecodeBytes(datum.Content.Data, &zero)
+		if jsonErr == nil {
 			return zero, nil
 		}
+		refused = errors.Join(refused, jsonErr)
 	}
-	return zero, fmt.Errorf("capability runtime: output %q has invalid value type", output.Name)
+	return zero, errors.Join(fmt.Errorf("capability runtime: output %q has invalid value type", output.Name), refused)
 }

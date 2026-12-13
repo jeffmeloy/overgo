@@ -15,6 +15,10 @@ import (
 // a Python interpreter or a .py script entry point.
 var ErrPythonForbidden = errors.New("processcontrol: executing Python or .py scripts is forbidden at runtime")
 
+// ErrCommandNotFound is LookPath's answer for a command no folder of the path holds (exec.ErrNotFound), the one name
+// a caller outside the process homes tests it by.
+var ErrCommandNotFound = exec.ErrNotFound
+
 // LookPath searches for an executable named file in the directories named by
 // the PATH environment variable.
 func LookPath(file string) (string, error) {

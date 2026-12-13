@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
@@ -444,20 +445,26 @@ func coerceToolParameter(
 		kind, _ := property["type"].(string)
 		switch kind {
 		case "integer":
-			if parsed, err := strconv.ParseInt(value, binaryschema.DecimalRadix, binaryschema.Width64Bits); err == nil {
+			// A value that is no number of the kind stays the text the model wrote.
+			parsed, err := strconv.ParseInt(value, binaryschema.DecimalRadix, binaryschema.Width64Bits)
+			if !errors.Is(err, strconv.ErrSyntax) && !errors.Is(err, strconv.ErrRange) {
 				return parsed
 			}
 		case "number":
-			if parsed, err := strconv.ParseFloat(value, binaryschema.Width64Bits); err == nil {
+			parsed, err := strconv.ParseFloat(value, binaryschema.Width64Bits)
+			if !errors.Is(err, strconv.ErrSyntax) && !errors.Is(err, strconv.ErrRange) {
 				return parsed
 			}
 		case "boolean":
-			if parsed, err := strconv.ParseBool(value); err == nil {
+			parsed, err := strconv.ParseBool(value)
+			if !errors.Is(err, strconv.ErrSyntax) {
 				return parsed
 			}
 		case "array", "object":
+			// Text that is no JSON stays the text the model wrote.
 			var parsed any
-			if json.Unmarshal([]byte(value), &parsed) == nil {
+			var syntax *json.SyntaxError
+			if err := json.Unmarshal([]byte(value), &parsed); !errors.As(err, &syntax) && !errors.Is(err, io.ErrUnexpectedEOF) {
 				return parsed
 			}
 		}

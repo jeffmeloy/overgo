@@ -95,8 +95,11 @@ func (h *Handler) parseAnthropicMessage(
 	raw json.RawMessage,
 	label string,
 ) ([]modelapi.ChatMessage, error) {
-	var text string
-	if err := json.Unmarshal(raw, &text); err == nil {
+	text, isText, err := strictjson.String(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s content: %w", label, err)
+	}
+	if isText {
 		return []modelapi.ChatMessage{{Role: role, Content: text}}, nil
 	}
 	var blocks []json.RawMessage

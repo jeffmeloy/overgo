@@ -529,10 +529,15 @@ func modelViewTensors(source *safetensors.Source, config modelConfig, fp8Native 
 		destinationName, include := modelTensorName(sourceName)
 		if include && config.Text.SharedKVLayers > 0 &&
 			(strings.HasSuffix(destinationName, ".attn_k.weight") || strings.HasSuffix(destinationName, ".attn_v.weight")) {
-			layer, _, _ := safetensors.LayerName(sourceName, languageLayerPrefix)
-			if index, parseErr := strconv.ParseUint(layer, binaryschema.DecimalRadix, binaryschema.Width32Bits); parseErr == nil && uint32(index) >= sharedKVStart {
-				// shared-KV blocks never read k/v projections (spec.LayerHasKV)
-				continue
+			if layer, _, named := safetensors.LayerName(sourceName, languageLayerPrefix); named {
+				index, err := strconv.ParseUint(layer, binaryschema.DecimalRadix, binaryschema.Width32Bits)
+				if err != nil {
+					return nil, fmt.Errorf("gemma4convert: layer %q: %w", layer, err)
+				}
+				if uint32(index) >= sharedKVStart {
+					// shared-KV blocks never read k/v projections (spec.LayerHasKV)
+					continue
+				}
 			}
 		}
 		if !include {

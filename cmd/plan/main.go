@@ -163,7 +163,11 @@ func run(c cli, args []string) error {
 				document.Campaign, document.CampaignGaps = filed.Campaign, filed.CampaignGaps
 				if filed.Baseline != nil {
 					document.Baseline = filed.Baseline
-				} else if size, err := plan.MeasureCampaignSize(commandWorktree); err == nil {
+				} else {
+					size, err := plan.MeasureCampaignSize(commandWorktree)
+					if err != nil {
+						return document, err
+					}
 					document.Baseline = &size
 				}
 			}
@@ -353,9 +357,11 @@ func updateCampaignLine(root string, document plan.Plan, line string) (plan.Plan
 		return updated, err
 	}
 	if updated.Baseline == nil {
-		if size, err := plan.MeasureCampaignSize(root); err == nil {
-			updated.Baseline = &size
+		size, err := plan.MeasureCampaignSize(root)
+		if err != nil {
+			return updated, err
 		}
+		updated.Baseline = &size
 	}
 	return updated, nil
 }
@@ -856,8 +862,11 @@ func verifyRefusal(command string) error {
 	case strings.Contains(command, processlock.StateDirectory):
 		return fmt.Errorf("plan: a check reads %s by hand, which the gate's candidate checkout does not hold; ask the tool that keeps the records: go run ./cmd/validate -passed-since <commit> <package>.<Test>...", processlock.StateDirectory)
 	}
+	if strings.TrimSpace(command) == "" {
+		return nil
+	}
 	parsed, err := runrecord.ParseVerify(command)
-	if strings.TrimSpace(command) != "" && err != nil {
+	if err != nil {
 		return fmt.Errorf("plan: the check cannot run as written, as the commit's form stage reads it: %w", err)
 	}
 	// A check that runs a test more than once passes no commit: the verify stage takes one run of a test as its evidence

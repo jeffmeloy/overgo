@@ -134,8 +134,11 @@ func (l *landing) derive(ctx context.Context, generators []generator) error {
 				return err
 			}
 			// A file the change derives as the commit it builds on holds it is no part of the change.
-			base, err := gitauthority.Query(ctx, l.Repo, "cat-file", "blob", l.builtOn()+":"+name)
-			if err == nil && bytes.Equal(base, derived) {
+			base, held, err := gitauthority.Blob(ctx, l.Repo, l.builtOn()+":"+name)
+			if err != nil {
+				return err
+			}
+			if held && bytes.Equal(base, derived) {
 				delete(l.derived, name)
 				continue
 			}

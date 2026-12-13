@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/pathidentity"
 	"overgo/internal/strictjson"
 )
 
@@ -87,7 +88,11 @@ func ImportLocal(ctx context.Context, declaration LocalImport, from, root string
 	for index, file := range declaration.Files {
 		role, sourceInfo := roles[index], sources[index]
 		source, target := filepath.Join(from, filepath.FromSlash(file.Source)), filepath.Join(folder, filepath.FromSlash(file.Path))
-		if targetInfo, err := os.Stat(target); err == nil {
+		targetInfo, held, err := pathidentity.Present(target)
+		if err != nil {
+			return refuse(err)
+		}
+		if held {
 			if !os.SameFile(sourceInfo, targetInfo) {
 				return refuse(fmt.Errorf("model artifact: %s already names another file than %s", target, source))
 			}

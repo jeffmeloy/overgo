@@ -298,11 +298,13 @@ func ResolveProfile(modelDirectory string) (Profile, error) {
 		modelDirectory = student.base
 	} else if IsWanOfficial(modelDirectory) {
 		if presetName := officialExclusivePreset(modelDirectory); presetName != "" {
-			if entry, entryErr := declaredEntry(); entryErr == nil {
-				if preset, ok := entry.Presets[presetName]; ok {
-					if profile, err = officialFunProfile(profile, preset); err != nil {
-						return Profile{}, err
-					}
+			entry, entryErr := declaredEntry()
+			if entryErr != nil {
+				return Profile{}, entryErr
+			}
+			if preset, ok := entry.Presets[presetName]; ok {
+				if profile, err = officialFunProfile(profile, preset); err != nil {
+					return Profile{}, err
 				}
 			}
 		}

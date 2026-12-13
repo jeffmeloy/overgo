@@ -129,7 +129,11 @@ func WriteUpscaleReading(roots dataroot.Roots, reading UpscaleReading) (UpscaleL
 		return "", err
 	}
 	path := UpscaleReadingPath(roots)
-	if kept, found, err := upscaleReadingAt(path); err == nil && found {
+	kept, found, err := upscaleReadingAt(path)
+	if err != nil {
+		return "", err
+	}
+	if found {
 		again := reading
 		again.Read = kept.Read
 		if reflect.DeepEqual(again, kept) {

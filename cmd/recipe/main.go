@@ -28,6 +28,7 @@ import (
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
@@ -511,7 +512,7 @@ func attemptCapability(
 		Model: modelID, Recipe: selected.Activation.Definition.ID, Run: measured.Run, Task: task, Started: started, Wall: end - begin,
 		Load: measured.Load, Decode: measured.Decode, OutputTokens: measured.OutputTokens,
 		PeakDeviceBytes: peak, PeakMeasured: peakMeasured, UserSize: userSize, Preset: media.PresetOf(measured.Output), Encoding: media.EncodingOf(measured.Output), Stages: parts,
-		LoadCache: cache, Lost: lostOf(unstaged), Cause: err,
+		LoadCache: cache, Lost: slices.DeleteFunc(append(lostOf(unstaged), measured.PeakUnread), func(lost string) bool { return lost == "" }), Cause: err,
 	})
 	return output, recorded, errors.Join(err, recordErr)
 }
@@ -653,7 +654,9 @@ func measureCapability(ctx context.Context, repository, path string, task recipe
 	// Where the measured request's time and device memory went goes beside its
 	// output, on the other stream: the parts of its path that name themselves,
 	// and what none does.
-	if wall, clockErr := clock.Elapsed(); clockErr == nil {
+	if wall, clockErr := clock.Elapsed(); clockErr != nil {
+		fmt.Fprintf(os.Stderr, "recipe: the request's time is unread: %v\n", clockErr)
+	} else {
 		fmt.Fprintf(os.Stderr, "recipe: the request took %.2f s\n", time.Duration(wall).Seconds())
 		if _, err := stages.Report(os.Stderr, time.Duration(wall)); err != nil {
 			fmt.Fprintf(os.Stderr, "recipe: its parts are no division of it: %v\n", err)
@@ -835,7 +838,11 @@ func languageInventory(ctx context.Context, memo *discovery.Memo, path string, t
 		return inventory, errors.Join(inventoryErr, file.Close())
 	}
 	if task == recipe.TaskInference {
-		if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
+		info, present, statErr := pathidentity.Present(path)
+		if statErr != nil {
+			return modelartifact.Inventory{}, errors.Join(err, statErr)
+		}
+		if present && info.IsDir() {
 			return modelartifact.FromHFPathContext(ctx, path, memo.Identify)
 		}
 	}

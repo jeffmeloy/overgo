@@ -9,6 +9,7 @@
 package tabularicl
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"path/filepath"
@@ -150,8 +151,8 @@ type headLoader struct {
 // tensor fetches by name, recording the first missing tensor.
 func (l *headLoader) tensor(name string) []float32 {
 	values, ok := l.weights[name]
-	if !ok && l.err == nil {
-		l.err = fmt.Errorf("missing tensor %q", name)
+	if !ok {
+		l.err = cmp.Or(l.err, fmt.Errorf("missing tensor %q", name))
 	}
 	return values
 }
@@ -295,15 +296,16 @@ func (l *headLoader) loadEncoder(prefix string, blocks, headDim int, ropeName, o
 	}
 	if ropeName != "" {
 		freqs := l.tensor(ropeName)
-		if l.err == nil {
-			if len(freqs) < headDim/2 {
-				l.err = fmt.Errorf("rope freqs %q length %d < head_dim/2 %d", ropeName, len(freqs), headDim/2)
-				return enc
-			}
-			enc.rope = make([]float64, len(freqs))
-			for i, f := range freqs {
-				enc.rope[i] = float64(f)
-			}
+		if l.err != nil {
+			return enc
+		}
+		if len(freqs) < headDim/2 {
+			l.err = fmt.Errorf("rope freqs %q length %d < head_dim/2 %d", ropeName, len(freqs), headDim/2)
+			return enc
+		}
+		enc.rope = make([]float64, len(freqs))
+		for i, f := range freqs {
+			enc.rope[i] = float64(f)
 		}
 	}
 	return enc

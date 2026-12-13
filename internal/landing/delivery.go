@@ -34,14 +34,16 @@ const unknownCount = -1
 type Delivery struct {
 	Since time.Time `json:"since"`
 	// Opened says the event the window opened at (deliveryWindow).
-	Opened            string         `json:"opened,omitempty"`
-	Revision          string         `json:"revision"`
-	Commits           int            `json:"commits"`
-	PlanOnly          int            `json:"plan_only_commits"`
-	Landed            []string       `json:"landed,omitempty"`
-	Added             []string       `json:"added,omitempty"`
-	Retired           []string       `json:"retired,omitempty"`
-	ReportLandings    int            `json:"report_landings"`
+	Opened         string   `json:"opened,omitempty"`
+	Revision       string   `json:"revision"`
+	Commits        int      `json:"commits"`
+	PlanOnly       int      `json:"plan_only_commits"`
+	Landed         []string `json:"landed,omitempty"`
+	Added          []string `json:"added,omitempty"`
+	Retired        []string `json:"retired,omitempty"`
+	ReportLandings int      `json:"report_landings"`
+	// ReportUnread is why the report's rows could not be read, which leaves ReportLandings unknown.
+	ReportUnread      string         `json:"report_unread,omitempty"`
 	Refused           map[string]int `json:"refused_by_stage,omitempty"`
 	UnknownKind       map[string]int `json:"refused_of_unknown_kind,omitempty"`
 	Preflights        int            `json:"preflights"`
@@ -243,7 +245,9 @@ func windowDelivery(ctx context.Context, root string, trunk processlock.Trunk, d
 	if delivery.Added, err = addedSteps(ctx, root, since, delivery.Landed, delivery.Retired); err != nil {
 		return Delivery{}, err
 	}
-	if rows, err := filedRows(ctx, root, reportFiling); err == nil {
+	if rows, err := filedRows(ctx, root, reportFiling); err != nil {
+		delivery.ReportUnread = err.Error()
+	} else {
 		delivery.ReportLandings = 0
 		for _, landed := range delivery.Landed {
 			item, _, _ := strings.Cut(landed, "/")
@@ -417,7 +421,12 @@ func addedSteps(ctx context.Context, root, since string, landed, retired []strin
 		return nil, err
 	}
 	var before []string
-	if base, err := gitauthority.Query(ctx, root, "rev-list", "-1", "--before="+since, "HEAD"); err == nil && strings.TrimSpace(string(base)) != "" {
+	base, err := gitauthority.Query(ctx, root, "rev-list", "-1", "--before="+since, "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	// A history that begins inside the window held no step before it.
+	if strings.TrimSpace(string(base)) != "" {
 		if before, err = planSteps(ctx, root, strings.TrimSpace(string(base))); err != nil {
 			return nil, err
 		}
@@ -476,6 +485,9 @@ func (delivery Delivery) String() string {
 		unknown += count
 	}
 	report := "unknown"
+	if delivery.ReportUnread != "" {
+		report += " (" + delivery.ReportUnread + ")"
+	}
 	if delivery.ReportLandings != unknownCount {
 		report = fmt.Sprint(delivery.ReportLandings)
 	}

@@ -1,6 +1,7 @@
 package modelrecipe
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -127,8 +128,8 @@ type observedReader struct {
 }
 
 func answer[T any](r *observedReader, value T, err error) (T, error) {
-	if err != nil && r.failure == nil {
-		r.failure = err
+	if err != nil {
+		r.failure = cmp.Or(r.failure, err)
 	}
 	return value, err
 }
@@ -191,8 +192,8 @@ type observedContent struct {
 // Read reads the stream, keeping a failure.
 func (c observedContent) Read(data []byte) (int, error) {
 	count, err := c.Reader.Read(data)
-	if err != nil && !errors.Is(err, io.EOF) && c.reads.failure == nil {
-		c.reads.failure = err
+	if err != nil && !errors.Is(err, io.EOF) {
+		c.reads.failure = cmp.Or(c.reads.failure, err)
 	}
 	return count, err
 }

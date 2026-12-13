@@ -89,7 +89,11 @@ func LoadResponseFilePolicy(path string) (*ResponseFilePolicy, error) {
 		if resolveErr != nil {
 			return nil, fmt.Errorf("response resource %q: %w", id, resolveErr)
 		}
-		if !pathWithinAnyRoot(resolved, roots) {
+		within, err := pathWithinAnyRoot(resolved, roots)
+		if err != nil {
+			return nil, fmt.Errorf("response resource %q: %w", id, err)
+		}
+		if !within {
 			return nil, fmt.Errorf("response resource %q is outside allowed roots", id)
 		}
 		content, readErr := readBoundedFile(resolved, policy.ResponseFiles.MaxFileBytes, true)
@@ -137,14 +141,17 @@ func resolvePolicyPath(base, path string) (string, error) {
 	return filepath.Clean(resolved), nil
 }
 
-func pathWithinAnyRoot(path string, roots []string) bool {
+func pathWithinAnyRoot(path string, roots []string) (bool, error) {
 	for _, root := range roots {
 		relative, err := filepath.Rel(root, path)
-		if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-			return true
+		if err != nil {
+			return false, err
+		}
+		if relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
 func readBoundedFile(path string, maximum int64, rejectEmpty bool) ([]byte, error) {

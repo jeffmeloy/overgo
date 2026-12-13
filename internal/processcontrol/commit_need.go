@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"syscall"
 
 	"overgo/internal/processmeasure"
 )
@@ -112,9 +114,15 @@ func ownCommit() ([]turnRecord, uint64, error) {
 			continue
 		}
 		counted[record.Process] = true
-		if commit, err := processmeasure.ProcessCommit(record.Process); err == nil {
-			own += commit
+		// A process gone since its turn was read holds no commit.
+		commit, err := processmeasure.ProcessCommit(record.Process)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
+			continue
 		}
+		if err != nil {
+			return nil, 0, err
+		}
+		own += commit
 	}
 	return holders, own, nil
 }

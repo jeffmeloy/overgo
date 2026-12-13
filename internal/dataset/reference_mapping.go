@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
+	"overgo/internal/textcheck"
 )
 
 // The reference's record mapping (combine_sharegpt ingest/mapping.py, structure.py, inline.py, media/parts.py and
@@ -805,10 +806,11 @@ func (convention *ReferenceConvention) fillPlaceholders(record map[string]any, t
 func toolArguments(turn *ReferenceTurn, value any, sourceText string) error {
 	turn.PayloadText, turn.ArgumentsValid = sourceText, true
 	if text, isText := value.(string); isText {
-		if parsed, err := artifact.ParseRecordJSON([]byte(text)); err == nil {
+		// Arguments that are no JSON record are invalid, and the turn keeps that verdict.
+		parsed, err := artifact.ParseRecordJSON([]byte(text))
+		turn.ArgumentsValid = err == nil
+		if turn.ArgumentsValid {
 			value = parsed
-		} else {
-			turn.ArgumentsValid = false
 		}
 	}
 	payload, err := artifact.EncodeRecordJSON(value)
@@ -1141,7 +1143,12 @@ func decodeMedia(value string) ([]byte, error) {
 			candidates = append(candidates, decoded)
 		}
 	} else {
-		if decoded, err := hex.DecodeString(value); err == nil && value != "" {
+		// A value of an even count of hex digits is hex; any other is none.
+		if value != "" && len(value)%2 == 0 && textcheck.Only(value, textcheck.HexDigits) {
+			decoded, err := hex.DecodeString(value)
+			if err != nil {
+				return nil, fmt.Errorf("decode hex media: %w", err)
+			}
 			candidates = append(candidates, decoded)
 		}
 		if decoded, ok := strictBase64(value); ok {

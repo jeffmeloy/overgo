@@ -465,7 +465,11 @@ func holdWorktree(session string, takeover bool) (holder string) {
 	}
 	// A hold whose session's process has exited names a session that has ended, a worker the driver ran or a session
 	// closed or cut off, and is free: on 2026-11-07 two such holds refused the lead's every edit until it was cleared.
-	if raw, err := os.ReadFile(path); err == nil {
+	switch raw, err := os.ReadFile(path); {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		warn("the worktree's hold cannot be read, so a stale one is not cleared: %v", err)
+	default:
 		if held, process, start := guard.ReadHold(raw); held != session && process > 0 && !processcontrol.Running(process, start) {
 			_ = os.Remove(path)
 		}
@@ -474,10 +478,16 @@ func holdWorktree(session string, takeover bool) (holder string) {
 		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 			return ""
 		}
-	} else if file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, stateFileMode); err == nil {
-		_, _ = file.WriteString(own)
-		_ = file.Close()
-		return ""
+	} else {
+		switch file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, stateFileMode); {
+		case err == nil:
+			_, _ = file.WriteString(own)
+			_ = file.Close()
+			return ""
+		case !errors.Is(err, fs.ErrExist):
+			warn("the worktree cannot be held for this session: %v", err)
+			return ""
+		}
 	}
 	raw, _ := os.ReadFile(path)
 	held, process, _ := guard.ReadHold(raw)
@@ -504,13 +514,26 @@ func sessionProcess() int {
 // releaseWorktree gives the worktree back when the session that holds it
 // ends a turn with nothing left to do here.
 func releaseWorktree(session string) {
-	path, err := processlock.WorktreeHolder.Place(".")
-	if raw, readErr := os.ReadFile(path); err == nil && readErr == nil && session != "" {
-		if held, _, _ := guard.ReadHold(raw); held != session {
-			return
-		}
-		_ = os.Remove(path)
+	if session == "" {
+		return
 	}
+	path, err := processlock.WorktreeHolder.Place(".")
+	if err != nil {
+		warn("the worktree's hold is not placed, so it is not given back: %v", err)
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err != nil {
+		warn("the worktree's hold cannot be read, so it is not given back: %v", err)
+		return
+	}
+	if held, _, _ := guard.ReadHold(raw); held != session {
+		return
+	}
+	_ = os.Remove(path)
 }
 
 // heldNotice is what a session is told, in place of the lane's dispatched
@@ -563,7 +586,9 @@ func runDoctrine(hookJSON string) {
 	dispatch := nextDispatch()
 	fmt.Println(dispatch.Line)
 	var docPtr *plan.Plan
-	if loaded, loadErr := plan.Load(""); loadErr == nil {
+	if loaded, loadErr := plan.Load(""); loadErr != nil {
+		fmt.Printf("the plan is unread, so the notice reads none: %v\n", loadErr)
+	} else {
 		docPtr = &loaded
 	}
 	if trunk, err := processlock.TrunkOf(context.Background(), "."); err != nil {
@@ -574,11 +599,15 @@ func runDoctrine(hookJSON string) {
 		}
 	}
 	// The day's delivery, read from Git and the gate's run records, so the work's cost and progress are in sight without
-	// being asked for (review-fixes/status-measures); a checkout it cannot be read in says nothing of it.
-	if delivery, err := landing.DayDelivery(context.Background(), ".", time.Now(), landing.ReportFiling); err == nil {
+	// being asked for (review-fixes/status-measures); a checkout it cannot be read in says why.
+	if delivery, err := landing.DayDelivery(context.Background(), ".", time.Now(), landing.ReportFiling); err != nil {
+		fmt.Printf("the day's delivery is unread: %v\n", err)
+	} else {
 		fmt.Println(delivery)
 	}
-	if root, err := os.Getwd(); err == nil {
+	if root, err := os.Getwd(); err != nil {
+		fmt.Printf("the checkout is unplaced, so the session's memory and the doctrine are not checked: %v\n", err)
+	} else {
 		texts, err := memoryTexts(root)
 		if err != nil {
 			fmt.Printf("the session's memory is unread, so none of it is checked: %v\n", err)

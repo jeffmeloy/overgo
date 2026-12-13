@@ -3,9 +3,11 @@ package capabilityruntime
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/devicestats"
 	"overgo/internal/recipe"
 	"overgo/internal/workflowruntime"
 )
@@ -39,9 +41,12 @@ type Measured struct {
 	Load            time.Duration              `json:"load_ns,omitzero"`
 	PeakDeviceBytes uint64                     `json:"peak_device_bytes,omitzero"`
 	PeakMeasured    bool                       `json:"peak_measured,omitzero"`
-	OutputTokens    uint64                     `json:"output_tokens,omitzero"`
-	Decode          time.Duration              `json:"decode_ns,omitzero"`
-	Input           artifact.Content           `json:"-"`
+	// PeakUnread is why a session's meter could not be read, which leaves its peak unmeasured; a model whose weights
+	// stay on the host holds no card and says nothing.
+	PeakUnread   string           `json:"peak_unread,omitempty"`
+	OutputTokens uint64           `json:"output_tokens,omitzero"`
+	Decode       time.Duration    `json:"decode_ns,omitzero"`
+	Input        artifact.Content `json:"-"`
 }
 
 // Unwrap returns the output inside a measured envelope, or the value
@@ -78,7 +83,11 @@ type tokenMeter interface {
 func measure[Model any](output any, model Model, result workflowruntime.Result, load time.Duration, program recipe.Program) Measured {
 	measured := Measured{Output: output, Run: result.Run.ID, Phases: result.NodeWalls, Load: load}
 	if meter, ok := any(model).(deviceMeter); ok {
-		if peak, err := meter.PeakDeviceBytes(); err == nil {
+		switch peak, err := meter.PeakDeviceBytes(); {
+		case errors.Is(err, devicestats.ErrNoDeviceWorker):
+		case err != nil:
+			measured.PeakUnread = "the run's peak device memory, which its meter did not give: " + err.Error()
+		default:
 			measured.PeakDeviceBytes, measured.PeakMeasured = peak, true
 		}
 	}

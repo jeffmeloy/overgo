@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 
 	"overgo/internal/artifact"
@@ -90,7 +91,10 @@ func validRequestID(id string) bool {
 func submissionFingerprint(body workflowRequest) ([sha256.Size]byte, error) {
 	body.Request = ""
 	var compact bytes.Buffer
-	if err := json.Compact(&compact, body.Input); err == nil {
+	if len(body.Input) != 0 {
+		if err := json.Compact(&compact, body.Input); err != nil {
+			return [sha256.Size]byte{}, fmt.Errorf("the submission's input: %w", err)
+		}
 		body.Input = compact.Bytes()
 	}
 	encoded, err := json.Marshal(body)

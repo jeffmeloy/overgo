@@ -289,9 +289,11 @@ func (o *Observer) finish(
 			return artifact.ID{}, nil, artifact.ID{}, fmt.Errorf("training observation: the evidence after training: %w", err)
 		}
 	}
-	if state, err := modelrecipe.ReadRecipeState(ctx, o.store, model, observation.Recipe); err == nil {
-		observation.Verification = string(state.Verification)
+	state, err := modelrecipe.ReadRecipeState(ctx, o.store, model, observation.Recipe)
+	if err != nil {
+		return artifact.ID{}, nil, artifact.ID{}, fmt.Errorf("training observation: the recipe's state: %w", err)
 	}
+	observation.Verification = string(state.Verification)
 	observation.CodeCommit = runrecord.RunningCommit()
 	if len(result.router) == 0 {
 		published, err = runrecord.PublishServingObservation(ctx, o.store, observation)

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"overgo/internal/gitauthority"
+	"overgo/internal/pathidentity"
 )
 
 const (
@@ -30,16 +31,16 @@ func ensureStateDirectory(root string) error {
 		return fmt.Errorf("process state: create directory: %w", err)
 	}
 	ignore := StateIgnore.Path(root)
-	if _, err := os.Lstat(ignore); err == nil {
-		return nil
+	if _, placed, err := pathidentity.PresentLink(ignore); placed || err != nil {
+		return err
 	}
 	err := placeIgnoreRule(directory, ignore)
 	if err == nil {
 		return nil
 	}
 	// Another process racing to the same first use may have placed the rule.
-	if _, statErr := os.Lstat(ignore); statErr == nil {
-		return nil
+	if _, placed, statErr := pathidentity.PresentLink(ignore); placed || statErr != nil {
+		return statErr
 	}
 	return fmt.Errorf("process state: write ignore rule: %w", err)
 }

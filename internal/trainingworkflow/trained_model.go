@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"unsafe"
 
 	"overgo/internal/artifact"
@@ -151,7 +153,20 @@ func writeShared(ctx context.Context, store artifact.Reader, path string, metada
 	if err != nil {
 		return err
 	}
-	if recorded, err := artifact.AvailablePath(ctx, store, id, artifact.LocationFile); err == nil && os.Link(recorded, path) == nil {
+	// A copy gone, on another volume, or on a file system that links none is no copy; any other failure is an error.
+	recorded, err := artifact.AvailablePath(ctx, store, id, artifact.LocationFile)
+	if err != nil && !errors.Is(err, artifact.ErrNoAvailablePath) {
+		return err
+	}
+	linked := false
+	if err == nil {
+		linkErr := os.Link(recorded, path)
+		if linkErr != nil && !errors.Is(linkErr, fs.ErrNotExist) && !errors.Is(linkErr, syscall.EXDEV) && !errors.Is(linkErr, syscall.EPERM) && !errors.Is(linkErr, syscall.ENOTSUP) {
+			return linkErr
+		}
+		linked = linkErr == nil
+	}
+	if linked {
 		linked, err := os.Open(path)
 		if err != nil {
 			return err

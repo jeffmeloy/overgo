@@ -64,7 +64,10 @@ func dumpOpCounts(compiled *CompiledGraph) {
 			counts["elided:"+node.Op.String()]++
 			continue
 		}
-		if _, aliases, err := tensor.ResolveStorageView(node); err == nil && aliases {
+		if _, aliases, err := tensor.ResolveStorageView(node); err != nil {
+			counts["unresolved view:"+node.Op.String()+": "+err.Error()]++
+			continue
+		} else if aliases {
 			counts["alias:"+node.Op.String()]++
 			continue
 		}

@@ -1,6 +1,7 @@
 package hfbpe
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -20,11 +21,11 @@ func (t *Tokenizer) configurePreTokenizer(raw json.RawMessage) {
 	var stages []preTokenizerStage
 	byteLevel := false
 	t.preTokenizerErr = compilePreTokenizer(raw, &stages, &byteLevel, &t.rankBPEEligible)
-	if t.preTokenizerErr == nil && !byteLevel {
-		t.preTokenizerErr = fmt.Errorf("declared pre-tokenizer requires a final ByteLevel stage")
+	if !byteLevel {
+		t.preTokenizerErr = cmp.Or(t.preTokenizerErr, fmt.Errorf("declared pre-tokenizer requires a final ByteLevel stage"))
 	}
 	if t.spaceMarker != "" {
-		t.preTokenizerErr = fmt.Errorf("declared byte-level pre-tokenizer cannot use legacy marker normalization")
+		t.preTokenizerErr = cmp.Or(t.preTokenizerErr, fmt.Errorf("declared byte-level pre-tokenizer cannot use legacy marker normalization"))
 	}
 	t.preTokenize = func(text string) []string {
 		parts := []string{text}

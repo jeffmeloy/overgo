@@ -20,7 +20,7 @@ func TestTheGateWorksOnTheDataRootsFilesystem(t *testing.T) {
 	want := filepath.Join(root, "scratch", "overgo-gate-tmp")
 	for range 2 {
 		gateTemp := testcheck.Must(HoldGateTemp(base))(t)
-		environment := stableTestEnvironment(gateTemp, base)
+		environment := testcheck.Must(stableTestEnvironment(gateTemp, base))(t)
 		testcheck.NoError(t, gateTemp.Release())
 		for _, name := range []string{"TMPDIR", "GOTMPDIR", "TEMP", "TMP"} {
 			if got := envLookup(environment, name); got != want {

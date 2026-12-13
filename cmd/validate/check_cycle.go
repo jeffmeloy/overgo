@@ -177,6 +177,9 @@ func checkCoverage(ctx context.Context, root, storeRoot string, store *overgodb.
 // trained model is admitted, so the check writes nothing to the store.
 func measuredSelection(ctx context.Context, root, storeRoot string, store *overgodb.Store, history scorecard.History, record scorecard.Record) (Plan, error) {
 	memo := discovery.LoadMemo(ctx, store)
+	if err := memo.Unread(); err != nil {
+		return Plan{}, err
+	}
 	registered, err := registeredOver(ctx, store, memo)
 	if err != nil {
 		return Plan{}, err

@@ -194,8 +194,8 @@ func (c *captureTensors) f32(name string, values []float32, shape ...int) {
 func (c *captureTensors) ids(name string, values []int, shape ...int) {
 	payload := make([]byte, 8*len(values))
 	for index, value := range values {
-		if value < 0 && c.err == nil {
-			c.err = fmt.Errorf("speech capture: tensor %q holds the negative identifier %d", name, value)
+		if value < 0 {
+			c.err = errors.Join(c.err, fmt.Errorf("speech capture: tensor %q holds the negative identifier %d", name, value))
 		}
 		binary.LittleEndian.PutUint64(payload[8*index:], uint64(value))
 	}

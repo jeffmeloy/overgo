@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/overgodb"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 	"overgo/internal/runrecord"
 	"overgo/internal/storepolicy"
@@ -112,7 +114,11 @@ func sealBackup(ctx context.Context, repository, directory string) (string, erro
 	defer store.Close()
 	head, sequence := store.Head()
 	destination := filepath.Join(directory, fmt.Sprintf("overgodb-%.12s-%d", head, sequence))
-	if seal, err := overgodb.ReadBackupSeal(destination); err == nil && seal.Head == head && seal.Sequence == sequence {
+	switch seal, err := overgodb.ReadBackupSeal(destination); {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return "", fmt.Errorf("overgodb: the backup at %s holds a seal that cannot be read: %w", destination, err)
+	case seal.Head == head && seal.Sequence == sequence:
 		return destination, nil
 	}
 	_, err = store.Backup(ctx, destination)
@@ -251,8 +257,14 @@ func checkStoreCommand(ctx context.Context, checkout, candidate string, args ...
 				continue
 			}
 			target := filepath.Join(dataRoot, string(role))
-			if info, err := os.Stat(target); err == nil && info.IsDir() {
-				_ = os.Symlink(target, filepath.Join(staging, string(role)))
+			info, present, err := pathidentity.Present(target)
+			if err != nil {
+				return err
+			}
+			if present && info.IsDir() {
+				if err := os.Symlink(target, filepath.Join(staging, string(role))); err != nil {
+					return err
+				}
 			}
 		}
 		dataRoot = staging

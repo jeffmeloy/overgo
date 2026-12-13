@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -193,7 +194,12 @@ func ResolveDispatch(ctx context.Context, root string, request DispatchRequest, 
 	}
 	// Every dispatch reads the register's open findings no row names, in register order, so the lead files or answers
 	// them in docs/plan.json without any label overriding plan order (SQA-630).
-	if register, readErr := os.ReadFile(filepath.Join(repository, filepath.FromSlash(FindingsRegister))); readErr == nil {
+	// A checkout without the register has no findings to file.
+	register, readErr := os.ReadFile(filepath.Join(repository, filepath.FromSlash(FindingsRegister)))
+	if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+		return Dispatch{}, readErr
+	}
+	if readErr == nil {
 		if dispatch.Findings, err = FindingsToFile(document, register); err != nil {
 			return Dispatch{}, err
 		}

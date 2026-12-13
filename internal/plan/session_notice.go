@@ -14,6 +14,8 @@ import (
 type ResourceHolders struct {
 	CardHolders  []string
 	QuietMachine string
+	// CardUnread is why the card's holders could not be read.
+	CardUnread string
 }
 
 // SessionNotice holds the session-level operational context that both
@@ -42,7 +44,9 @@ func MeasurementRunNotice(trunk processlock.Trunk) string {
 // card and quiet machine without blocking.
 func ReadResourceHolders() ResourceHolders {
 	var holders ResourceHolders
-	if card, err := processcontrol.TurnsHeld(processcontrol.CardTurnPrefix); err == nil {
+	if card, err := processcontrol.TurnsHeld(processcontrol.CardTurnPrefix); err != nil {
+		holders.CardUnread = err.Error()
+	} else {
 		holders.CardHolders = card
 	}
 	holders.QuietMachine = quietmachine.Status(quietmachine.Name)
@@ -86,6 +90,9 @@ func BuildSessionNotice(trunk processlock.Trunk, dispatch Dispatch, document *Pl
 // Lines renders any active card or quiet-machine holder notices.
 func (h ResourceHolders) Lines() []string {
 	var lines []string
+	if h.CardUnread != "" {
+		lines = append(lines, "card holders unread: "+h.CardUnread)
+	}
 	if len(h.CardHolders) > 0 {
 		lines = append(lines, "card held by: "+strings.Join(h.CardHolders, "; "))
 	}

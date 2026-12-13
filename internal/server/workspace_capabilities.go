@@ -207,7 +207,11 @@ func (h *Handler) workspaceModelCapabilities(ctx context.Context, listing worksp
 	// definition exists, refused with the reason otherwise.
 	agentMode := workspaceMode{ID: "agent", Label: "Agent", Refusal: "no active agent definition"}
 	if h.repository != nil {
-		if agents, err := h.agentInventory(ctx); err == nil && slices.ContainsFunc(agents, func(entry agentInventoryEntry) bool { return entry.State == "active" }) {
+		agents, err := h.agentInventory(ctx)
+		switch {
+		case err != nil:
+			agentMode.Refusal = "the agent definitions cannot be read: " + err.Error()
+		case slices.ContainsFunc(agents, func(entry agentInventoryEntry) bool { return entry.State == "active" }):
 			agentMode.Enabled, agentMode.Refusal = true, ""
 		}
 	}

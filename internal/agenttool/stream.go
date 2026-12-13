@@ -265,9 +265,12 @@ func (stream *InvocationStream) pump() {
 			return
 		}
 	}
-	if err := scanner.Err(); err != nil && stream.ctx.Err() == nil {
-		stream.finish(StreamFailed, count, total, err)
-		return
+	// A cancelled stream's scanner fails as its reader closes: the cancellation below answers it.
+	if err := scanner.Err(); err != nil {
+		if stream.ctx.Err() == nil {
+			stream.finish(StreamFailed, count, total, err)
+			return
+		}
 	}
 	if stream.ctx.Err() != nil {
 		stream.finish(StreamCancelled, count, total, nil)

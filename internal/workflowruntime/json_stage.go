@@ -2,6 +2,7 @@ package workflowruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"overgo/internal/artifact"
@@ -99,12 +100,14 @@ func ScalarInput[Input any](request StepRequest, name recipe.PortName) (Input, e
 	if ok {
 		return input, nil
 	}
+	var refused error
 	if datum.Content != nil {
-		if err := strictjson.DecodeBytes(datum.Content.Data, &zero); err == nil {
+		refused = strictjson.DecodeBytes(datum.Content.Data, &zero)
+		if refused == nil {
 			return zero, nil
 		}
 	}
-	return zero, fmt.Errorf("workflow runtime: input %q has invalid value type", name)
+	return zero, errors.Join(fmt.Errorf("workflow runtime: input %q has invalid value type", name), refused)
 }
 
 // RegisterScalarStage binds typed computation with optional artifact output.

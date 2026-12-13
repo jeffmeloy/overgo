@@ -41,9 +41,11 @@ func FromFiles(ctx context.Context, directory string, specs []FileSpec, identify
 	shardedDirs := map[string]bool{}
 	for _, spec := range specs {
 		if spec.Role == artifact.ComponentShardIndex || spec.Role == artifact.ComponentWeightsShard {
-			if abs, canonErr := pathidentity.Canonical(spec.Path); canonErr == nil {
-				shardedDirs[filepath.Dir(abs)] = true
+			abs, err := pathidentity.Canonical(spec.Path)
+			if err != nil {
+				return Inventory{}, fmt.Errorf("model artifact: shard %s: %w", spec.Path, err)
 			}
+			shardedDirs[filepath.Dir(abs)] = true
 		}
 	}
 	roleOrdinals := map[artifact.ComponentRole]uint32{}

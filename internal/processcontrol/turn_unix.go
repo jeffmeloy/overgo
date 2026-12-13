@@ -181,8 +181,8 @@ func pruneDeadUnixTurnRecord(name, recordPath string) error {
 	if err != nil {
 		return fmt.Errorf("processcontrol: the lock of turn %q: %w", name, err)
 	}
-	var removed error
-	if flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+	alone, removed := tryLock(f)
+	if alone {
 		removed = removeGone(recordPath)
 	}
 	return errors.Join(removed, unlock(lockPath, f))
@@ -206,7 +206,11 @@ func isUnixTurnLive(name string, pid uint32) (bool, error) {
 		return false, fmt.Errorf("processcontrol: the lock of turn %q: %w", name, err)
 	}
 	defer f.Close()
-	if err := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
+	alone, err := tryLock(f)
+	if err != nil {
+		return false, fmt.Errorf("processcontrol: the lock of turn %q: %w", name, err)
+	}
+	if alone {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		return false, nil
 	}
@@ -251,10 +255,11 @@ func recordTurn(name string, record turnRecord) (func(turnRecord) error, func() 
 	unrecord := sync.OnceValue(func() error {
 		holderErr := unmarkHolder()
 		// The last sharer of the turn removes its record, and its lock as it lets it go (unlock).
-		if flockRetry(int(turnLock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+		last, lockErr := tryLock(turnLock)
+		if last {
 			_ = os.Remove(recordPath)
 		}
-		return errors.Join(holderErr, unlock(lockPath, turnLock))
+		return errors.Join(holderErr, lockErr, unlock(lockPath, turnLock))
 	})
 	return writeRecord, unrecord, nil
 }
@@ -285,7 +290,11 @@ func turnUsers(name string) ([]uint32, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rec, held, err := turnHolder(name); err == nil && held && !slices.Contains(users, rec.Process) {
+	rec, held, err := turnHolder(name)
+	if err != nil {
+		return nil, err
+	}
+	if held && !slices.Contains(users, rec.Process) {
 		users = append(users, rec.Process)
 	}
 	return users, nil
@@ -377,8 +386,11 @@ func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
 		if openErr != nil {
 			return nil, openErr
 		}
-		lockErr := flockRetry(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if lockErr == nil {
+		stale, lockErr := tryLock(f)
+		if lockErr != nil {
+			return nil, errors.Join(lockErr, f.Close())
+		}
+		if stale {
 			// Stale member file from a dead process; clean up.
 			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 			_ = f.Close()
@@ -386,7 +398,7 @@ func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
 			continue
 		}
 		_ = f.Close()
-		// A non-nil flock error guarantees a live process holds an exclusive lock
+		// A lock another process holds guarantees a live process holds an exclusive lock
 		// on path; trust the kernel lock rather than guessing via ProcessAlive (SQA-641).
 		seen[pid] = true
 		members = append(members, pid)
@@ -395,7 +407,12 @@ func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
 }
 
 func processLabel(pid uint32) string {
-	if data, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid)); err == nil {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return fmt.Sprintf("pid %d (its name cannot be read: %v)", pid, err)
+	default:
 		if name := strings.TrimSpace(string(data)); name != "" {
 			return fmt.Sprintf("%s (pid %d)", name, pid)
 		}

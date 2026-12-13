@@ -42,6 +42,8 @@ type Progress struct {
 	Completed uint64  `json:"completed"`
 	Total     *uint64 `json:"total,omitempty"`
 	ElapsedMS float64 `json:"elapsed_ms,omitzero"`
+	// ElapsedUnread is why the running wall could not be read at the last report.
+	ElapsedUnread string `json:"elapsed_unread,omitempty"`
 }
 
 type Metric struct {
@@ -602,7 +604,9 @@ func (reporter operationReporter) Progress(completed uint64, total *uint64) {
 			value := *total
 			current.status.Progress.Total = &value
 		}
-		if elapsed, err := current.started.Elapsed(); err == nil {
+		if elapsed, err := current.started.Elapsed(); err != nil {
+			current.status.Progress.ElapsedUnread = err.Error()
+		} else {
 			current.status.Progress.ElapsedMS = float64(elapsed) / float64(time.Millisecond)
 		}
 		reporter.manager.publishLocked(current.status)

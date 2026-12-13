@@ -566,3 +566,20 @@ func makeTinyGIF(t *testing.T, w, h int) []byte {
 	}
 	return buf.Bytes()
 }
+
+func TestParseShotReviewVerdictTruncatedJSON(t *testing.T) {
+	truncated := "```json\n{\n  \"pass\": false,\n  \"overall_score\": 0.72,\n  \"character_score\": 0.85,\n  \"setting_score\": 0.80,\n  \"action_score\": 0.55,\n  \"findings\": [\n    {\"category\": \"action\", \"severity\": \"major\", \"detail\": \"Herbert did not place the knight firmly on the board.\"},\n    {\"category\": \"character\", \"severity\": \"minor\", \"detail\": \"Wait this string got clipped by max_tok"
+	v, ok := parseShotReviewVerdict(truncated)
+	if !ok {
+		t.Fatal("expected partial JSON recovery to succeed on truncated Qwen4 review")
+	}
+	if v.Pass == nil || *v.Pass {
+		t.Fatalf("expected explicit pass=false to survive truncation, got %v", v.Pass)
+	}
+	if v.OverallScore != 0.72 || v.CharacterScore != 0.85 || v.SettingScore != 0.80 || v.ActionScore != 0.55 {
+		t.Fatalf("unexpected recovered scores: %+v", v)
+	}
+	if len(v.Findings) != 1 || v.Findings[0].Category != "action" || v.Findings[0].Severity != "major" {
+		t.Fatalf("expected 1 complete finding recovered, got %+v", v.Findings)
+	}
+}

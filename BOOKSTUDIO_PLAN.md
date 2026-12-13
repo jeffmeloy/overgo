@@ -67,6 +67,12 @@ The current project assigns one inferred action to everyone in a shot. Both men 
 - **Then preview and render.** Let the editor scrub named beats and inspect the start, contacts and final pose before generation. Bake timed pose, depth and shaded passes first. Add alpha, normals, edges and textured passes only for consumers that use them. Show which passes each backend consumed. Keep Ref2VA's photographic references separate from diagnostic renders and use supported H3 image and audio guides for continuity. A saved preview alone does not demonstrate control over the generated clip.
 - **Finally, verify the export.** Compare a short rendered pair with its timing sheet and check the final frame, audio and subtitles after overlap removal. Test an optional Yedp export separately with a real rig, camera and baked pass before claiming compatibility. No dependency on its browser editor is required for ordinary BookStudio projects.
 
-### M6 — Clean Upstream Merge into Overgo `master`
+### M6 — Surgical In-Place Latent Range Edits, Keyframe-First Repair & NLE Take Comping (Planned)
+Inspired clean-room by multi-shot continuity studios (`H3 Continuity Studio v2.2`, `Filmworkbench`, `H3 LongForge v8`):
+- **Persist AV latents alongside MP4s:** Save Stage-1/Stage-2 `.safetensors` AV latents per shot attempt so `StageEdit` can regenerate only an `[In, Out]` span on H3's `17*k+5` latent grid with prefix and suffix frames locked via `MiniMaxH3AddGuide` — zero full-clip re-roll and zero VAE decode/re-encode color drift.
+- **Keyframe-first "Fix Frame" loop:** When `Qwen4-35B-A3B` VLM review flags a mid-shot defect (e.g. wrong prop hand or gaze), repair the single problem keyframe via fast `MiniMax-H3-Image` (`~4s`), re-verify with `Qwen4`, and pin it at `frame_idx=t` during surgical range regeneration.
+- **Non-destructive NLE timeline & take comping in HTML GUI:** Surface `[In, Out]` range markers, razor splits, live DAW-style take-lane toggles (`Shot.Attempts`), switch-frame crossfades, and pluggable image subgraphs (`MiniMax-H3-Image`, `Krea`/`Flux`, `MOSS`) directly in `internal/bookstudio/ui/`.
+
+### M7 — Clean Upstream Merge into Overgo `master`
 - Rebase/sync cleanly with `upstream-local/master`.
 - Contribute reusable low-VRAM block-streaming, LRU MoE caching, tiled-VAE, and Drama 3 Codebook-MTP / ModifiedDAC CUDA primitives to Overgo `master`.

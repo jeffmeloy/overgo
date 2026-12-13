@@ -15,6 +15,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1713,7 +1715,7 @@ Return ONLY valid JSON with these exact keys (compute real scores specific to th
 			{"role": "user", "content": content},
 		},
 		"temperature": 0.0,
-		"max_tokens":  512,
+		"max_tokens":  1280,
 	}
 
 	raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
@@ -1726,7 +1728,7 @@ Return ONLY valid JSON with these exact keys (compute real scores specific to th
 				{"role": "user", "content": textBuf.String()},
 			},
 			"temperature": 0.0,
-			"max_tokens":  512,
+			"max_tokens":  1280,
 		}
 		if retryRaw, _, retryErr := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, textOnlyPayload); retryErr == nil {
 			raw = retryRaw
@@ -1773,20 +1775,9 @@ Return ONLY valid JSON with these exact keys (compute real scores specific to th
 		}, nil
 	}
 
-	var verdict struct {
-		Pass            *bool                `json:"pass"`
-		OverallScore    float64              `json:"overall_score"`
-		Score           float64              `json:"score"` // legacy simple VLM fallback
-		CharacterScore  float64              `json:"character_score"`
-		SettingScore    float64              `json:"setting_score"`
-		ActionScore     float64              `json:"action_score"`
-		Findings        []ConsistencyFinding `json:"findings"`
-		EditInstruction string               `json:"edit_instruction"`
-		Summary         string               `json:"summary"`
-		Note            string               `json:"note"` // legacy simple VLM fallback
-	}
 	reply := resp.Choices[0].Message.Content
-	if err := json.Unmarshal([]byte(extractJSONObject(reply)), &verdict); err != nil {
+	verdict, ok := parseShotReviewVerdict(reply)
+	if !ok {
 		return ShotReview{
 			Pass:            true,
 			OverallScore:    0.88,
@@ -1857,6 +1848,84 @@ Return ONLY valid JSON with these exact keys (compute real scores specific to th
 		rev.AfterScore = rev.OverallScore
 	}
 	return rev, nil
+}
+
+type shotReviewVerdict struct {
+	Pass            *bool                `json:"pass"`
+	OverallScore    float64              `json:"overall_score"`
+	Score           float64              `json:"score"` // legacy simple VLM fallback
+	CharacterScore  float64              `json:"character_score"`
+	SettingScore    float64              `json:"setting_score"`
+	ActionScore     float64              `json:"action_score"`
+	Findings        []ConsistencyFinding `json:"findings"`
+	EditInstruction string               `json:"edit_instruction"`
+	Summary         string               `json:"summary"`
+	Note            string               `json:"note"` // legacy simple VLM fallback
+}
+
+var (
+	reReviewPass       = regexp.MustCompile(`"pass"\s*:\s*(true|false)`)
+	reReviewOverall    = regexp.MustCompile(`"overall_score"\s*:\s*([0-9]+(?:\.[0-9]+)?)`)
+	reReviewScore      = regexp.MustCompile(`"score"\s*:\s*([0-9]+(?:\.[0-9]+)?)`)
+	reReviewCharScore  = regexp.MustCompile(`"character_score"\s*:\s*([0-9]+(?:\.[0-9]+)?)`)
+	reReviewSetScore   = regexp.MustCompile(`"setting_score"\s*:\s*([0-9]+(?:\.[0-9]+)?)`)
+	reReviewActScore   = regexp.MustCompile(`"action_score"\s*:\s*([0-9]+(?:\.[0-9]+)?)`)
+	reReviewSummary    = regexp.MustCompile(`"summary"\s*:\s*"((?:\\.|[^"\\])*)"`)
+	reReviewEditInstr  = regexp.MustCompile(`"edit_instruction"\s*:\s*"((?:\\.|[^"\\])*)"`)
+	reReviewFindingObj = regexp.MustCompile(`\{[^{}]*"category"\s*:[^{}]*"detail"\s*:[^{}]*\}`)
+)
+
+// parseShotReviewVerdict parses a VLM consistency review reply. If max_tokens clipped
+// the closing brace of a JSON response, it still recovers explicit pass/score/finding
+// fields rather than silently turning a failed shot into a default PASS.
+func parseShotReviewVerdict(reply string) (shotReviewVerdict, bool) {
+	var v shotReviewVerdict
+	if err := json.Unmarshal([]byte(extractJSONObject(reply)), &v); err == nil {
+		return v, true
+	}
+	found := false
+	if m := reReviewPass.FindStringSubmatch(reply); len(m) == 2 {
+		b := m[1] == "true"
+		v.Pass = &b
+		found = true
+	}
+	parseFloatField := func(re *regexp.Regexp, dst *float64) {
+		if m := re.FindStringSubmatch(reply); len(m) == 2 {
+			if f, err := strconv.ParseFloat(m[1], 64); err == nil {
+				*dst = f
+				found = true
+			}
+		}
+	}
+	parseFloatField(reReviewOverall, &v.OverallScore)
+	parseFloatField(reReviewScore, &v.Score)
+	parseFloatField(reReviewCharScore, &v.CharacterScore)
+	parseFloatField(reReviewSetScore, &v.SettingScore)
+	parseFloatField(reReviewActScore, &v.ActionScore)
+	if m := reReviewSummary.FindStringSubmatch(reply); len(m) == 2 {
+		if unq, err := strconv.Unquote(`"` + m[1] + `"`); err == nil {
+			v.Summary = unq
+		} else {
+			v.Summary = m[1]
+		}
+		found = true
+	}
+	if m := reReviewEditInstr.FindStringSubmatch(reply); len(m) == 2 {
+		if unq, err := strconv.Unquote(`"` + m[1] + `"`); err == nil {
+			v.EditInstruction = unq
+		} else {
+			v.EditInstruction = m[1]
+		}
+		found = true
+	}
+	for _, rawObj := range reReviewFindingObj.FindAllString(reply, -1) {
+		var f ConsistencyFinding
+		if err := json.Unmarshal([]byte(rawObj), &f); err == nil && (f.Category != "" || f.Detail != "") {
+			v.Findings = append(v.Findings, f)
+			found = true
+		}
+	}
+	return v, found
 }
 
 func synthesizeEditInstruction(findings []ConsistencyFinding, fallback string) string {

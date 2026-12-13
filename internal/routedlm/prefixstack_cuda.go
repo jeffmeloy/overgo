@@ -92,6 +92,11 @@ func RunDevicePrefixStacks(
 			host: make(map[*tensor.Tensor]reference.Value, 1), state: state, hidden: hidden,
 		}
 	}
+	plans, err := resident.streamPlans(source, cfg, binding, 0)
+	if err != nil {
+		return nil, stats, err
+	}
+	var staging BranchLayerWeights
 	uploads := device.NewAllocationSet(worker)
 	cleanup := context.WithoutCancel(ctx)
 	defer func() {
@@ -99,15 +104,11 @@ func RunDevicePrefixStacks(
 	}()
 	for layer := 0; layer < cfg.NumHiddenLayers; layer++ {
 		// Branch 0's layer is read and uploaded here unless the caller lends it resident (DeviceBranchWeights).
-		shared, held := resident.layer(0, layer)
-		if !held {
-			weights, err := LoadBranchLayerWeights(source, cfg, binding, layer, 0)
-			if err != nil {
-				return nil, stats, err
-			}
-			if shared, err = uploadBranchWeights(ctx, &uploads, weights); err != nil {
-				return nil, stats, err
-			}
+		var shared branchDeviceWeights
+		if plans == nil {
+			shared = resident.layers[layer]
+		} else if shared, err = uploadBranchWeights(ctx, &uploads, plans[layer], &staging); err != nil {
+			return nil, stats, err
 		}
 		for branchIndex := range branches {
 			branch := &branches[branchIndex]

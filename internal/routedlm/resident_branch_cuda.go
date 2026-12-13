@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"overgo/internal/binaryschema"
 	"overgo/internal/cuda/device"
 	"overgo/internal/safetensors"
 )
@@ -19,36 +20,21 @@ type DeviceBranchWeights struct {
 	resources device.AllocationSet
 }
 
-// branchLayerLoader reads a branch's layer as the path that uses it reads it: the prefix stacks through
-// LoadBranchLayerWeights, the generation session through its compiled layer plans.
-func branchLayerLoader(source *safetensors.Source, cfg Config, binding BranchBinding, branch int) (func(layer int) (BranchLayerWeights, error), error) {
-	if branch == 0 {
-		return func(layer int) (BranchLayerWeights, error) {
-			return LoadBranchLayerWeights(source, cfg, binding, layer, 0)
-		}, nil
-	}
-	plans, err := compileBranchLayerPlans(source, cfg, binding, branch)
-	if err != nil {
-		return nil, err
-	}
-	return func(layer int) (BranchLayerWeights, error) { return plans[layer].load() }, nil
-}
-
-// BranchWeightBytes is the card bytes a branch's layer weights take, its first layer's times the layers.
+// BranchWeightBytes counts device storage from the checked headers before reading any payload.
+// Matrices retain their BF16 bytes. Each norm is promoted to F32, including the Q/K sections.
 func BranchWeightBytes(source *safetensors.Source, cfg Config, binding BranchBinding, branch int) (uint64, error) {
-	load, err := branchLayerLoader(source, cfg, binding, branch)
-	if err != nil {
-		return 0, err
-	}
-	first, err := load(0)
+	plans, err := compileBranchLayerPlans(source, cfg, binding, branch)
 	if err != nil {
 		return 0, err
 	}
 	var bytes uint64
-	for _, part := range branchWeightParts(first) {
-		bytes += uint64(len(part))
+	for _, p := range plans {
+		for _, matrix := range [...]branchTensorPlan{p.q, p.k, p.v, p.o, p.gate, p.up, p.down} {
+			bytes += uint64(matrix.tensor.Size())
+		}
+		bytes += (uint64(p.inputNorm.elements) + uint64(p.postNorm.elements) + 2*uint64(cfg.HeadDim)) * binaryschema.Uint32Bytes
 	}
-	return bytes * uint64(cfg.NumHiddenLayers), nil
+	return bytes, nil
 }
 
 // NewDeviceBranchWeights reads and uploads a branch's every layer.
@@ -56,16 +42,14 @@ func NewDeviceBranchWeights(ctx context.Context, worker *device.Worker, source *
 	if worker == nil || source == nil || branch < 0 || branch > 1 {
 		return nil, errors.New("routed lm branch weights: missing runtime or invalid branch")
 	}
-	load, err := branchLayerLoader(source, cfg, binding, branch)
+	plans, err := compileBranchLayerPlans(source, cfg, binding, branch)
 	if err != nil {
 		return nil, err
 	}
 	weights := &DeviceBranchWeights{branch: branch, layers: make([]branchDeviceWeights, cfg.NumHiddenLayers), resources: device.NewAllocationSet(worker)}
-	for layer := range weights.layers {
-		loaded, err := load(layer)
-		if err == nil {
-			weights.layers[layer], err = uploadBranchWeights(ctx, &weights.resources, loaded)
-		}
+	var staging BranchLayerWeights
+	for layer, plan := range plans {
+		weights.layers[layer], err = uploadBranchWeights(ctx, &weights.resources, plan, &staging)
 		if err != nil {
 			return nil, errors.Join(fmt.Errorf("routed lm branch %d layer %d: %w", branch, layer, err), weights.resources.Close(context.WithoutCancel(ctx)))
 		}
@@ -73,12 +57,12 @@ func NewDeviceBranchWeights(ctx context.Context, worker *device.Worker, source *
 	return weights, nil
 }
 
-// layer is a branch's layer weights where w holds the branch and the layer, found false otherwise.
-func (w *DeviceBranchWeights) layer(branch, layer int) (branchDeviceWeights, bool) {
-	if w == nil || w.branch != branch || layer < 0 || layer >= len(w.layers) {
-		return branchDeviceWeights{}, false
+// streamPlans checks the weights a stack must upload when it cannot borrow a complete resident branch.
+func (w *DeviceBranchWeights) streamPlans(source *safetensors.Source, cfg Config, binding BranchBinding, branch int) ([]branchLayerPlan, error) {
+	if w != nil && w.branch == branch && len(w.layers) == cfg.NumHiddenLayers && len(w.layers) > 0 {
+		return nil, nil
 	}
-	return w.layers[layer], true
+	return compileBranchLayerPlans(source, cfg, binding, branch)
 }
 
 // Close frees the branch's weights from the card.

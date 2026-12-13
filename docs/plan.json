@@ -31,7 +31,7 @@
             "internal/tensor",
             "internal/scorecard/path_comparisons.json"
           ],
-          "rationale": "Note: Compare aa109b1a8, 4a5cebea1 and a cache-only or selective-precision path on the same BF16 checkpoint. F32 TF case 0 moves by 0.2094 under a 0.1% layer perturbation. BF16 TF margin is 0.3125. Case 2406 stays at 0.7126 across eager and SDPA. Keep all 24 cases and the 0.05 bound. Pair forced-token decode, first-output and peak-device-memory on one load at short and 4K prompts. Check usable context against the incumbent. Preserve separate FP8 controls."
+          "rationale": "Note: Compare aa109b1a8, 4a5cebea1 and a cache-only or selective-precision path on the same BF16 checkpoint. F32 TF case 0 moves by 0.2094 under a 0.1% layer perturbation. BF16 TF margin is 0.3125. Case 2406 stays at 0.7126 across eager and SDPA. Keep all 24 cases and the 0.05 bound. Pair forced-token decode, first-output and peak-device-memory on one load at short and 4K prompts. Check usable context against the incumbent. Preserve separate FP8 controls.\n\nNote: Check 8504 tokens across the 8192 chunk."
         }
       ]
     },
@@ -112,7 +112,6 @@
             "scorecard-regressed-7c1f81e862bd12f9/do",
             "scorecard-regressed-c24f1dc88d442313/do",
             "scorecard-regressed-ff9470d1916d140b/do",
-            "retest-package-order/do",
             "gemma-native-precision/do"
           ]
         },

@@ -74,12 +74,9 @@ func NewDeviceGenerationSession(
 		return nil, fmt.Errorf("routed lm generation session: missing runtime or prefixes")
 	}
 	// Branch 1's weights are read and uploaded here unless the caller lends them resident (DeviceBranchWeights).
-	var layers []branchLayerPlan
-	if _, held := resident.layer(1, 0); !held {
-		var err error
-		if layers, err = compileBranchLayerPlans(source, cfg, binding, 1); err != nil {
-			return nil, err
-		}
+	layers, err := resident.streamPlans(source, cfg, binding, 1)
+	if err != nil {
+		return nil, err
 	}
 	session := &DeviceGenerationSession{
 		worker: worker, cuda: cuda, cfg: cfg, image: image,
@@ -159,16 +156,13 @@ func NewDeviceGenerationSession(
 		}
 		session.branches[index] = branch
 	}
+	var staging BranchLayerWeights
 	for layer := range session.weights {
-		if lent, held := resident.layer(1, layer); held {
-			session.weights[layer] = lent
+		if layers == nil {
+			session.weights[layer] = resident.layers[layer]
 			continue
 		}
-		loaded, err := layers[layer].load()
-		if err != nil {
-			return fail(fmt.Errorf("load layer %d: %w", layer, err))
-		}
-		session.weights[layer], err = uploadBranchWeights(ctx, &session.resources, loaded)
+		session.weights[layer], err = uploadBranchWeights(ctx, &session.resources, layers[layer], &staging)
 		if err != nil {
 			return fail(fmt.Errorf("retain layer %d: %w", layer, err))
 		}
@@ -331,9 +325,12 @@ func branchWeightParts(w BranchLayerWeights) [][]byte {
 	}
 }
 
-func uploadBranchWeights(ctx context.Context, allocations *device.AllocationSet, w BranchLayerWeights) (branchDeviceWeights, error) {
+func uploadBranchWeights(ctx context.Context, allocations *device.AllocationSet, plan branchLayerPlan, staging *BranchLayerWeights) (branchDeviceWeights, error) {
 	var out branchDeviceWeights
-	raw := branchWeightParts(w)
+	if err := plan.loadInto(staging); err != nil {
+		return out, err
+	}
+	raw := branchWeightParts(*staging)
 	for index := range raw {
 		pointer, err := allocations.Upload(ctx, raw[index])
 		if err != nil {

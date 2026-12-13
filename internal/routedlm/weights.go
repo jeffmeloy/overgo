@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"overgo/internal/safetensors"
+	"overgo/internal/scratch"
 )
 
 // Layer tensor suffixes: the single vocabulary every branch-routed loader
@@ -61,15 +62,14 @@ type branchTensorPlan struct {
 }
 
 type branchLayerPlan struct {
-	layer                    int
 	inputNorm, q, k, v, o    branchTensorPlan
 	qNorm, kNorm             []branchTensorPlan
 	postNorm, gate, up, down branchTensorPlan
 }
 
 func compileBranchLayerPlans(src *safetensors.Source, cfg Config, b BranchBinding, branch int) ([]branchLayerPlan, error) {
-	if src == nil || branch < 0 || branch > 1 {
-		return nil, fmt.Errorf("routed lm branch plans: invalid source or branch")
+	if src == nil || cfg.NumHiddenLayers <= 0 || branch < 0 || branch > 1 {
+		return nil, fmt.Errorf("routed lm branch plans: invalid source, layer count or branch")
 	}
 	if err := b.validate(); err != nil {
 		return nil, err
@@ -79,7 +79,7 @@ func compileBranchLayerPlans(src *safetensors.Source, cfg Config, b BranchBindin
 	kvOut := cfg.NumKeyValueHeads * cfg.HeadDim
 	plans := make([]branchLayerPlan, cfg.NumHiddenLayers)
 	for layer := range plans {
-		plan := branchLayerPlan{layer: layer}
+		var plan branchLayerPlan
 		vector := func(suffix string, elements int) (branchTensorPlan, error) {
 			return compileBranchTensor(src, b.LayerTensorName(layer, branch, suffix), elements, false)
 		}
@@ -166,11 +166,11 @@ func compileBranchSections(src *safetensors.Source, b BranchBinding, layer, bran
 	return plans, nil
 }
 
-func (p branchLayerPlan) load() (BranchLayerWeights, error) {
-	var weights BranchLayerWeights
+// loadInto reuses the BF16 matrix storage after the preceding layer's synchronous upload.
+func (p branchLayerPlan) loadInto(weights *BranchLayerWeights) error {
 	var err error
 	if weights.InputNorm, err = p.inputNorm.loadVector(); err != nil {
-		return weights, err
+		return err
 	}
 	matrices := []struct {
 		plan branchTensorPlan
@@ -180,22 +180,22 @@ func (p branchLayerPlan) load() (BranchLayerWeights, error) {
 		{p.gate, &weights.Gate}, {p.up, &weights.Up}, {p.down, &weights.Down},
 	}
 	for _, matrix := range matrices {
-		raw, readErr := matrix.plan.loadRaw()
-		if readErr != nil {
-			return weights, readErr
+		raw := scratch.Resize(matrix.dst.Raw, matrix.plan.elements*2)
+		if _, err := matrix.plan.tensor.ReadAt(raw, 0); err != nil {
+			return fmt.Errorf("routed lm branch plan read %s: %w", matrix.plan.tensor.Name, err)
 		}
-		*matrix.dst = BF16Matrix{Raw: raw}
+		matrix.dst.Raw = raw
 	}
 	if weights.QNorm, err = loadBranchSections(p.qNorm); err != nil {
-		return weights, err
+		return err
 	}
 	if weights.KNorm, err = loadBranchSections(p.kNorm); err != nil {
-		return weights, err
+		return err
 	}
 	if weights.PostNorm, err = p.postNorm.loadVector(); err != nil {
-		return weights, err
+		return err
 	}
-	return weights, nil
+	return nil
 }
 
 func loadBranchSections(plans []branchTensorPlan) ([]float32, error) {
@@ -214,66 +214,12 @@ func loadBranchSections(plans []branchTensorPlan) ([]float32, error) {
 	return out, nil
 }
 
-// loadRaw reads a BF16 matrix's bytes as they are stored.
-func (p branchTensorPlan) loadRaw() ([]byte, error) {
-	raw := make([]byte, p.elements*2)
-	if _, err := p.tensor.ReadAt(raw, 0); err != nil {
-		return nil, fmt.Errorf("routed lm branch plan read: %w", err)
-	}
-	return raw, nil
-}
-
 func (p branchTensorPlan) loadVector() ([]float32, error) {
 	values, err := safetensors.ReadF32(p.tensor)
 	if err != nil {
 		return nil, fmt.Errorf("routed lm branch plan read: %w", err)
 	}
 	return values, nil
-}
-
-// LoadBranchLayerWeights loads one layer branch through the shared binding.
-func LoadBranchLayerWeights(src *safetensors.Source, cfg Config, b BranchBinding, layer, branch int) (BranchLayerWeights, error) {
-	if err := b.validate(); err != nil {
-		return BranchLayerWeights{}, err
-	}
-	if layer < 0 || layer >= cfg.NumHiddenLayers || branch < 0 || branch > 1 {
-		return BranchLayerWeights{}, fmt.Errorf("routed lm branch layer: layer=%d branch=%d", layer, branch)
-	}
-	h, f := cfg.HiddenSize, cfg.IntermediateSize
-	qOut := cfg.NumAttentionHeads * cfg.HeadDim
-	kvOut := cfg.NumKeyValueHeads * cfg.HeadDim
-	var w BranchLayerWeights
-	var err error
-	mat := func(dst *BF16Matrix, suffix string, in, out int) {
-		if err == nil {
-			*dst, err = materializeBF16Raw(src, b.LayerTensorName(layer, branch, suffix), in, out)
-		}
-	}
-	vec := func(dst *[]float32, suffix string, dim int) {
-		if err == nil {
-			*dst, err = materializeVectorF32(src, b.LayerTensorName(layer, branch, suffix), dim)
-		}
-	}
-	sections := func(dst *[]float32, suffixes []string) {
-		if err == nil {
-			*dst, err = materializeNormSectionsF32(src, b.LayerTensorNames(layer, branch, suffixes), cfg.HeadDim)
-		}
-	}
-	vec(&w.InputNorm, suffixInputNorm, h)
-	mat(&w.Q, suffixQProj, h, qOut)
-	mat(&w.K, suffixKProj, h, kvOut)
-	mat(&w.V, suffixVProj, h, kvOut)
-	mat(&w.O, suffixOProj, qOut, h)
-	sections(&w.QNorm, b.QNormSections)
-	sections(&w.KNorm, b.KNormSections)
-	vec(&w.PostNorm, suffixPostNorm, h)
-	mat(&w.Gate, suffixGateProj, h, f)
-	mat(&w.Up, suffixUpProj, h, f)
-	mat(&w.Down, suffixDownProj, f, h)
-	if err != nil {
-		return BranchLayerWeights{}, fmt.Errorf("routed lm branch layer %d/%d: %w", layer, branch, err)
-	}
-	return w, nil
 }
 
 func materializeBF16(src *safetensors.Source, name string, in, out int) (BF16Matrix, error) {
@@ -286,18 +232,6 @@ func materializeBF16(src *safetensors.Source, name string, in, out int) (BF16Mat
 		return BF16Matrix{}, fmt.Errorf("routed lm: %s read: %w", name, err)
 	}
 	return BF16Matrix{Data: data, In: in, Out: out}, nil
-}
-
-func materializeBF16Raw(src *safetensors.Source, name string, in, out int) (BF16Matrix, error) {
-	t, err := bf16Tensor(src, name, in, out)
-	if err != nil {
-		return BF16Matrix{}, err
-	}
-	raw := make([]byte, in*out*2)
-	if _, err := t.ReadAt(raw, 0); err != nil {
-		return BF16Matrix{}, fmt.Errorf("routed lm: %s read: %w", name, err)
-	}
-	return BF16Matrix{Raw: raw, In: in, Out: out}, nil
 }
 
 // bf16Tensor is src's BF16 tensor name of in*out elements.

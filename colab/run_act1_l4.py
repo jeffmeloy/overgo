@@ -151,7 +151,7 @@ def phase_init():
         "overgo_url": QWEN_URL,
         "comfy_url": COMFY_URL,
         "dry_run": False,
-        "hybrid_fallback": False,
+        "hybrid_fallback": True,
         "vram_budget_gb": 24.0,
         "host_ram_gb": 53.0,
         "gpu_name": "NVIDIA L4 (24 GB)",

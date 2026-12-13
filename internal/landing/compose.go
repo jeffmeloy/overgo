@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/decided"
 	"overgo/internal/gitauthority"
 	"overgo/internal/plan"
 )
@@ -135,7 +136,7 @@ func planChanges(before, document plan.Plan) []string {
 		changes = append(changes, retired.Row+" retired: "+retired.Reason)
 	}
 	for _, answered := range document.Answered {
-		changes = append(changes, "decision "+answered.ID+" answered: "+answered.Question+" Answer: "+answered.Answer)
+		changes = append(changes, decided.AnswerRecord(answered.ID, answered.Question, answered.Answer))
 	}
 	for _, item := range document.Items {
 		at := slices.IndexFunc(before.Items, func(held plan.Item) bool { return held.ID == item.ID })

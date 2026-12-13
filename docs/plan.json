@@ -41,27 +41,6 @@
       ]
     },
     {
-      "id": "paired-evidence",
-      "title": "Set the comparison rules offline before spending card time",
-      "steps": [
-        {
-          "id": "limits",
-          "title": "Check the Gemma rule offline in the existing paired judge before live comparisons.",
-          "verify": "go test -count=1 ./internal/benchmarkrecord -run '^(TestPairedThroughputUsesAFixedLossLimitAtEveryPrompt|TestPairedProtocolBindsItsDecisionRule|TestSameDecodeCannotOverrideMeasuredThroughput)$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^(TestMixedPairedServingEvidenceCannotPass|TestPairedReplaySeparatesHistoricalAndCurrentVerdicts|TestPairedServingRequiresEveryProtectedBound)$'",
-          "files": [
-            "internal/benchmarkrecord",
-            "cmd/benchmark/paired_serving.go",
-            "cmd/benchmark/paired_capture.go",
-            "cmd/benchmark/paired_serving_test.go",
-            "cmd/benchmark/paired_capture_test.go",
-            "cmd/benchmark/paired_replay_test.go",
-            "cmd/benchmark/main.go"
-          ],
-          "rationale": "Use one-sided confidence 0.95 and power 0.80. Freeze a 1% loss ceiling per prompt before timing. Size fixed pairs from 16 independent same-card control pairs per prompt. Require the one-sided upper bound on mean paired wall-throughput loss below each ceiling. Bind calibration, limits and stop to measured-rounds/2. Test equal arms, harm, low power, swapped order, early stops and hidden prompt losses. Preserve 2af20d5bc8a3 and v1 replay. Finish shared build edits here. No card work."
-        }
-      ]
-    },
-    {
       "id": "restoration-trials",
       "title": "Check the smallest approved request before longer comparisons",
       "steps": [

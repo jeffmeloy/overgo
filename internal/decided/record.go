@@ -29,11 +29,44 @@ type askedDecisions struct {
 	Decisions []askedDecision `json:"decisions"`
 }
 
-// AnsweredLine opens the line of a landing's message that records the answer to decision, asked as question, as the
-// landing's plan section writes each decision answered since the last landing: "- decision <id> answered: <question>
-// Answer: " and then the answer.
+// answeredOpening opens every statement that decision was answered: "decision <id> answered: ".
+func answeredOpening(decision string) string {
+	return "decision " + decision + " answered: "
+}
+
+// AnswerRecord states that decision, asked as question, was answered with answer, as a point of a landing's plan
+// section, which internal/landing writes for each decision answered since the last landing: "decision <id> answered:
+// <question> Answer: <answer>". It is the one form of that statement, which AnsweredLine reads back.
+func AnswerRecord(decision, question, answer string) string {
+	return answeredOpening(decision) + question + " Answer: " + answer
+}
+
+// AnsweredLine opens the line of a landing's message that records the answer to decision, asked as question: the plan
+// section's point, "- ", and AnswerRecord up to its answer, which the rest of the line is.
 func AnsweredLine(decision, question string) string {
-	return "- decision " + decision + " answered: " + question + " Answer: "
+	return "- " + AnswerRecord(decision, question, "")
+}
+
+// AnsweringLanding finds, in the repository at repo, the landing that recorded the owner's answer to decision, for a
+// reader that knows the decision and not its landing: the oldest commit on HEAD's first-parent history whose message
+// records an answer to it as RecordedAnswer reads one, with the question its plan had asked and the answer. A message
+// that names the decision answered but is not its landing, its parent's plan asking no such decision, is passed over;
+// a decision no landing on that history answered is an error that says why each such message was not.
+func AnsweringLanding(ctx context.Context, repo, decision string) (commit, question, answer string, err error) {
+	listed, err := gitauthority.Query(ctx, repo, "log", "--first-parent", "--reverse", "--fixed-strings", "--grep="+answeredOpening(decision), "--format=%H", "HEAD")
+	if err != nil {
+		return "", "", "", err
+	}
+	var passed []string
+	for candidate := range strings.FieldsSeq(string(listed)) {
+		question, answer, err := RecordedAnswer(ctx, repo, candidate, decision)
+		if err != nil {
+			passed = append(passed, err.Error())
+			continue
+		}
+		return candidate, question, answer, nil
+	}
+	return "", "", "", fmt.Errorf("decided: no landing on HEAD's first-parent history records an answer to decision %s (%d messages name it: %s)", decision, len(passed), strings.Join(passed, "; "))
 }
 
 // RecordedAnswer reads, in the repository at repo, the answer the landing at commit recorded to decision and the

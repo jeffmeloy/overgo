@@ -367,3 +367,110 @@ func TestPairedEvidencePreservesEarlierCandidates(t *testing.T) {
 		t.Fatalf("other readings at the earlier record's inputs = %v, want a refusal", err)
 	}
 }
+
+// TestPairedCalibrationIsRecordedIntoItsProtocol runs benchmark -measure-paired's producer (capturePaired) on a fake
+// load under a measured-rounds/2 protocol whose calibration is not yet recorded, written as its file holds it: a loss
+// limit of 0.02 of the control's throughput at each prompt, frozen at 0.95 confidence and 0.8 power before a
+// calibration of 8 rounds. What it measures is that calibration, under the protocol as frozen before it, the file's: the
+// control in both arms, every pass on the native path though the tree serves exact projections, one warmup and 8 rounds a prompt
+// in the protocol's order, its decodes a millisecond or two slower from pass to pass. benchmark -record-paired commits
+// it and writes it into the protocol file: the record, the control's mean throughput and the paired spread within each
+// order at each prompt, and the rounds those size, balanced between the orders, each with its source, in a protocol
+// that reads back. The candidate measured under that file, for its rounds, passes benchmark -check-paired's judgement.
+// The calibration recorded again, into a file that now freezes it, is refused. The command itself, run in this
+// checkout, refuses the protocol before reading any store while its limits, confidence, power and calibration rounds
+// are not the owner's recorded answers: sources that cite no decided number, a landing whose answer
+// (gemma-throughput-qualification at 86be5a6fb) states none of them, or a landing other than the one that recorded the
+// answer.
+func TestPairedCalibrationIsRecordedIntoItsProtocol(t *testing.T) {
+	surface := strings.Repeat("cd", sha256.Size)
+	protocol, inputs := pairedCaptureCase(t, surface)
+	var fields map[string]any
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(protocol))(t), &fields))
+	sources := fields["sources"].(map[string]any)
+	delete(fields, "rounds")
+	delete(sources, "rounds")
+	fields["rule"] = map[string]any{"version": "measured-rounds/2", "metrics": []string{"first-output", "throughput", "peak-device-memory", "usable-context"},
+		"margin": "throughput-loss-limit", "stop": "calibrated-rounds"}
+	fields["losses"], fields["confidence"], fields["power"], fields["calibration"] = []float64{0.02, 0.02, 0.02}, 0.95, 0.8, map[string]any{"rounds": 8}
+	sources["rule"], sources["losses"], sources["confidence"], sources["power"], sources["calibration"] = "measured-rounds/2", "a fiftieth", "the test's confidence", "the test's power", "eight rounds"
+	root := t.TempDir()
+	store := overgodbtest.Create(t, filepath.Join(root, "store"))
+	testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "checkpoint", Artifacts: []artifact.Descriptor{{ID: protocol.Model}}}))(t)
+	protocolPath, recordPath := filepath.Join(root, "protocol.json"), filepath.Join(root, "calibration.json")
+	testcheck.NoError(t, os.WriteFile(protocolPath, testcheck.Must(json.Marshal(fields))(t), 0o644))
+	inputs.Protocol = testcheck.Must(readPairedProtocol(protocolPath))(t)
+	design := testcheck.Must(inputs.Protocol.ID())(t)
+
+	load := newFakePairedLoad()
+	load.change = func(pass int, _ inference.ProjectionPath, measured *inference.MeasuredPass) error {
+		measured.Decode += time.Duration(pass%3) * time.Millisecond
+		return nil
+	}
+	calibration := testcheck.Must(capturePaired(t.Context(), load, inputs, io.Discard))(t)
+	native := func(entry string) bool { return strings.HasPrefix(entry, inference.NativeProjections.String()+"@") }
+	if calibration.Candidate != calibration.Control || calibration.Control.Projections != inference.NativeProjections.String() || calibration.Protocol != design ||
+		!slices.ContainsFunc(load.log, native) || slices.ContainsFunc(load.log, func(entry string) bool { return !native(entry) }) {
+		t.Fatalf("the calibration ran %+v against %+v under %s, passes %q, want the control in both arms on the native path under the protocol before it", calibration.Control, calibration.Candidate, calibration.Protocol, load.log)
+	}
+	for _, prompt := range calibration.Prompts {
+		if len(prompt.Warmups) != 1 || len(prompt.Rounds) != 8 {
+			t.Fatalf("the calibration holds %d warmups and %d rounds of the %d-token prompt, want 1 and 8", len(prompt.Warmups), len(prompt.Rounds), prompt.Tokens)
+		}
+	}
+	testcheck.NoError(t, os.WriteFile(recordPath, testcheck.Must(json.Marshal(calibration))(t), 0o644))
+	committed := testcheck.Must(recordPaired(t.Context(), protocolPath, recordPath, store, surface))(t)
+	var written struct {
+		Rounds      int `json:"rounds"`
+		Calibration struct {
+			Rounds     int       `json:"rounds"`
+			Record     string    `json:"record"`
+			Means      []float64 `json:"means"`
+			Deviations []float64 `json:"deviations"`
+		} `json:"calibration"`
+		Sources map[string]string `json:"sources"`
+	}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(protocolPath))(t), &written))
+	recorded := written.Calibration
+	if recorded.Record != committed.ID.String() || recorded.Rounds != 8 || len(recorded.Means) != 3 || len(recorded.Deviations) != 3 ||
+		slices.Contains(recorded.Deviations, 0) || written.Rounds < 4 || written.Rounds%2 != 0 ||
+		!strings.Contains(written.Sources["calibration"], committed.ID.String()) || !strings.Contains(written.Sources["rounds"], committed.ID.String()) {
+		t.Fatalf("the protocol file after the calibration's commit holds rounds %d, calibration %+v and sources %q, want the record %s, a mean and a spread at each prompt, and balanced rounds, each sourced", written.Rounds, recorded, written.Sources, committed.ID)
+	}
+	calibrated := testcheck.Must(readPairedProtocol(protocolPath))(t)
+	if _, err := recordPaired(t.Context(), protocolPath, recordPath, store, surface); err == nil {
+		t.Fatalf("the calibration recorded again into the protocol that freezes it was committed, want a refusal")
+	}
+
+	inputs.Protocol = calibrated
+	candidate := testcheck.Must(capturePaired(t.Context(), newFakePairedLoad(), inputs, io.Discard))(t)
+	if candidate.Candidate.Projections != inference.ExactProjections.String() || len(candidate.Prompts[0].Rounds) != written.Rounds {
+		t.Fatalf("the candidate ran on %s for %d rounds, want the served exact projections for the protocol's %d", candidate.Candidate.Projections, len(candidate.Prompts[0].Rounds), written.Rounds)
+	}
+	candidatePath := filepath.Join(root, "candidate.json")
+	testcheck.NoError(t, os.WriteFile(candidatePath, testcheck.Must(json.Marshal(candidate))(t), 0o644))
+	testcheck.Must(recordPaired(t.Context(), protocolPath, candidatePath, store, surface))(t)
+	if verdict := testcheck.Must(checkPaired(t.Context(), protocolPath, store, surface, testcheck.Must(runrecord.ThisMachine())(t).Host))(t); verdict.Outcome != benchmarkrecord.PairedServingPass {
+		t.Fatalf("the candidate under its calibrated protocol = %s (%q), want a pass", verdict.Outcome, verdict.Reasons)
+	}
+	// cited is the calibrated protocol file with each decided number's source source, as a file.
+	cited := func(source string) string {
+		var fields map[string]any
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(protocolPath))(t), &fields))
+		for _, name := range []string{"losses", "confidence", "power", "calibration"} {
+			fields["sources"].(map[string]any)[name] = source
+		}
+		path := filepath.Join(t.TempDir(), "protocol.json")
+		testcheck.NoError(t, os.WriteFile(path, testcheck.Must(json.Marshal(fields))(t), 0o644))
+		return path
+	}
+	for source, reason := range map[string]string{
+		"the test's own": "cites no decided number",
+		"decided gemma-throughput-qualification at 86be5a6fb": "freezes 0.95, which decision gemma-throughput-qualification's answer",
+		"decided gemma-throughput-qualification at 2f51df109": "not at 86be5a6fb858, the landing that recorded its answer",
+	} {
+		if _, err := commandOutput(t, "-check-paired", cited(source)); err == nil || !strings.Contains(err.Error(), reason) {
+			t.Errorf("benchmark -check-paired of the protocol whose decided numbers cite %q = %v, want a refusal naming %q", source, err, reason)
+		}
+	}
+}

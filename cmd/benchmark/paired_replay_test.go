@@ -25,6 +25,11 @@ const landedGemmaRecord = "evidence:sha256:2af20d5bc8a3814ee1d16bdce64a3caaa6706
 // frozen before rules were, with no rule.
 const landedGemmaProtocol = "profile:sha256:fa1bd048a8a8eb304aff1d239fc637d87d5c9269791f198b0c23d350ac2c8dea"
 
+// ruledGemmaProtocol is the protocol 57b645566 froze in docs/verification/gemma-native-precision.json: the landed
+// protocol under measured-rounds/1, its five rounds and no loss limit, whose current verdict of that record stays
+// reproducible whatever rule the file freezes later (measuredRoundsForm).
+const ruledGemmaProtocol = "profile:sha256:a7a46c7ab6d4775c90c5fabfaae233dcee7685db15dad8e4a3689f8f10aa1bef"
+
 // commandOutput runs the benchmark command with args, as its main does, and answers what it printed and its error.
 func commandOutput(t *testing.T, args ...string) (string, error) {
 	t.Helper()
@@ -43,11 +48,25 @@ func commandOutput(t *testing.T, args ...string) (string, error) {
 	return string(<-printed), runErr
 }
 
-// protocolVariant writes the Gemma protocol with change made to its fields, as a file, and answers its path.
+// measuredRoundsForm makes fields, the Gemma protocol's, the protocol 57b645566 froze (ruledGemmaProtocol), whatever
+// the file freezes now: measured-rounds/1 (measuredRoundsRule), five rounds, and nothing a loss limit adds.
+func measuredRoundsForm(fields map[string]any) {
+	sources := fields["sources"].(map[string]any)
+	for _, name := range []string{"losses", "confidence", "power", "calibration"} {
+		delete(fields, name)
+		delete(sources, name)
+	}
+	fields["rule"], fields["rounds"] = measuredRoundsRule(), 5
+	sources["rule"], sources["rounds"] = "measured-rounds/1, as 57b645566 froze it", "five rounds, as 57b645566 froze them"
+}
+
+// protocolVariant writes the Gemma protocol as 57b645566 froze it (measuredRoundsForm) with change made to its fields,
+// as a file, and answers its path.
 func protocolVariant(t *testing.T, change func(fields map[string]any)) string {
 	t.Helper()
 	var fields map[string]any
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(gemmaProtocolPath(t)))(t), &fields))
+	measuredRoundsForm(fields)
 	change(fields)
 	path := filepath.Join(t.TempDir(), "protocol.json")
 	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(json.Marshal(fields))(t), 0o644))
@@ -57,11 +76,12 @@ func protocolVariant(t *testing.T, change func(fields map[string]any)) string {
 // TestPairedReplaySeparatesHistoricalAndCurrentVerdicts commits a replica of the record 1e3b98766 landed Gemma's
 // serving on (testdata/gemma_native_fresh_paired.json, which commits as 2af20d5bc8a3) under the protocol it measured,
 // docs/verification/gemma-native-precision.json as frozen before rules were, to a store of its own, and replays it
-// through benchmark -replay-paired against the protocol as it freezes its rule now. The historical verdict is the
-// decode-digest rule's pass, which held its throughput by the arms' same decode; the current one, under the frozen
-// measured-rounds rule, is inconclusive: its throughput is mixed at 312, 4096 and 8504 tokens, though both arms decoded
-// alike, while its first output and peak hold at every length and its usable context holds. The frozen rule is the
-// protocol's identity: its current ID is not the landed one. A protocol without a rule, one freezing the refused
+// through benchmark -replay-paired against the protocol as 57b645566 froze its rule, measured-rounds/1
+// (ruledGemmaProtocol), which a later rule in the file leaves as it was. The historical verdict is the decode-digest
+// rule's pass, which held its throughput by the arms' same decode; the current one, under the frozen measured-rounds
+// rule, is inconclusive: its throughput is mixed at 312, 4096 and 8504 tokens, though both arms decoded alike, while its
+// first output and peak hold at every length and its usable context holds. The frozen rule is the protocol's identity:
+// its current ID is not the landed one. A protocol without a rule, one freezing the refused
 // decode-digest rule or a changed rule, a record the store lacks or of another protocol, a malformed record ID or no
 // record argument, are refused by the command.
 func TestPairedReplaySeparatesHistoricalAndCurrentVerdicts(t *testing.T) {
@@ -81,8 +101,12 @@ func TestPairedReplaySeparatesHistoricalAndCurrentVerdicts(t *testing.T) {
 		t.Fatalf("the replica committed as %s of %s, not the landed %s of %s", committed.ID, committed.Protocol, landedGemmaRecord, landedGemmaProtocol)
 	}
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	ruledPath := protocolVariant(t, func(map[string]any) {})
+	if ruled := testcheck.Must(readPairedProtocol(ruledPath))(t); testcheck.Must(ruled.ID())(t).String() != ruledGemmaProtocol {
+		t.Fatalf("the Gemma protocol as 57b645566 froze it is %s, not %s", testcheck.Must(ruled.ID())(t), ruledGemmaProtocol)
+	}
 
-	printed, err := commandOutput(t, "-replay-paired", gemmaProtocolPath(t), landedGemmaRecord)
+	printed, err := commandOutput(t, "-replay-paired", ruledPath, landedGemmaRecord)
 	if err != nil {
 		t.Fatalf("benchmark -replay-paired of the landed record = %v", err)
 	}
@@ -113,7 +137,7 @@ func TestPairedReplaySeparatesHistoricalAndCurrentVerdicts(t *testing.T) {
 		t.Fatalf("the replay judged %s of %s historically as %+v, want the landed record's decode-digest pass", replay.Record, replay.Protocol, replay.Historical)
 	}
 	current := replay.Current
-	if current.Rule != "measured-rounds/1" || current.Protocol == landedGemmaProtocol || current.Verdict.Outcome != "inconclusive" {
+	if current.Rule != "measured-rounds/1" || current.Protocol != ruledGemmaProtocol || current.Verdict.Outcome != "inconclusive" {
 		t.Fatalf("the replay judges it now under %s of %s as %s (%q), want the frozen measured-rounds rule, inconclusive", current.Rule, current.Protocol, current.Verdict.Outcome, current.Verdict.Reasons)
 	}
 	held := map[string]bool{}
@@ -149,9 +173,9 @@ func TestPairedReplaySeparatesHistoricalAndCurrentVerdicts(t *testing.T) {
 		"the digest rule":  {[]string{"-replay-paired", retired, landedGemmaRecord}, "only replays the records it judged"},
 		"a changed rule":   {[]string{"-replay-paired", widened, landedGemmaRecord}, "changes the measured-rounds/1 rule"},
 		"another protocol": {[]string{"-replay-paired", other, landedGemmaRecord}, "measured protocol " + landedGemmaProtocol},
-		"no such record":   {[]string{"-replay-paired", gemmaProtocolPath(t), "evidence:sha256:" + strings.Repeat("0", 64)}, "holds no paired serving record"},
-		"no record ID":     {[]string{"-replay-paired", gemmaProtocolPath(t), "2af20d5bc8a3"}, "paired serving record"},
-		"no argument":      {[]string{"-replay-paired", gemmaProtocolPath(t)}, "usage"},
+		"no such record":   {[]string{"-replay-paired", ruledPath, "evidence:sha256:" + strings.Repeat("0", 64)}, "holds no paired serving record"},
+		"no record ID":     {[]string{"-replay-paired", ruledPath, "2af20d5bc8a3"}, "paired serving record"},
+		"no argument":      {[]string{"-replay-paired", ruledPath}, "usage"},
 		"no protocol":      {[]string{"-replay-paired", filepath.Join(t.TempDir(), "absent.json"), landedGemmaRecord}, "absent.json"},
 	} {
 		t.Run(name, func(t *testing.T) {

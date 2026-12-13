@@ -64,9 +64,18 @@ type pairedArm struct {
 // replayed no graph it captured, is kept as that arm's failure at its place, never run again. Prompts or a forced
 // continuation whose digests are not the protocol's, or a tree that serves the control's projections, are refused
 // before any pass. It prints each pass to progress.
+//
+// A loss-limit protocol whose calibration is not yet recorded has no candidate measurement: what it measures is that
+// calibration, the control in both arms, in the same order, for the calibration's rounds, under the protocol as frozen
+// before it (benchmarkrecord.PairedServingProtocol.Calibrating), whatever projections the tree serves.
 func capturePaired(ctx context.Context, load pairedLoad, inputs pairedInputs, progress io.Writer) (benchmarkrecord.PairedServingRecord, error) {
 	protocol := inputs.Protocol
-	id, err := protocol.ID()
+	measured, rounds := protocol, protocol.Rounds
+	calibrating := protocol.Rule.Version == benchmarkrecord.PairedServingRuleLossLimit && protocol.Calibration.Record == (artifact.ID{})
+	if calibrating {
+		measured, rounds = protocol.Calibrating(), protocol.Calibration.Rounds
+	}
+	id, err := measured.ID()
 	if err != nil {
 		return benchmarkrecord.PairedServingRecord{}, err
 	}
@@ -74,7 +83,7 @@ func capturePaired(ctx context.Context, load pairedLoad, inputs pairedInputs, pr
 	if err != nil {
 		return benchmarkrecord.PairedServingRecord{}, err
 	}
-	if control == inputs.Served {
+	if control == inputs.Served && !calibrating {
 		return benchmarkrecord.PairedServingRecord{}, fmt.Errorf("benchmark: the measured tree serves the control's %s projections: there is no candidate to measure", control)
 	}
 	matched := len(inputs.Prompts) == len(protocol.Prompts) && pairedTokensDigest(inputs.Forced) == protocol.Forced
@@ -87,6 +96,9 @@ func capturePaired(ctx context.Context, load pairedLoad, inputs pairedInputs, pr
 	arms := [2]pairedArm{
 		{benchmarkrecord.PairedServingArm{Path: protocol.Control.Name, Commit: protocol.Control.Commit, Projections: control.String()}, control},
 		{benchmarkrecord.PairedServingArm{Path: protocol.Candidate.Name, Commit: inputs.Commit, Projections: inputs.Served.String()}, inputs.Served},
+	}
+	if calibrating {
+		arms[1] = arms[0]
 	}
 	for index := range arms {
 		if err := load.ServeProjections(ctx, arms[index].path); err != nil {
@@ -108,7 +120,7 @@ func capturePaired(ctx context.Context, load pairedLoad, inputs pairedInputs, pr
 	var first [2][]string
 	for index, want := range protocol.Prompts {
 		prompt := benchmarkrecord.PairedServingPrompt{Tokens: want.Tokens, Digest: want.Digest}
-		for pass := range protocol.Warmups + protocol.Rounds {
+		for pass := range protocol.Warmups + rounds {
 			var readings [2]benchmarkrecord.PairedServingReading
 			order := []int{0, 1}
 			if pass%2 == 1 {
@@ -234,11 +246,12 @@ func pairedFixtureTokens(root string, protocol benchmarkrecord.PairedServingProt
 	return ids, slices.Clone(answers.Cases[answer].Generated[:protocol.Forced.Tokens]), nil
 }
 
-// runMeasurePaired loads the model on the card and measures the frozen protocol at protocolPath on it, both arms on
-// the one load (capturePaired), its prompts and forced continuation from the fixture's case, and writes the record to
-// out for benchmark -record-paired; each pass is printed to progress.
+// runMeasurePaired loads the model on the card and measures the frozen protocol at protocolPath on it, its decided
+// numbers the owner's recorded answers before any pass (readDecidedProtocol), both arms on the one load
+// (capturePaired), its prompts and forced continuation from the fixture's case, and writes the record to out for
+// benchmark -record-paired; each pass is printed to progress.
 func runMeasurePaired(ctx context.Context, options options, out, progress io.Writer) error {
-	protocol, err := readPairedProtocol(options.MeasurePaired)
+	protocol, err := readDecidedProtocol(ctx, options.MeasurePaired)
 	if err != nil {
 		return err
 	}

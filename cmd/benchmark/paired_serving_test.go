@@ -165,20 +165,23 @@ func TestPairedServingRequiresEveryProtectedBound(t *testing.T) {
 	}
 }
 
-// ruled is protocol freezing the decision rule docs/verification/gemma-native-precision.json freezes, with that file's
-// source for it, written into the protocol's JSON as a protocol file holds it.
+// measuredRoundsRule is the measured-rounds/1 rule as a protocol's JSON holds it, as
+// docs/verification/gemma-native-precision.json froze it at 57b645566: every protected bound judged by its fixed rounds
+// within the control's consecutive spread. Each call answers a rule of its own, which a variant may change.
+func measuredRoundsRule() map[string]any {
+	return map[string]any{"version": "measured-rounds/1", "metrics": []string{"first-output", "throughput", "peak-device-memory", "usable-context"},
+		"margin": "control-consecutive-spread", "stop": "fixed-rounds"}
+}
+
+// ruled is protocol freezing measured-rounds/1 (measuredRoundsRule), the rule these records are judged by, with a source
+// for it, written into the protocol's JSON as a protocol file holds it.
 func ruled(t *testing.T, protocol benchmarkrecord.PairedServingProtocol) benchmarkrecord.PairedServingProtocol {
 	t.Helper()
-	var frozen struct {
-		Rule    json.RawMessage   `json:"rule"`
-		Sources map[string]string `json:"sources"`
-	}
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(gemmaProtocolPath(t)))(t), &frozen))
 	var fields map[string]any
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(protocol))(t), &fields))
 	sources := maps.Clone(protocol.Sources)
-	sources["rule"] = frozen.Sources["rule"]
-	fields["rule"], fields["sources"] = frozen.Rule, sources
+	sources["rule"] = "measured-rounds/1, as docs/verification/gemma-native-precision.json froze it at 57b645566"
+	fields["rule"], fields["sources"] = measuredRoundsRule(), sources
 	var changed benchmarkrecord.PairedServingProtocol
 	testcheck.NoError(t, strictjson.DecodeBytes(testcheck.Must(json.Marshal(fields))(t), &changed))
 	return changed

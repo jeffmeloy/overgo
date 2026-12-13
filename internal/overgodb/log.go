@@ -11,13 +11,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/corepool"
 )
 
 const (
@@ -482,24 +482,27 @@ func (l *recordLog) refresh(anchor replayAnchor, offset int64, apply func(logRec
 
 // replayFrames replays the journal from the file's position on. A frame is read, checked (its checksum, its place in
 // the chain, its identity) and applied in journal order; decoding its payload depends on the frame alone
-// (decodeRecord), so the frames read ahead decode on every processor at once while the one before them applies. They
-// hold no more payload together than the largest one frame may (frameWindow), as a replay held one frame at a time.
+// (decodeRecord), so the frames read ahead decode on the core pool (corepool), as many at once as it has threads, while
+// the one before them applies. They hold no more payload together than the largest one frame may (frameWindow), as a
+// replay held one frame at a time.
 func (l *recordLog) replayFrames(result replayResult, anchor replayAnchor, apply func(logRecord) error) (replayResult, error) {
 	window := newFrameWindow()
-	ordered := make(chan chan logRecord, runtime.GOMAXPROCS(0))
+	ordered := make(chan chan logRecord, corepool.Size())
 	var read replayResult
 	var readErr error
 	go func() {
 		defer close(ordered)
+		var decoding corepool.Group
 		read, readErr = l.readFrames(result, anchor, func(record logRecord) bool {
 			if !window.admit(len(record.payload)) {
 				return false
 			}
 			decoded := make(chan logRecord, 1)
 			ordered <- decoded
-			go func() { decoded <- decodeFrame(record) }()
+			decoding.Go(func() { decoded <- decodeFrame(record) })
 			return true
 		})
+		decoding.Wait()
 	}()
 	var applyErr error
 	for decoded := range ordered {

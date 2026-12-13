@@ -3,29 +3,37 @@ package overgodb
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"overgo/internal/testcheck"
 )
 
 // TestCheckpointSetLoadsConcurrently holds the checkpoint loader to loading
-// its members at once and judging them in registration order. No read
-// returns until every member has asked for its own, which a loader that
-// takes them one after another never reaches; the state it assembles answers
-// as an open does; and with two members corrupt the reason names the one
-// registered first, whichever finished first.
+// its members at once, as many as the machine's cores take (corepool: a
+// member past them loads on the goroutine that loads the set), and judging
+// them in registration order. No read returns until that many members have
+// asked for their own, which a loader that takes them one after another never
+// reaches; the state it assembles answers as an open does; and with two
+// members corrupt the reason names the one registered first, whichever
+// finished first.
 func TestCheckpointSetLoadsConcurrently(t *testing.T) {
-	t.Parallel()
+	// Serial: its members take the process's cores, so no test may hold them beside it.
 	root := t.TempDir()
 	copyScaleCorpus(t, root)
 	directory := newestCheckpoints(t, root)
 	together := func() func(string) ([]byte, error) {
+		atOnce := min(len(projections(new(catalogState))), machineCores(t), runtime.GOMAXPROCS(0))
 		var asked sync.WaitGroup
-		asked.Add(len(projections(new(catalogState))))
+		asked.Add(atOnce)
+		var asking atomic.Int64
 		return func(name string) ([]byte, error) {
-			asked.Done()
+			if asking.Add(1) <= int64(atOnce) {
+				asked.Done()
+			}
 			asked.Wait()
 			return os.ReadFile(filepath.Join(directory, name+checkpointExtension))
 		}

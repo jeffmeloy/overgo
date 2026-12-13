@@ -38,18 +38,6 @@
           "rationale": "Move runTrial input checks, cache setup, counts, SetupNS and the training store head inside landing.Measuring through execution. Preserve early failures. Use quietmachine.Run for buildChecker, validateTo builds, cycleSuites/reachedStanding and arm builds. For calibration and comparison take one exclusive turn before OpenRunner through close, matching lane order. Retain per-pass WorkBeside. Test both cache starts, exclusion, cancellation and release. Check sibling paths. Add no locks."
         },
         {
-          "id": "store-open-cores",
-          "title": "A process's splits run on one thread of each processor core, so a store's open spends no processor time on sibling threads",
-          "verify": "go test -count=1 ./internal/overgodb -run '^TestAnOpenDecodesOnAThreadOfEachCore$'",
-          "files": [
-            "internal/overgodb",
-            "internal/hostmath",
-            "internal/corepool",
-            "internal/processmeasure"
-          ],
-          "rationale": "fbc9f51f4's store open decodes on both threads of every core: about 0.5 s more processor time a measuring process for no wall, inflating every candidate's protected processor time. One core budget (processmeasure.Cores, internal/corepool) for the open and hostmath. Quiet machine, open: CPU 1.38/1.83/1.33 s, wall 433/163/167 ms (control/candidate/fix). The pilot rerun (96a0ade0) moved 1.29-\u003e1.93 s to 1.19-\u003e1.36 s."
-        },
-        {
           "id": "un0-processor",
           "title": "Restore Un-0’s eight-frame processor budget by bounding concurrent store decoding. Keep the improved time to whole output.",
           "verify": "go test -count=1 ./internal/overgodb -run '^(TestCheckpointDecodeSharesTheCoreBudget|TestCheckpointSetLoadsConcurrently|TestCheckpointGenerationsSurviveATornWrite)$' \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",

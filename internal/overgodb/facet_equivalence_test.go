@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"runtime/metrics"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -66,10 +67,9 @@ func catalogDigest(t *testing.T, state catalogState) string {
 // TestCatalogFacetReplayEquivalence proves the facet-composed catalog
 // is path-independent on the deterministic corpus: the state built by
 // live commits, the state replayed from the journal alone, and the
-// state loaded through the snapshot answer every facet identically. It counts
-// the goroutines an open starts to decode (decodesOnEveryProcessor).
+// state loaded through the snapshot answer every facet identically.
 func TestCatalogFacetReplayEquivalence(t *testing.T) {
-	// Serial: it counts the goroutines the process starts, so no test may start one beside it.
+	t.Parallel()
 	root := t.TempDir()
 	head, _, _ := copyScaleCorpus(t, root)
 
@@ -99,42 +99,45 @@ func TestCatalogFacetReplayEquivalence(t *testing.T) {
 	if snapshotDigest != logDigest {
 		t.Fatalf("facet state diverges by construction path:\nsnapshot %s\njournal  %s", snapshotDigest, logDigest)
 	}
-
-	decodesOnEveryProcessor(t, root, live)
 }
 
-// decodesOnEveryProcessor counts, by the goroutines the process starts (/sched/goroutines-created), the decoding an
-// open hands to other processors. A restore decodes a member's entries in a part on each processor, and the replay
-// decodes each frame past the checkpoint on a goroutine of its own, ahead of the one that applies. Decoding one at a
-// time on the goroutine that opens starts none. A count of work, it does not move with the machine's load.
-func decodesOnEveryProcessor(t *testing.T, root string, live *Store) {
-	t.Helper()
-	processors := runtime.GOMAXPROCS(0)
+// TestAnOpenDecodesOnAThreadOfEachCore counts, by the goroutines the process starts (/sched/goroutines-created), the
+// threads an open's decoding takes. A checkpoint member's entries are found and decoded in parts, each split working a
+// part on the goroutine that splits it and the rest on the process's cores (corepool), a thread of each core: no more
+// than the cores less one goroutines a split, two splits a member. Splitting into a part on every processor, both
+// threads of every core, started two goroutines a processor and spent about 0.6 s more processor time an open than on
+// one thread of each, in the same wall time (un0-processor). The frames past the checkpoint still apply in journal
+// order. A count of work, it does not move with the machine's load.
+func TestAnOpenDecodesOnAThreadOfEachCore(t *testing.T) {
+	// Serial: it counts the goroutines the process starts, so no test may start one beside it.
+	root := t.TempDir()
+	copyScaleCorpus(t, root)
+	live := testcheck.Must(Create(root))(t)
+	defer live.Close()
+	cores := min(machineCores(t), runtime.GOMAXPROCS(0))
 	generation := newestCheckpoints(t, root)
 	for _, registered := range projections(new(catalogState)) {
 		document := testcheck.Must(os.ReadFile(filepath.Join(generation, registered.name+checkpointExtension)))(t)
 		_, body, _ := bytes.Cut(document, []byte{'\n'})
-		// entries is what the member decodes in parts: its array, or lineage's identities.
-		var entries []json.RawMessage
-		if registered.name == "lineage" {
-			var lineage struct {
-				IDs []json.RawMessage `json:"ids"`
-			}
-			testcheck.NoError(t, json.Unmarshal(body, &lineage))
-			entries = lineage.IDs
-		} else {
-			testcheck.NoError(t, json.Unmarshal(body, &entries))
+		if !bytes.HasPrefix(body, []byte("[")) {
+			continue
 		}
-		started := goroutinesStarted(t, func() { testcheck.NoError(t, registered.view.restore(body)) })
-		// A member with entries searches for them in a part a processor, and decodes them in another.
-		if want := min(processors, len(entries)) * 2; len(entries) != 0 && started < uint64(want) {
-			t.Errorf("restoring the %s member's %d entries started %d goroutines, want at least %d: a part a processor to find the entries and one to decode them",
-				registered.name, len(entries), started, want)
+		var decoded []json.RawMessage
+		started := goroutinesStarted(t, func() { decoded = testcheck.Must(decodeCheckpointEntries[json.RawMessage](body))(t) })
+		var whole []json.RawMessage
+		testcheck.NoError(t, json.Unmarshal(body, &whole))
+		if len(decoded) != len(whole) {
+			t.Errorf("the %s member decoded %d entries in parts, %d whole", registered.name, len(decoded), len(whole))
+		}
+		if most := 2 * (cores - 1); started > uint64(most) {
+			t.Errorf("decoding the %s member's %d entries started %d goroutines, want at most %d: two splits of %d cores, each working a part on the goroutine that splits it",
+				registered.name, len(whole), started, most, cores)
 		}
 	}
 
 	// Frames past the checkpoint, more than the replay reads ahead of the one that applies.
-	for record := range processors + 2 {
+	frames := runtime.GOMAXPROCS(0) + 2
+	for record := range frames {
 		id := testutil.ArtifactID(t, artifact.KindEvidence, fmt.Sprintf("decoded-ahead-%d", record))
 		testcheck.Must(live.Commit(t.Context(), artifact.Batch{Key: fmt.Sprintf("decoded-ahead/%d", record), Artifacts: []artifact.Descriptor{{ID: id}}}))(t)
 	}
@@ -143,20 +146,34 @@ func decodesOnEveryProcessor(t *testing.T, root string, live *Store) {
 		t.Fatal(reason)
 	}
 	var applied []uint64
-	started := goroutinesStarted(t, func() {
-		log, _, err := openRecordLog(root, true, anchor, func(record logRecord) error {
-			applied = append(applied, record.sequence)
-			return nil
-		})
-		testcheck.NoError(t, err)
-		testcheck.NoError(t, log.Close())
+	log, _, err := openRecordLog(root, true, anchor, func(record logRecord) error {
+		applied = append(applied, record.sequence)
+		return nil
 	})
-	if len(applied) != processors+2 || !slices.IsSorted(applied) || applied[0] != anchor.sequence+1 {
-		t.Fatalf("the replay past the checkpoint at %d applied the frames %v, want the %d after it in order", anchor.sequence, applied, processors+2)
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, log.Close())
+	if len(applied) != frames || !slices.IsSorted(applied) || applied[0] != anchor.sequence+1 {
+		t.Fatalf("the replay past the checkpoint at %d applied the frames %v, want the %d after it in order", anchor.sequence, applied, frames)
 	}
-	if started < uint64(len(applied)) {
-		t.Errorf("replaying %d frames started %d goroutines, want one a frame at least: a frame decodes on the goroutine that applies it", len(applied), started)
+}
+
+// machineCores counts the machine's processor cores as its topology names them, read here on its own: a core for each
+// set of logical processors that name the same ones as their core's (core_cpus_list, or thread_siblings_list on a
+// kernel before it).
+func machineCores(t *testing.T) int {
+	t.Helper()
+	lists := testcheck.Must(filepath.Glob("/sys/devices/system/cpu/cpu[0-9]*/topology/core_cpus_list"))(t)
+	if len(lists) == 0 {
+		lists = testcheck.Must(filepath.Glob("/sys/devices/system/cpu/cpu[0-9]*/topology/thread_siblings_list"))(t)
 	}
+	cores := make(map[string]bool, len(lists))
+	for _, list := range lists {
+		cores[strings.TrimSpace(string(testcheck.Must(os.ReadFile(list))(t)))] = true
+	}
+	if len(cores) == 0 {
+		t.Fatal("the machine's topology names no processor core")
+	}
+	return len(cores)
 }
 
 // goroutinesStarted counts the goroutines the process starts while work runs.

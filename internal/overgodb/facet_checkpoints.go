@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/corepool"
 )
 
 // Per-facet canonical checkpoint bodies. Every serialization is sorted, so
@@ -50,7 +50,7 @@ func (f *artifactFacet) restore(data []byte) error {
 	*f = newArtifactFacet(len(entries), checkpointTail)
 	// The writer writes each record once, in its place, so a restore files each at the end with no look for it first,
 	// and the records share one block; a record written twice is refused. The records map and the indexes are filed
-	// at once, each on a processor of its own.
+	// at once, on the core pool.
 	block := make([]artifactRecord, len(entries))
 	for position, entry := range entries {
 		block[position] = artifactRecord{descriptor: entry.Descriptor, sequence: entry.Sequence, position: position}
@@ -58,7 +58,7 @@ func (f *artifactFacet) restore(data []byte) error {
 			block[position].manifest, block[position].hasManifest = *entry.Manifest, true
 		}
 	}
-	var filing sync.WaitGroup
+	var filing corepool.Group
 	filing.Go(func() {
 		for position := range block {
 			f.records[block[position].descriptor.ID] = &block[position]
@@ -187,9 +187,9 @@ func (f *lineageFacet) restore(data []byte) error {
 		parentCounts[child]++
 		childCounts[parent]++
 	}
-	// The two adjacencies are filed at once, each on a processor of its own.
+	// The two adjacencies are filed at once, on the core pool.
 	*f = lineageFacet{edges: len(body.Edges) / lineageEdgeIndexes}
-	var filing sync.WaitGroup
+	var filing corepool.Group
 	filing.Go(func() { f.parents = lineageAdjacency(body, 0, parentCounts, withParents) })
 	filing.Go(func() { f.children = lineageAdjacency(body, lineageEdgeParent, childCounts, withChildren) })
 	filing.Wait()
@@ -222,7 +222,7 @@ func lineageAdjacency(body lineageCheckpointBody, offset int, counts []int, keye
 	return adjacency
 }
 
-// decodeLineageBody decodes lineage's body, its three arrays at once and its identities on every processor
+// decodeLineageBody decodes lineage's body, its three arrays at once and its identities in parts, on the core pool
 // (decodeCheckpointEntries). The canonical encoding writes the fields in their order, and the bytes that end one array
 // and name the next field, their quotes raw, fall within none of the arrays. A body that is not cut into the three that
 // way, or whose parts do not decode, is decoded whole, which also names its error.
@@ -236,7 +236,7 @@ func decodeLineageBody(data []byte) (lineageCheckpointBody, error) {
 	var split error
 	if opened && closed && named && ordered {
 		var idsErr, relationsErr, edgesErr error
-		var decoding sync.WaitGroup
+		var decoding corepool.Group
 		decoding.Go(func() { body.IDs, idsErr = decodeCheckpointEntries[artifact.ID](ids) })
 		decoding.Go(func() { relationsErr = json.Unmarshal(relations, &body.Relations) })
 		decoding.Go(func() { edgesErr = json.Unmarshal(edges, &body.Edges) })

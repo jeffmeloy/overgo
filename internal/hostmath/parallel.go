@@ -1,42 +1,15 @@
-// Worker fan-out for the host math primitives: chunked ranges over a
-// persistent worker pool (spawning GOMAXPROCS goroutines per call dominated
-// the wall on codec/backbone paths that issue thousands of small dispatches
-// per second). Whether a call fans out at all, and across how many workers,
-// is decided per call by the calibrated cost model in dispatch.go — measured
-// host constants, no tuned thresholds. Chunks are independent, so pool
-// scheduling is bit-identical to the serial loop.
+// Worker fan-out for the host math primitives: chunked ranges on the process's cores (corepool), a goroutine a chunk
+// beside the caller's and never more than a thread of each core at once. Whether a call fans out at all, and across how
+// many workers, is decided per call by the calibrated cost model in dispatch.go — measured host constants, no tuned
+// thresholds — whose per-task cost is read through this same fan-out; spawning GOMAXPROCS goroutines on every call,
+// whatever its size, had dominated the wall on codec/backbone paths that issue thousands of small dispatches per
+// second. Chunks are independent, so the split is bit-identical to the serial loop.
 package hostmath
 
-import "sync"
-
-type poolTask struct {
-	fn         func(start, end int)
-	start, end int
-	done       *sync.WaitGroup
-}
-
-var (
-	poolOnce  sync.Once
-	poolTasks chan poolTask
-)
-
-func ensurePool() {
-	poolOnce.Do(func() {
-		workers := max(poolWorkerLimit()-1, 1)
-		poolTasks = make(chan poolTask, workers)
-		for range workers {
-			go func() {
-				for task := range poolTasks {
-					task.fn(task.start, task.end)
-					task.done.Done()
-				}
-			}()
-		}
-	})
-}
+import "overgo/internal/corepool"
 
 // ParallelRangeF64: calibrated fan-out for capability-package f64-accumulate
-// kernels (conv planes, attention heads, wide linears). Same pool and cost
+// kernels (conv planes, attention heads, wide linears). Same fan-out and cost
 // model as the in-package primitives; unitMACs prices one unit of n.
 func ParallelRangeF64(n, unitMACs int, fn func(start, end int)) {
 	parallelRangeCost(n, unitMACs, macF64, fn)
@@ -54,24 +27,9 @@ func parallelRangeCost(n, unitMACs int, rate macRate, fn func(start, end int)) {
 	fanOut(n, workers, fn)
 }
 
-// fanOut: unconditional chunked dispatch across workers (callers guarantee
-// workers >= 2 and workers <= n). Caller works the first chunk; a saturated
-// pool (nested or concurrent dispatch) runs the chunk inline.
+// fanOut: unconditional chunked dispatch across workers (callers guarantee workers >= 2 and workers <= n), the caller
+// working the first chunk and the rest on the process's cores, which run a chunk on the caller where every core is
+// taken (nested or concurrent dispatch).
 func fanOut(n, workers int, fn func(start, end int)) {
-	ensurePool()
-	chunk := (n + workers - 1) / workers
-	var wg sync.WaitGroup
-	for start := chunk; start < n; start += chunk {
-		end := min(start+chunk, n)
-		wg.Add(1)
-		task := poolTask{fn: fn, start: start, end: end, done: &wg}
-		select {
-		case poolTasks <- task:
-		default:
-			fn(start, end)
-			wg.Done()
-		}
-	}
-	fn(0, min(chunk, n))
-	wg.Wait()
+	corepool.Split(n, workers, fn)
 }

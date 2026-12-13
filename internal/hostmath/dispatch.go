@@ -6,8 +6,8 @@
 //
 // Measured quantities:
 //
-//	perTaskNs    — no-op fanOut round trip / tasks submitted (one channel
-//	               send + worker wakeup + Done per task, so total dispatch
+//	perTaskNs    — no-op fanOut round trip / tasks submitted (one goroutine
+//	               started, scheduled and joined per task, so total dispatch
 //	               overhead is linear in tasks — structure, not tuning)
 //	macNs[rate]  — inline per-MAC rate of the real range kernels
 //
@@ -27,9 +27,9 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"runtime"
 	"sync"
 
+	"overgo/internal/corepool"
 	"overgo/internal/processmeasure"
 )
 
@@ -97,7 +97,9 @@ var dispatchOnce = sync.OnceValue(func() dispatchCalibration {
 	return cal
 })
 
-func poolWorkerLimit() int { return runtime.GOMAXPROCS(0) }
+// poolWorkerLimit is the most workers a fan-out takes, the caller among them: a thread of each processor core
+// (corepool.Size).
+func poolWorkerLimit() int { return corepool.Size() }
 
 // calibrationNop must be top-level so the overhead measurement times the
 // dispatch machinery alone.
@@ -177,7 +179,7 @@ func measureDispatch() (dispatchCalibration, error) {
 }
 
 // dispatchWorkers: worker count for n units of unitMACs each; 1 means run
-// serial. w* = sqrt(S/perTaskNs) clamped to [1, min(n, GOMAXPROCS)]; per the
+// serial. w* = sqrt(S/perTaskNs) clamped to [1, min(n, poolWorkerLimit)]; per the
 // model above, any clamped w >= 2 pays for its own dispatch.
 func dispatchWorkers(n, unitMACs int, rate macRate) int {
 	if n < 2 {

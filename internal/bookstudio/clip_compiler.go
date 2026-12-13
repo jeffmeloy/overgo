@@ -233,12 +233,8 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 				var charIDs, bgIDs, assetRefs []string
 				speakerID := ""
 
-				tOff := 0.0
-				for _, b := range grp {
-					bStart := tOff
-					bEnd := tOff + b.DurationSec
+				for bi, b := range grp {
 					totalDur += b.DurationSec
-					tOff = bEnd
 
 					for _, cid := range b.CharacterIDs {
 						if cid != "" && !charSet[cid] {
@@ -269,9 +265,9 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 						}
 						vd := strings.TrimSpace(b.VocalDirection)
 						if vd == "" {
-							vd = fmt.Sprintf("%s delivers line naturally", nonEmpty(spkName, "Speaker"))
+							vd = fmt.Sprintf("%s speaks naturally", nonEmpty(spkName, "Speaker"))
 						}
-						vocalParts = append(vocalParts, fmt.Sprintf("%.1f-%.1fs: %s", bStart, bEnd, vd))
+						vocalParts = append(vocalParts, fmt.Sprintf("%s (%s)", nonEmpty(spkName, "Speaker"), vd))
 					}
 					vb := strings.TrimSpace(b.VisualBeat)
 					if wc := strings.TrimSpace(b.WorldCue); wc != "" {
@@ -279,7 +275,7 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 					}
 					if vb != "" {
 						visualParts = append(visualParts, vb)
-						actionBeats = append(actionBeats, fmt.Sprintf("%.1f-%.1fs (%s): %s", bStart, bEnd, nonEmpty(b.Kind, "beat"), truncateText(vb, 140)))
+						actionBeats = append(actionBeats, fmt.Sprintf("Beat %d (%s): %s", bi+1, nonEmpty(b.Kind, "beat"), truncateText(vb, 140)))
 					}
 					if scue := strings.TrimSpace(b.SoundscapeCue); scue != "" {
 						soundParts = append(soundParts, scue)
@@ -322,7 +318,7 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 				}
 				cam := strings.Join(dedupeStrings(camParts), "; ")
 				if cam == "" {
-					cam = "Unbroken eye-level continuous camera glide preserving fixed room geometry; zero cuts."
+					cam = "The camera holds an eye-level tracking shot with small amplitude at slow speed across the room."
 				}
 
 				sh := Shot{
@@ -332,7 +328,7 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 					ParentShotID:           parentID,
 					TransitionIn:           trIn,
 					TransitionOut:          trOut,
-					VisualPrompt:           worldPrefix + strings.Join(visualParts, " Then without cutting, "),
+					VisualPrompt:           worldPrefix + strings.Join(visualParts, " Continuing smoothly in the same shot, "),
 					ActionBeats:            actionBeats,
 					EntryState:             grp[0].EntryState,
 					ExitState:              grp[len(grp)-1].ExitState,

@@ -56,15 +56,15 @@ func TwoPassDirect(ctx context.Context, chat ChatFunc, req DirectRequest) (Direc
 	analysis := defaultSceneAnalysis(req)
 	passes := 0
 	if chat != nil {
-		analystSys := `You are Pass 1 (Scene Analyst) of a MiniMax H3 Cinema Director.
-Analyze the screenplay beat, character/room reference bindings, 3D spatial blocking, and cut continuity.
-Apply disciplined filmmaking rules:
-1. ACTING & CAUSE: Express emotion through visible physical micro-actions first (eyes shift -> breath/posture -> lip articulation -> voice), never generic labels like "sad" or "angry".
-2. DIALOGUE RHYTHM: Fill every second before and after speech with motivated physical action or reaction so no actor stands frozen waiting for the clip to end.
-3. ROOM GEOMETRY: Anchor actors cleanly inside the bound room views (<Picture N>), keeping furniture heights, hearth/window placement, and eyelines consistent across cuts.
-4. AUDIO SEPARATION: Foreground speech belongs in <d> tags; diegetic foley/weather/room tone belongs ONLY in soundscape_cue; audience-only score belongs ONLY in music_cue.
+		analystSys := `You are Pass 1 (Scene Analyst) of a MiniMax H3 Cinema Director following the official MiniMax H3 Prompt Guide.
+Analyze the screenplay beat, character/room reference bindings, shared scene world bible, 3D spatial blocking, and continuity.
+Apply disciplined H3 filmmaking rules:
+1. POSITIVE-ONLY DESCRIPTIONS (cfg=1): BasicGuider has no negative branch. NEVER write negative ban lists ("no ...", "do not ...", "without ..."). State only what IS visibly present (e.g. "dim dark-plaster Victorian ceiling in warm shadow", "three distinct individuals clearly separated across the room").
+2. ACTING & EVENT-ANCHORED CHOREOGRAPHY: Express emotion through visible physical micro-actions first (eyes shift -> breath/posture -> lip articulation -> voice). Tie actions and dialogue to visible physical events in chronological order — NEVER use time ranges like "[0.0s-1.5s]".
+3. OFFICIAL H3 CAMERA VOCABULARY: Choose from H3's trained motion types (Push In, Pull Out, Pan Left/Right, Truck Left/Right, Tilt Up/Down, Pedestal Up/Down, Arc Shot, Tracking Shot, Static Shot, POV, Roll Clockwise/Counterclockwise, Shake Slightly/Strongly) plus optional "with small amplitude"/"with large amplitude" and "at slow speed"/"at fast speed" written naturally inside action sentences.
+4. AUDIO SEPARATION: Spoken lines stay in verbatim <d>[English] ...</d> tags inside the shot; diegetic room tone/foley/weather goes in soundscape_cue (1-4 sentences); audience-only score goes in music_cue (1-3 sentences, or "N/A").
 Return ONLY valid JSON:
-{"participating_subjects":[1],"blocking_summary":"...","camera_plan":"...","lighting_continuity":"...","action_beats":["[0.0s-1.5s] ...","[1.5s-3.5s] ...","[3.5s-end] ..."],"facial_performance":"...","soundscape_cue":"...","music_cue":"..."}`
+{"participating_subjects":[1],"blocking_summary":"...","camera_plan":"...","lighting_continuity":"...","action_beats":["Opening posture & gaze...","Physical trigger & reaction...","Closing state & hold..."],"facial_performance":"...","soundscape_cue":"...","music_cue":"..."}`
 		analystUser := buildAnalystPrompt(req, skill)
 		if raw, err := chat(ctx, analystSys, analystUser); err == nil {
 			passes++
@@ -103,7 +103,7 @@ Return ONLY valid JSON:
 	// --- Pass 2: H3 Prompt Composer ---
 	var rawPrompt string
 	if chat != nil {
-		composerSys := fmt.Sprintf(`You are Pass 2 (MiniMax H3 Prompt Composer) operating under Flavour Skill "%s".
+		composerSys := fmt.Sprintf(`You are Pass 2 (MiniMax H3 Prompt Composer) operating under Flavour Skill "%s" and the official ComfyUI MiniMax H3 Prompt Guide.
 %s
 Output EXACTLY the six canonical sections in order (no markdown fences, no extra preamble):
 subject_definitions:
@@ -113,12 +113,14 @@ detailed_description:
 overall_soundscape:
 non_diegetic_music:
 
-STRICT CONTRACTS:
-- Every bound <Subject N> MUST be defined in subject_definitions citing its exact <Picture M>.
-- Never invent extra <Subject K> indices beyond the provided bindings.
-- Write detailed_description as a vivid 250-400 word second-by-second cinema choreography (35mm lens, motivated lighting, continuous motion from opening frame to closing frame, eyes/hands/breathing reactions) so no actor ever freezes silently.
-- Every authoritative dialogue line MUST appear verbatim inside detailed_description as <d>[SN, vocal_cue] exact text</d> for accurate joint audio-video lip-sync.
-- Keep diegetic room ambience & foley strictly in overall_soundscape, and audience-only score strictly in non_diegetic_music (or N/A if silent).`, skill.Label, skill.Directives)
+STRICT OFFICIAL H3 CONTRACTS:
+- POSITIVE-ONLY (cfg=1): BasicGuider has no negative branch. NEVER write ban lists ("no ...", "do not ..."). Describe only concrete visible details.
+- SUBJECT DEFINITIONS & MULTI-PANEL SHEETS: Every bound <Subject N> MUST cite its exact <Picture M>. When a reference is a multi-view character turnaround card or 2x2 location grid, describe its panels and point shots at the relevant view (e.g. front and three-quarter views of <Picture 1>). Never invent extra <Subject K> indices.
+- RETENTION ANALYSIS: Use official R2V markers (fully_preserved for cast/hero props, partially_preserved for location grids adapted to camera framing, reference for audio timbre). Write NO dialogue, NO lyrics, and NO (S1)/(S2) speaker IDs inside retention_analysis.
+- DETAILED DESCRIPTION: Open with "[Shot 1]" (no timestamp). For continuous single-take flow keep everything inside ONE [Shot 1] (only emit "[Shot 2] At 00:XX.000, the camera cuts to..." on an intentional cut; NEVER write time ranges like "[0-5s]"). Write 250-400 words of event-anchored choreography weaving official H3 camera moves in-prose (e.g. "The camera pushes in with small amplitude at slow speed...").
+- CANONICAL DIALOGUE & SPEAKERS: Put speaker ID (S1), (S2), physical action, voice traits, pitch, timbre, and accent OUTSIDE <d>. Put ONLY [English] and verbatim spoken words INSIDE <d>, ending with one terminal mark before </d> and nothing after </d>, with no ellipses:
+  Example: <Subject 1> (S1), a 60-year-old English gentleman with a warm gravelly British baritone, glances at the rain-lashed glass and says: <d>[English] Hark at the wind! That is the worst of living so far out.</d>
+- AUDIO SEPARATION: overall_soundscape = 1-4 sentences of diegetic ambience/foley/weather; non_diegetic_music = 1-3 sentences of score only (or N/A if silent).`, skill.Label, skill.Directives)
 
 		composerUser := buildComposerPrompt(req, analysis)
 		if reply, err := chat(ctx, composerSys, composerUser); err == nil && strings.TrimSpace(reply) != "" {
@@ -224,10 +226,10 @@ func buildComposerPrompt(req DirectRequest, analysis SceneAnalysis) string {
 		}
 	}
 	if len(req.Dialogue) > 0 {
-		b.WriteString("\nAUTHORITATIVE VERBATIM DIALOGUE (MUST BE PRESERVED WORD-FOR-WORD IN <d> TAGS):\n")
+		b.WriteString("\nAUTHORITATIVE VERBATIM DIALOGUE (PUT (SN) AND VOICE DELIVERY OUTSIDE <d>; PUT ONLY [English] + VERBATIM WORDS INSIDE <d>):\n")
 		for _, dl := range req.Dialogue {
-			fmt.Fprintf(&b, "- <d>[%s, %s] %s</d> spoken by <Subject %d> (%s)\n",
-				dl.SpeakerTag, nonEmpty(dl.VocalCue, "natural dramatic delivery"), dl.Text, dl.SubjectIndex, dl.CharacterName)
+			fmt.Fprintf(&b, "- <Subject %d> (%s), %s, says: <d>[English] %s</d>\n",
+				dl.SubjectIndex, dl.SpeakerTag, nonEmpty(dl.VocalCue, "speaking with natural dramatic delivery"), SanitizeH3Dialogue(dl.Text))
 		}
 	}
 	return b.String()

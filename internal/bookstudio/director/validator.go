@@ -16,10 +16,60 @@ var canonicalSections = []string{
 }
 
 var (
-	dialogueTagRe = regexp.MustCompile(`(?is)<d>\s*\[([^\]]+)\]\s*(.*?)\s*</d>`)
-	speakerTagRe  = regexp.MustCompile(`(?i)\bS([1-9]\d*)\b`)
-	subjectTagRe  = regexp.MustCompile(`(?i)<Subject\s+(\d+)>`)
+	dialogueTagRe         = regexp.MustCompile(`(?is)<d>\s*(?:\[([^\]]+)\]\s*)?(.*?)\s*</d>`)
+	speakerTagRe          = regexp.MustCompile(`(?i)\bS([1-9]\d*)\b`)
+	parenSpeakerRe        = regexp.MustCompile(`(?i)\(\s*(S[1-9]\d*(?:\s*,\s*S[1-9]\d*)*)\s*\)`)
+	subjectTagRe          = regexp.MustCompile(`(?i)<Subject\s+(\d+)>`)
+	shotHeaderRe          = regexp.MustCompile(`(?i)\[Shot\s+1\]`)
+	repeatedPunctRe       = regexp.MustCompile(`[?!]{2,}`)
+	ellipsisRe            = regexp.MustCompile(`(?:\.{2,}|…)`)
+	trailingAfterCloseDRe = regexp.MustCompile(`(?i)</d>\s*[.!?]`)
 )
+
+// SanitizeH3Dialogue cleans spoken dialogue per the official MiniMax H3 Prompt Guide:
+// removes ellipses (which hurt intelligibility), collapses repeated terminal marks ("?!?" -> "?"),
+// and ensures a single terminal punctuation mark (. ? !) before </d>.
+func SanitizeH3Dialogue(text string) string {
+	s := strings.TrimSpace(text)
+	if s == "" {
+		return ""
+	}
+	s = ellipsisRe.ReplaceAllString(s, ", ")
+	s = repeatedPunctRe.ReplaceAllStringFunc(s, func(tok string) string {
+		if strings.Contains(tok, "?") {
+			return "?"
+		}
+		return "!"
+	})
+	s = strings.Join(strings.Fields(s), " ")
+	s = strings.TrimRight(s, " ,;:")
+	if s == "" {
+		return ""
+	}
+	last := s[len(s)-1]
+	if last != '.' && last != '?' && last != '!' {
+		s += "."
+	}
+	return s
+}
+
+// FormatCanonicalDialogueLine formats one spoken line using the official MiniMax H3 guide syntax:
+// speaker ID (SN) + voice/action outside <d>, and only [English] + verbatim words inside <d>.
+func FormatCanonicalDialogueLine(dl DialogueLine) string {
+	speaker := fmt.Sprintf("<Subject %d>", dl.SubjectIndex)
+	if dl.SubjectIndex <= 0 {
+		speaker = nonEmpty(dl.CharacterName, "The speaker")
+	}
+	spTag := strings.TrimSpace(dl.SpeakerTag)
+	if spTag == "" {
+		spTag = "S1"
+	}
+	cue := strings.TrimSpace(dl.VocalCue)
+	if cue == "" {
+		cue = "speaking with natural dramatic delivery and clear lip articulation"
+	}
+	return fmt.Sprintf("%s (%s), %s, says: <d>[English] %s</d>", speaker, spTag, cue, SanitizeH3Dialogue(dl.Text))
+}
 
 // ParseSections splits a formatted 6-section H3 prompt into its structured sections.
 func ParseSections(text string) PromptSections {
@@ -103,11 +153,20 @@ func ValidatePrompt(prompt string, bindings []ReferenceBinding, dialogue []Dialo
 		}
 	}
 
-	// 3. Dialogue authority & speaker resolution checks:
-	// Every authoritative script line must appear inside a <d>[SN, ...] ...</d> tag verbatim.
-	foundTags := dialogueTagRe.FindAllStringSubmatch(sec.DetailedDescription, -1)
+	// 3. Dialogue authority, speaker resolution & retention-section hygiene checks:
+	// Official H3 guide: retention_analysis must contain NO dialogue (<d>) and NO (Sx) speaker IDs.
+	if strings.Contains(strings.ToLower(sec.RetentionAnalysis), "<d>") || parenSpeakerRe.MatchString(sec.RetentionAnalysis) {
+		rep.Warnings = append(rep.Warnings, "retention_analysis must record reference retention only (no dialogue or (Sx) speaker IDs)")
+	}
+	if !shotHeaderRe.MatchString(sec.DetailedDescription) {
+		rep.Warnings = append(rep.Warnings, "detailed_description should open with [Shot 1] per official MiniMax H3 prompt guide")
+	}
+
+	// Every authoritative script line must appear inside a <d>[English] ...</d> tag verbatim
+	// with speaker ID (SN) outside the tag (also accepting legacy <d>[SN, ...] ...</d> for compatibility).
+	foundTags := dialogueTagRe.FindAllStringSubmatchIndex(sec.DetailedDescription, -1)
 	if len(dialogue) > 0 && len(foundTags) == 0 {
-		rep.Errors = append(rep.Errors, fmt.Sprintf("dialogue authority violation: %d authoritative spoken line(s) missing <d>[SN, cue] ...</d> tags in detailed_description", len(dialogue)))
+		rep.Errors = append(rep.Errors, fmt.Sprintf("dialogue authority violation: %d authoritative spoken line(s) missing <d>[English] ...</d> tags in detailed_description", len(dialogue)))
 	}
 	for _, dl := range dialogue {
 		wantNorm := normalizeCompare(dl.Text)
@@ -116,12 +175,27 @@ func ValidatePrompt(prompt string, bindings []ReferenceBinding, dialogue []Dialo
 		}
 		matchedLine := false
 		matchedSpeaker := false
-		for _, m := range foundTags {
-			header := m[1]
-			spoken := normalizeCompare(m[2])
+		for _, idx := range foundTags {
+			header := ""
+			if idx[2] >= 0 && idx[3] >= 0 {
+				header = sec.DetailedDescription[idx[2]:idx[3]]
+			}
+			spoken := normalizeCompare(sec.DetailedDescription[idx[4]:idx[5]])
 			if strings.Contains(spoken, wantNorm) || spoken == wantNorm {
 				matchedLine = true
-				if sp := speakerTagRe.FindString(header); strings.EqualFold(sp, dl.SpeakerTag) {
+				// Check canonical (SN) in the 200-char window immediately preceding <d>, OR legacy [SN, ...] header.
+				winStart := idx[0] - 220
+				if winStart < 0 {
+					winStart = 0
+				}
+				prefix := sec.DetailedDescription[winStart:idx[0]]
+				if dl.SpeakerTag != "" {
+					if strings.Contains(strings.ToUpper(prefix), "("+strings.ToUpper(dl.SpeakerTag)+")") {
+						matchedSpeaker = true
+					} else if sp := speakerTagRe.FindString(header); strings.EqualFold(sp, dl.SpeakerTag) {
+						matchedSpeaker = true
+					}
+				} else {
 					matchedSpeaker = true
 				}
 				break
@@ -130,7 +204,7 @@ func ValidatePrompt(prompt string, bindings []ReferenceBinding, dialogue []Dialo
 		if !matchedLine {
 			rep.Errors = append(rep.Errors, fmt.Sprintf("dialogue drift: authoritative line %q (%s) not preserved verbatim inside <d>...</d>", dl.Text, dl.SpeakerTag))
 		} else if !matchedSpeaker && dl.SpeakerTag != "" {
-			rep.Warnings = append(rep.Warnings, fmt.Sprintf("speaker tag mismatch on line %q: expected %s", dl.Text, dl.SpeakerTag))
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("speaker tag mismatch on line %q: expected (%s) outside <d>[English] ...</d>", dl.Text, dl.SpeakerTag))
 		}
 		if dl.SubjectIndex > 0 && !definedSubjects[dl.SubjectIndex] {
 			rep.Errors = append(rep.Errors, fmt.Sprintf("speaker resolution error: %s maps to undefined <Subject %d>", dl.SpeakerTag, dl.SubjectIndex))
@@ -183,9 +257,13 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 			} else {
 				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from <Picture %d>.", b.Subject, b.Label, b.Picture))
 			}
-			retParts = append(retParts, fmt.Sprintf("Preserve <Subject %d> (%s) fidelity from <Picture %d>", b.Subject, b.Label, b.Picture))
+			marker := "fully_preserved"
+			if b.Role == RoleEnvironment {
+				marker = "partially_preserved"
+			}
+			retParts = append(retParts, fmt.Sprintf("<Picture %d>: %s - preserve <Subject %d> (%s) identity and visual fidelity", b.Picture, marker, b.Subject, b.Label))
 		} else if b.RequiredInShot && (b.Role == RoleStoryboard || b.Role == RoleEndKeyframe || b.Role == RoleTargetPerspective) {
-			retParts = append(retParts, fmt.Sprintf("Follow %s composition from <Picture %d>", b.Role, b.Picture))
+			retParts = append(retParts, fmt.Sprintf("<Picture %d>: partially_preserved - follow %s composition", b.Picture, b.Role))
 		}
 	}
 	if len(defLines) > 0 {
@@ -216,11 +294,15 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 		if strings.TrimSpace(sec.RetentionAnalysis) == "" {
 			sec.RetentionAnalysis = baseRet
 		} else {
-			// Ensure every required picture tag is cited.
+			// Ensure every required picture tag is cited with an official R2V retention marker.
 			for _, b := range req.Bindings {
 				picTag := fmt.Sprintf("<Picture %d>", b.Picture)
 				if b.RequiredInShot && !strings.Contains(sec.RetentionAnalysis, picTag) {
-					sec.RetentionAnalysis = strings.TrimSpace(sec.RetentionAnalysis) + " " + fmt.Sprintf("Retain %s (%s).", picTag, b.Role)
+					marker := "fully_preserved"
+					if b.Role == RoleEnvironment || b.Role == RoleStoryboard || b.Role == RoleEndKeyframe || b.Role == RoleTargetPerspective {
+						marker = "partially_preserved"
+					}
+					sec.RetentionAnalysis = strings.TrimSpace(sec.RetentionAnalysis) + " " + fmt.Sprintf("%s: %s (%s).", picTag, marker, b.Role)
 				}
 			}
 		}
@@ -273,8 +355,16 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 	if len(missingLead) > 0 {
 		sec.DetailedDescription = strings.Join(missingLead, " ") + " " + strings.TrimSpace(sec.DetailedDescription)
 	}
+	if !shotHeaderRe.MatchString(sec.DetailedDescription) {
+		sec.DetailedDescription = "[Shot 1] " + strings.TrimSpace(sec.DetailedDescription)
+	}
+	// Official H3 guide: strip any stray punctuation immediately after </d> (e.g. "</d>.").
+	sec.DetailedDescription = trailingAfterCloseDRe.ReplaceAllString(sec.DetailedDescription, "</d>")
+	// Keep retention_analysis free of dialogue tags or (Sx) speaker IDs.
+	sec.RetentionAnalysis = parenSpeakerRe.ReplaceAllString(sec.RetentionAnalysis, "")
+	sec.RetentionAnalysis = dialogueTagRe.ReplaceAllString(sec.RetentionAnalysis, "")
 
-	// Enforce verbatim dialogue authority for every authoritative script line.
+	// Enforce verbatim dialogue authority for every authoritative script line in official H3 format.
 	existingTags := dialogueTagRe.FindAllStringSubmatch(sec.DetailedDescription, -1)
 	for _, dl := range req.Dialogue {
 		wantNorm := normalizeCompare(dl.Text)
@@ -289,16 +379,7 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 			}
 		}
 		if !present {
-			cue := strings.TrimSpace(dl.VocalCue)
-			if cue == "" {
-				cue = "natural dramatic delivery, clear lip sync"
-			}
-			speaker := fmt.Sprintf("<Subject %d>", dl.SubjectIndex)
-			if dl.SubjectIndex <= 0 {
-				speaker = dl.CharacterName
-			}
-			sec.DetailedDescription = strings.TrimSpace(sec.DetailedDescription) +
-				fmt.Sprintf(" %s speaks with natural facial articulation: <d>[%s, %s] %s</d>", speaker, dl.SpeakerTag, cue, strings.TrimSpace(dl.Text))
+			sec.DetailedDescription = strings.TrimSpace(sec.DetailedDescription) + " " + FormatCanonicalDialogueLine(dl)
 		}
 	}
 

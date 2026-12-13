@@ -74,7 +74,7 @@ func TestFullSevenStageDryRunAndRegenerate(t *testing.T) {
 	if shots[0].BlockingPasses == nil || shots[0].BlockingPasses.PosePath == "" || shots[0].BlockingPasses.DepthPath == "" {
 		t.Fatalf("expected baked 3D Pose/Depth/Shaded passes, got %+v", shots[0].BlockingPasses)
 	}
-	if shots[0].DirectorValidation == nil || shots[0].DirectorValidation.Status != "PASS" || !strings.Contains(shots[0].DirectorPrompt, "<d>[S1,") {
+	if shots[0].DirectorValidation == nil || shots[0].DirectorValidation.Status != "PASS" || !strings.Contains(shots[0].DirectorPrompt, "(S1)") || !strings.Contains(shots[0].DirectorPrompt, "<d>[English]") {
 		t.Fatalf("expected PASS 6-section H3 Director prompt with <d> tag, got val=%+v prompt=%q", shots[0].DirectorValidation, shots[0].DirectorPrompt)
 	}
 	if !strings.Contains(shots[0].ReferenceLine, "Picture 1 is ") {

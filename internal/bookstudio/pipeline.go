@@ -1445,7 +1445,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 		if blockingNote != "" {
 			blockingNote += "\n"
 		}
-		blockingNote += "UNBROKEN CONTINUOUS ONE-TAKE CAMERA FLOW: Execute ONE smooth continuous camera glide from frame 0 to the final frame — NO internal cuts, NO reverse-angle jump cuts, NO rearranging furniture or moving any seated character to a different side of the room."
+		blockingNote += "UNBROKEN CONTINUOUS SINGLE-TAKE [Shot 1]: Maintain one smooth, continuous camera motion from opening frame to closing frame, keeping every seated character and room fixture anchored at its fixed mark throughout."
 	}
 	dur := sh.MeasuredAudioSec
 	if dur <= 0 {

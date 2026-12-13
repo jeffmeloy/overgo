@@ -67,7 +67,9 @@ Quiet cello.`, nil
 		"<Subject 1> is Mr. White from <Picture 1>",
 		"<Subject 2> is Laburnam Villa Parlor from <Picture 2>",
 		"<Picture 3>",
-		"<d>[S1, tense, gruff] Hark at the wind!</d>",
+		"[Shot 1]",
+		"fully_preserved",
+		"<Subject 1> (S1), tense, gruff, says: <d>[English] Hark at the wind!</d>",
 	} {
 		if !strings.Contains(res.PromptText, want) {
 			t.Fatalf("repaired prompt missing %q:\n%s", want, res.PromptText)
@@ -75,5 +77,14 @@ Quiet cello.`, nil
 	}
 	if strings.Contains(res.PromptText, "<Subject 9>") {
 		t.Fatalf("hallucinated <Subject 9> was not stripped:\n%s", res.PromptText)
+	}
+}
+
+func TestSanitizeH3DialogueRemovesEllipsesAndRepeatedMarks(t *testing.T) {
+	if got := SanitizeH3Dialogue("Wait... what happened?!?"); got != "Wait, what happened?" {
+		t.Fatalf("SanitizeH3Dialogue = %q, want %q", got, "Wait, what happened?")
+	}
+	if got := SanitizeH3Dialogue("Hark at the wind"); got != "Hark at the wind." {
+		t.Fatalf("SanitizeH3Dialogue = %q, want %q", got, "Hark at the wind.")
 	}
 }

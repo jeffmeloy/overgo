@@ -1539,11 +1539,12 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	refW, refH := p.Config.RefineWidth, p.Config.RefineHeight
 	if p.Config.LatentUpscale {
 		latentUpscaler = "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+		// Official MiniMax H3 native 16:9 canvas is 1344x768 (0.98 MP); larger renders cost extra VRAM/time without native detail.
 		if refW <= 0 {
-			refW = 1600
+			refW = 1344
 		}
 		if refH <= 0 {
-			refH = 896
+			refH = 768
 		}
 	}
 

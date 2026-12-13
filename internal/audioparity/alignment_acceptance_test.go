@@ -28,7 +28,7 @@ import (
 func TestSpeechAlignmentAcceptance(t *testing.T) {
 	t.Parallel()
 	fixture := loadCTCTrainingFixture(t)
-	source := loadAlignmentFixture(t, fixture.storeRoot)
+	source := loadAlignmentFixture(t)
 	sourceDirectory, commit := snapshotAudioSource(t)
 	roots := newPrivateDataRoot(t)
 	storePath := roots.Store

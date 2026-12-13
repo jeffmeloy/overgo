@@ -1168,18 +1168,6 @@
       "title": "No test reads or writes the live store: test binaries get no path to it",
       "steps": [
         {
-          "id": "audio-references",
-          "title": "The audioparity references are testdata and references, and no audioparity test opens the live store",
-          "verify": "go test ./internal/audioparity -count=1 -run '^TestAudioReferencesReadNoStore$'",
-          "files": [
-            "internal/audioparity"
-          ],
-          "rationale": "The audioparity reference store's captures, annotations and registrations move to testdata and references, closing the struct-field hole: cpu_asr, cpu_baseline, frozen_adapter, recognizer_reference and vad_numerical open the live store through resolveReferenceRoots(t).store.",
-          "depends_on": [
-            "store-pins/mixed"
-          ]
-        },
-        {
           "id": "browser-journey",
           "title": "The browser journey's store is built from fixtures, not copied from the live store",
           "verify": "go test ./internal/server -count=1 -run '^TestBrowserJourneyStoreIsBuiltFromFixtures$'",

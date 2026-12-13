@@ -35,8 +35,7 @@ import (
 func TestASRCPUBaselineAcceptance(t *testing.T) {
 	t.Parallel()
 	root := testcheck.RepoRoot(t)
-	referenceRoot := resolveReferenceRoots(t).store
-	dataRoot := filepath.Dir(referenceRoot)
+	models := liveRoots(t).Models
 	privateRoots := newPrivateDataRoot(t)
 	privateBase := filepath.Dir(privateRoots.Store)
 	storeRoot, fixtureRoot := privateRoots.Store, t.TempDir()
@@ -54,7 +53,7 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 			continue
 		}
 		stagedDirs[entry.Directory] = true
-		stageDirInRoot(t, filepath.Join(privateRoots.Models, entry.Directory), filepath.Join(dataRoot, "models", entry.Directory))
+		stageDirInRoot(t, filepath.Join(privateRoots.Models, entry.Directory), filepath.Join(models, entry.Directory))
 	}
 	commandInDataRoot(t, root, privateBase, "go", "run", "./cmd/recipe", "register",
 		"-root", privateRoots.Models, "-spec", declarationPath)
@@ -117,7 +116,7 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 	if _, _, err := modelrecipe.PublishCandidate(t.Context(), store, "baseline/recipe/"+definition.ID.String(), definition); err != nil {
 		t.Fatal(err)
 	}
-	liveCorpusPath := filepath.Join(dataRoot, "datasets", "librispeech_asr-clean-xet", filepath.FromSlash(election.Dataset.Path))
+	liveCorpusPath := electionCorpus(t, election)
 	stagedCorpusDir := stageDirInRoot(t, filepath.Join(privateRoots.Datasets, "librispeech_asr-clean-xet", filepath.Dir(filepath.FromSlash(election.Dataset.Path))), filepath.Dir(liveCorpusPath))
 	corpusPath := filepath.Join(stagedCorpusDir, filepath.Base(liveCorpusPath))
 	registration, err := dataset.RegisterDirectoryDatasetAs(t.Context(), store, "librispeech-clean-validation", stagedCorpusDir, "")

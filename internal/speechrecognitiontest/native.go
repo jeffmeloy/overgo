@@ -1,7 +1,6 @@
 package speechrecognitiontest
 
 import (
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,9 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/audiodsp"
-	"overgo/internal/dataroot"
 	"overgo/internal/media"
-	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/safetensors"
@@ -23,10 +20,9 @@ import (
 	"overgo/internal/workflowruntime"
 )
 
-// NativeClip binds decoded corpus samples to a content-addressed native capture.
+// NativeClip binds decoded corpus samples to the native capture of the recording Name names.
 // Offline and Streaming are deliberately distinct expected transcripts.
 type NativeClip struct {
-	Capture            artifact.ID
 	Name               string
 	PCM                []float32
 	Offline, Streaming string
@@ -58,44 +54,36 @@ func PublishNative(t *testing.T, destination artifact.Repository) NativeFixture 
 		Transducer speechrecognition.TransducerBinding `json:"transducer"`
 	}
 	read("recipes/transducer_execution.json", &declaration)
-	var captures []artifact.ID
-	read("testdata/transducer_captures.json", &captures)
+	// The capture records the second ASR's acceptances read, each a typed projection of the immutable capture rather than a
+	// second capture schema: they had been read from the live store by the identities the list held.
+	var captures []struct {
+		Model         artifact.ID `json:"model"`
+		Fixture       string      `json:"fixture"`
+		Samples       int         `json:"samples"`
+		SampleRate    int         `json:"sample_rate"`
+		TensorsSHA256 string      `json:"tensors_sha256"`
+		Captures      map[string]struct {
+			Text string `json:"text"`
+		} `json:"captures"`
+	}
+	listed, err := os.ReadFile(filepath.Join(repo, "internal", "audioparity", "testdata", "transducer_captures.json"))
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, json.Unmarshal(listed, &captures))
 	if len(captures) == 0 {
 		t.Fatal("native stream fixture has no registered captures")
 	}
-	roots, err := dataroot.Resolve()
-	testcheck.NoError(t, err)
-	source, err := overgodb.OpenReadOnly(roots.Store)
-	testcheck.NoError(t, err)
-	defer source.Close()
 	profile, err := speechrecognition.NewExecutionProfile(speechrecognition.ExecutionProfile{
 		Frontend: declaration.Frontend, Grouping: audiodsp.GroupedFeatureConfig{StackFrames: 1},
 		Encoder: declaration.Encoder, Transducer: &declaration.Transducer, BlankToken: declaration.Transducer.Blank, Language: "en",
 	})
 	testcheck.NoError(t, err)
 	fixture := NativeFixture{Profile: profile}
-	for _, id := range captures {
-		content, err := artifact.RequireTypedContent(t.Context(), source, id)
-		if err != nil || content.Descriptor.Schema != "overgo/audio-transducer-golden/v1" {
-			t.Fatalf("native capture: %v", err)
-		}
-		// A typed projection of the immutable capture, not a second capture schema.
-		var capture struct {
-			Model         artifact.ID `json:"model"`
-			Fixture       string      `json:"fixture"`
-			Samples       int         `json:"samples"`
-			SampleRate    int         `json:"sample_rate"`
-			TensorsSHA256 string      `json:"tensors_sha256"`
-			Captures      map[string]struct {
-				Text string `json:"text"`
-			} `json:"captures"`
-		}
-		if err := json.Unmarshal(content.Data, &capture); err != nil || capture.Samples <= 0 || capture.SampleRate != profile.Frontend.SampleRate {
-			t.Fatalf("capture input geometry: %v", err)
+	for _, capture := range captures {
+		if capture.Samples <= 0 || capture.SampleRate != profile.Frontend.SampleRate {
+			t.Fatal("capture input geometry differs from the profile")
 		}
 		if !fixture.Definition.ID.Valid() {
-			directory, err := artifact.AvailablePath(t.Context(), source, capture.Model, artifact.LocationDirectory)
-			testcheck.NoError(t, err)
+			directory := ModelDirectory(t, capture.Model)
 			if provider, ok := destination.(artifact.DataRootProvider); ok {
 				destRoots := provider.DataRoots()
 				if _, underErr := artifact.CanonicalManagedLocation(destRoots, capture.Model, artifact.LocationDirectory, directory); underErr != nil {
@@ -121,24 +109,14 @@ func PublishNative(t *testing.T, destination artifact.Repository) NativeFixture 
 		if fixture.Definition.Model != capture.Model {
 			t.Fatal("registered model bytes differ from native capture")
 		}
-		tensorID, err := artifact.ParseID("file:sha256:" + capture.TensorsSHA256)
-		testcheck.NoError(t, err)
-		oracle, err := safetensors.OpenSource(filepath.Dir(CaptureFile(t, source, tensorID)))
-		testcheck.NoError(t, err)
-		digests, err := oracle.ShardDigests()
-		if err != nil || len(digests) != 1 || hex.EncodeToString(digests[0].Digest[:]) != capture.TensorsSHA256 {
-			oracle.Close()
-			t.Fatalf("capture tensor bytes differ: %v", err)
-		}
+		oracle := CaptureTensors(t, "transducer-"+capture.Fixture, capture.TensorsSHA256)
 		wave, found := oracle.Tensors["waveform"]
 		if !found || wave.DType != "F32" || !slices.Equal(wave.Shape, []uint64{uint64(capture.Samples)}) {
-			oracle.Close()
 			t.Fatal("captured waveform is absent or differs")
 		}
 		pcm, err := safetensors.ReadF32(wave)
-		oracle.Close()
 		testcheck.NoError(t, err)
-		fixture.Clips = append(fixture.Clips, NativeClip{Capture: id, Name: capture.Fixture, PCM: pcm,
+		fixture.Clips = append(fixture.Clips, NativeClip{Name: capture.Fixture, PCM: pcm,
 			Offline: capture.Captures["offline"].Text, Streaming: capture.Captures["streaming"].Text})
 	}
 	return fixture

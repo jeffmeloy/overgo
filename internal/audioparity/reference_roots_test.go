@@ -3,29 +3,18 @@
 package audioparity
 
 import (
-	"cmp"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
-	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/gosource"
-	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
 	"overgo/internal/testcheck"
 )
-
-// referenceRoots resolves the acceptances' reference locations from
-// OVERGO_DATA_ROOT: the reference store (OVERGO_AUDIO_REFERENCE_STORE, else
-// roots.Store), the datasets root, and the audio models beside the reference
-// store.
-type referenceRoots struct {
-	store, datasets, models string
-}
 
 // Bind repository Go sources compiled into the acceptance and its CLI producers.
 // Models, corpus, native artifacts and protocol identities remain separate inputs.
@@ -47,38 +36,43 @@ func audioSources(t *testing.T, root string) gosource.Snapshot {
 	return source
 }
 
-// resolveReferenceRoots resolves the reference store, datasets, and models
-// under OVERGO_DATA_ROOT, failing fast if OVERGO_DATA_ROOT is unset.
-func resolveReferenceRoots(t *testing.T) referenceRoots {
+// liveRoots are the live data root's folders, whose models, corpora, recordings and references the acceptances read by
+// name, read-only; no acceptance opens its store (store-pins/audio-references: they had read their references through
+// the store OVERGO_AUDIO_REFERENCE_STORE named, else the live one).
+func liveRoots(t *testing.T) dataroot.Roots {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := cmp.Or(os.Getenv("OVERGO_AUDIO_REFERENCE_STORE"), roots.Store)
-	return referenceRoots{store: store, datasets: roots.Datasets, models: filepath.Join(filepath.Dir(store), "models")}
+	return testcheck.Must(dataroot.Resolve())(t)
 }
 
 // librispeechPath locates one LibriSpeech clean shard under the datasets root.
 func librispeechPath(t *testing.T, elements ...string) string {
 	t.Helper()
-	return filepath.Join(append([]string{resolveReferenceRoots(t).datasets, "librispeech_asr-clean-xet"}, elements...)...)
+	return filepath.Join(append([]string{liveRoots(t).Datasets, "librispeech_asr-clean-xet"}, elements...)...)
 }
 
-// retainedAudioFile resolves retained content independently of the checkout and verifies its identity.
-func retainedAudioFile(t *testing.T, digest string, size uint64) string {
+// electionCorpus is the LibriSpeech shard election ran on, read by name and held to the identity and size it names: it had
+// been located through the store.
+func electionCorpus(t *testing.T, election Election) string {
 	t.Helper()
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	store := testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
-	defer store.Close()
-	id := alignmentFileID(t, digest)
-	path := testcheck.Must(artifact.AvailablePath(t.Context(), store, id, artifact.LocationFile))(t)
-	verifyASRFile(t, path, id, size)
+	path := librispeechPath(t, filepath.FromSlash(election.Dataset.Path))
+	verifyASRFile(t, path, election.Dataset.Artifact, election.Dataset.Bytes)
 	return path
 }
 
-// newPrivateDataRoot creates an isolated single-root layout under the live
-// data root's scratch directory via overgodbtest.ScratchDataRootDir.
+// datasetFile is the file at path under the datasets root, read by name and held to the SHA-256 digest and size its
+// record names: the AMI meetings and annotations and the speaker recording, which had been located through the store.
+func datasetFile(t *testing.T, path, digest string, size uint64) string {
+	t.Helper()
+	file := filepath.Join(liveRoots(t).Datasets, filepath.FromSlash(path))
+	verifyASRFile(t, file, alignmentFileID(t, digest), size)
+	return file
+}
+
+// newPrivateDataRoot creates an isolated single-root layout reading the live
+// data root's files via overgodbtest.ScratchDataRootDir.
 func newPrivateDataRoot(t *testing.T) dataroot.Roots {
 	t.Helper()
-	return overgodbtest.ScratchDataRootDir(t, filepath.Dir(resolveReferenceRoots(t).store))
+	return overgodbtest.ScratchDataRootDir(t, filepath.Dir(liveRoots(t).Store))
 }
 
 // stageFileInRoot places src at dst inside a private data root via overgodbtest.StageFile.

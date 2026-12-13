@@ -64,8 +64,8 @@ type segmentedFixture struct {
 
 func newSegmentedFixture(t *testing.T) *segmentedFixture {
 	t.Helper()
-	reference, store, _ := loadVADReference(t)
-	l := newVADLifecycle(t, store, reference.Models[0])
+	reference, _ := loadVADReference(t)
+	l := newVADLifecycle(t, reference.Models[0])
 	f := &segmentedFixture{vadLifecycle: l, clip: loadCTCTrainingFixture(t)}
 	data, err := os.ReadFile("testdata/segmented_reference.json")
 	testcheck.NoError(t, err)

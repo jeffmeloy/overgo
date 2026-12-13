@@ -48,7 +48,7 @@ func TestNativeASRSessionAcceptance(t *testing.T) {
 	for _, clip := range fixture.Clips {
 		t.Run(clip.Name, func(t *testing.T) {
 			request := verifyNativeSession(t, store, fixture, clip)
-			if clip.Capture == longest.Capture {
+			if clip.Name == longest.Name {
 				restart = request
 			}
 		})

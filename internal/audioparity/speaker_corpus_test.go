@@ -156,6 +156,7 @@ func loadSpeakerCorpus(t *testing.T) speakerCorpus {
 	t.Helper()
 	var corpus speakerCorpus
 	readAudioFixtureJSON(t, "testdata/speaker_corpus.json", &corpus)
-	corpus.path = retainedAudioFile(t, corpus.Source.SHA256, corpus.Source.Bytes)
+	// The meeting's mixed headset recording, read by name: the store had retained it.
+	corpus.path = datasetFile(t, "speaker-reference-3497b7cc/EN2002b.Mix-Headset.wav", corpus.Source.SHA256, corpus.Source.Bytes)
 	return corpus
 }

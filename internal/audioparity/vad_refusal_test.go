@@ -55,8 +55,8 @@ func (r *vadFaultRepository) Manifest(ctx context.Context, id artifact.ID) (arti
 // artifact-refusals subtest.
 func verifyVADArtifactRefusals(t *testing.T) {
 	t.Parallel()
-	reference, store, _ := loadVADReference(t)
-	l := newVADLifecycle(t, store, reference.Models[0])
+	reference, _ := loadVADReference(t)
+	l := newVADLifecycle(t, reference.Models[0])
 	// No model is ever distributed, so the detector loads whatever its licence: one whose licence file is missing is
 	// admitted (the owner's rule, 2026-11-08).
 	t.Run("missing-license", func(t *testing.T) {

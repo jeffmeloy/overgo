@@ -10,32 +10,15 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/modelartifact"
-	"overgo/internal/overgodb"
-	"overgo/internal/overgodbtest"
-	"overgo/internal/testcheck"
 )
 
-func TestCanonicalAudioModelRegistration(t *testing.T) {
-	t.Parallel()
-	data := testcheck.Must(os.ReadFile("testdata/registered_models.json"))(t)
-	// The reference store and the models beside it come from the declared
-	// roots, the same reference the CPU ASR acceptance reads.
-	reference := resolveReferenceRoots(t)
-	storeRoot, root := reference.store, filepath.Dir(reference.store)
-	empty := testcheck.Must(overgodb.Open(t.TempDir()))(t)
-	if err := verifyRegisteredAudioModels(t.Context(), empty, root, data); err == nil {
-		t.Fatal("accepted an empty catalog")
-	}
-	testcheck.NoError(t, empty.Close())
-	store := overgodbtest.OpenReadOnly(t, storeRoot)
-	testcheck.NoError(t, verifyRegisteredAudioModels(t.Context(), store, root, data))
-	t.Log("registration accepted: 4/4 exact models, 1287/1287 tensor declarations; physical components and source/license lineage verified; native Nemotron Safetensors selected; Q8 and AED excluded; no runtime activation, task-quality, training or streaming claim")
-}
-
+// verifyRegisteredAudioModels holds the store reader holds, beside the data root at root, to the audio models the
+// registration spec data declares: each model's manifest, tensor coverage, canonical folder, physical inventory, licence
+// and lineage. TestASRCPUBaselineAcceptance holds the registration recipe register makes in a store of its own to it; the
+// live store's registrations had been held to it too, a reading of the store alone (store-pins/audio-references).
 func verifyRegisteredAudioModels(ctx context.Context, reader artifact.Reader, root string, data []byte) error {
 	var entries []struct {
 		Directory  string                   `json:"directory"`

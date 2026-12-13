@@ -155,22 +155,23 @@ func publishTransducerCapture(ctx context.Context, repository artifact.Repositor
 	return publishTensorCapture(ctx, repository, golden, capture.Model, capture.CaptureSHA256, source, capture.TensorsSHA256, capture.TensorCount, tensorsPath)
 }
 
-// RemakeTransducerCapture remakes the transducer capture the store records as id, one of those listPath lists, from
+// RemakeTransducerCapture remakes the transducer capture published as id, one of the records listPath holds, from
 // overgo's own speech path: it runs the capture's recording through the decoder, frontend and transducer offline and
 // in the capture's mel chunks as TestSecondASROfflineAcceptance and TestSecondASRStreamingAcceptance run them, keeps
 // every boundary those acceptances compare in one tensors file under the references, registers the file where the
-// store finds it, publishes the capture naming overgo at the remake's commit as its maker, and lists it in listPath in
-// place of id. It returns the published capture's identity.
+// store finds it, publishes the capture naming overgo at the remake's commit as its maker, and holds its record in
+// listPath in place of id's. It returns the published capture's identity.
 func RemakeTransducerCapture(ctx context.Context, remake SpeechCaptureRemake, listPath string, id artifact.ID) (artifact.ID, error) {
 	if err := remake.ready(ctx); err != nil {
 		return artifact.ID{}, err
 	}
-	// The list names the capture before anything is computed, so a mistaken id costs no model run.
-	if _, _, err := listedCapture(listPath, id); err != nil {
+	// The list holds the capture before anything is computed, so a mistaken id costs no model run.
+	listed, index, err := listedCapture(listPath, id)
+	if err != nil {
 		return artifact.ID{}, err
 	}
-	previous, err := readTransducerCapture(ctx, remake.Store, id)
-	if err != nil {
+	previous := listed[index]
+	if err := previous.validate(); err != nil {
 		return artifact.ID{}, err
 	}
 	directory, err := remake.directory("transducer-" + previous.Fixture)
@@ -188,17 +189,8 @@ func RemakeTransducerCapture(ctx context.Context, remake SpeechCaptureRemake, li
 	return recordTransducerCapture(ctx, remake.Store, capture, remake.producer(), path, listPath, id)
 }
 
-// readTransducerCapture is the valid transducer capture the store records as id.
-func readTransducerCapture(ctx context.Context, store artifact.Reader, id artifact.ID) (transducerCapture, error) {
-	capture, err := artifact.RequireJSON[transducerCapture](ctx, store, transducerCaptureContract, id)
-	if err != nil {
-		return transducerCapture{}, err
-	}
-	return capture, capture.validate()
-}
-
 // recordTransducerCapture names producer as the maker of capture, whose tensors lie at tensorsPath, publishes it, and
-// lists it in listPath in place of replaced.
+// holds its record in listPath in place of the one published as replaced.
 func recordTransducerCapture(ctx context.Context, repository artifact.Repository, capture transducerCapture, producer captureProducer, tensorsPath, listPath string, replaced artifact.ID) (artifact.ID, error) {
 	listed, index, err := listedCapture(listPath, replaced)
 	if err != nil {
@@ -213,7 +205,7 @@ func recordTransducerCapture(ctx context.Context, repository artifact.Repository
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	listed[index] = id
+	listed[index] = capture
 	return id, jsonfile.Write(listPath, listed, 0o644)
 }
 

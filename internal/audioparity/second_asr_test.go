@@ -4,7 +4,6 @@ package audioparity
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,11 +15,9 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/audiodsp"
-	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/hfbpe"
 	"overgo/internal/media"
-	"overgo/internal/overgodb"
 	"overgo/internal/safetensors"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/speechrecognitiontest"
@@ -40,9 +37,7 @@ type transducerFixture struct {
 	model       *speechrecognition.Transducer
 	frontend    *audiodsp.Frontend
 	tokenizer   *hfbpe.Tokenizer
-	store       *overgodb.Store
-	captures    []artifact.ID
-	modelID     artifact.ID
+	captures    []transducerCapture
 }
 
 func loadTransducerFixture(t *testing.T) *transducerFixture {
@@ -50,15 +45,17 @@ func loadTransducerFixture(t *testing.T) *transducerFixture {
 	f := &transducerFixture{}
 	data := testcheck.Must(os.ReadFile("recipes/transducer_execution.json"))(t)
 	testcheck.NoError(t, strictjson.DecodeBytes(data, &f.declaration))
+	// The capture records the list holds, each valid and of one model: the list had named them in the store.
 	data = testcheck.Must(os.ReadFile("testdata/transducer_captures.json"))(t)
 	if err := strictjson.DecodeBytes(data, &f.captures); err != nil || len(f.captures) != 2 {
 		t.Fatalf("capture denominator: %v", err)
 	}
-	roots := testcheck.Must(dataroot.Resolve())(t)
-	f.store = testcheck.Must(overgodb.OpenReadOnly(roots.Store))(t)
-	t.Cleanup(func() { f.store.Close() })
-	first := f.capture(t, f.captures[0])
-	f.modelID = first.Model
+	first := f.captures[0]
+	for _, capture := range f.captures {
+		if err := capture.validate(); err != nil || capture.Model != first.Model {
+			t.Fatalf("capture %s is invalid or of another model: %v", capture.Fixture, err)
+		}
+	}
 	registration := testcheck.Must(os.ReadFile("testdata/registered_models.json"))(t)
 	var entries []struct {
 		Model    artifact.ID `json:"model"`
@@ -75,7 +72,7 @@ func loadTransducerFixture(t *testing.T) *transducerFixture {
 	if !bound {
 		t.Fatal("capture model/source/license differs from registered declaration")
 	}
-	directory := testcheck.Must(artifact.AvailablePath(t.Context(), f.store, first.Model, artifact.LocationDirectory))(t)
+	directory := speechrecognitiontest.ModelDirectory(t, first.Model)
 	for name, digest := range first.Files {
 		file, err := os.Open(filepath.Join(directory, name))
 		testcheck.NoError(t, err)
@@ -94,25 +91,11 @@ func loadTransducerFixture(t *testing.T) *transducerFixture {
 	return f
 }
 
-func (f *transducerFixture) capture(t *testing.T, id artifact.ID) transducerCapture {
-	t.Helper()
-	capture := testcheck.Must(readTransducerCapture(t.Context(), f.store, id))(t)
-	if f.modelID.Valid() && capture.Model != f.modelID {
-		t.Fatal("capture changed model within the fixture group")
-	}
-	return capture
-}
-
 func (f *transducerFixture) inputs(t *testing.T, capture transducerCapture) ([]float32, int, *safetensors.Source) {
 	t.Helper()
-	tensorID, err := artifact.ParseID("file:sha256:" + capture.TensorsSHA256)
-	testcheck.NoError(t, err)
-	oracle, err := safetensors.OpenSource(filepath.Dir(speechrecognitiontest.CaptureFile(t, f.store, tensorID)))
-	testcheck.NoError(t, err)
-	t.Cleanup(func() { oracle.Close() })
-	digests, err := oracle.ShardDigests()
-	if err != nil || len(digests) != 1 || hex.EncodeToString(digests[0].Digest[:]) != capture.TensorsSHA256 || len(oracle.Tensors) != capture.TensorCount {
-		t.Fatalf("oracle bytes or tensor count differ: %v", err)
+	oracle := speechrecognitiontest.CaptureTensors(t, "transducer-"+capture.Fixture, capture.TensorsSHA256)
+	if len(oracle.Tensors) != capture.TensorCount {
+		t.Fatal("oracle tensor count differs")
 	}
 	shardID, err := artifact.ParseID("file:sha256:" + capture.Dataset.SHA256)
 	testcheck.NoError(t, err)
@@ -220,14 +203,12 @@ func TestSecondASROfflineAcceptance(t *testing.T) {
 	t.Parallel()
 	testSecondASROffline(t)
 	t.Run("first-architecture-preserved", TestCPUASRReference)
-	t.Run("native-artifact-registration", TestCanonicalAudioModelRegistration)
 }
 
 func testSecondASROffline(t *testing.T) {
 	f := loadTransducerFixture(t)
 	defer f.model.Close(context.Background())
-	for _, id := range f.captures {
-		capture := f.capture(t, id)
+	for _, capture := range f.captures {
 		t.Run(capture.Fixture, func(t *testing.T) {
 			x, frames, oracle := f.inputs(t, capture)
 			var w speechrecognition.TransducerWorkspace
@@ -272,8 +253,7 @@ func requireTransducerResult(t *testing.T, f *transducerFixture, oracle *safeten
 func TestSecondASRStreamingAcceptance(t *testing.T) {
 	t.Parallel()
 	f := loadTransducerFixture(t)
-	for _, id := range f.captures {
-		capture := f.capture(t, id)
+	for _, capture := range f.captures {
 		t.Run(capture.Fixture, func(t *testing.T) {
 			x, frames, oracle := f.inputs(t, capture)
 			var w speechrecognition.TransducerWorkspace

@@ -7,10 +7,8 @@ import (
 	"os"
 	"testing"
 
-	"overgo/internal/artifact"
 	"overgo/internal/audiodsp"
 	"overgo/internal/dataset"
-	"overgo/internal/overgodb"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
@@ -29,10 +27,6 @@ func TestRecognizerReproducesReferenceTranscripts(t *testing.T) {
 	if err := speechrecognition.ValidateTranscriptionRequest(speechrecognition.TranscriptionRequest{}); err == nil {
 		t.Fatal("an empty transcription request was accepted")
 	}
-	storeRoot := resolveReferenceRoots(t).store
-	store, err := overgodb.OpenReadOnly(storeRoot)
-	testcheck.NoError(t, err)
-	defer store.Close()
 	encoded, err := os.ReadFile("testdata/granite_speech_5_election.json")
 	testcheck.NoError(t, err)
 	election, err := NormalizeElection(encoded)
@@ -41,15 +35,14 @@ func TestRecognizerReproducesReferenceTranscripts(t *testing.T) {
 	var capture encoderCapture
 	testcheck.NoError(t, strictjson.DecodeBytes(encoded, &capture))
 	testcheck.NoError(t, capture.validate(election))
-	modelRoot, _ := loadASRModel(t, store, election)
+	modelRoot, _ := loadASRModel(t, election)
 	spec, err := graniteRecognizerSpec()
 	testcheck.NoError(t, err)
 	// Explicit integration-test host ceiling, not a production default.
 	const referenceMemoryBytes = 4 << 30
 	recognizer, err := speechrecognition.LoadRecognizer(t.Context(), modelRoot, spec, referenceMemoryBytes)
 	testcheck.NoError(t, err)
-	corpusPath, err := artifact.AvailablePath(t.Context(), store, election.Dataset.Artifact, artifact.LocationFile)
-	testcheck.NoError(t, err)
+	corpusPath := electionCorpus(t, election)
 	completed := 0
 	err = dataset.ReadParquetTextRows(t.Context(), corpusPath, "bytes", len(capture.Cases), func(index uint64, payload string) error {
 		if index >= uint64(len(capture.Cases)) {

@@ -13,7 +13,6 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/hfbpe"
 	"overgo/internal/media"
-	"overgo/internal/overgodb"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
@@ -44,28 +43,25 @@ type ctcTrainingRecord struct {
 }
 
 type ctcTrainingFixture struct {
-	root, storeRoot, modelRoot string
-	election                   Election
-	record                     ctcTrainingRecord
-	frontend                   audiodsp.FrontendConfig
-	grouping                   audiodsp.GroupedFeatureConfig
-	declaration                speechrecognition.Declaration
-	encoder                    *speechrecognition.Encoder
-	features                   []float32
-	frames, blank              int
-	targets                    []int
-	payload                    []byte
+	root, modelRoot string
+	election        Election
+	record          ctcTrainingRecord
+	frontend        audiodsp.FrontendConfig
+	grouping        audiodsp.GroupedFeatureConfig
+	declaration     speechrecognition.Declaration
+	encoder         *speechrecognition.Encoder
+	features        []float32
+	frames, blank   int
+	targets         []int
+	payload         []byte
 }
 
 func loadCTCTrainingFixture(t *testing.T) ctcTrainingFixture {
 	t.Helper()
 	root := testcheck.RepoRoot(t)
-	storeRoot := resolveReferenceRoots(t).store
-	store := testcheck.Must(overgodb.OpenReadOnly(storeRoot))(t)
-	defer store.Close()
 	encoded := testcheck.Must(os.ReadFile("testdata/granite_speech_5_election.json"))(t)
 	election := testcheck.Must(NormalizeElection(encoded))(t)
-	modelRoot, weights := loadASRModel(t, store, election)
+	modelRoot, weights := loadASRModel(t, election)
 	encoded = testcheck.Must(os.ReadFile("testdata/ctc_training_record.json"))(t)
 	var record ctcTrainingRecord
 	testcheck.NoError(t, strictjson.DecodeBytes(encoded, &record))
@@ -124,7 +120,7 @@ func loadCTCTrainingFixture(t *testing.T) ctcTrainingFixture {
 	var declaration speechrecognition.Declaration
 	testcheck.NoError(t, strictjson.DecodeBytes(encoded, &declaration))
 	encoder := testcheck.Must(speechrecognition.LoadEncoder(t.Context(), weights, declaration, modelMemoryBytes))(t)
-	return ctcTrainingFixture{root: root, storeRoot: storeRoot, modelRoot: modelRoot, election: election, record: record,
+	return ctcTrainingFixture{root: root, modelRoot: modelRoot, election: election, record: record,
 		frontend: frontendConfig, grouping: grouping, declaration: declaration, encoder: encoder,
 		features: features, frames: frames, blank: int(recipe.Config.PadTokenID), targets: targets, payload: payload}
 }

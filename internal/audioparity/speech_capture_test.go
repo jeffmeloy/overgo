@@ -15,7 +15,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/audiodsp"
 	"overgo/internal/hfbpe"
-	"overgo/internal/jsonfile"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
 	"overgo/internal/safetensors"
@@ -24,9 +23,6 @@ import (
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 )
-
-// overgoMade is the maker a remade capture names in these tests: overgo at a full commit through the remaking command.
-var overgoMade = captureProducer{Commit: strings.Repeat("a", 40), Command: SpeechCaptureCommand}
 
 // tinyFrontend is a frontend small enough for a synthetic clip, giving bins mel bands per frame.
 func tinyFrontend(t *testing.T, bins uint32) *audiodsp.Frontend {
@@ -189,49 +185,6 @@ func TestARemadeEncoderCaptureIsRecordedWhereTheAcceptanceReadsIt(t *testing.T) 
 	testcheck.Must(artifact.AvailablePath(t.Context(), store, tensorID, artifact.LocationFile))(t)
 	if again, err := recordEncoderCapture(t.Context(), store, election, capture, overgoMade, path, recordPath); err != nil || again != id {
 		t.Errorf("recording the same capture again gives %s, %v; want %s", again, err, id)
-	}
-}
-
-// TestARemadeTransducerCaptureTakesThePlaceOfTheOneItRemakes holds a remade transducer capture to the list the
-// acceptances read: it is published with overgo as its maker, read back valid, and listed where the capture it remakes
-// was, the other captures kept; a capture the list does not name is not remade into it.
-func TestARemadeTransducerCaptureTakesThePlaceOfTheOneItRemakes(t *testing.T) {
-	t.Parallel()
-	election := qualificationElection(t)
-	roots, store := overgodbtest.DataRoot(t)
-	testcheck.Must(artifact.CommitBatch(t.Context(), store, testcheck.Must(election.Batch("speech-capture-test/model"))(t)))(t)
-	capture := syntheticTransducerCapture(t, election, strings.Repeat("b", 64))
-	capture.Runtime = transducerCapture{}.Runtime
-	tensors := &captureTensors{}
-	tensors.f32("waveform", []float32{1}, 1)
-	path := testcheck.Must(tensors.write(filepath.Join(roots.References(), "speech-captures", "transducer-synthetic")))(t)
-	replaced := testcheck.Must(artifact.ParseID("evidence:sha256:" + strings.Repeat("c", 64)))(t)
-	kept := testcheck.Must(artifact.ParseID("evidence:sha256:" + strings.Repeat("d", 64)))(t)
-	listPath := filepath.Join(t.TempDir(), "transducer_captures.json")
-	testcheck.NoError(t, jsonfile.Write(listPath, []artifact.ID{kept, replaced}, 0o644))
-	id := testcheck.Must(recordTransducerCapture(t.Context(), store, capture, overgoMade, path, listPath, replaced))(t)
-	var listed []artifact.ID
-	testcheck.NoError(t, jsonfile.DecodeStrict(listPath, &listed))
-	if !slices.Equal(listed, []artifact.ID{kept, id}) {
-		t.Errorf("the list holds %v; want %s kept and %s in place of %s", listed, kept, id, replaced)
-	}
-	read := testcheck.Must(readTransducerCapture(t.Context(), store, id))(t)
-	if read.Producer != overgoMade || read.Runtime.Python != "" || read.TensorCount != 1 {
-		t.Errorf("the remade capture reads back made by %+v with Python %q and %d tensors; want overgo alone and 1", read.Producer, read.Runtime.Python, read.TensorCount)
-	}
-	if _, err := recordTransducerCapture(t.Context(), store, capture, overgoMade, path, listPath, replaced); err == nil {
-		t.Error("a capture the list no longer names was remade into it")
-	}
-	remake := SpeechCaptureRemake{Store: store, References: t.TempDir(), Commit: overgoMade.Commit}
-	if _, err := RemakeTransducerCapture(t.Context(), remake, listPath, replaced); err == nil {
-		t.Error("a capture the list does not name was remade before anything was read")
-	}
-	remake.Commit = overgoMade.Commit[:12]
-	if _, err := RemakeTransducerCapture(t.Context(), remake, listPath, id); err == nil {
-		t.Error("a remake at an abbreviated commit was admitted")
-	}
-	if _, err := RemakeEncoderCapture(t.Context(), remake, election, filepath.Join(t.TempDir(), "encoder_capture.json")); err == nil {
-		t.Error("an encoder remake at an abbreviated commit was admitted")
 	}
 }
 

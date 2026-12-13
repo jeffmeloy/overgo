@@ -25,17 +25,17 @@ type vadLifecycle struct {
 	recipe   artifact.ID
 }
 
-func newVADLifecycle(t *testing.T, reference *overgodb.Store, model vadNumericalModel) *vadLifecycle {
+func newVADLifecycle(t *testing.T, model vadNumericalModel) *vadLifecycle {
 	t.Helper()
 	roots := newPrivateDataRoot(t)
 	store := testcheck.Must(overgodb.Create(roots.Store))(t)
 	t.Cleanup(func() { _ = store.Close() })
-	return publishVADLifecycle(t, reference, model, store)
+	return publishVADLifecycle(t, model, store)
 }
 
-func publishVADLifecycle(t *testing.T, reference *overgodb.Store, model vadNumericalModel, store *overgodb.Store) *vadLifecycle {
+func publishVADLifecycle(t *testing.T, model vadNumericalModel, store *overgodb.Store) *vadLifecycle {
 	t.Helper()
-	inventory, license, _, declaration := loadVADArtifactsFor(t, reference, store, model)
+	inventory, license, _, declaration := loadVADArtifactsFor(t, store, model)
 	l := &vadLifecycle{audioPublication: audioPublication{store: store}}
 	batch, err := inventory.Batch("vad/model")
 	l.commit(t, batch, err)
@@ -84,8 +84,8 @@ func TestVADOfflineAcceptance(t *testing.T) {
 	t.Run("artifact-refusals", verifyVADArtifactRefusals)
 	t.Run("numerical-reference", verifyVADNumericalReference)
 	t.Run("boundary-reference", verifyVADOfflineBoundaries)
-	reference, store, audio := loadVADReference(t)
-	l := newVADLifecycle(t, store, reference.Models[0])
+	reference, audio := loadVADReference(t)
+	l := newVADLifecycle(t, reference.Models[0])
 	for _, name := range []string{"speech", "silence"} {
 		t.Run(name, func(t *testing.T) {
 			wave := audio.Samples

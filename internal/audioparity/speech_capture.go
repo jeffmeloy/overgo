@@ -276,15 +276,21 @@ func (c *captureTensors) held(directory string) error {
 	return nil
 }
 
-// listedCapture is the capture list at path and where in it id stands, refusing a list that does not name id.
-func listedCapture(path string, id artifact.ID) ([]artifact.ID, int, error) {
-	var listed []artifact.ID
+// listedCapture is the transducer capture list at path, the records the acceptances read, and where in it the capture
+// published as id stands, refusing a list that holds no such record.
+func listedCapture(path string, id artifact.ID) ([]transducerCapture, int, error) {
+	var listed []transducerCapture
 	if err := jsonfile.DecodeStrict(path, &listed); err != nil {
 		return nil, 0, err
 	}
-	index := slices.Index(listed, id)
-	if index < 0 {
-		return nil, 0, fmt.Errorf("speech capture: %s lists no capture %s", path, id)
+	for index, capture := range listed {
+		golden, err := artifact.JSONContent(transducerCaptureContract, capture)
+		if err != nil {
+			return nil, 0, err
+		}
+		if golden.Descriptor.ID == id {
+			return listed, index, nil
+		}
 	}
-	return listed, index, nil
+	return nil, 0, fmt.Errorf("speech capture: %s lists no capture %s", path, id)
 }

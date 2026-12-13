@@ -82,7 +82,7 @@
     },
     {
      "path": "internal/audioparity/testdata/transducer_captures.json",
-     "contains": "8919a2320af200d14f298e431206b2f3b51de896145b00018884b30e46c2fdf4",
+     "contains": "9bec3c231b55533977c6920126a3c1dd84f73fa8b6e31d6b178e202bd24d4446",
      "role": "source"
     }
    ]
@@ -106,7 +106,7 @@
     },
     {
      "path": "internal/audioparity/testdata/transducer_captures.json",
-     "contains": "5d19beee0f4afbace3010abe8e62d7cb22ca0bdd15c439d0006571267805fd6f",
+     "contains": "0bae9b4110c3db4f0105d89ea01dfdd990e08f36dc1ab50228ce3df8e10d0bb9",
      "role": "source"
     }
    ]
@@ -1198,7 +1198,7 @@
     },
     {
      "path": "internal/audioparity/testdata/transducer_captures.json",
-     "contains": "5d19beee0f4afbace3010abe8e62d7cb22ca0bdd15c439d0006571267805fd6f",
+     "contains": "0bae9b4110c3db4f0105d89ea01dfdd990e08f36dc1ab50228ce3df8e10d0bb9",
      "role": "source"
     }
    ]
@@ -1222,7 +1222,7 @@
     },
     {
      "path": "internal/audioparity/testdata/transducer_captures.json",
-     "contains": "5d19beee0f4afbace3010abe8e62d7cb22ca0bdd15c439d0006571267805fd6f",
+     "contains": "0bae9b4110c3db4f0105d89ea01dfdd990e08f36dc1ab50228ce3df8e10d0bb9",
      "role": "source"
     }
    ]
@@ -1246,7 +1246,7 @@
     },
     {
      "path": "internal/audioparity/testdata/transducer_captures.json",
-     "contains": "5d19beee0f4afbace3010abe8e62d7cb22ca0bdd15c439d0006571267805fd6f",
+     "contains": "0bae9b4110c3db4f0105d89ea01dfdd990e08f36dc1ab50228ce3df8e10d0bb9",
      "role": "source"
     }
    ]

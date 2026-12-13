@@ -135,8 +135,8 @@ func (corpus lifecycleCorpus) evaluate(t *testing.T, l *adapterLifecycle, defini
 func TestASRCPUClosedLoop(t *testing.T) {
 	t.Parallel()
 	l := newAdapterLifecycle(t)
-	reference, referenceStore, _ := loadVADReference(t)
-	vad := publishVADLifecycle(t, referenceStore, reference.Models[0], l.store)
+	reference, _ := loadVADReference(t)
+	vad := publishVADLifecycle(t, reference.Models[0], l.store)
 	activity, err := recipe.RequireDefinition(t.Context(), l.store, vad.recipe)
 	testcheck.NoError(t, err)
 	compose := func(base recipe.Definition) recipe.Definition {

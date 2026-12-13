@@ -4,17 +4,18 @@ package audioparity
 
 import (
 	"encoding/hex"
-	"overgo/internal/artifact"
-	"overgo/internal/overgodb"
 	"overgo/internal/safetensors"
+	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/testcheck"
 	"path/filepath"
 	"testing"
 )
 
-func loadASRModel(t *testing.T, store *overgodb.Store, election Election) (string, *safetensors.Source) {
+// loadASRModel opens the election's model where its registration names its folder, read by name and held to the files
+// the election binds: it had been located through the store.
+func loadASRModel(t *testing.T, election Election) (string, *safetensors.Source) {
 	t.Helper()
-	modelRoot := testcheck.Must(artifact.AvailablePath(t.Context(), store, election.Model.ID, artifact.LocationDirectory))(t)
+	modelRoot := speechrecognitiontest.ModelDirectory(t, election.Model.ID)
 	weights := testcheck.Must(safetensors.OpenSource(modelRoot))(t)
 	t.Cleanup(func() { _ = weights.Close() })
 	digests := testcheck.Must(weights.ShardDigests())(t)

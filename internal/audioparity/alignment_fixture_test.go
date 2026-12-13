@@ -9,14 +9,13 @@ import (
 	"errors"
 	"io"
 	"math/big"
-	"path/filepath"
+	"path"
 	"strconv"
 	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
-	"overgo/internal/overgodb"
 	"overgo/internal/recipecontract"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingdata"
@@ -53,14 +52,12 @@ type alignmentFixture struct {
 	archive *zip.ReadCloser
 }
 
-func loadAlignmentFixture(t *testing.T, storeRoot string) alignmentFixture {
+// loadAlignmentFixture reads the AMI meetings shard and its annotations by name under the datasets root, held to the
+// digests and sizes ami_alignment.json names: the store had located the dataset and retained the annotations.
+func loadAlignmentFixture(t *testing.T) alignmentFixture {
 	t.Helper()
 	f := loadAlignmentAnnotations(t)
-	reference := testcheck.Must(overgodb.OpenReadOnly(storeRoot))(t)
-	defer reference.Close()
-	directory := testcheck.Must(artifact.AvailablePath(t.Context(), reference, f.Dataset, artifact.LocationDirectory))(t)
-	f.path = filepath.Join(directory, filepath.FromSlash(f.Shard))
-	verifyASRFile(t, f.path, alignmentFileID(t, f.ShardSHA256), f.ShardBytes)
+	f.path = datasetFile(t, path.Join("ami", f.Shard), f.ShardSHA256, f.ShardBytes)
 	// Metadata and audio use the existing bounded physical-row reader.
 	metadata := testcheck.Must(dataset.OpenParquetRows(t.Context(), f.path, []string{"meeting_id", "audio_id", "text", "speaker_id"}, adapterAcceptanceMemory))(t)
 	defer metadata.Close()
@@ -247,8 +244,7 @@ func loadAlignmentAnnotations(t *testing.T) alignmentFixture {
 	t.Helper()
 	var fixture alignmentFixture
 	readAudioFixtureJSON(t, "testdata/ami_alignment.json", &fixture)
-	path := retainedAudioFile(t, fixture.AnnotationSHA256, fixture.AnnotationBytes)
-	archive := testcheck.Must(zip.OpenReader(path))(t)
+	archive := testcheck.Must(zip.OpenReader(datasetFile(t, path.Join("ami-annotations", fixture.AnnotationArchive), fixture.AnnotationSHA256, fixture.AnnotationBytes)))(t)
 	t.Cleanup(func() { archive.Close() })
 	fixture.archive = archive
 	return fixture

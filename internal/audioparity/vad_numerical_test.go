@@ -16,8 +16,8 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/speechactivity"
+	"overgo/internal/speechrecognitiontest"
 	"overgo/internal/testcheck"
 )
 
@@ -57,7 +57,7 @@ func readAudioFixtureJSON(t *testing.T, path string, value any) {
 	testcheck.NoError(t, jsonfile.Decode(path, value))
 }
 
-func loadVADReference(t *testing.T) (vadNumericalReference, *overgodb.Store, media.DecodedAudio) {
+func loadVADReference(t *testing.T) (vadNumericalReference, media.DecodedAudio) {
 	t.Helper()
 	var reference vadNumericalReference
 	readAudioFixtureJSON(t, "testdata/vad_reference.json", &reference)
@@ -65,8 +65,6 @@ func loadVADReference(t *testing.T) (vadNumericalReference, *overgodb.Store, med
 		reference.FrontendSource != "f68c6b43f739697d7ab02ff6debacee130e1d541" || len(reference.Models) != 2 {
 		t.Fatal("VAD oracle identities or denominator differ")
 	}
-	storeRoot := resolveReferenceRoots(t).store
-	store := overgodbtest.OpenReadOnly(t, storeRoot)
 	var existing ctcTrainingRecord
 	readAudioFixtureJSON(t, "testdata/ctc_training_record.json", &existing)
 	record := reference.Corpus
@@ -93,30 +91,34 @@ func loadVADReference(t *testing.T) (vadNumericalReference, *overgodb.Store, med
 	if uint64(len(audio.Samples)) != record.Samples || audio.Format.SampleRate != record.SampleRate || audio.Format.Channels != 1 {
 		t.Fatal("VAD decoded geometry differs")
 	}
-	return reference, store, audio
+	return reference, audio
 }
 
-func loadVADNetwork(t *testing.T, store *overgodb.Store, model vadNumericalModel) (*speechactivity.Network, speechactivity.Declaration) {
+func loadVADNetwork(t *testing.T, model vadNumericalModel) (*speechactivity.Network, speechactivity.Declaration) {
 	t.Helper()
-	_, _, checkpoint, declaration := loadVADArtifacts(t, store, model)
+	_, _, checkpoint, declaration := loadVADArtifacts(t, model)
 	network := testcheck.Must(speechactivity.LoadNetwork(t.Context(), checkpoint, declaration, vadReferenceBytes))(t)
 	return network, declaration
 }
 
-func loadVADArtifacts(t *testing.T, store *overgodb.Store, model vadNumericalModel) (modelartifact.Inventory, artifact.Content, string, speechactivity.Declaration) {
+func loadVADArtifacts(t *testing.T, model vadNumericalModel) (modelartifact.Inventory, artifact.Content, string, speechactivity.Declaration) {
 	t.Helper()
-	return loadVADArtifactsFor(t, store, nil, model)
+	return loadVADArtifactsFor(t, nil, model)
 }
 
-func loadVADArtifactsFor(t *testing.T, store, target *overgodb.Store, model vadNumericalModel) (modelartifact.Inventory, artifact.Content, string, speechactivity.Declaration) {
+// loadVADArtifactsFor reads model's registration from testdata, its files and licence by name where the registration
+// names its folder, staged into target's models root where target is given: the store had located the folder and held
+// the licence.
+func loadVADArtifactsFor(t *testing.T, target *overgodb.Store, model vadNumericalModel) (modelartifact.Inventory, artifact.Content, string, speechactivity.Declaration) {
 	t.Helper()
 	var registrations []struct {
 		Model      artifact.ID              `json:"model"`
 		Tensors    artifact.ID              `json:"tensor_inventory"`
 		Components []modelartifact.FileSpec `json:"components"`
 		License    struct {
-			Artifact artifact.ID `json:"artifact"`
-			Path     string      `json:"path"`
+			Artifact  artifact.ID `json:"artifact"`
+			Path      string      `json:"path"`
+			MediaType string      `json:"media_type"`
 		} `json:"license"`
 	}
 	readAudioFixtureJSON(t, "testdata/registered_models.json", &registrations)
@@ -125,12 +127,12 @@ func loadVADArtifactsFor(t *testing.T, store, target *overgodb.Store, model vadN
 			if component.Role != artifact.ComponentWeights || filepath.ToSlash(component.Path) != model.Checkpoint+"/model.pth.tar" {
 				continue
 			}
-			root := testcheck.Must(artifact.AvailablePath(t.Context(), store, registration.Model, artifact.LocationDirectory))(t)
-			license, found, err := artifact.ReadContent(t.Context(), store, registration.License.Artifact)
-			if err != nil || !found || len(license.Data) == 0 {
-				t.Fatalf("VAD license absent: %v", err)
+			root := speechrecognitiontest.ModelDirectory(t, registration.Model)
+			data := testcheck.Must(os.ReadFile(filepath.Join(root, registration.License.Path)))(t)
+			license := artifact.Content{Descriptor: artifact.Descriptor{ID: registration.License.Artifact, Size: uint64(len(data)), MediaType: registration.License.MediaType}, Data: data}
+			if err := license.Validate(); err != nil || len(data) == 0 {
+				t.Fatalf("VAD license differs: %v", err)
 			}
-			verifyASRFile(t, filepath.Join(root, registration.License.Path), registration.License.Artifact, license.Descriptor.Size)
 			if target != nil {
 				targetRoots := target.DataRoots()
 				if _, managed := artifact.EncodeManagedLocation(targetRoots, root); !managed {
@@ -162,13 +164,13 @@ func loadVADArtifactsFor(t *testing.T, store, target *overgodb.Store, model vadN
 // numerical-reference subtest.
 func verifyVADNumericalReference(t *testing.T) {
 	t.Parallel()
-	reference, store, audio := loadVADReference(t)
+	reference, audio := loadVADReference(t)
 	var config audiodsp.FrontendConfig
 	readAudioFixtureJSON(t, "recipes/vad_frontend.json", &config)
 	frontend := testcheck.Must(audiodsp.NewFrontend(config, vadReferenceBytes))(t)
 	for _, model := range reference.Models {
 		t.Run(model.Checkpoint, func(t *testing.T) {
-			network, declaration := loadVADNetwork(t, store, model)
+			network, declaration := loadVADNetwork(t, model)
 			if len(model.Cases) != 2 {
 				t.Fatal("VAD case denominator differs")
 			}

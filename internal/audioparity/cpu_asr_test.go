@@ -5,13 +5,11 @@ package audioparity
 import (
 	"context"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -22,7 +20,6 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/hfbpe"
 	"overgo/internal/media"
-	"overgo/internal/overgodb"
 	"overgo/internal/roundoff"
 	"overgo/internal/safetensors"
 	"overgo/internal/speechrecognition"
@@ -31,8 +28,8 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestCPUASRReference is the mandatory real-artifact acceptance door. Missing
-// store bindings, model, corpus, capture or any numerical boundary fail it.
+// TestCPUASRReference is the mandatory real-artifact acceptance door. A missing
+// model, corpus, capture or any numerical boundary fails it.
 // Python and GPU execution are not prerequisites: the pinned CPU capture is.
 func TestCPUASRReference(t *testing.T) {
 	t.Parallel()
@@ -40,10 +37,6 @@ func TestCPUASRReference(t *testing.T) {
 }
 
 func testASRReference(t *testing.T, device bool) {
-	storeRoot := resolveReferenceRoots(t).store
-	store, err := overgodb.OpenReadOnly(storeRoot)
-	testcheck.NoError(t, err)
-	defer store.Close()
 	encoded, err := os.ReadFile("testdata/granite_speech_5_election.json")
 	testcheck.NoError(t, err)
 	election, err := NormalizeElection(encoded)
@@ -56,25 +49,13 @@ func testASRReference(t *testing.T, device bool) {
 	if err = capture.validate(election); err != nil {
 		t.Fatal(err)
 	}
-	golden, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/audio-encoder-golden/v1"), capture)
-	testcheck.NoError(t, err)
-	if _, err = artifact.RequireTypedContent(t.Context(), store, golden.Descriptor.ID); err != nil {
-		t.Fatal(err)
-	}
-	modelRoot, weights := loadASRModel(t, store, election)
-	corpusPath, err := artifact.AvailablePath(t.Context(), store, election.Dataset.Artifact, artifact.LocationFile)
-	testcheck.NoError(t, err)
-	verifyASRFile(t, corpusPath, election.Dataset.Artifact, election.Dataset.Bytes)
-	tensorID, err := artifact.ParseID("file:sha256:" + capture.TensorsSHA256)
-	testcheck.NoError(t, err)
-	tensorPath := speechrecognitiontest.CaptureFile(t, store, tensorID)
-	oracle, err := safetensors.OpenSource(filepath.Dir(tensorPath))
-	testcheck.NoError(t, err)
-	defer oracle.Close()
-	digests, err := oracle.ShardDigests()
-	testcheck.NoError(t, err)
-	if len(digests) != 1 || digests[0].Name != filepath.Base(tensorPath) || hex.EncodeToString(digests[0].Digest[:]) != capture.TensorsSHA256 || len(oracle.Tensors) != capture.TensorCount {
-		t.Fatal("oracle tensor identity differs")
+	// The model, the corpus shard and the capture's tensors are read by name, held to the identities the election and
+	// the capture record name: the store had located them, and held the record, which only its presence there checked.
+	modelRoot, weights := loadASRModel(t, election)
+	corpusPath := electionCorpus(t, election)
+	oracle := speechrecognitiontest.CaptureTensors(t, "asr-reference", capture.TensorsSHA256)
+	if len(oracle.Tensors) != capture.TensorCount {
+		t.Fatal("oracle tensor count differs")
 	}
 	encoded = testcheck.Must(os.ReadFile("recipes/granite5asr_execution.json"))(t)
 	var declaration speechrecognition.Declaration

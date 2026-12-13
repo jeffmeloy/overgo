@@ -104,8 +104,19 @@
             "scorecard-regressed-c24f1dc88d442313/finite-pass",
             "scorecard-regressed-ff9470d1916d140b/umt5-payload",
             "scorecard-regressed-7c1f81e862bd12f9/promotion-blocks",
-            "restoration-controls/tabfm-load"
+            "restoration-controls/tabfm-load",
+            "restoration-controls/readings"
           ]
+        },
+        {
+          "id": "readings",
+          "title": "A restoration control counts no unread reading: a zero whole output or an unsampled device peak makes its trial short",
+          "verify": "go test ./internal/scorecard -count=1 -run '^TestARestorationControlCountsNoUnreadReading$'",
+          "files": [
+            "internal/scorecard",
+            "cmd/validate"
+          ],
+          "rationale": "SQA-821. JudgeRestorationControl checks a zero load reading but not a zero whole-output reading, and reads an unsampled 0-byte device peak (old control commits predate ServingObservation.Lost) as a real one, so a 0 ms or missing-peak trial could restore or falsely regress a key; publishControl swallows ReadServingObservation errors; planControls miscounts keys. Fix before any control run counts."
         },
         {
           "id": "outputs",
@@ -117,7 +128,8 @@
           ],
           "rationale": "Cover Un-0 image and both video requests, both Krea-2-Turbo requests, ViTXL reconstruction and SenseNova. Match dimensions, frames, steps, seeds, quality and cache state. Share a load reading only from the exact same attempt. Check SenseNova at 2048×2048 and 50 steps. Its 110.3 s beats 129580.115941 ms numerically but cannot establish recovery without matching provenance. Keep partial, failed and contended attempts visible. Run missing pairs one model at a time.",
           "depends_on": [
-            "linux-evidence/decisions"
+            "linux-evidence/decisions",
+            "restoration-controls/readings"
           ]
         }
       ]
@@ -187,6 +199,40 @@
           "depends_on": [
             "linux-close/measure"
           ]
+        }
+      ]
+    },
+    {
+      "id": "document-reach",
+      "title": "A changed test-only document invalidates only the tests that read it, not every test in their package",
+      "steps": [
+        {
+          "id": "do",
+          "title": "A changed test-only document invalidates only the tests that read it, not every test in their package",
+          "verify": "go test ./internal/landing -count=1 -run '^TestATestOnlyDocumentInvalidatesOnlyItsReaders$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "Note: SQA-822. codeChanges.readBy marks every package in DocumentReach.Tests whenever a tracked fixture changes, so reachStillHolds invalidates every test in it: fixtures/e4b_protocol/audio.wav, read only by a modeltest file, re-ran all 165 TestWebUIBrowser tests (1m21s). A test-only document reader invalidates only the test functions that reference the document (literalReaders, testsNaming), falling back to the package only when it cannot tell."
+        }
+      ]
+    },
+    {
+      "id": "runtime-init",
+      "title": "No runtime package runs code at startup: its setup happens once, at its first use",
+      "steps": [
+        {
+          "id": "do",
+          "title": "No runtime package runs code at startup: its setup happens once, at its first use",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoRuntimePackageRunsAnInit$'",
+          "files": [
+            "internal/cuda/cublas",
+            "internal/audioparity",
+            "internal/latentvideo",
+            "internal/mediacapability",
+            "internal/repoanalysis"
+          ],
+          "rationale": "Note: SQA-823. Five runtime packages register eager init() hooks (cublas, audioparity recognizer_spec, latentvideo umt5_device_gpu, mediacapability controls_cuda and video_cuda), so every test binary importing internal/server runs them at startup and 165 TestWebUIBrowser tests record them in their executed reach, coupling them to those packages. Startup runs no runtime code until a capability is used (sync.Once at first use); no runtime package keeps an init."
         }
       ]
     },

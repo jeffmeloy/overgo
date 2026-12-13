@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -142,8 +143,8 @@ func TestStepsAfterTheFailureAreNotBroken(t *testing.T) {
 	}
 }
 
-// TestAnEndedTestIsLoggedAsItEnds runs a lane over a package whose test ends its go test process from outside, as a
-// tree's bound ends one, so go test reports nothing of it (lanes-ended): the test is reported as failed the moment its
+// TestAnEndedTestIsLoggedAsItEnds ends a lane's test command from outside as a tree's bound ends one, so go test
+// reports no result for its running test (lanes-ended): the test is reported as failed the moment its
 // process ends, with how it ended, and recorded in the run, where ten tests the run at f46760944 ended at its bound
 // reached the lanes log only in the run's summary, 8h32m after the run began.
 func TestAnEndedTestIsLoggedAsItEnds(t *testing.T) {
@@ -152,20 +153,43 @@ func TestAnEndedTestIsLoggedAsItEnds(t *testing.T) {
 	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content, 0o600) }
 	write("go.mod", "module lanefixture\n\ngo 1.26\n")
 	write("ran/ran_test.go", "package ran\n\nimport \"testing\"\n\nfunc TestRuns(t *testing.T) {}\n")
-	// The test waits for go test to have said it runs, then ends go test, its parent, and with it the run.
-	write("ended/ended_test.go", "package ended\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\n"+
-		"func TestEndsItsRun(t *testing.T) {\n\ttime.Sleep(2 * time.Second)\n\tparent, err := os.FindProcess(os.Getppid())\n"+
-		"\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\t_ = parent.Kill()\n\ttime.Sleep(time.Minute)\n}\n")
+	write("ended/ended_test.go", `package ended
+
+import (
+	"os"
+	"os/signal"
+	"strconv"
+	"testing"
+)
+
+func init() {
+	if err := os.WriteFile("pid", []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+		panic(err)
+	}
+}
+
+func TestEndsItsRun(t *testing.T) {
+	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt)
+	defer stop()
+	<-ctx.Done()
+}
+`)
 	testcheck.Must(processlock.StateIgnore.Place(root))(t)
 	record := filepath.Join(t.TempDir(), "measurement_run.json")
 	started := time.Now()
 	testcheck.NoError(t, jsonfile.Write(record, plan.MeasurementRun{Commit: "measured", Process: os.Getpid(), Started: started,
 		Phases: []plan.MeasurementPhase{{Name: "lanes", Started: started}}}, clioptions.PrivateFileMode))
 
-	var output bytes.Buffer
-	_, err := acquire(withRecords(t.Context(), runRecords{record: record}), &output, root, "go", []string{"test", "-count=1", "-p=1", "-timeout=0", "./ran", "./ended"})
-	reported := output.String()
-	if err == nil || !strings.Contains(reported, "fail\tlanefixture/ended\tTestEndsItsRun\t") ||
+	// End just the supervised command tree when the run observes the test.
+	// The run itself stays live to record a failure, not an interruption.
+	run, release := stoppable(withRecords(t.Context(), runRecords{record: record}))
+	defer release()
+	command, cancel := context.WithCancel(run)
+	defer cancel()
+	output := &stopOn{needle: "run\tlanefixture/ended\tTestEndsItsRun", stop: func(error) { cancel() }}
+	_, err := acquire(command, output, root, "go", []string{"test", "-count=1", "-p=1", "-timeout=0", "./ran", "./ended"})
+	reported := output.said.String()
+	if !errors.Is(err, context.Canceled) || run.Err() != nil || !strings.Contains(reported, "fail\tlanefixture/ended\tTestEndsItsRun\t") ||
 		!strings.Contains(reported, "validate -run: lanefixture/ended TestEndsItsRun ended without its result: ") {
 		t.Fatalf("a test whose process ended without its result ended the lane with %v, said as:\n%s", err, reported)
 	}
@@ -176,6 +200,11 @@ func TestAnEndedTestIsLoggedAsItEnds(t *testing.T) {
 	testcheck.NoError(t, jsonfile.Decode(record, &kept))
 	if !slices.Equal(kept.Phases[0].Failed, []string{"lanefixture/ended TestEndsItsRun"}) {
 		t.Fatalf("the run record's lanes phase = %+v, want the ended test failed", kept.Phases[0])
+	}
+	written := testcheck.Must(os.ReadFile(filepath.Join(root, "ended", "pid")))(t)
+	pid := testcheck.Must(strconv.Atoi(string(written)))(t)
+	if processcontrol.ProcessAlive(pid) {
+		t.Fatalf("ended.test (pid %d) still runs after the command ended", pid)
 	}
 }
 

@@ -334,6 +334,8 @@ type expertResidency struct {
 	// Strata's cache changes by nothing else: every advance reads its routes as a prompt's, promoting no miss and
 	// keeping the experts a reclaim moved for the next refill.
 	tiered bool
+	// probing excludes the open's trial decodes from the request's route history.
+	probing bool
 }
 
 // newExpertResidency allocates the tables, the route flags and every
@@ -806,6 +808,19 @@ func (w *DeviceWeights) IsExpertBank(name string) bool {
 // HasExpertResidency distinguishes file-backed expert execution from full device residency.
 func (w *DeviceWeights) HasExpertResidency() bool { return w != nil && w.experts != nil }
 
+// BeginExpertProbe suspends route accounting and promotion for an exclusive draft judgement.
+// The caller restores the pending routes after the final run, whose flags would otherwise
+// be consumed by the first real request. Memory reservations can still reclaim slots.
+func (w *DeviceWeights) BeginExpertProbe() func() {
+	c := w.experts
+	previous, pending := c.probing, slices.Clone(c.routed)
+	c.probing = true
+	return func() {
+		copy(c.routed, pending)
+		c.probing = previous
+	}
+}
+
 // HoldExperts keeps every expert where the load placed it: no promotion between runs, so runs of one prompt
 // compute the same experts in the same places and decode the same tokens. It is set before the first run.
 func (w *DeviceWeights) HoldExperts() {
@@ -1058,6 +1073,10 @@ func (c *expertResidency) advance(ctx context.Context, prompt bool) error {
 	prompt = prompt || c.tiered
 	if err := c.land(ctx, true); err != nil {
 		return errors.Join(err, c.publish(context.WithoutCancel(ctx)))
+	}
+	if c.probing {
+		clear(c.routed)
+		return c.publish(ctx)
 	}
 	if bytes.IndexByte(c.routed, 1) < 0 {
 		// A table a failed publication left naming a moved expert's old slot is

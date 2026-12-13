@@ -112,7 +112,7 @@ func (r *Runner) JudgeOwnDrafts(ctx context.Context, recorded *bool) (refused, j
 	if !r.ownDraftLayer() {
 		return false, false, nil
 	}
-	return r.judgeOwnDraftsBy(ctx, recorded, func(plain bool) (float64, bool, error) { return r.probeDecodeRate(ctx, plain) })
+	return r.judgeOwnDraftsBy(ctx, recorded, func(held heldRunner, plain bool) (float64, bool, error) { return held.probeDecodeRate(ctx, plain) })
 }
 
 // errDraftProbeRelease: a judgement refused drafting and could not give back what its probes made (releaseDraftProbe).
@@ -124,7 +124,17 @@ var errDraftProbeRelease = errors.New("inference: a refused judgement could not 
 //     earlier open recorded: Qwen3.5-4B's drafted probe had left about 149 MB in 9 allocations for the runner's life,
 //     its first open reading 9905024640 bytes at a 4096-token request's peak and every later one 9762234880
 //   - a judgement that keeps drafting keeps its drafted probe's state, through which its first request drafts
-func (r *Runner) judgeOwnDraftsBy(ctx context.Context, recorded *bool, probe func(plain bool) (float64, bool, error)) (refused, judged bool, err error) {
+func (r *Runner) judgeOwnDraftsBy(ctx context.Context, recorded *bool, decode func(heldRunner, bool) (float64, bool, error)) (refused, judged bool, err error) {
+	// No request may run with route accounting suspended, even between probes.
+	held, err := r.lockOpen()
+	if err != nil {
+		return false, false, err
+	}
+	defer r.mu.Unlock()
+	if held.rawWeights.HasExpertResidency() {
+		defer held.rawWeights.BeginExpertProbe()()
+	}
+	probe := func(plain bool) (float64, bool, error) { return decode(held, plain) }
 	refused, judged, err = judgeDrafts(recorded, probe)
 	if !refused {
 		return refused, judged, err
@@ -133,7 +143,7 @@ func (r *Runner) judgeOwnDraftsBy(ctx context.Context, recorded *bool, probe fun
 	if !judged {
 		return refused, judged, err
 	}
-	if err = r.releaseDraftProbe(ctx); err != nil {
+	if err = held.releaseDraftProbe(ctx); err != nil {
 		return refused, judged, errors.Join(errDraftProbeRelease, err)
 	}
 	_, _, err = probe(true)
@@ -143,10 +153,8 @@ func (r *Runner) judgeOwnDraftsBy(ctx context.Context, recorded *bool, probe fun
 // releaseDraftProbe gives back what a judgement's probes made the runner hold: the drafted probe's speculation
 // (stopSpeculatingLocked) and what both probes' runs left the executor, its arena, staging and idle buffers
 // (ReleaseStageMemory); the compiled programs stay. It runs whatever ctx says, as every release does.
-func (r *Runner) releaseDraftProbe(ctx context.Context) error {
-	return r.onCard(func(r heldRunner) error {
-		return errors.Join(r.stopSpeculatingLocked(ctx), r.cuda.ReleaseStageMemory(ctx))
-	})
+func (r heldRunner) releaseDraftProbe(ctx context.Context) error {
+	return errors.Join(r.stopSpeculatingLocked(ctx), r.cuda.ReleaseStageMemory(ctx))
 }
 
 // judgeDrafts reaches the verdict on a model's own drafting from probe, a decode of the probe text plainly or drafted
@@ -167,7 +175,7 @@ func judgeDrafts(recorded *bool, probe func(plain bool) (float64, bool, error)) 
 
 // probeDecodeRate decodes ownDraftProbe greedily on the card, plainly or drafted, and returns its tokens a second past
 // its first step, or past its first drafted window, and whether a window drafted.
-func (r *Runner) probeDecodeRate(ctx context.Context, plain bool) (float64, bool, error) {
+func (r heldRunner) probeDecodeRate(ctx context.Context, plain bool) (float64, bool, error) {
 	var times []time.Time
 	// The rate is timed from the token at from and counts the tokens after it: the first step's, the prompt's before
 	// it, or the last the first drafted window emits.
@@ -185,7 +193,10 @@ func (r *Runner) probeDecodeRate(ctx context.Context, plain bool) (float64, bool
 			}
 		},
 	}
-	if _, _, err := r.Generate(ctx, ownDraftProbe, options); err != nil {
+	if err := normalizeGenerateOptions(&options, r.runtimePolicy.Serving.Limits.StopSequences); err != nil {
+		return 0, false, err
+	}
+	if _, _, err := r.generateHeld(ctx, ownDraftProbe, options); err != nil {
 		return 0, false, err
 	}
 	last := len(times) - 1

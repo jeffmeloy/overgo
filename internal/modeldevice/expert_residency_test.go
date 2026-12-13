@@ -1122,3 +1122,66 @@ func residencyClosed(t *testing.T, cache *expertResidency, mem *fakeExpertDevice
 		}
 	}
 }
+
+// TestDraftProbesLeaveExpertRoutesAlone compares one stream before and after a recorded, kept or refused judgement.
+// A run leaves its flags for the next advance, including the probe's final run.
+func TestDraftProbesLeaveExpertRoutesAlone(t *testing.T) {
+	const experts, slots, stride = 8, 4, 256
+	f := writeFixture(t, rand.New(rand.NewPCG(71, 73)), []fixtureTensor{
+		{name: "gate", shape: []uint64{2, 2, experts}, kind: dtype.BF16},
+	}, 0, 0)
+	file := f.parse(t)
+	info := file.Tensors[0]
+	node := tensor.NewBuilder().Input(info.Name, info.Type, tensor.MustShape(info.Shape[:info.Dimensions]...))
+	replay := func(probes int) [][]uint32 {
+		t.Helper()
+		mem := newFakeExpertDevice()
+		weights := testcheck.Must(mem.loadExperts(t.Context(), file, experts*8+slots*stride, nil))(t)
+		cache := weights.experts
+		t.Cleanup(residencyClosed(t, cache, mem))
+		_, flags, err := weights.ExpertRoutes(nil, []*tensor.Tensor{node})
+		testcheck.NoError(t, err)
+		run := func(index int) {
+			t.Helper()
+			testcheck.NoError(t, weights.AdvanceExperts(t.Context(), nil, false))
+			testcheck.NoError(t, weights.StartExpertCopies(t.Context(), nil))
+			flags[index] = 1
+		}
+		flags[3] = 1 // the previous run's pending route
+		if probes != 0 {
+			restore := weights.BeginExpertProbe()
+			for range probes {
+				run(6)
+				run(7)
+			}
+			restore()
+		}
+		var card [][]uint32
+		for _, expert := range []int{1, 4, 0, 5, 2} {
+			run(expert)
+			card = append(card, onCard(cache, info.Name))
+		}
+		testcheck.NoError(t, weights.AdvanceExperts(t.Context(), nil, false))
+		testcheck.NoError(t, weights.LandExperts(t.Context(), nil))
+		if cache.routes != uint64(len(card)+1) || cache.banks[info.Name].usage[6] != 0 || cache.banks[info.Name].usage[7] != 0 {
+			t.Errorf("%d probes left %d routes and usage %v", probes, cache.routes, cache.banks[info.Name].usage)
+		}
+		readsItsBytes(t, cache, mem, f.payloads)
+		testcheck.NoError(t, cache.release(t.Context()))
+		var reclaimed []uint32
+		for _, key := range cache.reclaimed {
+			reclaimed = append(reclaimed, key.index)
+		}
+		return append(card, reclaimed)
+	}
+	want := replay(0)
+	for probes := 1; probes <= 3; probes++ {
+		got := replay(probes)
+		for at := range want {
+			if !slices.Equal(got[at], want[at]) {
+				t.Errorf("%d probes changed placement at step %d from %v to %v", probes, at, want[at], got[at])
+				break
+			}
+		}
+	}
+}

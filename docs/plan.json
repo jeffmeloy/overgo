@@ -16,24 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "draft-probe-placement",
-      "title": "Keep uncommitted probes out of offloaded expert placement",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Preserve ordinary offload placement across fresh and recorded own-layer verdicts.",
-          "verify": "go test ./internal/modeldevice ./internal/inference -count=1 -run '^(TestDraftProbesLeaveExpertRoutesAlone|TestDraftProbesRestorePlacementPolicy)$'",
-          "files": [
-            "internal/modeldevice/expert_residency.go",
-            "internal/modeldevice/expert_residency_test.go",
-            "internal/inference/nextn_device_speculation.go",
-            "internal/inference/draft_probe_release_test.go"
-          ],
-          "rationale": "Note: Strata already excludes the own-layer judge. On ordinary offload replay the same committed routes after zero to three probe passes, including a failure. Compare first placement, usage, promotions and reclaim. Reuse the existing verdict and route tests. Keep safety reservations, clear probe flags and restore the previous policy on every exit."
-        }
-      ]
-    },
-    {
       "id": "strata-wait-cost",
       "title": "Measure Strata polling and remove demonstrated worker overhead (SQA-799)",
       "steps": [

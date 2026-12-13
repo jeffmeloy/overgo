@@ -1,6 +1,7 @@
 package inference
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -40,21 +41,21 @@ func TestARefusedDraftLeavesNothingOnTheDevice(t *testing.T) {
 	spanSession := decodeSessionIdentity{capacity: 256, source: 256, branches: 1, tokenCount: 4, output: deviceOutputPlan{mode: deviceOutputGreedySpan}, checkpoints: [maxSpanCheckpoints]uint32{1, 2, 3}}
 	// probe stands in for probeDecodeRate on runner: a plain decode keeps its step's session; a drafted one starts
 	// speculating, as startSpeculatingLocked does, and its spans keep their sessions and write their slots.
-	probe := func(runner *Runner, plainRate, draftedRate float64) func(bool) (float64, bool, error) {
-		return func(plain bool) (float64, bool, error) {
-			if heldForTest(runner).decodeSessions == nil {
-				heldForTest(runner).decodeSessions = make(map[decodeSessionIdentity]*deviceDecodeSession)
+	probe := func(plainRate, draftedRate float64) func(heldRunner, bool) (float64, bool, error) {
+		return func(runner heldRunner, plain bool) (float64, bool, error) {
+			if runner.decodeSessions == nil {
+				runner.decodeSessions = make(map[decodeSessionIdentity]*deviceDecodeSession)
 			}
 			if plain {
-				heldForTest(runner).decodeSessions[plainSession] = &deviceDecodeSession{}
+				runner.decodeSessions[plainSession] = &deviceDecodeSession{}
 				return plainRate, false, nil
 			}
-			heldForTest(runner).speculating = true
-			heldForTest(runner).decodeSessions[spanSession] = &deviceDecodeSession{}
-			for index := range heldForTest(runner).spanSlots {
-				heldForTest(runner).spanSlots[index] = &spanSlot{bytes: slotBytes}
+			runner.speculating = true
+			runner.decodeSessions[spanSession] = &deviceDecodeSession{}
+			for index := range runner.spanSlots {
+				runner.spanSlots[index] = &spanSlot{bytes: slotBytes}
 			}
-			heldForTest(runner).spanned = spannedState{positions: 4, layers: map[int]uint64{0: slotBytes}}
+			runner.spanned = spannedState{positions: 4, layers: map[int]uint64{0: slotBytes}}
 			return draftedRate, true, nil
 		}
 	}
@@ -84,13 +85,13 @@ func TestARefusedDraftLeavesNothingOnTheDevice(t *testing.T) {
 	}
 
 	judgedRunner := &Runner{}
-	refused, judged, err := judgedRunner.judgeOwnDraftsBy(t.Context(), nil, probe(judgedRunner, 95, 57))
+	refused, judged, err := judgedRunner.judgeOwnDraftsBy(t.Context(), nil, probe(95, 57))
 	if err != nil || !refused || !judged {
 		t.Fatalf("a judgement of 57 tok/s drafted against 95 plainly: refused %t, judged %t, %v; want a refusal it judged", refused, judged, err)
 	}
 	recordedRunner := &Runner{}
 	refusal := true
-	refused, judged, err = recordedRunner.judgeOwnDraftsBy(t.Context(), &refusal, probe(recordedRunner, 95, 57))
+	refused, judged, err = recordedRunner.judgeOwnDraftsBy(t.Context(), &refusal, probe(95, 57))
 	if err != nil || !refused || judged {
 		t.Fatalf("a recorded refusal: refused %t, judged %t, %v; want it standing unjudged", refused, judged, err)
 	}
@@ -102,7 +103,7 @@ func TestARefusedDraftLeavesNothingOnTheDevice(t *testing.T) {
 	}
 
 	keptRunner := &Runner{}
-	refused, judged, err = keptRunner.judgeOwnDraftsBy(t.Context(), nil, probe(keptRunner, 37, 48))
+	refused, judged, err = keptRunner.judgeOwnDraftsBy(t.Context(), nil, probe(37, 48))
 	if err != nil || refused || !judged {
 		t.Fatalf("a judgement of 48 tok/s drafted against 37 plainly: refused %t, judged %t, %v; want drafting kept", refused, judged, err)
 	}
@@ -112,16 +113,42 @@ func TestARefusedDraftLeavesNothingOnTheDevice(t *testing.T) {
 	}
 
 	// A cache that still holds a slot when the runner stops speculating keeps it, and the judgement says so.
-	heldRunner := &Runner{}
-	drafted := probe(heldRunner, 95, 57)
-	_, _, err = heldRunner.judgeOwnDraftsBy(t.Context(), nil, func(plain bool) (float64, bool, error) {
-		rate, windowed, probeErr := drafted(plain)
+	busy := &Runner{}
+	drafted := probe(95, 57)
+	_, _, err = busy.judgeOwnDraftsBy(t.Context(), nil, func(held heldRunner, plain bool) (float64, bool, error) {
+		rate, windowed, probeErr := drafted(held, plain)
 		if !plain {
-			heldForTest(heldRunner).spanSlots[0].refs++
+			held.spanSlots[0].refs++
 		}
 		return rate, windowed, probeErr
 	})
 	if !errors.Is(err, errSpanSlotHeld) || !errors.Is(err, errDraftProbeRelease) {
 		t.Fatalf("a refused judgement whose slot a cache still held reported %v; want the held slot, named", err)
+	}
+}
+
+// TestDraftProbesRestorePlacementPolicy holds the runner exclusively across the whole probe sequence, even on failure.
+func TestDraftProbesRestorePlacementPolicy(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		runner := &Runner{}
+		calls := 0
+		_, _, err := runner.judgeOwnDraftsBy(t.Context(), nil, func(held heldRunner, plain bool) (float64, bool, error) {
+			calls++
+			if runner.mu.TryLock() {
+				runner.mu.Unlock()
+				t.Error("a request can enter during a probe")
+			}
+			if fail && !plain {
+				return 0, false, context.Canceled
+			}
+			return 1, !plain, nil
+		})
+		if calls != 2 || fail && !errors.Is(err, context.Canceled) || !fail && err != nil {
+			t.Fatalf("failure %t, ran %d probes: %v", fail, calls, err)
+		}
+		if !runner.mu.TryLock() {
+			t.Fatal("the judgement still owns the runner")
+		}
+		runner.mu.Unlock()
 	}
 }

@@ -16,66 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-regressed-4f4c71f5d82471cf",
-      "title": "Restore Un-0 image-gen first-output to 93.038732 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 image-gen first-output to 93.038732 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-4f4c71f5d82471cf -target 93.03873200000018",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:213d890a8988e995e520dda1178fcbcc446e006f69b01316bde61300b11c1415}: 53.323028 to 408.786868 (+355.46384, +666.6%, allowed 39.715704; serving time to the whole output, the median of its run's attempts)\n\nNote: Scorecard scorecard-20261212T013459Z.json. Batch all three Un-0 cells after 042fdc984. Keep each target."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-e1b6dd8ef99a22ad",
-      "title": "Restore Un-0 video-gen first-output to 67.407063 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 video-gen first-output to 67.407063 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 59.810595 to 422.767927 (+362.957332, +606.8%, allowed 7.596468; serving time to the whole output, at the size a person asks for, the median of its run's attempts)\n\nNote: Scorecard scorecard-20261212T013459Z.json. Batch all three Un-0 cells after 042fdc984. Keep each target."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-2af660c27dcb3d51",
-      "title": "Restore Un-0 video-gen first-output to 93.555336 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 video-gen first-output to 93.555336 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2af660c27dcb3d51 -target 93.55533599999995",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 62.340968 to 421.055549 (+358.714581, +575.4%, allowed 31.214368; serving time to the whole output, the median of its run's attempts)\n\nNote: Scorecard scorecard-20261212T013459Z.json. Batch all three Un-0 cells after 042fdc984. Keep each target."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-081dfaaf34e1c67a",
-      "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-081dfaaf34e1c67a -target 63332.68963200002",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 58009.7972 to 64945.202 (+6935.40479, +12.0%, allowed 5322.89243; serving time to the whole output, at the size a person asks for, the median of its run's...\n\nNote: Scorecard scorecard-20261212T035053Z.json. Compare calibration, load, transfers and compute per cell. Keep target."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-255b61214e7f9bda",
       "title": "Restore ViTXL_n08 reconstruction first-output to 3495.04303 ms",
       "steps": [
@@ -86,22 +26,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- ViTXL_n08 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f}: 3141.36199 to 3508.95532 (+367.593322, +11.7%, allowed 353.68104; serving time to the whole output, the median of its run's attempts)\n\nNote: Scorecard scorecard-20261212T035053Z.json. Compare calibration, load, transfers and compute per cell. Keep target."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-32302de5df125913",
-      "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-32302de5df125913 -target 129580.115941",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- SenseNova-U1-8B-MoT-Infographic-V3 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee}: 125150.974 to 132867.177 (+7716.20329, +6.2%, allowed 4429.14183; serving time to the whole output, at the size a person asks for, t...\n\nNote: Scorecard scorecard-20261212T035053Z.json. Compare calibration, load, transfers and compute per cell. Keep target."
+          "rationale": "time to the whole output in ms, recipe:sha256:41b8031ddea13d78905413c50377e4a1ec6ef7f8696d89782342de976fc2af8f. 3141.36199 to 3508.95532.\n\nNote: Scorecard scorecard-20261212T035053Z.json. ViTXL reconstruction uses hostmath in the decoder. The 367.6 ms increase matches the calibration cost removed in 042fdc984. Check specialized-proof at the existing target before large image work."
         }
       ]
     },
@@ -116,7 +41,37 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 14191.9037 to 15980.2265 (+1788.32281, +12.6%, allowed 1746.49783; serving time to the whole output, the median of its run's attempts)\n\nNote: Scorecard scorecard-20261212T035053Z.json. Compare calibration, load, transfers and compute per cell. Keep target."
+          "rationale": "time to the whole output in ms, recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee. 14191.9037 to 15980.2265.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Batch both Krea sizes. Trace the short request separately. Compare dropped-file reads, CPU work and transfers on the same recipe before changing compute. Keep both targets."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-081dfaaf34e1c67a",
+      "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Krea-2-Turbo image-gen first-output to 63332.6896 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-081dfaaf34e1c67a -target 63332.68963200002",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "time to the whole output, at the size a person asks for in ms, recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee. 58009.7972 to 64945.202.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Batch both Krea sizes. Last attempts in 013459Z and 035053Z: prompt encoding took 6.70 then 13.16 s reading 32.45 GB. Denoising took 49.06 then 48.85 s. Check actual cache starts, file reads and transfer overlap. Keep the target."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-32302de5df125913",
+      "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore SenseNova-U1-8B-MoT-Infographic-V3 image-gen first-output to 129580.116 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-32302de5df125913 -target 129580.115941",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "time to the whole output, at the size a person asks for in ms, recipe:sha256:5a729e98ef825033d4073d0d0046ef3e63cfb6a519f8076bda01a29d151569ee. 125150.974 to 132867.177.\n\nNote: Scorecard scorecard-20261212T035053Z.json. Last attempts in 013459Z and 035053Z: session lease took 6.06 then 13.22 s reading 33.38 GB. Integration took 118.61 then 118.52 s. Compare the weight path with Krea. Keep the target and verify independently."
         }
       ]
     },

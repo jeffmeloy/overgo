@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"math"
+	"os"
+	"slices"
 	"testing"
 
 	"overgo/internal/routedlm"
@@ -121,9 +124,9 @@ func TestNativeAndEulerParityRejectUnboundDrift(t *testing.T) {
 		}
 		eulerMeasure = min(eulerMeasure, worst/maxAbs(oracle))
 	}
-	// A reference that rounds the step once (routedlm.FlowEulerStep's storage) is not the fixture's arithmetic.
-	single := append([]float32(nil), zs...)
-	testcheck.NoError(t, routedlm.FlowEulerStep(single, vs, float32(dt)))
+	// The former host rule rounded only the sum. It must still be rejected.
+	single := slices.Clone(device)
+	dtype.RoundBF16Slice(single)
 	differs := false
 	for i := range single {
 		differs = differs || single[i] != oracle[i]
@@ -136,4 +139,37 @@ func TestNativeAndEulerParityRejectUnboundDrift(t *testing.T) {
 	}
 	t.Logf("smallest rejected drift as the old worst|d|/max|ref|: condition %.3e, head %.3e, euler %.3e",
 		conditionMeasure, headMeasure, eulerMeasure)
+}
+
+// TestEulerMatchesGenerationAndEdit checks all aligned probes, including the edit oracle's binary samples.
+func TestEulerMatchesGenerationAndEdit(t *testing.T) {
+	t.Parallel()
+	for _, fixture := range []struct {
+		name          string
+		steps, probes int
+	}{{"fixtures/sensenova/generation_oracle_256.json", 2, 16}, {"fixtures/sensenova/edit_oracle_v3_256.json", 1, 64}} {
+		var oracle genOracle
+		raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, fixture.name)))(t)
+		testcheck.NoError(t, json.Unmarshal(raw, &oracle))
+		if len(oracle.Steps) != fixture.steps {
+			t.Fatalf("%s: got %d steps, want %d", fixture.name, len(oracle.Steps), fixture.steps)
+		}
+		for i, step := range oracle.Steps {
+			zi, z, err := step.Z.samples()
+			testcheck.NoError(t, err)
+			vi, v, err := step.GuidedVelocity.samples()
+			testcheck.NoError(t, err)
+			ni, next, err := step.NextZ.samples()
+			testcheck.NoError(t, err)
+			if len(zi) != fixture.probes || !slices.Equal(zi, vi) || !slices.Equal(zi, ni) {
+				t.Fatalf("%s step %d: want %d aligned probes", fixture.name, i, fixture.probes)
+			}
+			testcheck.NoError(t, routedlm.FlowEulerStep(z, v, float32(step.NextTimestep-step.Timestep)))
+			for j, want := range next {
+				if math.Float32bits(z[j]) != math.Float32bits(want) {
+					t.Errorf("%s step %d probe %d: got %g, want %g", fixture.name, i, zi[j], z[j], want)
+				}
+			}
+		}
+	}
 }

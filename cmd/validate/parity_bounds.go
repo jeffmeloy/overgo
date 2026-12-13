@@ -15,6 +15,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"overgo/internal/routedlm"
 	"overgo/internal/tensor/dtype"
@@ -198,23 +199,6 @@ func flowHeadSpans(w routedlm.FlowMLPWeights, hidden, z []float32, rows int, den
 	return bf16Spans(velocity)
 }
 
-// eulerSpans bounds one FlowMatchEuler step next = z + dt*v from the fixture's own z and v, so no step's error
-// reaches the next: device is the device graph's F32 z + float32(dt)*v (fused or not); oracle is the fixture's
-// recorded arithmetic bf16(z + bf16(dt*v)), with the product taken in F32 or exactly and dt in F32 or F64.
-func eulerSpans(dt float64, z, v []float32) (device, oracle []span) {
-	step := float64(float32(dt))
-	device, oracle = make([]span, len(z)), make([]span, len(z))
-	for i := range z {
-		product := step * float64(v[i])
-		device[i] = span{float64(z[i]) + product, float64(z[i]) + product}.
-			widened(f32Ulp/2*math.Abs(product) + f32MinNormal).f32Rounded()
-		reference := span{dt * float64(v[i]), dt * float64(v[i])}.
-			widened(math.Abs(step-dt) * math.Abs(float64(v[i]))).f32Rounded().bf16Rounded()
-		oracle[i] = span{float64(z[i]) + reference.lo, float64(z[i]) + reference.hi}.f32Rounded().bf16Rounded()
-	}
-	return device, oracle
-}
-
 // spanCheck fails when a value leaves its span, naming the first such element and the arithmetic it broke.
 func spanCheck(role string, values []float32, spans []span) error {
 	if len(values) != len(spans) {
@@ -252,15 +236,27 @@ func nativeBF16Verdict(device, host []float32, spans []span) (worst, bound float
 // BF16 arithmetic and the device its F32 one, from the same z, v and dt. It returns the worst device-oracle difference
 // and the widest span either may take.
 func eulerVerdict(dt float64, z, v, device, oracle []float32) (worst, bound float64, err error) {
-	deviceSpans, oracleSpans := eulerSpans(dt, z, v)
-	worst = worstAbs(device, oracle)
-	for i, device := range deviceSpans {
-		either := device.hull(oracleSpans[i])
+	// The host and upstream store the same BF16 tensors. Only the device graph's
+	// F32 scale and add (fused or separate) need a rounding interval.
+	next := slices.Clone(z)
+	if err := routedlm.FlowEulerStep(next, v, float32(dt)); err != nil {
+		return 0, 0, err
+	}
+	if len(oracle) != len(z) || len(device) != len(z) {
+		return 0, 0, fmt.Errorf("flow step: %d reference and %d device outputs for %d inputs", len(oracle), len(device), len(z))
+	}
+	deviceSpans := make([]span, len(z))
+	for i := range z {
+		if math.Float32bits(oracle[i]) != math.Float32bits(next[i]) {
+			return 0, 0, fmt.Errorf("oracle next_z[%d]=%.9g, host stored %.9g", i, oracle[i], next[i])
+		}
+		product := float64(float32(dt)) * float64(v[i])
+		sum := float64(z[i]) + product
+		deviceSpans[i] = span{sum, sum}.widened(f32Ulp/2*math.Abs(product) + f32MinNormal).f32Rounded()
+		either := deviceSpans[i].hull(span{float64(next[i]), float64(next[i])})
 		bound = max(bound, either.hi-either.lo)
 	}
-	if err = spanCheck("oracle next_z", oracle, oracleSpans); err != nil {
-		return worst, bound, err
-	}
+	worst = worstAbs(device, oracle)
 	return worst, bound, spanCheck("device next_z", device, deviceSpans)
 }
 

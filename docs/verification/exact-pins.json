@@ -277,41 +277,41 @@
     {
       "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-1",
       "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "c7e42b2b2aa1d1755a909df4c90e13ad07ad4f078daee479d1f7daebe0f1b4ea",
+      "sha256": "039cb7c12becaa4ebf734afa991debea0872871d29325b7f720a553e969bd109",
       "reference": "upstream SenseNova's own trajectory for the request on this card (fixtures/sensenova/frozen_native.json), its last step's next latent",
-      "gap": "the latent the picture decodes, 16 probes at cosine 0.999910401, the largest difference 3.223e-02",
+      "gap": "the latent the picture decodes, 16 probes at cosine 0.999907060, the largest difference 3.125e-02",
       "recorded_by": "TestFrozenSenseNovaGeneration/case-1"
     },
     {
       "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-2",
       "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "bf1dca1b639b9d7d366c2d813a0f049e6b63d18afbdf3fdceb4093ae062d8ac8",
+      "sha256": "ae806765d0738400f86d746964db9ffa7703f24cde4bd1648b5d62da7e2a791d",
       "reference": "upstream SenseNova's own trajectory for the request on this card (fixtures/sensenova/frozen_native.json), its last step's next latent",
-      "gap": "the latent the picture decodes, 16 probes at cosine 0.998717896, the largest difference 1.523e-01",
+      "gap": "the latent the picture decodes, 16 probes at cosine 0.998070767, the largest difference 1.211e-01",
       "recorded_by": "TestFrozenSenseNovaGeneration/case-2"
     },
     {
       "case": "sensenovarecipe/TestFrozenSenseNovaGeneration/case-3",
       "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "51aaa958f81782ebac805420b7c52d65bda85feb7ddebfc692d1539668fe0e82",
+      "sha256": "677cc4ea1d35d335aeeedefbf5b05e4315e88fe0ee933a01399a8b2e6e8802c6",
       "reference": "upstream SenseNova's own trajectory for the request on this card (fixtures/sensenova/frozen_native.json), its last step's next latent",
-      "gap": "the latent the picture decodes, 16 probes at cosine 0.999223352, the largest difference 1.016e-01",
+      "gap": "the latent the picture decodes, 16 probes at cosine 0.999182449, the largest difference 8.594e-02",
       "recorded_by": "TestFrozenSenseNovaGeneration/case-3"
     },
     {
       "case": "sensenovarecipe/TestSenseNovaGenerationLeadership/terminal",
       "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "bf007e0f7561e6610a2be6a401b8eb5c53b958c1d977c0a73eb1e4666e524410",
+      "sha256": "6fb90cd3c7bb5d89a5ecbe8ba82b2a5dda8aa8cb0aa36634db2907912602ffef",
       "reference": "upstream SenseNova's native probes (fixtures/sensenova/generation_native_256.json) and the adaptive body's (fixtures/sensenova/generation_body_adaptive.json)",
-      "gap": "every probe within its floor, the final latent's 16 probes at cosine 0.998322693, the largest difference 1.172e-01",
+      "gap": "every probe within its floor, the final latent's 16 probes at cosine 0.998322755, the largest difference 1.172e-01",
       "recorded_by": "TestSenseNovaGenerationLeadership"
     },
     {
       "case": "sensenovarecipe/production",
       "environment": "cublaslt-130800-sm89-114sm",
-      "sha256": "cc3557afa2de38465a1cfda4caba03cf632053c11d071a5a095a178d47142c86",
+      "sha256": "c15b6f91f336e0dceabbf61dd34e446b27198b9fb57aec412429dc997bf47e3e",
       "reference": "upstream SenseNova's native trajectory (fixtures/sensenova/generation_native_256.json), its last step's next latent",
-      "gap": "the latent the picture decodes, 16 probes at cosine 0.998297697, the largest difference 7.227e-02",
+      "gap": "the latent the picture decodes, 16 probes at cosine 0.998274515, the largest difference 7.422e-02",
       "recorded_by": "TestSenseNovaProductionImageGeneration"
     }
   ]

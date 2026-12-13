@@ -492,13 +492,16 @@ func GuidedFlowVelocity(velocities [][]float32, coefficients []float32) ([]float
 	return out, nil
 }
 
-// FlowEulerStep advances packed state with BF16 storage.
+// FlowEulerStep advances packed state as SenseNova's sampler does in modeling_neo_chat.py.
+// Multiplying a BF16 tensor by the scalar step converts the step to BF16.
+// The product is stored in BF16 before the addition rounds again.
 func FlowEulerStep(state, velocity []float32, delta float32) error {
 	if len(state) == 0 || len(state) != len(velocity) || delta <= 0 {
 		return fmt.Errorf("routed lm Euler: invalid state or delta")
 	}
+	size := dtype.RoundBF16(delta)
 	for index, value := range velocity {
-		state[index] = dtype.RoundBF16(state[index] + delta*value)
+		state[index] = dtype.RoundBF16(state[index] + dtype.RoundBF16(size*value))
 	}
 	return nil
 }

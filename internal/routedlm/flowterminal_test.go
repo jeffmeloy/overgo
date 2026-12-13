@@ -301,3 +301,32 @@ func TestSenseNovaFlowScheduleMatchesGenerationOracle(t *testing.T) {
 		t.Fatalf("fixture z std = %g, derived sigma = %g", oracle.Steps[0].Z.Std, sigma)
 	}
 }
+
+// TestFlowEulerStepMatchesTheFixtureBitForBit replays upstream's own BF16 tensors from the four-step image request.
+// Its first two step sizes cannot be represented exactly in BF16, unlike the shorter generation and edit fixtures.
+func TestFlowEulerStepMatchesTheFixtureBitForBit(t *testing.T) {
+	var trace struct {
+		Steps []struct {
+			Size        float32 `json:"step_size"`
+			Z, Velocity []float32
+			Next        []float32 `json:"next_z"`
+		}
+	}
+	raw := testcheck.Must(os.ReadFile("testdata/sensenova_euler_step_oracle.json"))(t)
+	testcheck.NoError(t, json.Unmarshal(raw, &trace))
+	if len(trace.Steps) != 4 {
+		t.Fatalf("recorded %d of four steps", len(trace.Steps))
+	}
+	for i, step := range trace.Steps {
+		if len(step.Next) != 64 || len(step.Z) != len(step.Next) {
+			t.Fatalf("step %d: expected 64 paired probes", i)
+		}
+		testcheck.NoError(t, FlowEulerStep(step.Z, step.Velocity, step.Size))
+		for j, want := range step.Next {
+			if math.Float32bits(step.Z[j]) != math.Float32bits(want) {
+				t.Errorf("step %d probe %d: got %g, upstream stored %g", i, j, step.Z[j], want)
+				break
+			}
+		}
+	}
+}

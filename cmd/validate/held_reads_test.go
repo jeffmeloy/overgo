@@ -21,5 +21,6 @@ func TestMain(m *testing.M) {
 		"docs/image_video_capacity.json", "docs/image_video_composition.json", "docs/image_video_conditioned_videos.json",
 		"docs/image_video_inventory.json", "docs/image_video_lifecycle.json", "docs/image_video_protocol.json",
 		"docs/image_video_validation.json", "fixtures/validate/", "fixtures/moss/training-pictures/", "fixtures/e4b_multimodal_golden.json",
+		"fixtures/sensenova/generation_oracle_256.json", "fixtures/sensenova/edit_oracle_v3_256.json",
 		"fixtures/qwen35_4b_serving_golden.json", "internal/server/e4b_modalities_test.go", "cmd/compatibility"))
 }

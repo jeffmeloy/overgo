@@ -16,6 +16,24 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "draft-probe-placement",
+      "title": "Keep uncommitted probes out of offloaded expert placement",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Preserve ordinary offload placement across fresh and recorded own-layer verdicts.",
+          "verify": "go test ./internal/modeldevice ./internal/inference -count=1 -run '^(TestDraftProbesLeaveExpertRoutesAlone|TestDraftProbesRestorePlacementPolicy)$'",
+          "files": [
+            "internal/modeldevice/expert_residency.go",
+            "internal/modeldevice/expert_residency_test.go",
+            "internal/inference/nextn_device_speculation.go",
+            "internal/inference/draft_probe_release_test.go"
+          ],
+          "rationale": "Note: Strata already excludes the own-layer judge. On ordinary offload replay the same committed routes after zero to three probe passes, including a failure. Compare first placement, usage, promotions and reclaim. Reuse the existing verdict and route tests. Keep safety reservations, clear probe flags and restore the previous policy on every exit."
+        }
+      ]
+    },
+    {
       "id": "strata-wait-cost",
       "title": "Measure Strata polling and remove demonstrated worker overhead (SQA-799)",
       "steps": [
@@ -36,7 +54,7 @@
             "internal/cuda/executor/strata_round.go",
             "internal/cuda/executor/strata_drafter.go"
           ],
-          "rationale": "Note: SQA-799. Use one matched baseline. Stop timing comparisons on token drift. Sample launches, host gaps, allocations, queries and blocked handoffs per token apart from timing. Isolate backoff, handoff reuse or first-draft spin only where costly. Preserve flush, wrap, completion, errors, cleanup and cancellation latency. Verify identical greedy tokens, first-output, throughput and peak device memory in uninstrumented pairs. Record a miss and remove losing paths.",
+          "rationale": "Note: SQA-799/803. Reuse one Flash Next pair. Match budgets and log homes and placement after reclaim/refill. On drift locate the first differing token before timing. Separately sample launches, host gaps, allocations, queries and blocked handoffs per token. Change only costly waits. Preserve flush, wrap, completion, errors, cleanup and cancellation latency. Verify greedy tokens, first-output, throughput and peak-device-memory uninstrumented. Record misses and delete losing paths.",
           "depends_on": [
             "strata-placement-state/do"
           ]
@@ -56,21 +74,6 @@
             "internal/scorecard"
           ],
           "rationale": "Note: Reserve the card for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames and 50 steps. Bind machine, kernels, masks and matched Q/K/V. Trace tiled, native, register, kernelAttentionFlashBf16F32 and eight-bit dispatch. Split self and cross attention, preparation, transfers and kernels. Reuse sampled captures across lengths, heads and stages. Separate fit and held-out clips before tuning. Check records on host. Refresh changed inputs and require parity."
-        }
-      ]
-    },
-    {
-      "id": "flow-euler-rounding",
-      "title": "The host Euler step rounds as its reference does",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Resolve the SenseNova BF16 rounding mismatch before relying on its Linux verdict.",
-          "verify": "go test ./internal/routedlm -count=1 -run '^TestFlowEulerStepMatchesTheFixtureBitForBit$'",
-          "files": [
-            "internal/routedlm"
-          ],
-          "rationale": "Note: Check upstream against routedlm.FlowEulerStep and the SenseNova fixture. Only 9 of 16 first-step probes agreed. Distinguish bf16(z+dt*v) from bf16(z+bf16(dt*v)) on the host across all 96 generation and edit probes. Correct the side that differs from upstream. Identify affected pins and device checks, refresh only changed evidence and retain rejection of real drift. Retire if the existing verdict already proves the difference immaterial."
         }
       ]
     },

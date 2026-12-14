@@ -30,16 +30,16 @@ const (
 
 // CheckpointReport summarizes one safetensors file read solely from its header (zero weight IO).
 type CheckpointReport struct {
-	Path               string           `json:"path"`
-	Kind               ComponentKind    `json:"kind"`
-	TensorCount        int              `json:"tensor_count"`
-	TotalWeightBytes   int64            `json:"total_weight_bytes"`
-	TransformerBlocks  int              `json:"transformer_blocks"`
-	AvgBlockBytes      int64            `json:"avg_block_bytes"`
-	PrunedAdaLN        bool             `json:"pruned_adaln"`
-	QuantLayout        string           `json:"quant_layout"` // "bf16", "fp16", "fp8", "int8_convrot", "nvfp4_awq", "mixed"
-	DTypeCounts        map[string]int   `json:"dtype_counts"`
-	Metadata           map[string]string `json:"metadata,omitempty"`
+	Path              string            `json:"path"`
+	Kind              ComponentKind     `json:"kind"`
+	TensorCount       int               `json:"tensor_count"`
+	TotalWeightBytes  int64             `json:"total_weight_bytes"`
+	TransformerBlocks int               `json:"transformer_blocks"`
+	AvgBlockBytes     int64             `json:"avg_block_bytes"`
+	PrunedAdaLN       bool              `json:"pruned_adaln"`
+	QuantLayout       string            `json:"quant_layout"` // "bf16", "fp16", "fp8", "int8_convrot", "nvfp4_awq", "mixed"
+	DTypeCounts       map[string]int    `json:"dtype_counts"`
+	Metadata          map[string]string `json:"metadata,omitempty"`
 }
 
 type safetensorsEntry struct {

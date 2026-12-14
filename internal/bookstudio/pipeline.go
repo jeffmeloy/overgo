@@ -15,9 +15,9 @@ import (
 // Runner executes stage-batched book-to-video pipelines with pause/resume,
 // single-shot regeneration, and live SSE event broadcasting.
 type Runner struct {
-	store   *Store
-	dry     Backend
-	live    Backend
+	store *Store
+	dry   Backend
+	live  Backend
 
 	mu          sync.Mutex
 	active      map[string]context.CancelFunc
@@ -91,14 +91,6 @@ func (r *Runner) Pause(projectID string) bool {
 		return true
 	}
 	return false
-}
-
-// IsRunning reports whether a pipeline goroutine is active for projectID.
-func (r *Runner) IsRunning(projectID string) bool {
-	r.mu.Lock()
-	_, ok := r.active[projectID]
-	r.mu.Unlock()
-	return ok
 }
 
 // RunAsync launches the stage-batched pipeline in the background starting from startStage (or the first incomplete stage).
@@ -347,21 +339,21 @@ func (r *Runner) RegenerateShot(ctx context.Context, projectID, shotID, editInst
 		return nil, err
 	}
 	attempt := ShotAttempt{
-		ID:               attemptID,
-		Kind:             kind,
-		Engine:           p.Config.VideoEngine,
-		Prompt:           decorated,
-		Seed:             shotPtr.Seed,
-		LoRAs:            validLoRAs,
-		Segments:         res.Segments,
-		VideoPath:        res.VideoRelPath,
-		PreviewPath:      res.PreviewRelPath,
+		ID:                 attemptID,
+		Kind:               kind,
+		Engine:             p.Config.VideoEngine,
+		Prompt:             decorated,
+		Seed:               shotPtr.Seed,
+		LoRAs:              validLoRAs,
+		Segments:           res.Segments,
+		VideoPath:          res.VideoRelPath,
+		PreviewPath:        res.PreviewRelPath,
 		LatentTailPath:     res.LatentTailPath,
 		ContinuationMode:   res.ContinuationMode,
 		GuideOverlapFrames: res.GuideOverlapFrames,
 		QAScore:            res.QAScore,
-		QANotes:          res.QANotes,
-		CreatedAt:        time.Now().UTC(),
+		QANotes:            res.QANotes,
+		CreatedAt:          time.Now().UTC(),
 	}
 	shotPtr.Attempts = append(shotPtr.Attempts, attempt)
 	shotPtr.SelectedAttemptID = attempt.ID
@@ -743,21 +735,21 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 						return err
 					}
 					attempt := ShotAttempt{
-						ID:               attemptID,
-						Kind:             "render",
-						Engine:           p.Config.VideoEngine,
-						Prompt:           decorated,
-						Seed:             sh.Seed,
-						LoRAs:            validLoRAs,
-						Segments:         res.Segments,
-						VideoPath:        res.VideoRelPath,
-						PreviewPath:      res.PreviewRelPath,
+						ID:                 attemptID,
+						Kind:               "render",
+						Engine:             p.Config.VideoEngine,
+						Prompt:             decorated,
+						Seed:               sh.Seed,
+						LoRAs:              validLoRAs,
+						Segments:           res.Segments,
+						VideoPath:          res.VideoRelPath,
+						PreviewPath:        res.PreviewRelPath,
 						LatentTailPath:     res.LatentTailPath,
 						ContinuationMode:   res.ContinuationMode,
 						GuideOverlapFrames: res.GuideOverlapFrames,
 						QAScore:            res.QAScore,
-						QANotes:          res.QANotes,
-						CreatedAt:        time.Now().UTC(),
+						QANotes:            res.QANotes,
+						CreatedAt:          time.Now().UTC(),
 					}
 					sh.Attempts = append(sh.Attempts, attempt)
 					sh.SelectedAttemptID = attempt.ID

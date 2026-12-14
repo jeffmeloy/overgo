@@ -12,40 +12,14 @@ import (
 // over Overgo HTTP, direct local runners, or zero-GPU deterministic tests.
 type ChatFunc func(ctx context.Context, systemPrompt, userPrompt string) (string, error)
 
-// RecommendShotDuration computes a natural MiniMax H3 clip duration (snapped to the
-// 17*k + 5 frame grid at 24 fps) from spoken dialogue word count (~0.32s/word + 1.35s reaction)
-// so actors never speak a short line and freeze silently for several robotic seconds.
-func RecommendShotDuration(dialogText string, baseSec float64) float64 {
-	words := len(strings.Fields(strings.TrimSpace(dialogText)))
-	target := baseSec
-	if words > 0 {
-		paced := float64(words)*0.32 + 1.35
-		if paced < 3.75 {
-			paced = 3.75
-		}
-		if paced > 7.30 {
-			paced = 7.30
-		}
-		target = paced
-	} else if target <= 0 {
-		target = 4.46
-	}
-	frames := int(target*24.0 + 0.5)
-	if frames < 90 {
-		frames = 90 // 3.75s (17*5 + 5)
-	}
-	frames = frames + (5-(frames%17)+17)%17
-	return float64(frames) / 24.0
-}
-
 // TwoPassDirect runs the complete Two-Pass Directing + Contract Validation pipeline:
 //
-//   Pass 1 (Analyst):  Inspects screenplay beat, cast/environment bindings, 3D blocking notes,
-//                      and nonlinear continuity context -> structured SceneAnalysis JSON.
-//   Pass 2 (Composer): Synthesizes the 6-section MiniMax H3 prompt (<Subject N>, <Picture N>,
-//                      <d>[SN, vocal_cue] verbatim dialogue</d>) guided by FlavourSkill.
-//   Pass 3 (Validate): Deterministically checks contracts; auto-repairs any binding or
-//                      dialogue-authority drift before GPU rendering.
+//	Pass 1 (Analyst):  Inspects screenplay beat, cast/environment bindings, 3D blocking notes,
+//	                   and nonlinear continuity context -> structured SceneAnalysis JSON.
+//	Pass 2 (Composer): Synthesizes the 6-section MiniMax H3 prompt (<Subject N>, <Picture N>,
+//	                   <d>[SN, vocal_cue] verbatim dialogue</d>) guided by FlavourSkill.
+//	Pass 3 (Validate): Deterministically checks contracts; auto-repairs any binding or
+//	                   dialogue-authority drift before GPU rendering.
 func TwoPassDirect(ctx context.Context, chat ChatFunc, req DirectRequest) (DirectResult, error) {
 	if err := ctx.Err(); err != nil {
 		return DirectResult{}, err

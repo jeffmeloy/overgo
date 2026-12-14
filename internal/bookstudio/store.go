@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"overgo/internal/fsatomic"
 )
 
 // Store manages atomic project JSON persistence and per-project artifact directories on disk.
@@ -112,7 +114,7 @@ func (s *Store) saveLocked(p *Project) error {
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, dst)
+	return fsatomic.Replace(tmp, dst)
 }
 
 // Load reads one project from disk.
@@ -305,7 +307,7 @@ func copyFileAtomic(src, dst string) error {
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, dst)
+	return fsatomic.Replace(tmp, dst)
 }
 
 func sanitizeID(id string) string {

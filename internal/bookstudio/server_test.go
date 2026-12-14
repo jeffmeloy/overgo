@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestServerEndToEndAPIAndUI(t *testing.T) {
@@ -52,25 +51,29 @@ func TestServerEndToEndAPIAndUI(t *testing.T) {
 	}
 	resp.Body.Close()
 
+	evCh, unsub := runner.Subscribe(proj.ID)
+	defer unsub()
+
 	resp, err = http.Post(ts.URL+"/api/projects/"+proj.ID+"/run", "application/json", bytes.NewReader([]byte(`{}`)))
 	if err != nil || resp.StatusCode != http.StatusAccepted {
 		t.Fatalf("POST /run failed: %v", err)
 	}
 	resp.Body.Close()
 
-	// Wait briefly for dry-run completion.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	// Wait directly on pipeline completion events (event-driven, zero fixed timer).
+	for {
 		r, err := http.Get(ts.URL + "/api/projects/" + proj.ID)
 		if err != nil {
 			t.Fatalf("GET project: %v", err)
 		}
 		_ = json.NewDecoder(r.Body).Decode(&proj)
 		r.Body.Close()
-		if proj.Status == StatusCompleted {
+		if proj.Status == StatusCompleted || proj.Status == StatusFailed {
 			break
 		}
-		time.Sleep(25 * time.Millisecond)
+		if _, ok := <-evCh; !ok {
+			break
+		}
 	}
 	if proj.Status != StatusCompleted {
 		t.Fatalf("expected completed status, got %q (err=%q)", proj.Status, proj.LastError)

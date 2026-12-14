@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -184,14 +183,14 @@ func runVoiceWorkspace(workspaceDir string) {
 	}
 
 	type shotASRRow struct {
-		ShotID     string  `json:"shot_id"`
-		Speaker    string  `json:"speaker"`
-		Voice      string  `json:"voice"`
-		Duration   float64 `json:"duration_sec"`
-		Script     string  `json:"script"`
-		ASRHeard   string  `json:"asr_heard"`
-		WordMatch  float64 `json:"word_match"`
-		Attempts   int     `json:"attempts"`
+		ShotID    string  `json:"shot_id"`
+		Speaker   string  `json:"speaker"`
+		Voice     string  `json:"voice"`
+		Duration  float64 `json:"duration_sec"`
+		Script    string  `json:"script"`
+		ASRHeard  string  `json:"asr_heard"`
+		WordMatch float64 `json:"word_match"`
+		Attempts  int     `json:"attempts"`
 	}
 	var report []shotASRRow
 	var timeline []bookstudio.ShotTimelineItem
@@ -301,7 +300,7 @@ func runVoiceWorkspace(workspaceDir string) {
 	projUpdated, _ := json.MarshalIndent(&p, "", "  ")
 	_ = os.WriteFile(projPath, projUpdated, 0o644)
 
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	ffmpegPath, err := bookstudio.LookTool("ffmpeg")
 	if err != nil {
 		log.Fatalf("ffmpeg not found: %v", err)
 	}

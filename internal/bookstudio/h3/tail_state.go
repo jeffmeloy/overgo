@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"overgo/internal/fsatomic"
 )
 
 // DefaultTailFrames matches minimax-h3-studio's bounded 39-frame AV latent tail contract.
@@ -41,9 +43,9 @@ type AVTailState struct {
 // ContinuationResolution reports whether native AV-tail continuation is valid or
 // must explicitly fall back to last_frame_handoff.
 type ContinuationResolution struct {
-	Mode      string       `json:"mode"` // "native_latent_tail" or "last_frame_handoff"
-	State     *AVTailState `json:"state,omitempty"`
-	Reason    string       `json:"reason"`
+	Mode   string       `json:"mode"` // "native_latent_tail" or "last_frame_handoff"
+	State  *AVTailState `json:"state,omitempty"`
+	Reason string       `json:"reason"`
 }
 
 // SaveTailState atomically writes an AVTailState JSON manifest alongside optional raw latent bytes.
@@ -66,7 +68,7 @@ func SaveTailState(manifestPath string, st AVTailState, latentBytes []byte) erro
 		if err := os.WriteFile(tmpBin, latentBytes, 0o644); err != nil {
 			return err
 		}
-		if err := os.Rename(tmpBin, tensorPath); err != nil {
+		if err := fsatomic.Replace(tmpBin, tensorPath); err != nil {
 			return err
 		}
 		sum := sha256.Sum256(latentBytes)
@@ -82,7 +84,7 @@ func SaveTailState(manifestPath string, st AVTailState, latentBytes []byte) erro
 	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, manifestPath)
+	return fsatomic.Replace(tmp, manifestPath)
 }
 
 // ResolveContinuation validates a parent's saved AVTailState against target geometry & VAE.

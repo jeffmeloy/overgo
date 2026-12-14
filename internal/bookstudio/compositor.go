@@ -5,10 +5,11 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"overgo/internal/fsatomic"
 )
 
 // ShotTimelineItem represents one approved shot ready for FFmpeg assembly.
@@ -66,12 +67,18 @@ func formatSRTTime(sec float64) string {
 }
 
 // CompositeOptions configures optional audio normalization, background music ducking,
-// smooth audio crossfade transitions, and subtitle burn-in.
+// smooth audio crossfade transitions, subtitle burn-in, zero-GPU title/credit cards,
+// unified encode profile, segment fingerprint caching, and post-mux ffprobe parity checks.
 type CompositeOptions struct {
 	MusicTrackPath string
 	NormalizeAudio bool
 	BurnSubtitles  bool
 	CrossfadeSec   float64
+	Profile        EncodeProfile
+	OpeningCard    *TitleCardSpec
+	CreditsCard    *TitleCardSpec
+	DisableCache   bool
+	VerifyParity   bool
 }
 
 // CompositeWithFFmpeg normalizes each shot (MP4 or GIF) to uniform WxH@FPS, muxes each shot's
@@ -82,17 +89,56 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 	if len(items) == 0 {
 		return fmt.Errorf("no clips to composite")
 	}
-	if err := WriteSubtitlesSRT(outSRT, items); err != nil {
+	prof := normalizeEncodeProfile(opts.Profile)
+	srtItems := items
+	if opts.OpeningCard != nil {
+		openDur := opts.OpeningCard.Duration
+		if openDur <= 0 {
+			openDur = 3.2
+		}
+		srtItems = append([]ShotTimelineItem{{ShotID: "opening-card", DurationSec: openDur}}, items...)
+	}
+	if err := WriteSubtitlesSRT(outSRT, srtItems); err != nil {
 		return err
 	}
 	segDir := filepath.Join(workDir, "segments")
-	if err := os.MkdirAll(segDir, 0o755); err != nil {
+	cacheDir := filepath.Join(segDir, "cache")
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		return err
 	}
 
 	var listLines strings.Builder
+	if opts.OpeningCard != nil {
+		cardSpec := *opts.OpeningCard
+		if cardSpec.Width <= 0 {
+			cardSpec.Width = width
+		}
+		if cardSpec.Height <= 0 {
+			cardSpec.Height = height
+		}
+		openMP4 := filepath.Join(segDir, "opening_card.mp4")
+		if _, err := RenderTitleCardClip(ctx, ffmpegPath, cardSpec, fps, prof, openMP4); err != nil {
+			return fmt.Errorf("opening title card: %w", err)
+		}
+		listLines.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(openMP4, "'", "'\\''")))
+	}
+
 	for i, it := range items {
-		segOut := filepath.Join(segDir, fmt.Sprintf("seg_%03d.mp4", i+1))
+		var nextPtr *ShotTimelineItem
+		if i+1 < len(items) {
+			nextPtr = &items[i+1]
+		}
+		fp := ComputeSegmentFingerprint(width, height, fps, it, nextPtr, prof)
+		segOut := filepath.Join(cacheDir, fmt.Sprintf("seg_%03d_%s.mp4", i+1, fp))
+		if !opts.DisableCache {
+			if st, err := os.Stat(segOut); err == nil && st.Size() > 0 {
+				if _, vErr := VerifyMuxedMedia(ctx, segOut, width, height, 0.5); vErr == nil {
+					listLines.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(segOut, "'", "'\\''")))
+					continue
+				}
+			}
+		}
+		segTmp := segOut + ".tmp.mp4"
 		dur := it.DurationSec
 		if dur <= 0 {
 			dur = 4.0
@@ -122,8 +168,16 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		} else {
 			args = append(args, "-y", "-f", "lavfi", "-i", fmt.Sprintf("color=c=#0f172a:s=%dx%d:r=%d", width, height, fps))
 		}
+		commonV := []string{
+			"-c:v", "libx264", "-preset", prof.VideoPreset, "-crf", fmt.Sprintf("%d", prof.VideoCRF),
+			"-profile:v", prof.VideoProfile, "-pix_fmt", "yuv420p",
+		}
+		commonA := []string{
+			"-c:a", "aac", "-ar", fmt.Sprintf("%d", prof.AudioSampleRate), "-ac", "2", "-b:a", prof.AudioBitrate,
+			"-movflags", "+faststart",
+		}
 		if it.PreserveVideoAudio && (ext == ".mp4" || ext == ".mov" || ext == ".webm" || ext == ".mkv") {
-			// Preserve MiniMax H3's native 32 kHz lip-synced audio track directly from input 0.
+			// Preserve MiniMax H3's native lip-synced audio track directly from input 0.
 			// Use short 18ms micro-fades to eliminate click seams without pumping room tone;
 			// loudness normalization is applied globally across the stitched master track below.
 			fadeOutStart := math.Max(0.1, dur-0.022)
@@ -133,10 +187,10 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 				"-vf", vf,
 				"-af", af,
 				"-t", fmt.Sprintf("%.3f", dur),
-				"-c:v", "libx264", "-preset", "medium", "-crf", "17",
-				"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "256k",
-				segOut,
 			)
+			args = append(args, commonV...)
+			args = append(args, commonA...)
+			args = append(args, segTmp)
 		} else if it.AudioAbs != "" {
 			fadeOutStart := math.Max(0.1, dur-0.025)
 			af := fmt.Sprintf("apad,afade=t=in:st=0:d=0.020,afade=t=out:st=%.3f:d=0.025", fadeOutStart)
@@ -145,25 +199,43 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 				"-vf", vf,
 				"-af", af,
 				"-t", fmt.Sprintf("%.3f", dur),
-				"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-				"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "160k",
-				segOut,
 			)
+			args = append(args, commonV...)
+			args = append(args, commonA...)
+			args = append(args, segTmp)
 		} else {
-			args = append(args, "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+			args = append(args, "-f", "lavfi", "-i", fmt.Sprintf("anullsrc=channel_layout=stereo:sample_rate=%d", prof.AudioSampleRate),
 				"-map", "0:v:0", "-map", "1:a:0",
 				"-vf", vf,
 				"-t", fmt.Sprintf("%.3f", dur),
-				"-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-				"-c:a", "aac", "-b:a", "128k",
-				segOut,
 			)
+			args = append(args, commonV...)
+			args = append(args, commonA...)
+			args = append(args, segTmp)
 		}
-		cmd := exec.CommandContext(ctx, ffmpegPath, args...)
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := runToolCombined(ctx, ffmpegPath, args...); err != nil {
+			_ = os.Remove(segTmp)
 			return fmt.Errorf("ffmpeg normalize shot %s: %v (%s)", it.ShotID, err, truncateText(string(out), 280))
 		}
+		if err := fsatomic.Replace(segTmp, segOut); err != nil {
+			return fmt.Errorf("publish segment %s: %w", it.ShotID, err)
+		}
 		listLines.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(segOut, "'", "'\\''")))
+	}
+
+	if opts.CreditsCard != nil {
+		cardSpec := *opts.CreditsCard
+		if cardSpec.Width <= 0 {
+			cardSpec.Width = width
+		}
+		if cardSpec.Height <= 0 {
+			cardSpec.Height = height
+		}
+		creditsMP4 := filepath.Join(segDir, "credits_card.mp4")
+		if _, err := RenderTitleCardClip(ctx, ffmpegPath, cardSpec, fps, prof, creditsMP4); err != nil {
+			return fmt.Errorf("credits title card: %w", err)
+		}
+		listLines.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(creditsMP4, "'", "'\\''")))
 	}
 
 	concatList := filepath.Join(segDir, "concat.txt")
@@ -183,8 +255,7 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 	if opts.NormalizeAudio || hasMusic || opts.BurnSubtitles {
 		concatTarget = filepath.Join(segDir, "pre_post.mp4")
 	}
-	concatCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", concatTarget)
-	if out, err := concatCmd.CombinedOutput(); err != nil {
+	if out, err := runToolCombined(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", "-movflags", "+faststart", concatTarget); err != nil {
 		return fmt.Errorf("ffmpeg concat: %v (%s)", err, truncateText(string(out), 280))
 	}
 	curInput := concatTarget
@@ -194,16 +265,15 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 			normOut = filepath.Join(segDir, "global_loudnorm.mp4")
 		}
 		// Global loudness pass keeps room-tone/ambience consistent across cuts while copying video losslessly.
-		normCmd := exec.CommandContext(ctx, ffmpegPath, "-y",
+		if out, err := runToolCombined(ctx, ffmpegPath, "-y",
 			"-i", curInput,
 			"-map", "0:v:0", "-map", "0:a:0",
 			"-c:v", "copy",
 			"-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
-			"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "256k",
+			"-c:a", "aac", "-ar", fmt.Sprintf("%d", prof.AudioSampleRate), "-ac", "2", "-b:a", prof.AudioBitrate,
 			"-movflags", "+faststart",
 			normOut,
-		)
-		if out, err := normCmd.CombinedOutput(); err != nil {
+		); err != nil {
 			return fmt.Errorf("ffmpeg global loudnorm: %v (%s)", err, truncateText(string(out), 280))
 		}
 		curInput = normOut
@@ -214,33 +284,38 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 			musicOut = filepath.Join(segDir, "with_music.mp4")
 		}
 		// Mix background music ducked gently (-16 dB) under spoken dialog, stopping at video end.
-		mixCmd := exec.CommandContext(ctx, ffmpegPath, "-y",
+		if out, err := runToolCombined(ctx, ffmpegPath, "-y",
 			"-i", curInput,
 			"-stream_loop", "-1", "-i", opts.MusicTrackPath,
 			"-filter_complex", "[1:a]volume=0.16[bg];[0:a][bg]amix=inputs=2:duration=first:dropout_transition=2[aout]",
 			"-map", "0:v:0", "-map", "[aout]",
-			"-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest",
+			"-c:v", "copy", "-c:a", "aac", "-ar", fmt.Sprintf("%d", prof.AudioSampleRate), "-ac", "2", "-b:a", prof.AudioBitrate,
+			"-movflags", "+faststart", "-shortest",
 			musicOut,
-		)
-		if out, err := mixCmd.CombinedOutput(); err != nil {
+		); err != nil {
 			return fmt.Errorf("ffmpeg music ducking mix: %v (%s)", err, truncateText(string(out), 280))
 		}
 		curInput = musicOut
 	}
 	if opts.BurnSubtitles {
 		escapedSRT := strings.ReplaceAll(filepath.ToSlash(outSRT), ":", "\\:")
-		burnCmd := exec.CommandContext(ctx, ffmpegPath, "-y",
+		if out, err := runToolCombined(ctx, ffmpegPath, "-y",
 			"-i", curInput,
 			"-vf", fmt.Sprintf("subtitles='%s':force_style='FontSize=20,Outline=1'", escapedSRT),
-			"-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
-			"-c:a", "copy",
+			"-c:v", "libx264", "-preset", prof.VideoPreset, "-crf", fmt.Sprintf("%d", prof.VideoCRF),
+			"-profile:v", prof.VideoProfile, "-pix_fmt", "yuv420p",
+			"-c:a", "copy", "-movflags", "+faststart",
 			outMP4,
-		)
-		if out, err := burnCmd.CombinedOutput(); err != nil {
+		); err != nil {
 			// Fall back cleanly to copying curInput if host ffmpeg lacks libass.
 			if copyErr := copyFileAtomic(curInput, outMP4); copyErr != nil {
 				return fmt.Errorf("ffmpeg subtitle burn: %v (%s)", err, truncateText(string(out), 200))
 			}
+		}
+	}
+	if opts.VerifyParity {
+		if _, err := VerifyMuxedMedia(ctx, outMP4, width, height, 0.45); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -252,8 +327,7 @@ func UpscaleWithFFmpeg(ctx context.Context, ffmpegPath, inMP4, outMP4 string, ta
 		return err
 	}
 	vf := fmt.Sprintf("scale=%d:%d:flags=lanczos,unsharp=3:3:0.4:3:3:0.0", targetW, targetH)
-	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-i", inMP4, "-vf", vf, "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "copy", outMP4)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := runToolCombined(ctx, ffmpegPath, "-y", "-i", inMP4, "-vf", vf, "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "copy", outMP4); err != nil {
 		return fmt.Errorf("ffmpeg upscale: %v (%s)", err, truncateText(string(out), 280))
 	}
 	return nil
@@ -262,15 +336,14 @@ func UpscaleWithFFmpeg(ctx context.Context, ffmpegPath, inMP4, outMP4 string, ta
 // ExtractKeyframePNG extracts one representative PNG frame from a rendered MP4 or GIF clip
 // so the batched VLM shot-QA pass can inspect rendered clips against character cards.
 func ExtractKeyframePNG(ctx context.Context, videoPath, outPNG string) error {
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	ffmpegPath, err := LookTool("ffmpeg")
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(outPNG), 0o755); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-i", videoPath, "-vframes", "1", outPNG)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := runToolCombined(ctx, ffmpegPath, "-y", "-i", videoPath, "-vframes", "1", outPNG); err != nil {
 		return fmt.Errorf("ffmpeg keyframe extract: %v (%s)", err, truncateText(string(out), 200))
 	}
 	return nil
@@ -278,11 +351,11 @@ func ExtractKeyframePNG(ctx context.Context, videoPath, outPNG string) error {
 
 // probeMediaDuration returns the exact duration in seconds of an MP4/WAV via ffprobe.
 func probeMediaDuration(ctx context.Context, mediaPath string) float64 {
-	ffprobePath, err := exec.LookPath("ffprobe")
+	ffprobePath, err := LookTool("ffprobe")
 	if err != nil {
 		return 0
 	}
-	out, err := exec.CommandContext(ctx, ffprobePath, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", mediaPath).Output()
+	out, err := runToolStdout(ctx, ffprobePath, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", mediaPath)
 	if err != nil {
 		return 0
 	}
@@ -299,7 +372,7 @@ func probeMediaDuration(ctx context.Context, mediaPath string) float64 {
 // GetVideoComponents -> MiniMaxH3AddGuide(frame_idx=0) seeds the next clip's latent prefix
 // with full multi-second motion velocity, room geometry, and voice continuity.
 func ExtractTailClipVideo(ctx context.Context, videoPath, outDir, prefix string, overlapFrames, fps int) (string, int) {
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	ffmpegPath, err := LookTool("ffmpeg")
 	if err != nil {
 		return "", 0
 	}
@@ -332,7 +405,7 @@ func ExtractTailClipVideo(ctx context.Context, videoPath, outDir, prefix string,
 		startSec = 0
 	}
 	outMP4 := filepath.Join(outDir, fmt.Sprintf("%s_tail_clip_%df.mp4", prefix, overlapFrames))
-	cmd := exec.CommandContext(ctx, ffmpegPath,
+	if _, err := runToolCombined(ctx, ffmpegPath,
 		"-y", "-v", "error",
 		"-ss", fmt.Sprintf("%.4f", startSec),
 		"-i", videoPath,
@@ -342,18 +415,17 @@ func ExtractTailClipVideo(ctx context.Context, videoPath, outDir, prefix string,
 		"-ar", "32000", "-ac", "2", "-c:a", "aac", "-b:a", "192k",
 		"-t", fmt.Sprintf("%.4f", tailDur+0.02),
 		outMP4,
-	)
-	if _, err := cmd.CombinedOutput(); err != nil {
+	); err != nil {
 		return "", 0
 	}
 	// Verify actual encoded frame count and snap down to 17*k + 5 (MiniMaxH3AddGuide crops to 17*k + 5).
 	actualFrames := overlapFrames
-	if ffprobePath, pErr := exec.LookPath("ffprobe"); pErr == nil {
-		out, pErr := exec.CommandContext(ctx, ffprobePath,
+	if ffprobePath, pErr := LookTool("ffprobe"); pErr == nil {
+		out, pErr := runToolStdout(ctx, ffprobePath,
 			"-v", "error", "-count_frames", "-select_streams", "v:0",
 			"-show_entries", "stream=nb_read_frames",
 			"-of", "default=noprint_wrappers=1:nokey=1", outMP4,
-		).Output()
+		)
 		if pErr == nil {
 			if n, nErr := strconv.Atoi(strings.TrimSpace(string(out))); nErr == nil && n >= 5 {
 				actualFrames = AlignH3FramesDown(n)
@@ -367,7 +439,7 @@ func ExtractTailClipVideo(ctx context.Context, videoPath, outDir, prefix string,
 // and final 0.21s 32 kHz stereo WAV audio tail of a rendered clip so the next continuous_latent
 // shot can anchor BOTH motion velocity and room acoustics at frame_idx=0 via MiniMaxH3AddGuide.
 func ExtractTailClip5Frames(ctx context.Context, videoPath, outDir, prefix string) ([]string, string) {
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	ffmpegPath, err := LookTool("ffmpeg")
 	if err != nil {
 		return nil, ""
 	}
@@ -380,8 +452,7 @@ func ExtractTailClip5Frames(ctx context.Context, videoPath, outDir, prefix strin
 		seekSec = 0
 	}
 	pattern := filepath.Join(outDir, prefix+"_tail_%02d.png")
-	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", seekSec), "-i", videoPath, "-vsync", "0", pattern)
-	if _, err := cmd.CombinedOutput(); err != nil {
+	if _, err := runToolCombined(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", seekSec), "-i", videoPath, "-vsync", "0", pattern); err != nil {
 		return nil, ""
 	}
 	matches, _ := filepath.Glob(filepath.Join(outDir, prefix+"_tail_*.png"))
@@ -395,8 +466,7 @@ func ExtractTailClip5Frames(ctx context.Context, videoPath, outDir, prefix strin
 	if audStart < 0 {
 		audStart = 0
 	}
-	audCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", audStart), "-i", videoPath, "-vn", "-ar", "32000", "-ac", "2", "-c:a", "pcm_s16le", wavOut)
-	if _, err := audCmd.CombinedOutput(); err != nil {
+	if _, err := runToolCombined(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", audStart), "-i", videoPath, "-vn", "-ar", "32000", "-ac", "2", "-c:a", "pcm_s16le", wavOut); err != nil {
 		wavOut = ""
 	}
 	return tail5, wavOut
@@ -405,7 +475,7 @@ func ExtractTailClip5Frames(ctx context.Context, videoPath, outDir, prefix strin
 // ExtractLastFramePNG extracts the final frame of a rendered clip for explicit last_frame_handoff
 // visual continuity into the next continuation shot.
 func ExtractLastFramePNG(ctx context.Context, videoPath, outPNG string) error {
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	ffmpegPath, err := LookTool("ffmpeg")
 	if err != nil {
 		return err
 	}
@@ -413,8 +483,7 @@ func ExtractLastFramePNG(ctx context.Context, videoPath, outPNG string) error {
 		return err
 	}
 	// -sseof -0.15 seeks near the end of MP4/GIF; fallback to first frame if clip is very short.
-	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-sseof", "-0.15", "-i", videoPath, "-update", "1", "-frames:v", "1", outPNG)
-	if _, err := cmd.CombinedOutput(); err != nil {
+	if _, err := runToolCombined(ctx, ffmpegPath, "-y", "-sseof", "-0.15", "-i", videoPath, "-update", "1", "-frames:v", "1", outPNG); err != nil {
 		return ExtractKeyframePNG(ctx, videoPath, outPNG)
 	}
 	return nil
@@ -422,7 +491,7 @@ func ExtractLastFramePNG(ctx context.Context, videoPath, outPNG string) error {
 
 // ExtractFrameAtPNG extracts the exact video frame at timeSec for M6 keyframe-first Fix Frame repair.
 func ExtractFrameAtPNG(ctx context.Context, videoPath string, timeSec float64, outPNG string) error {
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	ffmpegPath, err := LookTool("ffmpeg")
 	if err != nil {
 		return err
 	}
@@ -432,8 +501,7 @@ func ExtractFrameAtPNG(ctx context.Context, videoPath string, timeSec float64, o
 	if timeSec < 0 {
 		timeSec = 0
 	}
-	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", timeSec), "-i", videoPath, "-frames:v", "1", "-update", "1", outPNG)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := runToolCombined(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", timeSec), "-i", videoPath, "-frames:v", "1", "-update", "1", outPNG); err != nil {
 		return fmt.Errorf("ffmpeg extract frame at %.2fs: %v (%s)", timeSec, err, truncateText(string(out), 200))
 	}
 	return nil
@@ -442,7 +510,7 @@ func ExtractFrameAtPNG(ctx context.Context, videoPath string, timeSec float64, o
 // ExtractRangeAnchorFrames extracts up to 5 prefix frames right before inSec, up to 5 suffix frames
 // right after outSec, and a 0.21s 32 kHz stereo audio prefix right before inSec for M6 in-place range edits.
 func ExtractRangeAnchorFrames(ctx context.Context, videoPath string, inSec, outSec float64, outDir, prefix string) (prefixFrames []string, suffixFrames []string, prefixAudioWAV string) {
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	ffmpegPath, err := LookTool("ffmpeg")
 	if err != nil {
 		return nil, nil, ""
 	}
@@ -452,7 +520,7 @@ func ExtractRangeAnchorFrames(ctx context.Context, videoPath string, inSec, outS
 	preStart := math.Max(0, inSec-0.25)
 	if inSec > 0.05 {
 		prePat := filepath.Join(outDir, prefix+"_pre_%02d.png")
-		_ = exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", preStart), "-to", fmt.Sprintf("%.3f", inSec), "-i", videoPath, "-vsync", "0", prePat).Run()
+		_, _ = runToolCombined(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", preStart), "-to", fmt.Sprintf("%.3f", inSec), "-i", videoPath, "-vsync", "0", prePat)
 		if matches, _ := filepath.Glob(filepath.Join(outDir, prefix+"_pre_*.png")); len(matches) > 0 {
 			if len(matches) > 5 {
 				matches = matches[len(matches)-5:]
@@ -461,7 +529,7 @@ func ExtractRangeAnchorFrames(ctx context.Context, videoPath string, inSec, outS
 		}
 		audOut := filepath.Join(outDir, prefix+"_pre_audio.wav")
 		audStart := math.Max(0, inSec-0.22)
-		if err := exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", audStart), "-to", fmt.Sprintf("%.3f", inSec), "-i", videoPath, "-vn", "-ar", "32000", "-ac", "2", "-c:a", "pcm_s16le", audOut).Run(); err == nil {
+		if _, err := runToolCombined(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", audStart), "-to", fmt.Sprintf("%.3f", inSec), "-i", videoPath, "-vn", "-ar", "32000", "-ac", "2", "-c:a", "pcm_s16le", audOut); err == nil {
 			prefixAudioWAV = audOut
 		}
 	}
@@ -469,7 +537,7 @@ func ExtractRangeAnchorFrames(ctx context.Context, videoPath string, inSec, outS
 	if dur > outSec+0.05 {
 		sufEnd := math.Min(dur, outSec+0.25)
 		sufPat := filepath.Join(outDir, prefix+"_suf_%02d.png")
-		_ = exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", outSec), "-to", fmt.Sprintf("%.3f", sufEnd), "-i", videoPath, "-vsync", "0", sufPat).Run()
+		_, _ = runToolCombined(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", outSec), "-to", fmt.Sprintf("%.3f", sufEnd), "-i", videoPath, "-vsync", "0", sufPat)
 		if matches, _ := filepath.Glob(filepath.Join(outDir, prefix+"_suf_*.png")); len(matches) > 0 {
 			if len(matches) > 5 {
 				matches = matches[:5]
@@ -481,9 +549,9 @@ func ExtractRangeAnchorFrames(ctx context.Context, videoPath string, inSec, outS
 }
 
 // SpliceRangeWithFFmpeg replaces [inSec, outSec] inside origMP4 with patchMP4 while preserving
-// the untouched prefix [0, inSec] and suffix [outSec, end] at CRF 17 / 256k AAC.
+// the untouched prefix [0, inSec] and suffix [outSec, end] at unified master profile.
 func SpliceRangeWithFFmpeg(ctx context.Context, origMP4, patchMP4 string, inSec, outSec float64, outMP4 string) error {
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	ffmpegPath, err := LookTool("ffmpeg")
 	if err != nil {
 		return err
 	}
@@ -497,32 +565,30 @@ func SpliceRangeWithFFmpeg(ctx context.Context, origMP4, patchMP4 string, inSec,
 	}
 	defer os.RemoveAll(tmpDir)
 
+	prof := DefaultMasterEncodeProfile()
 	var parts []string
 	if inSec > 0.05 {
 		head := filepath.Join(tmpDir, "head.mp4")
-		cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-i", origMP4, "-t", fmt.Sprintf("%.3f", inSec),
-			"-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p",
-			"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "256k", head)
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := runToolCombined(ctx, ffmpegPath, "-y", "-i", origMP4, "-t", fmt.Sprintf("%.3f", inSec),
+			"-c:v", "libx264", "-preset", prof.VideoPreset, "-crf", fmt.Sprintf("%d", prof.VideoCRF), "-profile:v", prof.VideoProfile, "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-ar", fmt.Sprintf("%d", prof.AudioSampleRate), "-ac", "2", "-b:a", prof.AudioBitrate, head); err != nil {
 			return fmt.Errorf("splice head: %v (%s)", err, truncateText(string(out), 200))
 		}
 		parts = append(parts, head)
 	}
 	mid := filepath.Join(tmpDir, "mid.mp4")
-	midCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-i", patchMP4,
-		"-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "256k", mid)
-	if out, err := midCmd.CombinedOutput(); err != nil {
+	if out, err := runToolCombined(ctx, ffmpegPath, "-y", "-i", patchMP4,
+		"-c:v", "libx264", "-preset", prof.VideoPreset, "-crf", fmt.Sprintf("%d", prof.VideoCRF), "-profile:v", prof.VideoProfile, "-pix_fmt", "yuv420p",
+		"-c:a", "aac", "-ar", fmt.Sprintf("%d", prof.AudioSampleRate), "-ac", "2", "-b:a", prof.AudioBitrate, mid); err != nil {
 		return fmt.Errorf("splice patch: %v (%s)", err, truncateText(string(out), 200))
 	}
 	parts = append(parts, mid)
 
 	if dur > outSec+0.05 {
 		tail := filepath.Join(tmpDir, "tail.mp4")
-		cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", outSec), "-i", origMP4,
-			"-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p",
-			"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "256k", tail)
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := runToolCombined(ctx, ffmpegPath, "-y", "-ss", fmt.Sprintf("%.3f", outSec), "-i", origMP4,
+			"-c:v", "libx264", "-preset", prof.VideoPreset, "-crf", fmt.Sprintf("%d", prof.VideoCRF), "-profile:v", prof.VideoProfile, "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-ar", fmt.Sprintf("%d", prof.AudioSampleRate), "-ac", "2", "-b:a", prof.AudioBitrate, tail); err != nil {
 			return fmt.Errorf("splice tail: %v (%s)", err, truncateText(string(out), 200))
 		}
 		parts = append(parts, tail)
@@ -536,8 +602,7 @@ func SpliceRangeWithFFmpeg(ctx context.Context, origMP4, patchMP4 string, inSec,
 	if err := os.WriteFile(listPath, []byte(list.String()), 0o644); err != nil {
 		return err
 	}
-	concatCmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", "-movflags", "+faststart", outMP4)
-	if out, err := concatCmd.CombinedOutput(); err != nil {
+	if out, err := runToolCombined(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", "-movflags", "+faststart", outMP4); err != nil {
 		return fmt.Errorf("splice concat: %v (%s)", err, truncateText(string(out), 200))
 	}
 	return nil
@@ -547,7 +612,7 @@ func SpliceRangeWithFFmpeg(ctx context.Context, origMP4, patchMP4 string, inSec,
 // an [inSec, outSec] range instantaneously on CPU with smooth cosine ramps (default 20ms)
 // and zero video re-encoding (-c:v copy).
 func ApplyCPUAudioRangePatch(ctx context.Context, inMP4, outMP4 string, inSec, outSec, gainDB float64, rampMs int) error {
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	ffmpegPath, err := LookTool("ffmpeg")
 	if err != nil {
 		return err
 	}
@@ -589,16 +654,16 @@ func ApplyCPUAudioRangePatch(ctx context.Context, inMP4, outMP4 string, inSec, o
 		rInEnd, rOutStart, targetGain,
 		rOutStart, outSec, targetGain, targetGain, rOutStart, math.Max(0.001, rampSec),
 	)
-	cmd := exec.CommandContext(ctx, ffmpegPath, "-y",
+	prof := DefaultMasterEncodeProfile()
+	if out, err := runToolCombined(ctx, ffmpegPath, "-y",
 		"-i", inMP4,
 		"-map", "0:v:0", "-map", "0:a:0?",
 		"-c:v", "copy",
 		"-af", fmt.Sprintf("volume='%s':eval=frame", volExpr),
-		"-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "256k",
+		"-c:a", "aac", "-ar", fmt.Sprintf("%d", prof.AudioSampleRate), "-ac", "2", "-b:a", prof.AudioBitrate,
 		"-movflags", "+faststart",
 		outMP4,
-	)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	); err != nil {
 		return fmt.Errorf("ffmpeg cpu audio range patch: %v (%s)", err, truncateText(string(out), 280))
 	}
 	return nil
@@ -645,8 +710,7 @@ func CompositeDraftPacketCopy(ctx context.Context, ffmpegPath string, workDir st
 	if err := os.WriteFile(listPath, []byte(list.String()), 0o644); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", "-movflags", "+faststart", outMP4)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := runToolCombined(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", "-movflags", "+faststart", outMP4); err != nil {
 		return fmt.Errorf("ffmpeg draft packet-copy concat: %v (%s)", err, truncateText(string(out), 280))
 	}
 	return nil

@@ -5,6 +5,60 @@ import (
 	"strings"
 )
 
+// validTransitions is the strict allow-list of shot transitions implemented by the
+// BookStudio compositor and H3 latent joiner. Unknown names fail loud in pre-GPU lint
+// rather than silently falling back to a default cut or fade.
+var validTransitions = map[string]bool{
+	"continuous_latent": true,
+	"match_cut":         true,
+	"dissolve":          true,
+	"j_cut":             true,
+	"l_cut":             true,
+	"cut":               true,
+	"fade":              true,
+	"reverse_angle":     true,
+	"none":              true,
+}
+
+// validShotModes is the strict allow-list of shot generation modes.
+var validShotModes = map[string]bool{
+	"t2v":      true,
+	"i2v":      true,
+	"continue": true,
+	"extend":   true,
+}
+
+// maxSubtitleSafeRunes caps burned-in broadcast subtitles to two comfortable lines (~46 chars/line).
+const maxSubtitleSafeRunes = 92
+
+// PreRenderGateReport aggregates both screenplay continuity validation and table-read checks
+// into one deterministic pre-GPU gate.
+type PreRenderGateReport struct {
+	Pass         bool             `json:"pass"`
+	ErrorCount   int              `json:"error_count"`
+	WarningCount int              `json:"warning_count"`
+	Continuity   ContinuityReport `json:"continuity"`
+	TableRead    TableReadReport  `json:"table_read"`
+}
+
+// RunPreRenderGate validates screenplay continuity, transition/mode allow-lists, pacing bounds,
+// subtitle safe-zones, and asset table-read integrity before burning any GPU time.
+func RunPreRenderGate(p *Project) (PreRenderGateReport, error) {
+	cont := ValidateScreenplayContinuity(p)
+	tr := RunTableRead(p)
+	gate := PreRenderGateReport{
+		Pass:         cont.Pass && tr.Pass,
+		ErrorCount:   cont.ErrorCount + tr.ErrorCount,
+		WarningCount: cont.WarningCount + tr.WarningCount,
+		Continuity:   cont,
+		TableRead:    tr,
+	}
+	if !gate.Pass {
+		return gate, fmt.Errorf("pre-render gate failed: %d error(s), %d warning(s)", gate.ErrorCount, gate.WarningCount)
+	}
+	return gate, nil
+}
+
 // ContinuityIssue describes one screenplay, cast-presence, screen-direction, or pacing
 // problem detected before GPU rendering.
 type ContinuityIssue struct {
@@ -138,6 +192,43 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 					}
 				}
 				ledger.ShotCastMap[sh.ID] = presentList
+
+				// 1a. Loud validation of transition_in and mode (no silent fallback to fade/cut on typos).
+				if tr := strings.TrimSpace(sh.TransitionIn); tr != "" && !validTransitions[tr] {
+					rep.Issues = append(rep.Issues, ContinuityIssue{
+						Code:       "invalid_transition",
+						Severity:   "error",
+						SceneID:    sc.ID,
+						ShotID:     sh.ID,
+						Detail:     fmt.Sprintf("Shot %s uses unknown transition_in %q.", sh.ID, tr),
+						Suggestion: "Use one of: continuous_latent, match_cut, dissolve, j_cut, l_cut, cut, fade, reverse_angle, none.",
+					})
+				}
+				if md := strings.TrimSpace(sh.Mode); md != "" && !validShotModes[md] {
+					rep.Issues = append(rep.Issues, ContinuityIssue{
+						Code:       "invalid_mode",
+						Severity:   "error",
+						SceneID:    sc.ID,
+						ShotID:     sh.ID,
+						Detail:     fmt.Sprintf("Shot %s uses unknown render mode %q.", sh.ID, md),
+						Suggestion: "Use one of: t2v, i2v, continue, extend.",
+					})
+				}
+
+				// 1b. Subtitle safe-zone line-length lint when burn-in subtitles are enabled.
+				if p.Config.BurnSubtitles {
+					dlg := strings.TrimSpace(sh.DialogText)
+					if len([]rune(dlg)) > maxSubtitleSafeRunes {
+						rep.Issues = append(rep.Issues, ContinuityIssue{
+							Code:       "subtitle_overflow",
+							Severity:   "warn",
+							SceneID:    sc.ID,
+							ShotID:     sh.ID,
+							Detail:     fmt.Sprintf("Shot %s subtitle text is %d chars (> %d safe two-line broadcast limit).", sh.ID, len([]rune(dlg)), maxSubtitleSafeRunes),
+							Suggestion: "Split dialogue across two beats or tighten phrasing so burned subtitles stay within two safe lines.",
+						})
+					}
+				}
 
 				// 1. Speaker must appear in shot's foreground CharacterIDs (unless explicitly narrator/empty).
 				if spk := strings.TrimSpace(sh.SpeakerID); spk != "" && strings.TrimSpace(sh.DialogText) != "" {

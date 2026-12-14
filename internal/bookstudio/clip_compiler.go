@@ -10,15 +10,15 @@ import (
 // ClipCompileReport summarizes how a hardware-agnostic continuous screenplay (Scene.World +
 // Scene.Beats) was compiled into maximal continuous clips for the project's active VRAMPlan.
 type ClipCompileReport struct {
-	MaxSegmentFrames   int                 `json:"max_segment_frames"`
-	MaxSegmentSec      float64             `json:"max_segment_sec"`
-	OverlapFrames      int                 `json:"overlap_frames"`
-	OverlapSec         float64             `json:"overlap_sec"`
-	TotalBeats         int                 `json:"total_beats"`
-	CompiledClips      int                 `json:"compiled_clips"`
-	ContinuousJoins    int                 `json:"continuous_joins"`
-	TotalDurationSec   float64             `json:"total_duration_sec"`
-	SceneBreakdown     []SceneCompileStats `json:"scene_breakdown"`
+	MaxSegmentFrames int                 `json:"max_segment_frames"`
+	MaxSegmentSec    float64             `json:"max_segment_sec"`
+	OverlapFrames    int                 `json:"overlap_frames"`
+	OverlapSec       float64             `json:"overlap_sec"`
+	TotalBeats       int                 `json:"total_beats"`
+	CompiledClips    int                 `json:"compiled_clips"`
+	ContinuousJoins  int                 `json:"continuous_joins"`
+	TotalDurationSec float64             `json:"total_duration_sec"`
+	SceneBreakdown   []SceneCompileStats `json:"scene_breakdown"`
 }
 
 // SceneCompileStats reports per-scene beat-to-clip packing results.

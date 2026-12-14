@@ -26,7 +26,7 @@ func CheckExpectedRevision(p *Project, expected int) error {
 // while preserving canonical @asset handles and cast bindings.
 type PromptAssistRequest struct {
 	ExpectedRevision int    `json:"expected_revision,omitempty"`
-	Scope            string `json:"scope"` // "field", "block", "clip"
+	Scope            string `json:"scope"`            // "field", "block", "clip"
 	Target           string `json:"target,omitempty"` // field name or block name ("camera", "acting", "soundscape", "continuity", "subjects")
 	Style            string `json:"style,omitempty"`  // "short", "detailed", "elaborate"
 	Instruction      string `json:"instruction,omitempty"`

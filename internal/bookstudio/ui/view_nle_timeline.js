@@ -1,5 +1,5 @@
-// Modular NLE Timeline, CPU Audio Patch (-c:v copy), Multi-Lane Overlap Switch,
-// Keyboard Transport (Space, J/K/L, I/O, M), Checkpoints & Draft/Master Export View.
+// Modular NLE Timeline, Proportional Strip, WebP/Proxy Previews, CPU Audio Patch (-c:v copy),
+// Multi-Lane Overlap Switch, Keyboard Transport (Space, J/K/L, I/O, M), Checkpoints & Share Teasers.
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,30 +15,57 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
   }
 
   const shots = [];
+  let totalDur = 0;
   for (const ch of (p.chapters || [])) {
     for (const sc of (ch.scenes || [])) {
-      for (const sh of (sc.shots || [])) shots.push(sh);
+      for (const sh of (sc.shots || [])) {
+        const dur = Math.max(0.5, Number(sh.measured_audio_sec || sh.target_seconds || 4.0));
+        shots.push({ sh, startSec: totalDur, durSec: dur });
+        totalDur += dur;
+      }
     }
   }
-  const activeVideo = p.draft_path || p.composite_path || (shots.find(s => (s.attempts || []).length)?.attempts?.slice(-1)?.[0]?.video_path) || '';
+  const activeVideo = p.draft_path || p.composite_path || (shots.find(x => (x.sh.attempts || []).length)?.sh?.attempts?.slice(-1)?.[0]?.video_path) || '';
 
   container.innerHTML = `
     <div class="panel" style="margin-bottom:12px">
       <div class="panel-head" style="flex-wrap:wrap;gap:8px">
         <div>
           <h3>NLE Timeline, Audio Patches &amp; Two-Tier Export</h3>
-          <span class="muted">Keys: <code>Space</code> Play/Pause · <code>J/K/L</code> Shuttle · <code>I/O</code> Mark Range · <code>M</code> Marker</span>
+          <span class="muted">Keys: <code>Space</code> Play/Pause · <code>J/K/L</code> Shuttle · <code>I/O</code> Mark Range · <code>M</code> Marker · Total ${totalDur.toFixed(1)}s</span>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button id="btn-export-draft" class="btn btn-secondary btn-sm">⚡ Export Draft (Packet-Copy)</button>
+          <button id="btn-export-teaser-gif" class="btn btn-secondary btn-sm">🎞 Share GIF Teaser</button>
+          <button id="btn-export-teaser-webp" class="btn btn-secondary btn-sm">✨ Share WebP Teaser</button>
           <button id="btn-save-ckpt-nle" class="btn btn-secondary btn-sm">💾 Save JSON Checkpoint</button>
         </div>
       </div>
+      <div id="nle-teaser-status" class="muted" style="font-size:12px;margin-top:6px"></div>
+
       ${activeVideo && activeVideo.endsWith('.mp4') ? `
         <div style="margin-top:10px">
           <video id="nle-preview-video" controls style="width:100%;max-height:360px;border-radius:8px;background:#000" src="/artifacts/${esc(p.id)}/${esc(activeVideo)}"></video>
           <div id="nle-transport-readout" class="muted" style="font-size:12px;margin-top:4px">Loaded: <code>${esc(activeVideo)}</code></div>
         </div>` : `<div class="muted" style="margin-top:8px">Render shots or click <b>Export Draft</b> to scrub proxy/master video here.</div>`}
+
+      ${shots.length > 0 ? `
+        <div style="margin-top:12px">
+          <div class="muted" style="font-size:11px;margin-bottom:4px">Proportional Timeline Strip (click a clip to jump playhead · teal = clean, amber = stale)</div>
+          <div id="nle-timeline-strip" style="display:flex;gap:3px;width:100%;overflow-x:auto;padding:4px;background:rgba(0,0,0,0.35);border-radius:8px">
+            ${shots.map(({ sh, startSec, durSec }) => {
+              const pct = Math.max(4, (durSec / Math.max(1, totalDur)) * 100);
+              const border = sh.stale ? '#f59e0b' : '#14b8a6';
+              return `
+                <button class="nle-strip-clip" data-start="${startSec.toFixed(2)}" data-shot="${esc(sh.id)}"
+                  title="${esc(sh.id)} (${durSec.toFixed(1)}s · ${esc(sh.transition_in || 'cut')})"
+                  style="flex:${pct.toFixed(2)} 1 72px;min-width:64px;padding:6px 4px;border-radius:5px;border:1px solid ${border};background:rgba(20,184,166,0.12);color:inherit;cursor:pointer;text-align:left;font-size:11px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">
+                  <div><b>${esc(sh.id)}</b></div>
+                  <div class="muted">${durSec.toFixed(1)}s</div>
+                </button>`;
+            }).join('')}
+          </div>
+        </div>` : ''}
     </div>
 
     <div class="panel" style="margin-bottom:12px">
@@ -55,12 +82,26 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
     </div>
 
     <div class="panel">
-      <div class="panel-head"><h3>Per-Shot NLE Lanes, Trims &amp; Instant CPU Audio Patches</h3></div>
+      <div class="panel-head"><h3>Per-Shot NLE Lanes, Trims, Fast Previews &amp; CPU Audio Patches</h3></div>
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
-        ${shots.map(sh => renderShotNLECard(sh)).join('')}
+        ${shots.map(({ sh }) => renderShotNLECard(sh)).join('')}
       </div>
     </div>
   `;
+
+  container.querySelectorAll('.nle-strip-clip').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const vid = document.getElementById('nle-preview-video');
+      const readout = document.getElementById('nle-transport-readout');
+      const t = Number(btn.dataset.start) || 0;
+      if (vid) {
+        vid.currentTime = t;
+      }
+      if (readout) {
+        readout.textContent = `Jumped to ${btn.dataset.shot} @ ${t.toFixed(2)}s`;
+      }
+    });
+  });
 
   container.querySelector('#btn-export-draft')?.addEventListener('click', async () => {
     try {
@@ -72,6 +113,22 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
       alert(`Draft export failed: ${err.message}`);
     }
   });
+
+  const exportTeaser = async (format) => {
+    const status = container.querySelector('#nle-teaser-status');
+    status.textContent = `Building capped ${format.toUpperCase()} share teaser...`;
+    try {
+      const res = await api(`/api/projects/${p.id}/share-teaser`, {
+        method: 'POST',
+        body: JSON.stringify({ format }),
+      });
+      status.innerHTML = `Ready: <a href="${esc(res.url)}" target="_blank">${esc(res.teaser_path)}</a>`;
+    } catch (err) {
+      status.textContent = `Teaser export failed: ${err.message}`;
+    }
+  };
+  container.querySelector('#btn-export-teaser-gif')?.addEventListener('click', () => exportTeaser('gif'));
+  container.querySelector('#btn-export-teaser-webp')?.addEventListener('click', () => exportTeaser('webp'));
 
   container.querySelector('#btn-save-ckpt-nle')?.addEventListener('click', async () => {
     const label = prompt('Checkpoint label:', `nle-rev-${p.revision || 1}`);
@@ -94,6 +151,32 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
         onProjectUpdated(res.project);
       } catch (err) {
         alert(`Restore failed: ${err.message}`);
+      }
+    });
+  });
+
+  container.querySelectorAll('.btn-shot-preview').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const card = btn.closest('.nle-shot-card');
+      const slot = card.querySelector('.nle-preview-slot');
+      const mode = btn.dataset.mode || 'webp';
+      slot.textContent = `Generating ${mode} preview...`;
+      try {
+        const res = await api(`/api/projects/${p.id}/shots/${btn.dataset.shot}/preview`, {
+          method: 'POST',
+          body: JSON.stringify({ mode }),
+        });
+        if (mode === 'proxy') {
+          const vid = document.getElementById('nle-preview-video');
+          if (vid) {
+            vid.src = res.url;
+          }
+          slot.innerHTML = `Proxy loaded: <a href="${esc(res.url)}" target="_blank">${esc(res.preview_path)}</a>`;
+        } else {
+          slot.innerHTML = `<img src="${esc(res.url)}" alt="${esc(btn.dataset.shot)} loop" style="max-height:110px;border-radius:6px;margin-top:4px" />`;
+        }
+      } catch (err) {
+        slot.textContent = `Preview failed: ${err.message}`;
       }
     });
   });
@@ -169,6 +252,8 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
         readout.textContent = `Marked In: ${vid.currentTime.toFixed(2)}s (frame ${Math.round(vid.currentTime * 24)})`;
       } else if ((e.key === 'o' || e.key === 'O') && readout) {
         readout.textContent = `Marked Out: ${vid.currentTime.toFixed(2)}s (frame ${Math.round(vid.currentTime * 24)})`;
+      } else if ((e.key === 'm' || e.key === 'M') && readout) {
+        readout.textContent = `Marker dropped @ ${vid.currentTime.toFixed(2)}s`;
       }
     });
   }
@@ -181,8 +266,13 @@ function renderShotNLECard(sh) {
   return `
     <div class="nle-shot-card" style="padding:10px;border:1px solid rgba(255,255,255,0.08);border-radius:8px;font-size:12px">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
-        <b>${esc(sh.id)}</b> · ${Number(sh.target_seconds || 0).toFixed(1)}s · Lane ${nle.video_lane || 1} · Edits: ${patches.length}
+        <div><b>${esc(sh.id)}</b> · ${Number(sh.target_seconds || 0).toFixed(1)}s · Lane ${nle.video_lane || 1} · Edits: ${patches.length}</div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-secondary btn-sm btn-shot-preview" data-shot="${esc(sh.id)}" data-mode="webp">▶ WebP Loop</button>
+          <button class="btn btn-secondary btn-sm btn-shot-preview" data-shot="${esc(sh.id)}" data-mode="proxy">🎞 Keyframe Proxy</button>
+        </div>
       </div>
+      <div class="nle-preview-slot muted" style="font-size:11px;margin-top:4px"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
         <label>Trim In (f) <input class="nle-trim-in" type="number" min="0" value="${nle.trim_in_frames || 0}" style="width:54px" /></label>
         <label>Trim Out (f) <input class="nle-trim-out" type="number" min="0" value="${nle.trim_out_frames || 0}" style="width:54px" /></label>

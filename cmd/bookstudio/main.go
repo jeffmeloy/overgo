@@ -1,8 +1,11 @@
 // Command bookstudio serves the automated Book-to-Video Studio HTML UI and
-// stage-batched Overgo production pipeline controller.
+// stage-batched Overgo production pipeline controller, and provides headless Go CLI
+// modes for OvergoDB record migration, pre-render gating, and golden release verification.
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -21,12 +24,67 @@ func main() {
 	vramGB := flag.Float64("vram-gb", 0, "Override GPU VRAM budget in GB (0 = auto-detect via nvidia-smi, fallback 24 GB)")
 	hostRAMGB := flag.Float64("host-ram-gb", 53.0, "Available host RAM in GB for block streaming calculations")
 	live := flag.Bool("live", false, "Default new projects to live Overgo HTTP mode instead of dry-run mode")
+	verifyGolden := flag.String("verify-golden", "", "Verify a pinned BookStudio golden manifest JSON and exit")
+	goldenRoot := flag.String("golden-root", "", "Optional base directory for -verify-golden relative paths (defaults to manifest directory)")
+	migrateJSON := flag.String("migrate-records", "", "Migrate a legacy project.json into OvergoDB content-addressed records and exit")
+	preRenderGateID := flag.String("pre-render-gate", "", "Run the pre-GPU screenplay continuity & table-read gate on a project ID and exit")
 	flag.Parse()
+
+	if *verifyGolden != "" {
+		root := *goldenRoot
+		var (
+			reader *bookstudio.GoldenReleaseReader
+			err    error
+		)
+		if root != "" {
+			reader, err = bookstudio.OpenGoldenReleaseWithRoot(*verifyGolden, root)
+		} else {
+			reader, err = bookstudio.OpenGoldenRelease(*verifyGolden)
+		}
+		if err != nil {
+			log.Fatalf("open golden release: %v", err)
+		}
+		if err := reader.VerifyAll(); err != nil {
+			log.Fatalf("golden release verification failed: %v", err)
+		}
+		m := reader.Manifest()
+		fmt.Printf("GOLDEN PASS: release=%s project=%s fixtures=%d machine=%s\n", m.ReleaseID, m.ProjectID, len(m.Fixtures), m.Machine)
+		return
+	}
+
+	if *migrateJSON != "" {
+		recStore, err := bookstudio.OpenRecordStore(filepath.Join(*dataDir, "overgodb"))
+		if err != nil {
+			log.Fatalf("open overgodb record store: %v", err)
+		}
+		defer recStore.Close()
+		receipt, err := recStore.MigrateLegacyJSONProject(context.Background(), *migrateJSON)
+		if err != nil {
+			log.Fatalf("migrate project records: %v", err)
+		}
+		out, _ := json.MarshalIndent(receipt, "", "  ")
+		fmt.Println(string(out))
+		return
+	}
 
 	store, err := bookstudio.NewStore(*dataDir)
 	if err != nil {
 		log.Fatalf("bookstudio store: %v", err)
 	}
+	if *preRenderGateID != "" {
+		p, err := store.Load(*preRenderGateID)
+		if err != nil {
+			log.Fatalf("load project %s: %v", *preRenderGateID, err)
+		}
+		gate, gateErr := bookstudio.RunPreRenderGate(p)
+		out, _ := json.MarshalIndent(gate, "", "  ")
+		fmt.Println(string(out))
+		if gateErr != nil {
+			log.Fatalf("%v", gateErr)
+		}
+		return
+	}
+
 	cfg := bookstudio.DefaultConfig()
 	cfg.OvergoURL = *overgoURL
 	cfg.ComfyURL = *comfyURL

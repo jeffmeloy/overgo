@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 )
 
 // OvergoProbe summarizes a live Overgo server or overgo-swap proxy.
@@ -39,10 +38,10 @@ type OvergoClient struct {
 	mediaRecipes map[string]string // key: task+"|"+target -> recipe:sha256:...
 }
 
-// NewOvergoClient creates an OvergoClient with generous timeouts for local/Colab GPU inference.
+// NewOvergoClient creates an OvergoClient governed strictly by caller request contexts.
 func NewOvergoClient() *OvergoClient {
 	return &OvergoClient{
-		http:         &http.Client{Timeout: 30 * time.Minute},
+		http:         &http.Client{},
 		aliases:      map[string]string{},
 		mediaRecipes: map[string]string{},
 	}
@@ -106,8 +105,10 @@ func (c *OvergoClient) Probe(ctx context.Context, baseURL, apiKey string) Overgo
 	if base == "" {
 		return OvergoProbe{Error: "overgo_url is empty"}
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
+	probeCtx := ctx
+	if probeCtx == nil {
+		probeCtx = context.Background()
+	}
 
 	out := OvergoProbe{URL: base}
 	seen := map[string]bool{}
@@ -302,8 +303,10 @@ func (c *OvergoClient) fetchCatalog(ctx context.Context, base, apiKey string) []
 	if base == "" {
 		return nil
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
+	reqCtx := ctx
+	if reqCtx == nil {
+		reqCtx = context.Background()
+	}
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+"/catalog/models", nil)
 	if err != nil {
 		return nil

@@ -36,12 +36,12 @@ type ReferenceBinding struct {
 // DialogueLine represents one authoritative spoken line with speaker attribution and vocal cue
 // for synchronized joint audio-video generation (<d>[S1, vocal_cue] verbatim text</d>).
 type DialogueLine struct {
-	SpeakerTag    string `json:"speaker_tag"`              // e.g. "S1", "S2"
-	SubjectIndex  int    `json:"subject_index"`            // 1-based <Subject N> who speaks
-	CharacterName string `json:"character_name"`           // e.g. "Mr. White"
-	VocalCue      string `json:"vocal_cue,omitempty"`      // e.g. "tense, gruff, whispered"
-	Text          string `json:"text"`                     // verbatim authoritative line
-	AudioPath     string `json:"audio_path,omitempty"`     // optional Drama 3 / TTS WAV path
+	SpeakerTag    string `json:"speaker_tag"`          // e.g. "S1", "S2"
+	SubjectIndex  int    `json:"subject_index"`        // 1-based <Subject N> who speaks
+	CharacterName string `json:"character_name"`       // e.g. "Mr. White"
+	VocalCue      string `json:"vocal_cue,omitempty"`  // e.g. "tense, gruff, whispered"
+	Text          string `json:"text"`                 // verbatim authoritative line
+	AudioPath     string `json:"audio_path,omitempty"` // optional Drama 3 / TTS WAV path
 }
 
 // ContinuityContext supplies nonlinear neighboring shot boundaries (extend, prepend, bridge)
@@ -56,9 +56,9 @@ type ContinuityContext struct {
 
 // FlavourSkill selects creative directing emphasis for Pass 2 prompt composition.
 type FlavourSkill struct {
-	ID          string `json:"id"`
-	Label       string `json:"label"`
-	Directives  string `json:"directives"`
+	ID         string `json:"id"`
+	Label      string `json:"label"`
+	Directives string `json:"directives"`
 }
 
 // BuiltinFlavourSkills returns curated directing styles for BookStudio productions.

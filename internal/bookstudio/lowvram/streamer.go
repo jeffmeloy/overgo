@@ -106,9 +106,6 @@ func NewBlockStreamer[B any](plan StreamPlan, transfer BlockTransfer[B]) *BlockS
 	}
 }
 
-// Plan returns the immutable StreamPlan.
-func (s *BlockStreamer[B]) Plan() StreamPlan { return s.plan }
-
 // Prepare pins the resident prefix onto the device once per stage.
 func (s *BlockStreamer[B]) Prepare(ctx context.Context) error {
 	s.mu.Lock()
@@ -259,11 +256,11 @@ func ApplyLowRankAdd(x, y []float32, adapters []LowRankAdapter) error {
 
 // TileWindow describes one spatial+temporal VAE decode window with overlap margins.
 type TileWindow struct {
-	X, Y, W, H       int
-	TStart, TFrames  int
-	OverlapX         int
-	OverlapY         int
-	OverlapT         int
+	X, Y, W, H      int
+	TStart, TFrames int
+	OverlapX        int
+	OverlapY        int
+	OverlapT        int
 }
 
 // PlanVAETiles partitions a (width x height x frames) video tensor into overlapping tiles

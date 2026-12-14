@@ -6,20 +6,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"regexp"
+	"os"
 	"sort"
 	"strings"
 )
 
-var assetHandlePattern = regexp.MustCompile(`@[a-zA-Z0-9][a-zA-Z0-9_-]*`)
-
 // ResolvedAssetBinding maps one screenplay @handle to its concrete character, location, or prop card.
 type ResolvedAssetBinding struct {
-	Handle        string   `json:"handle"`
-	Kind          string   `json:"kind"` // "character", "location", "prop", "chunk"
-	EntityID      string   `json:"entity_id"`
-	Name          string   `json:"name"`
-	SheetLayout   string   `json:"sheet_layout,omitempty"`
+	Handle         string   `json:"handle"`
+	Kind           string   `json:"kind"` // "character", "location", "prop", "chunk"
+	EntityID       string   `json:"entity_id"`
+	Name           string   `json:"name"`
+	SheetLayout    string   `json:"sheet_layout,omitempty"`
 	ReferencePaths []string `json:"reference_paths,omitempty"`
 }
 
@@ -46,7 +44,7 @@ type StaleShotInfo struct {
 // TableReadFinding pins a pre-render screenplay defect directly to a stable LineID and ShotID.
 type TableReadFinding struct {
 	Code        string `json:"code"`
-	Severity    string `json:"severity"` // "error", "warn"
+	Severity    string `json:"severity"`     // "error", "warn"
 	DefectClass string `json:"defect_class"` // "script_defect"
 	SceneID     string `json:"scene_id"`
 	ShotID      string `json:"shot_id"`
@@ -57,13 +55,13 @@ type TableReadFinding struct {
 
 // TableReadReport is the text-only pre-render audit of screenplay + assets + scene state.
 type TableReadReport struct {
-	Pass          bool               `json:"pass"`
-	ErrorCount    int                `json:"error_count"`
-	WarningCount  int                `json:"warning_count"`
-	TotalLines    int                `json:"total_lines"`
-	TotalAssets   int                `json:"total_assets"`
-	OversizedShots []string          `json:"oversized_shots,omitempty"`
-	Findings      []TableReadFinding `json:"findings"`
+	Pass           bool               `json:"pass"`
+	ErrorCount     int                `json:"error_count"`
+	WarningCount   int                `json:"warning_count"`
+	TotalLines     int                `json:"total_lines"`
+	TotalAssets    int                `json:"total_assets"`
+	OversizedShots []string           `json:"oversized_shots,omitempty"`
+	Findings       []TableReadFinding `json:"findings"`
 }
 
 // CanonicalAssetHandle derives a clean screenplay @handle (e.g. "@mr_white", "@parlour_night", "@paw")
@@ -99,17 +97,32 @@ func CanonicalAssetHandle(existing, id, name string) string {
 	return "@" + slug
 }
 
-// ExtractAssetHandles finds unique canonical @handles mentioned in free text (prompts, lines, instructions).
+// ExtractAssetHandles finds unique canonical @handles mentioned in free text (prompts, lines, instructions)
+// using a direct byte scanner (zero regex over structured screenplay data).
 func ExtractAssetHandles(texts ...string) []string {
 	seen := map[string]bool{}
 	var out []string
+	isStart := func(b byte) bool {
+		return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+	}
+	isCont := func(b byte) bool {
+		return isStart(b) || b == '_' || b == '-'
+	}
 	for _, txt := range texts {
-		for _, m := range assetHandlePattern.FindAllString(txt, -1) {
-			h := strings.ToLower(m)
+		for i := 0; i < len(txt); i++ {
+			if txt[i] != '@' || i+1 >= len(txt) || !isStart(txt[i+1]) {
+				continue
+			}
+			j := i + 2
+			for j < len(txt) && isCont(txt[j]) {
+				j++
+			}
+			h := strings.ToLower(txt[i:j])
 			if !seen[h] {
 				seen[h] = true
 				out = append(out, h)
 			}
+			i = j - 1
 		}
 	}
 	sort.Strings(out)
@@ -426,7 +439,7 @@ func ComputeShotInputDigest(p *Project, sc *Scene, sh *Shot) string {
 		assetIndex[h] = assetDigest{
 			Handle: h,
 			Prompt: c.VisualPrompt + "|" + c.VoiceProfile + "|" + c.SheetLayout,
-			Path:   c.TurnaroundSheetPath + "|" + c.FaceImagePath + "|" + c.BodyImagePath,
+			Path:   assetPathsDigest(c.TurnaroundSheetPath, c.FaceImagePath, c.BodyImagePath),
 		}
 	}
 	for _, l := range p.Locations {
@@ -434,7 +447,7 @@ func ComputeShotInputDigest(p *Project, sc *Scene, sh *Shot) string {
 		assetIndex[h] = assetDigest{
 			Handle: h,
 			Prompt: l.VisualPrompt + "|" + l.ReverseVisualPrompt + "|" + l.SheetLayout,
-			Path:   l.GridSheetPath + "|" + l.ImagePath + "|" + l.ReverseImagePath,
+			Path:   assetPathsDigest(l.GridSheetPath, l.ImagePath, l.ReverseImagePath),
 		}
 	}
 	var bound []assetDigest
@@ -467,6 +480,12 @@ func ComputeShotInputDigest(p *Project, sc *Scene, sh *Shot) string {
 		BGChars      []string      `json:"bg_chars"`
 		TargetSec    float64       `json:"target_sec"`
 		Seed         int64         `json:"seed"`
+		Width        int           `json:"width"`
+		Height       int           `json:"height"`
+		FPS          int           `json:"fps"`
+		RefineWidth  int           `json:"refine_width,omitempty"`
+		RefineHeight int           `json:"refine_height,omitempty"`
+		NLE          *ShotNLE      `json:"nle,omitempty"`
 		SceneState   *SceneState   `json:"scene_state"`
 		BoundAssets  []assetDigest `json:"bound_assets"`
 		Anchors      int           `json:"anchors"`
@@ -486,6 +505,12 @@ func ComputeShotInputDigest(p *Project, sc *Scene, sh *Shot) string {
 		BGChars:      sh.BackgroundCharacterIDs,
 		TargetSec:    round2(sh.TargetSeconds),
 		Seed:         sh.Seed,
+		Width:        p.Config.Width,
+		Height:       p.Config.Height,
+		FPS:          p.Config.FPS,
+		RefineWidth:  p.Config.RefineWidth,
+		RefineHeight: p.Config.RefineHeight,
+		NLE:          sh.NLE,
 		SceneState:   sc.SceneState,
 		BoundAssets:  bound,
 		Anchors:      len(sh.FrameAnchors),
@@ -494,6 +519,26 @@ func ComputeShotInputDigest(p *Project, sc *Scene, sh *Shot) string {
 	b, _ := json.Marshal(payload)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:16])
+}
+
+// assetPathsDigest hashes each path string plus its on-disk content SHA-256 when readable,
+// so regenerating a character card or location plate on disk automatically invalidates
+// every shot referencing that asset even when the filename stays unchanged.
+func assetPathsDigest(paths ...string) string {
+	var parts []string
+	for _, path := range paths {
+		p := strings.TrimSpace(path)
+		if p == "" {
+			continue
+		}
+		if raw, err := os.ReadFile(p); err == nil && len(raw) > 0 {
+			h := sha256.Sum256(raw)
+			parts = append(parts, p+"@"+hex.EncodeToString(h[:8]))
+		} else {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, "|")
 }
 
 // RecomputeStaleness updates InputDigest on every shot and marks Stale=true ONLY on shots

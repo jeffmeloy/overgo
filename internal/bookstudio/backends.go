@@ -13,10 +13,7 @@ import (
 	_ "image/png"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -194,16 +191,16 @@ func (b *DryRunBackend) GenerateScreenPlan(ctx context.Context, p *Project) (Scr
 			Summary: summary,
 			Scenes: []Scene{
 				{
-					ID:              fmt.Sprintf("ch%d-sc1", ci+1),
-					Index:           1,
-					Title:           bc.Title,
-					LocationID:      locs[0].ID,
-					Mood:            "cinematic, atmospheric, continuous lighting",
-					TimeOfDay:       "evening",
-					LightingKey:     "warm practical key light with soft cool atmospheric rim",
-					ColorPalette:    "rich amber highlights, deep slate shadows, natural skin tones",
-					MusicMotif:      "restrained cinematic strings underscore",
-					Shots:           shots,
+					ID:           fmt.Sprintf("ch%d-sc1", ci+1),
+					Index:        1,
+					Title:        bc.Title,
+					LocationID:   locs[0].ID,
+					Mood:         "cinematic, atmospheric, continuous lighting",
+					TimeOfDay:    "evening",
+					LightingKey:  "warm practical key light with soft cool atmospheric rim",
+					ColorPalette: "rich amber highlights, deep slate shadows, natural skin tones",
+					MusicMotif:   "restrained cinematic strings underscore",
+					Shots:        shots,
 				},
 			},
 		})
@@ -517,8 +514,8 @@ type OvergoHTTPBackend struct {
 	dramaSynth *drama3.Synthesizer
 	dramaPath  string
 
-	speechMu     sync.Mutex
-	localSpeech  *LocalSpeechEngine
+	speechMu    sync.Mutex
+	localSpeech *LocalSpeechEngine
 }
 
 // NewOvergoHTTPBackend creates a live Overgo HTTP backend writing artifacts into store.
@@ -529,9 +526,6 @@ func NewOvergoHTTPBackend(store *Store) *OvergoHTTPBackend {
 		dry:    NewDryRunBackend(store),
 	}
 }
-
-// Client exposes the underlying OvergoClient for health/catalog probing.
-func (b *OvergoHTTPBackend) Client() *OvergoClient { return b.client }
 
 func (b *OvergoHTTPBackend) EnsureStageModel(ctx context.Context, p *Project, model string) (bool, error) {
 	swapped, err := b.client.EnsureModel(ctx, p.Config.OvergoURL, p.Config.OvergoAPIKey, model)
@@ -1063,7 +1057,7 @@ func (b *OvergoHTTPBackend) generateStillViaComfyH3(ctx context.Context, p *Proj
 	}
 
 	// Fallback: 5-frame Ref2VA still when dedicated MiniMax-H3-Image checkpoint is not installed.
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
+	if _, err := LookTool("ffmpeg"); err != nil {
 		return "", err
 	}
 	w := p.Config.Width
@@ -1103,7 +1097,7 @@ func (b *OvergoHTTPBackend) generateStillViaComfyH3(ctx context.Context, p *Proj
 // generateStillViaWan renders a real single-frame photorealistic character/location card PNG
 // through Overgo's native Wan 2.1 /v1/videos/generations (frames=1) and extracts frame 0 via FFmpeg.
 func (b *OvergoHTTPBackend) generateStillViaWan(ctx context.Context, p *Project, prompt, outRel string) (string, error) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
+	if _, err := LookTool("ffmpeg"); err != nil {
 		return "", err
 	}
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
@@ -1700,6 +1694,8 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	if err != nil {
 		return VideoResult{}, fmt.Errorf("comfy h3 render (%s): %w", graph, err)
 	}
+	// Flush cached ComfyUI models and host RAM between clips to keep swapless L4 hosts well below OOM.
+	_ = worker.FreeMemory(ctx)
 	outRel := fmt.Sprintf("video/%s/%s.mp4", shot.ID, attemptID)
 	abs, rel, err := b.store.ArtifactPath(p.ID, outRel)
 	if err != nil {
@@ -2084,66 +2080,99 @@ type shotReviewVerdict struct {
 	Note            string               `json:"note"` // legacy simple VLM fallback
 }
 
-var (
-	reReviewPass       = regexp.MustCompile(`"pass"\s*:\s*(true|false)`)
-	reReviewOverall    = regexp.MustCompile(`"overall_score"\s*:\s*([0-9]+(?:\.[0-9]+)?)`)
-	reReviewScore      = regexp.MustCompile(`"score"\s*:\s*([0-9]+(?:\.[0-9]+)?)`)
-	reReviewCharScore  = regexp.MustCompile(`"character_score"\s*:\s*([0-9]+(?:\.[0-9]+)?)`)
-	reReviewSetScore   = regexp.MustCompile(`"setting_score"\s*:\s*([0-9]+(?:\.[0-9]+)?)`)
-	reReviewActScore   = regexp.MustCompile(`"action_score"\s*:\s*([0-9]+(?:\.[0-9]+)?)`)
-	reReviewSummary    = regexp.MustCompile(`"summary"\s*:\s*"((?:\\.|[^"\\])*)"`)
-	reReviewEditInstr  = regexp.MustCompile(`"edit_instruction"\s*:\s*"((?:\\.|[^"\\])*)"`)
-	reReviewFindingObj = regexp.MustCompile(`\{[^{}]*"category"\s*:[^{}]*"detail"\s*:[^{}]*\}`)
-)
-
-// parseShotReviewVerdict parses a VLM consistency review reply. If max_tokens clipped
-// the closing brace of a JSON response, it still recovers explicit pass/score/finding
-// fields rather than silently turning a failed shot into a default PASS.
+// parseShotReviewVerdict parses a VLM consistency review reply using structured JSON decoding.
+// If max_tokens clipped the closing brace of a JSON response, it scans the partial JSON
+// token stream cleanly (zero regex) to recover explicit pass/score/summary/finding fields
+// rather than silently turning a failed shot into a default PASS.
 func parseShotReviewVerdict(reply string) (shotReviewVerdict, bool) {
 	var v shotReviewVerdict
 	if err := json.Unmarshal([]byte(extractJSONObject(reply)), &v); err == nil {
 		return v, true
 	}
 	found := false
-	if m := reReviewPass.FindStringSubmatch(reply); len(m) == 2 {
-		b := m[1] == "true"
-		v.Pass = &b
-		found = true
+	start := strings.IndexByte(reply, '{')
+	if start < 0 {
+		return v, false
 	}
-	parseFloatField := func(re *regexp.Regexp, dst *float64) {
-		if m := re.FindStringSubmatch(reply); len(m) == 2 {
-			if f, err := strconv.ParseFloat(m[1], 64); err == nil {
-				*dst = f
+	dec := json.NewDecoder(strings.NewReader(reply[start:]))
+	if _, err := dec.Token(); err != nil {
+		return v, false
+	}
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		key, ok := tok.(string)
+		if !ok {
+			continue
+		}
+		switch key {
+		case "pass":
+			var b bool
+			if err := dec.Decode(&b); err == nil {
+				v.Pass = &b
 				found = true
 			}
-		}
-	}
-	parseFloatField(reReviewOverall, &v.OverallScore)
-	parseFloatField(reReviewScore, &v.Score)
-	parseFloatField(reReviewCharScore, &v.CharacterScore)
-	parseFloatField(reReviewSetScore, &v.SettingScore)
-	parseFloatField(reReviewActScore, &v.ActionScore)
-	if m := reReviewSummary.FindStringSubmatch(reply); len(m) == 2 {
-		if unq, err := strconv.Unquote(`"` + m[1] + `"`); err == nil {
-			v.Summary = unq
-		} else {
-			v.Summary = m[1]
-		}
-		found = true
-	}
-	if m := reReviewEditInstr.FindStringSubmatch(reply); len(m) == 2 {
-		if unq, err := strconv.Unquote(`"` + m[1] + `"`); err == nil {
-			v.EditInstruction = unq
-		} else {
-			v.EditInstruction = m[1]
-		}
-		found = true
-	}
-	for _, rawObj := range reReviewFindingObj.FindAllString(reply, -1) {
-		var f ConsistencyFinding
-		if err := json.Unmarshal([]byte(rawObj), &f); err == nil && (f.Category != "" || f.Detail != "") {
-			v.Findings = append(v.Findings, f)
-			found = true
+		case "overall_score":
+			var f float64
+			if err := dec.Decode(&f); err == nil {
+				v.OverallScore = f
+				found = true
+			}
+		case "score":
+			var f float64
+			if err := dec.Decode(&f); err == nil {
+				v.Score = f
+				found = true
+			}
+		case "character_score":
+			var f float64
+			if err := dec.Decode(&f); err == nil {
+				v.CharacterScore = f
+				found = true
+			}
+		case "setting_score":
+			var f float64
+			if err := dec.Decode(&f); err == nil {
+				v.SettingScore = f
+				found = true
+			}
+		case "action_score":
+			var f float64
+			if err := dec.Decode(&f); err == nil {
+				v.ActionScore = f
+				found = true
+			}
+		case "summary":
+			var s string
+			if err := dec.Decode(&s); err == nil {
+				v.Summary = s
+				found = true
+			}
+		case "edit_instruction":
+			var s string
+			if err := dec.Decode(&s); err == nil {
+				v.EditInstruction = s
+				found = true
+			}
+		case "findings":
+			if arrTok, err := dec.Token(); err == nil && arrTok == json.Delim('[') {
+				for dec.More() {
+					var f ConsistencyFinding
+					if err := dec.Decode(&f); err != nil {
+						break
+					}
+					if f.Category != "" || f.Detail != "" {
+						v.Findings = append(v.Findings, f)
+						found = true
+					}
+				}
+				_, _ = dec.Token()
+			}
+		default:
+			var discard any
+			_ = dec.Decode(&discard)
 		}
 	}
 	return v, found
@@ -2253,7 +2282,7 @@ func effectiveOutputDimensions(cfg ProjectConfig) (int, int) {
 }
 
 func (b *OvergoHTTPBackend) CompositeTimeline(ctx context.Context, p *Project, items []ShotTimelineItem, outRel, srtRel string) (CompositeResult, error) {
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	ffmpegPath, err := LookTool("ffmpeg")
 	if err != nil || len(items) == 0 {
 		return b.dry.CompositeTimeline(ctx, p, items, outRel, srtRel)
 	}
@@ -2279,7 +2308,7 @@ func (b *OvergoHTTPBackend) CompositeTimeline(ctx context.Context, p *Project, i
 }
 
 func (b *OvergoHTTPBackend) UpscaleVideo(ctx context.Context, p *Project, inputRel string, scale int, outRel string) (string, error) {
-	ffmpegPath, err := exec.LookPath("ffmpeg")
+	ffmpegPath, err := LookTool("ffmpeg")
 	if err != nil || strings.HasSuffix(inputRel, ".json") {
 		return b.dry.UpscaleVideo(ctx, p, inputRel, scale, outRel)
 	}

@@ -116,7 +116,7 @@ The iron steamer cleared the fog bank.
 
 Lightning split the horizon.`
 
-	chapters := SplitBookChapters(manuscript, 6)
+	chapters := SplitBookChaptersWithBeatWords(manuscript, 6, 0)
 	if len(chapters) != 2 {
 		t.Fatalf("got %d chapters, want 2: %+v", len(chapters), chapters)
 	}
@@ -170,7 +170,7 @@ func TestTheMonkeysPawBuiltInStoryPipeline(t *testing.T) {
 	}
 
 	// Verify full story splits into all 3 parts cleanly.
-	fullChapters := SplitBookChapters(examples[1].BookText, 20)
+	fullChapters := SplitBookChaptersWithBeatWords(examples[1].BookText, 20, 0)
 	if len(fullChapters) < 3 {
 		t.Fatalf("expected >=3 chapters for full Monkey's Paw, got %d", len(fullChapters))
 	}

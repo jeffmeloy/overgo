@@ -8,26 +8,31 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
-	"time"
 )
-
-var semanticTagRe = regexp.MustCompile(`<\|semantic:(\d+)\|>`)
 
 // ParseSemanticTokensText extracts codebook-0 semantic token IDs from decoded text containing
 // <|semantic:N|> tokens emitted by a Fish Audio Drama 3 qwen35moe completion.
 func ParseSemanticTokensText(text string) []int {
-	matches := semanticTagRe.FindAllStringSubmatch(text, -1)
-	if len(matches) == 0 {
-		return nil
-	}
-	out := make([]int, 0, len(matches))
-	for _, m := range matches {
-		if id, err := strconv.Atoi(m[1]); err == nil && id >= 0 {
+	const prefix = "<|semantic:"
+	const suffix = "|>"
+	var out []int
+	rest := text
+	for {
+		idx := strings.Index(rest, prefix)
+		if idx < 0 {
+			break
+		}
+		rest = rest[idx+len(prefix):]
+		end := strings.Index(rest, suffix)
+		if end < 0 {
+			break
+		}
+		if id, err := strconv.Atoi(rest[:end]); err == nil && id >= 0 {
 			out = append(out, id)
 		}
+		rest = rest[end+len(suffix):]
 	}
 	return out
 }
@@ -52,7 +57,7 @@ func NewOvergoBackboneDriver(baseURL, apiKey, model string) *OvergoBackboneDrive
 		BaseURL:  strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		APIKey:   strings.TrimSpace(apiKey),
 		Model:    model,
-		Client:   &http.Client{Timeout: 5 * time.Minute},
+		Client:   &http.Client{},
 		Fallback: ProsodyBackboneDriver{},
 	}
 }
@@ -72,7 +77,7 @@ func (d *OvergoBackboneDriver) GenerateSemanticFrames(ctx context.Context, promp
 	}
 	client := d.Client
 	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Minute}
+		client = &http.Client{}
 	}
 
 	reqBody, err := json.Marshal(map[string]any{

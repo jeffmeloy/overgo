@@ -1,5 +1,8 @@
 import { renderScriptStudioView } from './view_script_studio.js';
+import { renderSceneStateView } from './view_scene_state.js';
+import { renderShotsAssetsView } from './view_shots_assets.js';
 import { renderNLETimelineView } from './view_nle_timeline.js';
+import { renderReviewConsoleView } from './view_review_console.js';
 
 const state = {
   catalog: null,
@@ -357,12 +360,18 @@ function renderAll() {
       state.current = proj;
       renderAll();
     },
+    onJumpToTab: (tabName) => {
+      const tabBtn = document.querySelector(`.tab[data-tab="${tabName}"]`);
+      if (tabBtn) tabBtn.click();
+    },
   };
   renderScriptStudioView(document.getElementById('tab-script'), p, viewCtx);
+  renderSceneStateView(document.getElementById('tab-scene-state'), p, viewCtx);
   renderStoryboard(p);
   renderDirectorTab(p);
-  renderAssets(p);
+  renderShotsAssetsView(document.getElementById('tab-assets'), p, viewCtx);
   renderNLETimelineView(document.getElementById('tab-nle'), p, viewCtx);
+  renderReviewConsoleView(document.getElementById('tab-review'), p, viewCtx);
   renderVRAMPlan(p);
   renderOutput(p);
 }
@@ -825,64 +834,7 @@ function renderDirectorTab(p) {
   });
 }
 
-function renderAssets(p) {
-  const el = document.getElementById('tab-assets');
-  const chars = p.characters || [];
-  const locs = p.locations || [];
-  if (!chars.length && !locs.length) {
-    el.innerHTML = `<div class="panel">Character &amp; location reference cards appear here after Stage 1 &amp; 2.</div>`;
-    return;
-  }
-  const grid = document.createElement('div');
-  grid.className = 'card-grid';
-  for (const c of chars) {
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.innerHTML = `
-      ${c.face_image_path ? `<img src="/artifacts/${p.id}/${c.face_image_path}" alt="${c.name}" />` : ''}
-      <div class="card-body">
-        <div class="card-head">
-          <strong>Picture ${c.slot_index}: ${escapeHTML(c.name)}</strong>
-          <span class="badge ${c.consistency_pass ? 'ok' : 'warn'}">${c.consistency_pass ? 'Verified' : 'Pending'}</span>
-        </div>
-        <div class="muted">Voice: ${escapeHTML(c.voice_profile)}</div>
-        <div>${escapeHTML(c.visual_prompt)}</div>
-        <div class="muted">${escapeHTML(c.consistency_note || '')}</div>
-        <div class="actions"><button class="btn btn-secondary btn-sm btn-edit-char">✎ Edit Card / Voice</button></div>
-      </div>
-    `;
-    card.querySelector('.btn-edit-char').addEventListener('click', async () => {
-      const vp = prompt(`Visual prompt for ${c.name}:`, c.visual_prompt);
-      if (vp === null) return;
-      const voice = prompt(`Voice profile for ${c.name}:`, c.voice_profile);
-      if (voice === null) return;
-      state.current = await api(`/api/projects/${p.id}/characters/${c.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ visual_prompt: vp, voice_profile: voice }),
-      });
-      renderAll();
-    });
-    grid.appendChild(card);
-  }
-  for (const l of locs) {
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.innerHTML = `
-      ${l.image_path ? `<img src="/artifacts/${p.id}/${l.image_path}" alt="${l.name}" />` : ''}
-      <div class="card-body">
-        <div class="card-head">
-          <strong>Location: ${escapeHTML(l.name)}</strong>
-          <span class="badge">Environment</span>
-        </div>
-        <div>${escapeHTML(l.visual_prompt)}</div>
-      </div>
-    `;
-    grid.appendChild(card);
-  }
-  el.innerHTML = '';
-  frag.appendChild(grid);
-  el.appendChild(frag);
-}
+// Asset rendering now lives in ./view_shots_assets.js (renderShotsAssetsView).
 
 function renderVRAMPlan(p) {
   const vp = p.vram_plan;

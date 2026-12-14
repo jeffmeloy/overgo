@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -61,6 +60,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/h3/inspect", s.handleH3Inspect)
 	s.mux.HandleFunc("GET /api/h3/scan", s.handleH3Scan)
 	s.mux.HandleFunc("GET /api/h3/worker-ping", s.handleH3WorkerPing)
+	s.mux.HandleFunc("GET /api/hcs/capabilities", s.handleHCSCapabilities)
+	s.mux.HandleFunc("POST /api/hcs/action", s.handleHCSAction)
 	s.mux.HandleFunc("GET /api/drama3/profile", s.handleDrama3Profile)
 	s.mux.HandleFunc("GET /api/drama3/inspect", s.handleDrama3Inspect)
 	s.mux.HandleFunc("POST /api/drama3/speak", s.handleDrama3Speak)
@@ -75,14 +76,21 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/{id}/backup", s.handleBackupProject)
 	s.mux.HandleFunc("POST /api/projects/{id}/export", s.handleExportProject)
 	s.mux.HandleFunc("GET /api/projects/{id}/continuity", s.handleContinuityAudit)
+	s.mux.HandleFunc("GET /api/projects/{id}/pre-render-gate", s.handlePreRenderGate)
 	s.mux.HandleFunc("POST /api/projects/{id}/table-read", s.handleTableRead)
 	s.mux.HandleFunc("POST /api/projects/{id}/compile-clips", s.handleCompileClips)
 	s.mux.HandleFunc("POST /api/projects/{id}/import-screenplan", s.handleImportScreenplan)
 	s.mux.HandleFunc("POST /api/projects/{id}/script-auto-repair", s.handleAutoRepairScript)
 	s.mux.HandleFunc("POST /api/projects/{id}/checkpoints", s.handleCreateCheckpoint)
 	s.mux.HandleFunc("POST /api/projects/{id}/checkpoints/{ckptId}/restore", s.handleRestoreCheckpoint)
+	s.mux.HandleFunc("POST /api/projects/{id}/records/commit", s.handleCommitOvergoDBRecord)
+	s.mux.HandleFunc("GET /api/projects/{id}/records", s.handleLoadOvergoDBRecord)
+	s.mux.HandleFunc("POST /api/projects/{id}/records/restore", s.handleRestoreOvergoDBRecord)
 	s.mux.HandleFunc("POST /api/projects/{id}/export-draft", s.handleExportDraft)
+	s.mux.HandleFunc("POST /api/projects/{id}/share-teaser", s.handleExportShareTeaser)
+	s.mux.HandleFunc("POST /api/projects/{id}/assets/upload", s.handleUploadMediaAsset)
 	s.mux.HandleFunc("GET /api/projects/{id}/shots/{shotId}/assets", s.handleShotAssets)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/preview", s.handleShotPreview)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/split", s.handleSplitShot)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/prompt-assist", s.handlePromptAssist)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/audio-patch", s.handleAudioPatch)
@@ -909,7 +917,7 @@ func (s *Server) handleExportDraft(w http.ResponseWriter, r *http.Request) {
 	srtRel := "composite/draft_subtitles.srt"
 	draftAbs := filepath.Join(s.store.ProjectDir(p.ID), filepath.FromSlash(draftRel))
 	srtAbs := filepath.Join(s.store.ProjectDir(p.ID), filepath.FromSlash(srtRel))
-	ffmpegPath, lookErr := exec.LookPath("ffmpeg")
+	ffmpegPath, lookErr := LookTool("ffmpeg")
 	if lookErr != nil {
 		writeErr(w, http.StatusServiceUnavailable, "ffmpeg not found")
 		return

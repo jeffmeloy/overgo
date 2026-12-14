@@ -11,14 +11,14 @@ import (
 // RangeGridPlan describes an [In, Out] surgical edit span aligned cleanly onto
 // MiniMax H3's 17*k + 5 temporal latent grid.
 type RangeGridPlan struct {
-	FPS          int     `json:"fps"`
-	StartFrame   int     `json:"start_frame"`
-	EndFrame     int     `json:"end_frame"`
-	SpanFrames   int     `json:"span_frames"` // always == 17*k + 5 (>= 22)
-	AlignedInSec float64 `json:"aligned_in_sec"`
+	FPS           int     `json:"fps"`
+	StartFrame    int     `json:"start_frame"`
+	EndFrame      int     `json:"end_frame"`
+	SpanFrames    int     `json:"span_frames"` // always == 17*k + 5 (>= 22)
+	AlignedInSec  float64 `json:"aligned_in_sec"`
 	AlignedOutSec float64 `json:"aligned_out_sec"`
-	PrefixFrames int     `json:"prefix_frames"` // locked anchor frames at frame_idx=0
-	SuffixFrames int     `json:"suffix_frames"` // locked anchor frames at frame_idx=-1
+	PrefixFrames  int     `json:"prefix_frames"` // locked anchor frames at frame_idx=0
+	SuffixFrames  int     `json:"suffix_frames"` // locked anchor frames at frame_idx=-1
 }
 
 // SnapRangeToH3Grid aligns an [inSec, outSec] range inside a clip of totalSec

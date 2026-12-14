@@ -26,14 +26,14 @@ type StagedDeviceBlock struct {
 
 // BenchResult summarizes one real GPU block-streaming benchmark pass.
 type BenchResult struct {
-	GPUName        string             `json:"gpu_name"`
-	BudgetGB       float64            `json:"budget_gb"`
-	Plan           lowvram.StreamPlan `json:"plan"`
-	PrepareMS      float64            `json:"prepare_ms"`
-	PassMS         float64            `json:"pass_ms"`
-	StreamedGB     float64            `json:"streamed_gb"`
-	EffectiveH2DGBs float64           `json:"effective_h2d_gbs"`
-	PeakDeviceBytes uint64            `json:"peak_device_bytes"`
+	GPUName         string             `json:"gpu_name"`
+	BudgetGB        float64            `json:"budget_gb"`
+	Plan            lowvram.StreamPlan `json:"plan"`
+	PrepareMS       float64            `json:"prepare_ms"`
+	PassMS          float64            `json:"pass_ms"`
+	StreamedGB      float64            `json:"streamed_gb"`
+	EffectiveH2DGBs float64            `json:"effective_h2d_gbs"`
+	PeakDeviceBytes uint64             `json:"peak_device_bytes"`
 }
 
 // Transfer implements lowvram.BlockTransfer[StagedDeviceBlock] on a real CUDA device

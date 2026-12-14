@@ -1,9 +1,9 @@
 package bookstudio
 
 import (
+	"context"
 	"fmt"
 	"math"
-	"os/exec"
 	"strconv"
 	"strings"
 
@@ -58,8 +58,11 @@ type GPUProbe struct {
 
 // ProbeLocalGPU queries nvidia-smi if available; returns Available=false on CPU-only machines.
 func ProbeLocalGPU() GPUProbe {
-	cmd := exec.Command("nvidia-smi", "--query-gpu=name,memory.total,memory.free,compute_cap", "--format=csv,noheader,nounits")
-	out, err := cmd.Output()
+	smiPath, err := LookTool("nvidia-smi")
+	if err != nil {
+		return GPUProbe{}
+	}
+	out, err := runToolStdout(context.Background(), smiPath, "--query-gpu=name,memory.total,memory.free,compute_cap", "--format=csv,noheader,nounits")
 	if err != nil {
 		return GPUProbe{}
 	}

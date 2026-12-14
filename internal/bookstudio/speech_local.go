@@ -24,15 +24,15 @@ const (
 // LocalSpeechResult captures one native Overgo Pocket-TTS synthesis paired with
 // optional Nemotron-3.5-ASR round-trip verification against the target script text.
 type LocalSpeechResult struct {
-	WAVBytes       []byte  `json:"-"`
-	SampleRate     int     `json:"sample_rate"`
-	DurationSec    float64 `json:"duration_sec"`
-	Voice          string  `json:"voice"`
-	TargetText     string  `json:"target_text"`
-	ASRTranscript  string  `json:"asr_transcript,omitempty"`
-	ASRWordMatch   float64 `json:"asr_word_match,omitempty"`
-	ASRVerified    bool    `json:"asr_verified"`
-	Attempts       int     `json:"attempts"`
+	WAVBytes      []byte  `json:"-"`
+	SampleRate    int     `json:"sample_rate"`
+	DurationSec   float64 `json:"duration_sec"`
+	Voice         string  `json:"voice"`
+	TargetText    string  `json:"target_text"`
+	ASRTranscript string  `json:"asr_transcript,omitempty"`
+	ASRWordMatch  float64 `json:"asr_word_match,omitempty"`
+	ASRVerified   bool    `json:"asr_verified"`
+	Attempts      int     `json:"attempts"`
 }
 
 // LocalSpeechEngine runs Overgo's native CPU speech synthesis (pocket-tts) and
@@ -226,11 +226,6 @@ func (e *LocalSpeechEngine) SpeakAndVerify(ctx context.Context, text, voiceProfi
 		}
 	}
 	return best, nil
-}
-
-// CleanSpokenScript strips markdown underscores/extra quotes so TTS pronounces natural English.
-func CleanSpokenScript(s string) string {
-	return cleanSpokenScript(s)
 }
 
 // CondenseSpokenLine trims overly long raw prose blocks (>40 words) to their opening quoted

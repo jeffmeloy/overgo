@@ -11,12 +11,6 @@ type BookChapterInput struct {
 	Beats []string
 }
 
-// SplitBookChapters breaks a multi-chapter book manuscript into ordered chapters and
-// bounded paragraph beats (capped at maxShotsPerChap per chapter) without silently dropping chapters.
-func SplitBookChapters(text string, maxShotsPerChap int) []BookChapterInput {
-	return SplitBookChaptersWithBeatWords(text, maxShotsPerChap, 0)
-}
-
 // SplitBookChaptersWithBeatWords parses a multi-chapter book into ordered chapters and beats.
 // When targetBeatWords > 0, consecutive short dialogue/narration paragraphs within a chapter
 // are coalesced up to targetBeatWords so every word of a full novel or short story is preserved

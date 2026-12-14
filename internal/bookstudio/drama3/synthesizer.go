@@ -28,14 +28,14 @@ type BackboneDriver interface {
 
 // SynthesisResult captures the synthesized 44.1 kHz mono WAV and detailed stage timings.
 type SynthesisResult struct {
-	WAVBytes        []byte        `json:"-"`
-	FormattedPrompt string        `json:"formatted_prompt"`
-	Frames          int           `json:"frames"`
-	SampleRate      int           `json:"sample_rate"`
-	DurationSec     float64       `json:"duration_sec"`
-	BackboneTime    time.Duration `json:"backbone_time_ns"`
-	MTPTime         time.Duration `json:"mtp_time_ns"`
-	VocoderTime     time.Duration `json:"vocoder_time_ns"`
+	WAVBytes        []byte              `json:"-"`
+	FormattedPrompt string              `json:"formatted_prompt"`
+	Frames          int                 `json:"frames"`
+	SampleRate      int                 `json:"sample_rate"`
+	DurationSec     float64             `json:"duration_sec"`
+	BackboneTime    time.Duration       `json:"backbone_time_ns"`
+	MTPTime         time.Duration       `json:"mtp_time_ns"`
+	VocoderTime     time.Duration       `json:"vocoder_time_ns"`
 	Codes           [][NumCodebooks]int `json:"codes,omitempty"`
 }
 
@@ -55,14 +55,6 @@ type Synthesizer struct {
 func NewSynthesizer(mmprojPath string, backbone BackboneDriver) *Synthesizer {
 	return &Synthesizer{
 		mmproj:   mmprojPath,
-		backbone: backbone,
-	}
-}
-
-// NewSynthesizerFromBundle constructs a Synthesizer over an already-loaded MMProjBundle (ideal for tests).
-func NewSynthesizerFromBundle(bundle *MMProjBundle, backbone BackboneDriver) *Synthesizer {
-	return &Synthesizer{
-		bundle:   bundle,
 		backbone: backbone,
 	}
 }

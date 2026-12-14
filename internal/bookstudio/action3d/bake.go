@@ -189,24 +189,24 @@ func actorJoints(a ActorTrack, t float64) [18]Vec3 {
 	neckY := hipY + y(0.52)
 	headY := neckY + y(0.16)
 	var j [18]Vec3
-	j[0] = toWorld(0, headY, torsoLeanZ+0.09)                                   // nose
-	j[1] = toWorld(0, neckY, torsoLeanZ)                                        // neck
-	j[2] = toWorld(-shoulderW, neckY-0.03, torsoLeanZ)                          // r_shoulder
-	j[3] = toWorld(-shoulderW-0.07, (neckY+rArmRaiseY)*0.5, rArmFwdZ*0.55)      // r_elbow
-	j[4] = toWorld(-shoulderW*0.65, rArmRaiseY, rArmFwdZ)                       // r_wrist
-	j[5] = toWorld(shoulderW, neckY-0.03, torsoLeanZ)                           // l_shoulder
-	j[6] = toWorld(shoulderW+0.07, (neckY+lArmRaiseY)*0.5, lArmFwdZ*0.55)       // l_elbow
-	j[7] = toWorld(shoulderW*0.65, lArmRaiseY, lArmFwdZ)                        // l_wrist
-	j[8] = toWorld(-hipW, hipY, 0)                                              // r_hip
-	j[9] = toWorld(-hipW, kneeY, kneeZ)                                         // r_knee
-	j[10] = toWorld(-hipW, ankleY, ankleZ)                                      // r_ankle
-	j[11] = toWorld(hipW, hipY, 0)                                              // l_hip
-	j[12] = toWorld(hipW, kneeY, kneeZ*0.85)                                    // l_knee
-	j[13] = toWorld(hipW, ankleY, ankleZ*0.85)                                  // l_ankle
-	j[14] = toWorld(-0.04, headY+0.04, torsoLeanZ+0.08)                         // r_eye
-	j[15] = toWorld(0.04, headY+0.04, torsoLeanZ+0.08)                          // l_eye
-	j[16] = toWorld(-0.08, headY+0.02, torsoLeanZ+0.02)                         // r_ear
-	j[17] = toWorld(0.08, headY+0.02, torsoLeanZ+0.02)                          // l_ear
+	j[0] = toWorld(0, headY, torsoLeanZ+0.09)                              // nose
+	j[1] = toWorld(0, neckY, torsoLeanZ)                                   // neck
+	j[2] = toWorld(-shoulderW, neckY-0.03, torsoLeanZ)                     // r_shoulder
+	j[3] = toWorld(-shoulderW-0.07, (neckY+rArmRaiseY)*0.5, rArmFwdZ*0.55) // r_elbow
+	j[4] = toWorld(-shoulderW*0.65, rArmRaiseY, rArmFwdZ)                  // r_wrist
+	j[5] = toWorld(shoulderW, neckY-0.03, torsoLeanZ)                      // l_shoulder
+	j[6] = toWorld(shoulderW+0.07, (neckY+lArmRaiseY)*0.5, lArmFwdZ*0.55)  // l_elbow
+	j[7] = toWorld(shoulderW*0.65, lArmRaiseY, lArmFwdZ)                   // l_wrist
+	j[8] = toWorld(-hipW, hipY, 0)                                         // r_hip
+	j[9] = toWorld(-hipW, kneeY, kneeZ)                                    // r_knee
+	j[10] = toWorld(-hipW, ankleY, ankleZ)                                 // r_ankle
+	j[11] = toWorld(hipW, hipY, 0)                                         // l_hip
+	j[12] = toWorld(hipW, kneeY, kneeZ*0.85)                               // l_knee
+	j[13] = toWorld(hipW, ankleY, ankleZ*0.85)                             // l_ankle
+	j[14] = toWorld(-0.04, headY+0.04, torsoLeanZ+0.08)                    // r_eye
+	j[15] = toWorld(0.04, headY+0.04, torsoLeanZ+0.08)                     // l_eye
+	j[16] = toWorld(-0.08, headY+0.02, torsoLeanZ+0.02)                    // r_ear
+	j[17] = toWorld(0.08, headY+0.02, torsoLeanZ+0.02)                     // l_ear
 	return j
 }
 
@@ -462,7 +462,7 @@ func writePNG(path string, img image.Image) error {
 	return f.Close()
 }
 
-func sub3(a, b Vec3) Vec3   { return Vec3{a.X - b.X, a.Y - b.Y, a.Z - b.Z} }
+func sub3(a, b Vec3) Vec3    { return Vec3{a.X - b.X, a.Y - b.Y, a.Z - b.Z} }
 func dot3(a, b Vec3) float64 { return a.X*b.X + a.Y*b.Y + a.Z*b.Z }
 func len3(a Vec3) float64    { return math.Sqrt(dot3(a, a)) }
 func norm3(a Vec3) Vec3 {

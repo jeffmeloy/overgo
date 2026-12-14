@@ -27,7 +27,7 @@ func TestArbitraryLengthStoryPlansEveryActAndBeat(t *testing.T) {
 	}
 
 	// 1. Verify SplitBookChapters recognizes Roman-numeral acts (I., II., III.) and preserves all beats.
-	chunks := SplitBookChapters(fullStory, 8)
+	chunks := SplitBookChaptersWithBeatWords(fullStory, 8, 0)
 	if len(chunks) < 10 {
 		t.Fatalf("expected >= 10 chunks for full 3-act Monkey's Paw, got %d", len(chunks))
 	}
@@ -46,7 +46,7 @@ func TestArbitraryLengthStoryPlansEveryActAndBeat(t *testing.T) {
 		t.Fatalf("expected Part II and Part III to be detected in chunks")
 	}
 	// Also verify standalone Roman-numeral act headings ("I.", "II.", "III.").
-	romanChunks := SplitBookChapters("I.\nStormy parlor.\n\nII.\nMorning sun.\n\nIII.\nMidnight knock.", 4)
+	romanChunks := SplitBookChaptersWithBeatWords("I.\nStormy parlor.\n\nII.\nMorning sun.\n\nIII.\nMidnight knock.", 4, 0)
 	if len(romanChunks) != 3 {
 		t.Fatalf("expected 3 Roman-numeral chunks, got %d", len(romanChunks))
 	}

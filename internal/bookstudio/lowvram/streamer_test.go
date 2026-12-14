@@ -8,15 +8,15 @@ import (
 )
 
 type trackedTransfer struct {
-	mu           sync.Mutex
-	blockBytes   int64
-	liveBytes    int64
-	peakBytes    int64
-	budgetBytes  int64
-	residentSet  map[int]bool
-	stagedSlots  map[int]int
-	prefetchCnt  int
-	overBudget   bool
+	mu          sync.Mutex
+	blockBytes  int64
+	liveBytes   int64
+	peakBytes   int64
+	budgetBytes int64
+	residentSet map[int]bool
+	stagedSlots map[int]int
+	prefetchCnt int
+	overBudget  bool
 }
 
 func newTrackedTransfer(blockBytes, budgetBytes int64) *trackedTransfer {

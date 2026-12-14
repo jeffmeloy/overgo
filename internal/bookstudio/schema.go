@@ -57,28 +57,28 @@ const (
 
 // Project is the durable root record for one book-to-video production.
 type Project struct {
-	ID            string                  `json:"id"`
-	Revision      int                     `json:"revision"` // monotonically increasing optimistic-concurrency revision (expected_revision)
-	Title         string                  `json:"title"`
-	CreatedAt     time.Time               `json:"created_at"`
-	UpdatedAt     time.Time               `json:"updated_at"`
-	BookText      string                  `json:"book_text"`
-	Config        ProjectConfig           `json:"config"`
-	VRAMPlan      VRAMPlan                `json:"vram_plan"`
-	Status        RunStatus               `json:"status"`
-	CurrentStage  Stage                   `json:"current_stage,omitempty"`
-	LastError     string                  `json:"last_error,omitempty"`
-	StageStatus   map[Stage]StageSummary  `json:"stage_status"`
-	Characters    []CharacterCard         `json:"characters"`
-	Locations     []AssetCard             `json:"locations"`
-	Chapters      []Chapter               `json:"chapters"`
-	CompositePath string                  `json:"composite_path,omitempty"`
-	DraftPath     string                  `json:"draft_path,omitempty"`
-	SubtitlesPath string                  `json:"subtitles_path,omitempty"`
-	UpscaledPath  string                  `json:"upscaled_path,omitempty"`
-	ReviewSummary *ReviewSummary          `json:"review_summary,omitempty"`
-	Checkpoints   []ProjectCheckpoint     `json:"checkpoints,omitempty"`
-	Events        []TimelineEvent         `json:"events,omitempty"`
+	ID            string                 `json:"id"`
+	Revision      int                    `json:"revision"` // monotonically increasing optimistic-concurrency revision (expected_revision)
+	Title         string                 `json:"title"`
+	CreatedAt     time.Time              `json:"created_at"`
+	UpdatedAt     time.Time              `json:"updated_at"`
+	BookText      string                 `json:"book_text"`
+	Config        ProjectConfig          `json:"config"`
+	VRAMPlan      VRAMPlan               `json:"vram_plan"`
+	Status        RunStatus              `json:"status"`
+	CurrentStage  Stage                  `json:"current_stage,omitempty"`
+	LastError     string                 `json:"last_error,omitempty"`
+	StageStatus   map[Stage]StageSummary `json:"stage_status"`
+	Characters    []CharacterCard        `json:"characters"`
+	Locations     []AssetCard            `json:"locations"`
+	Chapters      []Chapter              `json:"chapters"`
+	CompositePath string                 `json:"composite_path,omitempty"`
+	DraftPath     string                 `json:"draft_path,omitempty"`
+	SubtitlesPath string                 `json:"subtitles_path,omitempty"`
+	UpscaledPath  string                 `json:"upscaled_path,omitempty"`
+	ReviewSummary *ReviewSummary         `json:"review_summary,omitempty"`
+	Checkpoints   []ProjectCheckpoint    `json:"checkpoints,omitempty"`
+	Events        []TimelineEvent        `json:"events,omitempty"`
 }
 
 // ProjectCheckpoint is a lightweight JSON metadata snapshot of screenplay, asset refs,
@@ -103,43 +103,43 @@ func (p *Project) ControllingModel() string {
 
 // ProjectConfig holds user-editable models, VRAM budget, LoRAs, and output settings.
 type ProjectConfig struct {
-	OvergoURL       string        `json:"overgo_url"`
-	OvergoAPIKey    string        `json:"overgo_api_key,omitempty"`
-	ComfyURL        string        `json:"comfy_url,omitempty"`
-	MusicTrackPath  string        `json:"music_track_path,omitempty"`
-	DryRun          bool          `json:"dry_run"`
-	HybridFallback  bool          `json:"hybrid_fallback,omitempty"`
-	VRAMBudgetGB    float64       `json:"vram_budget_gb"`
-	HostRAMGB       float64       `json:"host_ram_gb"`
-	GPUName         string        `json:"gpu_name,omitempty"`
-	ComputeCap      string        `json:"compute_cap,omitempty"`
-	Width           int           `json:"width"`
-	Height          int           `json:"height"`
-	FPS             int           `json:"fps"`
-	LLMModel        string        `json:"llm_model"`
-	ImageModel      string        `json:"image_model"`
-	VLMModel        string        `json:"vlm_model"`
-	TTSModel        string        `json:"tts_model"`
-	ASRModel        string        `json:"asr_model"`
-	VideoEngine     VideoEngine   `json:"video_engine"`
-	VideoModel      string        `json:"video_model"`
-	EditModel       string        `json:"edit_model"`
-	UseSpeedLoRA    bool          `json:"use_speed_lora"`
-	BurnSubtitles   bool          `json:"burn_subtitles,omitempty"`
-	NormalizeAudio  bool          `json:"normalize_audio,omitempty"`
-	LoRAs           []LoRASelection `json:"loras"`
-	UpscaleScale    int           `json:"upscale_scale"`
-	MaxShotsPerChap int           `json:"max_shots_per_chapter"`
-	TargetBeatWords int           `json:"target_beat_words,omitempty"`
-	VideoSteps         int           `json:"video_steps,omitempty"`
-	FlavourSkill       string        `json:"flavour_skill,omitempty"`
-	CrossfadeSec       float64       `json:"crossfade_sec,omitempty"`
-	LatentUpscale            bool    `json:"latent_upscale,omitempty"`
-	RefineWidth              int     `json:"refine_width,omitempty"`
-	RefineHeight             int     `json:"refine_height,omitempty"`
-	UseSparseAttention       bool    `json:"use_sparse_attention,omitempty"`
-	ContinuationOverlapRatio float64 `json:"continuation_overlap_ratio,omitempty"` // fraction of previous clip seeded into next clip's latent prefix (default 0.50 = last half)
-	ContextWindowFrames      int     `json:"context_window_frames,omitempty"`      // optional MiniMax H3 rolling context window length on 17*k+5 grid (default 362 when >362f)
+	OvergoURL                string          `json:"overgo_url"`
+	OvergoAPIKey             string          `json:"overgo_api_key,omitempty"`
+	ComfyURL                 string          `json:"comfy_url,omitempty"`
+	MusicTrackPath           string          `json:"music_track_path,omitempty"`
+	DryRun                   bool            `json:"dry_run"`
+	HybridFallback           bool            `json:"hybrid_fallback,omitempty"`
+	VRAMBudgetGB             float64         `json:"vram_budget_gb"`
+	HostRAMGB                float64         `json:"host_ram_gb"`
+	GPUName                  string          `json:"gpu_name,omitempty"`
+	ComputeCap               string          `json:"compute_cap,omitempty"`
+	Width                    int             `json:"width"`
+	Height                   int             `json:"height"`
+	FPS                      int             `json:"fps"`
+	LLMModel                 string          `json:"llm_model"`
+	ImageModel               string          `json:"image_model"`
+	VLMModel                 string          `json:"vlm_model"`
+	TTSModel                 string          `json:"tts_model"`
+	ASRModel                 string          `json:"asr_model"`
+	VideoEngine              VideoEngine     `json:"video_engine"`
+	VideoModel               string          `json:"video_model"`
+	EditModel                string          `json:"edit_model"`
+	UseSpeedLoRA             bool            `json:"use_speed_lora"`
+	BurnSubtitles            bool            `json:"burn_subtitles,omitempty"`
+	NormalizeAudio           bool            `json:"normalize_audio,omitempty"`
+	LoRAs                    []LoRASelection `json:"loras"`
+	UpscaleScale             int             `json:"upscale_scale"`
+	MaxShotsPerChap          int             `json:"max_shots_per_chapter"`
+	TargetBeatWords          int             `json:"target_beat_words,omitempty"`
+	VideoSteps               int             `json:"video_steps,omitempty"`
+	FlavourSkill             string          `json:"flavour_skill,omitempty"`
+	CrossfadeSec             float64         `json:"crossfade_sec,omitempty"`
+	LatentUpscale            bool            `json:"latent_upscale,omitempty"`
+	RefineWidth              int             `json:"refine_width,omitempty"`
+	RefineHeight             int             `json:"refine_height,omitempty"`
+	UseSparseAttention       bool            `json:"use_sparse_attention,omitempty"`
+	ContinuationOverlapRatio float64         `json:"continuation_overlap_ratio,omitempty"` // fraction of previous clip seeded into next clip's latent prefix (default 0.50 = last half)
+	ContextWindowFrames      int             `json:"context_window_frames,omitempty"`      // optional MiniMax H3 rolling context window length on 17*k+5 grid (default 362 when >362f)
 }
 
 // LoRASelection binds one catalog or custom LoRA with a weight.
@@ -197,11 +197,11 @@ type AssetCard struct {
 
 // Chapter groups ordered scenes derived from the source book.
 type Chapter struct {
-	ID     string  `json:"id"`
-	Index  int     `json:"index"`
-	Title  string  `json:"title"`
-	Summary string `json:"summary"`
-	Scenes []Scene `json:"scenes"`
+	ID      string  `json:"id"`
+	Index   int     `json:"index"`
+	Title   string  `json:"title"`
+	Summary string  `json:"summary"`
+	Scenes  []Scene `json:"scenes"`
 }
 
 // Scene groups continuous shots sharing a location, lighting anchor, set layout, scene state, and continuity chain.
@@ -262,9 +262,9 @@ type StoryBeat struct {
 // lighting, and wet/dry wardrobe states never drift silently between shots.
 type SceneState struct {
 	PresentCharacterIDs []string          `json:"present_character_ids,omitempty"`
-	PropOwners          map[string]string `json:"prop_owners,omitempty"`    // prop_id -> character_id or mark
-	LightingState       string            `json:"lighting_state,omitempty"` // e.g. "warm_coal_hearth"
-	WeatherState        string            `json:"weather_state,omitempty"`  // e.g. "dry_indoors", "storm_outside"
+	PropOwners          map[string]string `json:"prop_owners,omitempty"`     // prop_id -> character_id or mark
+	LightingState       string            `json:"lighting_state,omitempty"`  // e.g. "warm_coal_hearth"
+	WeatherState        string            `json:"weather_state,omitempty"`   // e.g. "dry_indoors", "storm_outside"
 	WardrobeStates      map[string]string `json:"wardrobe_states,omitempty"` // character_id -> e.g. "dry_wool", "wet_trench_coat", "drying_by_hearth"
 }
 
@@ -284,17 +284,17 @@ type ScriptLine struct {
 // Shot is one atomic renderable clip in the timeline with immutable attempt history,
 // continuous-flow screenplay handoff state, Two-Pass H3 Director prompt, and 3D blocking.
 type Shot struct {
-	ID                 string                     `json:"id"`
-	Index              int                        `json:"index"`
-	Mode               string                     `json:"mode"` // "t2v" or "continue"
-	ParentShotID       string                     `json:"parent_shot_id,omitempty"`
-	VisualPrompt       string                     `json:"visual_prompt"`
-	ActionBeats        []string                   `json:"action_beats,omitempty"`
-	EntryState         string                     `json:"entry_state,omitempty"`
-	ExitState          string                     `json:"exit_state,omitempty"`
-	TransitionIn       string                     `json:"transition_in,omitempty"`  // "continuous_latent", "match_cut", "j_cut", "l_cut", "dissolve"
-	TransitionOut      string                     `json:"transition_out,omitempty"`
-	Camera             string                     `json:"camera"`
+	ID                     string                     `json:"id"`
+	Index                  int                        `json:"index"`
+	Mode                   string                     `json:"mode"` // "t2v" or "continue"
+	ParentShotID           string                     `json:"parent_shot_id,omitempty"`
+	VisualPrompt           string                     `json:"visual_prompt"`
+	ActionBeats            []string                   `json:"action_beats,omitempty"`
+	EntryState             string                     `json:"entry_state,omitempty"`
+	ExitState              string                     `json:"exit_state,omitempty"`
+	TransitionIn           string                     `json:"transition_in,omitempty"` // "continuous_latent", "match_cut", "j_cut", "l_cut", "dissolve"
+	TransitionOut          string                     `json:"transition_out,omitempty"`
+	Camera                 string                     `json:"camera"`
 	CharacterIDs           []string                   `json:"character_ids"`
 	BackgroundCharacterIDs []string                   `json:"background_character_ids,omitempty"` // characters physically present in room/background (prevents vanishing cast)
 	LineIDs                []string                   `json:"line_ids,omitempty"`                 // stable screenplay ScriptLine IDs this shot compiles from
@@ -303,38 +303,38 @@ type Shot struct {
 	RenderedDigest         string                     `json:"rendered_digest,omitempty"`          // InputDigest when selected take was rendered
 	Stale                  bool                       `json:"stale,omitempty"`                    // true when InputDigest != RenderedDigest
 	StaleReason            string                     `json:"stale_reason,omitempty"`
-	VideoContinuity        *bool                      `json:"video_continuity,omitempty"`         // inherits rendered parent video continuity frame into I2I still anchor composition (default true on continue)
-	FrameAnchors           []ShotFrameAnchor          `json:"frame_anchors,omitempty"`            // screenplay-referenced I2I anchor frames (first/last/shot/fix) composed from active cast+set+video continuity
-	EditStack              []ClipEditPatch            `json:"edit_stack,omitempty"`               // non-destructive surgical range edits (ai_chunk, keyframe_chunk, audio_cpu, audio_ai) with A/B eye toggle
-	NLE                    *ShotNLE                   `json:"nle,omitempty"`                      // non-destructive trim_in/out, independent video lane, overlap crossfade switch, and markers
+	VideoContinuity        *bool                      `json:"video_continuity,omitempty"` // inherits rendered parent video continuity frame into I2I still anchor composition (default true on continue)
+	FrameAnchors           []ShotFrameAnchor          `json:"frame_anchors,omitempty"`    // screenplay-referenced I2I anchor frames (first/last/shot/fix) composed from active cast+set+video continuity
+	EditStack              []ClipEditPatch            `json:"edit_stack,omitempty"`       // non-destructive surgical range edits (ai_chunk, keyframe_chunk, audio_cpu, audio_ai) with A/B eye toggle
+	NLE                    *ShotNLE                   `json:"nle,omitempty"`              // non-destructive trim_in/out, independent video lane, overlap crossfade switch, and markers
 	ReferenceLine          string                     `json:"reference_line,omitempty"`
-	SpeakerID          string                     `json:"speaker_id,omitempty"`
-	DialogText         string                     `json:"dialog_text,omitempty"`
-	VocalDirection     string                     `json:"vocal_direction,omitempty"`
-	Soundscape         string                     `json:"soundscape,omitempty"`
-	AudioHint          string                     `json:"audio_hint,omitempty"`
-	TargetSeconds      float64                    `json:"target_seconds"`
-	MeasuredAudioSec   float64                    `json:"measured_audio_sec,omitempty"`
-	AudioPath          string                     `json:"audio_path,omitempty"`
-	AudioTranscript    string                     `json:"audio_transcript,omitempty"`
-	Seed               int64                      `json:"seed"`
-	Locked             bool                       `json:"locked"`
-	NeedsEdit          bool                       `json:"needs_edit"`
-	EditInstruction    string                     `json:"edit_instruction,omitempty"`
-	QAScore            float64                    `json:"qa_score,omitempty"`
-	QANotes            string                     `json:"qa_notes,omitempty"`
-	Review             *ShotReview                `json:"review,omitempty"`
-	DirectorAnalysis   *director.SceneAnalysis    `json:"director_analysis,omitempty"`
-	DirectorPrompt     string                     `json:"director_prompt,omitempty"`
-	DirectorValidation *director.ValidationReport `json:"director_validation,omitempty"`
-	Direction          *ShotDirection             `json:"direction,omitempty"`
-	StageBlocking      *action3d.StageScene       `json:"stage_blocking,omitempty"`
-	BlockingPasses     *action3d.BakedPasses      `json:"blocking_passes,omitempty"`
-	ContinuationMode   string                     `json:"continuation_mode,omitempty"` // "native_latent_tail" or "last_frame_handoff"
-	LatentTailPath     string                     `json:"latent_tail_path,omitempty"`
-	FixFrames          []FixFrame                 `json:"fix_frames,omitempty"`
-	SelectedAttemptID  string                     `json:"selected_attempt_id,omitempty"`
-	Attempts           []ShotAttempt              `json:"attempts,omitempty"`
+	SpeakerID              string                     `json:"speaker_id,omitempty"`
+	DialogText             string                     `json:"dialog_text,omitempty"`
+	VocalDirection         string                     `json:"vocal_direction,omitempty"`
+	Soundscape             string                     `json:"soundscape,omitempty"`
+	AudioHint              string                     `json:"audio_hint,omitempty"`
+	TargetSeconds          float64                    `json:"target_seconds"`
+	MeasuredAudioSec       float64                    `json:"measured_audio_sec,omitempty"`
+	AudioPath              string                     `json:"audio_path,omitempty"`
+	AudioTranscript        string                     `json:"audio_transcript,omitempty"`
+	Seed                   int64                      `json:"seed"`
+	Locked                 bool                       `json:"locked"`
+	NeedsEdit              bool                       `json:"needs_edit"`
+	EditInstruction        string                     `json:"edit_instruction,omitempty"`
+	QAScore                float64                    `json:"qa_score,omitempty"`
+	QANotes                string                     `json:"qa_notes,omitempty"`
+	Review                 *ShotReview                `json:"review,omitempty"`
+	DirectorAnalysis       *director.SceneAnalysis    `json:"director_analysis,omitempty"`
+	DirectorPrompt         string                     `json:"director_prompt,omitempty"`
+	DirectorValidation     *director.ValidationReport `json:"director_validation,omitempty"`
+	Direction              *ShotDirection             `json:"direction,omitempty"`
+	StageBlocking          *action3d.StageScene       `json:"stage_blocking,omitempty"`
+	BlockingPasses         *action3d.BakedPasses      `json:"blocking_passes,omitempty"`
+	ContinuationMode       string                     `json:"continuation_mode,omitempty"` // "native_latent_tail" or "last_frame_handoff"
+	LatentTailPath         string                     `json:"latent_tail_path,omitempty"`
+	FixFrames              []FixFrame                 `json:"fix_frames,omitempty"`
+	SelectedAttemptID      string                     `json:"selected_attempt_id,omitempty"`
+	Attempts               []ShotAttempt              `json:"attempts,omitempty"`
 }
 
 // FixFrame stores a fast MiniMax-H3-Image keyframe repair verified by the controlling VLM
@@ -356,16 +356,16 @@ type FixFrame struct {
 // composed by binding only the shot's active @cast turnaround sheets, @location 2x2 grid,
 // @prop sheet, and optional inherited parent video continuity frame into any pluggable still_image backend.
 type ShotFrameAnchor struct {
-	ID                 string    `json:"id"`
-	Role               string    `json:"role"` // "first", "last", "shot", "fix"
-	TimeSec            float64   `json:"time_sec,omitempty"`
-	Prompt             string    `json:"prompt"`
-	ImageModel         string    `json:"image_model,omitempty"` // e.g. "MiniMax-H3-Image", "Qwen-Image-2.1", "MOSS-Image-SFT", "Krea", "Flux"
-	BoundAssetRefs     []string  `json:"bound_asset_refs,omitempty"`
-	InheritedFromShot  string    `json:"inherited_from_shot,omitempty"`
-	ContinuitySource   string    `json:"continuity_source,omitempty"` // "continue", "scene_tail", "selected", "cast", "none"
-	ImagePath          string    `json:"image_path,omitempty"`
-	CreatedAt          time.Time `json:"created_at"`
+	ID                string    `json:"id"`
+	Role              string    `json:"role"` // "first", "last", "shot", "fix"
+	TimeSec           float64   `json:"time_sec,omitempty"`
+	Prompt            string    `json:"prompt"`
+	ImageModel        string    `json:"image_model,omitempty"` // e.g. "MiniMax-H3-Image", "Qwen-Image-2.1", "MOSS-Image-SFT", "Krea", "Flux"
+	BoundAssetRefs    []string  `json:"bound_asset_refs,omitempty"`
+	InheritedFromShot string    `json:"inherited_from_shot,omitempty"`
+	ContinuitySource  string    `json:"continuity_source,omitempty"` // "continue", "scene_tail", "selected", "cast", "none"
+	ImagePath         string    `json:"image_path,omitempty"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 // ClipEditPatch records one non-destructive surgical range edit layered on a shot,
@@ -459,25 +459,25 @@ type ReviewSummary struct {
 
 // ShotAttempt records one immutable render or edit take for a shot.
 type ShotAttempt struct {
-	ID               string          `json:"id"`
-	Kind             string          `json:"kind"` // "render" or "edit"
-	Engine           VideoEngine     `json:"engine"`
-	Prompt           string          `json:"prompt"`
-	Seed             int64           `json:"seed"`
-	LoRAs            []LoRASelection `json:"loras,omitempty"`
-	Segments         int             `json:"segments"`
-	VideoPath        string          `json:"video_path"`
-	PreviewPath      string          `json:"preview_path,omitempty"`
-	LatentTailPath   string          `json:"latent_tail_path,omitempty"`
-	AVLatentPath     string          `json:"av_latent_path,omitempty"` // persisted Stage-1/Stage-2 .safetensors AV latent for M6 in-place range edits
-	RangeStartSec    float64         `json:"range_start_sec,omitempty"`
-	RangeEndSec      float64         `json:"range_end_sec,omitempty"`
-	FixFramePath     string          `json:"fix_frame_path,omitempty"`
+	ID                 string          `json:"id"`
+	Kind               string          `json:"kind"` // "render" or "edit"
+	Engine             VideoEngine     `json:"engine"`
+	Prompt             string          `json:"prompt"`
+	Seed               int64           `json:"seed"`
+	LoRAs              []LoRASelection `json:"loras,omitempty"`
+	Segments           int             `json:"segments"`
+	VideoPath          string          `json:"video_path"`
+	PreviewPath        string          `json:"preview_path,omitempty"`
+	LatentTailPath     string          `json:"latent_tail_path,omitempty"`
+	AVLatentPath       string          `json:"av_latent_path,omitempty"` // persisted Stage-1/Stage-2 .safetensors AV latent for M6 in-place range edits
+	RangeStartSec      float64         `json:"range_start_sec,omitempty"`
+	RangeEndSec        float64         `json:"range_end_sec,omitempty"`
+	FixFramePath       string          `json:"fix_frame_path,omitempty"`
 	ContinuationMode   string          `json:"continuation_mode,omitempty"`
 	GuideOverlapFrames int             `json:"guide_overlap_frames,omitempty"` // exact anchored overlap frames seeded at frame_idx=0 from previous clip's tail
 	QAScore            float64         `json:"qa_score"`
-	QANotes          string          `json:"qa_notes,omitempty"`
-	CreatedAt        time.Time       `json:"created_at"`
+	QANotes            string          `json:"qa_notes,omitempty"`
+	CreatedAt          time.Time       `json:"created_at"`
 }
 
 // TimelineEvent records user-visible progress updates streamed via SSE.
@@ -492,24 +492,24 @@ type TimelineEvent struct {
 // DefaultConfig returns sensible defaults tuned for Colab L4 (24 GB VRAM) and dry-run ready.
 func DefaultConfig() ProjectConfig {
 	return ProjectConfig{
-		OvergoURL:       "http://127.0.0.1:8080",
-		DryRun:          true,
-		VRAMBudgetGB:    24.0,
-		HostRAMGB:       53.0,
-		GPUName:         "NVIDIA L4 (24 GB)",
-		ComputeCap:      "8.9",
-		Width:           1280,
-		Height:          720,
-		FPS:             24,
-		LLMModel:        "Qwen4-35B-A3B-Q8_0",
-		ImageModel:      "MOSS-Image-SFT",
-		VLMModel:        "Qwen4-35B-A3B-Q8_0",
-		TTSModel:        "drama-3",
-		ASRModel:        "nemotron-3.5-asr-streaming-0.6b",
-		VideoEngine:     EngineMiniMaxH3Ref2VA,
-		VideoModel:      "minimax-h3-ref2va",
-		EditModel:       "LiveEdit",
-		UseSpeedLoRA:    true,
+		OvergoURL:    "http://127.0.0.1:8080",
+		DryRun:       true,
+		VRAMBudgetGB: 24.0,
+		HostRAMGB:    53.0,
+		GPUName:      "NVIDIA L4 (24 GB)",
+		ComputeCap:   "8.9",
+		Width:        1280,
+		Height:       720,
+		FPS:          24,
+		LLMModel:     "Qwen4-35B-A3B-Q8_0",
+		ImageModel:   "MOSS-Image-SFT",
+		VLMModel:     "Qwen4-35B-A3B-Q8_0",
+		TTSModel:     "drama-3",
+		ASRModel:     "nemotron-3.5-asr-streaming-0.6b",
+		VideoEngine:  EngineMiniMaxH3Ref2VA,
+		VideoModel:   "minimax-h3-ref2va",
+		EditModel:    "LiveEdit",
+		UseSpeedLoRA: true,
 		LoRAs: []LoRASelection{
 			{ID: "face-swap", Strength: 0.8},
 			{ID: "h3-anti-burn", Strength: 0.5},

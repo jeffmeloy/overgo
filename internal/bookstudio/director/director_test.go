@@ -88,3 +88,46 @@ func TestSanitizeH3DialogueRemovesEllipsesAndRepeatedMarks(t *testing.T) {
 		t.Fatalf("SanitizeH3Dialogue = %q, want %q", got, "Hark at the wind.")
 	}
 }
+
+func TestRepairPromptSplitsMergedMultiSpeakerDialogueAndStripsStubs(t *testing.T) {
+	req := DirectRequest{
+		ShotID: "ch1-sc1-sh01",
+		Bindings: []ReferenceBinding{
+			{Picture: 1, Subject: 1, Role: RoleCharacter, Label: "Mr. White", RequiredInShot: true},
+			{Picture: 2, Subject: 2, Role: RoleCharacter, Label: "Herbert White", RequiredInShot: true},
+		},
+		Dialogue: []DialogueLine{
+			{SpeakerTag: "S1", SubjectIndex: 1, CharacterName: "Mr. White", VocalCue: "gruff British baritone", Text: "Hark at the wind!"},
+			{SpeakerTag: "S2", SubjectIndex: 2, CharacterName: "Herbert White", VocalCue: "bright British tenor", Text: "Mate! Look at the board, Father!"},
+		},
+	}
+	mergedPrompt := `subject_definitions:
+<Subject 1> is Mr. White from <Picture 1>.
+<Subject 2> is Herbert White from <Picture 2>.
+
+summary:
+[push-in] Chess match by the hearth.
+
+retention_analysis:
+<Picture 1>: fully_preserved. <Picture 2>: fully_preserved.
+
+detailed_description:
+[Shot 1] <Subject 1> (S1), gruff British baritone, says: <d>[English] Hark at the wind! Mate! Look at the board, Father!</d> overall_s
+
+overall_soundscape:
+Crackling fire and wind.
+
+non_diegetic_music:
+N/A`
+
+	sec, rep := RepairPrompt(mergedPrompt, req, SceneAnalysis{})
+	if rep.Status != ValidationPass {
+		t.Fatalf("expected PASS after multi-speaker split, got %+v\ndesc=%s", rep, sec.DetailedDescription)
+	}
+	if strings.Contains(sec.DetailedDescription, "overall_s") {
+		t.Fatalf("expected truncated overall_s stub stripped: %s", sec.DetailedDescription)
+	}
+	if !strings.Contains(sec.DetailedDescription, "<d>[English] Hark at the wind!</d> <Subject 2> (S2), bright British tenor, says: <d>[English] Mate! Look at the board, Father!</d>") {
+		t.Fatalf("expected merged dialogue split into explicit (S1)/(S2) turns, got:\n%s", sec.DetailedDescription)
+	}
+}

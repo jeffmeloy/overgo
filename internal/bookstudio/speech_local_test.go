@@ -16,7 +16,7 @@ func TestWordMatchScoreAndCondenseSpokenLine(t *testing.T) {
 		t.Fatalf("mismatch score=%v, want <=0.25", got)
 	}
 
-	cleaned := CleanSpokenScript("Sounds like the _Arabian Nights_,")
+	cleaned := cleanSpokenScript("Sounds like the _Arabian Nights_,")
 	if cleaned != "Sounds like the Arabian Nights." {
 		t.Fatalf("CleanSpokenScript=%q", cleaned)
 	}

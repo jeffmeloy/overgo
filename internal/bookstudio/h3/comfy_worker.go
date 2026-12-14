@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -24,79 +25,82 @@ type LoRANodeSpec struct {
 // ImageSpec specifies one dedicated MiniMax-H3-Image studio asset (character portrait,
 // dual-view empty room, or prop sheet) rendered via ComfyUI's MiniMaxH3ImageConditioning.
 type ImageSpec struct {
-	UNETFile      string   // default: minimax_h3_image_pruned_int8_convrot.safetensors
-	EncoderFile   string   // default: qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors
-	ImageVAEFile  string   // default: minimax_h3_image_vae_fp16.safetensors
+	UNETFile      string // default: minimax_h3_image_pruned_int8_convrot.safetensors
+	EncoderFile   string // default: qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors
+	ImageVAEFile  string // default: minimax_h3_image_vae_fp16.safetensors
 	Prompt        string
-	Width         int      // default: 1344 (multiple of 32)
-	Height        int      // default: 768 (multiple of 32)
-	Steps         int      // default: 8 (euler + simple)
+	Width         int // default: 1344 (multiple of 32)
+	Height        int // default: 768 (multiple of 32)
+	Steps         int // default: 8 (euler + simple)
 	Seed          int64
 	RefImagePaths []string // optional <Picture 1..N> references (e.g., face portrait for full-body, View A for reverse room)
 }
 
 // RenderSpec specifies one MiniMax H3 shot submitted to a ComfyUI H3 worker.
 type RenderSpec struct {
-	Graph               string         // "fl2va" or "ref2va"
-	UNETFile            string         // default: minimax_h3_ref2va_pruned_int8_convrot.safetensors
-	EncoderFile         string         // default: qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors
-	VisualVAEFile       string         // default: minimax_h3_video_vae_fp16.safetensors
-	AudioVAEFile        string         // default: minimax_h3_audio_vae_fp32.safetensors
-	Prompt              string
-	Width               int            // default: 960 (multiple of 32; 16:9 sweet spot for Pass 1)
-	Height              int            // default: 544 (multiple of 32)
-	Frames              int            // snapped to 17*k + 5
-	FPS                 int
-	Steps               int            // default: 8 with Turbo-8 (er_sde+beta) or 20 native (res_multistep+simple)
-	Seed                int64
-	UseSpeedLoRA        bool           // true = Turbo-8 v1.1 768p (er_sde+beta, 8 steps); false = native 20-step res_multistep+simple
-	SpeedLoRAFile       string         // optional override; default minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors
-	SamplerName         string         // optional override
-	SchedulerName       string         // optional override
-	ShiftVideo          float64        // optional override (>0 enables MiniMaxH3SigmaShift)
-	ShiftAudio          float64        // optional override
-	LoRAs               []LoRANodeSpec
-	RefImagePaths          []string       // local PNG/JPG character/room/prop sheets uploaded via /upload/image
-	StartGuideVideoPath    string         // optional multi-second trailing MP4 (last half of previous clip, 17*k+5 frames + stereo audio) anchored at frame_idx=0 via LoadVideo -> GetVideoComponents -> MiniMaxH3AddGuide
-	StartGuideImagePath    string         // optional single closing frame of previous shot anchored at frame_idx=0
-	StartGuideFrames       []string       // optional 5-frame closing clip (17*0+5) anchored via ImageBatch -> MiniMaxH3AddGuide(frame_idx=0) for full motion-vector continuity!
-	StartGuideAudioPath    string         // optional closing 0.21s audio tail WAV anchored at frame_idx=0 via LoadAudio -> MiniMaxH3AddGuide
+	Graph                  string // "fl2va" or "ref2va"
+	UNETFile               string // default: minimax_h3_ref2va_pruned_int8_convrot.safetensors
+	EncoderFile            string // default: qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors
+	VisualVAEFile          string // default: minimax_h3_video_vae_fp16.safetensors
+	AudioVAEFile           string // default: minimax_h3_audio_vae_fp32.safetensors
+	Prompt                 string
+	Width                  int // default: 960 (multiple of 32; 16:9 sweet spot for Pass 1)
+	Height                 int // default: 544 (multiple of 32)
+	Frames                 int // snapped to 17*k + 5
+	FPS                    int
+	Steps                  int // default: 8 with Turbo-8 (er_sde+beta) or 20 native (res_multistep+simple)
+	Seed                   int64
+	UseSpeedLoRA           bool    // true = Turbo-8 v1.1 768p (er_sde+beta, 8 steps); false = native 20-step res_multistep+simple
+	SpeedLoRAFile          string  // optional override; default minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors
+	SamplerName            string  // optional override
+	SchedulerName          string  // optional override
+	ShiftVideo             float64 // optional override (>0 enables MiniMaxH3SigmaShift)
+	ShiftAudio             float64 // optional override
+	LoRAs                  []LoRANodeSpec
+	RefImagePaths          []string // local PNG/JPG character/room/prop sheets uploaded via /upload/image
+	StartGuideVideoPath    string   // optional multi-second trailing MP4 (last half of previous clip, 17*k+5 frames + stereo audio) anchored at frame_idx=0 via LoadVideo -> GetVideoComponents -> MiniMaxH3AddGuide
+	StartGuideImagePath    string   // optional single closing frame of previous shot anchored at frame_idx=0
+	StartGuideFrames       []string // optional 5-frame closing clip (17*0+5) anchored via ImageBatch -> MiniMaxH3AddGuide(frame_idx=0) for full motion-vector continuity!
+	StartGuideAudioPath    string   // optional closing 0.21s audio tail WAV anchored at frame_idx=0 via LoadAudio -> MiniMaxH3AddGuide
 	ParentTailFile         string
-	ContextWindowFrames    int            // optional: when >0 and Frames > ContextWindowFrames, attaches MiniMaxH3ContextWindows (17*k+5)
-	ContextWindowOverlap   int            // optional: overlap frames between rolling windows (17*k+5, default ~50% of ContextWindowFrames)
-	ContextSequentialSteps int            // optional: window-by-window sequential steps carrying ContextWindowOverlap fixed frames before joint finish
-	LatentUpscaleModel     string         // optional e.g. minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors
-	RefineWidth         int            // Stage-2 latent upscale width (e.g. 1536 or 1920, multiple of 32)
-	RefineHeight        int            // Stage-2 latent upscale height (e.g. 864 or 1088, multiple of 32)
-	RefineSteps         int            // Stage-2 denoise refinement steps (default 4)
-	RefineDenoise       float64        // Stage-2 denoise strength (default 0.50 "faithful detail")
-	UseSparseAttention  bool           // enables Comfy Kitchen INT8 attention + BlockSparseAttention (sla keep=20%, start=0.2)
-	SaveLatentPrefix    string         // optional: when set, attaches SaveLatent node ("95") to persist AV latent .safetensors for M6 range edits
+	ContextWindowFrames    int     // optional: when >0 and Frames > ContextWindowFrames, attaches MiniMaxH3ContextWindows (17*k+5)
+	ContextWindowOverlap   int     // optional: overlap frames between rolling windows (17*k+5, default ~50% of ContextWindowFrames)
+	ContextSequentialSteps int     // optional: window-by-window sequential steps carrying ContextWindowOverlap fixed frames before joint finish
+	LatentUpscaleModel     string  // optional e.g. minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors
+	RefineWidth            int     // Stage-2 latent upscale width (e.g. 1536 or 1920, multiple of 32)
+	RefineHeight           int     // Stage-2 latent upscale height (e.g. 864 or 1088, multiple of 32)
+	RefineSteps            int     // Stage-2 denoise refinement steps (default 4)
+	RefineDenoise          float64 // Stage-2 denoise strength (default 0.50 "faithful detail")
+	UseSparseAttention     bool    // enables Comfy Kitchen INT8 attention + BlockSparseAttention (sla keep=20%, start=0.2)
+	SaveLatentPrefix       string  // optional: when set, attaches SaveLatent node ("95") to persist AV latent .safetensors for M6 range edits
 }
 
 // ComfyWorker bridges BookStudio to an isolated ComfyUI + MiniMax H3 worker
 // (e.g. running on Colab L4/H100 at http://127.0.0.1:8188) over pure HTTP.
 type ComfyWorker struct {
-	BaseURL string
-	Client  *http.Client
+	BaseURL      string
+	Client       *http.Client
+	PollInterval time.Duration
 }
 
 // NewComfyWorker creates a ComfyWorker pointing at baseURL (e.g. http://127.0.0.1:8188).
+// All request lifetimes are governed by the caller's context.
 func NewComfyWorker(baseURL string) *ComfyWorker {
 	return &ComfyWorker{
 		BaseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		Client:  &http.Client{Timeout: 30 * time.Minute},
+		Client:  &http.Client{},
 	}
 }
 
-// Ping checks whether the ComfyUI H3 worker is reachable.
+// Ping checks whether the ComfyUI H3 worker is reachable under the caller's context.
 func (w *ComfyWorker) Ping(ctx context.Context) bool {
 	if w.BaseURL == "" {
 		return false
 	}
-	c, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(c, http.MethodGet, w.BaseURL+"/system_stats", nil)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.BaseURL+"/system_stats", nil)
 	if err != nil {
 		return false
 	}
@@ -502,27 +506,6 @@ func (w *ComfyWorker) UploadAudio(ctx context.Context, localPath string) (string
 // /upload/image endpoint (ComfyUI stores uploaded media in input/ where LoadVideo reads it).
 func (w *ComfyWorker) UploadVideo(ctx context.Context, localPath string) (string, error) {
 	return w.UploadImage(ctx, localPath)
-}
-
-// BuildWorkflowGraph builds a production ComfyUI API graph using:
-//   - INT8 ConvRot precision checkpoint (preferred by Comfy-Org on cu130)
-//   - Optimal sampling: Turbo-8 v1.1 768p (er_sde + beta, 8 steps) or Native 20-step (res_multistep + simple)
-//   - MiniMaxH3AddGuide(frame_idx=0) for exact last-frame -> latent-beginning continuity across shots
-//   - Optional Stage-2 3D-Conv Latent Upscale + Detail Refinement (MiniMaxH3LatentUpscaleWithModel)
-//   - High-bitrate CRF 17 H.264 + untouched 32 kHz stereo AudioVAE output
-func BuildWorkflowGraph(spec RenderSpec, uploadedRefs []string) map[string]any {
-	return BuildWorkflowGraphWithGuide(spec, uploadedRefs, "")
-}
-
-// BuildWorkflowGraphWithGuide builds the full MiniMax H3 workflow graph with an optional
-// uploaded closing-frame image (or 5-frame motion tail + audio tail) anchored at frame_idx=0
-// via MiniMaxH3AddGuide for true pixel + motion-vector + audio latent continuity.
-func BuildWorkflowGraphWithGuide(spec RenderSpec, uploadedRefs []string, uploadedGuideImage string) map[string]any {
-	var guideFrames []string
-	if strings.TrimSpace(uploadedGuideImage) != "" {
-		guideFrames = []string{uploadedGuideImage}
-	}
-	return BuildWorkflowGraphWithTail(spec, uploadedRefs, guideFrames, "")
 }
 
 // BuildWorkflowGraphWithTail builds the full MiniMax H3 workflow graph anchoring either
@@ -1184,20 +1167,30 @@ func (w *ComfyWorker) queueAndDownload(ctx context.Context, graph map[string]any
 		return nil, fmt.Errorf("comfy /prompt returned no prompt_id: %s", string(raw))
 	}
 
-	ticker := time.NewTicker(150 * time.Millisecond)
-	defer ticker.Stop()
+	var ticker *time.Ticker
+	if w.PollInterval > 0 {
+		ticker = time.NewTicker(w.PollInterval)
+		defer ticker.Stop()
+	}
 	for {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-ticker.C:
-			filename, subfolder, mediaType, ready, err := w.pollHistory(ctx, queued.PromptID)
-			if err != nil {
-				return nil, err
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		filename, subfolder, mediaType, ready, err := w.pollHistory(ctx, queued.PromptID)
+		if err != nil {
+			return nil, err
+		}
+		if ready {
+			return w.downloadView(ctx, filename, subfolder, mediaType)
+		}
+		if ticker != nil {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-ticker.C:
 			}
-			if ready {
-				return w.downloadView(ctx, filename, subfolder, mediaType)
-			}
+		} else {
+			runtime.Gosched()
 		}
 	}
 }

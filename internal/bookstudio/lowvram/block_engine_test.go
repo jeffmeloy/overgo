@@ -81,9 +81,9 @@ func TestStreamedForwardParityAcrossVRAMBudgets(t *testing.T) {
 		return out
 	}
 
-	fullResident := runWithBudget(16 << 30)  // 12/12 resident (48 GB tier)
-	doubleBuf := runWithBudget(5 << 30)      // 3/12 resident + 2-slot async prefetch (12-16 GB tier)
-	singleSlot := runWithBudget(1 << 30)     // 0/12 resident + 1-slot extreme low-VRAM tier
+	fullResident := runWithBudget(16 << 30) // 12/12 resident (48 GB tier)
+	doubleBuf := runWithBudget(5 << 30)     // 3/12 resident + 2-slot async prefetch (12-16 GB tier)
+	singleSlot := runWithBudget(1 << 30)    // 0/12 resident + 1-slot extreme low-VRAM tier
 
 	for _, other := range [][]float32{doubleBuf, singleSlot} {
 		for i := range fullResident {

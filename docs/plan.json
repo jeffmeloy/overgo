@@ -20,6 +20,20 @@
       "title": "Protect timed trials and restore Un-0 before the longer comparisons",
       "steps": [
         {
+          "id": "unrelatable-roots",
+          "title": "A path that cannot be expressed relative to a root lies outside it: one containment answer for every check, so a Windows-era root fails no scorecard",
+          "verify": "go test -count=1 ./internal/discovery -run '^TestAComponentBesideAnUnrelatableRootIsServable$'",
+          "files": [
+            "internal/pathidentity",
+            "internal/discovery",
+            "internal/overgodb",
+            "internal/artifact",
+            "internal/plan",
+            "internal/dataroot"
+          ],
+          "rationale": "first-pair's gap check fails before judging: \"Rel: can't make .../self_forcing_dmd.pt relative to C:\\Users\\jeffm\". Since 255ba75cd, discovery.withinDirectories and overgodb.withinRoots return filepath.Rel's error, which only says the two paths cannot be related, i.e. not inside; Windows-era roots now fail every scorecard build. One containment answer in pathidentity for every such check."
+        },
+        {
           "id": "first-pair",
           "title": "Check the eight-frame Un-0 run and its processor budget once after the host fixes.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
@@ -29,7 +43,8 @@
           ],
           "rationale": "SQA-829. Freeze recipe and train builds. Pilot 96a0ade0 exceeded the CPU allowance by 1.7 ms despite a faster whole output. Reuse exact eligible evidence or run one approved 16 by 16, four-step pair. Check ten ordered attempts, matched cache starts under the same hold, setup, failures and all protected costs. Share with outputs. Stop for a harness fault. If CPU still misses, isolate the residual and file a focused fix before retesting. Changed terms need a new ID and approval.",
           "depends_on": [
-            "restoration-trials/quiet-machine"
+            "restoration-trials/quiet-machine",
+            "restoration-trials/unrelatable-roots"
           ]
         }
       ]
@@ -48,7 +63,8 @@
           ],
           "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nCheck 0ef1ef2a against the fixed build, cache setup and 300.363 ms legacy allowance. Retain the earlier result. If ineligible, run one approved pair and share it with loads. Keep setup and failures.",
           "depends_on": [
-            "restoration-trials/quiet-machine"
+            "restoration-trials/quiet-machine",
+            "restoration-trials/unrelatable-roots"
           ]
         }
       ]
@@ -67,7 +83,8 @@
           ],
           "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\n363e5eb0 lost trials to link and go. Keep it inconclusive. After exclusion is fixed, check for an eligible pair or run once. Preserve 21 frames and the UMT5 payload improvement. Share with loads.",
           "depends_on": [
-            "restoration-trials/quiet-machine"
+            "restoration-trials/quiet-machine",
+            "restoration-trials/unrelatable-roots"
           ]
         }
       ]
@@ -86,7 +103,8 @@
           ],
           "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nCheck 23b35a53 against the final build. Verify resident fractions under the same hold. Preserve 79d7299c6. Share one eligible pair with loads. Investigate faults locally only for residual variation.",
           "depends_on": [
-            "restoration-trials/quiet-machine"
+            "restoration-trials/quiet-machine",
+            "restoration-trials/unrelatable-roots"
           ]
         }
       ]
@@ -112,7 +130,8 @@
           ],
           "rationale": "Keep 32725959b pins. Freeze load caps in ms at needle 4.255, Un-0 image 0.06, Fractale 84.396, TimesFM 68.69, webssl 100 and ViTXL 100. Reuse exact evidence. Calibrate with 16 independent controls per arm at 0.95 confidence and 0.80 power. Apply min(noise, cap) once. Refuse unknown modes, low power and three-attempt margins. Check all six records. Each new ID needs its own approval before candidate timing, blocking only restoration-controls/loads. No transfers.",
           "depends_on": [
-            "restoration-trials/quiet-machine"
+            "restoration-trials/quiet-machine",
+            "restoration-trials/unrelatable-roots"
           ]
         },
         {

@@ -101,26 +101,6 @@
       ]
     },
     {
-      "id": "scorecard-regressed-7c1f81e862bd12f9",
-      "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore tabfm-1.0.0-pytorch training load-time to 1937.545 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-7c1f81e862bd12f9 -target 1937.5450040000005",
-          "card_work": true,
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- tabfm-1.0.0-pytorch load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:7dec624bfde1fbde51587971ca42cb550085135c201fb99234e654cd037dfef3}: 1370.02178 to 1940.02079 (+569.999009, +41.6%, allowed 567.523224; load phase, the median of its run's attempts)\n\nCheck 23b35a53 against the final build. Verify resident fractions under the same hold. Preserve 79d7299c6. Share one eligible pair with loads. Investigate faults locally only for residual variation.",
-          "depends_on": [
-            "restoration-trials/quiet-machine",
-            "restoration-trials/unrelatable-roots"
-          ]
-        }
-      ]
-    },
-    {
       "id": "restoration-controls",
       "title": "Finish the historical comparisons without rerunning valid evidence",
       "steps": [

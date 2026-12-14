@@ -16,27 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-regressed-ff9470d1916d140b",
-      "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-ff9470d1916d140b -target 7232.230169",
-          "card_work": true,
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\n363e5eb0 lost trials to link and go. Keep it inconclusive. After exclusion is fixed, check for an eligible pair or run once. Preserve 21 frames and the UMT5 payload improvement. Share with loads.",
-          "depends_on": [
-            "restoration-trials/quiet-machine",
-            "restoration-trials/unrelatable-roots",
-            "restoration-trials/condition-short"
-          ]
-        }
-      ]
-    },
-    {
       "id": "restoration-controls",
       "title": "Finish the historical comparisons without rerunning valid evidence",
       "steps": [

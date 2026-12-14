@@ -20,23 +20,6 @@
       "title": "Finish the historical comparisons without rerunning valid evidence",
       "steps": [
         {
-          "id": "loads",
-          "title": "Account for all ten load times with the original targets and each exact approved replacement.",
-          "verify": "go run ./cmd/validate -check-restoration-controls load-time",
-          "card_work": true,
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Reuse Nemotron, Wan and TabFM plus any prior exact evidence. Include Pocket-TTS after checking its margin. Keep needle, Un-0, timesfm, ViTXL, webssl and Fractale at the six 32725959b targets. Run only missing approved pairs, smallest first, with verified starts and protected costs. Preserve 75fd41057 and record remaining loader costs. File unresolved keys separately. A blocker earns no restoration.",
-          "depends_on": [
-            "restoration-controls/allowances",
-            "scorecard-regressed-c24f1dc88d442313/do",
-            "scorecard-regressed-ff9470d1916d140b/do",
-            "scorecard-regressed-7c1f81e862bd12f9/do",
-            "restoration-trials/condition-short"
-          ]
-        },
-        {
           "id": "outputs",
           "title": "Check all seven first outputs once, including load, using the approved historical builds.",
           "verify": "go run ./cmd/validate -check-restoration-controls first-output",

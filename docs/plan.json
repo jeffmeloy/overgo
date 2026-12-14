@@ -20,15 +20,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "executor-pins",
-          "title": "The executor's exact pins name the kernel modules mapped-reads built",
-          "verify": "go test -tags cudatest -count=1 ./internal/cuda/executor -run '^(TestExecutorQ1MulMatOutputBitsArePinned|TestExecutorMoEOutputBitsArePinned)$'",
-          "files": [
-            "docs/verification/exact-pins.json"
-          ],
-          "rationale": "mapped-reads (bf5445981) changed the strata_qsa module, and every executor pin keys its inputs on all four modules the executor loads, so the close measurement's cuda lane failed on TestExecutorQ1MulMatOutputBitsArePinned. Re-recorded on the card at b915e42e9: all 26 executor pins keep their output hashes; only their recorded inputs move."
-        },
-        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",

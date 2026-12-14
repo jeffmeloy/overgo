@@ -20,6 +20,54 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
+          "id": "media-pins",
+          "title": "Every media document pin is held where the gate runs; the resource protocol's re-pinned",
+          "verify": "go test ./cmd/validate -run '^(TestMediaDocumentsKeepTheirPins|TestImageVideoResourceProtocolNamesItsOwners)$' -count=1",
+          "files": [
+            "cmd/validate/image_video_protocol_test.go",
+            "cmd/validate/image_video_resource_protocol_test.go",
+            "cmd/validate/image_video_resource_protocol_model_test.go",
+            "cmd/validate/image_video_capacity_test.go",
+            "cmd/validate/image_video_composition_test.go",
+            "cmd/validate/image_video_composition_model_test.go",
+            "cmd/validate/image_video_conditioned_video_model_test.go",
+            "cmd/validate/image_video_cost_model_test.go",
+            "cmd/validate/image_video_inventory_test.go",
+            "cmd/validate/image_video_lifecycle_test.go",
+            "cmd/validate/image_video_baseline_model_test.go",
+            "cmd/validate/image_video_latent_image_model_test.go",
+            "cmd/validate/image_video_memory_model_test.go",
+            "cmd/validate/image_video_merged_test.go",
+            "cmd/validate/image_video_processing_model_test.go",
+            "cmd/validate/image_video_routed_image_model_test.go",
+            "cmd/validate/image_video_shared_components_model_test.go",
+            "cmd/validate/image_video_transfer_model_test.go"
+          ],
+          "rationale": "d5cd4ea8b corrected docs/image_video_resources.json's type names but its digest pin, checked only by a modeltest test the gate skips, stood stale until the whole lanes run stopped on it. All 16 media document pins move into one untagged table the gate checks; nine pins no test checked are held again; the dead evidence types beside them go. Test-only."
+        },
+        {
+          "id": "run-tests-reach",
+          "title": "SQA-835: -run-tests records a lane test's executed reach with its pass; reach is machine-checked across commits",
+          "verify": "go test ./internal/landing -run '^TestRunTestsRecordsLaneReach$' -count=1",
+          "files": [
+            "internal/landing/run_like_landing.go",
+            "internal/landing/executed_reach.go",
+            "internal/landing/run_like_landing_test.go",
+            "internal/landing/executed_reach_test.go"
+          ],
+          "rationale": "SQA-835. cmd/loop -run-tests records a lane test's pass without coverage, so TestModelJourneyFirstRun holds a pass with no executed reach and the -reached re-test skips it: preflight refuses for ever. Lane tests run through RunLaneTest and record reach with the pass; executedReach checks the machine even when the reach is from another commit. internal/landing only: outside the recipe and train closures."
+        },
+        {
+          "id": "calibration-terms",
+          "title": "SQA-836: a calibration stands only on the terms it was frozen on",
+          "verify": "go test ./cmd/validate -run '^TestRestorationCalibrationRefreezesOnChangedTerms$' -count=1",
+          "files": [
+            "cmd/validate/restoration_controls.go",
+            "cmd/validate/restoration_controls_test.go"
+          ],
+          "rationale": "SQA-836. A calibration whose machine, inputs or control commit changed is kept by freeze while unrun or inadequate (run refuses it: a deadlock), and an adequate one frozen elsewhere supplies its margin to the comparison protocol. answeredDrafts supersedes a calibration whose terms differ; freezeCalibration keeps one only when answers and terms both match. cmd/validate only."
+        },
+        {
           "id": "preflight",
           "title": "SQA-827. Check all 17 targets, Gemma and test credit before the Linux cycle. Screen live blockers first, including the Linux close selectors, ASR fixtures, MOSS inventory and Flash Next pinned memory.",
           "verify": "go test -count=1 ./internal/plan -run '^(TestWhileTheCardIsHeldDispatchGivesAStepThatNeedsNone|TestFullScorecardDispatchYieldsToReadyHostWork)$' \u0026\u0026 go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",
@@ -29,7 +77,10 @@
           "rationale": "SQA-829. Resume owed tests with loop -lanes-due after shared fixes. Check four audio tests, TestModelJourneyFirstRun, TestTrainingCommandRunsAWorkbenchRewardRun and later obligations. Verify all 17 original targets and replacements by key. Recheck Gemma 21b827e8 against the final inference build, FP8, quality and failed-stream detection. Resolve stale or contended evidence before read-only preflight. Check card-held dispatch. Keep runtime and GUI edits off master during certification.",
           "depends_on": [
             "restoration-controls/loads",
-            "restoration-controls/outputs"
+            "restoration-controls/outputs",
+            "linux-close/media-pins",
+            "linux-close/run-tests-reach",
+            "linux-close/calibration-terms"
           ]
         },
         {

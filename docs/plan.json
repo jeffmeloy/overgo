@@ -30,16 +30,6 @@
           "rationale": "SQA-844. The close measurement's Qwen3.8-27B judge-calibration cell failed: its pairwise calibration degrades one frozen render and reads each version through MatchArms, which since d52af7e99 refuses a draw naming no environment, and every stored render predates it. The calibration composes its pairs in memory from the reference's draws; MatchArms keeps its rule for real two-render readings. cmd/evaluate only."
         },
         {
-          "id": "projector-close",
-          "title": "SQA-846: a protocol projection proof closes its projector before it checks the card is empty",
-          "verify": "go test -count=1 ./cmd/recipe -run '^TestVerifyPublishesProtocolAcceptance$'",
-          "files": [
-            "cmd/recipe/inference_verify.go",
-            "cmd/recipe/inference_protocol_test.go"
-          ],
-          "rationale": "SQA-846. The close measurement's gemma-4-E4B projection-proof failed with 2,079,245,568 device bytes held after close: verifyProjection (2548b56f0) closes its CUDA projector only after acceptProtocol has checked that the process holds none. acceptProtocol closes the projector beside the runner before that check, on an open error too. cmd/recipe: inside the restoration closures, so the records are timed again after it."
-        },
-        {
           "id": "profile-catalog",
           "title": "SQA-847: intake derives a model's architecture profile from the compiled catalog; the unwritable alias surface goes",
           "verify": "go test -count=1 ./cmd/recipe -run '^TestARegistrationNeedsNoProfileCatalog$'",

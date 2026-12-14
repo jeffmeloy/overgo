@@ -379,10 +379,10 @@ func verifyProjection(repository, path, projectorPath, input string,
 	decision := projectionReverification
 	if protocol {
 		decision = protocolReverification
+		// The acceptance closes the projection, with the runtime, before it reads what the process holds of the card.
 		verification, err = acceptProtocol(ctx, store, definition, candidate.Resolved.Document.ID, revision, protocolInput, digest, func(ctx context.Context) (exactRuntime, error) {
 			return openExactCandidate(ctx, store, path, candidate)
 		}, projectionServing(projection), false)
-		err = errors.Join(err, projection.Close())
 	} else {
 		if err := requireProjectionCoverage(suite, projection.Capabilities()); err != nil {
 			return errors.Join(err, projection.Close())
@@ -675,17 +675,20 @@ func serveProtocol(ctx context.Context, runtime exactRuntime, serving server.Con
 }
 
 // acceptProtocol sends the input's cases through the serving handlers, configured as serving, of the runtime open
-// loads. Only when every case is accepted, the runtime closes and the process then holds no device memory does it publish the
-// verification, whose run binds the observation as its input and whose evidence names the input by digest; otherwise
-// it publishes nothing. With bind it also records the first chat case as an exact plan on the same runtime and names
-// the plan in the gate's evidence, so recipe measure can replay it.
+// loads. It owns the projectors serving holds and closes each once with the runtime (closeProjectors), whatever
+// happens, the runtime unopened among it. Only when every case is accepted, the runtime and the projectors close and
+// the process then holds no device memory does it publish the verification, whose run binds the observation as its
+// input and whose evidence names the input by digest; otherwise it publishes nothing. With bind it also records the
+// first chat case as an exact plan on the same runtime and names the plan in the gate's evidence, so recipe measure can
+// replay it. Its caller had closed the projection once it returned, so every protocol-grounded projection proof on the
+// card read the projector's memory as held after close: gemma-4-E4B's, 2,079,245,568 bytes (SQA-846).
 func acceptProtocol(ctx context.Context, store *overgodb.Store, definition recipe.Definition, modelDefinition artifact.ID,
 	revision string, input evaluation.ProtocolInput, digest string, open func(context.Context) (exactRuntime, error), serving server.Config, bind bool,
 ) (modelrecipe.Verification, error) {
 	started := time.Now()
 	runtime, err := open(ctx)
 	if err != nil {
-		return modelrecipe.Verification{}, err
+		return modelrecipe.Verification{}, errors.Join(err, closeProjectors(serving))
 	}
 	cases, failure := serveProtocol(ctx, runtime, serving, input)
 	// Named once the runtime has served, the environment names the libraries its card loaded: the plan and the
@@ -698,7 +701,7 @@ func acceptProtocol(ctx context.Context, store *overgodb.Store, definition recip
 		planID, reportID, failure = bindProtocolExact(ctx, store, definition, modelDefinition, revision, runtime, cases, environment)
 		planned = fmt.Sprintf(";plan=%s;report=%s", planID, reportID)
 	}
-	failure = errors.Join(failure, runtime.Close())
+	failure = errors.Join(failure, runtime.Close(), closeProjectors(serving))
 	if held := driver.ProcessCurrentBytes(); held != 0 {
 		failure = errors.Join(failure, fmt.Errorf("recipe: the process holds %d device bytes after close", held))
 	}
@@ -713,6 +716,21 @@ func acceptProtocol(ctx context.Context, store *overgodb.Store, definition recip
 		result["gate_id"], result["run_id"] = verification.Gate.String(), verification.Run.String()
 	}
 	return verification, errors.Join(failure, json.NewEncoder(os.Stdout).Encode(result))
+}
+
+// closeProjectors closes each projector serving holds once: one session reads both pictures and sound
+// (projectionServing), and a session is held by its identity, as projector.OpenSession's are pointers.
+func closeProjectors(serving server.Config) error {
+	var closed []modelapi.ProjectorSession
+	var err error
+	for _, projection := range []modelapi.ProjectorSession{serving.Qwen3VLProjector, serving.ImageProjector, serving.AudioProjector} {
+		if projection == nil || slices.Contains(closed, projection) {
+			continue
+		}
+		closed = append(closed, projection)
+		err = errors.Join(err, projection.Close())
+	}
+	return err
 }
 
 // protocolChatRoute is the route whose cases bind the exact plan a protocol acceptance names.

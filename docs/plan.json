@@ -20,33 +20,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "media-pins",
-          "title": "Every media document pin is held where the gate runs; the resource protocol's re-pinned",
-          "verify": "go test ./cmd/validate -run '^(TestMediaDocumentsKeepTheirPins|TestImageVideoResourceProtocolNamesItsOwners)$' -count=1",
-          "files": [
-            "cmd/validate/held_reads_test.go",
-            "cmd/validate/image_video_protocol_test.go",
-            "cmd/validate/image_video_resource_protocol_test.go",
-            "cmd/validate/image_video_resource_protocol_model_test.go",
-            "cmd/validate/image_video_capacity_test.go",
-            "cmd/validate/image_video_composition_test.go",
-            "cmd/validate/image_video_composition_model_test.go",
-            "cmd/validate/image_video_conditioned_video_model_test.go",
-            "cmd/validate/image_video_cost_model_test.go",
-            "cmd/validate/image_video_inventory_test.go",
-            "cmd/validate/image_video_lifecycle_test.go",
-            "cmd/validate/image_video_baseline_model_test.go",
-            "cmd/validate/image_video_latent_image_model_test.go",
-            "cmd/validate/image_video_memory_model_test.go",
-            "cmd/validate/image_video_merged_test.go",
-            "cmd/validate/image_video_processing_model_test.go",
-            "cmd/validate/image_video_routed_image_model_test.go",
-            "cmd/validate/image_video_shared_components_model_test.go",
-            "cmd/validate/image_video_transfer_model_test.go"
-          ],
-          "rationale": "d5cd4ea8b corrected docs/image_video_resources.json's type names but its digest pin, checked only by a modeltest test the gate skips, stood stale until the whole lanes run stopped on it. All 16 media document pins move into one untagged table the gate checks; nine pins no test checked are held again; the dead evidence types beside them go. Test-only."
-        },
-        {
           "id": "run-tests-reach",
           "title": "SQA-835: -run-tests records a lane test's executed reach with its pass; reach is machine-checked across commits",
           "verify": "go test ./internal/landing -run '^TestRunTestsRecordsLaneReach$' -count=1",

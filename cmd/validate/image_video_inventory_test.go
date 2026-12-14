@@ -5,9 +5,6 @@ import (
 	"overgo/internal/recipe"
 )
 
-// Preserve the historical declaration without activating retired task kinds.
-const imageVideoInventorySHA256 = "6e9a3eed18b36574393ef1264d64adbff9b94fae5b34c0f9117a17d37e88e205"
-
 type imageVideoInventory struct {
 	Version  uint16                    `json:"version"`
 	Census   artifact.ID               `json:"census"`

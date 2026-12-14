@@ -15,8 +15,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-const imageVideoCapacitySHA256 = "517a6f7db31f78634eae6a71ca61ff00daa48f1c62b1cac285cc47509b42f27f"
-
 type mediaCapacityCheck struct {
 	Name     string      `json:"name"`
 	Evidence artifact.ID `json:"evidence"`

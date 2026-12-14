@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -53,8 +52,6 @@ func TestImageVideoCompositionAcceptance(t *testing.T) {
 	var bundle mediaCompositionBundle
 	path := filepath.Join(root, "docs/image_video_composition.json")
 	testcheck.NoError(t, jsonfile.DecodeStrict(path, &bundle))
-	raw := testcheck.Must(os.ReadFile(path))(t)
-	testcheck.NoError(t, checkMediaProtocolIdentity(raw, imageVideoCompositionSHA256))
 	if bundle.Version != artifact.InitialDocumentVersion || bundle.Source == "" || bundle.Scope == "" || len(bundle.Failed) == 0 {
 		t.Fatal("incomplete composition bundle")
 	}

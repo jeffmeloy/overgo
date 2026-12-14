@@ -9,8 +9,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-const imageVideoCompositionSHA256 = "6974a8c383d7a64cc0a02d79b41d2303ccea7760e0fa097572e013209e26461a"
-
 func TestImageVideoCompositionRejectsChangedEvidence(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(testcheck.RepoRoot(t), "docs/image_video_composition.json")

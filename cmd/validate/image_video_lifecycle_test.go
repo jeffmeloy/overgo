@@ -10,8 +10,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-const imageVideoLifecycleSHA256 = "3c61e885b7c979140ffdcb8956e26836d9223cfd4dc3779ef8d137cc1e718159"
-
 type mediaLifecycleCheck struct {
 	Name     string      `json:"name"`
 	Evidence artifact.ID `json:"evidence"`
@@ -46,9 +44,6 @@ func readMediaLifecycleBundle(root string) (mediaLifecycleBundle, error) {
 	var bundle mediaLifecycleBundle
 	raw, err := os.ReadFile(filepath.Join(root, "docs/image_video_lifecycle.json"))
 	if err != nil {
-		return bundle, err
-	}
-	if err := checkMediaProtocolIdentity(raw, imageVideoLifecycleSHA256); err != nil {
 		return bundle, err
 	}
 	err = json.Unmarshal(raw, &bundle)

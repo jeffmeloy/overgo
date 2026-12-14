@@ -91,7 +91,9 @@ func reranStages(stage, main string) string {
 // reach, as a body no pass executed does; an imported package's init or computed variable, which runs in every
 // importer, makes every test owed, and so does a changed constant a registration of the package reads as it
 // initializes, named or blank (SQA-681). A test whose lane the index lacks is judged by its package's own reach, as its
-// lane would judge it (SQA-661, SQA-679).
+// lane would judge it (SQA-661, SQA-679). A pass kept at a later commit than its reach, as one kept with no reach of its
+// own, is owed where that reach is a spawning mark, names nothing or was taken on another machine, and is left to its
+// lane's package reach where it names what ran here (SQA-835).
 func TestWhatAChangeReruns(t *testing.T) {
 	// Serial: the data root is set to one of the test's own, so the test kept at another one is owed wherever it runs.
 	t.Setenv("OVERGO_DATA_ROOT", t.TempDir())
@@ -251,6 +253,28 @@ func TestWhatAChangeReruns(t *testing.T) {
 			}
 		})
 	}
+	// A pass kept over the reach of an earlier commit, as -run-tests kept them before SQA-835, stands on that reach only
+	// where it names what ran here: a spawning mark, a record naming nothing and a reach of another machine are owed, so
+	// the next run is covered, and a reach naming what ran here leaves an unrelated change to its lane's package reach.
+	t.Run("a pass kept over the reach of an earlier commit", func(t *testing.T) {
+		testcheck.WriteTextFile(t, root, "internal/other/other.go", "package other\n\n// Else is elsewhere.\nfunc Else() int { return 4 }\n")
+		git("commit", "-q", "-am", "later")
+		later := git("rev-parse", "HEAD")
+		each := map[string]plan.TestResult{}
+		for _, test := range []string{"TestOne", "TestTwo", "TestSpawns", "TestFirst"} {
+			each[key(test)] = plan.TestResult{Commit: later, Lane: lanes[test], DataDigest: digest, Ended: time.Now()}
+		}
+		testcheck.NoError(t, plan.RecordEachTestResult(trunkAt(t, root), each))
+		testcheck.NoError(t, plan.RecordTestReaches(trunkAt(t, root), map[string]plan.ExecutedReach{
+			key("TestFirst"): {Commit: base, Machine: "another machine", Functions: []string{"internal/work/work.go First"}},
+		}))
+		current := testcheck.Must(CurrentTestsAt(t.Context(), root, "", trunkAt(t, root), testcheck.Must(plan.ReadTestResults(trunkAt(t, root)))(t)))(t)
+		for test, holds := range map[string]bool{"TestOne": true, "TestTwo": false, "TestSpawns": false, "TestFirst": false} {
+			if current(lanes[test], "./internal/work", key(test)) != holds {
+				t.Errorf("%s's pass at %.12s over its reach of %.12s holds %v; want %v", test, later, base, !holds, holds)
+			}
+		}
+	})
 	t.Run("what names a test function", func(t *testing.T) {
 		for name, want := range map[string]bool{"Test": true, "TestA": true, "Test_a": true, "Testing": false, "TestMain": false, "Example": true,
 			"ExampleWork_two": true, "Examples": false, "BenchmarkDo": true, "FuzzDo": true, "helper": false, "worker.Test": false} {

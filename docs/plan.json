@@ -20,17 +20,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "stale-reach",
-          "title": "SQA-835: an empty reach from another commit is owed, as a stale spawning one is",
-          "verify": "go test ./internal/landing -run '^TestWhatAChangeReruns$' -count=1",
-          "files": [
-            "internal/landing/executed_reach.go",
-            "internal/landing/what_reruns_test.go",
-            "internal/landing/executed_reach_test.go"
-          ],
-          "rationale": "SQA-835, its last case: 5b585a54e owes a stale spawning reach from another commit, but an empty one (names nothing, starts nothing) from another commit behind a newer pass still falls to package reach. It is owed too, re-probed covered by the re-test. internal/landing only: outside the recipe, train and server closures."
-        },
-        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",

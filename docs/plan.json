@@ -37,7 +37,8 @@
           "verify": "go test ./cmd/validate -run '^TestRestorationCalibrationRefreezesOnChangedTerms$' -count=1",
           "files": [
             "cmd/validate/restoration_controls.go",
-            "cmd/validate/restoration_controls_test.go"
+            "cmd/validate/restoration_controls_test.go",
+            "cmd/validate/restoration_check_test.go"
           ],
           "rationale": "SQA-836. A calibration whose machine, inputs or control commit changed is kept by freeze while unrun or inadequate (run refuses it: a deadlock), and an adequate one frozen elsewhere supplies its margin to the comparison protocol. answeredDrafts supersedes a calibration whose terms differ; freezeCalibration keeps one only when answers and terms both match. cmd/validate only."
         },

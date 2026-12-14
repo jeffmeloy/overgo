@@ -1407,7 +1407,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 						RequiredInShot: true,
 					})
 				}
-			} else if strings.EqualFold(loc.Kind, "prop") && strings.TrimSpace(loc.ImagePath) != "" && shotReferencesProp(*shot, loc) {
+			} else if strings.EqualFold(loc.Kind, "prop") && strings.TrimSpace(loc.ImagePath) != "" && shotReferencesProp(*sh, loc) {
 				picSlot++
 				subSlot++
 				bindings = append(bindings, director.ReferenceBinding{

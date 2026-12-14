@@ -20,6 +20,40 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
+          "id": "mapped-reads",
+          "title": "Every read of host-written mapped memory is uncached; no kernel strips volatile",
+          "verify": "go test ./internal/repoanalysis -run '^TestNoKernelStripsVolatile$' -count=1",
+          "files": [
+            "kernels/cuda/strata_round_elementwise.cuh",
+            "kernels/cuda/strata_mtp.cuh",
+            "internal/cuda/kernel/strata_qsa.ptx",
+            "internal/cuda/kernel/manifest_generated.go",
+            "kernels/manifest.json",
+            "internal/repoanalysis/kernel_volatile_test.go"
+          ],
+          "rationale": "TestFlashNextWindowRowsAreTheSingleTokenSteps fails now and then (Dec 3 x3, 79bbfc9fa), passing on rerun: it stopped the close measurement's lanes. Strata's mapped copies cast volatile away, so reads of host-written mapped memory compile to ld.global.nc, the non-coherent read-only path (3 sites, 8cc359407). Every mapped read goes through one uncached helper; no kernel strips volatile. Voids the restoration records (recipe closure)."
+        },
+        {
+          "id": "stale-reach",
+          "title": "SQA-835: an empty reach from another commit is owed, as a stale spawning one is",
+          "verify": "go test ./internal/landing -run '^TestWhatAChangeReruns$' -count=1",
+          "files": [
+            "internal/landing/executed_reach.go",
+            "internal/landing/what_reruns_test.go"
+          ],
+          "rationale": "SQA-835, its last case: 5b585a54e owes a stale spawning reach from another commit, but an empty one (names nothing, starts nothing) from another commit behind a newer pass still falls to package reach. It is owed too, re-probed covered by the re-test. internal/landing only: outside the recipe, train and server closures."
+        },
+        {
+          "id": "calibration-aliases",
+          "title": "SQA-837: a calibration newer than its key's protocol supersedes it in run and plan",
+          "verify": "go test ./cmd/validate -run '^TestRestorationCalibrationRefreezesOnChangedTerms$' -count=1",
+          "files": [
+            "cmd/validate/restoration_controls.go",
+            "cmd/validate/restoration_controls_test.go"
+          ],
+          "rationale": "SQA-837. Refreezing a calibration moves its calibration alias only; the key's protocol alias still names the superseded comparison, and run and plan read the protocol first, so they ignore the refrozen calibration. A calibration newer than its key's protocol supersedes it in run and plan. cmd/validate only."
+        },
+        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
@@ -28,7 +62,10 @@
           ],
           "rationale": "Run loop -improve once after green lanes and preflight. Resume interruptions, retaining failures and contention. Reuse exact credit and refresh only affected inputs. Exclude experiments and file new gaps once. Bind both references and every target verdict to this publication and cycle. Check Flash Next quality, failures and placement and SenseNova's original request. Keep Windows comparisons separate until matched on hardware, models, requests and cache protocol.",
           "depends_on": [
-            "linux-close/preflight"
+            "linux-close/preflight",
+            "linux-close/mapped-reads",
+            "linux-close/stale-reach",
+            "linux-close/calibration-aliases"
           ]
         },
         {

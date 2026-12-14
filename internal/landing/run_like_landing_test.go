@@ -22,6 +22,66 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// TestRunTestsRecordsLaneReach holds -run-tests to keeping a lane test as the lanes' runs keep it, in one run
+// (SQA-835): a test a declared lane lists runs alone and covered (RunLaneTest), and keeps its lane and its reads on its
+// result and what it executed beside it, at the commit it ran, on the machine it ran on; a plain test beside it runs in
+// the run's go test and keeps its result alone, as does a test of another package named as the lane test is, which the
+// go test still runs; and a lane test a later run selects by a subtest alone keeps no result of that run. Run in the go
+// test, uncovered, a lane test's pass had kept no reach, and the re-test had left TestModelJourneyFirstRun out for ever
+// over a spawning mark of an older commit.
+func TestRunTestsRecordsLaneReach(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	writeModule(t, repo, map[string]string{
+		"go.mod":       "module fixture\n\ngo 1.26\n",
+		"work/work.go": "package work\n\n// Double doubles.\nfunc Double(x int) int { return 2 * x }\n",
+		"work/lane_test.go": "//go:build fixturelane\n\npackage work\n\nimport \"testing\"\n\n" +
+			"func TestLaneDoubles(t *testing.T) {\n\tif Double(2) != 4 {\n\t\tt.Fatal(\"no\")\n\t}\n}\n\n" +
+			"func TestLaneSplits(t *testing.T) {\n\tt.Run(\"one\", func(t *testing.T) { _ = Double(1) })\n\tt.Run(\"two\", func(t *testing.T) { _ = Double(2) })\n}\n",
+		"work/plain_test.go":  "package work\n\nimport \"testing\"\n\nfunc TestPlain(t *testing.T) { _ = t.Name() }\n",
+		"other/other_test.go": "package other\n\nimport \"testing\"\n\nfunc TestLaneDoubles(t *testing.T) { _ = t.Name() }\n",
+	})
+	git := fixtureGit(t, repo)
+	git("init", "-q")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	head := git("rev-parse", "HEAD")
+	ctx := withLanes(t.Context(), []lane{{name: "fixture-lane", tags: "fixturelane", find: func(string) ([]string, error) { return []string{"./work"}, nil }}})
+	laneTest, splitTest, plainTest, namedAlike := "fixture/work TestLaneDoubles", "fixture/work TestLaneSplits", "fixture/work TestPlain", "fixture/other TestLaneDoubles"
+	report, err := RunLikeLanding(ctx, RunLikeOptions{Repo: repo, Tags: "fixturelane", Log: io.Discard})
+	if err != nil || !slices.Equal(report.Passed, []string{namedAlike, laneTest, splitTest, plainTest}) {
+		t.Fatalf("the run passed %v (%v); want each test passed once", report.Passed, err)
+	}
+	results := testcheck.Must(plan.ReadTestResults(trunkAt(t, repo)))(t)
+	reaches := testcheck.Must(plan.ReadTestReach(trunkAt(t, repo)))(t)
+	for _, test := range []string{laneTest, splitTest} {
+		if kept := results[test]; kept.Commit != head || kept.Lane != "fixture-lane" || kept.Reads == nil || kept.Failed {
+			t.Errorf("%s's result is %+v; want its pass at %s in its lane, with what it read", test, kept, head)
+		}
+		if reach := reaches[test]; reach.Commit != head || reach.Machine != plan.MachineIdentity() || reach.Spawns ||
+			!slices.Contains(slices.Collect(reach.Functions()), "work/work.go Double") {
+			t.Errorf("%s's reach is %+v; want what it executed, Double among it, at %s on this machine", test, reach, head)
+		}
+	}
+	for _, test := range []string{plainTest, namedAlike} {
+		if kept := results[test]; kept.Commit != head || kept.Lane != "" || kept.Failed {
+			t.Errorf("%s's result is %+v; want its pass at %s in no lane", test, kept, head)
+		}
+	}
+
+	// A later commit's run of one of the lane test's subtests runs it as asked, and keeps no result of the whole test.
+	testcheck.WriteTextFile(t, repo, "notes.txt", "later\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "later")
+	report, err = RunLikeLanding(ctx, RunLikeOptions{Repo: repo, Packages: []string{"./work"}, Tags: "fixturelane", Run: "TestLaneSplits/one", Log: io.Discard})
+	if err != nil || !slices.Equal(report.Passed, []string{splitTest}) {
+		t.Fatalf("a run of one subtest passed %v (%v); want the test it selected passed", report.Passed, err)
+	}
+	if kept := testcheck.Must(plan.ReadTestResults(trunkAt(t, repo)))(t)[splitTest]; kept.Commit != head {
+		t.Errorf("a run of one subtest kept %+v; want the whole test's result at %s left as it was", kept, head)
+	}
+}
+
 // TestARunLikeALandingRecordsWhatItRan verifies tools-not-hands/run-like-a-landing:
 // RunLikeLanding runs tests in the landing's stable environment (TMPDIR,
 // driver identity, and OVERGO_CUDA_TEST=1 when Card is set), continues past the first failure without -failfast, and records both

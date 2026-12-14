@@ -5,9 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/build"
+	"go/parser"
+	"go/token"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,11 +24,13 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/fsatomic"
 	"overgo/internal/gitauthority"
+	"overgo/internal/gomodule"
 	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
+	"overgo/internal/runrecord"
 	"overgo/internal/testevidence"
 )
 
@@ -75,10 +83,12 @@ type RunLikeReport struct {
 // RunLikeLanding runs go test over opts.Packages (defaulting to ./...), the tests opts.Run selects, in the landing's
 // own stable environment (TMPDIR, PATH, driver identity, and OVERGO_CUDA_TEST=1 when opts.Card is true) without
 // -failfast, recording every top-level pass and failure in test_passes.json, held to the data as its build tags say
-// (plan.DataHeld) (tools-not-hands/run-like-a-landing). A run on the card queues for the card's turn first and starts
-// go test only once it holds it, so go test, the test binary and what it starts ride that turn and queue no more, and
-// only execution is timed (device-checks/turn). A selection that runs no test, and a test that fails or never ends, is
-// an error.
+// (plan.DataHeld) (tools-not-hands/run-like-a-landing). Where what ran is kept, a test a declared lane lists runs as
+// its lane runs it, alone and covered (RunLaneTest), and keeps its lane, what it read and what it executed beside its
+// result, as the lanes' runs keep theirs (laneSelection); the run's other tests run in one go test. A run on the card
+// queues for the card's turn first and starts go test only once it holds it, so go test, the test binary and what it
+// starts ride that turn and queue no more, and only execution is timed (device-checks/turn). A selection that runs no
+// test, and a test that fails or never ends, is an error.
 func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, err error) {
 	repo, err := filepath.Abs(opts.Repo)
 	if err != nil {
@@ -128,14 +138,6 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 	if opts.Card {
 		env = append(env, cudaTestEnvironment)
 	}
-	args := []string{"test", "-json", "-p=1", "-timeout=0"}
-	if tags := strings.TrimSpace(opts.Tags); tags != "" {
-		args = append(args, "-tags", tags)
-	}
-	if opts.Run != "" {
-		args = append(args, "-run", opts.Run)
-	}
-	args = append(args, packages...)
 
 	// What ran is kept under HEAD only where HEAD is what ran: a checkout with uncommitted changes ran them, and its
 	// results kept under HEAD would read as HEAD's, a reverted pass skipping a test that fails there and a reverted
@@ -148,6 +150,28 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 	if err != nil {
 		return RunLikeReport{}, err
 	}
+	// A lane test the run selects runs as its lane runs it where what ran is kept, so its pass keeps what it executed: run
+	// in the one go test, uncovered, TestModelJourneyFirstRun's pass at d24350236 had been kept over a spawning mark of an
+	// older commit, and the re-test left it out for ever (SQA-835). Where nothing is kept it runs in the go test, and so
+	// does every test where the lanes' tests cannot be told from the rest, none of what ran kept.
+	unkept := "the checkout holds uncommitted changes, so what ran is not kept as " + commit + "'s"
+	var lanes laneSelection
+	if clean {
+		if lanes, err = selectLaneTests(ctx, repo, packages, opts.Tags, opts.Run); err != nil {
+			clean, unkept, lanes = false, "the tests the declared lanes list cannot be read, so what ran is not kept: "+err.Error(), laneSelection{}
+		}
+	}
+	args := []string{"test", "-json", "-p=1", "-timeout=0"}
+	if tags := strings.TrimSpace(opts.Tags); tags != "" {
+		args = append(args, "-tags", tags)
+	}
+	if opts.Run != "" {
+		args = append(args, "-run", opts.Run)
+	}
+	if lanes.skip != "" {
+		args = append(args, "-skip", lanes.skip)
+	}
+	args = append(args, packages...)
 	// What each test says is kept whether or not the run's results are: a passing experiment's measurements were lost,
 	// costing a second card run (run-tests-keep-output).
 	said, err := KeepTestOutputs(trunk)
@@ -161,35 +185,50 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 	report, runErr := testevidence.RunGoTestCommand(ctx, processcontrol.Command{Path: "go", Args: args, Dir: repo, Env: env},
 		testevidence.GoTestOptions{DiagnosticBytes: clioptions.DiagnosticTailBytes, Output: said.write,
 			Tests: func(test testevidence.TestProgress) { said.end(test); progress(test) }})
+	ended := lanes.run(ctx, laneRunPlace{repo: repo, scratch: tempDir, environment: env, commit: commit, trunk: trunk, outputs: said, progress: progress, log: log})
 	executed := time.Since(started)
 	said.unfinished()
 	outputErr := said.Close(repo, trunk.Checkout())
 	// Only a test that ran to its end is kept: one a deadline, a cancel or a panic beside it cut off reports no end
-	// (report.Unfinished) and is neither passed nor failed.
+	// (report.Unfinished) and is neither passed nor failed. A lane test the go test ran too, as a name another package
+	// shares, keeps its lane's run alone.
 	passed, failed, _ := plan.ReportResults(report)
+	passed = slices.Concat(slices.DeleteFunc(passed, lanes.runsWhole), ended.passed)
+	failed = slices.Concat(slices.DeleteFunc(failed, lanes.runsWhole), ended.failed)
 	slices.Sort(passed)
 	slices.Sort(failed)
-	ran := RunLikeReport{Commit: commit, Passed: passed, Failed: failed, Unfinished: report.Unfinished, TempDir: tempDir, Queued: queued,
+	unfinished := slices.Concat(report.Unfinished, ended.unfinished)
+	ran := RunLikeReport{Commit: commit, Passed: passed, Failed: failed, Unfinished: unfinished, TempDir: tempDir, Queued: queued,
 		Executed: executed, Output: outputs}
 	_, _ = fmt.Fprintf(log, "run-tests: queued %s, executed %s\n", queued.Round(time.Millisecond), executed.Round(time.Millisecond))
 	recordErr := outputErr
 	if !clean {
-		ran.Unkept = "the checkout holds uncommitted changes, so what ran is not kept as " + ran.Commit + "'s"
+		ran.Unkept = unkept
 		_, _ = fmt.Fprintln(log, "run-tests: "+ran.Unkept)
 	} else {
-		ended, each := time.Now(), map[string]plan.TestResult{}
+		now, each := time.Now(), map[string]plan.TestResult{}
 		for _, outcome := range []struct {
 			failed bool
 			tests  []string
 		}{{false, passed}, {true, failed}} {
 			for _, test := range outcome.tests {
-				each[test] = plan.TestResult{Commit: ran.Commit, DataDigest: digest, Reads: reads, Failed: outcome.failed, Ended: ended}
+				// A lane test the run selected by some of its subtests alone ran part of itself, uncovered: no result of
+				// the whole test is kept of it.
+				if lanes.partial[test] {
+					_, _ = fmt.Fprintf(log, "run-tests: %s ran by some of its subtests alone, so no result of it is kept\n", test)
+					continue
+				}
+				each[test] = plan.TestResult{Commit: ran.Commit, DataDigest: digest, Reads: reads, Failed: outcome.failed, Ended: now}
 			}
 		}
+		maps.Copy(each, ended.results)
 		if err := plan.RecordEachTestResult(trunk, each, RetestLaneNames(ctx)...); err != nil {
 			recordErr = errors.Join(recordErr, err)
 		} else {
 			ran.Recorded = len(each)
+		}
+		if err := plan.RecordTestReaches(trunk, ended.reaches); err != nil {
+			recordErr = errors.Join(recordErr, fmt.Errorf("what the lane tests executed: %w", err))
 		}
 	}
 	switch {
@@ -200,18 +239,332 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 		if detail != "" {
 			_, _ = fmt.Fprintln(log, detail)
 		}
-		failure := fmt.Errorf("go test: %w (%d passed, %d failed, %d did not finish)", runErr, len(passed), len(failed), len(report.Unfinished))
+		failure := fmt.Errorf("go test: %w (%d passed, %d failed, %d did not finish)", runErr, len(passed), len(failed), len(unfinished))
 		if detail != "" {
 			failure = fmt.Errorf("%w\n%s", failure, detail)
 		}
-		return ran, errors.Join(failure, recordErr)
-	case len(report.Unfinished) > 0:
-		return ran, errors.Join(fmt.Errorf("go test: %s did not finish", strings.Join(report.Unfinished, ", ")), recordErr)
-	case len(report.TestCosts()) == 0:
+		return ran, errors.Join(failure, ended.failure, recordErr)
+	case ended.failure != nil:
+		return ran, errors.Join(ended.failure, recordErr)
+	case len(unfinished) > 0:
+		return ran, errors.Join(fmt.Errorf("go test: %s did not finish", strings.Join(unfinished, ", ")), recordErr)
+	case len(report.TestCosts())+ended.reported == 0:
 		// go test passes a selection that matches nothing ("no tests to run", or no test files): it checked nothing.
 		return ran, errors.Join(fmt.Errorf("go test: %s ran no test: the selection matches none", runPurpose(packages, opts.Run)), recordErr)
 	}
 	return ran, recordErr
+}
+
+// laneSelection is what a run-like run selects of the tests the declared lanes list (lanesOf): those it selects whole,
+// each run as its lane runs it (run) and left out of its go test by skip, go test's -skip pattern (skipping), and the
+// keys of those it selects by some of their subtests alone, which run in its go test as asked and keep no result. A
+// lane test so keeps no result without what it executed: one passed in the run's go test kept none (SQA-835).
+type laneSelection struct {
+	// module is the module the lane tests are covered in, by whose import paths their results are kept.
+	module  string
+	whole   []laneSelected
+	skip    string
+	partial map[string]bool
+}
+
+// laneSelected is a lane test a run-like run selects whole: its lane, as the re-test runs it, or the gate a lane of
+// its own (lane.gateOnly), its package directory, its name and the key its results are kept under (plan.PassedTest).
+type laneSelected struct {
+	lane           CycleLane
+	pkg, test, key string
+}
+
+// selectLaneTests are the tests of the lanes of the run under ctx, as the checkout at repo holds them (lanesOf), that a
+// go test of packages built with tags selects by run, as go test selects them: those of its packages that its test files
+// under tags declare and run names (runSelects), with the pattern that leaves those it selects whole out of that go test.
+func selectLaneTests(ctx context.Context, repo string, packages []string, tags, run string) (laneSelection, error) {
+	selected := laneSelection{module: gomodule.Declared(repo), partial: map[string]bool{}}
+	if selected.module == "" {
+		return selected, nil
+	}
+	selects, err := runSelects(run)
+	if err != nil {
+		return laneSelection{}, err
+	}
+	found, err := lanesOf(ctx, repo)
+	if err != nil {
+		return laneSelection{}, err
+	}
+	for _, candidate := range found {
+		command := retestRun
+		if candidate.gateOnly {
+			command = candidate.command
+		}
+		cycle := candidate.cycle(command)
+		for _, pkg := range candidate.packages {
+			if !namesPackage(selected.module, packages, pkg) {
+				continue
+			}
+			listed, err := cycle.Tests(repo, pkg)
+			if errors.Is(err, fs.ErrNotExist) {
+				// A lane package this checkout does not hold, as in a fixture repository, holds no test.
+				continue
+			}
+			if err != nil {
+				return laneSelection{}, fmt.Errorf("the %s lane's tests of %s: %w", candidate.name, pkg, err)
+			}
+			built, err := testsBuilt(repo, pkg, tags)
+			if err != nil {
+				return laneSelection{}, fmt.Errorf("the tests of %s built with tags %q: %w", pkg, tags, err)
+			}
+			for _, test := range listed {
+				whole, some := selects(test)
+				key := plan.PassedTest(selected.module+"/"+strings.TrimPrefix(pkg, "./"), test)
+				switch {
+				case !built[test] || !some:
+				case whole:
+					selected.whole = append(selected.whole, laneSelected{lane: cycle, pkg: pkg, test: test, key: key})
+				default:
+					selected.partial[key] = true
+				}
+			}
+		}
+	}
+	selected.skip, err = selected.skipping(repo, packages, tags)
+	return selected, err
+}
+
+// runsWhole says the lanes' runs run the test key names (laneSelection.whole).
+func (selected laneSelection) runsWhole(key string) bool {
+	return slices.ContainsFunc(selected.whole, func(one laneSelected) bool { return one.key == key })
+}
+
+// skipping is the -skip pattern of the run's go test of packages built with tags: the names of the tests the lanes'
+// runs run, as go test matches a pattern against names alone, but for a name a test of another package the run names
+// declares too, which the pattern would leave out with them: that name runs in the go test as well, where its lane
+// test's result is not kept (runsWhole). None where the lanes' runs run nothing.
+func (selected laneSelection) skipping(repo string, packages []string, tags string) (string, error) {
+	homes := map[string][]string{}
+	for _, one := range selected.whole {
+		homes[one.test] = append(homes[one.test], strings.TrimPrefix(one.pkg, "./"))
+	}
+	if len(homes) == 0 {
+		return "", nil
+	}
+	shared := map[string]bool{}
+	for _, pattern := range packages {
+		base, tree := patternDirectory(selected.module, pattern)
+		top := filepath.Join(repo, filepath.FromSlash(base))
+		walkErr := filepath.WalkDir(top, func(directory string, entry fs.DirEntry, err error) error {
+			if err != nil || !entry.IsDir() {
+				return err
+			}
+			// go test's ./... passes over testdata and folders named from . or _, as a pattern of one folder does its
+			// subfolders.
+			if name := entry.Name(); directory != top && (!tree || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+				return filepath.SkipDir
+			}
+			relative, err := filepath.Rel(repo, directory)
+			if err != nil {
+				return err
+			}
+			relative = filepath.ToSlash(relative)
+			built, err := testsBuilt(repo, "./"+relative, tags)
+			if err != nil {
+				return fmt.Errorf("the tests of %s: %w", relative, err)
+			}
+			for test := range built {
+				if owners, routed := homes[test]; routed && !slices.Contains(owners, relative) {
+					shared[test] = true
+				}
+			}
+			return nil
+		})
+		if errors.Is(walkErr, fs.ErrNotExist) {
+			// A pattern naming no folder of the checkout, which go test refuses itself.
+			continue
+		}
+		if walkErr != nil {
+			return "", walkErr
+		}
+	}
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(homes)) {
+		// A test's name is a Go identifier, which holds nothing a pattern reads as more than itself.
+		if !shared[name] {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	return "^(?:" + strings.Join(names, "|") + ")$", nil
+}
+
+// laneRunPlace is where a run-like run runs its lane tests: the checkout and the scratch its runs build and cover in,
+// the run's environment, the commit what ran is kept as, the trunk whose records say what each test last executed
+// (plan.ReadTestReach), what keeps what each says, and what says each start and end.
+type laneRunPlace struct {
+	repo, scratch string
+	environment   []string
+	commit        string
+	trunk         processlock.Trunk
+	outputs       *TestOutputs
+	progress      func(testevidence.TestProgress)
+	log           io.Writer
+}
+
+// laneEnds is how a run-like run's lane tests ended: the keys of those that passed, failed and never ended, the result
+// and reach each kept, by its key, how many tests go test reported, and what failed and why.
+type laneEnds struct {
+	passed, failed, unfinished []string
+	results                    map[string]plan.TestResult
+	reaches                    map[string]plan.ExecutedReach
+	reported                   int
+	failure                    error
+}
+
+// run runs each lane test selected whole in place, one at a time, as the re-test runs it (RunLaneTest), in the run's
+// environment, covered in the module, and keeps its result and what it executed, at the run's commit, as the re-test
+// keeps them: its lane and what it read, its failure as its pass. A test that skipped, its reason declared or not, keeps
+// nothing and fails nothing, as one of the go test: the run's environment is not its lane's, so a skip there says
+// nothing of the test. A test that never ended, or that go test reported no end of, keeps nothing either, and fails the
+// run; once ctx ends, no test starts, and the tests left are a failure of the run.
+func (selected laneSelection) run(ctx context.Context, place laneRunPlace) laneEnds {
+	ends := laneEnds{results: map[string]plan.TestResult{}, reaches: map[string]plan.ExecutedReach{}}
+	if len(selected.whole) == 0 {
+		return ends
+	}
+	known, err := plan.ReadTestReach(place.trunk)
+	if err != nil {
+		ends.failure = fmt.Errorf("what the lane tests last executed: %w", err)
+		return ends
+	}
+	dataDigest := sync.OnceValues(plan.CurrentDataDigest)
+	for index, one := range selected.whole {
+		if cause := context.Cause(ctx); cause != nil {
+			ends.failure = errors.Join(ends.failure, fmt.Errorf("%d lane tests from %s on were not started: %w", len(selected.whole)-index, one.key, cause))
+			break
+		}
+		tested, err := RunLaneTest(ctx, LaneTest{Root: place.repo, Module: selected.module, Scratch: place.scratch, Lane: one.lane, Package: one.pkg,
+			Test: one.test, Environment: place.environment, Spawns: plan.StillSpawns(place.repo, one.pkg, known[one.key]), Reads: true,
+			Options: testevidence.GoTestOptions{Tests: place.progress}, Outputs: place.outputs})
+		report := tested.Report
+		ends.reported += len(report.TestCosts())
+		ends.unfinished = append(ends.unfinished, report.Unfinished...)
+		skipped := slices.ContainsFunc(report.TestCosts(), func(test testevidence.TestExecution) bool { return test.Name == one.test && test.Action == "skip" })
+		if err != nil && !errors.Is(err, testevidence.ErrInapplicable) {
+			if skipped {
+				_, _ = fmt.Fprintf(place.log, "run-tests: %s skipped in the run's environment, which is not its lane's, so nothing of it is kept: %v\n", one.key, err)
+			} else {
+				if detail := strings.Join(report.Diagnostics, "\n"); detail != "" {
+					_, _ = fmt.Fprintln(place.log, detail)
+				}
+				ends.failure = errors.Join(ends.failure, fmt.Errorf("%s: %w", one.key, err))
+			}
+		}
+		passed, failed, _ := plan.ReportResults(report)
+		outcome := plan.TestResult{Commit: place.commit, Lane: one.lane.Name, Reads: tested.Reads, Ended: time.Now()}
+		switch {
+		case slices.Contains(passed, one.key):
+			ends.passed = append(ends.passed, one.key)
+		case slices.Contains(failed, one.key):
+			outcome.Failed = true
+			ends.failed = append(ends.failed, one.key)
+		default:
+			continue
+		}
+		if tested.ReadsErr != nil {
+			_, _ = fmt.Fprintf(place.log, "run-tests: what %s read of the data is not kept, so its result is held by the whole data root: %v\n", one.key, tested.ReadsErr)
+		}
+		if outcome.Reads == nil {
+			digest, err := dataDigest()
+			if err != nil {
+				ends.failure = errors.Join(ends.failure, fmt.Errorf("%s's result is not kept: the data root's digest: %w", one.key, err))
+				continue
+			}
+			outcome.DataDigest = digest
+		}
+		if tested.ReachErr != nil {
+			_, _ = fmt.Fprintf(place.log, "run-tests: what %s executed is not read, so its result keeps the machine it ran on alone: %v\n", one.key, tested.ReachErr)
+		}
+		reach := tested.Reach
+		reach.Commit = place.commit
+		ends.results[one.key], ends.reaches[one.key] = outcome, reach
+	}
+	return ends
+}
+
+// runSelects reads go test's -run pattern run as every verifier's selector is read (runrecord.GoTestTarget), from a go
+// test command naming it: whether a top-level test of the name given is selected whole, by an alternative of one pattern
+// (MatchString), and whether it is selected at all, its subtests' alternatives among them (RunsTest). An empty pattern
+// selects every test whole.
+func runSelects(run string) (func(test string) (whole, some bool), error) {
+	if run == "" {
+		return func(string) (bool, bool) { return true, true }, nil
+	}
+	parsed, err := runrecord.ParseVerify("go test -run '" + strings.ReplaceAll(run, "'", `'\''`) + "'")
+	if err != nil {
+		return nil, fmt.Errorf("the -run pattern %q: %w", run, err)
+	}
+	targets := parsed.Targets()
+	if len(targets) != 1 {
+		return nil, fmt.Errorf("the -run pattern %q reads as %d selectors", run, len(targets))
+	}
+	return func(test string) (bool, bool) { return targets[0].MatchString(test), targets[0].RunsTest(test) }, nil
+}
+
+// patternDirectory is the folder of the checkout a go test package argument names, slash-separated and relative to its
+// root (. for the root), as go test reads ./directory, ./directory/..., ./..., . and the module's import paths, and
+// whether it names the folders beneath it too.
+func patternDirectory(module, pattern string) (string, bool) {
+	if rest, inModule := strings.CutPrefix(pattern, module); inModule && (rest == "" || strings.HasPrefix(rest, "/")) {
+		pattern = "." + rest
+	}
+	base, tree := strings.CutSuffix(pattern, "/...")
+	return path.Clean(base), tree
+}
+
+// namesPackage says the go test package arguments patterns name the package directory pkg (./directory) of the checkout
+// of module (patternDirectory).
+func namesPackage(module string, patterns []string, pkg string) bool {
+	directory := path.Clean(strings.TrimPrefix(pkg, "./"))
+	return slices.ContainsFunc(patterns, func(pattern string) bool {
+		base, tree := patternDirectory(module, pattern)
+		return directory == base || tree && (base == "." || strings.HasPrefix(directory, base+"/"))
+	})
+}
+
+// testsBuilt are the tests of the package directory pkg, in the checkout at repo, that a go test built with tags runs:
+// those its test files compiled under tags declare, as a lane names its tests (CycleLane.names).
+func testsBuilt(repo, pkg, tags string) (map[string]bool, error) {
+	directory := filepath.Join(repo, filepath.FromSlash(strings.TrimPrefix(pkg, "./")))
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return nil, err
+	}
+	compiler := build.Default
+	if tags = strings.TrimSpace(tags); tags != "" {
+		compiler.BuildTags = strings.Split(tags, ",")
+	}
+	built, files := map[string]bool{}, token.NewFileSet()
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		compiled, err := compiler.MatchFile(directory, entry.Name())
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", entry.Name(), err)
+		}
+		if !compiled {
+			continue
+		}
+		parsed, err := parser.ParseFile(files, filepath.Join(directory, entry.Name()), nil, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		for _, declared := range parsed.Decls {
+			if function, ok := declared.(*ast.FuncDecl); ok && function.Recv == nil && (CycleLane{}).names(function.Name.Name) {
+				built[function.Name.Name] = true
+			}
+		}
+	}
+	return built, nil
 }
 
 // TestOutputs keeps what each test of a run says, whole, in a file of its own under the trunk's TestOutput directory

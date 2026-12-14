@@ -1633,12 +1633,16 @@ func RanOnHost(reach plan.TestReach, result plan.TestResult, machine string) boo
 }
 
 // executedReach is the ReachJudge of the records kept at kept, over the changes since each result's commit as changes
-// reads them. A result holds only on the machine its run kept with its reach: one whose reach at its commit names
-// another machine holds nothing, and neither does an inapplicability that kept no reach at its commit, which names no
-// machine (SQA-769: a spawning test's reach and one naming nothing were judged by package reach alone, and an
-// inapplicable result kept none, so a driver, CUDA toolkit or cuDNN change owed none of the 24 spawning tests, every
-// journey among them, nor the 4 inapplicable ones). A reach that names what its run executed and started no process
-// judges the code by it; any other result is judged by its lane's package reach.
+// reads them. A result holds only on the machine its run kept with its reach: one whose reach names another machine
+// holds nothing, whatever commit that reach was kept at, and neither does an inapplicability that kept no reach at its
+// commit, which names no machine (SQA-769: a spawning test's reach and one naming nothing were judged by package reach
+// alone, and an inapplicable result kept none, so a driver, CUDA toolkit or cuDNN change owed none of the 24 spawning
+// tests, every journey among them, nor the 4 inapplicable ones; SQA-835: a reach of another commit was judged by package
+// reach on any machine). A spawning mark kept at another commit than its result holds nothing either: the run that
+// passed kept no reach of its own, and a mark kept before its child's code was read (SQA-812) would otherwise stand
+// over every later pass, so the test runs again, its run probing the mark anew (plan.StillSpawns). A reach that names
+// what its run executed and started no process judges the code by it; any other result is judged by its lane's package
+// reach.
 func executedReach(changes func(base string) (codeChanges, error), kept processlock.Trunk) (ReachJudge, error) {
 	reaches, err := plan.ReadTestReach(kept)
 	if err != nil {
@@ -1648,7 +1652,7 @@ func executedReach(changes func(base string) (codeChanges, error), kept processl
 	return func(pkg, key string, result plan.TestResult) (ReachFallback, bool, []string) {
 		reach, recorded := reaches[key]
 		atCommit := recorded && reach.Commit == result.Commit
-		if atCommit && reach.Machine != machine || !atCommit && result.Inapplicable {
+		if recorded && reach.Machine != machine || !atCommit && (result.Inapplicable || reach.Spawns) {
 			return "", false, nil
 		}
 		if fallback := reachFallback(reach, recorded, result); fallback != "" {

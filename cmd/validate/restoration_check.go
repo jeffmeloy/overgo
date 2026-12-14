@@ -240,8 +240,11 @@ type judgedRecord struct {
 
 // standingRecords judges every record store holds of protocol and parts them by the one rule a plan, a run, a decline's
 // -gap, -check-restoration-controls and a certification all read (restoration-evidence/admission). A record stands for
-// the commit judged where it is evidence of the protocol, judged anything but rejected, and measured a trial, and where
-// recordStands says it measured the code judged runs. Those that stand are judged together, none overruling another
+// the commit judged where it is evidence of the protocol, judged anything but rejected, measured a trial, is not short
+// only by the work measured beside it (contendedOnly), and where recordStands says it measured the code judged runs. A
+// record the work beside it alone kept short says nothing of the code; it stays among the rest, saying so, and stands
+// for no commit: the series at 44b9ab95e published Nemotron's and Wan's controls short only by a session's compile
+// beside their trials, and they refused every run after them (SQA-831). Those that stand are judged together, none overruling another
 // (standingConflict), the one whose candidate began first leading, then by identity; the rest keep why they do not
 // stand. The order the store lists them in changes nothing. A run starts only where none stands (runControls): a new
 // run needs a recorded change, an input or the machine its trials found changed, a protocol frozen anew, or a change
@@ -267,6 +270,8 @@ func standingRecords(ctx context.Context, store artifact.Reader, code func() (*c
 		switch {
 		case one.verdict.Outcome == scorecard.ControlRejected:
 			one.why = "no evidence of its protocol: " + strings.Join(one.verdict.Rejected, "; ")
+		case contendedOnly(protocol, record, one.verdict) != "":
+			one.why = contendedOnly(protocol, record, one.verdict)
 		case len(attempts) == 0:
 			one.why = "it measured no trial"
 		default:
@@ -286,6 +291,41 @@ func standingRecords(ctx context.Context, store artifact.Reader, code func() (*c
 	slices.SortFunc(standing, first)
 	slices.SortFunc(others, first)
 	return standing, others, nil
+}
+
+// contendedOnly says why record, judged verdict under protocol, is short only by the work measured beside its trials,
+// and so stands for no commit; empty for any other record. It says so only where every guard holds, so no loss,
+// displaced cost, failure or other shortness is ever set aside with it (SQA-831): the record is judged inconclusive
+// and nothing of it rejected, no trial of either arm failed, both arms built, every trial the protocol froze ran, at
+// least one ran beside other work, and every trial that ran beside none was compared and recorded its process's wall,
+// processor time and peak memory, the one shortness the judge reads of a trial it still compares.
+func contendedOnly(protocol runrecord.RestorationProtocol, record runrecord.RestorationRecord, verdict scorecard.RestorationControlVerdict) string {
+	built := func(arm runrecord.RestorationArm) bool {
+		return slices.ContainsFunc(record.Builds, func(build runrecord.RestorationBuild) bool { return build.Arm == arm && build.Failure == "" })
+	}
+	if verdict.Outcome != scorecard.ControlInconclusive || len(verdict.Rejected) != 0 ||
+		len(verdict.Failed[runrecord.ArmControl])+len(verdict.Failed[runrecord.ArmCandidate]) != 0 || !built(runrecord.ArmControl) || !built(runrecord.ArmCandidate) ||
+		len(record.Trials) != 2*protocol.Trials {
+		return ""
+	}
+	compared := map[int]bool{}
+	for _, trial := range verdict.Trials {
+		compared[trial.Sequence] = trial.Compared
+	}
+	var beside []string
+	for _, trial := range record.Trials {
+		switch {
+		case len(trial.Competing) > 0:
+			beside = append(beside, fmt.Sprintf("trial %d beside %s", trial.Sequence, strings.Join(trial.Competing, ", ")))
+		case !compared[trial.Sequence], trial.WallNS == 0 || trial.UserNS+trial.SystemNS == 0 || trial.PeakHostBytes == 0:
+			return ""
+		}
+	}
+	if len(beside) == 0 {
+		return ""
+	}
+	return "short only by the work measured beside it, which says nothing of its code, so it stands for no commit and the control may run again: " +
+		strings.Join(beside, "; ")
 }
 
 // standingConflict says why records that stand together disagree, empty where each reads what the first does, its

@@ -541,3 +541,82 @@ func TestAControlRebuildsTheCommitItsTargetWasReadFrom(t *testing.T) {
 		t.Errorf("-check-restoration-controls said:\n%s\nwant the stepped load unmeasured: %q", checked, stale)
 	}
 }
+
+// TestAControlShortOnlyByWorkBesideItStandsForNoCommit holds the rule every reader of a control's records shares
+// (standingRecords) to SQA-831: a record short only by the work measured beside its trials stands for no commit, kept
+// among the rest and saying why, which -check-restoration-controls prints among what it does not count, so a clean
+// restored record after it stands alone and conflicts with nothing. It is set
+// aside only where every guard holds: a record beside the work that is short for any other cause, with a trial failed,
+// too few trials, a trial beside no work left uncompared or missing its processor time, stands as the inconclusive
+// record it is.
+func TestAControlShortOnlyByWorkBesideItStandsForNoCommit(t *testing.T) {
+	t.Parallel()
+	candidate := strings.Repeat("c", 40)
+	// beside runs trials 5, 6, 8 and 9 beside a compile, then applies also.
+	beside := func(also func(*runrecord.RestorationTrial)) func(*runrecord.RestorationTrial) {
+		return func(trial *runrecord.RestorationTrial) {
+			if slices.Contains([]int{5, 6, 8, 9}, trial.Sequence) {
+				trial.Competing = []string{"compile", "go"}
+			}
+			if also != nil {
+				also(trial)
+			}
+		}
+	}
+	at := func(sequence int, change func(*runrecord.RestorationTrial)) func(*runrecord.RestorationTrial) {
+		return func(trial *runrecord.RestorationTrial) {
+			if trial.Sequence == sequence {
+				change(trial)
+			}
+		}
+	}
+	for _, test := range []struct {
+		name   string
+		change func(*runrecord.RestorationTrial)
+		trials int
+		rerun  bool
+		aside  bool
+	}{
+		{name: "short only by a compile beside four trials", change: beside(nil), trials: 10, aside: true},
+		{name: "a clean restored record after it", change: beside(nil), trials: 10, rerun: true, aside: true},
+		{name: "a trial failed beside the compile", change: beside(at(9, func(trial *runrecord.RestorationTrial) { trial.Failure = "exit 1: device lost" })), trials: 10},
+		{name: "a trial short of the frozen ones", change: beside(nil), trials: 9},
+		{name: "a trial beside no work from another start", change: beside(at(1, func(trial *runrecord.RestorationTrial) { trial.Cache.ResidentBytes = 10 })), trials: 10},
+		{name: "a trial beside no work missing its processor time", change: beside(at(3, func(trial *runrecord.RestorationTrial) { trial.UserNS, trial.SystemNS = 0, 0 })), trials: 10},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			fixture := newRestorationFixture(t, []restorationLoad{{name: "load", column: metric.Load, commit: strings.Repeat("a", 40)}})
+			protocol := fixture.freeze("load")
+			fixture.measureWith("load", candidate, 100, time.Now(), test.trials, test.change)
+			if test.rerun {
+				fixture.measure("load", candidate, 100, time.Now().Add(time.Minute), 2*protocol.Trials)
+			}
+			store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+			defer func() { testcheck.NoError(t, store.Close()) }()
+			standing, others, err := standingRecords(fixture.ctx, store, nil, protocol, candidate)
+			testcheck.NoError(t, err)
+			said := func(records []judgedRecord) []string {
+				var outcomes []string
+				for _, one := range records {
+					outcomes = append(outcomes, fmt.Sprintf("%s (%s)", one.verdict.Outcome, one.why))
+				}
+				return outcomes
+			}
+			switch {
+			case test.aside && !test.rerun && (len(standing) != 0 || len(others) != 1 || !strings.Contains(others[0].why, "short only by the work measured beside it") ||
+				!strings.Contains(others[0].why, "trial 5 beside compile, go")):
+				t.Fatalf("the records standing read %q and the rest %q; want none standing, the contended one kept beside them, saying the work beside its trials alone kept it short", said(standing), said(others))
+			case test.aside && !test.rerun:
+				if _, _, checked, _ := fixture.check(metric.Load); !strings.Contains(checked, "not counted: record "+others[0].verdict.Record.String()+", inconclusive: short only by the work measured beside it") {
+					t.Errorf("the check says %q; want the contended record not counted, saying the work beside its trials alone kept it short", checked)
+				}
+			case test.aside && test.rerun && (len(standing) != 1 || standing[0].verdict.Outcome != scorecard.ControlRestored || standingConflict(standing) != "" || len(others) != 1 ||
+				others[0].verdict.Outcome != scorecard.ControlInconclusive):
+				t.Fatalf("the records standing read %q and the rest %q; want the restored one standing alone, in conflict with nothing, the contended one kept beside it", said(standing), said(others))
+			case !test.aside && (len(standing) != 1 || standing[0].verdict.Outcome != scorecard.ControlInconclusive || len(others) != 0):
+				t.Fatalf("the records standing read %q and the rest %q; want the inconclusive record standing", said(standing), said(others))
+			}
+		})
+	}
+}

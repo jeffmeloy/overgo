@@ -134,9 +134,10 @@ func (fixture *controlFixture) run(candidate string, candidateLoad float64, atte
 // now for every key it decides, run for the commit judged, that measured a trial and is evidence of its protocol
 // (scorecard.JudgeRestorationControl), whatever it found. One record decides both keys of a control whose load and
 // whole output are read from the same attempts. A record short of its trials, or with a trial started from a partly
-// resident or unrecorded cache, measured beside other work, or missing its processor time or peak memory, stands as
-// the inconclusive record it is (restoration-evidence/admission): a plan offers no run in its place, so no later run
-// overrules it. Each other case is history, never reused, and says why: a record for another commit; one under a
+// resident or unrecorded cache, or missing its processor time or peak memory, stands as the inconclusive record it is
+// (restoration-evidence/admission): a plan offers no run in its place, so no later run overrules it. One short only by
+// a trial measured beside other work says nothing of its code and is history, its trial kept apart and never compared
+// (SQA-831). Each other case is history, never reused, and says why: a record for another commit; one under a
 // protocol frozen before the one that stands; one whose arm's build failed and measured nothing; and one rejected as no
 // evidence: on changed inputs or machine, out of the frozen order, past its stop rule, by another commit than its arm's,
 // before the freeze, or by a fallback. Attempts of the cell at the same values with no record are no evidence, and keys
@@ -196,7 +197,7 @@ func TestRestorationReusesOnlyExactEvidence(t *testing.T) {
 					}
 				}, nil)
 			}},
-		{name: "a trial measured beside other work is kept apart", reused: scorecard.ControlInconclusive, says: "measured beside go.exe",
+		{name: "a trial measured beside other work is kept apart", history: scorecard.ControlInconclusive, says: "measured beside go.exe",
 			publish: func(fixture *controlFixture) {
 				fixture.run(fixture.candidate, 105, nil, func(index int, trial *runrecord.RestorationTrial) {
 					if index == 4 {
@@ -755,8 +756,7 @@ func TestARunClosesAnotherCandidatesOrphanedClaim(t *testing.T) {
 	testcheck.NoError(t, store.Close())
 
 	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", fmt.Sprintf("package main\n\nimport \"os\"\n\nfunc main() {\n"+
-		"\tif os.WriteFile(os.Getenv(%q), []byte(%q), 0o600) != nil {\n\t\tos.Exit(1)\n\t}\n}\n", servingattempt.OutputEnvironment, `["`+handedOff.String()+`"]`))
+	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", trialAttemptsCommand(handedOff))
 	runTestGit(t, fixture.repo, "add", "-A")
 	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "the arms' command")
 	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
@@ -855,10 +855,45 @@ func TestAResidentStartIsPreparedBeforeEachTrial(t *testing.T) {
 	}
 }
 
+// trialAttemptsEnvironment names, to a restoration fixture's arms' command (trialAttemptsCommand), a file listing one
+// attempt a line: the command started for a trial hands off the attempt on the trial's line, read from the sequence its
+// handoff is named by (runTrial's attempts-<sequence>.json), so each trial hands off an attempt of its own.
+const trialAttemptsEnvironment = "OVERGO_FIXTURE_TRIAL_ATTEMPTS"
+
+// trialAttemptsCommand is a restoration fixture's arms' command: it hands off, as a list, the attempt
+// trialAttemptsEnvironment's file lists for its trial where the environment names one, and handed otherwise.
+func trialAttemptsCommand(handed artifact.ID) string {
+	return fmt.Sprintf(`package main
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	output, handed := os.Getenv(%q), %q
+	if listed := os.Getenv(%q); listed != "" {
+		data, err := os.ReadFile(listed)
+		sequence, number := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(output), "attempts-"), ".json"))
+		lines := strings.Fields(string(data))
+		if err != nil || number != nil || sequence < 1 || sequence > len(lines) {
+			os.Exit(1)
+		}
+		handed = lines[sequence-1]
+	}
+	if os.WriteFile(output, []byte("[\""+handed+"\"]"), 0o600) != nil {
+		os.Exit(1)
+	}
+}
+`, servingattempt.OutputEnvironment, handed.String(), trialAttemptsEnvironment)
+}
+
 // runnableRestoration is a restoration fixture whose one load, "resident", replaces a target by a protocol frozen from
 // start over a model of modelBytes bytes of holes in the fixture's models, whose arms' command hands off a serving
-// attempt of it, approved by the plan: a run of its control runs every trial. It answers the fixture, the protocol and
-// the model's path.
+// attempt of it (trialAttemptsCommand), approved by the plan: a run of its control runs every trial. It answers the
+// fixture, the protocol and the model's path.
 func runnableRestoration(t *testing.T, start runrecord.LoadStart, modelBytes int64) (*restorationFixture, runrecord.RestorationProtocol, string) {
 	t.Helper()
 	fixture := newRestorationFixture(t, []restorationLoad{{name: "resident", column: metric.Load, commit: strings.Repeat("a", 40)}})
@@ -877,8 +912,7 @@ func runnableRestoration(t *testing.T, start runrecord.LoadStart, modelBytes int
 	testcheck.NoError(t, store.Close())
 
 	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", fmt.Sprintf("package main\n\nimport \"os\"\n\nfunc main() {\n"+
-		"\tif os.WriteFile(os.Getenv(%q), []byte(%q), 0o600) != nil {\n\t\tos.Exit(1)\n\t}\n}\n", servingattempt.OutputEnvironment, `["`+handedOff.String()+`"]`))
+	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", trialAttemptsCommand(handedOff))
 	runTestGit(t, fixture.repo, "add", "-A")
 	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "the arms' command")
 	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
@@ -940,4 +974,92 @@ func TestRestorationPreparesInsideMeasurement(t *testing.T) {
 		trial.Failure != "" || trial.Cache != (runrecord.LoadCache{}) {
 		t.Errorf("a trial whose input changed = %+v; want the change named, nothing run and no counts", trial)
 	}
+}
+
+// TestAContendedRecordLetsTheControlRunAgain holds the reuse rule to what a record says of its code (SQA-831): a record
+// short only by the work measured beside its trials, a compile beside four of them, as the series at 44b9ab95e kept
+// Nemotron's and Wan's, stands for no commit: a run of the control is admitted, and the record that run publishes stands
+// alone, the contended one kept beside it, never hidden. A record short by a failed candidate trial stands, and a run of
+// its control still needs a recorded change.
+func TestAContendedRecordLetsTheControlRunAgain(t *testing.T) {
+	// The trials run as under a measurement that holds the quiet machine already: no machine-wide turn is taken.
+	t.Setenv(quietmachine.HeldEnvironment, "1")
+	const modelBytes = 64 << 10
+	run := func(fixture *restorationFixture) error {
+		var said bytes.Buffer
+		if err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["resident"], fixture.pinned}, &said); err != nil {
+			return fmt.Errorf("%w\n%s", err, said.String())
+		}
+		return nil
+	}
+	// measured publishes a run of the fixture's control for the checkout's commit, every trial changed by change, and
+	// answers the record.
+	measured := func(fixture *restorationFixture, protocol runrecord.RestorationProtocol, change func(*runrecord.RestorationTrial)) runrecord.RestorationRecord {
+		head := runTestGit(t, fixture.repo, "rev-parse", "HEAD")
+		fixture.measureWith("resident", head, 100, time.Now(), 2*protocol.Trials, func(trial *runrecord.RestorationTrial) {
+			trial.Cache.FileBytes = modelBytes
+			change(trial)
+		})
+		store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+		defer func() { testcheck.NoError(t, store.Close()) }()
+		records := testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, protocol.ID))(t)
+		if len(records) != 1 {
+			t.Fatalf("the fixture holds %d records of its protocol, want the one it published", len(records))
+		}
+		return records[0]
+	}
+
+	t.Run("short by its conditions", func(t *testing.T) {
+		fixture, protocol, _ := runnableRestoration(t, runrecord.LoadStartDropped, modelBytes)
+		head := runTestGit(t, fixture.repo, "rev-parse", "HEAD")
+		contended := measured(fixture, protocol, func(trial *runrecord.RestorationTrial) {
+			if slices.Contains([]int{5, 6, 8, 9}, trial.Sequence) {
+				trial.Competing = []string{"compile", "go"}
+			}
+		})
+		const aside = "short only by the work measured beside it"
+
+		// Each trial of the run hands off an attempt of its own, of its arm's commit, in the order the trials run.
+		store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+		var listed []string
+		for index := range 2 * protocol.Trials {
+			code := protocol.Control
+			if index%2 == 1 {
+				code = head
+			}
+			observation := testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
+				Model: protocol.Model, Recipe: protocol.Recipe, Environment: fixture.environment, Task: protocol.Task, CodeCommit: code, Outcome: runrecord.OutcomeSucceeded,
+				StartedUnixNS: time.Now().Add(time.Hour + time.Duration(index)*time.Second).UnixNano(), MeasuredNS: uint64(200 * time.Millisecond),
+				Phases:    []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(100 * time.Millisecond)}},
+				Resources: runrecord.ServingResources{PeakDeviceBytes: 1 << 20}}))(t)
+			listed = append(listed, observation.ID.String())
+		}
+		testcheck.NoError(t, store.Close())
+		attempts := filepath.Join(t.TempDir(), "attempts")
+		testcheck.NoError(t, os.WriteFile(attempts, []byte(strings.Join(listed, "\n")+"\n"), 0o600))
+		t.Setenv(trialAttemptsEnvironment, attempts)
+		ran := run(fixture)
+
+		store = testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+		defer func() { testcheck.NoError(t, store.Close()) }()
+		standing, others, err := standingRecords(fixture.ctx, store, nil, protocol, head)
+		testcheck.NoError(t, err)
+		if ran != nil || len(standing) != 1 || standing[0].verdict.Record == contended.ID || len(others) != 1 || others[0].verdict.Record != contended.ID ||
+			!strings.Contains(others[0].why, aside) {
+			t.Fatalf("a run after a record its compile kept short = %v; the records standing are %+v and set aside %+v; want the run admitted, its record standing alone and the contended one set aside as %s",
+				ran, standing, others, aside)
+		}
+	})
+
+	t.Run("short by its code", func(t *testing.T) {
+		fixture, protocol, _ := runnableRestoration(t, runrecord.LoadStartDropped, modelBytes)
+		measured(fixture, protocol, func(trial *runrecord.RestorationTrial) {
+			if trial.Sequence == 10 {
+				trial.Failure = "exit 1: device lost"
+			}
+		})
+		if err := run(fixture); err == nil || !strings.Contains(err.Error(), "a new run needs a recorded change") {
+			t.Fatalf("a run after a record a failed candidate trial kept short = %v; want it refused, the record standing", err)
+		}
+	})
 }

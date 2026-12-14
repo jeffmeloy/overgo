@@ -87,8 +87,9 @@ type RestorationControlVerdict struct {
 
 // ControlTrial is what one trial of a record cost, whether it was compared or not: its place and arm, the attempt it
 // handed off, its process's wall, processor time and peak resident memory, its failure, whether its readings were
-// compared, and why it was kept apart where it was, though it succeeded: a resident start it did not begin from. A
-// failed, short, kept apart or rejected trial keeps its costs here, where no comparison reads them.
+// compared, and why it was kept apart where it was, though it succeeded: a resident start it did not begin from, or
+// work measured beside it. A failed, short, kept apart or rejected trial keeps its costs here, where no comparison
+// reads them.
 type ControlTrial struct {
 	Sequence                           int
 	Arm                                runrecord.RestorationArm
@@ -121,8 +122,9 @@ type controlRead struct {
 // dropped one, and where the protocol starts resident, a trial whose inputs were not resident whole as it began, to the
 // count's own resolution (residentResolution), did not begin from that start, which the run prepares before each trial:
 // it is kept apart, saying so (ControlTrial.Apart), and voids nothing, so a cold control is never compared with a warm
-// candidate and the record is short only where too few trials of an arm remain. A trial that counts more resident bytes
-// than its inputs hold is an impossible count, and rejects it. A failed trial is counted (Failed) and
+// candidate and the record is short only where too few trials of an arm remain. A trial measured beside other work is
+// short, saying so, and once every check has read it, kept apart and never compared (ControlTrial.Apart). A trial that
+// counts more resident bytes than its inputs hold is an impossible count, and rejects it. A failed trial is counted (Failed) and
 // compared as a cost. Otherwise each key is regressed when its candidate's median is more than its control's median plus
 // its margin, its cost displaced when it is not but a protected cost rose beyond what the control's own trials allow
 // (judge), and restored when neither.
@@ -270,6 +272,13 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 		}
 		if unread := unreadReadings(protocol, observation); unread != "" {
 			short("trial %d's attempt %s", trial.Sequence, unread)
+			continue
+		}
+		// A trial measured beside other work, every check above read, is kept apart and never compared: its cause stays
+		// among the record's shortnesses, and the trial had been compared beside the line that said it was kept apart
+		// (SQA-831).
+		if len(trial.Competing) > 0 {
+			verdict.Trials[len(verdict.Trials)-1].Apart = fmt.Sprintf("trial %d was measured beside %s", trial.Sequence, strings.Join(trial.Competing, ", "))
 			continue
 		}
 		peak, _ := devicePeakRead(observation)

@@ -20,19 +20,6 @@
       "title": "Protect timed trials and restore Un-0 before the longer comparisons",
       "steps": [
         {
-          "id": "condition-short",
-          "title": "SQA-831. A record short only by work measured beside its trials stands for no commit, so the control may run again; every other short record still stands",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestAContendedRecordLetsTheControlRunAgain$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestAControlShortOnlyByWorkBesideItStandsForNoCommit$'",
-          "files": [
-            "internal/scorecard/reconstructed_control.go",
-            "internal/scorecard/reconstructed_control_test.go",
-            "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_check_test.go",
-            "cmd/validate/restoration_controls_test.go"
-          ],
-          "rationale": "Nemotron (1b3827eb) and Wan (99e23b0f) read inconclusive at 44b9ab95e only because a Codex session's compile/go ran beside trials. standingRecords lets them stand, which refuses any rerun at this commit and would turn a later restored record into a conflict. A record short only by its measurement's conditions does not stand; one inconclusive for the code's sake still does."
-        },
-        {
           "id": "host-compute-threads",
           "title": "Host compute fans out over the threads its own calibration measures as faster, while the store open keeps one thread a core",
           "verify": "go test -count=1 ./internal/hostmath -run '^TestAComputeFanOutUsesTheThreadsItsCalibrationFindsFaster$'",

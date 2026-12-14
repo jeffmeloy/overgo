@@ -227,12 +227,16 @@ func TestControlTrialsRequireDistinctOrderedAttempts(t *testing.T) {
 // while trials resident to within a page of each input (the count's own resolution) are compared and restore. A trial that
 // counts more resident bytes than its inputs hold is an impossible count and rejects the record, and a dropped
 // protocol's trials, every one dropped, restore as before. Every judging of a record reads it alike.
+//
+// A trial measured beside other work is short, saying so, and kept apart, never compared (SQA-831): Nemotron's and
+// Wan's controls at 44b9ab95e printed "compared true" for each trial a compile ran beside, beside the line that kept it
+// apart. One that failed beside other work is counted failed.
 func TestMatchedLoadsRejectUnequalResidentBytes(t *testing.T) {
 	t.Parallel()
 	control, candidate := strings.Repeat("a", 40), strings.Repeat("c", 40)
 	frozen := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
 	const inputBytes = 1 << 30
-	judge := func(start runrecord.LoadStart, resident func(index int) uint64) RestorationControlVerdict {
+	judge := func(start runrecord.LoadStart, resident func(index int) uint64, change func(index int, trial *runrecord.RestorationTrial)) RestorationControlVerdict {
 		protocol := runrecord.RestorationProtocol{
 			Comparisons: []runrecord.RestorationComparison{{Key: "scorecard-regressed-0000000000000003", Reading: runrecord.ReadingWholeOutput, Target: 1937, Margin: 567}},
 			Model:       testutil.ArtifactID(t, artifact.KindModel, "resident model"), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "resident recipe"),
@@ -252,43 +256,76 @@ func TestMatchedLoadsRejectUnequalResidentBytes(t *testing.T) {
 			attempts[id] = runrecord.ServingObservation{ID: id, Model: protocol.Model, Recipe: protocol.Recipe, Task: protocol.Task, CodeCommit: code,
 				Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: frozen.Add(time.Duration(index+1) * time.Minute).UnixNano(), MeasuredNS: uint64(whole * float64(time.Millisecond)),
 				Hardware: []runrecord.ServingHardwareSample{{Stage: runrecord.ServingHardwareFinish, ElapsedNS: uint64(whole * float64(time.Millisecond))}}}
-			record.Trials = append(record.Trials, runrecord.RestorationTrial{Sequence: index + 1, Arm: arm, Cache: runrecord.LoadCache{FileBytes: inputBytes, ResidentBytes: resident(index)},
-				SetupNS: 1, Attempt: id, WallNS: uint64(2 * time.Second), UserNS: uint64(time.Second), SystemNS: 1, PeakHostBytes: 1 << 30})
+			trial := runrecord.RestorationTrial{Sequence: index + 1, Arm: arm, Cache: runrecord.LoadCache{FileBytes: inputBytes, ResidentBytes: resident(index)},
+				SetupNS: 1, Attempt: id, WallNS: uint64(2 * time.Second), UserNS: uint64(time.Second), SystemNS: 1, PeakHostBytes: 1 << 30}
+			if change != nil {
+				change(index, &trial)
+			}
+			record.Trials = append(record.Trials, trial)
 		}
 		return JudgeRestorationControl(protocol, record, attempts)
 	}
 	page := uint64(os.Getpagesize())
+	// beside runs the trials at the places given (from 0) beside a compile, failing those at failed.
+	beside := func(places []int, failed ...int) func(int, *runrecord.RestorationTrial) {
+		return func(index int, trial *runrecord.RestorationTrial) {
+			if slices.Contains(places, index) {
+				trial.Competing = []string{"compile", "go"}
+			}
+			if slices.Contains(failed, index) {
+				trial.Failure = "exit 1: device lost"
+			}
+		}
+	}
 	for _, test := range []struct {
 		name     string
 		start    runrecord.LoadStart
 		resident func(int) uint64
+		change   func(int, *runrecord.RestorationTrial)
 		outcome  ControlOutcome
 		says     string
+		apart    []int
 	}{
-		{"every trial wholly resident", runrecord.LoadStartResident, func(int) uint64 { return inputBytes }, ControlRestored, ""},
-		{"trials resident to within a page of their input", runrecord.LoadStartResident, func(index int) uint64 { return inputBytes - uint64(index%2)*page }, ControlRestored, ""},
+		{"every trial wholly resident", runrecord.LoadStartResident, func(int) uint64 { return inputBytes }, nil, ControlRestored, "", nil},
+		{"trials resident to within a page of their input", runrecord.LoadStartResident, func(index int) uint64 { return inputBytes - uint64(index%2)*page }, nil, ControlRestored, "", nil},
 		{"a cold control against a warm candidate", runrecord.LoadStartResident, func(index int) uint64 {
 			if index%2 == 0 {
 				return 1 << 20
 			}
 			return inputBytes
-		}, ControlInconclusive, "trial 1 began with 1048576 of its inputs' 1073741824 bytes resident, not the whole resident start its protocol froze"},
+		}, nil, ControlInconclusive, "trial 1 began with 1048576 of its inputs' 1073741824 bytes resident, not the whole resident start its protocol froze", []int{1, 3, 5, 7, 9}},
 		{"a first trial alone started cold", runrecord.LoadStartResident, func(index int) uint64 {
 			if index == 0 {
 				return 1 << 20
 			}
 			return inputBytes
-		}, ControlInconclusive, "4 of its control arm's trials succeeded"},
+		}, nil, ControlInconclusive, "4 of its control arm's trials succeeded", []int{1}},
 		{"a count of more resident bytes than the inputs hold", runrecord.LoadStartResident, func(index int) uint64 {
 			if index == 3 {
 				return inputBytes + page
 			}
 			return inputBytes
-		}, ControlRejected, "an impossible count"},
-		{"a dropped protocol, every trial dropped", runrecord.LoadStartDropped, func(int) uint64 { return 0 }, ControlRestored, ""},
+		}, nil, ControlRejected, "an impossible count", nil},
+		{"a dropped protocol, every trial dropped", runrecord.LoadStartDropped, func(int) uint64 { return 0 }, nil, ControlRestored, "", nil},
+		{"trials measured beside a compile", runrecord.LoadStartResident, func(int) uint64 { return inputBytes }, beside([]int{4, 5, 7, 8}), ControlInconclusive,
+			"trial 5 was measured beside compile, go, so it is kept apart", []int{5, 6, 8, 9}},
+		{"a trial that failed beside a compile", runrecord.LoadStartResident, func(int) uint64 { return inputBytes }, beside([]int{4, 9}, 9), ControlInconclusive,
+			"trial 10 was measured beside compile, go, so it is kept apart", []int{5}},
 	} {
 		for judging := range 2 {
-			verdict := judge(test.start, test.resident)
+			verdict := judge(test.start, test.resident, test.change)
+			var apart []int
+			for _, trial := range verdict.Trials {
+				if trial.Apart != "" && !trial.Compared {
+					apart = append(apart, trial.Sequence)
+				}
+			}
+			if !slices.Equal(apart, test.apart) {
+				t.Errorf("%s, judging %d: the trials kept apart, not compared, are %v; want %v", test.name, judging+1, apart, test.apart)
+			}
+			if failed := verdict.Failed[runrecord.ArmCandidate]; test.name == "a trial that failed beside a compile" && !slices.Equal(failed, []int{10}) {
+				t.Errorf("%s: the candidate's failed trials are %v; want trial 10, failed beside the compile", test.name, failed)
+			}
 			said := strings.Join(slices.Concat(verdict.Rejected, verdict.Short), "; ")
 			for _, trial := range verdict.Trials {
 				if trial.Apart != "" {

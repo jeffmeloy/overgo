@@ -2,6 +2,7 @@ package runrecord
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -105,4 +106,59 @@ func TestARestorationClaimNamesItsTrialAndCell(t *testing.T) {
 		t.Fatalf("after the close of the claim as a journal keeps it the open claims are %+v; want none", listed)
 	}
 	testcheck.NoError(t, CloseRestorationClaim(ctx, store, opened))
+}
+
+// TestARestorationCalibrationNamesWhatJudgesIt holds a frozen control-against-control calibration to the answers it is
+// judged by: one key's terms, every part of them as a protocol's (TestARestorationProtocolLeavesNothingOpen), a practical
+// cap above none, a confidence and a power that each decide something, and the decisions and the landings that recorded
+// their answers, its trials an arm's among them. A calibration missing any is refused; a complete one is identified, and its protocol is its terms
+// under its own identity, so its records name it.
+func TestARestorationCalibrationNamesWhatJudgesIt(t *testing.T) {
+	t.Parallel()
+	terms := RestorationProtocol{
+		Version:     artifact.InitialDocumentVersion,
+		Comparisons: []RestorationComparison{{Key: "scorecard-regressed-load", Reading: ReadingLoad, Target: 39.766972}},
+		Model:       testutil.ArtifactID(t, artifact.KindModel, "calibration-model"), Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "calibration-recipe"),
+		Task: recipe.TaskSeq2Seq, Inputs: []RestorationInput{{Path: "/models/needle/model.safetensors", Bytes: 1}}, Machine: "host fixture",
+		Control: strings.Repeat("a", 40), Package: "./cmd/recipe", Arguments: []string{"measure"}, Start: LoadStartDropped, Trials: 5,
+		Order: RestorationAlternating, Protected: RestorationCosts, Stop: RestorationEveryTrial, FrozenUnixNS: 1, Sources: map[string]string{},
+	}
+	for _, field := range []string{"comparisons", "model", "recipe", "task", "user_size", "preset", "policy", "inputs", "machine", "control", "package", "arguments", "start",
+		"trials", "order", "protected", "stop", "frozen_unix_ns"} {
+		terms.Sources[field] = "the fixture"
+	}
+	complete := RestorationCalibration{Version: artifact.InitialDocumentVersion, Terms: terms, Cap: 4.255, CapDecision: "practical-cap-a6e51eccf48e",
+		CapCommit: strings.Repeat("c", 40), Confidence: 0.95, Power: 0.8, LevelsDecision: "paired-judge-levels", LevelsCommit: strings.Repeat("c", 40),
+		RoundsDecision: "paired-calibration-rounds", RoundsCommit: strings.Repeat("d", 40)}
+	identified, err := restorationCalibrationCodec().NewInitial(complete)
+	if err != nil {
+		t.Fatalf("a complete calibration is refused: %v", err)
+	}
+	if protocol := identified.Protocol(); protocol.ID != identified.ID || protocol.Comparisons[0].Key != terms.Comparisons[0].Key {
+		t.Errorf("the calibration's protocol is %s of %v, want its terms under its own identity %s", protocol.ID, protocol.Comparisons, identified.ID)
+	}
+	for name, change := range map[string]func(*RestorationCalibration){
+		"two keys": func(calibration *RestorationCalibration) {
+			calibration.Terms.Comparisons = append(calibration.Terms.Comparisons, RestorationComparison{Key: "scorecard-regressed-other", Reading: ReadingLoad, Target: 1})
+		},
+		"terms with a field of no source": func(calibration *RestorationCalibration) {
+			calibration.Terms.Sources = maps.Clone(calibration.Terms.Sources)
+			delete(calibration.Terms.Sources, "machine")
+		},
+		"no cap":                    func(calibration *RestorationCalibration) { calibration.Cap = 0 },
+		"a confidence of a coin":    func(calibration *RestorationCalibration) { calibration.Confidence = 0.5 },
+		"a power of certainty":      func(calibration *RestorationCalibration) { calibration.Power = 1 },
+		"no cap decision":           func(calibration *RestorationCalibration) { calibration.CapDecision = "" },
+		"no landing of its levels":  func(calibration *RestorationCalibration) { calibration.LevelsCommit = "HEAD" },
+		"no landing of its cap":     func(calibration *RestorationCalibration) { calibration.CapCommit = "" },
+		"no decision of its levels": func(calibration *RestorationCalibration) { calibration.LevelsDecision = " " },
+		"no landing of its rounds":  func(calibration *RestorationCalibration) { calibration.RoundsCommit = "" },
+	} {
+		changed := complete
+		changed.Terms.Comparisons = slices.Clone(complete.Terms.Comparisons)
+		change(&changed)
+		if _, err := restorationCalibrationCodec().NewInitial(changed); err == nil {
+			t.Errorf("a calibration with %s is identified, want it refused", name)
+		}
+	}
 }

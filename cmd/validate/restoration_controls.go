@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
+	"overgo/internal/decided"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gosource"
 	"overgo/internal/jsonfile"
@@ -52,15 +54,126 @@ const (
 	restorationRunVerb = "run"
 )
 
-// The allowances a substitution, a target set to a reading by hand, may carry: the owner's decision
-// substitution-allowance chooses, and a freeze takes it as one input.
+// The allowances a substitution, a target set to a reading by hand, may carry. The owner's decision
+// substitution-allowance (86be5a6fb) kept the six 32725959b pins bare until a control-against-control calibration
+// qualifies each, and rejected the allowance three attempts measure, so a freeze and a plan take one of these alone.
 const (
 	// substitutionBare gives a substitution no allowance: the bare reading.
 	substitutionBare = "bare"
-	// substitutionMeasured gives it the allowance its own attempts measured (scorecard.ReadingAllowance), as a
-	// reference gives each decline it files.
-	substitutionMeasured = "measured"
+	// substitutionCalibrated gives it the smaller of the noise its calibration measured and its practical cap, once
+	// (scorecard.JudgeRestorationCalibration), where an adequate calibration stands; one that does not stands calibrated
+	// first.
+	substitutionCalibrated = "calibrated"
+	// substitutionRejected is the mode the owner's decision substitution-allowance rejected: an allowance three
+	// attempts measured.
+	substitutionRejected = "measured"
 )
+
+// substitutionMode refuses a substitution allowance a freeze or plan cannot take: the three-attempt allowance the
+// owner rejected and any mode no answer named.
+func substitutionMode(mode string) error {
+	switch mode {
+	case "", substitutionBare, substitutionCalibrated:
+		return nil
+	case substitutionRejected:
+		return fmt.Errorf("-substitution-allowance %s: the owner's decision substitution-allowance rejected the allowance three attempts measure (86be5a6fb); give %s or %s",
+			mode, substitutionBare, substitutionCalibrated)
+	}
+	return fmt.Errorf("-substitution-allowance takes %s or %s, not %q", substitutionBare, substitutionCalibrated, mode)
+}
+
+// The owner's decisions a calibration is frozen and judged by: one practical cap for each substitution that needs
+// calibrating, one confidence and power for every paired judge, and the trials an arm every calibration runs.
+const (
+	// capDecisionPrefix opens the decision that answers a substitution key's practical cap (capDecision).
+	capDecisionPrefix = "practical-cap-"
+	// levelsDecision answers the one-sided confidence and the power every paired judge reads.
+	levelsDecision = "paired-judge-levels"
+	// roundsDecision answers how many trials an arm a calibration runs.
+	roundsDecision = "paired-calibration-rounds"
+)
+
+// capDecision is the decision that answers key's practical cap: practical-cap- and the first twelve of the digits
+// after the key's last hyphen, as the decisions were filed (d370b75f5).
+func capDecision(key string) string {
+	digits := key[strings.LastIndex(key, "-")+1:]
+	return capDecisionPrefix + digits[:min(len(digits), 12)]
+}
+
+// ownerAnswer is the owner's answer to decision id as the trunk recorded it, and the landing that recorded it
+// (decided.AnsweringLanding): an error, which says why, where no landing on the checkout's first-parent history
+// answered it, so a key that needs it stops.
+func ownerAnswer(ctx context.Context, root, id string) (commit, answer string, err error) {
+	commit, _, answer, err = decided.AnsweringLanding(ctx, root, id)
+	return commit, answer, err
+}
+
+// answeredRounds is the trials an arm an answer to roundsDecision states first ("16 trials an arm: ..."), no fewer
+// than the floor of independent readings a calibration takes (scorecard.RestorationTrials).
+func answeredRounds(answer string) (int, error) {
+	var rounds int
+	if _, err := fmt.Sscanf(answer, "%d", &rounds); err != nil || rounds < scorecard.RestorationTrials {
+		return 0, fmt.Errorf("the answer %q states no trials an arm of %d or more, the floor a calibration takes", answer, scorecard.RestorationTrials)
+	}
+	return rounds, nil
+}
+
+// answeredCap is the practical cap, in milliseconds, an answer to a cap decision states first ("4.255 ms: ...").
+func answeredCap(answer string) (float64, error) {
+	var cap float64
+	if _, err := fmt.Sscanf(answer, "%g ms", &cap); err != nil || !(cap > 0) || math.IsInf(cap, 0) {
+		return 0, fmt.Errorf("the answer %q states no practical cap in milliseconds above none", answer)
+	}
+	return cap, nil
+}
+
+// answeredLevels are the one-sided confidence and the power an answer to levelsDecision states ("one-sided
+// confidence 0.95 and power 0.80: ...").
+func answeredLevels(answer string) (confidence, power float64, err error) {
+	read := func(name string) (float64, error) {
+		_, after, found := strings.Cut(answer, name+" ")
+		var level float64
+		if _, err := fmt.Sscanf(after, "%g", &level); !found || err != nil || !tensorstats.ValidLevel(level) {
+			return 0, fmt.Errorf("the answer %q states no %s that decides something", answer, name)
+		}
+		return level, nil
+	}
+	if confidence, err = read("confidence"); err == nil {
+		power, err = read("power")
+	}
+	return confidence, power, err
+}
+
+// calibrationStanding is the calibration frozen for key and the record that stands of it: of its records judged
+// (scorecard.JudgeRestorationCalibration), the earliest whose first trial began first, ties broken by identity, never
+// the order the store lists them in; nil where none is frozen or none is recorded.
+func calibrationStanding(ctx context.Context, store artifact.Reader, key string) (*runrecord.RestorationCalibration, *scorecard.CalibrationVerdict, error) {
+	calibration, found, err := runrecord.RestorationCalibrationOf(ctx, store, key)
+	if err != nil || !found {
+		return nil, nil, err
+	}
+	records, err := runrecord.RestorationRecordsOf(ctx, store, calibration.ID)
+	if err != nil {
+		return &calibration, nil, err
+	}
+	var standing *scorecard.CalibrationVerdict
+	var began int64
+	for _, record := range records {
+		attempts, err := trialAttempts(ctx, store, record)
+		if err != nil {
+			return &calibration, nil, err
+		}
+		first := int64(math.MaxInt64)
+		for _, observation := range attempts {
+			first = min(first, observation.StartedUnixNS)
+		}
+		verdict := scorecard.JudgeRestorationCalibration(calibration, record, attempts)
+		if standing == nil || first < began || first == began && artifact.CompareID(record.ID, standing.Record) < 0 {
+			standing, began = &verdict, first
+		}
+	}
+	return &calibration, standing, nil
+}
 
 // restorationOptions are what -restoration-controls is asked: its verb, the keys it acts on (every target's where
 // none), the allowance a substitution carries, for a plan the commit judged (the checkout's where none), and the plan
@@ -83,6 +196,13 @@ type controlDraft struct {
 	awaiting              []string
 	sources               map[string]string
 	wall                  time.Duration
+	// substitution marks a key whose target was set to a reading by hand; calibration is the calibration frozen for
+	// it, calibrated the verdict of the record that stands of it (calibrationStanding), and trials the trials an arm its
+	// comparison freezes, its calibration's, none where it takes scorecard.RestorationTrials.
+	substitution bool
+	calibration  *runrecord.RestorationCalibration
+	calibrated   *scorecard.CalibrationVerdict
+	trials       int
 }
 
 // keys are the keys the draft decides, in its comparisons' order.
@@ -99,7 +219,8 @@ func (draft controlDraft) keys() []string {
 // one attempt share it; and, by key, why a restoration asks for none that can be frozen: a target set by no reading or by
 // several, a column no control reads, attempts that measured different cells or name no commit, a value no one commit's
 // attempts read. A target set to a reading by hand takes the
-// margin substitution names (substitutionBare, substitutionMeasured), and awaits it where it names none.
+// margin substitution names (substitutionBare, or substitutionCalibrated where an adequate calibration of it stands),
+// and awaits it where it names none or no adequate calibration stands.
 func controlDrafts(ctx context.Context, store artifact.Reader, restorations []scorecard.Restoration, substitution string) ([]controlDraft, map[string]string, error) {
 	var drafts []controlDraft
 	unresolved := map[string]string{}
@@ -200,13 +321,27 @@ func draftOf(ctx context.Context, store artifact.Reader, restoration scorecard.R
 	draft.wall = time.Duration(tensorstats.Median(walls))
 	margin, from := source.Allowed, fmt.Sprintf("the allowance %s gave it", source.From)
 	if source.ByHand {
+		draft.substitution = true
 		switch substitution {
 		case substitutionBare:
 			margin, from = 0, "the bare reading it was set to by hand (-substitution-allowance bare)"
-		case substitutionMeasured:
-			margin, from = scorecard.ReadingAllowance(values), fmt.Sprintf("the allowance its %d attempts measured (-substitution-allowance measured)", len(values))
+		case substitutionCalibrated:
+			calibration, calibrated, err := calibrationStanding(ctx, store, restoration.Key)
+			if err != nil {
+				return controlDraft{}, "", err
+			}
+			draft.calibration, draft.calibrated = calibration, calibrated
+			if calibrated != nil && calibrated.Adequate {
+				margin = calibrated.Margin
+				from = fmt.Sprintf("the smaller of the noise its calibration %s's record %s read, %g ms, and its practical cap %g ms (%s, recorded at %.12s), applied once (-substitution-allowance calibrated)",
+					calibration.ID, calibrated.Record, calibrated.Noise, calibration.Cap, calibration.CapDecision, calibration.CapCommit)
+				draft.trials = calibration.Terms.Trials
+			} else {
+				margin, from = 0, "its calibration, of which no adequate record stands yet (-substitution-allowance calibrated)"
+				draft.awaiting = []string{restoration.Key}
+			}
 		default:
-			margin, from = 0, "the substitution allowance, the owner's decision substitution-allowance, which no freeze is given yet"
+			margin, from = 0, "the substitution allowance, bare or calibrated, which no freeze is given yet"
 			draft.awaiting = []string{restoration.Key}
 		}
 	}
@@ -301,6 +436,9 @@ func controlEvidence(ctx context.Context, store artifact.Reader, keys []string, 
 func restorationControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, options restorationOptions) error {
 	switch options.verb {
 	case restorationPlanVerb, restorationFreezeVerb:
+		if err := substitutionMode(options.substitution); err != nil {
+			return err
+		}
 	case restorationRunVerb:
 		return runControls(ctx, output, root, roots, cmp.Or(options.pinned, restorationPlan), options.keys)
 	default:
@@ -325,7 +463,7 @@ func restorationControls(ctx context.Context, output io.Writer, root string, roo
 				if options.verb == restorationPlanVerb {
 					err = planControls(ctx, output, root, reader, drafts, unresolved, targets, options)
 				} else {
-					err = errors.Join(reader.Close(), freezeControls(ctx, output, root, roots, drafts, unresolved))
+					err = errors.Join(reader.Close(), freezeControls(ctx, output, root, roots, drafts, unresolved, options.substitution))
 					return err
 				}
 			}
@@ -383,6 +521,7 @@ func planControls(ctx context.Context, output io.Writer, root string, store *ove
 	if err := claimLines(ctx, output, store); err != nil {
 		return err
 	}
+	var missing []string
 	for index, draft := range drafts {
 		keys := draft.keys()
 		standing, err := controlEvidence(ctx, store, keys, candidate, code)
@@ -401,6 +540,15 @@ func planControls(ctx context.Context, output io.Writer, root string, store *ove
 			draft.task, request, trials.Round(time.Second), scorecard.RestorationTrials, draft.wall.Round(time.Millisecond))
 		for _, comparison := range draft.comparisons {
 			fmt.Fprintf(output, "   %s %s: target %g, margin %g ms\n", comparison.Key, comparison.Reading, comparison.Target, comparison.Margin)
+		}
+		if draft.substitution && options.substitution == substitutionCalibrated {
+			why, err := calibrationPlanned(ctx, output, root, draft)
+			if err != nil {
+				return err
+			}
+			if why != "" {
+				missing = append(missing, keys[0]+": "+why)
+			}
 		}
 		stale := standing.protocol != nil && standing.protocol.Control != draft.control
 		if stale {
@@ -432,8 +580,11 @@ func planControls(ctx context.Context, output io.Writer, root string, store *ove
 			fmt.Fprintf(output, "   history %s: %s %s\n", verdict.Record, verdict.Outcome, strings.Join(slices.Concat(verdict.Rejected, verdict.Short), "; "))
 		}
 		freeze := "go run ./cmd/validate -restoration-controls freeze -keys " + strings.Join(keys, ",")
-		if len(draft.awaiting) > 0 {
-			freeze += " -substitution-allowance <" + substitutionBare + "|" + substitutionMeasured + ": the owner's decision substitution-allowance>"
+		switch {
+		case draft.substitution && options.substitution == substitutionCalibrated:
+			freeze += " -substitution-allowance " + substitutionCalibrated
+		case len(draft.awaiting) > 0:
+			freeze += " -substitution-allowance <" + substitutionBare + "|" + substitutionCalibrated + ">"
 		}
 		if standing.protocol == nil || stale || len(draft.awaiting) > 0 {
 			fmt.Fprintf(output, "   %s\n", freeze)
@@ -473,15 +624,50 @@ func planControls(ctx context.Context, output io.Writer, root string, store *ove
 	for _, key := range slices.Sorted(maps.Keys(unresolved)) {
 		fmt.Fprintf(output, "- %s: no control: %s\n", key, unresolved[key])
 	}
+	if len(missing) > 0 {
+		return fmt.Errorf("-restoration-controls plan -substitution-allowance %s: %d substitutions have no adequate frozen calibration record, and calibrated planning needs every one's:\n  %s",
+			substitutionCalibrated, len(missing), strings.Join(missing, "\n  "))
+	}
 	return nil
+}
+
+// calibrationPlanned prints a substitution's calibration as a calibrated plan reads it: the owner's practical cap for
+// the key, the calibration frozen for it and the verdict of the record that stands of it (scorecard.CalibrationVerdict);
+// and says why it has no adequate frozen calibration record, empty where it has one that still stands on the answers it
+// froze (calibrationAnswered).
+func calibrationPlanned(ctx context.Context, output io.Writer, root string, draft controlDraft) (string, error) {
+	key := draft.keys()[0]
+	if commit, answer, err := ownerAnswer(ctx, root, capDecision(key)); err != nil {
+		fmt.Fprintf(output, "   stops: no calibration of it can be frozen: %v\n", err)
+	} else {
+		fmt.Fprintf(output, "   practical cap: %s (%s, recorded at %.12s)\n", answer, capDecision(key), commit)
+	}
+	switch {
+	case draft.calibration == nil:
+		return "no calibration is frozen for it", nil
+	case draft.calibrated == nil:
+		fmt.Fprintf(output, "   calibration %s, %d trials an arm: not run yet\n", draft.calibration.ID, draft.calibration.Terms.Trials)
+		return "its calibration " + draft.calibration.ID.String() + " has no record", nil
+	}
+	var said bytes.Buffer
+	calibrationSaid(&said, *draft.calibration, *draft.calibrated)
+	for line := range strings.Lines(said.String()) {
+		fmt.Fprintf(output, "   %s", line)
+	}
+	if !draft.calibrated.Adequate {
+		return "its calibration's record " + draft.calibrated.Record.String() + " is not adequate: " + strings.Join(draft.calibrated.Why, "; "), nil
+	}
+	return calibrationAnswered(ctx, root, *draft.calibration)
 }
 
 // freezeControls freezes and publishes the protocol of each draft: the cell's command as a run measures it, the files
 // its load reads and the start that load is timed from (loadListing), the machine as plan.MachineIdentity reads it,
 // scorecard's RestorationTrials trials an arm in the one order, stop rule and set of protected costs a control has, at
-// the time it is frozen. A draft whose margin awaits the substitution allowance, and a key no control can be frozen for, is
-// refused, with every other draft frozen.
-func freezeControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, drafts []controlDraft, unresolved map[string]string) error {
+// the time it is frozen. A draft whose margin awaits the substitution allowance is refused, and so is a key no control
+// can be frozen for, with every other draft frozen; under substitution calibrated, a substitution whose calibration no
+// adequate record of stands has its calibration frozen instead (freezeCalibration), and a protocol frozen with a
+// calibrated margin says the owner's decision its new identity needs before a candidate is timed.
+func freezeControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, drafts []controlDraft, unresolved map[string]string, substitution string) error {
 	var refused []string
 	for _, key := range slices.Sorted(maps.Keys(unresolved)) {
 		refused = append(refused, key+": "+unresolved[key])
@@ -496,8 +682,14 @@ func freezeControls(ctx context.Context, output io.Writer, root string, roots da
 		return err
 	}
 	for _, draft := range drafts {
+		if len(draft.awaiting) > 0 && substitution == substitutionCalibrated {
+			if err := freezeCalibration(ctx, output, root, roots, store, cells, draft); err != nil {
+				refused = append(refused, strings.Join(draft.keys(), ", ")+": "+err.Error())
+			}
+			continue
+		}
 		if len(draft.awaiting) > 0 {
-			refused = append(refused, strings.Join(draft.awaiting, ", ")+": a substitution's margin is the owner's decision substitution-allowance; give -substitution-allowance "+substitutionBare+" or "+substitutionMeasured)
+			refused = append(refused, strings.Join(draft.awaiting, ", ")+": a substitution's margin is the owner's decision substitution-allowance; give -substitution-allowance "+substitutionBare+" or "+substitutionCalibrated)
 			continue
 		}
 		protocol, err := frozenProtocol(ctx, root, roots, cells, draft)
@@ -519,6 +711,10 @@ func freezeControls(ctx context.Context, output io.Writer, root string, roots da
 		}
 		fmt.Fprintf(output, "froze %s for %s: control %.12s, %d inputs of %d bytes, %d trials an arm\n", protocol.ID, strings.Join(draft.keys(), ", "), protocol.Control,
 			len(protocol.Inputs), protocol.InputBytes(), protocol.Trials)
+		if draft.calibrated != nil {
+			fmt.Fprintf(output, "  a new identity carries no approval: before a candidate is timed, the owner's decision replacing %s's pin names %s (blocks restoration-controls/loads)\n",
+				strings.Join(draft.keys(), ", "), protocol.ID)
+		}
 	}
 	if len(refused) > 0 {
 		return fmt.Errorf("-restoration-controls freeze: %d refused:\n  %s", len(refused), strings.Join(refused, "\n  "))
@@ -546,6 +742,96 @@ func unchangedFreeze(ctx context.Context, store artifact.Reader, keys []string, 
 		return protocol, false, err
 	}
 	return *standing, true, nil
+}
+
+// freezeCalibration freezes the control-against-control calibration of a substitution draft (draft.substitution) whose
+// key no adequate calibration record stands for: its terms as a control's (frozenProtocol), both arms building the
+// commit that set its target, at the trials an arm every calibration runs (roundsDecision), judged by the owner's
+// practical cap for the key (capDecision) and the confidence and power every paired judge reads (levelsDecision), each
+// read from the landing that recorded its answer (ownerAnswer). A key whose cap, levels or rounds no landing answered
+// stops, said so. A calibration frozen and not yet run is kept for its run, and one whose record is no adequate
+// calibration is kept too: its own trials, not a new freeze, say why, and a record whose power is inadequate at the
+// decided rounds stops its key, as no allowance can be read from it.
+func freezeCalibration(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, store *overgodb.Store, cells []ModelValidation, draft controlDraft) error {
+	key := draft.keys()[0]
+	switch {
+	case draft.calibration != nil && draft.calibrated == nil:
+		fmt.Fprintf(output, "kept calibration %s for %s: it awaits its run (-restoration-controls run -keys %s)\n", draft.calibration.ID, key, key)
+		return nil
+	case draft.calibrated != nil:
+		fmt.Fprintf(output, "kept calibration %s for %s: its record %s is no adequate calibration: %s\n", draft.calibration.ID, key, draft.calibrated.Record,
+			strings.Join(draft.calibrated.Why, "; "))
+		return nil
+	}
+	var answers [3]struct{ commit, answer string }
+	for index, decision := range []string{capDecision(key), levelsDecision, roundsDecision} {
+		commit, answer, err := ownerAnswer(ctx, root, decision)
+		if err != nil {
+			return fmt.Errorf("the key stops: %w", err)
+		}
+		answers[index].commit, answers[index].answer = commit, answer
+	}
+	cap, err := answeredCap(answers[0].answer)
+	if err != nil {
+		return err
+	}
+	confidence, power, err := answeredLevels(answers[1].answer)
+	if err != nil {
+		return err
+	}
+	rounds, err := answeredRounds(answers[2].answer)
+	if err != nil {
+		return err
+	}
+	draft.trials = rounds
+	terms, err := frozenProtocol(ctx, root, roots, cells, draft)
+	if err != nil {
+		return err
+	}
+	terms.Sources["trials"] = fmt.Sprintf("%d, decided %s at %.12s", rounds, roundsDecision, answers[2].commit)
+	calibration, err := runrecord.PublishRestorationCalibration(ctx, store, runrecord.RestorationCalibration{Version: artifact.InitialDocumentVersion, Terms: terms,
+		Cap: cap, CapDecision: capDecision(key), CapCommit: answers[0].commit, Confidence: confidence, Power: power, LevelsDecision: levelsDecision,
+		LevelsCommit: answers[1].commit, RoundsDecision: roundsDecision, RoundsCommit: answers[2].commit})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(output, "froze calibration %s for %s: both arms %.12s, cap %g ms (%s at %.12s), confidence %g and power %g (%s at %.12s), %d trials an arm (%s at %.12s)\n",
+		calibration.ID, key, terms.Control, cap, calibration.CapDecision, answers[0].commit, confidence, power, levelsDecision, answers[1].commit, rounds, roundsDecision,
+		answers[2].commit)
+	return nil
+}
+
+// calibrationAnswered says why a calibration no longer stands on the answers it froze, empty where it does: its cap's,
+// levels' and rounds' decisions must still be answered by the landings it names, with the values it froze
+// (ownerAnswer).
+func calibrationAnswered(ctx context.Context, root string, calibration runrecord.RestorationCalibration) (string, error) {
+	for _, held := range []struct {
+		decision, commit string
+		read             func(string) (bool, error)
+	}{
+		{calibration.CapDecision, calibration.CapCommit, func(answer string) (bool, error) {
+			cap, err := answeredCap(answer)
+			return cap == calibration.Cap, err
+		}},
+		{calibration.LevelsDecision, calibration.LevelsCommit, func(answer string) (bool, error) {
+			confidence, power, err := answeredLevels(answer)
+			return confidence == calibration.Confidence && power == calibration.Power, err
+		}},
+		{calibration.RoundsDecision, calibration.RoundsCommit, func(answer string) (bool, error) {
+			rounds, err := answeredRounds(answer)
+			return rounds == calibration.Terms.Trials, err
+		}},
+	} {
+		commit, answer, err := ownerAnswer(ctx, root, held.decision)
+		same := false
+		if err == nil {
+			same, err = held.read(answer)
+		}
+		if err != nil || commit != held.commit || !same {
+			return fmt.Sprintf("the owner's decision %s is no longer answered as it froze, by %.12s; freeze it again", held.decision, held.commit), nil
+		}
+	}
+	return "", nil
 }
 
 // controlCells are the registered cells a control can freeze, each given the command validate -run measures it by: a
@@ -600,12 +886,17 @@ func frozenProtocol(ctx context.Context, root string, roots dataroot.Roots, cell
 	}
 	sources := maps.Clone(draft.sources)
 	maps.Copy(sources, map[string]string{
-		"inputs":         fmt.Sprintf("go %s, the files the cell's load reads, from the checkout at %.12s", strings.Join(listing[1:], " "), strings.TrimSpace(string(head))),
-		"machine":        "plan.MachineIdentity and the host's name, as the freeze read them",
-		"package":        "the cell's command as validate -run measures it (cellCommand)",
-		"arguments":      "the cell's command as validate -run measures it (cellCommand)",
-		"start":          startSource,
-		"trials":         "scorecard.RestorationTrials, the attempts that judge a cell under a new environment",
+		"inputs":    fmt.Sprintf("go %s, the files the cell's load reads, from the checkout at %.12s", strings.Join(listing[1:], " "), strings.TrimSpace(string(head))),
+		"machine":   "plan.MachineIdentity and the host's name, as the freeze read them",
+		"package":   "the cell's command as validate -run measures it (cellCommand)",
+		"arguments": "the cell's command as validate -run measures it (cellCommand)",
+		"start":     startSource,
+		"trials":    "scorecard.RestorationTrials, the attempts that judge a cell under a new environment",
+	})
+	if draft.trials != 0 {
+		sources["trials"] = fmt.Sprintf("%d, the trials an arm its calibration froze, at which a loss of its practical cap is resolved", draft.trials)
+	}
+	maps.Copy(sources, map[string]string{
 		"order":          "the one order a restoration control runs",
 		"protected":      "every cost a restoration control protects (runrecord.RestorationCosts)",
 		"stop":           "the one stop rule a restoration control runs by",
@@ -614,7 +905,7 @@ func frozenProtocol(ctx context.Context, root string, roots dataroot.Roots, cell
 	return runrecord.RestorationProtocol{
 		Version: artifact.InitialDocumentVersion, Comparisons: draft.comparisons, Model: draft.model, Recipe: draft.recipe, Task: draft.task, UserSize: draft.userSize,
 		Preset: draft.preset, Policy: draft.policy, Inputs: inputs, Machine: machine, Control: draft.control, Package: args[1], Arguments: args[2:],
-		Start: start, Trials: scorecard.RestorationTrials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
+		Start: start, Trials: cmp.Or(draft.trials, scorecard.RestorationTrials), Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
 		Stop: runrecord.RestorationEveryTrial, FrozenUnixNS: time.Now().UnixNano(), Sources: sources,
 	}, nil
 }
@@ -731,7 +1022,10 @@ func controlChanges(protocol runrecord.RestorationProtocol, identities map[strin
 // candidate. It runs none, and makes no worktree, build or trial, unless the trunk approves every key of every one of
 // them for its pin as the plan holds it since pinned and for exactly that protocol (controlAdmission): the protocol a
 // key's alias binds now, so an approval of one frozen before it approves nothing. Nor does it run one a record of which
-// stands for the candidate already (standingRecords), as a plan reuses it: a new run needs a recorded change.
+// stands for the candidate already (standingRecords), as a plan reuses it: a new run needs a recorded change. A key with
+// no protocol frozen and a calibration frozen (runrecord.RestorationCalibration) runs that calibration, control against
+// control, its candidate the commit its control builds; it times no candidate and needs no approval, and one an
+// adequate record of stands already is not run again.
 func runControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, pinned string, keys []string) error {
 	if len(keys) == 0 {
 		return errors.New("-restoration-controls run takes -keys: the keys whose frozen protocols it runs")
@@ -746,10 +1040,24 @@ func runControls(ctx context.Context, output io.Writer, root string, roots datar
 		return err
 	}
 	var protocols []runrecord.RestorationProtocol
+	calibrations := map[artifact.ID]*runrecord.RestorationCalibration{}
 	for _, key := range keys {
 		protocol, found, err := runrecord.RestorationProtocolOf(ctx, reader, key)
 		if err == nil && !found {
-			err = fmt.Errorf("no protocol is frozen for %s: -restoration-controls freeze -keys %s freezes it", key, key)
+			var calibration *runrecord.RestorationCalibration
+			var calibrated *scorecard.CalibrationVerdict
+			calibration, calibrated, err = calibrationStanding(ctx, reader, key)
+			switch {
+			case err != nil:
+			case calibration == nil:
+				err = fmt.Errorf("no protocol or calibration is frozen for %s: -restoration-controls freeze -keys %s freezes it", key, key)
+			case calibrated != nil && calibrated.Adequate:
+				fmt.Fprintf(output, "restoration calibration %s for %s: not run: its record %s is adequate; freeze its comparison (-restoration-controls freeze -substitution-allowance %s -keys %s)\n",
+					calibration.ID, key, calibrated.Record, substitutionCalibrated, key)
+				continue
+			default:
+				protocol, calibrations[calibration.ID] = calibration.Protocol(), calibration
+			}
 		}
 		if err != nil {
 			return errors.Join(err, reader.Close())
@@ -758,7 +1066,9 @@ func runControls(ctx context.Context, output io.Writer, root string, roots datar
 			protocols = append(protocols, protocol)
 		}
 	}
-	refused, err := refusedControls(ctx, root, pinned, reader, protocols, candidate)
+	// A calibration times no candidate, so it needs no approval to replace a pin: only the comparisons do.
+	comparisons := slices.DeleteFunc(slices.Clone(protocols), func(protocol runrecord.RestorationProtocol) bool { return calibrations[protocol.ID] != nil })
+	refused, err := refusedControls(ctx, root, pinned, reader, comparisons, candidate)
 	if err != nil {
 		return errors.Join(fmt.Errorf("-restoration-controls run starts no control of %s the owner has not approved on the trunk: %w", strings.Join(keys, ", "), err), reader.Close())
 	}
@@ -776,7 +1086,12 @@ func runControls(ctx context.Context, output io.Writer, root string, roots datar
 		return err
 	}
 	for _, protocol := range protocols {
-		if err := runControl(ctx, output, root, roots, protocol, identities[protocol.ID], candidate); err != nil {
+		// A calibration's candidate is the commit its control builds: both arms run the same code.
+		runAgainst := candidate
+		if calibrations[protocol.ID] != nil {
+			runAgainst = protocol.Control
+		}
+		if err := runControl(ctx, output, root, roots, protocol, calibrations[protocol.ID], identities[protocol.ID], runAgainst); err != nil {
 			return err
 		}
 	}
@@ -841,8 +1156,8 @@ type journaledBuild struct {
 // every trial ran, or as soon as a trial finds the machine or an input changed, its bytes read against identities
 // (controlChanges), as no later trial can match the protocol; then the folder, its builds and its journal are removed. A run that ends before, cancelled or failing,
 // publishes nothing and keeps its journal: a short record would stand for its keys, and the run resumes instead.
-func runControl(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, protocol runrecord.RestorationProtocol, identities map[string]artifact.ID,
-	candidate string) (err error) {
+func runControl(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, protocol runrecord.RestorationProtocol,
+	calibration *runrecord.RestorationCalibration, identities map[string]artifact.ID, candidate string) (err error) {
 	folder := filepath.Join(roots.Scratch(), "restoration", fmt.Sprintf("run-%.12s-%.12s", strings.TrimPrefix(protocol.ID.String(), "evidence:sha256:"), candidate))
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return err
@@ -963,7 +1278,7 @@ func runControl(ctx context.Context, output io.Writer, root string, roots dataro
 		fmt.Fprintf(output, "restoration control %s: trial %d (%s): %s\n", protocol.ID, trial.Sequence, arm, trialSaid(trial))
 		ended = trial.Changed != ""
 	}
-	if err := publishControl(ctx, output, roots.Store, protocol, journal.Record); err != nil {
+	if err := published(ctx, output, roots.Store, protocol, calibration, journal.Record); err != nil {
 		return err
 	}
 	return errors.Join(os.Remove(journalPath), tools.Remove(), os.RemoveAll(folder), gitauthority.PruneWorktrees(context.WithoutCancel(ctx), root))
@@ -975,11 +1290,14 @@ func runControl(ctx context.Context, output io.Writer, root string, roots dataro
 const controlHolder = "restoration_run.lock"
 
 // clearOrphanedClaims closes each claim open on a cell the run's arms measure, the protocol's cell at its control commit
-// or at candidate, that a run of another candidate left. Such a run's trials cannot resume under candidate, and its claim
-// would refuse every claim this run makes there. Its process is proven gone where no other run of the protocol holds its
-// folder's lock (controlHolder), the journal that names the claim among them; then the claim is closed, the attempts it
-// held set aside (scorecard.CloseControlClaim), and the folder of the journal that names it removed. A claim while
-// another run of the protocol holds its lock refuses the run, naming that run's folder. folder is this run's own.
+// or at candidate, that another run left: one of another candidate, or of another protocol on the same cell, as a
+// calibration and the comparisons of its cell's keys are. Such a claim would refuse every claim this run makes there.
+// Its run is the one whose folder is named by the claim's protocol, and its process is proven gone where no run of that
+// protocol holds its folder's lock (controlHolder), the journal that names the claim among them; then the claim is
+// closed and the attempts it held set aside (scorecard.CloseControlClaim). The journal that names it is removed with its
+// folder where its run is of this protocol, whose trials cannot resume under candidate; one of another protocol is kept
+// without the claim, so its run resumes and runs that trial again, as a run that resumes its own unfinished trial does.
+// A claim while a run of its protocol holds its lock refuses the run, naming that run's folder. folder is this run's own.
 func clearOrphanedClaims(ctx context.Context, output io.Writer, root, storeRoot string, protocol runrecord.RestorationProtocol, candidate, folder string) error {
 	store, err := overgodb.OpenReadOnly(storeRoot)
 	if err != nil {
@@ -998,12 +1316,24 @@ func clearOrphanedClaims(ctx context.Context, output io.Writer, root, storeRoot 
 	if err := store.Close(); err != nil || len(open) == 0 {
 		return err
 	}
-	others, err := filepath.Glob(filepath.Join(filepath.Dir(folder), fmt.Sprintf("run-%.12s-*", strings.TrimPrefix(protocol.ID.String(), "evidence:sha256:"))))
-	if err != nil {
-		return err
+	var others []string
+	for _, claim := range open {
+		folders, err := filepath.Glob(filepath.Join(filepath.Dir(folder), fmt.Sprintf("run-%.12s-*", strings.TrimPrefix(claim.Protocol.String(), "evidence:sha256:"))))
+		if err != nil {
+			return err
+		}
+		for _, other := range folders {
+			if other != folder && !slices.Contains(others, other) {
+				others = append(others, other)
+			}
+		}
 	}
-	others = slices.DeleteFunc(others, func(other string) bool { return other == folder })
-	owners := map[artifact.ID]string{}
+	// owners are the journals that name an open claim, with the folder each is kept in.
+	type owner struct {
+		folder  string
+		journal controlJournal
+	}
+	owners := map[artifact.ID]owner{}
 	for _, other := range others {
 		holder, err := processlock.Acquire(filepath.Join(other, controlHolder), clioptions.PrivateFileMode)
 		if errors.Is(err, processlock.ErrBusy) {
@@ -1023,7 +1353,7 @@ func clearOrphanedClaims(ctx context.Context, output io.Writer, root, storeRoot 
 			if err != nil {
 				return err
 			}
-			owners[pending.ID] = other
+			owners[pending.ID] = owner{folder: other, journal: kept}
 		}
 	}
 	for _, claim := range open {
@@ -1032,16 +1362,32 @@ func clearOrphanedClaims(ctx context.Context, output io.Writer, root, storeRoot 
 			return err
 		}
 		said := "no journal names it"
-		if owner, named := owners[claim.ID]; named {
-			if err := errors.Join(os.RemoveAll(owner), gitauthority.PruneWorktrees(context.WithoutCancel(ctx), root)); err != nil {
+		if named, found := owners[claim.ID]; found && claim.Protocol == protocol.ID {
+			if err := errors.Join(os.RemoveAll(named.folder), gitauthority.PruneWorktrees(context.WithoutCancel(ctx), root)); err != nil {
 				return err
 			}
-			said = "its journal " + owner + " removed, whose trials cannot resume under " + candidate[:min(len(candidate), 12)]
+			said = "its journal " + named.folder + " removed, whose trials cannot resume under " + candidate[:min(len(candidate), 12)]
+		} else if found {
+			named.journal.Pending = nil
+			if err := jsonfile.Write(filepath.Join(named.folder, "journal.json"), named.journal, 0o600); err != nil {
+				return err
+			}
+			said = fmt.Sprintf("its journal %s kept, %d trials done, to run that trial again as its run of %s resumes", named.folder, len(named.journal.Record.Trials), claim.Protocol)
 		}
 		fmt.Fprintf(output, "restoration control %s: closed the claim %s on trial %d (%s) of a run whose process is gone, its %d attempts set aside, %s\n",
 			protocol.ID, claim.ID, claim.Sequence, claim.Arm, set, said)
 	}
 	return nil
+}
+
+// published publishes what a run measured: a calibration's record where the run measured calibration
+// (publishCalibration), a matched control's otherwise (publishControl).
+func published(ctx context.Context, output io.Writer, storeRoot string, protocol runrecord.RestorationProtocol, calibration *runrecord.RestorationCalibration,
+	record runrecord.RestorationRecord) error {
+	if calibration == nil {
+		return publishControl(ctx, output, storeRoot, protocol, record)
+	}
+	return publishCalibration(ctx, output, storeRoot, *calibration, record)
 }
 
 // openControlClaim claims a trial in the store at storeRoot, opened for the writing alone (runrecord.OpenRestorationClaim).
@@ -1065,18 +1411,35 @@ func closeControlClaim(ctx context.Context, storeRoot string, claim runrecord.Re
 	return set, errors.Join(err, store.Close())
 }
 
-// publishControl publishes what a run of protocol measured and prints its verdict.
-func publishControl(ctx context.Context, output io.Writer, storeRoot string, protocol runrecord.RestorationProtocol, record runrecord.RestorationRecord) error {
+// publishRecord publishes what a run measured in the store at storeRoot, opened for the writing alone, and reads the
+// serving attempts its trials handed off (trialAttempts).
+func publishRecord(ctx context.Context, storeRoot string, record runrecord.RestorationRecord) (runrecord.RestorationRecord, map[artifact.ID]runrecord.ServingObservation, error) {
 	store, err := overgodb.Open(storeRoot)
 	if err != nil {
-		return err
+		return record, nil, err
 	}
 	defer store.Close()
 	record, err = runrecord.PublishRestorationRecord(context.WithoutCancel(ctx), store, record)
 	if err != nil {
-		return err
+		return record, nil, err
 	}
 	attempts, err := trialAttempts(ctx, store, record)
+	return record, attempts, err
+}
+
+// publishCalibration publishes what a run of calibration measured and prints its verdict (calibrationSaid).
+func publishCalibration(ctx context.Context, output io.Writer, storeRoot string, calibration runrecord.RestorationCalibration, record runrecord.RestorationRecord) error {
+	record, attempts, err := publishRecord(ctx, storeRoot, record)
+	if err != nil {
+		return err
+	}
+	calibrationSaid(output, calibration, scorecard.JudgeRestorationCalibration(calibration, record, attempts))
+	return nil
+}
+
+// publishControl publishes what a run of protocol measured and prints its verdict.
+func publishControl(ctx context.Context, output io.Writer, storeRoot string, protocol runrecord.RestorationProtocol, record runrecord.RestorationRecord) error {
+	record, attempts, err := publishRecord(ctx, storeRoot, record)
 	if err != nil {
 		return err
 	}
@@ -1098,6 +1461,23 @@ func publishControl(ctx context.Context, output io.Writer, storeRoot string, pro
 		fmt.Fprintf(output, "  %s\n", why)
 	}
 	return nil
+}
+
+// calibrationSaid prints what a calibration's record shows (scorecard.CalibrationVerdict): whether it is adequate, its
+// noise, its paired loss and that loss's bound against the cap, the trials an arm a loss of the cap needs against those
+// it froze, the margin a comparison applies once, and why it is not adequate, where it is not.
+func calibrationSaid(output io.Writer, calibration runrecord.RestorationCalibration, verdict scorecard.CalibrationVerdict) {
+	adequate := "adequate"
+	if !verdict.Adequate {
+		adequate = "not adequate"
+	}
+	fmt.Fprintf(output, "restoration calibration %s: record %s: %s\n", calibration.ID, verdict.Record, adequate)
+	fmt.Fprintf(output, "  noise %.6g ms; second arm's loss %.6g ms (deviation %.6g, upper bound %.6g at confidence %g) against a cap of %g ms; %d trials an arm needed at power %g, %d frozen; margin %.6g ms\n",
+		verdict.Noise, verdict.Estimate.Loss, verdict.Estimate.Deviation, verdict.Bound.Upper, calibration.Confidence, calibration.Cap, verdict.Needed, calibration.Power,
+		calibration.Terms.Trials, verdict.Margin)
+	for _, why := range verdict.Why {
+		fmt.Fprintf(output, "  %s\n", why)
+	}
 }
 
 // runTrial runs one trial of arm in one turn of the machine (landing.Measuring), held from before anything the trial

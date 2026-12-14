@@ -14,6 +14,7 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
+	"overgo/internal/tensorstats"
 )
 
 const (
@@ -320,7 +321,8 @@ func RequireRestorationProtocol(ctx context.Context, reader artifact.Reader, id 
 	return restorationProtocolCodec().Require(ctx, reader, id)
 }
 
-// PublishRestorationRecord commits what one run of a frozen protocol measured, depending on its protocol and on every
+// PublishRestorationRecord commits what one run of a frozen protocol, or of a frozen calibration (RestorationCalibration),
+// measured, depending on its protocol and on every
 // serving attempt its trials handed off, so the record is found from either (RestorationRecordsOf), and the attempts it
 // depends on are read by no live scorecard (scorecard's set-aside rule).
 func PublishRestorationRecord(ctx context.Context, repository artifact.Repository, value RestorationRecord) (RestorationRecord, error) {
@@ -329,7 +331,9 @@ func PublishRestorationRecord(ctx context.Context, repository artifact.Repositor
 		return RestorationRecord{}, err
 	}
 	if _, err := RequireRestorationProtocol(ctx, repository, record.Protocol); err != nil {
-		return RestorationRecord{}, err
+		if _, calibrated := restorationCalibrationCodec().Require(ctx, repository, record.Protocol); calibrated != nil {
+			return RestorationRecord{}, fmt.Errorf("run record: a restoration record's protocol %s is no frozen protocol (%w) and no frozen calibration (%w)", record.Protocol, err, calibrated)
+		}
 	}
 	parents := []artifact.ID{record.Protocol}
 	for _, trial := range record.Trials {
@@ -481,4 +485,119 @@ func OpenRestorationClaims(ctx context.Context, store *overgodb.Store) ([]Restor
 		return err
 	})
 	return claims, err
+}
+
+const (
+	// RestorationCalibrationMediaType identifies a control-against-control calibration of one substitution, frozen
+	// before its trials.
+	RestorationCalibrationMediaType = "application/vnd.overgo.restoration-calibration+json"
+	// RestorationCalibrationSchema identifies its wire contract.
+	RestorationCalibrationSchema = "overgo/restoration-calibration/v1"
+	// RestorationCalibrationAliasRoot scopes the newest calibration frozen for each restoration key
+	// (RestorationCalibrationAlias).
+	RestorationCalibrationAliasRoot = "restoration/calibration/"
+)
+
+// RestorationCalibration is a control-against-control calibration of one restoration key whose target was set to a
+// reading by hand, frozen before its trials: the terms both of its arms run (Terms, a protocol of the one key whose arms
+// both build its control commit, a run's candidate being that commit too), and the owner's answers it is judged by,
+// each with the decision that asked and the landing whose message recorded the answer (decided.RecordedAnswer):
+// the practical cap, in milliseconds, the most a candidate may lose on the key's reading and still restore it; the
+// one-sided confidence and the power the paired bound judges and sizes trials by (tensorstats.BoundLoss,
+// tensorstats.NoninferiorityTrials); and the trials an arm it runs, its terms' trials. Its records are restoration
+// records whose protocol is the calibration.
+type RestorationCalibration struct {
+	Version        uint16              `json:"version"`
+	Terms          RestorationProtocol `json:"terms"`
+	Cap            float64             `json:"cap_ms"`
+	CapDecision    string              `json:"cap_decision"`
+	CapCommit      string              `json:"cap_commit"`
+	Confidence     float64             `json:"confidence"`
+	Power          float64             `json:"power"`
+	LevelsDecision string              `json:"levels_decision"`
+	LevelsCommit   string              `json:"levels_commit"`
+	RoundsDecision string              `json:"rounds_decision"`
+	RoundsCommit   string              `json:"rounds_commit"`
+	ID             artifact.ID         `json:"-"`
+}
+
+var restorationCalibrationCodec = sync.OnceValue(func() artifact.DocumentCodec[RestorationCalibration] {
+	return artifact.JSONDocumentCodec(
+		"restoration calibration", artifact.KindEvidence, RestorationCalibrationMediaType, RestorationCalibrationSchema,
+		canonicalizeRestorationCalibration,
+		func(value RestorationCalibration) artifact.ID { return value.ID },
+		func(value *RestorationCalibration, id artifact.ID) { value.ID = id },
+	)
+})
+
+// canonicalizeRestorationCalibration refuses a calibration whose terms leave any part of the comparison open
+// (canonicalizeRestorationProtocol) or decide another count of keys than one, whose cap is no length of time above
+// none, whose confidence or power decides nothing (tensorstats.ValidLevel), or whose cap, levels or rounds name no
+// decision or no commit that recorded its answer.
+func canonicalizeRestorationCalibration(value *RestorationCalibration) error {
+	if value == nil || value.Version != artifact.InitialDocumentVersion {
+		return errors.New("run record: a restoration calibration has no version")
+	}
+	value.Terms.ID = artifact.ID{}
+	if value.Terms.Version != artifact.InitialDocumentVersion {
+		return errors.New("run record: a restoration calibration's terms have no version")
+	}
+	if err := canonicalizeRestorationProtocol(&value.Terms); err != nil {
+		return err
+	}
+	switch {
+	case len(value.Terms.Comparisons) != 1:
+		return fmt.Errorf("run record: a restoration calibration decides %d keys, not one", len(value.Terms.Comparisons))
+	case !finiteNonNegative(value.Cap) || value.Cap == 0:
+		return fmt.Errorf("run record: restoration calibration of %s caps a loss at %v ms, no length of time above none", value.Terms.Comparisons[0].Key, value.Cap)
+	case !tensorstats.ValidLevel(value.Confidence) || !tensorstats.ValidLevel(value.Power):
+		return fmt.Errorf("run record: restoration calibration of %s judges at confidence %v and power %v, a level that decides nothing", value.Terms.Comparisons[0].Key,
+			value.Confidence, value.Power)
+	case strings.TrimSpace(value.CapDecision) == "" || !validCodeCommit(value.CapCommit) || strings.TrimSpace(value.LevelsDecision) == "" || !validCodeCommit(value.LevelsCommit) ||
+		strings.TrimSpace(value.RoundsDecision) == "" || !validCodeCommit(value.RoundsCommit):
+		return fmt.Errorf("run record: restoration calibration of %s names no decision or no commit that recorded its cap, levels or rounds", value.Terms.Comparisons[0].Key)
+	}
+	return nil
+}
+
+// RestorationCalibrationAlias names the newest calibration frozen for the restoration key.
+func RestorationCalibrationAlias(key string) string {
+	return RestorationCalibrationAliasRoot + key
+}
+
+// PublishRestorationCalibration commits the frozen calibration as the newest of its key (RestorationCalibrationAlias),
+// depending on its terms' model and recipe.
+func PublishRestorationCalibration(ctx context.Context, repository artifact.Repository, value RestorationCalibration) (RestorationCalibration, error) {
+	calibration, err := restorationCalibrationCodec().NewInitial(value)
+	if err != nil {
+		return RestorationCalibration{}, err
+	}
+	var aliases []artifact.AliasBinding
+	binding, moved, err := artifact.MoveAlias(ctx, repository, RestorationCalibrationAlias(calibration.Terms.Comparisons[0].Key), calibration.ID)
+	if err != nil {
+		return RestorationCalibration{}, err
+	}
+	if moved {
+		aliases = append(aliases, binding)
+	}
+	batch, err := restorationCalibrationCodec().Batch("restoration/calibrations/"+calibration.ID.String(), calibration,
+		artifact.DependencyLineage(calibration.ID, calibration.Terms.Model, calibration.Terms.Recipe), aliases)
+	if err != nil {
+		return RestorationCalibration{}, err
+	}
+	_, err = artifact.Publish(ctx, repository, batch)
+	return calibration, err
+}
+
+// RestorationCalibrationOf is the newest calibration frozen for the restoration key, and whether one is.
+func RestorationCalibrationOf(ctx context.Context, reader artifact.Reader, key string) (RestorationCalibration, bool, error) {
+	return restorationCalibrationCodec().Resolve(ctx, reader, RestorationCalibrationAlias(key))
+}
+
+// Protocol is the calibration's terms as a run measures them and a judge reads them: the protocol whose identity is the
+// calibration's, so its records name the calibration (PublishRestorationRecord) and its attempts are set aside under it.
+func (calibration RestorationCalibration) Protocol() RestorationProtocol {
+	protocol := calibration.Terms
+	protocol.ID = calibration.ID
+	return protocol
 }

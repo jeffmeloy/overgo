@@ -79,27 +79,6 @@
       "title": "Finish the historical comparisons without rerunning valid evidence",
       "steps": [
         {
-          "id": "allowances",
-          "title": "Calibrate only missing controls for the six bare pins and submit their exact replacement IDs together.",
-          "verify": "go test -count=1 ./cmd/validate -run '^(TestSubstitutionAllowancesRequireIndependentCalibration|TestAControlRebuildsTheCommitItsTargetWasReadFrom)$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^(TestAProtectedCostIsHeldByTheControlsOwnNoise|TestRestorationReplaysTheFiledAllowanceOnce)$' \u0026\u0026 go run ./cmd/validate -restoration-controls plan -substitution-allowance calibrated",
-          "card_work": true,
-          "files": [
-            "cmd/validate/restoration_controls.go",
-            "cmd/validate/restoration_controls_test.go",
-            "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_check_test.go",
-            "cmd/validate/main.go",
-            "internal/scorecard/record.go",
-            "internal/scorecard/protected_cost_test.go",
-            "docs/plan.json"
-          ],
-          "rationale": "Keep 32725959b pins. Freeze load caps in ms at needle 4.255, Un-0 image 0.06, Fractale 84.396, TimesFM 68.69, webssl 100 and ViTXL 100. Reuse exact evidence. Calibrate with 16 independent controls per arm at 0.95 confidence and 0.80 power. Apply min(noise, cap) once. Refuse unknown modes, low power and three-attempt margins. Check all six records. Each new ID needs its own approval before candidate timing, blocking only restoration-controls/loads. No transfers.",
-          "depends_on": [
-            "restoration-trials/quiet-machine",
-            "restoration-trials/unrelatable-roots"
-          ]
-        },
-        {
           "id": "loads",
           "title": "Account for all ten load times with the original targets and each exact approved replacement.",
           "verify": "go run ./cmd/validate -check-restoration-controls load-time",

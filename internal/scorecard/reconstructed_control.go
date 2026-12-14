@@ -129,6 +129,17 @@ type controlRead struct {
 // its margin, its cost displaced when it is not but a protected cost rose beyond what the control's own trials allow
 // (judge), and restored when neither.
 func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runrecord.RestorationRecord, attempts map[artifact.ID]runrecord.ServingObservation) RestorationControlVerdict {
+	verdict, compared := judgeTrials(protocol, record, attempts, false)
+	verdict.judge(protocol, compared)
+	return verdict
+}
+
+// judgeTrials is everything JudgeRestorationControl checks of a record before it compares: why it is rejected or short,
+// each arm's starts, failures and trials, and each arm's compared readings in the order they ran. Where selfControl
+// holds, the record is a control-against-control calibration's (RestorationCalibration), whose candidate is its
+// control's own commit and must be; otherwise a candidate that is the control's commit rejects it.
+func judgeTrials(protocol runrecord.RestorationProtocol, record runrecord.RestorationRecord, attempts map[artifact.ID]runrecord.ServingObservation,
+	selfControl bool) (RestorationControlVerdict, map[runrecord.RestorationArm][]controlRead) {
 	verdict := RestorationControlVerdict{Protocol: protocol.ID, Record: record.ID, Starts: map[runrecord.RestorationArm]ControlStarts{}, Failed: map[runrecord.RestorationArm][]int{}}
 	reject := func(format string, args ...any) {
 		verdict.Rejected = append(verdict.Rejected, fmt.Sprintf(format, args...))
@@ -140,8 +151,11 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 	if protocol.Trials < RestorationTrials {
 		reject("its protocol freezes %d trials an arm, fewer than the %d that judge a cell", protocol.Trials, RestorationTrials)
 	}
-	if record.Candidate == protocol.Control {
+	switch {
+	case !selfControl && record.Candidate == protocol.Control:
 		reject("its candidate is the control's own commit %.12s", protocol.Control)
+	case selfControl && record.Candidate != protocol.Control:
+		reject("a calibration's candidate is its control's own commit %.12s, not %.12s", protocol.Control, record.Candidate)
 	}
 	commits := map[runrecord.RestorationArm]string{runrecord.ArmControl: protocol.Control, runrecord.ArmCandidate: record.Candidate}
 	for _, arm := range []runrecord.RestorationArm{runrecord.ArmControl, runrecord.ArmCandidate} {
@@ -302,8 +316,7 @@ func JudgeRestorationControl(protocol runrecord.RestorationProtocol, record runr
 			short("%d of its %s arm's trials succeeded from a %s start, fewer than the %d it froze", len(compared[arm]), arm, protocol.Start, protocol.Trials)
 		}
 	}
-	verdict.judge(protocol, compared)
-	return verdict
+	return verdict, compared
 }
 
 // judge sets each comparison, each cost and the outcome from what each arm's compared trials read. A protected cost is

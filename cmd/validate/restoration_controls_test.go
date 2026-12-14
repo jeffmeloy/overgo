@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1062,4 +1064,259 @@ func TestAContendedRecordLetsTheControlRunAgain(t *testing.T) {
 			t.Fatalf("a run after a record a failed candidate trial kept short = %v; want it refused, the record standing", err)
 		}
 	})
+}
+
+// publishCalibration publishes a calibration of terms in store, aliased to the key of their one comparison: its cap 4 ms
+// as capID answered it, and the paired judges' levels and the trials an arm as their decisions answered them, each at
+// answer. It writes the calibration's wire form, its fields in the order its contract encodes them, so its bytes are
+// canonical, and answers its ID.
+func (fixture *restorationFixture) publishCalibration(store *overgodb.Store, terms runrecord.RestorationProtocol, capID, answer string) artifact.ID {
+	t := fixture.t
+	t.Helper()
+	var fields []string
+	for _, field := range []struct {
+		name  string
+		value any
+	}{{"version", 1}, {"terms", terms}, {"cap_ms", 4.0}, {"cap_decision", capID}, {"cap_commit", answer}, {"confidence", 0.95}, {"power", 0.8},
+		{"levels_decision", "paired-judge-levels"}, {"levels_commit", answer}, {"rounds_decision", "paired-calibration-rounds"}, {"rounds_commit", answer}} {
+		fields = append(fields, strconv.Quote(field.name)+":"+string(testcheck.Must(json.Marshal(field.value))(t)))
+	}
+	contract := artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: "application/vnd.overgo.restoration-calibration+json", Schema: "overgo/restoration-calibration/v1"}
+	content := testcheck.Must(contract.ContentBytes([]byte("{" + strings.Join(fields, ",") + "}")))(t)
+	alias, _, err := artifact.MoveAlias(fixture.ctx, store, "restoration/calibration/"+terms.Comparisons[0].Key, content.Descriptor.ID)
+	testcheck.NoError(t, err)
+	testcheck.Must(artifact.Publish(fixture.ctx, store, testcheck.Must(artifact.NewDocumentBatch("restoration/calibrations/"+content.Descriptor.ID.String(),
+		[]artifact.Content{content}, artifact.DependencyLineage(content.Descriptor.ID, terms.Model, terms.Recipe), []artifact.AliasBinding{alias}))(t)))(t)
+	return content.Descriptor.ID
+}
+
+// TestACalibrationClearsAnotherProtocolsOrphanedClaim holds a calibration's run to the claims on its cell as a matched
+// control's run holds them (restoration-trials/orphaned-claim), each claim judged by the run of the protocol that opened
+// it. A calibration measures its key's cell at the control commit under a protocol of its own, the cell other keys'
+// comparisons measure under theirs, and a run that looked only for runs of its own protocol had found none and closed
+// the claim of a live run of another. Here a run of another protocol on the cell, for another candidate, keeps a journal
+// of two trials whose pending claim on the control commit is open, with an attempt it held. While that run's folder lock
+// is held, as by its process, the calibration's run is refused, naming that folder, and the claim stays open. Once the
+// lock is free, the calibration's run closes the claim, the attempt set aside by name, keeps that run's journal with
+// its two trials and no claim, so its run resumes and runs that trial again, and runs every trial of its own through
+// the trial path a matched control's run takes (runTrial, one turn of the machine a trial), both arms the control's
+// code, publishing the calibration's record.
+func TestACalibrationClearsAnotherProtocolsOrphanedClaim(t *testing.T) {
+	// The trials run as under a measurement that holds the quiet machine already: no machine-wide turn is taken.
+	t.Setenv(quietmachine.HeldEnvironment, "1")
+	fixture := newRestorationFixture(t, []restorationLoad{{name: "calibrated", column: metric.Load, commit: strings.Repeat("a", 40)}})
+	weights := []byte("the calibrated control's model, one file")
+	path := filepath.Join(fixture.roots.Models, "calibrated.safetensors")
+	testcheck.NoError(t, os.MkdirAll(fixture.roots.Models, 0o755))
+	testcheck.NoError(t, os.WriteFile(path, weights, 0o600))
+	model := testutil.ArtifactBytesID(t, artifact.KindModel, weights)
+	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+	testcheck.Must(artifact.CommitBatch(fixture.ctx, store, artifact.Batch{Key: "restoration/calibrated model", Artifacts: []artifact.Descriptor{{ID: model, Size: uint64(len(weights))}},
+		Locations: []artifact.LocationEvent{{Action: artifact.LocationAdd, Location: artifact.Location{Artifact: model, Kind: artifact.LocationFile, Value: path}}}}))(t)
+	attempt := func(commit string) artifact.ID {
+		return testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
+			Model: model, Recipe: fixture.scopes["calibrated"], Environment: fixture.environment, Task: recipe.TaskForecast, CodeCommit: commit,
+			Outcome: runrecord.OutcomeSucceeded, StartedUnixNS: time.Now().UnixNano(), MeasuredNS: uint64(time.Second),
+			Phases: []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(100 * time.Millisecond)}}}))(t).ID
+	}
+	handedOff := attempt(strings.Repeat("a", 40))
+	testcheck.NoError(t, store.Close())
+
+	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", fmt.Sprintf("package main\n\nimport \"os\"\n\nfunc main() {\n"+
+		"\tif os.WriteFile(os.Getenv(%q), []byte(%q), 0o600) != nil {\n\t\tos.Exit(1)\n\t}\n}\n", servingattempt.OutputEnvironment, `["`+handedOff.String()+`"]`))
+	runTestGit(t, fixture.repo, "add", "-A")
+	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "the arms' command")
+	fixture.historical = runTestGit(t, fixture.repo, "rev-parse", "HEAD")
+	fixture.machine = testcheck.Must(controlMachine())(t)
+	input := runrecord.RestorationInput{Path: path, Bytes: uint64(len(weights))}
+	fixture.models["calibrated"], fixture.inputs = model, map[string]runrecord.RestorationInput{"calibrated": input, "other": input}
+	// Another protocol on the cell: the comparison of another key of the same model and recipe.
+	fixture.keys["other"], fixture.targets["other"], fixture.columns["other"] = "scorecard-regressed-0123456789abcdef", 100, metric.Load
+	fixture.models["other"], fixture.scopes["other"] = model, fixture.scopes["calibrated"]
+	other := fixture.freeze("other")
+	terms := runrecord.RestorationProtocol{Version: artifact.InitialDocumentVersion,
+		Comparisons: []runrecord.RestorationComparison{{Key: fixture.keys["calibrated"], Reading: runrecord.ReadingLoad, Target: 95}}, Model: model,
+		Recipe: fixture.scopes["calibrated"], Task: recipe.TaskForecast, Inputs: []runrecord.RestorationInput{input}, Machine: fixture.machine, Control: fixture.historical,
+		Package: "./cmd/recipe", Arguments: []string{"measure", "-task", "forecast", path}, Start: runrecord.LoadStartDropped, Trials: scorecard.RestorationTrials,
+		Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts, Stop: runrecord.RestorationEveryTrial, FrozenUnixNS: fixture.frozen.UnixNano(),
+		Sources: other.Sources}
+	store = testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+	calibration := fixture.publishCalibration(store, terms, "practical-cap-"+strings.TrimPrefix(fixture.keys["calibrated"], "scorecard-regressed-")[:12], fixture.pinned)
+
+	// A run of the other protocol for another candidate stopped at its third trial, its control arm's claim open and an
+	// attempt under it.
+	_, after := store.Head()
+	claim := testcheck.Must(runrecord.OpenRestorationClaim(fixture.ctx, store, runrecord.RestorationClaim{Version: artifact.InitialDocumentVersion, Protocol: other.ID,
+		Arm: runrecord.ArmControl, Sequence: 3, Model: model, Recipe: other.Recipe, Commit: other.Control, After: after}))(t)
+	orphan := attempt(other.Control)
+	testcheck.NoError(t, store.Close())
+	candidate := strings.Repeat("b", 40)
+	folder := filepath.Join(fixture.roots.Scratch(), "restoration", "run-"+strings.TrimPrefix(other.ID.String(), "evidence:sha256:")[:12]+"-"+candidate[:12])
+	testcheck.WriteTextFile(t, folder, "journal.json", fmt.Sprintf(`{"record": {"version": 1, "protocol": %q, "candidate": %q, "trials": [
+		{"sequence": 1, "arm": "control", "failure": "the old reader"}, {"sequence": 2, "arm": "candidate", "failure": "the old reader"}]},
+		"pending": {"version": 1, "protocol": %q, "arm": "control", "sequence": 3, "model": %q, "recipe": %q, "commit": %q, "after": %d}}`,
+		other.ID, candidate, other.ID, model, other.Recipe, other.Control, after))
+	run := func() (string, error) {
+		var said bytes.Buffer
+		err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "run", "-keys", fixture.keys["calibrated"], fixture.pinned}, &said)
+		return said.String(), err
+	}
+	open := func() bool {
+		store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+		defer func() { testcheck.NoError(t, store.Close()) }()
+		_, found, err := runrecord.OpenRestorationClaimOf(fixture.ctx, store, model, other.Recipe, other.Control)
+		testcheck.NoError(t, err)
+		return found
+	}
+
+	held := testcheck.Must(processlock.Acquire(filepath.Join(folder, "restoration_run.lock"), 0o600))(t)
+	said, err := run()
+	testcheck.NoError(t, held.Close())
+	if err == nil || !strings.Contains(err.Error(), folder) || !open() {
+		t.Fatalf("a calibration beside the live run of another protocol that holds the claim = %v, with the claim open %t:\n%s\nwant it refused naming that run's folder %s, the claim left open",
+			err, open(), said, folder)
+	}
+
+	said, err = run()
+	store = testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+	defer func() { testcheck.NoError(t, store.Close()) }()
+	dependents := testcheck.Must(store.Children(fixture.ctx, orphan))(t)
+	records := testcheck.Must(runrecord.RestorationRecordsOf(fixture.ctx, store, calibration))(t)
+	var kept controlJournal
+	keptErr := json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(folder, "journal.json")))(t), &kept)
+	if err != nil || open() || len(dependents) == 0 || keptErr != nil || kept.Pending != nil || len(kept.Record.Trials) != 2 {
+		t.Fatalf("the calibration once the other run is gone = %v: claim %s open %t, the orphan's %d dependents, the other run's journal %+v (%v):\n%s\n"+
+			"want the claim closed, the orphan set aside, and the other run's journal kept with its two trials and no claim", err, claim.ID, open(), len(dependents), kept, keptErr, said)
+	}
+	if len(records) != 1 || records[0].Candidate != fixture.historical || len(records[0].Trials) != 2*terms.Trials || !strings.Contains(said, "restoration calibration "+calibration.String()) ||
+		slices.ContainsFunc(records[0].Trials, func(trial runrecord.RestorationTrial) bool {
+			return trial.Attempt != handedOff || trial.Failure != "" || trial.Changed != ""
+		}) {
+		t.Fatalf("the calibration's run published %+v:\n%s\nwant one record of every trial, both arms the control %s, and the calibration's verdict said", records, said, fixture.historical)
+	}
+}
+
+// TestSubstitutionAllowancesRequireIndependentCalibration holds a target set to a reading by hand, as 32725959b set six,
+// to the owner's answer to substitution-allowance (86be5a6fb): the allowance three attempts measured is rejected, and so
+// is any mode no answer named. A calibrated plan reads the owner's practical cap for the key from the landing that
+// recorded it, and a key whose cap no landing answered stops; it fails until the key has an adequate frozen
+// control-against-control calibration record. A calibration of three trials an arm is no calibration, five being the
+// floor; one whose own paired losses spread too widely to resolve a loss of its cap in the trials an arm the owner decided
+// has its power computed inadequate; and an adequate one, standing on the answers it froze, gives the key's comparison
+// the smaller of its noise and its cap, once.
+func TestSubstitutionAllowancesRequireIndependentCalibration(t *testing.T) {
+	t.Parallel()
+	control := strings.Repeat("a", 40)
+	// substituted is a fixture whose plan, at the commit returned, sets its one load's target to its 95 ms reading by
+	// hand, its key, and the decision that answers the key's practical cap.
+	substituted := func(t *testing.T) (*restorationFixture, string, string, string) {
+		fixture := newRestorationFixture(t, []restorationLoad{{name: "substituted", column: metric.Load, commit: control}})
+		key := fixture.keys["substituted"]
+		fixture.rows[0] = `{"id": "row-substituted", "steps": [{"id": "do", "verify": "go run ./cmd/validate -scorecard -gap ` + key + ` -target 95"}]}`
+		pinned := fixture.commitPlan("the plan sets the load's target to its reading by hand", "")
+		return fixture, pinned, key, "practical-cap-" + key[strings.LastIndex(key, "-")+1:][:12]
+	}
+	plan := func(fixture *restorationFixture, pinned, mode string) (string, error) {
+		var said bytes.Buffer
+		err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "plan", "-substitution-allowance", mode, pinned}, &said)
+		return said.String(), err
+	}
+	fixture, pinned, key, capID := substituted(t)
+	if _, err := plan(fixture, pinned, "measured"); err == nil || !strings.Contains(err.Error(), "rejected the allowance three attempts measure") {
+		t.Fatalf("-substitution-allowance measured planned with %v, want it refused as the allowance the owner rejected", err)
+	}
+	if _, err := plan(fixture, pinned, "sideways"); err == nil || !strings.Contains(err.Error(), "takes bare or calibrated") {
+		t.Errorf("-substitution-allowance sideways planned with %v, want it refused as a mode no answer named", err)
+	}
+	said, err := plan(fixture, pinned, "calibrated")
+	if !strings.Contains(said, "stops: no calibration of it can be frozen: decided: no landing on HEAD's first-parent history records an answer to decision "+capID) || err == nil ||
+		!strings.Contains(err.Error(), "1 substitutions have no adequate frozen calibration record") {
+		t.Errorf("a calibrated plan with no answered cap said:\n%s(%v)\nwant the key stopped and the plan failed", said, err)
+	}
+
+	// answered commits the owner's answers to the key's cap, 4 ms, to the paired judges' levels and to the calibrations'
+	// trials an arm, as the landing after the plan that asked them records them, returning that landing.
+	answered := func(fixture *restorationFixture, capID string) string {
+		capQuestion, levelsQuestion, roundsQuestion := "What loss on this load is still restored?", "At what confidence and power?", "How many trials an arm?"
+		asked := []map[string]any{
+			{"id": capID, "question": capQuestion, "options": []string{"4 ms: its filed slack", "no cap"}, "recommendation": "4 ms: its filed slack",
+				"blocks": []string{"restoration-controls/allowances"}, "asked": "2026-12-13"},
+			{"id": "paired-judge-levels", "question": levelsQuestion, "options": []string{"one-sided confidence 0.95 and power 0.80", "one-sided confidence 0.99 and power 0.90"},
+				"recommendation": "one-sided confidence 0.95 and power 0.80", "blocks": []string{"restoration-controls/allowances"}, "asked": "2026-12-13"},
+			{"id": "paired-calibration-rounds", "question": roundsQuestion, "options": []string{"16 trials an arm", "5 trials an arm"},
+				"recommendation": "16 trials an arm", "blocks": []string{"restoration-controls/allowances"}, "asked": "2026-12-13"},
+		}
+		fixture.commitPlan("the owner is asked", planMembers(t, nil, asked))
+		return fixture.commitPlan("plan: the owner answers\n\nPlan, since the last landing:\n- decision "+capID+" answered: "+capQuestion+" Answer: 4 ms: its filed slack\n"+
+			"- decision paired-judge-levels answered: "+levelsQuestion+" Answer: one-sided confidence 0.95 and power 0.80: the conventional levels\n"+
+			"- decision paired-calibration-rounds answered: "+roundsQuestion+" Answer: 16 trials an arm", "")
+	}
+	// calibrated publishes a calibration of the key frozen at trials an arm, both arms the control, and a record of it
+	// whose i-th load, from 0, reads load(i), returning what a calibrated plan says and the key.
+	calibrated := func(t *testing.T, trials int, load func(int) float64) (string, string) {
+		fixture, pinned, key, capID := substituted(t)
+		answer := answered(fixture, capID)
+		store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+		defer func() { testcheck.NoError(t, store.Close()) }()
+		sources := map[string]string{}
+		for _, field := range []string{"comparisons", "model", "recipe", "task", "user_size", "preset", "policy", "inputs", "machine", "control", "package", "arguments", "start",
+			"trials", "order", "protected", "stop", "frozen_unix_ns"} {
+			sources[field] = "the fixture"
+		}
+		terms := runrecord.RestorationProtocol{Version: artifact.InitialDocumentVersion,
+			Comparisons: []runrecord.RestorationComparison{{Key: key, Reading: runrecord.ReadingLoad, Target: 95}}, Model: fixture.models["substituted"],
+			Recipe: fixture.scopes["substituted"], Task: recipe.TaskForecast, Inputs: []runrecord.RestorationInput{{Path: "/models/substituted", Bytes: 1000}},
+			Machine: "host fixture", Control: control, Package: "./cmd/recipe", Arguments: []string{"measure", "-task", "forecast", "/models/substituted"},
+			Start: runrecord.LoadStartDropped, Trials: trials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
+			Stop: runrecord.RestorationEveryTrial, FrozenUnixNS: fixture.frozen.UnixNano(), Sources: sources}
+		record := runrecord.RestorationRecord{Version: artifact.InitialDocumentVersion, Protocol: fixture.publishCalibration(store, terms, capID, answer), Candidate: control,
+			Builds: []runrecord.RestorationBuild{{Arm: runrecord.ArmControl, Commit: control, SetupNS: 1}, {Arm: runrecord.ArmCandidate, Commit: control, SetupNS: 1}}}
+		started := time.Now().Add(time.Minute)
+		for index := range 2 * trials {
+			arm := runrecord.ArmControl
+			if index%2 == 1 {
+				arm = runrecord.ArmCandidate
+			}
+			attempt := testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
+				Model: terms.Model, Recipe: terms.Recipe, Environment: fixture.environment, Task: terms.Task, CodeCommit: control, Outcome: runrecord.OutcomeSucceeded,
+				StartedUnixNS: started.Add(time.Duration(index) * time.Second).UnixNano(), MeasuredNS: uint64(time.Second),
+				Phases:    []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(load(index) * float64(time.Millisecond))}},
+				Resources: runrecord.ServingResources{PeakDeviceBytes: 1 << 20}}))(t)
+			record.Trials = append(record.Trials, runrecord.RestorationTrial{Sequence: index + 1, Arm: arm, Cache: runrecord.LoadCache{FileBytes: 1000}, SetupNS: 1,
+				Attempt: attempt.ID, WallNS: uint64(time.Second), UserNS: uint64(time.Second), SystemNS: 1, PeakHostBytes: 1 << 30})
+		}
+		testcheck.Must(runrecord.PublishRestorationRecord(fixture.ctx, store, record))(t)
+		said, err := plan(fixture, pinned, "calibrated")
+		if err != nil {
+			said += "error: " + err.Error()
+		}
+		return said, key
+	}
+	// tight reads within a millisecond of 95 ms: its noise, eight times its consecutive spread, reaches the 4 ms cap, while
+	// its paired losses spread little enough to resolve a 4 ms loss in the decided trials an arm.
+	tight := func(index int) float64 { return 95 + 0.5*float64(index%3) }
+	if said, _ := calibrated(t, 3, tight); !strings.Contains(said, "not adequate") || !strings.Contains(said, "freezes 3 trials an arm, fewer than the 5") {
+		t.Errorf("a calibration of three trials an arm planned as:\n%s\nwant it no calibration, five being the floor", said)
+	}
+	// wide reads its control at 95 ms and its second arm, the same code, 12 ms either side of it in turn: no loss on the
+	// whole, but losses that spread too widely to resolve a 4 ms loss in the decided trials an arm.
+	wide := func(index int) float64 {
+		switch index % 4 {
+		case 1:
+			return 107
+		case 3:
+			return 83
+		}
+		return 95
+	}
+	// rounds is the trials an arm the owner answered every calibration runs (paired-calibration-rounds, answered).
+	const rounds = 16
+	if said, _ := calibrated(t, rounds, wide); !strings.Contains(said, "its power is inadequate") {
+		t.Errorf("a calibration whose second arm's losses spread 12 ms either side of none planned as:\n%s\nwant its power computed inadequate for a 4 ms cap", said)
+	}
+	said, key = calibrated(t, rounds, tight)
+	if !strings.Contains(said, ": adequate") || strings.Contains(said, "error:") || !strings.Contains(said, key+" load phase: target 95, margin 4 ms") {
+		t.Errorf("an adequate calibration planned as:\n%s\nwant it adequate, the key's comparison given the smaller of its noise and its 4 ms cap, and the plan passing", said)
+	}
 }

@@ -334,8 +334,8 @@ func judged(earlier []Record, row Row, column metric.Name, cell Cell, read func(
 
 // ReadingAllowance is how far a later reading may stand from a level read from readings, oldest first: noiseMultiple
 // times their consecutive spread (tensorstats.ConsecutiveSpread), the allowance a reference gives each decline it
-// files (judged), and the one a restoration control gives a target set to a reading by hand where its substitution
-// carries the allowance its own attempts measured.
+// files (judged), and the noise a control-against-control calibration reads of a target set to a reading by hand
+// (JudgeRestorationCalibration), which a comparison of it applies, capped by the owner's practical cap, once.
 func ReadingAllowance(readings []float64) float64 {
 	return noiseMultiple * tensorstats.ConsecutiveSpread(readings)
 }

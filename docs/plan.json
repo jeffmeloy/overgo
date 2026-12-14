@@ -24,6 +24,7 @@
           "title": "Every media document pin is held where the gate runs; the resource protocol's re-pinned",
           "verify": "go test ./cmd/validate -run '^(TestMediaDocumentsKeepTheirPins|TestImageVideoResourceProtocolNamesItsOwners)$' -count=1",
           "files": [
+            "cmd/validate/held_reads_test.go",
             "cmd/validate/image_video_protocol_test.go",
             "cmd/validate/image_video_resource_protocol_test.go",
             "cmd/validate/image_video_resource_protocol_model_test.go",

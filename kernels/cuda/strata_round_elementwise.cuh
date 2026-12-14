@@ -23,6 +23,14 @@ __device__ __forceinline__ void strata_spin_pause() {
 #endif
 }
 
+// load_mapped reads float4 i of mapped memory the host writes while the graph runs (its doorbell's rows), uncached
+// (ld.global.cv). A non-volatile const load of it compiles to ld.global.nc, the read-only path, which is defined only
+// for memory nothing writes while the kernel runs: TestFlashNextWindowRowsAreTheSingleTokenSteps read a row the host
+// had replaced now and then (TestNoKernelStripsVolatile holds every such read here).
+__device__ __forceinline__ float4 load_mapped(const volatile float4* src, int64_t i) {
+    return __ldcv(const_cast<const float4*>(src) + i);
+}
+
 // q8_1_finite.hpp - #606: the q8_1 activation block's scale and sum, kept finite.
 constexpr float kHalfMax = 65504.0f;
 __device__ __forceinline__ float q8_1_finite(const float v) {
@@ -74,7 +82,7 @@ __device__ void dq_q8_0(const void* vx, int64_t ibs, float* yy, int tid) {
 
 extern "C" __global__ void strata_copy_from_mapped(float4* __restrict__ dst, const volatile float4* src, long long n4) {
     for (int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x; i < n4; i += (int64_t) gridDim.x * blockDim.x) {
-        const float4 v = const_cast<const float4*>(src)[i];
+        const float4 v = strata_round::load_mapped(src, i);
         dst[i] = v;
     }
 }
@@ -103,7 +111,7 @@ extern "C" __global__ void strata_copy_rows_from_mapped(float4* __restrict__ dst
         for (int64_t i = threadIdx.x; i < row4; i += blockDim.x) d[i] = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
     } else {
         const volatile float4* sr = src + (int64_t) row * row4;
-        for (int64_t i = threadIdx.x; i < row4; i += blockDim.x) d[i] = const_cast<const float4*>(sr)[i];
+        for (int64_t i = threadIdx.x; i < row4; i += blockDim.x) d[i] = strata_round::load_mapped(sr, i);
     }
 }
 

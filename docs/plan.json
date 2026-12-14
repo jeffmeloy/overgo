@@ -20,21 +20,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "mapped-reads",
-          "title": "Every read of host-written mapped memory is uncached; no kernel strips volatile",
-          "verify": "go test ./internal/repoanalysis -run '^TestNoKernelStripsVolatile$' -count=1",
-          "files": [
-            "kernels/cuda/strata_round_elementwise.cuh",
-            "kernels/cuda/strata_mtp.cuh",
-            "internal/cuda/kernel/strata_qsa.ptx",
-            "internal/cuda/kernel/sm80/strata_qsa.ptx",
-            "internal/cuda/kernel/manifest_generated.go",
-            "kernels/manifest.json",
-            "internal/repoanalysis/kernel_volatile_test.go"
-          ],
-          "rationale": "TestFlashNextWindowRowsAreTheSingleTokenSteps fails now and then (Dec 3 x3, 79bbfc9fa), passing on rerun: it stopped the close measurement's lanes. Strata's mapped copies cast volatile away, so reads of host-written mapped memory compile to ld.global.nc, the non-coherent read-only path (3 sites, 8cc359407). Every mapped read goes through one uncached helper; no kernel strips volatile. Voids the restoration records (recipe closure)."
-        },
-        {
           "id": "stale-reach",
           "title": "SQA-835: an empty reach from another commit is owed, as a stale spawning one is",
           "verify": "go test ./internal/landing -run '^TestWhatAChangeReruns$' -count=1",

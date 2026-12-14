@@ -2778,7 +2778,7 @@
         },
         {
           "path": "kernels/cuda/strata_mtp.cuh",
-          "sha256": "2b0e93a957faae9c164462e97e627d2bd5b57eca429ba090215325795e5e76b0"
+          "sha256": "a2694be49ec0db65eddb3b4b090c926e4052e6df76e697a2a1a126ea7b1a6910"
         },
         {
           "path": "kernels/cuda/strata_prompt_gr.cuh",
@@ -2786,7 +2786,7 @@
         },
         {
           "path": "kernels/cuda/strata_round_elementwise.cuh",
-          "sha256": "eda09d601ff9faa7bb7b7bc62f24aab90ec123024e18d5afaeee163b7bff1590"
+          "sha256": "4f3b46d97ac5db418aa93a6d1ef6c6a2c54caa586a1f7affde9c30822b57ce51"
         },
         {
           "path": "kernels/cuda/strata_sampler.cuh",
@@ -2794,7 +2794,7 @@
         }
       ],
       "asset": "internal/cuda/kernel/strata_qsa.ptx",
-      "assetSha256": "d2440171bb8c10712ed7d0b8c3f5b1a51c2960279e77d1988126a0d314fb293e",
+      "assetSha256": "9996276de8d52817610fd99ee180a921f5c8bbf22c35e0495cedb1ec2794f448",
       "compilerFlags": [
         "-ptx",
         "-arch=compute_89",

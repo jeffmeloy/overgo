@@ -367,7 +367,7 @@ __device__ __forceinline__ void copy_from_mapped_multi_kernel(const MappedCopies
     const int64_t i0 = (int64_t) blockIdx.x * blockDim.x + threadIdx.x, st = (int64_t) gridDim.x * blockDim.x;
     if ((c.words & 3) == 0 && ((uintptr_t) c.dst & 15) == 0 && ((uintptr_t) c.src & 15) == 0) {
         const volatile float4* s = (const volatile float4*) c.src;
-        for (int64_t i = i0; i < c.words / 4; i += st) ((float4*) c.dst)[i] = const_cast<const float4*>(s)[i];
+        for (int64_t i = i0; i < c.words / 4; i += st) ((float4*) c.dst)[i] = strata_round::load_mapped(s, i);
     } else {
         const volatile int32_t* s = (const volatile int32_t*) c.src;
         for (int64_t i = i0; i < c.words; i += st) ((int32_t*) c.dst)[i] = s[i];

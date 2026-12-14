@@ -16,27 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-regressed-c24f1dc88d442313",
-      "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-c24f1dc88d442313 -target 900.5629999999999",
-          "card_work": true,
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nCheck 0ef1ef2a against the fixed build, cache setup and 300.363 ms legacy allowance. Retain the earlier result. If ineligible, run one approved pair and share it with loads. Keep setup and failures.",
-          "depends_on": [
-            "restoration-trials/quiet-machine",
-            "restoration-trials/unrelatable-roots",
-            "restoration-trials/condition-short"
-          ]
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-ff9470d1916d140b",
       "title": "Restore Wan2.1-T2V-1.3B video-gen load-time to 7232.23017 ms",
       "steps": [

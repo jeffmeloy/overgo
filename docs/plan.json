@@ -20,6 +20,41 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
+          "id": "judge-draws",
+          "title": "SQA-844: a judge calibration reads its frozen render's degradations without matching environments",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestAPairwiseCalibrationReadsEachVersionAgainstTheUnchanged$'",
+          "files": [
+            "cmd/evaluate/judge_calibration.go",
+            "cmd/evaluate/judge_calibration_test.go"
+          ],
+          "rationale": "SQA-844. The close measurement's Qwen3.8-27B judge-calibration cell failed: its pairwise calibration degrades one frozen render and reads each version through MatchArms, which since d52af7e99 refuses a draw naming no environment, and every stored render predates it. The calibration composes its pairs in memory from the reference's draws; MatchArms keeps its rule for real two-render readings. cmd/evaluate only."
+        },
+        {
+          "id": "projector-close",
+          "title": "SQA-846: a protocol projection proof closes its projector before it checks the card is empty",
+          "verify": "go test -count=1 ./cmd/recipe -run '^TestVerifyPublishesProtocolAcceptance$'",
+          "files": [
+            "cmd/recipe/inference_verify.go",
+            "cmd/recipe/inference_protocol_test.go"
+          ],
+          "rationale": "SQA-846. The close measurement's gemma-4-E4B projection-proof failed with 2,079,245,568 device bytes held after close: verifyProjection (2548b56f0) closes its CUDA projector only after acceptProtocol has checked that the process holds none. acceptProtocol closes the projector beside the runner before that check, on an open error too. cmd/recipe: inside the restoration closures, so the records are timed again after it."
+        },
+        {
+          "id": "profile-catalog",
+          "title": "SQA-847: intake derives a model's architecture profile from the compiled catalog; the unwritable alias surface goes",
+          "verify": "go test -count=1 ./cmd/recipe -run '^TestARegistrationNeedsNoProfileCatalog$'",
+          "files": [
+            "internal/modelintake",
+            "internal/modelrecipe",
+            "internal/modelrecipetest",
+            "cmd/overgodb",
+            "cmd/recipe/main_test.go",
+            "internal/server/hub_workspace.go",
+            "internal/server/webui/mod/discovery.js"
+          ],
+          "rationale": "SQA-847. The close measurement's Flash Next projection-proof failed on a stale profile.registered.qwen4exp alias: 9ec874a92 left no production writer of those aliases, and 04f5b8d80 changed qwen4exp's profile. Intake derives the profile from the compiled catalog, as model_state does, and the unwritable alias surface goes. Inside the recipe and train closures: the records are timed again after it."
+        },
+        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
@@ -1550,6 +1585,81 @@
           "depends_on": [
             "linux-close/close"
           ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-206f3f994f77c003-20261214t200235z",
+      "title": "Restore Qwen3.8 Flash Next inference peak-device-memory to 5.00663278e+10 bytes",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.8 Flash Next inference peak-device-memory to 5.00663278e+10 bytes",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-206f3f994f77c003 -target 5.006632776e+10 -filed scorecard-20261214T200235Z.json@f560269db992cd83faa5e55cb6202f3d1d47749ffa2ac06488010c0397a410a5",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.8 Flash Next peak-device-memory, {Metric:peak device memory Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 5.00663278e+10 to 5.00674071e+10 (+1079296, +0.0%, allowed 0; serving peak device memory, the newest measured attempt)\nScorecard scorecard-20261214T200235Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-417adf549a993830",
+      "title": "Restore Qwen3.8 Flash Next inference peak-device-memory to 5.00663278e+10 bytes",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.8 Flash Next inference peak-device-memory to 5.00663278e+10 bytes",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-417adf549a993830 -target 5.006632776e+10 -filed scorecard-20261214T200235Z.json@f560269db992cd83faa5e55cb6202f3d1d47749ffa2ac06488010c0397a410a5",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.8 Flash Next peak-device-memory, {Metric:peak device memory, a fresh prompt of 4096 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 5.00663278e+10 to 5.00674071e+10 (+1079296, +0.0%, allowed 0; serving peak device memory at a fresh prompt of 4096 tokens, its size read once before on...\nScorecard scorecard-20261214T200235Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-555a40cbf23660d9",
+      "title": "Restore Qwen3.8 Flash Next inference peak-device-memory to 5.00663278e+10 bytes",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Qwen3.8 Flash Next inference peak-device-memory to 5.00663278e+10 bytes",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-555a40cbf23660d9 -target 5.006632776e+10 -filed scorecard-20261214T200235Z.json@f560269db992cd83faa5e55cb6202f3d1d47749ffa2ac06488010c0397a410a5",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Qwen3.8 Flash Next peak-device-memory, {Metric:peak device memory, a fresh prompt of 16384 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 5.00663278e+10 to 5.00674071e+10 (+1079296, +0.0%, allowed 0; serving peak device memory at a fresh prompt of 16384 tokens, its size read once before o...\nScorecard scorecard-20261214T200235Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-76960ca5714b05b4",
+      "title": "Restore Bonsai-27B-Q1_0 inference first-output to 2210.43876 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Bonsai-27B-Q1_0 inference first-output to 2210.43876 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-76960ca5714b05b4 -target 2210.438762 -filed scorecard-20261214T200235Z.json@f560269db992cd83faa5e55cb6202f3d1d47749ffa2ac06488010c0397a410a5",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Bonsai-27B-Q1_0 first-output, {Metric:time to prefill, a fresh prompt of 4096 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b560464c52f7112f18aed570afc72b2e8a11f21fb2d028ff4b8dc78d3cfcf9d6}: 2172.13982 to 2211.56776 (+39.427945, +1.8%, allowed 38.298944; serving time to prefill a fresh prompt of 4096 tokens, its size read once before on the loaded model...\nScorecard scorecard-20261214T200235Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-8fb527a98386f21b",
+      "title": "Restore Carbon-500M inference throughput to 513.646427 tok/s",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Carbon-500M inference throughput to 513.646427 tok/s",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-8fb527a98386f21b -target 513.6464274659272 -filed scorecard-20261214T200235Z.json@f560269db992cd83faa5e55cb6202f3d1d47749ffa2ac06488010c0397a410a5",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Carbon-500M throughput, {Metric:output tokens over decode time, a request again on a loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:fe359753d55f5993bebd09b6a24cf5306814f15905318d9495a9aa1f2b743ce8}: 519.080242 to 513.064257 (-6.01598465, -1.2%, allowed 5.43381458; serving output tokens over decode time, a request again on a loaded model, the median of its run's attempts)\nScorecard scorecard-20261214T200235Z.json; verifier reads the stored scorecard."
         }
       ]
     }

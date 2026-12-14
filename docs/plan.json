@@ -1625,134 +1625,6 @@
       ]
     }
   ],
-  "decisions": [
-    {
-      "id": "replace-pin-d9a7ba3852c25253",
-      "question": "Replace the restoration target of scorecard-regressed-d9a7ba3852c25253 (Un-0 image-gen load; bare pin 0.245679 ms) with its matched control, protocol evidence:sha256:7e9ee03..., frozen at 90b46f799 with margin 0.06 ms from its calibration, before any candidate trial?",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "blocks": [
-        "restoration-controls/loads",
-        "restoration-controls/outputs"
-      ],
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-d9a7ba3852c25253",
-        "pin": 0.245679,
-        "control": "evidence:sha256:7e9ee03c7bb5311716597e98a5caf404b1abd18233cffe4e9df89187cd37f515",
-        "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record 1e650e3d, 16 trials an arm, adequate at 0.95/0.80) measured noise 0.163 ms against the practical cap 0.06 ms (practical-cap-d9a7ba3852c2 at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol"
-      }
-    },
-    {
-      "id": "replace-pin-a6e51eccf48eac72",
-      "question": "Replace the restoration target of scorecard-regressed-a6e51eccf48eac72 (needle seq2seq load; bare pin 39.766972 ms) with its matched control, protocol evidence:sha256:80c94dd..., frozen at 90b46f799 with margin 4.255 ms from its calibration, before any candidate trial?",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "blocks": [
-        "restoration-controls/loads",
-        "restoration-controls/outputs"
-      ],
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-a6e51eccf48eac72",
-        "pin": 39.766972,
-        "control": "evidence:sha256:80c94dda2f1d2d783cb019d6eff6c9ef54275472faec25772849f650e2619edd",
-        "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record 2dcabce7, 16 trials an arm, adequate at 0.95/0.80) measured noise 14.8 ms against the practical cap 4.255 ms (practical-cap-a6e51eccf48e at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol"
-      }
-    },
-    {
-      "id": "replace-pin-e80f77f702781302",
-      "question": "Replace the restoration target of scorecard-regressed-e80f77f702781302 (timesfm-2.5 forecast load; bare pin 254.553578 ms) with its matched control, protocol evidence:sha256:673b7bb..., frozen at 90b46f799 with margin 68.69 ms from its calibration, before any candidate trial?",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "blocks": [
-        "restoration-controls/loads",
-        "restoration-controls/outputs"
-      ],
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-e80f77f702781302",
-        "pin": 254.553578,
-        "control": "evidence:sha256:673b7bbf526c5b05f92b6d37d89bc4aedc05d845ec7b2f582ce3528d10c8fbad",
-        "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record 92720522, 16 trials an arm, adequate at 0.95/0.80) measured noise 273.9 ms against the practical cap 68.69 ms (practical-cap-e80f77f70278 at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol"
-      }
-    },
-    {
-      "id": "replace-pin-7a6124fa2df88a0c",
-      "question": "Replace the restoration target of scorecard-regressed-7a6124fa2df88a0c (ViTXL_n08 reconstruction load; bare pin 852.634177 ms) with its matched control, protocol evidence:sha256:b4ced6e..., frozen at 90b46f799 with margin 100 ms from its calibration, before any candidate trial?",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "blocks": [
-        "restoration-controls/loads",
-        "restoration-controls/outputs"
-      ],
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-7a6124fa2df88a0c",
-        "pin": 852.634177,
-        "control": "evidence:sha256:b4ced6e0990777e814b1564947e14a9713750c9a2aeebc9e59bd389d24ab85bc",
-        "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record 410842c7, 16 trials an arm, adequate at 0.95/0.80) measured noise 165.4 ms against the practical cap 100 ms (practical-cap-7a6124fa2df8 at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol"
-      }
-    },
-    {
-      "id": "replace-pin-2bcc4d785f84f473",
-      "question": "Replace the restoration target of scorecard-regressed-2bcc4d785f84f473 (webssl-dino-to-rae-bridge reconstruction load; bare pin 1126.378792 ms) with its matched control, protocol evidence:sha256:75297e4..., frozen at 90b46f799 with margin 100 ms from its calibration, before any candidate trial?",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "blocks": [
-        "restoration-controls/loads",
-        "restoration-controls/outputs"
-      ],
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-2bcc4d785f84f473",
-        "pin": 1126.378792,
-        "control": "evidence:sha256:75297e4d5883c12845ba01ca619b4af124d6d1620a9c020e6f103e997123f0a3",
-        "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record 0c0b1dbd, 16 trials an arm, adequate at 0.95/0.80) measured noise 185.4 ms against the practical cap 100 ms (practical-cap-2bcc4d785f84 at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol"
-      }
-    },
-    {
-      "id": "replace-pin-fb612229ac2031f5",
-      "question": "Replace the restoration target of scorecard-regressed-fb612229ac2031f5 (Fractale-350M-base generation load; bare pin 784.332975 ms) with its matched control, protocol evidence:sha256:04f5d5f..., frozen at 90b46f799 with margin 84.396 ms from its calibration, before any candidate trial?",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "blocks": [
-        "restoration-controls/loads",
-        "restoration-controls/outputs"
-      ],
-      "asked": "2026-12-13",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-fb612229ac2031f5",
-        "pin": 784.332975,
-        "control": "evidence:sha256:04f5d5fec3a46010043278c4e8a0c46073932b731162b4ddc53efb7bfd34d33e",
-        "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record (Fractale calibration), 16 trials an arm, adequate at 0.95/0.80) measured noise 193.9 ms against the practical cap 84.396 ms (practical-cap-fb612229ac20 at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol"
-      }
-    }
-  ],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",
@@ -1830,6 +1702,48 @@
       "control": "evidence:sha256:36008193fc8703644da38304017cb0185fd90bbec9131028eb0ae648ff732581",
       "reason": "its target was set from attempts whose own records hold no load start (linux-evidence/recover, e9845213e), so no reading can be judged against it under its original conditions; the control rebuilds the commit whose attempt set the target and runs it beside the candidate under this frozen protocol",
       "decision": "replace-pin-7c1f81e862bd12f9"
+    },
+    {
+      "key": "scorecard-regressed-d9a7ba3852c25253",
+      "pin": 0.245679,
+      "control": "evidence:sha256:7e9ee03c7bb5311716597e98a5caf404b1abd18233cffe4e9df89187cd37f515",
+      "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record 1e650e3d, 16 trials an arm, adequate at 0.95/0.80) measured noise 0.163 ms against the practical cap 0.06 ms (practical-cap-d9a7ba3852c2 at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol",
+      "decision": "replace-pin-d9a7ba3852c25253"
+    },
+    {
+      "key": "scorecard-regressed-a6e51eccf48eac72",
+      "pin": 39.766972,
+      "control": "evidence:sha256:80c94dda2f1d2d783cb019d6eff6c9ef54275472faec25772849f650e2619edd",
+      "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record 2dcabce7, 16 trials an arm, adequate at 0.95/0.80) measured noise 14.8 ms against the practical cap 4.255 ms (practical-cap-a6e51eccf48e at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol",
+      "decision": "replace-pin-a6e51eccf48eac72"
+    },
+    {
+      "key": "scorecard-regressed-e80f77f702781302",
+      "pin": 254.553578,
+      "control": "evidence:sha256:673b7bbf526c5b05f92b6d37d89bc4aedc05d845ec7b2f582ce3528d10c8fbad",
+      "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record 92720522, 16 trials an arm, adequate at 0.95/0.80) measured noise 273.9 ms against the practical cap 68.69 ms (practical-cap-e80f77f70278 at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol",
+      "decision": "replace-pin-e80f77f702781302"
+    },
+    {
+      "key": "scorecard-regressed-7a6124fa2df88a0c",
+      "pin": 852.634177,
+      "control": "evidence:sha256:b4ced6e0990777e814b1564947e14a9713750c9a2aeebc9e59bd389d24ab85bc",
+      "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record 410842c7, 16 trials an arm, adequate at 0.95/0.80) measured noise 165.4 ms against the practical cap 100 ms (practical-cap-7a6124fa2df8 at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol",
+      "decision": "replace-pin-7a6124fa2df88a0c"
+    },
+    {
+      "key": "scorecard-regressed-2bcc4d785f84f473",
+      "pin": 1126.378792,
+      "control": "evidence:sha256:75297e4d5883c12845ba01ca619b4af124d6d1620a9c020e6f103e997123f0a3",
+      "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record 0c0b1dbd, 16 trials an arm, adequate at 0.95/0.80) measured noise 185.4 ms against the practical cap 100 ms (practical-cap-2bcc4d785f84 at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol",
+      "decision": "replace-pin-2bcc4d785f84f473"
+    },
+    {
+      "key": "scorecard-regressed-fb612229ac2031f5",
+      "pin": 784.332975,
+      "control": "evidence:sha256:04f5d5fec3a46010043278c4e8a0c46073932b731162b4ddc53efb7bfd34d33e",
+      "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record (Fractale calibration), 16 trials an arm, adequate at 0.95/0.80) measured noise 193.9 ms against the practical cap 84.396 ms (practical-cap-fb612229ac20 at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol",
+      "decision": "replace-pin-fb612229ac2031f5"
     }
   ],
   "campaign_obligations": [

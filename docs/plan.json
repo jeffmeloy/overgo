@@ -32,17 +32,6 @@
           "rationale": "SQA-835. cmd/loop -run-tests records a lane test's pass without coverage, so TestModelJourneyFirstRun holds a pass with no executed reach and the -reached re-test skips it: preflight refuses for ever. Lane tests run through RunLaneTest and record reach with the pass; executedReach checks the machine even when the reach is from another commit. internal/landing only: outside the recipe and train closures."
         },
         {
-          "id": "calibration-terms",
-          "title": "SQA-836: a calibration stands only on the terms it was frozen on",
-          "verify": "go test ./cmd/validate -run '^TestRestorationCalibrationRefreezesOnChangedTerms$' -count=1",
-          "files": [
-            "cmd/validate/restoration_controls.go",
-            "cmd/validate/restoration_controls_test.go",
-            "cmd/validate/restoration_check_test.go"
-          ],
-          "rationale": "SQA-836. A calibration whose machine, inputs or control commit changed is kept by freeze while unrun or inadequate (run refuses it: a deadlock), and an adequate one frozen elsewhere supplies its margin to the comparison protocol. answeredDrafts supersedes a calibration whose terms differ; freezeCalibration keeps one only when answers and terms both match. cmd/validate only."
-        },
-        {
           "id": "preflight",
           "title": "SQA-827. Check all 17 targets, Gemma and test credit before the Linux cycle. Screen live blockers first, including the Linux close selectors, ASR fixtures, MOSS inventory and Flash Next pinned memory.",
           "verify": "go test -count=1 ./internal/plan -run '^(TestWhileTheCardIsHeldDispatchGivesAStepThatNeedsNone|TestFullScorecardDispatchYieldsToReadyHostWork)$' \u0026\u0026 go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",

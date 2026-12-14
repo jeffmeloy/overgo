@@ -36,6 +36,9 @@ type restorationLoad struct {
 	commit   string
 	readings []float64
 	commitAt func(index int) string
+	// register, where given, registers the load's model and activates its recipe in the fixture's store, answering both,
+	// so a freeze finds the cell its targets were set on.
+	register func(*testing.T, dataroot.Roots, *overgodb.Store) (model, recipe artifact.ID)
 }
 
 // restorationReadings are a fixture load's eight readings: six near 100 ms, then 130 ms, a decline, then 95 ms.
@@ -78,9 +81,13 @@ func newRestorationFixture(t *testing.T, loads []restorationLoad) *restorationFi
 	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
 	fixture.environment = testcheck.Must(runrecord.CurrentEnvironment("host", "go"))(t).ID
 	for _, load := range loads {
+		fixture.columns[load.name] = load.column
+		if load.register != nil {
+			fixture.models[load.name], fixture.scopes[load.name] = load.register(t, fixture.roots, store)
+			continue
+		}
 		fixture.models[load.name] = testutil.ArtifactID(t, artifact.KindModel, "restoration check "+load.name)
 		fixture.scopes[load.name] = testutil.ArtifactID(t, artifact.KindRecipe, "restoration check recipe "+load.name)
-		fixture.columns[load.name] = load.column
 		testutil.PublishArtifact(t, store, fixture.models[load.name])
 		testutil.PublishArtifact(t, store, fixture.scopes[load.name])
 	}

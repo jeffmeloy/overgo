@@ -16,7 +16,11 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/media"
+	"overgo/internal/modelartifact"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processlock"
@@ -24,6 +28,7 @@ import (
 	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/safetensors"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/servingattempt"
@@ -1088,6 +1093,37 @@ func (fixture *restorationFixture) answerCalibrations(capID string, rounds int) 
 		"- decision paired-calibration-rounds answered: "+roundsQuestion+" Answer: "+trials, "")
 }
 
+// publishCalibrationRecord publishes a record of the calibration id frozen on terms, both arms its control: its i-th
+// load, from 0, reads load(i), its first trial begins at started, and change, where given, changes each trial; it answers
+// the record.
+func (fixture *restorationFixture) publishCalibrationRecord(id artifact.ID, terms runrecord.RestorationProtocol, load func(int) float64, started time.Time,
+	change func(*runrecord.RestorationTrial)) artifact.ID {
+	t := fixture.t
+	t.Helper()
+	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+	defer func() { testcheck.NoError(t, store.Close()) }()
+	record := runrecord.RestorationRecord{Version: artifact.InitialDocumentVersion, Protocol: id, Candidate: terms.Control,
+		Builds: []runrecord.RestorationBuild{{Arm: runrecord.ArmControl, Commit: terms.Control, SetupNS: 1}, {Arm: runrecord.ArmCandidate, Commit: terms.Control, SetupNS: 1}}}
+	for index := range 2 * terms.Trials {
+		arm := runrecord.ArmControl
+		if index%2 == 1 {
+			arm = runrecord.ArmCandidate
+		}
+		attempt := testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
+			Model: terms.Model, Recipe: terms.Recipe, Environment: fixture.environment, Task: terms.Task, CodeCommit: terms.Control, Outcome: runrecord.OutcomeSucceeded,
+			StartedUnixNS: started.Add(time.Duration(index) * time.Second).UnixNano(), MeasuredNS: uint64(time.Second),
+			Phases:    []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(load(index) * float64(time.Millisecond))}},
+			Resources: runrecord.ServingResources{PeakDeviceBytes: 1 << 20}}))(t)
+		trial := runrecord.RestorationTrial{Sequence: index + 1, Arm: arm, Cache: runrecord.LoadCache{FileBytes: terms.InputBytes()}, SetupNS: 1,
+			Attempt: attempt.ID, WallNS: uint64(time.Second), UserNS: uint64(time.Second), SystemNS: 1, PeakHostBytes: 1 << 30}
+		if change != nil {
+			change(&trial)
+		}
+		record.Trials = append(record.Trials, trial)
+	}
+	return testcheck.Must(runrecord.PublishRestorationRecord(fixture.ctx, store, record))(t).ID
+}
+
 // publishCalibration publishes a calibration of terms in store, aliased to the key of their one comparison: its cap 4 ms
 // as capID answered it, and the paired judges' levels and the trials an arm as their decisions answered them, each at
 // answer. It writes the calibration's wire form, its fields in the order its contract encodes them, so its bytes are
@@ -1222,6 +1258,147 @@ func TestACalibrationClearsAnotherProtocolsOrphanedClaim(t *testing.T) {
 	}
 }
 
+// TestRestorationCalibrationRefreezesOnChangedTerms holds a substitution's calibration to the terms it was frozen on
+// (SQA-836): this machine, the cell's input files, its command and start, and the commit that set its target. A freeze
+// of the key after a landing, nothing else changed, keeps its unrun calibration, though its account of its inputs names
+// another checkout; once the cell's inputs change, the freeze freezes it anew in its place. An adequate calibration on
+// inputs that changed gives its comparison no margin: the freeze freezes the calibration anew and no comparison. One
+// frozen on another machine, or at another control commit, stands no longer: the plan says so, gives its comparison no
+// margin and fails, its run refuses, and the freeze freezes it anew. An adequate calibration on the terms a freeze makes
+// now gives its comparison its margin, as it always has. A calibration had been kept whatever its terms: one frozen on
+// another machine was refused every trial and every freeze, and an adequate one gave its comparison its stale margin.
+func TestRestorationCalibrationRefreezesOnChangedTerms(t *testing.T) {
+	t.Parallel()
+	var weights string
+	// register registers a forecaster and activates its forecast recipe, so a freeze finds the cell its target was set on.
+	register := func(t *testing.T, roots dataroot.Roots, store *overgodb.Store) (artifact.ID, artifact.ID) {
+		directory := filepath.Join(roots.Models, "forecaster")
+		config := filepath.Join(directory, "config.json")
+		weights = filepath.Join(directory, "model.safetensors")
+		testcheck.NoError(t, os.MkdirAll(directory, 0o755))
+		testcheck.NoError(t, os.WriteFile(config, []byte(`{"model_type":"timesfm"}`), 0o600))
+		testcheck.NoError(t, safetensors.Save(weights, map[string][]float32{"w": {1}}, map[string][]int{"w": {1}}, nil))
+		inventory := testcheck.Must(modelartifact.FromFiles(t.Context(), directory, []modelartifact.FileSpec{
+			{Path: config, Name: "config", Role: artifact.ComponentConfig}, {Path: weights, Name: "weights", Role: artifact.ComponentWeights}}, nil))(t)
+		testcheck.NoError(t, modelrecipe.PublishFacts(t.Context(), store, testcheck.Must(inventory.Batch("fixture/model/forecaster"))(t)))
+		definition := testcheck.Must(modelrecipe.CapabilityDefinition(recipe.TaskForecast, inventory.Manifest.ID))(t)
+		testcheck.NoError(t, modelrecipetest.PublishActivation(t.Context(), store, "fixture/activation/forecaster", definition))
+		return inventory.Manifest.ID, definition.ID
+	}
+	fixture := newRestorationFixture(t, []restorationLoad{{name: "forecaster", column: metric.Load, commit: strings.Repeat("a", 40), register: register}})
+	key := fixture.keys["forecaster"]
+	fixture.rows[0] = `{"id": "row-forecaster", "steps": [{"id": "do", "verify": "go run ./cmd/validate -scorecard -gap ` + key + ` -target 95"}]}`
+	pinned := fixture.commitPlan("the plan sets the load's target to its reading by hand", "")
+	// The cell's load files are what its command lists (recipe load-files): here the files inputs.json names.
+	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", "package main\n\nimport \"os\"\n\nfunc main() {\n"+
+		"\tdata, err := os.ReadFile(\"inputs.json\")\n\tif err != nil || len(os.Args) < 2 || os.Args[1] != \"load-files\" {\n\t\tos.Exit(1)\n\t}\n\tos.Stdout.Write(data)\n}\n")
+	listed := func(bytes int) {
+		testcheck.WriteTextFile(t, fixture.repo, "inputs.json", fmt.Sprintf(`[{"path": %q, "bytes": %d}]`, weights, bytes))
+	}
+	listed(1000)
+	capID := capDecision(key)
+	answer := fixture.answerCalibrations(capID, 16)
+	command := func(verb string, flags ...string) string {
+		var said bytes.Buffer
+		if err := runArgsIn(fixture.ctx, fixture.roots, append(append([]string{"-root", fixture.repo, "-restoration-controls", verb}, flags...), "-keys", key, pinned), &said); err != nil {
+			said.WriteString("error: " + err.Error())
+		}
+		return said.String()
+	}
+	freeze := func() string { return command("freeze", "-substitution-allowance", "calibrated") }
+	planned := func() string {
+		var said bytes.Buffer
+		if err := runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-restoration-controls", "plan", "-substitution-allowance", "calibrated", pinned}, &said); err != nil {
+			said.WriteString("error: " + err.Error())
+		}
+		return said.String()
+	}
+	frozen := func() runrecord.RestorationCalibration {
+		store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+		defer func() { testcheck.NoError(t, store.Close()) }()
+		calibration, found, err := runrecord.RestorationCalibrationOf(fixture.ctx, store, key)
+		testcheck.NoError(t, err)
+		if !found {
+			t.Fatalf("no calibration of %s is frozen", key)
+		}
+		return calibration
+	}
+	compared := func() (runrecord.RestorationProtocol, bool) {
+		store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+		defer func() { testcheck.NoError(t, store.Close()) }()
+		protocol, found, err := runrecord.RestorationProtocolOf(fixture.ctx, store, key)
+		testcheck.NoError(t, err)
+		return protocol, found
+	}
+	// published publishes a calibration of the key frozen on terms, standing on the owner's answers.
+	published := func(terms runrecord.RestorationProtocol) artifact.ID {
+		store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+		defer func() { testcheck.NoError(t, store.Close()) }()
+		return fixture.publishCalibration(store, terms, capID, answer)
+	}
+	tight := func(index int) float64 { return 95 + 0.5*float64(index%3) }
+
+	said := freeze()
+	first := frozen()
+	if !strings.Contains(said, "froze calibration "+first.ID.String()+" for "+key) || first.Terms.Inputs[0].Bytes != 1000 {
+		t.Fatalf("the key's first freeze said:\n%s\nwant its calibration frozen on the cell's 1000 bytes", said)
+	}
+	runTestGit(t, fixture.repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "--allow-empty", "-q", "-m", "a landing beside it")
+	if said := freeze(); !strings.Contains(said, "kept calibration "+first.ID.String()+" for "+key+": it awaits its run") || frozen().ID != first.ID {
+		t.Fatalf("a freeze after a landing, nothing it froze changed, said:\n%s\nwant its unrun calibration %s kept", said, first.ID)
+	}
+	listed(2000)
+	said = freeze()
+	second := frozen()
+	if second.ID == first.ID || second.Terms.Inputs[0].Bytes != 2000 || !strings.Contains(said, "in place of "+first.ID.String()) {
+		t.Fatalf("a freeze once the cell's inputs grew to 2000 bytes said:\n%s\nwant its unrun calibration %s frozen anew on them", said, first.ID)
+	}
+
+	fixture.publishCalibrationRecord(second.ID, second.Terms, tight, time.Now().Add(time.Minute), nil)
+	listed(3000)
+	said = freeze()
+	third := frozen()
+	if _, found := compared(); found || third.ID == second.ID || third.Terms.Inputs[0].Bytes != 3000 {
+		t.Fatalf("a freeze of an adequate calibration whose inputs grew to 3000 bytes said:\n%s\nwant the calibration frozen anew on them and no comparison frozen", said)
+	}
+
+	elsewhere := third.Terms
+	elsewhere.Machine = "host elsewhere\nanother machine"
+	moved := published(elsewhere)
+	fixture.publishCalibrationRecord(moved, elsewhere, tight, time.Now().Add(2*time.Minute), nil)
+	if said := planned(); !strings.Contains(said, "calibration "+moved.String()+" no longer stands: it was frozen on another machine") ||
+		!strings.Contains(said, key+" load phase: target 95, margin 0 ms") || !strings.Contains(said, "error:") {
+		t.Errorf("a plan of an adequate calibration frozen on another machine said:\n%s\nwant it no longer standing, its comparison given no margin, the plan failing", said)
+	}
+	if said := command("run"); !strings.Contains(said, "its calibration "+moved.String()+" no longer stands on the answers and terms it froze: it was frozen on another machine") {
+		t.Errorf("a run of a calibration frozen on another machine said:\n%s\nwant it refused", said)
+	}
+	said = freeze()
+	if here := frozen(); here.ID == moved || here.Terms.Machine != third.Terms.Machine || !strings.Contains(said, "in place of "+moved.String()) {
+		t.Errorf("a freeze of a calibration frozen on another machine said:\n%s\nwant it frozen anew on this one", said)
+	}
+
+	beside := frozen().Terms
+	beside.Control = strings.Repeat("b", 40)
+	stale := published(beside)
+	if said := planned(); !strings.Contains(said, "calibration "+stale.String()+" no longer stands: it builds bbbbbbbbbbbb, not aaaaaaaaaaaa") || !strings.Contains(said, "error:") {
+		t.Errorf("a plan of a calibration frozen at another control commit said:\n%s\nwant it no longer standing, the plan failing", said)
+	}
+	said = freeze()
+	current := frozen()
+	if current.ID == stale || current.Terms.Control != strings.Repeat("a", 40) {
+		t.Fatalf("a freeze of a calibration frozen at another control commit said:\n%s\nwant it frozen anew at the commit that set its target", said)
+	}
+
+	fixture.publishCalibrationRecord(current.ID, current.Terms, tight, time.Now().Add(3*time.Minute), nil)
+	said = freeze()
+	protocol, found := compared()
+	if !found || protocol.Comparisons[0].Margin != 4 || protocol.Trials != 16 || !strings.Contains(said, "froze "+protocol.ID.String()+" for "+key) {
+		t.Errorf("a freeze of an adequate calibration on the terms a freeze makes now said:\n%s\nwant its comparison frozen with its 4 ms margin and 16 trials an arm", said)
+	}
+}
+
 // TestSubstitutionAllowancesRequireIndependentCalibration holds a target set to a reading by hand, as 32725959b set six,
 // to the owner's answer to substitution-allowance (86be5a6fb): the allowance three attempts measured is rejected, and so
 // is any mode no answer named. A calibrated plan reads the owner's practical cap for the key from the landing that
@@ -1288,39 +1465,16 @@ func TestSubstitutionAllowancesRequireIndependentCalibration(t *testing.T) {
 		terms := runrecord.RestorationProtocol{Version: artifact.InitialDocumentVersion,
 			Comparisons: []runrecord.RestorationComparison{{Key: key, Reading: runrecord.ReadingLoad, Target: 95}}, Model: fixture.models["substituted"],
 			Recipe: fixture.scopes["substituted"], Task: recipe.TaskForecast, Inputs: []runrecord.RestorationInput{{Path: "/models/substituted", Bytes: 1000}},
-			Machine: "host fixture", Control: control, Package: "./cmd/recipe", Arguments: []string{"measure", "-task", "forecast", "/models/substituted"},
+			Machine: testcheck.Must(controlMachine())(t), Control: control, Package: "./cmd/recipe", Arguments: []string{"measure", "-task", "forecast", "/models/substituted"},
 			Start: runrecord.LoadStartDropped, Trials: trials, Order: runrecord.RestorationAlternating, Protected: runrecord.RestorationCosts,
 			Stop: runrecord.RestorationEveryTrial, FrozenUnixNS: fixture.frozen.UnixNano(), Sources: sources}
 		store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
 		defer func() { testcheck.NoError(t, store.Close()) }()
 		return calibrating{fixture: fixture, pinned: pinned, key: key, capID: capID, terms: terms, id: fixture.publishCalibration(store, terms, capID, answer)}
 	}
-	// record publishes a record of the calibration whose i-th load, from 0, reads load(i), its first trial beginning at
-	// started and each trial changed by change where one is given, and answers the record.
+	// record publishes a record of the calibration whose i-th load, from 0, reads load(i) (publishCalibrationRecord).
 	record := func(t *testing.T, calibration calibrating, load func(int) float64, started time.Time, change func(*runrecord.RestorationTrial)) artifact.ID {
-		fixture, terms := calibration.fixture, calibration.terms
-		store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
-		defer func() { testcheck.NoError(t, store.Close()) }()
-		record := runrecord.RestorationRecord{Version: artifact.InitialDocumentVersion, Protocol: calibration.id, Candidate: control,
-			Builds: []runrecord.RestorationBuild{{Arm: runrecord.ArmControl, Commit: control, SetupNS: 1}, {Arm: runrecord.ArmCandidate, Commit: control, SetupNS: 1}}}
-		for index := range 2 * terms.Trials {
-			arm := runrecord.ArmControl
-			if index%2 == 1 {
-				arm = runrecord.ArmCandidate
-			}
-			attempt := testcheck.Must(runrecord.PublishServingObservation(fixture.ctx, store, runrecord.ServingObservation{Version: artifact.InitialDocumentVersion,
-				Model: terms.Model, Recipe: terms.Recipe, Environment: fixture.environment, Task: terms.Task, CodeCommit: control, Outcome: runrecord.OutcomeSucceeded,
-				StartedUnixNS: started.Add(time.Duration(index) * time.Second).UnixNano(), MeasuredNS: uint64(time.Second),
-				Phases:    []runrecord.PhaseMetric{{Phase: runrecord.PhaseLoad, DurationNS: uint64(load(index) * float64(time.Millisecond))}},
-				Resources: runrecord.ServingResources{PeakDeviceBytes: 1 << 20}}))(t)
-			trial := runrecord.RestorationTrial{Sequence: index + 1, Arm: arm, Cache: runrecord.LoadCache{FileBytes: 1000}, SetupNS: 1,
-				Attempt: attempt.ID, WallNS: uint64(time.Second), UserNS: uint64(time.Second), SystemNS: 1, PeakHostBytes: 1 << 30}
-			if change != nil {
-				change(&trial)
-			}
-			record.Trials = append(record.Trials, trial)
-		}
-		return testcheck.Must(runrecord.PublishRestorationRecord(fixture.ctx, store, record))(t).ID
+		return calibration.fixture.publishCalibrationRecord(calibration.id, calibration.terms, load, started, change)
 	}
 	// planned is what a calibrated plan of the calibration's fixture says, its error last.
 	planned := func(calibration calibrating) string {
@@ -1401,21 +1555,18 @@ func TestSubstitutionAllowancesRequireIndependentCalibration(t *testing.T) {
 	}
 
 	// A calibration whose answers' landing moved stands on no answer it froze. An adequate one gives its comparison no
-	// margin and its plan fails, and its run refuses; one frozen and never run is kept for its run only while its answers
-	// stand, and is frozen anew once they move.
+	// margin and its plan fails, and its run refuses; one frozen and never run is frozen anew, never kept.
 	adequate := frozen(t, rounds, true)
 	record(t, adequate, tight, time.Now().Add(time.Minute), nil)
 	if said := planned(adequate); !strings.Contains(said, "calibration "+adequate.id.String()+" no longer stands: the owner's decision "+adequate.capID) ||
 		!strings.Contains(said, adequate.key+" load phase: target 95, margin 0 ms") || !strings.Contains(said, "error:") {
 		t.Errorf("an adequate calibration whose answers moved planned as:\n%s\nwant it no longer standing, its comparison given no margin, and the plan failing", said)
 	}
-	if said := command(adequate, "run"); !strings.Contains(said, "its calibration "+adequate.id.String()+" no longer stands on the owner's answers it froze") {
+	if said := command(adequate, "run"); !strings.Contains(said, "its calibration "+adequate.id.String()+" no longer stands on the answers and terms it froze") {
 		t.Errorf("a run of an adequate calibration whose answers moved said:\n%s\nwant it refused, its calibration no longer standing", said)
 	}
-	unrun := frozen(t, rounds, false)
-	if said := command(unrun, "freeze", "-substitution-allowance", "calibrated"); !strings.Contains(said, "kept calibration "+unrun.id.String()+" for "+unrun.key+": it awaits its run") {
-		t.Errorf("a freeze of a calibration never run said:\n%s\nwant it kept for its run", said)
-	}
+	// A calibration's freeze keeps an unrun one only on the terms a freeze makes now, which this fixture registers no
+	// cell to make (TestRestorationCalibrationRefreezesOnChangedTerms keeps one); its answers moved, it is never kept.
 	moved := frozen(t, rounds, true)
 	if said := command(moved, "freeze", "-substitution-allowance", "calibrated"); strings.Contains(said, "kept calibration") {
 		t.Errorf("a freeze of a calibration never run, whose answers moved, said:\n%s\nwant it frozen anew from the answers that stand, not kept", said)

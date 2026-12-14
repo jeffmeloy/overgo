@@ -55,20 +55,6 @@
             "internal/processmeasure"
           ],
           "rationale": "ViTXL's first output regressed (record fe60bbd8): 3234 ms control, 3777 ms candidate against a 354 ms margin, while the candidate's process spent 30 s of processor time against 46 s. store-open-cores capped hostmath's compute fan-out at one thread a core; siblings bought no wall for the store open's decode but do for compute-bound host kernels. Two measured budgets, one home."
-        },
-        {
-          "id": "first-pair",
-          "title": "Check the eight-frame Un-0 run and its processor budget once after the host fixes.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
-          "card_work": true,
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "SQA-829. Freeze recipe and train builds. Pilot 96a0ade0 exceeded the CPU allowance by 1.7 ms despite a faster whole output. Reuse exact eligible evidence or run one approved 16 by 16, four-step pair. Check ten ordered attempts, matched cache starts under the same hold, setup, failures and all protected costs. Share with outputs. Stop for a harness fault. If CPU still misses, isolate the residual and file a focused fix before retesting. Changed terms need a new ID and approval.",
-          "depends_on": [
-            "restoration-trials/quiet-machine",
-            "restoration-trials/unrelatable-roots"
-          ]
         }
       ]
     },

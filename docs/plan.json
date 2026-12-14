@@ -25,7 +25,8 @@
           "verify": "go test ./internal/landing -run '^TestWhatAChangeReruns$' -count=1",
           "files": [
             "internal/landing/executed_reach.go",
-            "internal/landing/what_reruns_test.go"
+            "internal/landing/what_reruns_test.go",
+            "internal/landing/executed_reach_test.go"
           ],
           "rationale": "SQA-835, its last case: 5b585a54e owes a stale spawning reach from another commit, but an empty one (names nothing, starts nothing) from another commit behind a newer pass still falls to package reach. It is owed too, re-probed covered by the re-test. internal/landing only: outside the recipe, train and server closures."
         },
@@ -45,6 +46,28 @@
           ]
         },
         {
+          "id": "standing-reds",
+          "title": "SQA-838: a standing failure stops its lane, and history names its red",
+          "verify": "go test ./internal/landing -run '^TestCampaignHistorySeparatesUnknownsFromViolations$' -count=1 \u0026\u0026 go test ./cmd/validate -run '^TestAFailedRunIsNotRepeatedAtTheSameInputs$' -count=1",
+          "files": [
+            "internal/landing/history.go",
+            "internal/landing/history_test.go",
+            "cmd/validate/run.go",
+            "cmd/validate/retest_lanes_test.go"
+          ],
+          "rationale": "SQA-838. A lane leaving out a standing failure ran on (34m of card time at 5b585a54e) and its red run named no test, so history counted it Unnamed, a close violation loop -check-campaign refuses, billed to an unknown cause. A standing failure stops its lane as a fresh one does, and history reads it as a named red of an earlier failure. internal/landing and cmd/validate: outside the recipe, train and server closures."
+        },
+        {
+          "id": "check-calibrations",
+          "title": "SQA-839: the restoration check reads the calibration that decides a key, as plan and run do",
+          "verify": "go test ./cmd/validate -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$' -count=1",
+          "files": [
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_check_test.go"
+          ],
+          "rationale": "SQA-839. 5fadc2417 let a calibration frozen after its comparison, or superseded, decide its key in plan and run; -check-restoration-controls, -scorecard -gap and loop -check-campaign read the comparison's records only, so they would certify a comparison plan and run reject. The check reads calibrationDecides too: such a comparison stands unmeasured. cmd/validate only."
+        },
+        {
           "id": "close",
           "title": "Certify the published cycle against both references. Require zero unrelated refusals since campaign start, a retest disposition for every commit and no unchanged reruns.",
           "verify": "go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$' \u0026\u0026 go run ./cmd/validate -passed-since aa109b1a8 overgo/internal/audioparity.TestSpeechAlignmentAcceptance overgo/internal/audioparity.TestSpeakerDiarizationAcceptance overgo/internal/audioparity.TestASRModelSwitchAcceptance overgo/internal/audioparity.TestASRLiveOperationsAcceptance \u0026\u0026 go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go run ./cmd/loop -check-campaign scorecard-20261211T004147Z.json",
@@ -53,7 +76,9 @@
           ],
           "rationale": "Account for every refusal and owed test since campaign start. Check for zero test matches and stale, partial or inconclusive credit. Reconcile loop -status, overgodb query -findings and SQA against current evidence. Resolve blockers by cause and file independent work once. Compare gate cost, repeated work, code and peak memory to 189885c1a and campaign start. Require undo assertions or focused mutations. Report held-out intake separately. Check backup ancestry before any authorized push.",
           "depends_on": [
-            "linux-close/measure"
+            "linux-close/measure",
+            "linux-close/standing-reds",
+            "linux-close/check-calibrations"
           ]
         }
       ]

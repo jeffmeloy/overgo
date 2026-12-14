@@ -20,6 +20,18 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
+          "id": "calibration-lifecycle",
+          "title": "SQA-833. A calibration record stands, reruns and refreezes by the rules a matched control's does, and an interrupted calibration's claim breaks no check",
+          "verify": "go test -count=1 ./cmd/validate -run '^(TestSubstitutionAllowancesRequireIndependentCalibration|TestRestorationControlCheckAccountsForEveryKeyOfTheMetric)$'",
+          "files": [
+            "cmd/validate/restoration_controls.go",
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_controls_test.go",
+            "cmd/validate/restoration_check_test.go"
+          ],
+          "rationale": "SQA-833. calibrationStanding takes the earliest record unfiltered, runControls reruns a standing inadequate calibration, moved cap/level/round answers neither refreeze a calibration nor stop a stale comparison freeze, and claimLines crashes every gap check on an interrupted calibration's claim. Fix all four in cmd/validate (outside cmd/recipe's closure), sharing contendedOnly's guards."
+        },
+        {
           "id": "preflight",
           "title": "SQA-827. Check all 17 targets, Gemma and test credit before the Linux cycle. Screen live blockers first, including the Linux close selectors, ASR fixtures, MOSS inventory and Flash Next pinned memory.",
           "verify": "go test -count=1 ./internal/plan -run '^(TestWhileTheCardIsHeldDispatchGivesAStepThatNeedsNone|TestFullScorecardDispatchYieldsToReadyHostWork)$' \u0026\u0026 go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",
@@ -89,13 +101,19 @@
         {
           "id": "do",
           "title": "Every holder takes the machine before the card, and every timed benchmark path holds the machine",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestTheCycleTakesTheMachineBeforeTheCard$'",
+          "verify": "go test -count=1 ./internal/landing -run '^TestALandingBesideARunWaitsOnlyForTheDevice$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestTheCycleTakesTheMachineBeforeTheCard$'",
           "files": [
             "cmd/loop/improve.go",
             "cmd/loop/improve_test.go",
             "cmd/benchmark/main.go",
             "cmd/benchmark/main_test.go",
-            "internal/quietmachine"
+            "internal/quietmachine",
+            "internal/landing/lanes.go",
+            "internal/landing/run_beside_test.go",
+            "internal/landing/quiet.go",
+            "internal/landing/landing.go",
+            "cmd/loop/push_test.go",
+            "cmd/validate/quiet_lane_test.go"
           ],
           "rationale": "Note: The measurement run's cells phase holds the card turn and takes the machine per cell (improve.go:287), while lanes and paired benchmarks now take the machine before the card: a hand-run benchmark between two cells deadlocks with the next cell, and the fill's build would too. benchmark's plain and -compare paths time passes with no machine turn. One order for every holder; export the exclusive gate's name.",
           "depends_on": [

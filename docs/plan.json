@@ -20,6 +20,15 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
+          "id": "executor-pins",
+          "title": "The executor's exact pins name the kernel modules mapped-reads built",
+          "verify": "go test -tags cudatest -count=1 ./internal/cuda/executor -run '^(TestExecutorQ1MulMatOutputBitsArePinned|TestExecutorMoEOutputBitsArePinned)$'",
+          "files": [
+            "docs/verification/exact-pins.json"
+          ],
+          "rationale": "mapped-reads (bf5445981) changed the strata_qsa module, and every executor pin keys its inputs on all four modules the executor loads, so the close measurement's cuda lane failed on TestExecutorQ1MulMatOutputBitsArePinned. Re-recorded on the card at b915e42e9: all 26 executor pins keep their output hashes; only their recorded inputs move."
+        },
+        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
@@ -31,7 +40,20 @@
             "linux-close/preflight",
             "linux-close/mapped-reads",
             "linux-close/stale-reach",
-            "linux-close/calibration-aliases"
+            "linux-close/calibration-aliases",
+            "linux-close/executor-pins"
+          ]
+        },
+        {
+          "id": "close",
+          "title": "Certify the published cycle against both references. Require zero unrelated refusals since campaign start, a retest disposition for every commit and no unchanged reruns.",
+          "verify": "go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$' \u0026\u0026 go run ./cmd/validate -passed-since aa109b1a8 overgo/internal/audioparity.TestSpeechAlignmentAcceptance overgo/internal/audioparity.TestSpeakerDiarizationAcceptance overgo/internal/audioparity.TestASRModelSwitchAcceptance overgo/internal/audioparity.TestASRLiveOperationsAcceptance \u0026\u0026 go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go run ./cmd/loop -check-campaign scorecard-20261211T004147Z.json",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Account for every refusal and owed test since campaign start. Check for zero test matches and stale, partial or inconclusive credit. Reconcile loop -status, overgodb query -findings and SQA against current evidence. Resolve blockers by cause and file independent work once. Compare gate cost, repeated work, code and peak memory to 189885c1a and campaign start. Require undo assertions or focused mutations. Report held-out intake separately. Check backup ancestry before any authorized push.",
+          "depends_on": [
+            "linux-close/measure"
           ]
         },
         {
@@ -44,7 +66,10 @@
             "cmd/validate/run.go",
             "cmd/validate/retest_lanes_test.go"
           ],
-          "rationale": "SQA-838. A lane leaving out a standing failure ran on (34m of card time at 5b585a54e) and its red run named no test, so history counted it Unnamed, a close violation loop -check-campaign refuses, billed to an unknown cause. A standing failure stops its lane as a fresh one does, and history reads it as a named red of an earlier failure. internal/landing and cmd/validate: outside the recipe, train and server closures."
+          "rationale": "SQA-838. A lane leaving out a standing failure ran on (34m of card time at 5b585a54e) and its red run named no test, so history counted it Unnamed, a close violation loop -check-campaign refuses, billed to an unknown cause. A standing failure stops its lane as a fresh one does, and history reads it as a named red of an earlier failure. internal/landing and cmd/validate: outside the recipe, train and server closures.",
+          "depends_on": [
+            "linux-close/close"
+          ]
         },
         {
           "id": "check-calibrations",
@@ -52,22 +77,12 @@
           "verify": "go test ./cmd/validate -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$' -count=1",
           "files": [
             "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_check_test.go"
+            "cmd/validate/restoration_check_test.go",
+            "cmd/validate/restoration_controls_test.go"
           ],
-          "rationale": "SQA-839. 5fadc2417 let a calibration frozen after its comparison, or superseded, decide its key in plan and run; -check-restoration-controls, -scorecard -gap and loop -check-campaign read the comparison's records only, so they would certify a comparison plan and run reject. The check reads calibrationDecides too: such a comparison stands unmeasured. cmd/validate only."
-        },
-        {
-          "id": "close",
-          "title": "Certify the published cycle against both references. Require zero unrelated refusals since campaign start, a retest disposition for every commit and no unchanged reruns.",
-          "verify": "go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$' \u0026\u0026 go run ./cmd/validate -passed-since aa109b1a8 overgo/internal/audioparity.TestSpeechAlignmentAcceptance overgo/internal/audioparity.TestSpeakerDiarizationAcceptance overgo/internal/audioparity.TestASRModelSwitchAcceptance overgo/internal/audioparity.TestASRLiveOperationsAcceptance \u0026\u0026 go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go run ./cmd/loop -check-campaign scorecard-20261211T004147Z.json",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Account for every refusal and owed test since campaign start. Check for zero test matches and stale, partial or inconclusive credit. Reconcile loop -status, overgodb query -findings and SQA against current evidence. Resolve blockers by cause and file independent work once. Compare gate cost, repeated work, code and peak memory to 189885c1a and campaign start. Require undo assertions or focused mutations. Report held-out intake separately. Check backup ancestry before any authorized push.",
+          "rationale": "SQA-839. 5fadc2417 let a calibration frozen after its comparison, or superseded, decide its key in plan and run; -check-restoration-controls, -scorecard -gap and loop -check-campaign read the comparison's records only, so they would certify a comparison plan and run reject. The check reads calibrationDecides too: such a comparison stands unmeasured. cmd/validate only.",
           "depends_on": [
-            "linux-close/measure",
-            "linux-close/standing-reds",
-            "linux-close/check-calibrations"
+            "linux-close/close"
           ]
         }
       ]

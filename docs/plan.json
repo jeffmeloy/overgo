@@ -20,6 +20,43 @@
       "title": "Protect timed trials and restore Un-0 before the longer comparisons",
       "steps": [
         {
+          "id": "condition-short",
+          "title": "SQA-831. A record short only by work measured beside its trials stands for no commit, so the control may run again; every other short record still stands",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestAContendedRecordLetsTheControlRunAgain$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestAControlShortOnlyByWorkBesideItStandsForNoCommit$'",
+          "files": [
+            "internal/scorecard/reconstructed_control.go",
+            "internal/scorecard/reconstructed_control_test.go",
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_check_test.go",
+            "cmd/validate/restoration_controls_test.go"
+          ],
+          "rationale": "Nemotron (1b3827eb) and Wan (99e23b0f) read inconclusive at 44b9ab95e only because a Codex session's compile/go ran beside trials. standingRecords lets them stand, which refuses any rerun at this commit and would turn a later restored record into a conflict. A record short only by its measurement's conditions does not stand; one inconclusive for the code's sake still does."
+        },
+        {
+          "id": "signal-waits",
+          "title": "SQA-832. A signal-handled command waiting on the quiet machine stops when it is told to",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestQuietLanePlanningAndArmBuildsWait$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestPushCommitStopsWaitingWhenCancelled$'",
+          "files": [
+            "cmd/validate/run.go",
+            "cmd/validate/main.go",
+            "cmd/validate/quiet_lane_test.go",
+            "cmd/loop/push.go",
+            "cmd/loop/push_test.go"
+          ],
+          "rationale": "SQA-832, part 1. cmd/validate's shareQuietMachine and cmd/loop push install processcontrol.SignalContext but wait on the quiet machine through quietmachine.Workload with context.Background(), so a SIGTERM while they wait behind a timed measurement hangs them. Use quietmachine.Run(ctx, ...). cmd/train's site lies in the measuring closure and waits for the close."
+        },
+        {
+          "id": "host-compute-threads",
+          "title": "Host compute fans out over the threads its own calibration measures as faster, while the store open keeps one thread a core",
+          "verify": "go test -count=1 ./internal/hostmath -run '^TestAComputeFanOutUsesTheThreadsItsCalibrationFindsFaster$'",
+          "files": [
+            "internal/corepool",
+            "internal/hostmath",
+            "internal/processmeasure"
+          ],
+          "rationale": "ViTXL's first output regressed (record fe60bbd8): 3234 ms control, 3777 ms candidate against a 354 ms margin, while the candidate's process spent 30 s of processor time against 46 s. store-open-cores capped hostmath's compute fan-out at one thread a core; siblings bought no wall for the store open's decode but do for compute-bound host kernels. Two measured budgets, one home."
+        },
+        {
           "id": "first-pair",
           "title": "Check the eight-frame Un-0 run and its processor budget once after the host fixes.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",
@@ -50,7 +87,8 @@
           "rationale": "- nemotron-3.5-asr-streaming-0.6b load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:1f1acf2ab1b5287ef7fa7068d92f8fea64467611b61c450ce1e0a9a717fd35e5}: 600.200024 to 976.428056 (+376.228032, +62.7%, allowed 300.362976; load phase, the median of its run's attempts)\n\nCheck 0ef1ef2a against the fixed build, cache setup and 300.363 ms legacy allowance. Retain the earlier result. If ineligible, run one approved pair and share it with loads. Keep setup and failures.",
           "depends_on": [
             "restoration-trials/quiet-machine",
-            "restoration-trials/unrelatable-roots"
+            "restoration-trials/unrelatable-roots",
+            "restoration-trials/condition-short"
           ]
         }
       ]
@@ -70,7 +108,8 @@
           "rationale": "- Wan2.1-T2V-1.3B load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:bff12bb8946afe0d8ca84d635e0ff275855c94a22a99df91e03d319c32ed54b4}: 6998.65842 to 7428.4344 (+429.775972, +6.1%, allowed 233.571744; load phase, the median of its run's attempts)\n\n363e5eb0 lost trials to link and go. Keep it inconclusive. After exclusion is fixed, check for an eligible pair or run once. Preserve 21 frames and the UMT5 payload improvement. Share with loads.",
           "depends_on": [
             "restoration-trials/quiet-machine",
-            "restoration-trials/unrelatable-roots"
+            "restoration-trials/unrelatable-roots",
+            "restoration-trials/condition-short"
           ]
         }
       ]
@@ -133,7 +172,8 @@
             "restoration-controls/allowances",
             "scorecard-regressed-c24f1dc88d442313/do",
             "scorecard-regressed-ff9470d1916d140b/do",
-            "scorecard-regressed-7c1f81e862bd12f9/do"
+            "scorecard-regressed-7c1f81e862bd12f9/do",
+            "restoration-trials/condition-short"
           ]
         },
         {
@@ -146,7 +186,9 @@
           ],
           "rationale": "Reuse the eight-frame Un-0 pair. Review the image and 12-frame margins. Keep ViTXL reconstruction, Krea-2-Turbo at 512 and 2048 and SenseNova at 2048 and 50 steps. Match presets, seeds, cache and quality. Run only missing eligible pairs, shortest first. Share load readings only for identical attempts. Keep every failure, partial and contended result. Continue while unrelated load approvals wait.",
           "depends_on": [
-            "restoration-trials/first-pair"
+            "restoration-trials/first-pair",
+            "restoration-trials/host-compute-threads",
+            "restoration-trials/condition-short"
           ]
         }
       ]

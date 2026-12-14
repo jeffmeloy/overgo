@@ -145,8 +145,12 @@ func answeredLevels(answer string) (confidence, power float64, err error) {
 }
 
 // calibrationStanding is the calibration frozen for key and the record that stands of it: of its records judged
-// (scorecard.JudgeRestorationCalibration), the earliest whose first trial began first, ties broken by identity, never
-// the order the store lists them in; nil where none is frozen or none is recorded.
+// (scorecard.JudgeRestorationCalibration) that stand, the earliest whose first trial began first, ties broken by
+// identity, never the order the store lists them in; nil where none is frozen or none stands. A record stands as a
+// matched control's does (standingRecords): nothing of it rejected, a trial measured, and not short only by the work
+// measured beside its trials (contendedOnly), which says nothing of its code, so its calibration runs again. Every
+// record had stood, the earliest deciding, so a first calibration a compile beside its trials kept short, or one no
+// evidence of its terms, refused every clean run after it (SQA-833).
 func calibrationStanding(ctx context.Context, store artifact.Reader, key string) (*runrecord.RestorationCalibration, *scorecard.CalibrationVerdict, error) {
 	calibration, found, err := runrecord.RestorationCalibrationOf(ctx, store, key)
 	if err != nil || !found {
@@ -168,6 +172,9 @@ func calibrationStanding(ctx context.Context, store artifact.Reader, key string)
 			first = min(first, observation.StartedUnixNS)
 		}
 		verdict := scorecard.JudgeRestorationCalibration(calibration, record, attempts)
+		if len(verdict.Trials.Rejected) > 0 || len(attempts) == 0 || contendedOnly(calibration.Protocol(), record, verdict.Trials, len(verdict.Trials.Short) > 0) != "" {
+			continue
+		}
 		if standing == nil || first < began || first == began && artifact.CompareID(record.ID, standing.Record) < 0 {
 			standing, began = &verdict, first
 		}
@@ -197,11 +204,13 @@ type controlDraft struct {
 	sources               map[string]string
 	wall                  time.Duration
 	// substitution marks a key whose target was set to a reading by hand; calibration is the calibration frozen for
-	// it, calibrated the verdict of the record that stands of it (calibrationStanding), and trials the trials an arm its
-	// comparison freezes, its calibration's, none where it takes scorecard.RestorationTrials.
+	// it, calibrated the verdict of the record that stands of it (calibrationStanding), superseded why that calibration
+	// no longer stands on the owner's answers it froze (answeredDrafts), and trials the trials an arm its comparison
+	// freezes, its calibration's, none where it takes scorecard.RestorationTrials.
 	substitution bool
 	calibration  *runrecord.RestorationCalibration
 	calibrated   *scorecard.CalibrationVerdict
+	superseded   string
 	trials       int
 }
 
@@ -459,6 +468,9 @@ func restorationControls(ctx context.Context, output io.Writer, root string, roo
 				drafts, unresolved, err = controlDrafts(ctx, reader, restorations, options.substitution)
 			}
 			if err == nil {
+				err = answeredDrafts(ctx, root, drafts)
+			}
+			if err == nil {
 				drafts, unresolved = selectedDrafts(drafts, unresolved, options.keys)
 				if options.verb == restorationPlanVerb {
 					err = planControls(ctx, output, root, reader, drafts, unresolved, targets, options)
@@ -470,6 +482,39 @@ func restorationControls(ctx context.Context, output io.Writer, root string, roo
 		}
 	}
 	return errors.Join(err, reader.Close())
+}
+
+// answeredDrafts holds each draft's calibration to the owner's answers it froze (calibrationAnswered), whatever its
+// record says: a draft whose calibration no longer stands on them awaits a calibration frozen anew, its key's margin
+// none and its trials the default, so a plan fails on it and a freeze freezes the calibration again
+// (freezeCalibration), never a comparison from superseded answers. An adequate calibration had given its comparison its
+// margin and trials after its cap, levels or rounds were answered anew, and an unrun or inadequate one was kept
+// (SQA-833).
+func answeredDrafts(ctx context.Context, root string, drafts []controlDraft) error {
+	for index := range drafts {
+		draft := &drafts[index]
+		if draft.calibration == nil {
+			continue
+		}
+		why, err := calibrationAnswered(ctx, root, *draft.calibration)
+		if err != nil {
+			return err
+		}
+		if why == "" {
+			continue
+		}
+		key := draft.calibration.Terms.Comparisons[0].Key
+		draft.superseded, draft.trials = why, 0
+		if !slices.Contains(draft.awaiting, key) {
+			draft.awaiting = append(draft.awaiting, key)
+		}
+		for at := range draft.comparisons {
+			if draft.comparisons[at].Key == key {
+				draft.comparisons[at].Margin = 0
+			}
+		}
+	}
+	return nil
 }
 
 // selectedDrafts are the drafts and unresolved keys keys name, every one where keys names none; a draft one of whose
@@ -634,7 +679,7 @@ func planControls(ctx context.Context, output io.Writer, root string, store *ove
 // calibrationPlanned prints a substitution's calibration as a calibrated plan reads it: the owner's practical cap for
 // the key, the calibration frozen for it and the verdict of the record that stands of it (scorecard.CalibrationVerdict);
 // and says why it has no adequate frozen calibration record, empty where it has one that still stands on the answers it
-// froze (calibrationAnswered).
+// froze (answeredDrafts).
 func calibrationPlanned(ctx context.Context, output io.Writer, root string, draft controlDraft) (string, error) {
 	key := draft.keys()[0]
 	if commit, answer, err := ownerAnswer(ctx, root, capDecision(key)); err != nil {
@@ -645,6 +690,9 @@ func calibrationPlanned(ctx context.Context, output io.Writer, root string, draf
 	switch {
 	case draft.calibration == nil:
 		return "no calibration is frozen for it", nil
+	case draft.superseded != "":
+		fmt.Fprintf(output, "   calibration %s no longer stands: %s\n", draft.calibration.ID, draft.superseded)
+		return "its calibration " + draft.calibration.ID.String() + " no longer stands: " + draft.superseded, nil
 	case draft.calibrated == nil:
 		fmt.Fprintf(output, "   calibration %s, %d trials an arm: not run yet\n", draft.calibration.ID, draft.calibration.Terms.Trials)
 		return "its calibration " + draft.calibration.ID.String() + " has no record", nil
@@ -657,7 +705,7 @@ func calibrationPlanned(ctx context.Context, output io.Writer, root string, draf
 	if !draft.calibrated.Adequate {
 		return "its calibration's record " + draft.calibrated.Record.String() + " is not adequate: " + strings.Join(draft.calibrated.Why, "; "), nil
 	}
-	return calibrationAnswered(ctx, root, *draft.calibration)
+	return "", nil
 }
 
 // freezeControls freezes and publishes the protocol of each draft: the cell's command as a run measures it, the files
@@ -751,10 +799,15 @@ func unchangedFreeze(ctx context.Context, store artifact.Reader, keys []string, 
 // read from the landing that recorded its answer (ownerAnswer). A key whose cap, levels or rounds no landing answered
 // stops, said so. A calibration frozen and not yet run is kept for its run, and one whose record is no adequate
 // calibration is kept too: its own trials, not a new freeze, say why, and a record whose power is inadequate at the
-// decided rounds stops its key, as no allowance can be read from it.
+// decided rounds stops its key, as no allowance can be read from it. A calibration that no longer stands on the answers
+// it froze (answeredDrafts), run or not, is frozen anew from the answers that stand.
 func freezeCalibration(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, store *overgodb.Store, cells []ModelValidation, draft controlDraft) error {
 	key := draft.keys()[0]
 	switch {
+	case draft.superseded != "":
+		draft.sources = maps.Clone(draft.sources)
+		draft.sources["comparisons"] = fmt.Sprintf("%s: target %g as the plan holds it, margin 0 ms, its calibration %s no longer standing on the owner's answers it froze (%s)",
+			key, draft.comparisons[0].Target, draft.calibration.ID, draft.superseded)
 	case draft.calibration != nil && draft.calibrated == nil:
 		fmt.Fprintf(output, "kept calibration %s for %s: it awaits its run (-restoration-controls run -keys %s)\n", draft.calibration.ID, key, key)
 		return nil
@@ -1024,8 +1077,11 @@ func controlChanges(protocol runrecord.RestorationProtocol, identities map[strin
 // key's alias binds now, so an approval of one frozen before it approves nothing. Nor does it run one a record of which
 // stands for the candidate already (standingRecords), as a plan reuses it: a new run needs a recorded change. A key with
 // no protocol frozen and a calibration frozen (runrecord.RestorationCalibration) runs that calibration, control against
-// control, its candidate the commit its control builds; it times no candidate and needs no approval, and one an
-// adequate record of stands already is not run again.
+// control, its candidate the commit its control builds; it times no candidate and needs no approval. One a record of
+// stands already (calibrationStanding) is not run again, adequate or not, and nor is one that no longer stands on the
+// owner's answers it froze (calibrationAnswered): each says why, and the freeze that makes a new one where the owner's
+// answers moved. An inadequate calibration had run all its trials again, and the record they made stood for
+// nothing, the earliest standing (SQA-833).
 func runControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, pinned string, keys []string) error {
 	if len(keys) == 0 {
 		return errors.New("-restoration-controls run takes -keys: the keys whose frozen protocols it runs")
@@ -1041,19 +1097,33 @@ func runControls(ctx context.Context, output io.Writer, root string, roots datar
 	}
 	var protocols []runrecord.RestorationProtocol
 	calibrations := map[artifact.ID]*runrecord.RestorationCalibration{}
+	var stopped []string
 	for _, key := range keys {
 		protocol, found, err := runrecord.RestorationProtocolOf(ctx, reader, key)
 		if err == nil && !found {
 			var calibration *runrecord.RestorationCalibration
 			var calibrated *scorecard.CalibrationVerdict
+			var superseded string
 			calibration, calibrated, err = calibrationStanding(ctx, reader, key)
+			if err == nil && calibration != nil {
+				superseded, err = calibrationAnswered(ctx, root, *calibration)
+			}
+			refreeze := fmt.Sprintf("-restoration-controls freeze -substitution-allowance %s -keys %s", substitutionCalibrated, key)
 			switch {
 			case err != nil:
 			case calibration == nil:
 				err = fmt.Errorf("no protocol or calibration is frozen for %s: -restoration-controls freeze -keys %s freezes it", key, key)
+			case superseded != "":
+				stopped = append(stopped, fmt.Sprintf("%s: its calibration %s no longer stands on the owner's answers it froze: %s (%s)", key, calibration.ID, superseded, refreeze))
+				continue
 			case calibrated != nil && calibrated.Adequate:
-				fmt.Fprintf(output, "restoration calibration %s for %s: not run: its record %s is adequate; freeze its comparison (-restoration-controls freeze -substitution-allowance %s -keys %s)\n",
-					calibration.ID, key, calibrated.Record, substitutionCalibrated, key)
+				fmt.Fprintf(output, "restoration calibration %s for %s: not run: its record %s is adequate; freeze its comparison (%s)\n", calibration.ID, key, calibrated.Record, refreeze)
+				continue
+			case calibrated != nil:
+				// Its terms run again would only pick among readings of the same code: a new calibration waits on the owner's
+				// answers it froze moving, and is frozen anew from them (answeredDrafts).
+				stopped = append(stopped, fmt.Sprintf("%s: its calibration %s has a record that stands, %s, and is no adequate calibration: %s; it runs again only once frozen anew from answers the owner moved (%s)",
+					key, calibration.ID, calibrated.Record, strings.Join(calibrated.Why, "; "), refreeze))
 				continue
 			default:
 				protocol, calibrations[calibration.ID] = calibration.Protocol(), calibration
@@ -1065,6 +1135,10 @@ func runControls(ctx context.Context, output io.Writer, root string, roots datar
 		if !slices.ContainsFunc(protocols, func(held runrecord.RestorationProtocol) bool { return held.ID == protocol.ID }) {
 			protocols = append(protocols, protocol)
 		}
+	}
+	if len(stopped) > 0 {
+		return errors.Join(fmt.Errorf("-restoration-controls run starts no calibration whose record stands or whose answers moved:\n  %s", strings.Join(stopped, "\n  ")),
+			reader.Close())
 	}
 	// A calibration times no candidate, so it needs no approval to replace a pin: only the comparisons do.
 	comparisons := slices.DeleteFunc(slices.Clone(protocols), func(protocol runrecord.RestorationProtocol) bool { return calibrations[protocol.ID] != nil })

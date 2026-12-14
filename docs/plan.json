@@ -20,18 +20,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "calibration-lifecycle",
-          "title": "SQA-833. A calibration record stands, reruns and refreezes by the rules a matched control's does, and an interrupted calibration's claim breaks no check",
-          "verify": "go test -count=1 ./cmd/validate -run '^(TestSubstitutionAllowancesRequireIndependentCalibration|TestRestorationControlCheckAccountsForEveryKeyOfTheMetric)$'",
-          "files": [
-            "cmd/validate/restoration_controls.go",
-            "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_controls_test.go",
-            "cmd/validate/restoration_check_test.go"
-          ],
-          "rationale": "SQA-833. calibrationStanding takes the earliest record unfiltered, runControls reruns a standing inadequate calibration, moved cap/level/round answers neither refreeze a calibration nor stop a stale comparison freeze, and claimLines crashes every gap check on an interrupted calibration's claim. Fix all four in cmd/validate (outside cmd/recipe's closure), sharing contendedOnly's guards."
-        },
-        {
           "id": "preflight",
           "title": "SQA-827. Check all 17 targets, Gemma and test credit before the Linux cycle. Screen live blockers first, including the Linux close selectors, ASR fixtures, MOSS inventory and Flash Next pinned memory.",
           "verify": "go test -count=1 ./internal/plan -run '^(TestWhileTheCardIsHeldDispatchGivesAStepThatNeedsNone|TestFullScorecardDispatchYieldsToReadyHostWork)$' \u0026\u0026 go run ./cmd/loop -preflight -check-campaign scorecard-20261211T004147Z.json",

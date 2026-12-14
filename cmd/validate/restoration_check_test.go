@@ -421,7 +421,8 @@ func rewriteCandidate(fixture *restorationFixture, name, candidate string) error
 // its control says: one its history holds; one an approved control restores; one blocked, its attempts naming no commit
 // to build a control from, a recorded reason; one with no control and no reason though its cell now reads faster than
 // its pin, an omission; one frozen and never measured; one whose approved control shows a loss; and one whose record is
-// short of its trials. The check fails naming exactly the omitted, unmeasured, lost and short keys; the whole output is
+// short of its trials. An interrupted calibration's claim open on the omitted key's cell is said with the run that
+// clears it. The check fails naming exactly the omitted, unmeasured, lost and short keys; the whole output is
 // accounted for by the first-output check alone, which it passes. A second run says the same: the check writes nothing.
 func TestRestorationControlCheckAccountsForEveryKeyOfTheMetric(t *testing.T) {
 	t.Parallel()
@@ -446,8 +447,24 @@ func TestRestorationControlCheckAccountsForEveryKeyOfTheMetric(t *testing.T) {
 	fixture.measure("output", head, 105, started, 2*scorecard.RestorationTrials)
 	fixture.measure("lost", head, 140, started, 2*scorecard.RestorationTrials)
 	fixture.measure("short", head, 105, started, 2*scorecard.RestorationTrials-1)
+	// A calibration of the omitted key, stopped at its third trial, left that trial's claim open on its cell: the check
+	// says it among the claims it reads, the claim naming a calibration and not a protocol, which had failed every claim's
+	// line and the check with it (SQA-833), and accounts for the keys as before.
+	store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+	terms := fixture.protocols["unmeasured"]
+	terms.Comparisons = []runrecord.RestorationComparison{{Key: fixture.keys["omitted"], Reading: runrecord.ReadingLoad, Target: fixture.targets["omitted"]}}
+	terms.Model, terms.Recipe = fixture.models["omitted"], fixture.scopes["omitted"]
+	calibration := fixture.publishCalibration(store, terms, "practical-cap-"+strings.TrimPrefix(fixture.keys["omitted"], "scorecard-regressed-")[:12], fixture.pinned)
+	_, after := store.Head()
+	claim := testcheck.Must(runrecord.OpenRestorationClaim(fixture.ctx, store, runrecord.RestorationClaim{Version: artifact.InitialDocumentVersion, Protocol: calibration,
+		Arm: runrecord.ArmControl, Sequence: 3, Model: terms.Model, Recipe: terms.Recipe, Commit: terms.Control, After: after}))(t)
+	testcheck.NoError(t, store.Close())
 
 	controls, histories, output, err := fixture.check(metric.Load)
+	if !strings.Contains(output, "open restoration claim "+claim.ID.String()+": trial 3 (control arm) of "+calibration.String()) ||
+		!strings.Contains(output, "-restoration-controls run -keys "+fixture.keys["omitted"]) {
+		t.Errorf("-check-restoration-controls load-time said (%v):\n%s\nwant the open claim of the omitted key's calibration said, with the run that clears it", err, output)
+	}
 	want := map[string]string{"held": "held by its history: ", "restored": "restored: ", "blocked": "blocked: ", "omitted": "omitted: ", "unmeasured": "unmeasured: ",
 		"lost": "regressed: ", "short": "inconclusive: "}
 	if !slices.Equal(slices.Sorted(maps.Keys(controls)), slices.Sorted(maps.Keys(want))) {

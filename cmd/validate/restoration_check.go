@@ -270,8 +270,8 @@ func standingRecords(ctx context.Context, store artifact.Reader, code func() (*c
 		switch {
 		case one.verdict.Outcome == scorecard.ControlRejected:
 			one.why = "no evidence of its protocol: " + strings.Join(one.verdict.Rejected, "; ")
-		case contendedOnly(protocol, record, one.verdict) != "":
-			one.why = contendedOnly(protocol, record, one.verdict)
+		case contendedOnly(protocol, record, one.verdict, one.verdict.Outcome == scorecard.ControlInconclusive) != "":
+			one.why = contendedOnly(protocol, record, one.verdict, one.verdict.Outcome == scorecard.ControlInconclusive)
 		case len(attempts) == 0:
 			one.why = "it measured no trial"
 		default:
@@ -294,16 +294,18 @@ func standingRecords(ctx context.Context, store artifact.Reader, code func() (*c
 }
 
 // contendedOnly says why record, judged verdict under protocol, is short only by the work measured beside its trials,
-// and so stands for no commit; empty for any other record. It says so only where every guard holds, so no loss,
-// displaced cost, failure or other shortness is ever set aside with it (SQA-831): the record is judged inconclusive
-// and nothing of it rejected, no trial of either arm failed, both arms built, every trial the protocol froze ran, at
-// least one ran beside other work, and every trial that ran beside none was compared and recorded its process's wall,
-// processor time and peak memory, the one shortness the judge reads of a trial it still compares.
-func contendedOnly(protocol runrecord.RestorationProtocol, record runrecord.RestorationRecord, verdict scorecard.RestorationControlVerdict) string {
+// and so stands for no commit; empty for any other record. short is whether its judge found it short of a verdict: a
+// matched control judged inconclusive, a calibration whose trials are short (calibrationStanding), whose trials' verdict
+// carries no outcome of its own. It says so only where every guard holds, so no loss, displaced cost, failure or other
+// shortness is ever set aside with it (SQA-831): the record is short and nothing of it rejected, no trial of either arm
+// failed, both arms built, every trial the protocol froze ran, at least one ran beside other work, and every trial that
+// ran beside none was compared and recorded its process's wall, processor time and peak memory, the one shortness the
+// judge reads of a trial it still compares.
+func contendedOnly(protocol runrecord.RestorationProtocol, record runrecord.RestorationRecord, verdict scorecard.RestorationControlVerdict, short bool) string {
 	built := func(arm runrecord.RestorationArm) bool {
 		return slices.ContainsFunc(record.Builds, func(build runrecord.RestorationBuild) bool { return build.Arm == arm && build.Failure == "" })
 	}
-	if verdict.Outcome != scorecard.ControlInconclusive || len(verdict.Rejected) != 0 ||
+	if !short || len(verdict.Rejected) != 0 ||
 		len(verdict.Failed[runrecord.ArmControl])+len(verdict.Failed[runrecord.ArmCandidate]) != 0 || !built(runrecord.ArmControl) || !built(runrecord.ArmCandidate) ||
 		len(record.Trials) != 2*protocol.Trials {
 		return ""
@@ -401,13 +403,9 @@ func claimLines(ctx context.Context, output io.Writer, store *overgodb.Store) er
 		return err
 	}
 	for _, claim := range claims {
-		protocol, err := runrecord.RequireRestorationProtocol(ctx, store, claim.Protocol)
+		keys, err := claimedKeys(ctx, store, claim)
 		if err != nil {
 			return err
-		}
-		keys := make([]string, len(protocol.Comparisons))
-		for index, comparison := range protocol.Comparisons {
-			keys[index] = comparison.Key
 		}
 		fmt.Fprintf(output, "open restoration claim %s: trial %d (%s arm) of %s holds the cell of model %s, recipe %s at %.12s, its attempts there set aside "+
 			"until the next run of its keys clears it: go run ./cmd/validate -restoration-controls run -keys %s; at the candidate whose run left it, that run "+
@@ -415,6 +413,30 @@ func claimLines(ctx context.Context, output io.Writer, store *overgodb.Store) er
 			claim.Arm, claim.Protocol, claim.Model, claim.Recipe, claim.Commit, strings.Join(keys, ","))
 	}
 	return nil
+}
+
+// claimedKeys are the keys whose run claimed claim's trial: its protocol's, or, where the claim is a calibration's
+// trial, the one key the calibration's terms decide (runrecord.RestorationCalibration, whose identity its trials' claims
+// name). A claim an interrupted calibration left had failed every claim's line with its document's media type, and the
+// gap check, -check-restoration-controls and a plan with it (SQA-833).
+func claimedKeys(ctx context.Context, store artifact.Reader, claim runrecord.RestorationClaim) ([]string, error) {
+	terms, err := runrecord.RequireRestorationProtocol(ctx, store, claim.Protocol)
+	if err != nil {
+		content, found, readErr := artifact.ReadContent(ctx, store, claim.Protocol)
+		if readErr != nil || !found || content.Descriptor.MediaType != runrecord.RestorationCalibrationMediaType {
+			return nil, err
+		}
+		var calibration runrecord.RestorationCalibration
+		if decodeErr := json.Unmarshal(content.Data, &calibration); decodeErr != nil {
+			return nil, fmt.Errorf("restoration claim %s: its calibration %s: %w", claim.ID, claim.Protocol, decodeErr)
+		}
+		terms = calibration.Terms
+	}
+	keys := make([]string, len(terms.Comparisons))
+	for index, comparison := range terms.Comparisons {
+		keys[index] = comparison.Key
+	}
+	return keys, nil
 }
 
 // checkRestorationControls runs -check-restoration-controls column: for every restoration target the plan has held

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"overgo/internal/media"
+	"overgo/internal/pathidentity"
 	"overgo/internal/textcheck"
 )
 
@@ -89,11 +90,7 @@ func LoadResponseFilePolicy(path string) (*ResponseFilePolicy, error) {
 		if resolveErr != nil {
 			return nil, fmt.Errorf("response resource %q: %w", id, resolveErr)
 		}
-		within, err := pathWithinAnyRoot(resolved, roots)
-		if err != nil {
-			return nil, fmt.Errorf("response resource %q: %w", id, err)
-		}
-		if !within {
+		if !slices.ContainsFunc(roots, func(root string) bool { return pathidentity.Within(root, resolved) }) {
 			return nil, fmt.Errorf("response resource %q is outside allowed roots", id)
 		}
 		content, readErr := readBoundedFile(resolved, policy.ResponseFiles.MaxFileBytes, true)
@@ -139,19 +136,6 @@ func resolvePolicyPath(base, path string) (string, error) {
 		return "", err
 	}
 	return filepath.Clean(resolved), nil
-}
-
-func pathWithinAnyRoot(path string, roots []string) (bool, error) {
-	for _, root := range roots {
-		relative, err := filepath.Rel(root, path)
-		if err != nil {
-			return false, err
-		}
-		if relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 func readBoundedFile(path string, maximum int64, rejectEmpty bool) ([]byte, error) {

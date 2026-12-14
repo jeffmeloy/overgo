@@ -13,6 +13,7 @@ import (
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/oscillatorimage"
+	"overgo/internal/pathidentity"
 	"overgo/internal/recipe"
 	"overgo/internal/strictjson"
 )
@@ -195,11 +196,7 @@ func resolveVideoSource(ctx context.Context, path string, identify modelartifact
 		if err != nil {
 			return Source{}, err
 		}
-		shared, err := sharedDirectory(path, wan)
-		if err != nil {
-			return Source{}, err
-		}
-		return compositeSource(ctx, path, shared, identify, []modelartifact.FileSpec{
+		return compositeSource(ctx, path, sharedDirectory(path, wan), identify, []modelartifact.FileSpec{
 			{Path: checkpoint, Name: "student/weights", Role: artifact.ComponentWeights},
 			{Path: filepath.Join(wan, "config.json"), Name: "wan/config", Role: artifact.ComponentConfig},
 			{Path: latentvideo.AutoencoderWeights(wan), Name: "wan/vae", Role: artifact.ComponentWeights},
@@ -253,19 +250,12 @@ func compositeSource(ctx context.Context, path, root string, identify modelartif
 
 // sharedDirectory is the deepest directory holding both paths: a student and its base may sit in different models
 // directories.
-func sharedDirectory(left, right string) (string, error) {
+func sharedDirectory(left, right string) string {
 	directory := filepath.Dir(left)
-	for directory != filepath.Dir(directory) {
-		relative, err := filepath.Rel(directory, right)
-		if err != nil {
-			return "", err
-		}
-		if filepath.IsLocal(relative) {
-			break
-		}
+	for directory != filepath.Dir(directory) && !pathidentity.Within(directory, right) {
 		directory = filepath.Dir(directory)
 	}
-	return directory, nil
+	return directory
 }
 
 // profiledDefinition defines a model by the video profile the directory resolves to, published beside it.

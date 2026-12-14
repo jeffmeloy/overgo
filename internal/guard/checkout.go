@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"overgo/internal/gitauthority"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 )
@@ -37,8 +38,8 @@ func heldBy(root, session string) string {
 
 // within is path relative to directory, and whether it lies inside it.
 func within(directory, path string) (string, bool) {
-	relative, err := filepath.Rel(directory, path)
-	return relative, directory != "" && err == nil && relative != "." && filepath.IsLocal(relative)
+	relative, inside := pathidentity.Relative(directory, path)
+	return relative, directory != "" && inside && relative != "."
 }
 
 // trackedWrite is the refusal of who's write of the path relative to checkout, which the repository tracks or would

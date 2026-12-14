@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
+	"overgo/internal/pathidentity"
 	"overgo/internal/textcheck"
 )
 
@@ -1113,8 +1114,8 @@ func locatedUnder(root, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	relative, err := filepath.Rel(resolvedRoot, resolved)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+	relative, within := pathidentity.Relative(resolvedRoot, resolved)
+	if !within {
 		return "", errors.New("dataset: media outside the data root")
 	}
 	return filepath.ToSlash(relative), nil

@@ -6,6 +6,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/hfrepo"
+	"overgo/internal/pathidentity"
 )
 
 // VerifySource binds every inventoried file to a previously verified source receipt.
@@ -24,9 +25,9 @@ func (i Inventory) VerifySource(directory string, source hfrepo.SourceReceipt) e
 		if location.Kind != artifact.LocationFile {
 			continue
 		}
-		relative, err := filepath.Rel(root, location.Value)
+		relative, within := pathidentity.Relative(root, location.Value)
 		descriptor, found := descriptors[location.Artifact]
-		if err != nil || !found || !source.Covers(hfrepo.SourceFile{Path: filepath.ToSlash(relative), SHA256: location.Artifact.DigestHex(), Bytes: int64(descriptor.Size)}) {
+		if !within || !found || !source.Covers(hfrepo.SourceFile{Path: filepath.ToSlash(relative), SHA256: location.Artifact.DigestHex(), Bytes: int64(descriptor.Size)}) {
 			return fmt.Errorf("model artifact: inventoried payload %q is absent from the verified source", location.Value)
 		}
 		seen[location.Artifact] = true

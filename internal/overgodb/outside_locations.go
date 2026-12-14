@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/pathidentity"
 )
 
 // OutsideArtifact is an artifact the store records a local location of outside a set of roots with no live copy inside
@@ -53,10 +53,7 @@ func (s *Store) OutsideLocations(ctx context.Context, roots []string) ([]Outside
 				continue
 			}
 			_, err := os.Stat(location.Value)
-			inside, insideErr := withinRoots(roots, location.Value)
-			if insideErr != nil {
-				return nil, insideErr
-			}
+			inside := withinRoots(roots, location.Value)
 			switch {
 			case err == nil && inside:
 				kept = true
@@ -93,20 +90,11 @@ func refuseAbsoluteLocations(batch artifact.Batch) error {
 	return nil
 }
 
-// withinRoots says path lies in one of roots, or is a portable managed
-// location anchored to a managed data root.
-func withinRoots(roots []string, path string) (bool, error) {
+// withinRoots says path lies in one of roots (pathidentity.Within: a Windows-era root holds no Linux path), or is a
+// portable managed location anchored to a managed data root.
+func withinRoots(roots []string, path string) bool {
 	if _, managed := artifact.ParseManagedLocation(path); managed {
-		return true, nil
+		return true
 	}
-	for _, root := range roots {
-		relative, err := filepath.Rel(root, path)
-		if err != nil {
-			return false, err
-		}
-		if relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative) {
-			return true, nil
-		}
-	}
-	return false, nil
+	return slices.ContainsFunc(roots, func(root string) bool { return pathidentity.Within(root, path) })
 }

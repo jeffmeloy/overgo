@@ -239,11 +239,7 @@ func presence(
 				if location.Kind != artifact.LocationFile {
 					continue
 				}
-				within, err := withinDirectories(location.Value, manifestDirs)
-				if err != nil {
-					return "", false, err
-				}
-				if !within {
+				if !withinDirectories(location.Value, manifestDirs) {
 					continue
 				}
 				componentRecorded = cmp.Or(componentRecorded, location.Value)
@@ -355,18 +351,10 @@ type directoryView struct {
 // one image, whichever view asks.
 var directoryViews = []directoryView{{"", hfconvert.OpenDirectory}, {"projector", hfconvert.OpenProjectorDirectory}}
 
-func withinDirectories(path string, dirs []string) (bool, error) {
-	cleanP := filepath.Clean(path)
-	for _, dir := range dirs {
-		rel, err := filepath.Rel(filepath.Clean(dir), cleanP)
-		if err != nil {
-			return false, err
-		}
-		if filepath.IsLocal(rel) {
-			return true, nil
-		}
-	}
-	return false, nil
+// withinDirectories says path lies in one of dirs (pathidentity.Within): a directory a model was registered from on
+// Windows (C:\Users\jeffm) holds none of its Linux files, and fails nothing.
+func withinDirectories(path string, dirs []string) bool {
+	return slices.ContainsFunc(dirs, func(dir string) bool { return pathidentity.Within(dir, path) })
 }
 
 // moved finds bytes whose recorded file is gone by their identity, under the model roots of the data root the store

@@ -6,10 +6,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"overgo/internal/envsetting"
+	"overgo/internal/pathidentity"
 )
 
 // liveRoot is the data root this process was started with: in a test binary, the live one, which the tests' own
@@ -78,11 +78,7 @@ func within(path, dir string) (bool, error) {
 	if err := errors.Join(errDir, errName); err != nil {
 		return false, err
 	}
-	relative, err := filepath.Rel(realDir, realName)
-	if err != nil {
-		return false, err
-	}
-	return relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)), nil
+	return pathidentity.Within(realDir, realName), nil
 }
 
 // realPath is name with its links resolved, where it has a real path, and cleaned; one that cannot be resolved

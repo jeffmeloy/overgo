@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"overgo/internal/gitauthority"
+	"overgo/internal/pathidentity"
 	"overgo/internal/testevidence"
 )
 
@@ -61,9 +62,9 @@ func answerReads(ctx context.Context, output io.Writer, root, pkg string) error 
 	inside, outside := map[string]bool{}, map[string]bool{}
 	for _, paths := range []map[string]bool{reads.Opened, reads.Looked} {
 		for path := range paths {
-			relative, err := filepath.Rel(absoluteRoot, path)
+			relative, within := pathidentity.Relative(absoluteRoot, path)
 			switch {
-			case err != nil || strings.HasPrefix(relative, ".."):
+			case !within:
 				outside[path] = true
 			case !strings.HasPrefix(path, packageDir+string(filepath.Separator)):
 				inside[filepath.ToSlash(relative)] = true
@@ -90,11 +91,7 @@ func answerReads(ctx context.Context, output io.Writer, root, pkg string) error 
 	// again and keeps no pass of a package that reads one: they are counted, the rest named.
 	temporary, other := 0, []string{}
 	for _, path := range slices.Sorted(maps.Keys(outside)) {
-		within, err := filepath.Rel(os.TempDir(), path)
-		if err != nil {
-			return err
-		}
-		if !strings.HasPrefix(within, "..") {
+		if pathidentity.Within(os.TempDir(), path) {
 			temporary++
 			continue
 		}

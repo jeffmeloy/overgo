@@ -16,6 +16,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
+	"overgo/internal/pathidentity"
 	"overgo/internal/runrecord"
 )
 
@@ -217,8 +218,7 @@ func repositoryFile(root, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	relative, err := filepath.Rel(root, full)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+	if !pathidentity.Within(root, full) {
 		return "", fmt.Errorf("path escapes repository: %q", path)
 	}
 	return full, nil

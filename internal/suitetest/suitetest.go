@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"overgo/internal/envsetting"
+	"overgo/internal/pathidentity"
 	"overgo/internal/testlog"
 )
 
@@ -89,18 +90,14 @@ func outside(reads testlog.Reads, root, directory string, dependencies []string)
 			named = append(named, setting.said+" "+setting.name)
 		}
 	}
-	within := func(name, folder string) bool {
-		relative, err := filepath.Rel(folder, filepath.Clean(name))
-		return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
-	}
 	for _, read := range []map[string]bool{reads.Opened, reads.Looked} {
 		for name := range read {
-			if !within(name, root) || within(name, directory) {
+			relative, inRoot := pathidentity.Relative(root, name)
+			if !inRoot || pathidentity.Within(directory, name) {
 				continue
 			}
-			relative, _ := filepath.Rel(root, filepath.Clean(name))
 			slashed := filepath.ToSlash(relative)
-			if path.Base(slashed) == "go.mod" && within(directory, filepath.Join(root, filepath.FromSlash(path.Dir(slashed)))) {
+			if path.Base(slashed) == "go.mod" && pathidentity.Within(filepath.Join(root, filepath.FromSlash(path.Dir(slashed))), directory) {
 				continue
 			}
 			if slices.ContainsFunc(dependencies, func(dependency string) bool {

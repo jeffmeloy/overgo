@@ -20,20 +20,6 @@
       "title": "Protect timed trials and restore Un-0 before the longer comparisons",
       "steps": [
         {
-          "id": "unrelatable-roots",
-          "title": "A path that cannot be expressed relative to a root lies outside it: one containment answer for every check, so a Windows-era root fails no scorecard",
-          "verify": "go test -count=1 ./internal/discovery -run '^TestAComponentBesideAnUnrelatableRootIsServable$'",
-          "files": [
-            "internal/pathidentity",
-            "internal/discovery",
-            "internal/overgodb",
-            "internal/artifact",
-            "internal/plan",
-            "internal/dataroot"
-          ],
-          "rationale": "first-pair's gap check fails before judging: \"Rel: can't make .../self_forcing_dmd.pt relative to C:\\Users\\jeffm\". Since 255ba75cd, discovery.withinDirectories and overgodb.withinRoots return filepath.Rel's error, which only says the two paths cannot be related, i.e. not inside; Windows-era roots now fail every scorecard build. One containment answer in pathidentity for every such check."
-        },
-        {
           "id": "first-pair",
           "title": "Check the eight-frame Un-0 run and its processor budget once after the host fixes.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 67.40706300000002",

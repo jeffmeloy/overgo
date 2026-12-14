@@ -16,6 +16,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/heldfile"
 	"overgo/internal/modelrecipe"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/strictjson"
@@ -87,19 +88,12 @@ func Reading(execute Executor, beside Beside) Executor {
 // besideName is how Contents names file beside the model at path: by its path from the model's, where it lies under
 // it, so a naming moves with its model, else by its own. A file is named by its name beside its content, so two files
 // of one content read as each other's are told apart (SQA-469).
-func besideName(path, file string) (string, error) {
-	// A file spelled from another root than the model's lies under no part of it.
-	if filepath.IsAbs(path) != filepath.IsAbs(file) {
-		return filepath.ToSlash(file), nil
+func besideName(path, file string) string {
+	// A file spelled from another root than the model's lies under no part of it (pathidentity.Relative).
+	if relative, within := pathidentity.Relative(path, file); within {
+		return filepath.ToSlash(relative)
 	}
-	relative, err := filepath.Rel(path, file)
-	if err != nil {
-		return "", err
-	}
-	if filepath.IsLocal(relative) {
-		return filepath.ToSlash(relative), nil
-	}
-	return filepath.ToSlash(file), nil
+	return filepath.ToSlash(file)
 }
 
 // absentFile is a file a request's answer reads beside its model that is not there: the request is refused, naming it,
@@ -148,11 +142,7 @@ func Contents(held *heldfile.Set, files func(ctx context.Context, store artifact
 			if err != nil {
 				return "", nil, errors.Join(err, release())
 			}
-			beside, err := besideName(path, file)
-			if err != nil {
-				return "", nil, errors.Join(err, release())
-			}
-			fmt.Fprintln(named, beside, id)
+			fmt.Fprintln(named, besideName(path, file), id)
 		}
 		return hex.EncodeToString(named.Sum(nil)), release, nil
 	}

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/pathidentity"
 )
 
 // DataDigest returns a deterministic content-and-metadata fingerprint of the
@@ -146,8 +147,8 @@ func IsDataRead(base, path string) bool {
 	if base == "" {
 		return false
 	}
-	relative, err := filepath.Rel(filepath.Clean(base), filepath.Clean(path))
-	if err != nil || relative == "." || strings.HasPrefix(relative, "..") {
+	relative, within := pathidentity.Relative(base, path)
+	if !within || relative == "." {
 		return false
 	}
 	segments := strings.Split(filepath.ToSlash(relative), "/")

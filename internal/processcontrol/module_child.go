@@ -143,11 +143,11 @@ func treeRead(path, directory string, args []string) (whole bool, own, outside s
 	if !found || module != built.Main.Path {
 		root, module, found = gomodule.Enclosing(directory)
 	}
-	relative, relErr := filepath.Rel(root, filepath.Clean(directory))
+	relative, within := pathidentity.Relative(root, directory)
 	if !found || module != built.Main.Path {
 		return false, "", ""
 	}
-	if relErr != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+	if !within {
 		return false, "", root
 	}
 	if pathpkg.Join(module, filepath.ToSlash(relative)) == strings.TrimSuffix(built.Path, ".test") && ownPackageOnly(verb, args) {

@@ -10,12 +10,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/fsatomic"
 	"overgo/internal/jsonfile"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processlock"
 )
 
@@ -60,14 +60,8 @@ func (s *Store) Backup(ctx context.Context, destinationRoot string) (*BackupRepo
 	}
 	destinationRoot = filepath.Join(parent, filepath.Base(destinationRoot))
 	for _, candidate := range []string{destinationRoot, destinationRoot + ".partial"} {
-		for _, pair := range [][2]string{{sourceRoot, candidate}, {candidate, sourceRoot}} {
-			relative, err := filepath.Rel(pair[0], pair[1])
-			if err != nil {
-				return report, err
-			}
-			if relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-				return report, errors.New("overgodb: backup source and destination overlap")
-			}
+		if pathidentity.Within(sourceRoot, candidate) || pathidentity.Within(candidate, sourceRoot) {
+			return report, errors.New("overgodb: backup source and destination overlap")
 		}
 	}
 	destinationLock, err := processlock.AcquireContext(ctx, destinationRoot+".lock", storeFileMode)

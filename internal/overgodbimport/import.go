@@ -30,6 +30,7 @@ import (
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/objectstore"
+	"overgo/internal/pathidentity"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
@@ -650,8 +651,7 @@ func openImportFile(root, relative string) (string, *os.File, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	rel, err := filepath.Rel(root, resolved)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if !pathidentity.Within(root, resolved) {
 		return "", nil, errors.New("repodb import: file path escapes root")
 	}
 	file, err := os.Open(resolved)

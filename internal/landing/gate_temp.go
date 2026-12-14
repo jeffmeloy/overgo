@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
+	"overgo/internal/pathidentity"
 	"overgo/internal/processlock"
 )
 
@@ -56,8 +57,7 @@ func HoldOwnTemp() (GateTemp, error) {
 	if root == "" {
 		return GateTemp{dir: temp}, nil
 	}
-	relative, err := filepath.Rel(filepath.Join(dataroot.ForBase(root).Scratch(), gateTempName), temp)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+	if !pathidentity.Within(filepath.Join(dataroot.ForBase(root).Scratch(), gateTempName), temp) {
 		return GateTemp{dir: temp}, nil
 	}
 	held, err := HoldGateTemp(nil)

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -47,7 +46,7 @@ func ResolveActiveGGUFWithPolicy(
 	}
 	if held && liveRoots.Store != "" {
 		base := testcheck.Must(pathidentity.Canonical(filepath.Dir(liveRoots.Store)))(t)
-		if rel := testcheck.Must(filepath.Rel(base, realPath))(t); rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if pathidentity.Within(base, realPath) {
 			roots, store = overgodbtest.ScratchDataRoot(t, base)
 		}
 	}

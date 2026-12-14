@@ -192,14 +192,11 @@ func relativeWithinRoot(root, target string) (string, bool) {
 	if root == "" || target == "" {
 		return "", false
 	}
-	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(target))
-	if err != nil || filepath.IsAbs(rel) {
+	rel, within := pathidentity.Relative(root, target)
+	if !within {
 		return "", false
 	}
 	slashed := NormalizeSlashes(rel)
-	if slashed == ".." || strings.HasPrefix(slashed, "../") {
-		return "", false
-	}
 	if slashed == "." {
 		return "", true
 	}

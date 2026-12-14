@@ -27,6 +27,7 @@
             "kernels/cuda/strata_round_elementwise.cuh",
             "kernels/cuda/strata_mtp.cuh",
             "internal/cuda/kernel/strata_qsa.ptx",
+            "internal/cuda/kernel/sm80/strata_qsa.ptx",
             "internal/cuda/kernel/manifest_generated.go",
             "kernels/manifest.json",
             "internal/repoanalysis/kernel_volatile_test.go"

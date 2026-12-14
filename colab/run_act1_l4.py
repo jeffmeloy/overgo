@@ -60,7 +60,12 @@ def start_comfy():
     stop_qwen()
     log = open("/content/comfyui.log", "a")
     subprocess.Popen(
-        ["python3", "/content/ComfyUI/main.py", "--listen", "127.0.0.1", "--port", "8188", "--reserve-vram", "1.5"],
+        [
+            "python3", "/content/ComfyUI/main.py",
+            "--listen", "127.0.0.1", "--port", "8188",
+            "--reserve-vram", "1.5",
+            "--cache-none", "--mmap-torch-files", "--disable-pinned-memory",
+        ],
         stdin=subprocess.DEVNULL,
         stdout=log,
         stderr=subprocess.STDOUT,
@@ -68,7 +73,7 @@ def start_comfy():
     )
     if not wait_http(COMFY_URL + "/system_stats", timeout_sec=90):
         raise RuntimeError("ComfyUI did not become ready on :8188")
-    print("[comfy] ready on :8188 (--reserve-vram 1.5)", flush=True)
+    print("[comfy] ready on :8188 (--reserve-vram 1.5 --cache-none --mmap-torch-files --disable-pinned-memory)", flush=True)
 
 
 def stop_qwen():

@@ -311,6 +311,7 @@ def phase_render(acts: list[int]):
         if sh.get("selected_attempt_id"):
             print(f"[full-render {idx}/{len(items)}] {sid} already rendered ({sh['selected_attempt_id']}, skip)", flush=True)
             continue
+        base.start_comfy()
         ts = time.time()
         print(f"[full-render {idx}/{len(items)}] Act {act_idx} :: {sid} (mode={sh.get('mode')}, target={sh.get('target_seconds')}s)...", flush=True)
         upd = base.api(
@@ -327,6 +328,11 @@ def phase_render(acts: list[int]):
             f"{att.get('id')} overlap={att.get('guide_overlap_frames')}f notes={att.get('qa_notes')}",
             flush=True,
         )
+        # Drop cached host/GPU tensors between shots so swapless 52 GiB hosts never accumulate RAM across clips.
+        try:
+            base.api(base.COMFY_URL, "POST", "/free", {"unload_models": True, "free_memory": True}, timeout=30)
+        except Exception:
+            pass
     base.stop_comfy()
 
 

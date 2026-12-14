@@ -428,7 +428,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 			}
 			reach := dueReachOf(ctx, *root)
 			ctx = context.WithValue(ctx, dueReachKey{}, reach)
-			lanes := Plan{LanesKept: kept, HoldsCard: shareCardTurn(ctx), SharesMachine: shareQuietMachine, Yields: lanesYield(ctx, *root)}
+			lanes := Plan{LanesKept: kept, HoldsCard: shareCardTurn(ctx), SharesMachine: shareQuietMachine(ctx), Yields: lanesYield(ctx, *root)}
 			// The planning lists packages and reads reach with go, so it shares the machine (quietmachine.Run) as each lane's
 			// step does: it waits for a timed measurement, and no measurement starts beside it (SQA-830).
 			planned := quietmachine.Run(ctx, "validate -run -lanes: the lanes' planning", output, func() (err error) {
@@ -521,7 +521,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return executeRun(ctx, output, *root, storeRoot, store, plan.OnlyTrained(), scopeCells)
 	}
 	if *execute {
-		plan.LanesKept, plan.HoldsCard, plan.SharesMachine = trunk, shareCardTurn(ctx), shareQuietMachine
+		plan.LanesKept, plan.HoldsCard, plan.SharesMachine = trunk, shareCardTurn(ctx), shareQuietMachine(ctx)
 		return executeRun(ctx, output, *root, storeRoot, store, plan, scope)
 	}
 	return clioptions.WritePrettyJSON(output, plan)

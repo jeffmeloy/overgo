@@ -15,7 +15,6 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/plan"
-	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
@@ -339,11 +338,7 @@ func TestStartLanesRunnerAndToolBuildsWait(t *testing.T) {
 	// built asks for the machine alone, as a timed measurement does (its turn gate, named as quietmachine names it), runs
 	// build, and answers what build answered and whether the ask was let go while build waited, saying so.
 	built := func(build func() error) (error, bool) {
-		var hold func() error
-		testcheck.NoError(t, processcontrol.AwaitResource(t.Context(), func() (err error) {
-			hold, err = processcontrol.HoldResource(quietmachine.Name + "-exclusive")
-			return err
-		}))
+		hold := timedAsk(t)
 		mu.Lock()
 		asked, released = hold, nil
 		mu.Unlock()

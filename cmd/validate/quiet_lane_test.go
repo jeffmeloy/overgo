@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -92,11 +95,47 @@ func (output *actOn) Write(said []byte) (int, error) {
 	return len(said), nil
 }
 
+// stderrActs swaps os.Stderr for a pipe until the answer is called, taking each needle's act once as soon as what is
+// written there says it (actOn), and answers what was written. The quiet machine's workloads say there that they wait.
+func stderrActs(t *testing.T, acts map[string]func()) func() string {
+	t.Helper()
+	read, write, err := os.Pipe()
+	testcheck.NoError(t, err)
+	stderr, written, copied := os.Stderr, &actOn{acts: acts}, make(chan error, 1)
+	os.Stderr = write
+	go func() {
+		_, err := io.Copy(written, read)
+		copied <- err
+	}()
+	return func() string {
+		os.Stderr = stderr
+		testcheck.NoError(t, write.Close())
+		testcheck.NoError(t, <-copied)
+		return written.said.String()
+	}
+}
+
+// laneShare is a lane step's share of the quiet machine for a run under ctx (shareQuietMachine), read in either form
+// it has had: one made of the run's context, or one that takes none, as before SQA-832, so this check reads the
+// commit before the change too.
+func laneShare(ctx context.Context) func(string, func() error) error {
+	switch share := any(shareQuietMachine).(type) {
+	case func(context.Context) func(string, func() error) error:
+		return share(ctx)
+	case func(string, func() error) error:
+		return share
+	}
+	return func(string, func() error) error { return errors.New("shareQuietMachine has another form") }
+}
+
 // TestQuietLanePlanningAndArmBuildsWait holds the builds and the planning a run starts beside a timed measurement to
 // the machine's shared side (SQA-830): with the machine's turn asked for alone, a re-test's planning of its lanes waits
 // and says so before it lists a package, and a restoration control's arm builds wait and say so before either arm is
 // set up, then build once the ask is let go. A lanes runner's validate and a control's arm built beside Wan's rerun
-// 363e5eb0, whose first two trials ran beside a link and a go.
+// 363e5eb0, whose first two trials ran beside a link and a go. A lane step waits on the run's context (SQA-832): its
+// wait, cancelled as it waits and the ask then let go, ends with the cancel, the step never run and the machine never
+// taken, where a share that dropped the run's context took the machine once the ask was let go, said it waited, and ran
+// the step, and a signal to a lanes runner waiting behind a timed restoration control hung it until the control ended.
 func TestQuietLanePlanningAndArmBuildsWait(t *testing.T) {
 	// The run takes the host's machine, as a run started by hand does, not as a landing's command.
 	t.Setenv(quietmachine.HeldEnvironment, "")
@@ -113,6 +152,23 @@ func TestQuietLanePlanningAndArmBuildsWait(t *testing.T) {
 		// The run has ended, and with it every write of what it said.
 		if said := waits.said.String(); err == nil || !strings.Contains(said, waiting) {
 			t.Fatalf("a re-test planned beside a timed measurement's ask = %v, having said %q; want it to wait for the measurement, saying so, until its run ended", err, said)
+		}
+	})
+
+	t.Run("lane steps", func(t *testing.T) {
+		release := timedWaiting(t)
+		var once sync.Once
+		var released error
+		let := func() { once.Do(func() { released = release() }) }
+		ctx, stop := context.WithCancelCause(t.Context())
+		const purpose = "the cycle lane host"
+		said := stderrActs(t, map[string]func(){purpose + ": waiting for a timed measurement": func() { stop(context.Canceled); let() }})
+		ran := false
+		err := laneShare(ctx)(purpose, func() error { ran = true; return nil })
+		let()
+		testcheck.NoError(t, released)
+		if text := said(); !errors.Is(err, context.Canceled) || ran || strings.Contains(text, purpose+": waited") || !strings.Contains(text, purpose+": waiting") {
+			t.Fatalf("a lane step whose run was cancelled as it waited behind a timed measurement = %v, ran %t, having said %q; want the cancel, the step not run and the machine not taken", err, ran, text)
 		}
 	})
 

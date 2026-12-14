@@ -112,7 +112,8 @@ func pushNamed(ctx context.Context, root, name, remote string, confirmed, worker
 		}
 		return nil
 	}
-	if err := quietmachine.Workload("push", os.Stderr, push)(); err != nil {
+	// The push shares the machine under ctx, so a signal ends its wait behind a timed measurement at once (SQA-832).
+	if err := quietmachine.Run(ctx, "push", os.Stderr, push); err != nil {
 		return "", err
 	}
 	return commit, nil

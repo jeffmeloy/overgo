@@ -1,14 +1,20 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
+	"overgo/internal/processcontrol"
+	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
 
@@ -118,4 +124,91 @@ func TestPushUsesHostCredentialHelper(t *testing.T) {
 	} else if !sawAuth {
 		t.Fatalf("push did not authenticate using the repository's configured credential.helper: %v", err)
 	}
+}
+
+// TestPushCommitStopsWaitingWhenCancelled holds loop -push-commit's wait for the quiet machine to its context (SQA-832):
+// with the machine's turn asked for alone, as a timed measurement asks it, a push waits and says so; cancelled as it
+// waits and the ask then let go, it ends with the cancel, never taking the machine or pushing, where a push that
+// dropped its context took the machine once the ask was let go, said it waited, and pushed, and a signal to it hung it
+// until the measurement ended.
+func TestPushCommitStopsWaitingWhenCancelled(t *testing.T) {
+	// The push takes the host's machine, as one started by hand does, not as a landing's command.
+	t.Setenv(quietmachine.HeldEnvironment, "")
+	repository, remote := t.TempDir(), t.TempDir()
+	git := func(directory string, arguments ...string) string { return gitFixture(t, directory, arguments...) }
+	git(remote, "init", "-q", "--bare")
+	git(repository, "init", "-q", "-b", "master")
+	git(repository, "commit", "-q", "--allow-empty", "-m", "first")
+	first := git(repository, "rev-parse", "HEAD")
+	git(repository, "remote", "add", "origin", remote)
+	git(repository, "push", "-q", "origin", "master:main")
+	git(repository, "commit", "-q", "--allow-empty", "-m", "named")
+	named := git(repository, "rev-parse", "HEAD")
+
+	release := timedAsk(t)
+	var once sync.Once
+	var released error
+	let := func() { once.Do(func() { released = release() }) }
+	ctx, stop := context.WithCancelCause(t.Context())
+
+	// What the push says on stderr, where it says it waits; the wait is cancelled as soon as it is said, then the ask let
+	// go.
+	read, write, err := os.Pipe()
+	testcheck.NoError(t, err)
+	stderr := os.Stderr
+	os.Stderr = write
+	said := &pushSaid{needle: "push: waiting for a timed measurement", act: func() { stop(context.Canceled); let() }}
+	copied := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(said, read)
+		copied <- err
+	}()
+	_, pushErr := pushNamed(ctx, repository, named, "origin", true, false)
+	os.Stderr = stderr
+	testcheck.NoError(t, write.Close())
+	testcheck.NoError(t, <-copied)
+	let()
+	testcheck.NoError(t, released)
+	// The copy has ended, and with it every write of what the push said.
+	text := said.said.String()
+	if !errors.Is(pushErr, context.Canceled) || strings.Contains(text, "push: waited") || !strings.Contains(text, "push: waiting") {
+		t.Fatalf("a push cancelled as it waited behind a timed measurement = %v, having said %q; want the cancel and the machine not taken", pushErr, text)
+	}
+	if main := git(remote, "rev-parse", "main"); main != first {
+		t.Fatalf("the remote's main after a cancelled push is %s, want it left at %s", main, first)
+	}
+}
+
+// pushSaid is what a push says, kept as it is written, taking act once as soon as it says needle.
+type pushSaid struct {
+	mu           sync.Mutex
+	said         strings.Builder
+	needle       string
+	act          func()
+	actedAlready bool
+}
+
+// Write keeps what the push says and takes the act once it has said the needle.
+func (output *pushSaid) Write(said []byte) (int, error) {
+	output.mu.Lock()
+	defer output.mu.Unlock()
+	output.said.Write(said)
+	if !output.actedAlready && strings.Contains(output.said.String(), output.needle) {
+		output.actedAlready = true
+		output.act()
+	}
+	return len(said), nil
+}
+
+// timedAsk holds the quiet machine's turn gate as a timed measurement holds it from the moment it asks for the machine
+// alone (quietmachine.Await), named as quietmachine names it, so every work that takes the machine's shared side waits
+// until it is let go; it answers what lets the gate go.
+func timedAsk(t *testing.T) func() error {
+	t.Helper()
+	var release func() error
+	testcheck.NoError(t, processcontrol.AwaitResource(t.Context(), func() (err error) {
+		release, err = processcontrol.HoldResource(quietmachine.Name + "-exclusive")
+		return err
+	}))
+	return release
 }

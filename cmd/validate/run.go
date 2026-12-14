@@ -958,10 +958,13 @@ func shareCardTurn(ctx context.Context) func(processcontrol.TurnRequest, func() 
 	}
 }
 
-// shareQuietMachine runs work on the quiet machine's shared side for purpose, as overgo's workloads run
-// (quietmachine.Workload): a cycle lane's step (Plan.SharesMachine).
-func shareQuietMachine(purpose string, work func() error) error {
-	return quietmachine.Workload(purpose, os.Stderr, work)()
+// shareQuietMachine runs a lane's work of the run under ctx on the quiet machine's shared side for purpose, as overgo's
+// workloads run (quietmachine.Run): a cycle lane's step (Plan.SharesMachine). The run's stop ends a wait behind a
+// timed measurement at once, the work never started (SQA-832), as it ends a wait for the card's turn (shareCardTurn).
+func shareQuietMachine(ctx context.Context) func(string, func() error) error {
+	return func(purpose string, work func() error) error {
+		return quietmachine.Run(ctx, purpose, os.Stderr, work)
+	}
 }
 
 // stepEnvironment is the environment a lane's step runs its command under beyond this process's own: the lane's, and,

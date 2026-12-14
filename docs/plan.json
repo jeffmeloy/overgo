@@ -33,19 +33,6 @@
           "rationale": "Nemotron (1b3827eb) and Wan (99e23b0f) read inconclusive at 44b9ab95e only because a Codex session's compile/go ran beside trials. standingRecords lets them stand, which refuses any rerun at this commit and would turn a later restored record into a conflict. A record short only by its measurement's conditions does not stand; one inconclusive for the code's sake still does."
         },
         {
-          "id": "signal-waits",
-          "title": "SQA-832. A signal-handled command waiting on the quiet machine stops when it is told to",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestQuietLanePlanningAndArmBuildsWait$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestPushCommitStopsWaitingWhenCancelled$'",
-          "files": [
-            "cmd/validate/run.go",
-            "cmd/validate/main.go",
-            "cmd/validate/quiet_lane_test.go",
-            "cmd/loop/push.go",
-            "cmd/loop/push_test.go"
-          ],
-          "rationale": "SQA-832, part 1. cmd/validate's shareQuietMachine and cmd/loop push install processcontrol.SignalContext but wait on the quiet machine through quietmachine.Workload with context.Background(), so a SIGTERM while they wait behind a timed measurement hangs them. Use quietmachine.Run(ctx, ...). cmd/train's site lies in the measuring closure and waits for the close."
-        },
-        {
           "id": "host-compute-threads",
           "title": "Host compute fans out over the threads its own calibration measures as faster, while the store open keeps one thread a core",
           "verify": "go test -count=1 ./internal/hostmath -run '^TestAComputeFanOutUsesTheThreadsItsCalibrationFindsFaster$'",

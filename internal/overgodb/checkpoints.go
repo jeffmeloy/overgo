@@ -259,7 +259,7 @@ func decodeCheckpointEntries[T any](body []byte) ([]T, error) {
 	entries := make([]T, len(starts))
 	var failures sync.Mutex
 	var failed error
-	corepool.Split(len(starts), min(corepool.Size(), len(starts)), func(first, end int) {
+	corepool.Cache.Split(len(starts), min(corepool.Cache.Size(), len(starts)), func(first, end int) {
 		for index := first; index < end; index++ {
 			// An entry ends at the comma before the next one, and the last at the array's close.
 			stop := len(body) - len("]")
@@ -297,9 +297,9 @@ func checkpointEntryStarts(body []byte) ([]int, bool) {
 	}
 	// Either separator closes an entry and its comma: the next entry begins past them.
 	next := len("},")
-	parts := corepool.Size()
+	parts := corepool.Cache.Size()
 	found := make([][]int, parts)
-	corepool.Split(parts, parts, func(first, end int) {
+	corepool.Cache.Split(parts, parts, func(first, end int) {
 		for part := first; part < end; part++ {
 			// A part holds the separators that begin in its bytes.
 			from, to := len(body)*part/parts, len(body)*(part+1)/parts

@@ -487,7 +487,7 @@ func (l *recordLog) refresh(anchor replayAnchor, offset int64, apply func(logRec
 // replay held one frame at a time.
 func (l *recordLog) replayFrames(result replayResult, anchor replayAnchor, apply func(logRecord) error) (replayResult, error) {
 	window := newFrameWindow()
-	ordered := make(chan chan logRecord, corepool.Size())
+	ordered := make(chan chan logRecord, corepool.Cache.Size())
 	var read replayResult
 	var readErr error
 	go func() {

@@ -16,23 +16,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "restoration-trials",
-      "title": "Protect timed trials and restore Un-0 before the longer comparisons",
-      "steps": [
-        {
-          "id": "host-compute-threads",
-          "title": "Host compute fans out over the threads its own calibration measures as faster, while the store open keeps one thread a core",
-          "verify": "go test -count=1 ./internal/hostmath -run '^TestAComputeFanOutUsesTheThreadsItsCalibrationFindsFaster$'",
-          "files": [
-            "internal/corepool",
-            "internal/hostmath",
-            "internal/processmeasure"
-          ],
-          "rationale": "ViTXL's first output regressed (record fe60bbd8): 3234 ms control, 3777 ms candidate against a 354 ms margin, while the candidate's process spent 30 s of processor time against 46 s. store-open-cores capped hostmath's compute fan-out at one thread a core; siblings bought no wall for the store open's decode but do for compute-bound host kernels. Two measured budgets, one home."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-c24f1dc88d442313",
       "title": "Restore nemotron-3.5-asr-streaming-0.6b transcription load-time to 900.563 ms",
       "steps": [

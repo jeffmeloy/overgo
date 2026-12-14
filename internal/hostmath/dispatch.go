@@ -83,6 +83,18 @@ const (
 type dispatchCalibration struct {
 	perTaskNs float64
 	macNs     [macRateCount]float64
+	// threads, where set, are the threads each rate's kernels fan out on; a rate with none fans out on the threads its
+	// kernel measures fastest on (fastestOn).
+	threads [macRateCount]*corepool.Budget
+}
+
+// budget is the threads rate's kernels fan out on: the calibration's where it names them, else the threads the rate's
+// kernel measured fastest on (fastestOn).
+func (cal dispatchCalibration) budget(rate macRate) *corepool.Budget {
+	if threads := cal.threads[rate]; threads != nil {
+		return threads
+	}
+	return fastestOn(rate)
 }
 
 // dispatchOnce measures the host once; a failed measurement is reported
@@ -97,63 +109,32 @@ var dispatchOnce = sync.OnceValue(func() dispatchCalibration {
 	return cal
 })
 
-// poolWorkerLimit is the most workers a fan-out takes, the caller among them: a thread of each processor core
-// (corepool.Size).
-func poolWorkerLimit() int { return corepool.Size() }
-
 // calibrationNop must be top-level so the overhead measurement times the
 // dispatch machinery alone.
 func calibrationNop(int, int) {}
 
 func measureDispatch() (dispatchCalibration, error) {
-	workers := max(poolWorkerLimit(),
+	workers := max(corepool.Cores.Size(),
 		// fanOut needs a task; a single-core host never dispatches anyway
 		2)
 	var cal dispatchCalibration
-	// f32 rate: the exact Linear column kernel, one row.
-	x := make([]float32, calibrationDim)
-	w := make([]float32, calibrationDim*calibrationDim)
-	out := make([]float32, calibrationDim)
-	for i := range x {
-		x[i] = float32(i%17) / 17
-	}
-	for i := range w {
-		w[i] = float32(i%23) / 23
-	}
-	f32, err := timePerOpNs(func() {
-		linearCols(out, x, w, 1, calibrationDim, calibrationDim, 0, calibrationDim)
-	})
+	// f32 rate: the exact Linear column kernel, one row; f64 rate: the exact CausalConv1d channel kernel, one channel.
+	f32, err := timePerOpNs(calibrationKernel(macF32, 1)(0))
 	if err != nil {
 		return dispatchCalibration{}, err
 	}
-	cal.macNs[macF32] = f32 / float64(calibrationDim*calibrationDim)
-
-	// f64 rate: the exact CausalConv1d channel kernel. These protocol extents
-	// realize the same MAC budget as the square F32 calibration while keeping
-	// one output channel; closure evidence owns both local constants.
-	const cIn, ck = 1 << 6, 1 << 3
-	cx := make([]float32, cIn*calibrationDim)
-	cw := make([]float32, cIn*ck)
-	cOut := make([]float32, calibrationDim)
-	for i := range cx {
-		cx[i] = float32(i%19) / 19
-	}
-	for i := range cw {
-		cw[i] = float32(i%23) / 23
-	}
-	f64, err := timePerOpNs(func() {
-		causalConv1dChannels(cOut, cx, cw, nil, cIn, calibrationDim, calibrationDim, ck, 1, ck-1, 0, 1)
-	})
+	cal.macNs[macF32] = f32 / float64(calibrationMACs)
+	f64, err := timePerOpNs(calibrationKernel(macF64, 1)(0))
 	if err != nil {
 		return dispatchCalibration{}, err
 	}
-	cal.macNs[macF64] = f64 / float64(calibrationDim*cIn*ck)
+	cal.macNs[macF64] = f64 / float64(calibrationMACs)
 
 	// A no-op round trip of the fan-out is some microseconds, a small part of a kernel op, and read alone it says
 	// mostly how soon the workers woke. It is read in a batch that lasts as long as a kernel reading did: the trips
 	// that fit one, by a first reading of a single trip.
 	trip, err := timePerOpNs(func() {
-		fanOut(workers, workers, calibrationNop)
+		fanOut(corepool.Cores, workers, workers, calibrationNop)
 	})
 	if err != nil {
 		return dispatchCalibration{}, err
@@ -161,7 +142,7 @@ func measureDispatch() (dispatchCalibration, error) {
 	trips := max(int(f32/trip), 1)
 	batch, err := timePerOpNs(func() {
 		for range trips {
-			fanOut(workers, workers, calibrationNop)
+			fanOut(corepool.Cores, workers, workers, calibrationNop)
 		}
 	})
 	if err != nil {
@@ -178,22 +159,116 @@ func measureDispatch() (dispatchCalibration, error) {
 	return cal, nil
 }
 
+// calibrationMACs is the multiply-adds of one op of either rate's calibration kernel.
+const calibrationMACs = calibrationDim * calibrationDim
+
+// calibrationKernel is rate's calibration kernel, as many ops as parts, op(part) writing into a row of its part's own:
+// Linear's column kernel over one row of a calibrationDim-square weight (f32), and CausalConv1d's channel kernel over
+// one channel of calibrationDim frames, its inputs and taps realizing the same multiply-adds (f64).
+func calibrationKernel(rate macRate, parts int) func(part int) func() {
+	rows := make([][]float32, parts)
+	for part := range rows {
+		rows[part] = make([]float32, calibrationDim)
+	}
+	if rate == macF32 {
+		x, w := calibrationValues(calibrationDim, 17), calibrationValues(calibrationDim*calibrationDim, 23)
+		return func(part int) func() {
+			return func() { linearCols(rows[part], x, w, 1, calibrationDim, calibrationDim, 0, calibrationDim) }
+		}
+	}
+	// These protocol extents realize the same MAC budget as the square F32 calibration while keeping one output
+	// channel; closure evidence owns both local constants.
+	const cIn, ck = 1 << 6, 1 << 3
+	cx, cw := calibrationValues(cIn*calibrationDim, 19), calibrationValues(cIn*ck, 23)
+	return func(part int) func() {
+		return func() {
+			causalConv1dChannels(rows[part], cx, cw, nil, cIn, calibrationDim, calibrationDim, ck, 1, ck-1, 0, 1)
+		}
+	}
+}
+
+// calibrationValues is n values cycling through period steps of [0, 1).
+func calibrationValues(n, period int) []float32 {
+	values := make([]float32, n)
+	for index := range values {
+		values[index] = float32(index%period) / float32(period)
+	}
+	return values
+}
+
+// measuredThreads is the threads a rate's kernel measured fastest on, and the processors and cores it was measured
+// with: measured again where either moves.
+type measuredThreads struct {
+	threads, cores int
+	fastest        *corepool.Budget
+}
+
+var (
+	// measuring holds a rate's measurement to one at a time.
+	measuring sync.Mutex
+	// measured is, by rate, its last measurement.
+	measured [macRateCount]*measuredThreads
+)
+
+// fastestOn is the threads rate's kernels are fastest on: every processor (corepool.Threads) where a split of the
+// rate's calibration kernel, one op a processor, takes less time across all of them than across a thread of each core
+// (corepool.Cores), and the cores otherwise. Two threads of a core share it: the second adds to the first where the
+// kernel leaves the core idle part of the time (ViTXL's reconstruction came to its whole output 0.45 s sooner on every
+// thread, host-compute-threads), and takes from it where it does not. A rate is measured when a kernel of it first fans
+// out, so a process measures the rates its kernels use and no other: measuring both spent about 60 ms of Un-0's
+// processor time, where its decoder convolves alone. Where the processors are the cores there is nothing to measure,
+// and a measurement that cannot be read fans out on the cores.
+func fastestOn(rate macRate) *corepool.Budget {
+	threads, cores := corepool.Threads.Size(), corepool.Cores.Size()
+	if threads <= cores {
+		return corepool.Cores
+	}
+	measuring.Lock()
+	defer measuring.Unlock()
+	if last := measured[rate]; last != nil && last.threads == threads && last.cores == cores {
+		return last.fastest
+	}
+	kernel := calibrationKernel(rate, threads)
+	split := func(budget *corepool.Budget) func() {
+		return func() {
+			budget.Split(threads, budget.Size(), func(first, end int) {
+				for part := first; part < end; part++ {
+					kernel(part)()
+				}
+			})
+		}
+	}
+	fastest := corepool.Cores
+	onCores, coresErr := timePerOpNs(split(corepool.Cores))
+	onThreads, threadsErr := timePerOpNs(split(corepool.Threads))
+	switch err := errors.Join(coresErr, threadsErr); {
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "[hostmath-dispatch-calibration] rate %d: its threads are unmeasured (%v); it fans out on %d cores\n", rate, err, cores)
+	case onThreads < onCores:
+		fastest = corepool.Threads
+	}
+	if coresErr == nil && threadsErr == nil {
+		fmt.Fprintf(os.Stderr, "[hostmath-dispatch-calibration] rate %d: %d ops took %.0fus on %d cores and %.0fus on %d threads; it fans out on %d\n",
+			rate, threads, onCores/1e3, cores, onThreads/1e3, threads, fastest.Size())
+	}
+	measured[rate] = &measuredThreads{threads: threads, cores: cores, fastest: fastest}
+	return fastest
+}
+
 // dispatchWorkers: worker count for n units of unitMACs each; 1 means run
-// serial. w* = sqrt(S/perTaskNs) clamped to [1, min(n, poolWorkerLimit)]; per the
-// model above, any clamped w >= 2 pays for its own dispatch.
+// serial. w* = sqrt(S/perTaskNs) clamped to [1, min(n, the threads rate's kernels fan out on)]; per the model above,
+// any clamped w >= 2 pays for its own dispatch, and a kernel that runs serial asks nothing of its threads.
 func dispatchWorkers(n, unitMACs int, rate macRate) int {
 	if n < 2 {
 		return 1
 	}
-	limit := poolWorkerLimit()
-	limit = min(limit, n)
-	if limit < 2 {
-		return 1
-	}
 	cal := dispatchOnce()
 	s := float64(n) * float64(unitMACs) * cal.macNs[rate]
-	w := int(math.Sqrt(s / cal.perTaskNs))
-	w = min(w, limit)
+	w := min(int(math.Sqrt(s/cal.perTaskNs)), n)
+	if w < 2 {
+		return 1
+	}
+	w = min(w, cal.budget(rate).Size())
 	if w < 2 {
 		return 1
 	}

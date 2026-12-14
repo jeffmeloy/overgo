@@ -34,15 +34,53 @@
           "title": "SQA-847: intake derives a model's architecture profile from the compiled catalog; the unwritable alias surface goes",
           "verify": "go test -count=1 ./cmd/recipe -run '^TestARegistrationNeedsNoProfileCatalog$'",
           "files": [
-            "internal/modelintake",
-            "internal/modelrecipe",
-            "internal/modelrecipetest",
-            "cmd/overgodb",
+            "cmd/benchmark/publish_model_test.go",
+            "cmd/evaluate/transcription_projected_test.go",
+            "cmd/overgodb/query.go",
+            "cmd/overgodb/query_test.go",
+            "cmd/recipe/inference_measure_test.go",
+            "cmd/recipe/inference_protocol_test.go",
             "cmd/recipe/main_test.go",
+            "cmd/recipe/projection_execution_test.go",
+            "cmd/train/proposal_retirement_test.go",
+            "cmd/train/route_e4b_model_test.go",
+            "cmd/train/route_e4b_test.go",
+            "cmd/train/shared_run_test.go",
+            "cmd/train/trained_model_test.go",
+            "internal/latentimage/prompt_modes_model_test.go",
+            "internal/latentimage/sft_band_model_test.go",
+            "internal/libraryintake/import_test.go",
+            "internal/libraryintake/reuse_test.go",
+            "internal/modelintake/intake.go",
+            "internal/modelrecipe/profile_catalog.go",
+            "internal/modelrecipe/profile_catalog_retention_test.go",
+            "internal/modelrecipe/profile_catalog_test.go",
+            "internal/modelrecipe/profile_test.go",
+            "internal/modelrecipe/promotion_test.go",
+            "internal/modelrecipetest/profile_catalog.go",
+            "internal/modelrecipetest/profile_catalog_test.go",
             "internal/server/hub_workspace.go",
-            "internal/server/webui/mod/discovery.js"
+            "internal/server/webui/mod/discovery.js",
+            "internal/servingtest/activated/activated.go",
+            "internal/trainingworkflow/bootstrap_recipe_test.go",
+            "internal/trainingworkflow/gguf_training_test.go",
+            "internal/trainingworkflow/heldout_binding_test.go",
+            "internal/trainingworkflow/quantized_lora_test.go",
+            "internal/trainingworkflow/reward_sampler_test.go",
+            "internal/trainingworkflow/trained_listing_test.go"
           ],
           "rationale": "SQA-847. The close measurement's Flash Next projection-proof failed on a stale profile.registered.qwen4exp alias: 9ec874a92 left no production writer of those aliases, and 04f5b8d80 changed qwen4exp's profile. Intake derives the profile from the compiled catalog, as model_state does, and the unwritable alias surface goes. Inside the recipe and train closures: the records are timed again after it."
+        },
+        {
+          "id": "peak-acceptance",
+          "title": "A plan replacement may accept a value with its attribution and no control, holding a cell only within its pin",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAnAcceptedReplacementHoldsOnlyWithinItsPin$'",
+          "files": [
+            "internal/plan",
+            "internal/scorecard",
+            "cmd/validate"
+          ],
+          "rationale": "Owner decision (2026-12-14): accept scorecard-regressed-206f3f994f77c003 on its attribution, record going forward. Flash Next's peak rose 1,079,296 bytes: a94cf5fee and a96090a84 cut its buffers 87,445,504 and the expert cache refilled 38 slots of 2,329,600. A plan replacement may accept a value with no control: it holds a cell only within its pin, once its decision is answered."
         },
         {
           "id": "measure",
@@ -57,7 +95,11 @@
             "linux-close/mapped-reads",
             "linux-close/stale-reach",
             "linux-close/calibration-aliases",
-            "linux-close/executor-pins"
+            "linux-close/executor-pins",
+            "linux-close/judge-draws",
+            "linux-close/projector-close",
+            "linux-close/profile-catalog",
+            "linux-close/peak-acceptance"
           ]
         },
         {
@@ -97,6 +139,80 @@
             "cmd/validate/restoration_controls_test.go"
           ],
           "rationale": "SQA-839. 5fadc2417 let a calibration frozen after its comparison, or superseded, decide its key in plan and run; -check-restoration-controls, -scorecard -gap and loop -check-campaign read the comparison's records only, so they would certify a comparison plan and run reject. The check reads calibrationDecides too: such a comparison stands unmeasured. cmd/validate only.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "expert-bytes",
+          "title": "A serving attempt records its experts' card bytes; a filling residency's peak is judged without them",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFillingResidencyIsJudgedWithoutItsExperts$'",
+          "files": [
+            "internal/runrecord",
+            "internal/cuda/driver",
+            "internal/modeldevice",
+            "internal/server/serving_observation.go",
+            "internal/scorecard"
+          ],
+          "rationale": "Owner decision (2026-12-14), its second half: a residency that fills the card to headroom makes the raw peak its slot rounding, so a serving attempt records its experts' card bytes and a high-water mark of the ledger without them, and the scorecard judges such a recipe's peak without its experts where both attempts carry it. No stored attempt holds them today.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "record-mode",
+          "title": "SQA-841: a recording, dirtied or off-trunk -run-tests keeps nothing in the trunk's records",
+          "verify": "go test -count=1 ./internal/landing -run '^TestRunTestsRecordsLaneReach$'",
+          "files": [
+            "internal/landing/run_like_landing.go",
+            "internal/landing/run_like_landing_test.go"
+          ],
+          "rationale": "SQA-841. loop -run-tests in recording mode, in a checkout that turned dirty, or at a commit the trunk does not hold, kept its passes in the trunk's records: at 09:40 two pin tests passed at 0271a7a9c, whose committed pins still failed them. Such a run keeps nothing, and says why.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "document-reach",
+          "title": "SQA-842: a document a package reads and writes reaches the tests of its importers",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestTrackedDocumentCensusFollowsTheName$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestReachInvariants|TestWhatAChangeReruns)$'",
+          "files": [
+            "internal/repoanalysis/tracked_documents.go",
+            "internal/repoanalysis/tracked_documents_test.go",
+            "internal/landing/lanes.go",
+            "internal/landing/retest.go",
+            "internal/landing/lanes_test.go"
+          ],
+          "rationale": "SQA-842. docs/verification/exact-pins.json reached no lane test: the document census drops a package that both reads and writes a document from its readers, and discover's readBy checks owned packages where readIn checks the closure. Read-and-write packages read, and both paths share readIn.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "launched-pins",
+          "title": "SQA-843: an executor pin keys on the kernel modules its run launched",
+          "verify": "go test -tags cudatest -count=1 ./internal/cuda/executor -run '^(TestPinReuseRequiresMatchingNumericalInputs|TestExecutorQ1MulMatOutputBitsArePinned|TestExecutorMoEOutputBitsArePinned)$'",
+          "files": [
+            "internal/cuda/executor/executor_exact_pins_test.go",
+            "internal/cuda/executor/executor_q1_pinned_test.go",
+            "internal/cuda/executor/executor_moe_pinned_test.go",
+            "docs/verification/exact-pins.json"
+          ],
+          "rationale": "SQA-843. Every executor pin keys its inputs on all four modules the executor loads, so mapped-reads, editing strata_qsa alone, invalidated 26 pins whose kernels all live in ops_f32. A pin keys on the modules its run launched, read from the launch trace.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "judge-failures",
+          "title": "SQA-845: a failed judge calibration clears its model's stale readings from the publication",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestAFailedBenchmarkReachesItsPublication$'",
+          "files": [
+            "cmd/validate/failed_evaluations.go",
+            "cmd/validate/failed_evaluations_test.go",
+            "internal/evaluation/output_versions.go"
+          ],
+          "rationale": "SQA-845. A failed judge-calibration cell is no evaluation failure to withoutFailedEvaluations, so a publication after it carries its model's stale outputs-lower readings forward. Its failure clears those readings as a failed benchmark's does.",
           "depends_on": [
             "linux-close/close"
           ]

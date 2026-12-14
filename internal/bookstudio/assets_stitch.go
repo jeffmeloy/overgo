@@ -11,7 +11,33 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 )
+
+// shotReferencesProp returns true only when a prop AssetCard is actually referenced by
+// this shot (preventing hero props like @paw from leaking into earlier scenes before
+// they enter the story).
+func shotReferencesProp(shot Shot, prop AssetCard) bool {
+	if !strings.EqualFold(prop.Kind, "prop") {
+		return false
+	}
+	handle := strings.ToLower(strings.TrimSpace(prop.Handle))
+	id := strings.ToLower(strings.TrimSpace(prop.ID))
+	for _, ref := range shot.AssetRefs {
+		r := strings.ToLower(strings.TrimSpace(ref))
+		if (handle != "" && r == handle) || (id != "" && r == id) {
+			return true
+		}
+	}
+	if len(shot.AssetRefs) > 0 {
+		return false
+	}
+	low := strings.ToLower(shot.VisualPrompt + " " + shot.DialogText)
+	if handle != "" && strings.Contains(low, strings.TrimPrefix(handle, "@")) {
+		return true
+	}
+	return strings.TrimSpace(prop.Name) != "" && strings.Contains(low, strings.ToLower(prop.Name))
+}
 
 // RefImageBackend is an optional Backend extension implemented by GPU image workers
 // (e.g. FLUX.1-Krea-dev + FLUX.1-Kontext-dev on ComfyUI) that support custom-aspect

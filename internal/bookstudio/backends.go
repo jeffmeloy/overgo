@@ -1527,7 +1527,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 				if strings.TrimSpace(loc.GridSheetPath) == "" && strings.TrimSpace(loc.ReverseImagePath) != "" {
 					addRef(loc.ReverseImagePath)
 				}
-			} else if strings.EqualFold(loc.Kind, "prop") && strings.TrimSpace(loc.ImagePath) != "" {
+			} else if strings.EqualFold(loc.Kind, "prop") && strings.TrimSpace(loc.ImagePath) != "" && shotReferencesProp(shot, loc) {
 				addRef(loc.ImagePath)
 			}
 		}

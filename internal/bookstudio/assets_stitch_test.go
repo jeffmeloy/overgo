@@ -60,3 +60,15 @@ func TestStitchCharacterDiptych(t *testing.T) {
 		t.Fatalf("expected blue full-body on right panel, got r=%d b=%d", rR, bR)
 	}
 }
+
+func TestShotReferencesPropGatesUnreferencedProps(t *testing.T) {
+	paw := AssetCard{ID: "prop-paw", Handle: "@paw", Kind: "prop", Name: "The Cursed Monkey's Paw"}
+	sc1 := Shot{ID: "ch1-sc1-sh01", AssetRefs: []string{"@mr_white", "@herbert", "@mrs_white", "@parlour_night"}}
+	if shotReferencesProp(sc1, paw) {
+		t.Fatalf("expected @paw NOT to be attached to Scene 1 shot without @paw in asset_refs")
+	}
+	sc2 := Shot{ID: "ch1-sc2-sh02", AssetRefs: []string{"@morris", "@mr_white", "@parlour_night", "@paw"}}
+	if !shotReferencesProp(sc2, paw) {
+		t.Fatalf("expected @paw to be attached when @paw is in asset_refs")
+	}
+}

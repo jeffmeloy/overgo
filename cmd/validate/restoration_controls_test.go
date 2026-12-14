@@ -1267,8 +1267,11 @@ func TestACalibrationClearsAnotherProtocolsOrphanedClaim(t *testing.T) {
 // margin and fails, its run refuses, and the freeze freezes it anew. An adequate calibration on the terms a freeze makes
 // now gives its comparison its margin, as it always has. A calibration had been kept whatever its terms: one frozen on
 // another machine was refused every trial and every freeze, and an adequate one gave its comparison its stale margin.
+// Its subtest holds a calibration frozen anew after its comparison to deciding its key (SQA-837).
 func TestRestorationCalibrationRefreezesOnChangedTerms(t *testing.T) {
-	t.Parallel()
+	// A calibration's run builds and runs its arms as under a measurement that holds the quiet machine already: no
+	// machine-wide turn is taken.
+	t.Setenv(quietmachine.HeldEnvironment, "1")
 	var weights string
 	// register registers a forecaster and activates its forecast recipe, so a freeze finds the cell its target was set on.
 	register := func(t *testing.T, roots dataroot.Roots, store *overgodb.Store) (artifact.ID, artifact.ID) {
@@ -1397,6 +1400,58 @@ func TestRestorationCalibrationRefreezesOnChangedTerms(t *testing.T) {
 	if !found || protocol.Comparisons[0].Margin != 4 || protocol.Trials != 16 || !strings.Contains(said, "froze "+protocol.ID.String()+" for "+key) {
 		t.Errorf("a freeze of an adequate calibration on the terms a freeze makes now said:\n%s\nwant its comparison frozen with its 4 ms margin and 16 trials an arm", said)
 	}
+
+	// SQA-837: a calibration frozen after its key's comparison decides the key, which moves only the calibration's own
+	// alias. A moved input refreezes it, and the comparison is neither reused, approved nor run: the plan freezes and runs
+	// the calibration, the run runs it, and once it is adequate the run says to freeze its comparison anew, which is
+	// frozen after it, even on the old comparison's terms, and decides the key again.
+	t.Run("a calibration frozen after its comparison", func(t *testing.T) {
+		older := protocol
+		listed(4000)
+		said := freeze()
+		refrozen := frozen()
+		if bound, found := compared(); refrozen.ID == current.ID || refrozen.Terms.Inputs[0].Bytes != 4000 || !found || bound.ID != older.ID ||
+			refrozen.Terms.FrozenUnixNS <= older.FrozenUnixNS {
+			t.Fatalf("a freeze once an adequate calibration's inputs grew to 4000 bytes, its comparison %s frozen, said:\n%s\nwant the calibration frozen anew after that comparison", older.ID, said)
+		}
+		if said := planned(); !strings.Contains(said, "its comparison "+older.ID.String()+" no longer decides it: its calibration "+refrozen.ID.String()+" was frozen after it") ||
+			strings.Contains(said, "before the run, a decision of the owner's") || strings.Contains(said, "reuses ") || !strings.Contains(said, "-restoration-controls run -keys "+key) {
+			t.Errorf("a plan of a calibration frozen after its comparison said:\n%s\nwant the comparison %s neither reused nor approved, and the calibration run", said, older.ID)
+		}
+		if said := command("run"); !strings.Contains(said, "restoration control "+refrozen.ID.String()+": the control arm") || strings.Contains(said, "has not approved") {
+			t.Errorf("a run of a calibration frozen after its comparison said:\n%s\nwant the calibration %s run, not the comparison %s", said, refrozen.ID, older.ID)
+		}
+		adequate := fixture.publishCalibrationRecord(refrozen.ID, refrozen.Terms, tight, time.Now().Add(4*time.Minute), nil)
+		if said := command("run"); !strings.Contains(said, "restoration calibration "+refrozen.ID.String()+" for "+key+": not run: its record "+adequate.String()+" is adequate") ||
+			!strings.Contains(said, "its comparison "+older.ID.String()+" no longer decides it") || strings.Contains(said, "has not approved") {
+			t.Errorf("a run of an adequate calibration frozen after its comparison said:\n%s\nwant it to say to freeze its comparison anew, the comparison %s not run", said, older.ID)
+		}
+		said = freeze()
+		newer, found := compared()
+		if !found || newer.ID == older.ID || newer.FrozenUnixNS <= refrozen.Terms.FrozenUnixNS {
+			t.Fatalf("a freeze of an adequate calibration frozen after its comparison said:\n%s\nwant its comparison frozen anew, after it", said)
+		}
+
+		// A calibration frozen anew on the very terms it had, as one frozen on another machine is once frozen again here,
+		// gives a comparison alike the bound one's: that comparison is frozen anew, after it, never kept older than it.
+		elsewhere := refrozen.Terms
+		elsewhere.Machine = "host elsewhere\nanother machine"
+		published(elsewhere)
+		if said := command("run"); !strings.Contains(said, "it was frozen on another machine") || !strings.Contains(said, "its comparison "+newer.ID.String()+" no longer decides it") {
+			t.Errorf("a run of a calibration frozen on another machine after its comparison said:\n%s\nwant it refused, its comparison %s not run", said, newer.ID)
+		}
+		freeze()
+		again := frozen()
+		fixture.publishCalibrationRecord(again.ID, again.Terms, tight, time.Now().Add(5*time.Minute), nil)
+		said = freeze()
+		latest, found := compared()
+		if !found || latest.ID == newer.ID || latest.FrozenUnixNS <= again.Terms.FrozenUnixNS || strings.Contains(said, "kept "+newer.ID.String()) {
+			t.Errorf("a freeze of a comparison alike the bound one, from a calibration frozen after it, said:\n%s\nwant it frozen anew after the calibration, not %s kept", said, newer.ID)
+		}
+		if said := command("run"); !strings.Contains(said, "has not approved") || strings.Contains(said, "restoration calibration "+again.ID.String()) {
+			t.Errorf("a run of a key whose comparison was frozen after its calibration said:\n%s\nwant the comparison %s to decide it, refused until the owner approves it", said, latest.ID)
+		}
+	})
 }
 
 // TestSubstitutionAllowancesRequireIndependentCalibration holds a target set to a reading by hand, as 32725959b set six,

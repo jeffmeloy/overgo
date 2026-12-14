@@ -30,16 +30,6 @@
           "rationale": "SQA-835, its last case: 5b585a54e owes a stale spawning reach from another commit, but an empty one (names nothing, starts nothing) from another commit behind a newer pass still falls to package reach. It is owed too, re-probed covered by the re-test. internal/landing only: outside the recipe, train and server closures."
         },
         {
-          "id": "calibration-aliases",
-          "title": "SQA-837: a calibration newer than its key's protocol supersedes it in run and plan",
-          "verify": "go test ./cmd/validate -run '^TestRestorationCalibrationRefreezesOnChangedTerms$' -count=1",
-          "files": [
-            "cmd/validate/restoration_controls.go",
-            "cmd/validate/restoration_controls_test.go"
-          ],
-          "rationale": "SQA-837. Refreezing a calibration moves its calibration alias only; the key's protocol alias still names the superseded comparison, and run and plan read the protocol first, so they ignore the refrozen calibration. A calibration newer than its key's protocol supersedes it in run and plan. cmd/validate only."
-        },
-        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",

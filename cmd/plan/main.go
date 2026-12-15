@@ -19,6 +19,7 @@ import (
 	"overgo/internal/authoritylock"
 	"overgo/internal/clioptions"
 	"overgo/internal/commanddoc"
+	"overgo/internal/dataroot"
 	"overgo/internal/extent"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
@@ -27,6 +28,7 @@ import (
 	"overgo/internal/quietmachine"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
+	"overgo/internal/scorecard/publication"
 	"overgo/internal/strictjson"
 )
 
@@ -67,8 +69,11 @@ func main() {
 	from := flag.String("from", "", "with -add: a plan-shaped JSON document, or - to read it from standard input so a draft needs no file; every row and decision of it is filed, a row it assigns to no role assigned to -role, an id the plan holds is refused, and no row the plan holds changes")
 	reason := flag.String("reason", "", "with -addstep, -note or -retire: the edit's words, the step's reasoning or why the work will not be done; with -answer: an answer in words, none of the decision's options")
 	rationaleFile := flag.String("rationale-file", "", "in place of -reason: a file that holds the edit's words")
-	addstep := flag.Bool("addstep", false, "add an open step to a row, last unless -before names a step: -addstep -title <t> -vcmd <cmd> -rationale-file <file> [-before <step-id>] <item-id> <step-id>")
+	addstep := flag.Bool("addstep", false, "add an open step to a row, last unless -before names a step: -addstep -title <t> -vcmd <cmd> -rationale-file <file> [-before <step-id>] [-depends <item/step,...>] <item-id> <step-id>")
 	note := flag.Bool("note", false, "add a working note to a step's reasoning, before its closing Serves lines, which -prompt shows with the step: -note -rationale-file <file> <item-id> <step-id>")
+	setdepends := flag.Bool("setdepends", false, "replace an open step's prerequisites with -depends: -setdepends -depends <item/step,...|none> <item/step>")
+	depends := flag.String("depends", "", "with -addstep or -setdepends: comma-separated open item/step prerequisites, or none to clear")
+	adoptBaseline := flag.Bool("adopt-baseline", false, "name a published cycle scorecard as the closing baseline: -adopt-baseline <scorecard-file-name>")
 	show := flag.Bool("show", false, "print one row whole, with each step's check, what it awaits and the reasoning -prompt leaves out: -show <item-id>")
 	setfiles := flag.Bool("setfiles", false, "replace an open step's files, running no check, so the change that does the step is judged by them; the next landing's message says the change: -setfiles -files <a,b> <item-id> <step-id>")
 	into := flag.String("into", "", "with -retire: the open step (item/step) that carries the retired work, which takes its place in the depends_on of every step that awaited it and the blocks of every decision that blocked it, or none where no step carries it; a retirement another step awaits, or a decision blocks, is refused without it")
@@ -95,6 +100,7 @@ func main() {
 	handled, err := commanddoc.Plan.Command.ParseCommandLine(flag.CommandLine, os.Stdout)
 	if err == nil && !handled {
 		err = run(cli{runCmd: *runCmd, record: *record, files: *files, clearsWhen: *clearsWhen, resumeStop: *resumeStop, mode: *executionMode, json: *jsonFlag, move: *move, retitle: *retitle, campaign: *campaign, campaignGaps: *campaignGaps, next: *next, prompt: *prompt, verify: *verify, status: *status, decisions: *decisions, answer: *answer, doctrine: *doctrine, reserved: *reserved, add: *add, setverify: *setverify, stop: *stop, title: *title, class: *class, before: *before, verifyCmd: *verifyCmd, role: *role, worker: *worker,
+			setdepends: *setdepends, depends: *depends, adoptBaseline: *adoptBaseline,
 			from: *from, setfiles: *setfiles, reason: *reason, addstep: *addstep, note: *note, rationaleFile: *rationaleFile, show: *show, retire: *retire, into: *into}, flag.Args())
 	}
 	clioptions.MainNamed("plan", func() error { return err })
@@ -109,6 +115,8 @@ type cli struct {
 	stop, move, retitle, campaign, json          bool
 	title, class, before, verifyCmd, role        string
 	addstep, note, show, retire                  bool
+	setdepends, adoptBaseline                    bool
+	depends                                      string
 	// into is the open step a retirement's dependents await instead (retire-moves-dependents).
 	into                                    string
 	setfiles                                bool
@@ -119,6 +127,15 @@ type cli struct {
 }
 
 func run(c cli, args []string) error {
+	if c.adoptBaseline && (len(args) != 1 || c != (cli{adoptBaseline: true, role: c.role})) {
+		return errors.New("usage: plan -adopt-baseline <scorecard-file-name>")
+	}
+	if c.setdepends && (c != (cli{setdepends: true, depends: c.depends, role: c.role}) || len(listed(c.depends)) == 0) {
+		return errors.New("usage: plan -setdepends -depends <item/step,...|none> <item/step>")
+	}
+	if c.depends != "" && !c.addstep && !c.setdepends {
+		return errors.New("plan: -depends requires -addstep or -setdepends")
+	}
 	if c.stop || c.resumeStop != "" {
 		allowed := cli{stop: c.stop, clearsWhen: c.clearsWhen, resumeStop: c.resumeStop, role: c.role, worker: c.worker, json: c.json}
 		if c != allowed || c.stop && c.resumeStop != "" {
@@ -174,6 +191,10 @@ func run(c cli, args []string) error {
 			document.Decisions = append(document.Decisions, filed.Decisions...)
 			return insertRows(document, c.before, filed.Items...)
 		})
+	case c.adoptBaseline:
+		return adoptBaseline(role, args[0])
+	case c.setdepends:
+		return editPlan(role, c, args, "prerequisites set to "+c.depends)
 	case c.setfiles:
 		return editPlan(role, c, args, "")
 	case c.addstep:
@@ -275,7 +296,7 @@ func run(c cli, args []string) error {
 			return nil
 		})
 	default:
-		return errors.New("one of -next, -prompt, -verify, -status, -show, -decisions, -answer, -doctrine, -reserved, -add, -addstep, -move, -retitle, -campaign, -campaign-gaps, -setverify, -note, -retire, -stop is required")
+		return errors.New("one of -next, -prompt, -verify, -status, -show, -decisions, -answer, -doctrine, -reserved, -add, -addstep, -setdepends, -adopt-baseline, -move, -retitle, -campaign, -campaign-gaps, -setverify, -note, -retire, -stop is required")
 	}
 }
 
@@ -293,6 +314,23 @@ func withPlanMutation(root string, mutate func(plan.Plan) error) (err error) {
 		return err
 	}
 	return mutate(document)
+}
+
+// adoptBaseline pins the named cycle's publication as read from the store.
+// The campaign's verification and the landing are separate operations.
+func adoptBaseline(role, name string) error {
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	commit, digest, err := publication.CycleIdentity(roots.Store, name)
+	if err != nil {
+		return err
+	}
+	return mutatePlan(commandWorktree, role, "closing baseline set to "+name, func(document plan.Plan) (plan.Plan, error) {
+		document.ClosingBaseline = &plan.ClosingBaseline{Name: name, Commit: commit, Digest: digest}
+		return document, nil
+	})
 }
 
 // addItem injects a new task as a top-priority item (one step "do"), inserted
@@ -506,7 +544,8 @@ const (
 // editUsage is what the edits of a row or a step take.
 const editUsage = `usage, with every flag before the names, where Go's flag parsing stops:
   plan -setfiles -files <a,b> <item-id> <step-id>
-  plan -addstep -title <title> -vcmd <cmd> -rationale-file <file> [-before <step-id>] <item-id> <step-id>
+  plan -setdepends -depends <item/step,...|none> <item/step>
+  plan -addstep -title <title> -vcmd <cmd> -rationale-file <file> [-before <step-id>] [-depends <item/step,...>] <item-id> <step-id>
   plan -note -rationale-file <file> <item-id> <step-id>
   plan -retire -reason <why> [-into <item-id>/<step-id>] <item-id>[/<step-id>]
 -reason gives an edit's words, its reason or reasoning, and -rationale-file a file that holds them`
@@ -533,7 +572,7 @@ func editPlan(role string, c cli, args []string, did string) error {
 	}
 	itemID, stepID, named := strings.Cut(reference, "/")
 	files := listed(c.files)
-	if words == "" && !c.setfiles || (c.note || c.setfiles) && !named || c.addstep && strings.TrimSpace(c.title) == "" || c.setfiles && len(files) == 0 {
+	if words == "" && !c.setfiles && !c.setdepends || (c.note || c.setfiles || c.setdepends) && !named || c.addstep && strings.TrimSpace(c.title) == "" || c.setfiles && len(files) == 0 {
 		return errors.New(editUsage)
 	}
 	if c.retire {
@@ -572,6 +611,21 @@ func editPlan(role string, c cli, args []string, did string) error {
 			return document, err
 		}
 		row := &document.Items[item]
+		// The stored graph permits already landed targets. A new edge
+		// must name existing work so a typo cannot pass as a landing.
+		var prerequisites []string
+		if c.depends != "none" {
+			for _, target := range listed(c.depends) {
+				id, stepID, _ := strings.Cut(target, "/")
+				if _, open := plan.ExactStep(document, id, stepID); !open {
+					return document, fmt.Errorf("plan: prerequisite %q must name an open step", target)
+				}
+				if slices.Contains(prerequisites, target) {
+					return document, fmt.Errorf("plan: duplicate prerequisite %q", target)
+				}
+				prerequisites = append(prerequisites, target)
+			}
+		}
 		if c.retire {
 			gone := []string{reference}
 			if !named || len(row.Steps) == 1 {
@@ -586,9 +640,11 @@ func editPlan(role string, c cli, args []string, did string) error {
 			row = &document.Items[item]
 		}
 		switch {
+		case c.setdepends:
+			row.Steps[step].DependsOn = prerequisites
 		case c.addstep:
 			row.Steps = slices.Insert(row.Steps, step, plan.Step{ID: stepID, Title: c.title, Verify: c.verifyCmd, Run: c.runCmd, Record: c.record,
-				Files: files, Rationale: words})
+				Files: files, Rationale: words, DependsOn: prerequisites})
 		case c.note:
 			addNote(&row.Steps[step].Rationale, words)
 		case c.retire && named && len(row.Steps) > 1:

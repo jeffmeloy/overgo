@@ -2,17 +2,23 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
+	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
+	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/worklease"
@@ -148,6 +154,71 @@ func requireOffered(t *testing.T, root, name string, texts ...string) {
 // openStep is an open fixture step.
 func openStep(id string) plan.Step {
 	return plan.Step{ID: id, Title: "Step " + id, Verify: editCheck}
+}
+
+// TestAStepsPrerequisitesAreSet exercises both edits and rejects a misspelling
+// before it can look like completed work to the dispatcher.
+func TestAStepsPrerequisitesAreSet(t *testing.T) {
+	t.Parallel()
+	root, _ := editFixture(t, plan.Plan{Items: []plan.Item{
+		{ID: "build", Title: "Build", Steps: []plan.Step{openStep("first"), openStep("second")}},
+		{ID: "ship", Title: "Ship", Steps: []plan.Step{openStep("last")}},
+	}})
+	if said, err := planCommand(t, root, "-setdepends", "-depends", "build/first, build/second", "ship/last"); err != nil {
+		t.Fatalf("setting prerequisites: %v\n%s", err, said)
+	}
+	add := []string{"-addstep", "-title", "New", "-reason", "Check the build.", "-vcmd", "go test ./x", "-depends"}
+	testcheck.Must(planCommand(t, root, append(add, "ship/last", "ship", "new")...))(t)
+	steps := editedPlan(t, root).Items[1].Steps
+	if !slices.Equal(steps[0].DependsOn, []string{"build/first", "build/second"}) || !slices.Equal(steps[1].DependsOn, []string{"ship/last"}) {
+		t.Fatalf("step prerequisites after set and add: %+v", steps)
+	}
+	before := planBytes(t, filepath.Join(root, plan.Path))
+	for _, check := range []struct{ target, prerequisites, why string }{
+		{"ship/last", "build/absent", "open step"}, {"ship/last", "absent/first", "open step"},
+		{"ship/last", "build", "open step"}, {"ship/last", "build/first,build/first", "duplicate"},
+		{"ship/last", "ship/last", "itself"}, {"build/second", "ship/new", "cycle"},
+		{"ship/missing", "build/first", "not found"},
+	} {
+		requireRefused(t, root, before, check.why, "-setdepends", "-depends", check.prerequisites, check.target)
+	}
+	requireRefused(t, root, before, "open step", append(add, "build/typo", "ship/extra")...)
+	requireRefused(t, root, before, "-depends", "-setdepends", "ship/last")
+	testcheck.Must(planCommand(t, root, "-setdepends", "-depends", "none", "ship", "last"))(t)
+	if len(editedPlan(t, root).Items[1].Steps[0].DependsOn) != 0 {
+		t.Fatal("explicitly cleared prerequisites still hold the step")
+	}
+	requireNoCheckRan(t, root)
+	requireOffered(t, root, "-setdepends", "-setdepends", "-depends")
+}
+
+// TestAPublicationIsAdoptedAsTheClosingBaseline checks the named publication's
+// actual bytes and commit, including when a different record is newer.
+func TestAPublicationIsAdoptedAsTheClosingBaseline(t *testing.T) {
+	// Serial because the plan command reads the selected data root.
+	base := t.TempDir()
+	t.Setenv(dataroot.Env, base)
+	store := dataroot.ForBase(base).Store
+	testcheck.NoError(t, testcheck.Must(overgodb.Create(store))(t).Close())
+	root, _ := editFixture(t, plan.Plan{Items: []plan.Item{{ID: "work", Title: "Work", Steps: []plan.Step{openStep("do")}}}})
+	at := time.Now().Add(-time.Minute)
+	commit := strings.Repeat("ab", 20)
+	path := testcheck.Must(scorecard.Publish(scorecard.Directory(store), at, scorecard.Record{Commit: commit, Cycle: commit}))(t)
+	partial := testcheck.Must(scorecard.Publish(scorecard.Directory(store), at.Add(time.Second), scorecard.Record{Commit: strings.Repeat("cd", 20)}))(t)
+	if said, err := planCommand(t, root, "-adopt-baseline", filepath.Base(path)); err != nil {
+		t.Fatalf("adopting the baseline: %v\n%s", err, said)
+	}
+	got := testcheck.Must(editedPlan(t, root).Closing())(t)
+	if got.Name != filepath.Base(path) || got.Commit != commit || got.Digest != fmt.Sprintf("%x", sha256.Sum256(planBytes(t, path))) {
+		t.Fatalf("closing baseline differs from the publication: %+v", got)
+	}
+	before := planBytes(t, filepath.Join(root, plan.Path))
+	requireRefused(t, root, before, "published", "-adopt-baseline", "unknown.json")
+	requireRefused(t, root, before, "published", "-adopt-baseline", path)
+	requireRefused(t, root, before, "cycle", "-adopt-baseline", filepath.Base(partial))
+	requireRefused(t, root, before, "usage", "-adopt-baseline", filepath.Base(path), commit)
+	requireOffered(t, root, "-adopt-baseline", "-adopt-baseline")
+	requireNoCheckRan(t, root)
 }
 
 // TestAddFilesEveryRowOfADocument holds plan -add -from to filing a
@@ -287,7 +358,7 @@ func TestAddStepInsertsBeforeAnother(t *testing.T) {
 	refusing, written := editFixture(t, held)
 	empty := filepath.Join(t.TempDir(), "empty.txt")
 	testcheck.NoError(t, os.WriteFile(empty, []byte(" \n"), 0o600))
-	const usage = "plan -addstep -title <title> -vcmd <cmd> -rationale-file <file> [-before <step-id>] <item-id> <step-id>"
+	const usage = "plan -addstep -title <title> -vcmd <cmd> -rationale-file <file> [-before <step-id>] [-depends <item/step,...>] <item-id> <step-id>"
 	requireRefused(t, refusing, written, "work/first", "-addstep", "-title", "Again", "-vcmd", check, "-rationale-file", reasoning, "work", "first")
 	requireRefused(t, refusing, written, `"absent"`, "-addstep", "-before", "absent", "-title", "New", "-vcmd", check, "-rationale-file", reasoning, "work", "new")
 	requireRefused(t, refusing, written, `"absent"`, "-addstep", "-title", "New", "-vcmd", check, "-rationale-file", reasoning, "absent", "new")
@@ -297,7 +368,7 @@ func TestAddStepInsertsBeforeAnother(t *testing.T) {
 	requireRefused(t, refusing, written, usage, "-addstep", "-title", "New", "-vcmd", check, "-rationale-file", empty, "work", "new")
 	requireRefused(t, refusing, written, usage, "-addstep", "-title", "New", "-vcmd", check, "work", "new")
 	requireRefused(t, refusing, written, "work/ is invalid", "-addstep", "-title", "New", "-vcmd", check, "-rationale-file", reasoning, "work")
-	requireOffered(t, refusing, "-addstep", "-addstep -title <t> -vcmd <cmd> -rationale-file <file> [-before <step-id>] <item-id> <step-id>", "with -addstep: before this step id (default: last)",
+	requireOffered(t, refusing, "-addstep", "-addstep -title <t> -vcmd <cmd> -rationale-file <file> [-before <step-id>] [-depends <item/step,...>] <item-id> <step-id>", "with -addstep: before this step id (default: last)",
 		"with -add or -addstep: the task title", "with -add or -addstep: the step's verify command")
 }
 

@@ -1,7 +1,6 @@
 package scorecard
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -25,51 +24,20 @@ import (
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
-	"overgo/internal/strictjson"
+	"overgo/internal/scorecard/publication"
 	"overgo/internal/tensorstats"
 )
 
-// A published record is named by the time it was published, so the
-// directory lists its records oldest first; the directory sits beside the
-// store, outside the module.
 const (
-	recordDirectory                 = "scorecards"
-	recordPrefix                    = "scorecard-"
-	recordSuffix                    = ".json"
-	recordTime                      = "20060102T150405Z"
 	recordDirectoryMode fs.FileMode = 0o755
 	recordMode          fs.FileMode = 0o644
 )
 
-// Record is one scorecard, as Build reads it or as published: the publishing commit and every row.
-// A cell's producing CodeCommit is separate; publication does not prove currency.
-// Name is the file it was read from.
-type Record struct {
-	Commit string `json:"commit"`
-	// Cycle is the commit of the measurement run that published the record once its cells phase had passed: the run
-	// measured or credited there every cell it chose, a credited cell's command and inputs being the ones its reading
-	// was taken under, so each reading of a row the run chose stands at Cycle whatever commit it was taken at. None on a
-	// record a run published after cells that did not pass, whose readings stand each at the commit it was taken at
-	// (LandingsThatMovedTheSurface).
-	Cycle string `json:"cycle,omitzero"`
-	// Commands holds the command digest for each bound cell covered by the
-	// cycle. An absent entry requires measurement before it can be reused.
-	Commands map[string]string `json:"cell_commands,omitempty"`
-	// Machine is the machine the record's readings were taken on, and it was published on; none on a record published
-	// before records named theirs, whose cells came from any machine the store's readings were taken on, and which is
-	// compared with no workflow reference (WorkflowReference.Machine).
-	Machine runrecord.Machine `json:"machine,omitzero"`
-	Rows    []Row             `json:"rows"`
-	Name    string            `json:"-"`
-	// Digest is the hex SHA-256 of the file it was read from, as published, whatever the store judges of its readings
-	// since (History): what a measurement run's record names its publication by (cmd/validate -check-cycle).
-	Digest string `json:"-"`
-}
+// Record is a scorecard with its publication identity and measured rows.
+type Record publication.Record[Row]
 
 // Directory is where the scorecards of the store at root are published.
-func Directory(root string) string {
-	return filepath.Join(filepath.Dir(root), recordDirectory)
-}
+func Directory(root string) string { return publication.Directory(root) }
 
 // Publish writes the record as the directory's newest, named by when it was
 // published, and returns its path. A record with a cell that no record
@@ -81,7 +49,7 @@ func Publish(directory string, published time.Time, record Record) (string, erro
 	if err := os.MkdirAll(directory, recordDirectoryMode); err != nil {
 		return "", err
 	}
-	path := filepath.Join(directory, recordPrefix+published.UTC().Format(recordTime)+recordSuffix)
+	path := filepath.Join(directory, publication.Name(published))
 	return path, jsonfile.Write(path, record, recordMode)
 }
 
@@ -103,14 +71,11 @@ func readRecords(directory string) ([]Record, error) {
 		if err != nil {
 			return nil, err
 		}
-		published, _, err := artifact.Identify(artifact.KindFile, bytes.NewReader(data))
+		published, err := publication.Decode[Row](name, data)
 		if err != nil {
 			return nil, err
 		}
-		record := Record{Name: name, Digest: published.DigestHex()}
-		if err := strictjson.DecodeBytes(data, &record); err != nil {
-			return nil, err
-		}
+		record := Record(published)
 		if err := record.explained(); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
@@ -137,21 +102,15 @@ func recordNames(directory string) ([]string, error) {
 	}
 	var names []string
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), recordPrefix) && strings.HasSuffix(entry.Name(), recordSuffix) {
+		if publication.Matches(entry.Name()) {
 			names = append(names, entry.Name())
 		}
 	}
 	return names, nil
 }
 
-// Published is when the record was published, read from the name Publish
-// gave its file; false for a record not read from such a file.
-func (record Record) Published() (time.Time, bool) {
-	stamp, prefixed := strings.CutPrefix(record.Name, recordPrefix)
-	stamp, suffixed := strings.CutSuffix(stamp, recordSuffix)
-	published, err := time.Parse(recordTime, stamp)
-	return published, prefixed && suffixed && err == nil
-}
+// Published returns the time of publication for a record read from disk.
+func (record Record) Published() (time.Time, bool) { return publication.Published(record.Name) }
 
 // Carry is the record with each serving cell whose newest attempt started before since, when the record before the
 // cycle publishing it was published (cmd/validate carriedBefore), marked Carried: its newest reading, dated by its

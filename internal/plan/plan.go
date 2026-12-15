@@ -585,6 +585,22 @@ func Advance(d Plan, itemID, stepID string) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	// This landing proves only its own prerequisite complete. Leave
+	// historical replay and every unrelated reference intact.
+	landed := itemID + "/" + stepID
+	for i, item := range advanced.Items {
+		copied := false
+		for j, step := range item.Steps {
+			if !slices.Contains(step.DependsOn, landed) {
+				continue
+			}
+			if !copied {
+				advanced.Items[i].Steps = slices.Clone(item.Steps)
+				copied = true
+			}
+			advanced.Items[i].Steps[j].DependsOn = slices.DeleteFunc(slices.Clone(step.DependsOn), func(ref string) bool { return ref == landed })
+		}
+	}
 	return advanced, Validate(advanced)
 }
 

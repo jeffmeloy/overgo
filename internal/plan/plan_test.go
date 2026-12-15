@@ -91,14 +91,27 @@ func TestOpenStepRequiresVerifier(t *testing.T) {
 // history lives in Git through the gate's structured trailers.
 func TestAdvanceRemovesCompletedRows(t *testing.T) {
 	t.Parallel()
+	t.Run("edges", func(t *testing.T) {
+		original := []string{"older/done", "build/do", "other/do"}
+		document := Plan{Items: []Item{
+			{ID: "build", Steps: []Step{{ID: "do", Verify: "go test ./..."}}},
+			{ID: "ship", Steps: []Step{{ID: "do", Verify: "go test ./...", DependsOn: []string{"older/done", "build/do", "other/do"}}}},
+			{ID: "other", Steps: []Step{{ID: "do", Verify: "go test ./..."}}},
+		}}
+		next := testcheck.Must(Advance(document, "build", "do"))(t)
+		if !reflect.DeepEqual(next.Items[0].Steps[0].DependsOn, []string{"older/done", "other/do"}) ||
+			!reflect.DeepEqual(document.Items[1].Steps[0].DependsOn, original) {
+			t.Fatalf("advance must remove only its own prerequisite and preserve the input: %+v -> %+v", document.Items, next.Items)
+		}
+	})
 	document := Plan{Items: []Item{{
 		ID: "item", Steps: []Step{
 			{ID: "first", Verify: "go test ./..."},
-			{ID: "second", Verify: "go test ./..."},
+			{ID: "second", Verify: "go test ./...", DependsOn: []string{"item/first"}},
 		},
 	}}}
 	advanced := testcheck.Must(Advance(document, "item", "first"))(t)
-	if len(advanced.Items[0].Steps) != 1 || advanced.Items[0].Steps[0].ID != "second" {
+	if len(advanced.Items[0].Steps) != 1 || advanced.Items[0].Steps[0].ID != "second" || len(advanced.Items[0].Steps[0].DependsOn) != 0 {
 		t.Fatalf("first advance retained the completed step: %+v", advanced.Items[0])
 	}
 	if _, step, ok := Current(advanced); !ok || step.ID != "second" {

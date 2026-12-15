@@ -92,7 +92,8 @@ func savedClips(t *testing.T) (*Handler, *nativeMediaWorkspace, runrecord.Run, r
 // scrubClipMidpoint checks the decoded frames of savedClips after both
 // seeks. The container lasts 17/16 s. Chromium may report the requested
 // time (0.53125 s) or the frame start (0.5 s) on either playback clock.
-// VideoFrame timestamps identify the frame each clip actually presents.
+// Chromium can deliver seeked before the compositor replaces the old frame.
+// Check the clock first, then check the frame when it is presented.
 func scrubClipMidpoint(panel string) string {
 	return `(async () => {
   const compare = document.querySelector("#panel-` + panel + ` .ab-compare");
@@ -103,12 +104,17 @@ func scrubClipMidpoint(panel string) string {
   bar.value = "500";
   bar.dispatchEvent(new Event("input", { bubbles: true }));
   await Promise.all(sought);
-  const frames = clips.map(v => {
+  const expected = 8 / 16;
+  const frames = await Promise.all(clips.map(async v => {
+    if (!v.paused || v.seeking || v.currentTime < expected || v.currentTime >= expected + 1 / 16)
+      throw new Error("wrong midpoint seek: " + v.currentTime);
     const frame = new VideoFrame(v);
-    try { return { time: v.currentTime, seeking: v.seeking, timestamp: frame.timestamp }; }
-    finally { frame.close(); }
-  });
-  if (frames.some(f => f.seeking || f.timestamp !== 8 * 1000000 / 16)) throw new Error(JSON.stringify(frames));
+    const timestamp = frame.timestamp;
+    frame.close();
+    if (timestamp === expected * 1000000) return timestamp;
+    return new Promise(resolve => v.requestVideoFrameCallback((_, meta) => resolve(meta.mediaTime * 1000000)));
+  }));
+  if (frames.some(stamp => stamp !== expected * 1000000)) throw new Error(JSON.stringify(frames));
   return true;
 })()`
 }

@@ -535,6 +535,51 @@ func TestAdminTreesAreNotData(t *testing.T) {
 	}
 }
 
+// TestAModelWithNoManifestIsItsOwnBytes holds a training-proof cell whose model is one weights file the store holds no
+// manifest for, as Qwen2.5-0.5B's model.safetensors is, to that file: its inputs are judged, the same while its bytes
+// are, and bytes that are not the model's, a model the store does not hold and a location that is no file cannot be
+// judged (errUnjudged). Each of four such cells had been unjudged for having no manifest, and the cells phase at
+// 615967c66, every cell passed, kept no coverage.
+func TestAModelWithNoManifestIsItsOwnBytes(t *testing.T) {
+	t.Parallel()
+	roots, store := overgodbtest.DataRoot(t)
+	directory := filepath.Join(roots.Models, "own")
+	weights := filepath.Join(directory, "model.safetensors")
+	testcheck.WriteTextFile(t, directory, "model.safetensors", "weights", 0o600)
+	model := testcheck.Must(artifact.IdentifyFile(artifact.KindModel, weights))(t)
+	if _, err := artifact.Publish(t.Context(), store, artifact.Batch{Key: "test/credit/own/" + model.String(),
+		Artifacts: []artifact.Descriptor{{ID: model, Size: uint64(len("weights"))}}}); err != nil {
+		t.Fatal(err)
+	}
+	cell := ModelValidation{Model: model, Kind: recipe.TaskTraining, Validation: trainingProof, Recipe: testutil.ArtifactID(t, artifact.KindRecipe, "own"),
+		Location: weights, Recorded: &trainingworkflow.RecordedCommand{Route: "dit", Args: []string{"-fixtures", "fixtures/wan"}}}
+	consumed := func(cell ModelValidation) (string, error) {
+		return consumedFiles(t.Context(), store, cell, discovery.NewMemo().Identify)
+	}
+	first, err := consumed(cell)
+	if err != nil || first == "" || strings.HasPrefix(first, "no command") {
+		t.Fatalf("a model that is its own bytes consumed %q (%v); want its file judged", first, err)
+	}
+	if again := testcheck.Must(consumed(cell))(t); again != first {
+		t.Fatalf("unchanged bytes consumed %q, then %q", first, again)
+	}
+	testcheck.WriteTextFile(t, directory, "model.safetensors", "changed", 0o600)
+	if _, err := consumed(cell); !errors.Is(err, errUnjudged) {
+		t.Errorf("bytes that are not the model's were judged: %v", err)
+	}
+	testcheck.WriteTextFile(t, directory, "model.safetensors", "weights", 0o600)
+	unheld := cell
+	unheld.Model = testutil.ArtifactID(t, artifact.KindModel, "unheld")
+	if _, err := consumed(unheld); !errors.Is(err, errUnjudged) {
+		t.Errorf("a model the store does not hold was judged: %v", err)
+	}
+	located := cell
+	located.Location = directory
+	if _, err := consumed(located); !errors.Is(err, errUnjudged) {
+		t.Errorf("a model with no manifest located at a directory was judged: %v", err)
+	}
+}
+
 func creditModel(t *testing.T, store *overgodb.Store, paths ...string) artifact.ID {
 	t.Helper()
 	var batch artifact.Batch

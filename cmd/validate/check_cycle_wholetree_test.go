@@ -23,7 +23,10 @@ import (
 // from (restorationPlan) to the owner's load-time-targets-cold answer (b8e6d3057): of its declines, only load-time rows
 // of the seven named loads take another target than the one their row was filed to restore, the value its title names,
 // and of those exactly the six 32725959b matched one by one (needle, Un-0, Fractale, timesfm, webssl and ViTXL), while
-// pocket-tts keeps its own. The checkout's plan moves none of their targets (restorationTargets).
+// pocket-tts keeps its own. The checkout's plan moves none of their targets (restorationTargets) but by filing a key again
+// from a later record once its row landed, which holds it to its newest filing (TestARefiledKeyIsHeldByItsNewestFiling):
+// the close publication at 615967c66 filed Un-0 video-gen's and Krea-2-Turbo image-gen's first output again, each to
+// a target its rolling reference set since.
 func TestTheRestorationPlanHoldsOnlyTheSixMatchedTargets(t *testing.T) {
 	t.Parallel()
 	root := testcheck.RepoRoot(t)
@@ -60,10 +63,18 @@ func TestTheRestorationPlanHoldsOnlyTheSixMatchedTargets(t *testing.T) {
 		t.Fatal("the restoration plan holds no decline")
 	}
 	held := testcheck.Must(restorationTargets(t.Context(), root, restorationPlan))(t)
+	var refiled []string
 	for key, target := range targets {
-		if held[key] != target {
-			t.Errorf("%s is held to %v, the restoration plan's %v", key, held[key], target)
+		switch now := held[key]; {
+		case now == target:
+		case now.Record != "" && now.Filing() != target.Filing():
+			refiled = append(refiled, key)
+		default:
+			t.Errorf("%s is held to %v, the restoration plan's %v", key, now, target)
 		}
+	}
+	if len(refiled) != 0 {
+		t.Logf("declines filed again since the restoration plan: %v", refiled)
 	}
 	if extra := slices.DeleteFunc(slices.Collect(maps.Keys(held)), func(key string) bool { _, pinned := targets[key]; return pinned }); len(extra) != 0 {
 		t.Logf("declines filed since the restoration plan: %v", extra)

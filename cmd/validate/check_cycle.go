@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/discovery"
@@ -245,6 +246,7 @@ func keepCoverage(ctx context.Context, root string, selected Plan, credit *cellC
 		return err
 	}
 	reads := maps.Clone(trees)
+	var earliest time.Time
 	for _, sel := range selected.Run {
 		end, kept := credit.Cells[cellIdentity(sel.ModelValidation)]
 		if !kept || end.Failed {
@@ -257,6 +259,9 @@ func keepCoverage(ctx context.Context, root string, selected Plan, credit *cellC
 		if key != end.Inputs {
 			continue
 		}
+		if earliest.IsZero() || end.Ended.Before(earliest) {
+			earliest = end.Ended
+		}
 		for name, digest := range end.Reads {
 			if earlier, read := reads[name]; read && earlier != digest {
 				return fmt.Errorf("%s %s read %s as the data root no longer holds it", displayName(sel.ModelValidation), sel.Validation, name)
@@ -264,7 +269,9 @@ func keepCoverage(ctx context.Context, root string, selected Plan, credit *cellC
 			reads[name] = digest
 		}
 	}
-	return plan.RecordCells(record, func(progress *plan.CellProgress) { progress.Inputs, progress.Reads = inputs, reads })
+	return plan.RecordCells(record, func(progress *plan.CellProgress) {
+		progress.Inputs, progress.Reads, progress.EarliestEnd = inputs, reads, earliest
+	})
 }
 
 // checkCampaign judges the history's newest record for the campaign's close (scorecard.History.CheckCampaign): against

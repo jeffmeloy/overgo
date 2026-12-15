@@ -88,7 +88,7 @@ func setAsideSiblings(ctx context.Context, output io.Writer, storeRoot, named st
 // share of them a declaration alone supports, then every gap with the reason
 // no record measures it. With a records directory it then publishes the
 // scorecard there and prints what moved since the previous record; a serving
-// cell not measured since that record was published is printed and published
+// cell not measured since the record before its cycle (carriedBefore) is printed and published
 // with its newest reading, marked carried and dated (scorecard.Record.Carry), a
 // row whose model the measured models list leaves out marked so (markUnchosen),
 // and a held-out quality whose evaluation the measurement run publishing it says
@@ -110,11 +110,13 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 	if err != nil {
 		return err
 	}
-	previous, earlier := published.Newest()
-	if earlier {
-		if since, ok := previous.Published(); ok {
-			current = current.Carry(since)
-		}
+	_, earlier := published.Newest()
+	since, carries, err := carriedBefore(ctx, root, published)
+	if err != nil {
+		return err
+	}
+	if carries {
+		current = current.Carry(since)
 	}
 	if current.Rows, err = markUnchosen(ctx, store, root, current.Rows); err != nil {
 		return err
@@ -349,6 +351,49 @@ func runOf(ctx context.Context) (run plan.MeasurementRun, recorded bool, err err
 		return plan.MeasurementRun{}, false, fmt.Errorf("validate: the run record %s: %w", path, err)
 	}
 	return run, true, nil
+}
+
+// carriedBefore is when a reading the record publishing now carries was read before (scorecard.Record.Carry): the
+// publication of the record before the cycle measuring it, none where no record was. The record before the cycle is the
+// newest published before the earliest run of a cell the measurement run under ctx at the checkout's HEAD measured or
+// credited ended (plan.CellProgress.EarliestEnd), as its cells phase kept it once every cell had passed; outside such a
+// run, the newest record published. A cycle keeps the credit of each cell that passed under the inputs and the reach it
+// has now across its runs, each of which publishes (cellCredit): carried from its record before, every cell 615967c66's
+// run credited from the run before it read as carried, 165 readings, and the close, which finds a carried reading, could
+// follow no run after one that published.
+func carriedBefore(ctx context.Context, root string, published scorecard.History) (time.Time, bool, error) {
+	previous, earlier := published.Newest()
+	if !earlier {
+		return time.Time{}, false, nil
+	}
+	since, carries := previous.Published()
+	run, recorded, err := runOf(ctx)
+	if err != nil || !recorded {
+		return since, carries, err
+	}
+	head, err := revParse(ctx, root, "HEAD")
+	if err != nil || run.Commit != head {
+		return since, carries, err
+	}
+	var cycle time.Time
+	for _, phase := range slices.Backward(run.Phases) {
+		if phase.Name == plan.PhaseCells {
+			if phase.Passed && phase.Cells != nil {
+				cycle = phase.Cells.EarliestEnd
+			}
+			break
+		}
+	}
+	if cycle.IsZero() {
+		return since, carries, nil
+	}
+	since, carries = time.Time{}, false
+	for _, record := range published.Records() {
+		if at, ok := record.Published(); ok && at.Before(cycle) && (!carries || at.After(since)) {
+			since, carries = at, true
+		}
+	}
+	return since, carries, nil
 }
 
 // cycleOf is the commit the record a publication at head writes names as its cycle (scorecard.Record.Cycle): head, when

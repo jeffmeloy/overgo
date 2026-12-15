@@ -150,9 +150,9 @@ func (record Record) Published() (time.Time, bool) {
 	return published, prefixed && suffixed && err == nil
 }
 
-// Carry is the record with each serving cell whose newest attempt started before since, when the previous record was
-// published, marked Carried: its newest reading, dated by its newest attempt, and not measured since the record before
-// it. A cell so read once became a gap, so a record published between two full measurement runs blanked every cell not
+// Carry is the record with each serving cell whose newest attempt started before since, when the record before the
+// cycle publishing it was published (cmd/validate carriedBefore), marked Carried: its newest reading, dated by its
+// newest attempt, and not measured by the cycle. A cell so read once became a gap, so a record published between two full measurement runs blanked every cell not
 // read again (two of 2026-11-11 were withdrawn for it); the owner's answer to speed-table-run (2026-11-13) has a
 // record hold each cell's newest reading, dated. A comparison reads a carried cell as the reading it repeats, which
 // readingsOf counts once by its source. A trained model is measured once, so its reading stands unmarked.

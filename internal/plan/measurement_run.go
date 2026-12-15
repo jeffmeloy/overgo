@@ -113,9 +113,13 @@ type CellProgress struct {
 	// then. A publication covers what a cycle measures while both still hold (cmd/validate -check-cycle).
 	Inputs string            `json:"inputs,omitempty"`
 	Reads  map[string]string `json:"reads,omitempty"`
-	Total  int               `json:"total"`
-	Done   int               `json:"done"`
-	Failed int               `json:"failed,omitzero"`
+	// EarliestEnd is when the earliest run of a cell the phase measured or credited ended, kept with Inputs: a record
+	// published before it was published before the cycle, and a reading since that record is the cycle's own, which its
+	// publication carries none of (cmd/validate writeScorecard).
+	EarliestEnd time.Time `json:"earliest_end,omitzero"`
+	Total       int       `json:"total"`
+	Done        int       `json:"done"`
+	Failed      int       `json:"failed,omitzero"`
 	// Current is the cell measuring now, empty between cells and once the cells have ended (Finish).
 	Current        string    `json:"current,omitempty"`
 	CurrentStarted time.Time `json:"current_started,omitzero"`

@@ -437,3 +437,38 @@ func TestARefiledKeyIsHeldByItsNewestFiling(t *testing.T) {
 		})
 	}
 }
+
+// TestACellsPhaseKeepsWhenItsCycleBegan holds a cells phase whose every cell passed to keep, with what its cells were
+// measured under (keepCoverage), when the earliest run of a cell it measured or credited ended, by its name in the run's
+// record: its publication carries no reading the cycle's credit holds from the record before the cycle
+// (TestACycleCarriesNoReadingItsCreditHolds), which it finds by that end. A pass kept under inputs a cell no longer has
+// ended no run the phase stands on, and is no part of it.
+func TestACellsPhaseKeepsWhenItsCycleBegan(t *testing.T) {
+	t.Parallel()
+	record := filepath.Join(t.TempDir(), "run.json")
+	began := time.Now().Add(-time.Hour)
+	testcheck.NoError(t, jsonfile.Write(record, plan.MeasurementRun{Commit: "measured", Started: began,
+		Phases: []plan.MeasurementPhase{{Name: "cells", Started: began}}}, clioptions.PrivateFileMode))
+	ctx := withRecords(t.Context(), runRecords{record: record})
+	path, store := filepath.Join(t.TempDir(), "cycle_credit.json"), filepath.Join(t.TempDir(), "absent", "store")
+	cell := servingCells(t, "cycle")
+	stale, first, second := cell("stale"), cell("first"), cell("second")
+	testcheck.NoError(t, testcheck.Must(openCellCredit(path, store, codeOf("v0")))(t).record(stale.ModelValidation, false))
+	credit := testcheck.Must(openCellCredit(path, store, codeOf("v1")))(t)
+	testcheck.NoError(t, credit.record(first.ModelValidation, false))
+	testcheck.NoError(t, credit.record(second.ModelValidation, false))
+	earliest := credit.Cells[cellIdentity(first.ModelValidation)].Ended
+	testcheck.NoError(t, keepCoverage(ctx, t.TempDir(), Plan{Run: []Selected{stale, first, second}}, credit))
+	var run struct {
+		Phases []struct {
+			Cells *struct {
+				Inputs      string    `json:"inputs"`
+				EarliestEnd time.Time `json:"earliest_end"`
+			} `json:"cells"`
+		} `json:"phases"`
+	}
+	testcheck.NoError(t, jsonfile.Decode(record, &run))
+	if kept := run.Phases[0].Cells; kept == nil || kept.Inputs == "" || !kept.EarliestEnd.Equal(earliest) {
+		t.Fatalf("the cells phase kept %+v; want its coverage and %v, when its earliest standing cell ended", kept, earliest)
+	}
+}

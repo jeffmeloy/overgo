@@ -25,23 +25,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "cycle-coverage",
-          "title": "A cells phase judges a model that is its own bytes, and a publication carries no reading its cycle's credit holds",
-          "verify": "go test -count=1 ./cmd/validate -run '^(TestAModelWithNoManifestIsItsOwnBytes|TestACellsPhaseKeepsWhenItsCycleBegan|TestACycleCarriesNoReadingItsCreditHolds)$'",
-          "files": [
-            "cmd/validate/cell_credit.go",
-            "cmd/validate/cell_credit_test.go",
-            "cmd/validate/check_cycle.go",
-            "cmd/validate/check_cycle_test.go",
-            "cmd/validate/check_cycle_wholetree_test.go",
-            "cmd/validate/cycle_record_test.go",
-            "cmd/validate/scorecard.go",
-            "internal/plan/measurement_run.go",
-            "internal/scorecard/record.go"
-          ],
-          "rationale": "Close run at 615967c66: four training-proof cells whose model is one weights file with no manifest ran unjudged, so the cells phase kept no coverage though every cell passed; and its publication carried 165 readings its cycle's credit held from the run before, each a close problem. A manifestless model is its file's bytes; a publication carries only readings older than the record before its cycle. cmd/validate, internal/plan, internal/scorecard: outside the recipe and train closures."
-        },
-        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",

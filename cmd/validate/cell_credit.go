@@ -142,7 +142,8 @@ var errUnjudged = errors.New("an input its command is given cannot be judged")
 
 // consumedFiles names what the files cell's command is given are, the same at every binding while their bytes are,
 // each judged by identify (modelartifact.Identifier), the store's digest memo where a binding runs (bindCells):
-//   - Every declared component is held to the digest its manifest declares
+//   - Every declared component is held to the digest its manifest declares, and a model with no manifest, its own
+//     bytes, is its location's file held to the model's digest (ownBytes)
 //   - A view's component is an image no file holds: what it consumes is its directory's files, each read by its bytes
 //   - A directory its command is given is every regular file under it (modelFiles): a declared component by the digest
 //     its manifest declares, every other file, a README, a training command, a side weights file, by its bytes
@@ -177,10 +178,12 @@ func consumedFiles(ctx context.Context, store *overgodb.Store, cell ModelValidat
 	if err != nil {
 		return "", err
 	}
-	if !found {
-		return "", fmt.Errorf("%w: the model %s has no manifest", errUnjudged, cell.Model)
-	}
 	inputs := map[string]artifact.ID{}
+	if !found {
+		if err := ownBytes(ctx, store, cell, inputs); err != nil {
+			return "", err
+		}
+	}
 	for _, component := range manifest.Components {
 		path, err := artifact.AvailablePath(ctx, store, component.Artifact, artifact.LocationFile)
 		if err == nil {
@@ -218,11 +221,44 @@ func consumedFiles(ctx context.Context, store *overgodb.Store, cell ModelValidat
 		case err != nil:
 			return "", fmt.Errorf("%w: %w", errUnjudged, err)
 		case declared.Valid() && identity != declared:
-			return "", fmt.Errorf("%w: %s holds %s, its manifest declares %s", errUnjudged, path, identity.DigestHex(), declared.DigestHex())
+			return "", fmt.Errorf("%w: %s holds %s, its model declares %s", errUnjudged, path, identity.DigestHex(), declared.DigestHex())
 		}
 		fmt.Fprintln(named, path, identity.DigestHex())
 	}
 	return hex.EncodeToString(named.Sum(nil)), nil
+}
+
+// ownBytes declares in inputs the model of cell that the store holds no manifest for: it is its own bytes, one weights
+// file a training recipe names, as Qwen2.5-0.5B's model.safetensors, tabfm's classifier, Wan2.1-T2V-1.3B's
+// diffusion_pytorch_model.safetensors and LiveEdit's bid-diffusion_009200.pt are, each model's digest its file's. The
+// cell's location is that file, held to the model's digest as a declared component is. A model the store does not hold,
+// and a location that is no regular file, cannot be judged (errUnjudged). Each had been unjudged as a model without a
+// manifest: their four training-proof cells ran withheld, and the cells phase at 615967c66 measured every cell and kept
+// no coverage, so no cycle could pass.
+func ownBytes(ctx context.Context, store *overgodb.Store, cell ModelValidation, inputs map[string]artifact.ID) error {
+	_, held, err := store.Artifact(ctx, cell.Model)
+	switch {
+	case err != nil:
+		return err
+	case !held:
+		return fmt.Errorf("%w: the store holds no model %s", errUnjudged, cell.Model)
+	}
+	if !filepath.IsAbs(cell.Location) {
+		return fmt.Errorf("%w: the model %s has no manifest, and its location %q is no path on this machine", errUnjudged, cell.Model, cell.Location)
+	}
+	info, err := os.Stat(cell.Location)
+	if err != nil {
+		return fmt.Errorf("%w: the model %s has no manifest: %w", errUnjudged, cell.Model, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: the model %s has no manifest, and its location %s is no regular file", errUnjudged, cell.Model, cell.Location)
+	}
+	path, err := pathidentity.Canonical(cell.Location)
+	if err != nil {
+		return fmt.Errorf("%w: %s: %w", errUnjudged, cell.Location, err)
+	}
+	inputs[path] = cell.Model
+	return nil
 }
 
 // modelFiles adds to inputs, by its canonical path, every regular file path is: the file itself, or every one under a

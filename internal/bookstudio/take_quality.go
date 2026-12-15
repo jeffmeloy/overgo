@@ -236,7 +236,7 @@ func ProbeTakeVideoMetrics(ctx context.Context, ffmpegPath, videoPath string, fp
 	out, err := runToolCombined(ctx, ffmpegPath,
 		"-v", "info",
 		"-i", videoPath,
-		"-vf", "scdet=threshold=100,freezedetect=n=-60dB:d=0.4,blurdetect=block_pct=80,metadata=mode=print:file=-",
+		"-vf", "scale=480:-2,scdet=threshold=100,freezedetect=n=-60dB:d=0.4,blurdetect=block_pct=80,metadata=mode=print:file=-",
 		"-an", "-f", "null", "-",
 	)
 	if err != nil {
@@ -244,7 +244,7 @@ func ProbeTakeVideoMetrics(ctx context.Context, ffmpegPath, videoPath string, fp
 		out, err = runToolCombined(ctx, ffmpegPath,
 			"-v", "info",
 			"-i", videoPath,
-			"-vf", "scdet=threshold=100,freezedetect=n=-60dB:d=0.4,metadata=mode=print:file=-",
+			"-vf", "scale=480:-2,scdet=threshold=100,freezedetect=n=-60dB:d=0.4,metadata=mode=print:file=-",
 			"-an", "-f", "null", "-",
 		)
 		if err != nil {

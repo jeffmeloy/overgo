@@ -276,10 +276,13 @@ func RenderTitleCardPNG(spec TitleCardSpec, outPNG string) (string, error) {
 }
 
 func escapeDrawtext(s string) string {
+	// Use typographic right single quotation mark (U+2019) instead of ASCII apostrophe
+	// so FFmpeg's single-quoted drawtext='...' parser never splits on possessive titles
+	// like "The Monkey's Paw" and serif titles look authentically typeset.
 	r := strings.NewReplacer(
 		"\\", "\\\\",
 		":", "\\:",
-		"'", "\\'",
+		"'", "\u2019",
 		"%", "\\%",
 		",", "\\,",
 		"[", "\\[",

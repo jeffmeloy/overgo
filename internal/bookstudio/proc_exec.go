@@ -61,13 +61,19 @@ func runToolCombined(ctx context.Context, path string, args ...string) ([]byte, 
 		ctx = context.Background()
 	}
 	var combined bytes.Buffer
-	_, err := processcontrol.Run(ctx, processcontrol.Command{
+	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path:   path,
 		Args:   args,
 		Stdout: &combined,
 		Stderr: &combined,
 	})
-	return combined.Bytes(), err
+	if err != nil {
+		return combined.Bytes(), err
+	}
+	if receipt.ExitCode != 0 {
+		return combined.Bytes(), fmt.Errorf("%s exited with code %d", filepath.Base(path), receipt.ExitCode)
+	}
+	return combined.Bytes(), nil
 }
 
 // runToolStdout runs an external binary under Overgo's processcontrol supervisor and returns
@@ -77,7 +83,7 @@ func runToolStdout(ctx context.Context, path string, args ...string) ([]byte, er
 		ctx = context.Background()
 	}
 	var stdout, stderr bytes.Buffer
-	_, err := processcontrol.Run(ctx, processcontrol.Command{
+	receipt, err := processcontrol.Run(ctx, processcontrol.Command{
 		Path:   path,
 		Args:   args,
 		Stdout: &stdout,
@@ -85,6 +91,9 @@ func runToolStdout(ctx context.Context, path string, args ...string) ([]byte, er
 	})
 	if err != nil {
 		return stdout.Bytes(), fmt.Errorf("%w (%s)", err, truncateText(stderr.String(), 200))
+	}
+	if receipt.ExitCode != 0 {
+		return stdout.Bytes(), fmt.Errorf("%s exited with code %d (%s)", filepath.Base(path), receipt.ExitCode, truncateText(stderr.String(), 200))
 	}
 	return stdout.Bytes(), nil
 }

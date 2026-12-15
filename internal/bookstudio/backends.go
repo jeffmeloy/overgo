@@ -2270,10 +2270,10 @@ func (b *OvergoHTTPBackend) ReviewShotVideo(ctx context.Context, p *Project, in 
 	}
 
 	for _, c := range in.Characters {
-		tryAttach(fmt.Sprintf("Character Turnaround Card — Picture %d (%s)", c.SlotIndex, c.Name), characterCardImagePath(c))
+		tryAttach(fmt.Sprintf("Standalone Character Portrait — Picture %d (%s)", c.SlotIndex, c.Name), characterCardImagePath(c))
 	}
 	if in.Location != nil {
-		tryAttach(fmt.Sprintf("Location Reference Grid — %s", in.Location.Name), locationSheetImagePath(*in.Location))
+		tryAttach(fmt.Sprintf("Standalone Location Plate — %s", in.Location.Name), locationSheetImagePath(*in.Location))
 	}
 	tryAttach("Rendered Output Video — Start/Mid Keyframe", in.KeyframeRel)
 	if in.LastFrameRel != "" && in.LastFrameRel != in.KeyframeRel {

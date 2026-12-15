@@ -423,73 +423,53 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 		refBackend, hasRefBackend := backend.(RefImageBackend)
 		useTwoPassCards := hasRefBackend && strings.TrimSpace(p.Config.ComfyURL) != "" && !p.Config.DryRun
 		if useTwoPassCards {
-			// Batch 1a (FLUX.1-Krea-dev loaded ONCE): 1024x1024 hero close-up portraits
-			// + single full-resolution 1344x768 empty architectural location plates & prop stills.
+			// Single-pass standalone studio assets (FLUX.1-Krea-dev loaded ONCE):
+			// - ONE clean standalone 1024x1024 studio portrait per character (zero grids, zero stitched diptychs)
+			// - ONE single-room 1344x768 empty architectural plate per location (zero 2x2 grids or split-screens)
+			// - ONE isolated 1344x768 product still per hero prop
 			for i := range p.Characters {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
 				c := &p.Characters[i]
-				if c.TurnaroundSheetPath == "" && c.FaceImagePath == "" {
+				if c.FaceImagePath == "" {
 					rel, err := refBackend.GenerateSizedImage(ctx, p, buildCharacterHeroPortraitPrompt(*c), fmt.Sprintf("assets/%s_portrait.png", c.ID), 1024, 1024)
 					if err != nil {
 						return err
 					}
 					c.FaceImagePath = rel
-					_ = r.store.Save(p)
-				}
-			}
-			for i := range p.Locations {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				loc := &p.Locations[i]
-				if loc.GridSheetPath == "" && loc.ImagePath == "" {
-					var locPrompt, outRel string
-					if strings.EqualFold(loc.Kind, "prop") {
-						locPrompt = loc.VisualPrompt
-						outRel = fmt.Sprintf("assets/%s.png", loc.ID)
-					} else {
-						locPrompt = buildLocationEstablishingPrompt(*loc)
-						outRel = fmt.Sprintf("assets/%s.png", loc.ID)
-					}
-					rel, err := refBackend.GenerateSizedImage(ctx, p, locPrompt, outRel, 1344, 768)
-					if err != nil {
-						return err
-					}
-					loc.ImagePath = rel
-					if !strings.EqualFold(loc.Kind, "prop") {
-						loc.GridSheetPath = rel
-					}
+					c.TurnaroundSheetPath = rel
+					c.BodyImagePath = ""
+					c.SheetLayout = "standalone_portrait"
 				}
 				done++
 				ss.Completed = done
 				p.StageStatus[st] = ss
 				_ = r.store.Save(p)
 			}
-			// Batch 1b (FLUX.1-Kontext-dev loaded ONCE): identity-locked 768x1024 full-body
-			// standing views conditioned on each verified hero portrait, then lossless Go diptych stitch.
-			for i := range p.Characters {
+			for i := range p.Locations {
 				if err := ctx.Err(); err != nil {
 					return err
 				}
-				c := &p.Characters[i]
-				if c.TurnaroundSheetPath == "" && c.FaceImagePath != "" {
-					bodyRel, err := refBackend.GenerateRefGuidedImage(ctx, p, buildCharacterFullBodyFromPortraitPrompt(*c), c.FaceImagePath, fmt.Sprintf("assets/%s_fullbody.png", c.ID), 768, 1024)
+				loc := &p.Locations[i]
+				if loc.ImagePath == "" {
+					var locPrompt, outRel string
+					if strings.EqualFold(loc.Kind, "prop") {
+						locPrompt = loc.VisualPrompt
+						outRel = fmt.Sprintf("assets/%s.png", loc.ID)
+						loc.SheetLayout = "standalone_prop"
+					} else {
+						locPrompt = buildLocationEstablishingPrompt(*loc)
+						outRel = fmt.Sprintf("assets/%s.png", loc.ID)
+						loc.SheetLayout = "single_room"
+					}
+					rel, err := refBackend.GenerateSizedImage(ctx, p, locPrompt, outRel, 1344, 768)
 					if err != nil {
 						return err
 					}
-					c.BodyImagePath = bodyRel
-					cardAbs, cardRel, err := r.store.ArtifactPath(p.ID, fmt.Sprintf("assets/%s_card.png", c.ID))
-					if err != nil {
-						return err
-					}
-					faceAbs := filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(c.FaceImagePath))
-					bodyAbs := filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(bodyRel))
-					if err := StitchCharacterDiptych(faceAbs, bodyAbs, cardAbs); err != nil {
-						return err
-					}
-					c.TurnaroundSheetPath = cardRel
+					loc.ImagePath = rel
+					loc.GridSheetPath = ""
+					loc.ReverseImagePath = ""
 				}
 				done++
 				ss.Completed = done

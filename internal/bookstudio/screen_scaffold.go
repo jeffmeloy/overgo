@@ -3,33 +3,110 @@ package bookstudio
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 )
 
+// StoryBibleFill is the Pass 1 code-scaffolded output extracting timeless
+// character identities (zero temporary props/furniture), single-room locations
+// (zero split-screen multi-room combos), and standalone hero props.
+type StoryBibleFill struct {
+	Characters []CharacterCard `json:"characters"`
+	Locations  []AssetCard     `json:"locations"`
+	Props      []AssetCard     `json:"props"`
+}
+
+// BuildStoryBibleSchema generates a strict GBNF json_schema for Pass 1 story bible
+// extraction before any shot adaptation begins.
+func BuildStoryBibleSchema() map[string]any {
+	return map[string]any{
+		"type": "json_schema",
+		"json_schema": map[string]any{
+			"name":   "bookstudio_story_bible_pass1",
+			"strict": true,
+			"schema": map[string]any{
+				"type":                 "object",
+				"additionalProperties": false,
+				"required":             []string{"characters", "locations", "props"},
+				"properties": map[string]any{
+					"characters": map[string]any{
+						"type":     "array",
+						"minItems": 1,
+						"maxItems": 8,
+						"items": map[string]any{
+							"type":                 "object",
+							"additionalProperties": false,
+							"required":             []string{"id", "name", "description", "visual_prompt", "voice_profile"},
+							"properties": map[string]any{
+								"id":            map[string]any{"type": "string", "maxLength": 32},
+								"name":          map[string]any{"type": "string", "maxLength": 64},
+								"description":   map[string]any{"type": "string", "maxLength": 160},
+								"visual_prompt": map[string]any{"type": "string", "maxLength": 220},
+								"voice_profile": map[string]any{"type": "string", "maxLength": 80},
+							},
+						},
+					},
+					"locations": map[string]any{
+						"type":     "array",
+						"minItems": 1,
+						"maxItems": 8,
+						"items": map[string]any{
+							"type":                 "object",
+							"additionalProperties": false,
+							"required":             []string{"id", "name", "visual_prompt"},
+							"properties": map[string]any{
+								"id":            map[string]any{"type": "string", "maxLength": 32},
+								"name":          map[string]any{"type": "string", "maxLength": 64},
+								"visual_prompt": map[string]any{"type": "string", "maxLength": 240},
+							},
+						},
+					},
+					"props": map[string]any{
+						"type":     "array",
+						"maxItems": 6,
+						"items": map[string]any{
+							"type":                 "object",
+							"additionalProperties": false,
+							"required":             []string{"id", "name", "visual_prompt"},
+							"properties": map[string]any{
+								"id":            map[string]any{"type": "string", "maxLength": 32},
+								"name":          map[string]any{"type": "string", "maxLength": 64},
+								"visual_prompt": map[string]any{"type": "string", "maxLength": 220},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
 // ScaffoldBeatFill holds the creative values filled in by the LLM for one
 // Go-scaffolded story beat key ("beat_1".."beat_N"). Structural fields (shot ID,
-// scene boundaries, mode/parent_shot_id, seed, pacing bounds) are generated
-// deterministically in Go code rather than invented by the LLM.
+// scene boundaries, mode/parent_shot_id, continuous_latent transitions, seed,
+// and timing bounds) are generated deterministically in Go code.
 type ScaffoldBeatFill struct {
-	LocationID             string   `json:"location_id"`
-	SceneTitle             string   `json:"scene_title"`
-	Mood                   string   `json:"mood"`
-	TimeOfDay              string   `json:"time_of_day"`
-	LightingKey            string   `json:"lighting_key"`
-	ColorPalette           string   `json:"color_palette"`
-	MusicMotif             string   `json:"music_motif"`
-	VisualPrompt           string   `json:"visual_prompt"`
-	ActionBeats            []string `json:"action_beats"`
-	Camera                 string   `json:"camera"`
-	CharacterIDs           []string `json:"character_ids"`
-	BackgroundCharacterIDs []string `json:"background_character_ids"`
-	SpeakerID              string   `json:"speaker_id"`
-	DialogText             string   `json:"dialog_text"`
-	VocalDirection         string   `json:"vocal_direction"`
-	Soundscape             string   `json:"soundscape"`
-	EntryState             string   `json:"entry_state"`
-	ExitState              string   `json:"exit_state"`
-	TransitionIn           string   `json:"transition_in"`
+	LocationID             string         `json:"location_id"`
+	SceneTitle             string         `json:"scene_title"`
+	Mood                   string         `json:"mood"`
+	TimeOfDay              string         `json:"time_of_day"`
+	LightingKey            string         `json:"lighting_key"`
+	ColorPalette           string         `json:"color_palette"`
+	MusicMotif             string         `json:"music_motif"`
+	VisualPrompt           string         `json:"visual_prompt"`
+	ActionBeats            []string       `json:"action_beats"`
+	Camera                 string         `json:"camera"`
+	CharacterIDs           []string       `json:"character_ids"`
+	BackgroundCharacterIDs []string       `json:"background_character_ids"`
+	PropIDs                []string       `json:"prop_ids"`
+	DialogueTurns          []DialogueTurn `json:"dialogue_turns"`
+	// Legacy single-turn fields accepted for backward compatibility if a fallback proxy returns them.
+	SpeakerID      string `json:"speaker_id,omitempty"`
+	DialogText     string `json:"dialog_text,omitempty"`
+	VocalDirection string `json:"vocal_direction,omitempty"`
+	Soundscape     string `json:"soundscape"`
+	EntryState     string `json:"entry_state"`
+	ExitState      string `json:"exit_state"`
 }
 
 // ScaffoldChunkFill is the strict slot-filling payload returned by an LLM
@@ -43,9 +120,9 @@ type ScaffoldChunkFill struct {
 
 // BuildScreenPlanChunkSchema builds a strict OpenAI/llama.cpp json_schema
 // response_format payload whose keys ("beat_1".."beat_N") are generated
-// deterministically in Go code. Constrained GBNF decoding guarantees exact
-// 1-to-1 beat coverage, valid enums, and bounded output length (eliminating
-// free-form JSON repetition loops and skipped story beats).
+// deterministically in Go code. Multi-speaker exchanges use structured
+// dialogue_turns (never mashed into one speaker or truncated mid-word), and
+// Go owns transition_in so continuous_latent overlap is never disabled.
 func BuildScreenPlanChunkSchema(beatCount int) map[string]any {
 	if beatCount < 1 {
 		beatCount = 1
@@ -77,9 +154,9 @@ func BuildScreenPlanChunkSchema(beatCount int) map[string]any {
 					"properties": map[string]any{
 						"id":            map[string]any{"type": "string", "maxLength": 32},
 						"name":          map[string]any{"type": "string", "maxLength": 64},
-						"description":   map[string]any{"type": "string", "maxLength": 180},
-						"visual_prompt": map[string]any{"type": "string", "maxLength": 240},
-						"voice_profile": map[string]any{"type": "string", "maxLength": 64},
+						"description":   map[string]any{"type": "string", "maxLength": 160},
+						"visual_prompt": map[string]any{"type": "string", "maxLength": 220},
+						"voice_profile": map[string]any{"type": "string", "maxLength": 80},
 					},
 				},
 			},
@@ -89,13 +166,12 @@ func BuildScreenPlanChunkSchema(beatCount int) map[string]any {
 				"items": map[string]any{
 					"type":                 "object",
 					"additionalProperties": false,
-					"required":             []string{"id", "kind", "name", "visual_prompt", "reverse_visual_prompt"},
+					"required":             []string{"id", "kind", "name", "visual_prompt"},
 					"properties": map[string]any{
-						"id":                    map[string]any{"type": "string", "maxLength": 32},
-						"kind":                  map[string]any{"type": "string", "enum": []string{"location", "prop"}},
-						"name":                  map[string]any{"type": "string", "maxLength": 64},
-						"visual_prompt":         map[string]any{"type": "string", "maxLength": 240},
-						"reverse_visual_prompt": map[string]any{"type": "string", "maxLength": 240},
+						"id":            map[string]any{"type": "string", "maxLength": 32},
+						"kind":          map[string]any{"type": "string", "enum": []string{"location", "prop"}},
+						"name":          map[string]any{"type": "string", "maxLength": 64},
+						"visual_prompt": map[string]any{"type": "string", "maxLength": 240},
 					},
 				},
 			},
@@ -118,6 +194,68 @@ func BuildScreenPlanChunkSchema(beatCount int) map[string]any {
 	}
 }
 
+// BuildSingleShotPolishSchema generates a strict GBNF json_schema for Pass 4
+// targeted shot polish (fixing rushed pacing, truncated dialogue, or speaker errors).
+func BuildSingleShotPolishSchema() map[string]any {
+	return map[string]any{
+		"type": "json_schema",
+		"json_schema": map[string]any{
+			"name":   "bookstudio_shot_polish",
+			"strict": true,
+			"schema": map[string]any{
+				"type":                 "object",
+				"additionalProperties": false,
+				"required":             []string{"visual_prompt", "action_beats", "character_ids", "background_character_ids", "prop_ids", "dialogue_turns", "entry_state", "exit_state"},
+				"properties": map[string]any{
+					"visual_prompt": map[string]any{"type": "string", "maxLength": 300},
+					"action_beats": map[string]any{
+						"type":     "array",
+						"minItems": 1,
+						"maxItems": 3,
+						"items":    map[string]any{"type": "string", "maxLength": 120},
+					},
+					"character_ids": map[string]any{
+						"type":     "array",
+						"minItems": 1,
+						"maxItems": 4,
+						"items":    map[string]any{"type": "string", "maxLength": 32},
+					},
+					"background_character_ids": map[string]any{
+						"type":     "array",
+						"maxItems": 4,
+						"items":    map[string]any{"type": "string", "maxLength": 32},
+					},
+					"prop_ids": map[string]any{
+						"type":     "array",
+						"maxItems": 3,
+						"items":    map[string]any{"type": "string", "maxLength": 32},
+					},
+					"dialogue_turns": dialogueTurnsJSONSchema(),
+					"entry_state":    map[string]any{"type": "string", "maxLength": 150},
+					"exit_state":     map[string]any{"type": "string", "maxLength": 150},
+				},
+			},
+		},
+	}
+}
+
+func dialogueTurnsJSONSchema() map[string]any {
+	return map[string]any{
+		"type":     "array",
+		"maxItems": 3,
+		"items": map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"speaker_id", "line", "vocal_direction"},
+			"properties": map[string]any{
+				"speaker_id":      map[string]any{"type": "string", "maxLength": 32},
+				"line":            map[string]any{"type": "string", "maxLength": 180},
+				"vocal_direction": map[string]any{"type": "string", "maxLength": 90},
+			},
+		},
+	}
+}
+
 func beatSlotJSONSchema() map[string]any {
 	return map[string]any{
 		"type":                 "object",
@@ -125,8 +263,8 @@ func beatSlotJSONSchema() map[string]any {
 		"required": []string{
 			"location_id", "scene_title", "mood", "time_of_day", "lighting_key",
 			"color_palette", "music_motif", "visual_prompt", "action_beats", "camera",
-			"character_ids", "background_character_ids", "speaker_id", "dialog_text",
-			"vocal_direction", "soundscape", "entry_state", "exit_state", "transition_in",
+			"character_ids", "background_character_ids", "prop_ids", "dialogue_turns",
+			"soundscape", "entry_state", "exit_state",
 		},
 		"properties": map[string]any{
 			"location_id":   map[string]any{"type": "string", "maxLength": 32},
@@ -136,7 +274,7 @@ func beatSlotJSONSchema() map[string]any {
 			"lighting_key":  map[string]any{"type": "string", "maxLength": 120},
 			"color_palette": map[string]any{"type": "string", "maxLength": 100},
 			"music_motif":   map[string]any{"type": "string", "maxLength": 100},
-			"visual_prompt": map[string]any{"type": "string", "maxLength": 320},
+			"visual_prompt": map[string]any{"type": "string", "maxLength": 300},
 			"action_beats": map[string]any{
 				"type":     "array",
 				"minItems": 1,
@@ -154,17 +292,95 @@ func beatSlotJSONSchema() map[string]any {
 				"maxItems": 4,
 				"items":    map[string]any{"type": "string", "maxLength": 32},
 			},
-			"speaker_id":      map[string]any{"type": "string", "maxLength": 32},
-			"dialog_text":     map[string]any{"type": "string", "maxLength": 280},
-			"vocal_direction": map[string]any{"type": "string", "maxLength": 100},
-			"soundscape":      map[string]any{"type": "string", "maxLength": 140},
-			"entry_state":     map[string]any{"type": "string", "maxLength": 160},
-			"exit_state":      map[string]any{"type": "string", "maxLength": 160},
-			"transition_in": map[string]any{
-				"type": "string",
-				"enum": []string{"continuous_latent", "match_cut", "dissolve", "j_cut", "l_cut", "cut"},
+			"prop_ids": map[string]any{
+				"type":     "array",
+				"maxItems": 3,
+				"items":    map[string]any{"type": "string", "maxLength": 32},
 			},
+			"dialogue_turns": dialogueTurnsJSONSchema(),
+			"soundscape":     map[string]any{"type": "string", "maxLength": 140},
+			"entry_state":    map[string]any{"type": "string", "maxLength": 150},
+			"exit_state":     map[string]any{"type": "string", "maxLength": 150},
 		},
+	}
+}
+
+// SyncShotDialogueFromTurns derives DialogText, SpeakerID, and VocalDirection
+// from sh.DialogueTurns so legacy callers and SRT exporters stay aligned while
+// preserving full multi-speaker turn fidelity.
+func SyncShotDialogueFromTurns(sh *Shot) {
+	if sh == nil || len(sh.DialogueTurns) == 0 {
+		return
+	}
+	var cleaned []DialogueTurn
+	var lines []string
+	for _, t := range sh.DialogueTurns {
+		line := strings.TrimSpace(t.Line)
+		if line == "" {
+			continue
+		}
+		t.SpeakerID = strings.TrimSpace(t.SpeakerID)
+		t.Line = line
+		t.VocalDirection = strings.TrimSpace(t.VocalDirection)
+		cleaned = append(cleaned, t)
+		lines = append(lines, line)
+	}
+	sh.DialogueTurns = cleaned
+	if len(cleaned) == 0 {
+		sh.DialogText = ""
+		return
+	}
+	sh.DialogText = strings.Join(lines, " ")
+	sh.SpeakerID = cleaned[0].SpeakerID
+	if cleaned[0].VocalDirection != "" {
+		sh.VocalDirection = cleaned[0].VocalDirection
+	}
+}
+
+// EstimateMultiTurnShotSeconds computes a comfortable, unhurried H3 clip duration
+// for a shot's multi-turn dialogue (targeting ~2.0 words/sec + 0.7s pause per turn
+// + 2.0s visual establishing/hold breath), clamped into [6.5, 14.0]s.
+func EstimateMultiTurnShotSeconds(sh Shot) float64 {
+	words := len(strings.Fields(sh.DialogText))
+	turns := len(sh.DialogueTurns)
+	if turns == 0 && words > 0 {
+		turns = 1
+	}
+	if words == 0 {
+		if sh.TargetSeconds >= 6.0 && sh.TargetSeconds <= 12.0 {
+			return sh.TargetSeconds
+		}
+		return 7.5
+	}
+	sec := float64(words)/2.0 + float64(turns)*0.7 + 2.0
+	sec = math.Ceil(sec*2.0) / 2.0 // snap to 0.5s
+	if sec < 6.5 {
+		sec = 6.5
+	}
+	if sec > 14.0 {
+		sec = 14.0
+	}
+	return sec
+}
+
+// DialogueEndsCleanly reports whether spoken dialogue terminates on complete
+// sentence punctuation rather than getting chopped off mid-word or mid-clause.
+func DialogueEndsCleanly(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return true
+	}
+	s = strings.TrimRight(s, "\"'”’)] ")
+	if s == "" {
+		return false
+	}
+	r := []rune(s)
+	last := r[len(r)-1]
+	switch last {
+	case '.', '?', '!', '—', '…', ';':
+		return true
+	default:
+		return false
 	}
 }
 
@@ -172,14 +388,13 @@ func beatSlotJSONSchema() map[string]any {
 // ({"new_characters":[...],"new_locations":[...],"beats":{"beat_1":...}}) OR
 // a legacy ScreenPlanResult JSON payload ({"characters":[...],"chapters":[...]})
 // into a normalized ScreenPlanResult with deterministic multi-scene grouping
-// whenever a beat moves to a new room/location.
+// and Go-owned continuous_latent transitions inside every room.
 func ParseChunkPlanResponse(rawJSON, chunkTitle string, beatCount int) (ScreenPlanResult, bool, error) {
 	clean := extractJSONObject(rawJSON)
 	if strings.TrimSpace(clean) == "" {
 		return ScreenPlanResult{}, false, fmt.Errorf("empty JSON content")
 	}
 
-	// Detect Go-scaffolded slot-fill shape first.
 	var probe map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(clean), &probe); err != nil {
 		return ScreenPlanResult{}, false, err
@@ -195,7 +410,6 @@ func ParseChunkPlanResponse(rawJSON, chunkTitle string, beatCount int) (ScreenPl
 		return compileScaffoldChunkFill(fill, chunkTitle, beatCount), true, nil
 	}
 
-	// Legacy full-tree JSON shape (preserves compatibility with existing mock servers/tests).
 	var legacy ScreenPlanResult
 	if err := json.Unmarshal([]byte(clean), &legacy); err != nil {
 		return ScreenPlanResult{}, false, err
@@ -205,9 +419,8 @@ func ParseChunkPlanResponse(rawJSON, chunkTitle string, beatCount int) (ScreenPl
 
 // compileScaffoldChunkFill deterministically assembles Chapters -> Scenes -> Shots
 // from LLM-filled beat slots, splitting into a new Scene whenever LocationID changes
-// and preserving continuous shot chaining inside the same room.
+// and ALWAYS locking consecutive same-room shots to transition_in="continuous_latent".
 func compileScaffoldChunkFill(fill ScaffoldChunkFill, chunkTitle string, beatCount int) ScreenPlanResult {
-	// Identify which IDs in NewLocations are props so a prop ID never splits a room scene.
 	propIDs := map[string]bool{}
 	for _, l := range fill.NewLocations {
 		if strings.EqualFold(l.Kind, "prop") && strings.TrimSpace(l.ID) != "" {
@@ -243,21 +456,21 @@ func compileScaffoldChunkFill(fill ScaffoldChunkFill, chunkTitle string, beatCou
 			})
 		}
 		sc := &scenes[len(scenes)-1]
-		trIn := strings.TrimSpace(bf.TransitionIn)
+		// Go code owns structural transitions: first shot of a scene opens via dissolve;
+		// every continuation shot in the same room ALWAYS uses continuous_latent so
+		// H3 video+audio tail overlap is never accidentally disabled.
+		trIn := "continuous_latent"
 		if len(sc.Shots) == 0 {
-			if trIn == "" || trIn == "continuous_latent" {
-				trIn = "dissolve"
-			}
-		} else if trIn == "" {
-			trIn = "continuous_latent"
+			trIn = "dissolve"
 		}
-		trOut := "continuous_latent"
-		sc.Shots = append(sc.Shots, Shot{
+		sh := Shot{
 			VisualPrompt:           strings.TrimSpace(bf.VisualPrompt),
 			ActionBeats:            bf.ActionBeats,
 			Camera:                 strings.TrimSpace(bf.Camera),
 			CharacterIDs:           bf.CharacterIDs,
 			BackgroundCharacterIDs: bf.BackgroundCharacterIDs,
+			PropIDs:                bf.PropIDs,
+			DialogueTurns:          bf.DialogueTurns,
 			SpeakerID:              strings.TrimSpace(bf.SpeakerID),
 			DialogText:             strings.TrimSpace(bf.DialogText),
 			VocalDirection:         strings.TrimSpace(bf.VocalDirection),
@@ -265,8 +478,11 @@ func compileScaffoldChunkFill(fill ScaffoldChunkFill, chunkTitle string, beatCou
 			EntryState:             strings.TrimSpace(bf.EntryState),
 			ExitState:              strings.TrimSpace(bf.ExitState),
 			TransitionIn:           trIn,
-			TransitionOut:          trOut,
-		})
+			TransitionOut:          "continuous_latent",
+		}
+		SyncShotDialogueFromTurns(&sh)
+		sh.TargetSeconds = EstimateMultiTurnShotSeconds(sh)
+		sc.Shots = append(sc.Shots, sh)
 	}
 
 	return ScreenPlanResult{
@@ -278,4 +494,93 @@ func compileScaffoldChunkFill(fill ScaffoldChunkFill, chunkTitle string, beatCou
 			Scenes:  scenes,
 		}},
 	}
+}
+
+// FormatScreenplayReviewMarkdown renders a clean, human-readable screenplay &
+// timing review sheet so the user can inspect every character card, single-room
+// location, prop binding, multi-turn speaker line, word rate, and transition
+// before spending any GPU render time.
+func FormatScreenplayReviewMarkdown(p *Project, rep ContinuityReport) string {
+	if p == nil {
+		return ""
+	}
+	charName := map[string]string{}
+	for _, c := range p.Characters {
+		charName[c.ID] = c.Name
+	}
+	locName := map[string]string{}
+	for _, l := range p.Locations {
+		locName[l.ID] = l.Name
+	}
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Screenplay & Timing Review — %s\n\n", p.Title)
+	fmt.Fprintf(&b, "- **Project:** `%s` | **Shots:** %d | **Total Runtime:** %.1fs | **Avg WPM:** %.1f\n",
+		p.ID, rep.TotalShots, rep.TotalDuration, rep.AverageWPM)
+	fmt.Fprintf(&b, "- **Continuity Gate:** pass=`%v` | **Errors:** %d | **Warnings:** %d\n\n",
+		rep.Pass, rep.ErrorCount, rep.WarningCount)
+
+	b.WriteString("## Cast Bible (Standalone Portrait Assets)\n")
+	for _, c := range p.Characters {
+		fmt.Fprintf(&b, "- **`%s` %s** — %s *(voice: %s)*\n", c.ID, c.Name, c.VisualPrompt, c.VoiceProfile)
+	}
+	b.WriteString("\n## Locations & Standalone Props\n")
+	for _, l := range p.Locations {
+		fmt.Fprintf(&b, "- **`%s` [%s] %s** — %s\n", l.ID, l.Kind, l.Name, l.VisualPrompt)
+	}
+
+	for _, ch := range p.Chapters {
+		fmt.Fprintf(&b, "\n---\n## Act / Chapter: %s\n", ch.Title)
+		for _, sc := range ch.Scenes {
+			fmt.Fprintf(&b, "\n### Scene `%s` — %s (`%s`: %s | %s | %s)\n",
+				sc.ID, sc.Title, sc.LocationID, nonEmpty(locName[sc.LocationID], sc.LocationID), sc.TimeOfDay, sc.LightingKey)
+			for _, sh := range sc.Shots {
+				words := len(strings.Fields(sh.DialogText))
+				wps := 0.0
+				if sh.TargetSeconds > 0 {
+					wps = float64(words) / sh.TargetSeconds
+				}
+				var castNames []string
+				for _, cid := range sh.CharacterIDs {
+					castNames = append(castNames, nonEmpty(charName[cid], cid))
+				}
+				var bgNames []string
+				for _, cid := range sh.BackgroundCharacterIDs {
+					bgNames = append(bgNames, nonEmpty(charName[cid], cid))
+				}
+				var propNames []string
+				for _, pid := range sh.PropIDs {
+					propNames = append(propNames, nonEmpty(locName[pid], pid))
+				}
+				fmt.Fprintf(&b, "\n#### `%s` — %.1fs | `%s` (`%s`) | %d words (%.2f wps)\n",
+					sh.ID, sh.TargetSeconds, sh.Mode, sh.TransitionIn, words, wps)
+				fmt.Fprintf(&b, "- **On-screen:** %s", strings.Join(castNames, ", "))
+				if len(bgNames) > 0 {
+					fmt.Fprintf(&b, " | **Background:** %s", strings.Join(bgNames, ", "))
+				}
+				if len(propNames) > 0 {
+					fmt.Fprintf(&b, " | **Props:** %s", strings.Join(propNames, ", "))
+				}
+				b.WriteString("\n")
+				fmt.Fprintf(&b, "- **Visual:** %s\n", sh.VisualPrompt)
+				if len(sh.DialogueTurns) > 0 {
+					for _, t := range sh.DialogueTurns {
+						fmt.Fprintf(&b, "  - **%s** *(%s)*: \"%s\"\n", nonEmpty(charName[t.SpeakerID], t.SpeakerID), t.VocalDirection, t.Line)
+					}
+				} else if strings.TrimSpace(sh.DialogText) != "" {
+					fmt.Fprintf(&b, "  - **%s**: \"%s\"\n", nonEmpty(charName[sh.SpeakerID], sh.SpeakerID), sh.DialogText)
+				} else {
+					b.WriteString("  - *(Silent visual beat — ambient soundscape only)*\n")
+				}
+			}
+		}
+	}
+
+	if len(rep.Issues) > 0 {
+		b.WriteString("\n---\n## Gate Findings\n")
+		for _, iss := range rep.Issues {
+			fmt.Fprintf(&b, "- **[%s] `%s` (`%s`):** %s\n", strings.ToUpper(iss.Severity), iss.Code, iss.ShotID, iss.Detail)
+		}
+	}
+	return b.String()
 }

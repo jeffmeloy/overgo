@@ -266,7 +266,12 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 				}
 
 				// 1. Speaker must appear in shot's foreground CharacterIDs (unless explicitly narrator/empty).
-				if spk := strings.TrimSpace(sh.SpeakerID); spk != "" && strings.TrimSpace(sh.DialogText) != "" {
+				// Validate every turn in DialogueTurns when populated; otherwise validate legacy SpeakerID.
+				checkSpeaker := func(spk, text string) {
+					spk = strings.TrimSpace(spk)
+					if spk == "" || strings.TrimSpace(text) == "" {
+						return
+					}
 					inFG := false
 					for _, cid := range sh.CharacterIDs {
 						if cid == spk {
@@ -283,6 +288,35 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 							CharacterID: spk,
 							Detail:      fmt.Sprintf("Shot %s assigns dialogue to %s, who is not in character_ids %v.", sh.ID, nonEmpty(charName[spk], spk), sh.CharacterIDs),
 							Suggestion:  fmt.Sprintf("Add %s to character_ids or reassign speaker_id to the on-screen speaker.", spk),
+						})
+					}
+				}
+				if len(sh.DialogueTurns) > 0 {
+					for _, turn := range sh.DialogueTurns {
+						checkSpeaker(turn.SpeakerID, turn.Line)
+						if !DialogueEndsCleanly(turn.Line) {
+							rep.Issues = append(rep.Issues, ContinuityIssue{
+								Code:        "truncated_dialogue",
+								Severity:    "error",
+								SceneID:     sc.ID,
+								ShotID:      sh.ID,
+								CharacterID: turn.SpeakerID,
+								Detail:      fmt.Sprintf("Shot %s dialogue turn appears truncated mid-sentence: %q.", sh.ID, truncateText(turn.Line, 90)),
+								Suggestion:  "Rewrite the turn as a complete sentence ending in terminal punctuation (., ?, !).",
+							})
+						}
+					}
+				} else {
+					checkSpeaker(sh.SpeakerID, sh.DialogText)
+					if strings.TrimSpace(sh.DialogText) != "" && !DialogueEndsCleanly(sh.DialogText) {
+						rep.Issues = append(rep.Issues, ContinuityIssue{
+							Code:        "truncated_dialogue",
+							Severity:    "error",
+							SceneID:     sc.ID,
+							ShotID:      sh.ID,
+							CharacterID: sh.SpeakerID,
+							Detail:      fmt.Sprintf("Shot %s dialog_text appears truncated mid-sentence: %q.", sh.ID, truncateText(sh.DialogText, 90)),
+							Suggestion:  "Complete or split the dialogue so every shot ends cleanly on terminal punctuation.",
 						})
 					}
 				}
@@ -308,13 +342,17 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 				pacing := DeriveShotPacing(sh, p.Config, p.VRAMPlan)
 				totalWords += pacing.WordCount
 				if pacing.IsRushed {
+					sev := "warn"
+					if pacing.WordCount > 28 || (pacing.EffectiveSec > 0 && float64(pacing.WordCount)/pacing.EffectiveSec > 2.65) {
+						sev = "error"
+					}
 					rep.Issues = append(rep.Issues, ContinuityIssue{
 						Code:       "rushed_pacing",
-						Severity:   "warn",
+						Severity:   sev,
 						SceneID:    sc.ID,
 						ShotID:     sh.ID,
 						Detail:     fmt.Sprintf("Shot %s has %d words in %.2fs (%.0f WPM); recommended >= %.2fs for natural dramatic delivery.", sh.ID, pacing.WordCount, pacing.EffectiveSec, pacing.EffectiveWPM, pacing.MinComfortableSec),
-						Suggestion: fmt.Sprintf("Extend target_seconds to %.2fs or split the line across two beats.", pacing.MinComfortableSec),
+						Suggestion: fmt.Sprintf("Extend target_seconds to %.2fs or tighten/split dialogue to <= 24 words.", pacing.MinComfortableSec),
 					})
 				}
 

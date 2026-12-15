@@ -18,6 +18,8 @@ type ShotTimelineItem struct {
 	VideoAbs           string
 	AudioAbs           string
 	DialogText         string
+	DialogueTurns      []DialogueTurn // optional ordered multi-speaker turns for timed per-turn SRT subtitles
+	SpeakerNames       map[string]string
 	DurationSec        float64
 	TransitionIn       string         // "continuous_latent", "match_cut", "dissolve", "j_cut", "l_cut"
 	PreserveVideoAudio bool           // true for MiniMax H3 native lip-synced joint AV clips
@@ -40,8 +42,40 @@ func WriteSubtitlesSRT(outPath string, items []ShotTimelineItem) error {
 		if dur <= 0 {
 			dur = 4.0
 		}
-		text := strings.TrimSpace(it.DialogText)
-		if text != "" {
+		if len(it.DialogueTurns) > 0 {
+			// Emit one cleanly timed SRT cue per speaker turn proportional to word count.
+			totalWords := 0
+			var nonEmptyTurns []DialogueTurn
+			for _, t := range it.DialogueTurns {
+				if strings.TrimSpace(t.Line) != "" {
+					nonEmptyTurns = append(nonEmptyTurns, t)
+					totalWords += maxInt(1, len(strings.Fields(t.Line)))
+				}
+			}
+			tCursor := cursor + 0.25
+			avail := dur - 0.50
+			if avail < 0.8 {
+				tCursor = cursor
+				avail = dur
+			}
+			for _, t := range nonEmptyTurns {
+				w := maxInt(1, len(strings.Fields(t.Line)))
+				span := avail * (float64(w) / float64(maxInt(1, totalWords)))
+				endSec := tCursor + span - 0.12
+				if endSec <= tCursor+0.25 {
+					endSec = tCursor + span
+				}
+				label := strings.TrimSpace(t.Line)
+				if len(nonEmptyTurns) > 1 && it.SpeakerNames != nil {
+					if name := strings.TrimSpace(it.SpeakerNames[t.SpeakerID]); name != "" {
+						label = name + ": " + label
+					}
+				}
+				fmt.Fprintf(&b, "%d\n%s --> %s\n%s\n\n", idx, formatSRTTime(tCursor), formatSRTTime(endSec), label)
+				idx++
+				tCursor += span
+			}
+		} else if text := strings.TrimSpace(it.DialogText); text != "" {
 			start := formatSRTTime(cursor)
 			end := formatSRTTime(cursor + dur - 0.15)
 			if cursor+dur-0.15 <= cursor {

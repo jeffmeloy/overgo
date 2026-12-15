@@ -405,6 +405,10 @@ func CompositeCinemaProject(ctx context.Context, store *Store, projectID string,
 		preset = "victorian_gothic"
 	}
 
+	charNames := map[string]string{}
+	for _, c := range p.Characters {
+		charNames[c.ID] = c.Name
+	}
 	var items []ShotTimelineItem
 	actCards := 0
 	for _, ch := range p.Chapters {
@@ -446,6 +450,8 @@ func CompositeCinemaProject(ctx context.Context, store *Store, projectID string,
 					ShotID:             sh.ID,
 					VideoAbs:           srcAbs,
 					DialogText:         strings.TrimSpace(sh.DialogText),
+					DialogueTurns:      sh.DialogueTurns,
+					SpeakerNames:       charNames,
 					DurationSec:        effDur,
 					TransitionIn:       sh.TransitionIn,
 					PreserveVideoAudio: true,

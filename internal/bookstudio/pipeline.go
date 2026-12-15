@@ -1100,19 +1100,31 @@ func shotAllCharacterIDs(sh Shot) []string {
 }
 
 func characterCardImagePath(c CharacterCard) string {
-	return nonEmpty(c.TurnaroundSheetPath, c.FaceImagePath)
+	// Prefer standalone full-resolution studio portrait over stitched composite turnaround sheets
+	// so MiniMax H3 Ref2VA receives one clean, un-cropped face per <Picture N> slot.
+	return nonEmpty(c.FaceImagePath, c.TurnaroundSheetPath)
 }
 
 func locationSheetImagePath(l AssetCard) string {
-	return nonEmpty(l.GridSheetPath, l.ImagePath)
+	// Prefer standalone single-view empty room plate over multi-panel 2x2 grids so H3 never
+	// hallucinates split-screen framing or jumps between rooms mid-shot.
+	return nonEmpty(l.ImagePath, l.GridSheetPath)
 }
 
 func cleanCharacterVisualPrompt(c CharacterCard) string {
 	clean := strings.TrimSpace(c.VisualPrompt)
-	for _, rm := range []string{", 35mm cinema portrait.", "35mm cinema portrait.", ", 35mm cinema portrait", "rain-slicked ", "rain-soaked ", "wet "} {
+	for _, rm := range []string{
+		", 35mm cinema portrait.", "35mm cinema portrait.", ", 35mm cinema portrait",
+		"rain-slicked ", "rain-soaked ", "wet ",
+		", knitting needles", "knitting needles,", "knitting needles",
+		", chess board before him", "chess board before him", ", chess board", "chess board",
+		", wing chair by the fire", "wing chair by the fire", ", armchair by fire", "armchair by fire",
+		", standing stiffly in a small parlour", "standing stiffly in a small parlour",
+		", seated by firelight", "seated by firelight", ", by the fire",
+	} {
 		clean = strings.ReplaceAll(clean, rm, "")
 	}
-	return strings.TrimRight(strings.TrimSpace(clean), "., ")
+	return strings.TrimRight(strings.TrimSpace(clean), ".,; ")
 }
 
 func buildCharacterHeroPortraitPrompt(c CharacterCard) string {
@@ -1141,13 +1153,9 @@ func buildCharacterTurnaroundPrompt(c CharacterCard) string {
 
 func buildLocationEstablishingPrompt(l AssetCard) string {
 	clean := strings.TrimRight(strings.TrimSpace(l.VisualPrompt), ". ")
-	extra := ""
-	if rev := strings.TrimRight(strings.TrimSpace(l.ReverseVisualPrompt), ". "); rev != "" {
-		extra = " Far background details: " + rev + "."
-	}
 	return fmt.Sprintf(
-		"Single full-frame 16:9 wide-angle 35mm cinema architectural establishing photograph of a completely empty film set interior with zero people: %s.%s Authentic 1902 period craftsmanship, motivated practical lighting, natural shadow depth, shot on 28mm cinema prime lens with fine 35mm film grain.",
-		clean, extra,
+		"Single full-frame 16:9 wide-angle 35mm cinema architectural establishing photograph of ONE unified empty film set space with zero people (never split-screen or multi-panel): %s. Authentic 1902 period craftsmanship, motivated practical lighting, natural shadow depth, shot on 28mm cinema prime lens with fine 35mm film grain.",
+		clean,
 	)
 }
 
@@ -1394,19 +1402,6 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 					ImagePath:      locationSheetImagePath(loc),
 					RequiredInShot: true,
 				})
-				if strings.TrimSpace(loc.GridSheetPath) == "" && (strings.TrimSpace(loc.ReverseImagePath) != "" || strings.TrimSpace(loc.ReverseVisualPrompt) != "") {
-					picSlot++
-					subSlot++
-					bindings = append(bindings, director.ReferenceBinding{
-						Picture:        picSlot,
-						Subject:        subSlot,
-						Role:           director.RoleEnvironment,
-						Label:          loc.Name + " (Reverse Angle)",
-						IdentityPrompt: nonEmpty(loc.ReverseVisualPrompt, loc.VisualPrompt),
-						ImagePath:      loc.ReverseImagePath,
-						RequiredInShot: true,
-					})
-				}
 			} else if strings.EqualFold(loc.Kind, "prop") && strings.TrimSpace(loc.ImagePath) != "" && shotReferencesProp(*sh, loc) {
 				picSlot++
 				subSlot++
@@ -1446,7 +1441,35 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 	}
 
 	var dialogue []director.DialogueLine
-	if strings.TrimSpace(sh.DialogText) != "" {
+	if len(sh.DialogueTurns) > 0 {
+		for _, turn := range sh.DialogueTurns {
+			line := strings.TrimSpace(turn.Line)
+			if line == "" {
+				continue
+			}
+			spkID := strings.TrimSpace(turn.SpeakerID)
+			spkSub := charToSub[spkID]
+			if spkSub == 0 && len(sh.CharacterIDs) > 0 {
+				spkSub = charToSub[sh.CharacterIDs[0]]
+			}
+			spkName := "Narrator"
+			if c, ok := byID[spkID]; ok {
+				spkName = c.Name
+			}
+			tag := "S1"
+			if spkSub > 0 {
+				tag = fmt.Sprintf("S%d", spkSub)
+			}
+			dialogue = append(dialogue, director.DialogueLine{
+				SpeakerTag:    tag,
+				SubjectIndex:  spkSub,
+				CharacterName: spkName,
+				VocalCue:      nonEmpty(strings.TrimSpace(turn.VocalDirection), nonEmpty(sh.VocalDirection, "natural dramatic delivery, clear lip sync")),
+				Text:          line,
+				AudioPath:     sh.AudioPath,
+			})
+		}
+	} else if strings.TrimSpace(sh.DialogText) != "" {
 		spkSub := charToSub[sh.SpeakerID]
 		if spkSub == 0 && len(sh.CharacterIDs) > 0 {
 			spkSub = charToSub[sh.CharacterIDs[0]]

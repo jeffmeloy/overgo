@@ -575,16 +575,19 @@ func (b *OvergoHTTPBackend) GenerateScreenPlan(ctx context.Context, p *Project) 
 		return b.dry.GenerateScreenPlan(ctx, p)
 	}
 
-	sysPrompt := `You are a master film director filling in a code-scaffolded screenplay form for one book section.
-The pipeline owns all structural keys ("beat_1".."beat_N"), shot IDs, scene boundaries, and timing. Your ONLY job is to fill vivid, story-faithful values into each required key.
+	sysPrompt := `You are a master film screenwriter filling in a code-scaffolded screenplay form for one book section.
+The Go pipeline owns all structural keys ("beat_1".."beat_N"), shot IDs, scene boundaries, and continuous_latent transitions. Your ONLY job is to fill story-faithful, well-paced creative values into each key.
 STRICT SLOT-FILLING RULES:
 0. EXACT 1-TO-1 BEAT MAPPING: Fill "beat_1" strictly from [Beat 1], "beat_2" strictly from [Beat 2], ..., "beat_N" strictly from [Beat N]. Never reuse Beat 1 across later slots or skip ahead.
 1. CAST PRESENCE (SAME ROOM ONLY): In each beat's "character_ids" (foreground, consistent [screen-left, screen-right] order) and "background_character_ids" (silent onlookers in the same room), list ONLY characters physically present in THAT beat's room. NEVER include characters from earlier acts/days, other locations, or deceased/departed characters.
-2. FAITHFUL SPEAKER ATTRIBUTION: Set "speaker_id" to the character who actually speaks "dialog_text" in that beat (and include speaker_id in character_ids). Leave dialog_text empty "" for silent visual beats.
-3. NEW CAST & LOCATIONS ONLY: Reuse canonical IDs from the story bible whenever a character/location/prop already exists; list only newly introduced ones in "new_characters" / "new_locations" (separate empty rooms kind="location" from hero props kind="prop").
-4. LOCATION PER BEAT: Set each beat's "location_id" to the room/location where THAT beat happens (never a prop ID). When location_id changes between beats, Go automatically opens a new scene.
+2. MULTI-SPEAKER DIALOGUE TURNS (CRITICAL): Put spoken lines in "dialogue_turns": [{"speaker_id":"char-1","line":"...","vocal_direction":"..."}].
+   - NEVER combine two different characters' dialogue into one turn! Give each speaker their own turn object with their exact canonical speaker_id (which MUST appear in character_ids).
+   - KEEP EVERY SHOT UNDER 22 SPOKEN WORDS TOTAL across all turns combined so actors speak naturally at ~2 words/sec inside a 7-13s clip (never rushed!). Distill long prose exchanges down to their sharpest, most iconic verbatim lines from the story.
+   - COMPLETE SENTENCES ONLY: Every turn's "line" MUST end cleanly with terminal punctuation (., ?, !). NEVER cut off mid-sentence or mid-word. Use [] for silent visual beats.
+3. CLEAN TIMELESS CHARACTER CARDS: Never put temporary scene props or furniture (knitting needles, chess board, armchair, monkey's paw, candles) inside a character's visual_prompt.
+4. SEPARATE SINGLE-ROOM LOCATIONS & EXPLICIT PROPS: Set each beat's "location_id" to ONE single-room kind="location" ID (never a prop ID, never a combined multi-room location). List ONLY hero props visibly on screen in THIS beat inside "prop_ids" (never include a prop before it enters the story!).
 5. DRAMATIC PACING: ` + PacingPromptRule(p.Config, p.VRAMPlan) + `
-Keep values vivid, visual, and concise so every slot fits cleanly inside the schema.`
+Keep visual_prompt vivid, concrete, and positive-only.`
 
 	var (
 		allChars   []CharacterCard
@@ -638,6 +641,61 @@ Keep values vivid, visual, and concise so every slot fits cleanly inside the sch
 	dryFull, _ := b.dry.GenerateScreenPlan(ctx, p)
 	prevChunkExit := ""
 	prevLighting := ""
+
+	// Pass 1 (Multi-Pass Screenplay mode): extract the canonical story bible (timeless prop-free
+	// characters, separate single-room locations, and standalone hero props) from the full story
+	// BEFORE adapting individual beats so IDs, rooms, and props stay consistent across all Acts.
+	if p.Config.MultiPassScreenplay {
+		bibleSys := `You are Pass 1 (Story Bible Architect) preparing standalone visual reference assets for a live-action period film.
+Extract ALL recurring characters, DISTINCT single-room locations, and hero props from the story.
+STRICT ASSET HYGIENE RULES:
+1. CHARACTERS (TIMELESS IDENTITY ONLY): visual_prompt must describe ONLY age, face, hair, build, and base period wardrobe. NEVER mention temporary scene props or furniture (no knitting needles, no chess board, no armchair, no monkey's paw, no candle).
+2. SINGLE-ROOM LOCATIONS ONLY: Create a separate location entry for EACH distinct physical space (e.g. Parlour, Cemetery, Upstairs Bedroom, Staircase/Front Passage, Front Door/Street). NEVER combine two rooms into one location. Describe each location completely empty with zero people.
+3. STANDALONE PROPS: List recurring story objects (e.g. dried monkey's paw, wooden chess board) in "props" separately from locations.`
+		storySample := p.BookText
+		if len(storySample) > 28000 {
+			storySample = storySample[:28000]
+		}
+		biblePayload := map[string]any{
+			"model": b.client.ResolveModel(p.Config.LLMModel),
+			"messages": []map[string]string{
+				{"role": "system", "content": bibleSys},
+				{"role": "user", "content": "Extract the complete story bible (characters, single-room locations, hero props) from this story:\n\n" + storySample},
+			},
+			"temperature":      0.2,
+			"presence_penalty": 0.1,
+			"max_tokens":       3072,
+			"response_format":  BuildStoryBibleSchema(),
+		}
+		if rawBible, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, biblePayload); err == nil {
+			var bResp struct {
+				Choices []struct {
+					Message struct {
+						Content string `json:"content"`
+					} `json:"message"`
+				} `json:"choices"`
+			}
+			if json.Unmarshal(rawBible, &bResp) == nil && len(bResp.Choices) > 0 {
+				var bible StoryBibleFill
+				if json.Unmarshal([]byte(extractJSONObject(bResp.Choices[0].Message.Content)), &bible) == nil {
+					for _, c := range bible.Characters {
+						c.VisualPrompt = cleanCharacterVisualPrompt(c)
+						mergeChar(c)
+					}
+					for _, l := range bible.Locations {
+						l.Kind = "location"
+						l.ReverseVisualPrompt = ""
+						mergeLoc(l)
+					}
+					for _, pr := range bible.Props {
+						pr.Kind = "prop"
+						pr.ReverseVisualPrompt = ""
+						mergeLoc(pr)
+					}
+				}
+			}
+		}
+	}
 
 	var callChunkJSON func(chunkTitle string, beats []string, label string) (ScreenPlanResult, error)
 	callChunkJSON = func(chunkTitle string, beats []string, label string) (ScreenPlanResult, error) {
@@ -885,9 +943,17 @@ Keep values vivid, visual, and concise so every slot fits cleanly inside the sch
 				if si == 0 {
 					sh.Mode = "t2v"
 					sh.ParentShotID = ""
+					if sh.TransitionIn == "" || sh.TransitionIn == "continuous_latent" {
+						sh.TransitionIn = "dissolve"
+					}
 				} else {
 					sh.Mode = "continue"
 					sh.ParentShotID = normShots[si-1].ID
+					// Go owns same-room continuation transition so H3 video+audio tail overlap
+					// is always enabled unless an explicit reverse_angle/match_cut was scripted.
+					if sh.TransitionIn != "reverse_angle" && sh.TransitionIn != "match_cut" {
+						sh.TransitionIn = "continuous_latent"
+					}
 				}
 				if strings.TrimSpace(sh.VisualPrompt) == "" && beatCursor < len(chunk.Beats) {
 					sh.VisualPrompt = fmt.Sprintf("Cinematic film still: %s", truncateText(chunk.Beats[beatCursor], 180))
@@ -895,34 +961,67 @@ Keep values vivid, visual, and concise so every slot fits cleanly inside the sch
 				beatCursor++
 				// Remap character IDs to canonical IDs.
 				var mappedChars []string
+				seenFG := map[string]bool{}
 				for _, cid := range sh.CharacterIDs {
-					if canon, ok := localCharMap[cid]; ok {
+					canon := cid
+					if m, ok := localCharMap[cid]; ok {
+						canon = m
+					}
+					if canon != "" && !seenFG[canon] {
+						seenFG[canon] = true
 						mappedChars = append(mappedChars, canon)
-					} else if cid != "" {
-						mappedChars = append(mappedChars, cid)
 					}
 				}
 				if len(mappedChars) == 0 && len(allChars) > 0 {
 					mappedChars = []string{allChars[(globalShot-1)%len(allChars)].ID}
+					seenFG[mappedChars[0]] = true
 				}
 				sh.CharacterIDs = mappedChars
 				var mappedBG []string
 				for _, cid := range sh.BackgroundCharacterIDs {
-					if canon, ok := localCharMap[cid]; ok {
+					canon := cid
+					if m, ok := localCharMap[cid]; ok {
+						canon = m
+					}
+					if canon != "" && !seenFG[canon] {
 						mappedBG = append(mappedBG, canon)
-					} else if cid != "" {
-						mappedBG = append(mappedBG, cid)
 					}
 				}
 				sh.BackgroundCharacterIDs = mappedBG
+				var mappedProps []string
+				for _, pid := range sh.PropIDs {
+					canon := pid
+					if m, ok := localLocMap[pid]; ok {
+						canon = m
+					}
+					if canon != "" {
+						mappedProps = append(mappedProps, canon)
+					}
+				}
+				sh.PropIDs = mappedProps
+				for ti := range sh.DialogueTurns {
+					if m, ok := localCharMap[sh.DialogueTurns[ti].SpeakerID]; ok {
+						sh.DialogueTurns[ti].SpeakerID = m
+					}
+					spk := strings.TrimSpace(sh.DialogueTurns[ti].SpeakerID)
+					if spk != "" && !seenFG[spk] {
+						seenFG[spk] = true
+						sh.CharacterIDs = append(sh.CharacterIDs, spk)
+					}
+				}
+				SyncShotDialogueFromTurns(&sh)
 				if canon, ok := localCharMap[sh.SpeakerID]; ok {
 					sh.SpeakerID = canon
-				} else if sh.SpeakerID == "" && len(mappedChars) > 0 {
-					sh.SpeakerID = mappedChars[0]
+				} else if sh.SpeakerID == "" && len(sh.CharacterIDs) > 0 {
+					sh.SpeakerID = sh.CharacterIDs[0]
 				}
-				pacing := DeriveShotPacing(sh, p.Config, p.VRAMPlan)
-				if sh.TargetSeconds <= 0 || pacing.IsRushed {
-					sh.TargetSeconds = pacing.MinComfortableSec
+				if len(sh.DialogueTurns) > 0 {
+					sh.TargetSeconds = EstimateMultiTurnShotSeconds(sh)
+				} else {
+					pacing := DeriveShotPacing(sh, p.Config, p.VRAMPlan)
+					if sh.TargetSeconds <= 0 || pacing.IsRushed {
+						sh.TargetSeconds = pacing.MinComfortableSec
+					}
 				}
 				if sh.Seed == 0 {
 					sh.Seed = int64(4200 + globalShot*17)
@@ -954,11 +1053,133 @@ Keep values vivid, visual, and concise so every slot fits cleanly inside the sch
 		}
 	}
 
-	return ScreenPlanResult{
+	result := ScreenPlanResult{
 		Characters: allChars,
 		Locations:  allLocs,
 		Chapters:   allChaps,
-	}, nil
+	}
+
+	// Pass 3 & 4 (Multi-Pass Screenplay mode): run deterministic continuity/timing lint
+	// and automatically run targeted single-shot slot rewrites on any shot with blocking
+	// dialogue truncation, word overflow (>24 words / >2.5 wps), or speaker errors.
+	if p.Config.MultiPassScreenplay {
+		for pass := 0; pass < 2; pass++ {
+			tmpProj := *p
+			tmpProj.Characters = result.Characters
+			tmpProj.Locations = result.Locations
+			tmpProj.Chapters = result.Chapters
+			rep := ValidateScreenplayContinuity(&tmpProj)
+			errsByShot := map[string][]string{}
+			for _, iss := range rep.Issues {
+				if iss.Severity == "error" && iss.ShotID != "" {
+					errsByShot[iss.ShotID] = append(errsByShot[iss.ShotID], iss.Code+": "+iss.Detail)
+				}
+			}
+			if len(errsByShot) == 0 {
+				break
+			}
+			var castList, propList []string
+			for _, c := range result.Characters {
+				castList = append(castList, fmt.Sprintf("%s (%s)", c.ID, c.Name))
+			}
+			for _, l := range result.Locations {
+				if strings.EqualFold(l.Kind, "prop") {
+					propList = append(propList, fmt.Sprintf("%s (%s)", l.ID, l.Name))
+				}
+			}
+			polishSys := `You are Pass 4 (Screenplay Script Editor) repairing ONE single failing shot.
+Fix EVERY listed lint error cleanly:
+- Keep total spoken words across ALL dialogue_turns strictly <= 20 words so the clip paces naturally at ~1.8-2.0 words/sec.
+- Every dialogue turn MUST be a complete sentence ending in ., ?, or ! (NEVER cut off mid-word or mid-clause).
+- Assign each distinct speaker their own turn object with their exact canonical speaker_id, and include every speaker_id in character_ids.
+- Preserve the story's exact dramatic meaning and iconic lines.`
+			for ci := range result.Chapters {
+				for si := range result.Chapters[ci].Scenes {
+					for hi := range result.Chapters[ci].Scenes[si].Shots {
+						sh := &result.Chapters[ci].Scenes[si].Shots[hi]
+						errs := errsByShot[sh.ID]
+						if len(errs) == 0 {
+							continue
+						}
+						curJSON, _ := json.Marshal(sh)
+						userMsg := fmt.Sprintf("Cast bible: %s\nProps bible: %s\n\nShot %s FAILED lint with:\n- %s\n\nCurrent shot JSON:\n%s\n\nReturn a repaired single-shot JSON object fixing every error.",
+							strings.Join(castList, ", "), strings.Join(propList, ", "), sh.ID, strings.Join(errs, "\n- "), string(curJSON))
+						polPayload := map[string]any{
+							"model": b.client.ResolveModel(p.Config.LLMModel),
+							"messages": []map[string]string{
+								{"role": "system", "content": polishSys},
+								{"role": "user", "content": userMsg},
+							},
+							"temperature":      0.2,
+							"presence_penalty": 0.1,
+							"max_tokens":       1200,
+							"response_format":  BuildSingleShotPolishSchema(),
+						}
+						rawPol, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, polPayload)
+						if err != nil {
+							continue
+						}
+						var pResp struct {
+							Choices []struct {
+								Message struct {
+									Content string `json:"content"`
+								} `json:"message"`
+							} `json:"choices"`
+						}
+						if json.Unmarshal(rawPol, &pResp) != nil || len(pResp.Choices) == 0 {
+							continue
+						}
+						var fixed struct {
+							VisualPrompt           string         `json:"visual_prompt"`
+							ActionBeats            []string       `json:"action_beats"`
+							CharacterIDs           []string       `json:"character_ids"`
+							BackgroundCharacterIDs []string       `json:"background_character_ids"`
+							PropIDs                []string       `json:"prop_ids"`
+							DialogueTurns          []DialogueTurn `json:"dialogue_turns"`
+							EntryState             string         `json:"entry_state"`
+							ExitState              string         `json:"exit_state"`
+						}
+						if json.Unmarshal([]byte(extractJSONObject(pResp.Choices[0].Message.Content)), &fixed) != nil {
+							continue
+						}
+						if strings.TrimSpace(fixed.VisualPrompt) != "" {
+							sh.VisualPrompt = strings.TrimSpace(fixed.VisualPrompt)
+						}
+						if len(fixed.ActionBeats) > 0 {
+							sh.ActionBeats = fixed.ActionBeats
+						}
+						if len(fixed.CharacterIDs) > 0 {
+							sh.CharacterIDs = fixed.CharacterIDs
+						}
+						sh.BackgroundCharacterIDs = fixed.BackgroundCharacterIDs
+						sh.PropIDs = fixed.PropIDs
+						sh.DialogueTurns = fixed.DialogueTurns
+						if strings.TrimSpace(fixed.EntryState) != "" {
+							sh.EntryState = strings.TrimSpace(fixed.EntryState)
+						}
+						if strings.TrimSpace(fixed.ExitState) != "" {
+							sh.ExitState = strings.TrimSpace(fixed.ExitState)
+						}
+						// Ensure every turn speaker is in foreground character_ids.
+						fgSet := map[string]bool{}
+						for _, cid := range sh.CharacterIDs {
+							fgSet[cid] = true
+						}
+						for _, t := range sh.DialogueTurns {
+							if s := strings.TrimSpace(t.SpeakerID); s != "" && !fgSet[s] {
+								fgSet[s] = true
+								sh.CharacterIDs = append(sh.CharacterIDs, s)
+							}
+						}
+						SyncShotDialogueFromTurns(sh)
+						sh.TargetSeconds = EstimateMultiTurnShotSeconds(*sh)
+					}
+				}
+			}
+		}
+	}
+
+	return result, nil
 }
 
 func isFluxKreaImageModel(model string) bool {
@@ -1623,9 +1844,6 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		for _, loc := range p.Locations {
 			if loc.ID == sc.LocationID {
 				addRef(locationSheetImagePath(loc))
-				if strings.TrimSpace(loc.GridSheetPath) == "" && strings.TrimSpace(loc.ReverseImagePath) != "" {
-					addRef(loc.ReverseImagePath)
-				}
 			} else if strings.EqualFold(loc.Kind, "prop") && strings.TrimSpace(loc.ImagePath) != "" && shotReferencesProp(shot, loc) {
 				addRef(loc.ImagePath)
 			}

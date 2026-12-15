@@ -140,6 +140,7 @@ type ProjectConfig struct {
 	UseSparseAttention       bool            `json:"use_sparse_attention,omitempty"`
 	ContinuationOverlapRatio float64         `json:"continuation_overlap_ratio,omitempty"` // fraction of previous clip seeded into next clip's latent prefix (default 0.50 = last half)
 	ContextWindowFrames      int             `json:"context_window_frames,omitempty"`      // optional MiniMax H3 rolling context window length on 17*k+5 grid (default 362 when >362f)
+	MultiPassScreenplay      bool            `json:"multi_pass_screenplay,omitempty"`      // enables 4-pass prose->bible->multi-turn beats->lint->polish screenplay loop
 }
 
 // LoRASelection binds one catalog or custom LoRA with a weight.
@@ -281,6 +282,15 @@ type ScriptLine struct {
 	ContentHash  string            `json:"content_hash,omitempty"`
 }
 
+// DialogueTurn represents one atomic spoken line by a single speaker inside a shot,
+// enabling multi-speaker back-and-forth exchanges without mashing multiple characters
+// into one voice or truncating mid-sentence.
+type DialogueTurn struct {
+	SpeakerID      string `json:"speaker_id"`
+	Line           string `json:"line"`
+	VocalDirection string `json:"vocal_direction,omitempty"`
+}
+
 // Shot is one atomic renderable clip in the timeline with immutable attempt history,
 // continuous-flow screenplay handoff state, Two-Pass H3 Director prompt, and 3D blocking.
 type Shot struct {
@@ -297,6 +307,7 @@ type Shot struct {
 	Camera                 string                     `json:"camera"`
 	CharacterIDs           []string                   `json:"character_ids"`
 	BackgroundCharacterIDs []string                   `json:"background_character_ids,omitempty"` // characters physically present in room/background (prevents vanishing cast)
+	PropIDs                []string                   `json:"prop_ids,omitempty"`                 // explicit hero props visibly on screen in this shot
 	LineIDs                []string                   `json:"line_ids,omitempty"`                 // stable screenplay ScriptLine IDs this shot compiles from
 	AssetRefs              []string                   `json:"asset_refs,omitempty"`               // canonical screenplay @handles (@mr_white, @parlour_night, @paw, @chunk)
 	InputDigest            string                     `json:"input_digest,omitempty"`             // SHA-256 of lines + scene state + bound @assets + timing for exact staleness checks
@@ -310,6 +321,7 @@ type Shot struct {
 	ReferenceLine          string                     `json:"reference_line,omitempty"`
 	SpeakerID              string                     `json:"speaker_id,omitempty"`
 	DialogText             string                     `json:"dialog_text,omitempty"`
+	DialogueTurns          []DialogueTurn             `json:"dialogue_turns,omitempty"` // ordered per-speaker turns (multi-speaker shots)
 	VocalDirection         string                     `json:"vocal_direction,omitempty"`
 	Soundscape             string                     `json:"soundscape,omitempty"`
 	AudioHint              string                     `json:"audio_hint,omitempty"`

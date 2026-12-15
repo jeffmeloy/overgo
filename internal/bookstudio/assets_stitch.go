@@ -23,6 +23,17 @@ func shotReferencesProp(shot Shot, prop AssetCard) bool {
 	}
 	handle := strings.ToLower(strings.TrimSpace(prop.Handle))
 	id := strings.ToLower(strings.TrimSpace(prop.ID))
+	// Explicit per-shot PropIDs take strict precedence so props (e.g. the monkey's paw)
+	// never appear in earlier shots before they enter the story.
+	if len(shot.PropIDs) > 0 {
+		for _, pid := range shot.PropIDs {
+			p := strings.ToLower(strings.TrimSpace(pid))
+			if (id != "" && p == id) || (handle != "" && p == handle) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, ref := range shot.AssetRefs {
 		r := strings.ToLower(strings.TrimSpace(ref))
 		if (handle != "" && r == handle) || (id != "" && r == id) {

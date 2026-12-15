@@ -48,6 +48,8 @@ func main() {
 	dailiesID := flag.String("dailies", "", "Build a batch dailies review reel MP4 and prioritized notes.md for a project ID and exit")
 	dailiesMP4 := flag.String("dailies-mp4", "", "Output MP4 path for -dailies")
 	dailiesNotes := flag.String("dailies-notes", "", "Output notes.md path for -dailies")
+	screenplayReviewID := flag.String("screenplay-review", "", "Print/write a human-readable screenplay & timing review sheet for a project ID and exit")
+	screenplayReviewOut := flag.String("screenplay-review-out", "", "Optional Markdown file path for -screenplay-review")
 	mcpMode := flag.Bool("mcp", false, "Run BookStudio as a stdio MCP JSON-RPC 2.0 server for coding agents")
 	flag.Parse()
 
@@ -91,6 +93,21 @@ func main() {
 	store, err := bookstudio.NewStore(*dataDir)
 	if err != nil {
 		log.Fatalf("bookstudio store: %v", err)
+	}
+	if *screenplayReviewID != "" {
+		p, err := store.Load(*screenplayReviewID)
+		if err != nil {
+			log.Fatalf("load project %s: %v", *screenplayReviewID, err)
+		}
+		rep := bookstudio.ValidateScreenplayContinuity(p)
+		md := bookstudio.FormatScreenplayReviewMarkdown(p, rep)
+		if *screenplayReviewOut != "" {
+			if err := os.WriteFile(*screenplayReviewOut, []byte(md), 0o644); err != nil {
+				log.Fatalf("write screenplay review: %v", err)
+			}
+		}
+		fmt.Print(md)
+		return
 	}
 	if *verifyParity != "" {
 		if *parityProjectID == "" {

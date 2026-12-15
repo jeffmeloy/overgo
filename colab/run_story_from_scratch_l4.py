@@ -93,42 +93,53 @@ def stop_qwen():
     time.sleep(2)
 
 
-def start_qwen():
+def start_qwen(llm_model_name: str = "Qwen3.8-27B-UD-Q5_K_M.gguf"):
     stop_comfy()
     if wait_http(QWEN_URL + "/health", timeout_sec=4):
-        print("[qwen4] already healthy on :8081", flush=True)
+        print("[qwen] already healthy on :8081", flush=True)
         return
-    model_dir = Path("/content/overgo_data/models/Swift-Qwen4-35B-A3B-LiberShift")
-    ggufs = [p for p in sorted(model_dir.glob("*.gguf")) if "mmproj" not in p.name.lower()]
-    mmprojs = sorted(model_dir.glob("*mmproj*.gguf"))
-    if not ggufs or not mmprojs:
-        raise RuntimeError(f"Swift-Qwen4 GGUF or mmproj missing under {model_dir}")
+    if "3.8-27b" in llm_model_name.lower():
+        model_dir = Path("/content/overgo_data/models/Qwen3.8-27B")
+        model_dir.mkdir(parents=True, exist_ok=True)
+        gguf_path = model_dir / llm_model_name
+        mmproj_path = model_dir / "mmproj-BF16.gguf"
+        if not gguf_path.exists():
+            url = f"https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/{llm_model_name}"
+            print(f"[qwen] downloading {llm_model_name} (dense 27B Q5_K_M)...", flush=True)
+            subprocess.run(["aria2c", "-x", "16", "-s", "16", "-k", "16M", "--continue=true", "-d", str(model_dir), "-o", llm_model_name, url], check=True)
+        if not mmproj_path.exists():
+            url = "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/mmproj-BF16.gguf"
+            subprocess.run(["aria2c", "-x", "16", "-s", "16", "-k", "16M", "--continue=true", "-d", str(model_dir), "-o", "mmproj-BF16.gguf", url], check=True)
+        extra_args = ["-c", "16384", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--reasoning-budget", "0", "--jinja"]
+    else:
+        model_dir = Path("/content/overgo_data/models/Swift-Qwen4-35B-A3B-LiberShift")
+        ggufs = [p for p in sorted(model_dir.glob("*.gguf")) if "mmproj" not in p.name.lower()]
+        mmprojs = sorted(model_dir.glob("*mmproj*.gguf"))
+        if not ggufs or not mmprojs:
+            raise RuntimeError(f"Swift-Qwen4 GGUF or mmproj missing under {model_dir}")
+        gguf_path, mmproj_path = ggufs[0], mmprojs[0]
+        extra_args = ["-c", "24576", "-ngl", "99", "-fa", "on", "--spec-type", "draft-mtp", "--reasoning-budget", "0", "--jinja"]
     env = dict(os.environ)
     env["LD_LIBRARY_PATH"] = "/content/llama_cpp:" + env.get("LD_LIBRARY_PATH", "")
-    print(f"[qwen4] launching {ggufs[0].name} (100% GPU + MTP) on :8081...", flush=True)
-    logf = open("/content/qwen4_e2e_v4.log", "wb")
+    print(f"[qwen] launching {gguf_path.name} on :8081...", flush=True)
+    logf = open("/content/qwen_e2e_v5.log", "wb")
     subprocess.Popen(
         [
             LLAMA_BIN,
-            "-m", str(ggufs[0]),
-            "--mmproj", str(mmprojs[0]),
-            "--alias", "Qwen4-35B-A3B",
+            "-m", str(gguf_path),
+            "--mmproj", str(mmproj_path),
+            "--alias", "Qwen-Director",
             "--host", "127.0.0.1",
             "--port", "8081",
-            "-c", "24576",
-            "-ngl", "99",
-            "-fa", "on",
-            "--spec-type", "draft-mtp",
-            "--reasoning-budget", "0",
-            "--jinja",
+            *extra_args,
         ],
         env=env,
         stdout=logf,
         stderr=subprocess.STDOUT,
     )
     if not wait_http(QWEN_URL + "/health", timeout_sec=180):
-        raise RuntimeError("Swift-Qwen4 llama-server did not become ready on :8081")
-    print("[qwen4] READY on :8081", flush=True)
+        raise RuntimeError(f"{gguf_path.name} llama-server did not become ready on :8081")
+    print(f"[qwen] READY on :8081 ({gguf_path.name})", flush=True)
 
 
 def ensure_bookstudio(data_dir: Path):
@@ -196,10 +207,11 @@ def main():
     ap.add_argument("--run-stamp", default="", help="YYYYMMDD_HHMMSS stamp (auto-generated when empty)")
     ap.add_argument("--out-root", default="/content/overgo_data/generations", help="Root dir for generate_<stamp>")
     ap.add_argument("--phases", default="screenplay,assets,direct,render,audit,composite")
-    ap.add_argument("--target-beat-words", type=int, default=220)
-    ap.add_argument("--max-shots-per-chap", type=int, default=6)
+    ap.add_argument("--target-beat-words", type=int, default=165)
+    ap.add_argument("--max-shots-per-chap", type=int, default=4)
     ap.add_argument("--refine-w", type=int, default=1344)
     ap.add_argument("--refine-h", type=int, default=768)
+    ap.add_argument("--llm-model", default="Qwen3.8-27B-UD-Q5_K_M.gguf", help="Dense 27B Q5_K_M or Swift-Qwen4 GGUF")
     ap.add_argument(
         "--video-model",
         default="Sulphur3_10ErosMax_SingularityV2_TriPRISM_TurboFusion_realism_pruned_w6a8_g32.safetensors",
@@ -219,9 +231,9 @@ def main():
     phases = [x.strip() for x in args.phases.split(",") if x.strip()]
     ensure_bookstudio(gen_dir)
 
-    # ── Phase 1: Raw Story -> Live Qwen4 Screenplay + Auto-Repair + Pre-Render Gate ──
+    # ── Phase 1: Raw Story -> Multi-Pass Dense 27B Screenplay + Lint + Polish Gate ──
     if "screenplay" in phases:
-        start_qwen()
+        start_qwen(args.llm_model)
         if pid_file.exists():
             pid = pid_file.read_text().strip()
             print(f"[screenplay] reusing project {pid}", flush=True)
@@ -231,6 +243,7 @@ def main():
                 "comfy_url": COMFY_URL,
                 "dry_run": False,
                 "hybrid_fallback": False,
+                "multi_pass_screenplay": True,
                 "vram_budget_gb": 24.0,
                 "host_ram_gb": 53.0,
                 "gpu_name": "NVIDIA L4 (24 GB)",
@@ -238,9 +251,9 @@ def main():
                 "width": 960,
                 "height": 544,
                 "fps": 24,
-                "llm_model": "Qwen4-35B-A3B",
+                "llm_model": "Qwen-Director",
                 "image_model": "flux-krea-dev",
-                "vlm_model": "Qwen4-35B-A3B",
+                "vlm_model": "Qwen-Director",
                 "tts_model": "minimax-h3-native",
                 "asr_model": "nemotron-3.5-asr-streaming-0.6b",
                 "video_engine": "minimax-h3-ref2va",
@@ -282,6 +295,12 @@ def main():
             flush=True,
         )
         api(BOOKSTUDIO_URL, "POST", f"/api/projects/{pid}/records/commit", {})
+        subprocess.run([
+            BOOKSTUDIO_BIN,
+            "-data", str(gen_dir),
+            "-screenplay-review", pid,
+            "-screenplay-review-out", str(gen_dir / "screenplay_review.md"),
+        ], check=False)
         stop_qwen()
 
     pid = pid_file.read_text().strip()
@@ -292,9 +311,9 @@ def main():
         run_single_stage(pid, "assets", timeout_sec=1800)
         stop_comfy()
 
-    # ── Phase 3: Live Qwen4-35B-A3B H3 Directing (Official Grammar + H3 Lint) ──
+    # ── Phase 3: Live Dense 27B H3 Directing (Official Grammar + Multi-Turn Dialogue) ──
     if "direct" in phases:
-        start_qwen()
+        start_qwen(args.llm_model)
         p = api(BOOKSTUDIO_URL, "GET", f"/api/projects/{pid}")
         shots = iter_shots(p)
         t0 = time.time()
@@ -352,7 +371,7 @@ def main():
             print("=== DAILIES NOTES ===", flush=True)
             print((dailies_dir / "notes.md").read_text(), flush=True)
 
-        start_qwen()
+        start_qwen(args.llm_model)
         p = api(BOOKSTUDIO_URL, "GET", f"/api/projects/{pid}")
         shots = iter_shots(p)
         for idx, sh in enumerate(shots, 1):

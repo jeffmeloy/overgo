@@ -392,7 +392,7 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 				// 3. Spoken dialogue pacing & breathing room check (single unified DeriveShotPacing rule).
 				pacing := DeriveShotPacing(sh, p.Config, p.VRAMPlan)
 				totalWords += pacing.WordCount
-				hardPacingOverflow := pacing.WordCount > 26 || (pacing.EffectiveSec > 0 && float64(pacing.WordCount)/pacing.EffectiveSec > 2.35)
+				hardPacingOverflow := pacing.WordCount > 26 || (pacing.EffectiveSec > 0 && float64(pacing.WordCount)/pacing.EffectiveSec > 2.65)
 				if pacing.IsRushed || hardPacingOverflow {
 					sev := "warn"
 					if hardPacingOverflow {

@@ -32,15 +32,40 @@ func pairedDraws(reference, preset renderManifest) (referenceArm, presetArm eval
 	}
 	pairs = map[string]pairedDraw{}
 	for key, guided := range keys {
-		var fields struct {
-			Prompt string `json:"prompt"`
+		prompt, err := drawnPrompt(key, reference.Draws[key])
+		if err != nil {
+			return referenceArm, presetArm, nil, err
 		}
-		if err := json.Unmarshal(reference.Draws[key].Request, &fields); err != nil || fields.Prompt == "" {
-			return referenceArm, presetArm, nil, errors.Join(err, fmt.Errorf("evaluate: draw %s asked for no prompt a pair can be read against", key))
-		}
-		pairs[key] = pairedDraw{reference: reference.Draws[key], preset: preset.Draws[guided], prompt: fields.Prompt}
+		pairs[key] = pairedDraw{reference: reference.Draws[key], preset: preset.Draws[guided], prompt: prompt}
 	}
 	return referenceArm, presetArm, pairs, nil
+}
+
+// drawnPrompt is the prompt the request of a render's draw under key asked for, which a pair of its picture is read
+// against.
+func drawnPrompt(key string, draw renderedMedia) (string, error) {
+	var fields struct {
+		Prompt string `json:"prompt"`
+	}
+	if err := json.Unmarshal(draw.Request, &fields); err != nil || fields.Prompt == "" {
+		return "", errors.Join(err, fmt.Errorf("evaluate: draw %s asked for no prompt a pair can be read against", key))
+	}
+	return fields.Prompt, nil
+}
+
+// writePair writes, into mediaOut, the two composites that set the preset's picture of medium beside its reference's,
+// the preset on each side, as evaluation.PairwiseMedium names them and evaluation.BuildPairwise asks about them.
+func writePair(mediaOut, medium string, preset, reference image.Image) error {
+	for side, order := range map[string][2]image.Image{"A": {preset, reference}, "B": {reference, preset}} {
+		composite, err := evaluation.ComposePair(order[0], order[1])
+		if err != nil {
+			return fmt.Errorf("evaluate: draw %s: %w", medium, err)
+		}
+		if err := writePNG(filepath.Join(mediaOut, evaluation.PairwiseMedium(medium, side)), composite); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // readPicture decodes the picture a render directory holds as file.
@@ -90,14 +115,8 @@ func writePairwise(referenceDirectory, presetDirectory, mediaOut, suiteOut strin
 		if err != nil {
 			return err
 		}
-		for side, order := range map[string][2]image.Image{"A": {presetPicture, referencePicture}, "B": {referencePicture, presetPicture}} {
-			composite, err := evaluation.ComposePair(order[0], order[1])
-			if err != nil {
-				return fmt.Errorf("evaluate: draw %s: %w", medium, err)
-			}
-			if err := writePNG(filepath.Join(mediaOut, evaluation.PairwiseMedium(medium, side)), composite); err != nil {
-				return err
-			}
+		if err := writePair(mediaOut, medium, presetPicture, referencePicture); err != nil {
+			return err
 		}
 		prompts[medium] = pair.prompt
 	}

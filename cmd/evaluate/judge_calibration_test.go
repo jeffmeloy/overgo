@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -196,33 +199,62 @@ func TestAJudgeCalibrationIsAScorecardCell(t *testing.T) {
 // renders of the same requests, unchanged, blurred, noised and swapped for the next request's, each set beside the
 // render's own as a preset's pairwise reading is, and asked of a judge that answers by its side alone but chooses the
 // render's own picture over a blurred one. Its record reads the blurred version chosen less often than the unchanged one
-// at every request, and the noised and swapped ones as often.
+// at every request, and the noised and swapped ones as often. The render is a frozen one, drawn before draws named the
+// environment they ran in (SQA-844), as every calibration render the data root holds is: each version is composed from
+// the render's own draws, comparing no two renders (evaluation.MatchArms), so the calibration builds and writes no
+// render of its own; the same render with its environments named builds the same suite.
 func TestAPairwiseCalibrationReadsEachVersionAgainstTheUnchanged(t *testing.T) {
 	t.Parallel()
 	painter, painting := testutil.ArtifactID(t, artifact.KindModel, "painter"), testutil.ArtifactID(t, artifact.KindRecipe, "painting")
-	reference := t.TempDir()
 	const requests = 3
-	manifest := renderManifest{Model: painter, Recipe: painting, Task: recipe.TaskImageGen, Draws: map[string]renderedMedia{}}
-	for at := range requests {
-		key := fmt.Sprintf("request-%d", at)
-		testcheck.NoError(t, writePNG(filepath.Join(reference, key+".png"), checkerboard(16, 16, at+1)))
-		manifest.Draws[key] = renderedMedia{File: key + ".png",
-			Request: testcheck.Must(json.Marshal(map[string]any{"prompt": fmt.Sprintf("squares of size %d", at+1), "seed": at, "width": 16, "height": 16}))(t),
-			Input:   testutil.ArtifactID(t, artifact.KindFile, key), Output: testutil.ArtifactID(t, artifact.KindOutput, key),
-			Environment: testutil.ArtifactID(t, artifact.KindEvidence, "environment")}
+	// render writes the render's pictures and its manifest, each draw naming environment, none where it is zero.
+	render := func(environment artifact.ID) string {
+		t.Helper()
+		reference := filepath.Join(t.TempDir(), "render")
+		testcheck.NoError(t, os.MkdirAll(reference, 0o755))
+		manifest := renderManifest{Model: painter, Recipe: painting, Task: recipe.TaskImageGen, Draws: map[string]renderedMedia{}}
+		for at := range requests {
+			key := fmt.Sprintf("request-%d", at)
+			testcheck.NoError(t, writePNG(filepath.Join(reference, key+".png"), checkerboard(16, 16, at+1)))
+			manifest.Draws[key] = renderedMedia{File: key + ".png",
+				Request: testcheck.Must(json.Marshal(map[string]any{"prompt": fmt.Sprintf("squares of size %d", at+1), "seed": at, "width": 16, "height": 16}))(t),
+				Input:   testutil.ArtifactID(t, artifact.KindFile, key), Output: testutil.ArtifactID(t, artifact.KindOutput, key), Environment: environment}
+		}
+		testcheck.NoError(t, jsonfile.Write(filepath.Join(reference, renderManifestFile), manifest, renderFileMode))
+		return reference
 	}
-	testcheck.NoError(t, jsonfile.Write(filepath.Join(reference, renderManifestFile), manifest, renderFileMode))
+	legacy := render(artifact.ID{})
+	if written := testcheck.Must(os.ReadFile(filepath.Join(legacy, renderManifestFile)))(t); bytes.Contains(written, []byte(`"environment"`)) {
+		t.Fatalf("the legacy render's manifest names an environment: %s", written)
+	}
 	root := t.TempDir()
-	suites := testcheck.Must(calibrationSuites(t.Context(), "", evaluation.GeneratedAnswerSuite{}, evaluation.JudgeCalibration{Media: filepath.Base(reference), Pairwise: true}, filepath.Dir(reference), root))(t)
-	if len(suites) != 1 {
-		t.Fatalf("the pairwise calibration asks %d suites, want one", len(suites))
+	built := func(reference, root string) evaluation.GeneratedAnswerSuite {
+		t.Helper()
+		suites, err := calibrationSuites(t.Context(), "", evaluation.GeneratedAnswerSuite{}, evaluation.JudgeCalibration{Media: filepath.Base(reference), Pairwise: true}, filepath.Dir(reference), root)
+		if err != nil {
+			t.Fatalf("the pairwise calibration of a render drawn before draws named their environment was refused: %v", err)
+		}
+		if len(suites) != 1 {
+			t.Fatalf("the pairwise calibration asks %d suites, want one", len(suites))
+		}
+		return suites[0]
+	}
+	suite := built(legacy, root)
+	testcheck.NoError(t, filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && (entry.Name() == renderManifestFile || entry.Name() == "pairwise.json") {
+			err = fmt.Errorf("the calibration wrote %s, a render or reading of its own, where it composes each version from the render's draws", path)
+		}
+		return err
+	}))
+	if named := built(render(testutil.ArtifactID(t, artifact.KindEvidence, "environment")), t.TempDir()); !reflect.DeepEqual(named, suite) {
+		t.Fatalf("the render with its environments named built %+v, without them %+v; want one suite", named, suite)
 	}
 	session := newCalibrationJudge(t).session(t, root)
-	readings, _ := session.answer(t, suites[0])
+	readings, _ := session.answer(t, suite)
 	if want := 4 * requests * 2; session.asked != want {
 		t.Fatalf("the pairwise calibration put %d questions to the judge, want each version's %d", session.asked, requests*2)
 	}
-	readAs(t, suites[0].Source, readings, map[string][3]uint64{"blurred": {requests, 0, 0}, "noised": {0, 0, requests}, "swapped": {0, 0, requests}})
+	readAs(t, suite.Source, readings, map[string][3]uint64{"blurred": {requests, 0, 0}, "noised": {0, 0, requests}, "swapped": {0, 0, requests}})
 }
 
 // fixturePictures is how many pictures calibrationFixture's suite asks about.

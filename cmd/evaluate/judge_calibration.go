@@ -327,24 +327,36 @@ func fidelityCases(asked []evaluation.GeneratedAnswerCase, video bool) []evaluat
 
 // writePairwiseVersions writes, under root, the pairwise reading of the pictures the render in referenceDirectory drew
 // against each version of themselves (pairwise-reading/sensitivity): each picture unchanged, and made worse each way a
-// picture can be, every version written as a preset's render of the same requests and set beside the reference's
-// pictures as a preset's pairwise reading is (writePairwise); and returns the suite that asks every version's pairs,
-// the version and the request in each case's group, a case right where the judge chose the version's picture. A judge
-// that sees what a way changed chooses its pictures less often than the unchanged ones, which it chooses by its side
-// alone.
+// picture can be, set beside the render's own picture of the same request as a preset's pairwise reading sets them
+// (writePair); and returns the suite that asks every version's pairs, the version and the request in each case's
+// group, a case right where the judge chose the version's picture. A judge that sees what a way changed chooses its
+// pictures less often than the unchanged ones, which it chooses by its side alone. Every version is composed in memory
+// from the render's own draws, its arm the render's under the version's name: no two renders are compared, so a render
+// drawn before draws named their environment (evaluation.MatchArms) is read as one drawn after.
 func writePairwiseVersions(referenceDirectory, root string) (evaluation.GeneratedAnswerSuite, error) {
 	reference, err := readRender(referenceDirectory)
 	if err != nil {
 		return evaluation.GeneratedAnswerSuite{}, err
 	}
+	if reference.Format != "" || len(reference.Draws) == 0 {
+		return evaluation.GeneratedAnswerSuite{}, fmt.Errorf("evaluate: a pairwise calibration sets pictures side by side, and the render in %s drew clips or nothing", referenceDirectory)
+	}
+	referenceArm, err := drawnArm(reference)
+	if err != nil {
+		return evaluation.GeneratedAnswerSuite{}, err
+	}
 	keys := slices.Sorted(maps.Keys(reference.Draws))
 	pictures := make([][]image.Image, len(keys))
+	prompts := make(map[string]string, len(keys))
 	for at, key := range keys {
 		picture, err := readPicture(referenceDirectory, reference.Draws[key].File)
 		if err != nil {
 			return evaluation.GeneratedAnswerSuite{}, err
 		}
 		pictures[at] = []image.Image{picture}
+		if prompts[key], err = drawnPrompt(key, reference.Draws[key]); err != nil {
+			return evaluation.GeneratedAnswerSuite{}, err
+		}
 	}
 	versions := []degradation{{name: unchanged}}
 	for _, way := range degradations {
@@ -354,12 +366,11 @@ func writePairwiseVersions(referenceDirectory, root string) (evaluation.Generate
 	}
 	suite := evaluation.GeneratedAnswerSuite{Versions: &evaluation.OutputVersions{Reference: unchanged}}
 	for _, version := range versions {
-		directory := filepath.Join(root, "pairwise-arms", version.name)
-		if err := os.MkdirAll(directory, renderDirectoryMode); err != nil {
+		composed := filepath.Join("pairwise", version.name)
+		mediaOut := filepath.Join(root, composed)
+		if err := os.MkdirAll(mediaOut, renderDirectoryMode); err != nil {
 			return evaluation.GeneratedAnswerSuite{}, err
 		}
-		drawn := reference
-		drawn.Preset, drawn.Draws = version.name, map[string]renderedMedia{}
 		for at, key := range keys {
 			picture := pictures[at]
 			switch {
@@ -368,23 +379,14 @@ func writePairwiseVersions(referenceDirectory, root string) (evaluation.Generate
 			case version.name != unchanged:
 				picture = version.degrade(picture)
 			}
-			draw := reference.Draws[key]
-			draw.File = key + ".png"
-			if err := writePNG(filepath.Join(directory, draw.File), picture[0]); err != nil {
+			if err := writePair(mediaOut, key, picture[0], pictures[at][0]); err != nil {
 				return evaluation.GeneratedAnswerSuite{}, err
 			}
-			drawn.Draws[key] = draw
 		}
-		if err := jsonfile.Write(filepath.Join(directory, renderManifestFile), drawn, renderFileMode); err != nil {
-			return evaluation.GeneratedAnswerSuite{}, err
-		}
-		path := filepath.Join(directory, "pairwise.json")
-		composed := filepath.Join("pairwise", version.name)
-		if err := writePairwise(referenceDirectory, directory, filepath.Join(root, composed), path); err != nil {
-			return evaluation.GeneratedAnswerSuite{}, err
-		}
-		var asked evaluation.GeneratedAnswerSuite
-		if err := jsonfile.DecodeStrict(path, &asked); err != nil {
+		versionArm := referenceArm
+		versionArm.Preset = version.name
+		asked, err := evaluation.BuildPairwise(referenceArm, versionArm, prompts)
+		if err != nil {
 			return evaluation.GeneratedAnswerSuite{}, err
 		}
 		if suite.Cases == nil {

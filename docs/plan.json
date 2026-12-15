@@ -20,17 +20,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "judge-draws",
-          "title": "SQA-844: a judge calibration reads its frozen render's degradations without matching environments",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestAPairwiseCalibrationReadsEachVersionAgainstTheUnchanged$'",
-          "files": [
-            "cmd/evaluate/judge_calibration.go",
-            "cmd/evaluate/judge_calibration_test.go",
-            "cmd/evaluate/pairwise.go"
-          ],
-          "rationale": "SQA-844. The close measurement's Qwen3.8-27B judge-calibration cell failed: its pairwise calibration degrades one frozen render and reads each version through MatchArms, which since d52af7e99 refuses a draw naming no environment, and every stored render predates it. The calibration composes its pairs in memory from the reference's draws; MatchArms keeps its rule for real two-render readings. cmd/evaluate only."
-        },
-        {
           "id": "profile-catalog",
           "title": "SQA-847: intake derives a model's architecture profile from the compiled catalog; the unwritable alias surface goes",
           "verify": "go test -count=1 ./cmd/recipe -run '^TestARegistrationNeedsNoProfileCatalog$'",

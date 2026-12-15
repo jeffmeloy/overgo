@@ -25,7 +25,8 @@
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestAPairwiseCalibrationReadsEachVersionAgainstTheUnchanged$'",
           "files": [
             "cmd/evaluate/judge_calibration.go",
-            "cmd/evaluate/judge_calibration_test.go"
+            "cmd/evaluate/judge_calibration_test.go",
+            "cmd/evaluate/pairwise.go"
           ],
           "rationale": "SQA-844. The close measurement's Qwen3.8-27B judge-calibration cell failed: its pairwise calibration degrades one frozen render and reads each version through MatchArms, which since d52af7e99 refuses a draw naming no environment, and every stored render predates it. The calibration composes its pairs in memory from the reference's draws; MatchArms keeps its rule for real two-render readings. cmd/evaluate only."
         },

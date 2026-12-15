@@ -99,12 +99,15 @@
           "title": "SQA-850: the closing baseline is the plan's, a plan-only landing away",
           "verify": "go test -count=1 ./cmd/validate -run '^TestFullPublicationBindsTheMeasuredCycle$'",
           "files": [
-            "cmd/validate/check_cycle.go",
-            "cmd/validate/main.go",
-            "cmd/validate/check_cycle_test.go",
-            "internal/plan",
             "cmd/loop/campaign.go",
-            "docs/plan.json"
+            "cmd/loop/campaign_test.go",
+            "cmd/loop/main.go",
+            "cmd/validate/check_cycle.go",
+            "cmd/validate/check_cycle_test.go",
+            "cmd/validate/main.go",
+            "docs/plan.json",
+            "internal/plan/closing_baseline.go",
+            "internal/plan/plan.go"
           ],
           "rationale": "SQA-850, owner decision 2026-12-14: the close certifies the next green publication, the rolling reference and the restoration targets; the 11 December baseline predates the records 332 of its cells need. The closing baseline (name, commit, digest) moves from a constant in cmd/validate into the plan, so setting it to the green publication is a plan-only landing, outside the surface closure."
         },

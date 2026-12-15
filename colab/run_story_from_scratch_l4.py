@@ -326,7 +326,7 @@ def main():
             upd = api(BOOKSTUDIO_URL, "POST", f"/api/projects/{pid}/shots/{sid}/regenerate", {
                 "edit_instruction": "",
                 "seed": sh.get("seed") or (8100 + idx * 17),
-            }, timeout=1200)
+            }, timeout=3600)
             new_sh = next(s for s in iter_shots(upd) if s["id"] == sid)
             att = (new_sh.get("attempts") or [{}])[-1]
             print(

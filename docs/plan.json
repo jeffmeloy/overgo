@@ -25,32 +25,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "measure",
-          "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
-          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Run loop -improve once after green lanes and preflight. Resume interruptions, retaining failures and contention. Reuse exact credit and refresh only affected inputs. Exclude experiments and file new gaps once. Bind both references and every target verdict to this publication and cycle. Check Flash Next quality, failures and placement and SenseNova's original request. Keep Windows comparisons separate until matched on hardware, models, requests and cache protocol.",
-          "depends_on": [
-            "linux-close/preflight",
-            "linux-close/mapped-reads",
-            "linux-close/stale-reach",
-            "linux-close/calibration-aliases",
-            "linux-close/executor-pins",
-            "linux-close/judge-draws",
-            "linux-close/projector-close",
-            "linux-close/profile-catalog",
-            "linux-close/peak-acceptance",
-            "linux-close/unrecorded-start",
-            "linux-close/campaign-findings",
-            "linux-close/closing-baseline",
-            "linux-close/paired-contention",
-            "linux-close/live-gaps",
-            "linux-close/cycle-coverage"
-          ]
-        },
-        {
           "id": "close",
           "title": "Certify the published cycle against both references. Require zero unrelated refusals since campaign start, a retest disposition for every commit and no unchanged reruns.",
           "verify": "go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$' \u0026\u0026 go run ./cmd/validate -passed-since aa109b1a8 overgo/internal/audioparity.TestSpeechAlignmentAcceptance overgo/internal/audioparity.TestSpeakerDiarizationAcceptance overgo/internal/audioparity.TestASRModelSwitchAcceptance overgo/internal/audioparity.TestASRLiveOperationsAcceptance \u0026\u0026 go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go run ./cmd/loop -check-campaign",

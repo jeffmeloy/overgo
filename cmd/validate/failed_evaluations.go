@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/plan"
 	"overgo/internal/scorecard"
@@ -33,7 +34,11 @@ func noteFailedCell(ctx context.Context, output io.Writer, cell ModelValidation,
 	}
 	cause, _, _ := strings.Cut(broke.Error(), "\n")
 	failed := cellFailure + subject + ": " + cause
-	if benchmark(cell) {
+	if cell.Validation == judgeCalibration {
+		// The judge evaluates versions of its own outputs across suites.
+		// Keep the cause visible to status alongside its model identity.
+		failed = evaluationFailure + cell.Model.String() + " " + judgeCalibration + ": " + cause
+	} else if benchmark(cell) {
 		failed = strings.TrimSpace(evaluationFailure + cell.Model.String() + " " + cell.Validation + " " + cell.Protocol)
 	}
 	if err := plan.RecordFailure(path, failed); err != nil {
@@ -69,6 +74,10 @@ func failedEvaluations(path string) (func(model artifact.ID, contract scorecard.
 		for _, name := range phase.Failed {
 			if named, evaluation := strings.CutPrefix(name, evaluationFailure); evaluation {
 				if model, family, found := strings.Cut(named, " "); found {
+					if strings.HasPrefix(family, judgeCalibration+": ") {
+						failed = append(failed, evaluated{model, judgeCalibration, ""})
+						continue
+					}
 					family, protocol, _ := strings.Cut(family, " ")
 					failed = append(failed, evaluated{model, family, protocol})
 				}
@@ -76,8 +85,17 @@ func failedEvaluations(path string) (func(model artifact.ID, contract scorecard.
 		}
 	}
 	return func(model artifact.ID, contract scorecard.Contract) bool {
-		for _, evaluation := range failed {
-			if evaluation.model == model.String() && ofFamily(contract.Suite, evaluation.family) && (evaluation.protocol == "" || evaluation.protocol == contract.Protocol) {
+		for _, failure := range failed {
+			if failure.model != model.String() {
+				continue
+			}
+			if failure.family == judgeCalibration {
+				if evaluation.IsVersionMetric(contract.Metric) {
+					return true
+				}
+				continue
+			}
+			if ofFamily(contract.Suite, failure.family) && (failure.protocol == "" || failure.protocol == contract.Protocol) {
 				return true
 			}
 		}

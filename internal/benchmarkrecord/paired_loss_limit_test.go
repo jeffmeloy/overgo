@@ -579,4 +579,67 @@ func TestAContendedPairedRecordGivesWayAtItsInputs(t *testing.T) {
 		!strings.Contains(err.Error(), "other readings of unchanged code on an unchanged load are refused") {
 		t.Fatalf("other readings at the inputs of the clean record %s = %v, want them refused", clean.ID, err)
 	}
+
+	// A busy round cannot erase a separate loss, failure or omission.
+	for _, check := range []struct {
+		name   string
+		change func(*PairedServingRecord)
+		want   PairedServingOutcome
+	}{
+		{"failed candidate", func(r *PairedServingRecord) {
+			pass := &r.Prompts[0].Rounds[0].Candidate
+			*pass = PairedServingReading{Sequence: pass.Sequence, Failure: "failed candidate"}
+		}, PairedServingFail},
+		{"failed control", func(r *PairedServingRecord) {
+			pass := &r.Prompts[0].Warmups[0].Control
+			*pass = PairedServingReading{Sequence: pass.Sequence, Failure: "failed control"}
+		}, PairedServingInconclusive},
+		{"missing round", func(r *PairedServingRecord) { r.Prompts[2].Rounds = r.Prompts[2].Rounds[:11] }, PairedServingInconclusive},
+		{"no graph reuse", func(r *PairedServingRecord) { r.Prompts[0].Rounds[0].Control.GraphLaunches = 2 }, PairedServingInconclusive},
+		{"throughput", func(r *PairedServingRecord) {
+			for i := range r.Prompts[0].Rounds {
+				r.Prompts[0].Rounds[i].Candidate.ThroughputTokensPerSecond -= 10
+			}
+		}, PairedServingFail},
+		{"first output", func(r *PairedServingRecord) {
+			for i := range r.Prompts[0].Rounds {
+				r.Prompts[0].Rounds[i].Candidate.FirstOutputMilliseconds *= 2
+			}
+		}, PairedServingFail},
+		{"peak", func(r *PairedServingRecord) {
+			for i := range r.Prompts[0].Rounds {
+				r.Prompts[0].Rounds[i].Candidate.PeakDeviceBytes++
+			}
+		}, PairedServingFail},
+		{"context", func(r *PairedServingRecord) { r.Candidate.ContextTokens-- }, PairedServingFail},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			next := c.record(artifact.ID{}, lossLimitCard, c.candidate, 12, equal, nil)
+			next.Load.Residency = check.name
+			prior := c.contend(next, func(_, round int) bool { return round == 4 })
+			prior.Prompts[0].Warmups = slices.Clone(prior.Prompts[0].Warmups)
+			check.change(&prior)
+			next.Candidate = prior.Candidate
+			kept := testcheck.Must(publish(protocol, prior))(t)
+			if _, err := publish(protocol, next); err == nil || !strings.Contains(err.Error(), "unchanged load") {
+				t.Errorf("a contended record with %s was replaceable: %v", check.name, err)
+			}
+			if got := verdict(); got.Record != kept.ID || got.Outcome != check.want {
+				t.Errorf("after retry read %s %s (%v), want %s %s", got.Record, got.Outcome, got.Reasons, kept.ID, check.want)
+			}
+		})
+	}
+	for _, fail := range []bool{false, true} {
+		next := c.record(artifact.ID{}, lossLimitCard, c.control, 16, controlOnly, nil)
+		next.Load.Residency = fmt.Sprintf("calibration-failed-%t", fail)
+		prior := c.contend(next, func(_, round int) bool { return round == 4 })
+		if fail {
+			pass := &prior.Prompts[0].Rounds[0].Control
+			*pass = PairedServingReading{Sequence: pass.Sequence, Failure: "calibration failed"}
+		}
+		testcheck.Must(publish(uncalibrated, prior))(t)
+		if _, err := publish(uncalibrated, next); (err != nil) != fail {
+			t.Errorf("retry of a calibration with pass failure %t: %v", fail, err)
+		}
+	}
 }

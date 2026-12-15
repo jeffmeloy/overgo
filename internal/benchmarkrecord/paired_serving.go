@@ -362,7 +362,7 @@ func pairedServingCalibration(protocol PairedServingProtocol, record PairedServi
 		return PairedServingCalibration{}, err
 	}
 	calibration := PairedServingCalibration{Rounds: protocol.Calibration.Rounds, Record: record.ID}
-	var refused []string
+	var refused, contention []string
 	if record.Protocol != id {
 		refused = append(refused, fmt.Sprintf("it measured protocol %s, not the calibration's %s", record.Protocol, id))
 	}
@@ -394,7 +394,7 @@ func pairedServingCalibration(protocol PairedServingProtocol, record PairedServi
 			continue
 		}
 		if contended, clean, work := contendedRounds(prompt.Rounds); len(contended) > 0 {
-			refused = append(refused, fmt.Sprintf("rounds %v of the %d-token prompt ran beside other work (%s), leaving %d clean of the %d a calibration sizes the protocol from", contended, want.Tokens, strings.Join(work, ", "), len(clean), calibration.Rounds))
+			contention = append(contention, fmt.Sprintf("rounds %v of the %d-token prompt ran beside other work (%s), leaving %d clean of the %d a calibration sizes the protocol from", contended, want.Tokens, strings.Join(work, ", "), len(clean), calibration.Rounds))
 		}
 		for pass, turn := range slices.Concat(prompt.Warmups, prompt.Rounds) {
 			if turn.Control.Failure != "" || turn.Candidate.Failure != "" {
@@ -428,7 +428,10 @@ func pairedServingCalibration(protocol PairedServingProtocol, record PairedServi
 		}
 	}
 	if len(refused) > 0 {
-		return PairedServingCalibration{}, fmt.Errorf("benchmark: paired serving record %s is not the protocol's control-only calibration: %s", record.ID, strings.Join(refused, "; "))
+		return PairedServingCalibration{}, fmt.Errorf("benchmark: paired serving record %s is not the protocol's control-only calibration: %s", record.ID, strings.Join(slices.Concat(refused, contention), "; "))
+	}
+	if len(contention) > 0 {
+		return PairedServingCalibration{}, fmt.Errorf("benchmark: paired serving record %s: %w: %s", record.ID, errCalibrationContended, strings.Join(contention, "; "))
 	}
 	return calibration, nil
 }
@@ -460,13 +463,22 @@ func contendedRounds(rounds []PairedServingTurn) (contended, clean []int, work [
 	return contended, clean, slices.Compact(work)
 }
 
-// contendedRecord reports whether any round of record ran beside other work: such a record reads no verdict, as its
-// contended rounds are kept apart from every bound and its clean ones fall short of the protocol's (judgePairedServing).
-func contendedRecord(record PairedServingRecord) bool {
-	return slices.ContainsFunc(record.Prompts, func(prompt PairedServingPrompt) bool {
-		contended, _, _ := contendedRounds(prompt.Rounds)
-		return len(contended) > 0
-	})
+// errCalibrationContended marks an otherwise complete control-only calibration.
+var errCalibrationContended = errors.New("control-only calibration interrupted by competing work")
+
+// contentionOnly permits a retry only when the same checks that judge the
+// record find no independent reason to reject it (SQA-855).
+func contentionOnly(ctx context.Context, reader artifact.Reader, protocol PairedServingProtocol, record PairedServingRecord) (bool, error) {
+	if protocol.Rule.Version == PairedServingRuleLossLimit && !protocol.Calibration.Record.Valid() {
+		_, err := pairedServingCalibration(protocol, record)
+		return errors.Is(err, errCalibrationContended), nil
+	}
+	judged := judgePairedServing(protocol, record.Protocol, record, record.Surface, record.Environment.Host)
+	if !judged.contentionOnly {
+		return false, nil
+	}
+	checked, err := calibratedVerdict(ctx, reader, protocol, record, judged)
+	return checked.contentionOnly, err
 }
 
 // PairedServingAlias names the newest record of the protocol identified by protocol that a tree whose inference surface
@@ -565,9 +577,8 @@ var pairedServingCodec = sync.OnceValue(func() artifact.DocumentCodec[PairedServ
 // environment. The committing tree is the measured code: a record of another protocol, or whose inference surface is
 // not surface, the committing tree's, is refused. Its inputs, every field but the readings, hold one record: the same
 // record again is answered as committed, and other readings at the same inputs are refused, so a measurement taken
-// again of unchanged code on an unchanged load cannot replace the one before. A record any of whose rounds ran beside
-// other work reads no verdict (its clean rounds fall short of the protocol's, judgePairedServing), so it holds its
-// inputs for no reading, and a later record of them takes its place (contendedRecord): at 937a35ed0 a Gemma comparison
+// again of unchanged code on an unchanged load cannot replace the one before. Only a record short solely because
+// rounds ran beside other work may give way (contentionOnly): at 937a35ed0 a Gemma comparison
 // four of whose rounds ran beside another session's tests held its inputs, and its clean re-measurement was refused.
 func PublishPairedServing(ctx context.Context, repository artifact.Repository, protocol PairedServingProtocol, data []byte, surface string) (PairedServingRecord, error) {
 	id, err := protocol.ID()
@@ -596,9 +607,14 @@ func PublishPairedServing(ctx context.Context, repository artifact.Repository, p
 		return PairedServingRecord{}, err
 	case found && committed.ID == record.ID:
 		return committed, nil
-	case found && !contendedRecord(committed):
-		return PairedServingRecord{}, fmt.Errorf("benchmark: the store holds paired serving record %s at the inputs of %s: other readings of unchanged code on an unchanged load are refused", committed.ID, record.ID)
 	case found:
+		retry, err := contentionOnly(ctx, repository, protocol, committed)
+		if err != nil {
+			return PairedServingRecord{}, err
+		}
+		if !retry {
+			return PairedServingRecord{}, fmt.Errorf("benchmark: the store holds paired serving record %s at the inputs of %s: other readings of unchanged code on an unchanged load are refused", committed.ID, record.ID)
+		}
 		replaced = committed.ID
 	}
 	environment, err := record.Environment.Batch(inputs + "/environment")
@@ -717,11 +733,13 @@ const (
 
 // PairedServingVerdict is the outcome, every protected bound judged, and every fact that made it short of a pass.
 type PairedServingVerdict struct {
-	Protocol artifact.ID          `json:"protocol"`
-	Record   artifact.ID          `json:"record,omitzero"`
-	Outcome  PairedServingOutcome `json:"outcome"`
-	Bounds   []PairedServingBound `json:"bounds,omitempty"`
-	Reasons  []string             `json:"reasons,omitempty"`
+	// contentionOnly is derived locally, never accepted from a saved verdict.
+	contentionOnly bool
+	Protocol       artifact.ID          `json:"protocol"`
+	Record         artifact.ID          `json:"record,omitzero"`
+	Outcome        PairedServingOutcome `json:"outcome"`
+	Bounds         []PairedServingBound `json:"bounds,omitempty"`
+	Reasons        []string             `json:"reasons,omitempty"`
 }
 
 // PairedServingBound is one protected metric at one prompt, or at none for the load's usable context: the median of
@@ -818,6 +836,7 @@ func calibratedVerdict(ctx context.Context, reader artifact.Reader, protocol Pai
 		mismatched = append(mismatched, fmt.Sprintf("the calibration ran on card %s and the candidate on %s, not one card", calibration.Load.Device, record.Load.Device))
 	}
 	if len(mismatched) > 0 {
+		verdict.contentionOnly = false
 		verdict.Outcome, verdict.Reasons = PairedServingInconclusive, slices.Concat(mismatched, verdict.Reasons)
 	}
 	return verdict, nil
@@ -870,7 +889,7 @@ func calibratedVerdict(ctx context.Context, reader artifact.Reader, protocol Pai
 // clean rounds show still fails it.
 func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record PairedServingRecord, surface, host string) PairedServingVerdict {
 	verdict := PairedServingVerdict{Protocol: id, Record: record.ID}
-	var mismatched, harmed, short []string
+	var mismatched, harmed, short, contention []string
 	if record.Protocol != id {
 		mismatched = append(mismatched, fmt.Sprintf("the record measured protocol %s", record.Protocol))
 	}
@@ -942,7 +961,7 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 		}
 		contended, clean, work := contendedRounds(prompt.Rounds)
 		if len(contended) > 0 {
-			short = append(short, fmt.Sprintf("rounds %v of the %d-token prompt ran beside other work (%s): they are kept apart from every bound, and the %d clean rounds left are fewer than the protocol's %d", contended, want.Tokens, strings.Join(work, ", "), len(clean), protocol.Rounds))
+			contention = append(contention, fmt.Sprintf("rounds %v of the %d-token prompt ran beside other work (%s): they are kept apart from every bound, and the %d clean rounds left are fewer than the protocol's %d", contended, want.Tokens, strings.Join(work, ", "), len(clean), protocol.Rounds))
 		}
 		if !complete || !calibrated || len(clean) == 0 {
 			unread(want.Tokens)
@@ -990,11 +1009,12 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 	}
 	switch {
 	case len(mismatched) > 0:
-		verdict.Outcome, verdict.Reasons = PairedServingInconclusive, slices.Concat(mismatched, harmed, short)
+		verdict.Outcome, verdict.Reasons = PairedServingInconclusive, slices.Concat(mismatched, harmed, short, contention)
 	case len(harmed) > 0:
-		verdict.Outcome, verdict.Reasons = PairedServingFail, slices.Concat(harmed, short)
-	case len(short) > 0:
-		verdict.Outcome, verdict.Reasons = PairedServingInconclusive, short
+		verdict.Outcome, verdict.Reasons = PairedServingFail, slices.Concat(harmed, short, contention)
+	case len(short)+len(contention) > 0:
+		verdict.Outcome, verdict.Reasons = PairedServingInconclusive, slices.Concat(short, contention)
+		verdict.contentionOnly = len(short) == 0
 	default:
 		verdict.Outcome = PairedServingPass
 	}

@@ -450,6 +450,9 @@ func TestRestorationControlCheckAccountsForEveryKeyOfTheMetric(t *testing.T) {
 	for _, name := range []string{"restored", "lost", "short", "output"} {
 		approvals = append(approvals, fixture.replacement(name, "replace-"+name, fixture.targets[name], fixture.protocols[name].ID, reason))
 	}
+	const rounds = 16
+	capID := capDecision(fixture.keys["restored"])
+	answered := fixture.answerCalibrations(capID, rounds)
 	head := fixture.commitPlan("the owner approves four replacements", planMembers(t, approvals, nil))
 	started := time.Now().Add(time.Minute)
 	fixture.measure("restored", head, 105, started, 2*scorecard.RestorationTrials)
@@ -505,6 +508,36 @@ func TestRestorationControlCheckAccountsForEveryKeyOfTheMetric(t *testing.T) {
 	if err != nil || len(controls) != 1 || !strings.HasPrefix(controls["output"], "restored: ") {
 		t.Errorf("-check-restoration-controls first-output listed %v (%v):\n%s\nwant the whole output alone, restored", controls, err, output)
 	}
+
+	t.Run("replacement no longer calibrated", func(t *testing.T) {
+		terms := fixture.protocols["restored"]
+		key := fixture.keys["restored"]
+		terms.Comparisons = []runrecord.RestorationComparison{{Key: key, Reading: runrecord.ReadingLoad, Target: fixture.targets["restored"]}}
+		terms.Trials = rounds
+		machine := testcheck.Must(controlMachine())(t)
+		for _, check := range []struct {
+			offset int64
+			host   string
+			stands bool
+		}{{-3, machine, true}, {-2, "a previous machine", false}, {-1, machine, true}, {1, machine, false}} {
+			terms.FrozenUnixNS = fixture.protocols["restored"].FrozenUnixNS + check.offset
+			terms.Machine = check.host
+			store := testcheck.Must(overgodb.Open(fixture.roots.Store))(t)
+			calibration := fixture.publishCalibration(store, terms, capID, answered)
+			testcheck.NoError(t, store.Close())
+			controls, _, output, err := fixture.check(metric.Load)
+			if check.stands {
+				if !strings.HasPrefix(controls["restored"], "restored: ") {
+					t.Errorf("a current calibration invalidated a later comparison: %v\n%s", err, output)
+				}
+				continue
+			}
+			if err == nil || !strings.Contains(err.Error(), key) || !strings.HasPrefix(controls["restored"], "unmeasured: ") ||
+				!strings.Contains(controls["restored"], calibration.String()) {
+				t.Errorf("comparison with calibration offset %d still counted or left unexplained: %v\n%s", check.offset, err, output)
+			}
+		}
+	})
 
 	// SQA-854: a decline's -gap judges the rows the store reads now, whatever its newest publication held. The store's
 	// forecast first output, after five lower readings, files a decline; a newer publication reads the cell back at its

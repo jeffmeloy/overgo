@@ -57,6 +57,27 @@ func TestAFailedBenchmarkReachesItsPublication(t *testing.T) {
 		t.Fatalf("the failed evaluation's quality reads %+v", cell)
 	}
 
+	t.Run("failed judge", func(t *testing.T) {
+		noteFailedCell(ctx, &output, ModelValidation{Model: model, Kind: recipe.TaskProjection, Validation: judgeCalibration}, "failed judge", errors.New("lost the projector"))
+		var recorded plan.MeasurementRun
+		testcheck.NoError(t, jsonfile.Decode(path, &recorded))
+		if !strings.Contains(strings.Join(recorded.Phases[0].Failed, "\n"), "lost the projector") {
+			t.Fatalf("judge failure lost its cause: %+v", recorded.Phases)
+		}
+		version := reading
+		version.Contract = scorecard.Contract{Suite: "store/judged-images", Metric: "outputs-lower.blur"}
+		unrelated := version
+		unrelated.Contract.Metric = "accuracy"
+		row := scorecard.Row{Model: model, Cells: map[metric.Name]scorecard.Cell{metric.Quality: version}, Heldout: []scorecard.Cell{version, unrelated}}
+		neighbor := row
+		neighbor.Model = other
+		rows := testcheck.Must(withoutFailedEvaluations(ctx, []scorecard.Row{row, neighbor}))(t)
+		if rows[0].Cells[metric.Quality].Measured() || len(rows[0].Heldout) != 1 || rows[0].Heldout[0].Contract.Metric != unrelated.Contract.Metric ||
+			!rows[1].Cells[metric.Quality].Measured() || len(rows[1].Heldout) != 2 {
+			t.Errorf("a judge failure must remove just its own model's version readings: %+v", rows)
+		}
+	})
+
 	// The scorecard reads the record of the run: one it cannot read refuses, rather than print what may have failed as holding.
 	unread := withRecords(t.Context(), runRecords{record: filepath.Join(t.TempDir(), "no-run.json")})
 	if err := runArgsIn(unread, scorecardFixture(t), []string{"-scorecard"}, &output); err == nil || !strings.Contains(err.Error(), "the run record") {

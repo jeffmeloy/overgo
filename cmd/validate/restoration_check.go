@@ -208,6 +208,7 @@ func replacedRestorations(ctx context.Context, root string, store artifact.Reade
 		}
 	}
 	code := sync.OnceValues(func() (*codeReach, error) { return newCodeReach(ctx, root) })
+	machine := sync.OnceValues(controlMachine)
 	replaced := make([]scorecard.ReplacedRestoration, 0, len(restorations))
 	controls := map[string]string{}
 	for _, draft := range drafts {
@@ -228,6 +229,25 @@ func replacedRestorations(ctx context.Context, root string, store artifact.Reade
 		default:
 			records.Stale = fmt.Sprintf("its frozen protocol %s builds %.12s, not %.12s, whose attempt set its target: freeze it again", records.Protocol.ID,
 				records.Protocol.Control, control)
+		}
+		// A new calibration moves its own alias alone. The older comparison
+		// can still have a passing record but no longer decides this key.
+		if records.Protocol != nil && records.Stale == "" {
+			calibration, found, err := runrecord.RestorationCalibrationOf(ctx, store, restoration.Key)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", restoration.Key, err)
+			}
+			if found {
+				control := cmp.Or(controls[restoration.Key], calibration.Terms.Control)
+				why, err := calibrationSuperseded(ctx, root, machine, calibration, control)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", restoration.Key, err)
+				}
+				if calibrationDecides(&calibration, *records.Protocol, true, why) {
+					records.Stale = fmt.Sprintf("comparison %s no longer stands under calibration %s: %s", records.Protocol.ID,
+						calibration.ID, cmp.Or(why, "the calibration was frozen after the comparison"))
+				}
+			}
 		}
 		replaced = append(replaced, scorecard.DecideReplacement(restoration, blockers[restoration.Key], records, approvals))
 	}

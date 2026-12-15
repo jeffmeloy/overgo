@@ -76,6 +76,9 @@ const (
 	versionSameMetric   = "outputs-same."
 )
 
+// IsVersionMetric reports whether the metric names a compared version's reading.
+func IsVersionMetric(name string) bool { return strings.HasPrefix(name, versionLowerMetric) }
+
 // VersionReading is a compared version's reading against its suite's reference version (OutputVersions), as a judged
 // reading records it: of the outputs both were asked about, how many the version had fewer of their questions answered
 // right on, more, and as many. Metric names the record's count of the outputs lower, which names the reading.

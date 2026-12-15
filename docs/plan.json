@@ -266,25 +266,6 @@
           ]
         },
         {
-          "id": "measurement-credit",
-          "title": "Keep failed, stale and contested measurements from gaining credit through a retry or publication.",
-          "verify": "go test ./cmd/validate -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$' -count=1 \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestAFailedBenchmarkReachesItsPublication$' \u0026\u0026 go test -count=1 ./internal/benchmarkrecord -run '^TestAContendedPairedRecordGivesWayAtItsInputs$'",
-          "files": [
-            "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_check_test.go",
-            "cmd/validate/restoration_controls_test.go",
-            "cmd/validate/failed_evaluations.go",
-            "cmd/validate/failed_evaluations_test.go",
-            "internal/evaluation/output_versions.go",
-            "internal/benchmarkrecord/paired_serving.go",
-            "internal/benchmarkrecord/paired_loss_limit_test.go"
-          ],
-          "rationale": "SQA-839, SQA-845 and SQA-855. Plan, run, gap and campaign checks must agree on the calibration that decides each key. A late or superseded calibration leaves it unmeasured. Remove stale model readings on judge failure. Retry at unchanged inputs only when contention alone made complete paired results inconclusive. Preserve a clean-round loss, broken bound, failure, missing pass or mismatch even alongside contention. Test each at its owning boundary.",
-          "depends_on": [
-            "automation-enforcement/cell-evidence"
-          ]
-        },
-        {
           "id": "hook-runtime",
           "title": "Build hooks and status tools once in a safe machine turn. Block protected operations if a control cannot run.",
           "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlThatCannotRunBlocks$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestAHookBuildsOncePerCommit$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestStatusAndRecoveryNeverBuildDuringMeasurement$'",

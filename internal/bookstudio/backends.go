@@ -527,7 +527,24 @@ func NewOvergoHTTPBackend(store *Store) *OvergoHTTPBackend {
 	}
 }
 
+func isComfyBackedModel(model string) bool {
+	low := strings.ToLower(strings.TrimSpace(model))
+	return isFluxKreaImageModel(low) ||
+		strings.HasSuffix(low, ".safetensors") ||
+		strings.Contains(low, "minimax-h3") ||
+		strings.Contains(low, "minimax_h3")
+}
+
 func (b *OvergoHTTPBackend) EnsureStageModel(ctx context.Context, p *Project, model string) (bool, error) {
+	// When a dedicated ComfyUI worker is configured for image/video generation (e.g. FLUX.1-Krea
+	// or MiniMax H3 on single-GPU 24 GB hosts where llama-server is stopped to free VRAM),
+	// verify ComfyUI reachability instead of asking Overgo/llama-server to swap.
+	if strings.TrimSpace(p.Config.ComfyURL) != "" && isComfyBackedModel(model) {
+		if !h3.NewComfyWorker(p.Config.ComfyURL).Ping(ctx) {
+			return false, fmt.Errorf("comfy worker %s unreachable for %s", p.Config.ComfyURL, model)
+		}
+		return false, nil
+	}
 	swapped, err := b.client.EnsureModel(ctx, p.Config.OvergoURL, p.Config.OvergoAPIKey, model)
 	if err != nil && p.Config.HybridFallback {
 		return false, nil

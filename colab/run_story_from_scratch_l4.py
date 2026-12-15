@@ -157,6 +157,7 @@ def ensure_bookstudio(data_dir: Path):
 
 def run_single_stage(pid: str, stage: str, timeout_sec: int = 1800):
     api(BOOKSTUDIO_URL, "POST", f"/api/projects/{pid}/run", {"stage": stage})
+    time.sleep(2.5)
     t0 = time.time()
     while time.time() - t0 < timeout_sec:
         p = api(BOOKSTUDIO_URL, "GET", f"/api/projects/{pid}")

@@ -573,13 +573,20 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 		}
 		// Batch 2: swap ONCE to VLM/Controlling model to verify all character cards
 		// and (for live MiniMax H3 runs) execute Two-Pass Directing under the same model residency.
+		// On single-GPU ComfyUI hosts where the LLM/VLM server is intentionally stopped during
+		// ComfyUI asset generation to free VRAM, gracefully defer VLM QA & directing to the
+		// dedicated directing/review stage rather than failing after rendering all asset cards.
 		if len(p.Characters) > 0 && strings.TrimSpace(p.Config.VLMModel) != "" {
-			if swapped, err := backend.EnsureStageModel(ctx, p, p.Config.VLMModel); err != nil {
-				return err
-			} else if swapped {
-				ss.ModelSwaps++
-				r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to VLM QA: %s", p.Config.VLMModel))
-			}
+			swapped, swapErr := backend.EnsureStageModel(ctx, p, p.Config.VLMModel)
+			if swapErr != nil && strings.TrimSpace(p.Config.ComfyURL) != "" {
+				r.emit(p, st, "", "info", fmt.Sprintf("VLM endpoint offline during ComfyUI asset pass (%v); deferring card QA & directing to dedicated stage", swapErr))
+			} else if swapErr != nil {
+				return swapErr
+			} else {
+				if swapped {
+					ss.ModelSwaps++
+					r.emit(p, st, "", "info", fmt.Sprintf("Swapped Overgo to VLM QA: %s", p.Config.VLMModel))
+				}
 			var retryChars []int
 			for i := range p.Characters {
 				if err := ctx.Err(); err != nil {
@@ -645,6 +652,7 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 				}
 			}
 			_ = r.store.Save(p)
+			}
 		}
 		ss.Note = fmt.Sprintf("Batched %d images + %d 3D blocking sets then VLM QA (%d model swaps)", done, bakedShots, ss.ModelSwaps)
 

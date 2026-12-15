@@ -189,7 +189,7 @@ func TestContinuityCatchesProseNarrationTagTruncatedVisualAndWordOverflow(t *tes
 					CharacterIDs:  []string{"char-2"},
 					VisualPrompt:  "Mrs. White struggles with the front door bolt in the dark hall and her",
 					DialogueTurns: []DialogueTurn{
-						{SpeakerID: "char-2", Line: "The bolt, she cried, loudly. Come down, I cannot reach it from here and the door is shaking violently in the terrible night wind."},
+						{SpeakerID: "char-2", Line: "The bolt, she cried, loudly. Come down quickly, I cannot reach it from here and the heavy front door is shaking violently in the terrible freezing night wind outside."},
 					},
 				}},
 			}},

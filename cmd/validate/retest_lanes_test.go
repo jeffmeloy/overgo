@@ -43,6 +43,8 @@ func TestTheReTestRunsWhatNoLandingRan(t *testing.T) {
 func TestAFailedRunIsNotRepeatedAtTheSameInputs(t *testing.T) {
 	t.Parallel()
 	root, kept := retestFixture(t)
+	testcheck.WriteTextFile(t, root, "internal/card/waiting_cuda_test.go", "//go:build cudatest\n\npackage card\n\nimport \"testing\"\n\nfunc TestWaiting(t *testing.T) { _ = Value() }\n")
+	commitFixture(t, root, "one more test still owed")
 	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)
 	head := strings.TrimSpace(string(testcheck.Must(gitauthority.Query(t.Context(), root, "rev-parse", "HEAD"))(t)))
 	failure := plan.TestResult{Commit: head, Lane: "cuda", DataDigest: testcheck.Must(plan.CurrentDataDigest())(t), Failed: true, Ended: time.Now()}
@@ -59,6 +61,9 @@ func TestAFailedRunIsNotRepeatedAtTheSameInputs(t *testing.T) {
 		return out.String(), err
 	}
 	said, err := run()
+	if _, ran := testcheck.Must(plan.ReadTestResults(trunk))(t)[testKey("./internal/card", "TestWaiting")]; ran {
+		t.Fatalf("an unchanged failure let another test run:\n%s", said)
+	}
 	if err == nil || !strings.Contains(err.Error(), "TestPutOff") || !strings.Contains(err.Error(), errStandingFailure.Error()) ||
 		!testcheck.Must(plan.ReadTestResults(trunk))(t)[testKey("./internal/card", "TestPutOff")].Ended.Equal(failure.Ended) {
 		t.Fatalf("a run whose one owed test failed at inputs nothing changed since ended %v, keeping %+v; want it failed naming the test, not run\n%s",
@@ -69,6 +74,9 @@ func TestAFailedRunIsNotRepeatedAtTheSameInputs(t *testing.T) {
 	if said, err := run(); err != nil || testcheck.Must(plan.ReadTestResults(trunk))(t)[testKey("./internal/card", "TestPutOff")].Failed {
 		t.Fatalf("a run after the code the failed test runs changed ended %v, keeping %+v; want it run and passing\n%s",
 			err, testcheck.Must(plan.ReadTestResults(trunk))(t)[testKey("./internal/card", "TestPutOff")], said)
+	}
+	if result, ran := testcheck.Must(plan.ReadTestResults(trunk))(t)[testKey("./internal/card", "TestWaiting")]; !ran || result.Failed {
+		t.Fatal("the test left due was not completed after the fix")
 	}
 }
 

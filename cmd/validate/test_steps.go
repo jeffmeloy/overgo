@@ -132,7 +132,7 @@ func laneVerdict(steps []laneStep, verdicts []error, left map[int]int, failing m
 
 // errStandingFailure is the verdict of a test left out whose failure still holds: nothing it ran or read changed since
 // it failed, so it would fail again, and the trunk stays red until a change reaches it.
-var errStandingFailure = errors.New("failed at inputs nothing has changed since, so it is not run again")
+var errStandingFailure = errors.New(landing.StandingFailure)
 
 // errYielded is the verdict of a step a run of the lanes did not run because it yielded to a newer commit due
 // (lanes-first/yield): its package neither passes nor fails, and the lane is not passed.

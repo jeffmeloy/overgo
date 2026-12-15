@@ -1029,29 +1029,6 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 			}
 		}
 	}
-	// readBy is what a changed data file beneath no package of a lane's closure, whose readers the census does not prove
-	// (census.proven), reaches the lane by, with the lane's own packages it enters: those that read it, as the checkout's
-	// document census finds them (checkoutCensus, taken once and only when such a file changed), as a golden test reads
-	// fixtures/ (SQA-415); a reader enters only itself. The work's own records, which change with every landing, reach
-	// none, as before; a census that cannot be taken reaches the lane whole. A file the checkout no longer holds is read
-	// by what still names it (census.reach): a deleted fixture had reached nothing, its reader's kept pass staying
-	// current under -reached while the reader failed on the missing file (SQA-415).
-	readBy := func(name string, candidate lane) (by string, own []string) {
-		if slices.Contains(repoanalysis.WorkRecords, name) {
-			return "", nil
-		}
-		reach, err := readers.reach(name)
-		if err != nil {
-			return fmt.Sprintf("%s, whose readers are unknown (%v)", name, err), nil
-		}
-		for _, reader := range slices.Concat(reach.Production, reach.Tests) {
-			if candidate.owns(reader) {
-				by = cmp.Or(by, name+" read by "+reader)
-				own = append(own, reader)
-			}
-		}
-		return by, own
-	}
 	// builds are each lane's closure, the directory of each package its own packages build with the lane package that
 	// took it in, and its owners, every lane package that takes each closure directory in. A lane's are taken once,
 	// whatever paths are asked of it (ratchet-review: taken again for each question, the reach invariants' 120 took 21 s
@@ -1173,8 +1150,16 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 					return "", nil, nil
 				}
 				if parent == "." {
-					by, own := readBy(name, candidate)
-					return by, nil, own
+					// Outside packages, use the readers still naming even a
+					// deleted document. Production reads reach importers too.
+					if slices.Contains(repoanalysis.WorkRecords, name) {
+						return "", nil, nil
+					}
+					reading, err := readers.reach(name)
+					if err != nil {
+						return fmt.Sprintf("%s, whose readers are unknown (%v)", name, err), nil, nil
+					}
+					return readIn(reading)
 				}
 			}
 		}

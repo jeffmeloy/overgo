@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"overgo/internal/plan"
+	"overgo/internal/repoanalysis"
 	"overgo/internal/testcheck"
 )
 
@@ -73,6 +74,23 @@ func TestLaneReachSkipsOtherPackagesTests(t *testing.T) {
 		"d/d.go":      "package d\n",
 	})
 	candidate := lane{packages: []string{"./a"}, prefixes: []string{"web/"}}
+	const pins = "docs/verification/exact-pins.json"
+	readers := func() (*documentCensus, error) {
+		return &documentCensus{reaches: map[string]repoanalysis.DocumentReach{
+			pins:                  {Production: []string{"c"}},
+			"docs/test-only.json": {Tests: []string{"c"}},
+		}}, nil
+	}
+	for _, name := range []string{"cuda", "red-cuda"} {
+		check := lane{name: name, tags: cudaTag, packages: []string{"./a", "./d"}}
+		selectLane := testcheck.Must(discover(repo, readers, check))(t)
+		if got := selectLane(check, []string{pins}); !slices.Equal(got.packages, []string{"./a"}) {
+			t.Errorf("%s: pin read by c selected %+v, want only its importer a", name, got)
+		}
+		if got := selectLane(check, []string{"docs/test-only.json"}); got.by != "" {
+			t.Errorf("%s: a test in c reached its importer: %+v", name, got)
+		}
+	}
 	reaches := testcheck.Must(discover(repo, nil, candidate))(t)
 	for _, change := range []struct {
 		paths []string

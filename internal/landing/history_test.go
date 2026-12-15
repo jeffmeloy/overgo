@@ -120,6 +120,21 @@ func gateRun(reference, outcome string, started time.Time, wall time.Duration, f
 // assertion, as its top-level test did (SQA-815). The time each refused run lost is counted once, under its cause.
 func TestCampaignHistorySeparatesUnknownsFromViolations(t *testing.T) {
 	t.Parallel()
+	t.Run("earlier failure", func(t *testing.T) {
+		var history History
+		run := retestLogRun{commit: "earlier", how: RetestFailed + "exit status 1", wall: time.Hour}
+		run.read("validate -run: cycle lane cuda does not run overgo/internal/card TestPutOff: failed at inputs nothing has changed since, so it is not run again")
+		history.retest(run)
+		if history.Lost[causeRed] != 1 || len(history.Unnamed)+len(history.Unasserted) != 0 ||
+			!strings.Contains(string(testcheck.Must(json.Marshal(history))(t)), "overgo/internal/card TestPutOff") {
+			t.Fatalf("earlier failure counted as a new or unnamed failure: %+v", history)
+		}
+		run.failed = map[string]string{"other TestNew": "1s"}
+		history.retest(run)
+		if history.Lost[causeUnasserted] != 1 || len(history.Unasserted) != 1 {
+			t.Errorf("a standing failure hid a new failure: %+v", history)
+		}
+	})
 	now := time.Now().Truncate(time.Second)
 	repo := newHistoryRepo(t, now)
 	at := func(hours float64) time.Time { return now.Add(-20*time.Hour + time.Duration(hours*float64(time.Hour))) }

@@ -266,26 +266,6 @@
           ]
         },
         {
-          "id": "lane-coverage",
-          "title": "Reach every test affected by a changed document and stop a lane at a known failure.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestTrackedDocumentCensusFollowsTheName$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestWhatAChangeReruns$' \u0026\u0026 go test -tags wholetree -count=1 ./internal/landing -run '^TestReachInvariants$' \u0026\u0026 go test ./internal/landing -run '^TestCampaignHistorySeparatesUnknownsFromViolations$' -count=1 \u0026\u0026 go test ./cmd/validate -run '^TestAFailedRunIsNotRepeatedAtTheSameInputs$' -count=1",
-          "files": [
-            "internal/repoanalysis/tracked_documents.go",
-            "internal/repoanalysis/tracked_documents_test.go",
-            "internal/landing/lanes.go",
-            "internal/landing/retest.go",
-            "internal/landing/lanes_test.go",
-            "internal/landing/history.go",
-            "internal/landing/history_test.go",
-            "cmd/validate/run.go",
-            "cmd/validate/retest_lanes_test.go"
-          ],
-          "rationale": "SQA-842 and SQA-838. Count a document's writer as a reader when it reads too. Use the import closure for both discovery and replay. Exercise exact-pins.json and an unrelated edit. An unchanged standing failure must stop its lane immediately, name the earlier failing test in history and preserve its evidence. Show that changed inputs allow the correct retry and that cancellations and unknown causes stay distinct.",
-          "depends_on": [
-            "automation-enforcement/cell-evidence"
-          ]
-        },
-        {
           "id": "measurement-credit",
           "title": "Keep failed, stale and contested measurements from gaining credit through a retry or publication.",
           "verify": "go test ./cmd/validate -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$' -count=1 \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestAFailedBenchmarkReachesItsPublication$' \u0026\u0026 go test -count=1 ./internal/benchmarkrecord -run '^TestAContendedPairedRecordGivesWayAtItsInputs$'",

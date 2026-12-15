@@ -346,6 +346,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	if err != nil {
 		return err
 	}
+	// All standing failures are already known. Judge the first before
+	// taking any machine or card turn, even for an earlier lane.
+	if at := slices.IndexFunc(lanes, func(lane dueLane) bool { return len(lane.failing) > 0 }); at > 0 {
+		lanes[0], lanes[at] = lanes[at], lanes[0]
+	}
 	var running []string
 	for _, suite := range suites {
 		running = append(running, suite.Name)
@@ -447,8 +452,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		if total > 0 {
 			fmt.Fprintf(output, "validate -run: cycle lane %s leaves out %d tests whose passes nothing changed since reaches\n", suite.Name, total)
 		}
-		for _, tests := range failing {
-			fmt.Fprintf(output, "validate -run: cycle lane %s does not run %s: %v\n", suite.Name, strings.Join(tests, ", "), errStandingFailure)
+		for index := range suite.Packages {
+			if tests := failing[index]; len(tests) != 0 {
+				failedFast = cmp.Or(failedFast, tests[0])
+				fmt.Fprintf(output, "validate -run: cycle lane %s does not run %s: %v\n", suite.Name, strings.Join(tests, ", "), errStandingFailure)
+			}
 		}
 		// A test its package reach owes, as what its last run executed cannot judge it, says why, so the re-test's cost of
 		// the fallback is read from its log (selection-cleanup).
@@ -628,7 +636,13 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			return selected.SharesMachine(purpose, work)
 		}
 		// A turn of the card or the quiet machine that the run's stop ended is unfinished, as a step it ended is.
-		err := judged(ctx, runSteps(outer, runs))
+		var runErr error
+		if failedFast != "" {
+			stop(0, fmt.Errorf("%w %s", errStoppedAfterFailure, failedFast))
+		} else {
+			runErr = runSteps(outer, runs)
+		}
+		err := judged(ctx, runErr)
 		if retest {
 			owe(map[string]plan.LaneOwed{suite.Name: lane.owes(owedBefore, steps, answered, verdicts)})
 		}

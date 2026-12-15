@@ -51,12 +51,14 @@ type History struct {
 	// failing tests whose output shows no assertion failing (ended from outside, timed out or crashed). PackageReach
 	// counts the tests a re-test began again by its package reach, which no record shows an input change for, not those
 	// it owed and never reached, and FailedAgain names those of them whose last result was a failure.
-	Retests      map[string]int `json:"retests,omitempty"`
-	Unverdicted  []string       `json:"commits_without_a_retest_verdict,omitempty"`
-	Unnamed      []string       `json:"reds_naming_no_test,omitempty"`
-	Unasserted   []string       `json:"reds_without_an_assertion,omitempty"`
-	PackageReach int            `json:"reruns_by_package_reach,omitempty"`
-	FailedAgain  []string       `json:"failed_tests_rerun_by_package_reach,omitempty"`
+	Retests     map[string]int `json:"retests,omitempty"`
+	Unverdicted []string       `json:"commits_without_a_retest_verdict,omitempty"`
+	Unnamed     []string       `json:"reds_naming_no_test,omitempty"`
+	Unasserted  []string       `json:"reds_without_an_assertion,omitempty"`
+	// EarlierFailures names unchanged failures that stopped a re-test before it ran a test.
+	EarlierFailures []string `json:"earlier_failures,omitempty"`
+	PackageReach    int      `json:"reruns_by_package_reach,omitempty"`
+	FailedAgain     []string `json:"failed_tests_rerun_by_package_reach,omitempty"`
 	// RetestHours are the walls of the window's re-test runs, however each ended, and EmptyHours those of the window's
 	// runs that completed no verdict: refused gate runs put down to a cause outside their change or to none known, and
 	// re-test runs that yielded (SQA-805's churn) or ended without a verdict. A run that landed, one refused for its
@@ -384,6 +386,7 @@ type retestLogRun struct {
 	wall     time.Duration
 	passed   []string
 	failed   map[string]string
+	standing []string
 	asserted []string
 	reran    []string
 	owed     []string
@@ -492,6 +495,15 @@ func (run *retestLogRun) read(line string) {
 			run.passed = append(run.passed, run.running[pkg]...)
 		}
 		delete(run.running, pkg)
+	case strings.HasPrefix(line, "validate -run: cycle lane ") && strings.HasSuffix(line, ": "+StandingFailure):
+		_, tests, found := strings.Cut(strings.TrimSuffix(line, ": "+StandingFailure), " does not run ")
+		if found {
+			for key := range strings.SplitSeq(tests, ", ") {
+				if pkg, test, named := strings.Cut(key, " "); named && pkg != "" && strings.HasPrefix(test, "Test") {
+					run.standing = append(run.standing, key)
+				}
+			}
+		}
 	case strings.HasPrefix(strings.TrimSpace(line), goTestFailed):
 		name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(line), goTestFailed), " ")
 		run.asserted = append(run.asserted, name)
@@ -573,7 +585,16 @@ func (history *History) retest(run retestLogRun) {
 	case strings.HasPrefix(run.how, RetestFailed):
 		history.Retests = counted(history.Retests, "red")
 		cause := causeRetestRed
-		if len(run.failed) == 0 {
+		for _, test := range run.standing {
+			history.EarlierFailures = append(history.EarlierFailures, fmt.Sprintf("%s at %s", test, run.commit))
+		}
+		switch {
+		case len(run.failed) != 0:
+			// New failures retain their own classification even in an older
+			// log where tests ran past a standing failure.
+		case len(run.standing) > 0:
+			cause = causeRed
+		default:
 			cause = causeUnknown
 			said, _, _ := strings.Cut(run.how, "\n")
 			history.Unnamed = append(history.Unnamed, fmt.Sprintf("%s %s: %s", run.began.Format(time.DateTime), run.commit, said))
@@ -596,6 +617,8 @@ func (history *History) retest(run retestLogRun) {
 // reading the log by them (readRetests). A run that passed or did not pass completed its commit, which no runner runs
 // again.
 const (
+	// StandingFailure identifies a failure left out at unchanged inputs in the lane log.
+	StandingFailure = "failed at inputs nothing has changed since, so it is not run again"
 	// RetestPassed is how a run that passed ended.
 	RetestPassed = "ended without a failure"
 	// RetestFailed opens how a run that did not pass ended, before what failed.

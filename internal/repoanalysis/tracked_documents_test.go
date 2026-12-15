@@ -121,7 +121,19 @@ func TestGolden(t *testing.T) { load("fixtures/model/latent.f32le"); open("fixtu
 func TestTrackedDocumentCensusFollowsTheName(t *testing.T) {
 	t.Parallel()
 	snapshot := testcheck.Must(gosyntax.Snapshot{}.Overlay(map[string][]byte{
-		"cmd/report/paths.go": []byte("package main\nconst reportPath = \"docs/REPORT.md\"\n"),
+		"cmd/report/paths.go":    []byte("package main\nconst reportPath = \"docs/REPORT.md\"\n"),
+		"internal/pins/paths.go": []byte("package pins\nconst pinsPath = \"docs/verification/exact-pins.json\"\n"),
+		"internal/pins/pins.go": []byte(`package pins
+import ("os"; "path/filepath")
+func load(root string) { os.ReadFile(filepath.Join(root, pinsPath)) }
+func save(root string) {
+	os.WriteFile(filepath.Join(root, pinsPath), nil, 0)
+	os.WriteFile("docs/generated.json", nil, 0)
+}
+`),
+		"internal/pins/pins_test.go": []byte(`package pins
+func TestRead() { load("docs/generated.json") }
+`),
 		"cmd/report/main.go": []byte(`package main
 import (
 	"overgo/internal/atomicfile"
@@ -159,7 +171,7 @@ func TestWalk(t *testing.T) {
 	documents := []string{
 		"docs/REPORT.md", "docs/baseline.json", "docs/golden.json", "docs/imported.json",
 		"docs/ledger.json", "docs/model_report.json", "docs/notes.md", "docs/receipts/run.json", "docs/receipts/stray.txt", "docs/samples/a.png",
-		"docs/tested.json", "fixtures/blocks/resblock.json", "fixtures/blocks/unused.json", "fixtures/orphan.json",
+		"docs/tested.json", "docs/generated.json", "docs/verification/exact-pins.json", "fixtures/blocks/resblock.json", "fixtures/blocks/unused.json", "fixtures/orphan.json",
 		"internal/listed/testdata/known.json", "internal/policy/rules.json", "internal/walk/formatted/e.json", "internal/walk/golden/d.bin",
 		"internal/walk/golden/d.json", "internal/walk/named.json", "internal/walk/testdata/embedded/g.json", "internal/walk/testdata/listed/a.json",
 		"internal/walk/testdata/rows/b.json", "report.json",
@@ -190,6 +202,8 @@ func TestWalk(t *testing.T) {
 		"docs/receipts/stray.txt W= R=",
 		"docs/samples/a.png W= R=internal/reader",
 		"docs/tested.json W= R=internal/reader T=internal/reader",
+		"docs/generated.json W=internal/pins R=internal/pins T=internal/pins",
+		"docs/verification/exact-pins.json W=internal/pins R=internal/pins",
 		"fixtures/blocks/resblock.json W= R=internal/fixtures T=internal/fixtures",
 		"fixtures/blocks/unused.json W= R=",
 		"fixtures/orphan.json W= R=",

@@ -116,6 +116,7 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	// computes the name instead, what it reads is unbound (computedReads). A go:embed pattern, a test's as a package's, reads
 	// what it matches, relative to its package.
 	packages, literals, tested, goPackages := map[string][]*ast.File{}, map[string][]string{}, map[string][]testNames{}, map[string]bool{}
+	embeds := map[string][]string{}
 	for _, file := range snapshot.Files {
 		goPackages[path.Dir(file.Path)] = true
 	}
@@ -170,7 +171,7 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 			tested[pkg] = append(tested[pkg], testNames{names: embedded})
 			continue
 		}
-		names = append(names, embedded...)
+		embeds[pkg] = append(embeds[pkg], embedded...)
 		packages[pkg] = append(packages[pkg], syntax)
 		literals[pkg] = append(literals[pkg], names...)
 	}
@@ -178,7 +179,7 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	for pkg := range goPackages {
 		writes, reads, testReads, unattributed, declared := map[int]bool{}, map[int]bool{}, map[int]bool{}, map[int]bool{}, map[int][]string{}
 		for _, syntax := range packages[pkg] {
-			for _, name := range writtenNames(pkg, syntax, constants) {
+			for _, name := range documentArguments(pkg, syntax, constants, true) {
 				index.named(pkg, name, writes)
 			}
 		}
@@ -196,9 +197,23 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 		}
 		for at := range writes {
 			census[at].Writers = append(census[at].Writers, pkg)
+			// The path's declaration alone does not make a generator a reader.
+			delete(reads, at)
+		}
+		// A recorder can also open the same file (SQA-842). Only packages
+		// writing a document need this second scan to distinguish the uses.
+		if len(writes) != 0 {
+			for _, syntax := range packages[pkg] {
+				for _, name := range documentArguments(pkg, syntax, constants, false) {
+					index.named(pkg, name, reads)
+				}
+			}
+		}
+		for _, name := range embeds[pkg] {
+			index.named(pkg, name, reads)
 		}
 		for at := range testReads {
-			if !reads[at] && !writes[at] {
+			if !reads[at] {
 				census[at].Tests = append(census[at].Tests, pkg)
 				if !unattributed[at] {
 					if census[at].TestDeclarations == nil {
@@ -210,9 +225,7 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 			reads[at] = true
 		}
 		for at := range reads {
-			if !writes[at] {
-				census[at].Readers = append(census[at].Readers, pkg)
-			}
+			census[at].Readers = append(census[at].Readers, pkg)
 		}
 	}
 	// A package that reads the whole checkout reads every document; where it reads one by a name the census follows too,
@@ -778,12 +791,13 @@ func packageStrings(packages map[string][]*ast.File) map[string][]string {
 	return constants
 }
 
-// writtenNames returns the names one file hands to a file writer. A name
+// documentArguments returns names passed to file writers or, when writing
+// is false, to calls outside writers that may read the document. A name
 // reaches the call as a literal, as a package-level name of this package or an
 // imported one, or as a local variable assigned from either; each top-level
 // declaration starts with no locals, so one function's variable is not
 // another's.
-func writtenNames(pkg string, syntax *ast.File, constants map[string][]string) (written []string) {
+func documentArguments(pkg string, syntax *ast.File, constants map[string][]string, writing bool) (arguments []string) {
 	imports := fileImports(syntax)
 	for _, declaration := range syntax.Decls {
 		locals := map[string][]string{}
@@ -816,17 +830,21 @@ func writtenNames(pkg string, syntax *ast.File, constants map[string][]string) (
 					locals[target.Name] = slices.Compact(carried)
 				}
 			case *ast.CallExpr:
-				if !callsFileWriter(typed.Fun, imports) {
-					return true
+				if callsFileWriter(typed.Fun, imports) != writing {
+					// A path constructed only for a write is no read.
+					return writing
+				}
+				if !writing && joins(typed) {
+					return false
 				}
 				for _, argument := range typed.Args {
-					written = append(written, resolve(argument)...)
+					arguments = append(arguments, resolve(argument)...)
 				}
 			}
 			return true
 		})
 	}
-	return written
+	return arguments
 }
 
 // callsFileWriter reports whether the callee is named as a file writer is: a

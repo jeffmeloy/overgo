@@ -663,19 +663,29 @@ Return ONLY valid JSON matching:
 				{"role": "system", "content": sysPrompt},
 				{"role": "user", "content": beatText.String()},
 			},
-			"temperature": 0.2,
-			"max_tokens":  3072,
+			"temperature":     0.2,
+			"max_tokens":      8192,
+			"response_format": map[string]string{"type": "json_object"},
 		}
 
 		var chunkRes ScreenPlanResult
 		var parseErr error
-		raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
-		if err != nil {
-			if !p.Config.HybridFallback {
-				return ScreenPlanResult{}, fmt.Errorf("overgo LLM screen plan chunk %d/%d (%s): %w", ci+1, len(bookChunks), base, err)
+		for attempt := 0; attempt < 2; attempt++ {
+			chunkRes = ScreenPlanResult{}
+			parseErr = nil
+			raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
+			if err != nil && attempt == 0 {
+				// Retry without response_format in case an upstream OpenAI proxy rejects json_object.
+				delete(payload, "response_format")
+				continue
 			}
-			parseErr = err
-		} else {
+			if err != nil {
+				if !p.Config.HybridFallback {
+					return ScreenPlanResult{}, fmt.Errorf("overgo LLM screen plan chunk %d/%d (%s): %w", ci+1, len(bookChunks), base, err)
+				}
+				parseErr = err
+				break
+			}
 			var resp struct {
 				Choices []struct {
 					Message struct {
@@ -684,19 +694,28 @@ Return ONLY valid JSON matching:
 				} `json:"choices"`
 			}
 			if err := json.Unmarshal(raw, &resp); err != nil || len(resp.Choices) == 0 {
+				parseErr = fmt.Errorf("empty LLM choices on chunk %d/%d", ci+1, len(bookChunks))
+				if attempt == 0 {
+					continue
+				}
 				if !p.Config.HybridFallback {
 					return ScreenPlanResult{}, fmt.Errorf("unexpected LLM response from %s on chunk %d/%d", base, ci+1, len(bookChunks))
 				}
-				parseErr = fmt.Errorf("empty LLM choices")
-			} else {
-				content := extractJSONObject(resp.Choices[0].Message.Content)
-				if err := json.Unmarshal([]byte(content), &chunkRes); err != nil {
-					if !p.Config.HybridFallback {
-						return ScreenPlanResult{}, fmt.Errorf("parse screen plan JSON chunk %d/%d: %w", ci+1, len(bookChunks), err)
-					}
-					parseErr = err
-				}
+				break
 			}
+			content := extractJSONObject(resp.Choices[0].Message.Content)
+			if err := json.Unmarshal([]byte(content), &chunkRes); err != nil {
+				parseErr = err
+				if attempt == 0 {
+					payload["temperature"] = 0.1
+					continue
+				}
+				if !p.Config.HybridFallback {
+					return ScreenPlanResult{}, fmt.Errorf("parse screen plan JSON chunk %d/%d: %w", ci+1, len(bookChunks), err)
+				}
+				break
+			}
+			break
 		}
 
 		// Merge characters and locations discovered in this chunk, tracking local->canonical ID maps.

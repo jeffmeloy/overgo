@@ -60,20 +60,23 @@ func launchBF16Linear(state *device.State, functions functionSet, blas *blasStat
 			return err
 		}
 	}
-	if !traceExternalCall(state, traceTagBF16Matmul, uint64(weight), uint64(activation), uint64(packedOutput), uint64(rows), uint64(tokens), uint64(inner), uint64(bias)) {
+	tag := traceTagGEMMEx
+	if biased {
+		tag = traceTagBF16Matmul
+	}
+	if err := runExternalCall(state, tag, func() error {
 		if !biased {
-			if err := blas.library.GEMMEx(blas.handle, cublas.OperationTranspose, cublas.OperationNone, int32(rows), int32(tokens), int32(inner), 1, weight, cublas.DataBF16, int32(inner), activation, cublas.DataBF16, int32(inner), 0, packedOutput, cublas.DataBF16, int32(rows), cublas.ComputeF32, cublas.GemmDefault); err != nil {
-				return err
-			}
-		} else {
-			plan, err := blas.matmulPlan(inner, rows, tokens, matmulBF16Bias)
-			if err != nil {
-				return err
-			}
-			if err := blas.library.Matmul(blas.lt, plan, weight, activation, packedOutput, packedBias, blas.staging, ltGemmWorkspaceBytes, state.Stream); err != nil {
-				return err
-			}
+			return blas.library.GEMMEx(blas.handle, cublas.OperationTranspose, cublas.OperationNone,
+				int32(rows), int32(tokens), int32(inner), 1, weight, cublas.DataBF16, int32(inner),
+				activation, cublas.DataBF16, int32(inner), 0, packedOutput, cublas.DataBF16, int32(rows), cublas.ComputeF32, cublas.GemmDefault)
 		}
+		plan, err := blas.matmulPlan(inner, rows, tokens, matmulBF16Bias)
+		if err != nil {
+			return err
+		}
+		return blas.library.Matmul(blas.lt, plan, weight, activation, packedOutput, packedBias, blas.staging, ltGemmWorkspaceBytes, state.Stream)
+	}, uint64(weight), uint64(activation), uint64(packedOutput), uint64(rows), uint64(tokens), uint64(inner), uint64(bias)); err != nil {
+		return err
 	}
 	count = rows * tokens
 	return launch1DABI(state, functions[kernelBf16ToF32], count, &packedOutput, &output, &count)

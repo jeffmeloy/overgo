@@ -16,6 +16,26 @@ import (
 
 const fp8KernelLaneWidth = uint32(4)
 
+// projectF32 multiplies transposed weights by a batch of input columns.
+// A row chunk writes into the full output, whose stride can exceed rows.
+func (b *blasState) projectF32(state *device.State, operands cublas.DataType, weight, input, output driver.DevicePtr, rows, columns, inner, stride uint32) error {
+	tag := traceTagGEMMEx
+	if operands == cublas.DataF32 {
+		tag = traceTagSGEMM
+	}
+	return runExternalCall(state, tag, func() error {
+		if operands == cublas.DataF32 {
+			return b.library.SGEMM(b.handle, cublas.OperationTranspose, cublas.OperationNone,
+				int32(rows), int32(columns), int32(inner), gemmProductScale,
+				weight, int32(inner), input, int32(inner), gemmAccumulatorScale, output, int32(stride))
+		}
+		return b.library.GEMMEx(b.handle, cublas.OperationTranspose, cublas.OperationNone,
+			int32(rows), int32(columns), int32(inner), gemmProductScale,
+			weight, operands, int32(inner), input, operands, int32(inner), gemmAccumulatorScale,
+			output, cublas.DataF32, int32(stride), cublas.ComputeF32, cublas.GemmDefault)
+	}, uint64(weight), uint64(input), uint64(output), uint64(rows), uint64(columns), uint64(inner))
+}
+
 func launchLinearLayout(
 	state *device.State,
 	functions functionSet,
@@ -154,20 +174,7 @@ func launchLinearLayout(
 					}
 					blas.stagedNode, blas.stagedType, blas.stagedPtr = rightNode, leftNode.Type, blas.staging
 				}
-				if traceExternalCall(
-					state, traceTagGEMMEx,
-					uint64(left), uint64(activationPtr), uint64(output),
-					uint64(leftRows), uint64(rightRows), uint64(inner),
-				) {
-					return nil
-				}
-				return blas.library.GEMMEx(
-					blas.handle, cublas.OperationTranspose, cublas.OperationNone,
-					int32(leftRows), int32(rightRows), int32(inner), gemmProductScale,
-					left, operandType, int32(inner),
-					activationPtr, operandType, int32(inner), gemmAccumulatorScale,
-					output, cublas.DataF32, int32(leftRows), cublas.ComputeF32, cublas.GemmDefault,
-				)
+				return blas.projectF32(state, operandType, left, activationPtr, output, leftRows, rightRows, inner, leftRows)
 			}
 			// native half-precision residency, one mechanism parameterized by the
 			// weight dtype: single-token decode reads the 2-byte weight directly
@@ -353,29 +360,7 @@ func launchLinearLayout(
 		if blas == nil {
 			return errors.New("cuBLAS is unavailable for F32 mul_mat")
 		}
-		if traceExternalCall(
-			state, traceTagSGEMM,
-			uint64(left), uint64(right), uint64(output),
-			uint64(leftRows), uint64(rightRows), uint64(inner),
-		) {
-			return nil
-		}
-		err := blas.library.SGEMM(
-			blas.handle,
-			cublas.OperationTranspose,
-			cublas.OperationNone,
-			int32(leftRows),
-			int32(rightRows),
-			int32(inner),
-			gemmProductScale,
-			left,
-			int32(inner),
-			right,
-			int32(inner),
-			gemmAccumulatorScale,
-			output,
-			int32(leftRows),
-		)
+		err := blas.projectF32(state, cublas.DataF32, left, right, output, leftRows, rightRows, inner, leftRows)
 		runtime.KeepAlive(left)
 		runtime.KeepAlive(right)
 		runtime.KeepAlive(output)
@@ -403,18 +388,7 @@ func launchLinearLayout(
 					if blas == nil {
 						return errors.New("cuBLAS is unavailable for F32 grouped_mul_mat")
 					}
-					if traceExternalCall(
-						state, traceTagSGEMM,
-						uint64(left), uint64(right), uint64(groupOutput),
-						uint64(leftRows), 1, uint64(inner),
-					) {
-						continue
-					}
-					if err = blas.library.SGEMM(
-						blas.handle, cublas.OperationTranspose, cublas.OperationNone,
-						int32(leftRows), 1, int32(inner), gemmProductScale, left, int32(inner),
-						right, int32(inner), gemmAccumulatorScale, groupOutput, int32(leftRows),
-					); err != nil {
+					if err = blas.projectF32(state, cublas.DataF32, left, right, groupOutput, leftRows, 1, inner, leftRows); err != nil {
 						return err
 					}
 					continue
@@ -495,19 +469,8 @@ func launchStagedNativeMatMul(
 			return err
 		}
 		chunkOutput := output + driver.DevicePtr(uint64(start)*f32ScalarBytes())
-		if !traceExternalCall(
-			state, traceTagSGEMM,
-			uint64(blas.staging), uint64(right), uint64(chunkOutput),
-			uint64(rows), uint64(rightRows), uint64(inner),
-		) {
-			if err := blas.library.SGEMM(
-				blas.handle, cublas.OperationTranspose, cublas.OperationNone,
-				int32(rows), int32(rightRows), int32(inner), gemmProductScale,
-				blas.staging, int32(inner), right, int32(inner), gemmAccumulatorScale,
-				chunkOutput, int32(leftRows),
-			); err != nil {
-				return err
-			}
+		if err := blas.projectF32(state, cublas.DataF32, blas.staging, right, chunkOutput, rows, rightRows, inner, leftRows); err != nil {
+			return err
 		}
 		start += rows
 	}
@@ -674,20 +637,16 @@ func launchFP8TensorCoreMulMat(
 		}
 		blas.stagedNode, blas.stagedType = rightNode, dtype.F8E4M3
 	}
-	if !traceExternalCall(
-		state, traceTagFP8Matmul,
-		uint64(left), uint64(activation), uint64(output),
-		uint64(leftRows), uint64(rightRows), uint64(inner),
-	) {
+	if err := runExternalCall(state, traceTagFP8Matmul, func() error {
 		plan, err := blas.matmulPlan(inner, leftRows, rightRows, matmulFP8)
 		if err != nil {
 			return err
 		}
-		if err := blas.library.Matmul(
+		return blas.library.Matmul(
 			blas.lt, plan, left, activation, output, 0, blas.staging, ltGemmWorkspaceBytes, state.Stream,
-		); err != nil {
-			return err
-		}
+		)
+	}, uint64(left), uint64(activation), uint64(output), uint64(leftRows), uint64(rightRows), uint64(inner)); err != nil {
+		return err
 	}
 	quads := uint32(outputElements / fp8QuadWidth)
 	return launch1DABI(
@@ -798,20 +757,8 @@ func launchStagedHalfMatMul(
 			return err
 		}
 		chunkOutput := output + driver.DevicePtr(uint64(start)*f32ScalarBytes())
-		if !traceExternalCall(
-			state, traceTagGEMMEx,
-			uint64(blas.staging), uint64(activation), uint64(chunkOutput),
-			uint64(rows), uint64(rightRows), uint64(inner),
-		) {
-			if err := blas.library.GEMMEx(
-				blas.handle, cublas.OperationTranspose, cublas.OperationNone,
-				int32(rows), int32(rightRows), int32(inner), gemmProductScale,
-				blas.staging, cublas.DataF16, int32(inner),
-				activation, cublas.DataF16, int32(inner), gemmAccumulatorScale,
-				chunkOutput, cublas.DataF32, int32(leftRows), cublas.ComputeF32, cublas.GemmDefault,
-			); err != nil {
-				return err
-			}
+		if err := blas.projectF32(state, cublas.DataF16, blas.staging, activation, chunkOutput, rows, rightRows, inner, leftRows); err != nil {
+			return err
 		}
 		start += rows
 	}
@@ -1228,14 +1175,14 @@ func launchBF16GeluLinear(
 	if err := launch1DABI(state, functions[kernelF32ToBf16], rows, &bias, &packedBias, &rows); err != nil {
 		return err
 	}
-	if !traceExternalCall(state, traceTagBF16Matmul, uint64(weight), uint64(activation), uint64(packedOutput), uint64(rows), uint64(tokens), uint64(inner), uint64(bias)) {
+	if err := runExternalCall(state, traceTagBF16Matmul, func() error {
 		plan, err := blas.matmulPlan(inner, rows, tokens, matmulBF16GeluBias)
 		if err != nil {
 			return err
 		}
-		if err := blas.library.Matmul(blas.lt, plan, weight, activation, packedOutput, packedBias, workspace, ltGemmWorkspaceBytes, state.Stream); err != nil {
-			return err
-		}
+		return blas.library.Matmul(blas.lt, plan, weight, activation, packedOutput, packedBias, workspace, ltGemmWorkspaceBytes, state.Stream)
+	}, uint64(weight), uint64(activation), uint64(packedOutput), uint64(rows), uint64(tokens), uint64(inner), uint64(bias)); err != nil {
+		return err
 	}
 	blas.stagedNode, blas.stagedType, blas.stagedPtr = node, dtype.BF16, packedOutput
 	return nil

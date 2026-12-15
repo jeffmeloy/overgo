@@ -395,24 +395,14 @@ func launchMoEMatrices(state *device.State, functions functionSet, blas *blasSta
 				&input, &at, &rows, &hidden, &topK, &gathered); err != nil {
 				return err
 			}
-			if err := blas.library.GEMMEx(
-				blas.handle, cublas.OperationTranspose, cublas.OperationNone,
-				int32(tensor.PairedExtent*intermediate), int32(routedRows), int32(hidden), gemmProductScale,
-				gateUpWeights, cublas.DataF16, int32(hidden), rows, cublas.DataF16, int32(hidden), gemmAccumulatorScale,
-				gateUp, cublas.DataF32, int32(tensor.PairedExtent*intermediate), cublas.ComputeF32, cublas.GemmDefault,
-			); err != nil {
+			if err := blas.projectF32(state, cublas.DataF16, gateUpWeights, rows, gateUp, tensor.PairedExtent*intermediate, routedRows, hidden, tensor.PairedExtent*intermediate); err != nil {
 				return err
 			}
 			if err := launch1DABI(state, functions[kernelMoeActivateF16], activatedCount,
 				&gateUp, &activated, &intermediate, &activation, &routing, &clamp, &activatedCount); err != nil {
 				return err
 			}
-			if err := blas.library.GEMMEx(
-				blas.handle, cublas.OperationTranspose, cublas.OperationNone,
-				int32(hidden), int32(routedRows), int32(intermediate), gemmProductScale,
-				downWeights, cublas.DataF16, int32(intermediate), activated, cublas.DataF16, int32(intermediate),
-				gemmAccumulatorScale, products, cublas.DataF32, int32(hidden), cublas.ComputeF32, cublas.GemmDefault,
-			); err != nil {
+			if err := blas.projectF32(state, cublas.DataF16, downWeights, activated, products, hidden, routedRows, intermediate, hidden); err != nil {
 				return err
 			}
 			if err := launch1DABI(state, functions[kernelMoeScatterRowsF32], gathered,

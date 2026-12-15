@@ -91,10 +91,7 @@ func (e *Executor) prefillStrataDrafterBatched(state *device.State, d *StrataDra
 	}
 	// y[count, outputs] = x[count, inner] . w^T for a BF16 matrix w of outputs rows
 	bf16 := func(weights, input, output driver.DevicePtr, count, outputs, inner int64) error {
-		return blas.library.GEMMEx(blas.handle, cublas.OperationTranspose, cublas.OperationNone,
-			int32(outputs), int32(count), int32(inner), gemmProductScale, weights, cublas.DataBF16, int32(inner),
-			input, cublas.DataBF16, int32(inner), gemmAccumulatorScale, output, cublas.DataF32, int32(outputs),
-			cublas.ComputeF32, cublas.GemmDefault)
+		return blas.projectF32(state, cublas.DataBF16, weights, input, output, uint32(outputs), uint32(count), uint32(inner), uint32(outputs))
 	}
 	eps := float32(strataRoundEpsilon)
 	for b0 := max(0, firstNeeded-cell0); b0 < n; b0 += batch {

@@ -24,14 +24,14 @@ const (
 	LaunchPhasePreparation = "preparation"
 	// LaunchPhaseHostGap measures CPU time between submissions, which can overlap device work.
 	LaunchPhaseHostGap = "host gap"
-	// LaunchPhaseLibrary measures a stream interval containing library calls.
+	// LaunchPhaseLibrary measures one library call between stream events.
 	LaunchPhaseLibrary = "library interval"
 	// LaunchPhaseStreamGap measures the interval between kernels on the device clock.
 	LaunchPhaseStreamGap = "stream gap"
 )
 
 // Launch records elapsed milliseconds and count for one phase, operation,
-// attention geometry and kernel or intervening library sequence.
+// attention geometry and kernel or library call.
 type Launch struct {
 	Part         string          `json:"part"`
 	Attention    *AttentionShape `json:"attention,omitempty"`

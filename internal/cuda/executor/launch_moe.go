@@ -346,15 +346,8 @@ func launchRouterLogits(state *device.State, functions functionSet, blas *blasSt
 			&input, &router, &bias, &logits, &hidden, &count, &experts,
 		)
 	}
-	if !traceExternalCall(state, traceTagSGEMM, uint64(router), uint64(input), uint64(logits), uint64(experts), uint64(count), uint64(hidden)) {
-		if err := blas.library.SGEMM(
-			blas.handle, cublas.OperationTranspose, cublas.OperationNone,
-			int32(experts), int32(count), int32(hidden), gemmProductScale,
-			router, int32(hidden), input, int32(hidden), gemmAccumulatorScale,
-			logits, int32(experts),
-		); err != nil {
-			return err
-		}
+	if err := blas.projectF32(state, cublas.DataF32, router, input, logits, experts, count, hidden, experts); err != nil {
+		return err
 	}
 	if bias == 0 {
 		return nil

@@ -579,12 +579,8 @@ func launchBlasFullAttention(
 					kHead := kTile + driver.DevicePtr(uint64(keyValueHead)*headBytes)
 					qHead := qChunk + driver.DevicePtr(uint64(keyValueHead)*uint64(group)*headBytes)
 					scoreHead := scores + driver.DevicePtr(uint64(keyValueHead)*uint64(group)*scoreBytes)
-					if !traceExternalCall(
-						state, traceTagSGEMMStrided,
-						uint64(kHead), uint64(qHead), uint64(scoreHead),
-						uint64(keys), uint64(rows), uint64(keyWidth), uint64(group),
-					) {
-						if err := blas.library.SGEMMStridedBatched(
+					if err := runExternalCall(state, traceTagSGEMMStrided, func() error {
+						return blas.library.SGEMMStridedBatched(
 							blas.handle, cublas.OperationTranspose, cublas.OperationNone,
 							int32(keys), int32(rows), int32(keyWidth), 1,
 							kHead, int32(kvD), keyValueStride,
@@ -592,9 +588,9 @@ func launchBlasFullAttention(
 							0,
 							scoreHead, int32(keyChunk), scoreStride,
 							int32(group),
-						); err != nil {
-							return err
-						}
+						)
+					}, uint64(kHead), uint64(qHead), uint64(scoreHead), uint64(keys), uint64(rows), uint64(keyWidth), uint64(group)); err != nil {
+						return err
 					}
 				}
 				if err := launchGridSharedABI(
@@ -611,12 +607,8 @@ func launchBlasFullAttention(
 					vHead := vTile + driver.DevicePtr(uint64(keyValueHead)*headBytes)
 					oHead := oChunk + driver.DevicePtr(uint64(keyValueHead)*uint64(group)*headBytes)
 					scoreHead := scores + driver.DevicePtr(uint64(keyValueHead)*uint64(group)*scoreBytes)
-					if !traceExternalCall(
-						state, traceTagSGEMMStrided,
-						uint64(vHead), uint64(scoreHead), uint64(oHead),
-						uint64(keyWidth), uint64(rows), uint64(keys), uint64(group),
-					) {
-						if err := blas.library.SGEMMStridedBatched(
+					if err := runExternalCall(state, traceTagSGEMMStrided, func() error {
+						return blas.library.SGEMMStridedBatched(
 							blas.handle, cublas.OperationNone, cublas.OperationNone,
 							int32(keyWidth), int32(rows), int32(keys), 1,
 							vHead, int32(kvD), keyValueStride,
@@ -624,9 +616,9 @@ func launchBlasFullAttention(
 							1,
 							oHead, int32(d), int64(keyWidth),
 							int32(group),
-						); err != nil {
-							return err
-						}
+						)
+					}, uint64(vHead), uint64(scoreHead), uint64(oHead), uint64(keyWidth), uint64(rows), uint64(keys), uint64(group)); err != nil {
+						return err
 					}
 				}
 			}

@@ -132,10 +132,9 @@ func launchDeltaChunk(state *device.State, functions functionSet, blas *blasStat
 			&width, &qHeads, &kHeads, &heads, &tokens, &sequences, &start, &scanBlock, &repeat, &phase, &scale)
 	}
 	product := func(a, b, c int, m, k, n uint32, transposeA, transposeB bool) error {
-		if traceExternalCall(state, traceTagSGEMMStrided, uint64(buffers[a]), uint64(buffers[b]), uint64(buffers[c]), uint64(m), uint64(k), uint64(n), uint64(groups), uint64(kernelBool(transposeA)), uint64(kernelBool(transposeB))) {
-			return nil
-		}
-		return blas.library.RowMajorGEMMStridedBatchedF32(blas.handle, transposeA, transposeB, int32(m), int32(k), int32(n), buffers[a], int64(m)*int64(k), buffers[b], int64(k)*int64(n), buffers[c], int64(m)*int64(n), int32(groups))
+		return runExternalCall(state, traceTagSGEMMStrided, func() error {
+			return blas.library.RowMajorGEMMStridedBatchedF32(blas.handle, transposeA, transposeB, int32(m), int32(k), int32(n), buffers[a], int64(m)*int64(k), buffers[b], int64(k)*int64(n), buffers[c], int64(m)*int64(n), int32(groups))
+		}, uint64(buffers[a]), uint64(buffers[b]), uint64(buffers[c]), uint64(m), uint64(k), uint64(n), uint64(groups), uint64(kernelBool(transposeA)), uint64(kernelBool(transposeB)))
 	}
 	for chunk := range chunks {
 		start := uint32(chunk * tensor.GatedDeltaChunkSize)

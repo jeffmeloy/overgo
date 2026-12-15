@@ -336,19 +336,8 @@ func launchBlasConv2D(
 			return err
 		}
 		tileOutput := output + driver.DevicePtr(uint64(start)*uint64(channelsOut)*4)
-		if !traceExternalCall(
-			state, traceTagSGEMM,
-			uint64(weight), uint64(blas.staging), uint64(tileOutput),
-			uint64(channelsOut), uint64(columns), uint64(inner),
-		) {
-			if err := blas.library.SGEMM(
-				blas.handle, cublas.OperationTranspose, cublas.OperationNone,
-				int32(channelsOut), int32(columns), int32(inner), gemmProductScale,
-				weight, int32(inner), blas.staging, int32(inner), gemmAccumulatorScale,
-				tileOutput, int32(channelsOut),
-			); err != nil {
-				return err
-			}
+		if err := blas.projectF32(state, cublas.DataF32, weight, blas.staging, tileOutput, channelsOut, columns, inner, channelsOut); err != nil {
+			return err
 		}
 		if hasBias != 0 {
 			tileCount := channelsOut * columns

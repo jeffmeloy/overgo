@@ -104,10 +104,10 @@ func launchSpatialConvolution(state *device.State, functions functionSet, blas *
 	if err := launch1DABI(state, functions[kernelTranspose2dF32], count, &input, &planarInput, &channels, &positions, &count); err != nil {
 		return err
 	}
-	if !traceExternalCall(state, traceTagSpatialConvolution, uint64(planarInput), uint64(weight), uint64(planarOutput), uint64(workspace), uint64(shape.In), uint64(shape.Out), uint64(shape.Height), uint64(shape.Width)) {
-		if err := blas.convolutionLibrary.Forward(plan, planarInput, weight, workspace, planarOutput); err != nil {
-			return err
-		}
+	if err := runExternalCall(state, traceTagSpatialConvolution, func() error {
+		return blas.convolutionLibrary.Forward(plan, planarInput, weight, workspace, planarOutput)
+	}, uint64(planarInput), uint64(weight), uint64(planarOutput), uint64(workspace), uint64(shape.In), uint64(shape.Out), uint64(shape.Height), uint64(shape.Width)); err != nil {
+		return err
 	}
 	if err := launch1DABI(state, functions[kernelTranspose2dF32], outCount, &planarOutput, &output, &positions, &channelsOut, &outCount); err != nil {
 		return err

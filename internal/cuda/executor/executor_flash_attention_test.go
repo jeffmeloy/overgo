@@ -5,9 +5,12 @@ package executor
 import (
 	"cmp"
 	"context"
+	"slices"
 	"testing"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/processmeasure"
+	"overgo/internal/quant"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -198,6 +201,77 @@ func TestProfiledAttentionKeepsOutputAndScope(t *testing.T) {
 	}
 	if !profiled || !host || !stream {
 		t.Fatalf("want timed attention of shape %+v and both host and stream gaps in %+v", want, launches)
+	}
+}
+
+// TestProfiledLibraryCallsKeepTheirOperation checks the edges of the stream
+// and three projections sharing one staged activation before attention.
+func TestProfiledLibraryCallsKeepTheirOperation(t *testing.T) {
+	worker := newFixtureWorker(t)
+	cuda := newFixtureExecutorWithWorker(t, worker)
+	b := tensor.NewBuilder()
+	shape := tensor.MustShape(128, 128)
+	w := b.Input("w", dtype.F32, shape)
+	x := b.Input("x", dtype.F32, shape)
+	feeds := map[*tensor.Tensor]reference.Value{
+		w: patternedValue(shape, 1, 0.01, 0),
+		x: patternedValue(shape, 2, 0.01, 0),
+	}
+	held := map[*tensor.Tensor]driver.DevicePtr{}
+	first := b.MulMat(w, x)
+	project := func(name string) *tensor.Tensor {
+		weight := b.Input(name, dtype.BF16, shape)
+		raw := testcheck.Must(quant.Quantize(dtype.BF16, feeds[w].Data))(t)
+		held[weight] = copyFixtureDeviceBytes(t, worker, raw)
+		product := b.MulMatWithCompute(weight, first, tensor.MulMatComputeBF16TensorCore)
+		return b.Reshape(product, 64, 2, 128)
+	}
+	a := b.AttentionWithOptions(project("q"), project("k"), project("v"), tensor.AttentionOptions{Scale: 0.125, Causal: true, NativeMath: true})
+	attention := processmeasure.AttentionShape{Width: 64, QueryHeads: 2, KeyValueHeads: 2, QueryTokens: 128, KeyTokens: 128, Sequences: 1, Causal: true}
+	last := b.MulMat(w, b.Reshape(a, 128, 128))
+	testcheck.NoError(t, b.Err())
+	for _, output := range []*tensor.Tensor{first, last} {
+		run := func(ctx context.Context) []float32 {
+			devices := held
+			if output == first {
+				devices = nil
+			}
+			return testcheck.Must(cuda.executeWithDeviceFeeds(ctx, []*tensor.Tensor{output}, feeds, devices))(t)[output].Data
+		}
+		before := run(t.Context())
+		ctx, stages := processmeasure.WithStages(t.Context())
+		var launches []processmeasure.Launch
+		stages.Launches = func(l processmeasure.Launch) { launches = append(launches, l) }
+		compare(t, run(ctx), before, accuracyExact)
+		var calls []string
+		var host, stream, timed int
+		for _, l := range launches {
+			switch l.Phase {
+			case processmeasure.LaunchPhaseHostGap:
+				host += l.Launches
+			case processmeasure.LaunchPhaseStreamGap:
+				stream += l.Launches
+			default:
+				timed += l.Launches
+				if l.Phase == processmeasure.LaunchPhaseLibrary {
+					bound := l.Part == tensor.OpMulMat.String() && l.Attention == nil
+					if l.Kernel == "cublas_sgemm_strided" {
+						bound = l.Part == tensor.OpAttention.String() && l.Attention != nil && *l.Attention == attention
+					}
+					if !bound || l.Milliseconds <= 0 || l.Launches != 1 {
+						t.Fatalf("misattributed library call %+v", l)
+					}
+					calls = append(calls, l.Kernel)
+				}
+			}
+		}
+		want := []string{"cublas_sgemm"}
+		if output == last {
+			want = append(want, "cublas_gemm_ex", "cublas_gemm_ex", "cublas_gemm_ex", "cublas_sgemm_strided", "cublas_sgemm_strided", "cublas_sgemm")
+		}
+		if !slices.Equal(calls, want) || host != timed-1 || stream != host {
+			t.Fatalf("got calls %v and %d host, %d stream gaps for %d launches, want %v and one gap per adjacent pair: %+v", calls, host, stream, timed, want, launches)
+		}
 	}
 }
 

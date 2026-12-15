@@ -111,10 +111,9 @@ func launchNativeAttention(state *device.State, functions functionSet, blas *bla
 		return err
 	}
 	product := func(left, right, destination int, transpose cublas.Operation, m, n, k, ldLeft, ldRight, ldOut uint32) error {
-		if traceExternalCall(state, traceTagSGEMMStrided, uint64(buffers[left]), uint64(buffers[right]), uint64(buffers[destination]), uint64(m), uint64(n), uint64(k), uint64(g.groups), uint64(transpose)) {
-			return nil
-		}
-		return blas.library.SGEMMStridedBatched(blas.handle, transpose, cublas.OperationNone, int32(m), int32(n), int32(k), 1, buffers[left], int32(ldLeft), int64(g.sizes[left]), buffers[right], int32(ldRight), int64(g.sizes[right]), 0, buffers[destination], int32(ldOut), int64(g.sizes[destination]), int32(g.groups))
+		return runExternalCall(state, traceTagSGEMMStrided, func() error {
+			return blas.library.SGEMMStridedBatched(blas.handle, transpose, cublas.OperationNone, int32(m), int32(n), int32(k), 1, buffers[left], int32(ldLeft), int64(g.sizes[left]), buffers[right], int32(ldRight), int64(g.sizes[right]), 0, buffers[destination], int32(ldOut), int64(g.sizes[destination]), int32(g.groups))
+		}, uint64(buffers[left]), uint64(buffers[right]), uint64(buffers[destination]), uint64(m), uint64(n), uint64(k), uint64(g.groups), uint64(transpose))
 	}
 	if err = product(nativeAttentionKey, nativeAttentionQuery, nativeAttentionScores, cublas.OperationTranspose, g.keys, g.queries, g.width, g.width, g.width, g.keys); err != nil {
 		return err

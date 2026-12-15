@@ -158,19 +158,20 @@ func launchGridSharedABI(
 	return err
 }
 
-// traceExternalCall: records a non-kernel stream operation (cuBLAS) so trace
-// equality still implies identical device work; true means probe-skip.
-func traceExternalCall(state *device.State, tag uint64, words ...uint64) bool {
+// runExternalCall records the trace before submitting one library operation.
+// A probe submits no work and contributes no timing events.
+func runExternalCall(state *device.State, tag uint64, submit func() error, words ...uint64) error {
+	if trace := state.Trace; trace != nil {
+		trace.Words(tag)
+		trace.Words(words...)
+		if trace.Probe {
+			return nil
+		}
+	}
 	if state.Profile != nil {
-		state.Profile.Library(externalCallNames[tag])
+		return state.Profile.TimeLibrary(state, externalCallNames[tag], submit)
 	}
-	trace := state.Trace
-	if trace == nil {
-		return false
-	}
-	trace.Words(tag)
-	trace.Words(words...)
-	return trace.Probe
+	return submit()
 }
 
 const (
@@ -183,8 +184,7 @@ const (
 	traceTagSpatialConvolution = uint64(6) << 32
 )
 
-// externalCallNames name each external-library call a profile files the device time it took under
-// (device.LaunchProfile.Library).
+// externalCallNames maps each library trace tag to its timing label.
 var externalCallNames = map[uint64]string{
 	traceTagSGEMM: "cublas_sgemm", traceTagGEMMEx: "cublas_gemm_ex", traceTagSGEMMStrided: "cublas_sgemm_strided",
 	traceTagFP8Matmul: "cublaslt_fp8_matmul", traceTagBF16Matmul: "cublaslt_bf16_matmul", traceTagSpatialConvolution: "cudnn_convolution",

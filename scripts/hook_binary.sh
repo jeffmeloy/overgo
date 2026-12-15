@@ -12,10 +12,15 @@ overgo_hook_ext() {
 }
 
 overgo_hook_exec() {
-  local repo="$1" op="$2" revision key slot guard hook loop exe expected actual current status
+  local repo="$1" op="$2" common trunk revision key slot guard hook loop exe expected actual current
   local -a args=()
-  if [[ -f "$repo/bin/hooks.ready" ]] &&
-      read -r revision key slot guard hook loop < "$repo/bin/hooks.ready" &&
+  # Linked checkouts share the tools prepared by loop in the main checkout.
+  # Keep the process in the caller's checkout for the operation itself.
+  if [[ -e "$repo/.git" ]] &&
+      common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)" &&
+      [[ "$common" == */.git ]] && trunk="${common%/.git}" &&
+      [[ -f "$trunk/bin/hooks.ready" ]] &&
+      read -r revision key slot guard hook loop < "$trunk/bin/hooks.ready" &&
       [[ "$slot" == hooks-a || "$slot" == hooks-b ]]; then
     case "$op" in
       guard) exe=guard; expected="$guard" ;;
@@ -23,14 +28,13 @@ overgo_hook_exec() {
       repair) exe=loop; expected="$loop"; args=(-prepare-hooks) ;;
       *) exe=loophook; expected="$hook"; args=("$op") ;;
     esac
-    exe="$repo/bin/$slot/$exe$(overgo_hook_ext)"
-    if [[ -x "$exe" && -f "$exe" && ! -L "$exe" && ! -L "$repo/bin/$slot" ]] &&
-        current="$(git -C "$repo" rev-parse HEAD)" &&
+    exe="$trunk/bin/$slot/$exe$(overgo_hook_ext)"
+    if [[ -x "$exe" && -f "$exe" && ! -L "$exe" && ! -L "$trunk/bin/$slot" ]] &&
+        current="$(git -C "$trunk" rev-parse HEAD)" &&
         [[ "$current" == "$revision" || "$op" == repair || "$op" == status ]] &&
-        actual="$(git -C "$repo" hash-object --no-filters "$exe")" && [[ "$expected" == "$actual" ]]; then
-      "$exe" "${args[@]}" && return 0
-      status=$?
-      if [[ "$status" == 2 ]]; then return 2; fi
+        actual="$(git -C "$trunk" hash-object --no-filters "$exe")" && [[ "$expected" == "$actual" ]]; then
+      "$exe" "${args[@]}"
+      return $?
     fi
   fi
   echo "overgo $op: unavailable or stale. Run bash scripts/hook_binary.sh repair. For initial setup on a quiet machine run go run ./cmd/loop -prepare-hooks." >&2

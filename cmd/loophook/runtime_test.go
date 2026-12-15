@@ -35,7 +35,10 @@ func hookFixture(t *testing.T) (string, func() *exec.Cmd) {
 	for _, cmd := range []string{"guard", "loophook", "loop"} {
 		testcheck.WriteTextFile(t, repo, "cmd/"+cmd+"/main.go", `package main
 import ("os"; "fixture/value"; "fmt")
-func main(){fmt.Println(value.Text, os.Args[1:])}
+func main(){
+	fmt.Println(value.Text, os.Args[1:])
+	if _, err := os.Stat("fail"); err == nil { os.Exit(1) }
+}
 `)
 	}
 	for _, name := range []string{"scripts/hook_binary.sh", "scripts/guard.sh", "scripts/overgo_next_task.sh"} {
@@ -99,6 +102,23 @@ func TestAHookBuildsOncePerCommit(t *testing.T) {
 		t.Fatalf("concurrent setup used the second slot: %v", err)
 	}
 	hookAnswer(t, repo, "first [prompt]", "scripts/overgo_next_task.sh")
+	t.Run("linked checkout", func(t *testing.T) {
+		linked := filepath.Join(t.TempDir(), "linked checkout")
+		hookCommit(t, repo, "worktree", "add", "-q", "--detach", linked)
+		hookCommit(t, linked, "commit", "--allow-empty", "-qm", "local work")
+		hookAnswer(t, linked, "first []", "scripts/guard.sh")
+		hookAnswer(t, linked, "first [prompt]", "scripts/overgo_next_task.sh")
+		hookAnswer(t, linked, "first [-status]", "scripts/hook_binary.sh", "status")
+		// Only the caller's working directory has the failure marker.
+		testcheck.WriteTextFile(t, linked, "fail", "exit 1")
+		cmd := exec.CommandContext(t.Context(), "bash", "scripts/hook_binary.sh", "status")
+		cmd.Dir = linked
+		out, err := cmd.CombinedOutput()
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 || strings.TrimSpace(string(out)) != "first [-status]" {
+			t.Fatalf("verified failure = %v %s", err, out)
+		}
+	})
 	testcheck.WriteTextFile(t, repo, "note", "unrelated")
 	hookCommit(t, repo, "add", "note")
 	hookCommit(t, repo, "commit", "-qm", "unrelated")

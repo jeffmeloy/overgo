@@ -42,7 +42,7 @@
         {
           "id": "stream-replay",
           "title": "Compare staging, ordered page batches and one resolve on resumed Flash Next requests. Use MSA-style selection only if scoring dominates and top-k including ties is exact.",
-          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestQSAReadCostByResidency|TestQSAScorePitchPreservesSelection|TestKVStreamMatchesResident|TestQSAStreamedPromptGraph|TestQSAPromptSelectionLifetime)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/inference -run '^(TestQSAAdaptiveSessionReplay|TestQSAStageReservationOnDevice|TestQSABranchReadsOnFromAHeldBoundary)$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestFlashNextAdaptiveReadsMatchResidentThroughNextDecode$'",
+          "verify": "go test -count=1 ./internal/cuda/executor -run '^(TestQSAScratchFollowsLiveBuffers|TestQSAPrefixSkipsOnlyUnusedScores|TestQSAStreamWindowFitsSlots|TestQSAStreamMapAlignsCounters)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestQSAReadCostByResidency|TestQSAScorePitchPreservesSelection|TestKVStreamMatchesResident|TestQSAStreamedPromptGraph|TestQSAPromptSelectionLifetime|TestQSAStreamedPromptBoundary)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/inference -run '^(TestQSAAdaptiveSessionReplay|TestQSAStageReservationOnDevice|TestQSABranchReadsOnFromAHeldBoundary)$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestFlashNextAdaptiveReadsMatchResidentThroughNextDecode$'",
           "card_work": true,
           "files": [
             "internal/cuda/executor",
@@ -56,7 +56,7 @@
     },
     {
       "id": "host-throughput",
-      "title": "Improve load and store costs before profiling Wan. Extend proven launch and decoder changes after attention qualification.",
+      "title": "Extend launch and decoder changes only where Wan profiles show a benefit. Keep the measured pageable upload path.",
       "steps": [
         {
           "id": "launch-path",
@@ -97,12 +97,12 @@
     },
     {
       "id": "wan-baseline",
-      "title": "Establish the actual Wan bottleneck on Ada",
+      "title": "Measure Wan on Ada with the exclusive machine turn (SQA-860) and prebuilt hooks (SQA-861). Keep timing, allocation and kernel runs separate.",
       "steps": [
         {
           "id": "profile",
           "title": "Record the four ComfyUI 0.46.0 Wan2.1 workflows by Linux machine in internal/scorecard/workflow_references.json. Bind wall time, peak memory and executed attention before BF16 and 8-bit comparisons. The old Windows gaps of 1.04x to 1.21x are unproven here. Record launches, host submission gaps, device time and denoiser allocations separately.",
-          "verify": "go test ./internal/scorecard -count=1 -run '^TestWanProfileBindsFourLinuxReferencesAndExecutedAttention$'",
+          "verify": "go test -count=1 ./cmd/loop ./cmd/loophook -run '^(TestRunTestsIsolatesWorkflowRecordings|TestStatusAndRecoveryNeverBuildDuringMeasurement)$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestWanProfileBindsFourLinuxReferencesAndExecutedAttention$'",
           "card_work": true,
           "files": [
             "internal/scorecard",
@@ -114,23 +114,8 @@
     },
     {
       "id": "automation-enforcement",
-      "title": "Go owns scheduling, execution, verification, recovery and persistence; agents make engineering decisions. Every control holds in every T3, Claude and Codex session, and fails closed.",
+      "title": "Expose the existing Go checks, resource holds and recovery commands in dispatch. Keep tool improvements independent of model work.",
       "steps": [
-        {
-          "id": "session-controls",
-          "title": "Apply the same controls to an Overgo operation from any checkout, agent or starting directory.",
-          "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlBindsToTheRepositoryACommandTouches$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestProceduralMemoryBlocksTheSession$' \u0026\u0026 go test -count=1 ./internal/guard -run '^TestGuardCorpus$' \u0026\u0026 go test -count=1 ./internal/guard -run '^TestAutomationBypassNamesTheSupportedCommand$'",
-          "files": [
-            "cmd/loophook",
-            "cmd/guard",
-            "scripts",
-            ".claude/settings.json",
-            "internal/repoanalysis",
-            "internal/guard",
-            "internal/landing"
-          ],
-          "rationale": "SQA-858. Resolve the target repository and worktree, including -C, -from and scratch sessions. Test T3, Claude and Codex entry points, symlinks and unrelated repositories. Enforce the same rules at Go mutation and launch boundaries even without a hook. Reject procedural overrides outside the memory pointer. Give a supported recovery path and keep status available. Test adapters locally. Machine-wide installation requires separate approval and cannot block repository checks."
-        },
         {
           "id": "dispatch",
           "title": "Have plan -next -json route each operation and refusal through the existing Go tools. Prove the complete path on a clean delegate ref.",

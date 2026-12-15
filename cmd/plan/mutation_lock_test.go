@@ -41,17 +41,28 @@ func TestPlanMutationReloadsAfterAcquiringAuthority(t *testing.T) {
 	current := mutationPlan(t, "current")
 	saveMutationPlan(t, root, current)
 	seen := ""
-	if err := withPlanMutation(root, func(document plan.Plan) error {
+	testcheck.NoError(t, withPlanMutation(root, func(document plan.Plan) error {
 		seen = document.Items[0].Title
 		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	}))
 	if seen != "current" || stale.Items[0].Title != "stale" {
 		t.Fatalf("mutation saw %q from stale snapshot %+v", seen, stale.Items[0])
 	}
 	if err := withPlanMutation(root, nil); err == nil {
 		t.Fatal("nil mutation callback was accepted")
+	}
+}
+
+// TestSetVerifyReleasesAuthorityBeforeChecking lets another writer publish
+// during the check, as a lane must do before it gives up its card turn.
+func TestSetVerifyReleasesAuthorityBeforeChecking(t *testing.T) {
+	root := initializePlanTestRepository(t, mutationPlan(t, "before"))
+	t.Setenv("PLAN_WRITER", testcheck.Must(os.Executable())(t))
+	const check = `"$PLAN_WRITER" -note -reason published row/do && false`
+	out, err := planCommand(t, root, "-setverify", "-vcmd", check, "row", "do")
+	step := editedPlan(t, root).Items[0].Steps[0]
+	if err == nil || !strings.Contains(out, "FAILED") || step.Verify != check || !strings.Contains(step.Rationale, "published") {
+		t.Fatalf("expected a saved check, concurrent publication and failed verdict, got %+v, %v\n%s", step, err, out)
 	}
 }
 

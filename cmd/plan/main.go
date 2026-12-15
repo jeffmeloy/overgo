@@ -251,7 +251,7 @@ func run(c cli, args []string) error {
 		if err := verifyRefusal(c.verifyCmd); err != nil {
 			return err
 		}
-		return setStepVerify(commandWorktree, args[0], args[1], c.verifyCmd, role)
+		return setStepVerify(commandWorktree, args[0], args[1], c.verifyCmd)
 	case c.status:
 		printStatus(document)
 		return nil
@@ -748,34 +748,34 @@ func printRow(output io.Writer, document plan.Plan, id string) error {
 	return nil
 }
 
-// setStepVerify records an existing step's verify command (closing the gap that
-// forced hand-editing docs/plan.json), then runs it so an unrunnable command --
-// an unquoted shell metachar, a bad -run pattern -- is caught at set-time rather
-// than at the next advance.
-func setStepVerify(root, itemID, stepID, cmd, role string) error {
-	return withPlanMutation(root, func(document plan.Plan) error {
-		updated, err := assignVerify(document, itemID, stepID, cmd)
+// setStepVerify saves a check and runs it if its step is current.
+// A lane can need the plan lock to publish before releasing the card
+// the check needs. Keep only the edit under that lock.
+func setStepVerify(root, itemID, stepID, cmd string) error {
+	var updated plan.Plan
+	if err := withPlanMutation(root, func(document plan.Plan) error {
+		var err error
+		updated, err = assignVerify(document, itemID, stepID, cmd)
 		if err != nil {
 			return err
 		}
-		it, st, current := plan.Current(updated)
-		if err := savePlanMutation(root, updated); err != nil {
-			return err
-		}
-		fmt.Printf("set verify for %s/%s: %s\n", itemID, stepID, strings.TrimSpace(cmd))
-		held, found, err := trunkCheck(root, itemID, stepID)
-		if err != nil {
-			fmt.Printf("the trunk's check of %s/%s is unread, so whether a landing runs this one is unsaid: %v\n", itemID, stepID, err)
-		}
-		if found && held != strings.TrimSpace(cmd) {
-			fmt.Printf("a landing of %s/%s runs the trunk's check, %s, until a change of the plan alone lands this one: "+
-				"file a step whose check reads this one in the plan, with -files %s, and land it first\n", itemID, stepID, held, plan.Path)
-		}
-		if current && it.ID == itemID && st.ID == stepID {
-			return runVerify(it, st)
-		}
-		return nil
-	})
+		return savePlanMutation(root, updated)
+	}); err != nil {
+		return err
+	}
+	fmt.Printf("set verify for %s/%s: %s\n", itemID, stepID, strings.TrimSpace(cmd))
+	held, found, err := trunkCheck(root, itemID, stepID)
+	if err != nil {
+		fmt.Printf("the trunk's check of %s/%s is unread, so whether a landing runs this one is unsaid: %v\n", itemID, stepID, err)
+	}
+	if found && held != strings.TrimSpace(cmd) {
+		fmt.Printf("a landing of %s/%s runs the trunk's check, %s, until a change of the plan alone lands this one: "+
+			"file a step whose check reads this one in the plan, with -files %s, and land it first\n", itemID, stepID, held, plan.Path)
+	}
+	if it, st, current := plan.Current(updated); current && it.ID == itemID && st.ID == stepID {
+		return runVerify(it, st)
+	}
+	return nil
 }
 
 // trunkCheck is the check the trunk's plan holds for a step, and whether it holds the step: a landing of the step runs

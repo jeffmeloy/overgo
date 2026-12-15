@@ -286,7 +286,9 @@ func (history History) unreplaced(findings []CampaignFinding) []CampaignFinding 
 
 // holds says the history's replacements hold a finding: a decline, against a restoration target or a reference, of a
 // cell whose key an answered decision accepted a value for, while the cell, the one the finding judged, stands within
-// that value; and a restoration target an approved matched control restores.
+// that value; and a restoration target an approved matched control restores (ReplacementRestored). A key its history
+// held (ReplacementHeld) holds no finding: a finding is of rows that history did not read, and a key another record
+// held, read regressed or lost now, had read closed (SQA-854).
 func (history History) holds(finding CampaignFinding) bool {
 	keys := finding.keys
 	if finding.Against == againstRestoration {
@@ -297,5 +299,5 @@ func (history History) holds(finding CampaignFinding) bool {
 			return finding.Verdict == regressed && accepted.within(finding.direction, finding.value)
 		}
 	}
-	return finding.Against == againstRestoration && history.replaced[finding.Key].Restores()
+	return finding.Against == againstRestoration && history.replaced[finding.Key] == ReplacementRestored
 }

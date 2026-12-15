@@ -133,6 +133,9 @@ type History struct {
 	// (unreplaced).
 	replaced map[string]ReplacementOutcome
 	accepted map[string]Replacement
+	// live is the rows a store reads now and nothing has published, in the newest record's place for what the history
+	// says of its restorations (Live), none where the newest record's are.
+	live []Row
 }
 
 // ReadHistory is the records published in directory, oldest first, as the store judges their serving readings now
@@ -187,6 +190,16 @@ func (history History) Then(current Record) History {
 func (history History) Through(name string) (History, bool) {
 	at := slices.IndexFunc(history.records, func(record Record) bool { return record.Name == name })
 	return History{records: slices.Clip(history.records[:at+1]), attempt: history.attempt, quality: history.quality}, at >= 0
+}
+
+// Live is the history judging rows, the cells a store reads now and nothing has published, in its newest record's
+// place for what it says of its restorations (Restorations), as a decline's -gap judges them: the readings that set each
+// target stay its records' own (restorationSources), where Then would make rows a record, and a reading of a target a
+// plan set by hand among them. A gap had been judged by the replacements its newest publication decided, so a key that
+// publication held read closed while the store read it regressed (SQA-854).
+func (history History) Live(rows []Row) History {
+	history.live = append([]Row{}, rows...)
+	return history
 }
 
 // Newest is the history's newest record, false where it holds none.

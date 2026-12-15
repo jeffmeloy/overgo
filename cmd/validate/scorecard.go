@@ -424,9 +424,11 @@ func openGap(ctx context.Context, store *overgodb.Store, root, storeRoot, key st
 	}
 	if target != nil {
 		targets := map[string]scorecard.Target{key: *target}
-		// The code judged is the checkout's: a checkout git cannot read judges none, and no control stands for it.
+		// The code judged is the checkout's: a checkout git cannot read judges none, and no control stands for it. The
+		// replacements are decided for the rows the store reads now (scorecard.History.Live), the ones the gap judges, not
+		// for the newest publication's: one that held the key had closed a gap the store reads regressed (SQA-854).
 		head, _ := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
-		replaced, err := replacedRestorations(ctx, root, store, history, targets, strings.TrimSpace(string(head)), restorationPlan)
+		replaced, err := replacedRestorations(ctx, root, store, history.Live(current.Rows), targets, strings.TrimSpace(string(head)), restorationPlan)
 		if err != nil {
 			return err
 		}

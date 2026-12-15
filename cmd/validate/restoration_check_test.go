@@ -431,6 +431,8 @@ func rewriteCandidate(fixture *restorationFixture, name, candidate string) error
 // short of its trials. An interrupted calibration's claim open on the omitted key's cell is said with the run that
 // clears it. The check fails naming exactly the omitted, unmeasured, lost and short keys; the whole output is
 // accounted for by the first-output check alone, which it passes. A second run says the same: the check writes nothing.
+// Its subtest holds a decline's -gap to the rows the store reads now, a key the newest publication held included
+// (SQA-854).
 func TestRestorationControlCheckAccountsForEveryKeyOfTheMetric(t *testing.T) {
 	t.Parallel()
 	commit := strings.Repeat("a", 40)
@@ -503,6 +505,52 @@ func TestRestorationControlCheckAccountsForEveryKeyOfTheMetric(t *testing.T) {
 	if err != nil || len(controls) != 1 || !strings.HasPrefix(controls["output"], "restored: ") {
 		t.Errorf("-check-restoration-controls first-output listed %v (%v):\n%s\nwant the whole output alone, restored", controls, err, output)
 	}
+
+	// SQA-854: a decline's -gap judges the rows the store reads now, whatever its newest publication held. The store's
+	// forecast first output, after five lower readings, files a decline; a newer publication reads the cell back at its
+	// target, so its history holds the key; the store still reads the cell where the decline found it, so the gap is
+	// open. Its replacements had been decided for the newest publication, and its held key read the gap closed.
+	t.Run("a key the newest publication held that the store reads regressed", func(t *testing.T) {
+		roots := scorecardFixture(t)
+		var said bytes.Buffer
+		testcheck.NoError(t, runArgsIn(t.Context(), roots, []string{"-scorecard", "-publish"}, &said))
+		directory := scorecard.Directory(roots.Store)
+		measured := testcheck.Must(scorecard.OpenHistory(t.Context(), roots.Store))(t).Records()
+		at := slices.IndexFunc(measured[0].Rows, func(row scorecard.Row) bool { return row.Task == recipe.TaskForecast })
+		if len(measured) != 1 || at < 0 || !measured[0].Rows[at].Cells[metric.FirstOutput].Measured() {
+			t.Fatalf("the store's scorecard has no measured forecast first output: %+v", measured)
+		}
+		now := measured[0].Rows[at].Cells[metric.FirstOutput].Value
+		published, _ := measured[0].Published()
+		// reading publishes the store's record at when, its forecast first output reading value.
+		reading := func(value float64, when time.Time) {
+			read := measured[0]
+			read.Rows = slices.Clone(read.Rows)
+			read.Rows[at].Cells = maps.Clone(read.Rows[at].Cells)
+			cell := read.Rows[at].Cells[metric.FirstOutput]
+			cell.Value = value
+			read.Rows[at].Cells[metric.FirstOutput] = cell
+			testcheck.Must(scorecard.Publish(directory, when, read))(t)
+		}
+		readings := []float64{10, 10.4, 10.1, 10.6, 10.2}
+		for index, value := range readings {
+			reading(value, published.Add(-time.Duration(len(readings)-index)*time.Hour))
+		}
+		history := testcheck.Must(scorecard.OpenHistory(t.Context(), roots.Store))(t)
+		filing, _ := history.Newest()
+		gaps := slices.DeleteFunc(filing.Gaps(scorecard.Reference(history)), func(gap scorecard.Gap) bool { return gap.Kind != metric.Regressed })
+		if len(gaps) != 1 || gaps[0].Target >= now {
+			t.Fatalf("the publication's declines = %+v, want the forecast first output's, to be restored below %g ms", gaps, now)
+		}
+		decline := gaps[0]
+		reading(decline.Target, published.Add(time.Hour))
+		said.Reset()
+		err := runArgsIn(t.Context(), roots, []string{"-scorecard", "-gap", decline.Key, "-target", strconv.FormatFloat(decline.Target, 'g', -1, 64)}, &said)
+		if err == nil || !strings.Contains(err.Error(), decline.Key+" is open") {
+			t.Errorf("-gap of the decline its newest publication held, the store reading %g ms against its target %g, = (%v, %q); want it open", now, decline.Target, err,
+				said.String())
+		}
+	})
 }
 
 // TestAControlRebuildsTheCommitItsTargetWasReadFrom holds a restoration control to the code that set its target: the

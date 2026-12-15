@@ -979,15 +979,19 @@ type Restoration struct {
 
 // Restorations are what the history says of each restoration target of targets, once each, in the order of their keys
 // (Restoration): the cell the key names in the newest record that holds one, the readings that set its target
-// (restorationSources), and why the newest record does not hold it back at its target (History.Restored). It reads
-// the records and its attempts' own records alone and grants nothing.
+// (restorationSources), and why the newest record, or the rows the history judges live (Live), does not hold it back at
+// its target (History.Restored). It reads the records and its attempts' own records alone and grants nothing.
 func (history History) Restorations(targets map[string]Target) ([]Restoration, error) {
-	now, _ := history.Newest()
+	rows := history.live
+	if rows == nil {
+		now, _ := history.Newest()
+		rows = now.Rows
+	}
 	sources, unbound, err := history.restorationSources(targets)
 	if err != nil {
 		return nil, err
 	}
-	findings, err := history.restorations(now.Rows, targets, sources, unbound)
+	findings, err := history.restorations(rows, targets, sources, unbound)
 	if err != nil {
 		return nil, err
 	}
@@ -999,6 +1003,7 @@ func (history History) Restorations(targets map[string]Target) ([]Restoration, e
 	for _, record := range history.records {
 		maps.Copy(named, cellsByKey(record.Rows, targets))
 	}
+	maps.Copy(named, cellsByKey(history.live, targets))
 	inventory := make([]Restoration, 0, len(targets))
 	for _, key := range slices.Sorted(maps.Keys(targets)) {
 		keyed := named[key]

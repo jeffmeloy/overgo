@@ -209,7 +209,9 @@ func (test replacementCase) check(t *testing.T) {
 // reference and its restoration target. With no acceptance, and with ones no decision has answered, the cells stay open
 // everywhere. With an answered acceptance of each key at its new reading, or above it, each decline is accepted, its
 // attribution said, and the close holds; with two of the three accepted the third stays open alone; and a reading past
-// the accepted value is open again everywhere. What the history itself says of each target never changes.
+// the accepted value is open again everywhere. What the history itself says of each target never changes. Rows read
+// now, past a target the newest record held or past an accepted value it stood within, are open whatever that record's
+// replacements say (SQA-854).
 func TestAnAcceptedReplacementHoldsOnlyWithinItsPin(t *testing.T) {
 	t.Parallel()
 	model := testutil.ArtifactID(t, artifact.KindModel, "accepted model")
@@ -304,6 +306,50 @@ func TestAnAcceptedReplacementHoldsOnlyWithinItsPin(t *testing.T) {
 			}
 			if len(test.open) == len(keys) && (closed == nil || !strings.Contains(closed.Error(), "rolling") || !strings.Contains(closed.Error(), "frozen")) {
 				t.Errorf("the close says %v; want the cells open against their frozen baseline and their rolling reference too", closed)
+			}
+		})
+	}
+
+	// SQA-854: replacements decided for one record hold nothing of rows another reads, as -gap reads the store's rows
+	// beside the newest publication. With the newest record back at the targets its filing set, its history holds each
+	// key (ReplacementHeld), and rows read past them now are open; with each key accepted at its reading and the newest
+	// record within it (ReplacementAccepted), rows read past the accepted value are open.
+	filed := map[string]Target{}
+	for key, target := range targets {
+		filed[key] = Target{Value: target.Value, Record: filing.Name, Digest: filing.Digest}
+	}
+	for _, test := range []struct {
+		name      string
+		history   []Record
+		targets   map[string]Target
+		approvals []Replacement
+		outcome   ReplacementOutcome
+	}{
+		{"a key the newest record held is open where the rows read now are past its target", append(slices.Clone(readings), filing, record(held)), filed, nil,
+			ReplacementHeld},
+		{"a key accepted within its pin is open where the rows read now are past it", append(slices.Clone(readings), record(risen)), targets,
+			accepting(keys, risen, "replace-pin-accepted", answered), ReplacementAccepted},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			history, targets := History{records: test.history}, test.targets
+			plain, err := history.Restorations(targets)
+			if err != nil || len(plain) != len(keys) {
+				t.Fatalf("the history says %+v (%v); want each of its %d targets", plain, err, len(keys))
+			}
+			var replaced []ReplacedRestoration
+			for _, restoration := range plain {
+				decided := DecideReplacement(restoration, "", ControlRecords{}, test.approvals)
+				if decided.Outcome != test.outcome {
+					t.Fatalf("beside the newest record %s says %s (%s); want %s", restoration.Key, decided.Outcome, decided.Why, test.outcome)
+				}
+				replaced = append(replaced, decided)
+			}
+			now := record(risen + 1)
+			restored := history.WithReplacements(replaced).Restored(now.Rows, targets)
+			for _, key := range keys {
+				if restored == nil || !strings.Contains(restored.Error(), key) {
+					t.Errorf("-gap reads %s closed (%v) where the rows read now are past it; want it open, whatever the newest record's replacements say", key, restored)
+				}
 			}
 		})
 	}

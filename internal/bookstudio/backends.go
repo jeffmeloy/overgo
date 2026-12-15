@@ -579,14 +579,16 @@ func (b *OvergoHTTPBackend) GenerateScreenPlan(ctx context.Context, p *Project) 
 The Go pipeline owns all structural keys ("beat_1".."beat_N"), shot IDs, scene boundaries, and continuous_latent transitions. Your ONLY job is to fill story-faithful, well-paced creative values into each key.
 STRICT SLOT-FILLING RULES:
 0. EXACT 1-TO-1 BEAT MAPPING: Fill "beat_1" strictly from [Beat 1], "beat_2" strictly from [Beat 2], ..., "beat_N" strictly from [Beat N]. Never reuse Beat 1 across later slots or skip ahead.
-1. CAST PRESENCE (SAME ROOM ONLY): In each beat's "character_ids" (foreground, consistent [screen-left, screen-right] order) and "background_character_ids" (silent onlookers in the same room), list ONLY characters physically present in THAT beat's room. NEVER include characters from earlier acts/days, other locations, or deceased/departed characters.
+1. CAST PRESENCE & EXITS (SAME ROOM ONLY): In each beat's "character_ids" (foreground, consistent [screen-left, screen-right] order) and "background_character_ids" (silent onlookers physically in the same room), list ONLY characters present in THAT beat's room. Whenever a character departs or leaves the room during a beat, put their ID in "exiting_character_ids" and omit them from all subsequent beats until they return. NEVER include absent, departed, or deceased characters.
 2. MULTI-SPEAKER DIALOGUE TURNS (CRITICAL): Put spoken lines in "dialogue_turns": [{"speaker_id":"char-1","line":"...","vocal_direction":"..."}].
    - NEVER combine two different characters' dialogue into one turn! Give each speaker their own turn object with their exact canonical speaker_id (which MUST appear in character_ids).
-   - KEEP EVERY SHOT UNDER 22 SPOKEN WORDS TOTAL across all turns combined so actors speak naturally at ~2 words/sec inside a 7-13s clip (never rushed!). Distill long prose exchanges down to their sharpest, most iconic verbatim lines from the story.
-   - COMPLETE SENTENCES ONLY: Every turn's "line" MUST end cleanly with terminal punctuation (., ?, !). NEVER cut off mid-sentence or mid-word. Use [] for silent visual beats.
-3. CLEAN TIMELESS CHARACTER CARDS: Never put temporary scene props or furniture (knitting needles, chess board, armchair, monkey's paw, candles) inside a character's visual_prompt.
-4. SEPARATE SINGLE-ROOM LOCATIONS & EXPLICIT PROPS: Set each beat's "location_id" to ONE single-room kind="location" ID (never a prop ID, never a combined multi-room location). List ONLY hero props visibly on screen in THIS beat inside "prop_ids" (never include a prop before it enters the story!).
-5. DRAMATIC PACING: ` + PacingPromptRule(p.Config, p.VRAMPlan) + `
+   - PURE SPOKEN WORDS ONLY: Put ONLY words spoken aloud inside "line". NEVER include book narration tags ("she cried, loudly", "he said", "was the answer") inside "line".
+   - KEEP EVERY SHOT UNDER 22 SPOKEN WORDS TOTAL across all turns combined so actors speak naturally at ~1.8-2.0 words/sec inside a 7-13s clip (never rushed!). Distill long prose exchanges down to their sharpest, most iconic verbatim lines from the story.
+   - COMPLETE SENTENCES ONLY: Every turn's "line" AND every beat's "visual_prompt" MUST be complete sentences ending cleanly with terminal punctuation (., ?, !). Keep visual_prompt to 1-2 crisp, vivid sentences (~30-45 words). Use [] for silent visual beats.
+3. PLOT-CRITICAL BEATS & REVEALS: Never omit a critical plot reveal, spoken answer, or major story beat present in the prose (such as exact sums like "Two hundred pounds.", wishes spoken aloud, warnings, burial scenes, or the final wish).
+4. CLEAN TIMELESS CHARACTER CARDS: Never put temporary scene props or furniture (knitting needles, chess board, armchair, monkey's paw, candles) inside a character's visual_prompt, and keep character ages consistent with the story bible across all acts.
+5. SEPARATE SINGLE-ROOM LOCATIONS & EXPLICIT PROPS: Set each beat's "location_id" to ONE single-room kind="location" ID (never a prop ID, never a combined multi-room location). Whenever the beat's prose moves to a different room or outdoor location (e.g. Cemetery, Upstairs Bedroom, Staircase, Parlour, Front Door/Street), switch location_id to that exact canonical location. List ONLY hero props visibly on screen in THIS beat inside "prop_ids" (never include a prop before it enters the story!).
+6. DRAMATIC PACING: ` + PacingPromptRule(p.Config, p.VRAMPlan) + `
 Keep visual_prompt vivid, concrete, and positive-only.`
 
 	var (
@@ -649,8 +651,8 @@ Keep visual_prompt vivid, concrete, and positive-only.`
 		bibleSys := `You are Pass 1 (Story Bible Architect) preparing standalone visual reference assets for a live-action period film.
 Extract ALL recurring characters, DISTINCT single-room locations, and hero props from the story.
 STRICT ASSET HYGIENE RULES:
-1. CHARACTERS (TIMELESS IDENTITY ONLY): visual_prompt must describe ONLY age, face, hair, build, and base period wardrobe. NEVER mention temporary scene props or furniture (no knitting needles, no chess board, no armchair, no monkey's paw, no candle).
-2. SINGLE-ROOM LOCATIONS ONLY: Create a separate location entry for EACH distinct physical space (e.g. Parlour, Cemetery, Upstairs Bedroom, Staircase/Front Passage, Front Door/Street). NEVER combine two rooms into one location. Describe each location completely empty with zero people.
+1. CHARACTERS (TIMELESS IDENTITY ONLY): visual_prompt must describe ONLY exact consistent age (e.g., elderly man in his sixties, elderly woman in her sixties, young man in his early twenties), face, hair, build, and base period wardrobe. NEVER mention temporary scene props or furniture (no knitting needles, no chess board, no armchair, no monkey's paw, no candle).
+2. SINGLE-ROOM LOCATIONS ONLY: Create a separate location entry for EACH distinct physical space (e.g. Parlour, Cemetery, Upstairs Bedroom, Staircase and Front Passage, Front Door and Street). NEVER combine two rooms into one location. Describe each location completely empty with zero people and no single-scene clutter.
 3. STANDALONE PROPS: List recurring story objects (e.g. dried monkey's paw, wooden chess board) in "props" separately from locations.`
 		storySample := p.BookText
 		if len(storySample) > 28000 {
@@ -923,9 +925,7 @@ STRICT ASSET HYGIENE RULES:
 		}
 
 		beatCursor := 0
-		for _, rsc := range rawScenes {
-			scIdx := len(targetChap.Scenes) + 1
-			scID := fmt.Sprintf("%s-sc%d", targetChap.ID, scIdx)
+		for rscIdx, rsc := range rawScenes {
 			locID := ""
 			if mapped, ok := localLocMap[rsc.LocationID]; ok {
 				locID = mapped
@@ -935,12 +935,39 @@ STRICT ASSET HYGIENE RULES:
 			if locID == "" && len(allLocs) > 0 {
 				locID = allLocs[ci%len(allLocs)].ID
 			}
+
+			// Seamless continuation across Part 1 -> Part 2 chunks of the SAME Act:
+			// if this chunk opens in the exact same room and day/night period as the
+			// previous scene in targetChap, merge its shots directly onto that scene
+			// with mode="continue" + transition_in="continuous_latent" instead of
+			// introducing an artificial chunk-boundary dissolve cut!
+			mergeIntoPrev := false
+			var prevScene *Scene
+			if isPartContinuation && rscIdx == 0 && len(targetChap.Scenes) > 0 {
+				cand := &targetChap.Scenes[len(targetChap.Scenes)-1]
+				if cand.LocationID == locID && sameTimeOfDayBucket(cand.TimeOfDay, rsc.TimeOfDay) && len(cand.Shots) > 0 {
+					mergeIntoPrev = true
+					prevScene = cand
+				}
+			}
+
+			scIdx := len(targetChap.Scenes) + 1
+			scID := fmt.Sprintf("%s-sc%d", targetChap.ID, scIdx)
+			startShotIdx := 0
+			var prevShotID string
+			if mergeIntoPrev {
+				scID = prevScene.ID
+				startShotIdx = len(prevScene.Shots)
+				prevShotID = prevScene.Shots[len(prevScene.Shots)-1].ID
+			}
+
 			normShots := make([]Shot, 0, len(rsc.Shots))
 			for si, sh := range rsc.Shots {
 				globalShot++
-				sh.ID = fmt.Sprintf("%s-sh%02d", scID, si+1)
+				shotNum := startShotIdx + si + 1
+				sh.ID = fmt.Sprintf("%s-sh%02d", scID, shotNum)
 				sh.Index = globalShot
-				if si == 0 {
+				if !mergeIntoPrev && si == 0 {
 					sh.Mode = "t2v"
 					sh.ParentShotID = ""
 					if sh.TransitionIn == "" || sh.TransitionIn == "continuous_latent" {
@@ -948,7 +975,11 @@ STRICT ASSET HYGIENE RULES:
 					}
 				} else {
 					sh.Mode = "continue"
-					sh.ParentShotID = normShots[si-1].ID
+					if si == 0 && mergeIntoPrev {
+						sh.ParentShotID = prevShotID
+					} else {
+						sh.ParentShotID = normShots[si-1].ID
+					}
 					// Go owns same-room continuation transition so H3 video+audio tail overlap
 					// is always enabled unless an explicit reverse_angle/match_cut was scripted.
 					if sh.TransitionIn != "reverse_angle" && sh.TransitionIn != "match_cut" {
@@ -988,6 +1019,17 @@ STRICT ASSET HYGIENE RULES:
 					}
 				}
 				sh.BackgroundCharacterIDs = mappedBG
+				var mappedExit []string
+				for _, cid := range sh.ExitingCharacterIDs {
+					canon := cid
+					if m, ok := localCharMap[cid]; ok {
+						canon = m
+					}
+					if canon != "" {
+						mappedExit = append(mappedExit, canon)
+					}
+				}
+				sh.ExitingCharacterIDs = mappedExit
 				var mappedProps []string
 				for _, pid := range sh.PropIDs {
 					canon := pid
@@ -1038,18 +1080,22 @@ STRICT ASSET HYGIENE RULES:
 			if sceneLighting != "" {
 				prevLighting = sceneLighting
 			}
-			targetChap.Scenes = append(targetChap.Scenes, Scene{
-				ID:           scID,
-				Index:        scIdx,
-				Title:        nonEmpty(rsc.Title, chunk.Title),
-				LocationID:   locID,
-				Mood:         sceneMood,
-				TimeOfDay:    sceneTime,
-				LightingKey:  sceneLighting,
-				ColorPalette: rsc.ColorPalette,
-				MusicMotif:   rsc.MusicMotif,
-				Shots:        normShots,
-			})
+			if mergeIntoPrev {
+				prevScene.Shots = append(prevScene.Shots, normShots...)
+			} else {
+				targetChap.Scenes = append(targetChap.Scenes, Scene{
+					ID:           scID,
+					Index:        scIdx,
+					Title:        nonEmpty(rsc.Title, chunk.Title),
+					LocationID:   locID,
+					Mood:         sceneMood,
+					TimeOfDay:    sceneTime,
+					LightingKey:  sceneLighting,
+					ColorPalette: rsc.ColorPalette,
+					MusicMotif:   rsc.MusicMotif,
+					Shots:        normShots,
+				})
+			}
 		}
 	}
 
@@ -1089,8 +1135,9 @@ STRICT ASSET HYGIENE RULES:
 			}
 			polishSys := `You are Pass 4 (Screenplay Script Editor) repairing ONE single failing shot.
 Fix EVERY listed lint error cleanly:
-- Keep total spoken words across ALL dialogue_turns strictly <= 20 words so the clip paces naturally at ~1.8-2.0 words/sec.
-- Every dialogue turn MUST be a complete sentence ending in ., ?, or ! (NEVER cut off mid-word or mid-clause).
+- Keep total spoken words across ALL dialogue_turns strictly <= 22 words so the clip paces naturally at ~1.8-2.0 words/sec.
+- Every dialogue turn's "line" AND "visual_prompt" MUST be complete sentences ending in ., ?, or ! (NEVER cut off mid-word or mid-clause).
+- Put ONLY spoken words inside dialogue_turns[].line — strip all prose narration tags like "she cried, loudly" or "he said".
 - Assign each distinct speaker their own turn object with their exact canonical speaker_id, and include every speaker_id in character_ids.
 - Preserve the story's exact dramatic meaning and iconic lines.`
 			for ci := range result.Chapters {
@@ -1134,6 +1181,7 @@ Fix EVERY listed lint error cleanly:
 							ActionBeats            []string       `json:"action_beats"`
 							CharacterIDs           []string       `json:"character_ids"`
 							BackgroundCharacterIDs []string       `json:"background_character_ids"`
+							ExitingCharacterIDs    []string       `json:"exiting_character_ids"`
 							PropIDs                []string       `json:"prop_ids"`
 							DialogueTurns          []DialogueTurn `json:"dialogue_turns"`
 							EntryState             string         `json:"entry_state"`
@@ -1152,6 +1200,7 @@ Fix EVERY listed lint error cleanly:
 							sh.CharacterIDs = fixed.CharacterIDs
 						}
 						sh.BackgroundCharacterIDs = fixed.BackgroundCharacterIDs
+						sh.ExitingCharacterIDs = fixed.ExitingCharacterIDs
 						sh.PropIDs = fixed.PropIDs
 						sh.DialogueTurns = fixed.DialogueTurns
 						if strings.TrimSpace(fixed.EntryState) != "" {
@@ -1180,6 +1229,22 @@ Fix EVERY listed lint error cleanly:
 	}
 
 	return result, nil
+}
+
+func sameTimeOfDayBucket(a, b string) bool {
+	bucket := func(s string) string {
+		low := strings.ToLower(strings.TrimSpace(s))
+		switch {
+		case strings.Contains(low, "night") || strings.Contains(low, "midnight") || strings.Contains(low, "evening"):
+			return "night"
+		case strings.Contains(low, "morning") || strings.Contains(low, "day") || strings.Contains(low, "afternoon") || strings.Contains(low, "noon"):
+			return "day"
+		default:
+			return low
+		}
+	}
+	ba, bb := bucket(a), bucket(b)
+	return ba == "" || bb == "" || ba == bb
 }
 
 func isFluxKreaImageModel(model string) bool {

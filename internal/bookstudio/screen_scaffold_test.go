@@ -157,3 +157,89 @@ func TestDialogueEndsCleanlyAndMultiTurnSRTAndStandaloneAssets(t *testing.T) {
 		t.Fatalf("expected per-speaker timed SRT cues, got:\n%s", txt)
 	}
 }
+
+func TestSplitBookChaptersSkipsTitlePreambleBeforeActI(t *testing.T) {
+	story := "THE MONKEY'S PAW\nby W.W. Jacobs\n\nI.\n\nWithout, the night was cold and wet, and father and son were at chess.\n\nII.\n\nIn the brightness of the wintry sun next morning, the paw lay on the sideboard.\n\nIII.\n\nIn the huge new cemetery, some two miles distant, the old people buried their dead.\n"
+	chaps := SplitBookChaptersWithBeatWords(story, 6, 120)
+	if len(chaps) != 3 {
+		t.Fatalf("expected exactly 3 chapters (I, II, III) with title preamble dropped, got %d: %+v", len(chaps), chaps)
+	}
+	if chaps[0].Title != "I." || chaps[1].Title != "II." || chaps[2].Title != "III." {
+		t.Fatalf("unexpected chapter titles: %q, %q, %q", chaps[0].Title, chaps[1].Title, chaps[2].Title)
+	}
+}
+
+func TestContinuityCatchesProseNarrationTagTruncatedVisualAndWordOverflow(t *testing.T) {
+	p := &Project{
+		ID:     "proj-lint",
+		Config: ProjectConfig{FPS: 24, VideoEngine: EngineMiniMaxH3Ref2VA, MultiPassScreenplay: true},
+		Characters: []CharacterCard{
+			{ID: "char-1", Name: "Mr. White"},
+			{ID: "char-2", Name: "Mrs. White"},
+		},
+		Chapters: []Chapter{{
+			ID: "ch1",
+			Scenes: []Scene{{
+				ID: "ch1-sc1",
+				Shots: []Shot{{
+					ID:            "ch1-sc1-sh01",
+					Mode:          "t2v",
+					TransitionIn:  "dissolve",
+					TargetSeconds: 14.0,
+					CharacterIDs:  []string{"char-2"},
+					VisualPrompt:  "Mrs. White struggles with the front door bolt in the dark hall and her",
+					DialogueTurns: []DialogueTurn{
+						{SpeakerID: "char-2", Line: "The bolt, she cried, loudly. Come down, I cannot reach it from here and the door is shaking violently in the terrible night wind."},
+					},
+				}},
+			}},
+		}},
+	}
+	SyncShotDialogueFromTurns(&p.Chapters[0].Scenes[0].Shots[0])
+	rep := ValidateScreenplayContinuity(p)
+	if rep.Pass {
+		t.Fatalf("expected lint failure, got pass=true")
+	}
+	codes := map[string]bool{}
+	for _, iss := range rep.Issues {
+		if iss.Severity == "error" {
+			codes[iss.Code] = true
+		}
+	}
+	for _, want := range []string{"truncated_visual_prompt", "prose_narration_in_dialogue", "rushed_pacing"} {
+		if !codes[want] {
+			t.Fatalf("expected blocking error %q, got issues: %+v", want, rep.Issues)
+		}
+	}
+}
+
+func TestExitingCharacterNotResurrectedInBackground(t *testing.T) {
+	p := &Project{
+		ID:     "proj-exit",
+		Config: ProjectConfig{FPS: 24, VideoEngine: EngineMiniMaxH3Ref2VA, MultiPassScreenplay: true},
+		Characters: []CharacterCard{
+			{ID: "char-1", Name: "Mr. White"},
+			{ID: "char-2", Name: "Mrs. White"},
+			{ID: "char-3", Name: "Herbert White"},
+		},
+		Chapters: []Chapter{{
+			ID: "ch1",
+			Scenes: []Scene{{
+				ID:         "ch1-sc1",
+				LocationID: "loc-1",
+				Shots: []Shot{
+					{ID: "ch1-sc1-sh01", Mode: "t2v", TransitionIn: "dissolve", TargetSeconds: 9.0, CharacterIDs: []string{"char-1", "char-2", "char-3"}, VisualPrompt: "Family eats breakfast together."},
+					{ID: "ch1-sc1-sh02", Mode: "continue", TransitionIn: "continuous_latent", TargetSeconds: 9.0, CharacterIDs: []string{"char-1", "char-2", "char-3"}, ExitingCharacterIDs: []string{"char-3"}, VisualPrompt: "Herbert waves goodbye and walks down the sunlit road."},
+					{ID: "ch1-sc1-sh03", Mode: "continue", TransitionIn: "continuous_latent", TargetSeconds: 8.0, CharacterIDs: []string{"char-1", "char-2"}, VisualPrompt: "Mr. and Mrs. White remain alone in the parlour."},
+					{ID: "ch1-sc1-sh04", Mode: "continue", TransitionIn: "continuous_latent", TargetSeconds: 8.0, CharacterIDs: []string{"char-1", "char-2"}, VisualPrompt: "Mrs. White watches a stranger at the garden gate."},
+				},
+			}},
+		}},
+	}
+	rep := ValidateScreenplayContinuity(p)
+	for _, iss := range rep.Issues {
+		if iss.Code == "vanishing_character" && iss.CharacterID == "char-3" {
+			t.Fatalf("exited character char-3 should not be flagged as vanishing: %+v", iss)
+		}
+	}
+}

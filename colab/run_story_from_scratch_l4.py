@@ -207,8 +207,8 @@ def main():
     ap.add_argument("--run-stamp", default="", help="YYYYMMDD_HHMMSS stamp (auto-generated when empty)")
     ap.add_argument("--out-root", default="/content/overgo_data/generations", help="Root dir for generate_<stamp>")
     ap.add_argument("--phases", default="screenplay,assets,direct,render,audit,composite")
-    ap.add_argument("--target-beat-words", type=int, default=165)
-    ap.add_argument("--max-shots-per-chap", type=int, default=4)
+    ap.add_argument("--target-beat-words", type=int, default=125)
+    ap.add_argument("--max-shots-per-chap", type=int, default=6)
     ap.add_argument("--refine-w", type=int, default=1344)
     ap.add_argument("--refine-h", type=int, default=768)
     ap.add_argument("--llm-model", default="Qwen3.8-27B-UD-Q5_K_M.gguf", help="Dense 27B Q5_K_M or Swift-Qwen4 GGUF")
@@ -283,7 +283,7 @@ def main():
             pid_file.write_text(pid)
             print(f"[screenplay] created fresh project {pid} from {len(story_text.split())} words of raw prose", flush=True)
 
-        p = run_single_stage(pid, "screen_plan", timeout_sec=900)
+        p = run_single_stage(pid, "screen_plan", timeout_sec=2400)
         rep_auto = api(BOOKSTUDIO_URL, "POST", f"/api/projects/{pid}/script-auto-repair", {})
         gate = api(BOOKSTUDIO_URL, "GET", f"/api/projects/{pid}/pre-render-gate")
         shots = iter_shots(rep_auto.get("project") or p)
@@ -301,7 +301,8 @@ def main():
             "-screenplay-review", pid,
             "-screenplay-review-out", str(gen_dir / "screenplay_review.md"),
         ], check=False)
-        stop_qwen()
+        if any(ph in phases for ph in ("assets", "render")):
+            stop_qwen()
 
     pid = pid_file.read_text().strip()
 
@@ -328,7 +329,8 @@ def main():
             val = new_sh.get("director_validation") or {}
             print(f"[direct {idx}/{len(shots)}] {sid} directed [{val.get('status', 'ok')}] in {time.time()-ts:.1f}s", flush=True)
         print(f"[direct] ALL {len(shots)} shots directed in {time.time()-t0:.1f}s", flush=True)
-        stop_qwen()
+        if any(ph in phases for ph in ("assets", "render")):
+            stop_qwen()
 
     # ── Phase 4: MiniMax H3 1344x768 Ref2VA Render (Half-Overlap + SilentShot Guard) ──
     if "render" in phases:
@@ -386,7 +388,8 @@ def main():
                 f"in {time.time()-ts:.1f}s",
                 flush=True,
             )
-        stop_qwen()
+        if any(ph in phases for ph in ("assets", "render")):
+            stop_qwen()
 
     # ── Phase 6: Pure-Go Victorian Serif Cinema Master + NLE XML/EDL + OvergoDB Commit ──
     if "composite" in phases:

@@ -98,6 +98,7 @@ type ScaffoldBeatFill struct {
 	Camera                 string         `json:"camera"`
 	CharacterIDs           []string       `json:"character_ids"`
 	BackgroundCharacterIDs []string       `json:"background_character_ids"`
+	ExitingCharacterIDs    []string       `json:"exiting_character_ids"`
 	PropIDs                []string       `json:"prop_ids"`
 	DialogueTurns          []DialogueTurn `json:"dialogue_turns"`
 	// Legacy single-turn fields accepted for backward compatibility if a fallback proxy returns them.
@@ -205,14 +206,14 @@ func BuildSingleShotPolishSchema() map[string]any {
 			"schema": map[string]any{
 				"type":                 "object",
 				"additionalProperties": false,
-				"required":             []string{"visual_prompt", "action_beats", "character_ids", "background_character_ids", "prop_ids", "dialogue_turns", "entry_state", "exit_state"},
+				"required":             []string{"visual_prompt", "action_beats", "character_ids", "background_character_ids", "exiting_character_ids", "prop_ids", "dialogue_turns", "entry_state", "exit_state"},
 				"properties": map[string]any{
-					"visual_prompt": map[string]any{"type": "string", "maxLength": 300},
+					"visual_prompt": map[string]any{"type": "string", "maxLength": 520},
 					"action_beats": map[string]any{
 						"type":     "array",
 						"minItems": 1,
 						"maxItems": 3,
-						"items":    map[string]any{"type": "string", "maxLength": 120},
+						"items":    map[string]any{"type": "string", "maxLength": 140},
 					},
 					"character_ids": map[string]any{
 						"type":     "array",
@@ -225,14 +226,19 @@ func BuildSingleShotPolishSchema() map[string]any {
 						"maxItems": 4,
 						"items":    map[string]any{"type": "string", "maxLength": 32},
 					},
+					"exiting_character_ids": map[string]any{
+						"type":     "array",
+						"maxItems": 4,
+						"items":    map[string]any{"type": "string", "maxLength": 32},
+					},
 					"prop_ids": map[string]any{
 						"type":     "array",
 						"maxItems": 3,
 						"items":    map[string]any{"type": "string", "maxLength": 32},
 					},
 					"dialogue_turns": dialogueTurnsJSONSchema(),
-					"entry_state":    map[string]any{"type": "string", "maxLength": 150},
-					"exit_state":     map[string]any{"type": "string", "maxLength": 150},
+					"entry_state":    map[string]any{"type": "string", "maxLength": 220},
+					"exit_state":     map[string]any{"type": "string", "maxLength": 220},
 				},
 			},
 		},
@@ -249,7 +255,7 @@ func dialogueTurnsJSONSchema() map[string]any {
 			"required":             []string{"speaker_id", "line", "vocal_direction"},
 			"properties": map[string]any{
 				"speaker_id":      map[string]any{"type": "string", "maxLength": 32},
-				"line":            map[string]any{"type": "string", "maxLength": 180},
+				"line":            map[string]any{"type": "string", "maxLength": 220},
 				"vocal_direction": map[string]any{"type": "string", "maxLength": 90},
 			},
 		},
@@ -263,7 +269,7 @@ func beatSlotJSONSchema() map[string]any {
 		"required": []string{
 			"location_id", "scene_title", "mood", "time_of_day", "lighting_key",
 			"color_palette", "music_motif", "visual_prompt", "action_beats", "camera",
-			"character_ids", "background_character_ids", "prop_ids", "dialogue_turns",
+			"character_ids", "background_character_ids", "exiting_character_ids", "prop_ids", "dialogue_turns",
 			"soundscape", "entry_state", "exit_state",
 		},
 		"properties": map[string]any{
@@ -274,12 +280,12 @@ func beatSlotJSONSchema() map[string]any {
 			"lighting_key":  map[string]any{"type": "string", "maxLength": 120},
 			"color_palette": map[string]any{"type": "string", "maxLength": 100},
 			"music_motif":   map[string]any{"type": "string", "maxLength": 100},
-			"visual_prompt": map[string]any{"type": "string", "maxLength": 300},
+			"visual_prompt": map[string]any{"type": "string", "maxLength": 520},
 			"action_beats": map[string]any{
 				"type":     "array",
 				"minItems": 1,
 				"maxItems": 3,
-				"items":    map[string]any{"type": "string", "maxLength": 120},
+				"items":    map[string]any{"type": "string", "maxLength": 140},
 			},
 			"camera": map[string]any{"type": "string", "maxLength": 120},
 			"character_ids": map[string]any{
@@ -292,6 +298,11 @@ func beatSlotJSONSchema() map[string]any {
 				"maxItems": 4,
 				"items":    map[string]any{"type": "string", "maxLength": 32},
 			},
+			"exiting_character_ids": map[string]any{
+				"type":     "array",
+				"maxItems": 4,
+				"items":    map[string]any{"type": "string", "maxLength": 32},
+			},
 			"prop_ids": map[string]any{
 				"type":     "array",
 				"maxItems": 3,
@@ -299,8 +310,8 @@ func beatSlotJSONSchema() map[string]any {
 			},
 			"dialogue_turns": dialogueTurnsJSONSchema(),
 			"soundscape":     map[string]any{"type": "string", "maxLength": 140},
-			"entry_state":    map[string]any{"type": "string", "maxLength": 150},
-			"exit_state":     map[string]any{"type": "string", "maxLength": 150},
+			"entry_state":    map[string]any{"type": "string", "maxLength": 220},
+			"exit_state":     map[string]any{"type": "string", "maxLength": 220},
 		},
 	}
 }
@@ -382,6 +393,35 @@ func DialogueEndsCleanly(s string) bool {
 	default:
 		return false
 	}
+}
+
+// HasProseNarrationTag detects leaked book-prose speech attributions inside spoken dialogue
+// (e.g. "The bolt, she cried, loudly." or "Two hundred pounds, was the answer.") so the actor
+// never speaks narrator stage directions aloud.
+func HasProseNarrationTag(s string) string {
+	low := strings.ToLower(strings.TrimSpace(s))
+	if low == "" {
+		return ""
+	}
+	tags := []string{
+		", she cried", ", he cried",
+		", she said", ", he said",
+		", she whispered", ", he whispered",
+		", she shouted", ", he shouted",
+		", she asked", ", he asked",
+		", she replied", ", he replied",
+		", she answered", ", he answered",
+		", she screamed", ", he screamed",
+		", she gasped", ", he gasped",
+		", she muttered", ", he muttered",
+		", was the answer", ", he repeated", ", she repeated",
+	}
+	for _, tag := range tags {
+		if strings.Contains(low, tag) {
+			return strings.TrimPrefix(tag, ", ")
+		}
+	}
+	return ""
 }
 
 // ParseChunkPlanResponse parses either a Go-scaffolded slot-fill JSON payload
@@ -469,6 +509,7 @@ func compileScaffoldChunkFill(fill ScaffoldChunkFill, chunkTitle string, beatCou
 			Camera:                 strings.TrimSpace(bf.Camera),
 			CharacterIDs:           bf.CharacterIDs,
 			BackgroundCharacterIDs: bf.BackgroundCharacterIDs,
+			ExitingCharacterIDs:    bf.ExitingCharacterIDs,
 			PropIDs:                bf.PropIDs,
 			DialogueTurns:          bf.DialogueTurns,
 			SpeakerID:              strings.TrimSpace(bf.SpeakerID),
@@ -548,6 +589,10 @@ func FormatScreenplayReviewMarkdown(p *Project, rep ContinuityReport) string {
 				for _, cid := range sh.BackgroundCharacterIDs {
 					bgNames = append(bgNames, nonEmpty(charName[cid], cid))
 				}
+				var exitNames []string
+				for _, cid := range sh.ExitingCharacterIDs {
+					exitNames = append(exitNames, nonEmpty(charName[cid], cid))
+				}
 				var propNames []string
 				for _, pid := range sh.PropIDs {
 					propNames = append(propNames, nonEmpty(locName[pid], pid))
@@ -557,6 +602,9 @@ func FormatScreenplayReviewMarkdown(p *Project, rep ContinuityReport) string {
 				fmt.Fprintf(&b, "- **On-screen:** %s", strings.Join(castNames, ", "))
 				if len(bgNames) > 0 {
 					fmt.Fprintf(&b, " | **Background:** %s", strings.Join(bgNames, ", "))
+				}
+				if len(exitNames) > 0 {
+					fmt.Fprintf(&b, " | **Exiting:** %s", strings.Join(exitNames, ", "))
 				}
 				if len(propNames) > 0 {
 					fmt.Fprintf(&b, " | **Props:** %s", strings.Join(propNames, ", "))

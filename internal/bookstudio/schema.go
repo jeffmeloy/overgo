@@ -308,6 +308,7 @@ type Shot struct {
 	CharacterIDs           []string                   `json:"character_ids"`
 	BackgroundCharacterIDs []string                   `json:"background_character_ids,omitempty"` // characters physically present in room/background (prevents vanishing cast)
 	PropIDs                []string                   `json:"prop_ids,omitempty"`                 // explicit hero props visibly on screen in this shot
+	ExitingCharacterIDs    []string                   `json:"exiting_character_ids,omitempty"`    // characters who leave/exit the room during this shot (not carried as background ghosts)
 	LineIDs                []string                   `json:"line_ids,omitempty"`                 // stable screenplay ScriptLine IDs this shot compiles from
 	AssetRefs              []string                   `json:"asset_refs,omitempty"`               // canonical screenplay @handles (@mr_white, @parlour_night, @paw, @chunk)
 	InputDigest            string                     `json:"input_digest,omitempty"`             // SHA-256 of lines + scene state + bound @assets + timing for exact staleness checks

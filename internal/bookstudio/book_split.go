@@ -63,7 +63,15 @@ func SplitBookChaptersWithBeatWords(text string, maxShotsPerChap, targetBeatWord
 	for _, line := range strings.Split(normalized, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if isChapterHeading(trimmed) {
-			flush()
+			// Skip tiny title/byline preambles before the first explicit chapter heading
+			// (e.g. "THE MONKEY'S PAW\nby W.W. Jacobs" before "I.") so they never spawn
+			// a spurious hallucinated opening chapter.
+			preamble := strings.TrimSpace(strings.Join(curBuf, "\n"))
+			if curTitle == "" && len(chapters) == 0 && len(strings.Fields(preamble)) < 25 {
+				curBuf = nil
+			} else {
+				flush()
+			}
 			curTitle = strings.TrimLeft(trimmed, "# ")
 			curBuf = nil
 			continue
@@ -73,16 +81,19 @@ func SplitBookChaptersWithBeatWords(text string, maxShotsPerChap, targetBeatWord
 	flush()
 	// Classic stories (e.g. W.W. Jacobs' "The Monkey's Paw") often omit "I." before Act I while
 	// explicitly numbering "II." and "III.". Normalize untitled opening "Chapter 1" chunks to "I."
-	// when followed by a Roman numeral "II" heading.
+	// when followed by a Roman numeral "II" heading and no "I" heading already exists.
+	hasRomanI := false
 	hasRomanII := false
 	for _, ch := range chapters {
 		t := strings.TrimRight(strings.TrimSpace(ch.Title), ".:")
+		if t == "I" {
+			hasRomanI = true
+		}
 		if t == "II" {
 			hasRomanII = true
-			break
 		}
 	}
-	if hasRomanII {
+	if hasRomanII && !hasRomanI {
 		for i := range chapters {
 			if chapters[i].Title == "Chapter 1" {
 				chapters[i].Title = "I."

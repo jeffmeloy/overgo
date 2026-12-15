@@ -182,6 +182,14 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 				for _, cid := range sh.BackgroundCharacterIDs {
 					addPresent(cid)
 				}
+				for _, cid := range sh.ExitingCharacterIDs {
+					cid = strings.TrimSpace(cid)
+					if cid != "" {
+						delete(onSet, cid)
+						exited[cid] = true
+						lastAccountedShot[cid] = hi
+					}
+				}
 				if sh.Direction != nil {
 					for _, cue := range sh.Direction.ActorCues {
 						if strings.EqualFold(cue.Action, "exit") || strings.EqualFold(cue.Posture, "offscreen") {
@@ -190,6 +198,17 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 							lastAccountedShot[cue.CharacterID] = hi
 						} else {
 							addPresent(cue.CharacterID)
+						}
+					}
+				}
+				// If a character present in the previous shot is dropped here and the previous shot's
+				// visual_prompt / exit_state describes someone departing, treat them as exited rather
+				// than vanishing so departed/deceased characters are never ghosted back into the room.
+				if hi > 0 && shotTextIndicatesDeparture(sc.Shots[hi-1]) {
+					for cid := range onSet {
+						if !present[cid] {
+							delete(onSet, cid)
+							exited[cid] = true
 						}
 					}
 				}
@@ -291,6 +310,16 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 						})
 					}
 				}
+				if strings.TrimSpace(sh.VisualPrompt) != "" && !DialogueEndsCleanly(sh.VisualPrompt) {
+					rep.Issues = append(rep.Issues, ContinuityIssue{
+						Code:       "truncated_visual_prompt",
+						Severity:   "error",
+						SceneID:    sc.ID,
+						ShotID:     sh.ID,
+						Detail:     fmt.Sprintf("Shot %s visual_prompt appears truncated mid-sentence: %q.", sh.ID, truncateText(sh.VisualPrompt, 90)),
+						Suggestion: "Rewrite visual_prompt as 1-2 concise complete sentences ending with a period.",
+					})
+				}
 				if len(sh.DialogueTurns) > 0 {
 					for _, turn := range sh.DialogueTurns {
 						checkSpeaker(turn.SpeakerID, turn.Line)
@@ -305,6 +334,17 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 								Suggestion:  "Rewrite the turn as a complete sentence ending in terminal punctuation (., ?, !).",
 							})
 						}
+						if tag := HasProseNarrationTag(turn.Line); tag != "" {
+							rep.Issues = append(rep.Issues, ContinuityIssue{
+								Code:        "prose_narration_in_dialogue",
+								Severity:    "error",
+								SceneID:     sc.ID,
+								ShotID:      sh.ID,
+								CharacterID: turn.SpeakerID,
+								Detail:      fmt.Sprintf("Shot %s dialogue turn includes book narration tag %q: %q.", sh.ID, tag, truncateText(turn.Line, 90)),
+								Suggestion:  "Remove prose speech attributions (like 'she cried' or 'he said') so only spoken words remain in line.",
+							})
+						}
 					}
 				} else {
 					checkSpeaker(sh.SpeakerID, sh.DialogText)
@@ -317,6 +357,17 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 							CharacterID: sh.SpeakerID,
 							Detail:      fmt.Sprintf("Shot %s dialog_text appears truncated mid-sentence: %q.", sh.ID, truncateText(sh.DialogText, 90)),
 							Suggestion:  "Complete or split the dialogue so every shot ends cleanly on terminal punctuation.",
+						})
+					}
+					if tag := HasProseNarrationTag(sh.DialogText); tag != "" {
+						rep.Issues = append(rep.Issues, ContinuityIssue{
+							Code:        "prose_narration_in_dialogue",
+							Severity:    "error",
+							SceneID:     sc.ID,
+							ShotID:      sh.ID,
+							CharacterID: sh.SpeakerID,
+							Detail:      fmt.Sprintf("Shot %s dialog_text includes book narration tag %q.", sh.ID, tag),
+							Suggestion:  "Remove prose speech attributions so only spoken dialogue remains.",
 						})
 					}
 				}
@@ -341,9 +392,10 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 				// 3. Spoken dialogue pacing & breathing room check (single unified DeriveShotPacing rule).
 				pacing := DeriveShotPacing(sh, p.Config, p.VRAMPlan)
 				totalWords += pacing.WordCount
-				if pacing.IsRushed {
+				hardPacingOverflow := pacing.WordCount > 26 || (pacing.EffectiveSec > 0 && float64(pacing.WordCount)/pacing.EffectiveSec > 2.35)
+				if pacing.IsRushed || hardPacingOverflow {
 					sev := "warn"
-					if pacing.WordCount > 28 || (pacing.EffectiveSec > 0 && float64(pacing.WordCount)/pacing.EffectiveSec > 2.65) {
+					if hardPacingOverflow {
 						sev = "error"
 					}
 					rep.Issues = append(rep.Issues, ContinuityIssue{
@@ -351,8 +403,8 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 						Severity:   sev,
 						SceneID:    sc.ID,
 						ShotID:     sh.ID,
-						Detail:     fmt.Sprintf("Shot %s has %d words in %.2fs (%.0f WPM); recommended >= %.2fs for natural dramatic delivery.", sh.ID, pacing.WordCount, pacing.EffectiveSec, pacing.EffectiveWPM, pacing.MinComfortableSec),
-						Suggestion: fmt.Sprintf("Extend target_seconds to %.2fs or tighten/split dialogue to <= 24 words.", pacing.MinComfortableSec),
+						Detail:     fmt.Sprintf("Shot %s has %d words in %.2fs (%.0f WPM); keep <= 24 words (<= 2.2 wps) for natural dramatic delivery.", sh.ID, pacing.WordCount, pacing.EffectiveSec, pacing.EffectiveWPM),
+						Suggestion: fmt.Sprintf("Tighten or split dialogue to <= 22 spoken words (recommended >= %.2fs).", pacing.MinComfortableSec),
 					})
 				}
 
@@ -414,4 +466,29 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 		}
 	}
 	return rep
+}
+
+// shotTextIndicatesDeparture checks whether a shot's visual_prompt, exit_state, or action_beats
+// explicitly depict a character leaving the room/house so continuity validators do not mistakenly
+// resurrect departed or deceased characters as background ghosts in later shots.
+func shotTextIndicatesDeparture(sh Shot) bool {
+	if len(sh.ExitingCharacterIDs) > 0 {
+		return true
+	}
+	parts := []string{sh.VisualPrompt, sh.ExitState}
+	parts = append(parts, sh.ActionBeats...)
+	low := strings.ToLower(strings.Join(parts, " "))
+	cues := []string{
+		"leaving through", "leaves the", "leaves through", "exits the", "exits through",
+		"walk down the", "walks down the", "walks out", "walked out", "departs",
+		"goes upstairs", "go upstairs", "goes downstairs", "hurries downstairs",
+		"runs from the room", "ran from the room", "breaks free and runs",
+		"leaves for work", "departs for work", "steps outside", "shutting the door behind",
+	}
+	for _, c := range cues {
+		if strings.Contains(low, c) {
+			return true
+		}
+	}
+	return false
 }

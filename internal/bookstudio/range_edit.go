@@ -197,25 +197,36 @@ func (r *Runner) AutoRepairScriptContinuity(ctx context.Context, projectID strin
 					}
 				}
 
-				// 2. Ensure speaker_id is in foreground character_ids.
-				if spk := strings.TrimSpace(sh.SpeakerID); spk != "" && strings.TrimSpace(sh.DialogText) != "" {
-					found := false
+				// 2. Ensure every speaker (legacy SpeakerID or multi-turn DialogueTurns) is in foreground character_ids.
+				ensureSpeaker := func(spk string) {
+					spk = strings.TrimSpace(spk)
+					if spk == "" {
+						return
+					}
 					for _, cid := range sh.CharacterIDs {
 						if cid == spk {
-							found = true
-							break
+							return
 						}
 					}
-					if !found {
-						sh.CharacterIDs = append(sh.CharacterIDs, spk)
-						sh.Locked = false
-						sh.NeedsEdit = true
-						touchedShots[sh.ID] = true
-						res.EditsApplied = append(res.EditsApplied, fmt.Sprintf("%s: added speaker %s into foreground character_ids", sh.ID, spk))
+					sh.CharacterIDs = append(sh.CharacterIDs, spk)
+					sh.Locked = false
+					sh.NeedsEdit = true
+					touchedShots[sh.ID] = true
+					res.EditsApplied = append(res.EditsApplied, fmt.Sprintf("%s: added speaker %s into foreground character_ids", sh.ID, spk))
+				}
+				if len(sh.DialogueTurns) > 0 {
+					for _, t := range sh.DialogueTurns {
+						if strings.TrimSpace(t.Line) != "" {
+							ensureSpeaker(t.SpeakerID)
+						}
 					}
+				} else if strings.TrimSpace(sh.DialogText) != "" {
+					ensureSpeaker(sh.SpeakerID)
 				}
 
-				// 3. Carry established on-set characters into background_character_ids so nobody silently vanishes.
+				// 3. Carry established on-set characters into background_character_ids ONLY when
+				// they have not explicitly exited via ExitingCharacterIDs, Direction cues, or prior
+				// departure prose (preventing ghosting of departed/deceased characters).
 				present := map[string]bool{}
 				for _, cid := range sh.CharacterIDs {
 					present[cid] = true
@@ -224,6 +235,13 @@ func (r *Runner) AutoRepairScriptContinuity(ctx context.Context, projectID strin
 				for _, cid := range sh.BackgroundCharacterIDs {
 					present[cid] = true
 					onSet[cid] = true
+				}
+				if hi > 0 && shotTextIndicatesDeparture(sc.Shots[hi-1]) {
+					for cid := range onSet {
+						if !present[cid] {
+							delete(onSet, cid)
+						}
+					}
 				}
 				if sh.Direction != nil {
 					for _, cue := range sh.Direction.ActorCues {
@@ -235,12 +253,20 @@ func (r *Runner) AutoRepairScriptContinuity(ctx context.Context, projectID strin
 						}
 					}
 				}
-				for cid := range onSet {
-					if !present[cid] {
-						sh.BackgroundCharacterIDs = append(sh.BackgroundCharacterIDs, cid)
-						touchedShots[sh.ID] = true
-						res.EditsApplied = append(res.EditsApplied, fmt.Sprintf("%s: preserved established cast member %s in background_character_ids", sh.ID, cid))
+				// Only carry forward when NOT in MultiPassScreenplay mode (where the LLM already
+				// explicitly scripts per-beat on-screen & background cast without ghosts), OR
+				// when no departure happened.
+				if !p.Config.MultiPassScreenplay {
+					for cid := range onSet {
+						if !present[cid] {
+							sh.BackgroundCharacterIDs = append(sh.BackgroundCharacterIDs, cid)
+							touchedShots[sh.ID] = true
+							res.EditsApplied = append(res.EditsApplied, fmt.Sprintf("%s: preserved established cast member %s in background_character_ids", sh.ID, cid))
+						}
 					}
+				}
+				for _, cid := range sh.ExitingCharacterIDs {
+					delete(onSet, strings.TrimSpace(cid))
 				}
 
 				// 4. Fix rushed dialogue pacing using the single authoritative DeriveShotPacing rule.

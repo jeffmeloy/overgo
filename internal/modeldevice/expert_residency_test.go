@@ -26,11 +26,12 @@ import (
 // mapped host memory.
 type fakeExpertDevice struct {
 	*fakeDevice
-	pinned        map[*byte]driver.DevicePtr
-	failHost      int // the host allocation that fails; 0 for none
-	hostCalls     int
-	freeBytes     uint64 // the card memory the fake reports free
-	trackFreeCard bool   // when true, freeing a card allocation adds its size to freeBytes
+	pinned            map[*byte]driver.DevicePtr
+	expertAllocations []bool
+	failHost          int // the host allocation that fails; 0 for none
+	hostCalls         int
+	freeBytes         uint64 // the card memory the fake reports free
+	trackFreeCard     bool   // when true, freeing a card allocation adds its size to freeBytes
 	// queued are the copies a stream holds, which land when the residency asks after them unless hold is set.
 	queued  []func() error
 	hold    bool
@@ -39,6 +40,11 @@ type fakeExpertDevice struct {
 	ordered int
 	// commitLeft is the machine's commit the fake reports left, and keptCommit the reservation a homing kept.
 	commitLeft, keptCommit uint64
+}
+
+func (d *fakeExpertDevice) allocExperts(ctx context.Context, size uint64, filling bool) (driver.DevicePtr, error) {
+	d.expertAllocations = append(d.expertAllocations, filling)
+	return d.alloc(ctx, size)
 }
 
 func (d *fakeExpertDevice) read(_ context.Context, destination []byte, source driver.DevicePtr) error {
@@ -682,6 +688,9 @@ func TestExpertResidencyFillsTheCardWhenItFrees(t *testing.T) {
 	if card := admit(t, cache, mem); card != 2*experts || mem.allocs != allocs+2 {
 		t.Fatalf("the freed card holds %d experts after %d allocations, want every expert in one allocation a class", card, mem.allocs-allocs)
 	}
+	if !slices.Equal(mem.expertAllocations, []bool{true, true, true, true}) {
+		t.Fatalf("initial chunks and refills must all be filling slots, got %v", mem.expertAllocations)
+	}
 	if got := onCard(cache, "gate"); !slices.Contains(got, 0) {
 		t.Fatalf("a promotion into freed memory evicted the load's expert: the card holds %v", got)
 	}
@@ -691,6 +700,9 @@ func TestExpertResidencyFillsTheCardWhenItFrees(t *testing.T) {
 		t.Fatalf("with no memory free beyond the headroom the card holds %d experts", card)
 	}
 	limited, mem := open(t, oneEach)
+	if !slices.Equal(mem.expertAllocations, []bool{false, false}) {
+		t.Fatalf("explicit budget must keep the slots charged, got %v", mem.expertAllocations)
+	}
 	mem.freeBytes = freed
 	if card := admit(t, limited, mem); card != 2 {
 		t.Fatalf("promotions took %d experts past the load's limit", card)

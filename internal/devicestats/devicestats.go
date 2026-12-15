@@ -10,6 +10,10 @@ type MemoryStats struct {
 	CurrentBytes uint64 `json:"currentBytes"`
 	PeakBytes    uint64 `json:"peakBytes"`
 	Allocations  uint64 `json:"allocations"`
+	// ExpertBytes counts live slots. PeakWithoutFillingExperts is the independent high water excluding only
+	// slots sized from free memory, absent when no such slots were held in this phase.
+	ExpertBytes               uint64 `json:"expertBytes,omitzero"`
+	PeakWithoutFillingExperts uint64 `json:"peakWithoutFillingExperts,omitzero"`
 	// PeakAllocationBytes is the size of the single allocation that last
 	// raised PeakBytes -- the allocation "at the crossing." It turns a
 	// peak-over-budget finding from a diffuse total into one nameable

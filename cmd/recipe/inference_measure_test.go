@@ -112,7 +112,8 @@ func (fixture *servedFixture) Generate(ctx context.Context, prompt string, optio
 
 // DeviceMemoryStats reports the fixture's fixed device memory.
 func (*servedFixture) DeviceMemoryStats() (devicestats.MemoryStats, error) {
-	return devicestats.MemoryStats{CurrentBytes: servedCurrentBytes, PeakBytes: servedPeakBytes, Allocations: servedAllocations}, nil
+	return devicestats.MemoryStats{CurrentBytes: servedCurrentBytes, PeakBytes: servedPeakBytes, Allocations: servedAllocations,
+		ExpertBytes: servedCurrentBytes / 2, PeakWithoutFillingExperts: servedCurrentBytes}, nil
 }
 
 // Close releases nothing.
@@ -250,6 +251,9 @@ func TestInferenceMeasurementFillsTheServingCells(t *testing.T) {
 	}
 	prefilled, peak := false, uint64(0)
 	for _, sample := range observed[0].Hardware {
+		if sample.DeviceExpertBytes != servedCurrentBytes/2 || sample.DevicePeakWithoutFillingExperts != servedCurrentBytes {
+			t.Fatalf("attempt lost the expert allocation ledger: %+v", sample)
+		}
 		prefilled = prefilled || sample.Stage == runrecord.ServingHardwarePrefill && sample.ElapsedNS != 0
 		peak = max(peak, sample.DevicePeakBytes)
 	}

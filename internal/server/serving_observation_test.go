@@ -220,6 +220,20 @@ func TestRuntimeActivitySessionLedgerGUI(t *testing.T) {
 	}
 }
 
+func TestServingHardwareKeepsTheExpertLedger(t *testing.T) {
+	t.Parallel()
+	collector := servingHardwareCollector{clock: processmeasure.NewStopwatch(), api: memoryStatsReading(func() (devicestats.MemoryStats, error) {
+		return devicestats.MemoryStats{CurrentBytes: 50, PeakBytes: 90, ExpertBytes: 40, PeakWithoutFillingExperts: 20}, nil
+	})}
+	collector.finish()
+	var observation runrecord.ServingObservation
+	collector.observe(&observation)
+	if len(observation.Hardware) != 1 || observation.Resources.PeakDeviceBytes != 90 ||
+		observation.Hardware[0].DeviceExpertBytes != 40 || observation.Hardware[0].DevicePeakWithoutFillingExperts != 20 {
+		t.Fatalf("serving ledger = %+v", observation)
+	}
+}
+
 func TestServingHardwareEvidenceUsesLifecycleBounds(t *testing.T) {
 	t.Parallel()
 	store := overgodbtest.Open(t, t.TempDir())

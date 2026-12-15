@@ -84,6 +84,9 @@ type Cell struct {
 	// readings than judge it is judged by them, where they are fewestReadings or more (Reference), so a cell a run
 	// measured that often is judged from that run on. None for every other cell.
 	Repeats []float64 `json:"repeats,omitempty"`
+	// PeaksWithoutFillingExperts parallels Repeats for a filling residency. Zero marks an attempt that only
+	// measured physical bytes. Value and Repeats always publish the physical high water.
+	PeaksWithoutFillingExperts []float64 `json:"peaks_without_filling_experts,omitempty"`
 	// RepeatSources are the attempts Repeats read, one for each and in the same order, so a history judges every
 	// attempt a serving reading stands on and not only the one it names (judgedHistory): the store may set any of them
 	// aside after the record is published. None in a record published before cells named them (unnamedMedian), and for
@@ -183,6 +186,9 @@ type Cell struct {
 	allowed  float64
 	unjudged string
 	readFrom []artifact.ID
+	// workingReference holds the separately judged level and allowance when both readings exclude filling slots.
+	workingReference       *Cell
+	excludesFillingExperts bool
 }
 
 // Motion is a suite's clips' similarity of each frame's image embedding to the next: the mean over its clips of each
@@ -1033,9 +1039,9 @@ type servingSample struct {
 	attempt artifact.ID
 	started int64
 	// commit is the code the attempt ran (runrecord.ServingObservation.CodeCommit): the attempts of one run ran one.
-	commit string
-	took   [timingCount]float64
-	peak   float64
+	commit            string
+	took              [timingCount]float64
+	peak, workingPeak float64
 	// rate, of a reading at a longer prompt, is the prompt tokens it read uncached per second of its prefill, and tokens
 	// how many it read so.
 	rate, tokens float64
@@ -1063,7 +1069,15 @@ func (summary *servingSummary) runAttempts(userSize bool) int {
 // sampleOf is an attempt's sample before its timings are read: which attempt, when it started, the code it ran, and
 // what it lost of its record (lostBy), the one place an attempt's completeness is judged for every window it joins.
 func sampleOf(observation runrecord.ServingObservation) servingSample {
-	return servingSample{attempt: observation.ID, started: observation.StartedUnixNS, commit: observation.CodeCommit, lost: lostBy(observation)}
+	sample := servingSample{attempt: observation.ID, started: observation.StartedUnixNS, commit: observation.CodeCommit, lost: lostBy(observation)}
+	sample.peak = float64(observedPeak(observation))
+	// The final ledger must cover the whole attempt. Never infer a peak by subtracting a live snapshot.
+	for _, stage := range observation.Hardware {
+		if stage.Stage == runrecord.ServingHardwareFinish && float64(stage.DevicePeakBytes) == sample.peak {
+			sample.workingPeak = float64(stage.DevicePeakWithoutFillingExperts)
+		}
+	}
+	return sample
 }
 
 // join adds sample to the summary's window, the one way a sample joins one. A sample of an attempt that lost any part of
@@ -1079,11 +1093,12 @@ func (summary *servingSummary) join(sample servingSample) {
 	summary.window = append(summary.window, sample)
 }
 
-// readings is how many of samples read anything: those of attempts that lost no part of their record (join).
+// readings counts complete attempts that can judge the newest one. A filling peak needs its own readings
+// even if earlier attempts have already supplied enough timings.
 func readings(samples []servingSample) int {
 	read := 0
 	for _, sample := range samples {
-		if len(sample.lost) == 0 {
+		if len(sample.lost) == 0 && (samples[0].workingPeak == 0 || sample.workingPeak > 0) {
 			read++
 		}
 	}
@@ -1119,21 +1134,6 @@ func (summary *servingSummary) run() []servingSample {
 		return summary.window[:end]
 	}
 	return summary.window
-}
-
-// repeats are what read gives of each attempt of the window that read it, newest first, and which attempt each is
-// (Cell.Repeats, Cell.RepeatSources), and how many of them its newest run took (run): a zero sampled nothing.
-func (summary *servingSummary) repeats(read func(servingSample) float64) (values []float64, sources []artifact.ID, ran int) {
-	run := len(summary.run())
-	for index, sample := range summary.window {
-		if value := read(sample); value > 0 {
-			values, sources = append(values, value), append(sources, sample.attempt)
-			if index < run {
-				ran++
-			}
-		}
-	}
-	return values, sources, ran
 }
 
 // runReading reads a serving cell from what the attempts its run took read, newest first: its value, which of them it
@@ -1181,10 +1181,27 @@ func (c Cell) fromRun(read runReading) Cell {
 
 // readRun is a cell of the summary whose value read takes from what each attempt of its window gave by value
 // (fromRun), which carries every attempt of the window as its repeats, earlier runs' among them, and names each.
-func (summary *servingSummary) readRun(value func(servingSample) float64, read runReading, unit, metric, label string) Cell {
+func (summary *servingSummary) readRun(value func(servingSample) (reading, workingPeak float64), read runReading, unit, metric, label string) Cell {
 	cell := summary.cell(artifact.ID{}, 0, unit, metric, label)
 	cell.Newest = summary.window[0].started
-	cell.Repeats, cell.RepeatSources, cell.RunRepeats = summary.repeats(value)
+	run := len(summary.run())
+	for index, sample := range summary.window {
+		reading, working := value(sample)
+		if !(reading > 0) {
+			continue
+		}
+		if working > 0 && cell.PeaksWithoutFillingExperts == nil {
+			cell.PeaksWithoutFillingExperts = make([]float64, len(cell.Repeats), len(summary.window))
+		}
+		if cell.PeaksWithoutFillingExperts != nil {
+			cell.PeaksWithoutFillingExperts = append(cell.PeaksWithoutFillingExperts, working)
+		}
+		cell.Repeats = append(cell.Repeats, reading)
+		cell.RepeatSources = append(cell.RepeatSources, sample.attempt)
+		if index < run {
+			cell.RunRepeats++
+		}
+	}
 	return cell.fromRun(read)
 }
 
@@ -1198,7 +1215,7 @@ func (summary *servingSummary) timed(timing int, unit, metric, label string) (Ce
 	if summary == nil || len(summary.window) == 0 || summary.window[0].took[timing] <= 0 {
 		return Cell{}, false
 	}
-	cell := summary.readRun(func(sample servingSample) float64 { return sample.took[timing] }, medianOfRun, unit, metric, label)
+	cell := summary.readRun(func(sample servingSample) (float64, float64) { return sample.took[timing], 0 }, medianOfRun, unit, metric, label)
 	// A load's time, and a whole output's, which includes its load, is of the page-cache state the load started from.
 	if cell.Contract.timesItsLoad() {
 		cell.Start = summary.start
@@ -1212,7 +1229,9 @@ func (summary *servingSummary) peakCell(metric, label string) Cell {
 	if cell, lost := summary.lostCell("bytes", metric, label); lost {
 		return cell
 	}
-	return summary.readRun(func(sample servingSample) float64 { return sample.peak }, newestOfRun, "bytes", metric, label)
+	return summary.readRun(func(sample servingSample) (float64, float64) {
+		return sample.peak, sample.workingPeak
+	}, newestOfRun, "bytes", metric, label)
 }
 
 // lostBy names what an attempt lost of its record (runrecord.ServingObservation.Lost), each with the attempt.
@@ -1261,7 +1280,6 @@ func (summary *servingSummary) readLength(length int, observation runrecord.Serv
 		return
 	}
 	sample := sampleOf(observation)
-	sample.peak = float64(observedPeak(observation))
 	if at >= 0 {
 		sample.took[timingFirstOutput] = milliseconds(observation.Hardware[at].ElapsedNS)
 		// The work a prefill did is the tokens it read and no cache answered, not its prompt's length bucket (SQA-336).
@@ -1312,7 +1330,7 @@ func (summary *servingSummary) readUserSize(observation runrecord.ServingObserva
 	if summary.userSize == nil {
 		summary.userSize = &servingSummary{
 			measured: observation.ID, recipe: observation.Recipe, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy,
-			start: observation.LoadCache.Start(), peakDeviceBytes: observation.Resources.PeakDeviceBytes, preset: observation.Preset, stages: observation.Stages,
+			start: observation.LoadCache.Start(), peakDeviceBytes: observedPeak(observation), preset: observation.Preset, stages: observation.Stages,
 		}
 	}
 	read := summary.userSize
@@ -1320,7 +1338,6 @@ func (summary *servingSummary) readUserSize(observation runrecord.ServingObserva
 		return
 	}
 	sample := sampleOf(observation)
-	sample.peak = float64(observation.Resources.PeakDeviceBytes)
 	sample.took[timingWholeOutput] = milliseconds(observation.MeasuredNS)
 	read.join(sample)
 }
@@ -1503,7 +1520,6 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 		}
 		measured := servingSummary{measured: observation.ID, codeCommit: observation.CodeCommit, environment: observation.Environment, policy: observation.Policy, start: observation.LoadCache.Start(), preset: observation.Preset, lengths: summary.lengths, warm: summary.warm, userSize: summary.userSize}
 		timings := sampleOf(observation)
-		timings.peak = float64(observedPeak(observation))
 		for _, sample := range observation.Hardware {
 			if sample.Stage == runrecord.ServingHardwarePrefill {
 				timings.took[timingFirstOutput] = milliseconds(sample.ElapsedNS)

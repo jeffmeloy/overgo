@@ -218,6 +218,14 @@ func (record *Record) judge(earlier []Record, frozen bool) {
 		if frozen {
 			result.Value = cell.Value
 		}
+		if column == metric.PeakMemory && cell.hasWorkingPeak() {
+			working := cell.workingPeak()
+			reference := judged(earlier, row, column, working, func(one Row) Cell { return read(one).workingPeak() })
+			if frozen {
+				reference.Value = working.Value
+			}
+			result.workingReference = &reference
+		}
 		return result
 	}
 	for _, row := range record.Rows {
@@ -588,6 +596,48 @@ func predecessor(rows []Row, later Row) int {
 	return slices.IndexFunc(rows, func(row Row) bool { return row.Task == later.Task && slices.Contains(later.Succeeds, row.Model) })
 }
 
+// hasWorkingPeak requires the named attempt itself to carry the second ledger.
+func (c Cell) hasWorkingPeak() bool {
+	return servingReading(c) && c.RunRepeats > 0 && c.RunRepeats <= len(c.Repeats) &&
+		len(c.PeaksWithoutFillingExperts) == len(c.Repeats) && len(c.RepeatSources) == len(c.Repeats) &&
+		c.RepeatSources[0] == c.Source && c.PeaksWithoutFillingExperts[0] > 0
+}
+
+// workingPeak reads just the attempts with an independent peak excluding filling slots. Physical peaks
+// supply neither its reference level nor its allowance. A target filed on this basis keeps it on replay.
+func (c Cell) workingPeak() Cell {
+	if c.workingReference != nil {
+		return *c.workingReference
+	}
+	if !c.hasWorkingPeak() {
+		return gap("no measured peak without filling expert slots")
+	}
+	working := c
+	working.excludesFillingExperts = true
+	working.Label += " excluding filling expert slots"
+	working.Repeats, working.RepeatSources, working.RunRepeats = nil, nil, 0
+	working.PeaksWithoutFillingExperts = nil
+	for index, peak := range c.PeaksWithoutFillingExperts {
+		if peak == 0 {
+			continue
+		}
+		working.Repeats = append(working.Repeats, peak)
+		working.RepeatSources = append(working.RepeatSources, c.RepeatSources[index])
+		if index < c.RunRepeats {
+			working.RunRepeats++
+		}
+	}
+	return working.fromRun(newestOfRun)
+}
+
+// comparablePeaks keeps the physical comparison unless both attempts measured the working peak.
+func comparablePeaks(column metric.Name, then, now Cell) (Cell, Cell) {
+	if column == metric.PeakMemory && then.hasWorkingPeak() && now.hasWorkingPeak() {
+		return then.workingPeak(), now.workingPeak()
+	}
+	return then, now
+}
+
 // Comparison is a cell of the record that does not hold against its reference:
 // its verdict, regressed or Unknown, why, and the two cells compared (the
 // reference's is empty where the record has no row to compare).
@@ -621,6 +671,7 @@ func (pair Pair) Compare(column metric.Name) []Comparison {
 		if at := slices.IndexFunc(measured, func(other Cell) bool { return other.Contract.measures(then.Contract) }); at >= 0 {
 			now = measured[at]
 		}
+		then, now = comparablePeaks(column, then, now)
 		if verdict, why := holds(column, then, now); verdict != holding {
 			cause, _ := unjudgeable(column, then, now)
 			comparisons = append(comparisons, Comparison{Verdict: verdict, Cause: cmp.Or(cause, string(verdict)), Why: why, Then: then, Now: now})
@@ -1000,6 +1051,9 @@ func (history History) restorations(rows []Row, targets map[string]Target, sourc
 		}
 		finding := CampaignFinding{Against: againstRestoration, Key: key, Row: now.row.Name, Task: string(now.row.Task), Column: now.column, Measure: now.cell.Contract.Metric, Verdict: Unknown}
 		twice := byCell[regressionKey(now.row, now.column, now.cell)]
+		if len(set) == 1 && set[0].cell.excludesFillingExperts {
+			now.cell = now.cell.workingPeak()
+		}
 		unlike := slices.IndexFunc(set, func(source RestorationSource) bool {
 			cause, _ := unjudgeable(now.column, source.cell, now.cell)
 			return cause != ""
@@ -1174,7 +1228,7 @@ func statedStart(start runrecord.LoadStart) string {
 // from the same attempts, wherever the history holds it: a reading carried from record to record sets its target once.
 func withSource(sources []RestorationSource, source RestorationSource) []RestorationSource {
 	if slices.ContainsFunc(sources, func(held RestorationSource) bool {
-		return held.Value == source.Value && held.Allowed == source.Allowed && held.cell.Environment == source.cell.Environment && held.cell.Policy == source.cell.Policy &&
+		return held.cell.excludesFillingExperts == source.cell.excludesFillingExperts && held.Value == source.Value && held.Allowed == source.Allowed && held.cell.Environment == source.cell.Environment && held.cell.Policy == source.cell.Policy &&
 			held.cell.Contract == source.cell.Contract && held.cell.Preset == source.cell.Preset && held.Start == source.Start && held.cell.Direction == source.cell.Direction &&
 			slices.Equal(held.Attempts, source.Attempts)
 	}) {

@@ -543,8 +543,5 @@ func (generation *observedGeneration) sample(ctx context.Context, stage runrecor
 		generation.lost = append(generation.lost, fmt.Sprintf("the %s hardware sample, which the device did not give: %v", stage, err))
 		return
 	}
-	generation.samples = append(generation.samples, runrecord.ServingHardwareSample{
-		Stage: stage, ElapsedNS: generation.walls.Elapsed(generation.clock),
-		DeviceCurrentBytes: stats.CurrentBytes, DevicePeakBytes: stats.PeakBytes, DeviceAllocations: stats.Allocations,
-	})
+	generation.samples = append(generation.samples, runrecord.SampleServingMemory(stage, generation.walls.Elapsed(generation.clock), stats))
 }

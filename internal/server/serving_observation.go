@@ -240,11 +240,7 @@ func (collector *servingHardwareCollector) sample(stage runrecord.ServingHardwar
 	if stage == runrecord.ServingHardwarePrefill {
 		collector.prefill = true
 	}
-	collector.samples = append(collector.samples, runrecord.ServingHardwareSample{
-		Stage: stage, ElapsedNS: collector.walls.Elapsed(collector.clock),
-		DeviceCurrentBytes: stats.CurrentBytes, DevicePeakBytes: stats.PeakBytes,
-		DeviceAllocations: stats.Allocations,
-	})
+	collector.samples = append(collector.samples, runrecord.SampleServingMemory(stage, collector.walls.Elapsed(collector.clock), stats))
 }
 
 // finish takes the sample that closes a generation, a cancelled one's among them, whose release is exactly the one a

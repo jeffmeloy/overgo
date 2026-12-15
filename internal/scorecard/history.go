@@ -126,6 +126,7 @@ func Moves(history History) []Move {
 // where it did not: the comparisons are the column's, of which those of the
 // cell's own prompt length say it has no comparison.
 func cellMove(row Row, column metric.Name, now, then Cell, comparisons []Comparison) (Move, bool) {
+	then, now = comparablePeaks(column, then, now)
 	move := Move{Name: row.Name, Task: string(row.Task), Column: column, Before: then.Value, After: now.Value, Unit: now.Unit,
 		Direction: cmp.Or(now.Direction, columnDirections[column])}
 	unknown := slices.IndexFunc(comparisons, func(compared Comparison) bool {

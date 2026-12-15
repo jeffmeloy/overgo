@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"slices"
 	"sync"
 
@@ -360,19 +359,11 @@ func (r *loadRun) prepareExperts(ctx context.Context, file *gguf.File, experts *
 		if experts.store.experts != nil {
 			return errors.New("expert residency is already configured")
 		}
-		limit := experts.limit
-		if limit == 0 {
-			free, err := mem.available(ctx)
-			if err != nil {
-				return err
-			}
-			limit = free - min(free, expertFillHeadroomBytes)
-		}
-		residency, err := newExpertResidency(ctx, file, experts.infos, limit, mem, experts.ranking)
+		residency, err := newExpertResidency(ctx, file, experts.infos, experts.limit, mem, experts.ranking)
 		if err != nil {
 			return err
 		}
-		residency.state, residency.limit, r.experts = state, cmp.Or(experts.limit, math.MaxUint64), residency
+		residency.state, r.experts = state, residency
 		for _, routed := range r.segments {
 			for _, piece := range routed {
 				piece.bank = residency.banks[piece.info.Name]

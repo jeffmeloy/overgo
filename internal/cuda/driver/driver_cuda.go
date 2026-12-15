@@ -72,14 +72,19 @@ type Library struct {
 	contextMu     sync.Mutex
 	contextClaims map[Context]func() error
 
-	allocationMu        sync.Mutex
-	freeTraces          map[DevicePtr]string
-	allocations         map[DevicePtr]uint64
-	liveSizes           map[uint64]uint64
-	peakSizes           map[uint64]uint64
-	currentBytes        uint64
-	peakBytes           uint64
-	peakAllocationBytes uint64
+	allocationMu sync.Mutex
+	freeTraces   map[DevicePtr]string
+	allocations  map[DevicePtr]uint64
+	// Only expert chunks need an allocation kind. A slot lent by another buffer remains charged to that buffer.
+	expertSlots               map[DevicePtr]allocationKind
+	expertBytes, fillingBytes uint64
+	peakWithoutFillingExperts uint64
+	hadFillingExperts         bool
+	liveSizes                 map[uint64]uint64
+	peakSizes                 map[uint64]uint64
+	currentBytes              uint64
+	peakBytes                 uint64
+	peakAllocationBytes       uint64
 	// pinned are the host bytes MemHostAlloc holds pinned, by the address it answered, and pinnedBytes their sum: a pin
 	// that fails says what this process already holds (flash-next-load).
 	pinned          map[uintptr]uint64
@@ -542,7 +547,8 @@ func (l *Library) ContextDestroy(context Context) error {
 func (l *Library) forgetAllocations() {
 	l.allocationMu.Lock()
 	processCurrentBytes.Add(-l.currentBytes)
-	l.currentBytes = 0
+	l.currentBytes, l.expertBytes, l.fillingBytes = 0, 0, 0
+	clear(l.expertSlots)
 	clear(l.allocations)
 	clear(l.liveSizes)
 	l.allocationMu.Unlock()
@@ -647,8 +653,28 @@ func (l *Library) ReleaseEvent(event Event) error {
 	return l.call(l.cuEventDestroy, uintptr(event))
 }
 
-// MemAlloc: allocates bytes in current CUDA context
+type allocationKind uint8
+
+const (
+	ordinary allocationKind = iota
+	fixedExperts
+	fillingExperts
+)
+
+// MemAlloc allocates bytes in the current CUDA context.
 func (l *Library) MemAlloc(bytes uint64) (DevicePtr, error) {
+	return l.memAlloc(bytes, ordinary)
+}
+
+// MemAllocExperts allocates expert slots, identifying those sized to fill spare memory before the ledger sees them.
+func (l *Library) MemAllocExperts(bytes uint64, filling bool) (DevicePtr, error) {
+	if filling {
+		return l.memAlloc(bytes, fillingExperts)
+	}
+	return l.memAlloc(bytes, fixedExperts)
+}
+
+func (l *Library) memAlloc(bytes uint64, kind allocationKind) (DevicePtr, error) {
 	if bytes == 0 {
 		return 0, errors.New("cuMemAlloc_v2: allocation size is zero")
 	}
@@ -691,7 +717,7 @@ func (l *Library) MemAlloc(bytes uint64) (DevicePtr, error) {
 		if err := l.result("cuMemAlloc_v2", result); err != nil {
 			return err
 		}
-		l.accountAllocation(pointer, bytes)
+		l.accountAllocation(pointer, bytes, kind)
 		return nil
 	})
 	if err != nil {
@@ -768,6 +794,13 @@ func (l *Library) accountFree(pointer DevicePtr) {
 	l.allocationMu.Lock()
 	if bytes, ok := l.allocations[pointer]; ok {
 		delete(l.allocations, pointer)
+		if kind, expert := l.expertSlots[pointer]; expert {
+			delete(l.expertSlots, pointer)
+			l.expertBytes -= bytes
+			if kind == fillingExperts {
+				l.fillingBytes -= bytes
+			}
+		}
 		l.currentBytes -= bytes
 		processCurrentBytes.Add(-bytes)
 		if l.liveSizes[bytes] <= 1 {
@@ -784,7 +817,7 @@ func (l *Library) accountFree(pointer DevicePtr) {
 // and a snapshot of the live size histogram at that crossing, so a
 // peak-over-budget finding is diagnosed from evidence: one oversized
 // class names a buffer; many small classes are genuinely diffuse.
-func (l *Library) accountAllocation(pointer DevicePtr, bytes uint64) {
+func (l *Library) accountAllocation(pointer DevicePtr, bytes uint64, kind allocationKind) {
 	l.allocationMu.Lock()
 	if l.allocations == nil {
 		l.allocations = make(map[DevicePtr]uint64)
@@ -792,6 +825,19 @@ func (l *Library) accountAllocation(pointer DevicePtr, bytes uint64) {
 	}
 	l.allocations[pointer] = bytes
 	l.currentBytes += bytes
+	if kind != ordinary {
+		if l.expertSlots == nil {
+			l.expertSlots = make(map[DevicePtr]allocationKind)
+		}
+		l.expertSlots[pointer] = kind
+		l.expertBytes += bytes
+		if kind == fillingExperts {
+			l.hadFillingExperts = true
+			l.fillingBytes += bytes
+		}
+	}
+	// The two peaks may occur at different allocations, including before the first expert was placed.
+	l.peakWithoutFillingExperts = max(l.peakWithoutFillingExperts, l.currentBytes-l.fillingBytes)
 	l.liveSizes[bytes]++
 	if l.currentBytes > l.peakBytes {
 		l.peakBytes = l.currentBytes
@@ -819,6 +865,8 @@ func (l *Library) ResetPeakBytes() devicestats.MemoryStats {
 	defer l.allocationMu.Unlock()
 	ended := l.memoryStatsLocked()
 	l.peakBytes = l.currentBytes
+	l.peakWithoutFillingExperts = l.currentBytes - l.fillingBytes
+	l.hadFillingExperts = l.fillingBytes != 0
 	l.peakAllocationBytes = 0
 	l.peakSizes = nil
 	return ended
@@ -846,7 +894,12 @@ func (l *Library) memoryStatsLocked() devicestats.MemoryStats {
 	slices.SortFunc(ledger, func(left, right devicestats.AllocationSizeClass) int {
 		return cmp.Or(cmp.Compare(right.Bytes*right.Count, left.Bytes*left.Count), cmp.Compare(right.Bytes, left.Bytes))
 	})
+	var workingPeak uint64
+	if l.hadFillingExperts {
+		workingPeak = l.peakWithoutFillingExperts
+	}
 	return devicestats.MemoryStats{
+		ExpertBytes: l.expertBytes, PeakWithoutFillingExperts: workingPeak,
 		CurrentBytes:        l.currentBytes,
 		PeakBytes:           l.peakBytes,
 		Allocations:         uint64(len(l.allocations)),

@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/devicestats"
 	"overgo/internal/media"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
@@ -40,11 +41,22 @@ const (
 
 // ServingHardwareSample defines lifecycle-bound device allocation state.
 type ServingHardwareSample struct {
-	Stage              ServingHardwareStage `json:"stage"`
-	ElapsedNS          uint64               `json:"elapsed_ns"`
-	DeviceCurrentBytes uint64               `json:"device_current_bytes"`
-	DevicePeakBytes    uint64               `json:"device_peak_bytes"`
-	DeviceAllocations  uint64               `json:"device_allocations"`
+	Stage                           ServingHardwareStage `json:"stage"`
+	ElapsedNS                       uint64               `json:"elapsed_ns"`
+	DeviceCurrentBytes              uint64               `json:"device_current_bytes"`
+	DevicePeakBytes                 uint64               `json:"device_peak_bytes"`
+	DeviceAllocations               uint64               `json:"device_allocations"`
+	DeviceExpertBytes               uint64               `json:"device_expert_bytes,omitzero"`
+	DevicePeakWithoutFillingExperts uint64               `json:"device_peak_without_filling_experts,omitzero"`
+}
+
+// SampleServingMemory records a stage's physical ledger and the independent peak excluding slots sized from free memory.
+func SampleServingMemory(stage ServingHardwareStage, elapsed uint64, stats devicestats.MemoryStats) ServingHardwareSample {
+	return ServingHardwareSample{
+		Stage: stage, ElapsedNS: elapsed, DeviceCurrentBytes: stats.CurrentBytes, DevicePeakBytes: stats.PeakBytes,
+		DeviceAllocations: stats.Allocations, DeviceExpertBytes: stats.ExpertBytes,
+		DevicePeakWithoutFillingExperts: stats.PeakWithoutFillingExperts,
+	}
 }
 
 // ServingUsage defines payload-free request accounting. CachedTokens is how
@@ -348,6 +360,8 @@ func canonicalizeServingObservation(value *ServingObservation) error {
 	for index, sample := range value.Hardware {
 		if !servingHardwareStageFollows(previousStage, sample.Stage) ||
 			sample.DeviceCurrentBytes > sample.DevicePeakBytes || sample.ElapsedNS > value.MeasuredNS ||
+			sample.DeviceExpertBytes > sample.DeviceCurrentBytes || sample.DevicePeakWithoutFillingExperts > sample.DevicePeakBytes ||
+			sample.DevicePeakWithoutFillingExperts != 0 && sample.DevicePeakWithoutFillingExperts < sample.DeviceCurrentBytes-sample.DeviceExpertBytes ||
 			index > 0 && sample.ElapsedNS < elapsed {
 			return errors.New("run record: invalid serving hardware sample")
 		}

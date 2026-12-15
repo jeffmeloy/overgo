@@ -250,6 +250,7 @@ type expertLoan struct {
 // expertMemory is the device surface a residency needs beyond a load.
 type expertMemory interface {
 	deviceMemory
+	allocExperts(ctx context.Context, size uint64, filling bool) (driver.DevicePtr, error)
 	hostAlloc(ctx context.Context, size uint64) ([]byte, driver.DevicePtr, error)
 	hostFree(data []byte) error
 	available(ctx context.Context) (uint64, error)
@@ -319,7 +320,8 @@ type expertResidency struct {
 	// routes, cardRoutes and loadCard are ExpertPlacement's counts.
 	routes, cardRoutes, loadCard uint64
 	// limit bounds the card bytes a refill reaches: the load's limit, or none where the load read it from free memory.
-	limit uint64
+	limit   uint64
+	filling bool
 	// copies is the stream the residency copies on beside the runs, and promoting the promotions whose copies to the
 	// card are in flight, moving their experts.
 	copies    driver.Stream
@@ -348,7 +350,14 @@ type expertResidency struct {
 // publishes.
 func newExpertResidency(ctx context.Context, file *gguf.File, infos []gguf.TensorInfo, limit uint64, mem expertMemory, profile *ExpertProfile) (*expertResidency, error) {
 	c := &expertResidency{mem: mem, banks: make(map[string]*expertBank),
-		classes: make(map[uint64]*expertClass)}
+		classes: make(map[uint64]*expertClass), limit: cmp.Or(limit, math.MaxUint64), filling: limit == 0}
+	if c.filling {
+		free, err := mem.available(ctx)
+		if err != nil {
+			return nil, err
+		}
+		limit = free - min(free, expertFillHeadroomBytes)
+	}
 	// Each table entry is a CUDA device address, whose ABI is uint64.
 	const pointerBytes = uint64(unsafe.Sizeof(driver.DevicePtr(0)))
 	var flags uint64
@@ -459,7 +468,7 @@ func (c *expertResidency) allocate(ctx context.Context, limit uint64, profile *E
 		var host []byte
 		var err error
 		if onCard > 0 {
-			if card, err = c.mem.alloc(ctx, onCard*blob.stride); err != nil {
+			if card, err = c.mem.allocExperts(ctx, onCard*blob.stride, c.filling); err != nil {
 				return err
 			}
 			c.cards = append(c.cards, expertChunk{card, onCard * blob.stride, blob.stride, nil})
@@ -1278,7 +1287,7 @@ func (c *expertResidency) spare(ctx context.Context, missed []expertKey) error {
 		if slots == 0 {
 			continue
 		}
-		card, err := c.mem.alloc(ctx, slots*class.stride)
+		card, err := c.mem.allocExperts(ctx, slots*class.stride, c.filling)
 		if driver.IsOutOfMemory(err) {
 			return nil
 		}
@@ -1841,6 +1850,12 @@ func (m stateMemory) alloc(ctx context.Context, size uint64) (driver.DevicePtr, 
 		return 0, err
 	}
 	return m.state.Driver.MemAlloc(size)
+}
+func (m stateMemory) allocExperts(ctx context.Context, size uint64, filling bool) (driver.DevicePtr, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return m.state.Driver.MemAllocExperts(size, filling)
 }
 func (m stateMemory) write(ctx context.Context, pointer driver.DevicePtr, data []byte) error {
 	if err := ctx.Err(); err != nil {

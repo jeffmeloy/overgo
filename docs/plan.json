@@ -25,20 +25,19 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "expert-bytes",
-          "title": "A serving attempt records its experts' card bytes; a filling residency's peak is judged without them",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFillingResidencyIsJudgedWithoutItsExperts$'",
+          "id": "selective-carry",
+          "title": "SQA-859. Keep all listed models under comparison while requiring fresh readings only for selected serving work.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestACellTheRunDidNotChooseOwesNoReading$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestACycleCarriesNoReadingItsCreditHolds$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestACarriedReadingOutsideTheSelectionIsNoGap)$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestPublicationReadsTheCellsPhasesChoice$'",
           "files": [
-            "internal/runrecord",
-            "internal/cuda/driver",
-            "internal/modeldevice",
-            "internal/server/serving_observation.go",
-            "internal/scorecard"
+            "cmd/validate/scorecard.go",
+            "cmd/validate/chosen_test.go",
+            "cmd/validate/cycle_record_test.go",
+            "cmd/validate/run.go",
+            "internal/scorecard/record.go",
+            "internal/scorecard/campaign_test.go",
+            "internal/plan/measurement_run.go"
           ],
-          "rationale": "Owner decision (2026-12-14), its second half: a residency that fills the card to headroom makes the raw peak its slot rounding, so a serving attempt records its experts' card bytes and a high-water mark of the ledger without them, and the scorecard judges such a recipe's peak without its experts where both attempts carry it. No stored attempt holds them today.",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
+          "rationale": "A selective cycle used its reach as the measured models list. It skipped comparisons for listed rows outside the change and demanded new serving readings for benchmark-only work. Keep the list and operator exclusions independent. Test empty, one-model, benchmark, projection, user-size and resumed choices against publication, gaps and both campaign references."
         },
         {
           "id": "launched-pins",
@@ -50,10 +49,7 @@
             "internal/cuda/executor/executor_moe_pinned_test.go",
             "docs/verification/exact-pins.json"
           ],
-          "rationale": "SQA-843. Every executor pin keys its inputs on all four modules the executor loads, so mapped-reads, editing strata_qsa alone, invalidated 26 pins whose kernels all live in ops_f32. A pin keys on the modules its run launched, read from the launch trace.",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
+          "rationale": "SQA-843. Every executor pin keys its inputs on all four modules the executor loads, so mapped-reads, editing strata_qsa alone, invalidated 26 pins whose kernels all live in ops_f32. A pin keys on the modules its run launched, read from the launch trace."
         }
       ]
     },
@@ -74,10 +70,7 @@
             "cmd/recipe/inference_verify.go",
             "internal/scorecard/surface_test.go"
           ],
-          "rationale": "Land a clean code and test ref from ../overgo_gui with -from. Preserve master’s plan, SQA, Go embedding and execution APIs. Check history compatibility, module failures, refusals and required inputs. Separate UI assets from recipe builds only with protocol parity and accurate credit. Run fixture tests in webui. Require TestModelJourneyThePageWithRealModels in model-journey, reusing exact credit. Check cold and repeat opens. Distinguish regressions, missing data and inconclusive results.",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
+          "rationale": "Land a clean code and test ref from ../overgo_gui with -from. Preserve master’s plan, SQA, Go embedding and execution APIs. Check history compatibility, module failures, refusals and required inputs. Separate UI assets from recipe builds only with protocol parity and accurate credit. Run fixture tests in webui. Require TestModelJourneyThePageWithRealModels in model-journey, reusing exact credit. Check cold and repeat opens. Distinguish regressions, missing data and inconclusive results."
         }
       ]
     },
@@ -101,8 +94,7 @@
           ],
           "rationale": "Charge weights, experts, KV, retained pools, staging and scratch once. Use allocator alignment for fixed cells and size classes elsewhere. Avoid copying late-bound cache views. Bound pinned host bytes separately. Search chunk and slot choices across the single-resolve and fully resident boundaries. Test reuse, exact fit, a byte short, changed budgets and no fit. Keep trained context and live graphs intact. Use transfer time saved per byte only to rank feasible choices.",
           "depends_on": [
-            "gui/integrate",
-            "linux-close/expert-bytes"
+            "gui/integrate"
           ]
         },
         {
@@ -155,10 +147,7 @@
             "internal/quant",
             "internal/cuda/driver"
           ],
-          "rationale": "SQA-829. Derive reader count here. Compare pageable worker.Do copies and serial hashing with MemHostAlloc and MemcpyHtoDAsync on a copy stream. Fence reuse at wrap. Bound total pinned bytes under Flash Next memory pressure. Verify explicit fallback, cancellation, cleanup and exact bytes. Compare cold and warm Flash Next and image/VQA loads, peak host and device memory and CPU time. Keep the incumbent on a protected loss.",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
+          "rationale": "SQA-829. Derive reader count here. Compare pageable worker.Do copies and serial hashing with MemHostAlloc and MemcpyHtoDAsync on a copy stream. Fence reuse at wrap. Bound total pinned bytes under Flash Next memory pressure. Verify explicit fallback, cancellation, cleanup and exact bytes. Compare cold and warm Flash Next and image/VQA loads, peak host and device memory and CPU time. Keep the incumbent on a protected loss."
         },
         {
           "id": "store-checkpoints",
@@ -169,10 +158,7 @@
             "internal/scorecard",
             "internal/trainingdata"
           ],
-          "rationale": "Open parses 199.1 MiB of JSON. History pages decode 21.2 MB across 172k objects. Compare on a copy using the bounded Un-0 decoder as control. Size rebuilds from capacity, reuse PackSmallBlobs and filter before resolving. Test old stores, parity, torn writes, rollback, stable run IDs and pagination. Measure cold and warm open, allocations, memory, CPU and history latency. Keep only measured gains. A live migration or deleting originals needs separate approval.",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
+          "rationale": "Open parses 199.1 MiB of JSON. History pages decode 21.2 MB across 172k objects. Compare on a copy using the bounded Un-0 decoder as control. Size rebuilds from capacity, reuse PackSmallBlobs and filter before resolving. Test old stores, parity, torn writes, rollback, stable run IDs and pagination. Measure cold and warm open, allocations, memory, CPU and history latency. Keep only measured gains. A live migration or deleting originals needs separate approval."
         },
         {
           "id": "launch-path",
@@ -281,10 +267,7 @@
             "internal/guard",
             "internal/landing"
           ],
-          "rationale": "SQA-858. Return task, prerequisites, allowed action, exact command, holders, reusable evidence and recovery. Exercise loop -run-tests [-card], gate -plan -from -preflight, loop -land -from with automatic file widening, validate -restoration-controls run -keys and loop -status/-leftovers. Prove refusal, safe yield, recovery and resume without scripts, polling, manual signals or scope commits. Record bypasses and missing operations in SQA. Compare retries and time to verdict.\n\nNote: Show rationale and scope.",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
+          "rationale": "SQA-858. Return task, prerequisites, allowed action, exact command, holders, reusable evidence and recovery. Exercise loop -run-tests [-card], gate -plan -from -preflight, loop -land -from with automatic file widening, validate -restoration-controls run -keys and loop -status/-leftovers. Prove refusal, safe yield, recovery and resume without scripts, polling, manual signals or scope commits. Record bypasses and missing operations in SQA. Compare retries and time to verdict.\n\nNote: Show rationale and scope."
         }
       ]
     },
@@ -329,10 +312,7 @@
             "cmd/validate",
             "docs/verification"
           ],
-          "rationale": "Note: Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
+          "rationale": "Note: Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics."
         },
         {
           "id": "encoder",
@@ -381,10 +361,7 @@
             "internal/evaluation/control_slice.go",
             "internal/evaluation/control_slice_test.go"
           ],
-          "rationale": "Note: Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget.",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
+          "rationale": "Note: Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget."
         },
         {
           "id": "compare",
@@ -439,10 +416,7 @@
             "internal/projector",
             "internal/inference"
           ],
-          "rationale": "The ordinary HTTP route serves the reference text and image requests under one pinned recipe. Prepared inputs, reference vectors, text retrieval and a discriminating caption-to-image search pass the predeclared criteria. The compatibility record names the exact scope. Develop independently of Wan. Recheck embeddings on final kernels in rewrite-export/live-qualification before release.",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
+          "rationale": "The ordinary HTTP route serves the reference text and image requests under one pinned recipe. Prepared inputs, reference vectors, text retrieval and a discriminating caption-to-image search pass the predeclared criteria. The compatibility record names the exact scope. Develop independently of Wan. Recheck embeddings on final kernels in rewrite-export/live-qualification before release."
         }
       ]
     },
@@ -1035,10 +1009,7 @@
             "internal/inference",
             "internal/repoanalysis"
           ],
-          "rationale": "5 sites: staleRounds 300, confident 0.85 twice, strataDraftMinP, strataAdaptMinUses 2. Read from the draft records' measured acceptance; the card proves the reading.",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
+          "rationale": "5 sites: staleRounds 300, confident 0.85 twice, strataDraftMinP, strataAdaptMinUses 2. Read from the draft records' measured acceptance; the card proves the reading."
         },
         {
           "id": "machine-bounds",
@@ -1073,10 +1044,7 @@
             "internal/cuda/executor",
             "internal/repoanalysis"
           ],
-          "rationale": "7 sites: guttman 1e-12, Newton-Schulz 1e-12 (host and card), LoRA unit scale 1e-9, grid 1e-6, the GELU fusion match tolerances; derived from roundoff where outputs are proven unchanged (the GELU fusion counts on real models need the card).",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
+          "rationale": "7 sites: guttman 1e-12, Newton-Schulz 1e-12 (host and card), LoRA unit scale 1e-9, grid 1e-6, the GELU fusion match tolerances; derived from roundoff where outputs are proven unchanged (the GELU fusion counts on real models need the card)."
         },
         {
           "id": "derive-or-decide",
@@ -1356,10 +1324,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
+          "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01"
         }
       ]
     },

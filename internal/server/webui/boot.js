@@ -54,16 +54,22 @@
     return body;
   }
 
-  // inFlight counts the shell's requests still awaiting a response; a page
-  // with none has settled, whatever the work behind them costs.
+  // A finite request stays in flight through its body. A live stream is ready once its headers arrive.
   let inFlight = 0;
-  async function tracked(request) {
+  async function tracked(work) {
     inFlight++;
-    // fetch rejects with a TypeError only when no answer came; marked here, a TypeError in the page's own code is not it.
-    try { return await request; } catch (err) {
+    try { return await work; } finally { inFlight--; }
+  }
+  function receive(request, consume, onHeaders) {
+    // Only a failed fetch means no answer came. A body or callback can fail after the server answered.
+    return tracked(request.catch((err) => {
       if (err instanceof TypeError) err.unanswered = true;
       throw err;
-    } finally { inFlight--; }
+    }).then((response) => {
+      if (onHeaders) onHeaders(response.headers);
+      if (!response.ok) return readJSON(response);
+      return consume ? consume(response) : response;
+    }));
   }
   // requestNumbers: the number each submission whose last try went unanswered was sent under, by what it asked
   // for; newRequestNumber is a UUID where the browser makes one and 128 random bits in hex where it does not.
@@ -84,12 +90,10 @@
     async get(path, opts) {
       const paths = opts && opts.signal && readPaths.get(opts.signal);
       if (paths) paths.add(path);
-      const response = await tracked(fetch(path, { headers: authHeaders(), signal: opts && opts.signal }));
-      if (opts && opts.onHeaders) opts.onHeaders(response.headers);
-      return readJSON(response);
+      return receive(fetch(path, { headers: authHeaders(), signal: opts && opts.signal }), readJSON, opts?.onHeaders);
     },
     async post(path, body, opts) {
-      return readJSON(await tracked(fetch(path, { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(body), signal: opts && opts.signal })));
+      return receive(fetch(path, { method: "POST", headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify(body), signal: opts && opts.signal }), readJSON);
     },
     // submit: a POST of a run the server numbers, so a response lost on its way back leaves the next try of the
     // same submission to find the operation the first started rather than start another. The number is kept only
@@ -112,27 +116,24 @@
       }
     },
     // upload: a file's bytes under their own media type (opts.mediaType sends the body raw); the server answers the stored artifact.
-    async upload(path, file, opts) { return readJSON(await this.stream(path, file, Object.assign({ mediaType: file.type || 'application/octet-stream' }, opts))); },
+    async upload(path, file, opts) { return tracked(readJSON(await this.stream(path, file, Object.assign({ mediaType: file.type || 'application/octet-stream' }, opts)))); },
     // form: a multipart form (files with their fields); the server answers JSON.
-    async form(path, form, opts) { return readJSON(await this.stream(path, form, opts)); },
+    async form(path, form, opts) { return tracked(readJSON(await this.stream(path, form, opts))); },
     // stream: a POST of JSON, raw bytes (opts.mediaType) or a multipart form (a FormData body names its own boundary).
     async stream(path, body, opts) {
       const method = (opts && opts.method) || "POST", raw = opts && opts.mediaType, form = body instanceof FormData;
       const contentType = raw ? { "Content-Type": raw } : form ? {} : { "Content-Type": "application/json" };
       if (opts?.events) contentType.Accept = 'text/event-stream';
-      const response = await tracked(fetch(path, { method, headers: authHeaders(method === "POST" ? contentType : {}), body: method !== "POST" ? undefined : raw || form ? body : JSON.stringify(body), signal: opts && opts.signal }));
-      if (!response.ok) await readJSON(response);
-      return response;
+      return receive(fetch(path, { method, headers: authHeaders(method === "POST" ? contentType : {}), body: method !== "POST" ? undefined : raw || form ? body : JSON.stringify(body), signal: opts && opts.signal }));
     },
     async events(path, handler, opts) {
-      const response = await tracked(fetch(path, { headers: authHeaders(), signal: opts && opts.signal }));
-      if (!response.ok) await readJSON(response);
+      const response = await receive(fetch(path, { headers: authHeaders(), signal: opts && opts.signal }));
       for await (const { event, data } of sseEvents(response)) handler(event, data);
     },
     // delete: a DELETE with its inputs in the query; the server answers JSON.
-    async delete(path, opts) { return readJSON(await this.stream(path, null, Object.assign({ method: "DELETE" }, opts))); },
+    async delete(path, opts) { return tracked(readJSON(await this.stream(path, null, Object.assign({ method: "DELETE" }, opts)))); },
     // blob: an artifact's bytes (a media output taken back as input).
-    async blob(path, opts) { return (await this.stream(path, null, Object.assign({ method: "GET" }, opts))).blob(); },
+    async blob(path, opts) { return tracked((await this.stream(path, null, Object.assign({ method: "GET" }, opts))).blob()); },
   };
 
   // sseEvents: the one reader of a server-sent event stream; yields each

@@ -78,9 +78,31 @@ func TestWebUIBrowserActionsFollowOneRule(t *testing.T) {
 	}
 	faults := 0
 	for _, tab := range tabs {
+		if tab == "library" {
+			// Hold the catalog body after headers arrive. A request counted only through fetch's answer
+			// left the tab built before the one row with a Retire action could be rendered.
+			check(`(() => {
+  const text = Response.prototype.text;
+  Response.prototype.text = async function () {
+    if (this.url && new URL(this.url).pathname === "/catalog/models") {
+      Response.prototype.text = text;
+      await new Promise(resolve => { window.releaseCatalog = resolve; });
+    }
+    return text.call(this);
+  };
+  return true;
+})()`)
+		}
 		check(`(() => { location.hash = ` + strconv.Quote(tab) + `; return true; })()`)
+		if tab == "library" {
+			settle(webuilane.TabOpen(tab) + ` && !!window.releaseCatalog`)
+			check(`(() => { const busy = overgo.api.inFlight() > 0; window.releaseCatalog(); return busy; })()`)
+		}
 		settle(webuilane.TabBuilt(tab))
 		faults += read(tab)
+		if tab == "library" && danger == 0 {
+			t.Errorf("Library offers no Retire action: %s", pageText(t, ctx, browser, `document.querySelector("#panel-library").innerText`))
+		}
 	}
 	check(`(() => { location.hash = "chat"; document.getElementById("model-pill").click(); return true; })()`)
 	settle(`!!document.querySelector(".topbar .card .row .mono")`)

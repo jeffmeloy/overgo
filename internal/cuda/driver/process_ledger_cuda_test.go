@@ -31,9 +31,9 @@ func TestProcessLedgerSumsLibraries(t *testing.T) {
 		}
 	}
 	first, second := &Library{}, &Library{}
-	first.accountAllocation(0x1000, large)
+	first.accountAllocation(0x1000, large, ordinary)
 	held(large, large, "one library allocated")
-	second.accountAllocation(0x1000, small)
+	second.accountAllocation(0x1000, small, ordinary)
 	held(large+small, large+small, "a second library allocated beside it")
 	if own := max(first.MemoryStats().PeakBytes, second.MemoryStats().PeakBytes); own != large {
 		t.Fatalf("the larger library peak = %d, want %d: the process's is the sum no library's ledger holds", own, large)
@@ -41,7 +41,7 @@ func TestProcessLedgerSumsLibraries(t *testing.T) {
 
 	first.accountFree(0x1000)
 	held(small, large+small, "the first library freed")
-	first.accountAllocation(0x2000, large/2)
+	first.accountAllocation(0x2000, large/2, ordinary)
 	held(small+large/2, large+small, "a smaller allocation under the peak")
 
 	// The second library's context is destroyed with its allocation live.
@@ -85,7 +85,7 @@ func TestProcessLedgerHoldsUnderConcurrentLibraries(t *testing.T) {
 		group.Wait()
 	}
 	for round := range rounds {
-		each(func(_ int, library *Library) { library.accountAllocation(DevicePtr(round+1), size) })
+		each(func(_ int, library *Library) { library.accountAllocation(DevicePtr(round+1), size, ordinary) })
 		held := uint64(round+1) * libraries * size
 		if current, peak := processCurrentBytes.Load()-base, ProcessPeakBytes()-base; current != held || peak != held {
 			t.Fatalf("after %d libraries allocated at once %d times the process holds %d bytes over its base and peaked %d over it, want %d for both",

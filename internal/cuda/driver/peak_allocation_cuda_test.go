@@ -13,10 +13,10 @@ import (
 // size intact; a reset clears it.
 func TestMemoryPeakAllocationNamesCrossing(t *testing.T) {
 	lib := &Library{}
-	lib.accountAllocation(0x1000, 4096)  // baseline
-	lib.accountAllocation(0x2000, 1<<20) // crosses: sets peak at 4096+1MiB
-	lib.accountFree(0x1000)              // drop below the peak
-	lib.accountAllocation(0x3000, 512)   // stays under the high-water
+	lib.accountAllocation(0x1000, 4096, ordinary)  // baseline
+	lib.accountAllocation(0x2000, 1<<20, ordinary) // crosses: sets peak at 4096+1MiB
+	lib.accountFree(0x1000)                        // drop below the peak
+	lib.accountAllocation(0x3000, 512, ordinary)   // stays under the high-water
 	stats := lib.MemoryStats()
 	if stats.PeakAllocationBytes != 1<<20 {
 		t.Fatalf("peak allocation = %d, want the 1MiB buffer that crossed the high-water", stats.PeakAllocationBytes)
@@ -43,4 +43,37 @@ func TestMemoryPeakAllocationNamesCrossing(t *testing.T) {
 	if reset.PeakAllocationBytes != 0 || reset.PeakBytes != reset.CurrentBytes || len(reset.PeakLedger) != 0 {
 		t.Fatalf("reset stats = %+v, want the crossing and its ledger cleared to the live floor", reset)
 	}
+}
+
+// TestExpertPeakAccounting holds each peak to the live ledger at its own crossing, across frees and phase changes.
+func TestExpertPeakAccounting(t *testing.T) {
+	lib := &Library{}
+	defer lib.forgetAllocations()
+	check := func(raw, experts, working uint64) {
+		t.Helper()
+		stats := lib.MemoryStats()
+		if stats.PeakBytes != raw || stats.ExpertBytes != experts || stats.PeakWithoutFillingExperts != working {
+			t.Fatalf("ledger %+v, want peak %d, live experts %d, peak without filling slots %d", stats, raw, experts, working)
+		}
+	}
+	lib.accountAllocation(1, 30, fixedExperts)
+	lib.accountAllocation(2, 60, ordinary)
+	check(90, 30, 0)
+	lib.accountFree(2)
+	lib.accountAllocation(2, 100, fillingExperts)
+	check(130, 130, 90)
+	lib.accountFree(2)
+	lib.accountAllocation(2, 70, ordinary)
+	check(130, 30, 100)
+	lib.accountAllocation(3, 20, fillingExperts)
+	lib.accountFree(2)
+	if ended := lib.ResetPeakBytes(); ended.PeakWithoutFillingExperts != 100 {
+		t.Fatalf("lost peak at reset: %+v", ended)
+	}
+	check(50, 50, 30)
+	lib.forgetAllocations()
+	check(50, 0, 30)
+	lib.ResetPeakBytes()
+	lib.accountAllocation(3, 80, ordinary)
+	check(80, 0, 0)
 }

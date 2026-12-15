@@ -89,6 +89,9 @@ func TestServingObservationRefusesInvalidFacts(t *testing.T) {
 		{"outcome", func(value *ServingObservation) { value.Outcome = Outcome("unknown") }},
 		{"success failure", func(value *ServingObservation) { value.Failure = "failed" }},
 		{"duplicate phase", func(value *ServingObservation) { value.Phases = append(value.Phases, value.Phases[0]) }},
+		{"experts exceed live bytes", func(value *ServingObservation) { value.Hardware[0].DeviceExpertBytes = 35 }},
+		{"working peak exceeds peak", func(value *ServingObservation) { value.Hardware[0].DevicePeakWithoutFillingExperts = 56 }},
+		{"working peak below live buffers", func(value *ServingObservation) { value.Hardware[0].DevicePeakWithoutFillingExperts = 33 }},
 		{"hardware order", func(value *ServingObservation) { value.Hardware = append(value.Hardware, value.Hardware[0]) }},
 	}
 	for _, refusal := range refusals {

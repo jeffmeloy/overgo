@@ -304,11 +304,15 @@ func (c Cell) withoutAside(column metric.Name, aside func(artifact.ID) (bool, er
 		}
 		return gap("set aside since it was published: a gate's result or a record of a contended reading depends on " + c.Source.String() + ", the attempt it was read from"), nil
 	}
+	if len(c.PeaksWithoutFillingExperts) != 0 && len(c.PeaksWithoutFillingExperts) != len(c.Repeats) {
+		return c, fmt.Errorf("the serving peak from %s has %d working peaks for %d repeats", c.Source, len(c.PeaksWithoutFillingExperts), len(c.Repeats))
+	}
 	if len(c.RepeatSources) != len(c.Repeats) || c.RunRepeats > len(c.Repeats) {
 		return c, fmt.Errorf("the serving reading from %s names %d attempts for %d repeats, %d of them its run's", c.Source, len(c.RepeatSources), len(c.Repeats), c.RunRepeats)
 	}
 	judged := c
 	judged.Repeats, judged.RepeatSources, judged.RunRepeats = nil, nil, 0
+	judged.PeaksWithoutFillingExperts = nil
 	for index, attempt := range c.RepeatSources {
 		out, err := aside(attempt)
 		if err != nil {
@@ -318,6 +322,9 @@ func (c Cell) withoutAside(column metric.Name, aside func(artifact.ID) (bool, er
 			continue
 		}
 		judged.Repeats, judged.RepeatSources = append(judged.Repeats, c.Repeats[index]), append(judged.RepeatSources, attempt)
+		if len(c.PeaksWithoutFillingExperts) > 0 {
+			judged.PeaksWithoutFillingExperts = append(judged.PeaksWithoutFillingExperts, c.PeaksWithoutFillingExperts[index])
+		}
 		if index < c.RunRepeats {
 			judged.RunRepeats++
 		}

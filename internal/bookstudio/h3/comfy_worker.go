@@ -911,11 +911,11 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 		refH := snap32(spec.RefineHeight, 864)
 		refSteps := spec.RefineSteps
 		if refSteps <= 0 {
-			refSteps = 4
+			refSteps = 6
 		}
 		refDenoise := spec.RefineDenoise
 		if refDenoise <= 0 || refDenoise >= 1.0 {
-			refDenoise = 0.50
+			refDenoise = 0.45
 		}
 		graph["80"] = map[string]any{
 			"class_type": "LatentUpscaleModelLoader",
@@ -934,7 +934,7 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 			"clip":           []any{"2", 0},
 			"vae":            []any{"3", 0},
 			"audio_vae":      []any{"4", 0},
-			"prompt":         spec.Prompt,
+			"prompt":         promptText,
 			"width":          refW,
 			"height":         refH,
 			"length":         length,

@@ -2037,11 +2037,12 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	if vm := strings.TrimSpace(p.Config.VideoModel); strings.HasSuffix(strings.ToLower(vm), ".safetensors") {
 		customUNet = vm
 		lowVM := strings.ToLower(vm)
-		// Baked-in 8-step PRISM-DMAD-PDMD / 10Eros-Max merges need no external Turbo LoRA and use 8 steps, euler/beta, 12/3 shift.
+		// Baked-in 8-step PRISM-DMAD-PDMD / 10Eros-Max merges need no external Turbo LoRA and use euler/beta, 12/3 shift.
+		// Running slightly above the 8-step floor (default 12 steps, allowing up to 16) sharpens faces, hands, and lip-sync.
 		if strings.Contains(lowVM, "prism") || strings.Contains(lowVM, "10eros") {
 			useSpeedLoRA = false
-			if steps <= 0 || steps > 12 {
-				steps = 8
+			if steps <= 0 || steps > 16 {
+				steps = 12
 			}
 			samplerName = "euler"
 			schedulerName = "beta"

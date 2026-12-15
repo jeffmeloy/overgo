@@ -263,7 +263,7 @@ def main():
                 "normalize_audio": True,
                 "burn_subtitles": False,
                 "upscale_scale": 1,
-                "video_steps": 8,
+                "video_steps": 12,
                 "flavour_skill": "gothic_suspense",
                 "latent_upscale": True,
                 "refine_width": args.refine_w,

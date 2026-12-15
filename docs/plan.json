@@ -31,11 +31,6 @@
           "files": [
             "cmd/validate/restoration_check_test.go",
             "cmd/validate/scorecard.go",
-            "docs/api_manifest.json",
-            "docs/plan.json",
-            "docs/sqa_findings.json",
-            "internal/benchmarkrecord/paired_loss_limit_test.go",
-            "internal/benchmarkrecord/paired_serving.go",
             "internal/scorecard/record.go",
             "internal/scorecard/replacement.go",
             "internal/scorecard/replacement_test.go",

@@ -610,6 +610,19 @@
           "depends_on": [
             "dataset-release/prove"
           ]
+        },
+        {
+          "id": "memory-addresses",
+          "title": "Prove shared Engram keys on released text before using the GPU. Compare completed words and CJK character spans at the same visible prefix across byte BPE and SentencePiece tokenizers. Preserve Qwen4's native token hashes.",
+          "verify": "go test ./internal/tokenizer -count=1 -run '^TestSharedMemoryAddressesAgreeAcrossTokenizersAndChunkBoundaries$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestSharedMemoryCollisionsRespectReleasedRolesAndProjectScope$' \u0026\u0026 go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
+          "files": [
+            "internal/tokenizer",
+            "internal/dataset"
+          ],
+          "rationale": "Version normalization, independent BLAKE2b hashes per head and unigram through trigram keys. Bind source digest and spans, family, role, project and revision. Stream UTF-8 once. Check incomplete words, accents, code, special tokens, media, end of input and rollback against prefix replay. Fit on admitted rows only. Count collisions across heads, common terms and aliases without filtering names. Changing sealed families or another project must leave development addresses and statistics unchanged.",
+          "depends_on": [
+            "dataset-release/splits"
+          ]
         }
       ]
     },
@@ -880,7 +893,7 @@
     },
     {
       "id": "pilots",
-      "title": "Keep donor conditioning and same-base weight editing independent. Freeze before each audit. Preserve scoped declines, fresh families and separate activation decisions.",
+      "title": "Keep shared text memory, donor conditioning and same-base weight editing independent. Freeze before each audit. Preserve scoped declines, fresh families and separate activation decisions.",
       "steps": [
         {
           "id": "fold-and-calibrate",
@@ -959,6 +972,43 @@
           "depends_on": [
             "pilots/compile"
           ]
+        },
+        {
+          "id": "frozen-memory",
+          "title": "Test XMemTransfer (arXiv 2608.17050v6) from Qwen3.5-4B to Qwen2.5-0.5B. Freeze both backbones. Obtain an admitted source table and freeze it. Try a compatible reader before fitting a gated target reader. Require approval and cmd/train for any fit. Select sites and size on development data.",
+          "verify": "go test ./internal/composition -count=1 -run '^TestRepresentationBridgePromotion$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestFrozenMemoryTransferRequiresCostedRetrievalAndFreshFamilies$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestMemoryWritesRequireAuditedGainRecurringStaleFactsAndApproval$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestMemoryChangesInvalidatePrefixKVAndRecurrentState$'",
+          "card_work": true,
+          "files": [
+            "internal/representation",
+            "internal/composition",
+            "internal/bridgetrain",
+            "internal/inference",
+            "internal/modelrecipe",
+            "internal/evaluation"
+          ],
+          "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Compare native, shuffled keys, a parameter-matched adapter and retrieval including misses and cost. Score supplied facts separately as an oracle. Audit once on fresh families. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results.",
+          "depends_on": [
+            "dataset-release/memory-addresses",
+            "dataset-release/prove",
+            "attention/cache-aware-decode"
+          ]
+        },
+        {
+          "id": "memory-writes",
+          "title": "Test SharedEngramMemorySite writes only if frozen transfer wins, stale facts recur in development and training has separate approval and budget. Otherwise keep exact lookup. Freeze models and readers. Use cmd/train on approved revisions. Measure write time and require sustained gains on the smaller model after repeated writes.",
+          "verify": "go test ./internal/bridgetrain -count=1 -run '^TestBridgeOnlyTrainingPreservesFrozenModels$' \u0026\u0026 go test ./internal/bridgetrain -count=1 -run '^TestSharedMemoryUpdatesPreserveUntouchedRowsAndOptimizerState$' \u0026\u0026 go test ./internal/overgodb -count=1 -run '^TestMemoryDeltasRecoverAndRollBackByGeneration$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestSharedMemoryWritesRequireTransferRetentionAndIsolation$'",
+          "card_work": true,
+          "files": [
+            "internal/bridgetrain",
+            "internal/overgodb",
+            "internal/evaluation",
+            "internal/modelrecipe",
+            "cmd/train"
+          ],
+          "rationale": "Reject prompt and audit writes. Mask gradients and optimizer state by row. Verify untouched bytes. Bind OvergoDB row deltas to parent, source, project and readers. Test interruption and rollback. Compare updates with frozen memory and retrieval at equal cost including KL replay. Audit the non-writer once on fresh free and reverse recall, corrections, collisions and retention. On admitted Book Studio fixtures test aliases, prop transfers, edits and book isolation. Exact records govern chronology.",
+          "depends_on": [
+            "pilots/frozen-memory"
+          ]
         }
       ]
     },
@@ -969,11 +1019,11 @@
         {
           "id": "qualify-options",
           "title": "Screen qualified options per task on paired seeds. Compare a request-only policy with fixed and category controls on disjoint development families. Freeze it before scoring. Keep ranking outside the execution binder.",
-          "verify": "go test ./internal/modelrecipe -count=1 -run '^TestRoutingRequiresTwoQualifiedOptionsForOneTask$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingScreenRejectsSeedNoiseAndKeepsFixedOption$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingPolicyUsesOnlyContextAvailableAtRequestTime$'",
+          "verify": "go test ./internal/modelrecipe -count=1 -run '^TestRoutingRequiresTwoQualifiedOptionsForOneTask$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingScreenRejectsSeedNoiseAndKeepsFixedOption$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingPolicyUsesOnlyContextAvailableAtRequestTime$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingRejectsUnqualifiedOrStaleMemoryWithoutBlockingOtherOptions$'",
           "files": [
             "internal/modelrecipe"
           ],
-          "rationale": "Read both pilot verdicts. A decline supplies no option. Count native and compatible qualified alternatives per task. Reuse one development replay with paired uncertainty. Allow only request features and available inventory. Exclude labels, family IDs and later telemetry. Charge loading, switching, fallback, first-output and memory. Keep fixed on ties, uncertainty or one option. With none report unavailable. Retire unsupported invocation and audit work with the verdict.",
+          "rationale": "Read bridge and weight verdicts. Count native and qualified alternatives per task. Admit memory only for a qualified project, reader and table generation. Reaudit changes. Reuse one paired replay with uncertainty. Use only request features and inventory. Exclude labels, family IDs and later telemetry. Charge loading, switching, fallback, first-output and memory. Keep fixed on ties, doubt or one option. With none report unavailable. Retire unsupported invocation and audit work with the verdict.",
           "depends_on": [
             "pilots/audit",
             "pilots/weight-audit"

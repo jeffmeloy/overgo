@@ -50,10 +50,7 @@
             "kernels/cuda/strata_qsa.cu",
             "kernels/manifest.json"
           ],
-          "rationale": "Bound score pitch by legal replay. Prove current page fit before writes. Prior misses may rank reads but cannot prove fit. Reuse device counters without a new sync. Compare static, observation alone and switching on cold, warm and equal-shape locality reversals. Reset stale history on phase changes, rollback and cancellation. Pair whole requests through next decode. Require exact resident logits and net gains in first-output or throughput after overhead, with peak-device-memory protected.",
-          "depends_on": [
-            "host-throughput/pinned-upload"
-          ]
+          "rationale": "Bound score pitch by legal replay. Prove current page fit before writes. Prior misses may rank reads but cannot prove fit. Reuse device counters without a new sync. Compare static, observation alone and switching on cold, warm and equal-shape locality reversals. Reset stale history on phase changes, rollback and cancellation. Pair whole requests through next decode. Require exact resident logits and net gains in first-output or throughput after overhead, with peak-device-memory protected."
         }
       ]
     },
@@ -61,18 +58,6 @@
       "id": "host-throughput",
       "title": "Improve load and store costs before profiling Wan. Extend proven launch and decoder changes after attention qualification.",
       "steps": [
-        {
-          "id": "pinned-upload",
-          "title": "Stream weights through a bounded ring of pinned buffers. Size readers and slots from measured capacity, overlap hashing and conversion, and reuse expert residency uploads.",
-          "verify": "go test -count=1 ./internal/modeldevice -run '^(TestALoadCopiesFromPinnedSlotsFencedAtWrap|TestStagedHalfEncodingsKeepTheirOwnBytes|TestAPassTooSmallToOverlapPinsNothing|TestARefusedPinLoadsThroughPageableBuffers|TestACancelledOrFailedLoadLeavesNoSlot|TestExpertCopiesStreamThroughTheLoadsRing|TestAPassAddsReadersWhileTheyRaiseItsPace|TestLoaderUploadsEachRoutedTensor)$' \u0026\u0026 go test -tags cudatest -count=1 ./internal/modeldevice -run '^TestALoadStreamsPinnedBuffersOnACopyStream$'",
-          "card_work": true,
-          "files": [
-            "internal/modeldevice",
-            "internal/quant",
-            "internal/cuda/driver"
-          ],
-          "rationale": "SQA-829. Derive reader count here. Compare pageable worker.Do copies and serial hashing with MemHostAlloc and MemcpyHtoDAsync on a copy stream. Fence reuse at wrap. Bound total pinned bytes under Flash Next memory pressure. Verify explicit fallback, cancellation, cleanup and exact bytes. Compare cold and warm Flash Next and image/VQA loads, peak host and device memory and CPU time. Keep the incumbent on a protected loss.\n\nNote: Retain pageable loads unless paired demand justifies pinning."
-        },
         {
           "id": "launch-path",
           "title": "Only after a measured launch-abi win, extend typed arguments and reusable pinning to ungraphed kernels, GEMM and cuDNN calls that still pay the cost.",
@@ -103,7 +88,6 @@
           ],
           "rationale": "Only internal/hostexpert has assembly; internal/quant and internal/hostmath are scalar Go, and quant decodes inside every converted load. Start with Q8_0, Q4_K/Q6_K and BF16/FP16 packing as the profile after pinned-upload ranks them, with feature detection. Audit the 30+ StreamSynchronize sites (executor.go:1874, :2910, int8_convrot_merge.go:129, moe_host.go:200, moe_matrix.go:225) for events or deferred frees in prefill and MoE steps.",
           "depends_on": [
-            "host-throughput/pinned-upload",
             "wan-experiments/packing",
             "wan-experiments/ada-scheduling",
             "wan-integration/compile-binding"
@@ -123,10 +107,7 @@
           "files": [
             "internal/scorecard"
           ],
-          "rationale": "SQA-807. Freeze the integrated GUI and host build. Keep Linux certification as reference and refresh affected controls. Bind run IDs, machine, kernels, masks and Q/K/V for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames, 50 steps. Trace tiled, native, register, Flash BF16 and eight-bit dispatch. Split self/cross attention, prep, transfers and kernels. Reuse captures. Separate fit and held-out clips. Check host parity. Match Windows or report apart.",
-          "depends_on": [
-            "host-throughput/pinned-upload"
-          ]
+          "rationale": "SQA-807. Freeze the integrated GUI and host build. Keep Linux certification as reference and refresh affected controls. Bind run IDs, machine, kernels, masks and Q/K/V for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames, 50 steps. Trace tiled, native, register, Flash BF16 and eight-bit dispatch. Split self/cross attention, prep, transfers and kernels. Reuse captures. Separate fit and held-out clips. Check host parity. Match Windows or report apart."
         }
       ]
     },
@@ -935,10 +916,7 @@
             "cmd/swap",
             "internal/trainingworkflow"
           ],
-          "rationale": "Verify the capacity limits established by the upload and checkpoint work. Derive card units from measured capacity. Replace the four ComfyUI polls with events. Bind swap ReadHeaderTimeout to a declared external limit and training chain expiry to the delivery event window. Verify cancellation and resource release.",
-          "depends_on": [
-            "host-throughput/pinned-upload"
-          ]
+          "rationale": "Verify the capacity limits established by the upload and checkpoint work. Derive card units from measured capacity. Replace the four ComfyUI polls with events. Bind swap ReadHeaderTimeout to a declared external limit and training chain expiry to the delivery event window. Verify cancellation and resource release."
         },
         {
           "id": "numeric-floors",
@@ -1412,129 +1390,6 @@
             "behavior-routing/served-audit",
             "control-study/compare"
           ]
-        }
-      ]
-    },
-    {
-      "id": "load-conditions",
-      "title": "Conditional follow-up for unexplained TabFM load variation",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Extend load telemetry only if matched TabFM trials still leave material variation unexplained.",
-          "verify": "go test ./internal/servingattempt -count=1 -run '^TestALoadRecordsItsFaultsAndFreeHugePages$'",
-          "files": [
-            "internal/servingattempt",
-            "internal/runrecord",
-            "internal/scorecard",
-            "cmd/recipe"
-          ],
-          "rationale": "Review the recorded TabFM pair and local diagnostics after Linux close. If matching accounts for the spread or the extra signals do not change any diagnosis, retire this step with that evidence and no credit. Otherwise record minor faults and free huge-page memory at load start, expose unavailable readings and show that they explain the residual. Preserve existing records and keep telemetry outside timed work."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-206f3f994f77c003-20261214t200235z",
-      "title": "Restore Qwen3.8 Flash Next inference peak-device-memory to 5.00663278e+10 bytes",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Qwen3.8 Flash Next inference peak-device-memory to 5.00663278e+10 bytes",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-206f3f994f77c003 -target 5.006632776e+10 -filed scorecard-20261214T200235Z.json@f560269db992cd83faa5e55cb6202f3d1d47749ffa2ac06488010c0397a410a5",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.8 Flash Next peak-device-memory, {Metric:peak device memory Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 5.00663278e+10 to 5.00674071e+10 (+1079296, +0.0%, allowed 0; serving peak device memory, the newest measured attempt)\nScorecard scorecard-20261214T200235Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-417adf549a993830",
-      "title": "Restore Qwen3.8 Flash Next inference peak-device-memory to 5.00663278e+10 bytes",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Qwen3.8 Flash Next inference peak-device-memory to 5.00663278e+10 bytes",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-417adf549a993830 -target 5.006632776e+10 -filed scorecard-20261214T200235Z.json@f560269db992cd83faa5e55cb6202f3d1d47749ffa2ac06488010c0397a410a5",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.8 Flash Next peak-device-memory, {Metric:peak device memory, a fresh prompt of 4096 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 5.00663278e+10 to 5.00674071e+10 (+1079296, +0.0%, allowed 0; serving peak device memory at a fresh prompt of 4096 tokens, its size read once before on...\nScorecard scorecard-20261214T200235Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-555a40cbf23660d9",
-      "title": "Restore Qwen3.8 Flash Next inference peak-device-memory to 5.00663278e+10 bytes",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Qwen3.8 Flash Next inference peak-device-memory to 5.00663278e+10 bytes",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-555a40cbf23660d9 -target 5.006632776e+10 -filed scorecard-20261214T200235Z.json@f560269db992cd83faa5e55cb6202f3d1d47749ffa2ac06488010c0397a410a5",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Qwen3.8 Flash Next peak-device-memory, {Metric:peak device memory, a fresh prompt of 16384 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:c45e957c883507b6b824eaeb2372b2af18cc1e402a83acd94339b67df35ad0e0}: 5.00663278e+10 to 5.00674071e+10 (+1079296, +0.0%, allowed 0; serving peak device memory at a fresh prompt of 16384 tokens, its size read once before o...\nScorecard scorecard-20261214T200235Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-76960ca5714b05b4",
-      "title": "Restore Bonsai-27B-Q1_0 inference first-output to 2210.43876 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Bonsai-27B-Q1_0 inference first-output to 2210.43876 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-76960ca5714b05b4 -target 2210.438762 -filed scorecard-20261214T200235Z.json@f560269db992cd83faa5e55cb6202f3d1d47749ffa2ac06488010c0397a410a5",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Bonsai-27B-Q1_0 first-output, {Metric:time to prefill, a fresh prompt of 4096 tokens, its size read once before on the loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b560464c52f7112f18aed570afc72b2e8a11f21fb2d028ff4b8dc78d3cfcf9d6}: 2172.13982 to 2211.56776 (+39.427945, +1.8%, allowed 38.298944; serving time to prefill a fresh prompt of 4096 tokens, its size read once before on the loaded model...\nScorecard scorecard-20261214T200235Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-8fb527a98386f21b",
-      "title": "Restore Carbon-500M inference throughput to 513.646427 tok/s",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Carbon-500M inference throughput to 513.646427 tok/s",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-8fb527a98386f21b -target 513.6464274659272 -filed scorecard-20261214T200235Z.json@f560269db992cd83faa5e55cb6202f3d1d47749ffa2ac06488010c0397a410a5",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Carbon-500M throughput, {Metric:output tokens over decode time, a request again on a loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:fe359753d55f5993bebd09b6a24cf5306814f15905318d9495a9aa1f2b743ce8}: 519.080242 to 513.064257 (-6.01598465, -1.2%, allowed 5.43381458; serving output tokens over decode time, a request again on a loaded model, the median of its run's attempts)\nScorecard scorecard-20261214T200235Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-2af660c27dcb3d51-20261215t101336z",
-      "title": "Restore Un-0 video-gen first-output to 66.329903 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 video-gen first-output to 66.329903 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2af660c27dcb3d51 -target 66.329903 -filed scorecard-20261215T101336Z.json@4db937dc43acd07732ccb2cd52a18c753a09e35a54e6a3c770f89a176fe75032",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 58.149295 to 68.042298 (+9.893003, +17.0%, allowed 8.180608; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261215T101336Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-59d564ead45b5f58-20261215t101336z",
-      "title": "Restore Krea-2-Turbo image-gen first-output to 14413.9284 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Krea-2-Turbo image-gen first-output to 14413.9284 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-59d564ead45b5f58 -target 14413.928445000003 -filed scorecard-20261215T101336Z.json@4db937dc43acd07732ccb2cd52a18c753a09e35a54e6a3c770f89a176fe75032",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 13751.8384 to 14797.5005 (+1045.66216, +7.6%, allowed 662.090064; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261215T101336Z.json; verifier reads the stored scorecard."
         }
       ]
     }

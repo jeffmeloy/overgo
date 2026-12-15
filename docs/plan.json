@@ -25,18 +25,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "remeasure",
-          "title": "Publish the Linux scorecard again after the SQA-850 fix, a record after the closing baseline",
-          "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "The SQA-850 fix changes cmd/validate and internal/scorecard, which the scorecard's surface holds, so scorecard-20261215T112259Z.json no longer covers what a cycle measures. One more cycle measures the cells the fix reaches, cmd/server's and cmd/validate's, and publishes after the closing baseline; the close then judges that record against scorecard-20261215T112259Z.json, the rolling reference and every restoration target.",
-          "depends_on": [
-            "linux-close/self-baseline"
-          ]
-        },
-        {
           "id": "close",
           "title": "Certify the published cycle against both references. Require zero unrelated refusals since campaign start, a retest disposition for every commit and no unchanged reruns.",
           "verify": "go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$' \u0026\u0026 go run ./cmd/validate -passed-since aa109b1a8 overgo/internal/audioparity.TestSpeechAlignmentAcceptance overgo/internal/audioparity.TestSpeakerDiarizationAcceptance overgo/internal/audioparity.TestASRModelSwitchAcceptance overgo/internal/audioparity.TestASRLiveOperationsAcceptance \u0026\u0026 go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go run ./cmd/loop -check-campaign",

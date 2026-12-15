@@ -28,12 +28,11 @@ type Activation struct {
 	Projection *modelintake.ProjectionCandidate
 }
 
-// Root makes a data root of the test's own reading the live one's files (overgodbtest.ScratchDataRoot), its store holding
-// the architecture profiles a registration names: the store Inference and Capability activate models in.
+// Root makes a data root of the test's own reading the live one's files (overgodbtest.ScratchDataRoot): the store
+// Inference and Capability activate models in, which a registration gives the architecture profile it names.
 func Root(t testing.TB) (dataroot.Roots, *overgodb.Store) {
 	t.Helper()
 	roots, store := overgodbtest.ScratchDataRoot(t, filepath.Dir(testcheck.Must(dataroot.Resolve())(t).Store))
-	testcheck.Must(modelrecipetest.PublishArchitectureProfileCatalog(t.Context(), store))(t)
 	return roots, store
 }
 

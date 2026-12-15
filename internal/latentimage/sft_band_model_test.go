@@ -11,7 +11,6 @@ import (
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -80,7 +79,6 @@ func TestServedMossCompletesEveryUltraSection(t *testing.T) {
 	profile := testcheck.Must(ResolveProfile(root))(t)
 	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	t.Cleanup(func() { testcheck.NoError(t, store.Close()) })
-	testcheck.Must(modelrecipetest.PublishArchitectureProfileCatalog(ctx, store))(t)
 	band := struct{ latentLow, latentHigh, pictureLow, pictureHigh float64 }{math.Inf(1), math.Inf(-1), math.Inf(1), math.Inf(-1)}
 	// One generator stays resident across the sections of its extent, and is closed before another is loaded and when
 	// the test ends, however it ends.

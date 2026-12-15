@@ -206,9 +206,6 @@ func TestE4BZeroStepPublishKeepsEveryTensorAsStored(t *testing.T) {
 	root, store, _, datasetPath := routeFixture(t)
 	base := writeTinyE4B(t, store.DataRoots().Models)
 	ctx := t.Context()
-	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
-		t.Fatal(err)
-	}
 	session := testcheck.Must(openSession(ctx, store, base, datasetPath))(t)
 	window := []uint32{1, 5, 9, 2, 22, 7, 3, 11, 4}
 	model := testcheck.Must(e4btrain.LoadArtifact(ctx, base, window))(t)

@@ -52,7 +52,6 @@ func query(flags *flag.FlagSet, args []string, output io.Writer) error {
 	gapTargets := flags.Bool("gap-targets", false, "derive typed capability-gap targets (frontier, regression, weakest-domain) from admitted evaluation evidence")
 	verifications := flags.Bool("verifications", false, "derive the model verification matrix from committed records: strongest evidenced tier per capability")
 	configs := flags.Bool("configs", false, "list committed model-config declarations: sequence extensions and generation essentials with source digests")
-	profiles := flags.Bool("profiles", false, "audit registered architecture-profile publication")
 	datasets := flags.Bool("datasets", false, "audit active dataset catalog publication")
 	contentDump := flags.Bool("content", false, "print the raw committed content bytes of the artifact named by -id")
 	verdicts := flags.Bool("verdicts", false, "list held-out verdicts, oldest first, with each one's base and trained scores: every one the store holds, or with -to-sequence those it held when its journal stood there")
@@ -117,9 +116,6 @@ func query(flags *flag.FlagSet, args []string, output io.Writer) error {
 	}
 	if *configs {
 		return writeConfigs(output, repository, *limit)
-	}
-	if *profiles {
-		return writeProfiles(output, repository, *jsonOutput)
 	}
 	if *datasets {
 		return writeDatasets(output, repository, *jsonOutput)
@@ -191,28 +187,6 @@ func writeDatasets(output io.Writer, repository string, jsonOutput bool) error {
 	for _, entry := range coverage.Entries {
 		fmt.Fprintf(output, "dataset=%s status=%s available=%t artifact=%s location=%s\n",
 			entry.Entry.Name, entry.Status, entry.Available, entry.Entry.Dataset, entry.Location)
-	}
-	return nil
-}
-
-func writeProfiles(output io.Writer, repository string, jsonOutput bool) error {
-	store, err := overgodb.OpenReadOnly(repository)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	coverage, err := modelrecipe.InspectArchitectureProfileCatalog(context.Background(), store)
-	if err != nil {
-		return err
-	}
-	if jsonOutput {
-		return clioptions.WritePrettyJSON(output, coverage)
-	}
-	fmt.Fprintf(output, "profiles registered=%d published=%d complete=%t\n",
-		coverage.Registered, coverage.Published, coverage.Complete)
-	for _, entry := range coverage.Entries {
-		fmt.Fprintf(output, "architecture=%s status=%s profile=%s\n",
-			entry.Architecture, entry.Status, entry.Expected)
 	}
 	return nil
 }

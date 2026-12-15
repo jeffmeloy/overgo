@@ -14,7 +14,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/modelintake"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
@@ -38,7 +37,6 @@ func TestProjectionExecutionE4B(t *testing.T) {
 	// the converter records from the checkpoint's directory: what the live store records of E4B is no input
 	// (store-pins/mixed).
 	_, store := overgodbtest.DataRoot(t)
-	testcheck.Must(modelrecipetest.PublishArchitectureProfileCatalog(t.Context(), store))(t)
 	language := testcheck.Must(modelintake.PrepareInferenceCandidate(t.Context(), store, paths[0], modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
 	servingtest.RecordModelConfig(t, store, language.Inventory, filepath.Join(roots.Models, "gemma-4-E4B-it"))
 	candidate := testcheck.Must(modelintake.PrepareProjectionCandidate(t.Context(), store, paths[0], paths[1]))(t)

@@ -1,3 +1,5 @@
+// Package modelrecipe_test holds the recipe catalogs to the store's contracts through the package's exported surface:
+// an evaluation promotes a capability recipe.
 package modelrecipe_test
 
 import (

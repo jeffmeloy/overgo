@@ -14,7 +14,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -99,9 +98,6 @@ func TestBootstrapVerifiesWithARealRun(t *testing.T) {
 	datasetPath := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(datasetPath, bytes.Repeat([]byte("a b c d "), 64), 0o600))
 	ctx := t.Context()
-	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
-		t.Fatal(err)
-	}
 	recipeID := testcheck.Must(BootstrapTokenRecipe(ctx, store, modelPath, datasetPath))(t)
 	modelID := testcheck.Must(identifyModel(modelPath))(t)
 	status := func() recipe.Status {

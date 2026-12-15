@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/discovery"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
@@ -39,9 +38,6 @@ func TestATrainedModelIsListedWhenItsTrainingEnds(t *testing.T) {
 			model := base(t, roots.Models)
 			dataset := filepath.Join(roots.Datasets, "dataset.txt")
 			testcheck.NoError(t, os.WriteFile(dataset, bytes.Repeat([]byte("abcd"), 64), 0o600))
-			if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
-				t.Fatal(err)
-			}
 			weights := testcheck.Must(IdentifyModelWeights(model))(t)
 			recipeID := testcheck.Must(BootstrapTokenRecipe(ctx, store, weights, dataset))(t)
 			result := testcheck.Must(Execute(ctx, Request{

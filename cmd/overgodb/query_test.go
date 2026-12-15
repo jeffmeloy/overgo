@@ -11,40 +11,9 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
-	"overgo/internal/model"
-	"overgo/internal/modelrecipe"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 )
-
-func TestProfileCatalogQueryReportsExactCoverage(t *testing.T) {
-	dataRoot := t.TempDir()
-	repository := dataroot.ForBase(dataRoot).Store
-	t.Setenv(dataroot.Env, dataRoot)
-	store := testcheck.Must(overgodb.Create(repository))(t)
-	testcheck.NoError(t, store.Close())
-	var emptyOutput bytes.Buffer
-	testcheck.NoError(t, runQuery([]string{"-profiles", "-json"}, &emptyOutput))
-	var empty modelrecipe.ProfileCatalogCoverage
-	testcheck.NoError(t, json.Unmarshal(emptyOutput.Bytes(), &empty))
-	if empty.Complete || empty.Published != 0 || empty.Registered != len(model.SupportedArchitectures()) {
-		t.Fatalf("empty coverage = %+v", empty)
-	}
-	store = testcheck.Must(overgodb.Create(repository))(t)
-	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
-		t.Fatal(err)
-	}
-	testcheck.NoError(t, store.Close())
-	var output bytes.Buffer
-	testcheck.NoError(t, runQuery([]string{"-profiles", "-json"}, &output))
-	var coverage modelrecipe.ProfileCatalogCoverage
-	testcheck.NoError(t, json.Unmarshal(output.Bytes(), &coverage))
-	if !coverage.Complete || coverage.Registered != len(model.SupportedArchitectures()) ||
-		coverage.Published != coverage.Registered || len(coverage.Entries) != coverage.Registered {
-		t.Fatalf("coverage = %+v", coverage)
-	}
-}
 
 func TestDatasetCatalogQueryReportsExactCoverage(t *testing.T) {
 	dataRoot := t.TempDir()

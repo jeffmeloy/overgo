@@ -11,7 +11,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
 	"overgo/internal/modelapi"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sampling"
@@ -42,9 +41,6 @@ func rewardGGUFFixture(t *testing.T) Request {
 	prompts := filepath.Join(roots.Datasets, "prompts.json")
 	testcheck.NoError(t, os.WriteFile(prompts, []byte(rewardPrompts), 0o600))
 	recipeID := trainingAuthority(t, store, model, "", prompts, trainingprogram.ObjectiveGRPO)
-	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
-		t.Fatal(err)
-	}
 	return Request{
 		Repository: store, Observations: store, Recipe: recipeID, ModelDirectory: model, DatasetPath: prompts,
 		Rewards: &RewardSampling{
@@ -201,9 +197,6 @@ func bootstrappedRewardSession(t *testing.T, model string) Request {
 	stagedModel := stageFile(t, model, roots.Models)
 	prompts := filepath.Join(roots.Datasets, "prompts.json")
 	testcheck.NoError(t, os.WriteFile(prompts, []byte(rewardPrompts), 0o600))
-	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
-		t.Fatal(err)
-	}
 	recipeID := testcheck.Must(bootstrapRewardRecipe(ctx, store, stagedModel, []byte(rewardPrompts)))(t)
 	if again, err := bootstrapRewardRecipe(ctx, store, stagedModel, []byte(rewardPrompts)); err != nil || again != recipeID {
 		t.Fatalf("published again the recipe is %s (%v), want %s", again, err, recipeID)

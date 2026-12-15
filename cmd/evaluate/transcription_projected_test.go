@@ -44,7 +44,6 @@ func TestE4BProjectedTranscription(t *testing.T) {
 	projectorPath := overgodbtest.StageModel(t, privateRoots, filepath.Join(converted, "gemma-4-E4B-it-mmproj-bf16.gguf"))
 	datasetID := parse("dataset:sha256:39b4aa4872600afff4be0633dc066adfe5ae36ac17ade4a6ac4a16e26852b2e3")
 	corpus := filepath.Join(roots.Datasets, "librispeech_asr-clean-xet", "clean", "validation", "0000.parquet")
-	testcheck.Must(modelrecipetest.PublishArchitectureProfileCatalog(ctx, store))(t)
 	candidate := testcheck.Must(modelintake.PrepareInferenceCandidate(ctx, store, modelPath, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
 	servingtest.RecordModelConfig(t, store, candidate.Inventory, filepath.Join(roots.Models, "gemma-4-E4B-it"))
 	testcheck.NoError(t, modelrecipe.PublishResolvedModelDefinition(ctx, store, candidate.Inventory, candidate.Resolved))

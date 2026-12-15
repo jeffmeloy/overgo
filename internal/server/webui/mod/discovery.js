@@ -15,10 +15,9 @@
       const refreshCatalog = overgo.read(catalogNote, (signal) => overgo.api.get("/catalog/models", { signal }), (catalog) => {
         overgo.clear(catalogBody);
         const models = catalog.models || [];
-        const { profiles = {}, datasets = {} } = catalog.coverage || {};
+        const { datasets = {} } = catalog.coverage || {};
         const verified = models.filter((entry) => entry.verification === "verified").length;
         const parts = [models.length && models.length + (models.length === 1 ? " model is here, " : " models are here, ") + verified + " verified",
-          profiles.registered && profiles.published + " of " + profiles.registered + " architecture profiles published",
           datasets.registered && datasets.available + " of " + datasets.registered + " datasets on disk", catalog.truncated && "the listing is truncated, so not every model is shown"].filter(Boolean);
         catalogNote.textContent = parts.length ? parts.join(" · ") :
           "No model is here yet. Search Hugging Face or add a model from disk below.";

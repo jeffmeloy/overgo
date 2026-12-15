@@ -48,12 +48,15 @@ type Candidate struct {
 	Definition recipe.Definition
 }
 
-// PrepareInferenceCandidate reads a GGUF, resolves it against the store's
-// registered architecture profile and compiles its plan to choose the
-// decode session, returning the candidate without publishing anything.
+// PrepareInferenceCandidate reads a GGUF, resolves it against the
+// architecture profile this build compiles for it and compiles its plan to
+// choose the decode session, returning the candidate without publishing
+// anything. Registration publishes the profile with the model's facts, so
+// the store is not read. A cancelled ctx stops it once the model's
+// specification is read.
 func PrepareInferenceCandidate(
 	ctx context.Context,
-	store artifact.Reader,
+	_ artifact.Reader,
 	path string,
 	override SessionOverride,
 	residency recipe.ResidencyPolicy,
@@ -71,7 +74,14 @@ func PrepareInferenceCandidate(
 	if err != nil {
 		return Candidate{}, err
 	}
-	profileDocument, err := modelrecipe.ResolveRegisteredArchitectureProfile(ctx, store, spec.Architecture)
+	if err := ctx.Err(); err != nil {
+		return Candidate{}, err
+	}
+	registered, ok := model.LookupArchitecture(spec.Architecture)
+	if !ok {
+		return Candidate{}, fmt.Errorf("model intake: architecture %q is not registered", spec.Architecture)
+	}
+	profileDocument, err := modelrecipe.NewProfileDocument(registered)
 	if err != nil {
 		return Candidate{}, err
 	}

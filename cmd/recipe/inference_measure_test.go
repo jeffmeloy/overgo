@@ -19,7 +19,6 @@ import (
 	"overgo/internal/modelapi"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processmeasure"
@@ -164,9 +163,6 @@ func measuredFixtureHolding(t *testing.T, hole int64) (directory, path string, m
 	written := testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, servedContext)))(t)
 	testcheck.NoError(t, os.WriteFile(path, written, 0o600))
 	testcheck.NoError(t, os.Truncate(path, int64(len(written))+hole))
-	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
-		t.Fatal(err)
-	}
 	candidate := testcheck.Must(prepareExactCandidate(ctx, store, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
 	cases := []evaluation.ExactCase{
 		{Name: "dna", Prompt: "<dna>ATGGCG", Text: servedOutput, MaxTokens: len(servedOutput), PromptTokens: servedPromptTokens, GeneratedTokens: len(servedOutput)},

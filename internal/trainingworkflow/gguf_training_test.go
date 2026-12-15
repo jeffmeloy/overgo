@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/gguf"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -116,9 +115,6 @@ func TestTrainingLoadsGGUFWeights(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(datasetPath, corpus, 0o600))
 	ctx := t.Context()
 	// The trained model registers against the store's architecture profiles.
-	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
-		t.Fatal(err)
-	}
 	recipeID := testcheck.Must(BootstrapTokenRecipe(ctx, store, modelPath, datasetPath))(t)
 	result := testcheck.Must(Execute(ctx, Request{
 		Repository: store, Recipe: recipeID, Observations: store,

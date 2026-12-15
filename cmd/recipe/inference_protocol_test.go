@@ -12,7 +12,6 @@ import (
 	"overgo/internal/modelapi"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -153,9 +152,6 @@ func TestVerifyPublishesProtocolAcceptance(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			roots, store := overgodbtest.DataRoot(t)
-			if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
-				t.Fatal(err)
-			}
 			modelPath := filepath.Join(roots.Models, "hermetic.gguf")
 			testcheck.NoError(t, os.WriteFile(modelPath, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, servedContext)))(t), 0o600))
 			candidate := testcheck.Must(prepareExactCandidate(ctx, store, modelPath, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
@@ -223,7 +219,6 @@ func TestVerifyPublishesProtocolAcceptance(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		roots, store := overgodbtest.DataRoot(t)
-		testcheck.Must(modelrecipetest.PublishArchitectureProfileCatalog(ctx, store))(t)
 		modelPath := filepath.Join(roots.Models, "hermetic.gguf")
 		testcheck.NoError(t, os.WriteFile(modelPath, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, servedContext)))(t), 0o600))
 		candidate := testcheck.Must(prepareExactCandidate(ctx, store, modelPath, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)

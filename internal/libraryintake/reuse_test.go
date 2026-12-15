@@ -13,7 +13,6 @@ import (
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
@@ -49,9 +48,6 @@ func TestDeterministicImportAcrossFamilies(t *testing.T) {
 					store.Close()
 				}
 			}()
-			if _, err := modelrecipetest.PublishArchitectureProfileCatalog(t.Context(), store); err != nil {
-				t.Fatal(err)
-			}
 			if family == "krea" {
 				data := testcheck.Must(os.ReadFile(filepath.Join(root, "tokenizer", "tokenizer_config.json")))(t)
 				id := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, data))(t)

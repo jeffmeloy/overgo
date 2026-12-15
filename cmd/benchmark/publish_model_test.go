@@ -9,7 +9,6 @@ import (
 
 	"overgo/internal/gguf"
 	"overgo/internal/modelintake"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
@@ -36,9 +35,6 @@ func TestBenchmarkPublishesUnderTheRunnersModel(t *testing.T) {
 		t.Fatal(err, closeErr)
 	}
 	store := overgodbtest.Open(t, t.TempDir())
-	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
-		t.Fatal(err)
-	}
 	for name, path := range map[string]string{"whole": whole, "split": shard(0, 2)} {
 		candidate := testcheck.Must(modelintake.PrepareInferenceCandidate(ctx, store, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
 		published, err := publishedModel(path)

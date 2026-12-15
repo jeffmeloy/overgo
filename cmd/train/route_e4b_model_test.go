@@ -39,13 +39,13 @@ const (
 )
 
 // TestE4BRoutePublishesAServableModel trains the real Gemma-4 E4B one step
-// through the e4b route on the device, into a fresh store holding the
-// architecture profiles, and holds what it publishes to being a model the
-// server serves: the checkpoint loads with its resume sidecar at the step
-// it took, the trained model opens as its trained shard, whose trained
-// tensors are f32, and the shard of tensors it never trained, and once its
-// registered candidate is activated the server's own open answers a
-// held-out prompt, scoring the held-out answer differently from the base.
+// through the e4b route on the device, into a fresh store, and holds what it
+// publishes to being a model the server serves: the checkpoint loads with
+// its resume sidecar at the step it took, the trained model opens as its
+// trained shard, whose trained tensors are f32, and the shard of tensors it
+// never trained, and once its registered candidate is activated the
+// server's own open holds it on the card and answers a held-out prompt,
+// scoring the held-out answer differently from the base.
 func TestE4BRoutePublishesAServableModel(t *testing.T) {
 	// Serial: trains and serves the real E4B, which takes the device and
 	// about 72 GB of host memory to itself.
@@ -57,10 +57,7 @@ func TestE4BRoutePublishesAServableModel(t *testing.T) {
 	dataset := filepath.Join(roots.Datasets, "dataset.txt")
 	testcheck.NoError(t, os.WriteFile(dataset, []byte(e4bTrainingText), 0o600))
 	storePath, out := roots.Store, filepath.Join(roots.Checkpoints, "trained")
-	_, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store)
-	if closeErr := store.Close(); err != nil || closeErr != nil {
-		t.Fatal(err, closeErr)
-	}
+	testcheck.NoError(t, store.Close())
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	testcheck.NoError(t, runRoute(ctx, []string{"e4b", "-model", base, "-dataset", dataset, "-steps", "1", "-seq", "64", "-out", out}))
 	// The trainer's masters and momentum are garbage once the route
@@ -97,10 +94,17 @@ func TestE4BRoutePublishesAServableModel(t *testing.T) {
 	})
 	testcheck.NoError(t, err)
 	scores, err := served.ScoreContinuations(ctx, e4bHeldOutPrompt, []string{e4bHeldOutAnswer})
+	testcheck.NoError(t, err)
+	// The server's own open holds the trained model on the card: its worker's ledger counts the weights it uploaded.
+	held, err := served.DeviceMemoryStats()
 	if closeErr := served.Close(); err != nil || closeErr != nil {
 		t.Fatal(err, closeErr)
 	}
-	t.Logf("served trained E4B answers %q in %d tokens; held-out answer log-probability %.6f over %d tokens", answer, generated, scores[0].LogProbability, scores[0].Tokens)
+	t.Logf("served trained E4B answers %q in %d tokens; held-out answer log-probability %.6f over %d tokens; %d bytes held on the card (peak %d)",
+		answer, generated, scores[0].LogProbability, scores[0].Tokens, held.CurrentBytes, held.PeakBytes)
+	if held.CurrentBytes == 0 {
+		t.Fatal("the served trained E4B holds nothing on the card")
+	}
 	if generated == 0 || len(scores) != 1 || scores[0].Tokens == 0 || math.IsNaN(scores[0].LogProbability) || math.IsInf(scores[0].LogProbability, 0) {
 		t.Fatalf("served trained E4B generated %d tokens (%q) with scores %+v, want an answer and a finite held-out score", generated, answer, scores)
 	}

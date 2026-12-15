@@ -19,7 +19,6 @@ import (
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/hfhub"
-	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
 )
 
@@ -90,20 +89,12 @@ func catalogListing(entries []discovery.CatalogEntry, evidence evaluation.Eviden
 	return listed
 }
 
-// catalogCoverage reports the registered denominators beside the
-// activation listing: how many architecture profiles and datasets the
-// store SHOULD hold against how many it publishes. Coverage that cannot
-// be derived reports its defect instead of vanishing.
+// catalogCoverage reports the registered denominator beside the
+// activation listing: how many datasets the store SHOULD hold against how
+// many it publishes. Coverage that cannot be derived reports its defect
+// instead of vanishing.
 func (h *Handler) catalogCoverage(ctx context.Context) map[string]any {
 	coverage := map[string]any{}
-	profiles, err := modelrecipe.InspectArchitectureProfileCatalog(ctx, h.config.Repository)
-	if err != nil {
-		coverage["profiles"] = map[string]any{"error": err.Error()}
-	} else {
-		coverage["profiles"] = map[string]any{
-			"registered": profiles.Registered, "published": profiles.Published, "complete": profiles.Complete,
-		}
-	}
 	datasets, err := dataset.InspectCatalog(ctx, h.config.Repository)
 	if err != nil {
 		coverage["datasets"] = map[string]any{"error": err.Error()}

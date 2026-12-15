@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/testcheck"
 )
@@ -63,7 +62,6 @@ func TestPromptModesTwoAndThreeEqualTheRecordedStrings(t *testing.T) {
 
 	store := testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	t.Cleanup(func() { testcheck.NoError(t, store.Close()) })
-	testcheck.Must(modelrecipetest.PublishArchitectureProfileCatalog(ctx, store))(t)
 	root := ultraModelRoot(t)
 	ultraEnhancer(t, root)
 	enhanced := testcheck.Must(EnhanceRequest(ctx, enhancerOpener(store), root, Request{PromptMode: promptEnhanced, Prompt: source, NegativePrompt: exclusions, Width: 1024, Height: 576}))(t)

@@ -21,6 +21,7 @@ import (
 	"overgo/internal/gguftest"
 	"overgo/internal/jsonfile"
 	"overgo/internal/mediacapability"
+	"overgo/internal/model"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
@@ -40,12 +41,6 @@ func TestExactVerificationCandidateBinding(t *testing.T) {
 	path := filepath.Join(roots.Models, "hermetic.gguf")
 	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, 32)))(t), 0o600))
 	ctx := t.Context()
-	if _, err := prepareExactCandidate(ctx, store, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative); err == nil {
-		t.Fatal("missing registered profile accepted")
-	}
-	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
-		t.Fatal(err)
-	}
 	want := testcheck.Must(modelintake.PrepareInferenceCandidate(ctx, store, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative))(t)
 	check := func() {
 		t.Helper()
@@ -139,6 +134,55 @@ func TestPrepareCapabilityReusesPublishedFacts(t *testing.T) {
 	unchanged()
 }
 
+// TestARegistrationNeedsNoProfileCatalog: a candidate is prepared and registered on a fresh store that holds no
+// profile.registered.* alias, the catalog nothing writes any more (SQA-847). Its profile is the one this build compiles
+// for its architecture, and registration publishes that profile's facts and derivation lineage with the model's, so no
+// edit of the architecture registry can leave intake refusing a store that has not caught up.
+func TestARegistrationNeedsNoProfileCatalog(t *testing.T) {
+	t.Parallel()
+	roots, store := overgodbtest.DataRoot(t)
+	path := filepath.Join(roots.Models, "hermetic.gguf")
+	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, 32)))(t), 0o600))
+	ctx := t.Context()
+	file := testcheck.Must(gguf.Open(path))(t)
+	spec, err := model.ReadSpec(file)
+	testcheck.NoError(t, errors.Join(err, file.Close()))
+	registered, ok := model.LookupArchitecture(spec.Architecture)
+	if !ok {
+		t.Fatalf("architecture %q is not registered", spec.Architecture)
+	}
+	compiled := testcheck.Must(modelrecipe.NewProfileDocument(registered))(t)
+	alias := "profile.registered." + spec.Architecture
+	if _, found, err := store.ResolveAlias(ctx, alias); err != nil || found {
+		t.Fatalf("a fresh store holds %s (%v)", alias, err)
+	}
+	candidate, err := prepareExactCandidate(ctx, store, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative)
+	if err != nil {
+		t.Fatalf("a candidate on a store without %s: %v", alias, err)
+	}
+	if candidate.Resolved.Profile.ID != compiled.ID {
+		t.Fatalf("the candidate is resolved against profile %s, want the compiled %s", candidate.Resolved.Profile.ID, compiled.ID)
+	}
+	contents, lineage, err := modelrecipe.ProfilePublicationFacts(compiled)
+	testcheck.NoError(t, err)
+	for _, content := range contents {
+		if _, found, err := store.Artifact(ctx, content.Descriptor.ID); err != nil || !found {
+			t.Errorf("registration left the profile fact %s unpublished (%v)", content.Descriptor.ID, err)
+		}
+	}
+	for _, edge := range lineage {
+		if !slices.Contains(testcheck.Must(store.Parents(ctx, edge.Child))(t), edge) {
+			t.Errorf("registration left the profile lineage %+v unpublished", edge)
+		}
+	}
+	if len(contents) == 0 || len(lineage) == 0 {
+		t.Fatalf("the compiled profile has %d facts and %d lineage edges to publish", len(contents), len(lineage))
+	}
+	if _, found, err := store.ResolveAlias(ctx, alias); err != nil || found {
+		t.Errorf("registration wrote %s (%v)", alias, err)
+	}
+}
+
 // TestModelFactsFollowTheModel: a model's facts change while its identity
 // stands. Its bytes move to another directory, or the code derives another
 // fact from them. Both facts a projection verify publishes, the capability's
@@ -150,9 +194,6 @@ func TestModelFactsFollowTheModel(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	roots, store := overgodbtest.DataRoot(t)
-	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
-		t.Fatal(err)
-	}
 	src := testutil.HermeticLlamaGGUF(t, 32)
 	data := testcheck.Must(os.ReadFile(src))(t)
 	original := filepath.Join(roots.Models, "orig", filepath.Base(src))
@@ -699,9 +740,6 @@ func TestAPolicyEditLeavesPublishedRecipesServable(t *testing.T) {
 	path := filepath.Join(roots.Models, "hermetic.gguf")
 	testcheck.NoError(t, os.WriteFile(path, testcheck.Must(os.ReadFile(testutil.HermeticLlamaGGUF(t, 32)))(t), 0o600))
 	ctx := t.Context()
-	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
-		t.Fatal(err)
-	}
 	candidate, err := prepareExactCandidate(ctx, store, path, modelintake.SessionOverride{}, recipe.ResidencyHybridNative)
 	testcheck.NoError(t, err)
 	bound := testcheck.Must(modelrecipe.BoundRuntimePolicy(ctx, store, candidate.Definition))(t)

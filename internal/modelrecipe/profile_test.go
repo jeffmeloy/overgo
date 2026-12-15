@@ -22,9 +22,22 @@ const architectureProfileFactSchemaDigest = "f3bebb73d6be5f610ea0d4befb4b40a16a7
 
 const unsupportedProfilePolicyValue = ^uint8(0)
 
+// seedProfileDocuments are the profile documents of every architecture this build registers, in the registry's order;
+// each names its architecture as the registry does.
 func seedProfileDocuments(t *testing.T) []ProfileDocument {
 	t.Helper()
-	documents := testcheck.Must(compileArchitectureProfileCatalog())(t)
+	names := model.SupportedArchitectures()
+	documents := make([]ProfileDocument, len(names))
+	for index, name := range names {
+		profile, ok := model.LookupArchitecture(name)
+		if !ok {
+			t.Fatalf("registered architecture %q is absent", name)
+		}
+		documents[index] = testcheck.Must(NewProfileDocument(profile))(t)
+		if documents[index].Architecture != name || documents[index].Policy.Name != name {
+			t.Fatalf("profile[%d] names %q, the registry %q", index, documents[index].Architecture, name)
+		}
+	}
 	return documents
 }
 

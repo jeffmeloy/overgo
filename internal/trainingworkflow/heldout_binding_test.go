@@ -15,7 +15,6 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/gguf"
 	"overgo/internal/modelartifact"
-	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/trainingprogram"
@@ -43,9 +42,6 @@ func TestHeldoutApprovalReconstructsTheTrainedResult(t *testing.T) {
 		// each next token.
 		document := strings.Repeat("abcd", 5)[:6+index]
 		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, fmt.Sprintf("text-%02d.txt", index)), []byte(document), 0o600))
-	}
-	if _, err := modelrecipetest.PublishArchitectureProfileCatalog(ctx, store); err != nil {
-		t.Fatal(err)
 	}
 	registered := testcheck.Must(dataset.RegisterDirectoryDatasetAs(ctx, store, "texts", corpus, ""))(t)
 	var records []dataset.Record

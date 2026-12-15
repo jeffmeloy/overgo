@@ -90,8 +90,55 @@ func recordStopControlCommand(root string, c cli, args []string, output io.Write
 	return nil
 }
 
+// nextResponse projects the existing dispatch and session notice. The
+// gate decides evidence reuse and takes the holds when the command runs.
+type nextResponse struct {
+	plan.Dispatch
+	Holders        plan.ResourceHolders `json:"holders"`
+	MeasurementRun string               `json:"measurement_run,omitzero"`
+	Decisions      []string             `json:"open_decisions,omitempty"`
+	Status         []string             `json:"status"`
+	Leftovers      []string             `json:"leftovers"`
+	Files          []string             `json:"files,omitempty"`
+	DependsOn      []string             `json:"depends_on,omitempty"`
+	Rationale      string               `json:"rationale,omitzero"`
+	CardWork       bool                 `json:"card_work"`
+	Run            string               `json:"run,omitzero"`
+	Record         string               `json:"record,omitzero"`
+	Check          []string             `json:"check,omitempty"`
+	Land           []string             `json:"land,omitempty"`
+}
+
+func writeNext(output io.Writer, dispatch plan.Dispatch, notice plan.SessionNotice, document plan.Plan, from string) error {
+	response := nextResponse{
+		Dispatch: dispatch, Holders: notice.Holders, MeasurementRun: notice.MeasurementRun, Decisions: notice.OpenDecisions,
+		Status: []string{"go", "run", "./cmd/loop", "-status"}, Leftovers: []string{"go", "run", "./cmd/loop", "-leftovers"},
+		Land: dispatch.LandingArgs(from),
+	}
+	if len(response.Land) != 0 {
+		_, step, ok := locateStep(document, dispatch)
+		if !ok || step.Verify != dispatch.Verify || step.Title != dispatch.StepTitle {
+			return errors.New("plan: dispatched task changed, run plan -next again")
+		}
+		response.Files, response.DependsOn, response.Rationale = step.Files, step.DependsOn, step.Rationale
+		response.CardWork, response.Run, response.Record = step.NeedsTheCard(), step.Run, step.Record
+		ref := dispatch.Item + "/" + dispatch.Step
+		response.Check = []string{"go", "run", "./cmd/plan", "-verify", ref}
+		if from != "" {
+			if step.Run != "" {
+				return errors.New("plan: a run step writes its own record, omit -from")
+			}
+			response.Check = []string{"go", "run", "./cmd/gate", "-plan", ref, "-from", from, "-preflight"}
+		}
+	}
+	return json.NewEncoder(output).Encode(response)
+}
+
 // Inspection and executable prompts share one typed dispatch and stop projection.
 func printDispatch(c cli, args []string, output io.Writer) error {
+	if c.from != "" && (!c.next || !c.json || c.verify || c.prompt || c.add || strings.TrimSpace(c.from) == "") {
+		return errors.New("plan: dispatch accepts a candidate -from only with -next -json")
+	}
 	if len(args) > 1 || len(args) != 0 && !c.prompt && !c.verify {
 		return errors.New("plan: only -prompt and -verify accept one explicit item/step")
 	}
@@ -130,30 +177,37 @@ func printDispatch(c cli, args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if c.json && !c.verify {
+	if c.json && !c.verify && !c.next {
 		return json.NewEncoder(output).Encode(dispatch)
 	}
-	if c.next || dispatch.Waiting != "" || dispatch.Complete {
+	if c.next {
+		var docPtr *plan.Plan
+		if loadErr == nil {
+			docPtr = &document
+		}
+		// The measurement run is the trunk's, whichever worktree asks (SQA-795).
+		trunk, err := processlock.TrunkOf(context.Background(), commandWorktree)
+		if err != nil {
+			return err
+		}
+		notice := plan.BuildSessionNotice(trunk, dispatch, docPtr)
+		if c.json {
+			return writeNext(output, dispatch, notice, document, c.from)
+		}
 		fmt.Fprintln(output, dispatch.Line)
-		if c.next && dispatch.Stop != nil && dispatch.Waiting == "" {
+		if dispatch.Stop != nil && dispatch.Waiting == "" {
 			fmt.Fprintln(output, dispatch.Stop.String())
 		}
-		if c.next {
-			var docPtr *plan.Plan
-			if loadErr != nil {
-				fmt.Fprintf(output, "plan: the plan is unread, so the notice reads none: %v\n", loadErr)
-			} else {
-				docPtr = &document
-			}
-			// The measurement run is the trunk's, whichever worktree asks (SQA-795).
-			trunk, err := processlock.TrunkOf(context.Background(), commandWorktree)
-			if err != nil {
-				return err
-			}
-			for _, line := range plan.BuildSessionNotice(trunk, dispatch, docPtr).Lines() {
-				fmt.Fprintln(output, line)
-			}
+		if loadErr != nil {
+			fmt.Fprintf(output, "plan: the plan is unread, so the notice reads none: %v\n", loadErr)
 		}
+		for _, line := range notice.Lines() {
+			fmt.Fprintln(output, line)
+		}
+		return nil
+	}
+	if dispatch.Waiting != "" || dispatch.Complete {
+		fmt.Fprintln(output, dispatch.Line)
 		return nil
 	}
 	document, err = plan.Load("")

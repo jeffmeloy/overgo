@@ -12,10 +12,10 @@ import (
 // ResourceHolders reports the active cross-process holders of the graphics card
 // and quiet machine at the moment of inspection.
 type ResourceHolders struct {
-	CardHolders  []string
-	QuietMachine string
+	CardHolders  []string `json:"card_holders,omitempty"`
+	QuietMachine string   `json:"quiet_machine,omitzero"`
 	// CardUnread is why the card's holders could not be read.
-	CardUnread string
+	CardUnread string `json:"card_unread,omitzero"`
 }
 
 // SessionNotice holds the session-level operational context that both
@@ -55,6 +55,19 @@ func ReadResourceHolders(machine string) ResourceHolders {
 	return holders
 }
 
+// LandingArgs returns the arguments used by both the hook notice and the
+// machine-readable dispatch. A candidate path is always one argument.
+func (dispatch Dispatch) LandingArgs(from string) []string {
+	if dispatch.Item == "" || dispatch.Step == "" || dispatch.Step == "." || dispatch.Waiting != "" || dispatch.Complete {
+		return nil
+	}
+	args := []string{"go", "run", "./cmd/loop", "-land", dispatch.Item + "/" + dispatch.Step}
+	if from != "" {
+		args = append(args, "-from", from)
+	}
+	return append(args, "-message-file", "-")
+}
+
 // BuildSessionNotice assembles the operational lines for a dispatched step of the repository whose trunk is trunk:
 // preflight and land commands, any active measurement run, live card and quiet-machine holders, and open decisions in
 // document.
@@ -63,10 +76,7 @@ func BuildSessionNotice(trunk processlock.Trunk, dispatch Dispatch, document *Pl
 		MeasurementRun: MeasurementRunNotice(trunk),
 		Holders:        ReadResourceHolders(quietmachine.Current()),
 	}
-	if dispatch.Item != "" && dispatch.Step != "" && dispatch.Step != "." && dispatch.Waiting == "" && !dispatch.Complete {
-		ref := dispatch.Item + "/" + dispatch.Step
-		notice.Land = "go run ./cmd/loop -land " + ref + " -message-file -"
-	}
+	notice.Land = strings.Join(dispatch.LandingArgs(""), " ")
 	if document != nil {
 		for _, decision := range document.Decisions {
 			if strings.TrimSpace(decision.Answer) != "" {

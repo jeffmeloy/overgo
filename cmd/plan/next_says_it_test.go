@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -95,6 +96,15 @@ func TestNextSaysWhatTheHooksSay(t *testing.T) {
 		testcheck.NoError(t, run(cli{next: true}, nil))
 	})
 
+	text := captureStdout(t, func() {
+		testcheck.NoError(t, run(cli{next: true, json: true}, nil))
+	})
+	var next nextProjection
+	testcheck.NoError(t, json.Unmarshal([]byte(text), &next))
+	if !strings.Contains(next.MeasurementRun, "lanes running since") || !strings.Contains(strings.Join(next.Holders.CardHolders, " "), "next-notice synthetic card hold") ||
+		next.Holders.QuietMachine == "" || len(next.Decisions) != 1 || !strings.Contains(rendered, strings.Join(next.Land, " ")) {
+		t.Fatalf("notice and next -json disagree: %s vs %s", rendered, text)
+	}
 	for _, want := range []string{
 		"sample-row / do:",
 		"land: go run ./cmd/loop -land sample-row/do -message-file -",

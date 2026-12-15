@@ -4,9 +4,15 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"overgo/internal/landing"
+	"overgo/internal/plan"
+	"overgo/internal/testcheck"
 )
 
 // fakeRowWorld scripts each step's answer and records the order of calls.
@@ -95,5 +101,62 @@ func TestRowSequenceStateMachine(t *testing.T) {
 		if said := outcome.Outcome == outcomeReady; err != nil || said != (outcome.Cleared == clearedCall) || !said && outcome.Cleared != "" || said != strings.Contains(string(printed), `"cleared":"`+clearedCall+`"`) || !said && strings.Contains(string(printed), "cleared") {
 			t.Fatalf("%s: the outcome says %q of a clearing and prints as %s (%v), want what the world's clearing said after a confirmed landing, and no word of one otherwise", scenario.name, outcome.Cleared, printed, err)
 		}
+	}
+}
+
+// TestDispatchRecoversAndLandsFromACleanRef follows the same dispatched
+// ref across a failed preflight, its repair and Git confirmation. Only a
+// confirmed landing advances the plan. No checkout of the branch is needed.
+func TestDispatchRecoversAndLandsFromACleanRef(t *testing.T) {
+	root, seed := closingFixture(t, "")
+	seed("first", "second")
+	t.Chdir(root)
+	gitFixture(t, root, "config", "user.name", "fixture")
+	gitFixture(t, root, "config", "user.email", "fixture@example.com")
+	testcheck.WriteTextFile(t, root, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "first/p.go", "package first\n")
+	gitFixture(t, root, "add", "-A")
+	gitFixture(t, root, "commit", "-q", "-m", "fixture")
+	before := gitFixture(t, root, "rev-parse", "HEAD")
+	clone := filepath.Join(t.TempDir(), "clean clone")
+	gitFixture(t, root, "clone", "-q", "--local", root, clone)
+	gitFixture(t, clone, "switch", "-q", "-c", "change")
+	source := clone + ":change"
+	ctx := t.Context()
+	request := plan.DispatchRequest{Mode: plan.ExecutionInteractive}
+	next := func() plan.Dispatch {
+		t.Helper()
+		return testcheck.Must(plan.ResolveDispatch(ctx, root, request, landing.FailingTests))(t)
+	}
+	first := next()
+	ref := first.Item + "/" + first.Step
+	if ref != "first/do" || first.Waiting != "" {
+		t.Fatalf("dispatched %+v", first)
+	}
+	options := landing.Options{
+		Repo: root, Ref: ref, From: source, Log: io.Discard, Dispatch: &request, Preflight: true,
+		Message: []byte("Exercise the fixture\n\nCause: exercise dispatch.\nPredicted effect: first-output holds.\n"),
+	}
+	commit := func(body string) {
+		t.Helper()
+		testcheck.WriteTextFile(t, clone, "first/p_test.go", "package first\n\nimport \"testing\"\n\nfunc TestFirst(t *testing.T) { "+body+" }\n")
+		gitFixture(t, clone, "add", "-A")
+		gitFixture(t, clone, "commit", "-q", "-m", "check candidate")
+	}
+	commit(`t.Fatal("candidate refused")`)
+	if _, err := landing.Run(ctx, options); err == nil || !strings.Contains(err.Error(), "candidate refused") {
+		t.Fatalf("expected the candidate's assertion, got %v", err)
+	}
+	if next().Item != "first" || gitFixture(t, root, "rev-parse", "HEAD") != before {
+		t.Fatal("failed preflight advanced the row")
+	}
+	commit(`t.Log("repaired")`)
+	if landed := testcheck.Must(landing.Run(ctx, options))(t); landed != "" || gitFixture(t, root, "rev-parse", "HEAD") != before {
+		t.Fatal("passing preflight published a change")
+	}
+	options.Preflight = false
+	world := execRowWorld{ctx: ctx, reported: testcheck.Must(landing.Run(ctx, options))(t)}
+	if got := testcheck.Must(world.Landed(options.Ref))(t); got != world.reported || next().Item != "second" {
+		t.Fatalf("Git confirms %s, reported %s, next row %s", got, world.reported, next().Item)
 	}
 }

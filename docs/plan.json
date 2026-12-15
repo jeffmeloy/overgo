@@ -113,26 +113,6 @@
       ]
     },
     {
-      "id": "automation-enforcement",
-      "title": "Expose the existing Go checks, resource holds and recovery commands in dispatch. Keep tool improvements independent of model work.",
-      "steps": [
-        {
-          "id": "dispatch",
-          "title": "Have plan -next -json route each operation and refusal through the existing Go tools. Prove the complete path on a clean delegate ref.",
-          "verify": "go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesEverythingAnAgentActsOn$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestDispatchRecoversAndLandsFromACleanRef$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestPreflightRunsTheCheapStagesOnly|TestALandingTakesACleanRefDirectly)$'",
-          "files": [
-            "cmd/plan",
-            "internal/plan",
-            "cmd/loop",
-            "cmd/gate",
-            "internal/guard",
-            "internal/landing"
-          ],
-          "rationale": "SQA-858. Return task, prerequisites, allowed action, exact command, holders, reusable evidence and recovery. Exercise loop -run-tests [-card], gate -plan -from -preflight, loop -land -from with automatic file widening, validate -restoration-controls run -keys and loop -status/-leftovers. Prove refusal, safe yield, recovery and resume without scripts, polling, manual signals or scope commits. Record bypasses and missing operations in SQA. Compare retries and time to verdict.\n\nNote: Show rationale and scope."
-        }
-      ]
-    },
-    {
       "id": "finding-review",
       "title": "Reconcile parked master findings by evidence while the card is busy. Keep unrelated history off the Linux and attention paths.",
       "steps": [

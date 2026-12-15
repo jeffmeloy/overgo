@@ -126,12 +126,12 @@ func TestStopStatusProjection(t *testing.T) {
 	if _, err := commandInput(root, nil, "git", "-c", "core.hooksPath=", "commit", "--allow-empty", "-m", "another worker committed"); err != nil {
 		t.Fatal(err)
 	}
-	var status plan.Dispatch
+	var status nextProjection
 	rendered := captureStdout(t, func() {
 		testcheck.NoError(t, run(cli{next: true, json: true}, nil))
 	})
 	testcheck.NoError(t, json.Unmarshal([]byte(rendered), &status))
-	if status.Stop == nil || !status.Stop.Blocked || status.Stop.Event.CodeCommit == status.Stop.CurrentHead || status.Complete || status.Item != "" {
+	if len(status.Land)+len(status.Check) != 0 || status.Stop == nil || !status.Stop.Blocked || status.Stop.Event.CodeCommit == status.Stop.CurrentHead || status.Complete || status.Item != "" {
 		t.Fatalf("stop projection=%+v", status)
 	}
 	prompt := captureStdout(t, func() {

@@ -12,7 +12,7 @@
       "case": "executor/TestExecutorMoEOutputBitsArePinned/gelu",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "51c6670faa75e6c294ac195c72d092d8bfe1f3b74305e614c2cce4b2e4293430",
-      "inputs": "4ab07ac96ff95c93433802593ef1bed892ee3414e881e9b4dcae1c2c1568e474",
+      "inputs": "63b98c30e27e44f777f239981a8ab6c7103eb9e5f5871b3ef336b4bfcdafc9b7",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[95] differs by 8.653849363327026e-06, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/gelu"
@@ -21,7 +21,7 @@
       "case": "executor/TestExecutorMoEOutputBitsArePinned/grouped-relu-squared",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "f2448f5f3fe386cce4e82486ab3e1c14ec2efbe8cde7010947fb7b7299173680",
-      "inputs": "d667af64c6033a1834f61a6aa1148a6bf490b049511ccd7dbe9feb6c63719780",
+      "inputs": "5e85dd1f5b4d25111497defed191150e1ec1d459dc35efbc5006d676ed500146",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[4] differs by 1.1920928955078125e-06, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/grouped-relu-squared"
@@ -30,7 +30,7 @@
       "case": "executor/TestExecutorMoEOutputBitsArePinned/many-experts",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "631b08ca5de2a032145799cf8cb391508e26e855bdadc311ea2ff0034a229527",
-      "inputs": "819ce105ee3698ae6a29bbcbafc0373559f46cdd4bee22085ff21282e42a8025",
+      "inputs": "4d41d9d23238e500fd0845212ed84e9db89cc4d84f0fdce476a2eaf9287e7d78",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[24] differs by 2.384185791015625e-07, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/many-experts"
@@ -39,7 +39,7 @@
       "case": "executor/TestExecutorMoEOutputBitsArePinned/normalized-scaled",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "640ea20b02c7661d9652975cd2edc2af866d3baaa856172b434295b815c12749",
-      "inputs": "48bf9e77fcb8998c487edbfcb725c05953cb2c8d50c9eda4d72eaba5fa38f948",
+      "inputs": "bae368b347f74f670e08df881978f781e04f12bfc11e5a34992306ee964eb65c",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[77] differs by 1.9371509552001953e-07, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/normalized-scaled"
@@ -48,7 +48,7 @@
       "case": "executor/TestExecutorMoEOutputBitsArePinned/openai",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "4cc7a250477280ae72ea113dc262d2e0edd52bb061f86f1e63f6643e54463cbb",
-      "inputs": "fc2045b8086c35c625a8da5f13c4ea61f5f661116b5e865727e92be99dc6d7b3",
+      "inputs": "306321e6f9480d383bd96a7fc1cf3159bc57eeb5efdccbe3df5198a852575839",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[9] differs by 7.152557373046875e-07, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/openai"
@@ -57,7 +57,7 @@
       "case": "executor/TestExecutorMoEOutputBitsArePinned/relu",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "354125a8456ac723740d45746522ae7244b90b0940e7069ba0378760949fa835",
-      "inputs": "7cc8cb06e1b6f41bb311c79f4c8036e50d1a2160dae1943013f10a86104ba6da",
+      "inputs": "f6b1da3de4f958c14e843ddaae4b5bafd1df1de1f0cc430c4d2266804f822eec",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[14] differs by 3.5762786865234375e-07, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/relu"
@@ -66,7 +66,7 @@
       "case": "executor/TestExecutorMoEOutputBitsArePinned/selected-clamped",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "bfa6d790cc1f1ae664718c651a0efa865922f091e12b3274be2fb81d92186a32",
-      "inputs": "f05cc4fc613120b8ef90b97cde95929de0bd90cdcdc231235059c2f372ca7569",
+      "inputs": "e5f93746c28a84251ba4ee83a8de8ebc551aef41f5e997acad36c5fc829e5e30",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[77] differs by 3.725290298461914e-08, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/selected-clamped"
@@ -75,7 +75,7 @@
       "case": "executor/TestExecutorMoEOutputBitsArePinned/sigmoid-fused-biased",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "45d83c6d13ad937bc48f0d610a381002eec7670beb805c83b55aeb972ff4f2d5",
-      "inputs": "dfd0443e5db7f71e643fb2e269335ecc5074a60e063d231727c155c6ece36d56",
+      "inputs": "468a713a49981fe98efebb2fdb58196ac394c141be5bb7f01917dc5addaa1249",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[32] differs by 8.940696716308594e-07, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/sigmoid-fused-biased"
@@ -84,7 +84,7 @@
       "case": "executor/TestExecutorMoEOutputBitsArePinned/token-groups",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "8bd27bb1dec8dabefb79dc85c263d2e650b81b43c812e19ff1e7f4ac4ba8d7cb",
-      "inputs": "ef52b0f8f8b8b1a90d1c285212016da9716e4e08ab04fc39019aa4a82b6040e5",
+      "inputs": "a18ec3a950c3de02d348662eee7f34a969c4dd434539b2d0a7790244cdf1d090",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[228] differs by 1.7881393432617188e-06, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/token-groups"
@@ -93,7 +93,7 @@
       "case": "executor/TestExecutorMoEOutputBitsArePinned/ungated",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "39402f6fb65ba43a17ec952c92ee4f9865db08da2052ad048815533938a08336",
-      "inputs": "b789bb4c852c24195e43e584c943d31a5c4ca6b5d5fdde31ae4ecae40b5e3157",
+      "inputs": "8d50386fee36d88fb61b91a2eab2227de2197002b493d7a0bd5216c6b2906dc9",
       "reference": "the host reference (reference.Execute) of the F32 banks",
       "gap": "value[40] differs by 5.960464477539062e-07, within accuracyModel",
       "recorded_by": "TestExecutorMoEOutputBitsArePinned/ungated"
@@ -102,7 +102,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/attention-key",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "e18fec210ed28125f1288291796493be8feb7ba46a0295171acdaf7215d90d8f",
-      "inputs": "4ad1ff1b1161f0899e6bbaebbfb2603ca871fd047d448d7e34f39a686c967857",
+      "inputs": "e2f59d483a77c2e5ae8944c7e81aa35205bce3da185520564ba1022f0c1c75b5",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[989] differs by 8.969618647824973e-07, its bound 0.00025759503100797576",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/attention-key"
@@ -111,7 +111,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/columns-31",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "f2c23c8b65cc0e53930efbad21f4f4c1acb1db2b322f4e076bdb8b399d2e67d8",
-      "inputs": "2d5a8b8d3ccc436558678e25166419c48510e1333c84c1a70febb9b5a63a5240",
+      "inputs": "f780f975ebdf90ed85c40dabe5fa139500da44d23f9bad313d0e7cdc413fd7da",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[1212] differs by 2.3566826712340117e-07, its bound 9.107359661284932e-05",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/columns-31"
@@ -120,7 +120,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/columns-5",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "551c1f21f79ad6dc9272538f8c295e868b61013c5002afa92a8bdb9f06b1205c",
-      "inputs": "0cabb9e1c4f38fc7c295af719a410a5a823a92bb8c535635c77013d76dcb9cb1",
+      "inputs": "cb592ff6fc50c1b469d5aa3b552d94027b3199fd987e6416c91322b370b643a8",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[2184] differs by 8.66346454131417e-07, its bound 0.00025759503100797576",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/columns-5"
@@ -129,7 +129,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/columns-past-floor",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "543728462ccfeb4aa0fbf6f27ceb62fe9d041e24a4bc6a6991efa37c9a5b8b15",
-      "inputs": "388d2c5a9ad742bda12cea0f409dbd93b8f8a1a6b167df45f580c2eb4575023c",
+      "inputs": "ebfa8ce8e77bbdc644c1a25c83a361a65251c41591f2ed5be474cd666b912a50",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[177] differs by 8.736606105230749e-08, its bound 5.76e-05",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/columns-past-floor"
@@ -138,7 +138,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/delta-alpha",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "706a3cb3e1b878eee09b2c32dde53a8f68cf2f4ad6f498d3714d63cd8d318d14",
-      "inputs": "c2067fdc7718bebafd6c72be718c2c7bb8d9440a19d99b3d05ee9eb27c6649a6",
+      "inputs": "b68366a8e8420420cd3bd11372894221400402ec03edad065d8b7a8b7721a230",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[20] differs by 6.423642844310962e-07, its bound 0.00025759503100797576",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/delta-alpha"
@@ -147,7 +147,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/delta-out",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "6832b2b04a4bb8108f589eed67c82809a14032cf468b3c4aafb02945330983b5",
-      "inputs": "62577e2e2feec1f8552b9881445eb31f4f4930b4d552314a8d69d3ecb286dc90",
+      "inputs": "9e70f93960a6e7493ca8ff4c44702004831e4994c4c338551cdefc79fedcab28",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[1770] differs by 1.0956355254165828e-06, its bound 0.00028218121836862207",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/delta-out"
@@ -156,7 +156,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/delta-qkv",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "ad9f1da534d640d9a3ab2a000bd34cd0fdfa3257d6c202c206276f8666c54fd4",
-      "inputs": "545b78a1bb210d3aa8e8af4988c3edb13ea51056c1ea3c5969069bad6ee59c72",
+      "inputs": "229a6d4a3fd023805e8e0ae5586a14943495d7b78b6897b00b510247a04742bc",
       "reference": "the products evaluated in float64 from the block bytes, every 2-th output and the last",
       "gap": "value[6538] differs by 9.556533768773079e-07, its bound 0.00025759503100797576",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/delta-qkv"
@@ -165,7 +165,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/ffn-down",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "a7a7cd5e351cf84a150d0efae203b22e85dbc389678417bafe1fa3578e6cbef4",
-      "inputs": "5c8df1dd132d8ed63e2a01aaaebe7d4803a05490f2358d7ae30751b70685043e",
+      "inputs": "3717dfaa359925889515920a9a60f7efadfd5867dc55dc05035a2ce8327f86a0",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[651] differs by 3.676401775010163e-06, its bound 0.0004749817680711545",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/ffn-down"
@@ -174,7 +174,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/ffn-gate",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "2a8e72a7e192d7c39e0822dfae467a0b6e82df01707fd5190d608c5148274d81",
-      "inputs": "c0f385efea6cffb1a822b302f01aac8816c94502f6729733e8c99df5ecb20fc8",
+      "inputs": "69a4f7295d6211ddfc7c5c353216bfe24770a514eb09cd69b63528c098863412",
       "reference": "the products evaluated in float64 from the block bytes, every 4-th output and the last",
       "gap": "value[17308] differs by 9.079476512852125e-07, its bound 0.00025759503100797576",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/ffn-gate"
@@ -183,7 +183,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/five-blocks",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "f90beebc2a8465fb7abfdfcc49539c0ae26818f57d37d46167a0f3317effec6a",
-      "inputs": "09cc27dfc10cdd3fbcb44277d52b835591149e5d1d2899bba5ac2a33592c0de1",
+      "inputs": "9267f269b336be2d5127f881e97db3631eb66bf66355a37397fc0e8fda65c23f",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[5] differs by 7.962444215081632e-08, its bound 9.107359661284932e-05",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/five-blocks"
@@ -192,7 +192,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/grouped",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "e4f39586c61b4d4195b258810e6d796e4c461e677255a3343bb3616da9a01dcc",
-      "inputs": "c8cbb6ebbe0d39416b2f827647b6e5befeff9c1c286957895238a1e669fce3b7",
+      "inputs": "8cb7b37e746766161fefc32ea1e1a582a45c4306dba7b6e16258970515bda003",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[74] differs by 4.745015758089721e-08, its bound 5.76e-05",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/grouped"
@@ -201,7 +201,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/head",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "f12901912b9b8650ac5f95862a17e44fdce1bfd479b10fb89150ed86dafb0dde",
-      "inputs": "b18e9b486dfbd8007ac1fa9f716a67eefe4f825927348d9c729cd210b4984faf",
+      "inputs": "bc8aca7662b8aa908a95f894ad4814fb67f310de6e6d592c603007b55f4953d8",
       "reference": "the products evaluated in float64 from the block bytes, every 60-th output and the last",
       "gap": "value[51660] differs by 9.06607965589501e-07, its bound 0.00025759503100797576",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/head"
@@ -210,7 +210,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/one-block-one-row",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "7d9cea668cfe03624fe8339a443181cee788d0ddb7bb0fa2d37f5a1170261551",
-      "inputs": "27454ddbf8df856069e89efde1f164fb25e83fc6188b65738a3d40b6d6ee2699",
+      "inputs": "c24f05d63ca2c2389993ce710e3249af46893aeb98cc97c56028a29c0428c3d0",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[0] differs by 3.738023224286735e-10, its bound 4.072935059634514e-05",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/one-block-one-row"
@@ -219,7 +219,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/seven-blocks",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "b425c9a78e231c2a32ed2061b77f148d83f927341cc1e8ee7c1b7d9f9e75fe50",
-      "inputs": "426c0a467943cb30a1d452c5b5697fec92f6e48982c86a00fa23c2d8c361dadc",
+      "inputs": "b3860242ee5939bfa2434b1eaeb4497dbe7ca3d989ab288c156d29b52c64c8e3",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[4] differs by 5.906258593313396e-08, its bound 0.0001077597327390895",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/seven-blocks"
@@ -228,7 +228,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/three-blocks",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "5eb3deb05cff9bb210ee567f699102a9e19cbf1d9a3ba7f8491df023d8708ed4",
-      "inputs": "2f5e40060b02da7f6adbd8d0e2ee6da2ff749c776f7943693795b6fb961261bf",
+      "inputs": "8565b800793c2ce758efb27e8acd71ea92859582b8d44aec4a9c2873cbba4402",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[8] differs by 6.317850420600735e-08, its bound 7.054530459215552e-05",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/three-blocks"
@@ -237,7 +237,7 @@
       "case": "executor/TestExecutorQ1MulMatOutputBitsArePinned/two-blocks",
       "environment": "cublaslt-130800-sm89-114sm",
       "sha256": "4c8a0b7ffa49b3c54eef73922bb6f4c00d97f40e3e30edefd4a17cfbf2ebe212",
-      "inputs": "1f8f2ccf3720b702f3a92326e3a6a024cf40c6dad7c238a445331a424133804e",
+      "inputs": "533351882d76c97c894c1d56bba86d595a582b189aa78ba6e65af814e398f811",
       "reference": "the products evaluated in float64 from the block bytes, every 1-th output and the last",
       "gap": "value[2] differs by 1.557600626256317e-08, its bound 5.76e-05",
       "recorded_by": "TestExecutorQ1MulMatOutputBitsArePinned/two-blocks"

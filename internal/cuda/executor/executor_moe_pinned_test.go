@@ -48,7 +48,14 @@ func TestExecutorMoEOutputBitsArePinned(t *testing.T) {
 			}
 			outputs := make(map[dtype.Type]string, len(bankTypes))
 			for _, bankType := range bankTypes {
-				got, want := pinned.run(t, cuda, bankType)
+				var got, want []float32
+				run := func() { got, want = pinned.run(t, cuda, bankType) }
+				var kernels string
+				if pinned.reference && bankType == dtype.F32 && pinned.banks == [3]dtype.Type{} {
+					kernels = pinKernels(t, cuda, run)
+				} else {
+					run()
+				}
 				tiered := pinned
 				tiered.offload = true
 				indexed, _ := tiered.run(t, cuda, bankType)
@@ -66,7 +73,7 @@ func TestExecutorMoEOutputBitsArePinned(t *testing.T) {
 					t.Fatal("mixed banks require the dequantized arithmetic reference")
 				}
 				if pinned.banks == [3]dtype.Type{} && want != nil {
-					pinned.pin(t, cuda, got, want).hold(t)
+					pinned.pin(t, cuda, kernels, got, want).hold(t)
 				}
 			}
 		})
@@ -259,7 +266,7 @@ func (c moePinnedCase) run(t *testing.T, cuda *Executor, bankType dtype.Type) (g
 // pin is the exact pin of got, the case's output on F32 banks, with its parity
 // with want, the host reference of the same banks, which compare has held it
 // to: its input is every feed and bank the case prepares, by name.
-func (c moePinnedCase) pin(t *testing.T, cuda *Executor, got, want []float32) executorPin {
+func (c moePinnedCase) pin(t *testing.T, cuda *Executor, kernels string, got, want []float32) executorPin {
 	t.Helper()
 	_, host, _, banks := c.prepare(t, cuda, dtype.F32)
 	maps.Copy(host, banks)
@@ -269,7 +276,7 @@ func (c moePinnedCase) pin(t *testing.T, cuda *Executor, got, want []float32) ex
 		input = append(input, []byte(fmt.Sprintf("%s %v;", node.Name, node.Shape)), driver.Bytes(host[node].Data))
 	}
 	difference, at := maxAbsDifference(t, got, want)
-	return newExecutorPin(t, got, fmt.Sprintf("%+v", c), driver.Bytes(want), mediatest.Parity{
+	return newExecutorPin(got, kernels, fmt.Sprintf("%+v", c), driver.Bytes(want), mediatest.Parity{
 		Reference: "the host reference (reference.Execute) of the F32 banks",
 		Gap:       fmt.Sprintf("value[%d] differs by %g, within accuracyModel", at, difference),
 		Holds:     !t.Failed(),

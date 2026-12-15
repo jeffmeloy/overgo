@@ -21,24 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "linux-close",
-      "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
-      "steps": [
-        {
-          "id": "launched-pins",
-          "title": "SQA-843: an executor pin keys on the kernel modules its run launched",
-          "verify": "go test -tags cudatest -count=1 ./internal/cuda/executor -run '^(TestPinReuseRequiresMatchingNumericalInputs|TestExecutorQ1MulMatOutputBitsArePinned|TestExecutorMoEOutputBitsArePinned)$'",
-          "files": [
-            "internal/cuda/executor/executor_exact_pins_test.go",
-            "internal/cuda/executor/executor_q1_pinned_test.go",
-            "internal/cuda/executor/executor_moe_pinned_test.go",
-            "docs/verification/exact-pins.json"
-          ],
-          "rationale": "SQA-843. Every executor pin keys its inputs on all four modules the executor loads, so mapped-reads, editing strata_qsa alone, invalidated 26 pins whose kernels all live in ops_f32. A pin keys on the modules its run launched, read from the launch trace."
-        }
-      ]
-    },
-    {
       "id": "gui",
       "title": "Integrate the embedded Overgo workbench after Linux certification and before the Wan attention baseline",
       "steps": [
@@ -94,8 +76,7 @@
           ],
           "rationale": "Filter by visibility, mask, positions, head width, Q/KV grouping, dtype, reduction order, registers, shared memory and scratch before capture. Compare FlashAttention-2 partitioning and FlashAttention-3 overlap with current tiles on held-out shapes. Bound possible savings over the best static choice first. Use offline timings tied to device, kernel and layout. Revert on missing or stale profiles. Keep only net gains after selection, setup, copies and lost overlap. Avoid model tables.",
           "depends_on": [
-            "wan-baseline/profile",
-            "linux-close/launched-pins"
+            "wan-baseline/profile"
           ]
         },
         {
@@ -112,7 +93,6 @@
           "rationale": "Bound score pitch by legal replay. Prove current page fit before writes. Prior misses may rank reads but cannot prove fit. Reuse device counters without a new sync. Compare static, observation alone and switching on cold, warm and equal-shape locality reversals. Reset stale history on phase changes, rollback and cancellation. Pair whole requests through next decode. Require exact resident logits and net gains in first-output or throughput after overhead, with peak-device-memory protected.",
           "depends_on": [
             "attention/cache-budget",
-            "linux-close/launched-pins",
             "host-throughput/pinned-upload"
           ]
         }

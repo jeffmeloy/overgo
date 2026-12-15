@@ -4,8 +4,10 @@ package executor
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +15,7 @@ import (
 	"testing"
 
 	"overgo/internal/cuda/cublas"
+	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/kernel"
 	"overgo/internal/devicelibraries"
@@ -28,15 +31,61 @@ type executorPin struct {
 	parity mediatest.Parity
 }
 
-// newExecutorPin is the pin of got, computed under policy from input, whose host reference is the values reference
-// (each value's bytes) and whose parity with it is parity. Its kernel code is the modules every executor run loads, in
-// ensureResources's order: each run loads them all, so a change to any invalidates every executor pin.
-func newExecutorPin(t testing.TB, got []float32, policy string, reference []byte, parity mediatest.Parity, input ...[]byte) executorPin {
+// pinKernels traces only the run that produced the pinned output on the fixture worker.
+func pinKernels(t *testing.T, cuda *Executor, run func()) string {
 	t.Helper()
-	modules := [kernelModuleCount]string{kernel.OpsF32SHA256, kernel.OpsNativeSHA256, kernel.StrataQsaSHA256, kernel.StrataNativeSHA256}
-	if slices.Contains(modules[:], "") {
-		t.Fatalf("the executor loads %d kernel modules and its pins name %q", kernelModuleCount, modules)
+	census := map[string]int{}
+	var previous *device.LaunchTrace
+	testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error {
+		previous, state.Trace = state.Trace, &device.LaunchTrace{Census: census}
+		return nil
+	}))
+	defer func() {
+		testcheck.NoError(t, cuda.worker.Do(context.WithoutCancel(t.Context()), func(state *device.State) error {
+			state.Trace = previous
+			return nil
+		}))
+	}()
+	run()
+	var key string
+	testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error {
+		var err error
+		key, err = launchedModuleKey(state.Driver, census)
+		return err
+	}))
+	return key
+}
+
+// launchedModuleKey hashes the selected PTX once per launched module in ensureResources order.
+func launchedModuleKey(lib *driver.Library, census map[string]int) (string, error) {
+	if len(census) == 0 {
+		return "", fmt.Errorf("no kernel launches for the pinned output")
 	}
+	var used [kernelModuleCount]bool
+	for name, count := range census {
+		id := slices.Index(kernelFunctionNames[:], name)
+		if id < 0 || count <= 0 {
+			return "", fmt.Errorf("invalid kernel census entry %q: %d launches", name, count)
+		}
+		used[kernelFunctionModules[id]] = true
+	}
+	var digests []string
+	for index, module := range [kernelModuleCount][]byte{kernel.OpsF32PTX, kernel.OpsNativePTX, kernel.StrataQsaPTX, kernel.StrataNativePTX} {
+		if !used[index] {
+			continue
+		}
+		ptx, err := kernel.SelectPTX(lib, module)
+		if err != nil {
+			return "", err
+		}
+		sum := sha256.Sum256(ptx)
+		digests = append(digests, hex.EncodeToString(sum[:]))
+	}
+	return strings.Join(digests, " "), nil
+}
+
+// newExecutorPin binds got to its launched kernels, policy, reference and input bytes.
+func newExecutorPin(got []float32, kernels, policy string, reference []byte, parity mediatest.Parity, input ...[]byte) executorPin {
 	digest := func(parts ...[]byte) string {
 		hash := sha256.New()
 		for _, part := range parts {
@@ -45,7 +94,7 @@ func newExecutorPin(t testing.TB, got []float32, policy string, reference []byte
 		return hex.EncodeToString(hash.Sum(nil))
 	}
 	return executorPin{got: got, parity: parity, inputs: mediatest.NumericalInputs{
-		Kernels: strings.Join(modules[:], " "), Policy: policy, Reference: digest(reference), Input: digest(input...),
+		Kernels: kernels, Policy: policy, Reference: digest(reference), Input: digest(input...),
 	}}
 }
 
@@ -74,10 +123,33 @@ func (p executorPin) hold(t *testing.T) {
 //   - a run that records nothing refuses every output a recording run would write, a first pin and one whose inputs
 //     changed alike, and leaves the record as it was
 func TestPinReuseRequiresMatchingNumericalInputs(t *testing.T) {
+	for _, invalid := range []map[string]int{nil, {"add_f32": 1, "missing": 1}, {"add_f32": 0}} {
+		if key, err := launchedModuleKey(nil, invalid); err == nil {
+			t.Fatalf("invalid launches %v earned key %q", invalid, key)
+		}
+	}
+	census := map[string]int{"strata_block_scores": 1, "exp_f32": 2, "add_f32": 1}
+	key := testcheck.Must(launchedModuleKey(nil, census))(t)
+	f32 := sha256.Sum256(testcheck.Must(kernel.SelectPTX(nil, kernel.OpsF32PTX))(t))
+	qsa := sha256.Sum256(testcheck.Must(kernel.SelectPTX(nil, kernel.StrataQsaPTX))(t))
+	if want := fmt.Sprintf("%x %x", f32, qsa); key != want {
+		t.Fatalf("launches %v pinned %q, want %q", census, key, want)
+	}
 	cuda := newFixtureExecutor(t)
 	libraries := testcheck.Must(cublas.CardLibraries(cudaFixtureDevice))(t)
 	c := q1PinnedCases[slices.IndexFunc(q1PinnedCases, func(c q1PinnedCase) bool { return c.name == "one-block-one-row" })]
 	first, second := c.run(t, cuda), c.run(t, cuda)
+	// This Q1 product launches only ops_f32. Loading the other modules must not bind their code to this output.
+	var expected string
+	testcheck.NoError(t, cuda.worker.Do(t.Context(), func(state *device.State) error {
+		ptx, err := kernel.SelectPTX(state.Driver, kernel.OpsF32PTX)
+		sum := sha256.Sum256(ptx)
+		expected = hex.EncodeToString(sum[:])
+		return err
+	}))
+	if first.inputs.Kernels != expected {
+		t.Fatalf("one Q1 product pinned %q, want only the launched ops_f32 module %s", first.inputs.Kernels, expected)
+	}
 	if first.digest() != second.digest() || first.inputs != second.inputs {
 		t.Fatalf("two runs of %s computed %s from %+v and %s from %+v; want one output from one set of inputs", c.name, first.digest(), first.inputs, second.digest(), second.inputs)
 	}

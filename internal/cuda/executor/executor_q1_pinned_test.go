@@ -144,12 +144,16 @@ func (c q1PinnedCase) run(t *testing.T, cuda *Executor) executorPin {
 		output = builder.GroupedMulMat(weight, input)
 	}
 	testcheck.NoError(t, builder.Err())
-	result := testcheck.Must(cuda.executeWithDeviceFeeds(
-		context.WithoutCancel(t.Context()), []*tensor.Tensor{output},
-		map[*tensor.Tensor]reference.Value{input: {Shape: input.Shape, Data: activation}},
-		map[*tensor.Tensor]driver.DevicePtr{weight: copyFixtureDeviceBytes(t, cuda.worker, storage)},
-	))(t)
-	got := result[output].Data
+	ptr := copyFixtureDeviceBytes(t, cuda.worker, storage)
+	var got []float32
+	kernels := pinKernels(t, cuda, func() {
+		result := testcheck.Must(cuda.executeWithDeviceFeeds(
+			context.WithoutCancel(t.Context()), []*tensor.Tensor{output},
+			map[*tensor.Tensor]reference.Value{input: {Shape: input.Shape, Data: activation}},
+			map[*tensor.Tensor]driver.DevicePtr{weight: ptr},
+		))(t)
+		got = result[output].Data
+	})
 	outputs := c.rows * matrices * c.columns
 	if uint64(len(got)) != outputs {
 		t.Fatalf("output has %d values, want %d", len(got), outputs)
@@ -194,7 +198,7 @@ func (c q1PinnedCase) run(t *testing.T, cuda *Executor) executorPin {
 			worst, worstAt = difference, index
 		}
 	}
-	return newExecutorPin(t, got, fmt.Sprintf("mul_mat under the exact policy: %+v", c), driver.Bytes(reference), mediatest.Parity{
+	return newExecutorPin(got, kernels, fmt.Sprintf("mul_mat under the exact policy: %+v", c), driver.Bytes(reference), mediatest.Parity{
 		Reference: fmt.Sprintf("the products evaluated in float64 from the block bytes, every %d-th output and the last", stride),
 		Gap:       fmt.Sprintf("value[%d] differs by %g, its bound %g", worstAt, worst, tolerance),
 		Holds:     worst <= tolerance,

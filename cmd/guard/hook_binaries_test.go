@@ -1,94 +1,31 @@
 package main
 
 import (
-	"bytes"
-	"os"
+	"errors"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"overgo/internal/artifact"
+	"overgo/internal/gosource"
 	"overgo/internal/testcheck"
 )
 
-// TestTheHooksFindOrBuildTheirBinariesOnEverySystem verifies that scripts/guard.sh
-// builds bin/guard (bin/guard.exe on Windows) when absent and runs it to enforce
-// PreToolUse policy on every operating system.
-func TestTheHooksFindOrBuildTheirBinariesOnEverySystem(t *testing.T) {
+// TestGuardRequiresAReadableCall checks the real exit status the shell adapter receives.
+func TestGuardRequiresAReadableCall(t *testing.T) {
 	t.Parallel()
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Fatalf("UNAVAILABLE: bash not on PATH: %v", err)
+	var binaries gosource.Binaries
+	defer func() { testcheck.NoError(t, binaries.Remove()) }()
+	binary := testcheck.Must(binaries.Binary(t.Context(), testcheck.RepoRoot(t), nil, "./cmd/guard"))(t)
+	check := func(input string) error {
+		cmd := exec.CommandContext(t.Context(), binary)
+		cmd.Stdin = strings.NewReader(input)
+		return cmd.Run()
 	}
-	root := testcheck.RepoRoot(t)
-	sandbox := t.TempDir()
-	testcheck.NoError(t, os.MkdirAll(filepath.Join(sandbox, "scripts"), 0o755))
-	for _, rel := range []string{"scripts/hook_binary.sh", "scripts/guard.sh"} {
-		raw := testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))))(t)
-		testcheck.NoError(t, os.WriteFile(filepath.Join(sandbox, filepath.FromSlash(rel)), raw, 0o755))
+	for _, input := range []string{"{", "null", "{}", `{"tool_name":"Bash","tool_input":{"command":"git commit -m raw"}}`} {
+		var exit *exec.ExitError
+		if err := check(input); !errors.As(err, &exit) || exit.ExitCode() != 2 {
+			t.Errorf("%q: got %v, want exit 2", input, err)
+		}
 	}
-	// Minimal stub cmd/guard that denies on stdin containing "git commit" with exit 2.
-	testcheck.NoError(t, os.MkdirAll(filepath.Join(sandbox, "cmd", "guard"), 0o755))
-	testcheck.NoError(t, os.WriteFile(filepath.Join(sandbox, "go.mod"), []byte("module sandbox\n\ngo 1.26\n"), 0o644))
-	stub := `package main
-import ("fmt"; "io"; "os"; "strings")
-func main() {
-	raw, _ := io.ReadAll(os.Stdin)
-	if strings.Contains(string(raw), "git commit") {
-		fmt.Fprintln(os.Stderr, "BLOCKED by guard")
-		os.Exit(2)
-	}
-}
-`
-	testcheck.NoError(t, os.WriteFile(filepath.Join(sandbox, "cmd", "guard", "main.go"), []byte(stub), 0o644))
-
-	var stderr bytes.Buffer
-	cmd := exec.Command(bash, filepath.Join(sandbox, "scripts", "guard.sh"))
-	cmd.Dir = sandbox
-	cmd.Stdin = strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"git commit -m raw"}}`)
-	cmd.Stderr = &stderr
-	cmd.Env = append(os.Environ(), "CLAUDE_PROJECT_DIR=")
-	err = cmd.Run()
-	if err == nil {
-		t.Fatalf("guard.sh allowed raw git commit; want exit 2 after building guard binary")
-	}
-	if !strings.Contains(stderr.String(), "BLOCKED by guard") {
-		t.Fatalf("guard.sh stderr = %q; want BLOCKED by guard", stderr.String())
-	}
-	wantBin := artifact.ExecutableName("bin/guard")
-	if _, err := os.Stat(filepath.Join(sandbox, filepath.FromSlash(wantBin))); err != nil {
-		t.Fatalf("expected guard.sh to build %s: %v", wantBin, err)
-	}
-}
-
-// TestAHookWithoutItsBinarySaysSo verifies that when scripts/guard.sh cannot
-// find or build bin/guard, it still fails open (exit 0) and prints one clear
-// warning line to stderr saying the shell guard is OFF.
-func TestAHookWithoutItsBinarySaysSo(t *testing.T) {
-	t.Parallel()
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Fatalf("UNAVAILABLE: bash not on PATH: %v", err)
-	}
-	root := testcheck.RepoRoot(t)
-	sandbox := t.TempDir()
-	testcheck.NoError(t, os.MkdirAll(filepath.Join(sandbox, "scripts"), 0o755))
-	for _, rel := range []string{"scripts/hook_binary.sh", "scripts/guard.sh"} {
-		raw := testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))))(t)
-		testcheck.NoError(t, os.WriteFile(filepath.Join(sandbox, filepath.FromSlash(rel)), raw, 0o755))
-	}
-
-	var stderr bytes.Buffer
-	cmd := exec.Command(bash, filepath.Join(sandbox, "scripts", "guard.sh"))
-	cmd.Dir = sandbox
-	cmd.Stdin = strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"ls"}}`)
-	cmd.Stderr = &stderr
-	cmd.Env = append(os.Environ(), "CLAUDE_PROJECT_DIR=", "OVERGO_GO=/nonexistent-go-binary")
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("guard.sh exited non-zero when unbuildable (%v); want fail-open exit 0; stderr=%q", err, stderr.String())
-	}
-	if !strings.Contains(stderr.String(), "shell guard is OFF") {
-		t.Fatalf("guard.sh stderr = %q; want warning saying shell guard is OFF", stderr.String())
-	}
+	testcheck.NoError(t, check(`{"tool_name":"Bash","tool_input":{"command":"git status --short"}}`))
 }

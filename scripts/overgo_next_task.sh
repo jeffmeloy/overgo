@@ -19,6 +19,6 @@ if [ "${1:-}" = "--selftest" ]; then
 	exit 0
 fi
 
-cd "$here" || exit 0
-. "$here/scripts/hook_binary.sh"
-overgo_hook_exec "$here" loophook ./cmd/loophook prompt 1
+cd "$here" || exit 2
+. "$here/scripts/hook_binary.sh" || exit 2
+overgo_hook_exec "$here" prompt

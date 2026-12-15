@@ -1,6 +1,5 @@
-# Shared binary resolution for hook adapters under scripts/.
-# Uses one name per binary on each system: bin/<name>.exe on Windows, bin/<name> elsewhere.
-
+# Session adapters only read the generation published by loop -prepare-hooks.
+# A measurement must never have to compete with a compiler started by a hook.
 overgo_hook_ext() {
   case "${OSTYPE:-}" in
     msys*|cygwin*|win32*) echo ".exe"; return ;;
@@ -12,32 +11,40 @@ overgo_hook_ext() {
   esac
 }
 
-overgo_hook_bin() {
-  local repo="$1" name="$2"
-  printf '%s/bin/%s%s\n' "$repo" "$name" "$(overgo_hook_ext)"
-}
-
-overgo_hook_build() {
-  local repo="$1" name="$2" pkg="$3"
-  local bin
-  bin="$(overgo_hook_bin "$repo" "$name")"
-  mkdir -p "$repo/bin" 2>/dev/null || true
-  (cd "$repo" && "${OVERGO_GO:-go}" build -o "$bin" "$pkg") >/dev/null 2>&1
-}
-
 overgo_hook_exec() {
-  local repo="$1" name="$2" pkg="$3" subcmd="$4" rebuild="${5:-1}"
-  local bin
-  bin="$(overgo_hook_bin "$repo" "$name")"
-  if [ "$rebuild" = "1" ] || [ ! -x "$bin" ]; then
-    overgo_hook_build "$repo" "$name" "$pkg" || true
+  local repo="$1" op="$2" revision key slot guard hook loop exe expected actual current status
+  local -a args=()
+  if [[ -f "$repo/bin/hooks.ready" ]] &&
+      read -r revision key slot guard hook loop < "$repo/bin/hooks.ready" &&
+      [[ "$slot" == hooks-a || "$slot" == hooks-b ]]; then
+    case "$op" in
+      guard) exe=guard; expected="$guard" ;;
+      status) exe=loop; expected="$loop"; args=(-status) ;;
+      repair) exe=loop; expected="$loop"; args=(-prepare-hooks) ;;
+      *) exe=loophook; expected="$hook"; args=("$op") ;;
+    esac
+    exe="$repo/bin/$slot/$exe$(overgo_hook_ext)"
+    if [[ -x "$exe" && -f "$exe" && ! -L "$exe" && ! -L "$repo/bin/$slot" ]] &&
+        current="$(git -C "$repo" rev-parse HEAD)" &&
+        [[ "$current" == "$revision" || "$op" == repair || "$op" == status ]] &&
+        actual="$(git -C "$repo" hash-object --no-filters "$exe")" && [[ "$expected" == "$actual" ]]; then
+      "$exe" "${args[@]}" && return 0
+      status=$?
+      if [[ "$status" == 2 ]]; then return 2; fi
+    fi
   fi
-  if [ -x "$bin" ]; then
-    exec "$bin" "$subcmd"
-  fi
-  if command -v "${OVERGO_GO:-go}" >/dev/null 2>&1; then
-    (cd "$repo" && "${OVERGO_GO:-go}" run "$pkg" "$subcmd") && exit 0
-  fi
-  echo "overgo $name: $bin is unavailable and build failed; hook $subcmd is OFF" >&2
-  exit 0
+  echo "overgo $op: unavailable or stale. Run bash scripts/hook_binary.sh repair. For initial setup on a quiet machine run go run ./cmd/loop -prepare-hooks." >&2
+  case "$op" in
+    session-end|post-commit|doctrine) return 0 ;;
+    *) return 2 ;;
+  esac
 }
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
+  cd "$repo" || exit 2
+  case "${1:-}" in
+    status|repair) overgo_hook_exec "$repo" "$1" ;;
+    *) echo "usage: bash scripts/hook_binary.sh status|repair" >&2; exit 2 ;;
+  esac
+fi

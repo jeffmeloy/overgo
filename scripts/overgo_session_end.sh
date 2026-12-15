@@ -9,6 +9,6 @@ if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
   project="$(cd "$CLAUDE_PROJECT_DIR" 2>/dev/null && pwd || echo)"
   [ "$project" = "$here" ] || exit 0
 fi
-cd "$here" || exit 0
-. "$here/scripts/hook_binary.sh"
-overgo_hook_exec "$here" loophook ./cmd/loophook session-end 0
+cd "$here" || exit 2
+. "$here/scripts/hook_binary.sh" || exit 2
+overgo_hook_exec "$here" session-end

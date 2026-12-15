@@ -182,43 +182,49 @@ func endedWithout(tool string, err error, tail string) string {
 // confirm a commit that was never made (SQA-397). It waits for the build before it under ctx, which a signal that ends
 // the run ends (SQA-736).
 func buildChecker(ctx context.Context, trunk processlock.Trunk, root, output, command string, build func(arguments ...string) (string, error)) (refusal string, err error) {
-	defer func() {
-		if err != nil {
-			refusal = cmp.Or(refusal, err.Error())
-		}
-	}()
-	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
+	err = withChecker(ctx, trunk, root, command, func(tree, commit string) error {
+		var built error
+		refusal, built = build("go", "-C", tree, "build", "-ldflags=-X main.builtCommit="+commit, "-o", output, command)
+		return built
+	})
 	if err != nil {
-		return "", err
+		refusal = cmp.Or(refusal, err.Error())
 	}
+	return refusal, err
+}
+
+// withChecker serializes builds from committed sources and keeps them out of measurements.
+func withChecker(ctx context.Context, trunk processlock.Trunk, root, command string, build func(tree, commit string) error) error {
 	locked, err := processlock.CheckerLock.Place(trunk)
 	if err != nil {
-		return "", err
+		return err
 	}
 	lock, err := processlock.AcquireContext(ctx, locked, clioptions.PrivateFileMode)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer lock.Close()
+	head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
 	tree, err := filepath.Abs(processlock.Checker.Path(trunk))
 	if err != nil {
-		return "", err
+		return err
 	}
 	commit := strings.TrimSpace(string(head))
-	if err := moveTree(ctx, root, tree, commit); err != nil {
-		return "", err
-	}
 	// The build is told the commit it was built from (builtCommit): go stamps a build from the git root it finds above
 	// its module, and takes only a directory named .git for one, so in this worktree, whose .git is a file, it stamped
 	// the main checkout's HEAD and uncommitted changes, and the runner said "with its tree's changes" of a clean build
 	// (runner-from-commit). The build shares the machine (quietmachine.Run), saying on standard error where it waits for
 	// a timed measurement, and no measurement starts beside it: a runner's successor built beside Wan's rerun 363e5eb0,
 	// whose first two trials ran beside its link and go (SQA-830).
-	err = quietmachine.Run(ctx, "the build of "+command, os.Stderr, func() (built error) {
-		refusal, built = build("go", "-C", tree, "build", "-ldflags=-X main.builtCommit="+commit, "-o", output, command)
-		return built
+	return quietmachine.Run(ctx, "the build of "+command, os.Stderr, func() error {
+		if err := moveTree(ctx, root, tree, commit); err != nil {
+			return err
+		}
+		return build(tree, commit)
 	})
-	return refusal, err
 }
 
 // Gate lands the row through the small gate, built from the tree it lands
@@ -322,6 +328,11 @@ func landCommand(ctx context.Context, trunk processlock.Trunk, reference, from, 
 	}
 	started := time.Now()
 	outcome, err := landNamingDue(trunk, &execRowWorld{ctx: ctx, message: message, from: from, trunk: trunk}, reference, messageFile, func() error { return startLanesRunner(ctx, trunk) })
+	if outcome.Outcome == outcomeReady && outcome.Commit != "" {
+		if refresh := prepareHooks(ctx, trunk, false); refresh != nil {
+			err = errors.Join(err, fmt.Errorf("landed %.12s but hook refresh failed: %w", outcome.Commit, refresh))
+		}
+	}
 	if outcome.Detail != "" {
 		// The refusal is the record of how the landing ended, a signal among the causes, so it is kept after the signal
 		// that ended the run: a second signal ends the process (processcontrol.SignalContext).

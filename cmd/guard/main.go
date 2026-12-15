@@ -1,37 +1,46 @@
-// guard: PreToolUse hook binary. Reads the harness tool-call JSON on stdin;
-// exit 2 with a stderr reason denies the call, exit 0 allows. Fail-open on
-// unparseable input so a hiccup never bricks a session — the corpus, not this
-// binary, is where strictness lives.
+// Command guard checks a PreToolUse request before the harness runs it.
 package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"overgo/internal/guard"
 )
 
 func main() {
-	// A call the guard cannot read, or a checkout it cannot place, is let through, said: a guard that refused what it
-	// cannot read would hold every tool of the session.
+	if err := checkCall(os.Stdin); err != nil {
+		fmt.Fprintln(os.Stderr, "BLOCKED by guard:", err)
+		os.Exit(2)
+	}
+}
+
+// checkCall requires a readable tool call and checkout before applying the guard.
+func checkCall(input io.Reader) error {
+	raw, err := io.ReadAll(input)
+	if err != nil {
+		return err
+	}
 	var call guard.ToolCall
-	if err := json.NewDecoder(os.Stdin).Decode(&call); err != nil {
-		fmt.Fprintln(os.Stderr, "guard: the tool call is unread, so it passes:", err)
-		os.Exit(0)
+	if err := json.Unmarshal(raw, &call); err != nil {
+		return fmt.Errorf("cannot read tool call: %w", err)
+	}
+	if call.ToolName == "" {
+		return errors.New("missing tool name")
 	}
 	root, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "guard: the checkout is unplaced, so the call passes:", err)
-		os.Exit(0)
+		return fmt.Errorf("cannot identify checkout: %w", err)
 	}
 	message, wrapped := guard.Verdict(call, root)
 	if message == "" {
-		os.Exit(0)
+		return nil
 	}
 	if wrapped {
-		message += " (the guard unwrapped a shell -c payload and judged it as the command it is)"
+		message += " (inside a shell -c command)"
 	}
-	fmt.Fprintf(os.Stderr, "BLOCKED by guard: %s -- do NOT retry with force; if a delete is truly needed, ask the user.\n", message)
-	os.Exit(2)
+	return errors.New(message)
 }

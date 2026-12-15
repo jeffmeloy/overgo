@@ -69,6 +69,7 @@ func run(args []string) error {
 	signalled, stop := processcontrol.SignalContext(context.Background())
 	defer stop()
 	flags := flag.NewFlagSet("loop", flag.ContinueOnError)
+	prepare := flags.Bool("prepare-hooks", false, "build the committed guard, session hooks and status command together under a shared machine hold")
 	configPath := flags.String("config", "", "machine-local loop configuration (default .overgo-runtime/loop.json)")
 	resourceLanesSpec := flags.String("compare-resource-fitness", "", "replay one resource no-regression proof from this lanes spec")
 	resourceRunsSpec := flags.String("compare-resource-runs", "", "judge a baseline and a candidate run's committed resource observations through the resource no-regression owner from this spec ({name, baseline_run, repeat_runs, candidate_run, required_metrics}; repeat_runs are identical-protocol repeats of the baseline that set the measured noise envelope)")
@@ -123,6 +124,9 @@ func run(args []string) error {
 	trunk, err := processlock.TrunkOf(signalled, loopWorktree)
 	if err != nil {
 		return err
+	}
+	if *prepare {
+		return prepareHooks(signalled, trunk, true)
 	}
 	if *runTests {
 		return runTestsCommand(signalled, landing.RunLikeOptions{Repo: loopWorktree, Run: *runTestsSelection, Tags: *runTestsTags, Card: *runTestsCard,

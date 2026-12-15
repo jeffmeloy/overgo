@@ -38,7 +38,6 @@ import (
 	"strings"
 	"time"
 
-	"overgo/internal/artifact"
 	"overgo/internal/gitauthority"
 	"overgo/internal/guard"
 	"overgo/internal/landing"
@@ -929,11 +928,6 @@ func buildRevision() (string, bool) {
 	return "", false
 }
 
-// hookBinaryPath returns the relative path to a hook binary under bin/.
-func hookBinaryPath(name string) string {
-	return "bin/" + artifact.ExecutableName(name)
-}
-
 // staleBuildNotice names the rebuild when the plan could not be read by a
 // hook built before the tree's sources changed: a stale hook mis-reads newer
 // plan records, so its failure is its own, not the plan's.
@@ -941,5 +935,5 @@ func staleBuildNotice(revision string, sourcesChanged bool, err error) string {
 	if revision == "" || !sourcesChanged {
 		return ""
 	}
-	return fmt.Sprintf("loophook: this build (%.12s) predates the tree's sources and cannot read the current plan (%v); rebuild it: go build -o %s ./cmd/loophook", revision, err, hookBinaryPath("loophook"))
+	return fmt.Sprintf("loophook: this build (%.12s) predates the tree's sources and cannot read the current plan (%v); run bash scripts/hook_binary.sh repair", revision, err)
 }

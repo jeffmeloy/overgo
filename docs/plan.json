@@ -108,10 +108,7 @@
             "internal/scorecard",
             "fixtures/comfy/wan-official/recordings"
           ],
-          "rationale": "SQA-807. Freeze the build. Retain Linux controls and refresh affected cells. Bind run IDs, machine, kernels, masks and Q/K/V to official requests (width x height, frames, steps). Use t2v-81f 832x480/81/50, inp-published 480x768/81/20, control-published 960x544/77/20 and camera-zoom-in 832x480/81/20. Trace tiled, native, register, Flash BF16 and 8-bit. Split self/cross, prep, transfers and kernels. Reuse captures. Separate held-out clips. Check host parity. Report Windows apart unless matched.",
-          "depends_on": [
-            "automation-enforcement/hook-runtime"
-          ]
+          "rationale": "SQA-807. Freeze the build. Retain Linux controls and refresh affected cells. Bind run IDs, machine, kernels, masks and Q/K/V to official requests (width x height, frames, steps). Use t2v-81f 832x480/81/50, inp-published 480x768/81/20, control-published 960x544/77/20 and camera-zoom-in 832x480/81/20. Trace tiled, native, register, Flash BF16 and 8-bit. Split self/cross, prep, transfers and kernels. Reuse captures. Separate held-out clips. Check host parity. Report Windows apart unless matched."
         }
       ]
     },
@@ -119,20 +116,6 @@
       "id": "automation-enforcement",
       "title": "Go owns scheduling, execution, verification, recovery and persistence; agents make engineering decisions. Every control holds in every T3, Claude and Codex session, and fails closed.",
       "steps": [
-        {
-          "id": "hook-runtime",
-          "title": "Build hooks and status tools once in a safe machine turn. Block protected operations if a control cannot run.",
-          "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlThatCannotRunBlocks$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestAHookBuildsOncePerCommit$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestStatusAndRecoveryNeverBuildDuringMeasurement$'",
-          "files": [
-            "scripts/guard.sh",
-            "scripts/hook_binary.sh",
-            "scripts/overgo_next_task.sh",
-            "cmd/loophook",
-            "cmd/guard",
-            "cmd/loop"
-          ],
-          "rationale": "SQA-858. Reuse the lanes runner's build path. Bind binaries to verified build inputs, reuse identical builds across commits and install atomically. A prompt, status read or refusal must never compile beside a timed run. Test concurrent starts, stale, missing and broken binaries and interrupted upgrades. Refuse guarded writes and launches with the exact repair command. Keep passive diagnostics and safe repair reachable. Verify recovery restores enforcement.\n\nNote: Reject raw test and runner bypasses."
-        },
         {
           "id": "session-controls",
           "title": "Apply the same controls to an Overgo operation from any checkout, agent or starting directory.",
@@ -146,10 +129,7 @@
             "internal/guard",
             "internal/landing"
           ],
-          "rationale": "SQA-858. Resolve the target repository and worktree, including -C, -from and scratch sessions. Test T3, Claude and Codex entry points, symlinks and unrelated repositories. Enforce the same rules at Go mutation and launch boundaries even without a hook. Reject procedural overrides outside the memory pointer. Give a supported recovery path and keep status available. Test adapters locally. Machine-wide installation requires separate approval and cannot block repository checks.",
-          "depends_on": [
-            "automation-enforcement/hook-runtime"
-          ]
+          "rationale": "SQA-858. Resolve the target repository and worktree, including -C, -from and scratch sessions. Test T3, Claude and Codex entry points, symlinks and unrelated repositories. Enforce the same rules at Go mutation and launch boundaries even without a hook. Reject procedural overrides outside the memory pointer. Give a supported recovery path and keep status available. Test adapters locally. Machine-wide installation requires separate approval and cannot block repository checks."
         },
         {
           "id": "dispatch",

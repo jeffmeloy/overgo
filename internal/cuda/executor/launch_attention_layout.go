@@ -9,6 +9,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/kernel"
+	"overgo/internal/processmeasure"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 )
@@ -188,6 +189,7 @@ func launchBF16Attention(
 		return errors.New("fused attention BF16 staging is unavailable")
 	}
 	keyValueCount := uint32(stagingBytes / 4)
+	state.Profile.Phase(processmeasure.LaunchPhasePreparation)
 	keyStage := blas.scores
 	valueStage := blas.scores + driver.DevicePtr(uint64(keyValueCount)*2)
 	if err := launch1DABI(
@@ -233,6 +235,7 @@ func launchBF16Attention(
 		Y: queryHeads,
 		Z: sequences,
 	}
+	state.Profile.Phase(processmeasure.LaunchPhaseKernel)
 	if flashPath {
 		var outputBF16 driver.DevicePtr
 		if fusion.emitBF16 {

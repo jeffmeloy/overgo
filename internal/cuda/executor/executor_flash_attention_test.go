@@ -7,6 +7,7 @@ import (
 	"context"
 	"testing"
 
+	"overgo/internal/processmeasure"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -144,5 +145,58 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 	encoder, err := Compile(builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: 0.0883883}))
 	if err != nil || encoder.attentionScoreBytes == 0 {
 		t.Fatalf("an encoder's attention reserved no score staging (%v), so the tensor-core kernel read it", err)
+	}
+}
+
+// TestProfiledAttentionKeepsOutputAndScope times a real attention kernel
+// between two ordinary executions of the same compiled graph.
+func TestProfiledAttentionKeepsOutputAndScope(t *testing.T) {
+	cuda := newFixtureExecutor(t)
+	builder := tensor.NewBuilder()
+	shape := tensor.MustShape(64, 4, 96)
+	query := builder.Input("q", dtype.F32, shape)
+	key := builder.Input("k", dtype.F32, shape)
+	value := builder.Input("v", dtype.F32, shape)
+	attention := builder.AttentionWithOptions(query, key, value, tensor.AttentionOptions{Scale: 0.125, Causal: true})
+	output := builder.Add(attention, query)
+	testcheck.NoError(t, builder.Err())
+	compiled := testcheck.Must(Compile(output))(t)
+	feeds := map[*tensor.Tensor]reference.Value{
+		query: patternedValue(shape, 1, 0.11, 0),
+		key:   patternedValue(shape, 2, 0.09, 0),
+		value: patternedValue(shape, 3, 0.07, 0),
+	}
+	run := func(ctx context.Context) []float32 {
+		return testcheck.Must(cuda.ExecuteCompiled(ctx, compiled, feeds, nil))(t)[output].Data
+	}
+	ctx := t.Context()
+	before := run(ctx)
+	var launches []processmeasure.Launch
+	profiledCtx, stages := processmeasure.WithStages(ctx)
+	stages.Launches = func(launch processmeasure.Launch) {
+		launches = append(launches, launch)
+	}
+	during := run(profiledCtx)
+	count := len(launches)
+	after := run(ctx)
+	if count == 0 || len(launches) != count {
+		t.Fatalf("profile recorded %d launches, then %d after leaving the section", count, len(launches))
+	}
+	for _, got := range [][]float32{during, after} {
+		if worst, at := maxAbsDifference(t, got, before); worst != 0 {
+			t.Fatalf("profiling changed attention at %d by %g", at, worst)
+		}
+	}
+	want := processmeasure.AttentionShape{Width: 64, QueryHeads: 4, KeyValueHeads: 4, QueryTokens: 96, KeyTokens: 96, Sequences: 1, Causal: true}
+	var profiled, host, stream bool
+	for _, launch := range launches {
+		host = host || launch.Phase == processmeasure.LaunchPhaseHostGap
+		stream = stream || launch.Phase == processmeasure.LaunchPhaseStreamGap
+		if launch.Attention != nil && *launch.Attention == want && launch.Kernel != "" && launch.Phase == processmeasure.LaunchPhaseKernel && launch.Milliseconds > 0 {
+			profiled = true
+		}
+	}
+	if !profiled || !host || !stream {
+		t.Fatalf("want timed attention of shape %+v and both host and stream gaps in %+v", want, launches)
 	}
 }

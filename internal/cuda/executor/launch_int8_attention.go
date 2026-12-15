@@ -6,6 +6,7 @@ import (
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/kernel"
+	"overgo/internal/processmeasure"
 	"overgo/internal/tensor"
 )
 
@@ -107,6 +108,7 @@ func launchInt8Attention(state *device.State, functions functionSet, blas *blasS
 	signedWarpBlocks, signedQueryScales, signedKeyScales := int32(queryWarpBlocks), int32(queryScalesPerHead), int32(keyScalesPerHead)
 	signedPadded := int32(padded)
 	threads := driver.Dim3{X: int8AttentionThreads, Y: 1, Z: 1}
+	state.Profile.Phase(processmeasure.LaunchPhasePreparation)
 	if err := launchGridABI(state, functions[kernelInt8AttentionAnchorF32], driver.Dim3{X: keyValueHeads, Y: sequences, Z: 1}, threads,
 		&key, &anchors, &signedKeyTokens, &signedWidth, &signedKeyHeads, &keySequenceStride, &headStride, &keyTokenStride); err != nil {
 		return err
@@ -135,6 +137,7 @@ func launchInt8Attention(state *device.State, functions functionSet, blas *blasS
 	queryCodeSequence, keyCodeSequence := queryHeads*queryCodeHead, keyValueHeads*keyCodeHead
 	valueCodeHead := width * padded
 	valueCodeSequence := keyValueHeads * valueCodeHead
+	state.Profile.Phase(processmeasure.LaunchPhaseKernel)
 	return launchGridSharedABI(state, functions[kernelInt8AttentionBf16F32],
 		driver.Dim3{X: int8AttentionTiles(queryTokens, int8AttentionQueryTile), Y: queryHeads, Z: sequences},
 		driver.Dim3{X: uint32(kernel.WarpThreads()), Y: int8AttentionWarps, Z: 1}, int8AttentionSharedBytes,

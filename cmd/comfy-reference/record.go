@@ -22,6 +22,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
 	"overgo/internal/pathidentity"
+	"overgo/internal/runrecord"
 )
 
 // recording is what one run of a section in ComfyUI's own process gave: what ran (the workflow's hash, the section,
@@ -69,6 +70,9 @@ type recording struct {
 	Texts                 map[string][]string `json:"texts,omitzero"`
 	// Cached are the nodes ComfyUI answered from its cache of an earlier prompt, none of whose outputs this run computed.
 	Cached []string `json:"cached,omitzero"`
+	// Machine is the machine the recording ran on, as a run's environment names it: its time and memory are that
+	// machine's (references-by-machine). A recording from before this field names none.
+	Machine runrecord.Machine `json:"machine,omitzero"`
 }
 
 // accepted is the prompt ComfyUI accepted for a request, kept beside the recording it will make from the moment
@@ -152,9 +156,13 @@ func (r recorder) recordAPIRequest(ctx context.Context, title, workflowFile, wor
 		}
 		defer func() { err = errors.Join(err, releaseQuiet()) }()
 	}
+	machine, err := runrecord.ThisMachine()
+	if err != nil {
+		return recording{}, err
+	}
 	taken := recording{
 		Workflow: workflowHash, WorkflowFile: workflowFile, Section: title, Set: map[string]any{}, Precision: precision, Commits: map[string]string{},
-		Texts: map[string][]string{}, Sigmas: map[string][]float64{}, QuietWaitMilliseconds: quietWaited.Milliseconds(),
+		Texts: map[string][]string{}, Sigmas: map[string][]float64{}, QuietWaitMilliseconds: quietWaited.Milliseconds(), Machine: machine,
 	}
 	for _, setting := range r.set {
 		at, value, given := strings.Cut(setting, "=")

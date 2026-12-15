@@ -17,6 +17,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
 	"overgo/internal/pathidentity"
+	"overgo/internal/runrecord"
 	"overgo/internal/safetensors"
 )
 
@@ -474,8 +475,18 @@ func recordedLatentTensorSHA256(runDir, slug string, taken recording) (string, e
 
 // recordWanSitting records all four official Wan workflows, their ablations,
 // warm repeats, second seeds, and DiT block captures in a single ComfyUI
-// sitting under one quiet-machine hold.
+// sitting under one quiet-machine hold. A sitting's receipts and files are kept
+// under the machine it ran on (host-os-arch, as runrecord.ThisMachine names it), in
+// recordings/<machine>/<run> of the fixture and <machine>/<run> of dataOut, apart
+// from another machine's; the Windows sitting of 2026-12-01 named none, and its
+// receipts and files stay in recordings/<run> and <run>.
 func recordWanSitting(ctx context.Context, fixtureDir, dataOut, server, installDir string, recipe modelartifact.LocalImport, filter []string, out io.Writer) error {
+	machine, err := runrecord.ThisMachine()
+	if err != nil {
+		return err
+	}
+	folder := machine.Host + "-" + machine.OS + "-" + machine.Arch
+	receipts, dataOut := filepath.Join(fixtureDir, "recordings", folder), filepath.Join(dataOut, folder)
 	baseRec := recorder{recipe: recipe, server: server, install: installDir, out: dataOut, poll: time.Second, output: out}
 	releaseQuiet, _, err := baseRec.holdQuietMachine(ctx)
 	if err != nil {
@@ -508,7 +519,7 @@ func recordWanSitting(ctx context.Context, fixtureDir, dataOut, server, installD
 		}
 		var pass1Latent string
 		for _, job := range jobs {
-			receiptDir := filepath.Join(fixtureDir, "recordings", job.run)
+			receiptDir := filepath.Join(receipts, job.run)
 			receiptFile := filepath.Join(receiptDir, spec.Name+".json")
 			_, recorded, statErr := pathidentity.Present(receiptFile)
 			if statErr != nil {

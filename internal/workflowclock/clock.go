@@ -3,24 +3,37 @@
 package workflowclock
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"overgo/internal/envsetting"
 	"overgo/internal/gitauthority"
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 )
 
+// LaunchProfileEnv enables kernel timing in measured sections only.
+const LaunchProfileEnv = "OVERGO_LAUNCH_PROFILE"
+
 // RecordEnv names the environment variable holding the repository-relative JSONL path a workflow timing appends to.
 const RecordEnv = "OVERGO_WORKFLOW_RECORD"
+
+// AllocationEnv names the setting that has a workflow's sections read the host memory their sampling allocated
+// (SectionResult.AllocatedBytes), set to 1: a sitting of its own, apart from the one timed, so no timed figure is read
+// beside the allocation profile's own reads.
+const AllocationEnv = "OVERGO_ALLOCATION_PROFILE"
 
 // Part is one named stage of a section's wall, processor time, and bytes read, read from processmeasure.Stages.
 type Part struct {
@@ -41,6 +54,23 @@ type SectionTime struct {
 	CPUMs        int64  `json:"cpu_ms,omitzero"`
 	ReadBytes    uint64 `json:"read_bytes,omitzero"`
 	Parts        []Part `json:"parts,omitempty"`
+	// Seed and Preset are the clip's seed and the speed preset it ran ("" for the workflow's own precision), where its
+	// section names them (SectionResult).
+	Seed   int64  `json:"seed,omitzero"`
+	Preset string `json:"preset,omitzero"`
+	// PeakDeviceBytes is the most device memory the process held while the section ran, where its section reads it.
+	PeakDeviceBytes uint64 `json:"peak_device_bytes,omitzero"`
+	// Steps, KernelLaunches, GraphLaunches, AllocatedBytes and AllocatedObjects are the section's sampling steps, the
+	// kernels and graphs its sampling launched and the host memory it allocated, where its section reads them
+	// (SectionResult).
+	Steps            int    `json:"steps,omitzero"`
+	KernelLaunches   uint64 `json:"kernel_launches,omitzero"`
+	GraphLaunches    uint64 `json:"graph_launches,omitzero"`
+	AllocatedBytes   uint64 `json:"allocated_bytes,omitzero"`
+	AllocatedObjects uint64 `json:"allocated_objects,omitzero"`
+	// Launches are the device time of each kernel the section launched, by the operation and phase it served, where
+	// the section profiled its launches (LaunchProfileEnv).
+	Launches []processmeasure.Launch `json:"launches,omitempty"`
 }
 
 // RunTime is one full pass over a workflow's sections beside one ComfyUI recording pass (e.g. pass-1 or pass-2).
@@ -53,11 +83,21 @@ type RunTime struct {
 
 // Timing is one JSONL record appended for a workflow timing.
 type Timing struct {
+	// Machine is the machine the timing ran on, which Append stamps.
+	Machine   Machine   `json:"machine,omitzero"`
 	Commit    string    `json:"commit"`
 	Changed   []string  `json:"changed"`
 	Committed bool      `json:"committed"`
 	At        string    `json:"at"`
 	Runs      []RunTime `json:"runs"`
+}
+
+// Machine is the machine a timing ran on, its host, operating system and architecture, named as a run's environment
+// names it (runrecord.Machine), so a timing is compared with the references of its own machine.
+type Machine struct {
+	Host string `json:"host"`
+	OS   string `json:"os"`
+	Arch string `json:"arch"`
 }
 
 // Source captures the git commit and dirty paths of the checkout when a timing started.
@@ -94,7 +134,7 @@ func ReadSource(ctx context.Context, repository, record string) (Source, error) 
 	return source, nil
 }
 
-// Append appends timing as one JSON line to repository/path under source, refusing if HEAD moved while the workflow ran.
+// Append appends timing as one JSON line under source unless HEAD moved or a committed run ended with uncommitted inputs.
 func Append(ctx context.Context, repository, path string, source Source, timing Timing) error {
 	now, err := ReadSource(ctx, repository, path)
 	if err != nil {
@@ -104,7 +144,15 @@ func Append(ctx context.Context, repository, path string, source Source, timing 
 		return fmt.Errorf("the checkout moved from %s to %s while the workflow ran; its timing is of %s's code, and none is appended",
 			source.Commit, now.Commit, source.Commit)
 	}
+	if source.Committed() && !now.Committed() {
+		return fmt.Errorf("workflowclock: uncommitted inputs at the end of a committed run at %s: %v", source.Commit, now.Changed)
+	}
 	timing.Commit, timing.Changed, timing.Committed = source.Commit, source.Changed, source.Committed()
+	host, err := os.Hostname()
+	if err != nil {
+		return fmt.Errorf("workflowclock: naming this machine: %w", err)
+	}
+	timing.Machine = Machine{Host: host, OS: runtime.GOOS, Arch: runtime.GOARCH}
 	line, err := json.Marshal(timing)
 	if err != nil {
 		return err
@@ -146,6 +194,17 @@ type SectionResult struct {
 	Passes      int
 	PlacedBytes uint64
 	ComfyWall   time.Duration
+	// Seed and Preset are the clip's seed and speed preset, PeakDeviceBytes the most device memory held while it ran,
+	// where the section reads them (SectionTime).
+	Seed            int64
+	Preset          string
+	PeakDeviceBytes uint64
+	// Steps are the sampling's steps; KernelLaunches and GraphLaunches the kernels and graphs it launched, as its
+	// device's execution counters read them; AllocatedBytes and AllocatedObjects the host memory it allocated, read
+	// only in a sitting of its own (AllocationEnv).
+	Steps                            int
+	KernelLaunches, GraphLaunches    uint64
+	AllocatedBytes, AllocatedObjects uint64
 }
 
 // SectionSpec defines one named section of a picture or clip workflow to time under a processmeasure.Stages ledger.
@@ -159,12 +218,20 @@ type SectionSpec struct {
 func RunSections(ctx context.Context, recorded string, sections []SectionSpec) (RunTime, error) {
 	run := RunTime{Recorded: recorded}
 	var overgo, comfy time.Duration
+	profile := envsetting.Neutral(LaunchProfileEnv, "collect kernel timing only for a separate workflow profile") == "1"
+	if profile && os.Getenv(AllocationEnv) == "1" {
+		return RunTime{}, errors.New("workflowclock: profile launches and allocations in separate runs")
+	}
 	for _, spec := range sections {
 		beforeUse, measured, err := processmeasure.ReadUse()
 		if err != nil || !measured {
 			return RunTime{}, fmt.Errorf("workflowclock: read process use for %s: measured=%t err=%w", spec.Name, measured, err)
 		}
 		staged, stages := processmeasure.WithStages(ctx)
+		var launches launchSums
+		if profile {
+			stages.Launches = launches.take
+		}
 		clock := processmeasure.NewStopwatch()
 		res, err := spec.Run(staged)
 		if err != nil {
@@ -207,6 +274,10 @@ func RunSections(ctx context.Context, recorded string, sections []SectionSpec) (
 			CPUMs:        (afterUse.CPU - beforeUse.CPU).Milliseconds(),
 			ReadBytes:    afterUse.ReadBytes - beforeUse.ReadBytes,
 			Parts:        parts,
+			Seed:         res.Seed, Preset: res.Preset, PeakDeviceBytes: res.PeakDeviceBytes,
+			Steps: res.Steps, KernelLaunches: res.KernelLaunches, GraphLaunches: res.GraphLaunches,
+			AllocatedBytes: res.AllocatedBytes, AllocatedObjects: res.AllocatedObjects,
+			Launches: launches.sorted(),
 		})
 	}
 	run.Milliseconds, run.ComfyMs = overgo.Milliseconds(), comfy.Milliseconds()
@@ -253,4 +324,72 @@ func MeasureAndAppend(ctx context.Context, repository, recordPath, machine strin
 		return Timing{}, 0, err
 	}
 	return timing, waited, nil
+}
+
+// launchSums sums the launches a profiled device hands over (processmeasure.LaunchRecorder) by their identity: the
+// launches of one kernel in one phase of one operation, of one attention shape, are one Launch.
+type launchSums struct {
+	sync.Mutex
+	byKey map[launchKey]processmeasure.Launch
+}
+
+// launchKey is a Launch's identity.
+type launchKey struct {
+	part, phase, kernel string
+	attention           processmeasure.AttentionShape
+	attends             bool
+}
+
+// take adds one timed launch to its sum.
+func (sums *launchSums) take(launch processmeasure.Launch) {
+	key := launchKey{part: launch.Part, phase: launch.Phase, kernel: launch.Kernel, attends: launch.Attention != nil}
+	if launch.Attention != nil {
+		key.attention = *launch.Attention
+	}
+	sums.Lock()
+	defer sums.Unlock()
+	if sums.byKey == nil {
+		sums.byKey = map[launchKey]processmeasure.Launch{}
+	}
+	sum, held := sums.byKey[key]
+	if !held {
+		sum = processmeasure.Launch{Part: launch.Part, Phase: launch.Phase, Kernel: launch.Kernel}
+		if launch.Attention != nil {
+			shape := *launch.Attention
+			sum.Attention = &shape
+		}
+	}
+	sum.Launches += launch.Launches
+	sum.Milliseconds += launch.Milliseconds
+	sums.byKey[key] = sum
+}
+
+// sorted are the sums, most device time first, ties in the order of their identities.
+func (sums *launchSums) sorted() []processmeasure.Launch {
+	sums.Lock()
+	defer sums.Unlock()
+	keys := slices.SortedFunc(maps.Keys(sums.byKey), func(left, right launchKey) int {
+		return cmp.Or(cmp.Compare(sums.byKey[right].Milliseconds, sums.byKey[left].Milliseconds),
+			cmp.Compare(left.part, right.part), cmp.Compare(left.phase, right.phase), cmp.Compare(left.kernel, right.kernel),
+			cmp.Compare(boolOrder(left.attends), boolOrder(right.attends)),
+			cmp.Compare(left.attention.QueryTokens, right.attention.QueryTokens), cmp.Compare(left.attention.KeyTokens, right.attention.KeyTokens),
+			cmp.Compare(left.attention.QueryHeads, right.attention.QueryHeads), cmp.Compare(left.attention.KeyValueHeads, right.attention.KeyValueHeads),
+			cmp.Compare(left.attention.Width, right.attention.Width), cmp.Compare(left.attention.Sequences, right.attention.Sequences),
+			cmp.Compare(boolOrder(left.attention.KeyBias), boolOrder(right.attention.KeyBias)),
+			cmp.Compare(boolOrder(left.attention.Causal), boolOrder(right.attention.Causal)),
+			cmp.Compare(boolOrder(left.attention.BlockMask), boolOrder(right.attention.BlockMask)))
+	})
+	sorted := make([]processmeasure.Launch, 0, len(keys))
+	for _, key := range keys {
+		sorted = append(sorted, sums.byKey[key])
+	}
+	return sorted
+}
+
+// boolOrder orders false before true.
+func boolOrder(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
 }

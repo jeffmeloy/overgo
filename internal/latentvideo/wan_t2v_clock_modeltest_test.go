@@ -8,9 +8,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
+	"overgo/internal/cuda/driver"
 	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
@@ -35,7 +37,18 @@ import (
 // OVERGO_WORKFLOW_RECORD names (without a record it times at once, beside
 // whatever else the machine runs):
 //
-//	OVERGO_WORKFLOW_RECORD=docs/verification/wan-workflow-time.jsonl go test -tags modeltest -run '^$' -bench '^BenchmarkTheOfficialWanT2VWorkflow$' -benchtime=1x -timeout=0 ./internal/latentvideo
+// Each sitting runs at the workflow's own precision and again with 8-bit attention (wanClockPresets), each as a
+// sub-benchmark, and after its fit clip (pass-1, pass-2) draws a held-out clip on ComfyUI's second seed (seed-2).
+// Each section records its seed, its preset, its peak device memory, its sampling's steps and the kernels and graphs
+// its sampling launched. With OVERGO_LAUNCH_PROFILE=1 it records too the device time of every kernel it launched and
+// of intervals containing library calls, and separate host and stream gaps, by operation and phase
+// (processmeasure.Launch), at the cost of the graph replays the profile turns off; with OVERGO_ALLOCATION_PROFILE=1,
+// the host memory its sampling allocated. So a sitting is timed, profiled and allocation-profiled apart
+// (wan-baseline/profile):
+//
+//	OVERGO_WORKFLOW_RECORD=internal/scorecard/wan_workflow_time.jsonl go test -tags modeltest -run '^$' -bench '^BenchmarkTheOfficialWanT2VWorkflow$' -benchtime=1x -timeout=0 ./internal/latentvideo
+//	OVERGO_LAUNCH_PROFILE=1 OVERGO_WORKFLOW_RECORD=internal/scorecard/wan_workflow_time.jsonl go test -tags modeltest -run '^$' -bench '^BenchmarkTheOfficialWanT2VWorkflow$' -benchtime=1x -timeout=0 ./internal/latentvideo
+//	OVERGO_ALLOCATION_PROFILE=1 OVERGO_WORKFLOW_RECORD=internal/scorecard/wan_workflow_time.jsonl go test -tags modeltest -run '^$' -bench '^BenchmarkTheOfficialWanT2VWorkflow$' -benchtime=1x -timeout=0 ./internal/latentvideo
 func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 	recordPath, repository := os.Getenv(workflowclock.RecordEnv), testcheck.RepoRoot(b)
 	ctx := b.Context()
@@ -68,10 +81,12 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 		frames  int
 		steps   int
 		seed    int64
+		// heldOut is the seed of the held-out clip, ComfyUI's seed-2 (cmd/comfy-reference's wanVariants).
+		heldOut int64
 	}
 	cases := []t2vCase{
-		{variant: "t2v-33f", frames: 33, steps: 30, seed: 10101},
-		{variant: "t2v-81f", frames: 81, steps: 50, seed: 10101},
+		{variant: "t2v-33f", frames: 33, steps: 30, seed: 10101, heldOut: 20101},
+		{variant: "t2v-81f", frames: 81, steps: 50, seed: 10101, heldOut: 20101},
 	}
 
 	const purpose = "the Wan T2V workflow's timing (wan-t2v-clock)"
@@ -80,7 +95,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 	}
 
 	// sitting times one sitting, its sessions loaded in it and closed as it ends, whatever ends it.
-	sitting := func() {
+	sitting := func(b *testing.B, preset string) {
 		var (
 			conditioning wanConditioning
 			sessions     = map[string]*DenoiserCUDASession{}
@@ -98,18 +113,18 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 			_ = testcheck.Must(ReleaseCardEncoders(ctx))(b)
 		}()
 
-		timing, waited, err := workflowclock.MeasureAndAppend(ctx, repository, recordPath, quietmachine.Name, os.Stderr, card, []string{"pass-1", "pass-2"}, func(recorded string) ([]workflowclock.SectionSpec, error) {
+		timing, waited, err := workflowclock.MeasureAndAppend(ctx, repository, recordPath, quietmachine.Name, os.Stderr, card, wanClockRuns, func(recorded string) ([]workflowclock.SectionSpec, error) {
 			specs := make([]workflowclock.SectionSpec, 0, len(cases))
 			for _, tc := range cases {
 				budget, ok := budgets[tc.variant]
 				if !ok {
 					return nil, fmt.Errorf("pass_budget.json missing variant %q", tc.variant)
 				}
-				comfyMs := budget.ComfyColdMs
-				if recorded == "pass-2" {
-					comfyMs = budget.ComfyWarmMs
+				recordedWall := wanClockComfyWall(budget, recorded)
+				seed := tc.seed
+				if recorded == wanClockHeldOut {
+					seed = tc.heldOut
 				}
-				recordedWall := time.Duration(math.Round(comfyMs)) * time.Millisecond
 				req, err := profile.complete(WanRequest{
 					Prompt:         posPrompt,
 					NegativePrompt: negPrompt,
@@ -124,6 +139,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 				specs = append(specs, workflowclock.SectionSpec{
 					Name: tc.variant,
 					Run: func(staged context.Context) (workflowclock.SectionResult, error) {
+						driver.ResetStagePeakBytes()
 						geom, err := ditCfg.CompileLatentGeometry(req.Frames, req.Width, req.Height)
 						if err != nil {
 							return workflowclock.SectionResult{}, err
@@ -150,7 +166,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 							}
 							program, err := compileDenoiserProgram(
 								ditCfg, weights, geom,
-								DenoiserPrecision{MatmulWeights: dtype.BF16, RoundAttentionStorage: profile.Precision.RoundAttentionStorage},
+								DenoiserPrecision{MatmulWeights: dtype.BF16, RoundAttentionStorage: profile.Precision.RoundAttentionStorage, EightBitAttention: preset == eightBitPreset},
 								denoiserHistory{}, sampling.NormalizedAttention{},
 							)
 							if err != nil {
@@ -191,7 +207,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 						}
 						loadStage()
 
-						initNoise, err := torchrng.CPUNormal(tc.seed, geom.Elements())
+						initNoise, err := torchrng.CPUNormal(seed, geom.Elements())
 						if err != nil {
 							return workflowclock.SectionResult{}, err
 						}
@@ -200,6 +216,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 						if err != nil {
 							return workflowclock.SectionResult{}, err
 						}
+						allocations := readWanAllocations()
 						samplingStage, sampleClock := processmeasure.Stage(staged, "sampling"), processmeasure.NewStopwatch()
 						denoiseRes, err := session.Denoise(staged, DenoiseRequest{
 							Steps:         req.Steps,
@@ -217,6 +234,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 							return workflowclock.SectionResult{}, err
 						}
 						sampledNS, err := sampleClock.Elapsed()
+						allocated := allocations()
 						samplingStage()
 						if err != nil {
 							return workflowclock.SectionResult{}, err
@@ -258,6 +276,9 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 							Passes:      passes,
 							PlacedBytes: placed,
 							ComfyWall:   recordedWall,
+							Seed:        seed, Preset: preset, PeakDeviceBytes: driver.StagePeakBytes(),
+							Steps: req.Steps, KernelLaunches: afterStats.KernelLaunches - beforeStats.KernelLaunches, GraphLaunches: afterStats.GraphLaunches - beforeStats.GraphLaunches,
+							AllocatedBytes: allocated.TotalAlloc, AllocatedObjects: allocated.Mallocs,
 						}, nil
 					},
 				})
@@ -275,7 +296,58 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 			b.Logf("the timing waited %v and appended %s to %s", waited.Round(time.Millisecond), timing.Commit, recordPath)
 		}
 	}
-	for b.Loop() {
-		sitting()
+	for _, preset := range wanClockPresets {
+		b.Run(wanClockPresetName(preset), func(b *testing.B) {
+			for b.Loop() {
+				sitting(b, preset)
+			}
+		})
+	}
+}
+
+// The Wan clocks' runs: each workflow first (pass-1) and warm (pass-2) on its fit seed, as ComfyUI recorded it, then a
+// held-out clip on ComfyUI's second seed (seed-2), timed and profiled apart from the clip any tuning fits.
+const wanClockHeldOut = "seed-2"
+
+var wanClockRuns = []string{"pass-1", "pass-2", wanClockHeldOut}
+
+// wanClockPresets are the precisions each Wan clock sits once at: the workflow's own and 8-bit attention, so each
+// executed attention is profiled at both before either is compared.
+var wanClockPresets = []string{"", eightBitPreset}
+
+// wanClockPresetName names a clock's sitting at preset.
+func wanClockPresetName(preset string) string {
+	if preset == "" {
+		return "workflow-precision"
+	}
+	return preset
+}
+
+// wanClockComfyWall is ComfyUI's wall of a workflow's run as its pass budget holds it: cold for pass-1, warm for
+// pass-2, and none for the held-out clip, which the budget does not split.
+func wanClockComfyWall(budget wanWorkflowBudget, recorded string) time.Duration {
+	milliseconds := 0.0
+	switch recorded {
+	case "pass-1":
+		milliseconds = budget.ComfyColdMs
+	case "pass-2":
+		milliseconds = budget.ComfyWarmMs
+	}
+	return time.Duration(math.Round(milliseconds)) * time.Millisecond
+}
+
+// readWanAllocations begins reading the host memory a Wan clock's sampling allocates, where the sitting profiles its
+// allocations (workflowclock.AllocationEnv), and the function it returns reads what was allocated since: the bytes in
+// TotalAlloc and the objects in Mallocs. A timed sitting reads none, so its walls carry no read of the heap.
+func readWanAllocations() func() runtime.MemStats {
+	if os.Getenv(workflowclock.AllocationEnv) != "1" {
+		return func() runtime.MemStats { return runtime.MemStats{} }
+	}
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	return func() runtime.MemStats {
+		var after runtime.MemStats
+		runtime.ReadMemStats(&after)
+		return runtime.MemStats{TotalAlloc: after.TotalAlloc - before.TotalAlloc, Mallocs: after.Mallocs - before.Mallocs}
 	}
 }

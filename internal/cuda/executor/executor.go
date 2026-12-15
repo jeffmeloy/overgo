@@ -19,6 +19,7 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/kernel"
 	"overgo/internal/hostexpert"
+	"overgo/internal/processmeasure"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/planner"
@@ -2144,9 +2145,18 @@ func (e *Executor) runCompiled(
 		return nil, err
 	}
 	// A replay reads each routed expert through its bank's table, whose address holds while the experts move between runs.
-	cacheGraph = cacheGraph && !compiled.readsRoutes && (attributes == nil || !attributes.launchArguments)
+	// A profiled section needs individual launches. Other callers retain graph replay.
+	record := processmeasure.Recorder(ctx)
+	cacheGraph = cacheGraph && !compiled.readsRoutes && (attributes == nil || !attributes.launchArguments) && record == nil
 	var result *executionResult
-	err = e.worker.Do(ctx, func(state *device.State) error {
+	err = e.worker.Do(ctx, func(state *device.State) (runErr error) {
+		if record != nil {
+			state.Profile = &device.LaunchProfile{Record: record}
+			defer func() {
+				runErr = errors.Join(runErr, state.Profile.Resolve(state))
+				state.Profile = nil
+			}()
+		}
 		resources, resourceErr := e.ensureResources(
 			state, compiled.needBlas, compiled.q8InputBytes,
 			compiled.attentionScoreBytes, compiled.matmulStagingBytes, compiled.convolutions...,
@@ -2254,6 +2264,33 @@ func (e *Executor) runCompiled(
 		return executeErr
 	})
 	return result, err
+}
+
+// nodeAttributes are the attributes a node launches with: those its run resolved for it, or its own.
+func nodeAttributes(node *tensor.Tensor, index int, resolved []tensor.Attributes) tensor.Attributes {
+	if resolved != nil && resolved[index] != nil {
+		return resolved[index]
+	}
+	return node.Attrs
+}
+
+// profiledAttention is the shape of an attention node, its launches filed under it in a profiled run
+// (device.LaunchProfile), read from its queries' and keys' shapes and its attributes; nil for any other node.
+func profiledAttention(node *tensor.Tensor, attributes tensor.Attributes) *processmeasure.AttentionShape {
+	attention, isAttention := attributes.(tensor.AttentionAttributes)
+	if node.Op != tensor.OpAttention || !isAttention || len(node.Inputs) < attentionFlashValueInput+1 {
+		return nil
+	}
+	geometry := headsGeometry(node.Inputs[0].Shape, node.Inputs[1].Shape)
+	keys := geometry.keyValueTokens
+	if attention.KeyValueTokens != 0 {
+		keys = attention.KeyValueTokens
+	}
+	return &processmeasure.AttentionShape{
+		QueryTokens: geometry.queryTokens, KeyTokens: keys, QueryHeads: geometry.queryHeads, KeyValueHeads: geometry.keyValueHeads,
+		Width: uint32(node.Inputs[0].Shape.Dims[0]), Sequences: geometry.sequences,
+		KeyBias: attention.HasKeyBias, Causal: attention.Causal, BlockMask: attention.HasBlockMask,
+	}
 }
 
 func launchCompiledFusion(
@@ -2773,6 +2810,9 @@ func execute(
 					continue
 				}
 			}
+			if state.Profile != nil {
+				state.Profile.Operation(node.Op.String(), profiledAttention(node, nodeAttributes(node, nodeIndex, resolvedAttributes)))
+			}
 			var fusionOperands launchPointerFrame
 			if frame.fusion != nil {
 				// The fusion frame carries the HOST node's own attribute
@@ -2793,11 +2833,7 @@ func execute(
 				}
 				continue
 			}
-			attributes := node.Attrs
-			if resolvedAttributes != nil && resolvedAttributes[nodeIndex] != nil {
-				attributes = resolvedAttributes[nodeIndex]
-			}
-			if err := frame.launcher(state, functions, blas, q8Input, node, attributes, operands); err != nil {
+			if err := frame.launcher(state, functions, blas, q8Input, node, nodeAttributes(node, nodeIndex, resolvedAttributes), operands); err != nil {
 				return fmt.Errorf("launch tensor %d (%s): %w", node.ID, node.Op, err)
 			}
 		}

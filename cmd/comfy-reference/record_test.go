@@ -24,6 +24,7 @@ import (
 
 	"overgo/internal/modelartifact"
 	"overgo/internal/quietmachine"
+	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 )
@@ -106,6 +107,7 @@ type recorded struct {
 	Texts                 map[string][]string `json:"texts"`
 	Cached                []string            `json:"cached"`
 	Clips                 []recordedClip      `json:"clips"`
+	Machine               runrecord.Machine   `json:"machine"`
 	Files                 []struct {
 		Node, Kind, Type, Name, SHA256 string
 		Bytes                          int
@@ -291,11 +293,14 @@ func recordWith(t *testing.T, comfy *fakeComfyUI, install, out string) error {
 	return run()
 }
 
-// readRecorded reads, strictly, the recording of the text to image section in out.
+// readRecorded reads, strictly, the recording of the text to image section in out, which names the machine it ran on.
 func readRecorded(t *testing.T, out string) recorded {
 	t.Helper()
 	var taken recorded
 	testcheck.NoError(t, strictjson.DecodeBytes(testcheck.Must(os.ReadFile(filepath.Join(out, "text-to-image.json")))(t), &taken))
+	if here := testcheck.Must(runrecord.ThisMachine())(t); taken.Machine != here {
+		t.Errorf("the recording names the machine %s; want %s, where it ran", taken.Machine, here)
+	}
 	return taken
 }
 

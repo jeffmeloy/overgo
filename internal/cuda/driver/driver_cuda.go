@@ -133,6 +133,7 @@ type Library struct {
 	cuEventCreate        *dynlib.Proc
 	cuEventDestroy       *dynlib.Proc
 	cuEventRecord        *dynlib.Proc
+	cuEventElapsedTime   *dynlib.Proc
 	cuMemAlloc           *dynlib.Proc
 	cuMemFree            *dynlib.Proc
 	cuMemGetInfo         *dynlib.Proc
@@ -203,6 +204,7 @@ func Open() (*Library, error) {
 		{"cuEventCreate", &lib.cuEventCreate},
 		{"cuEventDestroy_v2", &lib.cuEventDestroy},
 		{"cuEventRecord", &lib.cuEventRecord},
+		{"cuEventElapsedTime", &lib.cuEventElapsedTime},
 		{"cuMemAlloc_v2", &lib.cuMemAlloc},
 		{"cuMemFree_v2", &lib.cuMemFree},
 		{"cuMemGetInfo_v2", &lib.cuMemGetInfo},
@@ -646,6 +648,26 @@ func (l *Library) RecordEvent(stream Stream) (Event, error) {
 // WaitEvent makes the work waiter takes from now on wait for the mark RecordEvent made, and releases the mark.
 func (l *Library) WaitEvent(waiter Stream, event Event) error {
 	return errors.Join(l.call(l.cuStreamWaitEvent, uintptr(waiter), uintptr(event), 0), l.ReleaseEvent(event))
+}
+
+// TimingEvent marks the work stream holds now with an event that keeps the time its work reached it, for
+// EventMilliseconds to read once the stream has passed it; ReleaseEvent releases it.
+func (l *Library) TimingEvent(stream Stream) (Event, error) {
+	var event uintptr
+	if err := l.result("cuEventCreate", l.cuEventCreate.Call(uintptr(unsafe.Pointer(&event)), 0)); err != nil {
+		return 0, err
+	}
+	if err := l.call(l.cuEventRecord, event, uintptr(stream)); err != nil {
+		return 0, errors.Join(err, l.call(l.cuEventDestroy, event))
+	}
+	return Event(event), nil
+}
+
+// EventMilliseconds is the device time between two timing events (TimingEvent) the stream has passed.
+func (l *Library) EventMilliseconds(start, end Event) (float32, error) {
+	var milliseconds float32
+	err := l.call(l.cuEventElapsedTime, uintptr(unsafe.Pointer(&milliseconds)), uintptr(start), uintptr(end))
+	return milliseconds, err
 }
 
 // ReleaseEvent releases a mark RecordEvent made that no stream will wait for.

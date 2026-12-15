@@ -34,10 +34,12 @@ type Part struct {
 // sum is the time the request spent inside a named part: what is left of the
 // request's wall is time nothing names.
 type Stages struct {
-	mu    sync.Mutex
-	open  []openPart
-	parts []Part
-	err   error
+	// Launches receives device timing for this section when set before work starts.
+	Launches LaunchRecorder
+	mu       sync.Mutex
+	open     []openPart
+	parts    []Part
+	err      error
 	// peak and reset read and lower a high-water mark of the device memory the
 	// process holds, where the ledger reads the device (WithDeviceStages).
 	peak  func() uint64

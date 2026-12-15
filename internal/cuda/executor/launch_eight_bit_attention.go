@@ -5,6 +5,7 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/processmeasure"
 	"overgo/internal/tensor"
 )
 
@@ -133,6 +134,12 @@ func launchEightBitAttentionKernels(state *device.State, functions functionSet, 
 			[]any{&queryCodes, &queryScales, &keyCodes, &keyScales, &valueCodes, &valueScales, &keyBias, &output,
 				&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &sequences, &scale}},
 	} {
+		// The statistics and quantizations prepare the attention's inputs; its last launch computes it.
+		phase := processmeasure.LaunchPhasePreparation
+		if launch.function == kernelAttentionSage128F32 {
+			phase = processmeasure.LaunchPhaseKernel
+		}
+		state.Profile.Phase(phase)
 		if err := launchGridABI(state, functions[launch.function], launch.grid, threads, launch.args...); err != nil {
 			return err
 		}

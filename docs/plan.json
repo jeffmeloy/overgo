@@ -100,21 +100,6 @@
       "title": "Establish the actual Wan bottleneck on Ada",
       "steps": [
         {
-          "id": "instrument",
-          "title": "Bind Wan measurements to a committed recorder. Keep normal graph replay, separate launch and allocation runs, and distinguish host submission gaps from CUDA stream intervals.",
-          "verify": "go test -count=1 ./cmd/comfy-reference -run '^(TestARecordingIsTakenFromComfyUIsAnswers|TestWanVariantRequestsMatchOfficialTemplates)$' \u0026\u0026 go test -count=1 ./internal/workflowclock -run '^(TestTheWorkflowClockTimesAnyWorkflowsSections|TestLaunchMeasurementsStayWithTheirSection|TestTheWorkflowClockSeparatesDiagnosticRuns)$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestAProfileNamesAnAttentionByItsShape$' \u0026\u0026 go test -count=1 -tags cudatest ./internal/cuda/executor -run '^(TestProfiledAttentionKeepsOutputAndScope|TestExecutorFlashAttentionMatchesReference)$'",
-          "files": [
-            "cmd/comfy-reference",
-            "internal/cuda/device",
-            "internal/cuda/driver",
-            "internal/cuda/executor",
-            "internal/latentvideo",
-            "internal/processmeasure",
-            "internal/workflowclock"
-          ],
-          "rationale": "Workflow clocks require a clean code commit before collecting evidence. Test interleaved sections and profile scope, stable attention outputs, recording identity and launch geometry. Retain the four real Linux workflow checks on profile. This step grants no comparison or performance credit."
-        },
-        {
           "id": "profile",
           "title": "Record the four ComfyUI 0.46.0 Wan2.1 workflows by Linux machine in internal/scorecard/workflow_references.json. Bind wall time, peak memory and executed attention before BF16 and 8-bit comparisons. The old Windows gaps of 1.04x to 1.21x are unproven here. Record launches, host submission gaps, device time and denoiser allocations separately.",
           "verify": "go test ./internal/scorecard -count=1 -run '^TestWanProfileBindsFourLinuxReferencesAndExecutedAttention$'",
@@ -125,7 +110,6 @@
           ],
           "rationale": "SQA-807. Freeze the build. Retain Linux controls and refresh affected cells. Bind run IDs, machine, kernels, masks and Q/K/V to official requests (width x height, frames, steps). Use t2v-81f 832x480/81/50, inp-published 480x768/81/20, control-published 960x544/77/20 and camera-zoom-in 832x480/81/20. Trace tiled, native, register, Flash BF16 and 8-bit. Split self/cross, prep, transfers and kernels. Reuse captures. Separate held-out clips. Check host parity. Report Windows apart unless matched.",
           "depends_on": [
-            "wan-baseline/instrument",
             "automation-enforcement/timed-holds",
             "automation-enforcement/hook-runtime"
           ]

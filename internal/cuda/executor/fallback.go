@@ -141,14 +141,29 @@ func launchGridSharedABI(
 			return nil
 		}
 	}
+	// A profiled launch is timed between two events on the stream (device.LaunchProfile); serving's pays the nil check.
+	profile := state.Profile
+	var started driver.Event
+	if profile != nil {
+		var err error
+		if started, err = profile.Start(state); err != nil {
+			return err
+		}
+	}
 	err := state.Driver.LaunchKernel(function.function, grid, block, sharedBytes, state.Stream, pointers)
 	runtime.KeepAlive(arguments)
+	if profile != nil {
+		return profile.Finish(state, kernelFunctionNames[function.id], started, err)
+	}
 	return err
 }
 
 // traceExternalCall: records a non-kernel stream operation (cuBLAS) so trace
 // equality still implies identical device work; true means probe-skip.
 func traceExternalCall(state *device.State, tag uint64, words ...uint64) bool {
+	if state.Profile != nil {
+		state.Profile.Library(externalCallNames[tag])
+	}
 	trace := state.Trace
 	if trace == nil {
 		return false
@@ -167,6 +182,13 @@ const (
 	// Spatial convolution occupies the next external-library trace ABI tag.
 	traceTagSpatialConvolution = uint64(6) << 32
 )
+
+// externalCallNames name each external-library call a profile files the device time it took under
+// (device.LaunchProfile.Library).
+var externalCallNames = map[uint64]string{
+	traceTagSGEMM: "cublas_sgemm", traceTagGEMMEx: "cublas_gemm_ex", traceTagSGEMMStrided: "cublas_sgemm_strided",
+	traceTagFP8Matmul: "cublaslt_fp8_matmul", traceTagBF16Matmul: "cublaslt_bf16_matmul", traceTagSpatialConvolution: "cudnn_convolution",
+}
 
 func validateKernelArgumentCount(function boundKernel, count int) error {
 	if count == int(function.argumentCount) {

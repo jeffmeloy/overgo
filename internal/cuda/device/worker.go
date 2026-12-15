@@ -21,6 +21,8 @@ type State struct {
 	// Trace: optional launch recorder; launch sites append their
 	// configuration and skip device work while Trace.Probe is set.
 	Trace *LaunchTrace
+	// Profile, where set, times each kernel launched on Stream (LaunchProfile); nil, as in serving, times nothing.
+	Profile *LaunchProfile
 }
 
 type request struct {

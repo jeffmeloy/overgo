@@ -13,6 +13,26 @@ import (
 	"overgo/internal/scorecard/metric"
 )
 
+// openClaims are the restoration claims open in a store, each under the alias of the cell and commit it claims
+// (runrecord.RestorationClaimAlias), read once for a reading of many serving attempts: while none is open no attempt is
+// claimed, so judging an attempt decodes no record of its own to ask (setAside), and while one is, each attempt's cell is
+// looked up rather than resolved. A history decoded every serving attempt its records name, about three quarters of
+// what judging them cost, to ask a question no open claim could answer yes.
+type openClaims map[string]runrecord.RestorationClaim
+
+// readOpenClaims reads the restoration claims open in store (openClaims).
+func readOpenClaims(ctx context.Context, store *overgodb.Store) (openClaims, error) {
+	listed, err := runrecord.OpenRestorationClaims(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	claims := make(openClaims, len(listed))
+	for _, claim := range listed {
+		claims[runrecord.RestorationClaimAlias(claim.Model, claim.Recipe, claim.Commit)] = claim
+	}
+	return claims, nil
+}
+
 // setAside reports whether a record that takes a serving attempt out of the
 // scorecard's reading depends on the artifact. A gate result does, since its
 // run measured the attempt, and so do the record of a contended reading and a
@@ -21,11 +41,11 @@ import (
 // holds is set aside too (claimed), from the moment it exists.
 // Build reads no attempt it sets aside (servingByRecipe), and a comparison
 // reads no published reading of one (History).
-func setAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool, error) {
-	if aside, err := recordedAside(ctx, store, id); err != nil || aside {
+func (claims openClaims) setAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool, error) {
+	if aside, err := recordedAside(ctx, store, id); err != nil || aside || len(claims) == 0 {
 		return aside, err
 	}
-	return claimed(ctx, store, id)
+	return claims.claimed(ctx, store, id)
 }
 
 // recordedAside reports whether a record that takes the serving attempt out of the scorecard's reading depends on it
@@ -54,7 +74,7 @@ func recordedAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (
 // claimed cell, by the claimed commit, introduced after the claim. A historical arm publishes its attempts as any run
 // does, so its trial claims them before they exist, and none is read live between the attempt and the run's setting it
 // aside by name, nor after a run that ended before it could.
-func claimed(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool, error) {
+func (claims openClaims) claimed(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool, error) {
 	descriptor, found, err := store.Artifact(ctx, id)
 	if err != nil || !found || descriptor.Schema != runrecord.ServingObservationSchema {
 		return false, err
@@ -67,13 +87,13 @@ func claimed(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool, 
 	if err != nil || !found {
 		return false, err
 	}
-	return claimedObservation(ctx, store, observation, introduced.Sequence)
+	return claims.hold(observation, introduced.Sequence), nil
 }
 
-// claimedObservation is claimed for an observation read already, which the store introduced at sequence.
-func claimedObservation(ctx context.Context, store *overgodb.Store, observation runrecord.ServingObservation, sequence uint64) (bool, error) {
-	claim, open, err := runrecord.OpenRestorationClaimOf(ctx, store, observation.Model, observation.Recipe, observation.CodeCommit)
-	return open && sequence > claim.After, err
+// hold is claimed for an observation read already, which the store introduced at sequence.
+func (claims openClaims) hold(observation runrecord.ServingObservation, sequence uint64) bool {
+	claim, open := claims[runrecord.RestorationClaimAlias(observation.Model, observation.Recipe, observation.CodeCommit)]
+	return open && sequence > claim.After
 }
 
 // CloseControlClaim ends a restoration trial's claim: it sets aside, by name, every serving attempt of the claimed cell
@@ -236,12 +256,16 @@ func (c Cell) unnamedMedian() bool {
 // so, and a cell of a longer prompt or of the warm request is dropped, as one no attempt read. Each attempt is judged
 // once, however many records carry it.
 func judgedHistory(ctx context.Context, store *overgodb.Store, records []Record) (History, error) {
+	claims, err := readOpenClaims(ctx, store)
+	if err != nil {
+		return History{}, err
+	}
 	judged := map[artifact.ID]bool{}
 	aside := func(attempt artifact.ID) (bool, error) {
 		if out, read := judged[attempt]; read {
 			return out, nil
 		}
-		out, err := setAside(ctx, store, attempt)
+		out, err := claims.setAside(ctx, store, attempt)
 		judged[attempt] = out
 		return out, err
 	}

@@ -74,17 +74,6 @@
           "rationale": "SQA-829. Derive reader count here. Compare pageable worker.Do copies and serial hashing with MemHostAlloc and MemcpyHtoDAsync on a copy stream. Fence reuse at wrap. Bound total pinned bytes under Flash Next memory pressure. Verify explicit fallback, cancellation, cleanup and exact bytes. Compare cold and warm Flash Next and image/VQA loads, peak host and device memory and CPU time. Keep the incumbent on a protected loss.\n\nNote: Retain pageable loads unless paired demand justifies pinning."
         },
         {
-          "id": "store-checkpoints",
-          "title": "The store opens from compact binary checkpoints without decoding JSON, its small blobs live in small.pack, and scorecard history and dataset materialization decode only what they keep.",
-          "verify": "go test -count=1 ./internal/overgodb -run '^(TestABinaryCheckpointOpensWithoutDecodingJSON|TestCheckpointGenerationsSurviveATornWrite|TestCheckpointSetLoadsConcurrently|TestATrunkRollbackOpensTheJSONTwinWithNoReplay|TestInterruptedFormatChangeKeepsRollback|TestARebuildCommitsAsMuchAsAFrameAdmits|TestSmallBlobsArePacked|TestBackupPinsContentAcrossReleaseAndRepack)$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestAHistoryDecodesNoAttemptWhileNoClaimIsOpen$' \u0026\u0026 go test -count=1 ./internal/trainingdata -run '^(TestMaterializeIndexesMembershipAndDeduplicates|TestASplitNamingNoRecordIsRefused)$'",
-          "files": [
-            "internal/overgodb",
-            "internal/scorecard",
-            "internal/trainingdata"
-          ],
-          "rationale": "Open parses 199.1 MiB of JSON. History pages decode 21.2 MB across 172k objects. Compare on a copy using the bounded Un-0 decoder as control. Size rebuilds from capacity, reuse PackSmallBlobs and filter before resolving. Test old stores, parity, torn writes, rollback, stable run IDs and pagination. Measure cold and warm open, allocations, memory, CPU and history latency. Keep only measured gains. A live migration or deleting originals needs separate approval."
-        },
-        {
           "id": "launch-path",
           "title": "Only after a measured launch-abi win, extend typed arguments and reusable pinning to ungraphed kernels, GEMM and cuDNN calls that still pay the cost.",
           "verify": "go test -tags cudatest -count=1 ./internal/cuda/executor -run '^TestAnUngraphedLaunchAllocatesNothing$'",
@@ -136,8 +125,7 @@
           ],
           "rationale": "SQA-807. Freeze the integrated GUI and host build. Keep Linux certification as reference and refresh affected controls. Bind run IDs, machine, kernels, masks and Q/K/V for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames, 50 steps. Trace tiled, native, register, Flash BF16 and eight-bit dispatch. Split self/cross attention, prep, transfers and kernels. Reuse captures. Separate fit and held-out clips. Check host parity. Match Windows or report apart.",
           "depends_on": [
-            "host-throughput/pinned-upload",
-            "host-throughput/store-checkpoints"
+            "host-throughput/pinned-upload"
           ]
         }
       ]
@@ -949,8 +937,7 @@
           ],
           "rationale": "Verify the capacity limits established by the upload and checkpoint work. Derive card units from measured capacity. Replace the four ComfyUI polls with events. Bind swap ReadHeaderTimeout to a declared external limit and training chain expiry to the delivery event window. Verify cancellation and resource release.",
           "depends_on": [
-            "host-throughput/pinned-upload",
-            "host-throughput/store-checkpoints"
+            "host-throughput/pinned-upload"
           ]
         },
         {

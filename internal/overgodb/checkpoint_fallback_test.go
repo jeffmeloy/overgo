@@ -1,8 +1,6 @@
 package overgodb
 
 import (
-	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -70,19 +68,12 @@ func TestProjectionCheckpointAnchorAndFallback(t *testing.T) {
 	// An unknown version and an anchor at another head each discard the set, one header field edited.
 	for _, edit := range []struct {
 		member, reason string
-		header         func(*checkpointHeader)
+		header         func(version, sequence *uint64)
 	}{
-		{"lineage", "version", func(header *checkpointHeader) { header.Version++ }},
-		{"contents", "anchors a different head", func(header *checkpointHeader) { header.Sequence-- }},
+		{"lineage", "version", func(version, _ *uint64) { *version++ }},
+		{"contents", "anchors a different head", func(_, sequence *uint64) { *sequence-- }},
 	} {
-		corrupt(t, edit.member, func(data []byte) []byte {
-			line, payload, _ := bytes.Cut(data, []byte{'\n'})
-			var header checkpointHeader
-			testcheck.NoError(t, json.Unmarshal(line, &header))
-			edit.header(&header)
-			mutated := testcheck.Must(json.Marshal(header))(t)
-			return append(append(mutated, '\n'), payload...)
-		})
+		corrupt(t, edit.member, func(data []byte) []byte { return editBinaryMember(t, data, edit.header) })
 		if digest := openAndDigest(t, false, edit.reason); digest != baseline {
 			t.Fatalf("the fallback for a member that %s answered differently", edit.reason)
 		}

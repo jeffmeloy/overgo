@@ -2,6 +2,8 @@ package overgodb
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -78,93 +80,131 @@ func newCensusFixture(t *testing.T) censusFixture {
 // lineage names to the document it names; a commit and an alias to the
 // leading part of their key or name. Each family is dated by
 // the last commit that wrote to it, and every decode is timed as often as
-// asked.
+// asked. The census counts the binary generation the writer makes and the
+// same generation written as JSON, as a store written before binary
+// checkpoints holds it, each to the byte.
 func TestCheckpointCensusAttributesEveryByte(t *testing.T) {
 	t.Parallel()
 	fixture := newCensusFixture(t)
 	const repeats = 2
-	census := testcheck.Must(censusCheckpoint(fixture.root, repeats))(t)
 	const head = 3
-	if census.sequence != head || census.generation != checkpointGeneration(head) || len(census.loads) != repeats {
-		t.Fatalf("census of generation %q at sequence %d with %d loads, want the one at the head, %d, loaded %d times", census.generation, census.sequence, len(census.loads), head, repeats)
+	// The same generation written as JSON, as a store written before binary checkpoints holds it.
+	jsonRoot := t.TempDir()
+	state, anchor, loaded, reason := loadProjectionCheckpoints(fixture.root)
+	if !loaded {
+		t.Fatal(reason)
 	}
-	registered := projections(new(catalogState))
-	if len(census.members) != len(registered) {
-		t.Fatalf("census counts %d members, the store registers %d projections", len(census.members), len(registered))
-	}
-	type held struct {
-		records, bytes int
-		last           uint64
-	}
-	families := map[string]map[string]held{}
-	for index, member := range census.members {
-		if member.name != registered[index].name || len(member.restores) != repeats || !slices.IsSorted(member.restores) {
-			t.Fatalf("member %d is %s with restores %v, want %s timed %d times, shortest first", index, member.name, member.restores, registered[index].name, repeats)
-		}
-		file := testcheck.Must(os.Stat(filepath.Join(newestCheckpoints(t, fixture.root), member.name+checkpointExtension)))(t)
-		attributed, records := member.header+member.framing, 0
-		families[member.name] = map[string]held{}
-		for _, family := range member.families {
-			attributed, records = attributed+family.bytes, records+family.records
-			families[member.name][family.name] = held{family.records, family.bytes, family.last}
-		}
-		if int64(member.bytes) != file.Size() || attributed != member.bytes || records != member.records {
-			t.Fatalf("%s: file of %d bytes counted as %d, of which header, framing and families hold %d; %d records of %d in families", member.name, file.Size(), member.bytes, attributed, records, member.records)
-		}
-	}
-	// encoded is the bytes a record holds in its member's body: its own and
-	// the separator after it.
+	writeJSONCheckpoints(t, jsonRoot, checkpointGeneration(head), &state, anchor)
+	// encoded is the bytes a record holds in a JSON body: its own and the separator after it.
 	encoded := func(record any) int {
 		t.Helper()
 		raw := testcheck.Must(json.Marshal(record))(t)
 		return len(raw) + 1
 	}
-	artifactBytes := func(descriptor artifact.Descriptor, sequence uint64) int {
-		return encoded(artifactCheckpointEntry{Descriptor: descriptor, Sequence: sequence})
-	}
-	// An edge of lineage's compact body is three indexes, each one digit among four identities and one relation, and
-	// the separator after each.
-	edge := lineageEdgeIndexes * len("0,")
-	want := map[string]map[string]held{
-		"artifacts": {
-			"test/alpha/v1 by alpha/one":            {1, artifactBytes(fixture.alpha.Descriptor, 1), 1},
-			"no schema: evidence bare by alpha/one": {1, artifactBytes(fixture.declared, 1), 1},
-			"test/beta/v1 by beta/two":              {2, artifactBytes(fixture.first.Descriptor, 2) + artifactBytes(fixture.other.Descriptor, 2), 2},
-			"test/alpha/v1 by gamma":                {1, artifactBytes(fixture.later.Descriptor, head), head},
+	uvarint := func(value uint64) int { return len(binary.AppendUvarint(nil, value)) }
+	// binaryIdentity is the bytes an identity takes in a binary body: its kind, then its digest.
+	binaryIdentity := 1 + sha256.Size
+	for _, form := range []struct {
+		name, root string
+		// artifact, identity and alias are the bytes a record holds in the form's body; edge is a lineage edge's.
+		artifact func(artifact.Descriptor, uint64) int
+		identity func(artifact.ID) int
+		alias    func(snapshotAlias) int
+		edge     int
+	}{
+		{
+			name: "binary", root: fixture.root,
+			// An artifact is its identity, size, two text numbers (each one byte here), sequence and manifest flag.
+			artifact: func(descriptor artifact.Descriptor, sequence uint64) int {
+				return binaryIdentity + uvarint(descriptor.Size) + 2 + uvarint(sequence) + 1
+			},
+			identity: func(artifact.ID) int { return binaryIdentity },
+			alias: func(alias snapshotAlias) int {
+				return uvarint(uint64(len(alias.Name))) + len(alias.Name) + binaryIdentity
+			},
+			// Three indexes, each one byte among four identities and one relation.
+			edge: lineageEdgeIndexes,
 		},
-		"lineage": {
-			"test/alpha/v1 by alpha/one":            {2, encoded(fixture.alpha.Descriptor.ID) + edge, 1},
-			"no schema: evidence bare by alpha/one": {1, encoded(fixture.declared.ID), 1},
-			"test/beta/v1 by beta/two":              {3, encoded(fixture.other.Descriptor.ID) + encoded(fixture.first.Descriptor.ID) + edge, 2},
+		{
+			name: "JSON", root: jsonRoot,
+			artifact: func(descriptor artifact.Descriptor, sequence uint64) int {
+				return encoded(artifactCheckpointEntry{Descriptor: descriptor, Sequence: sequence})
+			},
+			identity: func(id artifact.ID) int { return encoded(id) },
+			alias:    func(alias snapshotAlias) int { return encoded(alias) },
+			// Three indexes, each one digit and the separator after it.
+			edge: lineageEdgeIndexes * len("0,"),
 		},
-		"aliases": {
-			"alpha/head": {1, encoded(snapshotAlias{Name: "alpha/head/1", Target: fixture.alpha.Descriptor.ID}), 1},
-			"beta.head":  {1, encoded(snapshotAlias{Name: "beta.head", Target: fixture.first.Descriptor.ID}), 2},
-		},
-		"causality": {}, "locations": {},
-	}
-	for member, expected := range want {
-		if len(families[member]) != len(expected) {
-			t.Fatalf("%s holds families %v, want %v", member, families[member], expected)
+	} {
+		census := testcheck.Must(censusCheckpoint(form.root, repeats))(t)
+		if census.sequence != head || census.generation != checkpointGeneration(head) || len(census.loads) != repeats {
+			t.Fatalf("%s: census of generation %q at sequence %d with %d loads, want the one at the head, %d, loaded %d times", form.name, census.generation, census.sequence, len(census.loads), head, repeats)
 		}
-		for name, family := range expected {
-			if families[member][name] != family {
-				t.Fatalf("%s family %q holds %+v, want %+v", member, name, families[member][name], family)
+		registered := projections(new(catalogState))
+		if len(census.members) != len(registered) {
+			t.Fatalf("%s: census counts %d members, the store registers %d projections", form.name, len(census.members), len(registered))
+		}
+		type held struct {
+			records, bytes int
+			last           uint64
+		}
+		families := map[string]map[string]held{}
+		for index, member := range census.members {
+			if member.name != registered[index].name || len(member.restores) != repeats || !slices.IsSorted(member.restores) {
+				t.Fatalf("%s: member %d is %s with restores %v, want %s timed %d times, shortest first", form.name, index, member.name, member.restores, registered[index].name, repeats)
+			}
+			file := testcheck.Must(os.Stat(filepath.Join(newestCheckpoints(t, form.root), member.name+checkpointExtension)))(t)
+			attributed, records := member.header+member.framing, 0
+			families[member.name] = map[string]held{}
+			for _, family := range member.families {
+				attributed, records = attributed+family.bytes, records+family.records
+				families[member.name][family.name] = held{family.records, family.bytes, family.last}
+			}
+			if int64(member.bytes) != file.Size() || attributed != member.bytes || records != member.records {
+				t.Fatalf("%s: %s: file of %d bytes counted as %d, of which header, framing and families hold %d; %d records of %d in families", form.name, member.name, file.Size(), member.bytes, attributed, records, member.records)
 			}
 		}
-	}
-	// A locator and a commit carry coordinates the test does not restate, so
-	// they are held by their records and their dates.
-	for member, expected := range map[string]map[string]held{
-		"contents": {"test/alpha/v1 by alpha/one": {1, 0, 1}, "test/beta/v1 by beta/two": {2, 0, 2}, "test/alpha/v1 by gamma": {1, 0, head}},
-		"commits":  {"alpha/one": {1, 0, 1}, "beta/two": {1, 0, 2}, "gamma": {1, 0, head}},
-	} {
-		if len(families[member]) != len(expected) {
-			t.Fatalf("%s holds families %v, want %v", member, families[member], expected)
+		want := map[string]map[string]held{
+			"artifacts": {
+				"test/alpha/v1 by alpha/one":            {1, form.artifact(fixture.alpha.Descriptor, 1), 1},
+				"no schema: evidence bare by alpha/one": {1, form.artifact(fixture.declared, 1), 1},
+				"test/beta/v1 by beta/two":              {2, form.artifact(fixture.first.Descriptor, 2) + form.artifact(fixture.other.Descriptor, 2), 2},
+				"test/alpha/v1 by gamma":                {1, form.artifact(fixture.later.Descriptor, head), head},
+			},
+			"lineage": {
+				"test/alpha/v1 by alpha/one":            {2, form.identity(fixture.alpha.Descriptor.ID) + form.edge, 1},
+				"no schema: evidence bare by alpha/one": {1, form.identity(fixture.declared.ID), 1},
+				"test/beta/v1 by beta/two":              {3, form.identity(fixture.other.Descriptor.ID) + form.identity(fixture.first.Descriptor.ID) + form.edge, 2},
+			},
+			"aliases": {
+				"alpha/head": {1, form.alias(snapshotAlias{Name: "alpha/head/1", Target: fixture.alpha.Descriptor.ID}), 1},
+				"beta.head":  {1, form.alias(snapshotAlias{Name: "beta.head", Target: fixture.first.Descriptor.ID}), 2},
+			},
+			"causality": {}, "locations": {},
 		}
-		for name, family := range expected {
-			if got := families[member][name]; got.records != family.records || got.last != family.last || got.bytes == 0 {
-				t.Fatalf("%s family %q holds %+v, want %d records dated %d", member, name, got, family.records, family.last)
+		for member, expected := range want {
+			if len(families[member]) != len(expected) {
+				t.Fatalf("%s: %s holds families %v, want %v", form.name, member, families[member], expected)
+			}
+			for name, family := range expected {
+				if families[member][name] != family {
+					t.Fatalf("%s: %s family %q holds %+v, want %+v", form.name, member, name, families[member][name], family)
+				}
+			}
+		}
+		// A locator and a commit carry coordinates the test does not restate, so
+		// they are held by their records and their dates.
+		for member, expected := range map[string]map[string]held{
+			"contents": {"test/alpha/v1 by alpha/one": {1, 0, 1}, "test/beta/v1 by beta/two": {2, 0, 2}, "test/alpha/v1 by gamma": {1, 0, head}},
+			"commits":  {"alpha/one": {1, 0, 1}, "beta/two": {1, 0, 2}, "gamma": {1, 0, head}},
+		} {
+			if len(families[member]) != len(expected) {
+				t.Fatalf("%s: %s holds families %v, want %v", form.name, member, families[member], expected)
+			}
+			for name, family := range expected {
+				if got := families[member][name]; got.records != family.records || got.last != family.last || got.bytes == 0 {
+					t.Fatalf("%s: %s family %q holds %+v, want %d records dated %d", form.name, member, name, got, family.records, family.last)
+				}
 			}
 		}
 	}

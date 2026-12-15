@@ -83,11 +83,10 @@ func TestDescriptorIndexesAppend(t *testing.T) {
 	}
 }
 
-// checkpointShapes records, per projection, the version its checkpoint is
-// written under and a digest of the shape of the entries in it. An open
-// trusts a member whose header names the version this reader speaks, so a
-// changed shape has to advance that version: when this table disagrees,
-// advance the projection's version constant and record the new pair.
+// checkpointShapes records, per projection, its last JSON version and a
+// digest of the shape of the entries in that body, which the loader still
+// reads: a store written before binary checkpoints holds them, so they do not
+// change.
 var checkpointShapes = map[string]struct {
 	entry reflect.Type
 	shape string
@@ -101,9 +100,28 @@ var checkpointShapes = map[string]struct {
 	"commits":   {reflect.TypeFor[commitCheckpointEntry](), "v2 cec808afb26ddee44c2517732f405dc8"},
 }
 
+// binaryShapes records, per projection, the version its binary body is
+// written under and a digest of the body of shapeFixture. An open trusts a
+// member whose header names the version this reader speaks, so a changed
+// encoding has to advance that version: when this table disagrees, advance the
+// projection's version constant and record the new pair.
+var binaryShapes = map[string]string{
+	"artifacts": "v2 881a691cdea3016d18a1d3047638b9ce",
+	"contents":  "v4 06d6bed4401f01af7cd429bafc38b770",
+	"lineage":   "v3 e3da6a0144e5d224a0748cc7b04df46e",
+	"causality": "v2 d90ef90cc65da7cc2d71a9363f1b1e69",
+	"locations": "v2 635041199c87950e527e6c0815b97fc3",
+	"aliases":   "v2 77c4d7365e8cbc77fed4a2ede8ed1f7f",
+	"commits":   "v3 26fd7e0165aaa8ccbf61e0ce6cccf446",
+}
+
+// TestCheckpointShapeIsVersioned holds each projection's JSON body, which the loader reads still, to the shape it had
+// at its last JSON version, and its binary body to the version it is written under: a body of every kind of record the
+// projection holds digests as recorded.
 func TestCheckpointShapeIsVersioned(t *testing.T) {
 	t.Parallel()
-	for _, registered := range projections(new(catalogState)) {
+	state := shapeFixture(t)
+	for _, registered := range projections(&state) {
 		recorded, ok := checkpointShapes[registered.name]
 		if !ok {
 			t.Errorf("projection %s records no checkpoint shape", registered.name)
@@ -111,10 +129,50 @@ func TestCheckpointShapeIsVersioned(t *testing.T) {
 		}
 		hash := sha256.New()
 		describeShape(hash, recorded.entry, map[reflect.Type]bool{})
-		if shape := fmt.Sprintf("v%d %.16x", registered.version, hash.Sum(nil)); shape != recorded.shape {
-			t.Errorf("projection %s checkpoints as %q, recorded %q: a changed shape advances the projection's version", registered.name, shape, recorded.shape)
+		jsonVersion := jsonCheckpointVersions[registered.name]
+		if shape := fmt.Sprintf("v%d %.16x", jsonVersion, hash.Sum(nil)); shape != recorded.shape {
+			t.Errorf("projection %s's JSON body has the shape %q, recorded %q: the loader reads JSON bodies as they were written", registered.name, shape, recorded.shape)
+		}
+		body := testcheck.Must(registered.view.checkpoint())(t)
+		if shape := fmt.Sprintf("v%d %.16x", registered.version, sha256.Sum256(body)); shape != binaryShapes[registered.name] {
+			t.Errorf("projection %s checkpoints its fixture as %q, recorded %q: a changed encoding advances the projection's version", registered.name, shape, binaryShapes[registered.name])
 		}
 	}
+}
+
+// shapeFixture is a state holding every kind of record each projection checkpoints: an artifact with a manifest and one
+// without, contents in a blob and inline, released and not, lineage edges of two relations, a causal link with a
+// subject and motivation and one without, locations, aliases and commits.
+func shapeFixture(t *testing.T) catalogState {
+	t.Helper()
+	id := func(kind artifact.Kind, text string) artifact.ID {
+		return testcheck.Must(artifact.IdentifyBytes(kind, []byte(text)))(t)
+	}
+	file, model, run := id(artifact.KindFile, "weights"), id(artifact.KindModel, "model"), id(artifact.KindRun, "run")
+	state := newCatalogState()
+	for _, record := range []*artifactRecord{
+		{descriptor: artifact.Descriptor{ID: file, Size: 7, MediaType: "application/octet-stream"}, sequence: 1},
+		{descriptor: artifact.Descriptor{ID: model, Size: 9, Schema: "overgo.model.v1"}, sequence: 2, hasManifest: true, position: 1,
+			manifest: artifact.Manifest{Version: 1, ID: model, Components: []artifact.Component{{Role: artifact.ComponentWeights, Ordinal: 3, Name: "weights", Artifact: file}}}},
+		{descriptor: artifact.Descriptor{ID: run, Size: 11, MediaType: "application/json", Schema: "overgo.run.v1"}, sequence: 3, position: 2},
+	} {
+		state.artifacts.file(record)
+	}
+	state.contents.set(file, contentLocator{size: 7, blob: true}, 1)
+	state.contents.set(run, contentLocator{offset: storeHeaderBytes, size: 11, released: 5, segment: 2}, 3)
+	state.lineage.add(relationKey{child: model, parent: file, relation: artifact.RelationContains})
+	state.lineage.add(relationKey{child: run, parent: model, relation: artifact.RelationDerivedFrom})
+	state.causality.add(artifact.CausalLink{Execution: run, Root: model, Trigger: "fixture", Subject: file, Motivation: []artifact.ID{file, model}})
+	state.causality.add(artifact.CausalLink{Execution: model, Root: model, Trigger: "bare"})
+	state.locations.apply(artifact.LocationEvent{Location: artifact.Location{Artifact: model, Kind: artifact.LocationDirectory, Value: "managed:models/fixture"}, Action: artifact.LocationAdd})
+	state.locations.apply(artifact.LocationEvent{Location: artifact.Location{Artifact: file, Kind: artifact.LocationFile, Value: "managed:models/fixture/w"}, Action: artifact.LocationAdd})
+	state.aliases.apply(artifact.AliasBinding{Name: "fixture/model", Target: model})
+	state.aliases.apply(artifact.AliasBinding{Name: "fixture/run", Target: run})
+	state.commits.add(committedBatch{key: "fixture/one", id: artifact.CommitID{1}, payload: [sha256.Size]byte{2}, sequence: 1,
+		coordinate: commitCoordinate{offset: storeHeaderBytes, size: 64}})
+	state.commits.add(committedBatch{key: "fixture/two", id: artifact.CommitID{3}, payload: [sha256.Size]byte{4}, sequence: 3,
+		coordinate: commitCoordinate{segment: 1, offset: storeHeaderBytes + 64, size: 128}})
+	return state
 }
 
 // describeShape writes what decides how a value of the type is encoded: its

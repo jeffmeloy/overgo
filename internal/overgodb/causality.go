@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 
 	"overgo/internal/artifact"
 )
@@ -115,20 +114,28 @@ func (f causalityFacet) delta(batch artifact.Batch, delta *artifact.Batch) {
 	}
 }
 
-func (f *causalityFacet) checkpoint() ([]byte, error) {
+// jsonCheckpoint is the facet's JSON body, the one a store written before binary checkpoints holds: the writer writes
+// it beside the binary one while the store holds such a generation (writeProjectionCheckpoints).
+func (f *causalityFacet) jsonCheckpoint() ([]byte, error) {
 	links := make([]artifact.CausalLink, 0, len(f.records))
 	for _, link := range f.records {
 		links = append(links, link.Clone())
 	}
-	sort.Slice(links, func(i, j int) bool { return artifact.CompareID(links[i].Execution, links[j].Execution) < 0 })
+	slices.SortFunc(links, func(left, right artifact.CausalLink) int { return artifact.CompareID(left.Execution, right.Execution) })
 	return json.Marshal(links)
 }
 
-func (f *causalityFacet) restore(data []byte) error {
+// restoreJSON restores causality's JSON body, which a store written before binary checkpoints holds.
+func (f *causalityFacet) restoreJSON(data []byte) error {
 	var links []artifact.CausalLink
 	if err := json.Unmarshal(data, &links); err != nil {
 		return fmt.Errorf("causality checkpoint: %w", err)
 	}
+	return f.restoreLinks(links)
+}
+
+// restoreLinks makes the facet the links a checkpoint holds, in execution order, each valid.
+func (f *causalityFacet) restoreLinks(links []artifact.CausalLink) error {
 	*f = newCausalityFacet()
 	for index, link := range links {
 		if err := link.Validate(); err != nil || index > 0 && artifact.CompareID(links[index-1].Execution, link.Execution) >= 0 {

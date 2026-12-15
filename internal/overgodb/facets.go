@@ -30,10 +30,11 @@ type projection interface {
 	// publishes nothing anywhere.
 	accept(delta artifact.Batch, locators map[artifact.ID]contentLocator, sequence uint64) error
 	applyCommit(delta artifact.Batch, locators map[artifact.ID]contentLocator, sequence uint64)
-	// checkpoint serializes the projection's complete state canonically:
-	// serializing a restored checkpoint reproduces it byte for byte.
+	// checkpoint serializes the projection's complete state canonically, as
+	// its binary body (checkpoint_binary.go): serializing a restored
+	// checkpoint reproduces it byte for byte.
 	checkpoint() ([]byte, error)
-	// restore replaces the projection's state from one checkpoint.
+	// restore replaces the projection's state from one binary body.
 	restore(data []byte) error
 }
 
@@ -41,13 +42,16 @@ type projection interface {
 // checkpoint schema version; the registry table is the single
 // declaration site for both.
 type registeredProjection struct {
-	name    string
+	name string
+	// version is the binary body's version, the one a writer writes.
 	version uint16
 	view    projection
-	// earlier is a version before version whose checkpoints the loader still reads, through restoreEarlier; zero for
-	// none.
-	earlier        uint16
-	restoreEarlier func(data []byte) error
+	// json is, by version, the restore of each JSON body the loader still reads: the checkpoints of a store written
+	// before binary ones. The writer writes the projection's JSON body (encodeJSON) at jsonVersion, the last of them,
+	// beside the binary one while the store holds a JSON generation (writeProjectionCheckpoints).
+	json        map[uint16]func(data []byte) error
+	jsonVersion uint16
+	encodeJSON  func() ([]byte, error)
 }
 
 // initialProjectionVersion is every projection's first schema
@@ -55,34 +59,56 @@ type registeredProjection struct {
 // its own version constant away from this shared origin.
 const initialProjectionVersion uint16 = 1
 
-// contentProjectionVersion advances when the content projection gains a new
-// persisted fact. Older checkpoints remain acceleration hints and fall back to
-// snapshot or journal replay. Version 3 added the release sequence.
-const contentProjectionVersion = initialProjectionVersion + 2
+// contentJSONVersion is the content projection's last JSON body: version 3
+// added the release sequence.
+const contentJSONVersion = initialProjectionVersion + 2
 
-// commitProjectionVersion advances when exact journal coordinates become a
-// durable part of the commit projection.
-const commitProjectionVersion = initialProjectionVersion + 1
+// commitJSONVersion is the commit projection's last JSON body: version 2 made
+// exact journal coordinates part of it.
+const commitJSONVersion = initialProjectionVersion + 1
 
-// lineageProjectionVersion advanced when lineage checkpointed as its compact body (lineageCheckpointBody); the loader
-// reads the version-1 body still, which a store holds until its next snapshot.
-const lineageProjectionVersion = initialProjectionVersion + 1
+// lineageJSONVersion is lineage's last JSON body, its compact one (lineageCheckpointBody); the loader reads the
+// version-1 body still.
+const lineageJSONVersion = initialProjectionVersion + 1
+
+// Each projection's binary body is the version after its last JSON one: a JSON body and a binary one never share a
+// version, so a member's version says how its body reads.
+const (
+	artifactProjectionVersion  = initialProjectionVersion + 1
+	contentProjectionVersion   = contentJSONVersion + 1
+	lineageProjectionVersion   = lineageJSONVersion + 1
+	causalityCheckpointVersion = CausalityProjectionVersion + 1
+	locationProjectionVersion  = initialProjectionVersion + 1
+	aliasProjectionVersion     = initialProjectionVersion + 1
+	commitProjectionVersion    = commitJSONVersion + 1
+)
 
 // projections enumerates the seven facet projections in commit-
 // application order; this table is the closed world and the single
 // owner of projection names and versions.
 func projections(state *catalogState) []registeredProjection {
 	return []registeredProjection{
-		{name: "artifacts", version: initialProjectionVersion, view: &state.artifacts},
-		{name: "contents", version: contentProjectionVersion, view: &state.contents},
-		{
-			name: "lineage", version: lineageProjectionVersion, view: &state.lineage,
-			earlier: initialProjectionVersion, restoreEarlier: state.lineage.restoreEarlier,
-		},
-		{name: "causality", version: CausalityProjectionVersion, view: &state.causality},
-		{name: "locations", version: initialProjectionVersion, view: &state.locations},
-		{name: "aliases", version: initialProjectionVersion, view: &state.aliases},
-		{name: "commits", version: commitProjectionVersion, view: &state.commits},
+		{name: "artifacts", version: artifactProjectionVersion, view: &state.artifacts,
+			json:        map[uint16]func([]byte) error{initialProjectionVersion: state.artifacts.restoreJSON},
+			jsonVersion: initialProjectionVersion, encodeJSON: state.artifacts.jsonCheckpoint},
+		{name: "contents", version: contentProjectionVersion, view: &state.contents,
+			json:        map[uint16]func([]byte) error{contentJSONVersion: state.contents.restoreJSON},
+			jsonVersion: contentJSONVersion, encodeJSON: state.contents.jsonCheckpoint},
+		{name: "lineage", version: lineageProjectionVersion, view: &state.lineage,
+			json:        map[uint16]func([]byte) error{lineageJSONVersion: state.lineage.restoreJSON, initialProjectionVersion: state.lineage.restoreEarlier},
+			jsonVersion: lineageJSONVersion, encodeJSON: state.lineage.jsonCheckpoint},
+		{name: "causality", version: causalityCheckpointVersion, view: &state.causality,
+			json:        map[uint16]func([]byte) error{CausalityProjectionVersion: state.causality.restoreJSON},
+			jsonVersion: CausalityProjectionVersion, encodeJSON: state.causality.jsonCheckpoint},
+		{name: "locations", version: locationProjectionVersion, view: &state.locations,
+			json:        map[uint16]func([]byte) error{initialProjectionVersion: state.locations.restoreJSON},
+			jsonVersion: initialProjectionVersion, encodeJSON: state.locations.jsonCheckpoint},
+		{name: "aliases", version: aliasProjectionVersion, view: &state.aliases,
+			json:        map[uint16]func([]byte) error{initialProjectionVersion: state.aliases.restoreJSON},
+			jsonVersion: initialProjectionVersion, encodeJSON: state.aliases.jsonCheckpoint},
+		{name: "commits", version: commitProjectionVersion, view: &state.commits,
+			json:        map[uint16]func([]byte) error{commitJSONVersion: state.commits.restoreJSON},
+			jsonVersion: commitJSONVersion, encodeJSON: state.commits.jsonCheckpoint},
 	}
 }
 

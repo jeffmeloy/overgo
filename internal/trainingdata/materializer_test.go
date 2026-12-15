@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -18,19 +20,27 @@ import (
 	"overgo/internal/testutil"
 )
 
+// TestMaterializeIndexesMembershipAndDeduplicates materializes a split of a dataset of three assets: the split's
+// records come out deduplicated by their bytes, in its microbatch geometry, and the asset the split holds no record of
+// is never opened, its file gone before the read: the split is read before the dataset is resolved, so a dataset
+// decodes only what the split keeps (store-checkpoints).
 func TestMaterializeIndexesMembershipAndDeduplicates(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	roots, store := overgodbtest.DataRoot(t)
 	firstPath := filepath.Join(roots.Datasets, "first.jsonl")
 	secondPath := filepath.Join(roots.Datasets, "second.jsonl")
+	outsidePath := filepath.Join(roots.Datasets, "outside.jsonl")
 	testcheck.NoError(t, os.WriteFile(firstPath, []byte("alpha\nbeta\n"), 0o644))
 	testcheck.NoError(t, os.WriteFile(secondPath, []byte("alpha\ngamma\n"), 0o644))
+	testcheck.NoError(t, os.WriteFile(outsidePath, []byte("delta\nepsilon\n"), 0o644))
 	firstID, firstDescriptor := identifyFile(t, firstPath)
 	secondID, secondDescriptor := identifyFile(t, secondPath)
+	outsideID, outsideDescriptor := identifyFile(t, outsidePath)
 	version := testcheck.Must(dataset.NewVersion([]dataset.Asset{
 		{Name: "first", Artifact: firstID, Records: 2},
 		{Name: "second", Artifact: secondID, Records: 2},
+		{Name: "outside", Artifact: outsideID, Records: 2},
 	}))(t)
 	records := []dataset.Record{
 		{ID: recordID(version.ID, "first", 0), Group: "all"},
@@ -40,9 +50,10 @@ func TestMaterializeIndexesMembershipAndDeduplicates(t *testing.T) {
 	}
 	plan := testcheck.Must(dataset.SplitOf(version.ID, 7, []dataset.PartitionRecords{{Name: "train", Records: records}, {Name: "validation"}}))(t)
 	var membership dataset.Membership
-	for _, candidate := range plan.Memberships {
+	var view dataset.Document
+	for index, candidate := range plan.Memberships {
 		if len(candidate.Records) != 0 {
-			membership = candidate
+			membership, view = candidate, plan.Views[index]
 		}
 	}
 	if !membership.ID.Valid() {
@@ -52,22 +63,29 @@ func TestMaterializeIndexesMembershipAndDeduplicates(t *testing.T) {
 	content := testcheck.Must(version.Content())(t)
 	batch.Contents = append(batch.Contents, content)
 	batch.Lineage = append(batch.Lineage, version.Lineage()...)
-	batch.Artifacts = append(batch.Artifacts, firstDescriptor, secondDescriptor)
+	batch.Artifacts = append(batch.Artifacts, firstDescriptor, secondDescriptor, outsideDescriptor)
 	batch.Locations = append(batch.Locations,
 		artifact.LocationEvent{Location: artifact.Location{Artifact: firstID, Kind: artifact.LocationFile, Value: firstPath}, Action: artifact.LocationAdd},
 		artifact.LocationEvent{Location: artifact.Location{Artifact: secondID, Kind: artifact.LocationFile, Value: secondPath}, Action: artifact.LocationAdd},
+		artifact.LocationEvent{Location: artifact.Location{Artifact: outsideID, Kind: artifact.LocationFile, Value: outsidePath}, Action: artifact.LocationAdd},
 	)
 	if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
 		t.Fatal(err)
 	}
+	testcheck.NoError(t, os.Remove(outsidePath))
 	processor := profileID(t, "text-lines")
-	materialized := testcheck.Must(Materialize(ctx, store, Authority{
-		Dataset: version.ID, Split: membership.ID, Processors: []artifact.ID{processor}, Seed: 11,
-		Signature: textSignature(),
-	}, []ProcessorBinding{{Artifact: processor, Modalities: []recipecontract.Modality{recipecontract.ModalityText}, Process: Passthrough(RoleInput, recipecontract.ModalityText, "utf-8")}}))(t)
+	bindings := []ProcessorBinding{{Artifact: processor, Modalities: []recipecontract.Modality{recipecontract.ModalityText}, Process: Passthrough(RoleInput, recipecontract.ModalityText, "utf-8")}}
+	authority := Authority{Dataset: view.ID, Processors: []artifact.ID{processor}, Seed: 11, Signature: textSignature()}
+	selected := testcheck.Must(MaterializeWhole(ctx, store, authority, bindings))(t)
+	defer selected.Close()
+	authority.Dataset, authority.Split = version.ID, membership.ID
+	materialized, err := Materialize(ctx, store, authority, bindings)
+	if err != nil {
+		t.Fatalf("a split holding no record of an asset whose file is gone does not materialize: %v", err)
+	}
 	defer materialized.Close()
-	if materialized.Records() != 3 {
-		t.Fatalf("records=%d, want 3 after exact dedup", materialized.Records())
+	if materialized.Records() != 3 || selected.Records() != materialized.Records() {
+		t.Fatalf("split records=%d, view records=%d, want 3 after exact dedup", materialized.Records(), selected.Records())
 	}
 	stream := testcheck.Must(NewStream(materialized, nil))(t)
 	batcher := testcheck.Must(NewBatcher(stream, BatchPolicy{Examples: 3, MicrobatchExamples: 2, DecodeWorkers: 3}))(t)
@@ -89,6 +107,46 @@ func TestMaterializeIndexesMembershipAndDeduplicates(t *testing.T) {
 	micro := decoded.Microbatches()
 	if len(micro) != 2 || len(micro[0]) != 2 || len(micro[1]) != 1 {
 		t.Fatalf("microbatch geometry = %v", []int{len(micro[0]), len(micro[1])})
+	}
+}
+
+// TestASplitNamingNoRecordIsRefused holds the split's filter to the records the dataset has: a split that names an index
+// past its asset's records is refused for the record no asset resolved, and the index sizes nothing the filter holds,
+// so a split naming the largest index is refused as cheaply as one naming the next.
+func TestASplitNamingNoRecordIsRefused(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	roots, store := overgodbtest.DataRoot(t)
+	path := filepath.Join(roots.Datasets, "first.jsonl")
+	testcheck.NoError(t, os.WriteFile(path, []byte("alpha\nbeta\n"), 0o644))
+	id, descriptor := identifyFile(t, path)
+	version := testcheck.Must(dataset.NewVersion([]dataset.Asset{{Name: "first", Artifact: id, Records: 2}}))(t)
+	for _, past := range []uint64{2, math.MaxUint64} {
+		records := []dataset.Record{{ID: recordID(version.ID, "first", 0), Group: "all"}, {ID: dataset.RecordID(version.ID, "first", past), Group: "all"}}
+		plan := testcheck.Must(dataset.SplitOf(version.ID, 7, []dataset.PartitionRecords{{Name: "train", Records: records}, {Name: "validation"}}))(t)
+		batch := testcheck.Must(plan.PublicationBatch(fmt.Sprint("split ", past), nil))(t)
+		batch.Contents = append(batch.Contents, testcheck.Must(version.Content())(t))
+		batch.Lineage = append(batch.Lineage, version.Lineage()...)
+		batch.Artifacts = append(batch.Artifacts, descriptor)
+		batch.Locations = append(batch.Locations, artifact.LocationEvent{Location: artifact.Location{Artifact: id, Kind: artifact.LocationFile, Value: path}, Action: artifact.LocationAdd})
+		testcheck.Must(artifact.CommitBatch(ctx, store, batch))(t)
+		var membership dataset.Membership
+		for _, candidate := range plan.Memberships {
+			if len(candidate.Records) != 0 {
+				membership = candidate
+			}
+		}
+		processor := profileID(t, "text-lines")
+		materialized, err := Materialize(ctx, store, Authority{
+			Dataset: version.ID, Split: membership.ID, Processors: []artifact.ID{processor}, Seed: 11, Signature: textSignature(),
+		}, []ProcessorBinding{{Artifact: processor, Modalities: []recipecontract.Modality{recipecontract.ModalityText}, Process: Passthrough(RoleInput, recipecontract.ModalityText, "utf-8")}})
+		if err == nil {
+			materialized.Close()
+			t.Fatalf("a split naming record %d of an asset of 2 materialized; want it refused", past)
+		}
+		if !strings.Contains(err.Error(), "resolved 1 of 2 records") {
+			t.Fatalf("a split naming record %d of an asset of 2 was refused with %v; want it refused for the record no asset resolved", past, err)
+		}
 	}
 }
 

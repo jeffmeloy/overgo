@@ -13,9 +13,9 @@ import (
 )
 
 // TestCheckpointSetLoadsConcurrently holds the checkpoint loader to loading
-// its members at once, as many as the machine's cores take (corepool: a
-// member past them loads on the goroutine that loads the set), and judging
-// them in registration order. No read returns until that many members have
+// its members, each a binary one, at once, as many as the machine's cores take
+// (corepool: a member past them loads on the goroutine that loads the set),
+// and judging them in registration order. No read returns until that many members have
 // asked for their own, which a loader that takes them one after another never
 // reaches; the state it assembles answers as an open does; and with two
 // members corrupt the reason names the one registered first, whichever
@@ -35,7 +35,11 @@ func TestCheckpointSetLoadsConcurrently(t *testing.T) {
 				asked.Done()
 			}
 			asked.Wait()
-			return os.ReadFile(filepath.Join(directory, name+checkpointExtension))
+			document, err := os.ReadFile(filepath.Join(directory, name+checkpointExtension))
+			if err == nil && !binaryMemberForm(document) {
+				t.Errorf("member %s is no binary member", name)
+			}
+			return document, err
 		}
 	}
 

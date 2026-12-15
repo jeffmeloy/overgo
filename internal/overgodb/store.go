@@ -721,31 +721,26 @@ func (s *Store) CommitAs(ctx context.Context, producer Producer, batch artifact.
 	return id, err
 }
 
-func (s *Store) transactionFits(batch artifact.Batch) (bool, error) {
-	normalized, requestHash, err := encodeBatch(batch)
-	if errors.Is(err, errPayloadLimit) {
-		return false, nil
+// commitWithinFrames commits items as one batch where a frame admits it, and otherwise each half so, in order: no
+// chunk size is chosen, and each batch is as large as a frame admits along the halving. commit commits the batch of a
+// run of items as it stands then; a run no frame admits fails with errPayloadLimit before the store publishes or
+// applies anything (encodeBatch, encodeTransaction), and is halved. One item no frame admits is refused.
+func commitWithinFrames[T any](items []T, commit func([]T) error) error {
+	if len(items) == 0 {
+		return nil
 	}
-	if err != nil {
-		return false, err
+	err := commit(items)
+	if !errors.Is(err, errPayloadLimit) {
+		return err
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if err := s.ready(true); err != nil {
-		return false, err
+	if len(items) == 1 {
+		return fmt.Errorf("overgodb: one record exceeds the frame limit: %w", err)
 	}
-	if err := s.state.validate(normalized); err != nil {
-		return false, err
+	middle := len(items) / 2
+	if err := commitWithinFrames(items[:middle], commit); err != nil {
+		return err
 	}
-	delta := s.state.delta(normalized)
-	if delta.Empty() {
-		return true, nil
-	}
-	_, _, err = encodeTransaction(requestHash, delta)
-	if errors.Is(err, errPayloadLimit) {
-		return false, nil
-	}
-	return err == nil, err
+	return commitWithinFrames(items[middle:], commit)
 }
 
 // Artifact returns the committed descriptor for id, reporting presence.

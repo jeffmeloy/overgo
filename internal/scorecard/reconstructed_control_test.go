@@ -116,7 +116,7 @@ func TestReconstructedControlsRequireMatchedAttempts(t *testing.T) {
 			cell.Value, cell.Source, failures, live)
 	}
 	for _, id := range append(slices.Clone(live), handed...) {
-		aside, err := setAside(ctx, store, id)
+		aside, err := judgedAside(ctx, store, id)
 		if want := slices.Contains(handed, id); err != nil || aside != want {
 			t.Errorf("attempt %s set aside = %t (%v), want %t: the control's every attempt, failed or not, and no attempt of the cycle's", id, aside, err, want)
 		}

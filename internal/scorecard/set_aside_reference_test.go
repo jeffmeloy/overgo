@@ -2,6 +2,7 @@ package scorecard
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -311,7 +312,7 @@ func TestARestorationTrialIsSetAsideFromItsCreation(t *testing.T) {
 	}
 	aside := func(id artifact.ID) bool {
 		t.Helper()
-		return testcheck.Must(setAside(ctx, store, id))(t)
+		return testcheck.Must(judgedAside(ctx, store, id))(t)
 	}
 	before := attempt(served, historical)
 	_, after := store.Head()
@@ -324,14 +325,14 @@ func TestARestorationTrialIsSetAsideFromItsCreation(t *testing.T) {
 		t.Fatal("a second claim of a cell whose claim is open was accepted")
 	}
 	held, otherCommit, otherRecipe := attempt(served, historical), attempt(served, current), attempt(other, historical)
-	observation := testcheck.Must(runrecord.RequireServingObservation(ctx, store, held))(t)
-	introduced, found, err := store.ArtifactIntroduction(ctx, held)
-	if err != nil || !found {
-		t.Fatalf("the held attempt's introduction is unread (found %t): %v", found, err)
+	// The scorecard's own read counts the claimed recipe's attempts but the held one: the one before and another commit's.
+	counted := 0
+	if read := testcheck.Must(servingByRecipe(ctx, store, onMachine{environment: true}))(t)[served]; read != nil {
+		counted = read.attempts
 	}
-	if !aside(held) || !testcheck.Must(claimedObservation(ctx, store, observation, introduced.Sequence))(t) || aside(before) || aside(otherCommit) || aside(otherRecipe) {
-		t.Fatalf("with the claim open, set aside: held %t, before %t, another commit %t, another recipe %t; want the held attempt alone",
-			aside(held), aside(before), aside(otherCommit), aside(otherRecipe))
+	if !aside(held) || counted != 2 || aside(before) || aside(otherCommit) || aside(otherRecipe) {
+		t.Fatalf("with the claim open, set aside: held %t, before %t, another commit %t, another recipe %t, and the scorecard's read counts %d of the recipe's 3 attempts; want the held attempt alone, by identity and in the read",
+			aside(held), aside(before), aside(otherCommit), aside(otherRecipe), counted)
 	}
 	if set := testcheck.Must(CloseControlClaim(ctx, store, claim))(t); set != 1 {
 		t.Fatalf("closing the claim set aside %d attempts; want the one it held, handed off by nothing", set)
@@ -345,4 +346,16 @@ func TestARestorationTrialIsSetAsideFromItsCreation(t *testing.T) {
 			testcheck.Must(recordedAside(ctx, store, held))(t), !aside(later), !aside(before))
 	}
 	testcheck.Must(CloseControlClaim(ctx, store, claim))(t)
+}
+
+// judgedAside says whether a history judged now takes the serving attempt out of its reading (setAside): a reading from
+// it alone stands as a gap.
+func judgedAside(ctx context.Context, store *overgodb.Store, id artifact.ID) (bool, error) {
+	reading := Cell{Value: 1, Unit: "bytes", Source: id, Contract: Contract{Metric: "peak device memory", Origin: originServing}}
+	history, err := judgedHistory(ctx, store, []Record{{Rows: []Row{{Cells: map[metric.Name]Cell{metric.PeakMemory: reading}}}}})
+	if err != nil {
+		return false, err
+	}
+	newest, _ := history.Newest()
+	return !newest.Rows[0].Cells[metric.PeakMemory].Measured(), nil
 }

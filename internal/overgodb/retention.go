@@ -292,34 +292,20 @@ type releaseWriter struct {
 	commits  int
 }
 
-// commit appends the releases as one commit when a frame admits them and
-// bisects otherwise, so no chunk size is chosen. The expected head refuses
-// an interleaved writer.
+// commit appends the releases as one commit where a frame admits them, and halves them otherwise
+// (commitWithinFrames), so no chunk size is chosen. The expected head refuses an interleaved writer.
 func (writer *releaseWriter) commit(releases []artifact.ID) error {
-	batch := artifact.Batch{
-		Key:          fmt.Sprintf("retention/release/%d/%d", writer.sequence, writer.commits+1),
-		ExpectedHead: &writer.head,
-		Releases:     releases,
-	}
-	fits, err := writer.store.transactionFits(batch)
-	if err != nil {
-		return err
-	}
-	if fits {
-		head, err := writer.store.Commit(writer.ctx, batch)
+	return commitWithinFrames(releases, func(run []artifact.ID) error {
+		head, err := writer.store.Commit(writer.ctx, artifact.Batch{
+			Key:          fmt.Sprintf("retention/release/%d/%d", writer.sequence, writer.commits+1),
+			ExpectedHead: &writer.head,
+			Releases:     run,
+		})
 		if err != nil {
 			return err
 		}
 		writer.head = head
 		writer.commits++
 		return nil
-	}
-	if len(releases) == 1 {
-		return errors.New("overgodb retention: one release exceeds the frame limit")
-	}
-	middle := len(releases) / 2
-	if err := writer.commit(releases[:middle]); err != nil {
-		return err
-	}
-	return writer.commit(releases[middle:])
+	})
 }

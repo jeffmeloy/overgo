@@ -16,7 +16,6 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/processmeasure"
-	"overgo/internal/strictjson"
 )
 
 // A checkpoint census counts the checkpoint generation an open loads, the
@@ -86,8 +85,10 @@ type familyCount struct {
 // its header line, its body's framing and its families' records, and the
 // timed restores of its body, shortest first.
 type memberCensus struct {
-	name                            string
-	version                         uint16
+	name    string
+	version uint16
+	// binary says the member is a binary one, whose records the census reads as the loader does (countBinary).
+	binary                          bool
 	bytes, header, framing, records int
 	restores                        []time.Duration
 	families                        []familyCount
@@ -115,8 +116,12 @@ func censusCheckpoint(root string, repeats int) (checkpointCensus, error) {
 	if repeats < 1 {
 		return checkpointCensus{}, fmt.Errorf("overgodb: a census times each decode at least once, not %d times", repeats)
 	}
+	generations, err := checkpointGenerations(root)
+	if err != nil {
+		return checkpointCensus{}, err
+	}
 	var refused string
-	for _, generation := range slices.Backward(checkpointGenerations(root)) {
+	for _, generation := range slices.Backward(generations) {
 		read := checkpointMembers(root, generation)
 		_, anchor, loaded, reason := loadCheckpointSet(read)
 		if !loaded {
@@ -191,16 +196,15 @@ func timeMember(name string, index int, read func(string) ([]byte, error), repea
 	if err != nil {
 		return memberCensus{}, err
 	}
-	line, body, _ := bytes.Cut(document, []byte{'\n'})
-	var header checkpointHeader
-	if err := strictjson.DecodeBytes(line, &header); err != nil {
+	header, body, binaryForm, err := checkpointMember(document)
+	if err != nil {
 		return memberCensus{}, fmt.Errorf("overgodb: checkpoint %s header: %w", name, err)
 	}
-	restore, reads := projections(new(catalogState))[index].restorer(header.Version)
+	restore, reads := projections(new(catalogState))[index].restorer(header.version, binaryForm)
 	if !reads {
-		return memberCensus{}, fmt.Errorf("overgodb: checkpoint %s at version %d is not one this reader reads", name, header.Version)
+		return memberCensus{}, fmt.Errorf("overgodb: checkpoint %s at version %d is not one this reader reads", name, header.version)
 	}
-	member := memberCensus{name: name, version: header.Version, bytes: len(document), header: len(line) + 1}
+	member := memberCensus{name: name, version: header.version, binary: binaryForm, bytes: len(document), header: len(document) - len(body)}
 	member.restores, err = timed(repeats, func() error { return restore(body) })
 	return member, err
 }
@@ -215,7 +219,10 @@ func (m *memberCensus) count(read func(string) ([]byte, error), keys map[string]
 	if err != nil {
 		return err
 	}
-	if m.name == "lineage" && m.version == lineageProjectionVersion {
+	if m.binary {
+		return m.countBinary(document[m.header:], owner)
+	}
+	if m.name == "lineage" && m.version == lineageJSONVersion {
 		return m.countLineage(document[m.header:], owner)
 	}
 	var records []json.RawMessage
@@ -280,6 +287,104 @@ func (m *memberCensus) countLineage(body []byte, owner func(artifact.ID) (string
 	if m.framing != len(frame)-min(len(lineage.IDs), 1)-min(len(lineage.Edges), 1) {
 		return fmt.Errorf("overgodb: checkpoint %s is not the compact body its writer makes: %d bytes frame %d records", m.name, m.framing, m.records)
 	}
+	m.families = counts.sorted()
+	return nil
+}
+
+// countBinary attributes a binary body, read as the loader reads it: each record owns the bytes it takes, by the family
+// the JSON census keys it by (familyKeys), and what is left is the body's frame: its counts, and the artifacts' table of
+// texts and lineage's relations.
+func (m *memberCensus) countBinary(body []byte, owner func(artifact.ID) (string, uint64)) error {
+	decoder := binaryDecoder{data: body}
+	counts := familyCounts{}
+	attributed := 0
+	record := func(read func() (string, uint64)) {
+		before := len(decoder.data)
+		name, sequence := read()
+		taken := before - len(decoder.data)
+		counts.add(name, sequence, taken)
+		attributed += taken
+		m.records++
+	}
+	switch m.name {
+	case "artifacts":
+		count := decoder.count(idBytes)
+		texts := readTextTable(&decoder)
+		for range count {
+			record(func() (string, uint64) {
+				var read artifactRecord
+				readArtifactRecord(&decoder, texts, &read)
+				return owner(read.descriptor.ID)
+			})
+		}
+	case "contents":
+		for range decoder.count(idBytes) {
+			record(func() (string, uint64) {
+				id, _, _, _ := readContentRecord(&decoder)
+				return owner(id)
+			})
+		}
+	case "lineage":
+		ids := make([]artifact.ID, decoder.count(idBytes))
+		for index := range ids {
+			record(func() (string, uint64) {
+				ids[index] = decoder.id()
+				return owner(ids[index])
+			})
+		}
+		for range decoder.count(1) {
+			decoder.uvarint()
+		}
+		edges := decoder.count(1)
+		if edges%lineageEdgeIndexes != 0 {
+			return fmt.Errorf("overgodb: checkpoint %s: an edge is cut short", m.name)
+		}
+		for range edges / lineageEdgeIndexes {
+			record(func() (string, uint64) {
+				child := decoder.uvarint()
+				decoder.uvarint()
+				decoder.uvarint()
+				if child >= uint64(len(ids)) {
+					decoder.fail("an edge names no identity the body holds")
+					return "", 0
+				}
+				return owner(ids[child])
+			})
+		}
+	case "causality":
+		for range decoder.count(2 * idBytes) {
+			record(func() (string, uint64) {
+				link := readCausalLink(&decoder)
+				_, sequence := owner(link.Execution)
+				return link.Trigger, sequence
+			})
+		}
+	case "locations":
+		for range decoder.count(idBytes) {
+			record(func() (string, uint64) { return owner(readLocation(&decoder).Artifact) })
+		}
+	case "aliases":
+		for range decoder.count(idBytes) {
+			record(func() (string, uint64) {
+				alias := readAlias(&decoder)
+				_, sequence := owner(alias.Target)
+				return leadingPart(alias.Name), sequence
+			})
+		}
+	case "commits":
+		for range decoder.count(2 * commitDigestBytes) {
+			record(func() (string, uint64) {
+				commit, _ := readCommit(&decoder)
+				return leadingPart(commit.key), commit.sequence
+			})
+		}
+	default:
+		return fmt.Errorf("overgodb: the census reads no binary body of projection %s", m.name)
+	}
+	if err := decoder.done(); err != nil {
+		return fmt.Errorf("overgodb: checkpoint %s: %w", m.name, err)
+	}
+	m.framing = len(body) - attributed
 	m.families = counts.sorted()
 	return nil
 }

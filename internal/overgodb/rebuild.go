@@ -2,6 +2,7 @@ package overgodb
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"slices"
@@ -44,14 +45,38 @@ func (report RebuildReport) Retired() []string {
 	return lines
 }
 
-// rebuildBatchBytes bounds one rebuild batch comfortably inside the
-// frame payload limit so a large kept content never overflows a frame.
-const (
-	rebuildBatchBytes        = 16 << 20
-	rebuildManifestChunkSize = 256
-	rebuildGraphChunkSize    = 2048
-	rebuildAliasChunkSize    = 512
-)
+// rebuildEntry is an artifact a rebuild registers, with the content it carries, nil where it carries none, and its
+// locations.
+type rebuildEntry struct {
+	descriptor artifact.Descriptor
+	content    *artifact.Content
+	locations  []artifact.LocationEvent
+}
+
+// rebuildBatch is the batch that registers entries, in their order.
+func rebuildBatch(entries []rebuildEntry) artifact.Batch {
+	var batch artifact.Batch
+	for _, entry := range entries {
+		batch.Artifacts = append(batch.Artifacts, entry.descriptor)
+		if entry.content != nil {
+			batch.Contents = append(batch.Contents, *entry.content)
+		}
+		batch.Locations = append(batch.Locations, entry.locations...)
+	}
+	return batch
+}
+
+// commitRecords commits records, as many to a batch as a frame admits (commitWithinFrames), each batch made by batch
+// and committed by commit, and adds those committed to counted.
+func commitRecords[T any](records []T, commit func(artifact.Batch) error, batch func([]T) artifact.Batch, counted *int) error {
+	return commitWithinFrames(records, func(chunk []T) error {
+		err := commit(batch(chunk))
+		if err == nil {
+			*counted += len(chunk)
+		}
+		return err
+	})
+}
 
 // Rebuild writes the source store's projected state into a fresh store
 // at destination, in original creation order so every dependency
@@ -102,24 +127,28 @@ func Rebuild(ctx context.Context, source *Store, destination string, strip func(
 	report := RebuildReport{retired: leave.counts}
 	var manifests []artifact.Manifest
 	var edges []relationKey
-	batch := artifact.Batch{}
-	var batchBytes uint64
-	// previous is the identity of the artifact a batch took last.
-	var previous string
-	flush := func() error {
-		if len(batch.Artifacts) == 0 && len(batch.Contents) == 0 && len(batch.Manifests) == 0 &&
-			len(batch.Lineage) == 0 && len(batch.Causality) == 0 && len(batch.Locations) == 0 && len(batch.Aliases) == 0 {
-			return nil
-		}
+	// commit commits one batch of the rebuild under the next batch's key. Every batch is as large as a frame admits
+	// (commitWithinFrames): no chunk size is chosen.
+	commit := func(batch artifact.Batch) error {
 		batch.Key = fmt.Sprintf("rebuild/%06d", report.Batches)
 		if _, err := target.CommitAs(ctx, Producer{name: "overgodb-rebuild", transplant: true}, batch); err != nil && !errors.Is(err, artifact.ErrNoChange) {
 			return fmt.Errorf("overgodb: rebuild batch %d: %w", report.Batches, err)
 		}
 		report.Batches++
-		batch = artifact.Batch{}
-		batchBytes = uint64(len(batch.Contents))
 		return nil
 	}
+	// run is the artifacts the next batch registers, in the order the source registered them, and encoded the bytes
+	// their contents take in it: a batch carries its contents encoded (encodeBatch), so a run that would pass what a
+	// frame admits is committed first, and holds no more than one frame's worth of content.
+	var run []rebuildEntry
+	encoded := 0
+	flush := func() error {
+		err := commitWithinFrames(run, func(entries []rebuildEntry) error { return commit(rebuildBatch(entries)) })
+		run, encoded = nil, 0
+		return err
+	}
+	// previous is the identity of the artifact a batch took last.
+	var previous string
 
 	for _, id := range order {
 		if leave.artifacts[id] {
@@ -144,14 +173,14 @@ func Rebuild(ctx context.Context, source *Store, destination string, strip func(
 		// source registered them in, which a read of the newest record goes
 		// by. The rebuild closes its batch there.
 		name := id.String()
-		if len(batch.Artifacts) > 0 && name < previous {
+		if len(run) > 0 && name < previous {
 			if err := flush(); err != nil {
 				return report, err
 			}
 		}
 		previous = name
 		report.Artifacts++
-		batch.Artifacts = append(batch.Artifacts, descriptor)
+		entry := rebuildEntry{descriptor: descriptor}
 		if hasContent {
 			// Released bytes are already gone; the rebuild carries the
 			// identity as it does for a stripped one.
@@ -171,10 +200,16 @@ func Rebuild(ctx context.Context, source *Store, destination string, strip func(
 				if err != nil {
 					return report, fmt.Errorf("overgodb: rebuild content %s: %w", id, err)
 				}
-				batch.Contents = append(batch.Contents, artifact.Content{Descriptor: descriptor, Data: data})
+				size := base64.StdEncoding.EncodedLen(len(data))
+				if len(run) > 0 && encoded+size > maxFramePayload {
+					if err := flush(); err != nil {
+						return report, err
+					}
+				}
+				entry.content = &artifact.Content{Descriptor: descriptor, Data: data}
+				encoded += size
 				report.ContentsKept++
 				report.BytesKept += descriptor.Size
-				batchBytes += descriptor.Size
 			}
 		}
 		if hasManifest {
@@ -182,61 +217,30 @@ func Rebuild(ctx context.Context, source *Store, destination string, strip func(
 		}
 		edges = append(edges, parents...)
 		for _, location := range locations {
-			batch.Locations = append(batch.Locations, artifact.LocationEvent{
+			entry.locations = append(entry.locations, artifact.LocationEvent{
 				Location: location, Action: artifact.LocationAdd,
 			})
 			report.Locations++
 		}
-		if batchBytes >= rebuildBatchBytes {
-			if err := flush(); err != nil {
-				return report, err
-			}
-		}
+		run = append(run, entry)
 	}
 	if err := flush(); err != nil {
 		return report, err
 	}
 	// Manifests and lineage land after every artifact is registered:
 	// an edge or component may join artifacts from different eras.
-	for len(manifests) > 0 {
-		chunk := manifests
-		if len(chunk) > rebuildManifestChunkSize {
-			chunk = manifests[:rebuildManifestChunkSize]
-		}
-		batch = artifact.Batch{Manifests: chunk}
-		if err := flush(); err != nil {
-			return report, err
-		}
-		report.Manifests += len(chunk)
-		manifests = manifests[len(chunk):]
+	if err := commitRecords(manifests, commit, func(chunk []artifact.Manifest) artifact.Batch { return artifact.Batch{Manifests: chunk} }, &report.Manifests); err != nil {
+		return report, err
 	}
-	for len(edges) > 0 {
-		chunk := edges
-		if len(chunk) > rebuildGraphChunkSize {
-			chunk = edges[:rebuildGraphChunkSize]
-		}
-		lineage := make([]artifact.Lineage, len(chunk))
-		for index, edge := range chunk {
-			lineage[index] = artifact.Lineage{Child: edge.child, Parent: edge.parent, Relation: edge.relation}
-		}
-		batch = artifact.Batch{Lineage: lineage}
-		if err := flush(); err != nil {
-			return report, err
-		}
-		report.LineageEdges += len(chunk)
-		edges = edges[len(chunk):]
+	lineage := make([]artifact.Lineage, len(edges))
+	for index, edge := range edges {
+		lineage[index] = artifact.Lineage{Child: edge.child, Parent: edge.parent, Relation: edge.relation}
 	}
-	for len(causalLinks) > 0 {
-		chunk := causalLinks
-		if len(chunk) > rebuildGraphChunkSize {
-			chunk = causalLinks[:rebuildGraphChunkSize]
-		}
-		batch = artifact.Batch{Causality: chunk}
-		if err := flush(); err != nil {
-			return report, err
-		}
-		report.CausalLinks += len(chunk)
-		causalLinks = causalLinks[len(chunk):]
+	if err := commitRecords(lineage, commit, func(chunk []artifact.Lineage) artifact.Batch { return artifact.Batch{Lineage: chunk} }, &report.LineageEdges); err != nil {
+		return report, err
+	}
+	if err := commitRecords(causalLinks, commit, func(chunk []artifact.CausalLink) artifact.Batch { return artifact.Batch{Causality: chunk} }, &report.CausalLinks); err != nil {
+		return report, err
 	}
 
 	source.mu.RLock()
@@ -253,17 +257,8 @@ func Rebuild(ctx context.Context, source *Store, destination string, strip func(
 		bindings = append(bindings, artifact.AliasBinding{Name: name, Target: target})
 	}
 	source.mu.RUnlock()
-	for len(bindings) > 0 {
-		chunk := bindings
-		if len(chunk) > rebuildAliasChunkSize {
-			chunk = bindings[:rebuildAliasChunkSize]
-		}
-		batch = artifact.Batch{Aliases: chunk}
-		if err := flush(); err != nil {
-			return report, err
-		}
-		report.Aliases += len(chunk)
-		bindings = bindings[len(chunk):]
+	if err := commitRecords(bindings, commit, func(chunk []artifact.AliasBinding) artifact.Batch { return artifact.Batch{Aliases: chunk} }, &report.Aliases); err != nil {
+		return report, err
 	}
 	return report, nil
 }

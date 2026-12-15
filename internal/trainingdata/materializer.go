@@ -12,9 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -232,25 +234,22 @@ func materialize(
 		reader: reader, processors: processors, assets: assets, fallback: fallback,
 		filesByArtifact: map[artifact.ID]*indexedFile{},
 	}
-	members, err := state.resolve(ctx, authority.Dataset, nil, map[artifact.ID]bool{})
+	// A split is read before the dataset is resolved, so an asset holding none of its records is never opened and a
+	// record outside it is never hashed: the dataset decodes only what the split keeps.
+	var kept *keptRecords
+	if authority.Split.Valid() {
+		kept, err = state.selection(ctx, authority.Dataset, authority.Split)
+		if err != nil {
+			return nil, err
+		}
+	}
+	members, err := state.resolve(ctx, authority.Dataset, nil, map[artifact.ID]bool{}, kept)
+	if err == nil && kept != nil {
+		err = kept.allFound()
+	}
 	if err != nil {
 		state.close()
 		return nil, err
-	}
-	if authority.Split.Valid() {
-		membership, ok, err := dataset.LoadMembership(ctx, reader, authority.Split)
-		if err != nil || !ok {
-			state.close()
-			return nil, fmt.Errorf("training data: load split: %w", cmp.Or(err, errors.New("split membership absent")))
-		}
-		if membership.Source != authority.Dataset {
-			state.close()
-			return nil, errors.New("training data: split source differs from dataset")
-		}
-		if err := filterMembership(members, membership); err != nil {
-			state.close()
-			return nil, err
-		}
 	}
 	deduplicate(members)
 	members = nonemptyMembers(members)
@@ -333,11 +332,13 @@ func (state *materializeState) close() {
 	state.files = nil
 }
 
+// resolve is the members of the dataset id, each with the records kept keeps (every record where kept is nil).
 func (state *materializeState) resolve(
 	ctx context.Context,
 	id artifact.ID,
 	fields []string,
 	stack map[artifact.ID]bool,
+	kept *keptRecords,
 ) ([]member, error) {
 	if stack[id] {
 		return nil, errors.New("training data: cyclic dataset composition")
@@ -359,7 +360,7 @@ func (state *materializeState) resolve(
 			if err != nil {
 				return nil, err
 			}
-			indexed, err := state.openAsset(ctx, id, asset, processor, fields)
+			indexed, err := state.openAsset(ctx, id, asset, processor, fields, kept)
 			if err != nil {
 				return nil, err
 			}
@@ -371,22 +372,24 @@ func (state *materializeState) resolve(
 		if len(document.Fields) != 0 {
 			selected = document.Fields
 		}
-		members, err := state.resolve(ctx, *document.Source, selected, stack)
+		if document.Selector == nil {
+			return state.resolve(ctx, *document.Source, selected, stack, kept)
+		}
+		// Resolve the view's own membership first, so an outer split cannot
+		// conceal an invalid selector or bring back an excluded record.
+		inner, err := state.selection(ctx, *document.Source, *document.Selector)
 		if err != nil {
 			return nil, err
 		}
-		if document.Selector != nil {
-			membership, ok, err := dataset.LoadMembership(ctx, state.reader, *document.Selector)
-			if err != nil || !ok {
-				if err == nil {
-					err = errors.New("view selector absent")
-				}
-				return nil, err
-			}
-			if membership.Source != *document.Source {
-				return nil, errors.New("training data: view selector source differs")
-			}
-			if err := filterMembership(members, membership); err != nil {
+		members, err := state.resolve(ctx, *document.Source, selected, stack, inner)
+		if err != nil {
+			return nil, err
+		}
+		if err := inner.allFound(); err != nil {
+			return nil, err
+		}
+		if kept != nil {
+			if err := kept.keep(members); err != nil {
 				return nil, err
 			}
 		}
@@ -394,7 +397,7 @@ func (state *materializeState) resolve(
 	case dataset.TypeMixture:
 		var members []member
 		for _, source := range document.Members {
-			resolved, err := state.resolve(ctx, source.Dataset, fields, stack)
+			resolved, err := state.resolve(ctx, source.Dataset, fields, stack, kept)
 			if err != nil {
 				return nil, err
 			}
@@ -426,15 +429,22 @@ func (state *materializeState) processorFor(asset string) (artifact.ID, error) {
 	return artifact.ID{}, fmt.Errorf("training data: asset %q has no processor binding", asset)
 }
 
+// openAsset is the records of a dataset's asset that kept keeps, each indexed and hashed: an asset holding none is not
+// opened, and a record kept does not keep is not hashed.
 func (state *materializeState) openAsset(
 	ctx context.Context,
 	datasetID artifact.ID,
 	asset dataset.Asset,
 	processor artifact.ID,
 	fields []string,
+	kept *keptRecords,
 ) ([]recordRef, error) {
 	if asset.Records == 0 {
 		return nil, fmt.Errorf("training data: asset %q has zero records", asset.Name)
+	}
+	wanted, keeps := kept.of(datasetID, asset.Name)
+	if !keeps {
+		return nil, nil
 	}
 	indexed := state.filesByArtifact[asset.Artifact]
 	if indexed == nil {
@@ -446,7 +456,7 @@ func (state *materializeState) openAsset(
 			return nil, fmt.Errorf("training data: asset %q: %w", asset.Name, err)
 		}
 		if descriptor.MediaType == dataset.InventoryMediaType {
-			return state.openInventoryAsset(ctx, datasetID, asset, processor, fields)
+			return state.openInventoryAsset(ctx, datasetID, asset, processor, fields, wanted)
 		}
 		locations, err := state.reader.Locations(ctx, asset.Artifact)
 		if err != nil {
@@ -461,9 +471,9 @@ func (state *materializeState) openAsset(
 			if !found {
 				return nil, fmt.Errorf("training data: asset %q has no file location or inline content", asset.Name)
 			}
-			indexed, err = indexRecords(bytes.NewReader(content.Data), int64(len(content.Data)), asset.Records)
+			indexed, err = indexRecords(bytes.NewReader(content.Data), int64(len(content.Data)), asset.Records, wanted)
 		} else {
-			indexed, err = openIndexedFile(path, descriptor.Size, asset.Records)
+			indexed, err = openIndexedFile(path, descriptor.Size, asset.Records, wanted)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("training data: index %q: %w", asset.Name, err)
@@ -473,13 +483,17 @@ func (state *materializeState) openAsset(
 	} else if uint64(len(indexed.spans)) != asset.Records {
 		return nil, fmt.Errorf("training data: asset %q record declaration differs across uses", asset.Name)
 	}
-	records := make([]recordRef, len(indexed.spans))
-	for index, span := range indexed.spans {
+	records := make([]recordRef, 0, wanted.capacity(len(indexed.spans)))
+	for index, group := range wanted.read(len(indexed.spans)) {
 		id := dataset.RecordID(datasetID, asset.Name, uint64(index))
-		records[index] = recordRef{
-			id: id, group: id, fields: slices.Clone(fields), processor: processor,
-			file: indexed, offset: span.offset, length: span.length, digest: span.digest,
+		span, err := indexed.hashed(index)
+		if err != nil {
+			return nil, fmt.Errorf("training data: hash %q record %d: %w", asset.Name, index, err)
 		}
+		records = append(records, recordRef{
+			id: id, group: cmp.Or(group, id), fields: slices.Clone(fields), processor: processor,
+			file: indexed, offset: span.offset, length: span.length, digest: span.digest,
+		})
 	}
 	return records, nil
 }
@@ -494,6 +508,7 @@ func (state *materializeState) openInventoryAsset(
 	asset dataset.Asset,
 	processor artifact.ID,
 	fields []string,
+	wanted keptAsset,
 ) ([]recordRef, error) {
 	inventory, found, err := dataset.LoadInventory(ctx, state.reader, asset.Artifact)
 	if err != nil {
@@ -512,8 +527,10 @@ func (state *materializeState) openInventoryAsset(
 	if root == "" {
 		return nil, fmt.Errorf("training data: dataset %s records no directory its inventory is relative to", datasetID)
 	}
-	records := make([]recordRef, len(inventory.Files))
-	for index, file := range inventory.Files {
+	records := make([]recordRef, 0, wanted.capacity(len(inventory.Files)))
+	for index, group := range wanted.read(len(inventory.Files)) {
+		file := inventory.Files[index]
+		id := dataset.RecordID(datasetID, asset.Name, uint64(index))
 		if !filepath.IsLocal(filepath.FromSlash(file.Path)) {
 			return nil, fmt.Errorf("training data: inventory path %q leaves its dataset directory", file.Path)
 		}
@@ -530,11 +547,10 @@ func (state *materializeState) openInventoryAsset(
 		lazy := newLazyFile(path, length, [sha256.Size]byte(digest))
 		indexed := &indexedFile{file: lazy, closer: lazy}
 		state.files = append(state.files, indexed)
-		id := dataset.RecordID(datasetID, asset.Name, uint64(index))
-		records[index] = recordRef{
-			id: id, group: id, fields: slices.Clone(fields), processor: processor,
+		records = append(records, recordRef{
+			id: id, group: cmp.Or(group, id), fields: slices.Clone(fields), processor: processor,
 			file: indexed, length: length, digest: lazy.digest,
-		}
+		})
 	}
 	return records, nil
 }
@@ -614,9 +630,24 @@ type recordSpan struct {
 	offset int64
 	length int64
 	digest [sha256.Size]byte
+	// hashed says digest is the span's: a span a split did not keep is indexed and not hashed (indexRecords).
+	hashed bool
 }
 
-func openIndexedFile(path string, expectedBytes, records uint64) (*indexedFile, error) {
+// hashed is the file's span index with its digest, hashed now where the index left it unhashed.
+func (file *indexedFile) hashed(index int) (recordSpan, error) {
+	span := &file.spans[index]
+	if !span.hashed {
+		digest, err := hashSection(file.file, span.offset, span.length)
+		if err != nil {
+			return recordSpan{}, err
+		}
+		span.digest, span.hashed = digest, true
+	}
+	return *span, nil
+}
+
+func openIndexedFile(path string, expectedBytes, records uint64, wanted keptAsset) (*indexedFile, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -636,7 +667,7 @@ func openIndexedFile(path string, expectedBytes, records uint64) (*indexedFile, 
 	if !info.Mode().IsRegular() || uint64(info.Size()) != expectedBytes {
 		return fail(errors.New("file size differs from artifact descriptor"))
 	}
-	indexed, err := indexRecords(file, info.Size(), records)
+	indexed, err := indexRecords(file, info.Size(), records, wanted)
 	if err != nil {
 		return fail(err)
 	}
@@ -644,17 +675,20 @@ func openIndexedFile(path string, expectedBytes, records uint64) (*indexedFile, 
 	return indexed, nil
 }
 
-func indexRecords(file io.ReaderAt, size int64, records uint64) (*indexedFile, error) {
+// indexRecords indexes a file of records, one a line or the file whole for one record, hashing each record wanted keeps
+// and every record where wanted is nil.
+func indexRecords(file io.ReaderAt, size int64, records uint64, wanted keptAsset) (*indexedFile, error) {
 	indexed := &indexedFile{file: file}
 	if records == 1 {
 		if size == 0 {
 			return nil, errors.New("empty record file")
 		}
-		digest, err := hashSection(file, 0, size)
-		if err != nil {
-			return nil, err
+		indexed.spans = []recordSpan{{length: size}}
+		if wanted == nil || len(wanted) != 0 && wanted[0].index == 0 {
+			if _, err := indexed.hashed(0); err != nil {
+				return nil, err
+			}
 		}
-		indexed.spans = []recordSpan{{length: size, digest: digest}}
 		return indexed, nil
 	}
 	reader := bufio.NewReader(io.NewSectionReader(file, 0, size))
@@ -672,9 +706,14 @@ func indexRecords(file io.ReaderAt, size int64, records uint64) (*indexedFile, e
 			if length == 0 {
 				return nil, errors.New("empty line record")
 			}
-			indexed.spans = append(indexed.spans, recordSpan{
-				offset: offset, length: int64(length), digest: sha256.Sum256(line[:length]),
-			})
+			span := recordSpan{offset: offset, length: int64(length)}
+			if wanted == nil || len(wanted) != 0 && wanted[0].index == uint64(len(indexed.spans)) {
+				span.digest, span.hashed = sha256.Sum256(line[:length]), true
+				if wanted != nil {
+					wanted = wanted[1:]
+				}
+			}
+			indexed.spans = append(indexed.spans, span)
 			offset += int64(len(line))
 		}
 		if errors.Is(readErr, io.EOF) {
@@ -779,27 +818,138 @@ func compileBindings(authority Authority, bindings []ProcessorBinding) (
 	return processors, assets, fallback, nil
 }
 
-func filterMembership(members []member, membership dataset.Membership) error {
-	selected := make(map[string]string, len(membership.Records))
-	for _, record := range membership.Records {
-		selected[record.ID] = record.Group
+// keptRecords are the records a split keeps, by what names the dataset asset each is of (recordOf), and how many it
+// names.
+type keptRecords struct {
+	assets  map[string]keptAsset
+	records int
+}
+
+// keptAsset is the records a split keeps of one dataset asset, ascending by index and each once: as many as the split
+// names, whatever index one names. A nil keptAsset keeps every record.
+type keptAsset []keptRecord
+
+// keptRecord is a record a split keeps: its index in its asset, its group, and whether a read has resolved it.
+type keptRecord struct {
+	index uint64
+	group string
+	found bool
+}
+
+// selection binds a split or view to its source before opening any assets.
+func (state *materializeState) selection(ctx context.Context, source, split artifact.ID) (*keptRecords, error) {
+	membership, ok, err := dataset.LoadMembership(ctx, state.reader, split)
+	if err != nil || !ok {
+		return nil, fmt.Errorf("training data: load split: %w", cmp.Or(err, errors.New("split membership absent")))
 	}
-	found := map[string]bool{}
+	if membership.Source != source {
+		return nil, errors.New("training data: split source differs from dataset")
+	}
+	kept := &keptRecords{assets: map[string]keptAsset{}, records: len(membership.Records)}
+	for _, record := range membership.Records {
+		of, index, err := recordOf(record.ID)
+		if err != nil {
+			return nil, fmt.Errorf("training data: split record %q names no record of a dataset asset: %w", record.ID, err)
+		}
+		kept.assets[of] = append(kept.assets[of], keptRecord{index: index, group: record.Group})
+	}
+	for _, wanted := range kept.assets {
+		slices.SortFunc(wanted, func(left, right keptRecord) int { return cmp.Compare(left.index, right.index) })
+	}
+	return kept, nil
+}
+
+// recordOf splits a record identity (dataset.RecordID) into what names its dataset's asset and its index in it; an
+// identity RecordID would not spell names no record.
+func recordOf(id string) (string, uint64, error) {
+	at := strings.LastIndexByte(id, '/')
+	if at < 0 {
+		return "", 0, errors.New("no index")
+	}
+	index, err := strconv.ParseUint(id[at+1:], 10, 64)
+	if err == nil && strconv.FormatUint(index, 10) != id[at+1:] {
+		err = errors.New("an index RecordID does not spell")
+	}
+	return id[:at], index, err
+}
+
+// of is the records kept keeps of the dataset's asset, and false where it keeps none of them; a nil kept keeps every
+// record (a nil keptAsset).
+func (kept *keptRecords) of(datasetID artifact.ID, asset string) (keptAsset, bool) {
+	if kept == nil {
+		return nil, true
+	}
+	of, _, _ := recordOf(dataset.RecordID(datasetID, asset, 0))
+	wanted := kept.assets[of]
+	return wanted, len(wanted) != 0
+}
+
+// capacity bounds the result by the selection and the actual asset length.
+func (wanted keptAsset) capacity(total int) int {
+	if wanted == nil {
+		return total
+	}
+	return min(total, len(wanted))
+}
+
+// read yields the index and group of each record wanted keeps below count, ascending, marking it found; every record
+// where wanted is nil, each its own group, which it yields empty.
+func (wanted keptAsset) read(count int) iter.Seq2[int, string] {
+	return func(yield func(int, string) bool) {
+		if wanted == nil {
+			for index := range count {
+				if !yield(index, "") {
+					return
+				}
+			}
+			return
+		}
+		for at := range wanted {
+			record := &wanted[at]
+			if record.index >= uint64(count) || !yield(int(record.index), record.group) {
+				return
+			}
+			record.found = true
+		}
+	}
+}
+
+// keep filters members to the records kept keeps, with their groups, marking each found; a record whose identity names
+// no record of a dataset asset (recordOf) is refused.
+func (kept *keptRecords) keep(members []member) error {
 	for memberIndex := range members {
-		kept := members[memberIndex].records[:0]
+		records := members[memberIndex].records[:0]
 		for _, record := range members[memberIndex].records {
-			group, ok := selected[record.id]
-			if !ok {
+			of, index, err := recordOf(record.id)
+			if err != nil {
+				return fmt.Errorf("training data: record %q names no record of a dataset asset: %w", record.id, err)
+			}
+			wanted := kept.assets[of]
+			at, keeps := slices.BinarySearchFunc(wanted, index, func(candidate keptRecord, index uint64) int { return cmp.Compare(candidate.index, index) })
+			if !keeps {
 				continue
 			}
-			record.group = group
-			kept = append(kept, record)
-			found[record.id] = true
+			wanted[at].found = true
+			record.group = wanted[at].group
+			records = append(records, record)
 		}
-		members[memberIndex].records = kept
+		members[memberIndex].records = records
 	}
-	if len(found) != len(selected) {
-		return fmt.Errorf("training data: membership resolved %d of %d records", len(found), len(selected))
+	return nil
+}
+
+// allFound refuses a split some of whose records no asset resolved.
+func (kept *keptRecords) allFound() error {
+	found := 0
+	for _, wanted := range kept.assets {
+		for _, record := range wanted {
+			if record.found {
+				found++
+			}
+		}
+	}
+	if found != kept.records {
+		return fmt.Errorf("training data: membership resolved %d of %d records", found, kept.records)
 	}
 	return nil
 }

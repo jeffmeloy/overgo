@@ -112,15 +112,15 @@ func TestAContendedAttemptGivesTheScorecardNoReading(t *testing.T) {
 	if named := cell.Source; named == slower || !slices.Contains(quiet, named) {
 		t.Fatalf("the cell names the attempt %s, want one of the quiet attempts %v", named, quiet)
 	}
-	if aside, err := setAside(ctx, store, slower); err != nil || !aside {
+	if aside, err := judgedAside(ctx, store, slower); err != nil || !aside {
 		t.Fatalf("the slower contended attempt reads as set aside: %v (%v), want true", aside, err)
 	}
-	if aside, err := setAside(ctx, store, quiet[0]); err != nil || aside {
+	if aside, err := judgedAside(ctx, store, quiet[0]); err != nil || aside {
 		t.Fatalf("a quiet attempt reads as set aside: %v (%v), want false", aside, err)
 	}
 
 	for _, id := range append(slices.Clone(quiet), attempts...) {
-		aside, err := setAside(ctx, store, id)
+		aside, err := judgedAside(ctx, store, id)
 		want := slices.Contains(attempts, id) && id != failed
 		if err != nil || aside != want {
 			t.Errorf("attempt %s set aside = %t (%v), want %t", id, aside, err, want)
@@ -216,7 +216,7 @@ func TestTheObservationsAContendedMeasurementPublishedAfterItAreSetAside(t *test
 			t.Fatalf("setting aside the siblings of %s answered %+v (%v), want %+v", contended, aside, err, want)
 		}
 		for _, id := range []artifact.ID{first, second, otherReading, user, before, nextMeasurement, nextReading} {
-			if aside, err := setAside(ctx, store, id); err != nil || aside != (id == first || id == second) {
+			if aside, err := judgedAside(ctx, store, id); err != nil || aside != (id == first || id == second) {
 				t.Errorf("observation %s set aside = %t (%v), want %t", id, aside, err, id == first || id == second)
 			}
 		}

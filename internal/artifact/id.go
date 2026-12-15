@@ -199,6 +199,11 @@ func (id ID) Kind() Kind {
 	return id.kind
 }
 
+// Digest is the identity's digest, the bytes DigestHex spells: a binary record carries it beside the kind (NewID).
+func (id ID) Digest() [digestBytes]byte {
+	return id.digest
+}
+
 // DigestHex returns the filesystem-safe digest portion of a valid identity.
 func (id ID) DigestHex() string {
 	if !id.Valid() {

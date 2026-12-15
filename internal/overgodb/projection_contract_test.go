@@ -26,19 +26,10 @@ func TestProjectionContractIsClosedAndVersioned(t *testing.T) {
 			t.Fatalf("projection name %q is empty or repeated", registered.name)
 		}
 		names[registered.name] = true
-		expectedVersion := initialProjectionVersion
-		if registered.name == "contents" {
-			expectedVersion = contentProjectionVersion
-		}
-		if registered.name == "commits" {
-			expectedVersion = commitProjectionVersion
-		}
-		if registered.name == "lineage" {
-			expectedVersion = lineageProjectionVersion
-		}
-		if registered.version != expectedVersion {
-			t.Fatalf("projection %q version %d, want %d",
-				registered.name, registered.version, expectedVersion)
+		// Each projection's binary body is the version after its last JSON one (jsonCheckpointVersions), which it
+		// still reads.
+		if want := jsonCheckpointVersions[registered.name] + 1; jsonCheckpointVersions[registered.name] == 0 || registered.version != want {
+			t.Fatalf("projection %q version %d, want %d: the one after its last JSON version", registered.name, registered.version, want)
 		}
 		if registered.view == nil {
 			t.Fatalf("projection %q has no compiled view", registered.name)

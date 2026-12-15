@@ -26,7 +26,9 @@ type artifactCheckpointEntry struct {
 	Manifest   *artifact.Manifest  `json:"manifest,omitempty"`
 }
 
-func (f *artifactFacet) checkpoint() ([]byte, error) {
+// jsonCheckpoint is the facet's JSON body, the one a store written before binary checkpoints holds: the writer writes
+// it beside the binary one while the store holds such a generation (writeProjectionCheckpoints).
+func (f *artifactFacet) jsonCheckpoint() ([]byte, error) {
 	entries := make([]artifactCheckpointEntry, 0, len(f.bySequence))
 	for _, id := range f.bySequence {
 		record := f.records[id]
@@ -40,17 +42,12 @@ func (f *artifactFacet) checkpoint() ([]byte, error) {
 	return json.Marshal(entries)
 }
 
-func (f *artifactFacet) restore(data []byte) error {
+// restoreJSON restores the artifacts' JSON body, which a store written before binary checkpoints holds.
+func (f *artifactFacet) restoreJSON(data []byte) error {
 	entries, err := decodeCheckpointEntries[artifactCheckpointEntry](data)
 	if err != nil {
 		return fmt.Errorf("artifacts checkpoint: %w", err)
 	}
-	// With room in its sequence for the tail an open replays onto it (checkpointTail): filled to its count, the first
-	// replayed record moved every one before it.
-	*f = newArtifactFacet(len(entries), checkpointTail)
-	// The writer writes each record once, in its place, so a restore files each at the end with no look for it first,
-	// and the records share one block; a record written twice is refused. The records map and the indexes are filed
-	// at once, on the core pool.
 	block := make([]artifactRecord, len(entries))
 	for position, entry := range entries {
 		block[position] = artifactRecord{descriptor: entry.Descriptor, sequence: entry.Sequence, position: position}
@@ -58,22 +55,7 @@ func (f *artifactFacet) restore(data []byte) error {
 			block[position].manifest, block[position].hasManifest = *entry.Manifest, true
 		}
 	}
-	var filing corepool.Group
-	filing.Go(func() {
-		for position := range block {
-			f.records[block[position].descriptor.ID] = &block[position]
-		}
-	})
-	filing.Go(func() {
-		for position := range block {
-			f.index(&block[position])
-		}
-	})
-	filing.Wait()
-	if len(f.records) != len(entries) {
-		return errors.New("artifacts checkpoint: a record is written twice")
-	}
-	return nil
+	return f.fileBlock(block)
 }
 
 type contentCheckpointEntry struct {
@@ -86,7 +68,9 @@ type contentCheckpointEntry struct {
 	Segment  uint64      `json:"segment,omitzero"`
 }
 
-func (f *contentFacet) checkpoint() ([]byte, error) {
+// jsonCheckpoint is the facet's JSON body, the one a store written before binary checkpoints holds: the writer writes
+// it beside the binary one while the store holds such a generation (writeProjectionCheckpoints).
+func (f *contentFacet) jsonCheckpoint() ([]byte, error) {
 	entries := make([]contentCheckpointEntry, 0, len(f.locators))
 	for id, locator := range f.locators {
 		entries = append(entries, contentCheckpointEntry{
@@ -98,20 +82,18 @@ func (f *contentFacet) checkpoint() ([]byte, error) {
 	return json.Marshal(entries)
 }
 
-func (f *contentFacet) restore(data []byte) error {
+// restoreJSON restores the contents' JSON body, which a store written before binary checkpoints holds.
+func (f *contentFacet) restoreJSON(data []byte) error {
 	entries, err := decodeCheckpointEntries[contentCheckpointEntry](data)
 	if err != nil {
 		return fmt.Errorf("contents checkpoint: %w", err)
 	}
 	*f = newContentFacet(len(entries))
 	for _, entry := range entries {
-		if entry.Sequence == 0 {
-			return errors.New("contents checkpoint: invalid introduction sequence")
+		locator := contentLocator{offset: entry.Offset, size: entry.Size, blob: entry.Blob, released: entry.Released, segment: entry.Segment}
+		if err := f.restoreLocator(entry.Artifact, locator, entry.Sequence); err != nil {
+			return err
 		}
-		if entry.Released != 0 && entry.Released <= entry.Sequence {
-			return errors.New("contents checkpoint: release precedes introduction")
-		}
-		f.set(entry.Artifact, contentLocator{offset: entry.Offset, size: entry.Size, blob: entry.Blob, released: entry.Released, segment: entry.Segment}, entry.Sequence)
 	}
 	return nil
 }
@@ -134,7 +116,9 @@ const (
 	lineageEdgeRelation = 2
 )
 
-func (f *lineageFacet) checkpoint() ([]byte, error) {
+// compactBody is the facet as lineage checkpoints it: each identity once, each relation once, and each edge three
+// indexes into them, in the facet's order.
+func (f *lineageFacet) compactBody() lineageCheckpointBody {
 	children := slices.SortedFunc(maps.Keys(f.parents), artifact.CompareID)
 	identities, relations := map[artifact.ID]uint32{}, map[artifact.Relation]uint32{}
 	for _, child := range children {
@@ -157,16 +141,27 @@ func (f *lineageFacet) checkpoint() ([]byte, error) {
 			body.Edges = append(body.Edges, identities[key.child], identities[key.parent], relations[key.relation])
 		}
 	}
-	return json.Marshal(body)
+	return body
 }
 
-// restore files each edge at the end of its child's parents and its parent's children: the body holds the edges in
-// the facet's order, so both lists come out in it.
-func (f *lineageFacet) restore(data []byte) error {
+// jsonCheckpoint is the facet's JSON body, the one a store written before binary checkpoints holds: the writer writes
+// it beside the binary one while the store holds such a generation (writeProjectionCheckpoints).
+func (f *lineageFacet) jsonCheckpoint() ([]byte, error) {
+	return json.Marshal(f.compactBody())
+}
+
+// restoreJSON restores lineage's version-2 JSON body, which a store written before binary checkpoints holds.
+func (f *lineageFacet) restoreJSON(data []byte) error {
 	body, err := decodeLineageBody(data)
 	if err != nil {
 		return fmt.Errorf("lineage checkpoint: %w", err)
 	}
+	return f.restoreBody(body)
+}
+
+// restoreBody files each edge at the end of its child's parents and its parent's children: the body holds the edges in
+// the facet's order, so both lists come out in it.
+func (f *lineageFacet) restoreBody(body lineageCheckpointBody) error {
 	if len(body.Edges)%lineageEdgeIndexes != 0 {
 		return errors.New("lineage checkpoint: an edge is cut short")
 	}
@@ -266,7 +261,9 @@ func (f *lineageFacet) restoreEarlier(data []byte) error {
 	return nil
 }
 
-func (f *locationFacet) checkpoint() ([]byte, error) {
+// jsonCheckpoint is the facet's JSON body, the one a store written before binary checkpoints holds: the writer writes
+// it beside the binary one while the store holds such a generation (writeProjectionCheckpoints).
+func (f *locationFacet) jsonCheckpoint() ([]byte, error) {
 	locations := make([]artifact.Location, 0, len(f.byArtifact))
 	ids := slices.SortedFunc(maps.Keys(f.byArtifact), artifact.CompareID)
 	for _, id := range ids {
@@ -275,7 +272,8 @@ func (f *locationFacet) checkpoint() ([]byte, error) {
 	return json.Marshal(locations)
 }
 
-func (f *locationFacet) restore(data []byte) error {
+// restoreJSON restores the locations' JSON body, which a store written before binary checkpoints holds.
+func (f *locationFacet) restoreJSON(data []byte) error {
 	locations, err := decodeCheckpointEntries[artifact.Location](data)
 	if err != nil {
 		return fmt.Errorf("locations checkpoint: %w", err)
@@ -287,7 +285,9 @@ func (f *locationFacet) restore(data []byte) error {
 	return nil
 }
 
-func (f *aliasFacet) checkpoint() ([]byte, error) {
+// jsonCheckpoint is the facet's JSON body, the one a store written before binary checkpoints holds: the writer writes
+// it beside the binary one while the store holds such a generation (writeProjectionCheckpoints).
+func (f *aliasFacet) jsonCheckpoint() ([]byte, error) {
 	names := slices.Sorted(maps.Keys(f.bindings))
 	entries := make([]snapshotAlias, 0, len(names))
 	for _, name := range names {
@@ -296,7 +296,8 @@ func (f *aliasFacet) checkpoint() ([]byte, error) {
 	return json.Marshal(entries)
 }
 
-func (f *aliasFacet) restore(data []byte) error {
+// restoreJSON restores the aliases' JSON body, which a store written before binary checkpoints holds.
+func (f *aliasFacet) restoreJSON(data []byte) error {
 	entries, err := decodeCheckpointEntries[snapshotAlias](data)
 	if err != nil {
 		return fmt.Errorf("aliases checkpoint: %w", err)
@@ -318,7 +319,9 @@ type commitCheckpointEntry struct {
 	PayloadSize uint32            `json:"payload_size"`
 }
 
-func (f *commitFacet) checkpoint() ([]byte, error) {
+// jsonCheckpoint is the facet's JSON body, the one a store written before binary checkpoints holds: the writer writes
+// it beside the binary one while the store holds such a generation (writeProjectionCheckpoints).
+func (f *commitFacet) jsonCheckpoint() ([]byte, error) {
 	entries := make([]commitCheckpointEntry, 0, len(f.ordered))
 	for _, commit := range f.ordered {
 		entries = append(entries, commitCheckpointEntry{
@@ -329,7 +332,8 @@ func (f *commitFacet) checkpoint() ([]byte, error) {
 	return json.Marshal(entries)
 }
 
-func (f *commitFacet) restore(data []byte) error {
+// restoreJSON restores the commits' JSON body, which a store written before binary checkpoints holds.
+func (f *commitFacet) restoreJSON(data []byte) error {
 	entries, err := decodeCheckpointEntries[commitCheckpointEntry](data)
 	if err != nil {
 		return fmt.Errorf("commits checkpoint: %w", err)

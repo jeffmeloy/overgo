@@ -1463,7 +1463,11 @@ func (summary *servingSummary) cell(source artifact.ID, value float64, unit, met
 func servingByRecipe(ctx context.Context, store *overgodb.Store, environments onMachine) (map[artifact.ID]*servingSummary, error) {
 	summaries := map[artifact.ID]*servingSummary{}
 	proofs := map[artifact.ID]artifact.ID{}
-	_, err := overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
+	claims, err := readOpenClaims(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	_, err = overgodb.VisitDecodedDocuments(ctx, store, overgodb.DocumentQuery{
 		Contracts: []artifact.DocumentContract{{
 			Kind: artifact.KindEvidence, MediaType: runrecord.ServingObservationMediaType, Schema: runrecord.ServingObservationSchema,
 		}},
@@ -1475,8 +1479,8 @@ func servingByRecipe(ctx context.Context, store *overgodb.Store, environments on
 		if aside, err := recordedAside(ctx, store, view.Content.Descriptor.ID); err != nil || aside {
 			return err
 		}
-		if aside, err := claimedObservation(ctx, store, observation, view.Sequence); err != nil || aside {
-			return err
+		if claims.hold(observation, view.Sequence) {
+			return nil
 		}
 		if aside, err := unverifiedAside(ctx, store, observation, proofs); err != nil || aside {
 			return err

@@ -162,7 +162,7 @@ type runnerState struct {
 	// its restore (restoreDevice) loads it back.
 	parked       bool
 	loraAdapters []loadedLoRA
-	// qsaRing is the cells a QSA layer keeps on the card once its sequence streams; zero for qsaRingCells.
+	// qsaRing is fixed at session open and recomputed on restore. Zero uses qsaRingCells.
 	qsaRing uint32
 	// qsaStreamed holds a request's sequences at the context from their first token (qsaSequenceCapacity), set while a
 	// request decoding through Strata's round runs.

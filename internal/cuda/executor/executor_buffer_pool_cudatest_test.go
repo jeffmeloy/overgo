@@ -61,7 +61,7 @@ func TestDeviceBufferPoolLendsItsFreeBuffers(t *testing.T) {
 		}
 		var leases []deviceBufferLease
 		for _, size := range []uint64{deviceBufferLendBytes, deviceBufferLendBytes, deviceAllocationAlignment} {
-			lease, err := pool.acquireSized(state, size)
+			lease, err := pool.acquireCapacity(state, size, fixedBufferSize)
 			if err != nil {
 				return err
 			}
@@ -82,7 +82,7 @@ func TestDeviceBufferPoolLendsItsFreeBuffers(t *testing.T) {
 		if want := []driver.DevicePtr{min(leases[0].pointer, leases[1].pointer), max(leases[0].pointer, leases[1].pointer)}; !slices.Equal(lent, want) {
 			t.Errorf("the pool lent %v, want its two large free buffers once each in address order %v", lent, want)
 		}
-		reused, err := pool.acquireSized(state, deviceBufferLendBytes)
+		reused, err := pool.acquireCapacity(state, deviceBufferLendBytes, fixedBufferSize)
 		if err != nil {
 			return err
 		}

@@ -270,7 +270,7 @@ func (r heldRunner) layOutCache() {
 // UsableContext is the most tokens a sequence's cache holds on the runner's cache layout within budget bytes of the
 // card, the card's free memory with the model loaded and nothing else held: the longest context, up to the model's,
 // whose cache storage at the capacity a request of it takes (cacheCapacity) fits, weighed as a prompt read's admission
-// weighs a new storage's buffers (newStorageBuffers, executor.AllocatedBytes). Zero where no context's storage fits. It
+// weighs a new storage's buffers (newStorageBuffers). Zero where no context's storage fits. It
 // reads nothing on the card, so two layouts on one load compare at one budget: an F32 cache, its sliding layers holding
 // every token, against int8 cells whose sliding layers ring.
 func (r *Runner) UsableContext(budget uint64) (uint32, error) {
@@ -303,7 +303,7 @@ func (r heldRunner) usableContext(budget uint64) (uint32, error) {
 // capacity a read of them sizes it to (cacheCapacity): the buffers a prompt read allocates for it (newStorageBuffers)
 // over the plan compileDeviceCacheTargetPlans makes of it, a layer each that keeps its own tokens holding each
 // token-aligned key, value and state at its schema's leading extents and the capacity, and the cells of the layers that
-// keep theirs in cells; each buffer in the class the executor allocates it at.
+// keep theirs in cells, each buffer at its allocation size.
 func (r heldRunner) sequenceCacheBytes(tokens uint32) (uint64, error) {
 	capacity := r.cacheCapacity(nil, tokens, 0)
 	plan := deviceCacheTargetPlan{}
@@ -343,9 +343,9 @@ func (r heldRunner) sequenceCacheBytes(tokens uint32) (uint64, error) {
 			}
 		}
 	}
-	sizes, err := r.newStorageBuffers(plan)
+	buffers, err := r.newStorageBuffers(plan)
 	if err != nil {
 		return 0, err
 	}
-	return executor.AllocatedBytes(sizes...)
+	return buffers.AllocatedBytes()
 }

@@ -1121,7 +1121,7 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 		return nil, err
 	}
 	if len(appends) == 1 && len(appends[0].Tokens) > 1 && !plan.span() {
-		if err := r.checkDevicePrefillMemory(ctx, execution, targetPlans[0], appends[0].Past); err != nil {
+		if err := r.checkDevicePrefillMemory(ctx, execution, targetPlans[0], appends[0].Past, &graphs[0]); err != nil {
 			return nil, err
 		}
 	}

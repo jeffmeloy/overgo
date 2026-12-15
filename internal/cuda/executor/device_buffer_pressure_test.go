@@ -21,11 +21,11 @@ func TestDeviceBufferPoolCapacityRefusalReclaimsIdle(t *testing.T) {
 		}
 		// Keep the cache ceiling nonbinding: physical admission must reclaim it.
 		pool.freeLimit = total + total
-		live, err := pool.acquireExact(state, deviceAllocationAlignment)
+		live, err := pool.acquireCapacity(state, deviceAllocationAlignment, deviceBufferClass)
 		if err != nil {
 			return err
 		}
-		idle, err := pool.acquireExact(state, deviceAllocationAlignment)
+		idle, err := pool.acquireCapacity(state, deviceAllocationAlignment, deviceBufferClass)
 		if err != nil {
 			return err
 		}
@@ -43,7 +43,7 @@ func TestDeviceBufferPoolCapacityRefusalReclaimsIdle(t *testing.T) {
 		if after := state.Driver.MemoryStats().CurrentBytes; before-after != idle.size {
 			return fmt.Errorf("reclaimed bytes: before=%d after=%d idle=%d", before, after, idle.size)
 		}
-		idle, err = pool.acquireExact(state, deviceAllocationAlignment)
+		idle, err = pool.acquireCapacity(state, deviceAllocationAlignment, deviceBufferClass)
 		if err != nil {
 			return err
 		}
@@ -57,7 +57,7 @@ func TestDeviceBufferPoolCapacityRefusalReclaimsIdle(t *testing.T) {
 			}
 			return nil
 		}
-		resumed, err := pool.acquireExact(state, 2*deviceAllocationAlignment)
+		resumed, err := pool.acquireCapacity(state, 2*deviceAllocationAlignment, deviceBufferClass)
 		if err != nil || resumed.pointer == 0 || pool.freeBytes != 0 {
 			return fmt.Errorf("reservation did not reclaim idle memory and retry: %+v: %v", resumed, err)
 		}

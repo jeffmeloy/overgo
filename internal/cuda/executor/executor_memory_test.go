@@ -39,14 +39,14 @@ func TestExecutorRetainedOutputLifetime(t *testing.T) {
 	admissionBefore, err := cuda.worker.MemoryStats()
 	testcheck.NoError(t, err)
 	var refused *MemoryCapacityError
-	if err := cuda.CheckRetainedMemory(t.Context(), compiled, nil, nil, []uint64{total}); !errors.As(err, &refused) {
+	if err := cuda.CheckRetainedMemory(t.Context(), compiled, nil, nil, RetainedBuffers{Classed: []uint64{total}}); !errors.As(err, &refused) {
 		t.Fatalf("oversized graph admission = %v", err)
 	}
 	admissionAfter, err := cuda.worker.MemoryStats()
 	if err != nil || admissionAfter.Allocations != admissionBefore.Allocations || admissionAfter.CurrentBytes != admissionBefore.CurrentBytes {
 		t.Fatalf("refusal allocated memory: before=%+v after=%+v: %v", admissionBefore, admissionAfter, err)
 	}
-	testcheck.NoError(t, cuda.CheckRetainedMemory(t.Context(), compiled, nil, nil, nil))
+	testcheck.NoError(t, cuda.CheckRetainedMemory(t.Context(), compiled, nil, nil, RetainedBuffers{}))
 	outputs := []*tensor.Tensor{output, left, right}
 	rightPointer := copyFixtureDeviceBytes(t, cuda.worker, driver.Bytes(rightValue.Data))
 	delete(feeds, right)

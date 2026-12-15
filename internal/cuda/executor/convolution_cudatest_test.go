@@ -25,7 +25,7 @@ func TestSpatialConvolutionResidency(t *testing.T) {
 		if compiled.matmulStagingBytes != 0 {
 			t.Fatal("Winograd retained unused im2col staging")
 		}
-		testcheck.NoError(t, cuda.CheckRetainedMemory(t.Context(), compiled, nil, nil, nil))
+		testcheck.NoError(t, cuda.CheckRetainedMemory(t.Context(), compiled, nil, nil, RetainedBuffers{}))
 		feeds := map[*tensor.Tensor]reference.Value{x: patternedValue(x.Shape, 1, 0.1, 0), w: patternedValue(w.Shape, 2, 0.1, 0)}
 		_, err = cuda.Execute(t.Context(), []*tensor.Tensor{out}, feeds)
 		testcheck.NoError(t, err)

@@ -12,6 +12,7 @@ import (
 	"overgo/internal/hostexpert"
 	"overgo/internal/model"
 	"overgo/internal/modeldevice"
+	"overgo/internal/processcontrol"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tokenizer"
@@ -122,11 +123,64 @@ func (r heldRunner) readyQSASession(ctx context.Context) error {
 	}
 	r.qsaStreamed = true
 	defer func() { r.qsaStreamed = false }()
-	cells, err := r.newQSACells(ctx, r.qsaSequenceCapacity(0))
+	capacity := r.qsaSequenceCapacity(0)
+	ring, err := r.planQSASession(ctx, capacity)
+	if err != nil {
+		return err
+	}
+	r.qsaRing = ring
+	cells, err := r.newQSACells(ctx, capacity)
 	if err != nil {
 		return err
 	}
 	return cells.release(ctx)
+}
+
+// planQSASession leaves room for the persistent parts of all three phases.
+// The prompt's chunk-specific graph is admitted separately before each read.
+// Verification and single-token decode share one arena and one live state.
+func (r heldRunner) planQSASession(ctx context.Context, capacity uint32) (uint32, error) {
+	spec, _, err := r.strataRoundGeometry(capacity)
+	if err != nil {
+		return 0, err
+	}
+	device, pinned, err := spec.Memory()
+	if err != nil {
+		return 0, err
+	}
+	device += qsaRopeBytes(r.qsaRopeRows())
+	for layer := range spec.Layers {
+		_, schema, err := r.deviceCacheSchema(layer, tensor.SingletonExtent)
+		if err != nil {
+			return 0, err
+		}
+		add := func(state model.CacheState[model.CacheValueSchema]) {
+			if err != nil || state.Mode != model.CacheStateFixed {
+				return
+			}
+			var bytes uint64
+			bytes, err = state.Value.Shape.Bytes(dtype.F32)
+			device += alignQSARegion(bytes)
+		}
+		add(schema.Primary.Key)
+		add(schema.Primary.Value)
+		schema.RangeStates(func(_ model.CacheStateName, state model.CacheState[model.CacheValueSchema]) { add(state) })
+		if err != nil {
+			return 0, err
+		}
+	}
+	free, err := r.cuda.AvailableMemory(ctx)
+	if err != nil {
+		return 0, err
+	}
+	host, err := processcontrol.AvailablePhysicalMemory()
+	if err != nil {
+		return 0, err
+	}
+	if device > free || pinned > host {
+		return 0, fmt.Errorf("inference: QSA verifier and tables need %d device and %d pinned bytes, available %d and %d", device, pinned, free, host)
+	}
+	return qsaSessionRing(capacity, r.qsaLayerCount(), free-device, host-pinned)
 }
 
 // openStrataRound makes the round's stores and CPU pool, once.
@@ -245,40 +299,27 @@ func (w *strataRoundWeights) hyper(prefix string, inject bool) executor.StrataRo
 	return hyper
 }
 
-// strataRoundSpecOf is the round's spec over the sequence's state in past: the weights, the live state and cells, the
-// experts' residency.
-func (r heldRunner) strataRoundSpecOf(round *strataRound, past *deviceKVCache) (executor.StrataRoundSpec, []modeldevice.ExpertBlobLayer, error) {
-	cells := past.storage.qsa
-	live := cells.live
-	w := &strataRoundWeights{r: r, round: round}
+// strataRoundGeometry determines the verifier's allocation sizes before any
+// cell, weight or live state address is bound.
+func (r heldRunner) strataRoundGeometry(capacity uint32) (executor.StrataRoundSpec, []modeldevice.ExpertBlobLayer, error) {
 	s := r.spec
 	resident, experts := r.rawWeights.ExpertResidentTable()
 	if resident == 0 || experts != strataRoundExperts {
 		return executor.StrataRoundSpec{}, nil, errors.New("strata round: the experts' residency holds no table at Flash-Next's experts")
 	}
 	spec := executor.StrataRoundSpec{
-		Embedding: w.raw("token_embd.weight"), EmbeddingRow: strataRoundEmbedBytes,
-		Head: w.native("output.weight"), HeadHyper: w.hyper("output_hc_", false), Vocab: int64(s.VocabularySize),
+		EmbeddingRow: strataRoundEmbedBytes, Vocab: int64(s.VocabularySize),
 		SharedFF: int64(s.SharedExpertFF), ConvChannels: int64(s.SSMInnerSize) + tensor.PairedExtent*int64(s.SSMGroupCount)*int64(s.SSMStateSize),
 		ValueDim: int64(s.SSMInnerSize), ValueHeads: int64(s.SSMTimeStepRank), KeyHeads: int64(s.SSMGroupCount),
-		MaxTokens: strataRoundMaxTokens, Positions: cells.positions.Pointer, Resident: resident, ExpertFF: strataRoundExpertFF,
+		MaxTokens: strataRoundMaxTokens, Resident: resident, ExpertFF: strataRoundExpertFF,
 		StagingBlobs: strataRoundStagingBlobs(),
 		RopeFreqBase: tensor.QSARopeBase,
 	}
-	lexical := fmt.Sprintf("blk.%d.", s.NGram.Layer)
-	spec.PLE = executor.StrataRoundPLE{
-		Key: w.native(lexical + "ple_key.weight"), Value: w.bf16(lexical + "ple_value.weight"),
-		NormKey: w.f32(lexical + "ple_norm_key.weight"), NormQuery: w.f32(lexical + "ple_norm_query.weight"),
-		NormConv: w.f32(lexical + "ple_norm_conv.weight"), ConvF16: w.f16(lexical + "ple_conv1d.weight"),
-	}
 	var blobs []modeldevice.ExpertBlobLayer
 	for layer := range int(s.BlockCount) {
-		prefix := fmt.Sprintf("blk.%d.", layer)
-		l := executor.StrataRoundLayer{
-			QSA: r.qsaLayers[layer], Attention: w.hyper(prefix+"hc_attn_", true), FFN: w.hyper(prefix+"hc_ffn_", true),
-			Router: w.bf16(prefix + "ffn_gate_inp.weight"), SharedGateInput: w.bf16(prefix + "ffn_gate_inp_shexp.weight"),
-			SharedGate: w.native(prefix + "ffn_gate_shexp.weight"), SharedUp: w.native(prefix + "ffn_up_shexp.weight"),
-			SharedDown: w.native(prefix + "ffn_down_shexp.weight"),
+		l := executor.StrataRoundLayer{QSA: r.qsaLayers[layer]}
+		if l.QSA {
+			l.Cells.MaxCells = int64(capacity)
 		}
 		blob, found := r.rawWeights.ExpertBlobLayer(layer)
 		if !found {
@@ -291,6 +332,37 @@ func (r heldRunner) strataRoundSpecOf(round *strataRound, past *deviceKVCache) (
 		}
 		l.ExpertGateUp, l.ExpertDown = parts[strataBlobGate].Type, parts[strataBlobDown].Type
 		blobs = append(blobs, blob)
+		spec.Layers = append(spec.Layers, l)
+	}
+	return spec, blobs, nil
+}
+
+// strataRoundSpecOf is the round's spec over the sequence's state in past: the weights, the live state and cells, the
+// experts' residency.
+func (r heldRunner) strataRoundSpecOf(round *strataRound, past *deviceKVCache) (executor.StrataRoundSpec, []modeldevice.ExpertBlobLayer, error) {
+	cells := past.storage.qsa
+	live := cells.live
+	w := &strataRoundWeights{r: r, round: round}
+	spec, blobs, err := r.strataRoundGeometry(cells.capacity)
+	if err != nil {
+		return executor.StrataRoundSpec{}, nil, err
+	}
+	spec.Embedding, spec.Head = w.raw("token_embd.weight"), w.native("output.weight")
+	spec.HeadHyper, spec.Positions = w.hyper("output_hc_", false), cells.positions.Pointer
+	s := r.spec
+	lexical := fmt.Sprintf("blk.%d.", s.NGram.Layer)
+	spec.PLE = executor.StrataRoundPLE{
+		Key: w.native(lexical + "ple_key.weight"), Value: w.bf16(lexical + "ple_value.weight"),
+		NormKey: w.f32(lexical + "ple_norm_key.weight"), NormQuery: w.f32(lexical + "ple_norm_query.weight"),
+		NormConv: w.f32(lexical + "ple_norm_conv.weight"), ConvF16: w.f16(lexical + "ple_conv1d.weight"),
+	}
+	for layer := range spec.Layers {
+		prefix := fmt.Sprintf("blk.%d.", layer)
+		l := &spec.Layers[layer]
+		l.Attention, l.FFN = w.hyper(prefix+"hc_attn_", true), w.hyper(prefix+"hc_ffn_", true)
+		l.Router, l.SharedGateInput = w.bf16(prefix+"ffn_gate_inp.weight"), w.bf16(prefix+"ffn_gate_inp_shexp.weight")
+		l.SharedGate, l.SharedUp = w.native(prefix+"ffn_gate_shexp.weight"), w.native(prefix+"ffn_up_shexp.weight")
+		l.SharedDown = w.native(prefix + "ffn_down_shexp.weight")
 		if l.QSA {
 			c := cells.layers[layer]
 			l.Query, l.Key = w.native(prefix+"attn_q.weight"), w.native(prefix+"attn_k.weight")
@@ -316,7 +388,6 @@ func (r heldRunner) strataRoundSpecOf(round *strataRound, past *deviceKVCache) (
 			l.SSMDT, l.SSMA = w.f32(prefix+"ssm_dt.bias"), w.f32(prefix+"ssm_a")
 			l.History, l.State = live.keys[layer].Pointer, live.values[layer].Pointer
 		}
-		spec.Layers = append(spec.Layers, l)
 	}
 	return spec, blobs, w.err
 }

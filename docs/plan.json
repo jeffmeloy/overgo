@@ -25,22 +25,6 @@
       "title": "Bring isolated code and tests from a clean overgo_attention ref through -from. Keep the workbench and its plan separate. Reuse exact evidence only. L4 screens candidates. Master requires local real-model parity and protected scorecard bounds before adoption.",
       "steps": [
         {
-          "id": "cache-budget",
-          "title": "Derive Flash Next prefill, verification and decode capacity from session budgets before binding the graph.",
-          "verify": "go test -count=1 ./internal/inference -run '^(TestQSAPrefillBufferAccounting|TestQSAPrefillStageBoundary|TestCellPrefillBufferAccounting|TestQSAResidencyByPhaseBudget|TestQSAStageReservation|TestUsableContextIsTheCacheArithmetic)$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^(TestRetainedCacheInputs|TestCompiledRetainedMemory|TestRetainedSmallViewCopiesOutOfItsSource|TestDeviceBufferClass)$' \u0026\u0026 go test -count=1 ./internal/modeldevice -run '^TestReleaseKeepsTheHottestExperts$'",
-          "files": [
-            "internal/cuda/executor/retained_memory.go",
-            "internal/cuda/executor/device_buffer_pool.go",
-            "internal/cuda/executor/compile_test.go",
-            "internal/cuda/executor/executor_memory_test.go",
-            "internal/inference",
-            "internal/modeldevice/expert_residency.go",
-            "internal/cuda/executor/convolution_cudatest_test.go",
-            "internal/latentvideo/denoiser_session.go"
-          ],
-          "rationale": "Charge weights, experts, KV, retained pools, staging and scratch once. Use allocator alignment for fixed cells and size classes elsewhere. Avoid copying late-bound cache views. Bound pinned host bytes separately. Search chunk and slot choices across the single-resolve and fully resident boundaries. Test reuse, exact fit, a byte short, changed budgets and no fit. Keep trained context and live graphs intact. Use transfer time saved per byte only to rank feasible choices."
-        },
-        {
           "id": "binding",
           "title": "Use existing attention binding to select exact tiles for each layer and request. Keep logical blocks, physical pages and compute tiles independent.",
           "verify": "go test -count=1 ./internal/cuda/executor -run '^(TestAttentionBindingOwnsReadsAndScratch|TestMixedAttentionWorkspace|TestMediaAttentionDispatch|TestAttentionBlockReplayPreservesVisibility)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestAttentionTileChoiceByGeometry|TestAttentionChoiceReplay|TestExecutorFlashAttentionMatchesReference|TestAdaAttentionTileScheduleAndPartialBounds|TestCellAttentionMatchesReference)$'",
@@ -68,7 +52,6 @@
           ],
           "rationale": "Bound score pitch by legal replay. Prove current page fit before writes. Prior misses may rank reads but cannot prove fit. Reuse device counters without a new sync. Compare static, observation alone and switching on cold, warm and equal-shape locality reversals. Reset stale history on phase changes, rollback and cancellation. Pair whole requests through next decode. Require exact resident logits and net gains in first-output or throughput after overhead, with peak-device-memory protected.",
           "depends_on": [
-            "attention/cache-budget",
             "host-throughput/pinned-upload"
           ]
         }

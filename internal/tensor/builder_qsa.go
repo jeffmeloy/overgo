@@ -97,8 +97,8 @@ const (
 	QSAStreamSlotArrays = 5
 	// QSAStreamControlInts is the map's control ints after them (kKvCtlInts).
 	QSAStreamControlInts = 16
-	// qsaStreamMinimumSlots is the resolve's threads: its clock sweep would take a slot twice with fewer slots.
-	qsaStreamMinimumSlots = 1024
+	// QSAStreamMinimumSlots is the resolve's threads: its clock sweep would take a slot twice with fewer slots.
+	QSAStreamMinimumSlots = 1024
 )
 
 // QSAAttentionAttributes are a QSA step's tokens: the cells they occupy (consecutive, from the state's first cell),
@@ -154,6 +154,12 @@ const QSAStepWords = 4
 // up to the budget's whole blocks plus an incomplete tail.
 func QSASelectionWidth(cells uint32) uint32 {
 	return min(cells, QSABudget+QSABlockCells-1)
+}
+
+// QSASelectionPages bounds the pages in a selection. Only the threshold
+// page and a causal tail can be partial, even for a one-cell tail.
+func QSASelectionPages(width int64) int64 {
+	return 1 + (width-1+QSABlockCells-1)/QSABlockCells
 }
 
 // steps are the attributes' step records.
@@ -342,7 +348,7 @@ func validateQSAAttention(
 	// The pools hold every page of a state on the card, its slots of a streamed one.
 	pooled := capacity
 	if stream := state.Stream; stream != nil {
-		if stream.Slots < qsaStreamMinimumSlots || uint64(stream.Slots) >= pages {
+		if stream.Slots < QSAStreamMinimumSlots || uint64(stream.Slots) >= pages {
 			return errors.New("QSA attention streams a state of more pages than its slots, which number at least the resolve's threads")
 		}
 		pooled = uint64(stream.Slots) * QSABlockCells

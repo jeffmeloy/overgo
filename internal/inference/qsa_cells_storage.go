@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"sync/atomic"
 
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/processcontrol"
 	"overgo/internal/tensor"
 )
 
@@ -118,6 +120,44 @@ func newQSACellLayout(capacity, slots uint32, layers int) qsaCellLayout {
 	return layout
 }
 
+// qsaSessionRing chooses a fixed layout before the first graph binds it.
+// The caller has deducted the verifier and rotation table. The streamed
+// layout keeps one stage through decode. A resident layout needs neither
+// that stage nor host pages, so its cost is outside the monotone search.
+// Preserve the measured ring where it fits. More slots would take room
+// from experts with no measured benefit. Under pressure only reduce the
+// ring down to the worst disjoint selection of a whole verify window.
+func qsaSessionRing(capacity uint32, layers int, device, pinned uint64) (uint32, error) {
+	if capacity == 0 || capacity%tensor.QSABlockCells != 0 || capacity > math.MaxInt32 || layers <= 0 {
+		return 0, errors.New("inference: invalid QSA session geometry")
+	}
+	resident := newQSACellLayout(capacity, 0, layers)
+	pages := capacity / tensor.QSABlockCells
+	perQuery := uint32(tensor.QSASelectionPages(int64(tensor.QSASelectionWidth(capacity))))
+	window := max(strataRoundMaxTokens, tensor.GatedDeltaWindowTokens)
+	minimum := max(tensor.QSAStreamMinimumSlots, uint32(window)*perQuery)
+	target := min(pages-1, qsaRingCells/tensor.QSABlockCells)
+	stage := qsaStageBytes(capacity)
+	stream := newQSACellLayout(capacity, target, layers)
+	canStream := minimum <= target && stream.hostTotal <= pinned
+	if canStream && capacity > qsaRingCells && stream.total+stage <= device {
+		return qsaRingCells, nil
+	}
+	if resident.total <= device {
+		return capacity, nil
+	}
+	if canStream {
+		// The first unaffordable slot bounds an inclusive interval of fits.
+		count := sort.Search(int(target-minimum+1), func(i int) bool {
+			return newQSACellLayout(capacity, minimum+uint32(i), layers).total+stage > device
+		})
+		if count > 0 {
+			return (minimum + uint32(count) - 1) * tensor.QSABlockCells, nil
+		}
+	}
+	return 0, fmt.Errorf("inference: no QSA layout fits %d cells across %d layers with %d device and %d pinned bytes available (resident needs %d device bytes, streaming needs at least %d slots and %d pinned bytes)", capacity, layers, device, pinned, resident.total, minimum, stream.hostTotal)
+}
+
 // qsaSlots is the VRAM pages a layer keeps for a capacity: none while the capacity fits the ring, the ring's pages
 // past it.
 func (r *Runner) qsaSlots(capacity uint32) uint32 {
@@ -160,6 +200,14 @@ func (r *Runner) qsaCellBytes(capacity uint32) uint64 {
 	return newQSACellLayout(capacity, r.qsaSlots(capacity), r.qsaLayerCount()).total
 }
 
+// matchingQSASession returns the preallocated cells this round can take when idle.
+func (r heldRunner) matchingQSASession(capacity uint32) *qsaCells {
+	if r.qsaStreamed && r.qsaSession != nil && r.qsaSession.capacity == capacity {
+		return r.qsaSession
+	}
+	return nil
+}
+
 // newQSACells answers a sequence's cells at a capacity with its page tables and image position table written as a new
 // sequence starts them (qsaResetWrites): a round request's the runner's session cells where they are free, as Strata's
 // one session serves every request at fixed addresses, so the round's graphs name them again; new cells otherwise,
@@ -168,7 +216,7 @@ func (r heldRunner) newQSACells(ctx context.Context, capacity uint32) (*qsaCells
 	if capacity == 0 || capacity%tensor.QSABlockCells != 0 || uint64(capacity) > uint64(math.MaxInt32) {
 		return nil, fmt.Errorf("inference: QSA capacity %d is not whole pages", capacity)
 	}
-	if session := r.qsaSession; r.qsaStreamed && session != nil && session.capacity == capacity && session.holders.CompareAndSwap(0, 1) {
+	if session := r.matchingQSASession(capacity); session != nil && session.holders.CompareAndSwap(0, 1) {
 		if err := r.cuda.WriteDeviceBytes(ctx, qsaResetWrites(session, r.qsaLayers)); err != nil {
 			return nil, errors.Join(err, session.release(context.WithoutCancel(ctx)))
 		}
@@ -187,6 +235,16 @@ func (r heldRunner) newQSACells(ctx context.Context, capacity uint32) (*qsaCells
 func (r heldRunner) allocateQSACells(ctx context.Context, capacity uint32) (*qsaCells, error) {
 	slots := r.qsaSlots(capacity)
 	layout := newQSACellLayout(capacity, slots, r.qsaLayerCount())
+	// A fork can require another complete host copy beside the live session.
+	if layout.hostTotal > 0 {
+		available, err := processcontrol.AvailablePhysicalMemory()
+		if err != nil {
+			return nil, err
+		}
+		if layout.hostTotal > available {
+			return nil, fmt.Errorf("inference: QSA cells require %d pinned bytes, available %d", layout.hostTotal, available)
+		}
+	}
 	buffer, err := r.cuda.AllocateFixedDeviceBuffer(ctx, layout.total)
 	if err != nil {
 		return nil, err

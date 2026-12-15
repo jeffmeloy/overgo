@@ -37,8 +37,6 @@ var tuningTable = []tuningValue{
 	{file: tuningExecutor + "launch_linear_layout.go", name: "q8_0SplitRowLimit",
 		trades: "a row's share of the card's multiprocessors against the launch a product is bound by",
 		basis:  "measured here: Flash-Next's 320 rows of 320 blocks at 7.75 us a warp a row, its 512 and 640 rows about 3.5 us either way"},
-	{file: tuningExecutor + "launch_strata_kv_stream.go", name: "strataStreamResolveThreads",
-		fixed: "kv_stream.cu's resolve block (RT), whose clock sweep takes each slot once with no more threads than slots"},
 	{file: tuningExecutor + "launch_strata_kv_stream.go", name: "strataStreamCopyBlocks",
 		trades: launchOccupancy, basis: strataSource + "kv_stream.cu's copy grid"},
 	{file: tuningExecutor + "launch_strata_kv_stream.go", name: "strataStreamCopyThreads",

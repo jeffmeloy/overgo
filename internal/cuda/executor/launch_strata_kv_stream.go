@@ -5,6 +5,7 @@ import (
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/tensor"
 )
 
 // Strata's K/V streaming for a QSA layer whose cells outgrow its VRAM slots (kernels/cuda/strata_qsa.cu's
@@ -22,9 +23,8 @@ type strataKVStreamMap struct {
 // The stream's launch constants (kv_stream.cu): the resolve's one block of 1,024 threads (RT), whose clock sweep
 // would take a slot twice with fewer slots than threads; the copy's 96 blocks of 128 threads.
 const (
-	strataStreamResolveThreads = uint32(1024)
-	strataStreamCopyBlocks     = uint32(96)
-	strataStreamCopyThreads    = uint32(128)
+	strataStreamCopyBlocks  = uint32(96)
+	strataStreamCopyThreads = uint32(128)
 	// strataStreamControlInts is kKvCtlInts: epoch, hand, the last call's misses, overflow, and three u64 counters.
 	strataStreamControlInts = 16
 	// strataStreamSlotArrays is the map's per-slot arrays: slot_block, slot_stamp, slot_ref, miss_block, miss_slot.
@@ -54,12 +54,12 @@ func launchStrataKVStreamResolve(
 	if int64(scales)%strataStreamRunAlignment != 0 || int64(codes)%strataStreamRunAlignment != 0 {
 		return errors.New("a streamed block's runs must be whole 16-byte vectors")
 	}
-	if stream.slots < int64(strataStreamResolveThreads) {
+	if stream.slots < int64(tensor.QSAStreamMinimumSlots) {
 		return errors.New("a streamed layer takes at least as many slots as the resolve's threads")
 	}
 	count, width, page := int32(queryCount), int32(capacity), geometry.pageSize
 	if err := launchGridABI(state, functions[kernelStrataKvStreamResolve],
-		driver.Dim3{X: 1, Y: 1, Z: 1}, driver.Dim3{X: strataStreamResolveThreads, Y: 1, Z: 1},
+		driver.Dim3{X: 1, Y: 1, Z: 1}, driver.Dim3{X: tensor.QSAStreamMinimumSlots, Y: 1, Z: 1},
 		&stream.table, &stream.slotBlock, &stream.slotStamp, &stream.slotRef, &stream.ctl, &stream.missBlock,
 		&stream.missSlot, &stream.slots, &ids, &steps, &count, &width, &page); err != nil {
 		return err

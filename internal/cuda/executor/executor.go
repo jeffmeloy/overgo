@@ -162,7 +162,7 @@ type DeviceBuffer struct {
 }
 
 func (e *Executor) AllocateDeviceBuffer(ctx context.Context, bytes uint64) (*DeviceBuffer, error) {
-	return e.allocateDeviceBuffer(ctx, bytes, (*deviceBufferPool).acquireExact)
+	return e.allocateDeviceBuffer(ctx, bytes, deviceBufferClass)
 }
 
 // AllocateFixedDeviceBuffer is AllocateDeviceBuffer for a buffer kept for the runner's life, at its own size: a size
@@ -170,10 +170,10 @@ func (e *Executor) AllocateDeviceBuffer(ctx context.Context, bytes uint64) (*Dev
 // buffer uses (Flash-Next's QSA cells, 788 MiB, took a class of 896), card memory the expert residency loses, as
 // Strata's session carves its buffers from one arena at their sizes.
 func (e *Executor) AllocateFixedDeviceBuffer(ctx context.Context, bytes uint64) (*DeviceBuffer, error) {
-	return e.allocateDeviceBuffer(ctx, bytes, (*deviceBufferPool).acquireSized)
+	return e.allocateDeviceBuffer(ctx, bytes, fixedBufferSize)
 }
 
-func (e *Executor) allocateDeviceBuffer(ctx context.Context, bytes uint64, acquire func(*deviceBufferPool, *device.State, uint64) (deviceBufferLease, error)) (*DeviceBuffer, error) {
+func (e *Executor) allocateDeviceBuffer(ctx context.Context, bytes uint64, sizeOf func(uint64) (uint64, bool)) (*DeviceBuffer, error) {
 	if e == nil || bytes == 0 {
 		return nil, errors.New("CUDA device buffer request is invalid")
 	}
@@ -185,7 +185,7 @@ func (e *Executor) allocateDeviceBuffer(ctx context.Context, bytes uint64, acqui
 	var lease deviceBufferLease
 	err := e.worker.Do(ctx, func(state *device.State) error {
 		var allocateErr error
-		lease, allocateErr = acquire(&e.resources.buffers, state, bytes)
+		lease, allocateErr = e.resources.buffers.acquireCapacity(state, bytes, sizeOf)
 		return allocateErr
 	})
 	if err != nil {

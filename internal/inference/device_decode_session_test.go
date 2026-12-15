@@ -1,6 +1,7 @@
 package inference
 
 import (
+	"slices"
 	"testing"
 
 	"overgo/internal/cuda/driver"
@@ -291,5 +292,191 @@ func TestParameterizedDecodeAttributesCoverDynamicNodes(t *testing.T) {
 	}
 	if err := bindParameterizedDecodeInputs(session, pastFor(needed), nil); err != nil {
 		t.Fatalf("a past page of the compiled extent was refused: %v", err)
+	}
+}
+
+// TestQSAPrefillBufferAccounting checks the new device bytes of a prompt
+// separately from the mapped host pages and the cells already held at open.
+func TestQSAPrefillBufferAccounting(t *testing.T) {
+	const capacity = 2*qsaRingCells + tensor.QSABlockCells
+	r := heldForTest(&Runner{})
+	r.spec.ContextLength = capacity
+	r.qsaLayers = []bool{true, false, true}
+	plan := deviceCacheTargetPlan{qsaCapacity: capacity}
+	layout := newQSACellLayout(capacity, r.qsaSlots(capacity), 2)
+	if layout.hostTotal == 0 || testcheck.Must(executor.AllocatedBytes(layout.total))(t) == layout.total {
+		t.Fatal("fixture needs mapped host pages and a fixed allocation below its size class")
+	}
+	if got := testcheck.Must(r.sequenceCacheBytes(capacity))(t); got != layout.total {
+		t.Fatalf("sequence took %d bytes, want the fixed allocation of %d", got, layout.total)
+	}
+	if fit := testcheck.Must(r.usableContext(layout.total))(t); fit != capacity {
+		t.Fatalf("exact fit admitted %d of %d tokens", fit, capacity)
+	}
+	if fit := testcheck.Must(r.usableContext(layout.total - 1))(t); fit != qsaRingCells {
+		t.Fatalf("one byte short admitted %d tokens, want the resident prefix", fit)
+	}
+
+	graph := deviceBatchGraph{qsaInputs: make([][]*tensor.Tensor, len(r.qsaLayers))}
+	builder := tensor.NewBuilder()
+	for i, prefix := range []string{"first.", "", "last."} {
+		if r.qsaLayers[i] {
+			_, graph.qsaInputs[i] = qsaStateInputs(builder, func(s string) string { return prefix + s }, capacity, r.qsaSlots(capacity))
+		}
+	}
+	testcheck.NoError(t, builder.Err())
+	check := func(past *deviceKVCache, want uint64) {
+		t.Helper()
+		buffers := testcheck.Must(r.prefillBuffers(plan, past, &graph))(t)
+		if !slices.EqualFunc(buffers.Inputs, graph.qsaInputs, slices.Equal[[]*tensor.Tensor]) {
+			t.Fatal("prefill lost the per-layer input views")
+		}
+		if got := testcheck.Must(buffers.AllocatedBytes())(t); got != want || len(buffers.Classed) != 0 {
+			t.Fatalf("prefill took %d bytes, want %d fixed bytes", got, want)
+		}
+	}
+	stage := qsaStageBytes(capacity)
+	check(nil, layout.total+qsaRopeBytes(capacity)+stage)
+	r.qsaRope = &qsaRope{rows: capacity}
+	past := &deviceKVCache{Tokens: qsaRingCells, storage: &deviceCacheStorage{refs: 1, qsa: &qsaCells{capacity: capacity}}}
+	check(past, stage)
+	r.qsaStage = &qsaStage{capacity: capacity - tensor.QSABlockCells}
+	check(past, stage)
+	r.qsaStage.capacity = capacity
+	check(past, 0)
+
+	r.qsaSession = &qsaCells{capacity: capacity, session: true}
+	check(nil, layout.total)
+	r.qsaStreamed = true
+	check(nil, 0)
+	r.qsaSession.holders.Store(1)
+	check(nil, layout.total)
+	past.storage.refs = 2
+	past.storage.qsa = r.qsaSession
+	check(past, 0)
+	// A longer cached suffix must survive the fork.
+	r.promptCaches = []*cachedPrompt{{Device: &deviceKVCache{Tokens: past.Tokens + 1, storage: past.storage}}}
+	check(past, layout.total)
+	if r.qsaSession.holders.Load() != 1 || past.storage.holders() != 2 {
+		t.Fatal("admission claimed a buffer")
+	}
+}
+
+// TestQSAPrefillStageBoundary checks the last streamed page and the first
+// fully resident layout. Only a streamed step binds the stage on this path.
+func TestQSAPrefillStageBoundary(t *testing.T) {
+	const capacity = 2 * qsaRingCells
+	for _, ring := range []uint32{capacity - tensor.QSABlockCells, capacity} {
+		r := heldForTest(&Runner{})
+		r.spec.ContextLength = capacity
+		r.qsaRing = ring
+		r.qsaLayers = []bool{true, true}
+		r.qsaRope = &qsaRope{rows: capacity}
+		plan := deviceCacheTargetPlan{qsaCapacity: capacity}
+		charge := func() uint64 {
+			t.Helper()
+			buffers := testcheck.Must(r.prefillBuffers(plan, nil, &deviceBatchGraph{}))(t)
+			return testcheck.Must(buffers.AllocatedBytes())(t)
+		}
+		cold := charge()
+		r.qsaStage = &qsaStage{capacity: capacity}
+		warm := charge()
+		var stage uint64
+		if ring < capacity {
+			stage = qsaStageBytes(capacity)
+		}
+		if warm != r.qsaCellBytes(capacity) || cold != warm+stage {
+			t.Fatalf("ring %d: cold %d warm %d, want %d for staging", ring, cold, warm, stage)
+		}
+	}
+}
+
+// TestCellPrefillBufferAccounting keeps ordinary cell storage in its size
+// class while the per-layer page tables and pools are bound as views.
+func TestCellPrefillBufferAccounting(t *testing.T) {
+	const capacity = 1 << 16
+	r := heldForTest(cardlessGemma4Runner(t, capacity))
+	testcheck.NoError(t, r.ServeProjections(t.Context(), NativeProjections))
+	if !slices.Equal(r.cellLayers, []bool{true, true}) {
+		t.Fatalf("expected a sliding and a global cell layer, got %v", r.cellLayers)
+	}
+	builder := tensor.NewBuilder()
+	graph := deviceBatchGraph{cellInputs: make([][]*tensor.Tensor, len(r.cellLayers))}
+	for layer, prefix := range []string{"sliding.", "global."} {
+		heads, width, _ := r.layerProgram(layer).AttentionCells()
+		pages, _ := r.cellPoolPages(layer, capacity)
+		_, graph.cellInputs[layer] = cellStateInputs(builder, func(s string) string { return prefix + s }, heads, width, capacity, pages*tensor.CellPageCells)
+	}
+	testcheck.NoError(t, builder.Err())
+	plan := deviceCacheTargetPlan{cellCapacity: capacity}
+	want := testcheck.Must(executor.AllocatedBytes(r.attentionCellBytes(capacity)))(t)
+	prefix := &deviceKVCache{Tokens: 1, storage: &deviceCacheStorage{refs: 1, cells: &attentionCells{capacity: capacity}}}
+	for _, past := range []*deviceKVCache{nil, prefix} {
+		buffers := testcheck.Must(r.prefillBuffers(plan, past, &graph))(t)
+		if len(buffers.Fixed) != 0 || !slices.EqualFunc(buffers.Inputs, graph.cellInputs, slices.Equal[[]*tensor.Tensor]) {
+			t.Fatal("ordinary cells lost their class or input views")
+		}
+		if got := testcheck.Must(buffers.AllocatedBytes())(t); (past == nil && got != want) || (past != nil && got != 0) {
+			t.Fatalf("ordinary cells took %d bytes with prefix %t, new storage costs %d", got, past != nil, want)
+		}
+	}
+}
+
+// TestQSAStageReservation checks the fallback's charge against the actual
+// aligned layout, independent of the number of layers and resident slots.
+func TestQSAStageReservation(t *testing.T) {
+	for _, capacity := range []uint32{qsaRingCells + tensor.QSABlockCells, 2 * qsaRingCells, 240000} {
+		for _, ring := range []uint32{4096, qsaRingCells} {
+			var r Runner
+			r.qsaRing = ring
+			layout := newQSACellLayout(capacity, r.qsaSlots(capacity), 3)
+			if size := qsaStageBytes(capacity); size != layout.hostLayer+layout.table || size == layout.hostTotal+layout.table {
+				t.Errorf("capacity %d ring %d: charged %d B for a single %d B pool and %d B identity table", capacity, ring, size, layout.hostLayer, layout.table)
+			}
+		}
+	}
+}
+
+// TestQSAResidencyByPhaseBudget checks both sides of the last safe verify
+// window, the measured ring, and the separate fully resident alternative.
+func TestQSAResidencyByPhaseBudget(t *testing.T) {
+	const capacity, layers = 2 * qsaRingCells, 3
+	const page = tensor.QSABlockCells
+	const minimum = max(strataRoundMaxTokens, tensor.GatedDeltaWindowTokens) * (tensor.QSABudget/page + 2)
+	const target = qsaRingCells / page
+	cost := func(slots uint32) uint64 {
+		return newQSACellLayout(capacity, slots, layers).total + qsaStageBytes(capacity)
+	}
+	host := newQSACellLayout(capacity, target, layers).hostTotal
+	resident := newQSACellLayout(capacity, 0, layers).total
+	for _, trial := range []struct {
+		device, pinned uint64
+		want           uint32
+	}{
+		{cost(target), host, qsaRingCells},
+		{cost(target) - 1, host, (target - 1) * page},
+		{cost(minimum), host, minimum * page},
+		{cost(minimum) - 1, host, 0},
+		{cost(minimum), host - 1, 0},
+		{resident, host - 1, capacity},
+		{resident - 1, host - 1, 0},
+		{resident, host, qsaRingCells},
+		{0, host, 0},
+	} {
+		got, err := qsaSessionRing(capacity, layers, trial.device, trial.pinned)
+		if got != trial.want || (err != nil) != (trial.want == 0) {
+			t.Fatalf("budget %+v: chose %d cells: %v", trial, got, err)
+		}
+	}
+	// A one-layer stream's stage alone holds a full copy. A resident
+	// session fits where even the smallest legal stream does not.
+	small := newQSACellLayout(capacity, 0, 1).total
+	if got := testcheck.Must(qsaSessionRing(capacity, 1, small, host))(t); got != capacity {
+		t.Fatalf("missed the resident boundary at %d, got %d", capacity, got)
+	}
+	for _, cells := range []uint32{0, capacity + 1, 1 << 31} {
+		if _, err := qsaSessionRing(cells, layers, resident, host); err == nil {
+			t.Fatalf("accepted invalid capacity %d", cells)
+		}
 	}
 }

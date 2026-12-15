@@ -178,7 +178,7 @@ func (r heldRunner) reusableDeviceCacheStorage(past *deviceKVCache, plan deviceC
 	return past.storage
 }
 
-func (r heldRunner) checkDevicePrefillMemory(ctx context.Context, execution *executor.IndexedGraph, plan deviceCacheTargetPlan, past *deviceKVCache) error {
+func (r heldRunner) checkDevicePrefillMemory(ctx context.Context, execution *executor.IndexedGraph, plan deviceCacheTargetPlan, past *deviceKVCache, graph *deviceBatchGraph) error {
 	var slots []executor.OutputSlot
 	add := func(value deviceCacheTargetValue) {
 		if value.enabled {
@@ -192,44 +192,68 @@ func (r heldRunner) checkDevicePrefillMemory(ctx context.Context, execution *exe
 			add(state)
 		}
 	}
-	var capacities []uint64
+	buffers, err := r.prefillBuffers(plan, past, graph)
+	if err != nil {
+		return err
+	}
+	return r.cuda.CheckRetainedMemory(ctx, execution.Graph, execution.Inputs, slots, buffers)
+}
+
+// prefillBuffers counts each allocation once. The cell inputs are views
+// supplied by prepareDeviceCacheTargets after admission, even on cache hits.
+func (r heldRunner) prefillBuffers(plan deviceCacheTargetPlan, past *deviceKVCache, graph *deviceBatchGraph) (executor.RetainedBuffers, error) {
+	var buffers executor.RetainedBuffers
 	if r.reusableDeviceCacheStorage(past, plan) == nil {
+		// Even when the target storage is new, newQSACells can take the
+		// idle session and forkQSACells can keep a shared prefix in place.
+		fresh := plan
+		if session := r.matchingQSASession(plan.qsaCapacity); session != nil {
+			if session.holders.Load() == 0 || (past != nil && past.Tokens > 0 && past.storage != nil &&
+				past.storage.qsa == session && r.qsaSessionKeeps(session, past.Tokens, plan.qsaCapacity)) {
+				fresh.qsaCapacity = 0
+			}
+		}
 		var err error
-		if capacities, err = r.newStorageBuffers(plan); err != nil {
-			return err
+		if buffers, err = r.newStorageBuffers(fresh); err != nil {
+			return executor.RetainedBuffers{}, err
 		}
 	}
-	// The rotation table at the first QSA step is a buffer the read allocates beside its graph.
-	if plan.qsaCapacity > 0 && r.qsaRope == nil {
-		capacities = append(capacities, qsaRopeBytes(r.qsaRopeRows()))
+	switch {
+	case plan.qsaCapacity > 0:
+		buffers.Inputs = graph.qsaInputs
+		if r.qsaRope == nil {
+			buffers.Fixed = append(buffers.Fixed, qsaRopeBytes(r.qsaRopeRows()))
+		}
+		if capacity := plan.qsaCapacity; r.qsaSlots(capacity) != 0 && (r.qsaStage == nil || r.qsaStage.capacity < capacity) {
+			buffers.Fixed = append(buffers.Fixed, qsaStageBytes(capacity))
+		}
+	case plan.cellCapacity > 0:
+		buffers.Inputs = graph.cellInputs
 	}
-	if streams := r.qsaSlots(plan.qsaCapacity) > 0; streams && (r.qsaStage == nil || r.qsaStage.capacity < plan.qsaCapacity) {
-		capacities = append(capacities, qsaStageBytes(plan.qsaCapacity))
-	}
-	return r.cuda.CheckRetainedMemory(ctx, execution.Graph, execution.Inputs, slots, capacities)
+	return buffers, nil
 }
 
 // newStorageBuffers are the buffers a new cache storage for plan takes beside a prompt read's graph: its keys, values
 // and token states in one buffer at the cache's type (a BF16 cache keeps no state beside them, cacheTypeOf), and its
 // new QSA or attention cells.
-func (r *Runner) newStorageBuffers(plan deviceCacheTargetPlan) ([]uint64, error) {
-	var sizes []uint64
+func (r *Runner) newStorageBuffers(plan deviceCacheTargetPlan) (executor.RetainedBuffers, error) {
+	var buffers executor.RetainedBuffers
 	if plan.elements > 0 {
 		shape, err := tensor.NewShape(plan.elements)
 		if err != nil {
-			return nil, err
+			return buffers, err
 		}
 		bytes, err := shape.Bytes(r.cacheType)
 		if err != nil {
-			return nil, err
+			return buffers, err
 		}
-		sizes = append(sizes, bytes)
+		buffers.Classed = append(buffers.Classed, bytes)
 	}
 	if plan.qsaCapacity > 0 {
-		sizes = append(sizes, r.qsaCellBytes(plan.qsaCapacity))
+		buffers.Fixed = append(buffers.Fixed, r.qsaCellBytes(plan.qsaCapacity))
 	}
 	if plan.cellCapacity > 0 {
-		sizes = append(sizes, r.attentionCellBytes(plan.cellCapacity))
+		buffers.Classed = append(buffers.Classed, r.attentionCellBytes(plan.cellCapacity))
 	}
-	return sizes, nil
+	return buffers, nil
 }

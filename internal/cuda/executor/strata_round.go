@@ -229,22 +229,36 @@ func (r *StrataRound) mappedParts(maxT, heads uint64) []struct {
 		{&r.flagB, strataRoundFlagBytes},
 		{&r.planErr, strataRoundFlagBytes},
 		{&r.ymiss, maxT * k * n * strataRoundWordBytes},
+		{&r.plan, uint64(r.planWords)*strataRoundWordBytes*strataRoundPlanGroups + strataRoundFlagBytes},
 	}
 }
 
 // strataRoundPositionHeads is pos_'s rows a token: the query heads', the K heads' and the indexer query heads'.
 const strataRoundPositionHeads = tensor.QSAQueryHeads + tensor.QSAKeyValueHeads + tensor.QSAIndexerHeads
 
-// NewStrataRound is Verifier::init on the executor's worker: the spec checked, the mapped staging and the plan, the
-// arena counted then carved, one_ set, and the window's, shared expert's and copies' streams.
-func (e *Executor) NewStrataRound(ctx context.Context, spec StrataRoundSpec) (*StrataRound, error) {
+// Memory returns the exact arena and mapped allocations of the verifier,
+// before the live cache addresses are known. Both use the allocator's layout.
+func (spec StrataRoundSpec) Memory() (deviceBytes, pinnedBytes uint64, err error) {
+	r, err := spec.layout()
+	if err != nil {
+		return 0, 0, err
+	}
+	var count strataRoundBump
+	r.carve(&count)
+	for _, part := range r.mappedParts(uint64(spec.MaxTokens), strataRoundPositionHeads) {
+		pinnedBytes += part.bytes
+	}
+	return count.used, pinnedBytes, nil
+}
+
+func (spec StrataRoundSpec) layout() (*StrataRound, error) {
 	if spec.MaxTokens < strataNativeMultiFirst || spec.MaxTokens > strataRoundMaxTokens {
 		return nil, fmt.Errorf("strata round: the window must hold 2..%d tokens", strataRoundMaxTokens)
 	}
-	if spec.Resident == 0 {
-		return nil, errors.New("strata round: needs the experts' residency table")
+	if len(spec.Layers) == 0 {
+		return nil, errors.New("strata round: no layers")
 	}
-	r := &StrataRound{spec: spec, resources: &e.resources, rope: strataRopeScaling{freqBase: spec.RopeFreqBase, factor: 1, attnFactor: 1}}
+	r := &StrataRound{spec: spec, rope: strataRopeScaling{freqBase: spec.RopeFreqBase, factor: 1, attnFactor: 1}}
 	for l, layer := range spec.Layers {
 		layout, err := strataNativeExpertLayoutOf(layer.ExpertGateUp, layer.ExpertDown, strataGREmbedding, spec.ExpertFF)
 		if err != nil {
@@ -252,7 +266,21 @@ func (e *Executor) NewStrataRound(ctx context.Context, spec StrataRoundSpec) (*S
 		}
 		r.layouts, r.maxBlob = append(r.layouts, layout), max(r.maxBlob, layout.Bytes)
 	}
-	err := e.worker.Do(ctx, func(state *device.State) error { return r.init(state) })
+	return r, nil
+}
+
+// NewStrataRound is Verifier::init on the executor's worker: the spec checked, the mapped staging and the plan, the
+// arena counted then carved, one_ set, and the window's, shared expert's and copies' streams.
+func (e *Executor) NewStrataRound(ctx context.Context, spec StrataRoundSpec) (*StrataRound, error) {
+	if spec.Resident == 0 {
+		return nil, errors.New("strata round: needs the experts' residency table")
+	}
+	r, err := spec.layout()
+	if err != nil {
+		return nil, err
+	}
+	r.resources = &e.resources
+	err = e.worker.Do(ctx, func(state *device.State) error { return r.init(state) })
 	if err != nil {
 		return nil, errors.Join(err, e.worker.Cleanup(r.release))
 	}
@@ -264,6 +292,42 @@ func (r *StrataRound) init(state *device.State) error {
 	if r.major, r.minor, err = state.Driver.ComputeCapability(state.Device); err != nil {
 		return err
 	}
+	var count strataRoundBump
+	r.carve(&count)
+	for _, part := range r.mappedParts(uint64(r.spec.MaxTokens), strataRoundPositionHeads) {
+		host, device, err := state.Driver.MemHostAlloc(part.bytes)
+		if err != nil {
+			return fmt.Errorf("strata round: mapped staging allocation failed: %w", err)
+		}
+		clear(host)
+		part.part.host, part.part.device = host, device
+	}
+	if r.arena, err = r.resources.allocate(state, count.used); err != nil {
+		return fmt.Errorf("strata round: the device arena (%d MiB) does not fit: %w", count.used>>strataRoundMiBShift, err)
+	}
+	r.arenaBytes = count.used
+	// cudaMemset(arena_, 0) then cudaMemcpy(one_): the clear lands before one_ is set, the copy not ordered after work on
+	// the executor's stream.
+	if err := state.Driver.MemsetD32Async(r.arena, 0, count.used/strataRoundWordBytes, state.Stream); err != nil {
+		return err
+	}
+	if err := state.Driver.StreamSynchronize(state.Stream); err != nil {
+		return err
+	}
+	r.carve(&strataRoundBump{base: r.arena})
+	if err := state.Driver.MemcpyHtoD(r.one, int32Words([]int32{1})); err != nil {
+		return fmt.Errorf("strata round: the arena could not be set: %w", err)
+	}
+	for _, stream := range []*driver.Stream{&r.copies, &r.cs, &r.shCS} {
+		if *stream, err = state.Driver.StreamCreate(strataRoundStreamNonBlocking); err != nil {
+			return fmt.Errorf("strata round: stream create failed: %w", err)
+		}
+	}
+	return state.Driver.StreamSynchronize(state.Stream)
+}
+
+// carve counts or binds the verifier's device storage and determines the mapped plan size.
+func (r *StrataRound) carve(b *strataRoundBump) {
 	spec := r.spec
 	maxT := uint64(spec.MaxTokens)
 	n, hc, k := uint64(strataGREmbedding), uint64(strataGRStreams), uint64(strataRoundRouted)
@@ -291,92 +355,52 @@ func (r *StrataRound) init(state *device.State) error {
 	r.capacity = int64(tensor.QSASelectionWidth(strataTopKMaxCells))
 	r.maxBlocks = maxCells/tensor.QSABlockCells + tensor.QSAPooledSpare
 	r.attnScratchFloats = strataAttentionScratchFloats(r.capacity, tensor.QSAQueryHeads)
-	for _, part := range r.mappedParts(maxT, strataRoundPositionHeads) {
-		host, device, err := state.Driver.MemHostAlloc(part.bytes)
-		if err != nil {
-			return fmt.Errorf("strata round: mapped staging allocation failed: %w", err)
-		}
-		clear(host)
-		part.part.host, part.part.device = host, device
-	}
 	// The GPU plan: counts(4) | start(cap+1) | dst(cap) | tok(cap) | pad | ptr(cap u64) | ptr2(cap u64) | start2(cap+1).
 	planCap := int64(maxT * k)
 	words := strataRoundPlanHeader + (planCap + 1) + planCap + planCap
 	pointerOffset := (words + 1) &^ 1
 	r.planWords = pointerOffset + strataRoundPlanHeader*planCap + (planCap + 1) + 1
-	host, device, err := state.Driver.MemHostAlloc(uint64(r.planWords)*strataRoundWordBytes*strataRoundPlanGroups + strataRoundFlagBytes)
-	if err != nil {
-		return fmt.Errorf("strata round: mapped plan allocation failed: %w", err)
-	}
-	clear(host)
-	r.plan = strataRoundMapped{host, device}
-	carve := func(b *strataRoundBump) {
-		r.dTok, r.dStep = b.take(maxT*strataRoundWordBytes), b.take(maxT*strataRoundStepCount*strataRoundWordBytes)
-		r.dPos, r.dCommit = b.take(maxT*strataRoundPositionHeads*strataRoundWordBytes), b.take((strataRoundCommitHeader+maxT)*strataRoundWordBytes)
-		r.dPLE, r.emb, r.residual = b.take(maxT*n*strataRoundWordBytes), b.take(maxT*n*strataRoundWordBytes), b.take(maxT*hc*n*strataRoundWordBytes)
-		r.mixed, r.blockOut = b.take(maxT*n*strataRoundWordBytes), b.take(maxT*n*strataRoundWordBytes)
-		r.inject, r.inject2 = b.take(maxT*hc*strataRoundWordBytes), b.take(maxT*hc*strataRoundWordBytes)
-		r.lo, r.rs, r.xn = b.take(maxT*strataGRRank*strataRoundWordBytes), b.take(maxT*hc*strataRoundWordBytes), b.take(maxT*hc*n*strataRoundWordBytes)
-		r.xq, r.shXQ = b.take(strataNativeQ81Size(maxIn, int32(maxT))), b.take(strataNativeQ81Size(maxIn, int32(maxT)))
-		r.xil = b.take(strataNativeQ81ILSize(maxIn, strataNativeILMaxColumns))
-		r.qkvL, r.hL = b.take(nG*maxT*c*strataRoundWordBytes), b.take(nG*maxT*c*strataRoundWordBytes)
-		r.gateL, r.betaL = b.take(nG*maxT*hv*strataRoundWordBytes), b.take(nG*maxT*hv*strataRoundWordBytes)
-		r.z, r.y, r.yDummy = b.take(maxT*zv*strataRoundWordBytes), b.take(maxT*zv*strataRoundWordBytes), b.take(maxT*zv*strataRoundWordBytes)
-		r.qFull, r.qCur = b.take(maxT*nh*strataRoundQGate*hd*strataRoundWordBytes), b.take(maxT*nh*hd*strataRoundWordBytes)
-		r.kCur, r.vCur = b.take(maxT*nkv*hd*strataRoundWordBytes), b.take(maxT*nkv*hd*strataRoundWordBytes)
-		r.idxRawL, r.qIdx = b.take(nQ*maxT*id*strataRoundWordBytes), b.take(maxT*iq*id*strataRoundWordBytes)
-		r.scores, r.sel = b.take(maxT*uint64(r.maxBlocks)*strataRoundWordBytes), b.take(maxT*uint64(r.capacity)*strataRoundWordBytes)
-		r.attn, r.attn32 = b.take(maxT*nh*hd*strataRoundWordBytes), b.take(maxT*nh*hd*strataRoundWordBytes)
-		r.attnScratch = b.take(maxT * uint64(r.attnScratchFloats) * strataRoundWordBytes)
-		r.tailSnap = b.take(nQ * ts * strataRoundWordBytes)
-		r.logits, r.w, r.idsD = b.take(maxT*strataRoundExperts*strataRoundWordBytes), b.take(maxT*k*strataRoundWordBytes), b.take(maxT*k*strataRoundWordBytes)
-		r.shared, r.parts, r.hitOut = b.take(maxT*n*strataRoundWordBytes), b.take(maxT*k*n*strataRoundWordBytes), b.take(maxT*k*n*strataRoundWordBytes)
-		r.hitSlot, r.hitDst, r.hitCount = b.take(maxT*k*strataRoundWordBytes), b.take(maxT*k*strataRoundWordBytes), b.take(strataRoundHitCounts*strataRoundWordBytes)
-		r.planD = b.take(strataRoundPlanGroups * uint64(r.planWords+strataRoundPlanPad) * strataRoundWordBytes)
-		r.staging = b.take(uint64(spec.StagingBlobs) * r.maxBlob)
-		r.pleHistory = b.take(strataRoundHistoryRows * strataPLEWidth * strataRoundWordBytes)
-		r.hitXQ, r.hitXS = b.take(maxT*(n/strataNativeQ8K)*strataRoundQ80Bytes), b.take(maxT*(n/strataNativeQ8K)*strataRoundWordBytes)
-		r.natXQ = b.take(maxT * (n / strataNativeQ8K) * strataNativeQ81Bytes)
-		// hit_scratch_: the native experts' scratch (the S2 grouped kernels' larger share is not ported: Flash-Next's
-		// experts are native).
-		r.hitScratch = b.take(strataNativeExpertScratchBytes(int64(maxT*k), spec.SharedFF))
-		r.headMixed, r.headInject = b.take(maxT*n*strataRoundWordBytes), b.take(hc*strataRoundWordBytes)
-		r.shBF16 = b.take(maxT * n * strataRoundBF16Bytes)
-		r.shGate, r.shUp = b.take(maxT*uint64(spec.SharedFF)*strataRoundWordBytes), b.take(maxT*uint64(spec.SharedFF)*strataRoundWordBytes)
-		r.shG = b.take((maxT + strataRoundShGWords) * strataRoundWordBytes)
-		r.headLogits = b.take(maxT * uint64(spec.Vocab) * strataRoundWordBytes)
-		r.argScratch = b.take(strataArgmaxScratchSize(int32(maxT)))
-		r.one = b.take(strataRoundOneWords * strataRoundWordBytes)
-		r.histSnap = b.take(maxT * hs * strataRoundWordBytes)
-		r.pleKey, r.pleVal = b.take(maxT*strataPLEWidth*strataRoundWordBytes), b.take(maxT*n*strataRoundWordBytes)
-		r.pleScratch = b.take((strataRoundPLEParts*strataPLEWidth + n + hc) * strataRoundWordBytes)
-		r.pleNormalized = b.take(strataPLEWidth * strataRoundWordBytes)
-		r.pleKeyQ81 = b.take(strataNativeQ81Size(strataGREmbedding, 1))
-	}
-	var count strataRoundBump
-	carve(&count)
-	if r.arena, err = r.resources.allocate(state, count.used); err != nil {
-		return fmt.Errorf("strata round: the device arena (%d MiB) does not fit: %w", count.used>>strataRoundMiBShift, err)
-	}
-	r.arenaBytes = count.used
-	// cudaMemset(arena_, 0) then cudaMemcpy(one_): the clear lands before one_ is set, the copy not ordered after work on
-	// the executor's stream.
-	if err := state.Driver.MemsetD32Async(r.arena, 0, count.used/strataRoundWordBytes, state.Stream); err != nil {
-		return err
-	}
-	if err := state.Driver.StreamSynchronize(state.Stream); err != nil {
-		return err
-	}
-	carve(&strataRoundBump{base: r.arena})
-	if err := state.Driver.MemcpyHtoD(r.one, int32Words([]int32{1})); err != nil {
-		return fmt.Errorf("strata round: the arena could not be set: %w", err)
-	}
-	for _, stream := range []*driver.Stream{&r.copies, &r.cs, &r.shCS} {
-		if *stream, err = state.Driver.StreamCreate(strataRoundStreamNonBlocking); err != nil {
-			return fmt.Errorf("strata round: stream create failed: %w", err)
-		}
-	}
-	return state.Driver.StreamSynchronize(state.Stream)
+	r.dTok, r.dStep = b.take(maxT*strataRoundWordBytes), b.take(maxT*strataRoundStepCount*strataRoundWordBytes)
+	r.dPos, r.dCommit = b.take(maxT*strataRoundPositionHeads*strataRoundWordBytes), b.take((strataRoundCommitHeader+maxT)*strataRoundWordBytes)
+	r.dPLE, r.emb, r.residual = b.take(maxT*n*strataRoundWordBytes), b.take(maxT*n*strataRoundWordBytes), b.take(maxT*hc*n*strataRoundWordBytes)
+	r.mixed, r.blockOut = b.take(maxT*n*strataRoundWordBytes), b.take(maxT*n*strataRoundWordBytes)
+	r.inject, r.inject2 = b.take(maxT*hc*strataRoundWordBytes), b.take(maxT*hc*strataRoundWordBytes)
+	r.lo, r.rs, r.xn = b.take(maxT*strataGRRank*strataRoundWordBytes), b.take(maxT*hc*strataRoundWordBytes), b.take(maxT*hc*n*strataRoundWordBytes)
+	r.xq, r.shXQ = b.take(strataNativeQ81Size(maxIn, int32(maxT))), b.take(strataNativeQ81Size(maxIn, int32(maxT)))
+	r.xil = b.take(strataNativeQ81ILSize(maxIn, strataNativeILMaxColumns))
+	r.qkvL, r.hL = b.take(nG*maxT*c*strataRoundWordBytes), b.take(nG*maxT*c*strataRoundWordBytes)
+	r.gateL, r.betaL = b.take(nG*maxT*hv*strataRoundWordBytes), b.take(nG*maxT*hv*strataRoundWordBytes)
+	r.z, r.y, r.yDummy = b.take(maxT*zv*strataRoundWordBytes), b.take(maxT*zv*strataRoundWordBytes), b.take(maxT*zv*strataRoundWordBytes)
+	r.qFull, r.qCur = b.take(maxT*nh*strataRoundQGate*hd*strataRoundWordBytes), b.take(maxT*nh*hd*strataRoundWordBytes)
+	r.kCur, r.vCur = b.take(maxT*nkv*hd*strataRoundWordBytes), b.take(maxT*nkv*hd*strataRoundWordBytes)
+	r.idxRawL, r.qIdx = b.take(nQ*maxT*id*strataRoundWordBytes), b.take(maxT*iq*id*strataRoundWordBytes)
+	r.scores, r.sel = b.take(maxT*uint64(r.maxBlocks)*strataRoundWordBytes), b.take(maxT*uint64(r.capacity)*strataRoundWordBytes)
+	r.attn, r.attn32 = b.take(maxT*nh*hd*strataRoundWordBytes), b.take(maxT*nh*hd*strataRoundWordBytes)
+	r.attnScratch = b.take(maxT * uint64(r.attnScratchFloats) * strataRoundWordBytes)
+	r.tailSnap = b.take(nQ * ts * strataRoundWordBytes)
+	r.logits, r.w, r.idsD = b.take(maxT*strataRoundExperts*strataRoundWordBytes), b.take(maxT*k*strataRoundWordBytes), b.take(maxT*k*strataRoundWordBytes)
+	r.shared, r.parts, r.hitOut = b.take(maxT*n*strataRoundWordBytes), b.take(maxT*k*n*strataRoundWordBytes), b.take(maxT*k*n*strataRoundWordBytes)
+	r.hitSlot, r.hitDst, r.hitCount = b.take(maxT*k*strataRoundWordBytes), b.take(maxT*k*strataRoundWordBytes), b.take(strataRoundHitCounts*strataRoundWordBytes)
+	r.planD = b.take(strataRoundPlanGroups * uint64(r.planWords+strataRoundPlanPad) * strataRoundWordBytes)
+	r.staging = b.take(uint64(spec.StagingBlobs) * r.maxBlob)
+	r.pleHistory = b.take(strataRoundHistoryRows * strataPLEWidth * strataRoundWordBytes)
+	r.hitXQ, r.hitXS = b.take(maxT*(n/strataNativeQ8K)*strataRoundQ80Bytes), b.take(maxT*(n/strataNativeQ8K)*strataRoundWordBytes)
+	r.natXQ = b.take(maxT * (n / strataNativeQ8K) * strataNativeQ81Bytes)
+	// hit_scratch_: the native experts' scratch (the S2 grouped kernels' larger share is not ported: Flash-Next's
+	// experts are native).
+	r.hitScratch = b.take(strataNativeExpertScratchBytes(int64(maxT*k), spec.SharedFF))
+	r.headMixed, r.headInject = b.take(maxT*n*strataRoundWordBytes), b.take(hc*strataRoundWordBytes)
+	r.shBF16 = b.take(maxT * n * strataRoundBF16Bytes)
+	r.shGate, r.shUp = b.take(maxT*uint64(spec.SharedFF)*strataRoundWordBytes), b.take(maxT*uint64(spec.SharedFF)*strataRoundWordBytes)
+	r.shG = b.take((maxT + strataRoundShGWords) * strataRoundWordBytes)
+	r.headLogits = b.take(maxT * uint64(spec.Vocab) * strataRoundWordBytes)
+	r.argScratch = b.take(strataArgmaxScratchSize(int32(maxT)))
+	r.one = b.take(strataRoundOneWords * strataRoundWordBytes)
+	r.histSnap = b.take(maxT * hs * strataRoundWordBytes)
+	r.pleKey, r.pleVal = b.take(maxT*strataPLEWidth*strataRoundWordBytes), b.take(maxT*n*strataRoundWordBytes)
+	r.pleScratch = b.take((strataRoundPLEParts*strataPLEWidth + n + hc) * strataRoundWordBytes)
+	r.pleNormalized = b.take(strataPLEWidth * strataRoundWordBytes)
+	r.pleKeyQ81 = b.take(strataNativeQ81Size(strataGREmbedding, 1))
 }
 
 // strataRoundStreamNonBlocking is cudaStreamNonBlocking; strataRoundMiBShift a byte count's MiB.
@@ -421,10 +445,7 @@ func (r *StrataRound) release(state *device.State) error {
 		errs = append(errs, state.Driver.MemFree(r.samplerScratch))
 		r.samplerScratch = 0
 	}
-	for _, part := range append(r.mappedParts(0, 0), struct {
-		part  *strataRoundMapped
-		bytes uint64
-	}{&r.plan, 0}) {
+	for _, part := range r.mappedParts(0, 0) {
 		if part.part.host != nil {
 			errs = append(errs, state.Driver.MemFreeHost(part.part.host))
 			*part.part = strataRoundMapped{}

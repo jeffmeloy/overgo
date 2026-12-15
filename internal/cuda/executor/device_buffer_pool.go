@@ -62,33 +62,28 @@ func (p *deviceBufferPool) acquire(state *device.State, size uint64) (deviceBuff
 	return p.acquireBucket(state, bucket)
 }
 
-func (p *deviceBufferPool) acquireExact(state *device.State, size uint64) (deviceBufferLease, error) {
-	bucket, ok := deviceBufferClass(size)
+// acquireCapacity allocates a caller-owned buffer at the same classed or
+// fixed size used for graph admission.
+func (p *deviceBufferPool) acquireCapacity(state *device.State, size uint64, sizeOf func(uint64) (uint64, bool)) (deviceBufferLease, error) {
+	bucket, ok := sizeOf(size)
 	if !ok {
 		return deviceBufferLease{}, errors.New("CUDA buffer size is invalid")
 	}
 	return p.acquireBucket(state, bucket)
 }
 
-// acquireSized takes a buffer of the request's aligned size, no size class (AllocateFixedDeviceBuffer).
-func (p *deviceBufferPool) acquireSized(state *device.State, size uint64) (deviceBufferLease, error) {
+func fixedBufferSize(size uint64) (uint64, bool) {
 	aligned, ok := checked.Align(size, deviceAllocationAlignment)
-	if !ok || aligned == 0 {
-		return deviceBufferLease{}, errors.New("CUDA buffer size is invalid")
-	}
-	return p.acquireBucket(state, aligned)
+	return aligned, ok && aligned != 0
 }
 
 // deviceBufferClass: the size class a capacity request occupies: its
 // aligned size up to the exact limit, above it the next multiple of an
 // eighth of its power-of-two octave.
 func deviceBufferClass(size uint64) (uint64, bool) {
-	aligned, ok := checked.Align(size, deviceAllocationAlignment)
-	if !ok || aligned == 0 {
-		return 0, false
-	}
-	if aligned <= deviceBufferExactLimit {
-		return aligned, true
+	aligned, ok := fixedBufferSize(size)
+	if !ok || aligned <= deviceBufferExactLimit {
+		return aligned, ok
 	}
 	octave := uint64(1) << bits.Len64(aligned-1)
 	step := octave / deviceBufferClassSteps

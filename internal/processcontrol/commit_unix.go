@@ -22,16 +22,29 @@ func MachineCommit() (left, limit uint64, err error) {
 	}
 	swapTotal := info["SwapTotal"]
 	swapFree := info["SwapFree"]
-	memAvail := info["MemAvailable"]
-	if memAvail == 0 {
-		memAvail = info["MemFree"] + info["Buffers"] + info["Cached"]
-	}
 	limit = memTotal + swapTotal
 	if commitLimit := info["CommitLimit"]; commitLimit > limit {
 		limit = commitLimit
 	}
-	left = min(memAvail+swapFree, limit)
+	left = min(availablePhysical(info)+swapFree, limit)
 	return left, limit, nil
+}
+
+// AvailablePhysicalMemory returns the host bytes available for new pinned
+// storage. Swap can back ordinary commit but cannot hold these pages.
+func AvailablePhysicalMemory() (uint64, error) {
+	info, err := readProcMeminfo()
+	if err != nil {
+		return 0, err
+	}
+	return availablePhysical(info), nil
+}
+
+func availablePhysical(info map[string]uint64) uint64 {
+	if available, ok := info["MemAvailable"]; ok {
+		return available
+	}
+	return info["MemFree"] + info["Buffers"] + info["Cached"]
 }
 
 // machineMemory returns installed physical memory in bytes from /proc/meminfo.

@@ -20,7 +20,7 @@ func TestCompiledRetainedMemory(t *testing.T) {
 	inputs := compiled.NewDeviceInputs()
 	check := func(slots []OutputSlot, capacity []uint64, arena, pooled, owned uint64) {
 		t.Helper()
-		a, p, c, err := compiled.retainedAllocations(inputs, slots, capacity)
+		a, p, c, err := compiled.retainedAllocations(inputs, slots, RetainedBuffers{Classed: capacity})
 		if err != nil || a != arena || p != pooled || c != owned {
 			t.Fatalf("allocation bytes = %d/%d/%d, want %d/%d/%d: %v", a, p, c, arena, pooled, owned, err)
 		}
@@ -32,14 +32,65 @@ func TestCompiledRetainedMemory(t *testing.T) {
 	slot, _ := compiled.OutputSlot(view)
 	// An external view destination restores the producer's arena allocation.
 	check([]OutputSlot{slot}, []uint64{96}, 4096, 0, 256)
-	if _, _, _, err := compiled.retainedAllocations(inputs, []OutputSlot{1}, nil); err == nil {
+	if _, _, _, err := compiled.retainedAllocations(inputs, []OutputSlot{1}, RetainedBuffers{}); err == nil {
 		t.Fatal("invalid output slot accepted")
 	}
-	if _, _, _, err := compiled.retainedAllocations(inputs, nil, []uint64{math.MaxUint64}); err == nil {
+	if _, _, _, err := compiled.retainedAllocations(inputs, nil, RetainedBuffers{Classed: []uint64{math.MaxUint64}}); err == nil {
 		t.Fatal("overflowing capacity accepted")
 	}
-	if _, _, _, err := compiled.retainedAllocations(inputs, nil, []uint64{1 << 63, 1 << 63}); err == nil {
+	if _, _, _, err := compiled.retainedAllocations(inputs, nil, RetainedBuffers{Classed: []uint64{1 << 63, 1 << 63}}); err == nil {
 		t.Fatal("overflowing allocation sum accepted")
+	}
+}
+
+// TestRetainedCacheInputs checks that planning a late binding costs exactly
+// what binding it would. The graph still needs its ordinary unbound inputs.
+func TestRetainedCacheInputs(t *testing.T) {
+	for _, streamed := range []bool{false, true} {
+		step := qsaTestStep(t, 2, false, streamed)
+		c := testcheck.Must(Compile(step))(t)
+		inputs := c.NewDeviceInputs()
+		state := step.Inputs[qsaInputKeyCodes:]
+		cost := func(buffers RetainedBuffers) (uint64, uint64) {
+			t.Helper()
+			_, pooled, owned, err := c.retainedAllocations(inputs, nil, buffers)
+			testcheck.NoError(t, err)
+			return pooled, owned
+		}
+		unbound, _ := cost(RetainedBuffers{})
+		const request = 9<<20 + 1
+		buffers := RetainedBuffers{Inputs: [][]*tensor.Tensor{state}, Fixed: []uint64{request}, Classed: []uint64{request}}
+		planned, owned := cost(buffers)
+		if planned >= unbound || owned != (9<<20)+deviceAllocationAlignment+(10<<20) {
+			t.Fatalf("streamed %t pooled %d of %d, owned %d", streamed, planned, unbound, owned)
+		}
+		var uploads uint64
+		for _, node := range state {
+			slot, ok := c.InputSlot(node)
+			if !ok || inputs.Pointers[slot] != 0 {
+				t.Fatal("planning changed the unbound cache inputs")
+			}
+			size := testcheck.Must(node.Shape.Bytes(node.Type))(t)
+			uploads += testcheck.Must(deviceBufferBucket(size))(t)
+			testcheck.NoError(t, inputs.Set(node, driver.DevicePtr(deviceAllocationAlignment)))
+		}
+		bound, _ := cost(RetainedBuffers{})
+		if planned != bound || unbound-planned != uploads {
+			t.Fatalf("streamed %t pooled %d without views, %d planned, %d bound, want %d avoided upload bytes", streamed, unbound, planned, bound, uploads)
+		}
+		testcheck.NoError(t, inputs.Set(step.Inputs[qsaInputQuery], driver.DevicePtr(deviceAllocationAlignment)))
+		if alsoQuery, _ := cost(RetainedBuffers{}); alsoQuery >= planned {
+			t.Fatal("planning omitted a query upload")
+		}
+		foreign := qsaTestStep(t, 2, false, streamed).Inputs[qsaInputKeyCodes]
+		for _, invalid := range []RetainedBuffers{
+			{Inputs: [][]*tensor.Tensor{{step}}}, {Inputs: [][]*tensor.Tensor{{foreign}}}, {Inputs: [][]*tensor.Tensor{state, state}},
+			{Fixed: []uint64{0}}, {Fixed: []uint64{math.MaxUint64}}, {Fixed: []uint64{1 << 63}, Classed: []uint64{1 << 63}},
+		} {
+			if _, _, _, err := c.retainedAllocations(inputs, nil, invalid); err == nil {
+				t.Fatal("invalid retained storage accepted")
+			}
+		}
 	}
 }
 
@@ -273,7 +324,7 @@ func TestRetainedSmallViewCopiesOutOfItsSource(t *testing.T) {
 	inputs := compiled.NewDeviceInputs()
 	check := func(arena, pooled uint64) {
 		t.Helper()
-		a, p, c, err := compiled.retainedAllocations(inputs, nil, nil)
+		a, p, c, err := compiled.retainedAllocations(inputs, nil, RetainedBuffers{})
 		if err != nil || a != arena || p != pooled || c != 0 {
 			t.Fatalf("allocation bytes = %d/%d/%d, want %d/%d/0: %v", a, p, c, arena, pooled, err)
 		}
@@ -757,5 +808,31 @@ func TestCompileFusesWeightedRMSNormAndActivatedGate(t *testing.T) {
 	}
 	if compiled.nodes[compiled.orderIndexes[weighted]].fusion != nil {
 		t.Fatal("subsumed weighted RMS fusion remains active")
+	}
+}
+
+// TestStrataRoundMemoryLayout compares the reservation with a carve at a
+// nonzero address. Decode shares the arena of the widest captured window.
+func TestStrataRoundMemoryLayout(t *testing.T) {
+	spec := StrataRoundSpec{MaxTokens: 2, Vocab: 4096, ExpertFF: 640, SharedFF: 640, StagingBlobs: 1,
+		Layers: []StrataRoundLayer{{QSA: true, Cells: StrataRoundQSAState{MaxCells: 65536},
+			ExpertGateUp: dtype.Q8_0, ExpertDown: dtype.Q8_0}}}
+	var previous, mapped uint64
+	for _, rows := range []int{2, strataRoundMaxTokens} {
+		spec.MaxTokens = rows
+		device, pinned, err := spec.Memory()
+		testcheck.NoError(t, err)
+		r := testcheck.Must(spec.layout())(t)
+		b := strataRoundBump{base: 4096}
+		r.carve(&b)
+		var host uint64
+		for _, part := range r.mappedParts(uint64(rows), strataRoundPositionHeads) {
+			host += part.bytes
+		}
+		if device != b.used || r.pleKeyQ81 < b.base || uint64(r.pleKeyQ81-b.base) >= device ||
+			pinned != host || device <= previous || pinned <= mapped {
+			t.Fatalf("%d rows consumed %d/%d device and %d/%d pinned bytes", rows, b.used, device, host, pinned)
+		}
+		previous, mapped = device, pinned
 	}
 }

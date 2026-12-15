@@ -118,7 +118,8 @@ func NewDenoiserCUDASession(program *DenoiserProgram, ordinal int) (session *Den
 	if err != nil {
 		return session, err
 	}
-	if err := cuda.CheckRetainedMemory(session.ctx, session.stepCompiled.Graph, session.stepCompiled.Inputs, []executor.OutputSlot{headSlot}, []uint64{headBytes}); err != nil {
+	buffers := executor.RetainedBuffers{Classed: []uint64{headBytes}}
+	if err := cuda.CheckRetainedMemory(session.ctx, session.stepCompiled.Graph, session.stepCompiled.Inputs, []executor.OutputSlot{headSlot}, buffers); err != nil {
 		return session, fmt.Errorf("denoiser session memory admission: %w", err)
 	}
 	uploaded, err := session.uploadWeights()

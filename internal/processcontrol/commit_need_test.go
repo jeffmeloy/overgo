@@ -39,3 +39,16 @@ func TestACommitShortfallWaitsOrFailsOnTheMachinesFigures(t *testing.T) {
 		}
 	}
 }
+
+// TestPinnedMemoryExcludesSwap checks physical availability even on a machine
+// which could still satisfy a large ordinary commit.
+func TestPinnedMemoryExcludesSwap(t *testing.T) {
+	info := map[string]uint64{"MemAvailable": 0, "MemFree": 1, "Buffers": 2, "Cached": 4, "SwapFree": 1 << 30}
+	if got := availablePhysical(info); got != 0 {
+		t.Fatalf("zero available bytes counted as %d", got)
+	}
+	delete(info, "MemAvailable")
+	if got := availablePhysical(info); got != 7 {
+		t.Fatalf("physical fallback counted %d", got)
+	}
+}

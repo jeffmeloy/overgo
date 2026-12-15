@@ -22,24 +22,54 @@ func (e *MemoryCapacityError) Error() string {
 	return fmt.Sprintf("CUDA graph requires %d additional bytes, available %d", e.Required, e.Available)
 }
 
+// RetainedBuffers describes storage the caller supplies to a graph.
+// Classed and Fixed are new allocations made with AllocateDeviceBuffer and
+// AllocateFixedDeviceBuffer respectively. Inputs are the graph inputs the
+// caller binds after admission, including views of existing or mapped storage.
+type RetainedBuffers struct {
+	Classed, Fixed []uint64
+	Inputs         [][]*tensor.Tensor
+}
+
+// AvailableMemory reports the same device budget as graph admission before
+// a session binds its fixed storage. It does not evict any experts.
+func (e *Executor) AvailableMemory(ctx context.Context) (uint64, error) {
+	var available uint64
+	err := e.transfer(ctx, func(state *device.State) error {
+		var err error
+		available, err = e.resources.availableMemory(state)
+		return err
+	})
+	return available, err
+}
+
+func (r *executorResources) availableMemory(state *device.State) (uint64, error) {
+	free, _, err := state.Driver.MemInfo()
+	if err != nil || r.experts == nil {
+		return free, err
+	}
+	// A routed node reads its experts where they are. Only their reclaimable
+	// slots, excluding the table and memory already lent, can fund growth.
+	reclaimable, err := r.experts.ExpertMemory(state)
+	if err != nil {
+		return 0, err
+	}
+	return addMemoryBytes(free, reclaimable)
+}
+
 // CheckRetainedMemory admits a graph against current memory and reclaimable experts.
-// Targets name external output slots and capacities name new caller-owned buffers.
+// Targets name external output slots. Buffers account for the caller's storage.
 // Existing live buffers are already excluded from available memory.
 // Free pool buffers receive no credit because scratch allocation cannot reclaim them.
-func (e *Executor) CheckRetainedMemory(ctx context.Context, compiled *CompiledGraph, inputs *DeviceInputs, targets []OutputSlot, capacities []uint64) error {
+func (e *Executor) CheckRetainedMemory(ctx context.Context, compiled *CompiledGraph, inputs *DeviceInputs, targets []OutputSlot, buffers RetainedBuffers) error {
 	if e == nil || compiled == nil {
 		return errors.New("CUDA memory admission requires an executor and compiled graph")
 	}
-	arena, pooled, capacity, err := compiled.retainedAllocations(inputs, targets, capacities)
+	arena, pooled, capacity, err := compiled.retainedAllocations(inputs, targets, buffers)
 	if err != nil {
 		return err
 	}
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	if e.closed || e.worker == nil {
-		return errors.New("CUDA executor is closed")
-	}
-	return e.worker.Do(ctx, func(state *device.State) error {
+	return e.transfer(ctx, func(state *device.State) error {
 		// Initialize library-owned resources before asking for available bytes.
 		resources, err := e.ensureResources(state, compiled.needBlas, 0, 0, 0)
 		if err != nil {
@@ -53,20 +83,9 @@ func (e *Executor) CheckRetainedMemory(ctx context.Context, compiled *CompiledGr
 			}
 			stagingWant = max(stagingWant, bytes)
 		}
-		free, _, err := state.Driver.MemInfo()
+		free, err := resources.availableMemory(state)
 		if err != nil {
 			return err
-		}
-		// Card experts move to host memory to make room, and a routed node
-		// reads its experts where they are, so experts need no room of their own.
-		if resources.experts != nil {
-			reclaimable, err := resources.experts.ExpertMemory(state)
-			if err != nil {
-				return err
-			}
-			if free, err = addMemoryBytes(free, reclaimable); err != nil {
-				return err
-			}
 		}
 		// Staging grows before its predecessor is freed, unlike the arena.
 		var staging, scores uint64
@@ -119,7 +138,7 @@ func addMemoryBytes(left, right uint64) (uint64, error) {
 	return value, nil
 }
 
-func (c *CompiledGraph) retainedAllocations(inputs *DeviceInputs, slots []OutputSlot, capacities []uint64) (arena, pooled, capacity uint64, err error) {
+func (c *CompiledGraph) retainedAllocations(inputs *DeviceInputs, slots []OutputSlot, buffers RetainedBuffers) (arena, pooled, capacity uint64, err error) {
 	if c == nil || inputs != nil && (inputs.compiled != c || len(inputs.Pointers) != int(c.inputCount)) {
 		return 0, 0, 0, errors.New("CUDA memory plan inputs belong to another graph")
 	}
@@ -151,15 +170,27 @@ func (c *CompiledGraph) retainedAllocations(inputs *DeviceInputs, slots []Output
 	if err = addPooled(bytes); err != nil {
 		return 0, 0, 0, err
 	}
-	for index, node := range c.order {
-		if node.Op != tensor.OpInput {
-			continue
+	// Reuse the finished layout's marks for inputs the caller will bind.
+	// Until then their slots look like ordinary uploads.
+	var supplied []bool
+	if len(buffers.Inputs) > 0 {
+		supplied = storage[:len(c.inputs)]
+		clear(supplied)
+		for _, group := range buffers.Inputs {
+			for _, node := range group {
+				slot, ok := c.InputSlot(node)
+				if !ok || supplied[slot] {
+					return 0, 0, 0, errors.New("CUDA memory plan input is invalid or duplicated")
+				}
+				supplied[slot] = true
+			}
 		}
+	}
+	for slot, node := range c.inputs {
 		if _, retained := c.outputIndexes[node]; retained {
 			continue
 		}
-		slot := -c.nodes[index].operandOffset - 1
-		if inputs != nil && inputs.Pointers[slot] != 0 {
+		if (inputs != nil && inputs.Pointers[slot] != 0) || (supplied != nil && supplied[slot]) {
 			continue
 		}
 		bytes, err := node.Shape.Bytes(node.Type)
@@ -173,15 +204,31 @@ func (c *CompiledGraph) retainedAllocations(inputs *DeviceInputs, slots []Output
 	if err = addPooled(uint64(c.attributeWords) * uint64(unsafe.Sizeof(uint32(0)))); err != nil {
 		return 0, 0, 0, err
 	}
-	if capacity, err = AllocatedBytes(capacities...); err != nil {
+	if capacity, err = buffers.AllocatedBytes(); err != nil {
 		return 0, 0, 0, err
 	}
 	return arena, pooled, capacity, nil
 }
 
-// AllocatedBytes is what the card holds for new buffers of sizes, each in the class the executor allocates it at
-// (AllocateDeviceBuffer): what memory admission charges a graph's new caller-owned buffers (CheckRetainedMemory), and
-// what a cache plan weighed against the card's memory takes.
+// AllocatedBytes returns the combined charge for new caller-owned buffers.
+func (buffers RetainedBuffers) AllocatedBytes() (uint64, error) {
+	total, err := AllocatedBytes(buffers.Classed...)
+	if err != nil {
+		return 0, err
+	}
+	for _, size := range buffers.Fixed {
+		aligned, ok := fixedBufferSize(size)
+		if !ok {
+			return 0, errors.New("CUDA fixed buffer capacity is invalid")
+		}
+		if total, err = addMemoryBytes(total, aligned); err != nil {
+			return 0, err
+		}
+	}
+	return total, nil
+}
+
+// AllocatedBytes returns the size classes used by AllocateDeviceBuffer.
 func AllocatedBytes(sizes ...uint64) (uint64, error) {
 	var total uint64
 	for _, size := range sizes {

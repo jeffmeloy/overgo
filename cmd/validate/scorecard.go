@@ -111,11 +111,12 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 		return err
 	}
 	var phase *plan.MeasurementPhase
+	var chosen []string
 	if publish {
 		if current.Commit, err = revParse(ctx, root, "HEAD"); err != nil {
 			return err
 		}
-		if phase, err = publishingCells(ctx, current.Commit); err != nil {
+		if phase, chosen, err = publishingCells(ctx, current.Commit); err != nil {
 			return err
 		}
 		if phase != nil {
@@ -126,7 +127,13 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 		}
 	}
 	if since, carries := carriedBefore(published, phase); carries {
-		current = current.Carry(since)
+		if chosen == nil {
+			current = current.Carry(since)
+		} else {
+			current = current.CarrySelected(since, func(row scorecard.Row, cell scorecard.Cell) bool {
+				return slices.Contains(chosen, choiceOf(row.Model, row.Task, cell.AtUserSize()))
+			})
+		}
 	}
 	if current.Rows, err = markUnchosen(ctx, store, root, current.Rows); err != nil {
 		return err
@@ -293,14 +300,6 @@ func measuredNames(root string) ([]string, bool, error) {
 // readings stand dated and are owed no measurement (Plan.Chosen; carried-unselected, SQA-527). Without the list a full
 // run measures every model, and no row is marked. A name no model answers to marks nothing here: the run refuses it.
 func markUnchosen(ctx context.Context, store *overgodb.Store, root string, rows []scorecard.Row) ([]scorecard.Row, error) {
-	// Within a run its cells phase's choice decides, which a change-selected run narrows past the list (runChoice).
-	if chosen, recorded, err := runChoice(ctx); err != nil || recorded {
-		marked := slices.Clone(rows)
-		for index := range marked {
-			marked[index].Unchosen = !slices.Contains(chosen, choiceOf(marked[index].Model, marked[index].Task))
-		}
-		return marked, err
-	}
 	names, listed, err := measuredNames(root)
 	if err != nil || !listed {
 		return rows, err
@@ -312,34 +311,35 @@ func markUnchosen(ctx context.Context, store *overgodb.Store, root string, rows 
 	return unchosen(rows, registered, names), nil
 }
 
-// choiceOf is how a run's record names a model and task its cells were chosen for (plan.MeasurementRun.Chosen).
-func choiceOf(model artifact.ID, task recipe.Task) string { return model.String() + " " + string(task) }
+// choiceOf identifies the serving readings owed by a cycle. A user-size request and the standard request
+// have independent measurements, even where they serve the same model and task.
+func choiceOf(model artifact.ID, task recipe.Task, userSize bool) string {
+	key := model.String() + " " + string(task)
+	if userSize {
+		return key + " user-size"
+	}
+	return key
+}
 
-// noteChosen tells the measurement run of the phase under ctx (recordsOf) which models and tasks its cells were chosen for, the plan's run and
-// background cells, for its publication to read which carried readings the run owes (markUnchosen): a change-selected
-// run leaves a listed model's cells it does not reach unchosen (Plan.Chosen), as MOSS's image cell after a change
-// confined to cmd/server, whose carried first output the list alone had filed as unmeasured (carried-reached, SQA-527).
+// noteChosen records only the work that produces serving readings before publication. An empty choice
+// owes no serving measurements. The measured models list still governs comparison of every standing row.
 func noteChosen(ctx context.Context, output io.Writer, run Plan) {
 	path := recordsOf(ctx).record
 	if path == "" {
 		return
 	}
 	var chosen []string
-	for _, sel := range append(slices.Clone(run.Run), run.Background...) {
-		if key := choiceOf(sel.Model, sel.Kind); !slices.Contains(chosen, key) {
+	for _, sel := range run.Run {
+		if !readsServing(sel.Validation) {
+			continue
+		}
+		if key := choiceOf(sel.Model, sel.Kind, userSizeValidation(sel.Validation)); !slices.Contains(chosen, key) {
 			chosen = append(chosen, key)
 		}
 	}
 	if err := plan.RecordChosen(path, chosen); err != nil {
 		fmt.Fprintf(output, "validate -run: the run record %s does not keep the cells it chose: %v\n", path, err)
 	}
-}
-
-// runChoice reads from the measurement run of the phase under ctx (runOf) the models and tasks its cells were chosen
-// for, and whether its cells phase recorded them; outside a run there is none.
-func runChoice(ctx context.Context) ([]string, bool, error) {
-	run, _, err := runOf(ctx)
-	return run.Chosen, run.Chosen != nil, err
 }
 
 // runOf reads the measurement run of the phase under ctx (recordsOf), and whether there is one: outside a run there is
@@ -382,22 +382,22 @@ func carriedBefore(published scorecard.History, phase *plan.MeasurementPhase) (t
 	return since, carries
 }
 
-// publishingCells returns the latest cells phase at head if it passed or was
-// credited on resume. A later failed retry supersedes an earlier pass.
-func publishingCells(ctx context.Context, head string) (*plan.MeasurementPhase, error) {
+// publishingCells reads the latest cells phase and its serving choice together. A failed retry still
+// owes its chosen measurements but earns no credit from an earlier pass or a run at another commit.
+func publishingCells(ctx context.Context, head string) (*plan.MeasurementPhase, []string, error) {
 	run, recorded, err := runOf(ctx)
 	if err != nil || !recorded || run.Commit != head {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, phase := range slices.Backward(run.Phases) {
 		if phase.Name == plan.PhaseCells {
 			if phase.Passed || phase.Credited {
-				return &phase, nil
+				return &phase, run.Chosen, nil
 			}
-			break
+			return nil, run.Chosen, nil
 		}
 	}
-	return nil, nil
+	return nil, nil, nil
 }
 
 // unchosen is the rows with each marked Unchosen whose model none of names answers to, as -model reads a name: by the

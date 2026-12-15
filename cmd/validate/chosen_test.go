@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -20,10 +21,7 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestACellTheRunDidNotChooseOwesNoReading holds the scorecard's mark of the readings a run owes to the cells the run
-// chose (carried-reached, SQA-527): a change-selected run leaves a listed model's cells it does not reach unchosen, as
-// MOSS's image cell after a change confined to cmd/server. Its cells phase keeps its choice in the run's record, and
-// the run's publication marks MOSS's row unchosen and the chosen Qwen3.5-4B's not, both on the measured models list.
+// TestACellTheRunDidNotChooseOwesNoReading separates models under comparison from serving readings owed this cycle.
 func TestACellTheRunDidNotChooseOwesNoReading(t *testing.T) {
 	t.Parallel()
 	directory := t.TempDir()
@@ -46,11 +44,30 @@ func TestACellTheRunDidNotChooseOwesNoReading(t *testing.T) {
 
 	root := t.TempDir()
 	testcheck.WriteTextFile(t, root, "docs/verification/measured_models.json", `{"models": [{"name": "MOSS"}, {"name": "Qwen3.5-4B"}]}`, 0o600)
-	rows := []scorecard.Row{{Model: moss.Model, Name: "MOSS", Task: recipe.TaskImageGen}, {Model: qwen.Model, Name: "Qwen3.5-4B", Task: recipe.TaskInference}}
-	marked := testcheck.Must(markUnchosen(ctx, overgodbtest.Create(t, t.TempDir()), root, rows))(t)
-	for _, row := range marked {
-		if want := row.Model == moss.Model; row.Unchosen != want {
-			t.Errorf("%s %s is marked unchosen %t, want %t: the run chose Qwen's cell alone\n%s", row.Name, row.Task, row.Unchosen, want, out.String())
+	other := cell("off-list", recipe.TaskInference, servingValidation)
+	rows := []scorecard.Row{{Model: moss.Model, Name: moss.ModelName, Task: moss.Kind},
+		{Model: qwen.Model, Name: qwen.ModelName, Task: qwen.Kind}, {Model: other.Model, Name: other.ModelName, Task: other.Kind}}
+	store := overgodbtest.Create(t, t.TempDir())
+	check := func(want ...string) {
+		t.Helper()
+		var run plan.MeasurementRun
+		testcheck.NoError(t, jsonfile.Decode(record, &run))
+		if run.Chosen == nil || !slices.Equal(run.Chosen, want) {
+			t.Errorf("serving work = %v (missing %t), want %v", run.Chosen, run.Chosen == nil, want)
+		}
+		for _, row := range testcheck.Must(markUnchosen(ctx, store, root, rows))(t) {
+			if row.Unchosen != (row.Model == other.Model) {
+				t.Errorf("%s unchosen %t after choosing %v, only the off-list model should be excluded", row.Name, row.Unchosen, run.Chosen)
+			}
 		}
 	}
+	check(qwen.Model.String() + " " + string(qwen.Kind))
+	noteChosen(ctx, &out, Plan{})
+	check()
+	noteChosen(ctx, &out, Plan{Run: []Selected{cell(qwen.ModelName, qwen.Kind, "mmlu-pro"), cell("projector", recipe.TaskProjection, projectionProof)},
+		Background: []Selected{cell("other", recipe.TaskInference, "bbh")}})
+	check()
+	noteChosen(ctx, &out, Plan{Run: []Selected{moss, moss, cell(moss.ModelName, moss.Kind, imageUserSize)}})
+	key := moss.Model.String() + " " + string(moss.Kind)
+	check(key, key+" user-size")
 }

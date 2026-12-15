@@ -737,7 +737,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			if sel.Validation == trainingProof {
 				return acquireTraining(ctx, output, root, store, sel.ModelValidation, name, args, environment...)
 			}
-			if timedValidation(sel.Validation) && sel.Validation != projectionProof {
+			if readsServing(sel.Validation) {
 				return acquireServing(ctx, output, root, name, args, environment...)
 			}
 			if benchmark(sel.ModelValidation) {
@@ -1042,6 +1042,15 @@ func timedValidation(validation string) bool {
 	return false
 }
 
+// readsServing says the validation publishes a serving attempt, including a timed training session.
+func readsServing(validation string) bool {
+	return timedValidation(validation) && validation != projectionProof
+}
+
+func userSizeValidation(validation string) bool {
+	return validation == videoUserSize || validation == imageUserSize
+}
+
 // errNoLargerRequest marks a cell at the size a person asks for whose producer said the model states no size of its
 // own, so there is no larger request than its verified one to measure (servingattempt.NoLargerRequest,
 // user-size-inapplicable): the cell measures nothing and fails nothing, and the scorecard keeps no time at that size.
@@ -1098,12 +1107,12 @@ type modelCells map[artifact.ID]int
 // timed cell counted at its first measuring had stayed counted when a later one failed, so a trained model was marked
 // measured over a failed repeat (SQA-777).
 func (cells modelCells) acquire(sel Selected, subject string, measure func() (contended bool, err error)) (young youngCell, again bool) {
-	if !timedValidation(sel.Validation) || sel.Validation == projectionProof {
+	if !readsServing(sel.Validation) {
 		cells[sel.Model]++
 		return youngCell{}, false
 	}
 	return youngCell{
-		subject: subject, recipe: sel.Recipe, userSize: sel.Validation == videoUserSize || sel.Validation == imageUserSize,
+		subject: subject, recipe: sel.Recipe, userSize: userSizeValidation(sel.Validation),
 		measure: measure, acquired: func() { cells[sel.Model]++ },
 	}, true
 }

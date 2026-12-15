@@ -10,11 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
 	"overgo/internal/plan"
 	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // TestAPublicationNamesTheCycleThatCreditedItsCells holds the record a measurement run publishes to name the run's
@@ -119,11 +121,22 @@ func TestACycleCarriesNoReadingItsCreditHolds(t *testing.T) {
 	credited.Passed, credited.Credited = false, true
 	failed := *passed
 	failed.Passed = false
+	selected := func(phase *plan.MeasurementPhase, keys ...string) *plan.MeasurementRun {
+		kept := run(phase)
+		kept.Chosen = append([]string{}, keys...)
+		return kept
+	}
+	forecast := testutil.ArtifactID(t, artifact.KindModel, "scorecard-forecast").String() + " forecast"
+	other := testutil.ArtifactID(t, artifact.KindModel, "scorecard-image").String() + " image-gen"
 	for name, test := range map[string]struct {
 		run      *plan.MeasurementRun
 		earliest time.Time
 		carried  bool
 	}{
+		"no serving work":                                   {selected(passed), time.Unix(120, 0), false},
+		"only another model":                                {selected(passed, other), time.Unix(120, 0), false},
+		"chosen serving work is stale":                      {selected(passed, forecast), time.Unix(120, 0), true},
+		"credited empty selection":                          {selected(&credited), time.Unix(120, 0), false},
 		"cells passed before the cycle's own record":        {run(passed), time.Unix(30, 0), false},
 		"cells credited from before the cycle's own record": {run(&credited), time.Unix(30, 0), false},
 		"failed cells with an earlier end":                  {run(&failed), time.Unix(30, 0), true},
@@ -170,6 +183,9 @@ func TestACycleCarriesNoReadingItsCreditHolds(t *testing.T) {
 			}
 			var serving, carried int
 			for _, row := range newest.Rows {
+				if row.Unchosen {
+					t.Errorf("the checkout has no model list but %s was dropped from comparison", row.Name)
+				}
 				for _, cell := range row.Cells {
 					if cell.Newest != 0 {
 						serving++

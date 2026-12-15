@@ -119,15 +119,23 @@ func (record Record) Published() (time.Time, bool) { return publication.Publishe
 // record hold each cell's newest reading, dated. A comparison reads a carried cell as the reading it repeats, which
 // readingsOf counts once by its source. A trained model is measured once, so its reading stands unmarked.
 func (record Record) Carry(since time.Time) Record {
-	carry := func(cell Cell) Cell {
-		cell.Carried = cell.Carried || cell.Newest != 0 && cell.Newest < since.UnixNano()
-		return cell
-	}
+	return record.CarrySelected(since, func(Row, Cell) bool { return true })
+}
+
+// CarrySelected applies Carry to readings owed by this cycle. Every other reading still participates
+// in comparison and keeps its original source and measurement date.
+func (record Record) CarrySelected(since time.Time, owed func(Row, Cell) bool) Record {
 	record.Rows = slices.Clone(record.Rows)
 	for index := range record.Rows {
 		row := &record.Rows[index]
 		if row.MeasuredOnce {
 			continue
+		}
+		carry := func(cell Cell) Cell {
+			if cell.Newest != 0 && cell.Newest < since.UnixNano() && owed(*row, cell) {
+				cell.Carried = true
+			}
+			return cell
 		}
 		row.Cells = maps.Clone(row.Cells)
 		for column, cell := range row.Cells {

@@ -30,13 +30,13 @@ type MeasurementRun struct {
 	Filed        int                `json:"filed,omitzero"`
 	// Fall is the greatest fall of free space the run saw (landing.WatchFall), which a landing's space floor reads.
 	Fall uint64 `json:"space_fall,omitzero"`
-	// Chosen is each model and task the run's cells were chosen for, as its cells phase records them (RecordChosen),
+	// Chosen names the serving readings the cells phase chose by model, task and request size (RecordChosen),
 	// from which its publication reads which carried readings the run owes: nil where no cells phase recorded a choice,
 	// empty where it chose none (carried-reached, SQA-527).
 	Chosen []string `json:"chosen"`
 }
 
-// RecordChosen keeps in the run recorded at path the models and tasks its cells were chosen for, in place of any an
+// RecordChosen keeps in the run recorded at path the serving readings its cells owe, in place of any an
 // earlier phase kept.
 func RecordChosen(path string, chosen []string) error {
 	var run MeasurementRun

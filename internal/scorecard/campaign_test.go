@@ -135,6 +135,26 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 	young.Rows[0].Lengths[0].Repeats = nil
 	check("a cell too few readings judge", []Record{young, record("young", 99)}, target, "each fewer than the 5 that say what it holds", "")
 
+	t.Run("selective serving measurements", func(t *testing.T) {
+		now := record("standing decline", 120)
+		row := &now.Rows[0]
+		row.Warm[0].Newest = 1
+		row.Warm = append(row.Warm, Cell{Newest: 1, Contract: Contract{Origin: originServing, Metric: userSizeTimeMetric}})
+		for _, userSize := range []bool{false, true} {
+			read := now.CarrySelected(time.Unix(1, 0), func(_ Row, cell Cell) bool { return cell.AtUserSize() == userSize })
+			if warm := read.Rows[0].Warm; warm[0].Carried == userSize || warm[1].Carried != userSize {
+				t.Errorf("user-size selected %t, carried warm %t and user-size %t", userSize, warm[0].Carried, warm[1].Carried)
+			}
+		}
+		standing := now.CarrySelected(time.Unix(1, 0), func(Row, Cell) bool { return false })
+		if standing.Rows[0].Warm[0].Carried || standing.Rows[0].Warm[1].Carried {
+			t.Fatal("an empty selection demanded new serving measurements")
+		}
+		for _, against := range []string{"frozen", "rolling"} {
+			check("an unreached listed model", []Record{frozen, standing}, nil, against+": served inference load-time regressed", "carried")
+		}
+	})
+
 	// A row the run's list leaves out, or measures once, is read by no cycle again, so a cell of it too few readings judge
 	// holds, as its carried readings are owed none; a chosen row's such cell, and a row the record lost, are still refused
 	// (SQA-851: 66 cells of six such rows kept scorecard-20261214T200235Z from closing against itself).

@@ -25,21 +25,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "selective-carry",
-          "title": "SQA-859. Keep all listed models under comparison while requiring fresh readings only for selected serving work.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestACellTheRunDidNotChooseOwesNoReading$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestACycleCarriesNoReadingItsCreditHolds$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestACarriedReadingOutsideTheSelectionIsNoGap)$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestPublicationReadsTheCellsPhasesChoice$'",
-          "files": [
-            "cmd/validate/scorecard.go",
-            "cmd/validate/chosen_test.go",
-            "cmd/validate/cycle_record_test.go",
-            "cmd/validate/run.go",
-            "internal/scorecard/record.go",
-            "internal/scorecard/campaign_test.go",
-            "internal/plan/measurement_run.go"
-          ],
-          "rationale": "A selective cycle used its reach as the measured models list. It skipped comparisons for listed rows outside the change and demanded new serving readings for benchmark-only work. Keep the list and operator exclusions independent. Test empty, one-model, benchmark, projection, user-size and resumed choices against publication, gaps and both campaign references."
-        },
-        {
           "id": "launched-pins",
           "title": "SQA-843: an executor pin keys on the kernel modules its run launched",
           "verify": "go test -tags cudatest -count=1 ./internal/cuda/executor -run '^(TestPinReuseRequiresMatchingNumericalInputs|TestExecutorQ1MulMatOutputBitsArePinned|TestExecutorMoEOutputBitsArePinned)$'",

@@ -73,6 +73,13 @@ func (history History) CheckCampaign(baseline string, targets map[string]Target)
 // A cell either reference measured that the newest record lacks, measures on another contract, environment or load
 // start, or that too few readings judge, is unknown (holds), and an unknown is a problem here as a decline is, though a
 // cycle files no row for one. So is a row whose activation is stale, and a carried reading the run owed (Record.Carry).
+// A row the run's list leaves out (Row.Unchosen) or measures once (Row.MeasuredOnce) is compared with neither
+// reference, as its carried readings are owed none: no cycle reads it again, so a cell of it too few readings judge was
+// unknown for ever, 66 cells of six rows at scorecard-20261214T200235Z (SQA-851); a row the record lost, and a stale
+// one, are still found. A held-out quality's decline is one where its cases say so, as a filed one is (judgeQuality),
+// in the store the history was read from (ReadHistory): Flash Next's mmlu-pro, 13 cases right to wrong and 9 wrong to
+// right, filed nothing and had still kept the campaign from closing (SQA-849). A history without that store judges
+// declines by their values.
 // The newest record may be the baseline itself, published again after it, which compares the baseline with itself.
 func (history History) CampaignFindings(baseline string, targets map[string]Target) ([]CampaignFinding, error) {
 	start := slices.IndexFunc(history.records, func(record Record) bool { return record.Name == baseline })
@@ -95,10 +102,21 @@ func (history History) CampaignFindings(baseline string, targets map[string]Targ
 		record  *Record
 	}{{againstFrozen, frozen}, {againstRolling, rolling}} {
 		for _, pair := range now.Pairs(*reference.record) {
+			if pair.After != nil && (pair.After.Unchosen || pair.After.MeasuredOnce) {
+				continue
+			}
 			for _, column := range metric.Columns {
 				for _, comparison := range pair.Compare(column) {
+					why := comparison.Why
+					if column == metric.Quality && comparison.Verdict == regressed && history.quality != nil {
+						stands, said := history.quality(comparison)
+						if !stands {
+							continue
+						}
+						why += "; the decline stands because " + said
+					}
 					finding := CampaignFinding{Against: reference.against, Row: pair.Before.Name, Task: string(pair.Before.Task), Column: column,
-						Measure: comparison.Then.Contract.Metric, Verdict: comparison.Verdict, Cause: comparison.Cause, Why: comparison.Why}
+						Measure: comparison.Then.Contract.Metric, Verdict: comparison.Verdict, Cause: comparison.Cause, Why: why}
 					if comparison.Verdict == regressed && pair.After != nil {
 						own, inherited := regressionKeys(*pair.After, column, comparison.Now)
 						finding.keys = append(own, inherited...)

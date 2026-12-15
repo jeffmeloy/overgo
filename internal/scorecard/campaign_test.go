@@ -2,14 +2,17 @@ package scorecard
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
+	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
 
@@ -121,6 +124,78 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 	young := record("frozen", 100)
 	young.Rows[0].Lengths[0].Repeats = nil
 	check("a cell too few readings judge", []Record{young, record("young", 99)}, target, "each fewer than the 5 that say what it holds", "")
+
+	// A row the run's list leaves out, or measures once, is read by no cycle again, so a cell of it too few readings judge
+	// holds, as its carried readings are owed none; a chosen row's such cell, and a row the record lost, are still refused
+	// (SQA-851: 66 cells of six such rows kept scorecard-20261214T200235Z from closing against itself).
+	t.Run("a row no cycle reads again", func(t *testing.T) {
+		for _, test := range []struct {
+			name, want string
+			mark       func(*Row)
+			lost       bool
+		}{
+			{name: "an unchosen row", mark: func(row *Row) { row.Unchosen = true }},
+			{name: "a row measured once", mark: func(row *Row) { row.MeasuredOnce = true }},
+			{name: "a chosen row", mark: func(*Row) {}, want: "each fewer than the 5 that say what it holds"},
+			{name: "an unchosen row the record lost", mark: func(row *Row) { row.Unchosen = true }, lost: true, want: "the record has no row for this model and task"},
+		} {
+			young, now := record("frozen", 100), record("young", 100)
+			young.Rows[0].Lengths[0].Repeats = nil
+			test.mark(&young.Rows[0])
+			test.mark(&now.Rows[0])
+			if test.lost {
+				now.Rows[0].Model = testutil.ArtifactID(t, artifact.KindModel, "other")
+			}
+			err := (History{records: []Record{young, now}}).CheckCampaign("frozen", nil)
+			switch {
+			case test.want == "" && err != nil:
+				t.Errorf("%s: the campaign does not close: %v", test.name, err)
+			case test.want != "" && (err == nil || !strings.Contains(err.Error(), test.want)):
+				t.Errorf("%s: the campaign closes or refuses with %v; want a refusal saying %q", test.name, err, test.want)
+			}
+		}
+	})
+}
+
+// TestPairedQualityDeclineIsJudgedByItsCases holds a campaign's close (History.CheckCampaign) to judging a held-out
+// quality's decline as a filed one is judged (Supported): by the cases its two readings answered, in the store the
+// history is read from (ReadHistory). One model answers a suite of 40 cases into a real store; a shift of 8 cases right
+// to wrong and 4 wrong to right holds, and 8 right to wrong with none back is refused, saying why the decline stands
+// (SQA-849: Flash Next's mmlu-pro, 13 cases right to wrong against 9 back, filed nothing and had kept the campaign from
+// closing).
+func TestPairedQualityDeclineIsJudgedByItsCases(t *testing.T) {
+	t.Parallel()
+	_, store, model, read := pairedReadings(t)
+	baseline, bothWays, eightLost := read("a", 0, 10), read("d", 4, 18), read("c", 0, 18)
+	scored := func(quality Cell) Record {
+		cells := map[metric.Name]Cell{metric.Quality: quality}
+		for _, column := range metric.Columns {
+			if _, read := cells[column]; !read {
+				cells[column] = inapplicable("not measured in this fixture")
+			}
+		}
+		return Record{Rows: []Row{{Model: model, Name: "paired", Task: recipe.TaskInference, Cells: cells}}}
+	}
+	for _, test := range []struct {
+		name, want string
+		now        Cell
+	}{
+		{"eight answered wrong and four right", "", bothWays},
+		{"eight answered wrong", "the decline stands because 8 of the 40 cases both readings answered went from right to wrong and 0 from wrong to right", eightLost},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			directory := t.TempDir()
+			frozen := filepath.Base(testcheck.Must(Publish(directory, time.Unix(1, 0), scored(baseline)))(t))
+			testcheck.Must(Publish(directory, time.Unix(2, 0), scored(test.now)))(t)
+			err := testcheck.Must(ReadHistory(t.Context(), store, directory))(t).CheckCampaign(frozen, nil)
+			switch {
+			case test.want == "" && err != nil:
+				t.Errorf("the campaign does not close: %v", err)
+			case test.want != "" && (err == nil || !strings.Contains(err.Error(), "paired inference held-out-quality regressed") || !strings.Contains(err.Error(), test.want)):
+				t.Errorf("the campaign closes or refuses with %v; want the decline refused, saying %q", err, test.want)
+			}
+		})
+	}
 }
 
 // TestHistoricalReplayCannotCertifyMissingEvidence replays a campaign's close over history (History.CheckCampaign), the

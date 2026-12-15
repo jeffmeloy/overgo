@@ -122,10 +122,12 @@ var errClaimRead = errors.New("the attempts introduced after the claim are read"
 // attempt reads a serving attempt's own record, and whether the store holds one, from the store ReadHistory judged
 // with, under its context, while its caller holds the store open, so a restoration reads the page-cache start the
 // attempts it was read from state (recordedStart); a history that holds none, as OpenHistory's, whose store it closes,
-// takes the starts its cells name.
+// takes the starts its cells name. quality judges a held-out quality's decline by the cases its two readings answered,
+// as a filed one is judged (Supported), in that store while it is open; a history that holds none judges by values.
 type History struct {
 	records []Record
 	attempt func(artifact.ID) (runrecord.ServingObservation, bool, error)
+	quality func(Comparison) (bool, string)
 	// replaced is what each key's matched control says beside the history (WithReplacements), none where nothing does;
 	// accepted is the answered acceptance of each key one holds, by which the cell each judgment reads is held
 	// (unreplaced).
@@ -153,6 +155,7 @@ func ReadHistory(ctx context.Context, store *overgodb.Store, directory string) (
 		observation, err := runrecord.RequireServingObservation(ctx, store, id)
 		return observation, true, err
 	}
+	history.quality = func(declined Comparison) (bool, string) { return judgeQuality(ctx, store, nil, declined) }
 	return history, err
 }
 
@@ -167,8 +170,8 @@ func OpenHistory(ctx context.Context, storeRoot string) (History, error) {
 		return History{}, err
 	}
 	history, err := ReadHistory(ctx, store, Directory(storeRoot))
-	// The store closes here, so the history reads no attempt's record after (History.attempt).
-	history.attempt = nil
+	// The store closes here, so the history reads no attempt's record nor case after (History.attempt, History.quality).
+	history.attempt, history.quality = nil, nil
 	return history, errors.Join(err, store.Close())
 }
 
@@ -176,14 +179,14 @@ func OpenHistory(ctx context.Context, storeRoot string) (History, error) {
 // attempt the store has set aside, and not yet published, or an empty one, beside which every published record is
 // earlier.
 func (history History) Then(current Record) History {
-	return History{records: append(slices.Clip(history.records), current), attempt: history.attempt}
+	return History{records: append(slices.Clip(history.records), current), attempt: history.attempt, quality: history.quality}
 }
 
 // Through is the history as it stood when the record named was published: that record and those published before it,
 // it the newest; false where no record is so named.
 func (history History) Through(name string) (History, bool) {
 	at := slices.IndexFunc(history.records, func(record Record) bool { return record.Name == name })
-	return History{records: slices.Clip(history.records[:at+1]), attempt: history.attempt}, at >= 0
+	return History{records: slices.Clip(history.records[:at+1]), attempt: history.attempt, quality: history.quality}, at >= 0
 }
 
 // Newest is the history's newest record, false where it holds none.

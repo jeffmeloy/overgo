@@ -78,17 +78,6 @@
           "rationale": "SQA-848. A cell measured from dropped files against a target that recorded no load start reads as another load start before it reads as unrecorded, so all 16 cmd/recipe restoration keys bar their approved matched controls once a publication records its starts. An unrecorded start, with every other condition holding, is unverifiable, which a matched control answers. internal/scorecard: outside the recipe and train closures."
         },
         {
-          "id": "campaign-findings",
-          "title": "SQA-849, SQA-851: the campaign check judges quality by its cases and leaves unchosen rows uncompared",
-          "verify": "go test -count=1 ./internal/scorecard -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestPairedQualityDeclineIsJudgedByItsCases)$'",
-          "files": [
-            "internal/scorecard/campaign.go",
-            "internal/scorecard/set_aside.go",
-            "internal/scorecard/campaign_test.go"
-          ],
-          "rationale": "SQA-849 and SQA-851. The campaign check compares held-out quality raw, so case jitter the paired test finds unsupported (Flash Next: 13 lost, 9 gained of 1,209) refuses the close it never filed; and it compares unchosen and measured-once rows no cycle re-measures, failing 66 cells for ever. Quality is judged by its cases, as Supported does, and those rows are not compared."
-        },
-        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",

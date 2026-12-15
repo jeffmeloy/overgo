@@ -313,6 +313,7 @@
   function registerTab(tab) { tabs.push(tab); }
   // routeOf: the tab a hash opens and the view it asks that tab to show.
   function routeOf(id) {
+    if (id.startsWith("runs?")) id = "runs";
     const view = views.find((v) => v.id === id);
     return view ? { tab: view.view_of, view: view.id } : { tab: tabs.some((t) => t.id === id) ? id : "", view: "" };
   }
@@ -340,6 +341,12 @@
     window.dispatchEvent(new Event("overgo-artifact-focus"));
   }
   function focusedArtifact() { return artifactFocus; }
+  // runLink keeps the run and its selected output together across a reload.
+  function runLink(run, output, label) {
+    const query = new URLSearchParams({ run });
+    if (output) query.set("output", output);
+    return el("a", { class: "mono run-link", href: "#runs?" + query, text: label || shortID(run), title: run });
+  }
   // artifactLink: the one link to a stored artifact (its content, or its gallery entry in the Artifacts tab).
   function artifactLink(id, label, gallery) {
     const text = label || shortID(id);
@@ -559,14 +566,14 @@
     return promise.catch(() => null) /* reviewed: the page's one swallowed failure, its reason given by each caller */;
   }
   window.overgo = {
-    api, el, clear, errorBanner, friendlyError, failure, quiet, cancelOperation, registerTab, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table,
+    api, el, clear, errorBanner, friendlyError, failure, quiet, cancelOperation, registerTab, runLink, artifactLink, contentURL, openArtifact, focusedArtifact, downloadBlob, headerRow, tableRow, table,
     sseEvents, errors,
     getKey, setKey, modelInfo,
     displayToken, stat, turnTrend, fold, field, section, sectionsInto, heading, absent, empty: emptyState, refused, action, icon, latest, workspace, viewsOf, requestedView, showView,
     fmt: { grouped, bytes, compact, duration, elapsed, shortID },
     // shell is what the shell's own files ask of it (rail.js, model_picker.js, status_line.js, offline.js). Each of
     // them adds what it defines to this object as it runs, after this file and before the shell starts.
-    shell: { setFront, reopen, remountActive, invalidateModel, enter: initShell },
+    shell: { setFront, activate, reopen, remountActive, invalidateModel, enter: initShell },
   };
 
   // reopen: a tab is released, emptied and mounted again, as opening another conversation asks of the chat tab; a
@@ -602,6 +609,7 @@
     const rail = document.getElementById("navigation"), sections = document.getElementById("sections");
     sections.classList.remove("folded");
     if (rail.scrollHeight > rail.clientHeight + 1) sections.classList.add("folded");
+    for (const { button, id } of sectionButtons) button.setAttribute("aria-expanded", String(!sections.classList.contains("folded") || id === activeSection));
   }
 
   // remountActive: the active tab reloads under a new key, a newly served model or a
@@ -663,6 +671,7 @@
   }
 
   function activate(id, refreshed = false) {
+    const address = id;
     const route = routeOf(id);
     if (route.view) requestView(route.tab, route.view);
     id = route.tab;
@@ -701,6 +710,7 @@
       if (!on && t.id === "chat") t.mountAttempt = {};
       if (!on && wasActive && t.life) t.life.setActive(false);
       t.button.classList.toggle("active", on);
+      if (on) t.button.setAttribute("aria-current", "page"); else t.button.removeAttribute("aria-current");
       t.panel.classList.toggle("active", on);
       if (on && !tabSupported(t)) { renderRefusal(t); continue; }
       if (on && !t.mounted) { t.mounted = true; safeMount(t); }
@@ -709,7 +719,7 @@
     syncSectionUI();
     syncColdStart();
     window.overgo.renderModelSelection();
-    if (location.hash.slice(1) !== id) history.replaceState(null, "", "#" + id);
+    if (location.hash.slice(1) !== address) history.replaceState(null, "", "#" + address);
     return tab.ready || Promise.resolve(true);
   }
 
@@ -897,7 +907,7 @@
       sectionButtons.push({ id: section.id, button: button });
       for (const tab of tabs) {
         if (tabSection(tab) !== section.id) continue;
-        tab.button = action("tab", { onclick: () => activate(tab.id) }, tab.label);
+        tab.button = action("tab", { "aria-controls": "panel-" + tab.id, onclick: () => activate(tab.id) }, tab.label);
         tab.panel = el("div", { class: "panel", id: "panel-" + tab.id });
         group.appendChild(tab.button);
         panels.appendChild(tab.panel);

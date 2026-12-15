@@ -88,6 +88,15 @@
   function restart() { if (streamController) streamController.abort(); streamController = null; if (subscribers.size) connect(); }
 
   window.overgo.runtimeEvents = { subscribe, restart };
+  // /runs resolves the request, including legacy records. Only that input may
+  // be reused. A digest describes the original and cannot reproduce it.
+  window.overgo.recordedRequest = async function (requestID, signal) {
+    if (!requestID) return null;
+    const blob = await this.api.blob(this.contentURL(requestID), { signal });
+    if (!blob.type.includes("json")) return null;
+    const value = JSON.parse(await blob.text());
+    return value && typeof value === "object" && !Object.hasOwn(value, "request_sha256") ? value : null;
+  };
   // liveOperation: the first operation the stream's snapshot holds that
   // matches, or null when it holds none or the stream is down.
   function liveOperations(match) {
@@ -238,13 +247,13 @@
         let fields = new Map();
         function selected() { return capabilities.find((item) => item.recipe === capabilitySelect.value); }
         // The capability's last entries return with it; its presets sit beside the controls.
-        function renderControls() {
+        function renderControls(restore = true) {
           const capability = selected();
           fields = overgo.controlInputs(controls, capability ? capability.controls : []);
           placement.textContent = [capability?.host && "Runs on the host processor: it needs no device memory.", capability?.note].filter(Boolean).join(" ");
           placement.hidden = !placement.textContent;
           if (!capability) return;
-          overgo.rememberedControls.apply(fields, overgo.rememberedControls.last(capability.recipe));
+          if (restore) overgo.rememberedControls.apply(fields, overgo.rememberedControls.last(capability.recipe));
           // A tab may stand a helper before a capability's controls that fills them (definition.assist): a table a
           // person pastes for a table model, whose request is lists of numbers nobody types.
           const helper = definition.assist && definition.assist(capability, fields, overgo);
@@ -255,7 +264,7 @@
         renderControls();
         const workbench = {
           capabilities,
-          open(recipe, values) {
+          open(recipe, values, focus = "prompt") {
             if (capabilitySelect.value !== recipe) {
               capabilitySelect.value = recipe;
               renderControls();
@@ -276,10 +285,28 @@
                 field.input.dispatchEvent(new Event("change", { bubbles: true }));
               }
             }
-            const prompt = fields.get("prompt");
-            if (prompt && prompt.input && !prompt.hidden) prompt.input.focus();
+            const field = fields.get(focus);
+            if (field && !field.hidden) (field.input.querySelector("textarea, input, select") || field.input).focus();
           },
         };
+        // Reuse starts from a fresh form. A remembered optional field must not leak into a stored request.
+        if (definition.id === "generation") overgo.listen(panel, "overgo-draft", (event) => {
+          const { recipe, values } = event.detail;
+          const capability = capabilities.find(item => item.recipe === recipe);
+          if (run.disabled || !capability || capability.refusal) {
+            status.textContent = run.disabled ? "Wait for the active run before opening a draft." :
+              capability?.refusal || "The model that made this run is unavailable.";
+            return;
+          }
+          capabilitySelect.value = recipe;
+          renderControls(false);
+          workbench.open(recipe, values);
+          const { input, missing, refusal } = overgo.controlValues(fields);
+          const changed = Object.keys(values).filter(name => !Object.hasOwn(input, name) ||
+            JSON.stringify(input[name]) !== JSON.stringify(values[name]));
+          const review = [...new Set([...missing, ...changed])];
+          status.textContent = refusal || (review.length ? "The form has changed. Review " + review.join(", ") + "." : "Draft ready for review.");
+        });
         if (definition.preview) definition.preview(previewHost, () => ({ task: selected().task, recipe: selected().recipe, input: overgo.controlValues(fields).input }), overgo);
         // The size is asked of the command route, which sizes what it admits: it shows once every required entry is in, is
         // asked again on each change, and a submission the writer would refuse shows its refusal here, before any run.
@@ -302,8 +329,8 @@
           }
         });
         function renderOperation(current) {
-          const suffix = current.run ? " / " + fmt.shortID(current.run) : "";
-          status.textContent = (definition.scope === 'generation' && current.text || current.state) + suffix + (current.failure ? " / " + current.failure : "");
+          status.replaceChildren(definition.scope === 'generation' && current.text || current.state,
+            ...(current.run ? [" / ", overgo.runLink(current.run)] : []), current.failure ? " / " + current.failure : "");
           const total = current.progress && current.progress.total;
           const completed = current.progress ? current.progress.completed : 0;
           progress.hidden = !total;

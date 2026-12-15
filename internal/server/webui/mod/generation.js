@@ -68,28 +68,28 @@
 
   // abCompare: two pictures (B over A to a divide a slider moves) or two clips (side by side, in step, under one scrub
   // bar and play/pause control), sharing one component across pictures and clips (video-page/compare).
-  function abCompare(overgo, a, b, kind) {
+  function abCompare(overgo, a, b, kind, fixed) {
     const { el, contentURL } = overgo;
     const mediaKind = kind || "image";
-    const items = heldByKind(mediaKind);
+    const items = fixed ? [] : heldByKind(mediaKind);
     const noun = mediaKind === "video" ? "clip" : "picture";
     const choose = (label, chosen) => overgo.controlInput({ type: "pick", label: label, attrs: { class: "text w-auto" } },
       ...items.map((item) => el("option", { value: item.id, text: item.label, selected: item.id === chosen })));
-    const under = choose("A " + noun, a), over = choose("B " + noun, b);
+    const under = !fixed && choose("A " + noun, a), over = !fixed && choose("B " + noun, b);
+    const selectors = fixed ? null : el("div", { class: "row" }, el("span", { class: "tag", text: "A" }), under, el("span", { class: "tag", text: "B" }), over);
     if (mediaKind !== "video") {
       const divide = overgo.controlInput({ type: "range", label: "A/B divide", attrs: { type: "range", min: "0", max: "100", value: "50", class: "ab-divide" } });
       const frame = el("div", { class: "ab-frame" });
       const cut = () => { const top = frame.querySelector(".ab-b"); if (top) top.style.clipPath = "inset(0 0 0 " + divide.value + "%)"; };
       const draw = () => {
-        frame.replaceChildren(el("img", { src: contentURL(under.value), alt: "A", class: "ab-a" }), el("img", { src: contentURL(over.value), alt: "B", class: "ab-b" }));
+        frame.replaceChildren(el("img", { src: contentURL(fixed ? a : under.value), alt: "A", class: "ab-a" }), el("img", { src: contentURL(fixed ? b : over.value), alt: "B", class: "ab-b" }));
         cut();
       };
-      under.addEventListener("change", draw);
-      over.addEventListener("change", draw);
+      if (!fixed) { under.addEventListener("change", draw); over.addEventListener("change", draw); }
       divide.addEventListener("input", cut);
       draw();
       return el("section", { class: "ab-compare", "aria-label": "A/B compare" },
-        el("div", { class: "row" }, el("span", { class: "tag", text: "A" }), under, el("span", { class: "tag", text: "B" }), over), frame, divide);
+        selectors, frame, divide);
     }
     const pair = el("div", { class: "ab-clip-pair" });
     const scrub = overgo.controlInput({ type: "range", label: "Clip scrub", attrs: { type: "range", min: "0", max: "1000", value: "0", class: "ab-divide ab-scrub" } });
@@ -126,7 +126,7 @@
       if (isImage) {
         return el("div", { class: "ab-clip-pane" }, el("img", { src: contentURL(id), alt: slot + " clip", class: "ab-clip-image" }));
       }
-      const video = el("video", { src: contentURL(id), class: "ab-clip-video", "aria-label": slot + " clip", muted: "", loop: "", playsinline: "" });
+      const video = el("video", { src: contentURL(id), class: "ab-clip-video", "aria-label": slot + " clip", "data-output": id, muted: "", loop: "", playsinline: "" });
       video.muted = true; video.loop = true; video.playsInline = true;
       const done = overgo.awaited();
       video.addEventListener("loadeddata", done, { once: true });
@@ -139,7 +139,7 @@
     };
     const draw = () => {
       videos = [];
-      pair.replaceChildren(makePane("A", under.value), makePane("B", over.value));
+      pair.replaceChildren(makePane("A", fixed ? a : under.value), makePane("B", fixed ? b : over.value));
       scrub.value = "0";
       if (videos[0]) {
         videos[0].addEventListener("timeupdate", () => {
@@ -150,14 +150,15 @@
       }
       syncButton();
     };
-    under.addEventListener("change", draw);
-    over.addEventListener("change", draw);
+    if (!fixed) { under.addEventListener("change", draw); over.addEventListener("change", draw); }
     draw();
     return el("section", { class: "ab-compare", "aria-label": "A/B compare" },
-      el("div", { class: "row" }, el("span", { class: "tag", text: "A" }), under, el("span", { class: "tag", text: "B" }), over),
-      pair,
+      selectors, pair,
       el("div", { class: "row ab-clip-controls" }, toggle, scrub));
   }
+
+  // Saved comparisons have exactly two slots. A live preview cannot replace either run.
+  window.overgo.compareResults = (left, right, kind) => abCompare(window.overgo, left, right, kind, true);
 
   // promptsUsed: what a run's output was made from, each value offered back to the form: for a picture, the prompt and
   // negative prompt its run published beside it (moss-prompts-used, moss-prompt-mode); for a clip, its recorded
@@ -253,10 +254,7 @@
       try { run = await overgo.api.get("/runs?id=" + encodeURIComponent(completed.run)); }
       catch (err) { if (err.status === 404) return {}; throw err; }
     }
-    if (!run.request) return {};
-    const blob = await overgo.api.blob(overgo.contentURL(run.request));
-    if (blob.type.includes("json")) return JSON.parse(await blob.text());
-    return {};
+    return await overgo.recordedRequest(run.request, overgo.signal) || {};
   }
 
   // picture: a generated picture as the page shows it. One too small to be read at its own size, as a small model's is
@@ -493,7 +491,7 @@
   // the steps). The point values are the forecast, and the values at the lowest and the highest level the range shaded
   // behind it. A run whose model is no longer listed has no levels to read its list by, so its forecast is linked and
   // not drawn, as is a list that is not whole steps.
-  async function forecastShown(host, completed, overgo, sent, capability) {
+  async function forecastShown(host, completed, overgo, sent, capability, workbench) {
     const { el, contentURL } = overgo, outputs = completed.outputs || [];
     const input = sent || await recordedInput(completed, overgo);
     const history = Array.isArray(input) ? input : Array.isArray(input.series) ? input.series : [];
@@ -501,20 +499,48 @@
     for (const id of outputs) {
       const blob = await overgo.api.blob(contentURL(id));
       if (!blob.type.startsWith("application/json")) continue;
-      try { const read = JSON.parse(await blob.text()); if (Array.isArray(read)) given = read.map(Number); } catch (_) { /* an output that is no list is linked below */ }
+      try { const read = JSON.parse(await blob.text()); if (Array.isArray(read) && read.every(Number.isFinite)) given = read; } catch (_) { /* an output that is no list is linked below */ }
     }
     const stored = el("div", { class: "artifact-links" }, ...outputs.map((id) => overgo.artifactLink(id, "Stored forecast")));
     const levels = capability ? capability.levels || [] : null, width = levels ? 1 + levels.length : 0;
+    if (!given.length) {
+      host.replaceChildren(overgo.refused("This output has no numeric forecast to display."), stored);
+      return;
+    }
     if (!levels || given.length % width) {
       host.replaceChildren(el("div", { class: "note", text: levels ? "The forecast's " + given.length + " numbers are not whole steps of " + width + ", so it is not drawn." : "The model this run used is no longer listed, so its forecast is not drawn." }), stored);
       return;
     }
     const at = (part) => given.filter((_, index) => index % width === part);
-    const forecast = at(0), ranged = levels.length > 1;
-    host.replaceChildren(
-      el("div", { class: "note", text: "The series, " + history.length + " numbers, and its forecast, " + forecast.length + " numbers, dashed" + (ranged ? ", with the range between the model's " + levels[0] + " and " + levels[levels.length - 1] + " levels shaded." : ".") }),
-      overgo.viz.forecastSeries(history, forecast, { label: "The series and its forecast", ...(ranged ? { low: at(1), high: at(width - 1) } : {}) }),
-      stored);
+    const forecast = at(0), low = levels.length > 1 ? at(1) : null, high = low && at(width - 1);
+    const step = overgo.controlInput({ type: "range", label: "Forecast step",
+      attrs: { type: "range", min: 1, max: forecast.length, value: 1, class: "forecast-step", hidden: forecast.length === 1 } });
+    const chart = overgo.viz.forecastSeries(history, forecast, { label: "The series and its forecast", low, high, step });
+    const prediction = el("div", { class: "forecast-values", role: "group", "aria-label": "Selected prediction" });
+    const percentile = (value) => "P" + Number((100 * value).toFixed(4));
+    const range = low && percentile(levels[0]) + " – " + percentile(levels.at(-1));
+    function inspect() {
+      const i = Number(step.value) - 1;
+      const interval = low && low[i] + " – " + high[i];
+      prediction.replaceChildren(overgo.stat("Step", step.value + " of " + forecast.length), overgo.stat("Forecast", forecast[i]),
+        ...(interval ? [overgo.stat(range, interval)] : []));
+      step.setAttribute("aria-valuetext", "Step " + step.value + " of " + forecast.length + ", forecast " + forecast[i] + (interval ? ", " + range + " is " + interval : ""));
+    }
+    step.addEventListener("input", inspect);
+    inspect();
+    const reuse = history.length && !capability.refusal ? overgo.action("secondary", {
+      text: "Reuse series", onclick: () => workbench.open(capability.recipe, { series: history }, "series"),
+    }) : null;
+    const result = overgo.section(forecast.length + "-step forecast", { summary: capability.name || overgo.fmt.shortID(capability.recipe) },
+      el("div", { class: "forecast-key" },
+        history.length ? el("span", { text: "Observed · " + history.length }) : el("span", { text: "Original series unavailable" }),
+        el("span", { class: "predicted", text: "Forecast" }), low ? el("span", { class: "interval", text: range }) : null),
+      chart, prediction, step,
+      el("div", { class: "row" }, reuse, stored),
+      el("details", { class: "forecast-guide" }, el("summary", { text: "How to read this chart" }),
+        el("div", { class: "note", text: "The series, " + history.length + " numbers, and its forecast, " + forecast.length + " numbers, dashed" + (low ? ", with the range between the model's " + levels[0] + " and " + levels.at(-1) + " levels shaded." : ".") })));
+    result.classList.add("forecast-result");
+    host.replaceChildren(result);
   }
 
   // shown: a completed run's outputs, its pictures beside an A/B compare: a sharpened run's picture as drawn (A) and
@@ -527,7 +553,7 @@
   async function shown(host, completed, overgo, sent, capability, workbench) {
     const { el, contentURL, fmt } = overgo;
     let outputs = completed.outputs || [];
-    if (completed.task === "forecast") return forecastShown(host, completed, overgo, sent, capability);
+    if (completed.task === "forecast") return forecastShown(host, completed, overgo, sent, capability, workbench);
     // A table model's rows are shown with what the model gives each (page-data/table): the rows that had no answer,
     // each with the class whose score is greatest, by the class's own name where the table that made the request is
     // still the page's (tableKept), and by its number where the run is followed without it.

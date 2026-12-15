@@ -12,7 +12,7 @@
   <nav class="sidebar" id="navigation" aria-label="Workspace navigation">
     <button id="navigation-close" data-action-kind="secondary" class="btn alt" aria-label="Close navigation">Close</button>
     <h1 class="brand-heading"><a class="brand" href="/"><span class="wordmark">overgo</span></a></h1>
-    <button id="workbench-toggle" data-action-kind="secondary" class="btn alt" title="Show or hide the workbench sections beside the conversation">Workbench</button>
+    <button id="workbench-toggle" aria-controls="sections" aria-expanded="false" data-action-kind="secondary" class="btn alt" title="Show or hide the workbench sections beside the conversation">Workbench</button>
     <div id="sections"></div>
     <div id="conversation-list" class="conversations" role="group" aria-label="Conversations"></div>
     <div class="foot"><span class="note" id="footer-note"></span></div>
@@ -21,7 +21,7 @@
   <div class="content">
     <header class="topbar">
       <button id="navigation-toggle" data-action-kind="secondary" class="btn alt icon-button" aria-label="Open navigation" aria-controls="navigation" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-      <button class="pill chevron open" id="model-pill" data-action-kind="plain" type="button" title="Choose a model" aria-haspopup="dialog">Choose a model</button>
+      <button class="pill chevron open" id="model-pill" data-action-kind="plain" type="button" title="Choose the served chat model" aria-haspopup="dialog">Choose a model</button>
       <span id="model-tier" class="tag support-tier" hidden></span>
       <span id="model-parked" class="tag caution" role="status" hidden></span>
       <span id="memory-bar" class="memory-bar" role="img" hidden></span>

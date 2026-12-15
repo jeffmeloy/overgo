@@ -6,15 +6,174 @@
     const trace = await overgo.api.get(overgo.contentURL(id), { signal });
     return trace && (Array.isArray(trace.dpo) || Array.isArray(trace.grpo)) ? trace : null; }
 
-  async function traceFromRun(overgo, run, signal) {
-    for (const edge of run.children || []) {
-      if (!String(edge.child).startsWith("evidence:")) continue;
-      try {
-        const trace = await readTrace(overgo, edge.child, signal);
-        if (trace && trace.run === run.id) return { id: edge.child, trace };
-      } catch (err) { if (err && err.name === "AbortError") throw err; /* otherwise unrelated evidence */ }
+  // Only a child that names this run can describe its execution. A training trace and a
+  // serving attempt can both be evidence, but a later run of the recipe is neither.
+  async function savedRun(overgo, id, selected, signal) {
+    const get = path => overgo.api.get(path, { signal });
+    const run = await get("/runs?id=" + encodeURIComponent(id));
+    const outputs = run.outputs || [];
+    if (run.id !== id || (selected && !outputs.includes(selected))) throw new Error("This output does not belong to the selected run.");
+    const output = selected || (outputs.length === 1 ? outputs[0] : "");
+    const warnings = [];
+    async function optional(read) {
+      try { return await read(); }
+      catch (err) { signal.throwIfAborted(); warnings.push(overgo.friendlyError(err)); return null; }
     }
-    return null;
+    const [request, listing, environment] = await Promise.all([
+      optional(() => overgo.recordedRequest(run.request, signal)),
+      output && optional(() => get("/artifacts?id=" + encodeURIComponent(output))),
+      run.environment && optional(() => get(overgo.contentURL(run.environment))),
+    ]);
+    const item = listing?.artifacts?.find(item => item.descriptor.id === output && item.payload);
+    if (output && !item && listing) warnings.push("The stored output is unavailable.");
+    const kind = item && overgo.mediaKind(item.descriptor.media_type || "");
+    const attempts = [], evaluations = [];
+    let found;
+    for (const edge of run.children || []) {
+      if (!String(edge.child).startsWith("evidence:") && !String(edge.child).startsWith("evaluation:")) continue;
+      const value = await optional(() => get(overgo.contentURL(edge.child)));
+      if (value?.run !== id) continue;
+      if (Array.isArray(value.dpo) || Array.isArray(value.grpo)) found = { id: edge.child, trace: value };
+      if (value.recipe !== run.recipe) continue;
+      if (edge.child.startsWith("evaluation:") && Array.isArray(value.metrics)) evaluations.push({ ...value, id: edge.child });
+      if (value.resources && value.outcome) attempts.push({ ...value, id: edge.child });
+    }
+    return { run, output, kind, request, environment, attempts, evaluations, found, warnings };
+  }
+
+  function runAddress(current, base) {
+    const query = new URLSearchParams({ run: current.run.id });
+    if (current.output) query.set("output", current.output);
+    if (base) {
+      query.set("base", base.run.id);
+      if (base.output) query.set("baseOutput", base.output);
+    }
+    return "runs?" + query;
+  }
+
+  // savedReview keeps the side assigned to each run even if the same recipe produced both results.
+  function savedReview(overgo, current, base, capabilities) {
+    const { el, fmt } = overgo;
+    const pair = base && current.run.id !== base.run.id;
+    const sides = pair ? [base, current] : [current];
+    const labels = pair ? ["A", "B"] : [base ? "A" : "Run"];
+    const rows = [];
+    function measure(label, value) { rows.push([label, ...sides.map(value)]); }
+    measure("Outcome", item => item.run.failure || item.run.outcome);
+    measure("Elapsed", item => item.run.measured_ns ? fmt.elapsed(item.run.measured_ns / 1e6) : null);
+    measure("Device", item => item.environment?.device);
+    measure("Backend", item => item.environment?.backend);
+    measure("Commit", item => item.run.code_commit?.slice(0, 12));
+    const requestRows = [];
+    for (const key of new Set(sides.flatMap(item => Object.keys(item.request || {})))) {
+      const values = sides.map(item => Object.hasOwn(item.request || {}, key) ? JSON.stringify(item.request[key]) : null);
+      const changed = pair && values[0] !== values[1];
+      requestRows.push([changed ? el("strong", { text: key + " · changed" }) : key, ...values]);
+    }
+    const cards = sides.map((item, index) => {
+      const { run, output, request, warnings } = item;
+      const capability = capabilities.get(run.recipe);
+      const draft = Array.isArray(request) && capability?.task === "forecast" ? { series: request } : request;
+      const editable = draft && !Array.isArray(draft) && Object.keys(draft).length;
+      const reuse = editable && capability && !capability.refusal ? overgo.action("secondary", {
+        text: "Edit settings", onclick: async () => {
+          await overgo.shell.activate("generation");
+          const panel = document.querySelector("#panel-generation.active");
+          if (panel) panel.dispatchEvent(new CustomEvent("overgo-draft", { detail: { recipe: run.recipe, values: draft } }));
+        },
+      }) : null;
+      const choose = (run.outputs || []).length > 1 ? overgo.controlInput({ type: "pick", label: labels[index] + " output", attrs: { class: "text" } },
+        el("option", { text: "Select output", value: "", disabled: true, selected: !output }),
+        ...run.outputs.map(id => el("option", { value: id, text: fmt.shortID(id), selected: output === id }))) : null;
+      if (choose) choose.addEventListener("change", () => {
+        const chosen = { ...item, output: choose.value };
+        location.hash = item === base ? runAddress(current, chosen) : runAddress(chosen, base);
+      });
+      return el("div", { class: "saved-run", "data-run": run.id },
+        el("div", { class: "row" }, el("span", { class: "tag", text: labels[index] }),
+          el("strong", { text: capability?.name || fmt.shortID(run.recipe) }), overgo.runLink(run.id, output)),
+        el("div", { class: "row" }, overgo.artifactLink(run.recipe, "Recipe", true), choose,
+          output ? overgo.artifactLink(output, "Output", true) : null,
+          run.request ? overgo.artifactLink(run.request, "Request", true) : null, reuse),
+        !editable ? el("p", { class: "note", text: "No editable request was retained." }) :
+          !reuse ? el("p", { class: "note", text: capability?.refusal || "This recipe is unavailable for generation." }) : null,
+        ...warnings.map(text => el("p", { class: "note", text })));
+    });
+    const ready = pair && base.kind === current.kind && ["image", "video"].includes(current.kind);
+    const media = ready && overgo.compareResults ? overgo.compareResults(base.output, current.output, current.kind) :
+      pair ? el("p", { class: "note", text: "Select two stored pictures or two clips to compare them here." }) : null;
+    const pin = overgo.action("quiet", {
+      text: base ? "Clear comparison" : "Use as A",
+      onclick: () => { location.hash = runAddress(current, base ? null : current); },
+    });
+    const review = el("div");
+    const inspect = overgo.action("primary", { text: "Review evidence", onclick: async () => {
+      inspect.disabled = true;
+      try {
+        await reviewEvidence(overgo, review, sides, labels);
+        if (review.isConnected && !overgo.signal.aborted) review.scrollIntoView({ block: "nearest" });
+      } finally { inspect.disabled = false; }
+    } });
+    const section = overgo.section(pair ? "Compare runs" : "Saved result", {
+      summary: base && !pair ? "A is selected. Open another run below to compare." : "",
+      actions: [pin, inspect],
+    }, el("div", { class: "saved-pair" }, ...cards), media, review,
+      requestRows.length ? overgo.table(["Settings", ...labels], requestRows) : null, overgo.table(["Execution", ...labels], rows));
+    section.classList.add("run-review");
+    return section;
+  }
+
+  // The scorecard describes the recipe. Its cells must not be presented as readings of this output.
+  async function reviewEvidence(overgo, host, sides, labels) {
+    const { el, fmt } = overgo;
+    host.replaceChildren(el("p", { role: "status", text: "Reading the scorecard…" }));
+    let scores, error;
+    try { scores = await overgo.api.get("/scorecard", { signal: overgo.signal }); }
+    catch (err) { error = overgo.failure(err); }
+    if (!host.isConnected || overgo.signal.aborted) return;
+    const source = id => overgo.artifactLink(id, fmt.shortID(id).split(":").at(-1), true);
+    const attempts = sides.flatMap((item, i) => item.attempts.length ? item.attempts.map(attempt => [
+      labels[i], source(attempt.id),
+      attempt.failure || attempt.outcome, fmt.elapsed(attempt.measured_ns / 1e6),
+      attempt.resources.peak_device_bytes ? fmt.bytes(attempt.resources.peak_device_bytes) : "Not recorded",
+      (attempt.lost || []).join(", ") || attempt.realized_residency || null,
+    ]) : [[labels[i], "Not recorded", null, null, null, null]]);
+    const readings = sides.flatMap((item, i) => item.evaluations.length ? item.evaluations.flatMap(evaluation =>
+      evaluation.metrics.map(metric => [labels[i], source(evaluation.dataset),
+        metric.name, [metric.value, metric.unit].join(" "), metric.direction, source(evaluation.id)])) :
+      [[labels[i], null, "Not recorded", null, null, null]]);
+    const recipes = new Set(sides.map(item => item.run.recipe));
+    const rows = [...recipes].flatMap(recipe => {
+      const label = labels.filter((_, i) => sides[i].run.recipe === recipe).join(" + ");
+      const matching = (scores?.rows || []).filter(row => row.recipe === recipe);
+      if (!matching.length) return [[label, "No matching recipe", null, null, null, null, null]];
+      return matching.map(row => {
+        const cell = name => {
+          const field = row.cells?.find(value => value.metric === name);
+          if (!field || field.reason) return field?.reason || "Not measured";
+          const value = field.unit === "bytes" ? fmt.bytes(field.value) : field.unit === "ms" ? fmt.elapsed(field.value) :
+            [field.value, field.measure || field.unit].filter(part => part != null).join(" ");
+          return field.source ? overgo.artifactLink(field.source, value, true) : value;
+        };
+        return [label, row.name, row.task, cell("held-out-quality"), cell("first-output"), cell("peak-device-memory"), cell("failure-rate")];
+      });
+    });
+    const [a, b] = sides;
+    const caution = !b ? "" : a.run.outcome !== "succeeded" || b.run.outcome !== "succeeded" ? "A run failed or did not finish." :
+      !a.run.request || !b.run.request ? "Request identity is missing." :
+      a.run.request !== b.run.request ? "The requests differ." :
+      !a.run.environment || a.run.environment !== b.run.environment ? "A common execution environment was not recorded." :
+      "The request and environment match. Individual runs do not establish a gain.";
+    host.replaceChildren(
+      overgo.heading("sub", "Serving attempts"),
+      caution ? el("p", { class: "note", text: caution }) : null,
+      overgo.table(["Run", "Source", "Outcome", "Elapsed", "Peak memory", "Notes"], attempts),
+      el("p", { class: "note", text: "Kernel, precision and fallback are unavailable in these records." }),
+      overgo.heading("sub", "Run evaluations"),
+      overgo.table(["Run", "Dataset", "Metric", "Value", "Direction", "Source"], readings),
+      el("div", { class: "row" }, overgo.heading("sub", "Recipe scorecard"), el("a", { href: "#scorecard", text: "Open scorecard" })),
+      el("p", { class: "note", text: "These measurements apply to the recipe. Open a value to inspect its source." }),
+      error || overgo.table(["Run", "Model", "Task", "Quality", "First output", "Peak memory", "Failure rate"], rows));
   }
 
   function seriesBlock(overgo, title, series) {
@@ -246,12 +405,27 @@
       const detail = el("div");
       panel.append(host, detail);
 
-      // The detail shows the newest chosen run; an earlier one still reading is aborted.
-      let chosen = "";
-      const showDetail = overgo.read(detail, async (signal) => {
-        const run = await overgo.api.get("/runs?id=" + encodeURIComponent(chosen), { signal });
-        return [run, await traceFromRun(overgo, run, signal)];
-      }, ([run, found]) => {
+      // Select by identity even when a saved run has moved off the first page.
+      let chosen, comparison;
+      const saved = el("div");
+      panel.prepend(saved);
+      const showDetail = overgo.read(saved, async (signal) => {
+        const query = chosen;
+        if (!query?.get("run")) return null;
+        const same = query.get("base") === query.get("run");
+        const [current, base] = await Promise.all([
+          savedRun(overgo, query.get("run"), query.get("output"), signal),
+          query.get("base") && !same ? savedRun(overgo, query.get("base"), query.get("baseOutput"), signal) : null,
+        ]);
+        return { current, base: same ? current : base };
+      }, result => {
+        detail.replaceChildren();
+        saved.replaceChildren();
+        comparison = result?.base;
+        if (!result) return;
+        const { current, base } = result;
+        const { run, found } = current;
+        saved.appendChild(savedReview(overgo, current, base, generation));
         const checkpoint = (run.outputs || []).find((value) => String(value).startsWith("checkpoint:"));
         const record = found && { id: found.id, trace: found.trace, checkpoint, run: run.id };
         const evidence = el("div");
@@ -270,7 +444,7 @@
       function outcomeClass(outcome) { return outcome === "succeeded" ? "ok" : (outcome === "failed" ? "caution" : ""); }
       // A run is named by its recipe's model as the Generate and Train pages name it (a capability's name); the
       // recipe's identity is its detail (moss-page/names).
-      let names = new Map();
+      let names = new Map(), generation = new Map();
       // A listing that fails leaves its runs named by their recipes, and says why beside the count.
       let unnamed = "";
       const load = overgo.read(host, async (signal) => {
@@ -291,6 +465,7 @@
           asked = top;
           return runs();
         }), capabilities("generation"), capabilities("training")]);
+        generation = new Map(listed[0].map(item => [item.recipe, item]));
         names = new Map(listed.flat().filter((capability) => capability.name).map((capability) => [capability.recipe, capability.name]));
         return data;
       }, (data) => {
@@ -318,14 +493,25 @@
             .map((phase) => phase.phase + " " + took(phase.ms)).join(", ");
           const named = names.get(run.recipe);
           table.appendChild(overgo.tableRow([
-            overgo.action("quiet", { class: named ? "" : "mono", title: "recipe " + run.recipe, text: named || fmt.shortID(run.recipe), onclick: () => { chosen = run.id; showDetail(); } }),
+            overgo.action("quiet", { class: named ? "" : "mono", title: "recipe " + run.recipe, text: named || fmt.shortID(run.recipe), "data-run": run.id, onclick: () => {
+              location.hash = runAddress({ run }, comparison);
+            } }),
             el("span", { class: "tag " + outcomeClass(run.outcome), text: run.outcome }),
             run.measured_ms ? took(run.measured_ms) : null, phases ? el("span", { class: "dim", text: phases }) : null,
             run.inputs + " in · " + run.outputs + " out", run.code_commit ? el("span", { class: "note mono", text: run.code_commit.slice(0, 10) }) : null]));
         }
         host.replaceChildren(table);
       }, { loading: "Loading runs…" });
+      function followRun() {
+        if (!location.hash.startsWith("#runs?") && location.hash !== "#runs") return;
+        chosen = new URLSearchParams(location.hash.split("?")[1]);
+        comparison = null;
+        detail.replaceChildren();
+        return showDetail();
+      }
       await load();
+      overgo.listen(window, "hashchange", followRun);
+      if (location.hash.startsWith("#runs?")) await followRun();
     },
   });
 })();

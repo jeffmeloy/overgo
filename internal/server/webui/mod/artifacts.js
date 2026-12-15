@@ -77,7 +77,8 @@
           el("div", { class: "artifact-what", title: item.descriptor.media_type || "", text: what(item) }),
           el("div", { class: "note", text: fmt.bytes(item.descriptor.size) }),
           el("div", { class: "note mono", title: item.descriptor.id, text: fmt.shortID(item.descriptor.id) }),
-          (item.producers || []).length ? el("div", { class: "note", text: item.producers.map(fmt.shortID).join(", ") }) : null)));
+          (item.producers || []).length ? el("div", { class: "row note" }, "Made by", ...item.producers.map(run => overgo.runLink(run, item.descriptor.id))) :
+            item.descriptor.id.startsWith("run:") ? overgo.runLink(item.descriptor.id, null, "Review run") : null)));
       }, { loading: "Loading artifacts…" });
       loadButton.addEventListener("click", () => overgo.openArtifact(null));
       next.addEventListener("click", () => { asked = { cursor: nextCursor, prior: [...shown.prior, shown.cursor] }; load(); });

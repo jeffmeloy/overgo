@@ -102,6 +102,31 @@ func TestWebUIBrowserASeriesIsForecastAndDrawn(t *testing.T) {
   drawn().scrollIntoView();
   return window.overgo.errors.length === 0;
 })()`)
+	// The result belongs to the run even after an edit or a model change. A
+	// keyboard and a touch on the chart can both read the full interval.
+	check(`(() => {
+  window.forecastStep = () => panel().querySelector('input[aria-label="Forecast step"]');
+  window.forecastReadout = () => panel().querySelector('[aria-label="Selected prediction"]').textContent;
+  if (!forecastStep() || !laneShown(forecastStep())) return false;
+  forecastStep().focus();
+  return forecastStep().value === '1' && forecastReadout().includes('4.5');
+})()`)
+	pressKey(t, ctx, browser, "ArrowRight", 39)
+	check(`forecastStep().value === '2' && forecastReadout().includes('4.25') && forecastReadout().includes('5.75')`)
+	check(`(() => {
+  const bounds = drawn().getBoundingClientRect();
+  drawn().dispatchEvent(new PointerEvent('pointerdown', {pointerType:'touch', clientX:bounds.right - 1, bubbles:true}));
+  return forecastStep().value === '3' && forecastReadout().includes('5.5') && forecastReadout().includes('6.5');
+})()`)
+	paste("99, 98")
+	check(`(() => {
+  const picker = panel().querySelector('[aria-label="capability"]');
+  picker.selectedIndex = 0; picker.dispatchEvent(new Event('change', {bubbles:true}));
+  const result = panel().querySelector('.workflow-result');
+  if (seriesBox() || !result.textContent.includes('fixture-forecaster')) return false;
+  [...result.querySelectorAll('button')].find(button => button.textContent === 'Reuse series').click();
+  return seriesBox().value === '1\n2\n3\n4' && seriesSays() === '4 numbers' && document.activeElement === seriesBox();
+})()`)
 	for _, viewport := range webuilane.ScreenViewports {
 		findings, err := webuilane.CaptureState(ctx, browser, os.Getenv("OVERGO_WEBUI_LANE_SCREENS"), viewport, "forecast")
 		if err != nil || len(findings) != 0 {
@@ -109,6 +134,10 @@ func TestWebUIBrowserASeriesIsForecastAndDrawn(t *testing.T) {
 		}
 	}
 	workspace.mu.Lock()
+	if len(workspace.inputs) != 1 {
+		workspace.mu.Unlock()
+		t.Fatal("restoring a forecast started another run")
+	}
 	given := string(workspace.inputs[len(workspace.inputs)-1])
 	workspace.mu.Unlock()
 	if given != "[1,2,3,4]" {

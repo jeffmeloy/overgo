@@ -21,27 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "gui",
-      "title": "Integrate the embedded Overgo workbench after Linux certification and before the Wan attention baseline",
-      "steps": [
-        {
-          "id": "integrate",
-          "title": "Integrate overgo_gui on master. Reopen two saved runs, inspect requests, compare synchronized clips, quality, latency and peak memory, and follow actual kernel, precision, device and fallback evidence to the scorecard.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test ./internal/server -count=1 -run '^TestWebUIBrowserWorkbenchJourney$' \u0026\u0026 OVERGO_WEBUI_LANE=1 go test ./internal/server -count=1 -run '^(TestWebUIBrowserTaskNavigation|TestWebUIBrowserResultHistory|TestWebUIBrowserExperimentReview|TestWebUIBrowserGalleryUsesRecordedRequest|TestWebUIBrowserVideoComparesTwoClips|TestWebUIBrowserScorecardView|TestWebUIServesEmbeddedAssets|TestWebUIContentSecurityPolicy)$' \u0026\u0026 go test ./internal/webuilane -count=1 \u0026\u0026 go test ./cmd/recipe -count=1 -run '^TestVerifyPublishesProtocolAcceptance$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestCycleSurfaceNamesTheFilesItsCommandsEmbed$' \u0026\u0026 go build ./cmd/server ./cmd/swap",
-          "card_work": true,
-          "files": [
-            "internal/server",
-            "internal/webuilane",
-            "cmd/server",
-            "cmd/swap",
-            "cmd/recipe/inference_verify.go",
-            "internal/scorecard/surface_test.go"
-          ],
-          "rationale": "Land a clean code and test ref from ../overgo_gui with -from. Preserve master’s plan, SQA, Go embedding and execution APIs. Check history compatibility, module failures, refusals and required inputs. Separate UI assets from recipe builds only with protocol parity and accurate credit. Run fixture tests in webui. Require TestModelJourneyThePageWithRealModels in model-journey, reusing exact credit. Check cold and repeat opens. Distinguish regressions, missing data and inconclusive results."
-        }
-      ]
-    },
-    {
       "id": "attention",
       "title": "Bring isolated code and tests from a clean overgo_attention ref through -from. Keep the workbench and its plan separate. Reuse exact evidence only. L4 screens candidates. Master requires local real-model parity and protected scorecard bounds before adoption.",
       "steps": [
@@ -59,10 +38,7 @@
             "internal/cuda/executor/convolution_cudatest_test.go",
             "internal/latentvideo/denoiser_session.go"
           ],
-          "rationale": "Charge weights, experts, KV, retained pools, staging and scratch once. Use allocator alignment for fixed cells and size classes elsewhere. Avoid copying late-bound cache views. Bound pinned host bytes separately. Search chunk and slot choices across the single-resolve and fully resident boundaries. Test reuse, exact fit, a byte short, changed budgets and no fit. Keep trained context and live graphs intact. Use transfer time saved per byte only to rank feasible choices.",
-          "depends_on": [
-            "gui/integrate"
-          ]
+          "rationale": "Charge weights, experts, KV, retained pools, staging and scratch once. Use allocator alignment for fixed cells and size classes elsewhere. Avoid copying late-bound cache views. Bound pinned host bytes separately. Search chunk and slot choices across the single-resolve and fully resident boundaries. Test reuse, exact fit, a byte short, changed budgets and no fit. Keep trained context and live graphs intact. Use transfer time saved per byte only to rank feasible choices."
         },
         {
           "id": "binding",
@@ -177,7 +153,6 @@
           ],
           "rationale": "SQA-807. Freeze the integrated GUI and host build. Keep Linux certification as reference and refresh affected controls. Bind run IDs, machine, kernels, masks and Q/K/V for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames, 50 steps. Trace tiled, native, register, Flash BF16 and eight-bit dispatch. Split self/cross attention, prep, transfers and kernels. Reuse captures. Separate fit and held-out clips. Check host parity. Match Windows or report apart.",
           "depends_on": [
-            "gui/integrate",
             "host-throughput/pinned-upload",
             "host-throughput/store-checkpoints"
           ]

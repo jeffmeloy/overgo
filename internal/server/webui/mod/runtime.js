@@ -235,7 +235,8 @@
           table.appendChild(overgo.tableRow([el("span", { class: "tag " + (item.state === "completed" ? "ok" : "caution"), text: item.state }),
             el("span", { text: item.task }), fmt.shortID(item.recipe),
             progress.total == null ? present(progress.completed) : progress.completed + " / " + progress.total,
-            fmt.grouped((item.attempts || []).length), fmt.shortID(item.run), (item.outputs || []).map(fmt.shortID).join(", "),
+            fmt.grouped((item.attempts || []).length), item.run ? overgo.runLink(item.run) : null,
+            item.run ? el("div", { class: "row" }, ...(item.outputs || []).map(id => overgo.runLink(item.run, id))) : (item.outputs || []).map(fmt.shortID).join(", "),
             el("span", { text: item.failure || "" }), decision, overgo.action("secondary", { text: "DAG", onclick: () => { shownDAG = item.id; showDAG(); } })]));
         }
         operations.replaceChildren(table, dagHost);

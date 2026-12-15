@@ -43,7 +43,7 @@ func TestWorkspaceManifest(t *testing.T) {
 	}
 	// Five places; the analysis tabs are Inspect's views, the scorecard is the Library's and the requests
 	// the API tab's, with no navigation entry of their own.
-	owners := map[string]string{"inspect": "inspect", "library": "models", "api": "operations"}
+	owners := map[string]string{"inspect": "system", "library": "library", "api": "system"}
 	views := 0
 	for _, tab := range manifest.Tabs {
 		if tab.ViewOf == "" {

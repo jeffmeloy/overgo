@@ -408,15 +408,17 @@
           el("div", { class: "row", role: "group", "aria-label": "Next steps" }, ...lineage.next.map((step) => overgo.action("chip", { text: step.name + " · " + step.label, onclick: () => openStep(step, event.artifact) }))));
         card.querySelector(".lineage") ? card.querySelector(".lineage").replaceWith(block) : card.appendChild(block);
       }
-      // openStep: the composer in the step's mode with its model picked and the artifact in the declared slot.
-      // requestOf: the request document the run that made an artifact cites (its input under an input
-      // schema; a run's inputs stand in identity order), read from the artifact's lineage.
-      async function requestOf(artifact, run, options) {
-        const lineage = await overgo.api.get("/artifacts/lineage?id=" + encodeURIComponent(artifact), options);
-        const made = lineage.producers.find((item) => item.run === run) || lineage.producers[0];
-        const input = made && made.inputs.find((item) => (item.schema || "").endsWith("-input.v1"));
-        return input && overgo.api.get(overgo.contentURL(input.id), options);
+      // Only a retained media request for this exact output is replayable.
+      // An output can have several producers and several inputs of one type.
+      async function requestOf(artifact, run, signal) {
+        if (!run.request) return null;
+        const lineage = await overgo.api.get("/artifacts/lineage?id=" + encodeURIComponent(artifact), { signal });
+        const made = lineage.producers.find((item) => item.run === run.id);
+        const input = made?.inputs.find((item) => item.id === run.request);
+        if (!input?.schema?.endsWith("-input.v1")) return null;
+        return overgo.recordedRequest(run.request, signal);
       }
+      // openStep: the composer in the step's mode with its model picked and the artifact in the declared slot.
       async function openStep(step, artifact) {
         await composer.setMode(step.task);
         if (generation.picker) { generation.picker.value = step.recipe; generation.picker.dispatchEvent(new Event("change")); }
@@ -436,8 +438,8 @@
           const run = await overgo.api.get("/runs?id=" + encodeURIComponent(event.run), options);
           const capability = generation.capabilities.find((item) => item.recipe === run.recipe && !item.refusal);
           if (!capability) throw new Error("the capability that made it is no longer active");
-          const request = await requestOf(event.artifact, run.id, options);
-          if (!request) throw new Error("the run records no request");
+          const request = await requestOf(event.artifact, run, controller.signal);
+          if (!request) throw new Error("The original request is unavailable for replay.");
           controller.signal.throwIfAborted();
           if (label === "vary") {
             if (!capability.controls.some((control) => control.name === "seed")) throw new Error("the request declares no seed to vary");
@@ -795,7 +797,14 @@
         try {
           const listed = await overgo.api.get("/artifacts?kind=output&newest=1&media=" + encodeURIComponent(kind + "/") + "&limit=" + galleryLimit);
           for (const item of (listed.artifacts || []).filter((item) => item.payload && (item.producers || []).length)) {
-            const run = await overgo.api.get("/runs?id=" + encodeURIComponent(item.producers[0]));
+            if (item.producers.length > 1) {
+              rail.appendChild(el("details", { class: "gallery-sources" },
+                el("summary", {}, kind === "image" ? el("img", { src: overgo.contentURL(item.descriptor.id), alt: "" }) : null,
+                  "Choose a run · " + item.producers.length),
+                ...item.producers.map(run => overgo.runLink(run, item.descriptor.id))));
+              continue;
+            }
+            const run = await overgo.api.get("/runs?id=" + encodeURIComponent(item.producers[0]), { signal: overgo.signal });
             const made = generation.capabilities.find((capability) => capability.recipe === run.recipe);
             const url = overgo.contentURL(item.descriptor.id);
             const name = made ? made.name : fmt.shortID(run.recipe);
@@ -808,14 +817,17 @@
       // openRecord: a gallery output as a media card (use as input, stored-as) with the record that made
       // it: the run's request document as control/value rows, the run, and a download of the bytes.
       async function openRecord(item, run, name, url) {
-        const card = thread.mediaCard({ kind: overgo.mediaKind(item.descriptor.media_type), url, artifact: item.descriptor.id, mime: item.descriptor.media_type, bytes: item.descriptor.size, caption: name, run: run.id });
-        let request = {};
-        try { request = await requestOf(item.descriptor.id, run.id) || {}; } catch (err) { card.appendChild(overgo.failure(err)); }
+        let request, error;
+        try { request = await requestOf(item.descriptor.id, run, overgo.signal); } catch (err) { error = err; }
+        if (overgo.signal.aborted) return;
+        const card = thread.mediaCard({ kind: overgo.mediaKind(item.descriptor.media_type), url, artifact: item.descriptor.id, mime: item.descriptor.media_type, bytes: item.descriptor.size, caption: name, run: request && run.id });
         // A new run starts from this one's settings: its capability chosen and its entries filled.
         const offered = generation.picker && [...generation.picker.options].some((option) => option.value === run.recipe && !option.disabled);
-        const reuse = offered && Object.keys(request).length ? overgo.action("secondary", { text: "Use these settings", onclick: () => useSettings(run.recipe, request) }) : null;
-        card.appendChild(el("div", { class: "record" }, overgo.table(["control", "value"], Object.entries(request).map(([control, value]) => [control, String(value)])),
-          el("div", { class: "row" }, overgo.artifactLink(run.id, "run " + fmt.shortID(run.id)), reuse, el("a", { class: "btn alt", href: url, download: "", text: "download" }))));
+        const reuse = offered && request && Object.keys(request).length ? overgo.action("secondary", { text: "Use these settings", onclick: () => useSettings(run.recipe, request) }) : null;
+        const settings = request ? overgo.table(["control", "value"], Object.entries(request).map(([control, value]) => [control, String(value)])) :
+          error ? overgo.failure(error) : el("p", { class: "note", text: "A replayable request was not retained for this output." });
+        card.appendChild(el("div", { class: "record" }, settings,
+          el("div", { class: "row" }, overgo.runLink(run.id, item.descriptor.id, "run " + fmt.shortID(run.id)), reuse, el("a", { class: "btn alt", href: url, download: "", text: "download" }))));
       }
       // useSettings: a past run's capability and entries in the composer, its body text as the message.
       function useSettings(recipe, request) {

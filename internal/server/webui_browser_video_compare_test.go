@@ -41,12 +41,8 @@ func syntheticPlayableMP4Variant(t *testing.T, width, height, frames, fps int, i
 	return encoded.Data
 }
 
-// TestWebUIBrowserVideoComparesTwoClips holds video-page/compare: the workbench's shared A/B compare renders
-// two clips side by side, plays and pauses them together, scrubs both to the same frame under one scrub bar,
-// and passes the layout audit at desktop and phone viewports.
-func TestWebUIBrowserVideoComparesTwoClips(t *testing.T) {
-	t.Parallel()
-	requireWebUILane(t, "video-page/compare runs in Chromium through cmd/webui-lane")
+func savedClips(t *testing.T) (*Handler, *nativeMediaWorkspace, runrecord.Run, runrecord.Run) {
+	t.Helper()
 	mediaHandler, workspace, _, _ := nativeMediaProtocolFixture(t)
 	store := mediaHandler.config.Repository
 
@@ -58,8 +54,12 @@ func TestWebUIBrowserVideoComparesTwoClips(t *testing.T) {
 	env := testcheck.Must(runrecord.CurrentEnvironment("cpu", "host"))(t)
 	envContent := testcheck.Must(env.Content())(t)
 
-	runA := testcheck.Must(runrecord.NewBoundRun(videoRecipe, runrecord.OutcomeSucceeded, nil, []artifact.ID{clipAID}, "", "0123456789abcdef0123456789abcdef01234567", env.ID, 1_000_000_000, nil))(t)
-	runB := testcheck.Must(runrecord.NewBoundRun(videoRecipe, runrecord.OutcomeSucceeded, nil, []artifact.ID{clipBID}, "", "0123456789abcdef0123456789abcdef01234567", env.ID, 1_200_000_000, nil))(t)
+	request := func(prompt string) artifact.Content {
+		return testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo.video-input.v1"), map[string]string{"prompt": prompt}))(t)
+	}
+	first, second := request("clip one"), request("clip two")
+	runA := testcheck.Must(runrecord.NewBoundRun(videoRecipe, runrecord.OutcomeSucceeded, []artifact.ID{first.Descriptor.ID}, []artifact.ID{clipAID}, "", "0123456789abcdef0123456789abcdef01234567", env.ID, 1_000_000_000, nil))(t)
+	runB := testcheck.Must(runrecord.NewBoundRun(videoRecipe, runrecord.OutcomeSucceeded, []artifact.ID{second.Descriptor.ID}, []artifact.ID{clipBID}, "", "0123456789abcdef0123456789abcdef01234567", env.ID, 1_200_000_000, nil))(t)
 	runAContent := testcheck.Must(runA.Content())(t)
 	runBContent := testcheck.Must(runB.Content())(t)
 
@@ -67,7 +67,7 @@ func TestWebUIBrowserVideoComparesTwoClips(t *testing.T) {
 		Key:       "video-compare/fixture",
 		Artifacts: []artifact.Descriptor{{ID: videoRecipe}},
 		Contents: []artifact.Content{
-			envContent,
+			envContent, first, second,
 			{Descriptor: artifact.Descriptor{ID: clipAID, Size: uint64(len(clipAData)), MediaType: media.MP4MediaType}, Data: clipAData},
 			{Descriptor: artifact.Descriptor{ID: clipBID, Size: uint64(len(clipBData)), MediaType: media.MP4MediaType}, Data: clipBData},
 			runAContent,
@@ -86,6 +86,17 @@ func TestWebUIBrowserVideoComparesTwoClips(t *testing.T) {
 			{Name: "prompt", Type: workflowControlText, Required: true},
 		},
 	}}
+	return mediaHandler, workspace, runA, runB
+}
+
+// TestWebUIBrowserVideoComparesTwoClips holds video-page/compare: the workbench's shared A/B compare renders
+// two clips side by side, plays and pauses them together, scrubs both to the same frame under one scrub bar,
+// and passes the layout audit at desktop and phone viewports.
+func TestWebUIBrowserVideoComparesTwoClips(t *testing.T) {
+	t.Parallel()
+	requireWebUILane(t, "video-page/compare runs in Chromium through cmd/webui-lane")
+	mediaHandler, workspace, runA, runB := savedClips(t)
+	clipAID, clipBID := runA.Outputs[0], runB.Outputs[0]
 	setCompletion := func(runID, outputID artifact.ID) {
 		workspace.mu.Lock()
 		defer workspace.mu.Unlock()

@@ -44,15 +44,17 @@
   // its range. The two are told apart by the dash and the line, not by a colour.
   function forecastSeries(history, forecast, opts) {
     opts = opts || {};
-    const all = [...history, ...forecast], height = opts.height || 96, pad = 6;
+    const all = [...history, ...forecast], height = opts.height || 156, pad = 8;
     const ranged = forecast.length > 0 && (opts.low || []).length === forecast.length && (opts.high || []).length === forecast.length;
     const drawn = ranged ? [...all, ...opts.low, ...opts.high] : all;
-    const width = opts.width || Math.max(240, all.length * 8);
-    const least = Math.min(...drawn), most = Math.max(...drawn), span = most - least || 1;
+    const width = opts.width || 460;
+    const least = drawn.reduce((a, b) => Math.min(a, b), Infinity);
+    const most = drawn.reduce((a, b) => Math.max(a, b), -Infinity);
     const node = svg("svg", { viewBox: "0 0 " + width + " " + height, width: "100%", height: height, preserveAspectRatio: "none", role: "img", "aria-label": opts.label || "A series and its forecast" });
     if (!all.length) return node;
     const step = all.length > 1 ? (width - 2 * pad) / (all.length - 1) : 0;
-    const x = (index) => pad + index * step, y = (value) => height - pad - ((value - least) / span) * (height - 2 * pad);
+    const x = (index) => step ? pad + index * step : width / 2;
+    const y = (value) => most === least ? height / 2 : height - pad - ((value - least) / (most - least)) * (height - 2 * pad);
     const path = (from, to) => { let d = ""; for (let index = from; index < to; index++) d += (index > from ? "L" : "M") + x(index).toFixed(1) + " " + y(all[index]).toFixed(1) + " "; return d.trim(); };
     if (history.length && forecast.length) {
       const edge = x(history.length - 1);
@@ -63,17 +65,43 @@
       let d = "";
       for (let step = 0; step < forecast.length; step++) d += edge(opts.high, step);
       for (let step = forecast.length - 1; step >= 0; step--) d += edge(opts.low, step);
-      node.appendChild(svg("path", { d: "M" + d.slice(1) + "Z", fill: "var(--acc)", "fill-opacity": 0.18, stroke: "none", "data-series": "range" }));
+      node.appendChild(svg("path", { d: "M" + d.slice(1) + "Z", fill: "var(--ink)", "fill-opacity": 0.2, stroke: "none", "data-series": "range" }));
     }
-    if (history.length > 1) node.appendChild(svg("path", { d: path(0, history.length), fill: "none", stroke: "var(--acc)", "stroke-width": 1.5 }));
-    if (forecast.length) node.appendChild(svg("path", { d: path(Math.max(0, history.length - 1), all.length), fill: "none", stroke: "var(--acc)", "stroke-width": 1.5, "stroke-dasharray": "5 4", "data-series": "forecast" }));
+    if (history.length > 1) node.appendChild(svg("path", { d: path(0, history.length), fill: "none", stroke: "var(--dim)", "stroke-width": 1.5 }));
+    if (forecast.length) node.appendChild(svg("path", { d: path(Math.max(0, history.length - 1), all.length), fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, "stroke-dasharray": "5 4", "data-series": "forecast" }));
     all.forEach((value, index) => {
-      const dot = svg("circle", { cx: x(index), cy: y(value), r: 2, fill: "var(--acc)" });
+      const dot = svg("circle", { cx: x(index), cy: y(value), r: 2, fill: index < history.length ? "var(--dim)" : "var(--ink)" });
       const title = document.createElementNS(NS, "title"), step = index - history.length;
       title.textContent = (step < 0 ? "series [" + index + "]" : "forecast [" + step + "]") + " = " + value + (ranged && step >= 0 ? ", between " + opts.low[step] + " and " + opts.high[step] : "");
       dot.appendChild(title);
       node.appendChild(dot);
     });
+    // The native step control owns the selection for touch, keyboard and
+    // pointer input. Mark an actual prediction, never an interpolated value.
+    if (opts.step && forecast.length) {
+      const marker = svg("line", { y1: 0, y2: height, stroke: "var(--acc)", opacity: 0.6 });
+      node.appendChild(marker);
+      const points = node.querySelectorAll("circle");
+      let selected;
+      function mark() {
+        const index = history.length + Number(opts.step.value) - 1;
+        marker.setAttribute("x1", x(index));
+        marker.setAttribute("x2", x(index));
+        if (selected) selected.removeAttribute("class");
+        selected = points[index];
+        selected.setAttribute("class", "selected-point");
+      }
+      opts.step.addEventListener("input", mark);
+      node.addEventListener("pointerdown", (event) => {
+        if (!step || event.button !== 0) return;
+        const box = node.getBoundingClientRect();
+        const nearest = Math.round(((event.clientX - box.left) * width / box.width - pad) / step);
+        if (nearest < history.length) return;
+        opts.step.value = String(nearest - history.length + 1);
+        opts.step.dispatchEvent(new Event("input"));
+      });
+      mark();
+    }
     return node;
   }
 

@@ -349,6 +349,30 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 .held-clip-actions { align-items:center; }
 .clip-chosen { font-size:var(--t-xs); color:var(--ink); }
 .ab-compare { display:grid; gap:var(--s2); margin:var(--s2) 0; max-width:48rem; }
+.saved-pair { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap:var(--s3); }
+.saved-run { display:grid; align-content:start; gap:var(--s1); padding:var(--s3); background:var(--bg0); border-left:3px solid var(--dim); }
+.saved-run + .saved-run { border-left-style:double; }
+.saved-run .tag { font-weight:650; color:var(--ink); background:var(--bg3); }
+.saved-run .row { font-size:var(--t-md); gap:var(--s2); }
+.saved-run strong { font-size:var(--t-base); }
+.saved-run a { color:var(--dim); }
+.saved-run a:not(.run-link) { font-family:var(--font); }
+.saved-run .btn { margin-left:auto; padding:var(--s2); min-height:var(--s6); }
+.run-review .ab-compare { max-width:none; }
+.run-review .ab-clip-controls { flex-wrap:nowrap; }
+.run-review .ab-clip-controls .btn { flex:none; }
+.run-review .ab-scrub { width:auto; }
+.run-review .ab-clip-video { background:var(--bg0); }
+.run-review .section-title { margin-right:auto; }
+.run-review .sub-title { margin-top:var(--s4); }
+.saved-run select { max-width:100%; }
+.run-review { margin:0 0 var(--s4); padding:var(--s4); overflow-wrap:anywhere; }
+.run-review .section-head { align-items:center; }
+.run-review .grid { table-layout:fixed; }
+.run-review .grid td { white-space:normal; overflow-wrap:anywhere; }
+.gallery-sources { display:grid; gap:var(--s1); }
+.gallery-sources summary { display:flex; align-items:center; gap:var(--s2); cursor:pointer; }
+.gallery-sources img { max-width:4rem; max-height:4rem; object-fit:contain; }
 .ab-frame { position:relative; max-width:100%; }
 .ab-frame .ab-a { display:block; width:100%; height:auto; }
 .ab-frame .ab-b { position:absolute; inset:0; width:100%; height:100%; object-fit:fill; }
@@ -405,8 +429,22 @@ input.text:focus, select.text:focus, textarea.text:focus { border-color:var(--ac
 .token-run span.trained { border-color:var(--ink); background:var(--bg2); color:var(--ink); }
 .series-legend .swatch { width:12px; height:2px; display:inline-block; }
 .artifact-links { margin:var(--s3) 0; }
-.artifact-links a { display:inline-flex; align-items:center; min-height:24px; }
+.artifact-links a, a.run-link, .run-review a { display:inline-flex; align-items:center; min-height:24px; }
 .signed-series { display:block; min-width:0; }
+.forecast-result { margin-top:var(--s2); padding:var(--s4); }
+.forecast-result .section-head { align-items:center; justify-content:space-between; overflow-wrap:anywhere; }
+.forecast-key { display:flex; flex-wrap:wrap; gap:var(--s3); color:var(--dim); font-size:var(--t-sm); }
+.forecast-key span { display:flex; align-items:center; gap:var(--s1); }
+.forecast-key span::before { content:""; width:var(--s4); border-top:2px solid var(--dim); }
+.forecast-key .predicted::before { border-top:2px dashed var(--ink); }
+.forecast-key .interval::before { border:0; height:var(--s2); background:var(--ink); opacity:.2; }
+.forecast-result svg { display:block; margin:var(--s3) 0; touch-action:pan-y; }
+.forecast-result .selected-point { r:5px; stroke:var(--bg1); stroke-width:2px; }
+.forecast-values { display:flex; gap:var(--s3); flex-wrap:wrap; border-top:1px solid var(--line); padding-top:var(--s3); }
+.forecast-values .stat { display:block; flex:1 1 auto; padding:0; border:0; }
+.forecast-values .v { text-align:left; font-weight:600; }
+.forecast-step { width:100%; height:var(--s6); margin:var(--s2) 0; accent-color:var(--ink); cursor:ew-resize; }
+.forecast-guide { margin-top:var(--s2); color:var(--dim); font-size:var(--t-md); }
 /* The gallery is a grid of cards to scan: a picture's thumbnail, then what the item is, its size and its identity. */
 .artifact-gallery { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap:var(--s4); margin-top:var(--s3); align-items:start; }
 .artifact { display:flex; flex-direction:column; gap:var(--s1); border:1px solid var(--line); border-radius:var(--radius-s); padding:var(--s3); min-width:0; overflow-wrap:anywhere; }

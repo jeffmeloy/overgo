@@ -9,6 +9,25 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// TestTheGateTempSweepKeepsALiveTestsFolder exercises an empty t.TempDir
+// between uses, while the test has no open file for a sweep to discover.
+func TestTheGateTempSweepKeepsALiveTestsFolder(t *testing.T) {
+	base := []string{dataroot.Env + "=" + t.TempDir()}
+	held := testcheck.Must(HoldGateTemp(base))(t)
+	defer held.Release()
+	t.Setenv("GOTMPDIR", envLookup(held.Environment(nil), "GOTMPDIR"))
+	t.Run("empty", func(t *testing.T) {
+		dir := t.TempDir()
+		if filepath.Dir(filepath.Dir(dir)) != held.Dir() {
+			t.Fatalf("%s lies outside the held folder %s", dir, held.Dir())
+		}
+		if _, removed, err := SweepGateTemp(base); err != nil || removed != 0 {
+			t.Fatalf("sweep removed %d entries during a test: %v", removed, err)
+		}
+		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "after"), nil, 0o600))
+	})
+}
+
 // TestGateSweepPreservesLiveScratch holds the gate's folder as a measurement run's validate builds and a
 // landing's scratch do between two of their phases or stages, starting no process that names the folder, and sweeps
 // it: nothing goes while either owner holds it, the cycle of 2026-12-11's fill having found its validate build

@@ -12,11 +12,53 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
+
+// TestGateTempSurvivesAConcurrentSweep leaves an empty t.TempDir when a
+// test exits abruptly. Only a sweep after the command releases it may remove it.
+func TestGateTempSurvivesAConcurrentSweep(t *testing.T) {
+	t.Setenv(dataroot.Env, t.TempDir())
+	repo := t.TempDir()
+	testcheck.WriteTextFile(t, repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, repo, "lost_test.go", `package fixture
+import ("os"; "testing")
+func TestStopped(t *testing.T) {
+	if err := os.WriteFile("path", []byte(t.TempDir()), 0o600); err != nil { t.Fatal(err) }
+	os.Exit(1)
+}
+`)
+	gitFixture(t, repo, "init", "-q")
+	gitFixture(t, repo, "add", "-A")
+	gitFixture(t, repo, "commit", "-q", "-m", "test")
+	for _, card := range []bool{false, true} {
+		var dir string
+		log := written(func(line []byte) (int, error) {
+			if bytes.HasPrefix(line, []byte("run-tests: queued ")) {
+				dir = string(testcheck.Must(os.ReadFile(filepath.Join(repo, "path")))(t))
+				sweepGateTemp(io.Discard)
+				testcheck.Must(os.Stat(dir))(t)
+			}
+			return len(line), nil
+		})
+		turn := landing.CardTurn{Take: func(string, io.Writer) (func() error, error) {
+			return func() error { return nil }, nil
+		}}
+		run := landing.RunLikeOptions{Repo: repo, Card: card, Turn: turn, Log: log}
+		if err := runTestsCommand(t.Context(), run, ".", io.Discard); err == nil || dir == "" {
+			t.Fatalf("card=%t: expected an interrupted test and a sweep, got %v, %q", card, err, dir)
+		}
+		sweepGateTemp(io.Discard)
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("card=%t: %s after recovery: %v", card, dir, err)
+		}
+		testcheck.NoError(t, os.Remove(filepath.Join(repo, "path")))
+	}
+}
 
 // TestRunTestsWaitsBeforeTakingTheCard cancels a standalone command at machine
 // admission. It must reach neither the card queue nor go test.

@@ -154,14 +154,19 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 	// in the one go test, uncovered, TestModelJourneyFirstRun's pass at d24350236 had been kept over a spawning mark of an
 	// older commit, and the re-test left it out for ever (SQA-835). Where nothing is kept it runs in the go test, and so
 	// does every test where the lanes' tests cannot be told from the rest, none of what ran kept.
-	unkept := "the checkout holds uncommitted changes, so what ran is not kept as " + commit + "'s"
+	var unkept string
 	var lanes laneSelection
-	if clean {
+	switch {
+	case envLookup(env, clioptions.RecordExactPinsEnvironment) != "":
+		unkept = "recording exact pins cannot verify them"
+	case !clean:
+		unkept = "the checkout holds uncommitted changes, so what ran is not kept as " + commit + "'s"
+	default:
 		if lanes, err = selectLaneTests(ctx, repo, packages, opts.Tags, opts.Run); err != nil {
-			clean, unkept, lanes = false, "the tests the declared lanes list cannot be read, so what ran is not kept: "+err.Error(), laneSelection{}
+			unkept, lanes = "the tests the declared lanes list cannot be read, so what ran is not kept: "+err.Error(), laneSelection{}
 		}
 	}
-	args := []string{"test", "-json", "-p=1", "-timeout=0"}
+	args := []string{"test", "-json", "-count=1", "-p=1", "-timeout=0"}
 	if tags := strings.TrimSpace(opts.Tags); tags != "" {
 		args = append(args, "-tags", tags)
 	}
@@ -202,7 +207,10 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 		Executed: executed, Output: outputs}
 	_, _ = fmt.Fprintf(log, "run-tests: queued %s, executed %s\n", queued.Round(time.Millisecond), executed.Round(time.Millisecond))
 	recordErr := outputErr
-	if !clean {
+	if unkept == "" {
+		unkept = testCreditRefusal(ctx, repo, commit)
+	}
+	if unkept != "" {
 		ran.Unkept = unkept
 		_, _ = fmt.Fprintln(log, "run-tests: "+ran.Unkept)
 	} else {
@@ -253,6 +261,31 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 		return ran, errors.Join(fmt.Errorf("go test: %s ran no test: the selection matches none", runPurpose(packages, opts.Run)), recordErr)
 	}
 	return ran, recordErr
+}
+
+// testCreditRefusal explains why a run begun clean at commit cannot update
+// the trunk's results and reach. A linked checkout can run a private commit.
+func testCreditRefusal(ctx context.Context, repo, commit string) string {
+	head, clean, err := gitauthority.CleanHead(ctx, repo)
+	switch {
+	case err != nil:
+		return "cannot verify the checkout after testing: " + err.Error()
+	case head != commit:
+		return "HEAD moved during testing from " + commit + " to " + head
+	case !clean:
+		return "the checkout acquired uncommitted changes during testing"
+	}
+	_, ref, err := trunkOf(ctx, repo)
+	if err != nil {
+		return "cannot identify the trunk: " + err.Error()
+	}
+	if ref == "" {
+		return "no trunk branch is checked out or configured"
+	}
+	if _, err := gitauthority.Query(ctx, repo, "merge-base", "--is-ancestor", commit, ref); err != nil {
+		return fmt.Sprintf("cannot establish that %s belongs to trunk %s: %v", commit, ref, err)
+	}
+	return ""
 }
 
 // laneSelection is what a run-like run selects of the tests the declared lanes list (lanesOf): those it selects whole,

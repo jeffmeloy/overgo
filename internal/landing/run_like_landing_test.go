@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
@@ -30,7 +31,6 @@ import (
 // test, uncovered, a lane test's pass had kept no reach, and the re-test had left TestModelJourneyFirstRun out for ever
 // over a spawning mark of an older commit.
 func TestRunTestsRecordsLaneReach(t *testing.T) {
-	t.Parallel()
 	repo := t.TempDir()
 	writeModule(t, repo, map[string]string{
 		"go.mod":       "module fixture\n\ngo 1.26\n",
@@ -79,6 +79,42 @@ func TestRunTestsRecordsLaneReach(t *testing.T) {
 	}
 	if kept := testcheck.Must(plan.ReadTestResults(trunkAt(t, repo)))(t)[splitTest]; kept.Commit != head {
 		t.Errorf("a run of one subtest kept %+v; want the whole test's result at %s left as it was", kept, head)
+	}
+
+	// The same test passes again, but neither its result nor its reach may replace
+	// the earlier evidence when the checkout or purpose no longer matches.
+	git("branch", "published", head)
+	for _, why := range []string{"recording", "trunk", "uncommitted", "HEAD moved"} {
+		t.Run(why, func(t *testing.T) {
+			switch why {
+			case "recording":
+				t.Setenv(clioptions.RecordExactPinsEnvironment, "1")
+			case "trunk":
+				git("config", trunkBranchConfig, "refs/heads/published")
+				defer git("config", "--unset", trunkBranchConfig)
+			}
+			// Discovery runs after the initial clean HEAD check.
+			during := withLanes(t.Context(), []lane{{name: "fixture-lane", tags: "fixturelane", find: func(string) ([]string, error) {
+				switch why {
+				case "recording":
+					t.Error("a recording run requested lane coverage")
+				case "uncommitted":
+					testcheck.WriteTextFile(t, repo, "dirty.txt", "changed")
+					t.Cleanup(func() { testcheck.NoError(t, os.Remove(filepath.Join(repo, "dirty.txt"))) })
+				case "HEAD moved":
+					git("commit", "--allow-empty", "-q", "-m", "another checkout state")
+				}
+				return []string{"./work"}, nil
+			}}})
+			ran, err := RunLikeLanding(during, RunLikeOptions{Repo: repo, Packages: []string{"./work"}, Tags: "fixturelane", Run: "^TestLaneDoubles$"})
+			if err != nil || !slices.Equal(ran.Passed, []string{laneTest}) || ran.Recorded != 0 || !strings.Contains(ran.Unkept, why) {
+				t.Errorf("run = %+v (%v), want a diagnostic pass without credit for %s", ran, err, why)
+			}
+			trunk := trunkAt(t, repo)
+			if testcheck.Must(plan.ReadTestResults(trunk))(t)[laneTest].Commit != head || testcheck.Must(plan.ReadTestReach(trunk))(t)[laneTest].Commit != head {
+				t.Fatalf("%s replaced the committed evidence", why)
+			}
+		})
 	}
 }
 

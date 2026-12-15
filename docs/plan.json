@@ -21,6 +21,194 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "automation-enforcement",
+      "title": "Go owns scheduling, execution, verification, recovery and persistence; agents make engineering decisions. Every control holds in every T3, Claude and Codex session, and fails closed.",
+      "steps": [
+        {
+          "id": "plan-verbs",
+          "title": "cmd/plan sets a step's prerequisites (-setdepends, -addstep -depends), refusing any that is not an open step",
+          "verify": "go test -count=1 ./cmd/plan -run '^TestAStepsPrerequisitesAreSet$'",
+          "files": [
+            "cmd/plan/main.go",
+            "cmd/plan/plan_edits_test.go"
+          ],
+          "rationale": "No verb set a step's depends_on, so the lead edited docs/plan.json by hand and with Python. -setdepends replaces an open step's prerequisites and -addstep -depends files a step with them; a prerequisite that is not an open step is refused, since a misspelt one reads as landed. Once landed, it wires this row and machine-turns as prerequisites of the next campaign's rows (gui/integrate, wan-baseline/profile, qwen4/inference, the attention plan as it merges)."
+        },
+        {
+          "id": "next-response",
+          "title": "plan -next -json returns the task, its prerequisites, the permitted operations, resource holders, reusable evidence, the exact next command, and any refusal with its supported recovery",
+          "verify": "go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesEverythingAnAgentActsOn$'",
+          "files": [
+            "cmd/plan",
+            "internal/plan"
+          ],
+          "rationale": "Agents rebuilt automation when the existing path was inconvenient: 136 lead scripts (card tests beside loop -run-tests -card, losing executed-reach credit; gate -preflight clones; series killing the lanes runner beside validate -restoration-controls run -keys; pollers beside loop -status), 8 file-list commits that -from landings widen anyway, hand plan edits. One Go response names the permitted operation, its command, held resources, reusable evidence and a refusal's recovery.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "fail-closed",
+          "title": "The guard and every hook block when their binary cannot run, never exit open",
+          "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlThatCannotRunBlocks$'",
+          "files": [
+            "scripts/guard.sh",
+            "scripts/hook_binary.sh",
+            "scripts/overgo_next_task.sh",
+            "cmd/loophook",
+            "cmd/guard"
+          ],
+          "rationale": "scripts/guard.sh prints 'shell guard is OFF' and exits 0 when its binary cannot be built, and hook_binary.sh's overgo_hook_exec does the same for every hook ('hook is OFF'): a build gap silently removes the controls. A control that cannot run refuses the tool call and says how to restore it.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "prebuilt-hooks",
+          "title": "Hooks and status readers run from a binary built once per trunk commit, never building beside timed cells",
+          "verify": "go test -count=1 ./cmd/loophook -run '^TestAHookBuildsOncePerCommit$'",
+          "files": [
+            "scripts/hook_binary.sh",
+            "scripts/overgo_next_task.sh",
+            "cmd/loophook",
+            "cmd/loop"
+          ],
+          "rationale": "overgo_next_task.sh calls overgo_hook_exec with rebuild 1, a go build on every prompt, whose compile and link count as competing work beside a timed cell; and cmd/plan and cmd/loop run only by go run, so a close's hours of timed cells left no Go way to read state. The lanes runner already runs as a binary built from the trunk; the hooks and status readers do too.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "memory-enforced",
+          "title": "Procedural memory beyond its pointer blocks the session until it moves into skill.md or code",
+          "verify": "go test -count=1 ./cmd/loophook -run '^TestProceduralMemoryBlocksTheSession$'",
+          "files": [
+            "cmd/loophook",
+            "internal/repoanalysis"
+          ],
+          "rationale": "cmd/loophook's memory check prints 'Session memory beyond its pointer' and lets it accumulate, and it reads only the repo project's memory folder: the lead's 40-odd procedural memories, written from a T3 scratch project, encoded workarounds (landings as user services, card tests by hand, Python reads) that later sessions followed before the repository's automation.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "any-session",
+          "title": "Every control binds to the repository a command touches, in any T3, Claude or Codex session, wherever it started",
+          "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlBindsToTheRepositoryACommandTouches$'",
+          "files": [
+            "cmd/loophook",
+            "cmd/guard",
+            "scripts",
+            ".claude/settings.json"
+          ],
+          "rationale": "The guard, the prompt hook, the Stop gate and the memory check load from the repo's .claude/settings.json and exit for any other project directory, so a session started elsewhere (the lead's T3 scratch, Codex) ran with none of them. Binding needs a user-level hook and Codex's equivalent: machine-wide configuration the owner approves before it is applied.",
+          "depends_on": [
+            "linux-close/close",
+            "automation-enforcement/fail-closed",
+            "automation-enforcement/prebuilt-hooks"
+          ]
+        },
+        {
+          "id": "plan-by-tool",
+          "title": "docs/plan.json changes only through cmd/plan: a landing refuses a plan the tool did not write, and -adopt-baseline adopts a publication as the closing baseline",
+          "verify": "go test -count=1 ./cmd/plan -run '^TestAPublicationIsAdoptedAsTheClosingBaseline$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestALandingRefusesAPlanTheToolDidNotWrite$'",
+          "files": [
+            "cmd/plan",
+            "internal/plan",
+            "internal/landing"
+          ],
+          "rationale": "The closing baseline's name, commit and digest were read by hand and edited into docs/plan.json, and dependencies written by script. Every plan change goes through cmd/plan, which records what it wrote; a landing refuses a plan.json no cmd/plan write produced.",
+          "depends_on": [
+            "linux-close/close",
+            "automation-enforcement/plan-verbs"
+          ]
+        },
+        {
+          "id": "command-reach",
+          "title": "SQA-857: a cell is reached by a change to the command it forms and the code that command runs, never by the directory its builder lives in",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestReachedCellsCoverCommandDependencies$' \u0026\u0026 go test -count=1 ./internal/scorecard",
+          "files": [
+            "cmd/validate/reach.go",
+            "cmd/validate/capture.go",
+            "cmd/validate/scorecard.go",
+            "cmd/validate/reach_test.go",
+            "internal/scorecard/record.go"
+          ],
+          "rationale": "SQA-857. buildsCommands treats any production edit in cmd/validate as reaching every cell: 04e84d4a1's change to how the close is judged re-measured all 117 cells for 1h23m. Each record keeps every cell's formed command identity; a cell is reached when its command or the code it runs changed. Every later cmd/validate change waits on it.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        },
+        {
+          "id": "credited-carry",
+          "title": "SQA-856: a publication after a resumed cycle carries none of the readings its credited cells phase holds",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestACycleCarriesNoReadingItsCreditHolds$'",
+          "files": [
+            "cmd/validate/scorecard.go",
+            "cmd/validate/cycle_record_test.go"
+          ],
+          "rationale": "SQA-856, a regression of 72be042be: carriedBefore reads the cells phase's earliest end only when it passed, but a resumed cycle records it as credited with that end kept, so every credited reading is carried and the close refuses it. It reads a credited phase as cycleOf and fullPublication do.",
+          "depends_on": [
+            "linux-close/close",
+            "automation-enforcement/command-reach"
+          ]
+        },
+        {
+          "id": "live-temp",
+          "title": "The gate-temp sweep keeps every folder a running test uses",
+          "verify": "go test -count=1 ./internal/landing -run '^TestTheGateTempSweepKeepsALiveTestsFolder$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop/lanes_run.go"
+          ],
+          "rationale": "sweepGateTemp (cmd/loop/lanes_run.go) empties overgo-gate-tmp of entries no process holds as a landing or lanes runner starts, and a live test's t.TempDir holds no open file, so it is removed under the test: the SQA-847 diagnosis of 2026-12-14 failed for it, and lead card checks took a private TMPDIR to escape it. The sweep keeps every folder a running test binary uses.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "machine-turns",
+      "title": "Every holder takes the machine before the card, and every timed benchmark path holds the machine",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Every holder takes the machine before the card, and every timed benchmark path holds the machine",
+          "verify": "go test -count=1 ./internal/landing -run '^TestALandingBesideARunWaitsOnlyForTheDevice$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestTheCycleTakesTheMachineBeforeTheCard$' \u0026\u0026 go test -count=1 -tags wholetree ./internal/repoanalysis -run '^TestNoTestNamesAMachineResourceByAFixedWord$' \u0026\u0026 go test -count=1 ./cmd/loop ./cmd/validate ./cmd/plan ./cmd/gate ./internal/landing -run '^(TestStartLanesRunnerAndToolBuildsWait|TestPushCommitStopsWaitingWhenCancelled|TestQuietLanePlanningAndArmBuildsWait|TestRestorationPreparesInsideMeasurement|TestNextSaysWhatTheHooksSay|TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine)$' \u0026\u0026 go test -count=1 ./cmd/train -run '^TestTrainingCommand'",
+          "files": [
+            "cmd/loop/improve.go",
+            "cmd/loop/improve_test.go",
+            "cmd/benchmark/main.go",
+            "cmd/benchmark/main_test.go",
+            "internal/quietmachine",
+            "internal/landing/lanes.go",
+            "internal/landing/run_beside_test.go",
+            "internal/landing/quiet.go",
+            "internal/landing/landing.go",
+            "cmd/loop/push_test.go",
+            "cmd/validate/quiet_lane_test.go",
+            "internal/plan/session_notice.go",
+            "cmd/gate/land.go",
+            "cmd/loop/lanes_on_close_test.go",
+            "cmd/loop/lanes_run.go",
+            "cmd/validate/restoration_controls_test.go",
+            "cmd/plan/next_says_it_test.go",
+            "cmd/gate/preflight_holders_test.go",
+            "internal/landing/preflight_holders_test.go",
+            "internal/repoanalysis/machine_names_wholetree_test.go",
+            "internal/testcheck",
+            "cmd/train/main.go",
+            "cmd/train/command_run_test.go"
+          ],
+          "rationale": "Note: The measurement run's cells phase holds the card turn and takes the machine per cell (improve.go:287), while lanes and paired benchmarks now take the machine before the card: a hand-run benchmark between two cells deadlocks with the next cell, and the fill's build would too. benchmark's plain and -compare paths time passes with no machine turn. One order for every holder; export the exclusive gate's name.\n\nNote: Folds in SQA-853, SQA-832 (train) and the lanes runner yielding to restoration trials.",
+          "depends_on": [
+            "linux-close/close"
+          ]
+        }
+      ]
+    },
+    {
       "id": "linux-close",
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
@@ -173,34 +361,6 @@
             "internal/scorecard/surface_test.go"
           ],
           "rationale": "Land a clean code and test ref from ../overgo_gui with -from. Preserve master’s plan, SQA, Go embedding and execution APIs. Check history compatibility, module failures, refusals and required inputs. Separate UI assets from recipe builds only with protocol parity and accurate credit. Run fixture tests in webui. Require TestModelJourneyThePageWithRealModels in model-journey, reusing exact credit. Check cold and repeat opens. Distinguish regressions, missing data and inconclusive results.",
-          "depends_on": [
-            "linux-close/close"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "machine-turns",
-      "title": "Every holder takes the machine before the card, and every timed benchmark path holds the machine",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Every holder takes the machine before the card, and every timed benchmark path holds the machine",
-          "verify": "go test -count=1 ./internal/landing -run '^TestALandingBesideARunWaitsOnlyForTheDevice$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestTheCycleTakesTheMachineBeforeTheCard$'",
-          "files": [
-            "cmd/loop/improve.go",
-            "cmd/loop/improve_test.go",
-            "cmd/benchmark/main.go",
-            "cmd/benchmark/main_test.go",
-            "internal/quietmachine",
-            "internal/landing/lanes.go",
-            "internal/landing/run_beside_test.go",
-            "internal/landing/quiet.go",
-            "internal/landing/landing.go",
-            "cmd/loop/push_test.go",
-            "cmd/validate/quiet_lane_test.go"
-          ],
-          "rationale": "Note: The measurement run's cells phase holds the card turn and takes the machine per cell (improve.go:287), while lanes and paired benchmarks now take the machine before the card: a hand-run benchmark between two cells deadlocks with the next cell, and the fill's build would too. benchmark's plain and -compare paths time passes with no machine turn. One order for every holder; export the exclusive gate's name.",
           "depends_on": [
             "linux-close/close"
           ]
@@ -1734,6 +1894,19 @@
           "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 13751.8384 to 14797.5005 (+1045.66216, +7.6%, allowed 662.090064; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261215T101336Z.json; verifier reads the stored scorecard."
         }
       ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "retire-lead-scratch",
+      "question": "Delete the lead's scratch under /home/ai/Projects/overgo_lead (83 GiB: 136 scripts, logs and copies) and the landing and card worktrees through loop -leftovers, each first checked to hold no uncommitted delegate work?",
+      "options": [
+        "delete through loop -leftovers after the check",
+        "keep them"
+      ],
+      "recommendation": "delete through loop -leftovers after the check",
+      "asked": "2026-12-15",
+      "owners_act": "delete-data"
     }
   ],
   "replacements": [

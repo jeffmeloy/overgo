@@ -199,6 +199,11 @@ def main():
     ap.add_argument("--max-shots-per-chap", type=int, default=6)
     ap.add_argument("--refine-w", type=int, default=1344)
     ap.add_argument("--refine-h", type=int, default=768)
+    ap.add_argument(
+        "--video-model",
+        default="Sulphur3_10ErosMax_SingularityV2_TriPRISM_TurboFusion_realism_pruned_w6a8_g32.safetensors",
+        help="ComfyUI diffusion_models checkpoint (PRISM/10Eros merges auto-disable external Turbo-8 LoRA)",
+    )
     args = ap.parse_args()
 
     stamp = args.run_stamp.strip() or datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -238,9 +243,9 @@ def main():
                 "tts_model": "minimax-h3-native",
                 "asr_model": "nemotron-3.5-asr-streaming-0.6b",
                 "video_engine": "minimax-h3-ref2va",
-                "video_model": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-                "edit_model": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
-                "use_speed_lora": True,
+                "video_model": args.video_model,
+                "edit_model": args.video_model,
+                "use_speed_lora": not ("prism" in args.video_model.lower() or "10eros" in args.video_model.lower()),
                 "normalize_audio": True,
                 "burn_subtitles": False,
                 "upscale_scale": 1,

@@ -567,6 +567,7 @@ STRICT CONTINUITY & PACING RULES:
 4. DRAMATIC PACING: ` + PacingPromptRule(p.Config, p.VRAMPlan) + `
 5. HERO PROPS: List recurring story props (e.g. a cursed talisman) in "locations" with "kind":"prop", separate from empty room locations ("kind":"location").
 For every shot, define ordered action_beats, entry_state, exit_state, transition_in ("continuous_latent"|"match_cut"|"j_cut"|"l_cut"|"dissolve"), vocal_direction, and continuous soundscape.
+Keep every field vivid and concise (1-2 sentences per visual_prompt, 2-3 brief action_beats; never repeat keys or pad output).
 Return ONLY valid JSON matching:
 {"characters":[{"id":"char-1","name":"...","description":"...","visual_prompt":"...","voice_profile":"...","slot_index":1}],
  "locations":[{"id":"loc-1","kind":"location","name":"...","visual_prompt":"...","reverse_visual_prompt":"...","slot_index":1}],
@@ -625,13 +626,11 @@ Return ONLY valid JSON matching:
 	prevChunkExit := ""
 	prevLighting := ""
 
-	for ci, chunk := range bookChunks {
-		if err := ctx.Err(); err != nil {
-			return ScreenPlanResult{}, err
-		}
+	var callChunkJSON func(chunkTitle string, beats []string, label string) (ScreenPlanResult, error)
+	callChunkJSON = func(chunkTitle string, beats []string, label string) (ScreenPlanResult, error) {
 		var beatText strings.Builder
-		fmt.Fprintf(&beatText, "Section %d of %d — %s (%d beats; emit %d shots, one per beat):\n",
-			ci+1, len(bookChunks), chunk.Title, len(chunk.Beats), len(chunk.Beats))
+		fmt.Fprintf(&beatText, "Section %s — %s (%d beats; emit %d shots, one per beat):\n",
+			label, chunkTitle, len(beats), len(beats))
 		if prevChunkExit != "" {
 			fmt.Fprintf(&beatText, "PRIOR SECTION EXIT STATE (maintain continuous motion & camera flow): %s\n", prevChunkExit)
 		}
@@ -653,7 +652,7 @@ Return ONLY valid JSON matching:
 			fmt.Fprintf(&beatText, "Existing locations (reuse these IDs): %s\n", strings.Join(names, ", "))
 		}
 		beatText.WriteByte('\n')
-		for bi, beat := range chunk.Beats {
+		for bi, beat := range beats {
 			fmt.Fprintf(&beatText, "[Beat %d] %s\n\n", bi+1, beat)
 		}
 
@@ -663,59 +662,77 @@ Return ONLY valid JSON matching:
 				{"role": "system", "content": sysPrompt},
 				{"role": "user", "content": beatText.String()},
 			},
-			"temperature":     0.2,
-			"max_tokens":      8192,
-			"response_format": map[string]string{"type": "json_object"},
+			"temperature":      0.3,
+			"presence_penalty": 0.2,
+			"max_tokens":       8192,
+			"response_format":  map[string]string{"type": "json_object"},
 		}
 
-		var chunkRes ScreenPlanResult
-		var parseErr error
+		var lastErr error
 		for attempt := 0; attempt < 2; attempt++ {
-			chunkRes = ScreenPlanResult{}
-			parseErr = nil
-			raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
-			if err != nil && attempt == 0 {
-				// Retry without response_format in case an upstream OpenAI proxy rejects json_object.
+			if attempt == 1 {
+				// Break low-temperature JSON repetition loops by raising temperature + presence penalty
+				// and dropping strict json_object grammar in case it caused degenerate token loops.
+				payload["temperature"] = 0.55
+				payload["presence_penalty"] = 0.45
 				delete(payload, "response_format")
-				continue
 			}
+			raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
 			if err != nil {
-				if !p.Config.HybridFallback {
-					return ScreenPlanResult{}, fmt.Errorf("overgo LLM screen plan chunk %d/%d (%s): %w", ci+1, len(bookChunks), base, err)
-				}
-				parseErr = err
-				break
+				lastErr = fmt.Errorf("overgo LLM screen plan chunk %s (%s): %w", label, base, err)
+				continue
 			}
 			var resp struct {
 				Choices []struct {
-					Message struct {
+					FinishReason string `json:"finish_reason"`
+					Message      struct {
 						Content string `json:"content"`
 					} `json:"message"`
 				} `json:"choices"`
 			}
 			if err := json.Unmarshal(raw, &resp); err != nil || len(resp.Choices) == 0 {
-				parseErr = fmt.Errorf("empty LLM choices on chunk %d/%d", ci+1, len(bookChunks))
-				if attempt == 0 {
-					continue
-				}
-				if !p.Config.HybridFallback {
-					return ScreenPlanResult{}, fmt.Errorf("unexpected LLM response from %s on chunk %d/%d", base, ci+1, len(bookChunks))
-				}
-				break
+				lastErr = fmt.Errorf("unexpected LLM response from %s on chunk %s", base, label)
+				continue
 			}
+			var res ScreenPlanResult
 			content := extractJSONObject(resp.Choices[0].Message.Content)
-			if err := json.Unmarshal([]byte(content), &chunkRes); err != nil {
-				parseErr = err
-				if attempt == 0 {
-					payload["temperature"] = 0.1
-					continue
-				}
-				if !p.Config.HybridFallback {
-					return ScreenPlanResult{}, fmt.Errorf("parse screen plan JSON chunk %d/%d: %w", ci+1, len(bookChunks), err)
-				}
-				break
+			if err := json.Unmarshal([]byte(content), &res); err != nil {
+				lastErr = fmt.Errorf("parse screen plan JSON chunk %s (finish=%s): %w", label, resp.Choices[0].FinishReason, err)
+				continue
 			}
-			break
+			return res, nil
+		}
+
+		// Automatic divide-and-conquer fallback: if a multi-beat chunk still truncated or looped,
+		// split it into two smaller halves and merge their JSON outputs cleanly.
+		if len(beats) >= 2 {
+			mid := len(beats) / 2
+			left, errL := callChunkJSON(chunkTitle, beats[:mid], label+"a")
+			if errL != nil {
+				return ScreenPlanResult{}, errL
+			}
+			right, errR := callChunkJSON(chunkTitle, beats[mid:], label+"b")
+			if errR != nil {
+				return ScreenPlanResult{}, errR
+			}
+			merged := ScreenPlanResult{
+				Characters: append(left.Characters, right.Characters...),
+				Locations:  append(left.Locations, right.Locations...),
+				Chapters:   append(left.Chapters, right.Chapters...),
+			}
+			return merged, nil
+		}
+		return ScreenPlanResult{}, lastErr
+	}
+
+	for ci, chunk := range bookChunks {
+		if err := ctx.Err(); err != nil {
+			return ScreenPlanResult{}, err
+		}
+		label := fmt.Sprintf("%d/%d", ci+1, len(bookChunks))
+		chunkRes, parseErr := callChunkJSON(chunk.Title, chunk.Beats, label)
+		if parseErr != nil && !p.Config.HybridFallback {
+			return ScreenPlanResult{}, parseErr
 		}
 
 		// Merge characters and locations discovered in this chunk, tracking local->canonical ID maps.

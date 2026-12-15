@@ -1761,52 +1761,6 @@
       ]
     }
   ],
-  "decisions": [
-    {
-      "id": "replace-pin-2af660c27dcb3d51-20261215t101336z",
-      "question": "Replace the restoration target of scorecard-regressed-2af660c27dcb3d51, Un-0 video-gen first output (16 x 16, 12 frames, 4 steps, Kuramoto Euler), filed again by scorecard-20261215T101336Z.json (pin 66.329903 ms: level 58.149295 ms read at abc64eb8d, margin 8.180608000000007 ms), with its matched control, protocol evidence:sha256:26fc79..., which rebuilds abc64eb8d and runs it beside the candidate, frozen at 72be042be before any candidate trial?",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "blocks": [
-        "scorecard-regressed-2af660c27dcb3d51-20261215t101336z/do",
-        "linux-close/close"
-      ],
-      "asked": "2026-12-15",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-2af660c27dcb3d51",
-        "pin": 66.329903,
-        "filing": "scorecard-20261215T101336Z.json@4db937dc43acd07732ccb2cd52a18c753a09e35a54e6a3c770f89a176fe75032",
-        "control": "evidence:sha256:26fc797a95185a676a4dc0f39fc70695487d3177ffef5be618f3a077440b4586",
-        "reason": "its target's level was read at abc64eb8d and its newest reading at 652a36c34, over a hundred landings apart on a machine whose clocks move between runs; the control rebuilds abc64eb8d and runs it beside the candidate under this frozen protocol, so the trials say whether the code or the machine moved"
-      }
-    },
-    {
-      "id": "replace-pin-59d564ead45b5f58-20261215t101336z",
-      "question": "Replace the restoration target of scorecard-regressed-59d564ead45b5f58, Krea-2-Turbo image-gen first output (512 x 512, 4 steps, flow Euler), filed again by scorecard-20261215T101336Z.json (pin 14413.928445000003 ms: level 13751.838381 ms read at 8e712e104, margin 662.0900640000036 ms), with its matched control, protocol evidence:sha256:c3e5b4..., which rebuilds 8e712e104 and runs it beside the candidate, frozen at 72be042be before any candidate trial?",
-      "options": [
-        "replace the pin with the matched control",
-        "keep the pin"
-      ],
-      "recommendation": "replace the pin with the matched control",
-      "blocks": [
-        "scorecard-regressed-59d564ead45b5f58-20261215t101336z/do",
-        "linux-close/close"
-      ],
-      "asked": "2026-12-15",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-59d564ead45b5f58",
-        "pin": 14413.928445000003,
-        "filing": "scorecard-20261215T101336Z.json@4db937dc43acd07732ccb2cd52a18c753a09e35a54e6a3c770f89a176fe75032",
-        "control": "evidence:sha256:c3e5b45aedc5d4b852b4f7bd1bb1ac91eda368785b4bf034c48bb95ce2acb5f9",
-        "reason": "its target's level was read at 8e712e104 and its newest reading at 652a36c34, over a hundred landings apart on a machine whose clocks move between runs; the control rebuilds 8e712e104 and runs it beside the candidate under this frozen protocol, so the trials say whether the code or the machine moved"
-      }
-    }
-  ],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",
@@ -1961,6 +1915,22 @@
       "control": "",
       "reason": "Carbon's decode throughput fell with the whole machine after the 2026-12-12 reboots: 11 of 12 re-measured models read lower, in proportion to decode time, and no change in the window adds work to its decode. The pin is its new level, the median of 652a36c34's three repeats, 513.064257398149, less the allowance its reference's nine readings in one boot give, 8 times 0.67922682, 5.4338145776",
       "decision": "replace-pin-8fb527a98386f21b"
+    },
+    {
+      "key": "scorecard-regressed-2af660c27dcb3d51",
+      "pin": 66.329903,
+      "filing": "scorecard-20261215T101336Z.json@4db937dc43acd07732ccb2cd52a18c753a09e35a54e6a3c770f89a176fe75032",
+      "control": "evidence:sha256:26fc797a95185a676a4dc0f39fc70695487d3177ffef5be618f3a077440b4586",
+      "reason": "its target's level was read at abc64eb8d and its newest reading at 652a36c34, over a hundred landings apart on a machine whose clocks move between runs; the control rebuilds abc64eb8d and runs it beside the candidate under this frozen protocol, so the trials say whether the code or the machine moved",
+      "decision": "replace-pin-2af660c27dcb3d51-20261215t101336z"
+    },
+    {
+      "key": "scorecard-regressed-59d564ead45b5f58",
+      "pin": 14413.928445000003,
+      "filing": "scorecard-20261215T101336Z.json@4db937dc43acd07732ccb2cd52a18c753a09e35a54e6a3c770f89a176fe75032",
+      "control": "evidence:sha256:c3e5b45aedc5d4b852b4f7bd1bb1ac91eda368785b4bf034c48bb95ce2acb5f9",
+      "reason": "its target's level was read at 8e712e104 and its newest reading at 652a36c34, over a hundred landings apart on a machine whose clocks move between runs; the control rebuilds 8e712e104 and runs it beside the candidate under this frozen protocol, so the trials say whether the code or the machine moved",
+      "decision": "replace-pin-59d564ead45b5f58-20261215t101336z"
     }
   ],
   "campaign_obligations": [

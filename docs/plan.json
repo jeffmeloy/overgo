@@ -25,6 +25,20 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
+          "id": "live-gaps",
+          "title": "SQA-854: a gap is judged with the replacements of the rows it judges; a held key never swallows a live regression",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAnAcceptedReplacementHoldsOnlyWithinItsPin$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$'",
+          "files": [
+            "cmd/validate/scorecard.go",
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_check_test.go",
+            "internal/scorecard/record.go",
+            "internal/scorecard/replacement.go",
+            "internal/scorecard/replacement_test.go"
+          ],
+          "rationale": "SQA-854. openGap judges the live store's rows with the replacements of the newest publication: a key that publication held (ReplacementHeld) counts as restored in History.holds, so a live regression past its target or accepted pin reads closed. Only an approved matched control overrides a restoration finding, and openGap judges replacements against the rows it judges. cmd/validate and internal/scorecard: outside the recipe and train closures."
+        },
+        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
@@ -45,7 +59,8 @@
             "linux-close/unrecorded-start",
             "linux-close/campaign-findings",
             "linux-close/closing-baseline",
-            "linux-close/paired-contention"
+            "linux-close/paired-contention",
+            "linux-close/live-gaps"
           ]
         },
         {

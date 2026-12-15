@@ -14,13 +14,15 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
     return;
   }
 
+  const fps = Math.max(1, Number(p.config?.fps || 24));
+  const snapFrames = Math.max(1, Math.round(fps * 0.5));
   const shots = [];
   let totalDur = 0;
   for (const ch of (p.chapters || [])) {
     for (const sc of (ch.scenes || [])) {
       for (const sh of (sc.shots || [])) {
         const dur = Math.max(0.5, Number(sh.measured_audio_sec || sh.target_seconds || 4.0));
-        shots.push({ sh, startSec: totalDur, durSec: dur });
+        shots.push({ sh, sceneId: sc.id, startSec: totalDur, durSec: dur });
         totalDur += dur;
       }
     }
@@ -36,6 +38,8 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button id="btn-export-draft" class="btn btn-secondary btn-sm">⚡ Export Draft (Packet-Copy)</button>
+          <button id="btn-export-nle-xml" class="btn btn-secondary btn-sm">🎬 Export Resolve / Premiere (XML+EDL)</button>
+          <button id="btn-build-dailies" class="btn btn-secondary btn-sm">📋 Build Dailies + Notes</button>
           <button id="btn-export-teaser-gif" class="btn btn-secondary btn-sm">🎞 Share GIF Teaser</button>
           <button id="btn-export-teaser-webp" class="btn btn-secondary btn-sm">✨ Share WebP Teaser</button>
           <button id="btn-save-ckpt-nle" class="btn btn-secondary btn-sm">💾 Save JSON Checkpoint</button>
@@ -51,16 +55,17 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
 
       ${shots.length > 0 ? `
         <div style="margin-top:12px">
-          <div class="muted" style="font-size:11px;margin-bottom:4px">Proportional Timeline Strip (click a clip to jump playhead · teal = clean, amber = stale)</div>
+          <div class="muted" style="font-size:11px;margin-bottom:4px">Proportional Timeline Strip (click to seek · drag clips within a scene to reorder · teal = clean, amber = stale)</div>
           <div id="nle-timeline-strip" style="display:flex;gap:3px;width:100%;overflow-x:auto;padding:4px;background:rgba(0,0,0,0.35);border-radius:8px">
-            ${shots.map(({ sh, startSec, durSec }) => {
+            ${shots.map(({ sh, sceneId, startSec, durSec }) => {
               const pct = Math.max(4, (durSec / Math.max(1, totalDur)) * 100);
               const border = sh.stale ? '#f59e0b' : '#14b8a6';
+              const staleTip = sh.stale && sh.stale_reason ? ` · STALE: ${sh.stale_reason}` : '';
               return `
-                <button class="nle-strip-clip" data-start="${startSec.toFixed(2)}" data-shot="${esc(sh.id)}"
-                  title="${esc(sh.id)} (${durSec.toFixed(1)}s · ${esc(sh.transition_in || 'cut')})"
-                  style="flex:${pct.toFixed(2)} 1 72px;min-width:64px;padding:6px 4px;border-radius:5px;border:1px solid ${border};background:rgba(20,184,166,0.12);color:inherit;cursor:pointer;text-align:left;font-size:11px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">
-                  <div><b>${esc(sh.id)}</b></div>
+                <button class="nle-strip-clip" draggable="true" data-scene="${esc(sceneId)}" data-start="${startSec.toFixed(2)}" data-shot="${esc(sh.id)}"
+                  title="${esc(sh.id)} (${durSec.toFixed(1)}s · ${esc(sh.transition_in || 'cut')}${esc(staleTip)})"
+                  style="flex:${pct.toFixed(2)} 1 72px;min-width:64px;padding:6px 4px;border-radius:5px;border:1px solid ${border};background:rgba(20,184,166,0.12);color:inherit;cursor:grab;text-align:left;font-size:11px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">
+                  <div><b>${esc(sh.id)}</b>${sh.stale ? ' ⚠' : ''}</div>
                   <div class="muted">${durSec.toFixed(1)}s</div>
                 </button>`;
             }).join('')}
@@ -82,13 +87,14 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
     </div>
 
     <div class="panel">
-      <div class="panel-head"><h3>Per-Shot NLE Lanes, Trims, Fast Previews &amp; CPU Audio Patches</h3></div>
+      <div class="panel-head"><h3>Per-Shot NLE Lanes, Snap-0.5s Trims, Take Staging &amp; CPU Audio Patches</h3></div>
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
-        ${shots.map(({ sh }) => renderShotNLECard(sh)).join('')}
+        ${shots.map(({ sh }) => renderShotNLECard(p.id, sh, fps, snapFrames)).join('')}
       </div>
     </div>
   `;
 
+  let draggedClip = null;
   container.querySelectorAll('.nle-strip-clip').forEach(btn => {
     btn.addEventListener('click', () => {
       const vid = document.getElementById('nle-preview-video');
@@ -99,6 +105,35 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
       }
       if (readout) {
         readout.textContent = `Jumped to ${btn.dataset.shot} @ ${t.toFixed(2)}s`;
+      }
+    });
+    btn.addEventListener('dragstart', (e) => {
+      draggedClip = { shotId: btn.dataset.shot, sceneId: btn.dataset.scene };
+      e.dataTransfer?.setData('text/plain', btn.dataset.shot);
+    });
+    btn.addEventListener('dragover', (e) => {
+      if (draggedClip && draggedClip.sceneId === btn.dataset.scene && draggedClip.shotId !== btn.dataset.shot) {
+        e.preventDefault();
+      }
+    });
+    btn.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      if (!draggedClip || draggedClip.sceneId !== btn.dataset.scene || draggedClip.shotId === btn.dataset.shot) return;
+      const sceneShots = shots.filter(x => x.sceneId === btn.dataset.scene).map(x => x.sh.id);
+      const fromIdx = sceneShots.indexOf(draggedClip.shotId);
+      const toIdx = sceneShots.indexOf(btn.dataset.shot);
+      draggedClip = null;
+      if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+      const [moved] = sceneShots.splice(fromIdx, 1);
+      sceneShots.splice(toIdx, 0, moved);
+      try {
+        const updated = await api(`/api/projects/${p.id}/scenes/${btn.dataset.scene}/reorder-shots`, {
+          method: 'POST',
+          body: JSON.stringify({ expected_revision: p.revision || 1, shot_ids: sceneShots }),
+        });
+        onProjectUpdated(updated);
+      } catch (err) {
+        alert(`Reorder failed: ${err.message}`);
       }
     });
   });
@@ -129,6 +164,34 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
   };
   container.querySelector('#btn-export-teaser-gif')?.addEventListener('click', () => exportTeaser('gif'));
   container.querySelector('#btn-export-teaser-webp')?.addEventListener('click', () => exportTeaser('webp'));
+
+  container.querySelector('#btn-export-nle-xml')?.addEventListener('click', async () => {
+    const status = container.querySelector('#nle-teaser-status');
+    status.textContent = 'Exporting FCPXML 1.10, FCP 7 XML, and CMX3600 EDL...';
+    try {
+      const res = await api(`/api/projects/${p.id}/export-nle`, {
+        method: 'POST',
+        body: JSON.stringify({ format: 'all' }),
+      });
+      status.textContent = `Exported ${res.clip_count} clips (${res.total_sec}s) to ${(res.files || []).length} NLE files.`;
+    } catch (err) {
+      status.textContent = `NLE export failed: ${err.message}`;
+    }
+  });
+
+  container.querySelector('#btn-build-dailies')?.addEventListener('click', async () => {
+    const status = container.querySelector('#nle-teaser-status');
+    status.textContent = 'Scoring takes on CPU and assembling dailies reel + notes.md...';
+    try {
+      const res = await api(`/api/projects/${p.id}/dailies`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      status.textContent = `Dailies ready: ${res.takes_included} takes across ${res.shots_reviewed} shots (${res.flagged_shots} flagged).`;
+    } catch (err) {
+      status.textContent = `Dailies build failed: ${err.message}`;
+    }
+  });
 
   container.querySelector('#btn-save-ckpt-nle')?.addEventListener('click', async () => {
     const label = prompt('Checkpoint label:', `nle-rev-${p.revision || 1}`);
@@ -177,6 +240,47 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
         }
       } catch (err) {
         slot.textContent = `Preview failed: ${err.message}`;
+      }
+    });
+  });
+
+  container.querySelectorAll('.btn-trim-snap').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const card = btn.closest('.nle-shot-card');
+      const field = btn.dataset.field === 'out' ? '.nle-trim-out' : '.nle-trim-in';
+      const delta = Number(btn.dataset.delta) || 0;
+      const inp = card.querySelector(field);
+      const cur = Number(inp.value) || 0;
+      const next = Math.max(0, Math.round((cur + delta) / snapFrames) * snapFrames);
+      inp.value = String(next);
+      card.querySelector('.btn-save-nle')?.click();
+    });
+  });
+
+  container.querySelectorAll('.btn-approve-take').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      try {
+        const updated = await api(`/api/projects/${p.id}/shots/${btn.dataset.shot}/select-take`, {
+          method: 'POST',
+          body: JSON.stringify({ attempt_id: btn.dataset.attempt }),
+        });
+        onProjectUpdated(updated);
+      } catch (err) {
+        alert(`Approve take failed: ${err.message}`);
+      }
+    });
+  });
+
+  container.querySelectorAll('.btn-discard-take').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      try {
+        const updated = await api(`/api/projects/${p.id}/shots/${btn.dataset.shot}/discard-take`, {
+          method: 'POST',
+          body: JSON.stringify({ expected_revision: p.revision || 1, attempt_id: btn.dataset.attempt }),
+        });
+        onProjectUpdated(updated);
+      } catch (err) {
+        alert(`Discard take failed: ${err.message}`);
       }
     });
   });
@@ -259,23 +363,38 @@ export function renderNLETimelineView(container, p, { api, onProjectUpdated }) {
   }
 }
 
-function renderShotNLECard(sh) {
+function renderShotNLECard(projId, sh, fps, snapFrames) {
   const nle = sh.nle || {};
   const ov = nle.overlap_switch || {};
   const patches = sh.edit_stack || [];
+  const attempts = sh.attempts || [];
+  const selectedId = sh.selected_attempt_id || (attempts.length ? attempts[attempts.length - 1].id : '');
+  const activeTake = attempts.find(a => a.id === selectedId) || attempts[attempts.length - 1] || null;
+  const candidateTakes = attempts.filter(a => activeTake && a.id !== activeTake.id);
+  const trimInSec = ((nle.trim_in_frames || 0) / fps).toFixed(1);
+  const trimOutSec = ((nle.trim_out_frames || 0) / fps).toFixed(1);
+
   return `
-    <div class="nle-shot-card" style="padding:10px;border:1px solid rgba(255,255,255,0.08);border-radius:8px;font-size:12px">
+    <div class="nle-shot-card" style="padding:10px;border:1px solid ${sh.stale ? 'rgba(245,158,11,0.45)' : 'rgba(255,255,255,0.08)'};border-radius:8px;font-size:12px">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
-        <div><b>${esc(sh.id)}</b> · ${Number(sh.target_seconds || 0).toFixed(1)}s · Lane ${nle.video_lane || 1} · Edits: ${patches.length}</div>
+        <div>
+          <b>${esc(sh.id)}</b> · ${Number(sh.target_seconds || 0).toFixed(1)}s · Lane ${nle.video_lane || 1} · Edits: ${patches.length} · Takes: ${attempts.length}
+          ${sh.stale ? `<span class="badge warn" title="${esc(sh.stale_reason || 'stale')}">⚠ STALE</span>` : ''}
+        </div>
         <div style="display:flex;gap:6px">
           <button class="btn btn-secondary btn-sm btn-shot-preview" data-shot="${esc(sh.id)}" data-mode="webp">▶ WebP Loop</button>
           <button class="btn btn-secondary btn-sm btn-shot-preview" data-shot="${esc(sh.id)}" data-mode="proxy">🎞 Keyframe Proxy</button>
         </div>
       </div>
+      ${sh.stale && sh.stale_reason ? `<div class="muted" style="font-size:11px;color:#fbbf24;margin-top:3px">Stale reason: ${esc(sh.stale_reason)}</div>` : ''}
       <div class="nle-preview-slot muted" style="font-size:11px;margin-top:4px"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
-        <label>Trim In (f) <input class="nle-trim-in" type="number" min="0" value="${nle.trim_in_frames || 0}" style="width:54px" /></label>
-        <label>Trim Out (f) <input class="nle-trim-out" type="number" min="0" value="${nle.trim_out_frames || 0}" style="width:54px" /></label>
+        <label>Trim In (f / ${trimInSec}s) <input class="nle-trim-in" type="number" min="0" value="${nle.trim_in_frames || 0}" style="width:54px" /></label>
+        <button class="btn btn-secondary btn-sm btn-trim-snap" data-field="in" data-delta="${-snapFrames}">-0.5s</button>
+        <button class="btn btn-secondary btn-sm btn-trim-snap" data-field="in" data-delta="${snapFrames}">+0.5s</button>
+        <label>Trim Out (f / ${trimOutSec}s) <input class="nle-trim-out" type="number" min="0" value="${nle.trim_out_frames || 0}" style="width:54px" /></label>
+        <button class="btn btn-secondary btn-sm btn-trim-snap" data-field="out" data-delta="${-snapFrames}">-0.5s</button>
+        <button class="btn btn-secondary btn-sm btn-trim-snap" data-field="out" data-delta="${snapFrames}">+0.5s</button>
         <label>Lane <select class="nle-lane"><option value="1" ${(nle.video_lane || 1) === 1 ? 'selected' : ''}>Video 1</option><option value="2" ${nle.video_lane === 2 ? 'selected' : ''}>Video 2</option></select></label>
         <label><input class="nle-ov-en" type="checkbox" ${ov.enabled ? 'checked' : ''} /> Overlap Switch</label>
         <label>At (f) <input class="nle-ov-at" type="number" min="0" value="${ov.switch_at_frame || 0}" style="width:54px" /></label>
@@ -287,6 +406,27 @@ function renderShotNLECard(sh) {
         </select>
         <button class="btn btn-secondary btn-sm btn-save-nle" data-shot="${esc(sh.id)}">Save NLE</button>
       </div>
+      ${activeTake && candidateTakes.length > 0 ? `
+        <div class="nle-take-compare" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(255,255,255,0.12)">
+          <div class="muted" style="font-size:11px;margin-bottom:6px">Side-by-Side Take Staging — Approve candidate or Discard to keep current take:</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px">
+            <div style="padding:8px;border-radius:6px;border:1px solid #14b8a6;background:rgba(20,184,166,0.08)">
+              <div><b>Active: ${esc(activeTake.id)}</b> <span class="badge ok">SELECTED</span></div>
+              <div class="muted" style="font-size:11px">Seed ${esc(activeTake.seed ?? 0)} · ${esc(activeTake.status || 'completed')}</div>
+              ${activeTake.keyframe_path ? `<img src="/artifacts/${esc(projId)}/${esc(activeTake.keyframe_path)}" alt="${esc(activeTake.id)}" style="width:100%;max-height:110px;object-fit:cover;border-radius:4px;margin-top:4px" />` : ''}
+            </div>
+            ${candidateTakes.map(cand => `
+              <div style="padding:8px;border-radius:6px;border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.03)">
+                <div><b>Candidate: ${esc(cand.id)}</b></div>
+                <div class="muted" style="font-size:11px">Seed ${esc(cand.seed ?? 0)} · ${esc(cand.status || 'completed')}</div>
+                ${cand.keyframe_path ? `<img src="/artifacts/${esc(projId)}/${esc(cand.keyframe_path)}" alt="${esc(cand.id)}" style="width:100%;max-height:110px;object-fit:cover;border-radius:4px;margin-top:4px" />` : ''}
+                <div style="display:flex;gap:6px;margin-top:6px">
+                  <button class="btn btn-secondary btn-sm btn-approve-take" data-shot="${esc(sh.id)}" data-attempt="${esc(cand.id)}">✓ Approve Take</button>
+                  <button class="btn btn-secondary btn-sm btn-discard-take" data-shot="${esc(sh.id)}" data-attempt="${esc(cand.id)}">✕ Discard</button>
+                </div>
+              </div>`).join('')}
+          </div>
+        </div>` : ''}
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px;padding-top:6px;border-top:1px dashed rgba(255,255,255,0.08)">
         <span>CPU Audio Patch (20ms ramp, -c:v copy):</span>
         <label>In <input class="aud-in" type="number" step="0.1" value="0.0" style="width:58px" />s</label>

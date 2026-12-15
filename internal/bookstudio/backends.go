@@ -1078,6 +1078,7 @@ func (b *OvergoHTTPBackend) generateStillViaComfyH3(ctx context.Context, p *Proj
 		Steps:        8,
 		Seed:         seed,
 		UseSpeedLoRA: p.Config.UseSpeedLoRA,
+		SilentShot:   true,
 	})
 	if err != nil {
 		return "", err
@@ -1690,6 +1691,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		RefineWidth:            refW,
 		RefineHeight:           refH,
 		UseSparseAttention:     p.Config.UseSparseAttention,
+		SilentShot:             strings.TrimSpace(shot.DialogText) == "" && !director.PromptHasDialogue(prompt),
 	})
 	if err != nil {
 		return VideoResult{}, fmt.Errorf("comfy h3 render (%s): %w", graph, err)

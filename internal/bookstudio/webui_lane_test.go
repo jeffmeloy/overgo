@@ -228,6 +228,95 @@ func TestBookStudioEditorBrowserLane(t *testing.T) {
 	}
 }
 
+func TestDiscardTakeAndReorderSceneShotsHTTP(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	cfg := DefaultConfig()
+	srv := NewServer(store, NewRunner(store), cfg)
+	p := &Project{
+		ID:       "nle-ops-test",
+		Title:    "NLE Ops",
+		Revision: 1,
+		Config:   cfg,
+		Chapters: []Chapter{{
+			ID: "ch1",
+			Scenes: []Scene{{
+				ID: "sc1",
+				Shots: []Shot{
+					{
+						ID:                "sh01",
+						Mode:              "t2v",
+						SelectedAttemptID: "att-1",
+						Attempts: []ShotAttempt{
+							{ID: "att-1", VideoPath: "takes/sh01_1.mp4"},
+							{ID: "att-2", VideoPath: "takes/sh01_2.mp4"},
+						},
+					},
+					{
+						ID:           "sh02",
+						Mode:         "continue",
+						ParentShotID: "sh01",
+						TransitionIn: "continuous_latent",
+					},
+				},
+			}},
+		}},
+	}
+	if err := store.Save(p); err != nil {
+		t.Fatalf("store.Save: %v", err)
+	}
+
+	// Reject untrusted Origin on discard-take.
+	badOrig := httptest.NewRequest(http.MethodPost, "/api/projects/nle-ops-test/shots/sh01/discard-take", strings.NewReader(`{"attempt_id":"att-2"}`))
+	badOrig.Header.Set("Origin", "https://evil.example")
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, badOrig)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for untrusted origin, got %d", w.Code)
+	}
+
+	// Discard candidate att-2 cleanly.
+	discReq := httptest.NewRequest(http.MethodPost, "/api/projects/nle-ops-test/shots/sh01/discard-take", strings.NewReader(`{"expected_revision":1,"attempt_id":"att-2"}`))
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, discReq)
+	if w.Code != http.StatusOK {
+		t.Fatalf("discard-take failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// Refusing to discard sole remaining take must return 400.
+	lastReq := httptest.NewRequest(http.MethodPost, "/api/projects/nle-ops-test/shots/sh01/discard-take", strings.NewReader(`{"attempt_id":"att-1"}`))
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, lastReq)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 discarding sole remaining take, got %d", w.Code)
+	}
+
+	// Reorder rejects incomplete shot_ids loudly.
+	badOrder := httptest.NewRequest(http.MethodPost, "/api/projects/nle-ops-test/scenes/sc1/reorder-shots", strings.NewReader(`{"shot_ids":["sh01"]}`))
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, badOrder)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for incomplete reorder, got %d", w.Code)
+	}
+
+	// Valid permutation swaps sh02 ahead of sh01 cleanly.
+	okOrder := httptest.NewRequest(http.MethodPost, "/api/projects/nle-ops-test/scenes/sc1/reorder-shots", strings.NewReader(`{"shot_ids":["sh02","sh01"]}`))
+	w = httptest.NewRecorder()
+	srv.ServeHTTP(w, okOrder)
+	if w.Code != http.StatusOK {
+		t.Fatalf("reorder-shots failed: %d %s", w.Code, w.Body.String())
+	}
+	reloaded, err := store.Load("nle-ops-test")
+	if err != nil {
+		t.Fatalf("store.Load: %v", err)
+	}
+	if reloaded.Chapters[0].Scenes[0].Shots[0].ID != "sh02" || reloaded.Chapters[0].Scenes[0].Shots[1].ID != "sh01" {
+		t.Fatalf("unexpected shot order after reorder: %+v", reloaded.Chapters[0].Scenes[0].Shots)
+	}
+}
+
 func findHeadlessChrome() string {
 	for _, name := range []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable"} {
 		if p, err := LookTool(name); err == nil {

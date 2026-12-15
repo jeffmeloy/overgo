@@ -3,6 +3,8 @@ package bookstudio
 import (
 	"fmt"
 	"strings"
+
+	"overgo/internal/bookstudio/director"
 )
 
 // validTransitions is the strict allow-list of shot transitions implemented by the
@@ -228,6 +230,39 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 							Suggestion: "Split dialogue across two beats or tighten phrasing so burned subtitles stay within two safe lines.",
 						})
 					}
+				}
+
+				// 1c. MiniMax H3 prompt hygiene: flag negative wording (H3 has no negative prompt),
+				// diffusion filler buzzwords, and clips below H3's trained 124-frame (5.17s) floor.
+				for _, neg := range director.LintH3NegativeWording(sh.VisualPrompt) {
+					rep.Issues = append(rep.Issues, ContinuityIssue{
+						Code:       "h3_negative_wording",
+						Severity:   "warn",
+						SceneID:    sc.ID,
+						ShotID:     sh.ID,
+						Detail:     fmt.Sprintf("Shot %s visual prompt contains negative phrasing %q (MiniMax H3 has no negative prompt and may render the named object).", sh.ID, neg),
+						Suggestion: "Describe what IS present in the frame positively instead of what is absent.",
+					})
+				}
+				if _, fillers := director.StripDiffusionFiller(sh.VisualPrompt); len(fillers) > 0 {
+					rep.Issues = append(rep.Issues, ContinuityIssue{
+						Code:       "h3_diffusion_filler",
+						Severity:   "warn",
+						SceneID:    sc.ID,
+						ShotID:     sh.ID,
+						Detail:     fmt.Sprintf("Shot %s visual prompt includes diffusion filler (%s).", sh.ID, strings.Join(fillers, ", ")),
+						Suggestion: "Replace generic quality buzzwords with concrete lighting, lens, and action cues.",
+					})
+				}
+				if p.Config.VideoEngine != EngineOvergoWan && dur < 4.5 {
+					rep.Issues = append(rep.Issues, ContinuityIssue{
+						Code:       "h3_below_min_frames",
+						Severity:   "warn",
+						SceneID:    sc.ID,
+						ShotID:     sh.ID,
+						Detail:     fmt.Sprintf("Shot %s duration %.2fs (%d frames) is below MiniMax H3's comfortable motion floor (~5s / %d frames).", sh.ID, dur, int(dur*float64(fps)+0.5), director.H3MinTrainedFrames),
+						Suggestion: "Extend the beat to at least 5.0-5.5s or merge with an adjacent beat for natural H3 motion.",
+					})
 				}
 
 				// 1. Speaker must appear in shot's foreground CharacterIDs (unless explicitly narrator/empty).

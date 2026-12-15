@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -183,5 +184,106 @@ func TestCompositeWithSegmentCacheTitleCardsParityAndShareTeasers(t *testing.T) 
 	webpBytes, err := os.ReadFile(webpOut)
 	if err != nil || len(webpBytes) < 12 || string(webpBytes[:4]) != "RIFF" || string(webpBytes[8:12]) != "WEBP" {
 		t.Fatalf("expected valid RIFF/WEBP header, len=%d err=%v", len(webpBytes), err)
+	}
+}
+
+func TestDownstreamContinueStalenessCascade(t *testing.T) {
+	noCont := false
+	p := &Project{
+		ID:     "cascade-test",
+		Config: DefaultConfig(),
+		Chapters: []Chapter{{
+			ID: "ch1",
+			Scenes: []Scene{{
+				ID: "sc1",
+				Shots: []Shot{
+					{
+						ID:                "sh01",
+						Mode:              "t2v",
+						VisualPrompt:      "Candlelit Victorian parlour",
+						SelectedAttemptID: "att-1",
+						Attempts: []ShotAttempt{
+							{ID: "att-1", VideoPath: "takes/sh01_v1.mp4"},
+							{ID: "att-2", VideoPath: "takes/sh01_v2.mp4"},
+						},
+					},
+					{
+						ID:           "sh02",
+						Mode:         "continue",
+						ParentShotID: "sh01",
+						TransitionIn: "continuous_latent",
+						VisualPrompt: "Camera glides past the chessboard",
+					},
+					{
+						ID:              "sh03",
+						Mode:            "i2v",
+						TransitionIn:    "cut",
+						VideoContinuity: &noCont,
+						VisualPrompt:    "Hard cut to rain-swept garden gate",
+					},
+				},
+			}},
+		}},
+	}
+	// Baseline: all three shots rendered cleanly at their current digests.
+	RecomputeStaleness(p)
+	for i := range p.Chapters[0].Scenes[0].Shots {
+		sh := &p.Chapters[0].Scenes[0].Shots[i]
+		sh.RenderedDigest = sh.InputDigest
+	}
+	if stale := RecomputeStaleness(p); len(stale) != 0 {
+		t.Fatalf("expected 0 stale shots at baseline, got %+v", stale)
+	}
+
+	// Editing sh01's prompt before re-rendering marks ONLY sh01 stale (sh02's parent tail media
+	// has not changed yet); switching sh01's selected take then cascades stale to continue shot sh02
+	// while hard-cut shot sh03 stays completely clean.
+	p.Chapters[0].Scenes[0].Shots[0].VisualPrompt = "Storm-lit Victorian parlour"
+	RecomputeStaleness(p)
+	if !p.Chapters[0].Scenes[0].Shots[0].Stale || p.Chapters[0].Scenes[0].Shots[1].Stale || p.Chapters[0].Scenes[0].Shots[2].Stale {
+		t.Fatalf("expected only sh01 stale before take changes, got sh01=%v sh02=%v sh03=%v",
+			p.Chapters[0].Scenes[0].Shots[0].Stale, p.Chapters[0].Scenes[0].Shots[1].Stale, p.Chapters[0].Scenes[0].Shots[2].Stale)
+	}
+
+	p.Chapters[0].Scenes[0].Shots[0].SelectedAttemptID = "att-2"
+	RecomputeStaleness(p)
+	shots := p.Chapters[0].Scenes[0].Shots
+	if !shots[1].Stale {
+		t.Fatalf("expected downstream continue shot sh02 to become stale when parent sh01 selected take changes")
+	}
+	if !strings.Contains(shots[1].StaleReason, "sh01") {
+		t.Fatalf("expected sh02 stale reason to cite parent sh01, got %q", shots[1].StaleReason)
+	}
+	if shots[2].Stale {
+		t.Fatalf("expected hard-cut shot sh03 to stay clean, got stale (%s)", shots[2].StaleReason)
+	}
+}
+
+func TestCleanDisplayTitleAndSerifTitleCard(t *testing.T) {
+	if got := CleanDisplayTitle("The Monkey's Paw — W.W. Jacobs (15s Half-Overlap)"); got != "The Monkey's Paw — W.W. Jacobs" {
+		t.Fatalf("CleanDisplayTitle stripped mismatch: got %q", got)
+	}
+	if got := CleanDisplayTitle("The Monkey's Paw (1902)"); got != "The Monkey's Paw (1902)" {
+		t.Fatalf("CleanDisplayTitle should preserve non-technical parenthetical, got %q", got)
+	}
+
+	spec := TitleCardSpec{
+		Kind:         "opening",
+		PresetID:     "victorian_gothic",
+		Kicker:       "OVERGO BOOKSTUDIO PRESENTS",
+		Title:        "The Monkey's Paw: A 1902 Tale",
+		Subtitle:     "W.W. Jacobs",
+		Width:        640,
+		Height:       360,
+		UseSerifFont: true,
+	}
+	_, preset, d1 := RenderTitleCardBackdropImage(spec)
+	_, _, d2 := RenderTitleCardBackdropImage(spec)
+	if d1 == "" || d1 != d2 {
+		t.Fatalf("expected deterministic backdrop hash, got %q vs %q", d1, d2)
+	}
+	vf := buildSerifDrawtextChain(spec, preset, "/tmp/Serif.ttf")
+	if !strings.Contains(vf, "drawtext=fontfile='/tmp/Serif.ttf'") || !strings.Contains(vf, "drawbox=") {
+		t.Fatalf("unexpected serif drawtext chain: %s", vf)
 	}
 }

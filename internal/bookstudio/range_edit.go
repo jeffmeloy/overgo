@@ -620,6 +620,8 @@ func (r *Runner) SelectShotTake(projectID, shotID, attemptID string) (*Project, 
 	}
 	sh.QAScore = chosen.QAScore
 	sh.QANotes = chosen.QANotes
+	p.Revision++
+	RecomputeStaleness(p)
 	r.emit(p, StageVideoEdit, sh.ID, "info", fmt.Sprintf("Switched active take for %s -> %s (%s)", sh.ID, chosen.ID, chosen.Kind))
 	if err := r.store.Save(p); err != nil {
 		return nil, err

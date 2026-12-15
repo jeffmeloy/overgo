@@ -73,6 +73,7 @@ type RenderSpec struct {
 	RefineDenoise          float64 // Stage-2 denoise strength (default 0.50 "faithful detail")
 	UseSparseAttention     bool    // enables Comfy Kitchen INT8 attention + BlockSparseAttention (sla keep=20%, start=0.2)
 	SaveLatentPrefix       string  // optional: when set, attaches SaveLatent node ("95") to persist AV latent .safetensors for M6 range edits
+	SilentShot             bool    // when true, omits carried audio guide conditioning & <Audio N> tokens so H3 never hallucinates phantom speech
 }
 
 // ComfyWorker bridges BookStudio to an isolated ComfyUI + MiniMax H3 worker
@@ -745,11 +746,15 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 	}
 
 	// Upload & wire up to 9 photorealistic reference images in exact <Picture 1..N> order.
+	promptText := spec.Prompt
+	if spec.SilentShot {
+		promptText = stripSilentAudioFromPrompt(promptText)
+	}
 	condInputs := map[string]any{
 		"clip":           []any{"2", 0},
 		"vae":            []any{"3", 0},
 		"audio_vae":      []any{"4", 0},
-		"prompt":         spec.Prompt,
+		"prompt":         promptText,
 		"width":          width,
 		"height":         height,
 		"length":         length,
@@ -794,7 +799,9 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 			"inputs":     map[string]any{"video": []any{vidID, 0}},
 		}
 		guideImageRef = []any{compID, 0}
-		guideAudioRef = []any{compID, 1}
+		if !spec.SilentShot {
+			guideAudioRef = []any{compID, 1}
+		}
 	} else if len(uploadedGuideFrames) > 0 {
 		var frameRefs [][]any
 		for _, fname := range uploadedGuideFrames {
@@ -828,7 +835,7 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 			guideImageRef = cur
 		}
 	}
-	if guideAudioRef == nil && strings.TrimSpace(uploadedGuideAudio) != "" {
+	if !spec.SilentShot && guideAudioRef == nil && strings.TrimSpace(uploadedGuideAudio) != "" {
 		aid := fmt.Sprintf("%d", nextID)
 		nextID++
 		graph[aid] = map[string]any{
@@ -1312,4 +1319,26 @@ func (w *ComfyWorker) downloadView(ctx context.Context, filename, subfolder, med
 		return nil, fmt.Errorf("comfy /view HTTP %d", resp.StatusCode)
 	}
 	return io.ReadAll(resp.Body)
+}
+
+// stripSilentAudioFromPrompt removes <Audio N> tags and rewrites speaking definitions
+// when a MiniMax H3 shot has no spoken dialogue, preventing phantom garbled speech.
+func stripSilentAudioFromPrompt(prompt string) string {
+	low := strings.ToLower(prompt)
+	var b strings.Builder
+	i := 0
+	for i < len(prompt) {
+		if strings.HasPrefix(low[i:], "<audio ") {
+			if closeRel := strings.IndexByte(prompt[i:], '>'); closeRel > 0 && closeRel < 16 {
+				i += closeRel + 1
+				continue
+			}
+		}
+		b.WriteByte(prompt[i])
+		i++
+	}
+	s := b.String()
+	s = strings.ReplaceAll(s, " speaking in this scene.", " in this scene, and does not speak.")
+	s = strings.ReplaceAll(s, "who also speaks in this scene.", "who also appears in this scene.")
+	return s
 }

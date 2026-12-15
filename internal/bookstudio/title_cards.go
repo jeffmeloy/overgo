@@ -28,15 +28,66 @@ type TitleStylePreset struct {
 
 // TitleCardSpec describes one deterministic opening title, act intertitle, or end credit card.
 type TitleCardSpec struct {
-	Kind     string   `json:"kind"` // "opening", "act", "credits"
-	PresetID string   `json:"preset_id,omitempty"`
-	Kicker   string   `json:"kicker,omitempty"`
-	Title    string   `json:"title"`
-	Subtitle string   `json:"subtitle,omitempty"`
-	Lines    []string `json:"lines,omitempty"`
-	Width    int      `json:"width"`
-	Height   int      `json:"height"`
-	Duration float64  `json:"duration_sec,omitempty"`
+	Kind         string   `json:"kind"` // "opening", "act", "credits"
+	PresetID     string   `json:"preset_id,omitempty"`
+	Kicker       string   `json:"kicker,omitempty"`
+	Title        string   `json:"title"`
+	Subtitle     string   `json:"subtitle,omitempty"`
+	Lines        []string `json:"lines,omitempty"`
+	Width        int      `json:"width"`
+	Height       int      `json:"height"`
+	Duration     float64  `json:"duration_sec,omitempty"`
+	FontFile     string   `json:"font_file,omitempty"`      // Optional TrueType serif font for FFmpeg drawtext in RenderTitleCardClip
+	UseSerifFont bool     `json:"use_serif_font,omitempty"` // Auto-resolve a local serif TTF for theatrical typography when available
+}
+
+// CleanDisplayTitle strips trailing internal technical parenthetical tags such as
+// "(15s Half-Overlap)" or "(v3)" from a project title before rendering cinema title cards.
+func CleanDisplayTitle(raw string) string {
+	s := strings.TrimSpace(raw)
+	for strings.HasSuffix(s, ")") {
+		open := strings.LastIndexByte(s, '(')
+		if open <= 0 {
+			break
+		}
+		inner := strings.ToLower(strings.TrimSpace(s[open+1 : len(s)-1]))
+		if inner == "" {
+			s = strings.TrimSpace(s[:open])
+			continue
+		}
+		technical := false
+		for _, tok := range []string{"overlap", "15s", "10s", "8s", "krea", "kontext", "draft", "master", "v2", "v3", "v4", "h3", "cut"} {
+			if strings.Contains(inner, tok) {
+				technical = true
+				break
+			}
+		}
+		if !technical {
+			break
+		}
+		s = strings.TrimSpace(s[:open])
+	}
+	return s
+}
+
+// ResolveSystemSerifFont probes standard local serif TrueType font locations for smooth
+// theatrical title card typography, returning "" if none are installed.
+func ResolveSystemSerifFont() string {
+	candidates := []string{
+		"/usr/share/fonts/noto/NotoSerif-Regular.ttf",
+		"/usr/share/fonts/noto/NotoSerif-Medium.ttf",
+		"/usr/share/fonts/truetype/noto/NotoSerif-Regular.ttf",
+		"/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+		"/usr/share/fonts/TTF/LiberationSerif-Regular.ttf",
+		"/usr/share/fonts/TTF/DejaVuSerif.ttf",
+		"/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+	}
+	for _, p := range candidates {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
 }
 
 // BuiltinTitlePresets returns the curated zero-GPU title/intertitle visual presets.
@@ -75,10 +126,10 @@ func BuiltinTitlePresets() map[string]TitleStylePreset {
 	}
 }
 
-// RenderTitleCardImage renders a deterministic RGBA cinema title/intertitle/credits card
-// with smooth vertical gradient, subtle radial vignette, hairline rules, and crisp pure-stdlib
-// bitmap typography. Identical specs always produce bit-identical pixels across platforms.
-func RenderTitleCardImage(spec TitleCardSpec) (*image.RGBA, string) {
+// RenderTitleCardBackdropImage renders the deterministic gradient, radial vignette, and
+// safe-zone hairline border without bitmap glyphs (used as the canvas when TrueType serif
+// typography is overlaid in RenderTitleCardClip).
+func RenderTitleCardBackdropImage(spec TitleCardSpec) (*image.RGBA, TitleStylePreset, string) {
 	w := spec.Width
 	h := spec.Height
 	if w <= 0 {
@@ -125,6 +176,19 @@ func RenderTitleCardImage(spec TitleCardSpec) (*image.RGBA, string) {
 	marginY := maxInt(24, h/20)
 	frameCol := color.RGBA{R: preset.Accent.R, G: preset.Accent.G, B: preset.Accent.B, A: 96}
 	drawRectStroke(img, marginX, marginY, w-marginX, h-marginY, frameCol)
+	sum := sha256.Sum256(img.Pix)
+	return img, preset, hex.EncodeToString(sum[:16])
+}
+
+// RenderTitleCardImage renders a deterministic RGBA cinema title/intertitle/credits card
+// with smooth vertical gradient, subtle radial vignette, hairline rules, and crisp pure-stdlib
+// bitmap typography. Identical specs always produce bit-identical pixels across platforms.
+func RenderTitleCardImage(spec TitleCardSpec) (*image.RGBA, string) {
+	img, preset, _ := RenderTitleCardBackdropImage(spec)
+	w := img.Bounds().Dx()
+	h := img.Bounds().Dy()
+	marginX := maxInt(24, w/20)
+	marginY := maxInt(24, h/20)
 
 	scaleBase := math.Max(1.0, float64(h)/768.0)
 	titleScale := maxInt(4, int(math.Round(6.0*scaleBase)))
@@ -211,8 +275,104 @@ func RenderTitleCardPNG(spec TitleCardSpec, outPNG string) (string, error) {
 	return digest, nil
 }
 
-// RenderTitleCardClip encodes a deterministic zero-GPU title/intertitle card PNG into a fade-in/fade-out
+func escapeDrawtext(s string) string {
+	r := strings.NewReplacer(
+		"\\", "\\\\",
+		":", "\\:",
+		"'", "\\'",
+		"%", "\\%",
+		",", "\\,",
+		"[", "\\[",
+		"]", "\\]",
+	)
+	return r.Replace(s)
+}
+
+func colorHexRGBA(c color.RGBA) string {
+	return fmt.Sprintf("0x%02X%02X%02X", c.R, c.G, c.B)
+}
+
+func buildSerifDrawtextChain(spec TitleCardSpec, preset TitleStylePreset, fontFile string) string {
+	w := spec.Width
+	h := spec.Height
+	if w <= 0 {
+		w = 1344
+	}
+	if h <= 0 {
+		h = 768
+	}
+	scale := math.Max(0.75, float64(h)/768.0)
+	kickerSize := maxInt(18, int(math.Round(24*scale)))
+	titleSize := maxInt(36, int(math.Round(56*scale)))
+	subSize := maxInt(18, int(math.Round(24*scale)))
+	extraSize := maxInt(16, int(math.Round(20*scale)))
+
+	titleLines := wrapTextRunes(strings.TrimSpace(spec.Title), 30)
+	subLines := wrapTextRunes(strings.TrimSpace(spec.Subtitle), 54)
+	var extraLines []string
+	for _, ln := range spec.Lines {
+		if s := strings.TrimSpace(ln); s != "" {
+			extraLines = append(extraLines, wrapTextRunes(s, 60)...)
+		}
+	}
+
+	kickerH := 0
+	if strings.TrimSpace(spec.Kicker) != "" {
+		kickerH = kickerSize + int(24*scale)
+	}
+	titleLineH := int(float64(titleSize) * 1.28)
+	ruleGap := int(34 * scale)
+	subLineH := int(float64(subSize) * 1.38)
+	extraLineH := int(float64(extraSize) * 1.35)
+	totalH := kickerH + len(titleLines)*titleLineH + ruleGap + len(subLines)*subLineH + len(extraLines)*extraLineH
+	yCur := maxInt(h/10, (h-totalH)/2)
+
+	ef := escapeDrawtext(fontFile)
+	var filters []string
+	addLine := func(txt string, size int, y int, col color.RGBA) {
+		if strings.TrimSpace(txt) == "" {
+			return
+		}
+		filters = append(filters, fmt.Sprintf(
+			"drawtext=fontfile='%s':text='%s':fontsize=%d:fontcolor=%s:x=(w-text_w)/2:y=%d:shadowcolor=0x000000@0.65:shadowx=2:shadowy=2",
+			ef, escapeDrawtext(txt), size, colorHexRGBA(col), y,
+		))
+	}
+
+	if k := strings.ToUpper(strings.TrimSpace(spec.Kicker)); k != "" {
+		addLine(k, kickerSize, yCur, preset.Accent)
+		yCur += kickerH
+	}
+	for _, tl := range titleLines {
+		addLine(tl, titleSize, yCur, preset.TitleColor)
+		yCur += titleLineH
+	}
+	ruleW := minInt(w-w/4, maxInt(180, w/4))
+	ruleY := yCur + ruleGap/3
+	filters = append(filters, fmt.Sprintf(
+		"drawbox=x=(iw-%d)/2:y=%d:w=%d:h=2:color=%s@0.9:t=fill",
+		ruleW, ruleY, ruleW, colorHexRGBA(preset.Accent),
+	))
+	yCur += ruleGap
+	for _, sl := range subLines {
+		addLine(sl, subSize, yCur, preset.SubColor)
+		yCur += subLineH
+	}
+	if len(extraLines) > 0 {
+		yCur += int(12 * scale)
+		for _, el := range extraLines {
+			addLine(el, extraSize, yCur, preset.SubColor)
+			yCur += extraLineH
+		}
+	}
+	return strings.Join(filters, ",")
+}
+
+// RenderTitleCardClip encodes a deterministic zero-GPU title/intertitle card into a fade-in/fade-out
 // MP4 matching the unified BookStudio EncodeProfile (48 kHz stereo silent bed + faststart).
+// When a serif TrueType font is configured or auto-resolved (UseSerifFont=true), it overlays smooth
+// anti-aliased serif typography via FFmpeg drawtext and automatically falls back to pure-stdlib
+// bitmap typography if FFmpeg drawtext is unavailable.
 func RenderTitleCardClip(ctx context.Context, ffmpegPath string, spec TitleCardSpec, fps int, profile EncodeProfile, outMP4 string) (string, error) {
 	if fps <= 0 {
 		fps = 24
@@ -221,31 +381,73 @@ func RenderTitleCardClip(ctx context.Context, ffmpegPath string, spec TitleCardS
 	if dur <= 0 {
 		dur = 3.2
 	}
+	fadeD := math.Min(0.65, dur*0.25)
+	fadeOutStart := math.Max(0.1, dur-fadeD)
+
+	fontFile := strings.TrimSpace(spec.FontFile)
+	if fontFile == "" && spec.UseSerifFont {
+		fontFile = ResolveSystemSerifFont()
+	}
+	if fontFile != "" {
+		if st, err := os.Stat(fontFile); err != nil || st.IsDir() {
+			fontFile = ""
+		}
+	}
+
+	encodeWithPNG := func(pngPath, extraVF string) error {
+		vfParts := []string{fmt.Sprintf("fps=%d", fps)}
+		if extraVF != "" {
+			vfParts = append(vfParts, extraVF)
+		}
+		vfParts = append(vfParts,
+			fmt.Sprintf("fade=t=in:st=0:d=%.3f", fadeD),
+			fmt.Sprintf("fade=t=out:st=%.3f:d=%.3f", fadeOutStart, fadeD),
+			"format=yuv420p",
+		)
+		args := []string{
+			"-y",
+			"-loop", "1", "-i", pngPath,
+			"-f", "lavfi", "-i", fmt.Sprintf("anullsrc=channel_layout=stereo:sample_rate=%d", profile.AudioSampleRate),
+			"-map", "0:v:0", "-map", "1:a:0",
+			"-vf", strings.Join(vfParts, ","),
+			"-t", fmt.Sprintf("%.3f", dur),
+			"-c:v", "libx264", "-preset", profile.VideoPreset, "-crf", fmt.Sprintf("%d", profile.VideoCRF),
+			"-profile:v", profile.VideoProfile, "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-ar", fmt.Sprintf("%d", profile.AudioSampleRate), "-ac", "2", "-b:a", profile.AudioBitrate,
+			"-movflags", "+faststart",
+			outMP4,
+		}
+		if out, err := runToolCombined(ctx, ffmpegPath, args...); err != nil {
+			return fmt.Errorf("ffmpeg title card encode: %v (%s)", err, truncateText(string(out), 280))
+		}
+		return nil
+	}
+
 	tmpPNG := outMP4 + ".card.png"
+	defer os.Remove(tmpPNG)
+	if fontFile != "" {
+		bgImg, preset, bgDigest := RenderTitleCardBackdropImage(spec)
+		if err := os.MkdirAll(filepath.Dir(tmpPNG), 0o755); err == nil {
+			if f, err := os.Create(tmpPNG); err == nil {
+				encErr := png.Encode(f, bgImg)
+				closeErr := f.Close()
+				if encErr == nil && closeErr == nil {
+					if drawVF := buildSerifDrawtextChain(spec, preset, fontFile); drawVF != "" {
+						if err := encodeWithPNG(tmpPNG, drawVF); err == nil {
+							return bgDigest, nil
+						}
+					}
+				}
+			}
+		}
+	}
+
 	digest, err := RenderTitleCardPNG(spec, tmpPNG)
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(tmpPNG)
-
-	fadeD := math.Min(0.65, dur*0.25)
-	fadeOutStart := math.Max(0.1, dur-fadeD)
-	vf := fmt.Sprintf("fps=%d,fade=t=in:st=0:d=%.3f,fade=t=out:st=%.3f:d=%.3f,format=yuv420p", fps, fadeD, fadeOutStart, fadeD)
-	args := []string{
-		"-y",
-		"-loop", "1", "-i", tmpPNG,
-		"-f", "lavfi", "-i", fmt.Sprintf("anullsrc=channel_layout=stereo:sample_rate=%d", profile.AudioSampleRate),
-		"-map", "0:v:0", "-map", "1:a:0",
-		"-vf", vf,
-		"-t", fmt.Sprintf("%.3f", dur),
-		"-c:v", "libx264", "-preset", profile.VideoPreset, "-crf", fmt.Sprintf("%d", profile.VideoCRF),
-		"-profile:v", profile.VideoProfile, "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-ar", fmt.Sprintf("%d", profile.AudioSampleRate), "-ac", "2", "-b:a", profile.AudioBitrate,
-		"-movflags", "+faststart",
-		outMP4,
-	}
-	if out, err := runToolCombined(ctx, ffmpegPath, args...); err != nil {
-		return "", fmt.Errorf("ffmpeg title card encode: %v (%s)", err, truncateText(string(out), 280))
+	if err := encodeWithPNG(tmpPNG, ""); err != nil {
+		return "", err
 	}
 	return digest, nil
 }
@@ -292,6 +494,8 @@ var font5x7 = map[rune][7]uint8{
 	',':  {0x00, 0x00, 0x00, 0x00, 0x04, 0x04, 0x08},
 	':':  {0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00},
 	'-':  {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00},
+	'—':  {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00},
+	'–':  {0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00},
 	'\'': {0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00},
 	'!':  {0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04},
 	'?':  {0x0E, 0x11, 0x01, 0x06, 0x04, 0x00, 0x04},

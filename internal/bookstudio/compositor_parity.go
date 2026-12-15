@@ -355,6 +355,8 @@ type CinemaCompositeOptions struct {
 	TeaserGIFPath  string
 	TeaserWebPPath string
 	TitlePreset    string // "victorian_gothic", "noir", "editorial"
+	DisplayTitle   string // Optional clean title override (defaults to CleanDisplayTitle(p.Title))
+	TitleFontFile  string // Optional TrueType serif font file for theatrical drawtext title cards
 	IncludeCards   bool
 	NormalizeAudio bool
 	BurnSubtitles  bool
@@ -460,13 +462,15 @@ func CompositeCinemaProject(ctx context.Context, store *Store, projectID string,
 						actLabel = "ACT III"
 					}
 					item.IntertitleCard = &TitleCardSpec{
-						Kind:     "act",
-						PresetID: preset,
-						Kicker:   actLabel,
-						Title:    nonEmpty(ch.Title, actLabel),
-						Width:    w,
-						Height:   h,
-						Duration: 2.6,
+						Kind:         "act",
+						PresetID:     preset,
+						Kicker:       actLabel,
+						Title:        nonEmpty(CleanDisplayTitle(ch.Title), actLabel),
+						Width:        w,
+						Height:       h,
+						Duration:     2.6,
+						FontFile:     opts.TitleFontFile,
+						UseSerifFont: true,
 					}
 					actCards++
 					firstInChapter = false
@@ -496,26 +500,31 @@ func CompositeCinemaProject(ctx context.Context, store *Store, projectID string,
 		VerifyParity:   true,
 	}
 	if opts.IncludeCards {
+		displayTitle := nonEmpty(strings.TrimSpace(opts.DisplayTitle), nonEmpty(CleanDisplayTitle(p.Title), "UNTITLED PRODUCTION"))
 		compOpts.OpeningCard = &TitleCardSpec{
-			Kind:     "opening",
-			PresetID: preset,
-			Kicker:   "OVERGO BOOKSTUDIO PRESENTS",
-			Title:    nonEmpty(p.Title, "UNTITLED PRODUCTION"),
-			Subtitle: "A THREE-ACT AUTOMATED CINEMA PRODUCTION",
-			Width:    w,
-			Height:   h,
-			Duration: 3.2,
+			Kind:         "opening",
+			PresetID:     preset,
+			Kicker:       "OVERGO BOOKSTUDIO PRESENTS",
+			Title:        displayTitle,
+			Subtitle:     "A THREE-ACT AUTOMATED CINEMA PRODUCTION",
+			Width:        w,
+			Height:       h,
+			Duration:     3.2,
+			FontFile:     opts.TitleFontFile,
+			UseSerifFont: true,
 		}
 		compOpts.CreditsCard = &TitleCardSpec{
-			Kind:     "credits",
-			PresetID: preset,
-			Kicker:   "FINIS",
-			Title:    nonEmpty(p.Title, "END CREDITS"),
-			Subtitle: "PRODUCED WITH OVERGO BOOKSTUDIO",
-			Lines:    []string{"GO COMPOSITOR - MINIMAX H3 - FLUX.1 KREA - QWEN4"},
-			Width:    w,
-			Height:   h,
-			Duration: 3.6,
+			Kind:         "credits",
+			PresetID:     preset,
+			Kicker:       "FINIS",
+			Title:        displayTitle,
+			Subtitle:     "PRODUCED WITH OVERGO BOOKSTUDIO",
+			Lines:        []string{"GO COMPOSITOR · MINIMAX H3 · FLUX.1 KREA · QWEN4"},
+			Width:        w,
+			Height:       h,
+			Duration:     3.6,
+			FontFile:     opts.TitleFontFile,
+			UseSerifFont: true,
 		}
 	}
 

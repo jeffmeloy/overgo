@@ -32,10 +32,19 @@ func main() {
 	outMP4 := flag.String("out-mp4", "", "Output MP4 path for -composite-cinema")
 	outSRT := flag.String("out-srt", "", "Output SRT path for -composite-cinema")
 	titlePreset := flag.String("title-preset", "victorian_gothic", "Title/intertitle card preset (victorian_gothic, noir, editorial)")
+	displayTitle := flag.String("display-title", "", "Optional clean title override for opening/credits cards (auto-strips technical suffixes when omitted)")
+	titleFont := flag.String("title-font", "", "Optional serif TrueType font path for title/intertitle cards (auto-resolves system serif TTF when omitted)")
 	includeCards := flag.Bool("title-cards", true, "Include zero-GPU Opening, Act I/II/III intertitle, and End Credits cards in -composite-cinema")
 	loudnorm := flag.Bool("loudnorm", true, "Apply global EBU R128 loudnorm in -composite-cinema")
 	teaserGIF := flag.String("teaser-gif", "", "Optional capped GIF share teaser output path for -composite-cinema")
 	teaserWebP := flag.String("teaser-webp", "", "Optional capped WebP share teaser output path for -composite-cinema")
+	exportNLEID := flag.String("export-nle", "", "Export a project timeline to FCPXML 1.10, FCP 7 XML, and/or CMX3600 EDL and exit")
+	nleFormat := flag.String("nle-format", "all", "NLE interchange format for -export-nle (all, fcpxml, fcp7xml, edl)")
+	nleDir := flag.String("nle-dir", "", "Output directory for -export-nle")
+	dailiesID := flag.String("dailies", "", "Build a batch dailies review reel MP4 and prioritized notes.md for a project ID and exit")
+	dailiesMP4 := flag.String("dailies-mp4", "", "Output MP4 path for -dailies")
+	dailiesNotes := flag.String("dailies-notes", "", "Output notes.md path for -dailies")
+	mcpMode := flag.Bool("mcp", false, "Run BookStudio as a stdio MCP JSON-RPC 2.0 server for coding agents")
 	flag.Parse()
 
 	if *verifyGolden != "" {
@@ -99,6 +108,8 @@ func main() {
 			TeaserGIFPath:  *teaserGIF,
 			TeaserWebPPath: *teaserWebP,
 			TitlePreset:    *titlePreset,
+			DisplayTitle:   *displayTitle,
+			TitleFontFile:  *titleFont,
 			IncludeCards:   *includeCards,
 			NormalizeAudio: *loudnorm,
 		})
@@ -107,6 +118,36 @@ func main() {
 		}
 		out, _ := json.MarshalIndent(rep, "", "  ")
 		fmt.Println(string(out))
+		return
+	}
+	if *exportNLEID != "" {
+		rep, err := bookstudio.ExportProjectInterchange(store, *exportNLEID, *nleDir, *nleFormat)
+		if err != nil {
+			log.Fatalf("export NLE %s: %v", *exportNLEID, err)
+		}
+		out, _ := json.MarshalIndent(rep, "", "  ")
+		fmt.Println(string(out))
+		return
+	}
+	if *dailiesID != "" {
+		rep, err := bookstudio.BuildDailiesReel(context.Background(), store, *dailiesID, bookstudio.DailiesOptions{
+			OutMP4:      *dailiesMP4,
+			OutNotesMD:  *dailiesNotes,
+			TitlePreset: *titlePreset,
+		})
+		if err != nil {
+			log.Fatalf("build dailies %s: %v", *dailiesID, err)
+		}
+		out, _ := json.MarshalIndent(rep, "", "  ")
+		fmt.Println(string(out))
+		return
+	}
+	if *mcpMode {
+		runner := bookstudio.NewRunner(store)
+		mcpSrv := bookstudio.NewMCPServer(store, runner)
+		if err := mcpSrv.ServeStdio(context.Background(), os.Stdin, os.Stdout); err != nil {
+			log.Fatalf("bookstudio mcp: %v", err)
+		}
 		return
 	}
 

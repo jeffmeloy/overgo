@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -468,4 +469,218 @@ func (s *Server) handleHCSAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func discardShotTakeInStore(store *Store, projectID, shotID, attemptID string, expectedRev int) (*Project, error) {
+	p, err := store.Load(projectID)
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckExpectedRevision(p, expectedRev); err != nil {
+		return nil, err
+	}
+	sh, _ := findShotAndScene(p, shotID)
+	if sh == nil {
+		return nil, fmt.Errorf("shot not found: %s", shotID)
+	}
+	targetID := strings.TrimSpace(attemptID)
+	if targetID == "" {
+		return nil, fmt.Errorf("attempt_id is required")
+	}
+	if len(sh.Attempts) <= 1 {
+		return nil, fmt.Errorf("cannot discard the only remaining take on a shot")
+	}
+	filtered := make([]ShotAttempt, 0, len(sh.Attempts)-1)
+	found := false
+	for _, a := range sh.Attempts {
+		if a.ID == targetID {
+			found = true
+			continue
+		}
+		filtered = append(filtered, a)
+	}
+	if !found {
+		return nil, fmt.Errorf("attempt not found: %s", targetID)
+	}
+	sh.Attempts = filtered
+	if sh.SelectedAttemptID == targetID {
+		sh.SelectedAttemptID = sh.Attempts[len(sh.Attempts)-1].ID
+	}
+	p.Revision++
+	RecomputeStaleness(p)
+	if err := store.Save(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// handleDiscardShotTake removes a non-approved candidate take from a shot's Attempts list
+// (refusing to delete the sole remaining take) and recomputes downstream continue staleness.
+func (s *Server) handleDiscardShotTake(w http.ResponseWriter, r *http.Request) {
+	if !isLocalOriginAllowed(r.Header.Get("Origin")) {
+		writeErr(w, http.StatusForbidden, "origin not allowed")
+		return
+	}
+	var req struct {
+		ExpectedRevision int    `json:"expected_revision,omitempty"`
+		AttemptID        string `json:"attempt_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, err := discardShotTakeInStore(s.store, r.PathValue("id"), r.PathValue("shotId"), req.AttemptID, req.ExpectedRevision)
+	if err != nil {
+		switch {
+		case strings.Contains(err.Error(), ErrRevisionConflict.Error()):
+			writeErr(w, http.StatusConflict, err.Error())
+		case strings.Contains(err.Error(), "not found"):
+			writeErr(w, http.StatusNotFound, err.Error())
+		default:
+			writeErr(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func reorderSceneShotsInStore(store *Store, projectID, sceneID string, shotIDs []string, expectedRev int) (*Project, error) {
+	p, err := store.Load(projectID)
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckExpectedRevision(p, expectedRev); err != nil {
+		return nil, err
+	}
+	var targetScene *Scene
+	for ci := range p.Chapters {
+		for si := range p.Chapters[ci].Scenes {
+			if p.Chapters[ci].Scenes[si].ID == sceneID {
+				targetScene = &p.Chapters[ci].Scenes[si]
+				break
+			}
+		}
+		if targetScene != nil {
+			break
+		}
+	}
+	if targetScene == nil {
+		return nil, fmt.Errorf("scene not found: %s", sceneID)
+	}
+	if len(shotIDs) != len(targetScene.Shots) {
+		return nil, fmt.Errorf("shot_ids must contain every shot in the scene exactly once")
+	}
+	byID := make(map[string]Shot, len(targetScene.Shots))
+	for _, sh := range targetScene.Shots {
+		byID[sh.ID] = sh
+	}
+	seen := make(map[string]bool, len(shotIDs))
+	reordered := make([]Shot, 0, len(shotIDs))
+	for _, id := range shotIDs {
+		if seen[id] {
+			return nil, fmt.Errorf("duplicate shot id in reorder: %s", id)
+		}
+		sh, ok := byID[id]
+		if !ok {
+			return nil, fmt.Errorf("unknown shot id for scene: %s", id)
+		}
+		seen[id] = true
+		reordered = append(reordered, sh)
+	}
+	for i := range reordered {
+		if i == 0 && reordered[i].Mode == "continue" {
+			reordered[i].ParentShotID = ""
+		} else if i > 0 && (reordered[i].Mode == "continue" || reordered[i].TransitionIn == "continuous_latent") {
+			reordered[i].ParentShotID = reordered[i-1].ID
+		}
+	}
+	targetScene.Shots = reordered
+	p.Revision++
+	RecomputeStaleness(p)
+	if err := store.Save(p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// handleReorderSceneShots validates a strict permutation of shot IDs within one scene,
+// reorders them in place, updates continue parent links, and recomputes downstream staleness.
+func (s *Server) handleReorderSceneShots(w http.ResponseWriter, r *http.Request) {
+	if !isLocalOriginAllowed(r.Header.Get("Origin")) {
+		writeErr(w, http.StatusForbidden, "origin not allowed")
+		return
+	}
+	var req struct {
+		ExpectedRevision int      `json:"expected_revision,omitempty"`
+		ShotIDs          []string `json:"shot_ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	p, err := reorderSceneShotsInStore(s.store, r.PathValue("id"), r.PathValue("sceneId"), req.ShotIDs, req.ExpectedRevision)
+	if err != nil {
+		switch {
+		case strings.Contains(err.Error(), ErrRevisionConflict.Error()):
+			writeErr(w, http.StatusConflict, err.Error())
+		case strings.Contains(err.Error(), "not found"):
+			writeErr(w, http.StatusNotFound, err.Error())
+		default:
+			writeErr(w, http.StatusBadRequest, err.Error())
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handleRankShotTakes(w http.ResponseWriter, r *http.Request) {
+	if !isLocalOriginAllowed(r.Header.Get("Origin")) {
+		writeErr(w, http.StatusForbidden, "origin not allowed")
+		return
+	}
+	rep, err := RankShotTakes(r.Context(), s.store, r.PathValue("id"), r.PathValue("shotId"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleExportProjectInterchange(w http.ResponseWriter, r *http.Request) {
+	if !isLocalOriginAllowed(r.Header.Get("Origin")) {
+		writeErr(w, http.StatusForbidden, "origin not allowed")
+		return
+	}
+	var req struct {
+		Format string `json:"format"`
+		OutDir string `json:"out_dir,omitempty"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	rep, err := ExportProjectInterchange(s.store, r.PathValue("id"), req.OutDir, req.Format)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleBuildDailies(w http.ResponseWriter, r *http.Request) {
+	if !isLocalOriginAllowed(r.Header.Get("Origin")) {
+		writeErr(w, http.StatusForbidden, "origin not allowed")
+		return
+	}
+	var req struct {
+		TitlePreset     string `json:"title_preset,omitempty"`
+		MaxTakesPerShot int    `json:"max_takes_per_shot,omitempty"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	rep, err := BuildDailiesReel(r.Context(), s.store, r.PathValue("id"), DailiesOptions{
+		TitlePreset:     req.TitlePreset,
+		MaxTakesPerShot: req.MaxTakesPerShot,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
 }

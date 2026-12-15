@@ -426,8 +426,51 @@ func ResolveShotAssets(p *Project, sc *Scene, sh *Shot) ResolvedShotAssets {
 
 // ComputeShotInputDigest returns a deterministic SHA-256 hex digest of every upstream input
 // that determines a shot's render: screenplay lines, scene state, bound @assets, anchors,
-// timing, camera, direction, and enabled edit patches.
+// timing, camera, direction, enabled edit patches, and (for mode=continue / continuous_latent
+// shots) the upstream parent shot's digest and selected take media hash.
 func ComputeShotInputDigest(p *Project, sc *Scene, sh *Shot) string {
+	return computeShotInputDigestVisited(p, sc, sh, map[string]bool{})
+}
+
+func shotUsesVideoContinuity(sh *Shot) bool {
+	if sh == nil {
+		return false
+	}
+	if sh.VideoContinuity != nil {
+		return *sh.VideoContinuity
+	}
+	return sh.Mode == "continue" || sh.TransitionIn == "continuous_latent" || sh.TransitionIn == "match_cut"
+}
+
+func findContinuityParentShot(sc *Scene, sh *Shot) *Shot {
+	if sc == nil || sh == nil || !shotUsesVideoContinuity(sh) {
+		return nil
+	}
+	if pid := strings.TrimSpace(sh.ParentShotID); pid != "" {
+		for i := range sc.Shots {
+			if sc.Shots[i].ID == pid {
+				return &sc.Shots[i]
+			}
+		}
+		return nil
+	}
+	for i := range sc.Shots {
+		if sc.Shots[i].ID == sh.ID && i > 0 {
+			return &sc.Shots[i-1]
+		}
+	}
+	return nil
+}
+
+func computeShotInputDigestVisited(p *Project, sc *Scene, sh *Shot, visited map[string]bool) string {
+	if sh == nil {
+		return ""
+	}
+	if visited[sh.ID] {
+		return sh.InputDigest
+	}
+	visited[sh.ID] = true
+
 	type assetDigest struct {
 		Handle string `json:"h"`
 		Prompt string `json:"p"`
@@ -465,56 +508,76 @@ func ComputeShotInputDigest(p *Project, sc *Scene, sh *Shot) string {
 		}
 	}
 
+	parentContinuity := ""
+	if parent := findContinuityParentShot(sc, sh); parent != nil {
+		// Fold the parent shot's actual rendered/selected take identity & media hash
+		// (not its unrendered prompt text) so editing sh01's script marks only sh01 stale
+		// until sh01's selected take/tail media actually changes.
+		parentTakeID := strings.TrimSpace(parent.SelectedAttemptID)
+		parentMedia := ""
+		if att := selectedAttempt(*parent); att != nil {
+			if parentTakeID == "" {
+				parentTakeID = att.ID
+			}
+			parentMedia = assetPathsDigest(att.VideoPath, att.PreviewPath, att.LatentTailPath)
+		}
+		if parentTakeID != "" || parentMedia != "" {
+			parentContinuity = fmt.Sprintf("%s|%s|%s", parent.ID, parentTakeID, parentMedia)
+		}
+	}
+
 	payload := struct {
-		ShotID       string        `json:"shot_id"`
-		Mode         string        `json:"mode"`
-		ParentShotID string        `json:"parent_shot_id"`
-		TransitionIn string        `json:"transition_in"`
-		VisualPrompt string        `json:"visual_prompt"`
-		DialogText   string        `json:"dialog_text"`
-		SpeakerID    string        `json:"speaker_id"`
-		Camera       string        `json:"camera"`
-		Vocal        string        `json:"vocal"`
-		Soundscape   string        `json:"soundscape"`
-		Chars        []string      `json:"chars"`
-		BGChars      []string      `json:"bg_chars"`
-		TargetSec    float64       `json:"target_sec"`
-		Seed         int64         `json:"seed"`
-		Width        int           `json:"width"`
-		Height       int           `json:"height"`
-		FPS          int           `json:"fps"`
-		RefineWidth  int           `json:"refine_width,omitempty"`
-		RefineHeight int           `json:"refine_height,omitempty"`
-		NLE          *ShotNLE      `json:"nle,omitempty"`
-		SceneState   *SceneState   `json:"scene_state"`
-		BoundAssets  []assetDigest `json:"bound_assets"`
-		Anchors      int           `json:"anchors"`
-		Patches      []string      `json:"patches"`
+		ShotID           string        `json:"shot_id"`
+		Mode             string        `json:"mode"`
+		ParentShotID     string        `json:"parent_shot_id"`
+		ParentContinuity string        `json:"parent_continuity,omitempty"`
+		TransitionIn     string        `json:"transition_in"`
+		VisualPrompt     string        `json:"visual_prompt"`
+		DialogText       string        `json:"dialog_text"`
+		SpeakerID        string        `json:"speaker_id"`
+		Camera           string        `json:"camera"`
+		Vocal            string        `json:"vocal"`
+		Soundscape       string        `json:"soundscape"`
+		Chars            []string      `json:"chars"`
+		BGChars          []string      `json:"bg_chars"`
+		TargetSec        float64       `json:"target_sec"`
+		Seed             int64         `json:"seed"`
+		Width            int           `json:"width"`
+		Height           int           `json:"height"`
+		FPS              int           `json:"fps"`
+		RefineWidth      int           `json:"refine_width,omitempty"`
+		RefineHeight     int           `json:"refine_height,omitempty"`
+		NLE              *ShotNLE      `json:"nle,omitempty"`
+		SceneState       *SceneState   `json:"scene_state"`
+		BoundAssets      []assetDigest `json:"bound_assets"`
+		Anchors          int           `json:"anchors"`
+		Patches          []string      `json:"patches"`
 	}{
-		ShotID:       sh.ID,
-		Mode:         sh.Mode,
-		ParentShotID: sh.ParentShotID,
-		TransitionIn: sh.TransitionIn,
-		VisualPrompt: strings.TrimSpace(sh.VisualPrompt),
-		DialogText:   strings.TrimSpace(sh.DialogText),
-		SpeakerID:    sh.SpeakerID,
-		Camera:       strings.TrimSpace(sh.Camera),
-		Vocal:        strings.TrimSpace(sh.VocalDirection),
-		Soundscape:   strings.TrimSpace(sh.Soundscape),
-		Chars:        sh.CharacterIDs,
-		BGChars:      sh.BackgroundCharacterIDs,
-		TargetSec:    round2(sh.TargetSeconds),
-		Seed:         sh.Seed,
-		Width:        p.Config.Width,
-		Height:       p.Config.Height,
-		FPS:          p.Config.FPS,
-		RefineWidth:  p.Config.RefineWidth,
-		RefineHeight: p.Config.RefineHeight,
-		NLE:          sh.NLE,
-		SceneState:   sc.SceneState,
-		BoundAssets:  bound,
-		Anchors:      len(sh.FrameAnchors),
-		Patches:      enabledPatches,
+		ShotID:           sh.ID,
+		Mode:             sh.Mode,
+		ParentShotID:     sh.ParentShotID,
+		ParentContinuity: parentContinuity,
+		TransitionIn:     sh.TransitionIn,
+		VisualPrompt:     strings.TrimSpace(sh.VisualPrompt),
+		DialogText:       strings.TrimSpace(sh.DialogText),
+		SpeakerID:        sh.SpeakerID,
+		Camera:           strings.TrimSpace(sh.Camera),
+		Vocal:            strings.TrimSpace(sh.VocalDirection),
+		Soundscape:       strings.TrimSpace(sh.Soundscape),
+		Chars:            sh.CharacterIDs,
+		BGChars:          sh.BackgroundCharacterIDs,
+		TargetSec:        round2(sh.TargetSeconds),
+		Seed:             sh.Seed,
+		Width:            p.Config.Width,
+		Height:           p.Config.Height,
+		FPS:              p.Config.FPS,
+		RefineWidth:      p.Config.RefineWidth,
+		RefineHeight:     p.Config.RefineHeight,
+		NLE:              sh.NLE,
+		SceneState:       sc.SceneState,
+		BoundAssets:      bound,
+		Anchors:          len(sh.FrameAnchors),
+		Patches:          enabledPatches,
 	}
 	b, _ := json.Marshal(payload)
 	sum := sha256.Sum256(b)
@@ -555,7 +618,11 @@ func RecomputeStaleness(p *Project) []StaleShotInfo {
 				if sh.RenderedDigest != "" && sh.RenderedDigest != dig {
 					sh.Stale = true
 					if sh.StaleReason == "" {
-						sh.StaleReason = "upstream screenplay line, scene state, or @asset reference changed"
+						if parent := findContinuityParentShot(sc, sh); parent != nil && parent.SelectedAttemptID != "" {
+							sh.StaleReason = fmt.Sprintf("upstream continuation shot %s changed selected take/media", parent.ID)
+						} else {
+							sh.StaleReason = "upstream screenplay line, scene state, or @asset reference changed"
+						}
 					}
 					stale = append(stale, StaleShotInfo{
 						ShotID:         sh.ID,

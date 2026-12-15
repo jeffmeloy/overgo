@@ -507,6 +507,15 @@ func ValidatePrompt(prompt string, bindings []ReferenceBinding, dialogue []Dialo
 		}
 	}
 
+	// 5. H3 negative-wording & diffusion filler lint (H3 has no negative prompt, so naming
+	// forbidden objects summons them; buzzwords waste token budget).
+	for _, neg := range LintH3NegativeWording(sec.DetailedDescription + "\n" + sec.Summary) {
+		rep.Warnings = append(rep.Warnings, fmt.Sprintf("H3 negative wording %q may summon the unwanted object; rephrase positively", neg))
+	}
+	if _, fillers := StripDiffusionFiller(sec.DetailedDescription + "\n" + sec.Summary); len(fillers) > 0 {
+		rep.Warnings = append(rep.Warnings, fmt.Sprintf("diffusion filler terms (%s) add noise in H3 prompts", strings.Join(fillers, ", ")))
+	}
+
 	switch {
 	case len(rep.Errors) > 0:
 		rep.Status = ValidationFail

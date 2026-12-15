@@ -87,10 +87,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/projects/{id}/records", s.handleLoadOvergoDBRecord)
 	s.mux.HandleFunc("POST /api/projects/{id}/records/restore", s.handleRestoreOvergoDBRecord)
 	s.mux.HandleFunc("POST /api/projects/{id}/export-draft", s.handleExportDraft)
+	s.mux.HandleFunc("POST /api/projects/{id}/export-nle", s.handleExportProjectInterchange)
+	s.mux.HandleFunc("POST /api/projects/{id}/dailies", s.handleBuildDailies)
 	s.mux.HandleFunc("POST /api/projects/{id}/share-teaser", s.handleExportShareTeaser)
 	s.mux.HandleFunc("POST /api/projects/{id}/assets/upload", s.handleUploadMediaAsset)
 	s.mux.HandleFunc("GET /api/projects/{id}/shots/{shotId}/assets", s.handleShotAssets)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/preview", s.handleShotPreview)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/rank-takes", s.handleRankShotTakes)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/split", s.handleSplitShot)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/prompt-assist", s.handlePromptAssist)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/audio-patch", s.handleAudioPatch)
@@ -99,6 +102,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/fix-frame", s.handleFixShotFrame)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/repair-range", s.handleRepairShotRange)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/select-take", s.handleSelectShotTake)
+	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/discard-take", s.handleDiscardShotTake)
+	s.mux.HandleFunc("POST /api/projects/{id}/scenes/{sceneId}/reorder-shots", s.handleReorderSceneShots)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/review", s.handleReviewShot)
 	s.mux.HandleFunc("POST /api/projects/{id}/shots/{shotId}/direct", s.handleDirectShot)
 	s.mux.HandleFunc("PUT /api/projects/{id}/shots/{shotId}/blocking", s.handleUpdateBlocking)
@@ -603,6 +608,7 @@ func (s *Server) handleUpdateShot(w http.ResponseWriter, r *http.Request) {
 	if req.SelectedAttemptID != nil {
 		sh.SelectedAttemptID = *req.SelectedAttemptID
 	}
+	RecomputeStaleness(p)
 	if err := s.store.Save(p); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

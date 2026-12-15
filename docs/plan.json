@@ -6,6 +6,11 @@
     "test": 2559419,
     "doctrine": 89
   },
+  "closing_baseline": {
+    "name": "scorecard-20261211T004147Z.json",
+    "commit": "fc0a24612d078d009b11bad7d947a27f96d9aebf",
+    "digest": "1a2446819a6df245f2183810516830bfa0cf8401db32c651efb36dda74869f3e"
+  },
   "campaign_gaps": [
     "regressed",
     "reference",
@@ -120,7 +125,7 @@
         {
           "id": "close",
           "title": "Certify the published cycle against both references. Require zero unrelated refusals since campaign start, a retest disposition for every commit and no unchanged reruns.",
-          "verify": "go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$' \u0026\u0026 go run ./cmd/validate -passed-since aa109b1a8 overgo/internal/audioparity.TestSpeechAlignmentAcceptance overgo/internal/audioparity.TestSpeakerDiarizationAcceptance overgo/internal/audioparity.TestASRModelSwitchAcceptance overgo/internal/audioparity.TestASRLiveOperationsAcceptance \u0026\u0026 go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go run ./cmd/loop -check-campaign scorecard-20261211T004147Z.json",
+          "verify": "go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$' \u0026\u0026 go run ./cmd/validate -passed-since aa109b1a8 overgo/internal/audioparity.TestSpeechAlignmentAcceptance overgo/internal/audioparity.TestSpeakerDiarizationAcceptance overgo/internal/audioparity.TestASRModelSwitchAcceptance overgo/internal/audioparity.TestASRLiveOperationsAcceptance \u0026\u0026 go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go run ./cmd/loop -check-campaign",
           "files": [
             "docs/plan.json"
           ],

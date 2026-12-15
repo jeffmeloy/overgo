@@ -423,9 +423,9 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 		refBackend, hasRefBackend := backend.(RefImageBackend)
 		useTwoPassCards := hasRefBackend && strings.TrimSpace(p.Config.ComfyURL) != "" && !p.Config.DryRun
 		if useTwoPassCards {
-			// Single-pass standalone studio assets (FLUX.1-Krea-dev loaded ONCE):
-			// - ONE clean standalone 1024x1024 studio portrait per character (zero grids, zero stitched diptychs)
-			// - ONE single-room 1344x768 empty architectural plate per location (zero 2x2 grids or split-screens)
+			// Batch 1a (FLUX.1-Krea-dev loaded ONCE):
+			// - 1024x1024 hero close-up portrait per character
+			// - ONE single-room 1344x768 empty architectural plate per location (zero 2x2 room grids)
 			// - ONE isolated 1344x768 product still per hero prop
 			for i := range p.Characters {
 				if err := ctx.Err(); err != nil {
@@ -438,14 +438,8 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 						return err
 					}
 					c.FaceImagePath = rel
-					c.TurnaroundSheetPath = rel
-					c.BodyImagePath = ""
-					c.SheetLayout = "standalone_portrait"
+					_ = r.store.Save(p)
 				}
-				done++
-				ss.Completed = done
-				p.StageStatus[st] = ss
-				_ = r.store.Save(p)
 			}
 			for i := range p.Locations {
 				if err := ctx.Err(); err != nil {
@@ -470,6 +464,37 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 					loc.ImagePath = rel
 					loc.GridSheetPath = ""
 					loc.ReverseImagePath = ""
+				}
+				done++
+				ss.Completed = done
+				p.StageStatus[st] = ss
+				_ = r.store.Save(p)
+			}
+			// Batch 1b (FLUX.1-Kontext-dev loaded ONCE): identity-locked 768x1024 full-body
+			// standing view conditioned on each character's verified portrait, then lossless
+			// single-character diptych stitch (portrait + full-body pose of ONE character only).
+			for i := range p.Characters {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				c := &p.Characters[i]
+				if (c.TurnaroundSheetPath == "" || c.TurnaroundSheetPath == c.FaceImagePath) && c.FaceImagePath != "" {
+					bodyRel, err := refBackend.GenerateRefGuidedImage(ctx, p, buildCharacterFullBodyFromPortraitPrompt(*c), c.FaceImagePath, fmt.Sprintf("assets/%s_fullbody.png", c.ID), 768, 1024)
+					if err != nil {
+						return err
+					}
+					c.BodyImagePath = bodyRel
+					cardAbs, cardRel, err := r.store.ArtifactPath(p.ID, fmt.Sprintf("assets/%s_card.png", c.ID))
+					if err != nil {
+						return err
+					}
+					faceAbs := filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(c.FaceImagePath))
+					bodyAbs := filepath.Join(r.store.ProjectDir(p.ID), filepath.FromSlash(bodyRel))
+					if err := StitchCharacterDiptych(faceAbs, bodyAbs, cardAbs); err != nil {
+						return err
+					}
+					c.TurnaroundSheetPath = cardRel
+					c.SheetLayout = "portrait_fullbody"
 				}
 				done++
 				ss.Completed = done
@@ -1080,9 +1105,9 @@ func shotAllCharacterIDs(sh Shot) []string {
 }
 
 func characterCardImagePath(c CharacterCard) string {
-	// Prefer standalone full-resolution studio portrait over stitched composite turnaround sheets
-	// so MiniMax H3 Ref2VA receives one clean, un-cropped face per <Picture N> slot.
-	return nonEmpty(c.FaceImagePath, c.TurnaroundSheetPath)
+	// Prefer one single-character portrait+fullbody card per character (locks both face & full
+	// period wardrobe), falling back cleanly to standalone portrait when no full-body sheet exists.
+	return nonEmpty(c.TurnaroundSheetPath, c.FaceImagePath)
 }
 
 func locationSheetImagePath(l AssetCard) string {

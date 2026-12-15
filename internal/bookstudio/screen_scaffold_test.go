@@ -119,15 +119,21 @@ func TestDialogueEndsCleanlyAndMultiTurnSRTAndStandaloneAssets(t *testing.T) {
 		t.Fatalf("expected complete sentences to pass DialogueEndsCleanly")
 	}
 
-	// Standalone portrait & single-view room assets must take precedence over stitched composites.
+	// Single-character portrait+fullbody card takes precedence when present (locks face + wardrobe),
+	// falling back to standalone portrait when absent; single-room location plate always beats 2x2 grids.
 	c := CharacterCard{
 		Name:                "Mrs. White",
 		VisualPrompt:        "White-haired elderly woman in wool shawl, knitting needles, wing chair by the fire",
 		FaceImagePath:       "assets/char-4_portrait.png",
 		TurnaroundSheetPath: "assets/char-4_card.png",
 	}
-	if got := characterCardImagePath(c); got != "assets/char-4_portrait.png" {
-		t.Fatalf("expected standalone FaceImagePath, got %q", got)
+	if got := characterCardImagePath(c); got != "assets/char-4_card.png" {
+		t.Fatalf("expected single-character card path, got %q", got)
+	}
+	cPortraitOnly := c
+	cPortraitOnly.TurnaroundSheetPath = ""
+	if got := characterCardImagePath(cPortraitOnly); got != "assets/char-4_portrait.png" {
+		t.Fatalf("expected portrait fallback, got %q", got)
 	}
 	if cleaned := cleanCharacterVisualPrompt(c); strings.Contains(strings.ToLower(cleaned), "knitting") || strings.Contains(strings.ToLower(cleaned), "wing chair") {
 		t.Fatalf("expected temporary props stripped from character prompt, got %q", cleaned)

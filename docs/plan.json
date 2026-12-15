@@ -266,23 +266,6 @@
           ]
         },
         {
-          "id": "cell-evidence",
-          "title": "Select and replay only affected cells. Preserve valid credit when a cycle resumes.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestReachedCellsCoverCommandDependencies$' \u0026\u0026 go test -count=1 ./internal/scorecard \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestACycleCarriesNoReadingItsCreditHolds$'",
-          "files": [
-            "cmd/validate/reach.go",
-            "cmd/validate/capture.go",
-            "cmd/validate/scorecard.go",
-            "cmd/validate/reach_test.go",
-            "internal/scorecard/record.go",
-            "cmd/validate/cycle_record_test.go"
-          ],
-          "rationale": "SQA-857 and SQA-856. A check-only edit cost 83 minutes for 117 cells. Record each normalized command, arguments and cell environment digest. Compare it in selection and replay alongside executed code, embeds and dependencies. Drop the directory rule. Test one changed cell, an unrelated edit and missing identity requiring a run. Use EarliestEnd for passed or credited cells with matching evidence. Exclude failed phases and check resumed publication against uninterrupted results.",
-          "depends_on": [
-            "machine-turns/do"
-          ]
-        },
-        {
           "id": "lane-coverage",
           "title": "Reach every test affected by a changed document and stop a lane at a known failure.",
           "verify": "go test -count=1 ./internal/repoanalysis -run '^TestTrackedDocumentCensusFollowsTheName$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestWhatAChangeReruns$' \u0026\u0026 go test -tags wholetree -count=1 ./internal/landing -run '^TestReachInvariants$' \u0026\u0026 go test ./internal/landing -run '^TestCampaignHistorySeparatesUnknownsFromViolations$' -count=1 \u0026\u0026 go test ./cmd/validate -run '^TestAFailedRunIsNotRepeatedAtTheSameInputs$' -count=1",

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gomodule"
 	"overgo/internal/landing"
@@ -36,7 +38,11 @@ func captured(cell ModelValidation) bool {
 // that cannot be judged, and one kept under other inputs, which may run other code, are read again.
 func captureCell(ctx context.Context, output io.Writer, root string, credit *cellCredit, cell ModelValidation, subject string, args []string, measured time.Duration, attempt func(ctx context.Context, environment []string) error) {
 	build := commandBuild(args)
-	inputs, err := reachInputs(root, cell, args)
+	_, command, err := boundCommand(cell, credit.Store)
+	var inputs string
+	if err == nil {
+		inputs, err = reachInputs(root, cell, args, command, map[string]string{})
+	}
 	if err != nil {
 		inputs = ""
 		fmt.Fprintf(output, "validate -run: what %s consumes cannot be read, so what it executes is read again: %v\n", subject, err)
@@ -63,9 +69,12 @@ const coveredRun = ", in its covered run"
 // reachInputs names what cell's command, given args, consumes beside its code, as its reach is kept under: what its
 // credit keys it by beside the code (cellKey) and the checkout's files it reads (repositoryInputs). The data root's files
 // it reads are not named: no reach is read before its run notes them.
-func reachInputs(root string, cell ModelValidation, args []string) (string, error) {
-	files, err := repositoryInputs(root, cell, args, map[string]string{})
-	return cellKey(cell) + " " + files, err
+func reachInputs(root string, cell ModelValidation, args []string, command string, memo map[string]string) (string, error) {
+	files, err := repositoryInputs(root, cell, args, memo)
+	if err != nil || cell.Withheld != "" {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(cellKey(cell)+" "+command+" "+files))), nil
 }
 
 // captureReach runs a cell's command once more after its measurement passed, from the run's builds that count what they
@@ -130,7 +139,8 @@ func captureServing(output io.Writer, root, storeRoot, name string, args, enviro
 // history alone and running nothing: for each cell whose last two measurements each kept a reach that names what they
 // executed (plan.CellReach), and each commit on the trunk's first-parent line after the earlier's up to the later's,
 // whether the cell's whole build and what the earlier executed would each have chosen it against the earlier's commit
-// (codeReach.moved), the code that builds cells' commands choosing it under both. It reports the cells executed reach
+// (codeReach.moved). Only the endpoints have observed commands. An intermediate revision or an endpoint without
+// matching inputs counts as reached by both rules and earns no savings. It reports the cells executed reach
 // saves, the time their measurements took against what the covered runs took, and every miss: a cell executed reach left
 // standing while the later reach says it executed code that changed (landing.ExecutionHolds); a miss fails it. The
 // closures are read in the checkout as it is, and a change to what a cell's command reads of the checkout, which both
@@ -145,7 +155,7 @@ func replayReach(ctx context.Context, output io.Writer, root string) error {
 		return err
 	}
 	code := &codeReach{ctx: ctx, root: root, closures: map[string]map[string]bool{}, listed: map[string][]string{}, executionAt: landing.ExecutionHolds(ctx, root)}
-	var pairs, replayed, whole, executed int
+	var pairs, replayed, whole, executed, unknown int
 	var saved, cost time.Duration
 	var missed []string
 	for _, identity := range slices.Sorted(maps.Keys(cells)) {
@@ -162,11 +172,18 @@ func replayReach(ctx context.Context, output io.Writer, root string) error {
 		}
 		build := strings.Fields(earlier.Build)
 		for at := range strings.FieldsSeq(string(listed)) {
+			replayed++
+			if at != later.Commit || !artifact.ValidHexDigest(earlier.Inputs) || earlier.Inputs != later.Inputs ||
+				earlier.Build == "" || earlier.Build != later.Build || earlier.Machine == "" || earlier.Machine != later.Machine {
+				unknown++
+				whole++
+				executed++
+				continue
+			}
 			changed, err := code.changedTo(earlier.Commit, at)
 			if err != nil {
 				return err
 			}
-			commands := slices.ContainsFunc(changed, buildsCommands)
 			byBuild, err := code.moved(build, at, earlier.Commit, changed, nil)
 			if err != nil {
 				return err
@@ -175,11 +192,10 @@ func replayReach(ctx context.Context, output io.Writer, root string) error {
 			if err != nil {
 				return err
 			}
-			replayed++
-			if byBuild || commands {
+			if byBuild {
 				whole++
 			}
-			if byExecution || commands {
+			if byExecution {
 				executed++
 				continue
 			}
@@ -193,10 +209,15 @@ func replayReach(ctx context.Context, output io.Writer, root string) error {
 	}
 	fmt.Fprintf(output, "validate -replay-reach: %d cell(s) with two reaches, %d cell commit(s) replayed: the whole build chose %d, executed reach %d, so %d saved\n",
 		pairs, replayed, whole, executed, whole-executed)
+	fmt.Fprintf(output, "validate -replay-reach: %d lacked matching command, build, machine or input evidence and were counted by both\n", unknown)
 	fmt.Fprintf(output, "validate -replay-reach: the saved cells' measurements took %s and the covered runs %s, net %s\n", saved, cost, saved-cost)
 	if len(missed) > 0 {
 		return fmt.Errorf("validate -replay-reach: %d miss(es):\n  %s", len(missed), strings.Join(missed, "\n  "))
 	}
-	fmt.Fprintln(output, "validate -replay-reach: no miss")
+	if replayed == unknown {
+		fmt.Fprintln(output, "validate -replay-reach: inconclusive, no comparable cells")
+	} else {
+		fmt.Fprintln(output, "validate -replay-reach: no miss among comparable cells")
+	}
 	return nil
 }

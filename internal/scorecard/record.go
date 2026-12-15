@@ -52,6 +52,9 @@ type Record struct {
 	// record a run published after cells that did not pass, whose readings stand each at the commit it was taken at
 	// (LandingsThatMovedTheSurface).
 	Cycle string `json:"cycle,omitzero"`
+	// Commands holds the command digest for each bound cell covered by the
+	// cycle. An absent entry requires measurement before it can be reused.
+	Commands map[string]string `json:"cell_commands,omitempty"`
 	// Machine is the machine the record's readings were taken on, and it was published on; none on a record published
 	// before records named theirs, whose cells came from any machine the store's readings were taken on, and which is
 	// compared with no workflow reference (WorkflowReference.Machine).

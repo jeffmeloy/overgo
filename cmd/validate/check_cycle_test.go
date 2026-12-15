@@ -171,6 +171,14 @@ func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 		pastBaseline bool
 	}{
 		"the run's full publication": {},
+		"a resumed phase added another command": {change: func(t *testing.T, cycle measuredCycle) {
+			cycle.edit(t, func(phases []map[string]any) {
+				delete(phases[2], "passed")
+				phases[2]["credited"] = true
+				cells := phases[2]["cells"].(map[string]any)
+				cells["cell_commands"] = map[string]string{"other": "unexpected"}
+			})
+		}, want: "stale credit:"},
 		"a run that has not ended": {change: func(t *testing.T, cycle measuredCycle) {
 			cycle.run(t, func(run *plan.MeasurementRun) { run.Ended = time.Time{} })
 		}, want: "a partial run: the measurement run at"},

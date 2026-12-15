@@ -1,7 +1,10 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -20,6 +23,26 @@ import (
 
 // unboundValidation names a validation no command is bound for.
 const unboundValidation = "no-such-validation"
+
+// commandRecord reads the published wire format, including the command
+// bindings of each cell as formed under the earlier store.
+func commandRecord(t *testing.T, commit, store string, cells []ModelValidation) *scorecard.Record {
+	t.Helper()
+	commands := map[string]string{}
+	for _, cell := range cells {
+		if cell.Withheld != "" || cell.Validation == unboundValidation {
+			continue
+		}
+		name, args, env, err := cellCommand(cell, store)
+		testcheck.NoError(t, err)
+		input := fmt.Sprintf("%q %q %q", name, args, cellEnvironment(cell.Validation, env))
+		commands[cellKey(cell)] = fmt.Sprintf("%x", sha256.Sum256([]byte(input)))
+	}
+	data := testcheck.Must(json.Marshal(map[string]any{"commit": commit, "cell_commands": commands}))(t)
+	var record scorecard.Record
+	testcheck.NoError(t, json.Unmarshal(data, &record))
+	return &record
+}
 
 // TestReachedCellsCoverCommandDependencies holds the cells a change-selected run measures to the command each cell runs
 // (SQA-780): a change reaches a cell when the binary its command builds links the changed package, whichever package
@@ -150,7 +173,7 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 		{"a package no command links", "internal/unlinked/doc.go", false, with()},
 		{"a file no command reads", "docs/notes.md", false, with()},
 		{"a test of the code that builds commands", "cmd/validate/run_test.go", false, with()},
-		{"the code that builds every cell's command", "cmd/validate/doc.go", false, with(everyone)},
+		{"a validator edit that changes no command", "cmd/validate/doc.go", false, with()},
 		{"a kernel", "kernels/cuda/ops.cu", false, with(everyone)},
 		{"the module's requirements", "go.mod", false, with(everyone)},
 	} {
@@ -165,7 +188,7 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 			write(change.file, text)
 		}
 		after := commit(change.name)
-		reached := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", &scorecard.Record{Commit: before}, cells))(t)
+		reached := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", commandRecord(t, before, "/stores/selected", cells), cells))(t)
 		var got []string
 		for _, each := range cells {
 			if reached(each) {
@@ -201,9 +224,40 @@ func TestReachedCellsCoverCommandDependencies(t *testing.T) {
 	// A cell binding could not judge is measured whatever changed, and nothing changed reaches no bound cell.
 	unjudged := cell("unjudged", recipe.TaskInference, servingValidation)
 	unjudged.Withheld = "a component with no live file"
-	reached := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", &scorecard.Record{Commit: before}, append(slices.Clone(cells), unjudged)))(t)
+	reached := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", commandRecord(t, before, "/stores/selected", cells), append(slices.Clone(cells), unjudged)))(t)
 	if !reached(unjudged) || reached(cells[0]) {
 		t.Errorf("with nothing changed a cell binding could not judge is reached %t and a serving cell %t, want true and false", reached(unjudged), reached(cells[0]))
+	}
+	// A missing binding, an altered argument and a different data root
+	// each invalidate only the affected command, even without a code edit.
+	first, other := cells[0], cells[1]
+	stale := func(store string, changeArg bool) *scorecard.Record {
+		name, args, env, err := cellCommand(first, store)
+		testcheck.NoError(t, err)
+		if changeArg {
+			args = append(args, "-previous-flag")
+		}
+		record := commandRecord(t, before, "/stores/selected", cells)
+		input := fmt.Sprintf("%q %q %q", name, args, cellEnvironment(first.Validation, env))
+		update := map[string]map[string]string{"cell_commands": {cellKey(first): fmt.Sprintf("%x", sha256.Sum256([]byte(input)))}}
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(update))(t), record))
+		return record
+	}
+	for name, old := range map[string]*scorecard.Record{
+		"missing":     commandRecord(t, before, "/stores/selected", []ModelValidation{other}),
+		"argument":    stale("/stores/selected", true),
+		"environment": stale("/other/store", false),
+	} {
+		chosen := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", old, cells))(t)
+		if !chosen(first) || chosen(other) {
+			t.Errorf("%s: first reached %t, other %t, want true and false", name, chosen(first), chosen(other))
+		}
+	}
+	for _, old := range []*scorecard.Record{{Commit: before}, commandRecord(t, before, "/other/store", cells)} {
+		chosen := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", old, cells))(t)
+		if !chosen(first) || !chosen(other) {
+			t.Error("a legacy record or different environment left a cell unmeasured")
+		}
 	}
 	// Without a record to compare with, every cell is measured.
 	if all := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", nil, cells))(t); !all(cells[0]) {
@@ -254,7 +308,7 @@ func TestAssemblyReachesLinkedCells(t *testing.T) {
 		change.make()
 		git("add", "-A")
 		git("commit", "-q", "-m", change.name)
-		reached := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", &scorecard.Record{Commit: before}, cells))(t)
+		reached := testcheck.Must(reachedCells(t.Context(), repository, "/stores/selected", commandRecord(t, before, "/stores/selected", cells), cells))(t)
 		var got []string
 		for _, each := range cells {
 			if reached(each) {

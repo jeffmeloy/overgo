@@ -495,7 +495,7 @@ func cellCode(ctx context.Context, root, storeRoot string, reached func() (*code
 	// The machine is read once a run (SQA-690).
 	machine := sync.OnceValue(plan.MachineIdentity)
 	return func(cell ModelValidation) (string, error) {
-		_, args, _, err := cellCommand(cell, storeRoot)
+		args, command, err := boundCommand(cell, storeRoot)
 		if err != nil {
 			return "", err
 		}
@@ -507,7 +507,11 @@ func cellCode(ctx context.Context, root, storeRoot string, reached func() (*code
 		if err != nil {
 			return "", err
 		}
-		identity, err := code.executed(cell, build)
+		inputs, err := reachInputs(root, cell, args, command, files)
+		if err != nil {
+			return "", err
+		}
+		identity, err := code.executed(cell, build, inputs)
 		if err != nil {
 			return "", err
 		}
@@ -515,10 +519,6 @@ func cellCode(ctx context.Context, root, storeRoot string, reached func() (*code
 			if identity, err = buildIdentity(ctx, root, build, identities); err != nil {
 				return "", err
 			}
-		}
-		inputs, err := repositoryInputs(root, cell, args, files)
-		if err != nil {
-			return "", err
 		}
 		return strings.Join([]string{identity, inputs, machine()}, " "), nil
 	}
@@ -542,11 +542,7 @@ func (credit *cellCredit) executedReach(cell ModelValidation, build []string, in
 	if err != nil {
 		return "", err
 	}
-	kept, err := code.reach(cell, build, "")
-	if err != nil || kept == nil || kept.Inputs != inputs {
-		return "", err
-	}
-	return code.executed(cell, build)
+	return code.executed(cell, build, inputs)
 }
 
 // buildIdentity is the identity of the binary build makes in the checkout at root (gosource.BuildIdentity), read once a

@@ -132,9 +132,16 @@ func TestTheUpscaleReadingIsACell(t *testing.T) {
 	}
 
 	// Selected by what changed since the scorecard's commit: an unrelated change leaves the reading standing.
-	testcheck.Must(scorecard.Publish(scorecard.Directory(roots.Store), time.Now(), scorecard.Record{Commit: recorded, Machine: testcheck.Must(runrecord.ThisMachine())(t)}))(t)
+	publish := func(at time.Time, revision string, reading Selected) {
+		t.Helper()
+		record := commandRecord(t, revision, roots.Store, []ModelValidation{reading.ModelValidation})
+		record.Machine = testcheck.Must(runrecord.ThisMachine())(t)
+		testcheck.Must(scorecard.Publish(scorecard.Directory(roots.Store), at, *record))(t)
+	}
+	published := time.Now().Add(-time.Minute)
+	publish(published, recorded, cell)
 	testcheck.WriteTextFile(t, repository, "notes.md", "an unrelated change\n")
-	commit("an unrelated change")
+	next := commit("an unrelated change")
 	standing()
 	read(cell.Consumed, "another machine")
 	if cell := due("-reached"); !strings.Contains(cell.Reason, "another machine") {
@@ -150,6 +157,11 @@ func TestTheUpscaleReadingIsACell(t *testing.T) {
 		t.Fatalf("after the runtime changed the reading is planned as %q, consuming %q where it consumed %q; want it read again, keyed by the new runtime", moved.Reason, moved.Consumed, cell.Consumed)
 	}
 	read(moved.Consumed, plan.MachineIdentity())
+	// The file alone cannot bind the scorecard to the replacement runtime.
+	due("-reached")
+	publish(published.Add(time.Second), next, moved)
+	testcheck.WriteTextFile(t, repository, "notes.md", "another unrelated change\n")
+	commit("leave the new reading standing")
 	standing()
 
 	// A change to the code it runs reaches it: the runtime's loader.

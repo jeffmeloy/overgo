@@ -113,6 +113,9 @@ type CellProgress struct {
 	// then. A publication covers what a cycle measures while both still hold (cmd/validate -check-cycle).
 	Inputs string            `json:"inputs,omitempty"`
 	Reads  map[string]string `json:"reads,omitempty"`
+	// Commands binds covered cells to the commands formed by the cells phase,
+	// including those whose earlier measurement still applies.
+	Commands map[string]string `json:"cell_commands,omitempty"`
 	// EarliestEnd is when the earliest run of a cell the phase measured or credited ended, kept with Inputs: a record
 	// published before it was published before the cycle, and a reading since that record is the cycle's own, which its
 	// publication carries none of (cmd/validate writeScorecard).

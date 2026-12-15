@@ -115,12 +115,18 @@ func TestACycleCarriesNoReadingItsCreditHolds(t *testing.T) {
 		return &plan.MeasurementRun{Commit: head, Started: before, Phases: append(phases, plan.MeasurementPhase{Name: "publication", Started: own})}
 	}
 	passed := &plan.MeasurementPhase{Name: "cells", Started: before, Ended: before, Passed: true, PhaseRecords: plan.PhaseRecords{Cells: &plan.CellProgress{}}}
+	credited := *passed
+	credited.Passed, credited.Credited = false, true
+	failed := *passed
+	failed.Passed = false
 	for name, test := range map[string]struct {
 		run      *plan.MeasurementRun
 		earliest time.Time
 		carried  bool
 	}{
-		"cells credited from before the cycle's own record": {run(passed), time.Unix(30, 0), false},
+		"cells passed before the cycle's own record":        {run(passed), time.Unix(30, 0), false},
+		"cells credited from before the cycle's own record": {run(&credited), time.Unix(30, 0), false},
+		"failed cells with an earlier end":                  {run(&failed), time.Unix(30, 0), true},
 		"cells all measured after it":                       {run(passed), time.Unix(120, 0), true},
 		"cells that did not pass":                           {run(&plan.MeasurementPhase{Name: "cells", Started: before, Ended: before}), time.Time{}, true},
 		"cells keeping no earliest end":                     {run(passed), time.Time{}, true},
@@ -145,6 +151,7 @@ func TestACycleCarriesNoReadingItsCreditHolds(t *testing.T) {
 				for _, phase := range kept["phases"].([]any) {
 					if cells, ok := phase.(map[string]any)["cells"].(map[string]any); ok && !test.earliest.IsZero() {
 						cells["earliest_end"] = test.earliest
+						cells["cell_commands"] = map[string]string{"known": "command"}
 					}
 				}
 				record := filepath.Join(t.TempDir(), "run.json")
@@ -154,6 +161,13 @@ func TestACycleCarriesNoReadingItsCreditHolds(t *testing.T) {
 			var output bytes.Buffer
 			testcheck.NoError(t, runArgsIn(ctx, roots, []string{"-scorecard", "-publish", "-root", repo}, &output))
 			newest, _ := testcheck.Must(scorecard.OpenHistory(ctx, roots.Store))(t).Newest()
+			var bindings struct {
+				Commands map[string]string `json:"cell_commands"`
+			}
+			testcheck.NoError(t, jsonfile.Decode(filepath.Join(records, newest.Name), &bindings))
+			if want := newest.Cycle == head && !test.earliest.IsZero(); (bindings.Commands["known"] == "command") != want {
+				t.Errorf("published commands %v, want the cells phase's command kept %t", bindings.Commands, want)
+			}
 			var serving, carried int
 			for _, row := range newest.Rows {
 				for _, cell := range row.Cells {

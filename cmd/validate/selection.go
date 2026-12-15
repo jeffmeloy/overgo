@@ -81,6 +81,9 @@ type Inputs struct {
 // the improvement cycle. Scorecard names the scorecard that scoped
 // the run.
 type Plan struct {
+	// commands covers the eligible cells before filtering by reach. Cells
+	// excluded by the measured model list acquire no evidence.
+	commands           map[string]string
 	Scorecard          string     `json:"scorecard"`
 	Run                []Selected `json:"run"`
 	Background         []Selected `json:"background"`

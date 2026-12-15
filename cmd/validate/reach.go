@@ -2,14 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 	"sync"
 
 	"overgo/internal/gitauthority"
-	"overgo/internal/gosource"
 	"overgo/internal/landing"
 	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
@@ -17,15 +16,49 @@ import (
 	"overgo/internal/scorecard"
 )
 
-// validateDirectory holds the code that builds every cell's command, its arguments and its environment (cellCommand).
-// No record keeps the command a reading was taken by, so a change there may have changed any cell's, and reaches all.
-const validateDirectory = "cmd/validate"
+// boundCommand identifies the ordered arguments and environment before
+// per-attempt scratch, coverage and logging paths are allocated. Quoting
+// each string preserves argument boundaries and arbitrary path bytes.
+func boundCommand(cell ModelValidation, store string) (args []string, digest string, err error) {
+	name, args, env, err := cellCommand(cell, store)
+	if err != nil {
+		return nil, "", err
+	}
+	command := fmt.Sprintf("%q %q %q", name, args, cellEnvironment(cell.Validation, env))
+	return args, fmt.Sprintf("%x", sha256.Sum256([]byte(command))), nil
+}
+
+// reached keeps the command identities of eligible cells that the cycle
+// measures or leaves standing. Publication takes them from the phase itself.
+func (plan Plan) reached(ctx context.Context, root, store string, compared *scorecard.Record, registered []ModelValidation) (Plan, error) {
+	chosen, err := reachedCells(ctx, root, store, compared, registered)
+	if err != nil {
+		return Plan{}, err
+	}
+	plan.commands = make(map[string]string, len(plan.Run))
+	plan.Run = slices.Clone(plan.Run)
+	for index, sel := range plan.Run {
+		cell := sel.ModelValidation
+		if cell.Withheld != "" {
+			continue
+		}
+		_, digest, err := boundCommand(cell, store)
+		if err != nil {
+			// Dry runs name the refusal too. Leave it unbound and due for
+			// preflight alongside every other selected command.
+			plan.Run[index].Reason = fmt.Sprintf("run: cannot form the command: %v", err)
+			continue
+		}
+		plan.commands[cellKey(cell)] = digest
+	}
+	return plan.Chosen(chosen, compared), nil
+}
 
 // reachedCells says which cells, of those registered, a change since the commit the scorecard record compared measured
 // can move. A cell is moved by a change to the code its command's binary runs (codeReach.moved: a changed file its build
 // compiles or embeds, judged by what a covered run of the cell executed where one at that commit said all it did, the
-// kernels and the module's requirements), by one its command reads of the checkout (commandReads), and by the code that
-// builds its command (validateDirectory). Each is read from the command the cell runs, never from a table by task: one
+// kernels and the module's requirements), by one its command reads of the checkout (commandReads), or by a change
+// to its bound command. Each is read from the command the cell runs, never from a table by task: one
 // package a task and five command directories without their imports had left out what cmd/evaluate and cmd/recipe import
 // beside the task's own package, so an edit to the evaluation, the serving attempt or the capability runtime reached no
 // cell that runs it, and its row was published unchosen with the reading it had (SQA-780). A cell whose command cannot
@@ -50,7 +83,7 @@ func reachedCells(ctx context.Context, root, storeRoot string, compared *scoreca
 		if cell.Withheld != "" {
 			continue
 		}
-		moved, err := reaches(code, compared.Commit, storeRoot, cell, changed)
+		moved, err := reaches(code, compared, storeRoot, cell, changed)
 		if err != nil {
 			return nil, err
 		}
@@ -63,10 +96,10 @@ func reachedCells(ctx context.Context, root, storeRoot string, compared *scoreca
 }
 
 // reaches says one of the files changed since the commit base moves cell (reachedCells).
-func reaches(code *codeReach, base, storeRoot string, cell ModelValidation, changed []string) (bool, error) {
-	_, args, _, err := cellCommand(cell, storeRoot)
+func reaches(code *codeReach, compared *scorecard.Record, storeRoot string, cell ModelValidation, changed []string) (bool, error) {
+	args, digest, err := boundCommand(cell, storeRoot)
 	build := commandBuild(args)
-	if err != nil || build == nil {
+	if err != nil || build == nil || compared.Commands[cellKey(cell)] != digest {
 		// What would move a command that cannot be formed, or builds nothing of this checkout, is unknown: the cell
 		// is chosen, and its run refuses by name a command it cannot form (preflightCells).
 		return true, nil
@@ -75,12 +108,22 @@ func reaches(code *codeReach, base, storeRoot string, cell ModelValidation, chan
 	if err != nil {
 		return false, fmt.Errorf("the files %s %s reads: %w", cell.Model, cell.Validation, err)
 	}
-	if slices.ContainsFunc(changed, func(file string) bool { return buildsCommands(file) || readBy(reads, file) }) {
+	if slices.ContainsFunc(changed, func(file string) bool { return readBy(reads, file) }) {
 		return true, nil
 	}
+	base := compared.Commit
 	reach, err := code.reach(cell, build, base)
 	if err != nil {
 		return false, err
+	}
+	if reach != nil {
+		inputs, err := reachInputs(code.root, cell, args, digest, map[string]string{})
+		if err != nil {
+			return false, err
+		}
+		if reach.Inputs != inputs {
+			reach = nil
+		}
 	}
 	return code.moved(build, "HEAD", base, changed, reach)
 }
@@ -217,9 +260,9 @@ func (code *codeReach) moved(build []string, at, base string, changed []string, 
 // executed names what cell's command runs by the commit a covered run of it said all it executed at, where nothing that
 // run executed has changed in the code since (moved); none where no such reach is kept, and the cell's code is named by
 // its whole build (cellCode).
-func (code *codeReach) executed(cell ModelValidation, build []string) (string, error) {
+func (code *codeReach) executed(cell ModelValidation, build []string, inputs string) (string, error) {
 	reach, err := code.reach(cell, build, "")
-	if err != nil || reach == nil {
+	if err != nil || reach == nil || inputs == "" || reach.Inputs != inputs {
 		return "", err
 	}
 	// A commit whose changes to HEAD cannot be listed moves it.
@@ -234,12 +277,6 @@ func (code *codeReach) executed(cell ModelValidation, build []string) (string, e
 		return "", nil
 	}
 	return "executed at " + reach.Commit, nil
-}
-
-// buildsCommands says file is code of the package that builds cells' commands, compiled into validate: any file of its
-// directory but a test (gosource.Unlisted), its Go, its assembly were it to hold any, and what it embeds.
-func buildsCommands(file string) bool {
-	return path.Dir(file) == validateDirectory && gosource.Unlisted(file)
 }
 
 // readBy says file is one of reads, the paths a command reads, or stands under one read whole: a file deleted from a

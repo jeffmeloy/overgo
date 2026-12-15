@@ -110,12 +110,22 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 	if err != nil {
 		return err
 	}
-	_, earlier := published.Newest()
-	since, carries, err := carriedBefore(ctx, root, published)
-	if err != nil {
-		return err
+	var phase *plan.MeasurementPhase
+	if publish {
+		if current.Commit, err = revParse(ctx, root, "HEAD"); err != nil {
+			return err
+		}
+		if phase, err = publishingCells(ctx, current.Commit); err != nil {
+			return err
+		}
+		if phase != nil {
+			current.Cycle = current.Commit
+			if phase.Cells != nil {
+				current.Commands = phase.Cells.Commands
+			}
+		}
 	}
-	if carries {
+	if since, carries := carriedBefore(published, phase); carries {
 		current = current.Carry(since)
 	}
 	if current.Rows, err = markUnchosen(ctx, store, root, current.Rows); err != nil {
@@ -129,14 +139,6 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 	}
 	if !publish {
 		return scorecard.CheckPublishedCoversSurface(ctx, root, records)
-	}
-	// The record names the machine it was read on (scorecard.Build), which a later run on that machine compares with
-	// (reachedFrom).
-	if current.Commit, err = revParse(ctx, root, "HEAD"); err != nil {
-		return err
-	}
-	if current.Cycle, err = cycleOf(ctx, current.Commit); err != nil {
-		return err
 	}
 	path, err := scorecard.Publish(records, time.Now(), current)
 	if err != nil {
@@ -153,7 +155,7 @@ func writeScorecard(ctx context.Context, store *overgodb.Store, root, storeRoot 
 			return err
 		}
 	}
-	if !earlier {
+	if _, earlier := published.Newest(); !earlier {
 		_, err = fmt.Fprintf(output, "\nPublished %s, the first record: nothing to compare with.\n", path)
 		return err
 	}
@@ -361,59 +363,41 @@ func runOf(ctx context.Context) (run plan.MeasurementRun, recorded bool, err err
 // has now across its runs, each of which publishes (cellCredit): carried from its record before, every cell 615967c66's
 // run credited from the run before it read as carried, 165 readings, and the close, which finds a carried reading, could
 // follow no run after one that published.
-func carriedBefore(ctx context.Context, root string, published scorecard.History) (time.Time, bool, error) {
+func carriedBefore(published scorecard.History, phase *plan.MeasurementPhase) (time.Time, bool) {
 	previous, earlier := published.Newest()
 	if !earlier {
-		return time.Time{}, false, nil
+		return time.Time{}, false
 	}
-	since, carries := previous.Published()
-	run, recorded, err := runOf(ctx)
-	if err != nil || !recorded {
-		return since, carries, err
+	if phase == nil || phase.Cells == nil || phase.Cells.EarliestEnd.IsZero() {
+		return previous.Published()
 	}
-	head, err := revParse(ctx, root, "HEAD")
-	if err != nil || run.Commit != head {
-		return since, carries, err
-	}
-	var cycle time.Time
-	for _, phase := range slices.Backward(run.Phases) {
-		if phase.Name == plan.PhaseCells {
-			if phase.Passed && phase.Cells != nil {
-				cycle = phase.Cells.EarliestEnd
-			}
-			break
-		}
-	}
-	if cycle.IsZero() {
-		return since, carries, nil
-	}
-	since, carries = time.Time{}, false
+	cycle := phase.Cells.EarliestEnd
+	var since time.Time
+	var carries bool
 	for _, record := range published.Records() {
 		if at, ok := record.Published(); ok && at.Before(cycle) && (!carries || at.After(since)) {
 			since, carries = at, true
 		}
 	}
-	return since, carries, nil
+	return since, carries
 }
 
-// cycleOf is the commit the record a publication at head writes names as its cycle (scorecard.Record.Cycle): head, when
-// the measurement run of the phase under ctx (runOf) is at head and its newest cells phase passed, or was credited from
-// the interrupted run of its key, which had passed. None outside a run, for a run at another commit, and after cells
-// that did not pass, whose publication the loop makes all the same (reachedFrom).
-func cycleOf(ctx context.Context, head string) (string, error) {
+// publishingCells returns the latest cells phase at head if it passed or was
+// credited on resume. A later failed retry supersedes an earlier pass.
+func publishingCells(ctx context.Context, head string) (*plan.MeasurementPhase, error) {
 	run, recorded, err := runOf(ctx)
 	if err != nil || !recorded || run.Commit != head {
-		return "", err
+		return nil, err
 	}
 	for _, phase := range slices.Backward(run.Phases) {
 		if phase.Name == plan.PhaseCells {
 			if phase.Passed || phase.Credited {
-				return head, nil
+				return &phase, nil
 			}
-			return "", nil
+			break
 		}
 	}
-	return "", nil
+	return nil, nil
 }
 
 // unchosen is the rows with each marked Unchosen whose model none of names answers to, as -model reads a name: by the

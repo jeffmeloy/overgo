@@ -19,7 +19,6 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
-	"overgo/internal/scorecard"
 	"overgo/internal/testcheck"
 )
 
@@ -69,11 +68,12 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 	testcheck.NoError(t, err)
 	capture := func(complete bool, extra ...string) {
 		t.Helper()
-		err := captureReach(ctx, root, cellIdentity(cell), commandBuild(args), "", time.Minute, func(ctx context.Context, cover []string) error {
+		var output strings.Builder
+		captureCell(ctx, &output, root, &cellCredit{Store: storeRoot}, cell, "fixture", args, time.Minute, func(ctx context.Context, cover []string) error {
 			return runCell(ctx, io.Discard, root, name, args, slices.Concat(environment, extra, cover)...)
 		})
-		if complete {
-			testcheck.NoError(t, err)
+		if complete && strings.Contains(output.String(), "is not read") {
+			t.Fatal(output.String())
 		}
 	}
 	path := filepath.Join(t.TempDir(), "cycle_credit.json")
@@ -110,7 +110,8 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 		testcheck.WriteTextFile(t, root, creditWork, strings.Replace(creditCode, row.from, row.to, 1))
 		git("commit", "-q", "-am", row.name)
 		credited := creditedTo(t, testcheck.Must(openCellCredit(path, storeRoot, cellCode(ctx, root, storeRoot, runReach(ctx, root))))(t), cell)
-		chosen := testcheck.Must(reachedCells(ctx, root, storeRoot, &scorecard.Record{Commit: base}, []ModelValidation{cell}))(t)(cell)
+		cells := []ModelValidation{cell}
+		chosen := testcheck.Must(reachedCells(ctx, root, storeRoot, commandRecord(t, base, storeRoot, cells), cells))(t)(cell)
 		if credited == row.reached || chosen != row.reached {
 			t.Errorf("after a change to %s the cell is credited %t and chosen %t; want credited %t and chosen %t", row.name, credited, chosen, !row.reached, row.reached)
 		}

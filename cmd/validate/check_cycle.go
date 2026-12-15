@@ -150,6 +150,9 @@ func checkCoverage(ctx context.Context, root, storeRoot string, store *overgodb.
 	if cells.Credited {
 		stale = "stale credit: "
 	}
+	if !maps.Equal(selected.commands, cells.Cells.Commands) || !maps.Equal(record.Commands, cells.Cells.Commands) {
+		return fmt.Errorf("%s%s does not cover the commands of the current cells phase", stale, record.Name)
+	}
 	if len(selected.Run) != cells.Cells.Total || inputs != cells.Cells.Inputs {
 		return fmt.Errorf("%s%s does not cover what a cycle measures now: its cells phase measured %d cells under inputs %s, and one now measures %d under %s",
 			stale, record.Name, cells.Cells.Total, cells.Cells.Inputs, len(selected.Run), inputs)
@@ -187,15 +190,11 @@ func measuredSelection(ctx context.Context, root, storeRoot string, store *overg
 	if err := bindOver(ctx, root, store, registered, memo); err != nil {
 		return Plan{}, err
 	}
-	reached, err := reachedCells(ctx, root, storeRoot, compared, registered)
-	if err != nil {
-		return Plan{}, err
-	}
 	selected := SelectValidation(Inputs{Registered: registered, Scorecard: compared})
 	if listed {
 		selected = selected.Chosen(chosen, compared)
 	}
-	return selected.Chosen(reached, compared), nil
+	return selected.reached(ctx, root, storeRoot, compared, registered)
 }
 
 // cycleInputs names what the cells selected runs are measured under, whatever order their cost gives them: the store, the
@@ -271,6 +270,7 @@ func keepCoverage(ctx context.Context, root string, selected Plan, credit *cellC
 	}
 	return plan.RecordCells(record, func(progress *plan.CellProgress) {
 		progress.Inputs, progress.Reads, progress.EarliestEnd = inputs, reads, earliest
+		progress.Commands = selected.commands
 	})
 }
 

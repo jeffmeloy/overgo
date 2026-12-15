@@ -86,18 +86,7 @@ func TestWebUIBrowserResultHistory(t *testing.T) {
     && clips[0].dataset.output === "` + a.Outputs[0].String() + `" && clips[1].dataset.output === "` + b.Outputs[0].String() + `"
     && !document.querySelector("#panel-runs .ab-compare select") && document.querySelector(".run-review").textContent.includes("prompt · changed");
 })()`)
-	check(`(async () => {
-  const bar = document.querySelector("#panel-runs .ab-scrub"), clips = [...document.querySelectorAll("#panel-runs video")];
-  const sought = clips.map(v => new Promise(resolve => v.addEventListener("seeked", resolve, { once: true })));
-  bar.value = "500"; bar.dispatchEvent(new Event("input"));
-  await Promise.all(sought);
-  // Each clip has 16 frames at 16 fps. Chromium reports a container duration of 17/16 s
-  // and snaps the requested midpoint to a frame, so check the actual frame on both sides.
-  if (clips.length !== 2 || !clips.every(v => !v.seeking && Math.round(v.currentTime * 16) === 8)
-      || clips[0].currentTime !== clips[1].currentTime)
-    throw new Error(JSON.stringify(clips.map(v => [v.duration, v.currentTime, v.seeking, v.paused, bar.value])));
-  return true;
-})()`)
+	check(scrubClipMidpoint("runs"))
 	for _, viewport := range webuilane.ScreenViewports {
 		findings, err := webuilane.CaptureState(ctx, browser, os.Getenv("OVERGO_WEBUI_LANE_SCREENS"), viewport, "saved-comparison")
 		if err != nil || len(findings) != 0 {

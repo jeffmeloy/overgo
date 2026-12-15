@@ -89,6 +89,30 @@ func savedClips(t *testing.T) (*Handler, *nativeMediaWorkspace, runrecord.Run, r
 	return mediaHandler, workspace, runA, runB
 }
 
+// scrubClipMidpoint checks the decoded frames of savedClips after both
+// seeks. The container lasts 17/16 s. Chromium may report the requested
+// time (0.53125 s) or the frame start (0.5 s) on either playback clock.
+// VideoFrame timestamps identify the frame each clip actually presents.
+func scrubClipMidpoint(panel string) string {
+	return `(async () => {
+  const compare = document.querySelector("#panel-` + panel + ` .ab-compare");
+  const bar = compare.querySelector(".ab-scrub");
+  const clips = [...compare.querySelectorAll(".ab-clip-video")];
+  if (clips.length !== 2 || clips.some(v => !v.paused)) throw new Error("expected a paused pair");
+  const sought = clips.map(v => new Promise(resolve => v.addEventListener("seeked", resolve, { once: true })));
+  bar.value = "500";
+  bar.dispatchEvent(new Event("input", { bubbles: true }));
+  await Promise.all(sought);
+  const frames = clips.map(v => {
+    const frame = new VideoFrame(v);
+    try { return { time: v.currentTime, seeking: v.seeking, timestamp: frame.timestamp }; }
+    finally { frame.close(); }
+  });
+  if (frames.some(f => f.seeking || f.timestamp !== 8 * 1000000 / 16)) throw new Error(JSON.stringify(frames));
+  return true;
+})()`
+}
+
 // TestWebUIBrowserVideoComparesTwoClips holds video-page/compare: the workbench's shared A/B compare renders
 // two clips side by side, plays and pauses them together, scrubs both to the same frame under one scrub bar,
 // and passes the layout audit at desktop and phone viewports.
@@ -154,17 +178,7 @@ func TestWebUIBrowserVideoComparesTwoClips(t *testing.T) {
   return videos.every((v) => v.paused) && btn.textContent === 'Play';
 })()`)
 
-	// Scrubbing the shared scrub bar moves both clips to the same frame (midpoint).
-	check(`(() => {
-  const scrub = document.querySelector('#panel-generation .ab-compare .ab-scrub');
-  scrub.value = '500';
-  scrub.dispatchEvent(new Event('input', { bubbles: true }));
-  return true;
-})()`)
-	settle(`(() => {
-  const [a, b] = [...document.querySelectorAll('#panel-generation .ab-compare .ab-clip-video')];
-  return Math.abs(a.currentTime - 0.5) < 0.08 && Math.abs(b.currentTime - 0.5) < 0.08 && Math.abs(a.currentTime - b.currentTime) < 0.05;
-})()`)
+	check(scrubClipMidpoint("generation"))
 
 	// Side-by-side clip compare passes the layout audit at desktop and phone sizes.
 	for _, viewport := range webuilane.ScreenViewports {

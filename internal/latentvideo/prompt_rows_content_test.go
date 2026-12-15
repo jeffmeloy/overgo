@@ -15,8 +15,8 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/heldfile"
 	"overgo/internal/overgodbtest"
-	"overgo/internal/safetensors"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
@@ -133,16 +133,8 @@ func TestPromptRowsFollowTheBytesTheyAreMadeFrom(t *testing.T) {
 	// Not parallel: the encoders this process keeps are this test's to forget.
 	ctx := t.Context()
 	directory := t.TempDir()
-	const length = 6
-	spec := WanTextConditioningSpec(directory, length)
+	spec := installSyntheticTextPipeline(t, directory, 1)
 	table, roles := filepath.Join(spec.TokenizerDir, tokenizerTable), filepath.Join(spec.TokenizerDir, tokenizerRoles)
-	testcheck.NoError(t, os.MkdirAll(spec.TokenizerDir, 0o755))
-	writeSyntheticTokenizer(t, spec.TokenizerDir)
-	testcheck.NoError(t, os.WriteFile(spec.EncoderCheckpoint, syntheticEncoder(t, 1), 0o644))
-	square, row := arithmeticFloat32Sequence(-0.5, 0.0625, 16), arithmeticFloat32Sequence(0.25, -0.125, 4)
-	testcheck.NoError(t, safetensors.Save(filepath.Join(directory, "diffusion_pytorch_model.safetensors"),
-		map[string][]float32{projectionTensorNames[0]: square, projectionTensorNames[1]: row, projectionTensorNames[2]: square, projectionTensorNames[3]: row},
-		map[string][]int{projectionTensorNames[0]: {4, 4}, projectionTensorNames[1]: {4}, projectionTensorNames[2]: {4, 4}, projectionTensorNames[3]: {4}}, nil))
 	store := overgodbtest.Open(t, t.TempDir())
 	spec.Common, spec.Kept, spec.KeptUnder = "world", store, "identity"
 	request := WanRequest{Prompt: "hello world", NegativePrompt: spec.Common}
@@ -289,7 +281,7 @@ func TestPromptRowsFollowTheBytesTheyAreMadeFrom(t *testing.T) {
 	}
 
 	// A pipeline with a file missing, and a checkpoint that is no archive.
-	absent := WanTextConditioningSpec(t.TempDir(), length)
+	absent := WanTextConditioningSpec(t.TempDir(), spec.SequenceLength)
 	if name, _, err := absent.content(nil, true); err != nil || name == "" || name == named() {
 		t.Fatalf("a model with no text pipeline is named %q (%v); want a name of its own, for a request that brings its contexts", name, err)
 	}
@@ -303,8 +295,69 @@ func TestPromptRowsFollowTheBytesTheyAreMadeFrom(t *testing.T) {
 	}
 }
 
+// The clocks repeat the fit seed warm, then draw a held-out clip with the same prompts.
+const wanClockHeldOut = "seed-2"
+
+var wanClockRuns = []string{"pass-1", "pass-2", wanClockHeldOut}
+
+// withWanWorkflow keeps file identities and prompt rows only for one workflow's
+// cold, warm and held-out clips, including when a clip fails.
+func withWanWorkflow(t testing.TB, root string, run func() error) (err error) {
+	t.Helper()
+	release, err := ownModelDirectories(nil, root)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, release()) }()
+	forgetPromptEncoders(t)
+	defer forgetPromptEncoders(t)
+	return run()
+}
+
+func TestWanWorkflowStartsColdAndReusesOnlyItsOwnPrompt(t *testing.T) {
+	root := t.TempDir()
+	spec := installSyntheticTextPipeline(t, root, 1)
+	forgetPromptEncoders(t)
+	t.Cleanup(func() { forgetPromptEncoders(t) })
+	const prompt = "hello world"
+	// Warm the process before the first sitting as another benchmark can.
+	_, _, _, err := encodePrompts(t.Context(), spec, prompt)
+	testcheck.NoError(t, err)
+	opens := 0
+	previous := heldfile.Session.Open
+	heldfile.Session.Open = func(path string) (*os.File, error) {
+		opens++
+		return os.Open(path)
+	}
+	t.Cleanup(func() { heldfile.Session.Open = previous })
+	interrupted := errors.New("clip interrupted")
+	for sitting, stop := range []error{interrupted, nil} {
+		err := withWanWorkflow(t, root, func() error {
+			for pass := range wanClockRuns {
+				_, _, stats, err := encodePrompts(t.Context(), spec, prompt)
+				if err != nil {
+					return err
+				}
+				if (stats.Layers > 0) != (pass == 0) || opens != (sitting+1)*len(spec.files()) {
+					t.Errorf("sitting %d pass %d: encoded %d layers, opened %d files", sitting, pass, stats.Layers, opens)
+				}
+			}
+			return stop
+		})
+		if !errors.Is(err, stop) {
+			t.Fatalf("sitting %d returned %v, want %v", sitting, err, stop)
+		}
+		promptEncoders.Lock()
+		kept := len(promptEncoders.byKey)
+		promptEncoders.Unlock()
+		if kept != 0 {
+			t.Fatalf("sitting %d kept %d encoders", sitting, kept)
+		}
+	}
+}
+
 // forgetPromptEncoders releases the process's cached prompt encoders for a cold fixture.
-func forgetPromptEncoders(t *testing.T) {
+func forgetPromptEncoders(t testing.TB) {
 	t.Helper()
 	// An encoder a test opened on the card gives its context back before it is forgotten.
 	if _, err := ReleaseCardEncoders(context.Background()); err != nil {

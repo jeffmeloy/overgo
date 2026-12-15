@@ -4,6 +4,7 @@ package latentvideo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -30,7 +31,7 @@ import (
 // first (pass-1) and warm (pass-2), at both its official ComfyUI settings
 // (t2v-33f: 832x480, 33 frames, 30 steps) and scorecard settings (t2v-81f:
 // 832x480, 81 frames, 50 steps) beside ComfyUI's recorded pass_budget.json via
-// internal/workflowclock: each iteration is one sitting from sessions loaded in
+// internal/workflowclock: each variant and precision has its own sitting and sessions loaded in
 // it. Its output is a time, so no lane runs it (lanes list no benchmark); it
 // runs on demand, for the attention campaign's wan-baseline among others,
 // timed on the quiet machine and appended to the record
@@ -50,13 +51,10 @@ import (
 //	OVERGO_LAUNCH_PROFILE=1 OVERGO_WORKFLOW_RECORD=internal/scorecard/wan_workflow_time.jsonl go test -tags modeltest -run '^$' -bench '^BenchmarkTheOfficialWanT2VWorkflow$' -benchtime=1x -timeout=0 ./internal/latentvideo
 //	OVERGO_ALLOCATION_PROFILE=1 OVERGO_WORKFLOW_RECORD=internal/scorecard/wan_workflow_time.jsonl go test -tags modeltest -run '^$' -bench '^BenchmarkTheOfficialWanT2VWorkflow$' -benchtime=1x -timeout=0 ./internal/latentvideo
 func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
-	recordPath, repository := os.Getenv(workflowclock.RecordEnv), testcheck.RepoRoot(b)
-	ctx := b.Context()
+	repository := testcheck.RepoRoot(b)
 	roots := testcheck.Must(dataroot.Resolve())(b)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(repository, "internal", "modelrecipe", "wan_official_import.json")))(b)
 	wanRoot := filepath.Join(roots.Models, declared.Name)
-	releaseHeld := testcheck.Must(ownModelDirectories(nil, wanRoot))(b)
-	b.Cleanup(func() { testcheck.NoError(b, releaseHeld()) })
 	profile := testcheck.Must(declaredProfile())(b)
 	budgets := readWanPassBudget(b)
 
@@ -89,227 +87,236 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 		{variant: "t2v-81f", frames: 81, steps: 50, seed: 10101, heldOut: 20101},
 	}
 
-	const purpose = "the Wan T2V workflow's timing (wan-t2v-clock)"
-	card := func(work func() error) error {
-		return cudatest.HoldCardTurn(purpose, work)
-	}
-
-	// sitting times one sitting, its sessions loaded in it and closed as it ends, whatever ends it.
-	sitting := func(b *testing.B, preset string) {
-		var (
-			conditioning wanConditioning
-			sessions     = map[string]*DenoiserCUDASession{}
-			vaeSession   *vaeDecoderCUDASession
-		)
-		defer func() {
-			for _, session := range sessions {
-				if session != nil {
-					testcheck.NoError(b, session.Close())
-				}
+	sitting := func(b *testing.B, preset string, tc t2vCase) {
+		var conditioning wanConditioning
+		var session *DenoiserCUDASession
+		var vaeSession *vaeDecoderCUDASession
+		closeWorkflow := func() error {
+			var err error
+			if session != nil {
+				err = session.Close()
 			}
 			if vaeSession != nil {
-				testcheck.NoError(b, vaeSession.Close())
+				err = errors.Join(err, vaeSession.Close())
 			}
-			_ = testcheck.Must(ReleaseCardEncoders(ctx))(b)
-		}()
-
-		timing, waited, err := workflowclock.MeasureAndAppend(ctx, repository, recordPath, quietmachine.Name, os.Stderr, card, wanClockRuns, func(recorded string) ([]workflowclock.SectionSpec, error) {
-			specs := make([]workflowclock.SectionSpec, 0, len(cases))
-			for _, tc := range cases {
-				budget, ok := budgets[tc.variant]
-				if !ok {
-					return nil, fmt.Errorf("pass_budget.json missing variant %q", tc.variant)
-				}
-				recordedWall := wanClockComfyWall(budget, recorded)
-				seed := tc.seed
-				if recorded == wanClockHeldOut {
-					seed = tc.heldOut
-				}
-				req, err := profile.complete(WanRequest{
-					Prompt:         posPrompt,
-					NegativePrompt: negPrompt,
-					Preset:         "comfy-official",
-					Frames:         tc.frames,
-					Steps:          tc.steps,
-					Format:         mp4Clip,
-				})
-				if err != nil {
-					return nil, err
-				}
-				specs = append(specs, workflowclock.SectionSpec{
-					Name: tc.variant,
-					Run: func(staged context.Context) (workflowclock.SectionResult, error) {
-						driver.ResetStagePeakBytes()
-						geom, err := ditCfg.CompileLatentGeometry(req.Frames, req.Width, req.Height)
-						if err != nil {
-							return workflowclock.SectionResult{}, err
-						}
-						promptStage := processmeasure.Stage(staged, "prompt")
-						cond, uncond, err := conditioning.contexts(staged, textSpec, req)
-						if err != nil {
-							promptStage()
-							return workflowclock.SectionResult{}, err
-						}
-						if _, err := ReleaseCardEncoders(staged); err != nil {
-							promptStage()
-							return workflowclock.SectionResult{}, err
-						}
+			return err
+		}
+		timeWanWorkflow(b, wanRoot, tc.variant, closeWorkflow, func(recorded string) ([]workflowclock.SectionSpec, error) {
+			budget, ok := budgets[tc.variant]
+			if !ok {
+				return nil, fmt.Errorf("pass_budget.json missing variant %q", tc.variant)
+			}
+			recordedWall := wanClockComfyWall(budget, recorded)
+			seed := tc.seed
+			if recorded == wanClockHeldOut {
+				seed = tc.heldOut
+			}
+			req, err := profile.complete(WanRequest{
+				Prompt:         posPrompt,
+				NegativePrompt: negPrompt,
+				Preset:         "comfy-official",
+				Frames:         tc.frames,
+				Steps:          tc.steps,
+				Format:         mp4Clip,
+			})
+			if err != nil {
+				return nil, err
+			}
+			return []workflowclock.SectionSpec{{
+				Name: tc.variant,
+				Run: func(staged context.Context) (workflowclock.SectionResult, error) {
+					driver.ResetStagePeakBytes()
+					geom, err := ditCfg.CompileLatentGeometry(req.Frames, req.Width, req.Height)
+					if err != nil {
+						return workflowclock.SectionResult{}, err
+					}
+					promptStage := processmeasure.Stage(staged, "prompt")
+					cond, uncond, err := conditioning.contexts(staged, textSpec, req)
+					if err != nil {
 						promptStage()
+						return workflowclock.SectionResult{}, err
+					}
+					if _, err := ReleaseCardEncoders(staged); err != nil {
+						promptStage()
+						return workflowclock.SectionResult{}, err
+					}
+					promptStage()
 
-						loadStage := processmeasure.Stage(staged, "load")
-						session := sessions[tc.variant]
-						if session == nil {
-							weights, err := openDenoiserWeights(ditPath, ditCfg)
-							if err != nil {
-								loadStage()
-								return workflowclock.SectionResult{}, err
-							}
-							program, err := compileDenoiserProgram(
-								ditCfg, weights, geom,
-								DenoiserPrecision{MatmulWeights: dtype.BF16, RoundAttentionStorage: profile.Precision.RoundAttentionStorage, EightBitAttention: preset == eightBitPreset},
-								denoiserHistory{}, sampling.NormalizedAttention{},
-							)
-							if err != nil {
-								_ = weights.Close()
-								loadStage()
-								return workflowclock.SectionResult{}, err
-							}
-							session, err = NewDenoiserCUDASession(program, 0)
-							closeErr := weights.Close()
-							if err != nil {
-								loadStage()
-								return workflowclock.SectionResult{}, err
-							}
-							if closeErr != nil {
-								_ = session.Close()
-								loadStage()
-								return workflowclock.SectionResult{}, closeErr
-							}
-							sessions[tc.variant] = session
-						}
-						if vaeSession == nil {
-							vaeMetas, err := readWanCatalog(vaePath)
-							if err != nil {
-								loadStage()
-								return workflowclock.SectionResult{}, err
-							}
-							vaePlan, err := CompileVAEDecoderPlan(vaeMetas)
-							if err != nil {
-								loadStage()
-								return workflowclock.SectionResult{}, err
-							}
-							vaeSession, err = NewVAEDecoderCUDASession(vaePath, vaePlan, 0)
-							if err != nil {
-								loadStage()
-								return workflowclock.SectionResult{}, err
-							}
-							vaeSession.adoptLibrary(libraryClipValues)
-						}
-						loadStage()
-
-						initNoise, err := torchrng.CPUNormal(seed, geom.Elements())
+					loadStage := processmeasure.Stage(staged, "load")
+					if session == nil {
+						weights, err := openDenoiserWeights(ditPath, ditCfg)
 						if err != nil {
+							loadStage()
 							return workflowclock.SectionResult{}, err
 						}
+						program, err := compileDenoiserProgram(
+							ditCfg, weights, geom,
+							DenoiserPrecision{MatmulWeights: dtype.BF16, RoundAttentionStorage: profile.Precision.RoundAttentionStorage, EightBitAttention: preset == eightBitPreset},
+							denoiserHistory{}, sampling.NormalizedAttention{},
+						)
+						if err != nil {
+							_ = weights.Close()
+							loadStage()
+							return workflowclock.SectionResult{}, err
+						}
+						session, err = NewDenoiserCUDASession(program, 0)
+						closeErr := weights.Close()
+						if err != nil {
+							loadStage()
+							return workflowclock.SectionResult{}, err
+						}
+						if closeErr != nil {
+							_ = session.Close()
+							loadStage()
+							return workflowclock.SectionResult{}, closeErr
+						}
+					}
+					if vaeSession == nil {
+						vaeMetas, err := readWanCatalog(vaePath)
+						if err != nil {
+							loadStage()
+							return workflowclock.SectionResult{}, err
+						}
+						vaePlan, err := CompileVAEDecoderPlan(vaeMetas)
+						if err != nil {
+							loadStage()
+							return workflowclock.SectionResult{}, err
+						}
+						vaeSession, err = NewVAEDecoderCUDASession(vaePath, vaePlan, 0)
+						if err != nil {
+							loadStage()
+							return workflowclock.SectionResult{}, err
+						}
+						vaeSession.adoptLibrary(libraryClipValues)
+					}
+					loadStage()
 
-						beforeStats, err := session.ExecutionStats()
-						if err != nil {
-							return workflowclock.SectionResult{}, err
-						}
-						allocations := readWanAllocations()
-						samplingStage, sampleClock := processmeasure.Stage(staged, "sampling"), processmeasure.NewStopwatch()
-						denoiseRes, err := session.Denoise(staged, DenoiseRequest{
-							Steps:         req.Steps,
-							Shift:         req.Shift,
-							GuideScale:    req.GuideScale,
-							Sampler:       req.Sampler,
-							Schedule:      req.Schedule,
-							Guidance:      req.Guidance,
-							CondContext:   cond,
-							UncondContext: uncond,
-							InitialSample: initNoise,
-						})
-						if err != nil {
-							samplingStage()
-							return workflowclock.SectionResult{}, err
-						}
-						sampledNS, err := sampleClock.Elapsed()
-						allocated := allocations()
+					initNoise, err := torchrng.CPUNormal(seed, geom.Elements())
+					if err != nil {
+						return workflowclock.SectionResult{}, err
+					}
+
+					beforeStats, err := session.ExecutionStats()
+					if err != nil {
+						return workflowclock.SectionResult{}, err
+					}
+					allocations := readWanAllocations()
+					samplingStage, sampleClock := processmeasure.Stage(staged, "sampling"), processmeasure.NewStopwatch()
+					denoiseRes, err := session.Denoise(staged, DenoiseRequest{
+						Steps:         req.Steps,
+						Shift:         req.Shift,
+						GuideScale:    req.GuideScale,
+						Sampler:       req.Sampler,
+						Schedule:      req.Schedule,
+						Guidance:      req.Guidance,
+						CondContext:   cond,
+						UncondContext: uncond,
+						InitialSample: initNoise,
+					})
+					if err != nil {
 						samplingStage()
-						if err != nil {
-							return workflowclock.SectionResult{}, err
-						}
-						if err := session.cuda.ReleaseStageMemory(staged); err != nil {
-							return workflowclock.SectionResult{}, err
-						}
-						afterStats, err := session.ExecutionStats()
-						if err != nil {
-							return workflowclock.SectionResult{}, err
-						}
-						placed := afterStats.HostToDeviceBytes - beforeStats.HostToDeviceBytes
+						return workflowclock.SectionResult{}, err
+					}
+					sampledNS, err := sampleClock.Elapsed()
+					allocated := allocations()
+					samplingStage()
+					if err != nil {
+						return workflowclock.SectionResult{}, err
+					}
+					if err := session.cuda.ReleaseStageMemory(staged); err != nil {
+						return workflowclock.SectionResult{}, err
+					}
+					afterStats, err := session.ExecutionStats()
+					if err != nil {
+						return workflowclock.SectionResult{}, err
+					}
+					placed := afterStats.HostToDeviceBytes - beforeStats.HostToDeviceBytes
 
-						encoder, err := newServedEncoder(staged, req.Format, req.ClipFinish, profile.SampleFPS, SignedUnitPixels)
-						if err != nil {
-							return workflowclock.SectionResult{}, err
-						}
-						decodeAndClip := processmeasure.Stage(staged, "decode")
-						video, err := writeClip(staged, encoder, func(sink VideoFrameSink) error {
-							_, decodeErr := vaeSession.DecodeContext(staged, profile.LatentStats, denoiseRes.Latent, geom.LatentFrames, geom.LatentHeight, geom.LatentWidth, sink)
-							return decodeErr
-						})
-						decodeAndClip()
-						if err != nil {
-							return workflowclock.SectionResult{}, err
-						}
-						if err := vaeSession.releaseWorkspace(); err != nil {
-							return workflowclock.SectionResult{}, err
-						}
-						if len(video.Data) == 0 || !media.OpensAsMP4(video.Data) {
-							return workflowclock.SectionResult{}, fmt.Errorf("%s (%s) produced invalid MP4 (%d bytes)", tc.variant, recorded, len(video.Data))
-						}
-						passes := req.Steps
-						if req.GuideScale != 1 {
-							passes *= 2
-						}
-						return workflowclock.SectionResult{
-							Sampling:    time.Duration(sampledNS),
-							Passes:      passes,
-							PlacedBytes: placed,
-							ComfyWall:   recordedWall,
-							Seed:        seed, Preset: preset, PeakDeviceBytes: driver.StagePeakBytes(),
-							Steps: req.Steps, KernelLaunches: afterStats.KernelLaunches - beforeStats.KernelLaunches, GraphLaunches: afterStats.GraphLaunches - beforeStats.GraphLaunches,
-							AllocatedBytes: allocated.TotalAlloc, AllocatedObjects: allocated.Mallocs,
-						}, nil
-					},
-				})
-			}
-			return specs, nil
+					encoder, err := newServedEncoder(staged, req.Format, req.ClipFinish, profile.SampleFPS, SignedUnitPixels)
+					if err != nil {
+						return workflowclock.SectionResult{}, err
+					}
+					decodeAndClip := processmeasure.Stage(staged, "decode")
+					video, err := writeClip(staged, encoder, func(sink VideoFrameSink) error {
+						_, decodeErr := vaeSession.DecodeContext(staged, profile.LatentStats, denoiseRes.Latent, geom.LatentFrames, geom.LatentHeight, geom.LatentWidth, sink)
+						return decodeErr
+					})
+					decodeAndClip()
+					if err != nil {
+						return workflowclock.SectionResult{}, err
+					}
+					if err := vaeSession.releaseWorkspace(); err != nil {
+						return workflowclock.SectionResult{}, err
+					}
+					if len(video.Data) == 0 || !media.OpensAsMP4(video.Data) {
+						return workflowclock.SectionResult{}, fmt.Errorf("%s (%s) produced invalid MP4 (%d bytes)", tc.variant, recorded, len(video.Data))
+					}
+					passes := req.Steps
+					if req.GuideScale != 1 {
+						passes *= 2
+					}
+					return workflowclock.SectionResult{
+						Sampling:    time.Duration(sampledNS),
+						Passes:      passes,
+						PlacedBytes: placed,
+						ComfyWall:   recordedWall,
+						Seed:        seed, Preset: preset, PeakDeviceBytes: driver.StagePeakBytes(),
+						Steps: req.Steps, KernelLaunches: afterStats.KernelLaunches - beforeStats.KernelLaunches, GraphLaunches: afterStats.GraphLaunches - beforeStats.GraphLaunches,
+						AllocatedBytes: allocated.TotalAlloc, AllocatedObjects: allocated.Mallocs,
+					}, nil
+				},
+			}}, nil
 		})
-		testcheck.NoError(b, err)
-		for run, times := range timing.Runs {
-			for _, sec := range times.Sections {
-				b.Logf("run %d (%s), %s: %dms (sampling %dms, %d passes), ComfyUI %dms", run+1, times.Recorded, sec.Section, sec.Milliseconds, sec.SamplingMs, sec.Passes, sec.ComfyMs)
-			}
-			b.Logf("run %d (%s): total %dms on overgo, ComfyUI %dms", run+1, times.Recorded, times.Milliseconds, times.ComfyMs)
-		}
-		if recordPath != "" {
-			b.Logf("the timing waited %v and appended %s to %s", waited.Round(time.Millisecond), timing.Commit, recordPath)
-		}
 	}
+
 	for _, preset := range wanClockPresets {
-		b.Run(wanClockPresetName(preset), func(b *testing.B) {
-			for b.Loop() {
-				sitting(b, preset)
-			}
-		})
+		for _, tc := range cases {
+			b.Run(wanClockPresetName(preset)+"/"+tc.variant, func(b *testing.B) {
+				for b.Loop() {
+					sitting(b, preset, tc)
+				}
+			})
+		}
 	}
 }
 
-// The Wan clocks' runs: each workflow first (pass-1) and warm (pass-2) on its fit seed, as ComfyUI recorded it, then a
-// held-out clip on ComfyUI's second seed (seed-2), timed and profiled apart from the clip any tuning fits.
-const wanClockHeldOut = "seed-2"
-
-var wanClockRuns = []string{"pass-1", "pass-2", wanClockHeldOut}
+// timeWanWorkflow measures one variant and precision in isolation. Its three
+// clips share a session. Close it before releasing the card or publishing.
+func timeWanWorkflow(b *testing.B, root, variant string, closeWorkflow func() error,
+	sections func(string) ([]workflowclock.SectionSpec, error),
+) {
+	b.Helper()
+	path := os.Getenv(workflowclock.RecordEnv)
+	sitting := func(work func() error) error {
+		return withWanWorkflow(b, root, func() error {
+			return errors.Join(work(), closeWorkflow())
+		})
+	}
+	hold := func(work func() error) error {
+		return cudatest.HoldCardTurn("the Wan "+variant+" workflow's timing", func() error { return sitting(work) })
+	}
+	var timing workflowclock.Timing
+	var waited time.Duration
+	measure := func() error {
+		var err error
+		timing, waited, err = workflowclock.MeasureAndAppend(b.Context(), testcheck.RepoRoot(b), path, quietmachine.Current(), os.Stderr, hold, wanClockRuns, sections)
+		return err
+	}
+	if path == "" {
+		// Unrecorded runs skip MeasureAndAppend's machine and card holds.
+		testcheck.NoError(b, sitting(measure))
+	} else {
+		testcheck.NoError(b, measure())
+	}
+	for _, times := range timing.Runs {
+		for _, sec := range times.Sections {
+			b.Logf("%s, %s: %dms (sampling %dms, %d passes), peak %d B", times.Recorded, sec.Section, sec.Milliseconds, sec.SamplingMs, sec.Passes, sec.PeakDeviceBytes)
+		}
+	}
+	if path != "" {
+		b.Logf("the timing waited %v and appended %s to %s", waited.Round(time.Millisecond), timing.Commit, path)
+	}
+}
 
 // wanClockPresets are the precisions each Wan clock sits once at: the workflow's own and 8-bit attention, so each
 // executed attention is profiled at both before either is compared.

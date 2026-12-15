@@ -102,7 +102,7 @@ func BenchmarkTheUltraWorkflow(b *testing.B) {
 			closeReporting(b, ctx, generator)
 			generator = nil
 		}
-		timing, waited, err := workflowclock.MeasureAndAppend(ctx, repository, path, quietmachine.Name, os.Stderr, card, []string{"pass-1", "pass-2"}, func(recorded string) ([]workflowclock.SectionSpec, error) {
+		timing, waited, err := workflowclock.MeasureAndAppend(ctx, repository, path, quietmachine.Current(), os.Stderr, card, []string{"pass-1", "pass-2"}, func(recorded string) ([]workflowclock.SectionSpec, error) {
 			specs := make([]workflowclock.SectionSpec, 0, len(sections))
 			for _, section := range sections {
 				recording := readComfySection(b, recorded, section.slug)

@@ -32,80 +32,112 @@
             "cmd/plan/main.go",
             "cmd/plan/plan_edits_test.go"
           ],
-          "rationale": "No verb set a step's depends_on, so the lead edited docs/plan.json by hand and with Python. -setdepends replaces an open step's prerequisites and -addstep -depends files a step with them; a prerequisite that is not an open step is refused, since a misspelt one reads as landed. Once landed, it wires this row and machine-turns as prerequisites of the next campaign's rows (gui/integrate, wan-baseline/profile, qwen4/inference, the attention plan as it merges)."
+          "rationale": "No verb set a step's depends_on, so the lead edited docs/plan.json by hand and with Python. -setdepends replaces an open step's prerequisites and -addstep -depends files a step with them; a prerequisite that is not an open step is refused, since a misspelt one reads as landed. Once landed, it wires this row and machine-turns as prerequisites of the next campaign's rows (gui/integrate, wan-baseline/profile, qwen4/inference, the attention plan as it merges).\n\nNote: Test duplicate edges, cycles and self edges."
         },
         {
-          "id": "next-response",
-          "title": "plan -next -json returns the task, its prerequisites, the permitted operations, resource holders, reusable evidence, the exact next command, and any refusal with its supported recovery",
-          "verify": "go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesEverythingAnAgentActsOn$'",
+          "id": "cell-evidence",
+          "title": "Select and replay only affected cells. Preserve valid credit when a cycle resumes.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestReachedCellsCoverCommandDependencies$' \u0026\u0026 go test -count=1 ./internal/scorecard \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestACycleCarriesNoReadingItsCreditHolds$'",
           "files": [
-            "cmd/plan",
-            "internal/plan"
+            "cmd/validate/reach.go",
+            "cmd/validate/capture.go",
+            "cmd/validate/scorecard.go",
+            "cmd/validate/reach_test.go",
+            "internal/scorecard/record.go",
+            "cmd/validate/cycle_record_test.go"
           ],
-          "rationale": "Agents rebuilt automation when the existing path was inconvenient: 136 lead scripts (card tests beside loop -run-tests -card, losing executed-reach credit; gate -preflight clones; series killing the lanes runner beside validate -restoration-controls run -keys; pollers beside loop -status), 8 file-list commits that -from landings widen anyway, hand plan edits. One Go response names the permitted operation, its command, held resources, reusable evidence and a refusal's recovery.",
+          "rationale": "SQA-857 and SQA-856. A check-only edit cost 83 minutes for 117 cells. Record each normalized command, arguments and cell environment digest. Compare it in selection and replay alongside executed code, embeds and dependencies. Drop the directory rule. Test one changed cell, an unrelated edit and missing identity requiring a run. Use EarliestEnd for passed or credited cells with matching evidence. Exclude failed phases and check resumed publication against uninterrupted results.",
           "depends_on": [
             "linux-close/close"
           ]
         },
         {
-          "id": "fail-closed",
-          "title": "The guard and every hook block when their binary cannot run, never exit open",
-          "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlThatCannotRunBlocks$'",
+          "id": "test-evidence",
+          "title": "Give targeted tests a safe workspace and grant trunk credit only for a clean matching run.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestRunTestsRecordsLaneReach$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestTheGateTempSweepKeepsALiveTestsFolder$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestRunTestsWaitsBeforeTakingTheCard|TestGateTempSurvivesAConcurrentSweep)$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop/lanes_run.go",
+            "cmd/loop/lanes_run_test.go",
+            "cmd/loop/run_like_landing_test.go"
+          ],
+          "rationale": "SQA-841 and SQA-858. Exercise loop -run-tests with and without -card. Retain a live test's empty TempDir through concurrent cleanup, reclaim it after exit and recover after interruption. Recheck revision, clean state and recording mode before credit. Explain discarded evidence for dirty, off-trunk and recording runs. Use the existing process and lane records. Reproduce a delegate check through the supported path before adding any missing selector.",
+          "depends_on": [
+            "machine-turns/do"
+          ]
+        },
+        {
+          "id": "lane-evidence",
+          "title": "Reach every test affected by a changed document and stop a lane at a known failure.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestTrackedDocumentCensusFollowsTheName$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestReachInvariants|TestWhatAChangeReruns)$' \u0026\u0026 go test ./internal/landing -run '^TestCampaignHistorySeparatesUnknownsFromViolations$' -count=1 \u0026\u0026 go test ./cmd/validate -run '^TestAFailedRunIsNotRepeatedAtTheSameInputs$' -count=1",
+          "files": [
+            "internal/repoanalysis/tracked_documents.go",
+            "internal/repoanalysis/tracked_documents_test.go",
+            "internal/landing/lanes.go",
+            "internal/landing/retest.go",
+            "internal/landing/lanes_test.go",
+            "internal/landing/history.go",
+            "internal/landing/history_test.go",
+            "cmd/validate/run.go",
+            "cmd/validate/retest_lanes_test.go"
+          ],
+          "rationale": "SQA-842 and SQA-838. Count a document's writer as a reader when it reads too. Use the import closure for both discovery and replay. Exercise exact-pins.json and an unrelated edit. An unchanged standing failure must stop its lane immediately, name the earlier failing test in history and preserve its evidence. Show that changed inputs allow the correct retry and that cancellations and unknown causes stay distinct.",
+          "depends_on": [
+            "automation-enforcement/cell-evidence"
+          ]
+        },
+        {
+          "id": "measurement-credit",
+          "title": "Keep failed, stale and contested measurements from gaining credit through a retry or publication.",
+          "verify": "go test ./cmd/validate -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$' -count=1 \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestAFailedBenchmarkReachesItsPublication$' \u0026\u0026 go test -count=1 ./internal/benchmarkrecord -run '^TestAContendedPairedRecordGivesWayAtItsInputs$'",
+          "files": [
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_check_test.go",
+            "cmd/validate/restoration_controls_test.go",
+            "cmd/validate/failed_evaluations.go",
+            "cmd/validate/failed_evaluations_test.go",
+            "internal/evaluation/output_versions.go",
+            "internal/benchmarkrecord/paired_serving.go",
+            "internal/benchmarkrecord/paired_loss_limit_test.go"
+          ],
+          "rationale": "SQA-839, SQA-845 and SQA-855. Plan, run, gap and campaign checks must agree on the calibration that decides each key. A late or superseded calibration leaves it unmeasured. Remove stale model readings on judge failure. Retry at unchanged inputs only when contention alone made complete paired results inconclusive. Preserve a clean-round loss, broken bound, failure, missing pass or mismatch even alongside contention. Test each at its owning boundary.",
+          "depends_on": [
+            "automation-enforcement/cell-evidence"
+          ]
+        },
+        {
+          "id": "hook-runtime",
+          "title": "Build hooks and status tools once in a safe machine turn. Block protected operations if a control cannot run.",
+          "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlThatCannotRunBlocks$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestAHookBuildsOncePerCommit$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestStatusAndRecoveryNeverBuildDuringMeasurement$'",
           "files": [
             "scripts/guard.sh",
             "scripts/hook_binary.sh",
             "scripts/overgo_next_task.sh",
             "cmd/loophook",
-            "cmd/guard"
-          ],
-          "rationale": "scripts/guard.sh prints 'shell guard is OFF' and exits 0 when its binary cannot be built, and hook_binary.sh's overgo_hook_exec does the same for every hook ('hook is OFF'): a build gap silently removes the controls. A control that cannot run refuses the tool call and says how to restore it.",
-          "depends_on": [
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "prebuilt-hooks",
-          "title": "Hooks and status readers run from a binary built once per trunk commit, never building beside timed cells",
-          "verify": "go test -count=1 ./cmd/loophook -run '^TestAHookBuildsOncePerCommit$'",
-          "files": [
-            "scripts/hook_binary.sh",
-            "scripts/overgo_next_task.sh",
-            "cmd/loophook",
+            "cmd/guard",
             "cmd/loop"
           ],
-          "rationale": "overgo_next_task.sh calls overgo_hook_exec with rebuild 1, a go build on every prompt, whose compile and link count as competing work beside a timed cell; and cmd/plan and cmd/loop run only by go run, so a close's hours of timed cells left no Go way to read state. The lanes runner already runs as a binary built from the trunk; the hooks and status readers do too.",
+          "rationale": "SQA-858. Reuse the lanes runner's build path. Bind binaries to verified build inputs, reuse identical builds across commits and install atomically. A prompt, status read or refusal must never compile beside a timed run. Test concurrent starts, stale, missing and broken binaries and interrupted upgrades. Refuse guarded writes and launches with the exact repair command. Keep passive diagnostics and safe repair reachable. Verify recovery restores enforcement.\n\nNote: Reject raw test and runner bypasses.",
           "depends_on": [
-            "linux-close/close"
+            "machine-turns/do"
           ]
         },
         {
-          "id": "memory-enforced",
-          "title": "Procedural memory beyond its pointer blocks the session until it moves into skill.md or code",
-          "verify": "go test -count=1 ./cmd/loophook -run '^TestProceduralMemoryBlocksTheSession$'",
-          "files": [
-            "cmd/loophook",
-            "internal/repoanalysis"
-          ],
-          "rationale": "cmd/loophook's memory check prints 'Session memory beyond its pointer' and lets it accumulate, and it reads only the repo project's memory folder: the lead's 40-odd procedural memories, written from a T3 scratch project, encoded workarounds (landings as user services, card tests by hand, Python reads) that later sessions followed before the repository's automation.",
-          "depends_on": [
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "any-session",
-          "title": "Every control binds to the repository a command touches, in any T3, Claude or Codex session, wherever it started",
-          "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlBindsToTheRepositoryACommandTouches$'",
+          "id": "session-controls",
+          "title": "Apply the same controls to an Overgo operation from any checkout, agent or starting directory.",
+          "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlBindsToTheRepositoryACommandTouches$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestProceduralMemoryBlocksTheSession$' \u0026\u0026 go test -count=1 ./internal/guard -run '^TestGuardCorpus$' \u0026\u0026 go test -count=1 ./internal/guard -run '^TestAutomationBypassNamesTheSupportedCommand$'",
           "files": [
             "cmd/loophook",
             "cmd/guard",
             "scripts",
-            ".claude/settings.json"
+            ".claude/settings.json",
+            "internal/repoanalysis",
+            "internal/guard",
+            "internal/landing"
           ],
-          "rationale": "The guard, the prompt hook, the Stop gate and the memory check load from the repo's .claude/settings.json and exit for any other project directory, so a session started elsewhere (the lead's T3 scratch, Codex) ran with none of them. Binding needs a user-level hook and Codex's equivalent: machine-wide configuration the owner approves before it is applied.",
+          "rationale": "SQA-858. Resolve the target repository and worktree, including -C, -from and scratch sessions. Test T3, Claude and Codex entry points, symlinks and unrelated repositories. Enforce the same rules at Go mutation and launch boundaries even without a hook. Reject procedural overrides outside the memory pointer. Give a supported recovery path and keep status available. Test adapters locally. Machine-wide installation requires separate approval and cannot block repository checks.",
           "depends_on": [
-            "linux-close/close",
-            "automation-enforcement/fail-closed",
-            "automation-enforcement/prebuilt-hooks"
+            "automation-enforcement/hook-runtime"
           ]
         },
         {
@@ -117,65 +149,42 @@
             "internal/plan",
             "internal/landing"
           ],
-          "rationale": "The closing baseline's name, commit and digest were read by hand and edited into docs/plan.json, and dependencies written by script. Every plan change goes through cmd/plan, which records what it wrote; a landing refuses a plan.json no cmd/plan write produced.",
-          "depends_on": [
-            "linux-close/close",
-            "automation-enforcement/plan-verbs"
-          ]
-        },
-        {
-          "id": "command-reach",
-          "title": "SQA-857: a cell is reached by a change to the command it forms and the code that command runs, never by the directory its builder lives in",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestReachedCellsCoverCommandDependencies$' \u0026\u0026 go test -count=1 ./internal/scorecard",
-          "files": [
-            "cmd/validate/reach.go",
-            "cmd/validate/capture.go",
-            "cmd/validate/scorecard.go",
-            "cmd/validate/reach_test.go",
-            "internal/scorecard/record.go"
-          ],
-          "rationale": "SQA-857. buildsCommands treats any production edit in cmd/validate as reaching every cell: 04e84d4a1's change to how the close is judged re-measured all 117 cells for 1h23m. Each record keeps every cell's formed command identity; a cell is reached when its command or the code it runs changed. Every later cmd/validate change waits on it.",
+          "rationale": "The closing baseline's name, commit and digest were read by hand and edited into docs/plan.json, and dependencies written by script. Every plan change goes through cmd/plan, which records what it wrote; a landing refuses a plan.json no cmd/plan write produced.\n\nNote: Bind base, mutation and output digests under the plan lock. Preserve native gap filing, advancement, retirement and merge paths. Test tampering and stale writes. Derive the publication name, commit and digest from the store.",
           "depends_on": [
             "linux-close/close"
           ]
         },
         {
-          "id": "credited-carry",
-          "title": "SQA-856: a publication after a resumed cycle carries none of the readings its credited cells phase holds",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestACycleCarriesNoReadingItsCreditHolds$'",
+          "id": "dispatch",
+          "title": "Have plan -next -json route each operation and refusal through the existing Go tools. Prove the complete path on a clean delegate ref.",
+          "verify": "go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesEverythingAnAgentActsOn$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestDispatchRecoversAndLandsFromACleanRef$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestPreflightRunsTheCheapStagesOnly|TestALandingTakesACleanRefDirectly)$'",
           "files": [
-            "cmd/validate/scorecard.go",
-            "cmd/validate/cycle_record_test.go"
+            "cmd/plan",
+            "internal/plan",
+            "cmd/loop",
+            "cmd/gate",
+            "internal/guard",
+            "internal/landing"
           ],
-          "rationale": "SQA-856, a regression of 72be042be: carriedBefore reads the cells phase's earliest end only when it passed, but a resumed cycle records it as credited with that end kept, so every credited reading is carried and the close refuses it. It reads a credited phase as cycleOf and fullPublication do.",
+          "rationale": "SQA-858. Return task, prerequisites, allowed action, exact command, holders, reusable evidence and recovery. Exercise loop -run-tests [-card], gate -plan -from -preflight, loop -land -from with automatic file widening, validate -restoration-controls run -keys and loop -status/-leftovers. Prove refusal, safe yield, recovery and resume without scripts, polling, manual signals or scope commits. Record bypasses and missing operations in SQA. Compare retries and time to verdict.\n\nNote: Show rationale and scope.",
           "depends_on": [
-            "linux-close/close",
-            "automation-enforcement/command-reach"
-          ]
-        },
-        {
-          "id": "live-temp",
-          "title": "The gate-temp sweep keeps every folder a running test uses",
-          "verify": "go test -count=1 ./internal/landing -run '^TestTheGateTempSweepKeepsALiveTestsFolder$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop/lanes_run.go"
-          ],
-          "rationale": "sweepGateTemp (cmd/loop/lanes_run.go) empties overgo-gate-tmp of entries no process holds as a landing or lanes runner starts, and a live test's t.TempDir holds no open file, so it is removed under the test: the SQA-847 diagnosis of 2026-12-14 failed for it, and lead card checks took a private TMPDIR to escape it. The sweep keeps every folder a running test binary uses.",
-          "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/test-evidence",
+            "automation-enforcement/lane-evidence",
+            "automation-enforcement/measurement-credit",
+            "automation-enforcement/plan-by-tool",
+            "automation-enforcement/session-controls"
           ]
         }
       ]
     },
     {
       "id": "machine-turns",
-      "title": "Every holder takes the machine before the card, and every timed benchmark path holds the machine",
+      "title": "Acquire the machine before the card for cycles and benchmarks. Yield lanes to restoration, isolate unit-test locks and honor train cancellation while waiting.",
       "steps": [
         {
           "id": "do",
-          "title": "Every holder takes the machine before the card, and every timed benchmark path holds the machine",
-          "verify": "go test -count=1 ./internal/landing -run '^TestALandingBesideARunWaitsOnlyForTheDevice$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestTheCycleTakesTheMachineBeforeTheCard$' \u0026\u0026 go test -count=1 -tags wholetree ./internal/repoanalysis -run '^TestNoTestNamesAMachineResourceByAFixedWord$' \u0026\u0026 go test -count=1 ./cmd/loop ./cmd/validate ./cmd/plan ./cmd/gate ./internal/landing -run '^(TestStartLanesRunnerAndToolBuildsWait|TestPushCommitStopsWaitingWhenCancelled|TestQuietLanePlanningAndArmBuildsWait|TestRestorationPreparesInsideMeasurement|TestNextSaysWhatTheHooksSay|TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine)$' \u0026\u0026 go test -count=1 ./cmd/train -run '^TestTrainingCommand'",
+          "title": "Acquire the machine before the card for cycles and benchmarks. Yield lanes to restoration, isolate unit-test locks and honor train cancellation while waiting.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestALandingBesideARunWaitsOnlyForTheDevice$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestTheCycleTakesTheMachineBeforeTheCard$' \u0026\u0026 go test -count=1 -tags wholetree ./internal/repoanalysis -run '^TestNoTestNamesAMachineResourceByAFixedWord$' \u0026\u0026 go test -count=1 ./cmd/loop ./cmd/validate ./cmd/plan ./cmd/gate ./internal/landing -run '^(TestStartLanesRunnerAndToolBuildsWait|TestPushCommitStopsWaitingWhenCancelled|TestQuietLanePlanningAndArmBuildsWait|TestRestorationPreparesInsideMeasurement|TestNextSaysWhatTheHooksSay|TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine)$' \u0026\u0026 go test -count=1 ./cmd/train -run '^TestTrainingCommand' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestLanesYieldToAnExclusiveRestorationTurn|TestYieldedLaneIsNeitherCreditedNorMarkedComplete|TestAYieldedRunSaysItsFailures)$'",
           "files": [
             "cmd/loop/improve.go",
             "cmd/loop/improve_test.go",
@@ -221,37 +230,7 @@
           ],
           "rationale": "Account for every refusal and owed test since campaign start. Check for zero test matches and stale, partial or inconclusive credit. Reconcile loop -status, overgodb query -findings and SQA against current evidence. Resolve blockers by cause and file independent work once. Compare gate cost, repeated work, code and peak memory to 189885c1a and campaign start. Require undo assertions or focused mutations. Report held-out intake separately. Check backup ancestry before any authorized push.",
           "depends_on": [
-            "linux-close/measure",
-            "linux-close/remeasure"
-          ]
-        },
-        {
-          "id": "standing-reds",
-          "title": "SQA-838: a standing failure stops its lane, and history names its red",
-          "verify": "go test ./internal/landing -run '^TestCampaignHistorySeparatesUnknownsFromViolations$' -count=1 \u0026\u0026 go test ./cmd/validate -run '^TestAFailedRunIsNotRepeatedAtTheSameInputs$' -count=1",
-          "files": [
-            "internal/landing/history.go",
-            "internal/landing/history_test.go",
-            "cmd/validate/run.go",
-            "cmd/validate/retest_lanes_test.go"
-          ],
-          "rationale": "SQA-838. A lane leaving out a standing failure ran on (34m of card time at 5b585a54e) and its red run named no test, so history counted it Unnamed, a close violation loop -check-campaign refuses, billed to an unknown cause. A standing failure stops its lane as a fresh one does, and history reads it as a named red of an earlier failure. internal/landing and cmd/validate: outside the recipe, train and server closures.",
-          "depends_on": [
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "check-calibrations",
-          "title": "SQA-839: the restoration check reads the calibration that decides a key, as plan and run do",
-          "verify": "go test ./cmd/validate -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$' -count=1",
-          "files": [
-            "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_check_test.go",
-            "cmd/validate/restoration_controls_test.go"
-          ],
-          "rationale": "SQA-839. 5fadc2417 let a calibration frozen after its comparison, or superseded, decide its key in plan and run; -check-restoration-controls, -scorecard -gap and loop -check-campaign read the comparison's records only, so they would certify a comparison plan and run reject. The check reads calibrationDecides too: such a comparison stands unmeasured. cmd/validate only.",
-          "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/plan-verbs"
           ]
         },
         {
@@ -267,36 +246,7 @@
           ],
           "rationale": "Owner decision (2026-12-14), its second half: a residency that fills the card to headroom makes the raw peak its slot rounding, so a serving attempt records its experts' card bytes and a high-water mark of the ledger without them, and the scorecard judges such a recipe's peak without its experts where both attempts carry it. No stored attempt holds them today.",
           "depends_on": [
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "record-mode",
-          "title": "SQA-841: a recording, dirtied or off-trunk -run-tests keeps nothing in the trunk's records",
-          "verify": "go test -count=1 ./internal/landing -run '^TestRunTestsRecordsLaneReach$'",
-          "files": [
-            "internal/landing/run_like_landing.go",
-            "internal/landing/run_like_landing_test.go"
-          ],
-          "rationale": "SQA-841. loop -run-tests in recording mode, in a checkout that turned dirty, or at a commit the trunk does not hold, kept its passes in the trunk's records: at 09:40 two pin tests passed at 0271a7a9c, whose committed pins still failed them. Such a run keeps nothing, and says why.",
-          "depends_on": [
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "document-reach",
-          "title": "SQA-842: a document a package reads and writes reaches the tests of its importers",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestTrackedDocumentCensusFollowsTheName$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestReachInvariants|TestWhatAChangeReruns)$'",
-          "files": [
-            "internal/repoanalysis/tracked_documents.go",
-            "internal/repoanalysis/tracked_documents_test.go",
-            "internal/landing/lanes.go",
-            "internal/landing/retest.go",
-            "internal/landing/lanes_test.go"
-          ],
-          "rationale": "SQA-842. docs/verification/exact-pins.json reached no lane test: the document census drops a package that both reads and writes a document from its readers, and discover's readBy checks owned packages where readIn checks the closure. Read-and-write packages read, and both paths share readIn.",
-          "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/cell-evidence"
           ]
         },
         {
@@ -311,34 +261,7 @@
           ],
           "rationale": "SQA-843. Every executor pin keys its inputs on all four modules the executor loads, so mapped-reads, editing strata_qsa alone, invalidated 26 pins whose kernels all live in ops_f32. A pin keys on the modules its run launched, read from the launch trace.",
           "depends_on": [
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "judge-failures",
-          "title": "SQA-845: a failed judge calibration clears its model's stale readings from the publication",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestAFailedBenchmarkReachesItsPublication$'",
-          "files": [
-            "cmd/validate/failed_evaluations.go",
-            "cmd/validate/failed_evaluations_test.go",
-            "internal/evaluation/output_versions.go"
-          ],
-          "rationale": "SQA-845. A failed judge-calibration cell is no evaluation failure to withoutFailedEvaluations, so a publication after it carries its model's stale outputs-lower readings forward. Its failure clears those readings as a failed benchmark's does.",
-          "depends_on": [
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "contended-harm",
-          "title": "SQA-855: only a record whose sole defect is contention gives way at its inputs",
-          "verify": "go test -count=1 ./internal/benchmarkrecord -run '^TestAContendedPairedRecordGivesWayAtItsInputs$'",
-          "files": [
-            "internal/benchmarkrecord/paired_serving.go",
-            "internal/benchmarkrecord/paired_loss_limit_test.go"
-          ],
-          "rationale": "SQA-855. paired-contention (b12e95106) lets any record with a contended round give way, even one whose clean rounds failed or broke a bound, so a rerun could erase measured harm. A record gives way only when contention is its sole defect: inconclusive, with no pass failure, mismatch or broken bound, every pass present, and a contended round. After the close: benchmarkrecord lies in the recipe and train closures.",
-          "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/dispatch"
           ]
         }
       ]
@@ -362,7 +285,67 @@
           ],
           "rationale": "Land a clean code and test ref from ../overgo_gui with -from. Preserve master’s plan, SQA, Go embedding and execution APIs. Check history compatibility, module failures, refusals and required inputs. Separate UI assets from recipe builds only with protocol parity and accurate credit. Run fixture tests in webui. Require TestModelJourneyThePageWithRealModels in model-journey, reusing exact credit. Check cold and repeat opens. Distinguish regressions, missing data and inconclusive results.",
           "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/dispatch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "attention",
+      "title": "Bring isolated code and tests from a clean overgo_attention ref through -from. Keep the workbench and its plan separate. Reuse exact evidence only. L4 screens candidates. Master requires local real-model parity and protected scorecard bounds before adoption.",
+      "steps": [
+        {
+          "id": "cache-budget",
+          "title": "Derive Flash Next prefill, verification and decode capacity from session budgets before binding the graph.",
+          "verify": "go test -count=1 ./internal/inference -run '^(TestQSAPrefillBufferAccounting|TestQSAPrefillStageBoundary|TestCellPrefillBufferAccounting|TestQSAResidencyByPhaseBudget|TestQSAStageReservation|TestUsableContextIsTheCacheArithmetic)$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^(TestRetainedCacheInputs|TestCompiledRetainedMemory|TestRetainedSmallViewCopiesOutOfItsSource|TestDeviceBufferClass)$' \u0026\u0026 go test -count=1 ./internal/modeldevice -run '^TestReleaseKeepsTheHottestExperts$'",
+          "files": [
+            "internal/cuda/executor/retained_memory.go",
+            "internal/cuda/executor/device_buffer_pool.go",
+            "internal/cuda/executor/compile_test.go",
+            "internal/cuda/executor/executor_memory_test.go",
+            "internal/inference",
+            "internal/modeldevice/expert_residency.go",
+            "internal/cuda/executor/convolution_cudatest_test.go",
+            "internal/latentvideo/denoiser_session.go"
+          ],
+          "rationale": "Charge weights, experts, KV, retained pools, staging and scratch once. Use allocator alignment for fixed cells and size classes elsewhere. Avoid copying late-bound cache views. Bound pinned host bytes separately. Search chunk and slot choices across the single-resolve and fully resident boundaries. Test reuse, exact fit, a byte short, changed budgets and no fit. Keep trained context and live graphs intact. Use transfer time saved per byte only to rank feasible choices.",
+          "depends_on": [
+            "gui/integrate",
+            "linux-close/expert-bytes"
+          ]
+        },
+        {
+          "id": "binding",
+          "title": "Use existing attention binding to select exact tiles for each layer and request. Keep logical blocks, physical pages and compute tiles independent.",
+          "verify": "go test -count=1 ./internal/cuda/executor -run '^(TestAttentionBindingOwnsReadsAndScratch|TestMixedAttentionWorkspace|TestMediaAttentionDispatch|TestAttentionBlockReplayPreservesVisibility)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestAttentionTileChoiceByGeometry|TestAttentionChoiceReplay|TestExecutorFlashAttentionMatchesReference|TestAdaAttentionTileScheduleAndPartialBounds|TestCellAttentionMatchesReference)$'",
+          "card_work": true,
+          "files": [
+            "internal/cuda/executor",
+            "kernels/cuda",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Filter by visibility, mask, positions, head width, Q/KV grouping, dtype, reduction order, registers, shared memory and scratch before capture. Compare FlashAttention-2 partitioning and FlashAttention-3 overlap with current tiles on held-out shapes. Bound possible savings over the best static choice first. Use offline timings tied to device, kernel and layout. Revert on missing or stale profiles. Keep only net gains after selection, setup, copies and lost overlap. Avoid model tables.",
+          "depends_on": [
+            "wan-baseline/profile",
+            "linux-close/launched-pins"
+          ]
+        },
+        {
+          "id": "stream-replay",
+          "title": "Compare staging, ordered page batches and one resolve on resumed Flash Next requests. Use MSA-style selection only if scoring dominates and top-k including ties is exact.",
+          "verify": "go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestQSAReadCostByResidency|TestQSAScorePitchPreservesSelection|TestKVStreamMatchesResident|TestQSAStreamedPromptGraph|TestQSAPromptSelectionLifetime)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/inference -run '^(TestQSAAdaptiveSessionReplay|TestQSAStageReservationOnDevice|TestQSABranchReadsOnFromAHeldBoundary)$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestFlashNextAdaptiveReadsMatchResidentThroughNextDecode$'",
+          "card_work": true,
+          "files": [
+            "internal/cuda/executor",
+            "internal/inference",
+            "kernels/cuda/strata_qsa.cu",
+            "kernels/manifest.json"
+          ],
+          "rationale": "Bound score pitch by legal replay. Prove current page fit before writes. Prior misses may rank reads but cannot prove fit. Reuse device counters without a new sync. Compare static, observation alone and switching on cold, warm and equal-shape locality reversals. Reset stale history on phase changes, rollback and cancellation. Pair whole requests through next decode. Require exact resident logits and net gains in first-output or throughput after overhead, with peak-device-memory protected.",
+          "depends_on": [
+            "attention/cache-budget",
+            "linux-close/launched-pins",
+            "host-throughput/pinned-upload"
           ]
         }
       ]
@@ -383,7 +366,7 @@
           ],
           "rationale": "SQA-829. Derive reader count here. Compare pageable worker.Do copies and serial hashing with MemHostAlloc and MemcpyHtoDAsync on a copy stream. Fence reuse at wrap. Bound total pinned bytes under Flash Next memory pressure. Verify explicit fallback, cancellation, cleanup and exact bytes. Compare cold and warm Flash Next and image/VQA loads, peak host and device memory and CPU time. Keep the incumbent on a protected loss.",
           "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/dispatch"
           ]
         },
         {
@@ -397,7 +380,7 @@
           ],
           "rationale": "Open parses 199.1 MiB of JSON. History pages decode 21.2 MB across 172k objects. Compare on a copy using the bounded Un-0 decoder as control. Size rebuilds from capacity, reuse PackSmallBlobs and filter before resolving. Test old stores, parity, torn writes, rollback, stable run IDs and pagination. Measure cold and warm open, allocations, memory, CPU and history latency. Keep only measured gains. A live migration or deleting originals needs separate approval.",
           "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/dispatch"
           ]
         },
         {
@@ -452,7 +435,6 @@
           ],
           "rationale": "SQA-807. Freeze the integrated GUI and host build. Keep Linux certification as reference and refresh affected controls. Bind run IDs, machine, kernels, masks and Q/K/V for t2v-81f, inp-published, control-published and camera-zoom-in at 832 × 480, 81 frames, 50 steps. Trace tiled, native, register, Flash BF16 and eight-bit dispatch. Split self/cross attention, prep, transfers and kernels. Reuse captures. Separate fit and held-out clips. Check host parity. Match Windows or report apart.",
           "depends_on": [
-            "linux-close/close",
             "gui/integrate",
             "host-throughput/pinned-upload",
             "host-throughput/store-checkpoints"
@@ -506,7 +488,7 @@
           ],
           "rationale": "Note: Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.",
           "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/dispatch"
           ]
         },
         {
@@ -561,7 +543,7 @@
           ],
           "rationale": "Note: Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget.",
           "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/dispatch"
           ]
         },
         {
@@ -622,7 +604,7 @@
           ],
           "rationale": "The ordinary HTTP route serves the reference text and image requests under one pinned recipe. Prepared inputs, reference vectors, text retrieval and a discriminating caption-to-image search pass the predeclared criteria. The compatibility record names the exact scope. Develop independently of Wan. Recheck embeddings on final kernels in rewrite-export/live-qualification before release.",
           "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/dispatch"
           ]
         }
       ]
@@ -634,13 +616,13 @@
         {
           "id": "robust-quantization",
           "title": "Replay Wan captures offline with the paired-clips operator metrics. Test 64-token per-channel V scales first at fixed Q/K and accumulation. Then isolate V centering, sequence-wide K centering and paired signed Hadamard Q/K rotation.",
-          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanScaleCalibrationSeparatesFitAndHeldOutCaptures$'",
+          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanScaleCalibrationSeparatesFitAndHeldOutCaptures$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestAttentionSensitivityReplay$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanQueryWeightedKeyErrorAccountsForGuidanceAndSignalCost$'",
           "files": [
             "internal/cuda/executor",
             "kernels/cuda",
             "kernels/manifest.json"
           ],
-          "rationale": "Note: Compare existing V block maxima with global scaling. Screen zero, mean, midpoint and the existing K anchor. For V scale s and center c fold N = alpha*N + s*(P8 @ V8)/448 + m*c and L = alpha*L + m with FP32 tile mass m, online rescaling alpha and P8 scaled by 448. Return N/L or zero for L=0. Check constant V, sparse spikes and masks. Advance only for lower held-out output error at similar cost or cheaper parity. Defer block medians and runtime routing.",
+          "rationale": "Note: Compare existing V block maxima with global scaling. Screen zero, mean, midpoint and the existing K anchor. For V scale s and center c fold N = alpha*N + s*(P8 @ V8)/448 + m*c and L = alpha*L + m with FP32 tile mass m, online rescaling alpha and P8 scaled by 448. Return N/L or zero for L=0. Check constant V, sparse spikes and masks. Advance only for lower held-out output error at similar cost or cheaper parity. Defer block medians and runtime routing.\n\nNote: Screen MACaQ key error offline only.",
           "depends_on": [
             "wan-baseline/profile"
           ]
@@ -664,15 +646,18 @@
         {
           "id": "packing",
           "title": "Remove redundant preparation and reuse invariant text K/V. For measured per-step patch and unpatch churn, write into request-owned destinations. Preserve simultaneous guidance branches and retained outputs. Distinguish once-per-request buffers from step work.",
-          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanPackingPreservesNumericsAndAccountsForRemovedPasses$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestWanDenoiserRunsOfficialGuidanceForms$'",
+          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanPackingPreservesNumericsAndAccountsForRemovedPasses$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestWanDenoiserRunsOfficialGuidanceForms$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestWanAttentionByPhaseBudget|TestWanContextLifetime|TestWanPackedContextReplay)$' \u0026\u0026 go test -count=1 ./internal/latentvideo -run '^(TestWanLayoutBufferOwnership|TestConditionedInputWidthAndImageBranch|TestPeakAcrossSessionsCountsWhatTheOthersHold)$'",
           "files": [
             "internal/cuda/executor",
             "kernels/cuda",
             "kernels/manifest.json",
             "internal/latentvideo/denoiser.go",
-            "internal/latentvideo/guidance_test.go"
+            "internal/latentvideo/guidance_test.go",
+            "internal/latentvideo/denoiser_session.go",
+            "internal/latentvideo/denoiser_test.go",
+            "internal/latentvideo/peak_sessions_test.go"
           ],
-          "rationale": "Note: Measure passes, bytes and end-to-end savings at fixed numerics. Reuse staging and invariant text K/V only under matching inputs and precision. Tile V scales can skip the global V reduction while global K statistics still need theirs. Count preparation, metadata reads, per-tile arithmetic and scratch against the incumbent. Keep only measured savings.",
+          "rationale": "Note: Measure passes, bytes and end-to-end savings at fixed numerics. Reuse staging and invariant text K/V only under matching inputs and precision. Tile V scales can skip the global V reduction while global K statistics still need theirs. Count preparation, metadata reads, per-tile arithmetic and scratch against the incumbent. Keep only measured savings.\n\nNote: Use VAE stride, frames and patch grid to price retention, packing or recompute. Separate CLIP. Invalidate changed conditioning.",
           "depends_on": [
             "wan-baseline/profile"
           ]
@@ -686,7 +671,7 @@
             "kernels/cuda",
             "kernels/manifest.json"
           ],
-          "rationale": "Compare split-query kernels and overlapping tile loads at fixed numerics. Check registers, shared memory, occupancy and metadata. Isolate FP16 P/V accumulation with Q/K and V policy fixed. Derive the 64 × 448 × 2.25 bound including rounding and check the FP32 fold cadence. Centering leaves the rescaled worst case unchanged. Restore the actual P scale. Test tails, cancellation, masking and online maxima. Require paired operator and served clip evidence before adoption.",
+          "rationale": "Compare split-query kernels and overlapping tile loads at fixed numerics. Check registers, shared memory, occupancy and metadata. Isolate FP16 P/V accumulation with Q/K and V policy fixed. Derive the 64 × 448 × 2.25 bound including rounding and check the FP32 fold cadence. Centering leaves the rescaled worst case unchanged. Restore the actual P scale. Test tails, cancellation, masking and online maxima. Require paired operator and served clip evidence before adoption.\n\nNote: Compare SageAttention2++.",
           "depends_on": [
             "wan-baseline/profile"
           ]
@@ -710,18 +695,19 @@
             "wan-experiments/robust-quantization",
             "wan-experiments/launch-abi",
             "wan-experiments/packing",
-            "wan-experiments/ada-scheduling"
+            "wan-experiments/ada-scheduling",
+            "attention/binding"
           ]
         },
         {
           "id": "compile-binding",
           "title": "Bind the kernel, its workspace and its precision policy together",
-          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanCompiledAttentionBindsPrecisionLayoutAndScratch$'",
+          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanCompiledAttentionBindsPrecisionLayoutAndScratch$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanAttentionFallsBackOnStaleBindings$'",
           "files": [
             "internal/cuda/executor",
             "internal/latentvideo"
           ],
-          "rationale": "Note: Bind the simplest validated fixed policy per recipe with compatible layout and scratch. Allow offline stage or KV-group choices only for measured gains including fallback and shared K/V costs. Keep the incumbent scale until qualified. Repeat affected paired checks, descriptor validation and downstream evidence on change. Verify actual dispatch, whole clips and peak-device-memory. Reuse the descriptor and allocation path. Drop superseded cases after parity.",
+          "rationale": "Note: Bind the simplest validated fixed policy per recipe with compatible layout and scratch. Allow offline stage or KV-group choices only for measured gains including fallback and shared K/V costs. Keep the incumbent scale until qualified. Repeat affected paired checks, descriptor validation and downstream evidence on change. Verify actual dispatch, whole clips and peak-device-memory. Reuse the descriptor and allocation path. Drop superseded cases after parity.\n\nNote: Use measured shapes or fall back.",
           "depends_on": [
             "wan-integration/paired-clips"
           ]
@@ -735,11 +721,13 @@
         {
           "id": "image-and-encoder",
           "title": "Exercise the shared path on image and encoder attention",
-          "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestSecondWorkloadUsesItsOwnAdmittedAttentionLayout$'",
+          "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestSecondWorkloadUsesItsOwnAdmittedAttentionLayout$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestGuidedAttentionReuse$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestKreaGuidanceByGeometry|TestKreaGuidanceTile)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/latentimage -run '^(TestDenoiserProgramMasksTextPadding|TestKreasNAGGuidesTheImageRowsByTheNegativePrompt|TestDenoiserProgramMatchesHostReference|TestMOSSGeneratorRefusesPicturesBeyondTheCard)$'",
           "files": [
-            "internal/latentimage"
+            "internal/latentimage",
+            "internal/cuda/executor/executor_flash_attention_test.go",
+            "internal/cuda/executor/attention_block_replay_test.go"
           ],
-          "rationale": "Recheck MOSS Ultra step cost against a matched reference at its own size. Separate preprocessing and copies from attention. Prove the same compiled mechanism on a second workload. Compare dispatch, masks, outputs, first-output, throughput and peak-device-memory to native. Bind precision eligibility per recipe. Keep the incumbent on protected loss. Refresh only affected vectors before release.",
+          "rationale": "Recheck MOSS Ultra step cost against a matched reference at its own size. Separate preprocessing and copies from attention. Prove the same compiled mechanism on a second workload. Compare dispatch, masks, outputs, first-output, throughput and peak-device-memory to native. Bind precision eligibility per recipe. Keep the incumbent on protected loss. Refresh only affected vectors before release.\n\nNote: Price shared Krea reads by grid, padding and head groups. Fall back on any guidance input mismatch.",
           "depends_on": [
             "wan-integration/compile-binding"
           ]
@@ -751,9 +739,10 @@
           "files": [
             "internal/inference"
           ],
-          "rationale": "Verify prefix invariance over future suffixes and chunk boundaries, including scale selection and masks. Restore per-page K offsets as query-dependent logit corrections before the online maximum. Compare first-output, throughput and peak-device-memory by length, cache, mask and precision on real requests. Share code unless compatibility or measured gains require otherwise. Compare compensated tensor cores to F32 inputs on native BF16 tied K/V under existing answer bounds.",
+          "rationale": "Verify prefix invariance over future suffixes and chunk boundaries, including scale selection and masks. Restore per-page K offsets as query-dependent logit corrections before the online maximum. Compare first-output, throughput and peak-device-memory by length, cache, mask and precision on real requests. Share code unless compatibility or measured gains require otherwise. Compare compensated tensor cores to F32 inputs on native BF16 tied K/V under existing answer bounds.\n\nNote: Include resumed prompts.",
           "depends_on": [
-            "wan-integration/compile-binding"
+            "wan-integration/compile-binding",
+            "attention/stream-replay"
           ]
         },
         {
@@ -1208,7 +1197,7 @@
           ],
           "rationale": "Trace all 36 defaults including discovery CatalogBound to a recipe, record, explicit argument or recorded decision. Bind SenseNova parity to its reference. Derive warmups, iterations and reportedTestWall from timings. Read WikiText passages, MOSS held-out paths, strongest repairs and Strata turns from suite records. Verify changed and missing inputs at each consumer. Extend the existing census.",
           "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/cell-evidence"
           ]
         },
         {
@@ -1223,7 +1212,7 @@
           ],
           "rationale": "5 sites: staleRounds 300, confident 0.85 twice, strataDraftMinP, strataAdaptMinUses 2. Read from the draft records' measured acceptance; the card proves the reading.",
           "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/dispatch"
           ]
         },
         {
@@ -1261,7 +1250,7 @@
           ],
           "rationale": "7 sites: guttman 1e-12, Newton-Schulz 1e-12 (host and card), LoRA unit scale 1e-9, grid 1e-6, the GELU fusion match tolerances; derived from roundoff where outputs are proven unchanged (the GELU fusion counts on real models need the card).",
           "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/dispatch"
           ]
         },
         {
@@ -1279,8 +1268,7 @@
             "no-magic-numbers/flag-defaults",
             "no-magic-numbers/strata-policy",
             "no-magic-numbers/machine-bounds",
-            "no-magic-numbers/numeric-floors",
-            "linux-close/close"
+            "no-magic-numbers/numeric-floors"
           ]
         }
       ]
@@ -1587,7 +1575,7 @@
           ],
           "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01",
           "depends_on": [
-            "linux-close/close"
+            "automation-enforcement/dispatch"
           ]
         }
       ]

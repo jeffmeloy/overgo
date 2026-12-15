@@ -64,19 +64,19 @@
         {
           "id": "pinned-upload",
           "title": "Stream weights through a bounded ring of pinned buffers. Size readers and slots from measured capacity, overlap hashing and conversion, and reuse expert residency uploads.",
-          "verify": "go test -tags cudatest -count=1 ./internal/modeldevice -run '^TestALoadStreamsPinnedBuffersOnACopyStream$'",
+          "verify": "go test -count=1 ./internal/modeldevice -run '^(TestALoadCopiesFromPinnedSlotsFencedAtWrap|TestStagedHalfEncodingsKeepTheirOwnBytes|TestAPassTooSmallToOverlapPinsNothing|TestARefusedPinLoadsThroughPageableBuffers|TestACancelledOrFailedLoadLeavesNoSlot|TestExpertCopiesStreamThroughTheLoadsRing|TestAPassAddsReadersWhileTheyRaiseItsPace|TestLoaderUploadsEachRoutedTensor)$' \u0026\u0026 go test -tags cudatest -count=1 ./internal/modeldevice -run '^TestALoadStreamsPinnedBuffersOnACopyStream$'",
           "card_work": true,
           "files": [
             "internal/modeldevice",
             "internal/quant",
             "internal/cuda/driver"
           ],
-          "rationale": "SQA-829. Derive reader count here. Compare pageable worker.Do copies and serial hashing with MemHostAlloc and MemcpyHtoDAsync on a copy stream. Fence reuse at wrap. Bound total pinned bytes under Flash Next memory pressure. Verify explicit fallback, cancellation, cleanup and exact bytes. Compare cold and warm Flash Next and image/VQA loads, peak host and device memory and CPU time. Keep the incumbent on a protected loss."
+          "rationale": "SQA-829. Derive reader count here. Compare pageable worker.Do copies and serial hashing with MemHostAlloc and MemcpyHtoDAsync on a copy stream. Fence reuse at wrap. Bound total pinned bytes under Flash Next memory pressure. Verify explicit fallback, cancellation, cleanup and exact bytes. Compare cold and warm Flash Next and image/VQA loads, peak host and device memory and CPU time. Keep the incumbent on a protected loss.\n\nNote: Retain pageable loads unless paired demand justifies pinning."
         },
         {
           "id": "store-checkpoints",
           "title": "The store opens from compact binary checkpoints without decoding JSON, its small blobs live in small.pack, and scorecard history and dataset materialization decode only what they keep.",
-          "verify": "go test -count=1 ./internal/overgodb -run '^TestABinaryCheckpointOpensWithoutDecodingJSON$' \u0026\u0026 go test -count=1 ./internal/overgodb -run '^(TestCheckpointGenerationsSurviveATornWrite|TestCheckpointSetLoadsConcurrently|TestSmallBlobsArePacked|TestBackupPinsContentAcrossReleaseAndRepack)$' \u0026\u0026 go test -count=1 ./internal/trainingdata -run '^TestMaterializeIndexesMembershipAndDeduplicates$'",
+          "verify": "go test -count=1 ./internal/overgodb -run '^(TestABinaryCheckpointOpensWithoutDecodingJSON|TestCheckpointGenerationsSurviveATornWrite|TestCheckpointSetLoadsConcurrently|TestATrunkRollbackOpensTheJSONTwinWithNoReplay|TestInterruptedFormatChangeKeepsRollback|TestARebuildCommitsAsMuchAsAFrameAdmits|TestSmallBlobsArePacked|TestBackupPinsContentAcrossReleaseAndRepack)$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestAHistoryDecodesNoAttemptWhileNoClaimIsOpen$' \u0026\u0026 go test -count=1 ./internal/trainingdata -run '^(TestMaterializeIndexesMembershipAndDeduplicates|TestASplitNamingNoRecordIsRefused)$'",
           "files": [
             "internal/overgodb",
             "internal/scorecard",

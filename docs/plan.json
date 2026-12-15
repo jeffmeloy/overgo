@@ -1757,113 +1757,6 @@
       ]
     }
   ],
-  "decisions": [
-    {
-      "id": "replace-pin-206f3f994f77c003",
-      "question": "Accept Flash Next's serving peak device memory at 50067407056.0 as the pin of scorecard-regressed-206f3f994f77c003, on its attribution?",
-      "options": [
-        "accept the value as the pin",
-        "keep the pin"
-      ],
-      "recommendation": "accept the value as the pin",
-      "blocks": [
-        "scorecard-regressed-206f3f994f77c003-20261214t200235z/do",
-        "linux-close/close"
-      ],
-      "asked": "2026-12-14",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-206f3f994f77c003",
-        "pin": 50067407056,
-        "control": "",
-        "reason": "owner decision 2026-12-14 (accept, record going forward): a94cf5fee and a96090a84 cut Flash Next's buffers by 87,445,504 bytes (host-rows reserve -94,408,704, Strata arena +6,963,200); the expert residency, filling the card to its headroom, refilled 38 slots of 2,329,600 (88,524,800); allocations unchanged, no leak. The pin is the peak measured at 652a36c34; expert bytes are recorded from linux-close/expert-bytes on"
-      }
-    },
-    {
-      "id": "replace-pin-417adf549a993830",
-      "question": "Accept Flash Next's peak device memory at a fresh 4096-token prompt at 50067407056.0 as the pin of scorecard-regressed-417adf549a993830, on its attribution?",
-      "options": [
-        "accept the value as the pin",
-        "keep the pin"
-      ],
-      "recommendation": "accept the value as the pin",
-      "blocks": [
-        "scorecard-regressed-417adf549a993830/do",
-        "linux-close/close"
-      ],
-      "asked": "2026-12-14",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-417adf549a993830",
-        "pin": 50067407056,
-        "control": "",
-        "reason": "owner decision 2026-12-14 (accept, record going forward): a94cf5fee and a96090a84 cut Flash Next's buffers by 87,445,504 bytes (host-rows reserve -94,408,704, Strata arena +6,963,200); the expert residency, filling the card to its headroom, refilled 38 slots of 2,329,600 (88,524,800); allocations unchanged, no leak. The pin is the peak measured at 652a36c34; expert bytes are recorded from linux-close/expert-bytes on"
-      }
-    },
-    {
-      "id": "replace-pin-555a40cbf23660d9",
-      "question": "Accept Flash Next's peak device memory at a fresh 16384-token prompt at 50067407056.0 as the pin of scorecard-regressed-555a40cbf23660d9, on its attribution?",
-      "options": [
-        "accept the value as the pin",
-        "keep the pin"
-      ],
-      "recommendation": "accept the value as the pin",
-      "blocks": [
-        "scorecard-regressed-555a40cbf23660d9/do",
-        "linux-close/close"
-      ],
-      "asked": "2026-12-14",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-555a40cbf23660d9",
-        "pin": 50067407056,
-        "control": "",
-        "reason": "owner decision 2026-12-14 (accept, record going forward): a94cf5fee and a96090a84 cut Flash Next's buffers by 87,445,504 bytes (host-rows reserve -94,408,704, Strata arena +6,963,200); the expert residency, filling the card to its headroom, refilled 38 slots of 2,329,600 (88,524,800); allocations unchanged, no leak. The pin is the peak measured at 652a36c34; expert bytes are recorded from linux-close/expert-bytes on"
-      }
-    },
-    {
-      "id": "replace-pin-76960ca5714b05b4",
-      "question": "Accept Bonsai-27B-Q1_0's time to prefill a fresh 4096-token prompt at 2235.397745 as the pin of scorecard-regressed-76960ca5714b05b4, on its attribution?",
-      "options": [
-        "accept the value as the pin",
-        "keep the pin"
-      ],
-      "recommendation": "accept the value as the pin",
-      "blocks": [
-        "scorecard-regressed-76960ca5714b05b4/do",
-        "linux-close/close"
-      ],
-      "asked": "2026-12-14",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-76960ca5714b05b4",
-        "pin": 2235.397745,
-        "control": "",
-        "reason": "Bonsai's 4096-token prefill reads one of two machine levels about 1.75% apart (GPU clocks unlocked): the same code read both, the slower level predates every candidate commit, and every GPU phase moves with it; the target was set from four attempts in the faster level. The pin is the scorecard's own target formula over 652a36c34's five repeats, oldest first: the lowest median of three, 2208.869101, plus 8 times their consecutive spread, 3.3160805"
-      }
-    },
-    {
-      "id": "replace-pin-8fb527a98386f21b",
-      "question": "Accept Carbon-500M's decode throughput at 507.63044282052806 as the pin of scorecard-regressed-8fb527a98386f21b, on its attribution?",
-      "options": [
-        "accept the value as the pin",
-        "keep the pin"
-      ],
-      "recommendation": "accept the value as the pin",
-      "blocks": [
-        "scorecard-regressed-8fb527a98386f21b/do",
-        "linux-close/close"
-      ],
-      "asked": "2026-12-14",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-8fb527a98386f21b",
-        "pin": 507.63044282052806,
-        "control": "",
-        "reason": "Carbon's decode throughput fell with the whole machine after the 2026-12-12 reboots: 11 of 12 re-measured models read lower, in proportion to decode time, and no change in the window adds work to its decode. The pin is its new level, the median of 652a36c34's three repeats, 513.064257398149, less the allowance its reference's nine readings in one boot give, 8 times 0.67922682, 5.4338145776"
-      }
-    }
-  ],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",
@@ -1983,6 +1876,41 @@
       "control": "evidence:sha256:04f5d5fec3a46010043278c4e8a0c46073932b731162b4ddc53efb7bfd34d33e",
       "reason": "its pin was set by hand from 0d367fde9's unprimed reading (32725959b, allowance 0), whose attempts record no load start; a control-against-control calibration at 0d367fde9 (record (Fractale calibration), 16 trials an arm, adequate at 0.95/0.80) measured noise 193.9 ms against the practical cap 84.396 ms (practical-cap-fb612229ac20 at 80be54cdb), so the margin is the cap; the control rebuilds 0d367fde9 and runs beside the candidate under this frozen protocol",
       "decision": "replace-pin-fb612229ac2031f5"
+    },
+    {
+      "key": "scorecard-regressed-206f3f994f77c003",
+      "pin": 50067407056,
+      "control": "",
+      "reason": "owner decision 2026-12-14 (accept, record going forward): a94cf5fee and a96090a84 cut Flash Next's buffers by 87,445,504 bytes (host-rows reserve -94,408,704, Strata arena +6,963,200); the expert residency, filling the card to its headroom, refilled 38 slots of 2,329,600 (88,524,800); allocations unchanged, no leak. The pin is the peak measured at 652a36c34; expert bytes are recorded from linux-close/expert-bytes on",
+      "decision": "replace-pin-206f3f994f77c003"
+    },
+    {
+      "key": "scorecard-regressed-417adf549a993830",
+      "pin": 50067407056,
+      "control": "",
+      "reason": "owner decision 2026-12-14 (accept, record going forward): a94cf5fee and a96090a84 cut Flash Next's buffers by 87,445,504 bytes (host-rows reserve -94,408,704, Strata arena +6,963,200); the expert residency, filling the card to its headroom, refilled 38 slots of 2,329,600 (88,524,800); allocations unchanged, no leak. The pin is the peak measured at 652a36c34; expert bytes are recorded from linux-close/expert-bytes on",
+      "decision": "replace-pin-417adf549a993830"
+    },
+    {
+      "key": "scorecard-regressed-555a40cbf23660d9",
+      "pin": 50067407056,
+      "control": "",
+      "reason": "owner decision 2026-12-14 (accept, record going forward): a94cf5fee and a96090a84 cut Flash Next's buffers by 87,445,504 bytes (host-rows reserve -94,408,704, Strata arena +6,963,200); the expert residency, filling the card to its headroom, refilled 38 slots of 2,329,600 (88,524,800); allocations unchanged, no leak. The pin is the peak measured at 652a36c34; expert bytes are recorded from linux-close/expert-bytes on",
+      "decision": "replace-pin-555a40cbf23660d9"
+    },
+    {
+      "key": "scorecard-regressed-76960ca5714b05b4",
+      "pin": 2235.397745,
+      "control": "",
+      "reason": "Bonsai's 4096-token prefill reads one of two machine levels about 1.75% apart (GPU clocks unlocked): the same code read both, the slower level predates every candidate commit, and every GPU phase moves with it; the target was set from four attempts in the faster level. The pin is the scorecard's own target formula over 652a36c34's five repeats, oldest first: the lowest median of three, 2208.869101, plus 8 times their consecutive spread, 3.3160805",
+      "decision": "replace-pin-76960ca5714b05b4"
+    },
+    {
+      "key": "scorecard-regressed-8fb527a98386f21b",
+      "pin": 507.63044282052806,
+      "control": "",
+      "reason": "Carbon's decode throughput fell with the whole machine after the 2026-12-12 reboots: 11 of 12 re-measured models read lower, in proportion to decode time, and no change in the window adds work to its decode. The pin is its new level, the median of 652a36c34's three repeats, 513.064257398149, less the allowance its reference's nine readings in one boot give, 8 times 0.67922682, 5.4338145776",
+      "decision": "replace-pin-8fb527a98386f21b"
     }
   ],
   "campaign_obligations": [

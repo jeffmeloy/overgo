@@ -38,6 +38,7 @@ import (
 	"overgo/internal/landing"
 	"overgo/internal/modelartifact"
 	"overgo/internal/overgodb"
+	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
@@ -114,7 +115,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	inventory := flags.String("inventory", "", "comma-separated model roots: report each directory beneath them as activated, registered, unregistered or not a model, with the commands that would advance it; loads no model")
 	onboardPath := flags.String("onboard", "", "a model directory or GGUF: convert a Hugging Face directory, register, record and replay an exact suite, activate, and run the long-form guard, in one command")
 	draftOf := flags.String("draft", "", "a model GGUF the library has activated: register the draft layer GGUF beside it, replay the library's validation prompts speculatively through it, and activate it when the trunk keeps its share of the drafts; records nothing of the model's own")
-	checkCycle := flags.Bool("check-cycle", false, "fail unless the newest scorecard is the publication of the newest measurement run, whole, on this Linux machine, and still covers what a cycle measures; given the Linux baseline's file name as its argument, fail too unless every cell holds against that baseline, the rolling reference and each decline's restoration target. Reads records alone: runs and writes nothing")
+	checkCycle := flags.Bool("check-cycle", false, "fail unless the newest scorecard is the publication of the newest measurement run, whole, on this Linux machine, and still covers what a cycle measures; given the closing baseline's file name the plan names (closing_baseline) as its argument, fail too unless that baseline is published as the plan names it and every cell holds against it, the rolling reference and each decline's restoration target. Reads records alone: runs and writes nothing")
 	scorecardView := flags.Bool("scorecard", false, "print the user scorecard: for every activated model and task, time to first output, throughput, held-out quality, failures, load time, peak device memory and setup steps, each read from the store or listed as a gap with its reason, and the share of served models supported by declaration alone; without -publish or -gap, fails while no published scorecard covers what a cycle measures at -root")
 	readme := flags.Bool("readme", false, "write the README's written parts, each between its two marker lines: the served-model table and the speed table from the newest scorecard record beside the store, and the training line from the training specifications and that record; reads them alone and runs nothing")
 	readmeCheck := flags.Bool("check", false, "with -readme: write nothing, and fail when any written part of the README is not what the record and the specifications give")
@@ -149,7 +150,7 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 	parityRun := flags.Bool("parity", false, "run the named reference comparison with the flags after it: moss-transformer, sensenova or vqa")
 	testLane := flags.Bool("tests", false, "run the hermetic test lane over the packages after the flags (default ./...), in -root, and over ./... the whole-tree tests too: a failed, unfinished or unclassified skipped test refuses it")
 	siblings := flags.String("set-aside-siblings", "", "comma-separated serving attempts a run set aside as measured beside other work: set aside with each, under the work its record names, the longer-prompt and warm observations its measurement published after it on the model it loaded, which a run before SQA-739 left live; refuses an attempt no such record names or whose observations are not found, and a repeat records nothing new")
-	campaignReplay := flags.String("replay-campaign", "", "replay what a campaign's close (-check-cycle with the Linux baseline) finds in the published record this names, by its file name or its commit, as the history stood when it was published: against the frozen baseline, the Linux baseline or the record named after the flags, compared with itself when this names it; the rolling reference; and every restoration target the plan has held since its pinned revision, or the revision named after the baseline, rows that left the plan included. Lists each problem under what found it, its verdict and its kind, by its exact cell, then each restoration target once by its key: the key's life in the plan, the readings that set its target, the attempts they were read from and the load start each attempt's own record states. Reads records and the plan's history alone: runs, locks and writes nothing, and grants no cycle credit")
+	campaignReplay := flags.String("replay-campaign", "", "replay what a campaign's close (-check-cycle with the plan's closing baseline) finds in the published record this names, by its file name or its commit, as the history stood when it was published: against the frozen baseline, the plan's closing baseline or the record named after the flags, compared with itself when this names it; the rolling reference; and every restoration target the plan has held since its pinned revision, or the revision named after the baseline, rows that left the plan included. Lists each problem under what found it, its verdict and its kind, by its exact cell, then each restoration target once by its key: the key's life in the plan, the readings that set its target, the attempts they were read from and the load start each attempt's own record states. Reads records and the plan's history alone: runs, locks and writes nothing, and grants no cycle credit")
 	replay := flags.Bool("replay-reach", false, "replay the cells' kept reaches against the trunk's history: for each cell whose last two measurements read what they executed and each trunk commit between them, whether its whole build and what it executed would each have chosen it, the cells and time saved against the covered runs' cost, and any cell left standing whose later reach executed changed code, which fails it; reads records alone and runs nothing")
 	receipt := flags.Bool("receipt", false, "run go test -json, one package at a time, with the go test arguments after the flags, and keep the passing stream in the store as a receipt")
 	restorationCheck := flags.String("check-restoration-controls", "", "account for every restoration target the plan has held since its pinned revision whose cell is in this scorecard column (load-time, first-output): what its history says, kept visible, and what its matched control says beside it for the checkout's commit; fails unless each is held by its history, restored by a control the owner's scope-change decision approved for its pin before its candidate was measured, or blocked for a recorded reason. Takes an optional pinned plan revision after the flags. Reads the store read-only and the plan's history: writes nothing, and grants no restoration and no cycle credit")
@@ -218,14 +219,22 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return restorationControls(ctx, output, *root, roots, restorationOptions{verb: *restoration, substitution: *substitution, candidate: *candidate, keys: keys, pinned: pinned})
 	}
 	if *checkCycle {
-		if flags.NArg() > 1 || flags.NArg() == 1 && flags.Arg(0) != linuxBaseline {
-			return fmt.Errorf("-check-cycle takes no argument but the Linux baseline, %s", linuxBaseline)
+		var closing *plan.ClosingBaseline
+		if flags.NArg() > 0 {
+			baseline, err := plan.ReadClosingBaseline(filepath.Join(*root, plan.Path))
+			if err != nil {
+				return fmt.Errorf("-check-cycle %s: %w", flags.Arg(0), err)
+			}
+			if flags.NArg() > 1 || flags.Arg(0) != baseline.Name {
+				return fmt.Errorf("-check-cycle takes no argument but the plan's closing baseline, %s", baseline.Name)
+			}
+			closing = &baseline
 		}
 		roots, err := resolveRoots()
 		if err != nil {
 			return err
 		}
-		return checkPublication(ctx, output, *root, roots.Store, flags.NArg() == 1)
+		return checkPublication(ctx, output, *root, roots.Store, closing)
 	}
 	switch {
 	case *parityRun:

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -57,6 +58,21 @@ func (cycle measuredCycle) published(t *testing.T) string {
 	t.Helper()
 	records := testcheck.Must(scorecard.OpenHistory(t.Context(), cycle.roots.Store))(t).Records()
 	return filepath.Join(scorecard.Directory(cycle.roots.Store), records[len(records)-1].Name)
+}
+
+// closing has the measured checkout's plan name its closing baseline: the run's publication as it is published (its
+// name, commit and digest), each as change leaves it, or no baseline where change is nil.
+func (cycle measuredCycle) closing(t *testing.T, change func(baseline map[string]string)) {
+	t.Helper()
+	document := map[string]any{"campaign": "fixture", "items": []any{}}
+	if change != nil {
+		records := testcheck.Must(scorecard.OpenHistory(t.Context(), cycle.roots.Store))(t).Records()
+		newest := records[len(records)-1]
+		baseline := map[string]string{"name": newest.Name, "commit": newest.Commit, "digest": newest.Digest}
+		change(baseline)
+		document["closing_baseline"] = baseline
+	}
+	testcheck.WriteTextFile(t, cycle.repo, "docs/plan.json", string(testcheck.Must(json.Marshal(document))(t))+"\n")
 }
 
 // commit commits text at path in the measured checkout.
@@ -134,15 +150,25 @@ func progress(t *testing.T, run *plan.MeasurementRun) *plan.CellProgress {
 //     from the measured commit
 //
 // The run's own publication, its cells phase's coverage kept by that phase and its publication named by the
-// publication, passes. The check takes no argument but the Linux baseline's name.
+// publication, passes. Given an argument, the check judges the campaign's close against the closing baseline the
+// checkout's plan names (plan.ClosingBaseline): it takes no argument but that baseline's name, and refuses a plan that
+// names none, one not well formed, or one not published as the plan names it, by name, commit or digest; the plan
+// naming the run's publication as it is published holds it as the baseline.
 func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 	// Serial: the fixture's cells phase sets GOFLAGS for its builds, and it and its onboarding read OVERGO_DATA_ROOT.
 	t.Setenv("GOFLAGS", "-trimpath")
 	t.Setenv("NV_VIDEO_EFFECTS_PATH", "")
+	unchanged := func(map[string]string) {}
 	for name, test := range map[string]struct {
 		change func(*testing.T, measuredCycle)
 		args   []string
 		want   string
+		// closing is what the checkout's plan names as its closing baseline, as an edit of the run's publication
+		// (measuredCycle.closing), where the plan names one; closingName passes the plan's name as the argument, and
+		// pastBaseline says the baseline holds: the check goes on to the publication and the campaign behind it.
+		closing      func(map[string]string)
+		closingName  bool
+		pastBaseline bool
 	}{
 		"the run's full publication": {},
 		"a run that has not ended": {change: func(t *testing.T, cycle measuredCycle) {
@@ -198,16 +224,44 @@ func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 			runTestGit(t, cycle.repo, "checkout", "-q", "--orphan", "elsewhere")
 			cycle.commit(t, "notes.md", "another history\n")
 		}, want: "is not an ancestor of HEAD"},
-		"an argument other than the Linux baseline": {args: []string{"scorecard-20261212T035053Z.json"}, want: "-check-cycle takes no argument but the Linux baseline"},
+		"an argument other than the plan's closing baseline": {closing: unchanged, args: []string{"scorecard-20261212T035053Z.json"},
+			want: "-check-cycle takes no argument but the plan's closing baseline, scorecard-"},
+		"an argument where the plan names no closing baseline": {args: []string{"scorecard-20261212T035053Z.json"}, want: "no closing baseline is named"},
+		"a closing baseline not well formed": {closing: func(baseline map[string]string) { baseline["digest"] = strings.ToUpper(baseline["digest"]) },
+			closingName: true, want: "names no scorecard file, full commit and lower-case SHA-256"},
+		"a closing baseline published under another name": {closing: func(baseline map[string]string) { baseline["name"] = "scorecard-20261212T035053Z.json" },
+			closingName: true, want: "the closing baseline scorecard-20261212T035053Z.json is not published as the plan names it"},
+		"a closing baseline published at another commit": {closing: func(baseline map[string]string) { baseline["commit"] = strings.Repeat("0", 40) },
+			closingName: true, want: "is not published as the plan names it, at 000000000000"},
+		"a closing baseline published with other bytes": {closing: func(baseline map[string]string) { baseline["digest"] = strings.Repeat("0", 64) },
+			closingName: true, want: "is not published as the plan names it"},
+		"the run's publication as the plan's closing baseline": {closing: unchanged, closingName: true, pastBaseline: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cycle := measureFixtureCycle(t)
 			if test.change != nil {
 				test.change(t, cycle)
 			}
+			if test.closing != nil || len(test.args) > 0 {
+				cycle.closing(t, test.closing)
+			}
+			args := test.args
+			if test.closingName {
+				var named struct {
+					ClosingBaseline struct{ Name string } `json:"closing_baseline"`
+				}
+				testcheck.NoError(t, jsonfile.Decode(filepath.Join(cycle.repo, "docs", "plan.json"), &named))
+				args = []string{named.ClosingBaseline.Name}
+			}
 			var output bytes.Buffer
-			err := runArgsIn(t.Context(), cycle.roots, append([]string{"-check-cycle", "-root", cycle.repo}, test.args...), &output)
+			err := runArgsIn(t.Context(), cycle.roots, append([]string{"-check-cycle", "-root", cycle.repo}, args...), &output)
 			switch {
+			case test.pastBaseline:
+				// The fixture's checkout holds no plan history to read restoration targets from, so the close may refuse
+				// after the baseline: but never for it, and only once the publication itself held.
+				if !strings.Contains(output.String(), "is the full Linux publication of the run") || err != nil && strings.Contains(err.Error(), "closing baseline") {
+					t.Fatalf("validate -check-cycle with the plan's closing baseline printed %q and returned %v; want the publication held and the baseline with it", output.String(), err)
+				}
 			case test.want == "" && err != nil:
 				t.Fatalf("validate -check-cycle refused the run's own publication: %v", err)
 			case test.want == "" && !strings.Contains(output.String(), "is the full Linux publication of the run"):

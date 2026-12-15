@@ -83,6 +83,8 @@ type Item struct {
 type Plan struct {
 	Campaign string        `json:"campaign"`
 	Baseline *CampaignSize `json:"baseline,omitempty"`
+	// ClosingBaseline is the published scorecard the campaign's close is judged against (ClosingBaseline).
+	ClosingBaseline *ClosingBaseline `json:"closing_baseline,omitempty"`
 	// CampaignGaps are the kinds of scorecard gap the campaign takes as rows (TakesGap): a publication leaves a gap of
 	// another kind to the campaign that takes it. The cleanup campaign was filed twelve held-out evaluations to build and
 	// a training target by the publication of 2026-12-10, which are the dataset campaign's work.
@@ -383,6 +385,9 @@ func Validate(d Plan) error {
 		return err
 	}
 	if err := validPairedEvidence(d.PairedEvidence); err != nil {
+		return err
+	}
+	if err := validClosingBaseline(d.ClosingBaseline); err != nil {
 		return err
 	}
 	return validateDependencies(d)

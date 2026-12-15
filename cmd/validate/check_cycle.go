@@ -25,14 +25,6 @@ import (
 	"overgo/internal/scorecard"
 )
 
-// The Linux baseline a campaign closes against: the first Linux-only scorecard, which the cycle at fc0a24612 published
-// (linux-baseline/complete, c17eacac5), held to its name, its commit and the SHA-256 of its bytes.
-const (
-	linuxBaseline       = "scorecard-20261211T004147Z.json"
-	linuxBaselineCommit = "fc0a24612d078d009b11bad7d947a27f96d9aebf"
-	linuxBaselineDigest = "1a2446819a6df245f2183810516830bfa0cf8401db32c651efb36dda74869f3e"
-)
-
 // restorationPlan is the plan that holds every decline filed since the baseline with the target it was filed with,
 // but for the six load-time rows the owner's load-time-targets-cold answer (b8e6d3057) let take the unprimed baseline,
 // each on its own matched pair (32725959b): the parent of 11e4f6a25, which closed those six. A target that differs from
@@ -47,8 +39,9 @@ var measurementPhases = []string{plan.PhasePreflight, plan.PhaseLanes, plan.Phas
 // of the newest measurement run the trunk of root keeps, whole (fullPublication), at a commit HEAD descends from, with
 // no commit since that moved what a cycle measures (scorecard.CheckPublishedCoversSurface), and still covering what a
 // cycle's cells phase would measure now (checkCoverage). With closing it also judges the record for the campaign's
-// close (checkCampaign). It reads records alone: it measures, admits and keeps nothing.
-func checkPublication(ctx context.Context, output io.Writer, root, storeRoot string, closing bool) error {
+// close against the plan's closing baseline (checkCampaign). It reads records alone: it measures, admits and keeps
+// nothing.
+func checkPublication(ctx context.Context, output io.Writer, root, storeRoot string, closing *plan.ClosingBaseline) error {
 	trunk, err := processlock.TrunkOf(ctx, root)
 	if err != nil {
 		return err
@@ -95,10 +88,10 @@ func checkPublication(ctx context.Context, output io.Writer, root, storeRoot str
 	}
 	fmt.Fprintf(output, "%s (sha256 %s) is the full Linux publication of the run at %.12s: %d cells measured or credited, %d rows\n",
 		record.Name, record.Digest, run.Commit, cells.Cells.Total, len(record.Rows))
-	if !closing {
+	if closing == nil {
 		return nil
 	}
-	return checkCampaign(ctx, output, root, store, history, record.Commit)
+	return checkCampaign(ctx, output, root, store, history, record.Commit, *closing)
 }
 
 // fullPublication refuses record unless the measurement run published it whole on this Linux machine:
@@ -275,13 +268,13 @@ func keepCoverage(ctx context.Context, root string, selected Plan, credit *cellC
 }
 
 // checkCampaign judges the history's newest record for the campaign's close (scorecard.History.CheckCampaign): against
-// the Linux baseline, published as it was pinned, the rolling reference and every decline's restoration target as the
-// plan filed it (restorationTargets) in the checkout at root.
-func checkCampaign(ctx context.Context, output io.Writer, root string, store artifact.Reader, history scorecard.History, measured string) error {
+// the plan's closing baseline, published as the plan names it (its name, commit and digest), the rolling reference and
+// every decline's restoration target as the plan filed it (restorationTargets) in the checkout at root.
+func checkCampaign(ctx context.Context, output io.Writer, root string, store artifact.Reader, history scorecard.History, measured string, baseline plan.ClosingBaseline) error {
 	if !slices.ContainsFunc(history.Records(), func(record scorecard.Record) bool {
-		return record.Name == linuxBaseline && record.Commit == linuxBaselineCommit && record.Digest == linuxBaselineDigest
+		return record.Name == baseline.Name && record.Commit == baseline.Commit && record.Digest == baseline.Digest
 	}) {
-		return fmt.Errorf("validate -check-cycle: the baseline %s is not published as it was at %.12s (sha256 %s)", linuxBaseline, linuxBaselineCommit, linuxBaselineDigest)
+		return fmt.Errorf("validate -check-cycle: the closing baseline %s is not published as the plan names it, at %.12s (sha256 %s)", baseline.Name, baseline.Commit, baseline.Digest)
 	}
 	targets, err := restorationTargets(ctx, root, restorationPlan)
 	if err != nil {
@@ -292,18 +285,18 @@ func checkCampaign(ctx context.Context, output io.Writer, root string, store art
 		return fmt.Errorf("validate -check-cycle: %w", err)
 	}
 	replacementLines(output, replaced)
-	if err := history.WithReplacements(replaced).CheckCampaign(linuxBaseline, targets); err != nil {
+	if err := history.WithReplacements(replaced).CheckCampaign(baseline.Name, targets); err != nil {
 		return fmt.Errorf("validate -check-cycle: the campaign does not close:\n%w", err)
 	}
 	now, _ := history.Newest()
-	fmt.Fprintf(output, "%s holds against %s, the rolling reference and %d restoration targets\n", now.Name, linuxBaseline, len(targets))
+	fmt.Fprintf(output, "%s holds against %s, the rolling reference and %d restoration targets\n", now.Name, baseline.Name, len(targets))
 	return nil
 }
 
 // replayCampaign prints what a campaign's close (scorecard.History.CampaignFindings) finds in the record published beside
 // the store at storeRoot that at names, by its file name or a prefix of its commit, as the history stood when it was
-// published: against the frozen baseline, the Linux baseline or the record args name first, compared with itself when at
-// names it; the rolling reference; and each restoration target the plan has held since the pinned revision,
+// published: against the frozen baseline, the plan's closing baseline or the record args name first, compared with itself
+// when at names it; the rolling reference; and each restoration target the plan has held since the pinned revision,
 // restorationPlan or the revision args name second, in the checkout at root (restorationTargets). Each problem is listed
 // under what found it, its verdict and its kind, by its exact cell, and then each restoration target once, by its key,
 // with what set it (restorationInventory). It opens the store read-only, which takes no lock, and reads the plan's
@@ -312,9 +305,16 @@ func replayCampaign(ctx context.Context, output io.Writer, root, storeRoot, at s
 	if len(args) > 2 {
 		return fmt.Errorf("-replay-campaign takes at most a baseline and a pinned plan revision after the flags, not %q", args)
 	}
-	pins := []string{linuxBaseline, restorationPlan}
+	pins := []string{"", restorationPlan}
 	copy(pins, args)
 	baseline, pinned := pins[0], pins[1]
+	if baseline == "" {
+		closing, err := plan.ReadClosingBaseline(filepath.Join(root, plan.Path))
+		if err != nil {
+			return fmt.Errorf("-replay-campaign: %w", err)
+		}
+		baseline = closing.Name
+	}
 	store, err := overgodb.OpenReadOnly(storeRoot)
 	if err != nil {
 		return err

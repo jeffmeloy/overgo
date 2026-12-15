@@ -40,8 +40,9 @@ const (
 	benchmarkTool = "./cmd/benchmark"
 )
 
-// campaignVerdict runs loop -check-campaign baseline in the checkout at root, reading and writing nothing but what its
-// checks print, and granting nothing (linux-evidence/audit). It reports the campaign's history from the plan's baseline
+// campaignVerdict runs loop -check-campaign in the checkout at root, against the closing baseline its plan names
+// (plan.ClosingBaseline), reading and writing nothing but what its checks print, and granting nothing
+// (linux-evidence/audit). It reports the campaign's history from the plan's baseline
 // commit (landing.CampaignHistory), each violation of a close's zero targets in it named, and never refuses for it: a
 // close cannot take back what has happened. It certifies current behaviour apart, refusing for any of:
 //   - a restoration control check of load-time or first-output that fails (validate -check-restoration-controls, the
@@ -56,7 +57,7 @@ const (
 // against baseline, the rolling reference and every restoration target (validate -check-cycle); the lanes not having
 // passed whole at the run's commit (validate -lanes-passed-at); and any violation of the zero targets from the run's
 // start on (landing.History.Current). The preflight, before a cycle, requires no publication of one.
-func campaignVerdict(ctx context.Context, output io.Writer, root, baseline string, preflight bool, tool campaignTool) error {
+func campaignVerdict(ctx context.Context, output io.Writer, root string, preflight bool, tool campaignTool) error {
 	trunk, err := processlock.TrunkOf(ctx, root)
 	if err != nil {
 		return err
@@ -65,6 +66,11 @@ func campaignVerdict(ctx context.Context, output io.Writer, root, baseline strin
 	if err != nil {
 		return err
 	}
+	closing, err := document.Closing()
+	if err != nil {
+		return err
+	}
+	baseline := closing.Name
 	history, opened, err := landing.CampaignHistory(ctx, root, time.Now())
 	if err != nil {
 		return err

@@ -97,7 +97,7 @@ func run(args []string) error {
 	endSession := flags.String("end-session", "", "with -leftovers: record that the session of this id has ended, as the session-end hook does, for a session that ended before the hook was there; its scratch folder may then be finished, and nothing is removed")
 	confirmToken := flags.String("confirm", "", "with -leftovers -delete or -withdraw: the token the listing printed; removes or withdraws exactly the entries that listing showed, a line each, appended to a receipt in the trunk checkout's process state, and is refused when the listing is no longer the same")
 	lanesDueRun := flags.Bool("lanes-due", false, "run the cycle's lanes at the newest commit that closed a row, which its landing names and starts this run for, in the lanes checkout under the trunk's process state, and again at the newest commit that closed one while they ran, until none is newer; runs nothing where another run holds the lanes")
-	checkCampaign := flags.String("check-campaign", "", "the verdict of a campaign's close against this Linux baseline, its file name: report the campaign's history from the plan's baseline commit, never refusing for it, and certify current behaviour apart: the restoration controls of both timings, the plan's paired protocols and obligations, the newest record's observations, and, without -preflight, the publication against the baseline, the lanes at the measured commit and the zero targets since the measurement run; reads and writes nothing, and grants no cycle credit")
+	checkCampaign := flags.Bool("check-campaign", false, "the verdict of a campaign's close against the closing baseline the plan names (closing_baseline): report the campaign's history from the plan's baseline commit, never refusing for it, and certify current behaviour apart: the restoration controls of both timings, the plan's paired protocols and obligations, the newest record's observations, and, without -preflight, the publication against the baseline, the lanes at the measured commit and the zero targets since the measurement run; reads and writes nothing, and grants no cycle credit")
 	campaignPreflight := flags.Bool("preflight", false, "with -check-campaign: check before a cycle that its criteria can be met, requiring no publication, no lanes and no measurement run of it")
 	campaignRoot := flags.String("root", loopWorktree, "with -check-campaign: the checkout whose plan, trunk records and tools the verdict reads")
 	if err := flags.Parse(args); err != nil {
@@ -111,13 +111,13 @@ func run(args []string) error {
 	if err := removalFlags(*leftovers, *deletePlace, *withdrawRun, *confirmToken); err != nil {
 		return err
 	}
-	if *checkCampaign != "" {
+	if *checkCampaign {
 		var binaries gosource.Binaries
-		err := campaignVerdict(signalled, os.Stdout, *campaignRoot, *checkCampaign, *campaignPreflight, builtTool(&binaries))
+		err := campaignVerdict(signalled, os.Stdout, *campaignRoot, *campaignPreflight, builtTool(&binaries))
 		return errors.Join(err, binaries.Remove())
 	}
 	if *campaignPreflight || *campaignRoot != loopWorktree {
-		return errors.New("usage: loop -check-campaign <baseline> [-preflight] [-root <checkout>]: -preflight and -root go with -check-campaign")
+		return errors.New("usage: loop -check-campaign [-preflight] [-root <checkout>]: -preflight and -root go with -check-campaign")
 	}
 	// The trunk's checkout keeps the loop's configuration, the lanes' records and their runner, resolved once whichever
 	// worktree the loop runs in (SQA-792).

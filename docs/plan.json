@@ -95,23 +95,6 @@
           "rationale": "SQA-849 and SQA-851. The campaign check compares held-out quality raw, so case jitter the paired test finds unsupported (Flash Next: 13 lost, 9 gained of 1,209) refuses the close it never filed; and it compares unchosen and measured-once rows no cycle re-measures, failing 66 cells for ever. Quality is judged by its cases, as Supported does, and those rows are not compared."
         },
         {
-          "id": "closing-baseline",
-          "title": "SQA-850: the closing baseline is the plan's, a plan-only landing away",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestFullPublicationBindsTheMeasuredCycle$'",
-          "files": [
-            "cmd/loop/campaign.go",
-            "cmd/loop/campaign_test.go",
-            "cmd/loop/main.go",
-            "cmd/validate/check_cycle.go",
-            "cmd/validate/check_cycle_test.go",
-            "cmd/validate/main.go",
-            "docs/plan.json",
-            "internal/plan/closing_baseline.go",
-            "internal/plan/plan.go"
-          ],
-          "rationale": "SQA-850, owner decision 2026-12-14: the close certifies the next green publication, the rolling reference and the restoration targets; the 11 December baseline predates the records 332 of its cells need. The closing baseline (name, commit, digest) moves from a constant in cmd/validate into the plan, so setting it to the green publication is a plan-only landing, outside the surface closure."
-        },
-        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",

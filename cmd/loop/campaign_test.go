@@ -63,7 +63,7 @@ func main() {
 }
 `
 
-// campaignBaseline is the Linux baseline a fixture's verdict is asked against.
+// campaignBaseline is the closing baseline a fixture's plan names, which its verdict is judged against.
 const campaignBaseline = "scorecard-baseline.json"
 
 // campaignFixture is a checkout whose validate and benchmark are campaignFakeTool, whose plan stamps its baseline commit
@@ -91,7 +91,8 @@ func newCampaignFixture(t *testing.T) *campaignFixture {
 	fixture.key = plan.PassedTest("campaignfixture/work", "TestJourney")
 	document := map[string]any{"campaign": "fixture", "items": []any{}, "baseline": map[string]any{"commit": base, "production": 1, "test": 1, "doctrine": 1},
 		"campaign_obligations":     []map[string]string{{"test": "campaignfixture/work.TestJourney", "since": fixture.fix, "why": "SQA-812"}},
-		"campaign_paired_evidence": []string{"docs/verification/paired.json"}}
+		"campaign_paired_evidence": []string{"docs/verification/paired.json"},
+		"closing_baseline":         map[string]string{"name": campaignBaseline, "commit": strings.Repeat("ab", 20), "digest": strings.Repeat("cd", 32)}}
 	fixture.commit(fixture.at(-29), map[string]string{"docs/plan.json": string(testcheck.Must(json.Marshal(document))(t)) + "\n"}, "the campaign's plan")
 	fixture.roots = dataroot.ForBase(t.TempDir())
 	testcheck.NoError(t, testcheck.Must(overgodb.Create(fixture.roots.Store))(t).Close())
@@ -183,12 +184,12 @@ func (fixture *campaignFixture) refusal(row string, at time.Time) {
 	}
 }
 
-// verdict runs loop -check-campaign against the fixture's baseline, the preflight where preflight says so, returning
-// what it printed, the tool calls it made and its error.
+// verdict runs loop -check-campaign against the baseline the fixture's plan names, the preflight where preflight says
+// so, returning what it printed, the tool calls it made and its error.
 func (fixture *campaignFixture) verdict(preflight bool) (string, []string, error) {
 	fixture.t.Helper()
 	_ = os.Remove(filepath.Join(fixture.repo, "calls.log"))
-	args := []string{"-check-campaign", campaignBaseline, "-root", fixture.repo}
+	args := []string{"-check-campaign", "-root", fixture.repo}
 	if preflight {
 		args = append(args, "-preflight")
 	}

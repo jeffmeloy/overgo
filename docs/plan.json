@@ -67,17 +67,6 @@
           "rationale": "SQA-847. The close measurement's Flash Next projection-proof failed on a stale profile.registered.qwen4exp alias: 9ec874a92 left no production writer of those aliases, and 04f5b8d80 changed qwen4exp's profile. Intake derives the profile from the compiled catalog, as model_state does, and the unwritable alias surface goes. Inside the recipe and train closures: the records are timed again after it."
         },
         {
-          "id": "unrecorded-start",
-          "title": "SQA-848: an unrecorded target start is unverifiable, which an approved matched control answers",
-          "verify": "go test -count=1 ./internal/scorecard -run '^(TestReplacementEvidenceCannotRewriteHistoricalRecovery|TestRestorationTargetsHoldToTheConditionsThatSetThem|TestMissingLoadStatesCannotProveRestoration)$'",
-          "files": [
-            "internal/scorecard/record.go",
-            "internal/scorecard/replacement.go",
-            "internal/scorecard/replacement_test.go"
-          ],
-          "rationale": "SQA-848. A cell measured from dropped files against a target that recorded no load start reads as another load start before it reads as unrecorded, so all 16 cmd/recipe restoration keys bar their approved matched controls once a publication records its starts. An unrecorded start, with every other condition holding, is unverifiable, which a matched control answers. internal/scorecard: outside the recipe and train closures."
-        },
-        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",

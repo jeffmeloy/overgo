@@ -1011,7 +1011,9 @@ func (history History) Restorations(targets map[string]Target) ([]Restoration, e
 // restorations are the findings of each decline of targets that rows do not hold back at its target (History.Restored),
 // by key, judged against the readings that set each target (sources), or open for why the filing a target names does
 // not set it (unbound): against the restoration, of the cell the key names in rows where one does, its start the one its
-// attempts' records state (recordedStart), unknown where nothing judges it and regressed where it is not back.
+// attempts' records state (recordedStart), unknown where nothing judges it and regressed where it is not back. A target
+// whose one reading's start nobody recorded is unverifiable (causeUnrecordedStart) whether its cell's start is recorded
+// or not (unrecordedStartAlone), the cell still open.
 func (history History) restorations(rows []Row, targets map[string]Target, sources map[string][]RestorationSource, unbound map[string]string) ([]CampaignFinding, error) {
 	cells := cellsByKey(rows, targets)
 	byCell := map[string][]string{}
@@ -1049,6 +1051,9 @@ func (history History) restorations(rows []Row, targets map[string]Target, sourc
 		case unlike >= 0:
 			cause, why := unjudgeable(now.column, set[unlike].cell, now.cell)
 			finding.Cause, finding.Why = cause, fmt.Sprintf("its cell is not judged against %s, which set its target %g: %s", set[unlike].From, target, why)
+			if unrecordedStartAlone(now.column, set, now.cell) {
+				finding.Cause = causeUnrecordedStart
+			}
 		case len(set) > 1:
 			froms := make([]string, len(set))
 			for index, source := range set {
@@ -1068,6 +1073,24 @@ func (history History) restorations(rows []Row, targets map[string]Target, sourc
 		open = append(open, finding)
 	}
 	return open, nil
+}
+
+// unrecordedStartAlone says whether the one reading that set a target timed its load (TimesItsLoad) from a start its
+// attempts did not record, and differs from cell in that start alone: judged as though cell had started as it did, it
+// judges cell (unjudgeable), environment, request, contract, direction, the attempts it names and its readings all
+// holding. Its history cannot verify such a restoration (causeUnrecordedStart), and an approved matched control may
+// stand in for it: a cell measured from dropped files, as every serving load is since e9845213e, against a target read
+// before any start was recorded had read as another start, and barred all sixteen approved controls of cmd/recipe's
+// keys (SQA-848). A recorded start judged against another, a target several readings set, and any other difference stay
+// the history's to judge.
+func unrecordedStartAlone(column metric.Name, set []RestorationSource, cell Cell) bool {
+	if len(set) != 1 || !set[0].TimesItsLoad || set[0].Start != "" {
+		return false
+	}
+	alike := cell
+	alike.Start = set[0].cell.Start
+	cause, _ := unjudgeable(column, set[0].cell, alike)
+	return cause == ""
 }
 
 // RestorationSource is a reading that set a restoration target (restorationSources): where the history holds it, the

@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
+	"overgo/internal/media"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
@@ -23,10 +24,60 @@ import (
 // key, and a regressed one is a loss. An approval of another pin or control, none, a late one, a blocker, no frozen
 // protocol, no standing record or a short one restores nothing. Where the loads recorded their files dropped, the
 // history verifies the target itself: a key it holds stays held whatever its control shows, and one it finds regressed
-// stays regressed whatever an approved control shows. In every case what the history says of the key (Restorations) is
-// what it said with no control at all.
+// stays regressed whatever an approved control shows. A cell from dropped files judged against a target whose start
+// nobody recorded differs from it in that start alone, which the history cannot verify either (SQA-848). In every case
+// what the history says of the key (Restorations) is what it said with no control at all.
 func TestReplacementEvidenceCannotRewriteHistoricalRecovery(t *testing.T) {
 	t.Parallel()
+	for _, test := range replacementCases(t) {
+		t.Run(test.name, test.check)
+	}
+}
+
+// TestRestorationTargetsHoldToTheConditionsThatSetThem holds a restoration target to the conditions the reading that
+// set it was read under (SQA-848): a cell under another environment, at another request, or timed from another start
+// than a target's recorded one is open for that difference, which its history judges, and no approved matched control
+// stands in for it (ReplacementBarred), whatever the control shows. Only a target's unrecorded start, the one condition
+// nobody can judge, is unverifiable (TestReplacementEvidenceCannotRewriteHistoricalRecovery's dropped-start row). It
+// reads the rows of that test's table that name such a condition (replacementCases).
+func TestRestorationTargetsHoldToTheConditionsThatSetThem(t *testing.T) {
+	t.Parallel()
+	held := 0
+	for _, test := range replacementCases(t) {
+		if test.differs == "" {
+			continue
+		}
+		held++
+		t.Run(test.name, test.check)
+	}
+	if held < 3 {
+		t.Fatalf("%d rows hold a target to another environment, request or start; want one of each", held)
+	}
+}
+
+// replacementCase is one key's history, its cell now and its matched control, as DecideReplacement judges them
+// (replacementCases): the outcome, what the history says of a key it bars where it does (barred), and the condition
+// other than an unrecorded start that holds the key to its history where one does (differs, unjudgeable's cause).
+type replacementCase struct {
+	name      string
+	history   []Record
+	now       Record
+	key       string
+	pin       Target
+	blocker   string
+	records   ControlRecords
+	approvals []Replacement
+	outcome   ReplacementOutcome
+	barred    string
+	differs   string
+}
+
+// replacementCases are the keys TestReplacementEvidenceCannotRewriteHistoricalRecovery and
+// TestRestorationTargetsHoldToTheConditionsThatSetThem judge: six loads near 100 ms and then 130 ms file a decline, from
+// files whose start nobody recorded or from dropped files, and the cell now reads 95 ms or 140 ms, under the history's
+// conditions or another environment, request or start, beside an approved, late, misnamed or absent control.
+func replacementCases(t *testing.T) []replacementCase {
+	t.Helper()
 	model := testutil.ArtifactID(t, artifact.KindModel, "replacement model")
 	environment := testutil.ArtifactID(t, artifact.KindEvidence, "replacement environment")
 	scope := testutil.ArtifactID(t, artifact.KindRecipe, "replacement recipe")
@@ -54,6 +105,18 @@ func TestReplacementEvidenceCannotRewriteHistoricalRecovery(t *testing.T) {
 	}
 	unrecorded, unrecordedPin, unrecordedKey := filed("")
 	dropped, droppedPin, droppedKey := filed(runrecord.LoadStartDropped)
+	// changed is a reading from dropped files whose cell change alters.
+	changed := func(value float64, change func(*Cell)) Record {
+		reading := record(value, runrecord.LoadStartDropped)
+		cell := reading.Rows[0].Cells[metric.Load]
+		change(&cell)
+		reading.Rows[0].Cells[metric.Load] = cell
+		return reading
+	}
+	elsewhere := changed(95, func(cell *Cell) {
+		cell.Environment = testutil.ArtifactID(t, artifact.KindEvidence, "another replacement environment")
+	})
+	requested := changed(95, func(cell *Cell) { cell.Preset = media.Preset{Width: 8, Height: 8, Steps: 4, Sampler: "Kuramoto Euler"} })
 	protocol := runrecord.RestorationProtocol{ID: testutil.ArtifactID(t, artifact.KindEvidence, "replacement protocol")}
 	other := testutil.ArtifactID(t, artifact.KindEvidence, "another protocol")
 	measured := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
@@ -65,68 +128,76 @@ func TestReplacementEvidenceCannotRewriteHistoricalRecovery(t *testing.T) {
 		return []Replacement{{Key: key, Pin: pin, Control: control, Reason: "its load start was never recorded", Decision: "replace-pin", Approved: approved}}
 	}
 	before := measured.Add(-time.Hour)
-	for _, test := range []struct {
-		name      string
-		history   []Record
-		now       Record
-		key       string
-		pin       Target
-		blocker   string
-		records   ControlRecords
-		approvals []Replacement
-		outcome   ReplacementOutcome
-	}{
+	return []replacementCase{
 		{"an approved control restores a target its history cannot verify", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", standing(ControlRestored),
-			approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementRestored},
+			approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementRestored, "", ""},
 		{"an approved control showing a loss is a loss", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", standing(ControlRegressed),
-			approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementRegressed},
+			approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementRegressed, "", ""},
 		{"an approval held after the candidate began is late", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", standing(ControlRestored),
-			approval(unrecordedKey, unrecordedPin, protocol.ID, measured), ReplacementLate},
+			approval(unrecordedKey, unrecordedPin, protocol.ID, measured), ReplacementLate, "", ""},
 		{"an approval of another pin approves nothing", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", standing(ControlRestored),
-			approval(unrecordedKey, Target{Value: unrecordedPin.Value + 1}, protocol.ID, before), ReplacementUnapproved},
+			approval(unrecordedKey, Target{Value: unrecordedPin.Value + 1}, protocol.ID, before), ReplacementUnapproved, "", ""},
 		{"an approval of another control approves nothing", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", standing(ControlRestored),
-			approval(unrecordedKey, unrecordedPin, other, before), ReplacementUnapproved},
+			approval(unrecordedKey, unrecordedPin, other, before), ReplacementUnapproved, "", ""},
 		{"an approval of another key approves nothing", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", standing(ControlRestored),
-			approval("scorecard-regressed-0000000000000000", unrecordedPin, protocol.ID, before), ReplacementUnapproved},
-		{"a control no decision approves restores nothing", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", standing(ControlRestored), nil, ReplacementUnapproved},
+			approval("scorecard-regressed-0000000000000000", unrecordedPin, protocol.ID, before), ReplacementUnapproved, "", ""},
+		{"a control no decision approves restores nothing", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", standing(ControlRestored), nil, ReplacementUnapproved, "", ""},
 		{"a short record restores nothing", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", standing(ControlInconclusive),
-			approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementInconclusive},
+			approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementInconclusive, "", ""},
 		{"a frozen control with no standing record restores nothing", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", ControlRecords{Protocol: &protocol},
-			approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementUnmeasured},
-		{"no frozen control and no reason is an omission", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", ControlRecords{}, nil, ReplacementOmitted},
+			approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementUnmeasured, "", ""},
+		{"no frozen control and no reason is an omission", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "", ControlRecords{}, nil, ReplacementOmitted, "", ""},
 		{"a recorded blocker accounts for the key and restores nothing", unrecorded, record(95, ""), unrecordedKey, unrecordedPin, "no command names its files", ControlRecords{}, nil,
-			ReplacementBlocked},
+			ReplacementBlocked, "", ""},
 		{"a target its history holds stays held whatever its control shows", dropped, record(95, runrecord.LoadStartDropped), droppedKey, droppedPin, "", standing(ControlRegressed),
-			approval(droppedKey, droppedPin, protocol.ID, before), ReplacementHeld},
+			approval(droppedKey, droppedPin, protocol.ID, before), ReplacementHeld, "", ""},
 		{"a target its history finds regressed stays regressed whatever an approved control shows", dropped, record(140, runrecord.LoadStartDropped), droppedKey, droppedPin, "",
-			standing(ControlRestored), approval(droppedKey, droppedPin, protocol.ID, before), ReplacementBarred},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			history := History{records: append(append([]Record(nil), test.history...), test.now)}
-			targets := map[string]Target{test.key: test.pin}
-			plain, err := history.Restorations(targets)
-			if err != nil || len(plain) != 1 {
-				t.Fatalf("the history says %+v (%v); want one restoration", plain, err)
-			}
-			replaced := DecideReplacement(plain[0], test.blocker, test.records, test.approvals)
-			if replaced.Outcome != test.outcome {
-				t.Fatalf("the control says %s (%s); want %s", replaced.Outcome, replaced.Why, test.outcome)
-			}
-			with := history.WithReplacements([]ReplacedRestoration{replaced})
-			if again, err := with.Restorations(targets); err != nil || len(again) != 1 || again[0].Open != plain[0].Open || again[0].Cause != plain[0].Cause {
-				t.Errorf("with its control the history says %+v (%v); want what it said alone, %q", again, err, plain[0].Open)
-			}
-			restored := with.Restored(test.now.Rows, targets)
-			if want := test.outcome.Restores(); (restored == nil) != want {
-				t.Errorf("with its control the key is restored %t (%v); want %t", restored == nil, restored, want)
-			}
-			if test.outcome == ReplacementBarred && (restored == nil || !strings.Contains(restored.Error(), "not back at its restoration target")) {
-				t.Errorf("a regression the history verifies reads %v with an approved control; want the history's regression", restored)
-			}
-			if !test.outcome.Restores() && history.Restored(test.now.Rows, targets) == nil {
-				t.Errorf("the key reads restored by its history alone; the fixture judges nothing")
-			}
-		})
+			standing(ControlRestored), approval(droppedKey, droppedPin, protocol.ID, before), ReplacementBarred, "not back at its restoration target", ""},
+		// SQA-848: a cell measured from dropped files, as every serving load is since e9845213e, judged against a target
+		// read before any start was recorded differs from it in that start alone, which its history cannot verify.
+		{"an approved control restores an unrecorded start's target from a cell's dropped start", unrecorded, record(95, runrecord.LoadStartDropped), unrecordedKey,
+			unrecordedPin, "", standing(ControlRestored), approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementRestored, "", ""},
+		{"an unrecorded start's target from a cell under another environment is the history's", unrecorded, elsewhere, unrecordedKey, unrecordedPin, "",
+			standing(ControlRestored), approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementBarred, "measured under environment", "another environment"},
+		{"an unrecorded start's target from a cell at another request is the history's", unrecorded, requested, unrecordedKey, unrecordedPin, "",
+			standing(ControlRestored), approval(unrecordedKey, unrecordedPin, protocol.ID, before), ReplacementBarred, "the reference at a request it did not record", "another request"},
+		{"a recorded start's target from a cell's other start is the history's", dropped, record(95, runrecord.LoadStartResident), droppedKey, droppedPin, "",
+			standing(ControlRestored), approval(droppedKey, droppedPin, protocol.ID, before), ReplacementBarred, "its load started from", "another load start"},
+	}
+}
+
+// check judges the case's key with and without its control: the control decides only what DecideReplacement lets it,
+// what the history says of the key (Restorations) is what it said alone, the key is restored only where its outcome
+// restores it, a key barred reads what its history says (barred) and is open for the condition it names (differs), and
+// no key reads restored by its history alone but one it holds.
+func (test replacementCase) check(t *testing.T) {
+	history := History{records: append(append([]Record(nil), test.history...), test.now)}
+	targets := map[string]Target{test.key: test.pin}
+	plain, err := history.Restorations(targets)
+	if err != nil || len(plain) != 1 {
+		t.Fatalf("the history says %+v (%v); want one restoration", plain, err)
+	}
+	replaced := DecideReplacement(plain[0], test.blocker, test.records, test.approvals)
+	if replaced.Outcome != test.outcome {
+		t.Fatalf("the control says %s (%s); want %s", replaced.Outcome, replaced.Why, test.outcome)
+	}
+	with := history.WithReplacements([]ReplacedRestoration{replaced})
+	if again, err := with.Restorations(targets); err != nil || len(again) != 1 || again[0].Open != plain[0].Open || again[0].Cause != plain[0].Cause {
+		t.Errorf("with its control the history says %+v (%v); want what it said alone, %q", again, err, plain[0].Open)
+	}
+	restored := with.Restored(test.now.Rows, targets)
+	if want := test.outcome.Restores(); (restored == nil) != want {
+		t.Errorf("with its control the key is restored %t (%v); want %t", restored == nil, restored, want)
+	}
+	if test.outcome == ReplacementBarred && (restored == nil || !strings.Contains(restored.Error(), test.barred)) {
+		t.Errorf("a key the history judges reads %v with an approved control; want the history's %q", restored, test.barred)
+	}
+	if test.differs != "" && (plain[0].Cause != test.differs || plain[0].Unverifiable()) {
+		t.Errorf("the history says the key is open for %q (unverifiable %t); want it held to its target by %q, which no matched control stands in for", plain[0].Cause,
+			plain[0].Unverifiable(), test.differs)
+	}
+	if test.outcome != ReplacementHeld && history.Restored(test.now.Rows, targets) == nil {
+		t.Errorf("the key reads restored by its history alone; the history verifies no restoration of it")
 	}
 }
 

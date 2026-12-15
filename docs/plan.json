@@ -25,17 +25,6 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "self-baseline",
-          "title": "SQA-850: a campaign closed on the publication it adopts as its baseline compares the baseline with itself",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestTheCampaignClosesOnlyWhenEveryCellHolds$'",
-          "files": [
-            "cmd/validate/check_cycle.go",
-            "internal/scorecard/campaign.go",
-            "internal/scorecard/campaign_test.go"
-          ],
-          "rationale": "SQA-850 (1): CampaignFindings refused a baseline that is the newest record for want of a record after it, and a cycle with nothing changed publishes none, so the green publication the owner named could not close the campaign. It compares the baseline with itself, as the replay did. (2) needs no change: the rolling reference reads each cell's level from the records before it, and the replay of 112259Z against itself found Krea's and Un-0's declines that way."
-        },
-        {
           "id": "remeasure",
           "title": "Publish the Linux scorecard again after the SQA-850 fix, a record after the closing baseline",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",

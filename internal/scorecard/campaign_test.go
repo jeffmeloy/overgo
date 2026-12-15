@@ -66,7 +66,17 @@ func TestTheCampaignClosesOnlyWhenEveryCellHolds(t *testing.T) {
 	key := regressionKey(frozen.Rows[0], metric.Load, frozen.Rows[0].Cells[metric.Load])
 	target := map[string]Target{key: {Value: 99}}
 
-	check("a baseline with nothing after it", []Record{set, frozen}, nil, "a record published after it", "")
+	// The baseline may be the newest record itself, the publication the close adopts (SQA-850): it holds against itself,
+	// still owes each target its cell, and its rolling reference reads each cell's level from the records before it.
+	check("a baseline that is the newest record", []Record{set, frozen}, nil, "", "")
+	check("a baseline that is the newest record, its load short of its target", []Record{set, frozen}, target,
+		key+" is open: its cell reads 100, not back at its restoration target 99", "frozen")
+	check("a baseline not among the records", []Record{set}, nil, `the campaign needs its baseline "frozen"`, "")
+	var level []Record
+	for index := range 6 {
+		level = append(level, record(fmt.Sprintf("level %d", index), float64(90+index%2)))
+	}
+	check("a baseline that is the newest record, its load past the level before it", append(level, frozen), nil, "rolling: served inference load-time regressed", "frozen:")
 	check("a load back at its target", []Record{set, frozen, record("restored", 99)}, target, "", "")
 	check("a load short of its target", []Record{set, frozen, record("short", 100)}, target, key+" is open: its cell reads 100, not back at its restoration target 99", "frozen")
 	check("a target nothing filed and no cell carries", []Record{set, frozen, record("restored", 99)}, map[string]Target{"scorecard-regressed-0123456789abcdef": {Value: 99}},

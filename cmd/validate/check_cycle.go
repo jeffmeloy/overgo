@@ -335,10 +335,9 @@ func replayCampaign(ctx context.Context, output io.Writer, root, storeRoot, at s
 	if len(named) != 1 {
 		return fmt.Errorf("-replay-campaign %s names %d published records, not one", at, len(named))
 	}
+	// A record replayed against itself is the baseline it is compared with, as a close on it compares it
+	// (scorecard.History.CampaignFindings).
 	replayed, _ := history.Through(named[0].Name)
-	if named[0].Name == baseline {
-		replayed = replayed.Then(named[0])
-	}
 	targets, err := restorationTargets(ctx, root, pinned)
 	if err != nil {
 		return err

@@ -80,12 +80,19 @@ func (history History) CheckCampaign(baseline string, targets map[string]Target)
 // in the store the history was read from (ReadHistory): Flash Next's mmlu-pro, 13 cases right to wrong and 9 wrong to
 // right, filed nothing and had still kept the campaign from closing (SQA-849). A history without that store judges
 // declines by their values.
-// The newest record may be the baseline itself, published again after it, which compares the baseline with itself.
+// The newest record may be the baseline itself, which compares the baseline with itself.
 func (history History) CampaignFindings(baseline string, targets map[string]Target) ([]CampaignFinding, error) {
 	start := slices.IndexFunc(history.records, func(record Record) bool { return record.Name == baseline })
 	now, ok := history.Newest()
-	if !ok || start < 0 || start == len(history.records)-1 {
-		return nil, fmt.Errorf("the campaign needs its baseline %q and a record published after it", baseline)
+	if !ok || start < 0 {
+		return nil, fmt.Errorf("the campaign needs its baseline %q among its records", baseline)
+	}
+	if start == len(history.records)-1 {
+		// A campaign closed on the publication it adopts as its baseline compares the baseline with itself, its rolling
+		// reference reading each cell's level from the records before it (judge). The close had refused it for want of a
+		// record after it, and a cycle with nothing changed publishes none, so the next green publication the owner named
+		// as the closing baseline could never close the campaign (SQA-850).
+		history.records = append(slices.Clip(history.records), now)
 	}
 	first := history.records[start]
 	if first.Machine != now.Machine {

@@ -16,6 +16,7 @@ import (
 	"os"
 	"time"
 
+	"overgo/internal/envsetting"
 	"overgo/internal/processcontrol"
 )
 
@@ -25,6 +26,20 @@ import (
 // it reads is the model's time and not a compile's or a training run's. Each
 // side waits for the other's holders, and for no longer than they hold it.
 const Name = "overgo-quiet-machine"
+
+// TestEnvironment selects the private resource a test shares with its child commands.
+const TestEnvironment = "OVERGO_TEST_QUIET_MACHINE"
+
+// Current names the machine for this workload and its status readers.
+func Current() string {
+	if name := envsetting.UncachedNeutral(TestEnvironment, "isolate a test's process locks from timed work"); name != "" {
+		return name
+	}
+	return Name
+}
+
+// ExclusiveGate names the turn gate a timed measurement holds while draining shared work.
+func ExclusiveGate(machine string) string { return machine + "-exclusive" }
 
 // HeldEnvironment marks the commands a holder of the quiet machine starts.
 // Their holder has the machine for them, so they take no side of it. A
@@ -66,7 +81,7 @@ func Status(name string) string {
 // machine is found busy, and returns how long the wait took, zero when free.
 func Await(ctx context.Context, name string, alone bool, waiting func()) (release func() error, waited time.Duration, err error) {
 	started, announced := time.Now(), false
-	gate := name + "-exclusive"
+	gate := ExclusiveGate(name)
 	take := func(claim func() (func() error, error)) (func() error, error) {
 		var held func() error
 		err := processcontrol.AwaitResource(ctx, func() error {
@@ -126,7 +141,7 @@ func Workload(name string, output io.Writer, work func() error) func() error {
 // Run shares the machine for work unless the caller already holds it. Cancellation
 // while waiting returns the caller's cause without starting work.
 func Run(ctx context.Context, name string, output io.Writer, work func() error) error {
-	return sharing(ctx, Name, name, output, work)
+	return sharing(ctx, Current(), name, output, work)
 }
 
 // sharing is Workload's run on the machine named.

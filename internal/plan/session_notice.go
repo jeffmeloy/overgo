@@ -42,14 +42,16 @@ func MeasurementRunNotice(trunk processlock.Trunk) string {
 
 // ReadResourceHolders inspects active cross-process holders of the graphics
 // card and quiet machine without blocking.
-func ReadResourceHolders() ResourceHolders {
+func ReadResourceHolders(machine string) ResourceHolders {
 	var holders ResourceHolders
 	if card, err := processcontrol.TurnsHeld(processcontrol.CardTurnPrefix); err != nil {
 		holders.CardUnread = err.Error()
 	} else {
 		holders.CardHolders = card
 	}
-	holders.QuietMachine = quietmachine.Status(quietmachine.Name)
+	if machine != "" {
+		holders.QuietMachine = quietmachine.Status(machine)
+	}
 	return holders
 }
 
@@ -59,7 +61,7 @@ func ReadResourceHolders() ResourceHolders {
 func BuildSessionNotice(trunk processlock.Trunk, dispatch Dispatch, document *Plan) SessionNotice {
 	notice := SessionNotice{
 		MeasurementRun: MeasurementRunNotice(trunk),
-		Holders:        ReadResourceHolders(),
+		Holders:        ReadResourceHolders(quietmachine.Current()),
 	}
 	if dispatch.Item != "" && dispatch.Step != "" && dispatch.Step != "." && dispatch.Waiting == "" && !dispatch.Complete {
 		ref := dispatch.Item + "/" + dispatch.Step

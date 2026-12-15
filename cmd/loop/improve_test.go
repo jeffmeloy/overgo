@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,12 +18,15 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
+	"overgo/internal/envsetting"
 	"overgo/internal/gitauthority"
 	"overgo/internal/landing"
 	"overgo/internal/loop"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
+	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
@@ -494,7 +496,7 @@ func TestAMeasurementIsRefusedOnlyWhileATestFails(t *testing.T) {
 	measureFrom := func(checkout string) error {
 		return measureScorecard(t.Context(), checkout, filepath.Join(t.TempDir(), "store"), nil, nil, trunkAt(t, checkout), func(context.Context, io.Writer, string, string, []string, ...string) error {
 			return dryRun
-		}, onTheHost)
+		})
 	}
 	dispatchedFrom := func(checkout string) []string {
 		return testcheck.Must(plan.ResolveDispatch(t.Context(), checkout, plan.DispatchRequest{}, landing.FailingTests))(t).FailedTests
@@ -592,36 +594,47 @@ func TestAMeasurementWaitingOnTheLanesMeasuresTheHeadItGets(t *testing.T) {
 	}
 }
 
-// TestOnlyTheTimedCellsHoldTheCard holds SQA-693's second half: of a measurement's validate runs only the timed cells
-// run in the card's whole turn (cardTurn); the dry run, the preflight, the cycle's lanes, which take the card a test at
-// a time, and the publication run in none, so a landing beside the run waits for the card only while a cell is timed.
-// The whole run had held it, a landing waiting 2 h 9 min behind 13 min of host work and the untimed lanes.
+// TestOnlyTheTimedCellsHoldTheCard checks that no supervisor phase
+// inherits device ownership. Validate admits each timed cell separately.
 func TestOnlyTheTimedCellsHoldTheCard(t *testing.T) {
-	t.Parallel()
-	repository := t.TempDir()
-	gitFixture(t, repository, "init", "-q", "-b", "master")
-	gitFixture(t, repository, "commit", "-q", "--allow-empty", "-m", "measured")
-	checkout := filepath.Join(repository, "cycle")
-	gitFixture(t, repository, "worktree", "add", "-q", "--detach", checkout, "HEAD")
-	holding := false
-	held := map[string]bool{}
-	turn := func(work func() error) error {
-		holding = true
-		defer func() { holding = false }()
-		return work()
+	// The process's own turns change when a parallel test takes a turn.
+	held := func() string {
+		return envsetting.UncachedNeutral(envsetting.TurnEnvironment, "check the cycle does not reserve the card across phases")
 	}
-	start := func(_ context.Context, output io.Writer, _, _ string, _ []string, arguments ...string) error {
-		name := cmp.Or(strings.Join(arguments, " "), "the dry run")
-		held[name] = holding
-		if len(arguments) > 0 {
-			return nil
+	before := held()
+	var phases []string
+	state := filepath.Join(t.TempDir(), "cycle.json")
+	validate := func(_ context.Context, environment []string, arguments ...string) error {
+		if held() != before {
+			t.Errorf("phase %q took a turn before validate admitted the cell", arguments)
 		}
-		_, err := io.WriteString(output, `{"run":[],"background":[]}`)
-		return err
+		if slices.Contains(environment, quietmachine.HeldEnvironment+"=1") {
+			t.Errorf("phase %q would bypass machine admission", arguments)
+		}
+		phases = append(phases, strings.Join(arguments, " "))
+		return nil
 	}
-	testcheck.NoError(t, measureScorecard(t.Context(), checkout, t.TempDir(), nil, nil, trunkAt(t, repository), start, turn))
-	want := map[string]bool{"the dry run": false, "-run -preflight": false, "-run -lanes -reached": false, "-run -cells -reached": true, "-scorecard -publish": false}
-	if !maps.Equal(held, want) {
-		t.Errorf("the runs held the card %v; want only the cells: %v", held, want)
+	testcheck.NoError(t, measureCyclePhases(t.Context(), state, "test", io.Discard, nil, nil, validate))
+	if !slices.Equal(phases, []string{"-run -preflight", "-run -lanes -reached", "-run -cells -reached", "-scorecard -publish"}) {
+		t.Fatalf("unexpected phase commands %v", phases)
+	}
+}
+
+// TestTheCycleTakesTheMachineBeforeTheCard cancels a timed cell at the
+// machine gate. It must reach neither the device nor the cell's command.
+func TestTheCycleTakesTheMachineBeforeTheCard(t *testing.T) {
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("cycle-order"))
+	t.Setenv(quietmachine.HeldEnvironment, "")
+	release := testcheck.Must(processcontrol.HoldResource(quietmachine.ExclusiveGate(quietmachine.Current())))(t)
+	defer func() { testcheck.NoError(t, release()) }()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	wait := &pushSaid{needle: "measuring: waiting", act: cancel}
+	_, err := landing.MeasureOnCard(ctx, wait, func() error {
+		t.Fatal("cell ran before machine admission")
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || !wait.actedAlready {
+		t.Fatalf("the cell did not wait at the machine gate: %v, %s", err, wait.said.String())
 	}
 }

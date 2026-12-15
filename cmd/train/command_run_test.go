@@ -22,6 +22,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
+	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
@@ -338,6 +339,8 @@ func TestTrainingCommandRefusesRewardTrainingHeldToTheHost(t *testing.T) {
 // TestTrainingCommandRunsAWorkbenchRewardRun as a test whose child's code is not known (SQA-814).
 func TestTrainingCommandCancellationFlushesChildCoverage(t *testing.T) {
 	ctx := t.Context()
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("train-cancel"))
+	t.Setenv(quietmachine.HeldEnvironment, "")
 	t.Setenv(processcontrol.CoverFolderEnvironment, t.TempDir())
 	binary := filepath.Join(t.TempDir(), "train.test")
 	if out, err := processcontrol.CombinedOutput(ctx, processcontrol.Command{Path: "go", Args: []string{"test", "-c", "-o", binary, "."}}); err != nil {
@@ -352,7 +355,12 @@ func TestTrainingCommandCancellationFlushesChildCoverage(t *testing.T) {
 	}{
 		{"cancelled at its first output", childStandIn, "", []string{"cmd/train/main.go main"}},
 		{"cancelled in the writer wait", childAnnouncesStoreWait, storeWaitLine, []string{"cmd/train/main.go main", "internal/processlock/lock_unix.go AcquireContext"}},
+		{"cancelled at the machine gate", childStandIn, "train: waiting for a timed measurement", []string{"cmd/train/main.go main", "internal/quietmachine/quietmachine.go Run"}},
 	} {
+		if leg.stopAt == "train: waiting for a timed measurement" {
+			release := testcheck.Must(processcontrol.HoldResource(quietmachine.ExclusiveGate(quietmachine.Current())))(t)
+			defer func() { testcheck.NoError(t, release()) }()
+		}
 		folder := t.TempDir()
 		t.Setenv(processcontrol.CoverFolderEnvironment, folder)
 		t.Setenv(commandChildEnvironment, leg.child)

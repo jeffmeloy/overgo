@@ -16,7 +16,7 @@ func (l *landing) reportPreflightHolders(ctx context.Context) {
 	if note := plan.MeasurementRunNotice(l.home); note != "" {
 		fmt.Fprintf(l.Log, "land: %s\n", note)
 	}
-	holders := plan.ReadResourceHolders()
+	holders := plan.ReadResourceHolders(l.Quiet)
 	lines := holders.Lines()
 	if len(lines) == 0 {
 		fmt.Fprintf(l.Log, "land: holders: card and quiet machine are free\n")

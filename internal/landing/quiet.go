@@ -51,7 +51,15 @@ func Measuring(ctx context.Context, output io.Writer, run func() error) (Reading
 	if os.Getenv(quietmachine.HeldEnvironment) != "" {
 		return Reading{}, run()
 	}
-	return timed(ctx, quietmachine.Name, WorkBeside, output, run)
+	return timed(ctx, quietmachine.Current(), WorkBeside, output, run)
+}
+
+// MeasureOnCard takes the whole device inside one timed cell's machine turn.
+// A cycle releases both between cells, including for retries and repeated samples.
+func MeasureOnCard(ctx context.Context, output io.Writer, run func() error) (Reading, error) {
+	return Measuring(ctx, output, func() error {
+		return HoldLaneTurn(ctx, "a timed scorecard cell", run)
+	})
 }
 
 // WorkBeside names the build and test work running on this machine beside this

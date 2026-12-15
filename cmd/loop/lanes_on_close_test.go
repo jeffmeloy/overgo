@@ -15,6 +15,7 @@ import (
 
 	"overgo/internal/dataroot"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
@@ -100,6 +101,33 @@ func TestARowsClosingRunsTheLanesAtItsCommit(t *testing.T) {
 	testcheck.NoError(t, runLanesDue(t.Context(), trunkAt(t, root), &output, func(string) error { return errors.New("the lanes ran again at a commit they ran at") }, start))
 	if output.Len() != 0 {
 		t.Fatalf("a runner with no newer commit due said:\n%s\nwant nothing run", output.String())
+	}
+}
+
+// TestLanesYieldToAnExclusiveRestorationTurn checks that cancellation at
+// the machine gate leaves the original commit due for exactly one run.
+func TestLanesYieldToAnExclusiveRestorationTurn(t *testing.T) {
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("lanes-restore"))
+	t.Setenv(quietmachine.HeldEnvironment, "")
+	root, commit := closingFixture(t, "")
+	commit("kept", "closing")
+	trunk, next := trunkAt(t, root), func() error { return nil }
+	testcheck.Must(lanesAfterLanding(trunk, "closing/do", commit("kept"), next))(t)
+	release := testcheck.Must(processcontrol.HoldResource(quietmachine.ExclusiveGate(quietmachine.Current())))(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	wait := &pushSaid{needle: "the lanes checkout: waiting", act: cancel}
+	runs := 0
+	run := func(string) error { runs++; return nil }
+	err := runLanesDue(ctx, trunk, wait, run, next)
+	testcheck.NoError(t, release())
+	if !errors.Is(err, context.Canceled) || runs != 0 {
+		t.Fatalf("while restoring, ran %d times: %v, %s", runs, err, wait.said.String())
+	}
+	testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, run, next))
+	testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, run, next))
+	if runs != 1 {
+		t.Fatalf("ran %d times after release, want once", runs)
 	}
 }
 
@@ -291,8 +319,8 @@ func TestTheLanesRunnerSurvivesItsOwnHandoff(t *testing.T) {
 // error, and build once it is let go. A runner's successor and its validate built beside Wan's rerun 363e5eb0 as a
 // models lane yielded, whose first two trials ran beside their link and go.
 func TestStartLanesRunnerAndToolBuildsWait(t *testing.T) {
-	// Serial: the builds take the host's machine, as the loop's own do, and say their waits on this process's standard
-	// error; a runner's start reads the data root from this process's environment.
+	// The builds report their waits on this process's standard error.
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("lanes-quiet"))
 	t.Setenv(quietmachine.HeldEnvironment, "")
 	t.Setenv(dataroot.Env, t.TempDir())
 	root := t.TempDir()
@@ -338,7 +366,7 @@ func TestStartLanesRunnerAndToolBuildsWait(t *testing.T) {
 	// built asks for the machine alone, as a timed measurement does (its turn gate, named as quietmachine names it), runs
 	// build, and answers what build answered and whether the ask was let go while build waited, saying so.
 	built := func(build func() error) (error, bool) {
-		hold := timedAsk(t)
+		hold := testcheck.Must(processcontrol.HoldResource(quietmachine.ExclusiveGate(quietmachine.Current())))(t)
 		mu.Lock()
 		asked, released = hold, nil
 		mu.Unlock()

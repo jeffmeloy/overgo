@@ -15,7 +15,6 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
-	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
 
@@ -32,12 +31,8 @@ func TestPreflightHolderHelper(t *testing.T) {
 	}
 	releaseCard := testcheck.Must(processcontrol.TakeTurn(processcontrol.CardTurnPrefix+testcheck.MachineName("preflight-holders"), purpose, io.Discard))(t)
 	defer func() { _ = releaseCard() }()
-	if quietmachine.Status(quietmachine.Name) == "" {
-		releaseQuiet, _, qErr := quietmachine.Await(t.Context(), quietmachine.Name, false, func() {})
-		if qErr == nil {
-			defer func() { _ = releaseQuiet() }()
-		}
-	}
+	releaseQuiet := testcheck.Must(processcontrol.ShareResource(testcheck.MachineName("preflight-quiet")))(t)
+	defer func() { _ = releaseQuiet() }()
 	fmt.Fprintln(os.Stdout, "READY")
 	_, _ = io.ReadAll(os.Stdin)
 }
@@ -69,6 +64,7 @@ func startPreflightHolderHelper(t *testing.T, purpose string) {
 // keeps (SQA-795: it read the worktree's own, which kept none).
 func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 	t.Parallel()
+	machine := testcheck.MachineName("preflight-quiet")
 	fixture := newRowFixture(t, map[string]string{
 		"a.txt":  "base\n",
 		"p/p.go": "// Package p is a fixture.\npackage p\n",
@@ -95,7 +91,7 @@ func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
 		Repo:      linked.repo,
 		Ref:       "row/do",
 		Preflight: true,
-		Quiet:     quietmachine.Name,
+		Quiet:     machine,
 		Log:       &log,
 		Message:   []byte("row/do: preflight holder check\n"),
 	}))(t)

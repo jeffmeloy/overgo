@@ -93,7 +93,7 @@ func TestYieldedLaneIsNeitherCreditedNorMarkedComplete(t *testing.T) {
 			cellsCalled = true
 		}
 		return nil
-	}, onTheHost)
+	})
 	if !errors.Is(phaseErr, processcontrol.ErrIncompleteRun) {
 		t.Fatalf("measureCyclePhases = %v; want ErrIncompleteRun", phaseErr)
 	}

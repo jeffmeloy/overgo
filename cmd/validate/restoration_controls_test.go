@@ -939,7 +939,7 @@ func runnableRestoration(t *testing.T, start runrecord.LoadStart, modelBytes int
 // beside a landing's lanes after 6.56 GB were read in. A trial whose inputs changed still runs nothing and records the
 // change.
 func TestRestorationPreparesInsideMeasurement(t *testing.T) {
-	// The trial takes the host's machine (landing.Measuring), as a run started by hand does, not a landing's command.
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("restore-prepare"))
 	t.Setenv(quietmachine.HeldEnvironment, "")
 	roots, _ := overgodbtest.DataRoot(t)
 	const modelBytes = 64 << 10
@@ -953,7 +953,7 @@ func TestRestorationPreparesInsideMeasurement(t *testing.T) {
 		return runrecord.RestorationProtocol{Model: model, Inputs: []runrecord.RestorationInput{{Path: path, Bytes: modelBytes}}, Machine: machine,
 			Start: start, Task: recipe.TaskForecast}, map[string]artifact.ID{path: model}
 	}
-	checks, _, err := quietmachine.Await(t.Context(), quietmachine.Name, false, func() {})
+	checks, _, err := quietmachine.Await(t.Context(), quietmachine.Current(), false, func() {})
 	testcheck.NoError(t, err)
 	for _, start := range []runrecord.LoadStart{runrecord.LoadStartResident, runrecord.LoadStartDropped} {
 		path := filepath.Join(roots.Models, string(start)+".safetensors")

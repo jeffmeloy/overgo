@@ -59,20 +59,6 @@ func TestALaneStepSharesTheQuietMachineBeforeTheCard(t *testing.T) {
 	}
 }
 
-// timedWaiting holds the machine's turn gate as a timed measurement holds it from the moment it asks for the machine
-// alone (quietmachine.Await), so every work that takes the machine's shared side waits until it is let go, while a
-// landing's checks that hold that side already, as the gate's do around this test, hold it on; it answers what lets
-// the gate go. The gate is named as quietmachine names it.
-func timedWaiting(t *testing.T) func() error {
-	t.Helper()
-	var release func() error
-	testcheck.NoError(t, processcontrol.AwaitResource(t.Context(), func() (err error) {
-		release, err = processcontrol.HoldResource(quietmachine.Name + "-exclusive")
-		return err
-	}))
-	return release
-}
-
 // actOn is the output of a run that takes each needle's act once, as soon as the run has said the needle, and keeps all
 // it said.
 type actOn struct {
@@ -138,12 +124,13 @@ func laneShare(ctx context.Context) func(string, func() error) error {
 // the step, and a signal to a lanes runner waiting behind a timed restoration control hung it until the control ended.
 func TestQuietLanePlanningAndArmBuildsWait(t *testing.T) {
 	// The run takes the host's machine, as a run started by hand does, not as a landing's command.
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("lane-planning"))
 	t.Setenv(quietmachine.HeldEnvironment, "")
 
 	t.Run("planning", func(t *testing.T) {
 		roots, _ := overgodbtest.DataRoot(t)
 		repo, _ := fixtureRepository(t)
-		release := timedWaiting(t)
+		release := testcheck.Must(processcontrol.HoldResource(quietmachine.ExclusiveGate(quietmachine.Current())))(t)
 		ctx, stop := context.WithCancelCause(t.Context())
 		const waiting = "the lanes' planning: waiting for a timed measurement"
 		waits := &actOn{acts: map[string]func(){waiting: func() { stop(context.Canceled) }}}
@@ -156,7 +143,7 @@ func TestQuietLanePlanningAndArmBuildsWait(t *testing.T) {
 	})
 
 	t.Run("lane steps", func(t *testing.T) {
-		release := timedWaiting(t)
+		release := testcheck.Must(processcontrol.HoldResource(quietmachine.ExclusiveGate(quietmachine.Current())))(t)
 		var once sync.Once
 		var released error
 		let := func() { once.Do(func() { released = release() }) }
@@ -174,7 +161,7 @@ func TestQuietLanePlanningAndArmBuildsWait(t *testing.T) {
 
 	t.Run("arm builds", func(t *testing.T) {
 		fixture, _, _ := runnableRestoration(t, runrecord.LoadStartDropped, 64<<10)
-		release := timedWaiting(t)
+		release := testcheck.Must(processcontrol.HoldResource(quietmachine.ExclusiveGate(quietmachine.Current())))(t)
 		ctx, stop := context.WithCancelCause(fixture.ctx)
 		var once sync.Once
 		var released error

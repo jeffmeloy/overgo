@@ -132,7 +132,8 @@ func TestPushUsesHostCredentialHelper(t *testing.T) {
 // dropped its context took the machine once the ask was let go, said it waited, and pushed, and a signal to it hung it
 // until the measurement ended.
 func TestPushCommitStopsWaitingWhenCancelled(t *testing.T) {
-	// The push takes the host's machine, as one started by hand does, not as a landing's command.
+	// Exercise a standalone push against a private machine gate.
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("push-quiet"))
 	t.Setenv(quietmachine.HeldEnvironment, "")
 	repository, remote := t.TempDir(), t.TempDir()
 	git := func(directory string, arguments ...string) string { return gitFixture(t, directory, arguments...) }
@@ -145,7 +146,7 @@ func TestPushCommitStopsWaitingWhenCancelled(t *testing.T) {
 	git(repository, "commit", "-q", "--allow-empty", "-m", "named")
 	named := git(repository, "rev-parse", "HEAD")
 
-	release := timedAsk(t)
+	release := testcheck.Must(processcontrol.HoldResource(quietmachine.ExclusiveGate(quietmachine.Current())))(t)
 	var once sync.Once
 	var released error
 	let := func() { once.Do(func() { released = release() }) }
@@ -198,17 +199,4 @@ func (output *pushSaid) Write(said []byte) (int, error) {
 		output.act()
 	}
 	return len(said), nil
-}
-
-// timedAsk holds the quiet machine's turn gate as a timed measurement holds it from the moment it asks for the machine
-// alone (quietmachine.Await), named as quietmachine names it, so every work that takes the machine's shared side waits
-// until it is let go; it answers what lets the gate go.
-func timedAsk(t *testing.T) func() error {
-	t.Helper()
-	var release func() error
-	testcheck.NoError(t, processcontrol.AwaitResource(t.Context(), func() (err error) {
-		release, err = processcontrol.HoldResource(quietmachine.Name + "-exclusive")
-		return err
-	}))
-	return release
 }

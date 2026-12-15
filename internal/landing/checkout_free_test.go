@@ -2,12 +2,14 @@ package landing
 
 import (
 	"bytes"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
@@ -136,7 +138,7 @@ func landBesideACommit(t *testing.T, turn string) (fixture *repoFixture, moved, 
 	var log strings.Builder
 	landed := make(chan error, 1)
 	group.Go(func() {
-		_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: freedLog{turn: turn, waits: sync.OnceFunc(func() { close(waiting) }), said: &log},
+		_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Quiet: turn + "-machine", Log: freedLog{turn: turn, waits: sync.OnceFunc(func() { close(waiting) }), said: &log},
 			Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 		landed <- err
 	})
@@ -146,6 +148,12 @@ func landBesideACommit(t *testing.T, turn string) (fixture *repoFixture, moved, 
 		close(let)
 		group.Wait()
 		t.Fatalf("the landing ended, %v, without waiting on the lane turn:\n%s", err, log.String())
+	}
+	if release, err := processcontrol.HoldResource(turn + "-machine"); !errors.Is(err, processcontrol.ErrResourceBusy) {
+		if release != nil {
+			_ = release()
+		}
+		t.Errorf("the landing released its machine share before taking the card: %v", err)
 	}
 	path := filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingTurnLock.Name())
 	lock, err := processlock.Acquire(path, clioptions.PrivateFileMode)

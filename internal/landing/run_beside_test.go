@@ -1,64 +1,22 @@
 package landing
 
 import (
-	"errors"
-	"io"
-	"sync"
 	"testing"
 
 	"overgo/internal/processcontrol"
-	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
 
-// TestALandingBesideARunWaitsOnlyForTheDevice holds a landing beside a
-// measurement run to waiting for the device alone. The run's measurement and
-// fill hold the card's turn (HoldLaneTurn, cmd/loop); the landing takes it
-// from its first stage that runs tests (holdCard), holding no side of the
-// quiet machine while it waits, so a timed cell the run takes alone meanwhile
-// is admitted. Once the run lets the machine go the landing goes on, its side
-// of the machine taken again. Every build, test and commit was once held for a
-// run by a written rule.
+// TestALandingBesideARunWaitsOnlyForTheDevice exercises the real landing
+// while another process holds the card. It must retain its machine share
+// while queued and release it even if the checkout moved during the wait.
 func TestALandingBesideARunWaitsOnlyForTheDevice(t *testing.T) {
 	t.Parallel()
-	machine := testcheck.MachineName("quiet-machine-lanes")
-	ctx := atLaneTurn(t.Context(), testcheck.MachineName("lane-turn"))
-	l := &landing{Options: Options{Log: io.Discard}}
-	release := testcheck.Must(l.holdQuiet(ctx, machine))(t)
-	l.quiet, l.quietMachine = release, machine
-
-	held, let := make(chan struct{}), make(chan struct{})
-	ran := make(chan bool, 1)
-	var group sync.WaitGroup
-	group.Go(heldTurn(t, ctx, held, let))
-	<-held
-	group.Go(func() {
-		if err := l.holdCard(ctx); err != nil {
-			t.Error(err)
-			ran <- false
-			return
-		}
-		hold, busy := processcontrol.HoldResource(machine)
-		if busy == nil {
-			_ = hold()
-		}
-		ran <- errors.Is(busy, processcontrol.ErrResourceBusy)
-	})
-	measuring, _, err := quietmachine.Await(ctx, machine, true, noWait)
-	testcheck.NoError(t, err)
-	select {
-	case <-ran:
-		t.Fatal("the landing went on while the run held the quiet machine")
-	default:
+	turn := testcheck.MachineName("lane-turn")
+	_, _, _, err := landBesideACommit(t, turn)
+	if err == nil {
+		t.Fatal("the landing published on a moved trunk")
 	}
-	testcheck.NoError(t, measuring())
-	close(let)
-	if heldAgain := <-ran; !heldAgain {
-		t.Fatal("the landing went on without its side of the quiet machine")
-	}
-	group.Wait()
-	if l.quiet == nil {
-		t.Fatal("the landing kept no side of the quiet machine after its wait")
-	}
-	testcheck.NoError(t, errors.Join(l.quiet(), l.card()))
+	release := testcheck.Must(processcontrol.HoldResource(turn + "-machine"))(t)
+	testcheck.NoError(t, release())
 }

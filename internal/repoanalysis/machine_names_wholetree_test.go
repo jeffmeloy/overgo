@@ -37,8 +37,19 @@ func fixedMachineNames(tree gosyntax.Snapshot) ([]string, error) {
 			return value, err == nil
 		}
 		completed := map[ast.Expr]bool{}
+		quiet := "quietmachine"
+		for _, entry := range syntax.Imports {
+			if gosyntax.ImportPath(entry) == "overgo/internal/quietmachine" && entry.Name != nil {
+				quiet = entry.Name.Name
+			}
+		}
 		ast.Inspect(syntax, func(node ast.Node) bool {
 			switch node := node.(type) {
+			case *ast.SelectorExpr:
+				if pkg, ok := node.X.(*ast.Ident); ok && pkg.Name == quiet && node.Sel.Name == "Name" &&
+					!strings.HasSuffix(file.Path, "_model_test.go") && !strings.HasSuffix(file.Path, "_modeltest_test.go") {
+					fixed = append(fixed, fmt.Sprintf("%s:%d: a unit test names the host quiet machine", file.Path, file.Line(node.Pos())))
+				}
 			case *ast.BinaryExpr:
 				if node.Op != token.ADD {
 					break
@@ -81,6 +92,7 @@ func TestNoTestNamesAMachineResourceByAFixedWord(t *testing.T) {
 			"var own = testcheck.MachineName(\"own-turn\")\n\nvar keyed = \"overgo-test-turn-\" + key\n\nvar under = CardTurnPrefix + testcheck.MachineName(\"card\")\n",
 		"internal/p/p.go":                "package p\n\nconst pattern = \"overgo-test-*.log\"\n",
 		"internal/testcheck/own_test.go": "package testcheck\n\nconst prefix = \"overgo-test-prefix\"\n",
+		"internal/p/quiet_test.go":       "package p\nimport q \"overgo/internal/quietmachine\"\nvar name = q.Name\n",
 	}
 	var relatives []string
 	for name, content := range files {
@@ -91,6 +103,7 @@ func TestNoTestNamesAMachineResourceByAFixedWord(t *testing.T) {
 	want := []string{
 		`internal/p/p_test.go:3: "overgo-test-fixed-turn" is a fixed machine name`,
 		`internal/p/p_test.go:5: a fixed word names a turn under CardTurnPrefix`,
+		`internal/p/quiet_test.go:3: a unit test names the host quiet machine`,
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("the fixture's fixed machine names are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

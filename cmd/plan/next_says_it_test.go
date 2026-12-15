@@ -31,7 +31,7 @@ func TestNextSaysWhatTheHooksSayHelper(t *testing.T) {
 	}
 	releaseTurn := testcheck.Must(processcontrol.TakeTurn(turnName, "next-notice synthetic card hold", io.Discard))(t)
 	defer func() { _ = releaseTurn() }()
-	releaseQuiet := testcheck.Must(processcontrol.ShareResource(quietmachine.Name))(t)
+	releaseQuiet := testcheck.Must(processcontrol.ShareResource(quietmachine.Current()))(t)
 	defer func() { _ = releaseQuiet() }()
 	fmt.Println("READY")
 	_, _ = io.ReadAll(os.Stdin)
@@ -41,6 +41,7 @@ func TestNextSaysWhatTheHooksSayHelper(t *testing.T) {
 // session hooks report: the dispatched step with its land command, an active measurement run, live card and quiet-machine holders, and
 // open decisions.
 func TestNextSaysWhatTheHooksSay(t *testing.T) {
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("next-notice"))
 	document := plan.Plan{
 		Campaign: "harness neutral notice test",
 		Lane:     "master-lead",

@@ -19,6 +19,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/devicestats"
 	"overgo/internal/inference"
+	"overgo/internal/landing"
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelcli"
@@ -266,46 +267,52 @@ func parseOptions(args []string) (options, error) {
 }
 
 func run(args []string) error {
+	return runBenchmark(context.Background(), args)
+}
+
+// runBenchmark admits timed work before loading a model or contacting a server.
+func runBenchmark(ctx context.Context, args []string) error {
 	if len(args) != 0 && args[0] == "strata" {
-		return runStrata(args[1:], os.Stdout, os.Stderr)
+		_, err := landing.Measuring(ctx, os.Stderr, func() error {
+			return runStrata(args[1:], os.Stdout, os.Stderr)
+		})
+		return err
 	}
 	options, err := parseOptions(args)
 	if err != nil {
 		return err
 	}
 	if options.CheckPaired != "" {
-		return runCheckPaired(context.Background(), options.CheckPaired, os.Stdout)
+		return runCheckPaired(ctx, options.CheckPaired, os.Stdout)
 	}
 	if options.RecordPaired != "" {
-		return runRecordPaired(context.Background(), options.RecordPaired, options.PairedRecord, os.Stdout)
+		return runRecordPaired(ctx, options.RecordPaired, options.PairedRecord, os.Stdout)
 	}
 	if options.ReplayPaired != "" {
-		return runReplayPaired(context.Background(), options.ReplayPaired, options.PairedRecord, os.Stdout)
+		return runReplayPaired(ctx, options.ReplayPaired, options.PairedRecord, os.Stdout)
 	}
 	if options.MeasurePaired != "" {
-		return runMeasurePaired(context.Background(), options, os.Stdout, os.Stderr)
+		return runMeasurePaired(ctx, options, os.Stdout, os.Stderr)
 	}
-	if options.CPUProfile != "" {
-		profile, profileErr := os.Create(options.CPUProfile)
-		if profileErr != nil {
-			return profileErr
-		}
-		defer profile.Close()
-		if profileErr := pprof.StartCPUProfile(profile); profileErr != nil {
-			return profileErr
-		}
-		defer pprof.StopCPUProfile()
+	if remoteprovider.IsRemoteLocation(options.Model) {
+		return errors.New("benchmark: a hosted model has no local decode to measure; evaluate scores it through the relay")
 	}
 	prompts, err := benchmarkPrompts(options)
 	if err != nil {
 		return err
 	}
-	if remoteprovider.IsRemoteLocation(options.Model) {
-		return errors.New("benchmark: a hosted model has no local decode to measure; evaluate scores it through the relay")
-	}
-	result, candidateResult, pairFirst, err := measureArms(options, prompts, nil)
+	var result benchmarkResult
+	var candidateResult *benchmarkResult
+	var pairFirst []string
+	reading, err := landing.Measuring(ctx, os.Stderr, func() error {
+		result, candidateResult, pairFirst, err = profileArms(options, prompts)
+		return err
+	})
 	if err != nil {
 		return err
+	}
+	if options.Publish && len(reading.Competing) != 0 {
+		return fmt.Errorf("benchmark: cannot publish a measurement alongside %v", reading.Competing)
 	}
 	if candidateResult != nil {
 		comparison, compareErr := compareBenchmarkResults(result, *candidateResult, options.CompareFactor, pairFirst)
@@ -322,7 +329,23 @@ func run(args []string) error {
 	if !options.Publish {
 		return nil
 	}
-	return publishBenchmarkEvidence(context.Background(), result)
+	return publishBenchmarkEvidence(ctx, result)
+}
+
+// profileArms starts profiling after admission so queue time stays outside the sample.
+func profileArms(options options, prompts []string) (benchmarkResult, *benchmarkResult, []string, error) {
+	if options.CPUProfile != "" {
+		profile, profileErr := os.Create(options.CPUProfile)
+		if profileErr != nil {
+			return benchmarkResult{}, nil, nil, profileErr
+		}
+		defer profile.Close()
+		if profileErr := pprof.StartCPUProfile(profile); profileErr != nil {
+			return benchmarkResult{}, nil, nil, profileErr
+		}
+		defer pprof.StopCPUProfile()
+	}
+	return measureArms(options, prompts, nil)
 }
 
 // measureArms loads the model, measures the baseline arm and, when a

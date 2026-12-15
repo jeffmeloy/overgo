@@ -19,6 +19,7 @@ import (
 	"overgo/internal/landing"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
+	"overgo/internal/quietmachine"
 )
 
 // A row's closing commit runs the cycle's lanes at that commit (lanes-on-close): the landing that completes a row's last
@@ -355,7 +356,11 @@ func describeBuild(built string, info *debug.BuildInfo) string {
 // passed with what failed, or yielded to a later commit, which leaves the commit due (SQA-551); only a checkout that
 // cannot be moved or a run record that cannot be written fails it. Each test it ran is kept as it ended (lanes-record).
 func runLanesAt(ctx context.Context, trunk processlock.Trunk, checkout string, due lanesDue, runner string, output io.Writer, run func(checkout string) error) error {
-	if err := moveTree(ctx, trunk.Checkout(), checkout, due.Commit); err != nil {
+	// Yield before preparing a checkout too. Validate shares the machine
+	// separately for planning and each test so an exclusive waiter gets a turn.
+	if err := quietmachine.Run(ctx, "the lanes checkout", output, func() error {
+		return moveTree(ctx, trunk.Checkout(), checkout, due.Commit)
+	}); err != nil {
 		return err
 	}
 	began := time.Now()

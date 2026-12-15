@@ -48,7 +48,7 @@ func main() {
 		ctx, stop := processcontrol.SignalContext(context.Background())
 		defer stop()
 		armed()
-		if err := quietmachine.Workload("train", os.Stderr, func() error { return run(ctx) })(); err != nil {
+		if err := quietmachine.Run(ctx, "train", os.Stderr, func() error { return run(ctx) }); err != nil {
 			return err
 		}
 		measureTrained(ctx, measuredStore, os.Stdout, os.Stderr)

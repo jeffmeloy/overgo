@@ -27,7 +27,7 @@ func land(reference, from, messageFile string, preflight bool) error {
 	if err != nil {
 		return err
 	}
-	commit, err := landing.Run(context.Background(), landing.Options{Repo: ".", Ref: reference, From: from, Message: message, Log: os.Stderr, Preflight: preflight, Quiet: quietmachine.Name, Free: landing.VolumeFree, Dispatch: &plan.DispatchRequest{}})
+	commit, err := landing.Run(context.Background(), landing.Options{Repo: ".", Ref: reference, From: from, Message: message, Log: os.Stderr, Preflight: preflight, Quiet: quietmachine.Current(), Free: landing.VolumeFree, Dispatch: &plan.DispatchRequest{}})
 	// A commit on the trunk is said whatever failed after it moved there, so no caller reads a landing as refused.
 	if commit != "" {
 		fmt.Printf("land: %s landed as %s\n", reference, commit)

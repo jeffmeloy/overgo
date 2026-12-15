@@ -31,12 +31,8 @@ func TestGatePreflightHolderHelper(t *testing.T) {
 	}
 	releaseCard := testcheck.Must(processcontrol.TakeTurn(processcontrol.CardTurnPrefix+testcheck.MachineName("gate-preflight"), purpose, io.Discard))(t)
 	defer func() { _ = releaseCard() }()
-	if quietmachine.Status(quietmachine.Name) == "" {
-		releaseQuiet, _, qErr := quietmachine.Await(t.Context(), quietmachine.Name, false, func() {})
-		if qErr == nil {
-			defer func() { _ = releaseQuiet() }()
-		}
-	}
+	releaseQuiet := testcheck.Must(processcontrol.ShareResource(quietmachine.Current()))(t)
+	defer func() { _ = releaseQuiet() }()
 	fmt.Fprintln(os.Stdout, "READY")
 	_, _ = io.ReadAll(os.Stdin)
 }
@@ -65,6 +61,7 @@ func startGatePreflightHolderHelper(t *testing.T, purpose string) {
 // `cmd/gate -plan <item>/<step> -preflight` reports any active measurement run,
 // card turn, quiet-machine hold, and what lanes the full landing will wait on.
 func TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine(t *testing.T) {
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("preflight"))
 	// Serial: t.Chdir and os.Stderr capture are process-wide.
 	repo := t.TempDir()
 	testcheck.WriteTextFile(t, repo, "go.mod", "module fixture\n\ngo 1.26\n")

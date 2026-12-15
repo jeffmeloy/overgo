@@ -37,7 +37,7 @@ func TestEveryValidateOfARunReadsItsRecord(t *testing.T) {
 		_, err := io.WriteString(output, `{"run":[],"background":[]}`)
 		return err
 	}
-	testcheck.NoError(t, measureScorecard(t.Context(), checkout, t.TempDir(), nil, run, trunkAt(t, repository), start, onTheHost))
+	testcheck.NoError(t, measureScorecard(t.Context(), checkout, t.TempDir(), nil, run, trunkAt(t, repository), start))
 	testcheck.NoError(t, fillCycle(t.Context(), checkout, t.TempDir(), run, start))
 	for _, name := range []string{"the dry run", "-run -preflight", "-run -lanes -reached", "-run -cells -reached", "-run -background"} {
 		environment, ran := started[name]

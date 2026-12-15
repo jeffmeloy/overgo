@@ -1,12 +1,33 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"overgo/internal/devicestats"
+	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
+
+// TestTimedBenchmarksWaitBeforeLoading checks every ordinary timing entry
+// with admission cancelled before the first resource claim.
+func TestTimedBenchmarksWaitBeforeLoading(t *testing.T) {
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("benchmark"))
+	t.Setenv(quietmachine.HeldEnvironment, "")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, args := range [][]string{
+		{"model.gguf", "hello"},
+		{"-compare", "cache_prompt", "model.gguf", "hello"},
+		{"strata"},
+	} {
+		if err := runBenchmark(ctx, args); !errors.Is(err, context.Canceled) {
+			t.Errorf("benchmark %v skipped machine admission: %v", args, err)
+		}
+	}
+}
 
 // TestRunRefusesHostedModel: a hosted model has no local decode to
 // measure; the refusal names the evaluate path before any device opens.

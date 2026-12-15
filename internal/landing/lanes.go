@@ -627,24 +627,14 @@ func (l *landing) takeTurnBack(ctx context.Context) error {
 	return nil
 }
 
-// holdCard takes the card's turn for a step's check on the card and the rest of the landing, which gives it up as it
-// ends (Run): every process it starts from then rides on its place, where each had taken the card per context and
-// waited out a render's clip (card-stages/whole-landing). It waits with the checkout let go (letGo) and no side of the
-// quiet machine held, which it takes again once the turn is its own: a timed cell of a run that holds the turn takes
-// the machine alone, and would otherwise wait on a landing that waits on the run. The wait is said on the landing's
-// log as it starts and measured here.
+// holdCard keeps the landing's shared machine turn while it queues for the device.
+// Every timed holder must take the machine first. Reversing those turns here could
+// leave a benchmark waiting for the card while the landing waited for the benchmark.
+// The checkout still goes free for the wait.
 func (l *landing) holdCard(ctx context.Context) error {
 	freed, err := l.letGo()
 	if err != nil {
 		return err
-	}
-	machine := l.quietMachine
-	if l.quiet != nil {
-		released := l.quiet()
-		l.quiet = nil
-		if released != nil {
-			return released
-		}
 	}
 	waiting := time.Now()
 	release, _, err := takeLaneTurn(ctx, processcontrol.TurnRequest{Purpose: "the commit checks of " + l.Ref, Output: l.Log}, false)
@@ -653,13 +643,6 @@ func (l *landing) holdCard(ctx context.Context) error {
 	}
 	l.card = release
 	l.spent.Turn += time.Since(waiting).Round(time.Millisecond)
-	if machine != "" {
-		quiet, err := l.holdQuiet(ctx, machine)
-		if err != nil {
-			return err
-		}
-		l.quiet = quiet
-	}
 	// The commit turn is taken back once the card is the landing's, so the checkout is free for the wait alone: a
 	// commit another session made while the landing ran its stages refused it after them, 30 minutes of checks in
 	// (process-identity/start, 2026-11-12), where one made during the wait refuses it now, before them.

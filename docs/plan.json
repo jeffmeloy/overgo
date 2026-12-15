@@ -64,46 +64,6 @@
       ]
     },
     {
-      "id": "machine-turns",
-      "title": "Acquire the machine before the card for cycles and benchmarks. Yield lanes to restoration, isolate unit-test locks and honor train cancellation while waiting.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Acquire the machine before the card for cycles and benchmarks. Yield lanes to restoration, isolate unit-test locks and honor train cancellation while waiting.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestALandingBesideARunWaitsOnlyForTheDevice$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestTheCycleTakesTheMachineBeforeTheCard$' \u0026\u0026 go test -count=1 -tags wholetree ./internal/repoanalysis -run '^TestNoTestNamesAMachineResourceByAFixedWord$' \u0026\u0026 go test -count=1 ./cmd/loop ./cmd/validate ./cmd/plan ./cmd/gate ./internal/landing -run '^(TestStartLanesRunnerAndToolBuildsWait|TestPushCommitStopsWaitingWhenCancelled|TestQuietLanePlanningAndArmBuildsWait|TestRestorationPreparesInsideMeasurement|TestNextSaysWhatTheHooksSay|TestPreflightNamesTheHoldersOfTheCardAndTheQuietMachine)$' \u0026\u0026 go test -count=1 ./cmd/train -run '^TestTrainingCommand' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestLanesYieldToAnExclusiveRestorationTurn|TestYieldedLaneIsNeitherCreditedNorMarkedComplete|TestAYieldedRunSaysItsFailures)$'",
-          "files": [
-            "cmd/loop/improve.go",
-            "cmd/loop/improve_test.go",
-            "cmd/benchmark/main.go",
-            "cmd/benchmark/main_test.go",
-            "internal/quietmachine",
-            "internal/landing/lanes.go",
-            "internal/landing/run_beside_test.go",
-            "internal/landing/quiet.go",
-            "internal/landing/landing.go",
-            "cmd/loop/push_test.go",
-            "cmd/validate/quiet_lane_test.go",
-            "internal/plan/session_notice.go",
-            "cmd/gate/land.go",
-            "cmd/loop/lanes_on_close_test.go",
-            "cmd/loop/lanes_run.go",
-            "cmd/validate/restoration_controls_test.go",
-            "cmd/plan/next_says_it_test.go",
-            "cmd/gate/preflight_holders_test.go",
-            "internal/landing/preflight_holders_test.go",
-            "internal/repoanalysis/machine_names_wholetree_test.go",
-            "internal/testcheck",
-            "cmd/train/main.go",
-            "cmd/train/command_run_test.go"
-          ],
-          "rationale": "Note: The measurement run's cells phase holds the card turn and takes the machine per cell (improve.go:287), while lanes and paired benchmarks now take the machine before the card: a hand-run benchmark between two cells deadlocks with the next cell, and the fill's build would too. benchmark's plain and -compare paths time passes with no machine turn. One order for every holder; export the exclusive gate's name.\n\nNote: Folds in SQA-853, SQA-832 (train) and the lanes runner yielding to restoration trials.",
-          "depends_on": [
-            "linux-close/close"
-          ]
-        }
-      ]
-    },
-    {
       "id": "gui",
       "title": "Integrate the embedded Overgo workbench after Linux certification and before the Wan attention baseline",
       "steps": [

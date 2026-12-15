@@ -80,7 +80,7 @@ type Options struct {
 	// Quiet names the quiet machine a landing that keeps a stage holds its side of, waiting for the timed measurement
 	// in progress, from once its scope and kept stages are read to its end; a landing that keeps none, a change to the
 	// plan and the review's files alone that no step's check judges, starts no build, test or verifier and takes no
-	// side. The landing command names the host's (quietmachine.Name); a fixture names none, so a test of the gate
+	// side. The landing command names the host's (quietmachine.Current); a fixture names none, so a test of the gate
 	// never waits for a cycle's cell, or a machine of its own.
 	Quiet string
 	// Free reads the bytes free on the volume that holds a directory. With it
@@ -147,10 +147,6 @@ type landing struct {
 	// moved says what the trunk's plan changed of the rows' terms between
 	// the commit the change was written on and the tip it was brought up to.
 	moved string
-	// quiet releases the landing's side of the quiet machine named quietMachine, nil while it holds none
-	// (holdCard).
-	quiet        func() error
-	quietMachine string
 	// card gives back the card's turn while the landing holds it, from a step's check on the card to its end
 	// (holdCard).
 	card func() error
@@ -279,12 +275,6 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 		defer func() { err = errors.Join(err, attempt()) }()
 	}
-	// The card's turn the landing holds from its first stage on the card is given back as it ends (holdCard).
-	defer func() {
-		if l.card != nil {
-			err = errors.Join(err, l.card())
-		}
-	}()
 	// The worktree the stages read the candidate in is kept for the next landing, and given back.
 	defer func() {
 		if l.treeHeld != nil {
@@ -380,12 +370,6 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 			return "", err
 		}
 	}
-	// The quiet machine's side, if the landing keeps a stage, is given back as it ends.
-	defer func() {
-		if l.quiet != nil {
-			_ = l.quiet()
-		}
-	}()
 	if err := l.hooked(ctx); err != nil {
 		return "", err
 	}
@@ -434,8 +418,14 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		if err != nil {
 			return "", err
 		}
-		l.quiet, l.quietMachine = release, options.Quiet
+		defer func() { err = errors.Join(err, release()) }()
 	}
+	// The card's turn the landing holds from its first stage on the card is given back as it ends (holdCard).
+	defer func() {
+		if l.card != nil {
+			err = errors.Join(err, l.card())
+		}
+	}()
 	if err := l.checkRedRetest(ctx); err != nil {
 		return "", refused(err)
 	}

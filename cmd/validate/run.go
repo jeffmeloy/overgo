@@ -201,7 +201,11 @@ func runScopeOf(background, cellsOnly, lanesOnly, preflight bool) (runScope, err
 // their own under the environment it ran in as judge them, which none does the
 // first time its environment is measured (measureYoung).
 func executeRun(ctx context.Context, output io.Writer, root, storeRoot string, store *overgodb.Store, plan Plan, scope runScope) error {
-	return executeMeasured(ctx, output, root, storeRoot, store, plan, scope, landing.Measuring)
+	measure := landing.Measuring
+	if plan.HoldsCard != nil {
+		measure = landing.MeasureOnCard
+	}
+	return executeMeasured(ctx, output, root, storeRoot, store, plan, scope, measure)
 }
 
 // timedMeasurement runs one timed cell and returns what it read of the machine,
@@ -699,9 +703,15 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(true) })
 			continue
 		}
-		// A cell's covered run, after its measurement passed, holds no quiet machine: it is no measurement (captureReach).
-		capture := captureServing(output, root, storeRoot, name, args, environment)
-		environment = cellEnvironment(sel.Validation, environment)
+		// A covered run and an untimed cell share the machine before they take
+		// the card. A child must not queue again behind an exclusive waiter.
+		shared := stepEnvironment(selected, environment)
+		capture := captureServing(output, root, storeRoot, name, args, shared)
+		if timedValidation(sel.Validation) {
+			environment = cellEnvironment(sel.Validation, environment)
+		} else {
+			environment = shared
+		}
 		acquireCell := func() ([]artifact.ID, error) {
 			// Each attempt notes what it reads of the data root's files, which the cell's ending is kept by.
 			notes, ended, err := credit.reading()
@@ -762,7 +772,9 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			// kept at all, and the cell is the run's current one until its covered run ends: its progress had ended as its
 			// measurement did, and loop -status said nothing measured while the card ran the covered run (SQA-793).
 			if err == nil && credit.path != "" && captured(sel.ModelValidation) {
-				captureCell(ctx, output, root, credit, sel.ModelValidation, subject, args, time.Since(started), capture)
+				captureCell(ctx, output, root, credit, sel.ModelValidation, subject, args, time.Since(started), func(ctx context.Context, cover []string) error {
+					return selected.untimedCell(ctx, subject+coveredRun, func() error { return capture(ctx, cover) })
+				})
 			}
 			noteCells(ctx, output, func(progress *plan.CellProgress) { progress.End(broke) })
 			if broke {
@@ -776,7 +788,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			}
 		}
 		if !timedValidation(sel.Validation) {
-			_, err := acquireCell()
+			err := selected.untimedCell(ctx, subject, func() error {
+				_, err := acquireCell()
+				return err
+			})
 			settle(err)
 			if err == nil {
 				measured()
@@ -948,6 +963,19 @@ func measureCell(ctx context.Context, output io.Writer, storeRoot string, store 
 	recorded, asideErr := scorecard.SetAsideContended(context.WithoutCancel(ctx), writable, attempts, reading.Competing)
 	fmt.Fprintf(output, "validate -run: set aside %d serving attempt(s) measured beside %s\n", recorded, strings.Join(reading.Competing, ", "))
 	return true, errors.Join(err, asideErr, writable.Close())
+}
+
+// untimedCell holds the machine shared around one active cell of the cycle or its fill.
+func (plan Plan) untimedCell(ctx context.Context, purpose string, work func() error) error {
+	if plan.SharesMachine == nil {
+		return work()
+	}
+	return plan.SharesMachine(purpose, func() error {
+		if plan.HoldsCard == nil {
+			return work()
+		}
+		return landing.HoldLaneTurn(ctx, purpose, work)
+	})
 }
 
 // shareCardTurn runs a lane's work of the run under ctx in the card's turn for purpose (landing.ShareLaneTurn): a cycle

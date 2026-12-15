@@ -28,6 +28,14 @@ func main() {
 	goldenRoot := flag.String("golden-root", "", "Optional base directory for -verify-golden relative paths (defaults to manifest directory)")
 	migrateJSON := flag.String("migrate-records", "", "Migrate a legacy project.json into OvergoDB content-addressed records and exit")
 	preRenderGateID := flag.String("pre-render-gate", "", "Run the pre-GPU screenplay continuity & table-read gate on a project ID and exit")
+	compositeCinemaID := flag.String("composite-cinema", "", "Composite a complete cinema master MP4/SRT (with Act title cards, 48kHz loudnorm, and ffprobe A/V parity) for a project ID and exit")
+	outMP4 := flag.String("out-mp4", "", "Output MP4 path for -composite-cinema")
+	outSRT := flag.String("out-srt", "", "Output SRT path for -composite-cinema")
+	titlePreset := flag.String("title-preset", "victorian_gothic", "Title/intertitle card preset (victorian_gothic, noir, editorial)")
+	includeCards := flag.Bool("title-cards", true, "Include zero-GPU Opening, Act I/II/III intertitle, and End Credits cards in -composite-cinema")
+	loudnorm := flag.Bool("loudnorm", true, "Apply global EBU R128 loudnorm in -composite-cinema")
+	teaserGIF := flag.String("teaser-gif", "", "Optional capped GIF share teaser output path for -composite-cinema")
+	teaserWebP := flag.String("teaser-webp", "", "Optional capped WebP share teaser output path for -composite-cinema")
 	flag.Parse()
 
 	if *verifyGolden != "" {
@@ -82,6 +90,23 @@ func main() {
 		if gateErr != nil {
 			log.Fatalf("%v", gateErr)
 		}
+		return
+	}
+	if *compositeCinemaID != "" {
+		rep, err := bookstudio.CompositeCinemaProject(context.Background(), store, *compositeCinemaID, bookstudio.CinemaCompositeOptions{
+			OutMP4:         *outMP4,
+			OutSRT:         *outSRT,
+			TeaserGIFPath:  *teaserGIF,
+			TeaserWebPPath: *teaserWebP,
+			TitlePreset:    *titlePreset,
+			IncludeCards:   *includeCards,
+			NormalizeAudio: *loudnorm,
+		})
+		if err != nil {
+			log.Fatalf("composite cinema %s: %v", *compositeCinemaID, err)
+		}
+		out, _ := json.MarshalIndent(rep, "", "  ")
+		fmt.Println(string(out))
 		return
 	}
 

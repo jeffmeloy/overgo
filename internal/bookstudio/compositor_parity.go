@@ -345,3 +345,208 @@ func SpliceRangePreservingUntouched(ctx context.Context, origMP4, patchMP4 strin
 	}
 	return VerifyMuxedMedia(ctx, outMP4, 0, 0, 0.45)
 }
+
+// CinemaCompositeOptions configures a complete pure-Go cinema master composite with
+// zero-GPU Opening/Act/Credits title cards, overlap-trimmed H3 joins, unified 48 kHz
+// +faststart encoding, post-mux ffprobe A/V parity verification, and capped share teasers.
+type CinemaCompositeOptions struct {
+	OutMP4         string
+	OutSRT         string
+	TeaserGIFPath  string
+	TeaserWebPPath string
+	TitlePreset    string // "victorian_gothic", "noir", "editorial"
+	IncludeCards   bool
+	NormalizeAudio bool
+	BurnSubtitles  bool
+	Profile        EncodeProfile
+}
+
+// CinemaCompositeReport summarizes a completed pure-Go cinema master composite.
+type CinemaCompositeReport struct {
+	ProjectID      string          `json:"project_id"`
+	ClipsIncluded  int             `json:"clips_included"`
+	ActCards       int             `json:"act_cards"`
+	OutMP4         string          `json:"out_mp4"`
+	OutSRT         string          `json:"out_srt"`
+	TeaserGIFPath  string          `json:"teaser_gif_path,omitempty"`
+	TeaserWebPPath string          `json:"teaser_webp_path,omitempty"`
+	Parity         MuxParityReport `json:"parity"`
+}
+
+// CompositeCinemaProject composites all selected rendered shots of projectID using pure Go +
+// processcontrol-supervised FFmpeg: trims latent-anchored continuation overlaps to the exact
+// frame, inserts Opening/Act/Credits cards, normalizes loudness, verifies A/V stream parity,
+// and optionally emits capped GIF/WebP share teasers.
+func CompositeCinemaProject(ctx context.Context, store *Store, projectID string, opts CinemaCompositeOptions) (CinemaCompositeReport, error) {
+	p, err := store.Load(projectID)
+	if err != nil {
+		return CinemaCompositeReport{}, err
+	}
+	ffmpegPath, err := LookTool("ffmpeg")
+	if err != nil {
+		return CinemaCompositeReport{}, err
+	}
+	w := p.Config.RefineWidth
+	h := p.Config.RefineHeight
+	if w <= 0 {
+		w = p.Config.Width
+	}
+	if h <= 0 {
+		h = p.Config.Height
+	}
+	if w <= 0 || h <= 0 {
+		w, h = 1344, 768
+	}
+	fps := maxInt(1, p.Config.FPS)
+	preset := strings.TrimSpace(opts.TitlePreset)
+	if preset == "" {
+		preset = "victorian_gothic"
+	}
+
+	var items []ShotTimelineItem
+	actCards := 0
+	for _, ch := range p.Chapters {
+		firstInChapter := true
+		for _, sc := range ch.Scenes {
+			for _, sh := range sc.Shots {
+				att := selectedAttempt(sh)
+				if att == nil || strings.TrimSpace(att.VideoPath) == "" {
+					continue
+				}
+				srcAbs, _, err := store.ArtifactPath(p.ID, att.VideoPath)
+				if err != nil {
+					continue
+				}
+				if _, err := os.Stat(srcAbs); err != nil {
+					continue
+				}
+				trimStart := 0.0
+				isCont := sh.Mode == "continue" && (sh.TransitionIn == "" || sh.TransitionIn == "continuous_latent")
+				if isCont && att.GuideOverlapFrames > 0 {
+					trimStart = float64(att.GuideOverlapFrames) / float64(fps)
+				}
+				if sh.NLE != nil && sh.NLE.TrimInFrames > 0 {
+					trimStart += float64(sh.NLE.TrimInFrames) / float64(fps)
+				}
+				trimEnd := 0.0
+				if sh.NLE != nil && sh.NLE.TrimOutFrames > 0 {
+					trimEnd = float64(sh.NLE.TrimOutFrames) / float64(fps)
+				}
+				rawDur := probeMediaDuration(ctx, srcAbs)
+				effDur := rawDur - trimStart
+				if effDur < 0.5 {
+					effDur = sh.TargetSeconds
+				}
+				if effDur < 0.5 {
+					effDur = 4.0
+				}
+				item := ShotTimelineItem{
+					ShotID:             sh.ID,
+					VideoAbs:           srcAbs,
+					DialogText:         strings.TrimSpace(sh.DialogText),
+					DurationSec:        effDur,
+					TransitionIn:       sh.TransitionIn,
+					PreserveVideoAudio: true,
+					TrimStartSec:       trimStart,
+					TrimEndSec:         trimEnd,
+				}
+				if opts.IncludeCards && firstInChapter {
+					actLabel := fmt.Sprintf("ACT %d", maxInt(1, ch.Index))
+					if ch.Index == 1 {
+						actLabel = "ACT I"
+					} else if ch.Index == 2 {
+						actLabel = "ACT II"
+					} else if ch.Index == 3 {
+						actLabel = "ACT III"
+					}
+					item.IntertitleCard = &TitleCardSpec{
+						Kind:     "act",
+						PresetID: preset,
+						Kicker:   actLabel,
+						Title:    nonEmpty(ch.Title, actLabel),
+						Width:    w,
+						Height:   h,
+						Duration: 2.6,
+					}
+					actCards++
+					firstInChapter = false
+				}
+				items = append(items, item)
+			}
+		}
+	}
+	if len(items) == 0 {
+		return CinemaCompositeReport{}, fmt.Errorf("project %s has no rendered clips on disk", p.ID)
+	}
+
+	outMP4 := strings.TrimSpace(opts.OutMP4)
+	if outMP4 == "" {
+		outMP4 = filepath.Join(store.ProjectDir(p.ID), "output", "cinema_master.mp4")
+	}
+	outSRT := strings.TrimSpace(opts.OutSRT)
+	if outSRT == "" {
+		outSRT = strings.TrimSuffix(outMP4, filepath.Ext(outMP4)) + ".srt"
+	}
+
+	compOpts := CompositeOptions{
+		MusicTrackPath: p.Config.MusicTrackPath,
+		NormalizeAudio: opts.NormalizeAudio,
+		BurnSubtitles:  opts.BurnSubtitles,
+		Profile:        normalizeEncodeProfile(opts.Profile),
+		VerifyParity:   true,
+	}
+	if opts.IncludeCards {
+		compOpts.OpeningCard = &TitleCardSpec{
+			Kind:     "opening",
+			PresetID: preset,
+			Kicker:   "OVERGO BOOKSTUDIO PRESENTS",
+			Title:    nonEmpty(p.Title, "UNTITLED PRODUCTION"),
+			Subtitle: "A THREE-ACT AUTOMATED CINEMA PRODUCTION",
+			Width:    w,
+			Height:   h,
+			Duration: 3.2,
+		}
+		compOpts.CreditsCard = &TitleCardSpec{
+			Kind:     "credits",
+			PresetID: preset,
+			Kicker:   "FINIS",
+			Title:    nonEmpty(p.Title, "END CREDITS"),
+			Subtitle: "PRODUCED WITH OVERGO BOOKSTUDIO",
+			Lines:    []string{"GO COMPOSITOR - MINIMAX H3 - FLUX.1 KREA - QWEN4"},
+			Width:    w,
+			Height:   h,
+			Duration: 3.6,
+		}
+	}
+
+	workDir := filepath.Join(store.ProjectDir(p.ID), "cinema_work")
+	if err := CompositeWithFFmpeg(ctx, ffmpegPath, workDir, w, h, fps, items, compOpts, outMP4, outSRT); err != nil {
+		return CinemaCompositeReport{}, err
+	}
+	parity, err := VerifyMuxedMedia(ctx, outMP4, w, h, 0.45)
+	if err != nil {
+		return CinemaCompositeReport{}, err
+	}
+
+	rep := CinemaCompositeReport{
+		ProjectID:     p.ID,
+		ClipsIncluded: len(items),
+		ActCards:      actCards,
+		OutMP4:        outMP4,
+		OutSRT:        outSRT,
+		Parity:        parity,
+	}
+	if strings.TrimSpace(opts.TeaserGIFPath) != "" {
+		if err := ExportShareTeaserGIF(ctx, ffmpegPath, outMP4, opts.TeaserGIFPath, fps, DefaultGIFCaps()); err != nil {
+			return rep, err
+		}
+		rep.TeaserGIFPath = opts.TeaserGIFPath
+	}
+	if strings.TrimSpace(opts.TeaserWebPPath) != "" {
+		if err := ExportShareTeaserWebP(ctx, ffmpegPath, outMP4, opts.TeaserWebPPath, fps, DefaultWebPCaps()); err != nil {
+			return rep, err
+		}
+		rep.TeaserWebPPath = opts.TeaserWebPPath
+	}
+	return rep, nil
+}

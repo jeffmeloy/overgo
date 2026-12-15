@@ -19,11 +19,12 @@ type ShotTimelineItem struct {
 	AudioAbs           string
 	DialogText         string
 	DurationSec        float64
-	TransitionIn       string  // "continuous_latent", "match_cut", "dissolve", "j_cut", "l_cut"
-	PreserveVideoAudio bool    // true for MiniMax H3 native lip-synced joint AV clips
-	TrimStartSec       float64 // non-destructive head trim (from ShotNLE.TrimInFrames or 1-frame anchor dedupe)
-	TrimEndSec         float64 // non-destructive tail trim (from ShotNLE.TrimOutFrames)
-	OverlapFadeSec     float64 // optional multi-lane centered crossfade duration (from ShotNLE.OverlapSwitch)
+	TransitionIn       string         // "continuous_latent", "match_cut", "dissolve", "j_cut", "l_cut"
+	PreserveVideoAudio bool           // true for MiniMax H3 native lip-synced joint AV clips
+	TrimStartSec       float64        // non-destructive head trim (from ShotNLE.TrimInFrames or overlap dedupe)
+	TrimEndSec         float64        // non-destructive tail trim (from ShotNLE.TrimOutFrames)
+	OverlapFadeSec     float64        // optional multi-lane centered crossfade duration (from ShotNLE.OverlapSwitch)
+	IntertitleCard     *TitleCardSpec // optional zero-GPU Act/Chapter intertitle inserted immediately before this shot
 }
 
 // WriteSubtitlesSRT writes a standard SubRip (.srt) file aligned to cumulative shot durations.
@@ -90,13 +91,23 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		return fmt.Errorf("no clips to composite")
 	}
 	prof := normalizeEncodeProfile(opts.Profile)
-	srtItems := items
+	srtItems := make([]ShotTimelineItem, 0, len(items)+4)
 	if opts.OpeningCard != nil {
 		openDur := opts.OpeningCard.Duration
 		if openDur <= 0 {
 			openDur = 3.2
 		}
-		srtItems = append([]ShotTimelineItem{{ShotID: "opening-card", DurationSec: openDur}}, items...)
+		srtItems = append(srtItems, ShotTimelineItem{ShotID: "opening-card", DurationSec: openDur})
+	}
+	for _, it := range items {
+		if it.IntertitleCard != nil {
+			cardDur := it.IntertitleCard.Duration
+			if cardDur <= 0 {
+				cardDur = 2.6
+			}
+			srtItems = append(srtItems, ShotTimelineItem{ShotID: it.ShotID + "-intertitle", DurationSec: cardDur})
+		}
+		srtItems = append(srtItems, it)
 	}
 	if err := WriteSubtitlesSRT(outSRT, srtItems); err != nil {
 		return err
@@ -124,6 +135,20 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 	}
 
 	for i, it := range items {
+		if it.IntertitleCard != nil {
+			cardSpec := *it.IntertitleCard
+			if cardSpec.Width <= 0 {
+				cardSpec.Width = width
+			}
+			if cardSpec.Height <= 0 {
+				cardSpec.Height = height
+			}
+			cardMP4 := filepath.Join(segDir, fmt.Sprintf("intertitle_%03d.mp4", i+1))
+			if _, err := RenderTitleCardClip(ctx, ffmpegPath, cardSpec, fps, prof, cardMP4); err != nil {
+				return fmt.Errorf("intertitle card before %s: %w", it.ShotID, err)
+			}
+			listLines.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(cardMP4, "'", "'\\''")))
+		}
 		var nextPtr *ShotTimelineItem
 		if i+1 < len(items) {
 			nextPtr = &items[i+1]

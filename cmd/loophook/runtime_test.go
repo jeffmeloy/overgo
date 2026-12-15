@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/atomicfile"
 	"overgo/internal/gosource"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
@@ -121,7 +122,9 @@ func TestAHookBuildsOncePerCommit(t *testing.T) {
 		t.Fatal("missed changed dependency")
 	}
 	hookAnswer(t, repo, "second []", "scripts/guard.sh")
-	testcheck.WriteTextFile(t, repo, filepath.Join("bin", active(), artifact.ExecutableName("guard")), "#!/usr/bin/env bash\nexit 0\n", 0o755)
+	// The last invocation can still have the executable mapped.
+	guard := filepath.Join(repo, "bin", active(), artifact.ExecutableName("guard"))
+	testcheck.NoError(t, atomicfile.Write(guard, []byte("#!/usr/bin/env bash\nexit 0\n"), 0o755))
 	hookAnswer(t, repo, "", "scripts/guard.sh")
 	testcheck.NoError(t, prepare())
 	hookAnswer(t, repo, "second []", "scripts/guard.sh")

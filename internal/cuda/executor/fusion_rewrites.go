@@ -1237,7 +1237,7 @@ func applyBF16AttentionRewrite(context *rewriteContext) {
 			}
 			f.addInput = other
 			operands := append(append([]*tensor.Tensor(nil), desc.operands...), other)
-			compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Attention, operands: operands, bf16Attention: f})
+			compiled.setFusion(node, &compiledFusion{kind: compiledFusionBF16Attention, operands: operands, bf16Attention: f, peer: attn})
 			delete(compiled.fusions, attn)
 			compiled.skipped[attn] = struct{}{}
 			if branch != attn {

@@ -200,3 +200,59 @@ func TestProfiledAttentionKeepsOutputAndScope(t *testing.T) {
 		t.Fatalf("want timed attention of shape %+v and both host and stream gaps in %+v", want, launches)
 	}
 }
+
+// TestProfiledFusedCrossAttentionKeepsBothBranches checks the two context
+// lengths in a summed cross-attention, including the branch folded into Add.
+func TestProfiledFusedCrossAttentionKeepsBothBranches(t *testing.T) {
+	cuda := newFixtureExecutor(t)
+	builder := tensor.NewBuilder()
+	feeds := map[*tensor.Tensor]reference.Value{}
+	input := func(name string, tokens uint64) *tensor.Tensor {
+		shape := tensor.MustShape(128, 2, tokens)
+		node := builder.Input(name, dtype.F32, shape)
+		feeds[node] = patternedValue(shape, len(feeds)+1, 0.1, 0)
+		return node
+	}
+	query := input("q", 64)
+	branch := func(name string, keys uint64) *tensor.Tensor {
+		attention := builder.AttentionWithOptions(
+			builder.BF16Round(query), builder.BF16Round(input("k"+name, keys)), builder.BF16Round(input("v"+name, keys)),
+			tensor.AttentionOptions{Scale: 0.0883883, ScoresInRegisters: true})
+		return builder.Reshape(attention, 256, 64)
+	}
+	output := builder.Add(branch("text", 48), branch("image", 32))
+	testcheck.NoError(t, builder.Err())
+	graph := testcheck.Must(Compile(output))(t)
+	if f := graph.nodes[graph.orderIndexes[output]].fusion; f == nil || f.kind != compiledFusionBF16Attention || f.bf16Attention.addInput == nil {
+		t.Fatal("the addition did not absorb a cross-attention")
+	}
+	run := func(ctx context.Context) []float32 {
+		return testcheck.Must(cuda.ExecuteCompiled(ctx, graph, feeds, nil))(t)[output].Data
+	}
+	before := run(t.Context())
+	ctx, stages := processmeasure.WithStages(t.Context())
+	var launches []processmeasure.Launch
+	stages.Launches = func(l processmeasure.Launch) { launches = append(launches, l) }
+	during := run(ctx)
+	if worst, at := maxAbsDifference(t, before, during); worst != 0 {
+		t.Fatalf("profiling changed the sum at %d by %g", at, worst)
+	}
+	for _, keys := range []uint32{48, 32} {
+		want := processmeasure.AttentionShape{QueryTokens: 64, KeyTokens: keys, QueryHeads: 2, KeyValueHeads: 2, Width: 128, Sequences: 1}
+		packs, kernels := 0, 0
+		for _, l := range launches {
+			if l.Part != tensor.OpAttention.String() || l.Attention == nil || *l.Attention != want {
+				continue
+			}
+			switch l.Phase {
+			case processmeasure.LaunchPhasePreparation:
+				packs += l.Launches
+			case processmeasure.LaunchPhaseKernel:
+				kernels += l.Launches
+			}
+		}
+		if packs != 2 || kernels != 1 {
+			t.Errorf("%+v: got %d preparation and %d attention launches, want two packs and one kernel", want, packs, kernels)
+		}
+	}
+}

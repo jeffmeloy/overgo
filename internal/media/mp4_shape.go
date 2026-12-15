@@ -8,7 +8,7 @@ import (
 )
 
 // The ISO base media file format's box layout (ISO/IEC 14496-12, sections 4.2,
-// 8.3.2, 8.4.2, 8.8.3, 8.8.7 and 8.8.8), as far as a clip's shape reads it.
+// 8.3.2, 8.4.2, 8.6.1.2, 8.8.3, 8.8.7 and 8.8.8), as far as a clip's shape reads it.
 // The format fixes each value, so none is reconsidered.
 const (
 	mp4BoxHeader      = 8  // a box's 32-bit size and its type
@@ -31,7 +31,7 @@ const (
 	trunSampleCompositions = 0x800 // each trun sample carries its composition offset
 )
 
-// MP4Shape is what a fragmented MP4 says of its one track: its frame count,
+// MP4Shape is what an MP4 says of its one track: its frame count,
 // its display size and its frame rate, read from the file rather than a JSON
 // copy.
 type MP4Shape struct {
@@ -41,20 +41,17 @@ type MP4Shape struct {
 	FPS    int
 }
 
-// DecodeMP4Shape reads the shape of a fragmented MP4 of one track, the form a
-// clip is streamed in (FFmpeg's frag_keyframe and empty_moov).
-//   - Width and Height = the track header's display size
-//   - Frames = the samples every fragment's runs hold
-//   - FPS = Frames over the samples' summed durations in the media's timescale, to the nearest whole frame a second
-//   - durations come from the run, else the fragment header, else the movie's track defaults
-//   - an MP4 of other than one track, of no fragment samples, or whose boxes overrun the file is refused.
+// DecodeMP4Shape reads the display size and sample clock of a single-track MP4.
+// ComfyUI writes samples in the movie's time-to-sample table. Streamed
+// clips start with an empty table and describe samples in fragment runs.
+// The rate is the average over the track, rounded to a whole frame per second.
 func DecodeMP4Shape(data []byte) (MP4Shape, error) {
 	var walk mp4Walk
 	if err := walk.boxes(data); err != nil {
 		return MP4Shape{}, err
 	}
 	if walk.tracks != 1 || walk.frames == 0 || walk.duration == 0 || walk.timescale == 0 {
-		return MP4Shape{}, fmt.Errorf("media: an MP4 of %d tracks and %d fragment samples lasting %d ticks of %d a second, want one track of fragments that last",
+		return MP4Shape{}, fmt.Errorf("media: an MP4 of %d tracks and %d samples lasting %d ticks of %d a second, want one track of timed samples",
 			walk.tracks, walk.frames, walk.duration, walk.timescale)
 	}
 	shape := MP4Shape{
@@ -112,8 +109,10 @@ func (w *mp4Walk) box(kind string, body []byte) error {
 	case "trak":
 		w.tracks++
 		return w.boxes(body)
-	case "moov", "mdia", "mvex", "moof", "traf":
+	case "moov", "mdia", "minf", "stbl", "mvex", "moof", "traf":
 		return w.boxes(body)
+	case "stts":
+		return w.sampleTimes(body)
 	case "tkhd":
 		if len(body) < mp4WideField {
 			return errMP4Overrun
@@ -141,6 +140,28 @@ func (w *mp4Walk) box(kind string, body []byte) error {
 		}
 	case "trun":
 		return w.run(body)
+	}
+	return nil
+}
+
+// sampleTimes sums the count and duration of each run of equal sample deltas.
+func (w *mp4Walk) sampleTimes(body []byte) error {
+	var entries uint32
+	if err := mp4Read(body, mp4Field, &entries); err != nil {
+		return err
+	}
+	const pair = 2 * mp4Field
+	if binary.BigEndian.Uint32(body) != 0 || uint64(len(body)-pair) != uint64(entries)*pair {
+		return errors.New("media: invalid MP4 time-to-sample table")
+	}
+	for body = body[pair:]; len(body) > 0; body = body[pair:] {
+		count := uint64(binary.BigEndian.Uint32(body))
+		delta := uint64(binary.BigEndian.Uint32(body[mp4Field:]))
+		if count == 0 || delta == 0 || w.frames+count > math.MaxUint32 {
+			return errors.New("media: invalid MP4 sample count or duration")
+		}
+		w.frames += count
+		w.duration += count * delta
 	}
 	return nil
 }

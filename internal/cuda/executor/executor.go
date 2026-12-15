@@ -2811,7 +2811,13 @@ func execute(
 				}
 			}
 			if state.Profile != nil {
-				state.Profile.Operation(node.Op.String(), profiledAttention(node, nodeAttributes(node, nodeIndex, resolvedAttributes)))
+				// A BF16 cross-attention can write the sum directly. Attribute
+				// its packs and kernel to the attention folded into that Add.
+				op, index := node, nodeIndex
+				if f := frame.fusion; f != nil && f.kind == compiledFusionBF16Attention && f.peer != nil {
+					op, index = f.peer, compiled.orderIndexes[f.peer]
+				}
+				state.Profile.Operation(op.Op.String(), profiledAttention(op, nodeAttributes(op, index, resolvedAttributes)))
 			}
 			var fusionOperands launchPointerFrame
 			if frame.fusion != nil {

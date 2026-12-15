@@ -7,9 +7,9 @@
     "doctrine": 89
   },
   "closing_baseline": {
-    "name": "scorecard-20261211T004147Z.json",
-    "commit": "fc0a24612d078d009b11bad7d947a27f96d9aebf",
-    "digest": "1a2446819a6df245f2183810516830bfa0cf8401db32c651efb36dda74869f3e"
+    "name": "scorecard-20261215T112259Z.json",
+    "commit": "2c807fd8be018b16f0fc98bffe6307c95b68f815",
+    "digest": "f8892390425f65769f765a01a11b2690290e8e1566e2cca332aed864b30abc16"
   },
   "campaign_gaps": [
     "regressed",
@@ -1733,6 +1733,50 @@
           "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 13751.8384 to 14797.5005 (+1045.66216, +7.6%, allowed 662.090064; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261215T101336Z.json; verifier reads the stored scorecard."
         }
       ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "accept-pin-59d564ead45b5f58",
+      "question": "Accept Krea-2-Turbo's image-gen first output (512 x 512) at 14797.500541 ms, the reading scorecard-20261215T112259Z.json holds, as the pin of scorecard-regressed-59d564ead45b5f58, on its attribution?",
+      "options": [
+        "accept the value as the pin",
+        "keep the pin"
+      ],
+      "recommendation": "accept the value as the pin",
+      "blocks": [
+        "scorecard-regressed-59d564ead45b5f58-20261215t101336z/do",
+        "linux-close/close"
+      ],
+      "asked": "2026-12-15",
+      "owners_act": "scope-change",
+      "replaces": {
+        "key": "scorecard-regressed-59d564ead45b5f58",
+        "pin": 14797.500541,
+        "control": "",
+        "reason": "machine, not code: its matched control evidence:sha256:c06fbec at 2c807fd8b read 8e712e104 at 14261.7 ms and the trunk at 14339 ms, within its 662.09 ms margin of target 14413.928445; the reading is 652a36c34's run of 2026-12-14, which machine state set apart, and the history alone can restore the key, by a full cycle"
+      }
+    },
+    {
+      "id": "accept-pin-2af660c27dcb3d51",
+      "question": "Accept Un-0's video-gen first output (16 x 16, 12 frames) at 68.042298 ms, the reading scorecard-20261215T112259Z.json holds, as the pin of scorecard-regressed-2af660c27dcb3d51, on its attribution?",
+      "options": [
+        "accept the value as the pin",
+        "keep the pin"
+      ],
+      "recommendation": "accept the value as the pin",
+      "blocks": [
+        "scorecard-regressed-2af660c27dcb3d51-20261215t101336z/do",
+        "linux-close/close"
+      ],
+      "asked": "2026-12-15",
+      "owners_act": "scope-change",
+      "replaces": {
+        "key": "scorecard-regressed-2af660c27dcb3d51",
+        "pin": 68.042298,
+        "control": "",
+        "reason": "machine, not code: its matched control evidence:sha256:648373e at 2c807fd8b read abc64eb8d at 57.8349 ms and the trunk at 61.8962 ms, within its 8.18 ms margin of target 66.329903; the reading is 652a36c34's run of 2026-12-14, which machine state set apart, and the history alone can restore the key, by a full cycle"
+      }
     }
   ],
   "replacements": [

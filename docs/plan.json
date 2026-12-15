@@ -163,6 +163,19 @@
           "depends_on": [
             "linux-close/close"
           ]
+        },
+        {
+          "id": "contended-harm",
+          "title": "SQA-855: only a record whose sole defect is contention gives way at its inputs",
+          "verify": "go test -count=1 ./internal/benchmarkrecord -run '^TestAContendedPairedRecordGivesWayAtItsInputs$'",
+          "files": [
+            "internal/benchmarkrecord/paired_serving.go",
+            "internal/benchmarkrecord/paired_loss_limit_test.go"
+          ],
+          "rationale": "SQA-855. paired-contention (b12e95106) lets any record with a contended round give way, even one whose clean rounds failed or broke a bound, so a rerun could erase measured harm. A record gives way only when contention is its sole defect: inconclusive, with no pass failure, mismatch or broken bound, every pass present, and a contended round. After the close: benchmarkrecord lies in the recipe and train closures.",
+          "depends_on": [
+            "linux-close/close"
+          ]
         }
       ]
     },

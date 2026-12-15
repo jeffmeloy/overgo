@@ -460,6 +460,15 @@ func contendedRounds(rounds []PairedServingTurn) (contended, clean []int, work [
 	return contended, clean, slices.Compact(work)
 }
 
+// contendedRecord reports whether any round of record ran beside other work: such a record reads no verdict, as its
+// contended rounds are kept apart from every bound and its clean ones fall short of the protocol's (judgePairedServing).
+func contendedRecord(record PairedServingRecord) bool {
+	return slices.ContainsFunc(record.Prompts, func(prompt PairedServingPrompt) bool {
+		contended, _, _ := contendedRounds(prompt.Rounds)
+		return len(contended) > 0
+	})
+}
+
 // PairedServingAlias names the newest record of the protocol identified by protocol that a tree whose inference surface
 // is surface measured: each measured tree's verdict stays its own, a later candidate's beside an earlier's.
 func PairedServingAlias(protocol artifact.ID, surface string) string {
@@ -556,7 +565,10 @@ var pairedServingCodec = sync.OnceValue(func() artifact.DocumentCodec[PairedServ
 // environment. The committing tree is the measured code: a record of another protocol, or whose inference surface is
 // not surface, the committing tree's, is refused. Its inputs, every field but the readings, hold one record: the same
 // record again is answered as committed, and other readings at the same inputs are refused, so a measurement taken
-// again of unchanged code on an unchanged load cannot replace the one before.
+// again of unchanged code on an unchanged load cannot replace the one before. A record any of whose rounds ran beside
+// other work reads no verdict (its clean rounds fall short of the protocol's, judgePairedServing), so it holds its
+// inputs for no reading, and a later record of them takes its place (contendedRecord): at 937a35ed0 a Gemma comparison
+// four of whose rounds ran beside another session's tests held its inputs, and its clean re-measurement was refused.
 func PublishPairedServing(ctx context.Context, repository artifact.Repository, protocol PairedServingProtocol, data []byte, surface string) (PairedServingRecord, error) {
 	id, err := protocol.ID()
 	if err != nil {
@@ -578,13 +590,16 @@ func PublishPairedServing(ctx context.Context, repository artifact.Repository, p
 		return PairedServingRecord{}, err
 	}
 	committed, found, err := pairedServingCodec().Resolve(ctx, repository, inputs)
+	var replaced artifact.ID
 	switch {
 	case err != nil:
 		return PairedServingRecord{}, err
 	case found && committed.ID == record.ID:
 		return committed, nil
-	case found:
+	case found && !contendedRecord(committed):
 		return PairedServingRecord{}, fmt.Errorf("benchmark: the store holds paired serving record %s at the inputs of %s: other readings of unchanged code on an unchanged load are refused", committed.ID, record.ID)
+	case found:
+		replaced = committed.ID
 	}
 	environment, err := record.Environment.Batch(inputs + "/environment")
 	if err != nil {
@@ -599,8 +614,13 @@ func PublishPairedServing(ctx context.Context, repository artifact.Repository, p
 	if err != nil {
 		return PairedServingRecord{}, err
 	}
-	batch, err := pairedServingCodec().Batch(inputs, record, artifact.DependencyLineage(record.ID, record.Model, record.Environment.ID),
-		[]artifact.AliasBinding{artifact.AliasMove(inputs, record.ID, artifact.ID{}), artifact.AliasMove(alias, record.ID, previous)})
+	// A batch key names one content: a record that replaces a contended one is committed under a key naming it.
+	key := inputs
+	if replaced.Valid() {
+		key = inputs + "/replacing/" + replaced.String()
+	}
+	batch, err := pairedServingCodec().Batch(key, record, artifact.DependencyLineage(record.ID, record.Model, record.Environment.ID),
+		[]artifact.AliasBinding{artifact.AliasMove(inputs, record.ID, replaced), artifact.AliasMove(alias, record.ID, previous)})
 	if err != nil {
 		return PairedServingRecord{}, err
 	}

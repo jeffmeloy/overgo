@@ -535,3 +535,48 @@ func TestFirstOutputUsesAFixedLossLimitAtEveryPrompt(t *testing.T) {
 		})
 	}
 }
+
+// TestAContendedPairedRecordGivesWayAtItsInputs holds the store's one record per paired inputs to a record that reads.
+// A record a round of which ran beside other work keeps that round apart and reads short (judgePairedServing), so it
+// holds its inputs for no verdict, and a later record of the same inputs takes its place; a record that ran clean keeps
+// them, so a measurement taken again of unchanged code on an unchanged load cannot replace a reading. At 937a35ed0 a
+// Gemma comparison four of whose rounds ran beside another session's tests held its inputs, and its clean
+// re-measurement was refused.
+func TestAContendedPairedRecordGivesWayAtItsInputs(t *testing.T) {
+	t.Parallel()
+	c := newLossLimitCase(t)
+	_, store := overgodbtest.DataRoot(t)
+	testcheck.Must(artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "checkpoint", Artifacts: []artifact.Descriptor{{ID: c.model}}}))(t)
+	publish := func(protocol PairedServingProtocol, record PairedServingRecord) (PairedServingRecord, error) {
+		record.Protocol = testcheck.Must(protocol.ID())(t)
+		return PublishPairedServing(t.Context(), store, protocol, testcheck.Must(json.Marshal(record))(t), c.surface)
+	}
+	// The calibration is the control against itself, spread exactly 1 (TestPairedThroughputUsesAFixedLossLimitAtEveryPrompt).
+	spread := []float64{1.5, -1.5, 1, -1, 0.5, -0.5, 0, 0}
+	controlOnly := func(_, round int) (float64, float64) { return 40 + spread[round/2]/2, 40 - spread[round/2]/2 }
+	uncalibrated := testcheck.Must(c.parse(t, c.design()))(t)
+	calibration := testcheck.Must(publish(uncalibrated, c.record(artifact.ID{}, lossLimitCard, c.control, 16, controlOnly, nil)))(t)
+	protocol := testcheck.Must(c.parse(t, c.calibrated(c.design(), calibration.ID, 1, 0, 12)))(t)
+	noise := []float64{0.4, -0.2, -0.4, 0.2, 0.1, -0.1, -0.1, 0.1, 0.3, -0.3, -0.3, 0.3}
+	equal := func(_, round int) (float64, float64) { return 40, 40 - noise[round%len(noise)] }
+	verdict := func() PairedServingVerdict {
+		return testcheck.Must(CheckPairedServing(t.Context(), store, protocol, c.surface, c.machine.Host))(t)
+	}
+
+	testcheck.Must(publish(protocol, c.contend(c.record(artifact.ID{}, lossLimitCard, c.candidate, 12, equal, nil), func(_, round int) bool { return round == 4 })))(t)
+	if got := verdict(); got.Outcome != PairedServingInconclusive {
+		t.Fatalf("a record whose round 4 ran beside a test = %s (%q), want inconclusive", got.Outcome, got.Reasons)
+	}
+	clean, err := publish(protocol, c.record(artifact.ID{}, lossLimitCard, c.candidate, 12, equal, nil))
+	if err != nil {
+		t.Fatalf("a clean record at the inputs of a contended one = %v, want it to take their place", err)
+	}
+	if got := verdict(); got.Outcome != PairedServingPass {
+		t.Fatalf("the clean record that replaced a contended one = %s (%q), want it read and passing", got.Outcome, got.Reasons)
+	}
+	reversed := func(_, round int) (float64, float64) { return 40, 40 + noise[round%len(noise)] }
+	if _, err := publish(protocol, c.record(artifact.ID{}, lossLimitCard, c.candidate, 12, reversed, nil)); err == nil ||
+		!strings.Contains(err.Error(), "other readings of unchanged code on an unchanged load are refused") {
+		t.Fatalf("other readings at the inputs of the clean record %s = %v, want them refused", clean.ID, err)
+	}
+}

@@ -21,158 +21,44 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "automation-enforcement",
-      "title": "Go owns scheduling, execution, verification, recovery and persistence; agents make engineering decisions. Every control holds in every T3, Claude and Codex session, and fails closed.",
+      "id": "linux-close",
+      "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
-          "id": "plan-verbs",
-          "title": "cmd/plan sets a step's prerequisites (-setdepends, -addstep -depends), refusing any that is not an open step",
-          "verify": "go test -count=1 ./cmd/plan -run '^TestAStepsPrerequisitesAreSet$'",
+          "id": "expert-bytes",
+          "title": "A serving attempt records its experts' card bytes; a filling residency's peak is judged without them",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFillingResidencyIsJudgedWithoutItsExperts$'",
           "files": [
-            "cmd/plan/main.go",
-            "cmd/plan/plan_edits_test.go"
+            "internal/runrecord",
+            "internal/cuda/driver",
+            "internal/modeldevice",
+            "internal/server/serving_observation.go",
+            "internal/scorecard"
           ],
-          "rationale": "No verb set a step's depends_on, so the lead edited docs/plan.json by hand and with Python. -setdepends replaces an open step's prerequisites and -addstep -depends files a step with them; a prerequisite that is not an open step is refused, since a misspelt one reads as landed. Once landed, it wires this row and machine-turns as prerequisites of the next campaign's rows (gui/integrate, wan-baseline/profile, qwen4/inference, the attention plan as it merges).\n\nNote: Test duplicate edges, cycles and self edges."
-        },
-        {
-          "id": "cell-evidence",
-          "title": "Select and replay only affected cells. Preserve valid credit when a cycle resumes.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestReachedCellsCoverCommandDependencies$' \u0026\u0026 go test -count=1 ./internal/scorecard \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestACycleCarriesNoReadingItsCreditHolds$'",
-          "files": [
-            "cmd/validate/reach.go",
-            "cmd/validate/capture.go",
-            "cmd/validate/scorecard.go",
-            "cmd/validate/reach_test.go",
-            "internal/scorecard/record.go",
-            "cmd/validate/cycle_record_test.go"
-          ],
-          "rationale": "SQA-857 and SQA-856. A check-only edit cost 83 minutes for 117 cells. Record each normalized command, arguments and cell environment digest. Compare it in selection and replay alongside executed code, embeds and dependencies. Drop the directory rule. Test one changed cell, an unrelated edit and missing identity requiring a run. Use EarliestEnd for passed or credited cells with matching evidence. Exclude failed phases and check resumed publication against uninterrupted results.",
-          "depends_on": [
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "test-evidence",
-          "title": "Give targeted tests a safe workspace and grant trunk credit only for a clean matching run.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestRunTestsRecordsLaneReach$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestTheGateTempSweepKeepsALiveTestsFolder$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestRunTestsWaitsBeforeTakingTheCard|TestGateTempSurvivesAConcurrentSweep)$'",
-          "files": [
-            "internal/landing",
-            "cmd/loop/lanes_run.go",
-            "cmd/loop/lanes_run_test.go",
-            "cmd/loop/run_like_landing_test.go"
-          ],
-          "rationale": "SQA-841 and SQA-858. Exercise loop -run-tests with and without -card. Retain a live test's empty TempDir through concurrent cleanup, reclaim it after exit and recover after interruption. Recheck revision, clean state and recording mode before credit. Explain discarded evidence for dirty, off-trunk and recording runs. Use the existing process and lane records. Reproduce a delegate check through the supported path before adding any missing selector.",
-          "depends_on": [
-            "machine-turns/do"
-          ]
-        },
-        {
-          "id": "lane-evidence",
-          "title": "Reach every test affected by a changed document and stop a lane at a known failure.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestTrackedDocumentCensusFollowsTheName$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestReachInvariants|TestWhatAChangeReruns)$' \u0026\u0026 go test ./internal/landing -run '^TestCampaignHistorySeparatesUnknownsFromViolations$' -count=1 \u0026\u0026 go test ./cmd/validate -run '^TestAFailedRunIsNotRepeatedAtTheSameInputs$' -count=1",
-          "files": [
-            "internal/repoanalysis/tracked_documents.go",
-            "internal/repoanalysis/tracked_documents_test.go",
-            "internal/landing/lanes.go",
-            "internal/landing/retest.go",
-            "internal/landing/lanes_test.go",
-            "internal/landing/history.go",
-            "internal/landing/history_test.go",
-            "cmd/validate/run.go",
-            "cmd/validate/retest_lanes_test.go"
-          ],
-          "rationale": "SQA-842 and SQA-838. Count a document's writer as a reader when it reads too. Use the import closure for both discovery and replay. Exercise exact-pins.json and an unrelated edit. An unchanged standing failure must stop its lane immediately, name the earlier failing test in history and preserve its evidence. Show that changed inputs allow the correct retry and that cancellations and unknown causes stay distinct.",
-          "depends_on": [
-            "automation-enforcement/cell-evidence"
-          ]
-        },
-        {
-          "id": "measurement-credit",
-          "title": "Keep failed, stale and contested measurements from gaining credit through a retry or publication.",
-          "verify": "go test ./cmd/validate -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$' -count=1 \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestAFailedBenchmarkReachesItsPublication$' \u0026\u0026 go test -count=1 ./internal/benchmarkrecord -run '^TestAContendedPairedRecordGivesWayAtItsInputs$'",
-          "files": [
-            "cmd/validate/restoration_check.go",
-            "cmd/validate/restoration_check_test.go",
-            "cmd/validate/restoration_controls_test.go",
-            "cmd/validate/failed_evaluations.go",
-            "cmd/validate/failed_evaluations_test.go",
-            "internal/evaluation/output_versions.go",
-            "internal/benchmarkrecord/paired_serving.go",
-            "internal/benchmarkrecord/paired_loss_limit_test.go"
-          ],
-          "rationale": "SQA-839, SQA-845 and SQA-855. Plan, run, gap and campaign checks must agree on the calibration that decides each key. A late or superseded calibration leaves it unmeasured. Remove stale model readings on judge failure. Retry at unchanged inputs only when contention alone made complete paired results inconclusive. Preserve a clean-round loss, broken bound, failure, missing pass or mismatch even alongside contention. Test each at its owning boundary.",
-          "depends_on": [
-            "automation-enforcement/cell-evidence"
-          ]
-        },
-        {
-          "id": "hook-runtime",
-          "title": "Build hooks and status tools once in a safe machine turn. Block protected operations if a control cannot run.",
-          "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlThatCannotRunBlocks$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestAHookBuildsOncePerCommit$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestStatusAndRecoveryNeverBuildDuringMeasurement$'",
-          "files": [
-            "scripts/guard.sh",
-            "scripts/hook_binary.sh",
-            "scripts/overgo_next_task.sh",
-            "cmd/loophook",
-            "cmd/guard",
-            "cmd/loop"
-          ],
-          "rationale": "SQA-858. Reuse the lanes runner's build path. Bind binaries to verified build inputs, reuse identical builds across commits and install atomically. A prompt, status read or refusal must never compile beside a timed run. Test concurrent starts, stale, missing and broken binaries and interrupted upgrades. Refuse guarded writes and launches with the exact repair command. Keep passive diagnostics and safe repair reachable. Verify recovery restores enforcement.\n\nNote: Reject raw test and runner bypasses.",
-          "depends_on": [
-            "machine-turns/do"
-          ]
-        },
-        {
-          "id": "session-controls",
-          "title": "Apply the same controls to an Overgo operation from any checkout, agent or starting directory.",
-          "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlBindsToTheRepositoryACommandTouches$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestProceduralMemoryBlocksTheSession$' \u0026\u0026 go test -count=1 ./internal/guard -run '^TestGuardCorpus$' \u0026\u0026 go test -count=1 ./internal/guard -run '^TestAutomationBypassNamesTheSupportedCommand$'",
-          "files": [
-            "cmd/loophook",
-            "cmd/guard",
-            "scripts",
-            ".claude/settings.json",
-            "internal/repoanalysis",
-            "internal/guard",
-            "internal/landing"
-          ],
-          "rationale": "SQA-858. Resolve the target repository and worktree, including -C, -from and scratch sessions. Test T3, Claude and Codex entry points, symlinks and unrelated repositories. Enforce the same rules at Go mutation and launch boundaries even without a hook. Reject procedural overrides outside the memory pointer. Give a supported recovery path and keep status available. Test adapters locally. Machine-wide installation requires separate approval and cannot block repository checks.",
-          "depends_on": [
-            "automation-enforcement/hook-runtime"
-          ]
-        },
-        {
-          "id": "plan-by-tool",
-          "title": "docs/plan.json changes only through cmd/plan: a landing refuses a plan the tool did not write, and -adopt-baseline adopts a publication as the closing baseline",
-          "verify": "go test -count=1 ./cmd/plan -run '^TestAPublicationIsAdoptedAsTheClosingBaseline$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestALandingRefusesAPlanTheToolDidNotWrite$'",
-          "files": [
-            "cmd/plan",
-            "internal/plan",
-            "internal/landing"
-          ],
-          "rationale": "The closing baseline's name, commit and digest were read by hand and edited into docs/plan.json, and dependencies written by script. Every plan change goes through cmd/plan, which records what it wrote; a landing refuses a plan.json no cmd/plan write produced.\n\nNote: Bind base, mutation and output digests under the plan lock. Preserve native gap filing, advancement, retirement and merge paths. Test tampering and stale writes. Derive the publication name, commit and digest from the store.",
-          "depends_on": [
-            "linux-close/close"
-          ]
-        },
-        {
-          "id": "dispatch",
-          "title": "Have plan -next -json route each operation and refusal through the existing Go tools. Prove the complete path on a clean delegate ref.",
-          "verify": "go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesEverythingAnAgentActsOn$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestDispatchRecoversAndLandsFromACleanRef$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestPreflightRunsTheCheapStagesOnly|TestALandingTakesACleanRefDirectly)$'",
-          "files": [
-            "cmd/plan",
-            "internal/plan",
-            "cmd/loop",
-            "cmd/gate",
-            "internal/guard",
-            "internal/landing"
-          ],
-          "rationale": "SQA-858. Return task, prerequisites, allowed action, exact command, holders, reusable evidence and recovery. Exercise loop -run-tests [-card], gate -plan -from -preflight, loop -land -from with automatic file widening, validate -restoration-controls run -keys and loop -status/-leftovers. Prove refusal, safe yield, recovery and resume without scripts, polling, manual signals or scope commits. Record bypasses and missing operations in SQA. Compare retries and time to verdict.\n\nNote: Show rationale and scope.",
+          "rationale": "Owner decision (2026-12-14), its second half: a residency that fills the card to headroom makes the raw peak its slot rounding, so a serving attempt records its experts' card bytes and a high-water mark of the ledger without them, and the scorecard judges such a recipe's peak without its experts where both attempts carry it. No stored attempt holds them today.",
           "depends_on": [
             "automation-enforcement/test-evidence",
-            "automation-enforcement/lane-evidence",
+            "automation-enforcement/lane-reach",
             "automation-enforcement/measurement-credit",
-            "automation-enforcement/plan-by-tool",
-            "automation-enforcement/session-controls"
+            "automation-enforcement/plan-verbs"
+          ]
+        },
+        {
+          "id": "launched-pins",
+          "title": "SQA-843: an executor pin keys on the kernel modules its run launched",
+          "verify": "go test -tags cudatest -count=1 ./internal/cuda/executor -run '^(TestPinReuseRequiresMatchingNumericalInputs|TestExecutorQ1MulMatOutputBitsArePinned|TestExecutorMoEOutputBitsArePinned)$'",
+          "files": [
+            "internal/cuda/executor/executor_exact_pins_test.go",
+            "internal/cuda/executor/executor_q1_pinned_test.go",
+            "internal/cuda/executor/executor_moe_pinned_test.go",
+            "docs/verification/exact-pins.json"
+          ],
+          "rationale": "SQA-843. Every executor pin keys its inputs on all four modules the executor loads, so mapped-reads, editing strata_qsa alone, invalidated 26 pins whose kernels all live in ops_f32. A pin keys on the modules its run launched, read from the launch trace.",
+          "depends_on": [
+            "automation-enforcement/test-evidence",
+            "automation-enforcement/lane-reach",
+            "automation-enforcement/measurement-credit",
+            "automation-enforcement/plan-verbs"
           ]
         }
       ]
@@ -218,55 +104,6 @@
       ]
     },
     {
-      "id": "linux-close",
-      "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
-      "steps": [
-        {
-          "id": "close",
-          "title": "Certify the published cycle against both references. Require zero unrelated refusals since campaign start, a retest disposition for every commit and no unchanged reruns.",
-          "verify": "go test ./internal/scorecard -count=1 -run '^(TestASlowQualityDeclineIsFiledAgainstItsLevel|TestADeclineKeepsItsKeyAndItsOriginalRestorationTarget|TestServingEnvironmentChangeIsUnknown)$' \u0026\u0026 go run ./cmd/validate -passed-since aa109b1a8 overgo/internal/audioparity.TestSpeechAlignmentAcceptance overgo/internal/audioparity.TestSpeakerDiarizationAcceptance overgo/internal/audioparity.TestASRModelSwitchAcceptance overgo/internal/audioparity.TestASRLiveOperationsAcceptance \u0026\u0026 go test ./internal/scorecard ./internal/plan ./internal/landing -count=1 -run '^(TestTheCampaignClosesOnlyWhenEveryCellHolds|TestTheLandingRecordsShowNoRerunWithoutAnInputChange)$' \u0026\u0026 go run ./cmd/loop -check-campaign",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Account for every refusal and owed test since campaign start. Check for zero test matches and stale, partial or inconclusive credit. Reconcile loop -status, overgodb query -findings and SQA against current evidence. Resolve blockers by cause and file independent work once. Compare gate cost, repeated work, code and peak memory to 189885c1a and campaign start. Require undo assertions or focused mutations. Report held-out intake separately. Check backup ancestry before any authorized push.",
-          "depends_on": [
-            "automation-enforcement/plan-verbs"
-          ]
-        },
-        {
-          "id": "expert-bytes",
-          "title": "A serving attempt records its experts' card bytes; a filling residency's peak is judged without them",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestAFillingResidencyIsJudgedWithoutItsExperts$'",
-          "files": [
-            "internal/runrecord",
-            "internal/cuda/driver",
-            "internal/modeldevice",
-            "internal/server/serving_observation.go",
-            "internal/scorecard"
-          ],
-          "rationale": "Owner decision (2026-12-14), its second half: a residency that fills the card to headroom makes the raw peak its slot rounding, so a serving attempt records its experts' card bytes and a high-water mark of the ledger without them, and the scorecard judges such a recipe's peak without its experts where both attempts carry it. No stored attempt holds them today.",
-          "depends_on": [
-            "automation-enforcement/cell-evidence"
-          ]
-        },
-        {
-          "id": "launched-pins",
-          "title": "SQA-843: an executor pin keys on the kernel modules its run launched",
-          "verify": "go test -tags cudatest -count=1 ./internal/cuda/executor -run '^(TestPinReuseRequiresMatchingNumericalInputs|TestExecutorQ1MulMatOutputBitsArePinned|TestExecutorMoEOutputBitsArePinned)$'",
-          "files": [
-            "internal/cuda/executor/executor_exact_pins_test.go",
-            "internal/cuda/executor/executor_q1_pinned_test.go",
-            "internal/cuda/executor/executor_moe_pinned_test.go",
-            "docs/verification/exact-pins.json"
-          ],
-          "rationale": "SQA-843. Every executor pin keys its inputs on all four modules the executor loads, so mapped-reads, editing strata_qsa alone, invalidated 26 pins whose kernels all live in ops_f32. A pin keys on the modules its run launched, read from the launch trace.",
-          "depends_on": [
-            "automation-enforcement/dispatch"
-          ]
-        }
-      ]
-    },
-    {
       "id": "gui",
       "title": "Integrate the embedded Overgo workbench after Linux certification and before the Wan attention baseline",
       "steps": [
@@ -285,7 +122,10 @@
           ],
           "rationale": "Land a clean code and test ref from ../overgo_gui with -from. Preserve master’s plan, SQA, Go embedding and execution APIs. Check history compatibility, module failures, refusals and required inputs. Separate UI assets from recipe builds only with protocol parity and accurate credit. Run fixture tests in webui. Require TestModelJourneyThePageWithRealModels in model-journey, reusing exact credit. Check cold and repeat opens. Distinguish regressions, missing data and inconclusive results.",
           "depends_on": [
-            "automation-enforcement/dispatch"
+            "automation-enforcement/test-evidence",
+            "automation-enforcement/lane-reach",
+            "automation-enforcement/measurement-credit",
+            "automation-enforcement/plan-verbs"
           ]
         }
       ]
@@ -366,7 +206,10 @@
           ],
           "rationale": "SQA-829. Derive reader count here. Compare pageable worker.Do copies and serial hashing with MemHostAlloc and MemcpyHtoDAsync on a copy stream. Fence reuse at wrap. Bound total pinned bytes under Flash Next memory pressure. Verify explicit fallback, cancellation, cleanup and exact bytes. Compare cold and warm Flash Next and image/VQA loads, peak host and device memory and CPU time. Keep the incumbent on a protected loss.",
           "depends_on": [
-            "automation-enforcement/dispatch"
+            "automation-enforcement/test-evidence",
+            "automation-enforcement/lane-reach",
+            "automation-enforcement/measurement-credit",
+            "automation-enforcement/plan-verbs"
           ]
         },
         {
@@ -380,7 +223,10 @@
           ],
           "rationale": "Open parses 199.1 MiB of JSON. History pages decode 21.2 MB across 172k objects. Compare on a copy using the bounded Un-0 decoder as control. Size rebuilds from capacity, reuse PackSmallBlobs and filter before resolving. Test old stores, parity, torn writes, rollback, stable run IDs and pagination. Measure cold and warm open, allocations, memory, CPU and history latency. Keep only measured gains. A live migration or deleting originals needs separate approval.",
           "depends_on": [
-            "automation-enforcement/dispatch"
+            "automation-enforcement/test-evidence",
+            "automation-enforcement/lane-reach",
+            "automation-enforcement/measurement-credit",
+            "automation-enforcement/plan-verbs"
           ]
         },
         {
@@ -443,6 +289,151 @@
       ]
     },
     {
+      "id": "automation-enforcement",
+      "title": "Go owns scheduling, execution, verification, recovery and persistence; agents make engineering decisions. Every control holds in every T3, Claude and Codex session, and fails closed.",
+      "steps": [
+        {
+          "id": "plan-verbs",
+          "title": "cmd/plan sets a step's prerequisites (-setdepends, -addstep -depends), refusing any that is not an open step",
+          "verify": "go test -count=1 ./cmd/plan -run '^TestAStepsPrerequisitesAreSet$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestAPublicationIsAdoptedAsTheClosingBaseline$'",
+          "files": [
+            "cmd/plan/main.go",
+            "cmd/plan/plan_edits_test.go"
+          ],
+          "rationale": "No verb set a step's depends_on, so the lead edited docs/plan.json by hand and with Python. -setdepends replaces an open step's prerequisites and -addstep -depends files a step with them; a prerequisite that is not an open step is refused, since a misspelt one reads as landed. Once landed, it wires this row and machine-turns as prerequisites of the next campaign's rows (gui/integrate, wan-baseline/profile, qwen4/inference, the attention plan as it merges).\n\nNote: Test duplicate edges, cycles and self edges.",
+          "depends_on": [
+            "machine-turns/do"
+          ]
+        },
+        {
+          "id": "cell-evidence",
+          "title": "Select and replay only affected cells. Preserve valid credit when a cycle resumes.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestReachedCellsCoverCommandDependencies$' \u0026\u0026 go test -count=1 ./internal/scorecard \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestACycleCarriesNoReadingItsCreditHolds$'",
+          "files": [
+            "cmd/validate/reach.go",
+            "cmd/validate/capture.go",
+            "cmd/validate/scorecard.go",
+            "cmd/validate/reach_test.go",
+            "internal/scorecard/record.go",
+            "cmd/validate/cycle_record_test.go"
+          ],
+          "rationale": "SQA-857 and SQA-856. A check-only edit cost 83 minutes for 117 cells. Record each normalized command, arguments and cell environment digest. Compare it in selection and replay alongside executed code, embeds and dependencies. Drop the directory rule. Test one changed cell, an unrelated edit and missing identity requiring a run. Use EarliestEnd for passed or credited cells with matching evidence. Exclude failed phases and check resumed publication against uninterrupted results.",
+          "depends_on": [
+            "machine-turns/do"
+          ]
+        },
+        {
+          "id": "test-evidence",
+          "title": "Give targeted tests a safe workspace and grant trunk credit only for a clean matching run.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestRunTestsRecordsLaneReach$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestTheGateTempSweepKeepsALiveTestsFolder$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestRunTestsWaitsBeforeTakingTheCard|TestGateTempSurvivesAConcurrentSweep)$'",
+          "files": [
+            "internal/landing",
+            "cmd/loop/lanes_run.go",
+            "cmd/loop/lanes_run_test.go",
+            "cmd/loop/run_like_landing_test.go"
+          ],
+          "rationale": "SQA-841 and SQA-858. Exercise loop -run-tests with and without -card. Retain a live test's empty TempDir through concurrent cleanup, reclaim it after exit and recover after interruption. Recheck revision, clean state and recording mode before credit. Explain discarded evidence for dirty, off-trunk and recording runs. Use the existing process and lane records. Reproduce a delegate check through the supported path before adding any missing selector.",
+          "depends_on": [
+            "machine-turns/do"
+          ]
+        },
+        {
+          "id": "lane-reach",
+          "title": "Reach every test affected by a changed document and stop a lane at a known failure.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestTrackedDocumentCensusFollowsTheName$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestWhatAChangeReruns \u0026\u0026 go test ./internal/landing -run '^TestCampaignHistorySeparatesUnknownsFromViolations$' -count=1 \u0026\u0026 go test ./cmd/validate -run '^TestAFailedRunIsNotRepeatedAtTheSameInputs$' -count=1 \u0026\u0026 go test -tags wholetree -count=1 ./internal/landing -run '^TestReachInvariants \u0026\u0026 go test ./internal/landing -run '^TestCampaignHistorySeparatesUnknownsFromViolations$' -count=1 \u0026\u0026 go test ./cmd/validate -run '^TestAFailedRunIsNotRepeatedAtTheSameInputs$' -count=1 \u0026\u0026 go test ./internal/landing -run '^TestCampaignHistorySeparatesUnknownsFromViolations$' -count=1 \u0026\u0026 go test ./cmd/validate -run '^TestAFailedRunIsNotRepeatedAtTheSameInputs$' -count=1",
+          "files": [
+            "internal/repoanalysis/tracked_documents.go",
+            "internal/repoanalysis/tracked_documents_test.go",
+            "internal/landing/lanes.go",
+            "internal/landing/retest.go",
+            "internal/landing/lanes_test.go",
+            "internal/landing/history.go",
+            "internal/landing/history_test.go",
+            "cmd/validate/run.go",
+            "cmd/validate/retest_lanes_test.go"
+          ],
+          "rationale": "SQA-842 and SQA-838. Count a document's writer as a reader when it reads too. Use the import closure for both discovery and replay. Exercise exact-pins.json and an unrelated edit. An unchanged standing failure must stop its lane immediately, name the earlier failing test in history and preserve its evidence. Show that changed inputs allow the correct retry and that cancellations and unknown causes stay distinct.",
+          "depends_on": [
+            "automation-enforcement/cell-evidence"
+          ]
+        },
+        {
+          "id": "measurement-credit",
+          "title": "Keep failed, stale and contested measurements from gaining credit through a retry or publication.",
+          "verify": "go test ./cmd/validate -run '^TestRestorationControlCheckAccountsForEveryKeyOfTheMetric$' -count=1 \u0026\u0026 go test -count=1 ./cmd/validate -run '^TestAFailedBenchmarkReachesItsPublication$' \u0026\u0026 go test -count=1 ./internal/benchmarkrecord -run '^TestAContendedPairedRecordGivesWayAtItsInputs$'",
+          "files": [
+            "cmd/validate/restoration_check.go",
+            "cmd/validate/restoration_check_test.go",
+            "cmd/validate/restoration_controls_test.go",
+            "cmd/validate/failed_evaluations.go",
+            "cmd/validate/failed_evaluations_test.go",
+            "internal/evaluation/output_versions.go",
+            "internal/benchmarkrecord/paired_serving.go",
+            "internal/benchmarkrecord/paired_loss_limit_test.go"
+          ],
+          "rationale": "SQA-839, SQA-845 and SQA-855. Plan, run, gap and campaign checks must agree on the calibration that decides each key. A late or superseded calibration leaves it unmeasured. Remove stale model readings on judge failure. Retry at unchanged inputs only when contention alone made complete paired results inconclusive. Preserve a clean-round loss, broken bound, failure, missing pass or mismatch even alongside contention. Test each at its owning boundary.",
+          "depends_on": [
+            "automation-enforcement/cell-evidence"
+          ]
+        },
+        {
+          "id": "hook-runtime",
+          "title": "Build hooks and status tools once in a safe machine turn. Block protected operations if a control cannot run.",
+          "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlThatCannotRunBlocks$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestAHookBuildsOncePerCommit$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestStatusAndRecoveryNeverBuildDuringMeasurement$'",
+          "files": [
+            "scripts/guard.sh",
+            "scripts/hook_binary.sh",
+            "scripts/overgo_next_task.sh",
+            "cmd/loophook",
+            "cmd/guard",
+            "cmd/loop"
+          ],
+          "rationale": "SQA-858. Reuse the lanes runner's build path. Bind binaries to verified build inputs, reuse identical builds across commits and install atomically. A prompt, status read or refusal must never compile beside a timed run. Test concurrent starts, stale, missing and broken binaries and interrupted upgrades. Refuse guarded writes and launches with the exact repair command. Keep passive diagnostics and safe repair reachable. Verify recovery restores enforcement.\n\nNote: Reject raw test and runner bypasses.",
+          "depends_on": [
+            "machine-turns/do"
+          ]
+        },
+        {
+          "id": "session-controls",
+          "title": "Apply the same controls to an Overgo operation from any checkout, agent or starting directory.",
+          "verify": "go test -count=1 ./cmd/loophook -run '^TestAControlBindsToTheRepositoryACommandTouches$' \u0026\u0026 go test -count=1 ./cmd/loophook -run '^TestProceduralMemoryBlocksTheSession$' \u0026\u0026 go test -count=1 ./internal/guard -run '^TestGuardCorpus$' \u0026\u0026 go test -count=1 ./internal/guard -run '^TestAutomationBypassNamesTheSupportedCommand$'",
+          "files": [
+            "cmd/loophook",
+            "cmd/guard",
+            "scripts",
+            ".claude/settings.json",
+            "internal/repoanalysis",
+            "internal/guard",
+            "internal/landing"
+          ],
+          "rationale": "SQA-858. Resolve the target repository and worktree, including -C, -from and scratch sessions. Test T3, Claude and Codex entry points, symlinks and unrelated repositories. Enforce the same rules at Go mutation and launch boundaries even without a hook. Reject procedural overrides outside the memory pointer. Give a supported recovery path and keep status available. Test adapters locally. Machine-wide installation requires separate approval and cannot block repository checks.",
+          "depends_on": [
+            "automation-enforcement/hook-runtime"
+          ]
+        },
+        {
+          "id": "dispatch",
+          "title": "Have plan -next -json route each operation and refusal through the existing Go tools. Prove the complete path on a clean delegate ref.",
+          "verify": "go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesEverythingAnAgentActsOn$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestDispatchRecoversAndLandsFromACleanRef$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestPreflightRunsTheCheapStagesOnly|TestALandingTakesACleanRefDirectly)$'",
+          "files": [
+            "cmd/plan",
+            "internal/plan",
+            "cmd/loop",
+            "cmd/gate",
+            "internal/guard",
+            "internal/landing"
+          ],
+          "rationale": "SQA-858. Return task, prerequisites, allowed action, exact command, holders, reusable evidence and recovery. Exercise loop -run-tests [-card], gate -plan -from -preflight, loop -land -from with automatic file widening, validate -restoration-controls run -keys and loop -status/-leftovers. Prove refusal, safe yield, recovery and resume without scripts, polling, manual signals or scope commits. Record bypasses and missing operations in SQA. Compare retries and time to verdict.\n\nNote: Show rationale and scope.",
+          "depends_on": [
+            "automation-enforcement/test-evidence",
+            "automation-enforcement/lane-reach",
+            "automation-enforcement/measurement-credit",
+            "automation-enforcement/plan-verbs"
+          ]
+        }
+      ]
+    },
+    {
       "id": "finding-review",
       "title": "Reconcile parked master findings by evidence while the card is busy. Keep unrelated history off the Linux and attention paths.",
       "steps": [
@@ -488,7 +479,10 @@
           ],
           "rationale": "Note: Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.",
           "depends_on": [
-            "automation-enforcement/dispatch"
+            "automation-enforcement/test-evidence",
+            "automation-enforcement/lane-reach",
+            "automation-enforcement/measurement-credit",
+            "automation-enforcement/plan-verbs"
           ]
         },
         {
@@ -543,7 +537,10 @@
           ],
           "rationale": "Note: Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget.",
           "depends_on": [
-            "automation-enforcement/dispatch"
+            "automation-enforcement/test-evidence",
+            "automation-enforcement/lane-reach",
+            "automation-enforcement/measurement-credit",
+            "automation-enforcement/plan-verbs"
           ]
         },
         {
@@ -604,7 +601,10 @@
           ],
           "rationale": "The ordinary HTTP route serves the reference text and image requests under one pinned recipe. Prepared inputs, reference vectors, text retrieval and a discriminating caption-to-image search pass the predeclared criteria. The compatibility record names the exact scope. Develop independently of Wan. Recheck embeddings on final kernels in rewrite-export/live-qualification before release.",
           "depends_on": [
-            "automation-enforcement/dispatch"
+            "automation-enforcement/test-evidence",
+            "automation-enforcement/lane-reach",
+            "automation-enforcement/measurement-credit",
+            "automation-enforcement/plan-verbs"
           ]
         }
       ]
@@ -1212,7 +1212,10 @@
           ],
           "rationale": "5 sites: staleRounds 300, confident 0.85 twice, strataDraftMinP, strataAdaptMinUses 2. Read from the draft records' measured acceptance; the card proves the reading.",
           "depends_on": [
-            "automation-enforcement/dispatch"
+            "automation-enforcement/test-evidence",
+            "automation-enforcement/lane-reach",
+            "automation-enforcement/measurement-credit",
+            "automation-enforcement/plan-verbs"
           ]
         },
         {
@@ -1250,7 +1253,10 @@
           ],
           "rationale": "7 sites: guttman 1e-12, Newton-Schulz 1e-12 (host and card), LoRA unit scale 1e-9, grid 1e-6, the GELU fusion match tolerances; derived from roundoff where outputs are proven unchanged (the GELU fusion counts on real models need the card).",
           "depends_on": [
-            "automation-enforcement/dispatch"
+            "automation-enforcement/test-evidence",
+            "automation-enforcement/lane-reach",
+            "automation-enforcement/measurement-credit",
+            "automation-enforcement/plan-verbs"
           ]
         },
         {
@@ -1575,7 +1581,10 @@
           ],
           "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01",
           "depends_on": [
-            "automation-enforcement/dispatch"
+            "automation-enforcement/test-evidence",
+            "automation-enforcement/lane-reach",
+            "automation-enforcement/measurement-credit",
+            "automation-enforcement/plan-verbs"
           ]
         }
       ]

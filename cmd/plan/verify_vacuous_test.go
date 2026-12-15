@@ -11,8 +11,8 @@ import (
 // TestRunVerifyPassesTheMachineToItsCheck checks both commands before the
 // landing judge. A holder's own marker must reach each shell as the held flag.
 func TestRunVerifyPassesTheMachineToItsCheck(t *testing.T) {
-	t.Setenv(quietmachine.HeldEnvironment, "parent")
-	check := `test "$` + quietmachine.HeldEnvironment + `" = 1`
+	t.Setenv(quietmachine.HeldEnvironment, "shared")
+	check := `test "$` + quietmachine.HeldEnvironment + `" = shared`
 	step := plan.Step{ID: "do", Verify: check + " && echo held-by-verifier && false",
 		VerificationBatch: &plan.VerificationBatch{Checkpoints: []plan.VerificationCheckpoint{{ID: "first", Verify: check}}}}
 	err := runVerify(plan.Item{ID: "fixture"}, step)

@@ -100,10 +100,12 @@ func TestOvergoWorkloadsShareTheQuietMachine(t *testing.T) {
 	}
 
 	// The command the measurement measures takes no side, and runs while the machine is held alone.
-	t.Setenv(HeldEnvironment, "1")
-	held := quiet()
-	if err := sharing(ctx, workloadTestMachine, "recipe", held, func() error { return failure }); !errors.Is(err, failure) || held.String() != "" {
-		t.Fatalf("a command whose holder has the machine returned %v and said %q, want its own result at once", err, held.String())
+	for _, mode := range []string{"shared", "exclusive"} {
+		t.Setenv(HeldEnvironment, mode)
+		held := quiet()
+		if err := sharing(ctx, workloadTestMachine, "recipe", held, func() error { return failure }); !errors.Is(err, failure) || held.String() != "" {
+			t.Fatalf("a command under %s returned %v and said %q, want its own result at once", mode, err, held.String())
+		}
 	}
 	t.Setenv(HeldEnvironment, "")
 

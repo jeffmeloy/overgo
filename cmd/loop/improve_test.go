@@ -608,7 +608,7 @@ func TestOnlyTheTimedCellsHoldTheCard(t *testing.T) {
 		if held() != before {
 			t.Errorf("phase %q took a turn before validate admitted the cell", arguments)
 		}
-		if slices.Contains(environment, quietmachine.HeldEnvironment+"=1") {
+		if slices.ContainsFunc(environment, func(setting string) bool { return strings.HasPrefix(setting, quietmachine.HeldEnvironment+"=") }) {
 			t.Errorf("phase %q would bypass machine admission", arguments)
 		}
 		phases = append(phases, strings.Join(arguments, " "))

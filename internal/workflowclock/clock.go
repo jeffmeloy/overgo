@@ -28,7 +28,7 @@ import (
 const LaunchProfileEnv = "OVERGO_LAUNCH_PROFILE"
 
 // RecordEnv names the environment variable holding the repository-relative JSONL path a workflow timing appends to.
-const RecordEnv = "OVERGO_WORKFLOW_RECORD"
+const RecordEnv = quietmachine.WorkflowRecord
 
 // AllocationEnv names the setting that has a workflow's sections read the host memory their sampling allocated
 // (SectionResult.AllocatedBytes), set to 1: a sitting of its own, apart from the one timed, so no timed figure is read
@@ -169,13 +169,9 @@ func Append(ctx context.Context, repository, path string, source Source, timing 
 	return errors.Join(err, record.Close())
 }
 
-// TimedQuietly runs timing exclusively on the quiet machine named (unless a parent already holds quietmachine.HeldEnvironment),
-// acquiring hold (the card's turn) inside the quiet hold so no wait is timed.
+// TimedQuietly runs timing under an exclusive machine hold and takes the card inside it.
 func TimedQuietly(ctx context.Context, machine string, output io.Writer, hold func(work func() error) error, timing func() error) (waited time.Duration, err error) {
-	if os.Getenv(quietmachine.HeldEnvironment) != "" {
-		return 0, timing()
-	}
-	release, waited, err := quietmachine.Await(ctx, machine, true, func() {
+	release, waited, err := quietmachine.Exclusive(ctx, machine, func() {
 		fmt.Fprintln(output, "the workflow's timing waits for the commit or the workload running on this machine to finish")
 	})
 	if err != nil {

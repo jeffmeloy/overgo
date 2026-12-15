@@ -42,7 +42,6 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
-	"overgo/internal/quietmachine"
 )
 
 // pushRemote is the remote -push publishes the named commit to.
@@ -324,14 +323,7 @@ func runTestsCommand(ctx context.Context, run landing.RunLikeOptions, packagesAr
 			run.Packages = append(run.Packages, trimmed)
 		}
 	}
-	// Take the machine before the card, as the lanes do. RunLikeLanding
-	// passes this hold to the test binary and its children.
-	var report landing.RunLikeReport
-	runErr := quietmachine.Run(ctx, "run-tests", run.Log, func() error {
-		var err error
-		report, err = landing.RunLikeLanding(ctx, run)
-		return err
-	})
+	report, runErr := landing.RunLikeLanding(ctx, run)
 	encodeErr := json.NewEncoder(output).Encode(report)
 	return errors.Join(runErr, encodeErr)
 }

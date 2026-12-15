@@ -41,12 +41,30 @@ func Current() string {
 // ExclusiveGate names the turn gate a timed measurement holds while draining shared work.
 func ExclusiveGate(machine string) string { return machine + "-exclusive" }
 
-// HeldEnvironment marks the commands a holder of the quiet machine starts.
-// Their holder has the machine for them, so they take no side of it. A
-// commit's checks set it for every command they run, and a timed measurement
-// sets it for the command it measures, which would otherwise wait for its own
-// parent to release the machine.
+// HeldEnvironment names the machine access a parent holds for a child.
 const HeldEnvironment = "OVERGO_QUIET_MACHINE_HELD"
+
+// HeldShared marks a workload that can run beside other workloads.
+const HeldShared = "shared"
+
+// HeldExclusive marks a timed run with the machine to itself.
+const HeldExclusive = "exclusive"
+
+// WorkflowRecord names a workflow timing file whose writer needs an exclusive turn.
+const WorkflowRecord = "OVERGO_WORKFLOW_RECORD"
+
+// Exclusive takes the machine for timing or uses an exclusive parent's hold.
+// Waiting for a shared parent would deadlock. The old "1" cannot prove isolation.
+func Exclusive(ctx context.Context, machine string, waiting func()) (func() error, time.Duration, error) {
+	switch held := os.Getenv(HeldEnvironment); held {
+	case "":
+		return Await(ctx, machine, true, waiting)
+	case HeldExclusive:
+		return func() error { return nil }, 0, nil
+	default:
+		return nil, 0, fmt.Errorf("timing requires exclusive access to the quiet machine, inherited %q; run outside the shared workload", held)
+	}
+}
 
 // Status reports whether the quiet machine named is currently held by another
 // process without waiting: empty when free, "shared (...)" when held shared by

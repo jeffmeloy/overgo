@@ -1837,7 +1837,7 @@ func (l *landing) commandEnvironment(directory string, environment []string) []s
 	if environment == nil {
 		environment = os.Environ()
 	}
-	environment = append(slices.Clone(environment), quietmachine.HeldEnvironment+"=1")
+	environment = append(slices.Clone(environment), quietmachine.HeldEnvironment+"="+quietmachine.HeldShared)
 	if directory != l.Repo {
 		environment = append(environment, l.roots...)
 	}

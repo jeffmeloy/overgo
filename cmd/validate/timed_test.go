@@ -45,7 +45,7 @@ func TestOnlyTheCellsThatReadTimesTakeTheQuietMachine(t *testing.T) {
 		// A timed cell's command is told that its measurement holds the quiet machine for it, so it
 		// does not wait for its own parent. Any other cell's command takes the shared side itself.
 		environment := cellEnvironment(validation, []string{"KEPT=1"})
-		if held := slices.Contains(environment, quietmachine.HeldEnvironment+"=1"); held != timed || !slices.Contains(environment, "KEPT=1") {
+		if held := slices.Contains(environment, quietmachine.HeldEnvironment+"=exclusive"); held != timed || !slices.Contains(environment, "KEPT=1") {
 			t.Errorf("%s: its command runs under %q, want what it was given, and the mark of a held machine only for a timed cell: %t", validation, environment, timed)
 		}
 	}

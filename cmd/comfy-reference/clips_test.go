@@ -190,7 +190,7 @@ func (f *clipFakeComfyUI) serveSocket(w http.ResponseWriter, r *http.Request) {
 // SHA-256, decodes every frame with its rate, records each node's execution seconds and named latents, and refuses any
 // recording that drops either its clip frames or its node times.
 func TestARecordingKeepsAClipItsFramesAndEachNodesTime(t *testing.T) {
-	t.Parallel()
+	t.Setenv(quietmachine.HeldEnvironment, "")
 	clipBytes := makeFixtureGIF(t, 4, 16, 12)
 	fx, recipe := writeCustomWorkflowFixture(t, "TEXT TO VIDEO")
 	install := filepath.Join(t.TempDir(), "ComfyUI")
@@ -248,7 +248,7 @@ func TestARecordingKeepsAClipItsFramesAndEachNodesTime(t *testing.T) {
 // TestTheRecorderRecordsAnyWorkflowsFolder verifies the recorder works against any workflow fixture folder and import
 // recipe, not only MOSS Ultra's fixed folder.
 func TestTheRecorderRecordsAnyWorkflowsFolder(t *testing.T) {
-	t.Parallel()
+	t.Setenv(quietmachine.HeldEnvironment, "")
 	clipBytes := makeFixtureGIF(t, 2, 8, 8)
 	fx, recipe := writeCustomWorkflowFixture(t, "CUSTOM CLIP")
 	if fx.folder == ultraFixture {
@@ -294,6 +294,11 @@ func (s *spokenWriter) Write(p []byte) (int, error) {
 // TestARecordingTakesTheMachineQuiet verifies that a recording started while a commit's checks hold the machine shared
 // waits for them, logs that it is waiting, runs nothing until released, and then holds the machine exclusively.
 func TestARecordingTakesTheMachineQuiet(t *testing.T) {
+	t.Setenv(quietmachine.HeldEnvironment, "shared")
+	if release, _, err := (recorder{}).holdQuietMachine(t.Context()); err == nil {
+		testcheck.NoError(t, release())
+		t.Error("accepted shared access for a reference recording")
+	}
 	t.Setenv(quietmachine.HeldEnvironment, "")
 	machine := testcheck.MachineName("recorder-quiet")
 	checks, _, err := quietmachine.Await(t.Context(), machine, false, func() {})

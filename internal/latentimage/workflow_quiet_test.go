@@ -34,8 +34,8 @@ func (s *spoken) Write(line []byte) (int, error) {
 // TestAWorkflowTimingHoldsTheMachineQuietAlone holds a timing of the workflow to the quiet machine (moss-first-run/quiet):
 // while a commit's checks hold the machine shared, the timing waits, says so, and runs nothing; once they let it go, it
 // takes the machine alone, then the turns its hold takes, in their order, and times inside them, a shared holder
-// refused while it times; it lets the machine go as it ends, and says how long it waited. A timing its holder started
-// takes neither the machine nor the turns, running at once beside the shared holder. Two timings of the first run read the text to image section
+// refused while it times; it lets the machine go as it ends, and says how long it waited. An exclusive parent
+// supplies the machine but the timing still takes its device turn. Two timings of the first run read the text to image section
 // at 215.6 s (19c8144b0) and 775.7 s (f3117025d) against 69.4 s, and on 2026-11-21 one waited 4m46s for the card inside
 // that section's wall, its turn taken as the session's first context was.
 func TestAWorkflowTimingHoldsTheMachineQuietAlone(t *testing.T) {
@@ -102,16 +102,22 @@ func TestAWorkflowTimingHoldsTheMachineQuietAlone(t *testing.T) {
 	}
 	// The wait said it began (output.first); its length may read 0 on a clock that steps by half a millisecond.
 	t.Logf("the timing waited %v for the commit's checks", waited)
-	release := testcheck.Must(processcontrol.ShareResource(machine))(t)
-	// A timing its holder started rides its holder's side and turns, and waits for no one.
-	t.Setenv(quietmachine.HeldEnvironment, "1")
+	release := testcheck.Must(processcontrol.HoldResource(machine))(t)
+	t.Setenv(quietmachine.HeldEnvironment, "shared")
 	taken = nil
 	ridden := &strings.Builder{}
 	if _, err := workflowclock.TimedQuietly(ctx, machine, ridden, turns, func() error {
+		t.Error("workflow timed beside shared work")
+		return nil
+	}); err == nil || len(taken) != 0 {
+		t.Errorf("shared machine: took %v, err=%v", taken, err)
+	}
+	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
+	if _, err := workflowclock.TimedQuietly(ctx, machine, ridden, turns, func() error {
 		taken = append(taken, "timing")
 		return nil
-	}); err != nil || ridden.Len() != 0 || !slices.Equal(taken, []string{"timing"}) {
-		t.Errorf("a timing its holder started, beside a shared holder, took %v, said %q, and answered %v; want it run at once in its holder's turns", taken, ridden, err)
+	}); err != nil || ridden.Len() != 0 || !slices.Equal(taken, []string{"card", "tests", "timing"}) {
+		t.Errorf("under an exclusive parent took %v, said %q, err=%v; want the device turns before timing", taken, ridden, err)
 	}
 	testcheck.NoError(t, release())
 }

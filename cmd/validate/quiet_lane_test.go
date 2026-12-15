@@ -50,7 +50,7 @@ func TestALaneStepSharesTheQuietMachineBeforeTheCard(t *testing.T) {
 	if want := []string{"machine for the cycle lane card", "card for the cycle lane card", "machine for the cycle lane host"}; !slices.Equal(held, want) {
 		t.Errorf("the lanes' steps took %q; want %q", held, want)
 	}
-	marked := quietmachine.HeldEnvironment + "=1"
+	marked := quietmachine.HeldEnvironment + "=shared"
 	if environment := stepEnvironment(lanes, []string{"OVERGO_CUDA_TEST=1"}); !slices.Equal(environment, []string{"OVERGO_CUDA_TEST=1", marked}) {
 		t.Errorf("a step that shares the machine runs its command under %q; want the lane's environment and %s", environment, marked)
 	}

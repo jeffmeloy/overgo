@@ -281,7 +281,7 @@ func recipePath(t *testing.T) string {
 // flags parsed afresh. The flags and arguments it sets are the process's, so a test that calls it is not parallel.
 func recordWith(t *testing.T, comfy *fakeComfyUI, install, out string) error {
 	t.Helper()
-	t.Setenv(quietmachine.HeldEnvironment, "1")
+	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	server := httptest.NewServer(comfy)
 	t.Cleanup(func() { close(comfy.quit) })
 	t.Cleanup(server.Close)

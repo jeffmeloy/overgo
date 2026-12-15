@@ -972,7 +972,7 @@ func runVerify(it plan.Item, st plan.Step) error {
 // verifyHeld keeps the checkpoints, check and undo under a single machine
 // share. A child waiting again could block behind a measurement waiting on us.
 func verifyHeld(it plan.Item, st plan.Step) error {
-	held := []string{quietmachine.HeldEnvironment + "=1"}
+	held := []string{quietmachine.HeldEnvironment + "=" + quietmachine.HeldShared}
 	if st.VerificationBatch != nil {
 		for _, checkpoint := range st.VerificationBatch.Checkpoints {
 			fmt.Fprintf(os.Stderr, "plan verify %s/%s checkpoint %s: %s\n", it.ID, st.ID, checkpoint.ID, checkpoint.Verify)

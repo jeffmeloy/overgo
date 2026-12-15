@@ -139,15 +139,12 @@ func validateRecording(taken recording) error {
 
 // holdQuietMachine takes the exclusive side of the quiet machine for a recording unless a parent already holds it.
 func (r recorder) holdQuietMachine(ctx context.Context) (func() error, time.Duration, error) {
-	if os.Getenv(quietmachine.HeldEnvironment) != "" {
-		return func() error { return nil }, 0, nil
-	}
-	machine := cmp.Or(r.quietMachine, quietmachine.Name)
+	machine := cmp.Or(r.quietMachine, quietmachine.Current())
 	out := r.output
 	if out == nil {
 		out = os.Stderr
 	}
-	release, waited, err := quietmachine.Await(ctx, machine, true, func() {
+	release, waited, err := quietmachine.Exclusive(ctx, machine, func() {
 		fmt.Fprintln(out, "comfy-reference: waiting for the commit or workload on this machine to finish before recording")
 	})
 	if err != nil {

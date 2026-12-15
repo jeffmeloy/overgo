@@ -110,7 +110,6 @@
           ],
           "rationale": "SQA-807. Freeze the build. Retain Linux controls and refresh affected cells. Bind run IDs, machine, kernels, masks and Q/K/V to official requests (width x height, frames, steps). Use t2v-81f 832x480/81/50, inp-published 480x768/81/20, control-published 960x544/77/20 and camera-zoom-in 832x480/81/20. Trace tiled, native, register, Flash BF16 and 8-bit. Split self/cross, prep, transfers and kernels. Reuse captures. Separate held-out clips. Check host parity. Report Windows apart unless matched.",
           "depends_on": [
-            "automation-enforcement/timed-holds",
             "automation-enforcement/hook-runtime"
           ]
         }
@@ -120,22 +119,6 @@
       "id": "automation-enforcement",
       "title": "Go owns scheduling, execution, verification, recovery and persistence; agents make engineering decisions. Every control holds in every T3, Claude and Codex session, and fails closed.",
       "steps": [
-        {
-          "id": "timed-holds",
-          "title": "Keep timing exclusive across nested commands. Refuse shared or ambiguous parent holds before measuring. Acquire the machine before the card for workflow recordings.",
-          "verify": "go test -count=1 ./internal/quietmachine -run '^TestOvergoWorkloadsShareTheQuietMachine$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestATimedMeasurementAndALandingNeverRunTogether|TestAMeasurementUnderALandingDoesNotWaitForIt|TestTimedWorkExcludesCompetingWork)$' \u0026\u0026 go test -count=1 ./internal/latentimage -run '^TestAWorkflowTimingHoldsTheMachineQuietAlone$' \u0026\u0026 go test -count=1 ./cmd/comfy-reference -run '^TestARecordingTakesTheMachineQuiet$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestRunTestsWaitsBeforeTakingTheCard|TestRunTestsIsolatesWorkflowRecordings)$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^(TestOnlyTheCellsThatReadTimesTakeTheQuietMachine|TestALaneStepSharesTheQuietMachineBeforeTheCard)$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestRunVerifyPassesTheMachineToItsCheck$'",
-          "files": [
-            "internal/quietmachine",
-            "internal/landing",
-            "internal/workflowclock",
-            "internal/latentimage",
-            "cmd/comfy-reference",
-            "cmd/loop",
-            "cmd/plan",
-            "cmd/validate"
-          ],
-          "rationale": "SQA-860. Shared holders marked their children with the same value as exclusive holders. Confirmed across Measuring, TimedQuietly and ComfyUI. Preserve ordinary workload sharing and cancellation. Detect concurrent builds even under a timed parent. Run isolated fixtures on private locks.\n\nNote: SQA-861. Require safe hook builds before collecting the Wan profiles. Keep session controls and dispatch independent."
-        },
         {
           "id": "hook-runtime",
           "title": "Build hooks and status tools once in a safe machine turn. Block protected operations if a control cannot run.",

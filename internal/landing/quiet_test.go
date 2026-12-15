@@ -88,11 +88,23 @@ func TestATimedMeasurementAndALandingNeverRunTogether(t *testing.T) {
 	group.Wait()
 }
 
-// TestAMeasurementUnderALandingDoesNotWaitForIt holds the commands a landing starts to run
-// their measurements at once: the tests of cmd/validate run cells' fixtures inside the gate,
-// which holds the machine for them, and one that waited would wait for its own parent.
+// TestAMeasurementUnderALandingDoesNotWaitForIt rejects a shared parent without trying to upgrade its lock.
 func TestAMeasurementUnderALandingDoesNotWaitForIt(t *testing.T) {
-	t.Setenv(quietmachine.HeldEnvironment, "1")
+	t.Setenv(quietmachine.TestEnvironment, quietTestMachine)
+	for _, held := range []string{"shared", "1"} {
+		t.Setenv(quietmachine.HeldEnvironment, held)
+		if _, err := Measuring(t.Context(), io.Discard, func() error {
+			t.Errorf("measurement ran under %q", held)
+			return nil
+		}); err == nil {
+			t.Errorf("accepted inherited %q for a timed measurement", held)
+		}
+	}
+	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
+	checked, err := timed(t.Context(), quietTestMachine, func() []string { return []string{"compile"} }, io.Discard, func() error { return nil })
+	if err != nil || !slices.Equal(checked.Competing, []string{"compile"}) {
+		t.Errorf("inherited exclusive measurement dropped contention: reading=%+v err=%v", checked, err)
+	}
 	want := errors.New("measured")
 	if reading, err := Measuring(t.Context(), io.Discard, func() error { return want }); !errors.Is(err, want) || reading.Waited != 0 || len(reading.Competing) != 0 {
 		t.Fatalf("a measurement under a landing = (%+v, %v), want its own result without waiting and with nothing read of the machine", reading, err)
@@ -113,7 +125,7 @@ func TestAMeasurementUnderALandingDoesNotWaitForIt(t *testing.T) {
 // for a landing is returned apart, and is zero on a free machine. The measurement's own failure is
 // returned beside the reading.
 func TestTimedWorkExcludesCompetingWork(t *testing.T) {
-	t.Parallel()
+	t.Setenv(quietmachine.HeldEnvironment, "")
 	machine, self := quietTestMachine+"-competing", 13
 	running := []Process{
 		{Name: "systemd", ID: 1, Parent: 0}, {Name: "hyprland", ID: 2, Parent: 1},

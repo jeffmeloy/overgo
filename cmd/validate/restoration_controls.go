@@ -1696,7 +1696,7 @@ func runTrial(ctx context.Context, output io.Writer, roots dataroot.Roots, proto
 	arm runrecord.RestorationArm, built controlArm, sequence int) (runrecord.RestorationTrial, []artifact.ID) {
 	trial := runrecord.RestorationTrial{Sequence: sequence, Arm: arm}
 	handoff := filepath.Join(filepath.Dir(built.worktree), fmt.Sprintf("attempts-%d.json", sequence))
-	environment := []string{dataroot.Env + "=" + filepath.Dir(roots.Store), servingattempt.OutputEnvironment + "=" + handoff, quietmachine.HeldEnvironment + "=1"}
+	environment := []string{dataroot.Env + "=" + filepath.Dir(roots.Store), servingattempt.OutputEnvironment + "=" + handoff, quietmachine.HeldEnvironment + "=" + quietmachine.HeldExclusive}
 	if protocol.Start == runrecord.LoadStartDropped {
 		environment = append(environment, servingattempt.LoadDroppedEnvironment+"=1")
 	}

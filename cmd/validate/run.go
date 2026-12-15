@@ -1011,12 +1011,12 @@ func shareQuietMachine(ctx context.Context) func(string, func() error) error {
 
 // stepEnvironment is the environment a lane's step runs its command under beyond this process's own: the lane's, and,
 // where the plan's steps share the quiet machine (Plan.SharesMachine), the mark that their holder has it for them, so a
-// workload or a timing the step's test starts takes no side and never waits for the step that started it.
+// workload can share its parent's hold. A timed command must obtain exclusive access separately.
 func stepEnvironment(plan Plan, environment []string) []string {
 	if plan.SharesMachine == nil {
 		return environment
 	}
-	return append(slices.Clone(environment), quietmachine.HeldEnvironment+"=1")
+	return append(slices.Clone(environment), quietmachine.HeldEnvironment+"="+quietmachine.HeldShared)
 }
 
 // cellEnvironment is the environment a cell's command runs under beyond this
@@ -1027,7 +1027,7 @@ func cellEnvironment(validation string, environment []string) []string {
 	if !timedValidation(validation) {
 		return environment
 	}
-	return append(slices.Clone(environment), quietmachine.HeldEnvironment+"=1")
+	return append(slices.Clone(environment), quietmachine.HeldEnvironment+"="+quietmachine.HeldExclusive)
 }
 
 // timedValidation says whether a cell's result is a time the scorecard compares: the

@@ -45,12 +45,8 @@ type Reading struct {
 // output. A landing is not the only work a machine does, and a session's own
 // build or test takes no side of the quiet machine, so the measurement also
 // reads the machine's processes as it starts and as it ends and reports the
-// build and test work it saw. A command a landing started runs it at once,
-// the landing holding the machine for it, and reads no process.
+// build and test work it saw, including under an exclusive parent.
 func Measuring(ctx context.Context, output io.Writer, run func() error) (Reading, error) {
-	if os.Getenv(quietmachine.HeldEnvironment) != "" {
-		return Reading{}, run()
-	}
 	return timed(ctx, quietmachine.Current(), WorkBeside, output, run)
 }
 
@@ -66,9 +62,9 @@ func MeasureOnCard(ctx context.Context, output io.Writer, run func() error) (Rea
 // process and its own run, read now, as Measuring reads it as a measurement
 // starts and as it ends: a measurement that holds its turn across many timed
 // pieces reads it around each piece, so each piece says what ran beside it.
-// A command a landing started reads none, as Measuring does.
+// A fixture using its own machine never competes with a real workload.
 func WorkBeside() []string {
-	if os.Getenv(quietmachine.HeldEnvironment) != "" {
+	if quietmachine.Current() != quietmachine.Name {
 		return nil
 	}
 	return seenBeside(Processes, os.Getpid())
@@ -89,7 +85,7 @@ func seenBeside(read func() ([]Process, error), self int) []string {
 // timed is Measuring on the machine named, with beside as its reading of the
 // work that runs beside the measurement.
 func timed(ctx context.Context, machine string, beside func() []string, output io.Writer, run func() error) (reading Reading, err error) {
-	release, waited, err := quietmachine.Await(ctx, machine, true, func() {
+	release, waited, err := quietmachine.Exclusive(ctx, machine, func() {
 		fmt.Fprintln(output, "measuring: waiting for the commit or the workload running on this machine to finish")
 	})
 	if err != nil {

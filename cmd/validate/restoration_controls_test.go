@@ -629,7 +629,8 @@ func TestControlPlanningAndJudgmentAgreeAcrossRetries(t *testing.T) {
 // attempt aside, keeps the two trials, builds both arms and runs from the third on, here ending there as the trial finds
 // the machine changed; it publishes one record of the three trials and removes its journal and folder.
 func TestAResumedControlSetsAsideWhatItsTrialLeft(t *testing.T) {
-	t.Parallel()
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("resumed-control"))
+	t.Setenv(quietmachine.HeldEnvironment, "")
 	fixture := newRestorationFixture(t, []restorationLoad{{name: "resumed", column: metric.Load, commit: strings.Repeat("a", 40)}})
 	testcheck.WriteTextFile(t, fixture.repo, "go.mod", "module fixture\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, fixture.repo, "cmd/recipe/main.go", "package main\n\nfunc main() {}\n")
@@ -692,7 +693,8 @@ func TestAResumedControlSetsAsideWhatItsTrialLeft(t *testing.T) {
 // of the run's record names that attempt, none failing.
 func TestAHistoricalArmsOneAttemptHandoffIsRead(t *testing.T) {
 	// The trials run as under a measurement that holds the quiet machine already: no machine-wide turn is taken.
-	t.Setenv(quietmachine.HeldEnvironment, "1")
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName(t.Name()))
+	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	fixture := newRestorationFixture(t, []restorationLoad{{name: "historical", column: metric.Load, commit: strings.Repeat("a", 40)}})
 	weights := []byte("the historical control's model, one file")
 	path := filepath.Join(fixture.roots.Models, "historical.safetensors")
@@ -743,7 +745,8 @@ func TestAHistoricalArmsOneAttemptHandoffIsRead(t *testing.T) {
 // every trial of its own.
 func TestARunClosesAnotherCandidatesOrphanedClaim(t *testing.T) {
 	// The trials run as under a measurement that holds the quiet machine already: no machine-wide turn is taken.
-	t.Setenv(quietmachine.HeldEnvironment, "1")
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName(t.Name()))
+	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	fixture := newRestorationFixture(t, []restorationLoad{{name: "claimed", column: metric.Load, commit: strings.Repeat("a", 40)}})
 	weights := []byte("the claimed control's model, one file")
 	path := filepath.Join(fixture.roots.Models, "claimed.safetensors")
@@ -840,7 +843,8 @@ func TestAResidentStartIsPreparedBeforeEachTrial(t *testing.T) {
 	t.Setenv("GOTMPDIR", shm)
 	t.Setenv("TMPDIR", shm)
 	// The trials run as under a measurement that holds the quiet machine already: no machine-wide turn is taken.
-	t.Setenv(quietmachine.HeldEnvironment, "1")
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName(t.Name()))
+	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	const modelBytes = 64 << 10
 	fixture, protocol, path := runnableRestoration(t, runrecord.LoadStartResident, modelBytes)
 	if read, err := artifact.IdentifyFile(artifact.KindModel, path); err != nil || read != protocol.Model {
@@ -973,7 +977,7 @@ func TestRestorationPreparesInsideMeasurement(t *testing.T) {
 	}
 	testcheck.NoError(t, checks())
 
-	t.Setenv(quietmachine.HeldEnvironment, "1")
+	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	path := filepath.Join(roots.Models, "changed.safetensors")
 	protocol, identities := trialOf(path, runrecord.LoadStartResident)
 	testcheck.NoError(t, os.WriteFile(path, bytes.Repeat([]byte("x"), modelBytes), 0o600))
@@ -990,7 +994,8 @@ func TestRestorationPreparesInsideMeasurement(t *testing.T) {
 // its control still needs a recorded change.
 func TestAContendedRecordLetsTheControlRunAgain(t *testing.T) {
 	// The trials run as under a measurement that holds the quiet machine already: no machine-wide turn is taken.
-	t.Setenv(quietmachine.HeldEnvironment, "1")
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName(t.Name()))
+	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	const modelBytes = 64 << 10
 	run := func(fixture *restorationFixture) error {
 		var said bytes.Buffer
@@ -1161,7 +1166,8 @@ func (fixture *restorationFixture) publishCalibration(store *overgodb.Store, ter
 // code, publishing the calibration's record.
 func TestACalibrationClearsAnotherProtocolsOrphanedClaim(t *testing.T) {
 	// The trials run as under a measurement that holds the quiet machine already: no machine-wide turn is taken.
-	t.Setenv(quietmachine.HeldEnvironment, "1")
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName(t.Name()))
+	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	fixture := newRestorationFixture(t, []restorationLoad{{name: "calibrated", column: metric.Load, commit: strings.Repeat("a", 40)}})
 	weights := []byte("the calibrated control's model, one file")
 	path := filepath.Join(fixture.roots.Models, "calibrated.safetensors")
@@ -1271,7 +1277,8 @@ func TestACalibrationClearsAnotherProtocolsOrphanedClaim(t *testing.T) {
 func TestRestorationCalibrationRefreezesOnChangedTerms(t *testing.T) {
 	// A calibration's run builds and runs its arms as under a measurement that holds the quiet machine already: no
 	// machine-wide turn is taken.
-	t.Setenv(quietmachine.HeldEnvironment, "1")
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName(t.Name()))
+	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	var weights string
 	// register registers a forecaster and activates its forecast recipe, so a freeze finds the cell its target was set on.
 	register := func(t *testing.T, roots dataroot.Roots, store *overgodb.Store) (artifact.ID, artifact.ID) {

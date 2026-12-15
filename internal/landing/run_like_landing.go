@@ -90,6 +90,30 @@ type RunLikeReport struct {
 // starts ride that turn and queue no more, and only execution is timed (device-checks/turn). A selection that runs no
 // test, and a test that fails or never ends, is an error.
 func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, err error) {
+	// Take the machine before the card. A child cannot upgrade a shared
+	// parent, so a workflow recording has to start with the exclusive turn.
+	log := cmp.Or[io.Writer](opts.Log, io.Discard)
+	if os.Getenv(quietmachine.WorkflowRecord) != "" {
+		release, _, err := quietmachine.Exclusive(ctx, quietmachine.Current(), func() {
+			fmt.Fprintln(log, "run-tests: waiting for the machine to record workflow timings")
+		})
+		if err != nil {
+			return RunLikeReport{}, err
+		}
+		defer func() { err = errors.Join(err, release()) }()
+		return runTestsHeld(ctx, opts, quietmachine.HeldExclusive)
+	}
+	var report RunLikeReport
+	err = quietmachine.Run(ctx, "run-tests", log, func() error {
+		var runErr error
+		report, runErr = runTestsHeld(ctx, opts, quietmachine.HeldShared)
+		return runErr
+	})
+	return report, err
+}
+
+// runTestsHeld queues for the card and passes the machine hold to the test binary.
+func runTestsHeld(ctx context.Context, opts RunLikeOptions, held string) (_ RunLikeReport, err error) {
 	repo, err := filepath.Abs(opts.Repo)
 	if err != nil {
 		return RunLikeReport{}, err
@@ -133,7 +157,7 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 	}
 	env = append(env,
 		driver.IdentityEnvironment+"="+driver.LibraryIdentity(),
-		quietmachine.HeldEnvironment+"=1",
+		quietmachine.HeldEnvironment+"="+held,
 	)
 	if opts.Card {
 		env = append(env, cudaTestEnvironment)

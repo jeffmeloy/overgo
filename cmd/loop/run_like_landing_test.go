@@ -82,6 +82,39 @@ func TestRunTestsWaitsBeforeTakingTheCard(t *testing.T) {
 	}
 }
 
+// TestRunTestsIsolatesWorkflowRecordings checks the machine at card admission and inside the test binary.
+func TestRunTestsIsolatesWorkflowRecordings(t *testing.T) {
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("workflow-child"))
+	t.Setenv(quietmachine.HeldEnvironment, "")
+	repo := t.TempDir()
+	testcheck.WriteTextFile(t, repo, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, repo, "holds_test.go", `package fixture
+import ("os"; "testing")
+func TestHold(t *testing.T) {
+	want := "shared"
+	if os.Getenv("OVERGO_WORKFLOW_RECORD") != "" { want = "exclusive" }
+	if got := os.Getenv("OVERGO_QUIET_MACHINE_HELD"); got != want { t.Fatalf("held %q, want %q", got, want) }
+}
+`)
+	gitFixture(t, repo, "init", "-q")
+	gitFixture(t, repo, "add", "-A")
+	gitFixture(t, repo, "commit", "-q", "-m", "fixture")
+	for _, record := range []string{"", "measure.jsonl"} {
+		t.Setenv("OVERGO_WORKFLOW_RECORD", record)
+		want := "shared"
+		if record != "" {
+			want = "exclusive"
+		}
+		turn := landing.CardTurn{Take: func(string, io.Writer) (func() error, error) {
+			if held := quietmachine.Status(quietmachine.Current()); !strings.HasPrefix(held, want) {
+				t.Errorf("at card admission got %q, want %s", held, want)
+			}
+			return func() error { return nil }, nil
+		}, Holders: func() ([]string, error) { return nil, nil }}
+		testcheck.NoError(t, runTestsCommand(t.Context(), landing.RunLikeOptions{Repo: repo, Card: true, Turn: turn, Log: io.Discard}, ".", io.Discard))
+	}
+}
+
 // TestARunLikeALandingRecordsWhatItRan verifies cmd/loop's -run-tests command
 // runs packages in the landing's environment, emits a structured report, and
 // records passing and failing results in test_passes.json; that -run selects

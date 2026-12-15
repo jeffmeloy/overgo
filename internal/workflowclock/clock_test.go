@@ -24,7 +24,7 @@ import (
 // attention, most time first (none timed before it), and
 // appends one valid committed JSONL record, naming the machine it ran on, to a repository-relative path.
 func TestTheWorkflowClockTimesAnyWorkflowsSections(t *testing.T) {
-	t.Setenv(quietmachine.HeldEnvironment, "1")
+	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	t.Setenv(LaunchProfileEnv, "1")
 	t.Setenv(AllocationEnv, "")
 	root := t.TempDir()

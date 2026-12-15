@@ -129,15 +129,19 @@ func oneCallChecks(source []byte, testcheck string) ([]byte, error) {
 		if slices.ContainsFunc(file.Comments, func(group *ast.CommentGroup) bool { return group.Pos() >= check.Pos() && group.End() <= check.End() }) {
 			continue
 		}
-		value := "err"
+		prefix := name + ".NoError(" + repoanalysis.FatalReceiver(check) + ", "
 		if check.Init != nil {
 			assign := check.Init.(*ast.AssignStmt)
 			if assign.Tok != token.DEFINE {
 				continue
 			}
-			value = string(source[at(assign.Rhs[0].Pos()):at(assign.Rhs[0].End())])
+			// Leave the call in place. Its callbacks may have their own edits.
+			value := assign.Rhs[0]
+			writes = append(writes, textWrite{at(check.Pos()), at(value.Pos()), prefix},
+				textWrite{at(value.End()), at(check.End()), ")"})
+			continue
 		}
-		writes = append(writes, textWrite{at(check.Pos()), at(check.End()), name + ".NoError(" + repoanalysis.FatalReceiver(check) + ", " + value + ")"})
+		writes = append(writes, textWrite{at(check.Pos()), at(check.End()), prefix + "err)"})
 	}
 	if len(writes) == 0 || name == "_" || name == "." {
 		return source, nil
@@ -222,10 +226,12 @@ func mustCallValues(source []byte, testcheck string) ([]byte, error) {
 		} else if errObj != nil && !rewrittenDecl[errObj] && otherRefs[errObj] <= 1 {
 			continue
 		}
-		lhs := string(source[at(pair.Assign.Lhs[0].Pos()):at(pair.Assign.Lhs[0].End())])
-		rhs := string(source[at(pair.Assign.Rhs[0].Pos()):at(pair.Assign.Rhs[0].End())])
-		tb := string(source[at(pair.Call.Args[0].Pos()):at(pair.Call.Args[0].End())])
-		writes = append(writes, textWrite{at(pair.Assign.Pos()), at(pair.Check.End()), lhs + " " + tok + " " + name + ".Must(" + rhs + ")(" + tb + ")"})
+		// Only edit between expressions so nested checks keep their offsets.
+		lhs, rhs, tb := pair.Assign.Lhs[0], pair.Assign.Rhs[0], pair.Call.Args[0]
+		writes = append(writes,
+			textWrite{at(lhs.End()), at(rhs.Pos()), " " + tok + " " + name + ".Must("},
+			textWrite{at(rhs.End()), at(tb.Pos()), ")("},
+			textWrite{at(tb.End()), at(pair.Check.End()), ")"})
 	}
 	if len(writes) == 0 {
 		return source, nil

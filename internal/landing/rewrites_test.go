@@ -78,6 +78,38 @@ func TestTheFixStageWritesWhatARuleRefused(t *testing.T) {
 	}
 }
 
+func TestNestedCallbackChecksSurviveTheRewrite(t *testing.T) {
+	t.Parallel()
+	const pkg = "fixture/internal/testcheck"
+	const before = `package p
+import "fixture/internal/testcheck"
+func verify(t *testing.T) {
+	if err := run(func() {
+		if err := load(); err != nil { t.Fatal(err) }
+	}); err != nil { t.Fatal(err) }
+	outer, err := section(func() {
+		inner, err := section(nil)
+		testcheck.NoError(t, err)
+		use(inner)
+	})
+	testcheck.NoError(t, err)
+	use(outer)
+}
+`
+	t.Run("error", func(t *testing.T) {
+		got := string(testcheck.Must(oneCallChecks([]byte(before), pkg))(t))
+		if !strings.Contains(got, "testcheck.NoError(t, run(func() {\n\t\ttestcheck.NoError(t, load())\n\t}))") {
+			t.Fatalf("lost a nested error check:\n%s", got)
+		}
+	})
+	t.Run("value", func(t *testing.T) {
+		got := string(testcheck.Must(mustCallValues([]byte(before), pkg))(t))
+		if !strings.Contains(got, "outer := testcheck.Must(section(func() {\n\t\tinner := testcheck.Must(section(nil))(t)\n\t\tuse(inner)\n\t}))(t)\n\tuse(outer)") {
+			t.Fatalf("lost a nested value check:\n%s", got)
+		}
+	})
+}
+
 func TestMustCallValuesRewritesValueThenCheckPairs(t *testing.T) {
 	t.Parallel()
 	const before = `package p

@@ -110,7 +110,7 @@ def start_qwen(llm_model_name: str = "Qwen3.8-27B-UD-Q5_K_M.gguf"):
         if not mmproj_path.exists():
             url = "https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/mmproj-BF16.gguf"
             subprocess.run(["aria2c", "-x", "16", "-s", "16", "-k", "16M", "--continue=true", "-d", str(model_dir), "-o", "mmproj-BF16.gguf", url], check=True)
-        extra_args = ["-c", "16384", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--reasoning-budget", "0", "--jinja"]
+        extra_args = ["-c", "12288", "-np", "1", "-ngl", "99", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0", "--reasoning-budget", "0", "--jinja"]
     else:
         model_dir = Path("/content/overgo_data/models/Swift-Qwen4-35B-A3B-LiberShift")
         ggufs = [p for p in sorted(model_dir.glob("*.gguf")) if "mmproj" not in p.name.lower()]
@@ -118,9 +118,9 @@ def start_qwen(llm_model_name: str = "Qwen3.8-27B-UD-Q5_K_M.gguf"):
         if not ggufs or not mmprojs:
             raise RuntimeError(f"Swift-Qwen4 GGUF or mmproj missing under {model_dir}")
         gguf_path, mmproj_path = ggufs[0], mmprojs[0]
-        extra_args = ["-c", "24576", "-ngl", "99", "-fa", "on", "--spec-type", "draft-mtp", "--reasoning-budget", "0", "--jinja"]
+        extra_args = ["-c", "24576", "-np", "1", "-ngl", "99", "-fa", "on", "--spec-type", "draft-mtp", "--reasoning-budget", "0", "--jinja"]
     env = dict(os.environ)
-    env["LD_LIBRARY_PATH"] = "/content/llama_cpp:" + env.get("LD_LIBRARY_PATH", "")
+    env["LD_LIBRARY_PATH"] = "/content/llama_cpp:/usr/lib64-nvidia:" + env.get("LD_LIBRARY_PATH", "")
     print(f"[qwen] launching {gguf_path.name} on :8081...", flush=True)
     logf = open("/content/qwen_e2e_v5.log", "wb")
     subprocess.Popen(
@@ -320,9 +320,6 @@ def main():
         t0 = time.time()
         for idx, sh in enumerate(shots, 1):
             sid = sh["id"]
-            if (sh.get("director_prompt") or "").strip():
-                print(f"[direct {idx}/{len(shots)}] {sid} already directed (skip)", flush=True)
-                continue
             ts = time.time()
             upd = api(BOOKSTUDIO_URL, "POST", f"/api/projects/{pid}/shots/{sid}/direct", {}, timeout=240)
             new_sh = next(s for s in iter_shots(upd) if s["id"] == sid)
@@ -352,7 +349,7 @@ def main():
             att = (new_sh.get("attempts") or [{}])[-1]
             print(
                 f"[render {idx}/{len(shots)}] {sid} rendered -> {att.get('video_path', '?')} "
-                f"({att.get('continuation_mode', '')}) in {time.time()-ts:.1f}s",
+                f"({att.get('continuation_mode', '')}, overlap={att.get('guide_overlap_frames', 0)}f) in {time.time()-ts:.1f}s",
                 flush=True,
             )
         print(f"[render] ALL {len(shots)} shots rendered in {time.time()-t0:.1f}s", flush=True)

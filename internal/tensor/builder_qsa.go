@@ -84,8 +84,8 @@ type QSAStream struct {
 	Slots                          uint32
 	HostKeyCodes, HostValueCodes   *Tensor // I8 (256, 2 x capacity)
 	HostKeyScales, HostValueScales *Tensor // F16 (4, 2 x capacity)
-	// Map is slot_block, slot_stamp, slot_ref, miss_block and miss_slot, Slots ints each, then 16 control ints.
-	Map                              *Tensor // I32 (5 x Slots + 16)
+	// Map is slot_block, slot_stamp, slot_ref, miss_block and miss_slot, Slots ints each, then the aligned control words.
+	Map                              *Tensor // I32 (QSAStreamMapWords(Slots))
 	StageKeyCodes, StageValueCodes   *Tensor // I8 (256, 2 x capacity)
 	StageKeyScales, StageValueScales *Tensor // F16 (4, 2 x capacity)
 	StageTable                       *Tensor // I32 (capacity / 4): the identity
@@ -100,6 +100,14 @@ const (
 	// QSAStreamMinimumSlots is the resolve's threads: its clock sweep would take a slot twice with fewer slots.
 	QSAStreamMinimumSlots = 1024
 )
+
+// QSAStreamMapWords sizes the slot arrays and controls in 32-bit words.
+// The CUDA resolve updates 64-bit counters at control word four. Align
+// the start of the controls even when the last slot array ends on an odd word.
+func QSAStreamMapWords(slots uint32) uint64 {
+	words := QSAStreamSlotArrays * uint64(slots)
+	return words + words%PairedExtent + QSAStreamControlInts
+}
 
 // QSAAttentionAttributes are a QSA step's tokens: the cells they occupy (consecutive, from the state's first cell),
 // the state's capacity and the indexer key norm's epsilon. Each token's step record - its cell, the cells then held,
@@ -387,7 +395,7 @@ func validateQSAAttention(
 		}{
 			{stream.HostKeyCodes, dtype.I8, codes}, {stream.HostValueCodes, dtype.I8, codes},
 			{stream.HostKeyScales, dtype.F16, scales}, {stream.HostValueScales, dtype.F16, scales},
-			{stream.Map, dtype.I32, MustShape(QSAStreamSlotArrays*uint64(stream.Slots) + QSAStreamControlInts)},
+			{stream.Map, dtype.I32, MustShape(QSAStreamMapWords(stream.Slots))},
 			{stream.StageKeyCodes, dtype.I8, codes}, {stream.StageValueCodes, dtype.I8, codes},
 			{stream.StageKeyScales, dtype.F16, scales}, {stream.StageValueScales, dtype.F16, scales},
 			{stream.StageTable, dtype.I32, MustShape(pages)},

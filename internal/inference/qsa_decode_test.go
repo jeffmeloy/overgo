@@ -39,6 +39,7 @@ func TestInt8KVDecodingMatchesPlainDecoding(t *testing.T) {
 	t.Run("on the card", func(t *testing.T) { int8KVDecoding(t, path, 2600, 0) })
 	// A ring of 4,096 cells, the fewest slots the resolve takes, under a sequence of more than 5,000.
 	t.Run("streamed past the ring", func(t *testing.T) { int8KVDecoding(t, path, 5200, 4096) })
+	t.Run("odd slots", func(t *testing.T) { int8KVDecoding(t, path, 5200, 4100) })
 }
 
 func int8KVDecoding(t *testing.T, path string, promptTokens int, ring uint32) {
@@ -134,7 +135,8 @@ func int8KVDecoding(t *testing.T, path string, promptTokens int, ring uint32) {
 	// The resolve's counters: a streamed decode found selected blocks off the card and brought them in.
 	cells := qsaPast.storage.qsa
 	control := make([]byte, tensor.QSAStreamControlInts*i32Bytes)
-	at := cells.layers[flashNextAttention].streamMap.Pointer + driver.DevicePtr(tensor.QSAStreamSlotArrays*uint64(cells.slots)*i32Bytes)
+	streamMap := cells.layers[flashNextAttention].streamMap
+	at := streamMap.Pointer + driver.DevicePtr((streamMap.Shape.Dims[0]-tensor.QSAStreamControlInts)*i32Bytes)
 	testcheck.NoError(t, heldForTest(qsa).cuda.ReadDeviceBytes(ctx, []executor.DeviceBytes{{Pointer: at, Data: control}}))
 	misses, lookups, calls := binary.LittleEndian.Uint64(control[4*i32Bytes:]), binary.LittleEndian.Uint64(control[6*i32Bytes:]), binary.LittleEndian.Uint64(control[8*i32Bytes:])
 	t.Logf("the attention layer's resolve: %d calls, %d block lookups, %d misses", calls, lookups, misses)

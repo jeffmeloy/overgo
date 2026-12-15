@@ -93,11 +93,17 @@ func qsaScratchLayout(node *tensor.Tensor) (qsaScratch, error) {
 func qsaStreamMap(node *tensor.Tensor, table, words driver.DevicePtr, capacity int64) strataKVStreamMap {
 	pageCells := int64(tensor.QSAKeyValueHeads * tensor.QSABlockCells)
 	slots := int64(node.Inputs[qsaInputKeyCodes].Shape.Dims[1]) / pageCells
+	return mappedQSAStream(table, words, capacity, slots)
+}
+
+// mappedQSAStream binds the same map for graph execution and Strata rounds.
+func mappedQSAStream(table, words driver.DevicePtr, capacity, slots int64) strataKVStreamMap {
 	array := func(index int64) driver.DevicePtr { return words + driver.DevicePtr(index*slots*i32Bytes) }
+	controls := tensor.QSAStreamMapWords(uint32(slots)) - tensor.QSAStreamControlInts
 	return strataKVStreamMap{
 		table: table, slotBlock: array(qsaMapSlotBlock), slotStamp: array(qsaMapSlotStamp), slotRef: array(qsaMapSlotRef),
 		missBlock: array(qsaMapMissBlock), missSlot: array(qsaMapMissSlot),
-		ctl: array(tensor.QSAStreamSlotArrays), blocks: capacity / tensor.QSABlockCells, slots: slots,
+		ctl: words + driver.DevicePtr(controls)*driver.DevicePtr(i32Bytes), blocks: capacity / tensor.QSABlockCells, slots: slots,
 	}
 }
 

@@ -3,6 +3,7 @@ package executor
 import (
 	"testing"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
@@ -77,7 +78,7 @@ func buildTestQSA(builder *tensor.Builder, cells []uint32, capacity uint32, inPl
 		qsaState.KeyScales, qsaState.ValueScales = resident[2], resident[3]
 		qsaState.Stream = &tensor.QSAStream{
 			Slots: slots, HostKeyCodes: state[0], HostValueCodes: state[1], HostKeyScales: state[2], HostValueScales: state[3],
-			Map:           builder.Input("map", dtype.I32, tensor.MustShape(tensor.QSAStreamSlotArrays*uint64(slots)+tensor.QSAStreamControlInts)),
+			Map:           builder.Input("map", dtype.I32, tensor.MustShape(tensor.QSAStreamSlotArrays*uint64(slots)+uint64(slots%2)+tensor.QSAStreamControlInts)),
 			StageKeyCodes: stage[0], StageValueCodes: stage[1], StageKeyScales: stage[2], StageValueScales: stage[3],
 			StageTable: builder.Input("stage_table", dtype.I32, state[4].Shape),
 		}
@@ -112,5 +113,24 @@ func qsaStateShapes(capacity uint64) []qsaStateShape {
 		{"positions", dtype.I32, tensor.MustShape(tensor.QSAPositionAxes, capacity)},
 		{"rope_cos", dtype.F32, tensor.MustShape(tensor.QSARotated/2, capacity)},
 		{"rope_sin", dtype.F32, tensor.MustShape(tensor.QSARotated/2, capacity)},
+	}
+}
+
+// TestQSAStreamMapAlignsCounters checks both routes to the CUDA resolve.
+// Its three 64-bit counters follow four control words.
+func TestQSAStreamMapAlignsCounters(t *testing.T) {
+	const base = driver.DevicePtr(4096)
+	const capacity = 8192
+	for _, slots := range []uint32{1024, 1025, 1541, 1542} {
+		builder := tensor.NewBuilder()
+		node := buildTestQSA(builder, []uint32{0}, capacity, false, slots)
+		testcheck.NoError(t, builder.Err())
+		prompt := qsaStreamMap(node, 1, base, capacity)
+		round := strataRoundStreamMap(StrataRoundQSAState{PageTable: 1, StreamMap: base, MaxCells: capacity}, int64(slots))
+		end := base + driver.DevicePtr(node.Inputs[qsaInputStreamMap].Shape.Dims[0]*4)
+		if prompt != round || prompt.ctl%8 != 0 || prompt.ctl < prompt.missSlot+driver.DevicePtr(slots)*4 ||
+			prompt.ctl+tensor.QSAStreamControlInts*4 != end {
+			t.Errorf("%d slots: prompt %+v round %+v, map ends at %d", slots, prompt, round, end)
+		}
 	}
 }

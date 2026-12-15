@@ -224,12 +224,7 @@ func (w *strataRoundWindow) lexical() error {
 // strataRoundStreamMap is a streamed QSA state's residency map: its page table, then the map's per-slot arrays and
 // control ints (tensor.QSAStream.Map), the slots its pools' pages.
 func strataRoundStreamMap(cells StrataRoundQSAState, slots int64) strataKVStreamMap {
-	array := func(index int64) driver.DevicePtr { return cells.StreamMap + driver.DevicePtr(index*slots*i32Bytes) }
-	return strataKVStreamMap{
-		table: cells.PageTable, slotBlock: array(qsaMapSlotBlock), slotStamp: array(qsaMapSlotStamp), slotRef: array(qsaMapSlotRef),
-		missBlock: array(qsaMapMissBlock), missSlot: array(qsaMapMissSlot), ctl: array(tensor.QSAStreamSlotArrays),
-		blocks: cells.MaxCells / tensor.QSABlockCells, slots: slots,
-	}
+	return mappedQSAStream(cells.PageTable, cells.StreamMap, cells.MaxCells, slots)
 }
 
 // ple_block's workspace: five hc_dim rows (key, query, normalized, gated, conv), then the value and the gates.

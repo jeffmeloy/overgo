@@ -104,7 +104,7 @@ func newQSACellLayout(capacity, slots uint32, layers int) qsaCellLayout {
 	if slots > 0 {
 		pooledPages = uint64(slots)
 		layout.table = alignQSARegion(pages * i32Bytes)
-		layout.streamMap = alignQSARegion((tensor.QSAStreamSlotArrays*uint64(slots) + tensor.QSAStreamControlInts) * i32Bytes)
+		layout.streamMap = alignQSARegion(tensor.QSAStreamMapWords(slots) * i32Bytes)
 		layout.hostCodes, layout.hostScales = alignQSARegion(pages*qsaCodePageBytes), alignQSARegion(pages*qsaScalePageBytes)
 		layout.hostLayer = qsaPoolHalves*layout.hostCodes + qsaPoolHalves*layout.hostScales
 		layout.hostTotal = uint64(layers) * layout.hostLayer
@@ -298,7 +298,7 @@ func (r heldRunner) allocateQSACells(ctx context.Context, capacity uint32) (*qsa
 		}
 		if slots > 0 {
 			held.pageTable = next(layout.table, tensor.MustShape(pages))
-			mapInts := tensor.QSAStreamSlotArrays*uint64(slots) + tensor.QSAStreamControlInts
+			mapInts := tensor.QSAStreamMapWords(slots)
 			held.streamMap = next(layout.streamMap, tensor.MustShape(mapInts))
 			regions := [qsaHostRegions]uint64{layout.hostCodes, layout.hostCodes, layout.hostScales, layout.hostScales}
 			shapes := [qsaHostRegions]tensor.Shape{codesOf(capacityCells), codesOf(capacityCells), scalesOf(capacityCells), scalesOf(capacityCells)}
@@ -367,7 +367,7 @@ const qsaUnsetSlotArrays = 2
 // qsaResetMap is a stream map as kv_stream_reset leaves it: every slot holding no block (slot_block and slot_stamp -1,
 // slot_ref 0), the miss lists unset and the control ints zero.
 func qsaResetMap(slots uint32) []byte {
-	words := make([]int32, tensor.QSAStreamSlotArrays*uint64(slots)+tensor.QSAStreamControlInts)
+	words := make([]int32, tensor.QSAStreamMapWords(slots))
 	for index := range qsaUnsetSlotArrays * uint64(slots) {
 		words[index] = -1
 	}

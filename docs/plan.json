@@ -25,6 +25,22 @@
       "title": "SQA-827. Keep the Linux build stable through preflight, one measurement and certification",
       "steps": [
         {
+          "id": "cycle-coverage",
+          "title": "A cells phase judges a model that is its own bytes, and a publication carries no reading its cycle's credit holds",
+          "verify": "go test -count=1 ./cmd/validate -run '^(TestAModelWithNoManifestIsItsOwnBytes|TestACellsPhaseKeepsWhenItsCycleBegan|TestACycleCarriesNoReadingItsCreditHolds)$'",
+          "files": [
+            "cmd/validate/cell_credit.go",
+            "cmd/validate/cell_credit_test.go",
+            "cmd/validate/check_cycle.go",
+            "cmd/validate/check_cycle_test.go",
+            "cmd/validate/cycle_record_test.go",
+            "cmd/validate/scorecard.go",
+            "internal/plan/measurement_run.go",
+            "internal/scorecard/record.go"
+          ],
+          "rationale": "Close run at 615967c66: four training-proof cells whose model is one weights file with no manifest ran unjudged, so the cells phase kept no coverage though every cell passed; and its publication carried 165 readings its cycle's credit held from the run before, each a close problem. A manifestless model is its file's bytes; a publication carries only readings older than the record before its cycle. cmd/validate, internal/plan, internal/scorecard: outside the recipe and train closures."
+        },
+        {
           "id": "measure",
           "title": "Publish one full Linux scorecard after the serving fixes and evidence checks land. Bind its cycle, source, machine and coverage.",
           "verify": "go run ./cmd/validate -scorecard \u0026\u0026 go run ./cmd/validate -check-cycle",
@@ -46,7 +62,8 @@
             "linux-close/campaign-findings",
             "linux-close/closing-baseline",
             "linux-close/paired-contention",
-            "linux-close/live-gaps"
+            "linux-close/live-gaps",
+            "linux-close/cycle-coverage"
           ]
         },
         {
@@ -1726,6 +1743,36 @@
             "docs/plan.json"
           ],
           "rationale": "- Carbon-500M throughput, {Metric:output tokens over decode time, a request again on a loaded model Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:fe359753d55f5993bebd09b6a24cf5306814f15905318d9495a9aa1f2b743ce8}: 519.080242 to 513.064257 (-6.01598465, -1.2%, allowed 5.43381458; serving output tokens over decode time, a request again on a loaded model, the median of its run's attempts)\nScorecard scorecard-20261214T200235Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-2af660c27dcb3d51-20261215t101336z",
+      "title": "Restore Un-0 video-gen first-output to 66.329903 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Un-0 video-gen first-output to 66.329903 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2af660c27dcb3d51 -target 66.329903 -filed scorecard-20261215T101336Z.json@4db937dc43acd07732ccb2cd52a18c753a09e35a54e6a3c770f89a176fe75032",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Un-0 first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 58.149295 to 68.042298 (+9.893003, +17.0%, allowed 8.180608; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261215T101336Z.json; verifier reads the stored scorecard."
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-59d564ead45b5f58-20261215t101336z",
+      "title": "Restore Krea-2-Turbo image-gen first-output to 14413.9284 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Krea-2-Turbo image-gen first-output to 14413.9284 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-59d564ead45b5f58 -target 14413.928445000003 -filed scorecard-20261215T101336Z.json@4db937dc43acd07732ccb2cd52a18c753a09e35a54e6a3c770f89a176fe75032",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Krea-2-Turbo first-output, {Metric:time to the whole output Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:b935833ba39704b1086369c69bc453b453a0183411d36dcd144a08dd1b6969ee}: 13751.8384 to 14797.5005 (+1045.66216, +7.6%, allowed 662.090064; serving time to the whole output, the median of its run's attempts)\nScorecard scorecard-20261215T101336Z.json; verifier reads the stored scorecard."
         }
       ]
     }

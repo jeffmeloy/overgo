@@ -41,14 +41,16 @@ func SplitBookChaptersWithBeatWords(text string, maxShotsPerChap, targetBeatWord
 			return
 		}
 		// Chunk oversized chapters into continuation parts rather than discarding prose.
+		baseTitle := curTitle
+		if baseTitle == "" {
+			baseTitle = fmt.Sprintf("Chapter %d", len(chapters)+1)
+		}
 		part := 1
 		for start := 0; start < len(beats); start += maxShotsPerChap {
 			end := minInt(len(beats), start+maxShotsPerChap)
-			title := curTitle
-			if title == "" {
-				title = fmt.Sprintf("Chapter %d", len(chapters)+1)
-			} else if part > 1 {
-				title = fmt.Sprintf("%s (Part %d)", curTitle, part)
+			title := baseTitle
+			if part > 1 {
+				title = fmt.Sprintf("%s (Part %d)", baseTitle, part)
 			}
 			chapters = append(chapters, BookChapterInput{
 				Title: title,
@@ -69,6 +71,26 @@ func SplitBookChaptersWithBeatWords(text string, maxShotsPerChap, targetBeatWord
 		curBuf = append(curBuf, line)
 	}
 	flush()
+	// Classic stories (e.g. W.W. Jacobs' "The Monkey's Paw") often omit "I." before Act I while
+	// explicitly numbering "II." and "III.". Normalize untitled opening "Chapter 1" chunks to "I."
+	// when followed by a Roman numeral "II" heading.
+	hasRomanII := false
+	for _, ch := range chapters {
+		t := strings.TrimRight(strings.TrimSpace(ch.Title), ".:")
+		if t == "II" {
+			hasRomanII = true
+			break
+		}
+	}
+	if hasRomanII {
+		for i := range chapters {
+			if chapters[i].Title == "Chapter 1" {
+				chapters[i].Title = "I."
+			} else if strings.HasPrefix(chapters[i].Title, "Chapter 1 (Part ") {
+				chapters[i].Title = "I." + strings.TrimPrefix(chapters[i].Title, "Chapter 1")
+			}
+		}
+	}
 	return chapters
 }
 

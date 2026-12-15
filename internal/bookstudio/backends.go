@@ -559,13 +559,14 @@ func (b *OvergoHTTPBackend) GenerateScreenPlan(ctx context.Context, p *Project) 
 	}
 
 	sysPrompt := `You are a master film director adapting a book section into a structured, continuous-flow JSON screenplay.
-Create ONE distinct shot for EACH numbered beat so the entire story flows seamlessly from shot to shot without jarring jumps.
-STRICT CONTINUITY & PACING RULES:
-1. CAST PRESENCE LEDGER: Never let an established character silently vanish from a room. Keep non-speaking characters who remain in the room in "background_character_ids" until an explicit exit beat occurs.
+STRICT CONTINUITY, BEAT COVERAGE & PACING RULES:
+0. STRICT 1-TO-1 BEAT ALIGNMENT (CRITICAL): The input lists N numbered story beats [Beat 1]..[Beat N]. Emit EXACTLY N shots total across your scenes: Shot 1 adapts ONLY [Beat 1], Shot 2 adapts ONLY [Beat 2], ..., Shot N adapts ONLY [Beat N]. NEVER spend multiple shots on [Beat 1] and NEVER skip later beats!
+1. CAST PRESENCE LEDGER (SAME ROOM ONLY): Keep non-speaking characters physically present in THIS scene's room in "background_character_ids" until they exit. NEVER carry characters from earlier acts/days or other locations, and NEVER list departed or deceased characters.
 2. 180-DEGREE SCREEN-DIRECTION LOCK: Keep "character_ids" in consistent [screen-left, screen-right] order across "continuous_latent" cuts unless an intentional reverse_angle/match_cut is scripted.
-3. FAITHFUL SPEAKER ATTRIBUTION: Assign "speaker_id" strictly to the character who actually speaks the quoted line in the prose, and ensure speaker_id is listed in "character_ids".
+3. FAITHFUL SPEAKER ATTRIBUTION: Assign "speaker_id" strictly to the character who actually speaks the quoted line in that beat's prose, and ensure speaker_id is listed in "character_ids".
 4. DRAMATIC PACING: ` + PacingPromptRule(p.Config, p.VRAMPlan) + `
 5. HERO PROPS: List recurring story props (e.g. a cursed talisman) in "locations" with "kind":"prop", separate from empty room locations ("kind":"location").
+6. LOCATION CHANGES -> NEW SCENE: If consecutive beats move to a new location (e.g. cemetery -> bedroom -> front door), start a new object inside "scenes" with its own "location_id" and set its first shot's "mode":"t2v", "transition_in":"dissolve".
 For every shot, define ordered action_beats, entry_state, exit_state, transition_in ("continuous_latent"|"match_cut"|"j_cut"|"l_cut"|"dissolve"), vocal_direction, and continuous soundscape.
 Keep every field vivid and concise (1-2 sentences per visual_prompt, 2-3 brief action_beats; never repeat keys or pad output).
 Return ONLY valid JSON matching:
@@ -629,20 +630,20 @@ Return ONLY valid JSON matching:
 	var callChunkJSON func(chunkTitle string, beats []string, label string) (ScreenPlanResult, error)
 	callChunkJSON = func(chunkTitle string, beats []string, label string) (ScreenPlanResult, error) {
 		var beatText strings.Builder
-		fmt.Fprintf(&beatText, "Section %s — %s (%d beats; emit %d shots, one per beat):\n",
-			label, chunkTitle, len(beats), len(beats))
+		fmt.Fprintf(&beatText, "Section %s — %s (%d beats; emit EXACTLY %d shots in strict 1-to-1 order: Shot 1=[Beat 1] ... Shot %d=[Beat %d]):\n",
+			label, chunkTitle, len(beats), len(beats), len(beats), len(beats))
 		if prevChunkExit != "" {
-			fmt.Fprintf(&beatText, "PRIOR SECTION EXIT STATE (maintain continuous motion & camera flow): %s\n", prevChunkExit)
+			fmt.Fprintf(&beatText, "PRIOR CONTINUATION EXIT STATE (same act): %s\n", prevChunkExit)
 		}
 		if prevLighting != "" {
-			fmt.Fprintf(&beatText, "PRIOR SCENE LIGHTING ANCHOR: %s\n", prevLighting)
+			fmt.Fprintf(&beatText, "PRIOR CONTINUATION LIGHTING (same act): %s\n", prevLighting)
 		}
 		if len(allChars) > 0 {
 			var names []string
 			for _, c := range allChars {
 				names = append(names, fmt.Sprintf("%s (%s)", c.ID, c.Name))
 			}
-			fmt.Fprintf(&beatText, "Existing characters (reuse these IDs): %s\n", strings.Join(names, ", "))
+			fmt.Fprintf(&beatText, "Story cast bible (reuse canonical IDs ONLY for characters physically present in each beat; omit absent/departed/deceased characters): %s\n", strings.Join(names, ", "))
 		}
 		if len(allLocs) > 0 {
 			var names []string
@@ -729,6 +730,12 @@ Return ONLY valid JSON matching:
 		if err := ctx.Err(); err != nil {
 			return ScreenPlanResult{}, err
 		}
+		isPartContinuation := strings.Contains(chunk.Title, " (Part ")
+		if !isPartContinuation {
+			// New Act/Chapter boundary: reset exit state & lighting so Act II/III never inherit Act I's parlor cast/mood.
+			prevChunkExit = ""
+			prevLighting = ""
+		}
 		label := fmt.Sprintf("%d/%d", ci+1, len(bookChunks))
 		chunkRes, parseErr := callChunkJSON(chunk.Title, chunk.Beats, label)
 		if parseErr != nil && !p.Config.HybridFallback {
@@ -761,28 +768,55 @@ Return ONLY valid JSON matching:
 			}
 		}
 
-		// Collect shots returned by the LLM for this chunk.
-		var chunkShots []Shot
+		// Collect scenes + shots returned by the LLM, preserving multi-scene location boundaries.
+		var rawScenes []Scene
+		totalChunkShots := 0
 		if parseErr == nil {
 			for _, ch := range chunkRes.Chapters {
 				for _, sc := range ch.Scenes {
-					for _, sh := range sc.Shots {
-						chunkShots = append(chunkShots, sh)
+					if len(sc.Shots) == 0 {
+						continue
 					}
+					rawScenes = append(rawScenes, sc)
+					totalChunkShots += len(sc.Shots)
 				}
 			}
 		}
 
+		// Cap over-emitted shots to len(chunk.Beats) so every beat aligns 1-to-1 without Beat 1 overflow.
+		if totalChunkShots > len(chunk.Beats) {
+			rem := len(chunk.Beats)
+			var trimmed []Scene
+			for _, sc := range rawScenes {
+				if rem <= 0 {
+					break
+				}
+				if len(sc.Shots) > rem {
+					sc.Shots = sc.Shots[:rem]
+				}
+				rem -= len(sc.Shots)
+				trimmed = append(trimmed, sc)
+			}
+			rawScenes = trimmed
+			totalChunkShots = len(chunk.Beats)
+		}
+
 		// Full-story beat coverage: if a small LLM emitted fewer shots than beats in this chunk,
 		// fill the uncovered beats from the deterministic beat planner so no part of the story is lost.
-		if len(chunkShots) < len(chunk.Beats) && ci < len(dryFull.Chapters) {
+		if totalChunkShots < len(chunk.Beats) {
 			var fallbackShots []Shot
-			for _, sc := range dryFull.Chapters[ci].Scenes {
-				fallbackShots = append(fallbackShots, sc.Shots...)
+			if ci < len(dryFull.Chapters) {
+				for _, sc := range dryFull.Chapters[ci].Scenes {
+					fallbackShots = append(fallbackShots, sc.Shots...)
+				}
 			}
-			for bi := len(chunkShots); bi < len(chunk.Beats); bi++ {
+			if len(rawScenes) == 0 {
+				rawScenes = append(rawScenes, Scene{Title: chunk.Title})
+			}
+			lastScene := &rawScenes[len(rawScenes)-1]
+			for bi := totalChunkShots; bi < len(chunk.Beats); bi++ {
 				if bi < len(fallbackShots) {
-					chunkShots = append(chunkShots, fallbackShots[bi])
+					lastScene.Shots = append(lastScene.Shots, fallbackShots[bi])
 				} else {
 					beat := chunk.Beats[bi]
 					dialog := extractDialogOrNarration(beat)
@@ -794,111 +828,119 @@ Return ONLY valid JSON matching:
 					}
 					fp := DeriveShotPacing(fallbackShot, p.Config, p.VRAMPlan)
 					fallbackShot.TargetSeconds = math.Min(fp.MinComfortableSec, fp.MaxSegmentSec)
-					chunkShots = append(chunkShots, fallbackShot)
+					lastScene.Shots = append(lastScene.Shots, fallbackShot)
 				}
 			}
 		}
 
-		// Normalize globally unique sequential IDs, canonical character IDs, and continuity chains.
-		chID := fmt.Sprintf("ch%d", ci+1)
-		scID := fmt.Sprintf("%s-sc1", chID)
-		locID := allLocs[ci%len(allLocs)].ID
-		if len(chunkRes.Chapters) > 0 && len(chunkRes.Chapters[0].Scenes) > 0 {
-			if mapped, ok := localLocMap[chunkRes.Chapters[0].Scenes[0].LocationID]; ok {
+		// Attach continuation "(Part N)" chunks as additional scenes under the same parent Act chapter
+		// so theatrical Act title cards align with Act I / II / III rather than "(Part 2)" shards.
+		var targetChap *Chapter
+		if isPartContinuation && len(allChaps) > 0 {
+			targetChap = &allChaps[len(allChaps)-1]
+		} else {
+			chIdx := len(allChaps) + 1
+			summary := truncateText(chunk.Beats[0], 140)
+			if len(chunkRes.Chapters) > 0 && strings.TrimSpace(chunkRes.Chapters[0].Summary) != "" {
+				summary = chunkRes.Chapters[0].Summary
+			}
+			allChaps = append(allChaps, Chapter{
+				ID:      fmt.Sprintf("ch%d", chIdx),
+				Index:   chIdx,
+				Title:   chunk.Title,
+				Summary: summary,
+			})
+			targetChap = &allChaps[len(allChaps)-1]
+		}
+
+		beatCursor := 0
+		for _, rsc := range rawScenes {
+			scIdx := len(targetChap.Scenes) + 1
+			scID := fmt.Sprintf("%s-sc%d", targetChap.ID, scIdx)
+			locID := ""
+			if mapped, ok := localLocMap[rsc.LocationID]; ok {
 				locID = mapped
+			} else if strings.HasPrefix(rsc.LocationID, "loc-") {
+				locID = rsc.LocationID
 			}
-		}
-		normShots := make([]Shot, 0, len(chunkShots))
-		for si, sh := range chunkShots {
-			globalShot++
-			sh.ID = fmt.Sprintf("%s-sh%02d", scID, si+1)
-			sh.Index = globalShot
-			if si == 0 {
-				sh.Mode = "t2v"
-				sh.ParentShotID = ""
-			} else {
-				sh.Mode = "continue"
-				sh.ParentShotID = normShots[si-1].ID
+			if locID == "" && len(allLocs) > 0 {
+				locID = allLocs[ci%len(allLocs)].ID
 			}
-			// Remap character IDs to canonical IDs.
-			var mappedChars []string
-			for _, cid := range sh.CharacterIDs {
-				if canon, ok := localCharMap[cid]; ok {
-					mappedChars = append(mappedChars, canon)
-				} else if cid != "" {
-					mappedChars = append(mappedChars, cid)
+			normShots := make([]Shot, 0, len(rsc.Shots))
+			for si, sh := range rsc.Shots {
+				globalShot++
+				sh.ID = fmt.Sprintf("%s-sh%02d", scID, si+1)
+				sh.Index = globalShot
+				if si == 0 {
+					sh.Mode = "t2v"
+					sh.ParentShotID = ""
+				} else {
+					sh.Mode = "continue"
+					sh.ParentShotID = normShots[si-1].ID
 				}
-			}
-			if len(mappedChars) == 0 && len(allChars) > 0 {
-				mappedChars = []string{allChars[(globalShot-1)%len(allChars)].ID}
-			}
-			sh.CharacterIDs = mappedChars
-			var mappedBG []string
-			for _, cid := range sh.BackgroundCharacterIDs {
-				if canon, ok := localCharMap[cid]; ok {
-					mappedBG = append(mappedBG, canon)
-				} else if cid != "" {
-					mappedBG = append(mappedBG, cid)
+				if strings.TrimSpace(sh.VisualPrompt) == "" && beatCursor < len(chunk.Beats) {
+					sh.VisualPrompt = fmt.Sprintf("Cinematic film still: %s", truncateText(chunk.Beats[beatCursor], 180))
 				}
+				beatCursor++
+				// Remap character IDs to canonical IDs.
+				var mappedChars []string
+				for _, cid := range sh.CharacterIDs {
+					if canon, ok := localCharMap[cid]; ok {
+						mappedChars = append(mappedChars, canon)
+					} else if cid != "" {
+						mappedChars = append(mappedChars, cid)
+					}
+				}
+				if len(mappedChars) == 0 && len(allChars) > 0 {
+					mappedChars = []string{allChars[(globalShot-1)%len(allChars)].ID}
+				}
+				sh.CharacterIDs = mappedChars
+				var mappedBG []string
+				for _, cid := range sh.BackgroundCharacterIDs {
+					if canon, ok := localCharMap[cid]; ok {
+						mappedBG = append(mappedBG, canon)
+					} else if cid != "" {
+						mappedBG = append(mappedBG, cid)
+					}
+				}
+				sh.BackgroundCharacterIDs = mappedBG
+				if canon, ok := localCharMap[sh.SpeakerID]; ok {
+					sh.SpeakerID = canon
+				} else if sh.SpeakerID == "" && len(mappedChars) > 0 {
+					sh.SpeakerID = mappedChars[0]
+				}
+				pacing := DeriveShotPacing(sh, p.Config, p.VRAMPlan)
+				if sh.TargetSeconds <= 0 || pacing.IsRushed {
+					sh.TargetSeconds = pacing.MinComfortableSec
+				}
+				if sh.Seed == 0 {
+					sh.Seed = int64(4200 + globalShot*17)
+				}
+				normShots = append(normShots, sh)
 			}
-			sh.BackgroundCharacterIDs = mappedBG
-			if canon, ok := localCharMap[sh.SpeakerID]; ok {
-				sh.SpeakerID = canon
-			} else if sh.SpeakerID == "" && len(mappedChars) > 0 {
-				sh.SpeakerID = mappedChars[0]
+			sceneMood := nonEmpty(rsc.Mood, "cinematic storytelling")
+			sceneTime := nonEmpty(rsc.TimeOfDay, "evening")
+			sceneLighting := nonEmpty(rsc.LightingKey, prevLighting)
+			if len(normShots) > 0 {
+				last := normShots[len(normShots)-1]
+				prevChunkExit = nonEmpty(last.ExitState, last.VisualPrompt)
 			}
-			pacing := DeriveShotPacing(sh, p.Config, p.VRAMPlan)
-			if sh.TargetSeconds <= 0 || pacing.IsRushed {
-				sh.TargetSeconds = pacing.MinComfortableSec
+			if sceneLighting != "" {
+				prevLighting = sceneLighting
 			}
-			if sh.Seed == 0 {
-				sh.Seed = int64(4200 + globalShot*17)
-			}
-			normShots = append(normShots, sh)
-		}
-
-		summary := truncateText(chunk.Beats[0], 140)
-		if len(chunkRes.Chapters) > 0 && strings.TrimSpace(chunkRes.Chapters[0].Summary) != "" {
-			summary = chunkRes.Chapters[0].Summary
-		}
-		sceneMood := "cinematic storytelling"
-		sceneTime := "evening"
-		sceneLighting := prevLighting
-		scenePalette := ""
-		sceneMusic := ""
-		if len(chunkRes.Chapters) > 0 && len(chunkRes.Chapters[0].Scenes) > 0 {
-			sc0 := chunkRes.Chapters[0].Scenes[0]
-			sceneMood = nonEmpty(sc0.Mood, sceneMood)
-			sceneTime = nonEmpty(sc0.TimeOfDay, sceneTime)
-			sceneLighting = nonEmpty(sc0.LightingKey, sceneLighting)
-			scenePalette = sc0.ColorPalette
-			sceneMusic = sc0.MusicMotif
-		}
-		if len(normShots) > 0 {
-			last := normShots[len(normShots)-1]
-			prevChunkExit = nonEmpty(last.ExitState, last.VisualPrompt)
-		}
-		if sceneLighting != "" {
-			prevLighting = sceneLighting
-		}
-		allChaps = append(allChaps, Chapter{
-			ID:      chID,
-			Index:   ci + 1,
-			Title:   chunk.Title,
-			Summary: summary,
-			Scenes: []Scene{{
+			targetChap.Scenes = append(targetChap.Scenes, Scene{
 				ID:           scID,
-				Index:        1,
-				Title:        chunk.Title,
+				Index:        scIdx,
+				Title:        nonEmpty(rsc.Title, chunk.Title),
 				LocationID:   locID,
 				Mood:         sceneMood,
 				TimeOfDay:    sceneTime,
 				LightingKey:  sceneLighting,
-				ColorPalette: scenePalette,
-				MusicMotif:   sceneMusic,
+				ColorPalette: rsc.ColorPalette,
+				MusicMotif:   rsc.MusicMotif,
 				Shots:        normShots,
-			}},
-		})
+			})
+		}
 	}
 
 	return ScreenPlanResult{

@@ -558,21 +558,16 @@ func (b *OvergoHTTPBackend) GenerateScreenPlan(ctx context.Context, p *Project) 
 		return b.dry.GenerateScreenPlan(ctx, p)
 	}
 
-	sysPrompt := `You are a master film director adapting a book section into a structured, continuous-flow JSON screenplay.
-STRICT CONTINUITY, BEAT COVERAGE & PACING RULES:
-0. STRICT 1-TO-1 BEAT ALIGNMENT (CRITICAL): The input lists N numbered story beats [Beat 1]..[Beat N]. Emit EXACTLY N shots total across your scenes: Shot 1 adapts ONLY [Beat 1], Shot 2 adapts ONLY [Beat 2], ..., Shot N adapts ONLY [Beat N]. NEVER spend multiple shots on [Beat 1] and NEVER skip later beats!
-1. CAST PRESENCE LEDGER (SAME ROOM ONLY): Keep non-speaking characters physically present in THIS scene's room in "background_character_ids" until they exit. NEVER carry characters from earlier acts/days or other locations, and NEVER list departed or deceased characters.
-2. 180-DEGREE SCREEN-DIRECTION LOCK: Keep "character_ids" in consistent [screen-left, screen-right] order across "continuous_latent" cuts unless an intentional reverse_angle/match_cut is scripted.
-3. FAITHFUL SPEAKER ATTRIBUTION: Assign "speaker_id" strictly to the character who actually speaks the quoted line in that beat's prose, and ensure speaker_id is listed in "character_ids".
-4. DRAMATIC PACING: ` + PacingPromptRule(p.Config, p.VRAMPlan) + `
-5. HERO PROPS: List recurring story props (e.g. a cursed talisman) in "locations" with "kind":"prop", separate from empty room locations ("kind":"location").
-6. LOCATION CHANGES -> NEW SCENE: If consecutive beats move to a new location (e.g. cemetery -> bedroom -> front door), start a new object inside "scenes" with its own "location_id" and set its first shot's "mode":"t2v", "transition_in":"dissolve".
-For every shot, define ordered action_beats, entry_state, exit_state, transition_in ("continuous_latent"|"match_cut"|"j_cut"|"l_cut"|"dissolve"), vocal_direction, and continuous soundscape.
-Keep every field vivid and concise (1-2 sentences per visual_prompt, 2-3 brief action_beats; never repeat keys or pad output).
-Return ONLY valid JSON matching:
-{"characters":[{"id":"char-1","name":"...","description":"...","visual_prompt":"...","voice_profile":"...","slot_index":1}],
- "locations":[{"id":"loc-1","kind":"location","name":"...","visual_prompt":"...","reverse_visual_prompt":"...","slot_index":1}],
- "chapters":[{"id":"ch1","index":1,"title":"...","summary":"...","scenes":[{"id":"ch1-sc1","index":1,"title":"...","location_id":"loc-1","mood":"...","time_of_day":"...","lighting_key":"...","color_palette":"...","music_motif":"...","shots":[{"id":"ch1-sc1-sh01","index":1,"mode":"t2v","parent_shot_id":"","visual_prompt":"...","action_beats":["..."],"entry_state":"...","exit_state":"...","transition_in":"continuous_latent","transition_out":"continuous_latent","camera":"...","character_ids":["char-1"],"background_character_ids":["char-2"],"speaker_id":"char-1","dialog_text":"...","vocal_direction":"...","soundscape":"...","audio_hint":"...","target_seconds":5.5,"seed":4201}]}]}]}`
+	sysPrompt := `You are a master film director filling in a code-scaffolded screenplay form for one book section.
+The pipeline owns all structural keys ("beat_1".."beat_N"), shot IDs, scene boundaries, and timing. Your ONLY job is to fill vivid, story-faithful values into each required key.
+STRICT SLOT-FILLING RULES:
+0. EXACT 1-TO-1 BEAT MAPPING: Fill "beat_1" strictly from [Beat 1], "beat_2" strictly from [Beat 2], ..., "beat_N" strictly from [Beat N]. Never reuse Beat 1 across later slots or skip ahead.
+1. CAST PRESENCE (SAME ROOM ONLY): In each beat's "character_ids" (foreground, consistent [screen-left, screen-right] order) and "background_character_ids" (silent onlookers in the same room), list ONLY characters physically present in THAT beat's room. NEVER include characters from earlier acts/days, other locations, or deceased/departed characters.
+2. FAITHFUL SPEAKER ATTRIBUTION: Set "speaker_id" to the character who actually speaks "dialog_text" in that beat (and include speaker_id in character_ids). Leave dialog_text empty "" for silent visual beats.
+3. NEW CAST & LOCATIONS ONLY: Reuse canonical IDs from the story bible whenever a character/location/prop already exists; list only newly introduced ones in "new_characters" / "new_locations" (separate empty rooms kind="location" from hero props kind="prop").
+4. LOCATION PER BEAT: Set each beat's "location_id" to the room/location where THAT beat happens (never a prop ID). When location_id changes between beats, Go automatically opens a new scene.
+5. DRAMATIC PACING: ` + PacingPromptRule(p.Config, p.VRAMPlan) + `
+Keep values vivid, visual, and concise so every slot fits cleanly inside the schema.`
 
 	var (
 		allChars   []CharacterCard
@@ -630,8 +625,8 @@ Return ONLY valid JSON matching:
 	var callChunkJSON func(chunkTitle string, beats []string, label string) (ScreenPlanResult, error)
 	callChunkJSON = func(chunkTitle string, beats []string, label string) (ScreenPlanResult, error) {
 		var beatText strings.Builder
-		fmt.Fprintf(&beatText, "Section %s — %s (%d beats; emit EXACTLY %d shots in strict 1-to-1 order: Shot 1=[Beat 1] ... Shot %d=[Beat %d]):\n",
-			label, chunkTitle, len(beats), len(beats), len(beats), len(beats))
+		fmt.Fprintf(&beatText, "Section %s — %s (fill keys beat_1 .. beat_%d strictly 1-to-1 from [Beat 1] .. [Beat %d]):\n",
+			label, chunkTitle, len(beats), len(beats))
 		if prevChunkExit != "" {
 			fmt.Fprintf(&beatText, "PRIOR CONTINUATION EXIT STATE (same act): %s\n", prevChunkExit)
 		}
@@ -648,13 +643,13 @@ Return ONLY valid JSON matching:
 		if len(allLocs) > 0 {
 			var names []string
 			for _, l := range allLocs {
-				names = append(names, fmt.Sprintf("%s (%s)", l.ID, l.Name))
+				names = append(names, fmt.Sprintf("%s [%s] (%s)", l.ID, l.Kind, l.Name))
 			}
-			fmt.Fprintf(&beatText, "Existing locations (reuse these IDs): %s\n", strings.Join(names, ", "))
+			fmt.Fprintf(&beatText, "Story location & prop bible (reuse canonical IDs; use kind=location IDs for beat location_id): %s\n", strings.Join(names, ", "))
 		}
 		beatText.WriteByte('\n')
 		for bi, beat := range beats {
-			fmt.Fprintf(&beatText, "[Beat %d] %s\n\n", bi+1, beat)
+			fmt.Fprintf(&beatText, "[Beat %d -> key \"beat_%d\"] %s\n\n", bi+1, bi+1, beat)
 		}
 
 		payload := map[string]any{
@@ -663,20 +658,20 @@ Return ONLY valid JSON matching:
 				{"role": "system", "content": sysPrompt},
 				{"role": "user", "content": beatText.String()},
 			},
-			"temperature":      0.3,
-			"presence_penalty": 0.2,
-			"max_tokens":       8192,
-			"response_format":  map[string]string{"type": "json_object"},
+			"temperature":      0.25,
+			"presence_penalty": 0.15,
+			"max_tokens":       4096,
+			"response_format":  BuildScreenPlanChunkSchema(len(beats)),
 		}
 
 		var lastErr error
 		for attempt := 0; attempt < 2; attempt++ {
 			if attempt == 1 {
-				// Break low-temperature JSON repetition loops by raising temperature + presence penalty
-				// and dropping strict json_object grammar in case it caused degenerate token loops.
-				payload["temperature"] = 0.55
-				payload["presence_penalty"] = 0.45
-				delete(payload, "response_format")
+				// Fallback if an upstream server rejects strict json_schema or truncated:
+				// switch to plain json_object with higher temperature + presence penalty.
+				payload["temperature"] = 0.45
+				payload["presence_penalty"] = 0.35
+				payload["response_format"] = map[string]string{"type": "json_object"}
 			}
 			raw, _, err := b.client.PostJSON(ctx, base+"/v1/chat/completions", p.Config.OvergoAPIKey, payload)
 			if err != nil {
@@ -695,9 +690,8 @@ Return ONLY valid JSON matching:
 				lastErr = fmt.Errorf("unexpected LLM response from %s on chunk %s", base, label)
 				continue
 			}
-			var res ScreenPlanResult
-			content := extractJSONObject(resp.Choices[0].Message.Content)
-			if err := json.Unmarshal([]byte(content), &res); err != nil {
+			res, _, err := ParseChunkPlanResponse(resp.Choices[0].Message.Content, chunkTitle, len(beats))
+			if err != nil {
 				lastErr = fmt.Errorf("parse screen plan JSON chunk %s (finish=%s): %w", label, resp.Choices[0].FinishReason, err)
 				continue
 			}

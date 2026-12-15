@@ -20,12 +20,16 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8090", "HTTP address to bind BookStudio UI & API")
 	overgoURL := flag.String("overgo", "http://127.0.0.1:8080", "Base URL of running overgo-swap or overgo-server")
 	comfyURL := flag.String("comfy", "", "Optional ComfyUI MiniMax H3 worker URL (e.g. http://127.0.0.1:8188)")
+	overgoOnly := flag.Bool("overgo-only", false, "Force 100% Overgo-native serving (/v1/*) and disable any ComfyUI fallback")
 	dataDir := flag.String("data", defaultDataDir(), "Directory for BookStudio projects and artifacts")
 	vramGB := flag.Float64("vram-gb", 0, "Override GPU VRAM budget in GB (0 = auto-detect via nvidia-smi, fallback 24 GB)")
 	hostRAMGB := flag.Float64("host-ram-gb", 53.0, "Available host RAM in GB for block streaming calculations")
 	live := flag.Bool("live", false, "Default new projects to live Overgo HTTP mode instead of dry-run mode")
 	verifyGolden := flag.String("verify-golden", "", "Verify a pinned BookStudio golden manifest JSON and exit")
-	goldenRoot := flag.String("golden-root", "", "Optional base directory for -verify-golden relative paths (defaults to manifest directory)")
+	goldenRoot := flag.String("golden-root", "", "Optional base directory for -verify-golden / -verify-parity relative paths (defaults to manifest directory)")
+	verifyParity := flag.String("verify-parity", "", "Verify stage-by-stage Overgo parity of -parity-project against a pinned golden manifest JSON and exit")
+	parityProjectID := flag.String("parity-project", "", "Candidate BookStudio project ID for -verify-parity")
+	parityMasterMP4 := flag.String("parity-master-mp4", "", "Optional explicit candidate master MP4 path for -verify-parity")
 	migrateJSON := flag.String("migrate-records", "", "Migrate a legacy project.json into OvergoDB content-addressed records and exit")
 	preRenderGateID := flag.String("pre-render-gate", "", "Run the pre-GPU screenplay continuity & table-read gate on a project ID and exit")
 	compositeCinemaID := flag.String("composite-cinema", "", "Composite a complete cinema master MP4/SRT (with Act title cards, 48kHz loudnorm, and ffprobe A/V parity) for a project ID and exit")
@@ -87,6 +91,39 @@ func main() {
 	store, err := bookstudio.NewStore(*dataDir)
 	if err != nil {
 		log.Fatalf("bookstudio store: %v", err)
+	}
+	if *verifyParity != "" {
+		if *parityProjectID == "" {
+			log.Fatalf("-parity-project is required with -verify-parity")
+		}
+		var (
+			reader *bookstudio.GoldenReleaseReader
+			rErr   error
+		)
+		if *goldenRoot != "" {
+			reader, rErr = bookstudio.OpenGoldenReleaseWithRoot(*verifyParity, *goldenRoot)
+		} else {
+			reader, rErr = bookstudio.OpenGoldenRelease(*verifyParity)
+		}
+		if rErr != nil {
+			log.Fatalf("open golden manifest: %v", rErr)
+		}
+		cand, lErr := store.Load(*parityProjectID)
+		if lErr != nil {
+			log.Fatalf("load candidate project %s: %v", *parityProjectID, lErr)
+		}
+		rep, pErr := bookstudio.VerifyOvergoStageParity(context.Background(), reader, store, cand, bookstudio.ParityOptions{
+			CandidateMasterMP4: *parityMasterMP4,
+		})
+		if pErr != nil {
+			log.Fatalf("verify parity: %v", pErr)
+		}
+		out, _ := json.MarshalIndent(rep, "", "  ")
+		fmt.Println(string(out))
+		if !rep.Pass {
+			os.Exit(1)
+		}
+		return
 	}
 	if *preRenderGateID != "" {
 		p, err := store.Load(*preRenderGateID)
@@ -153,7 +190,12 @@ func main() {
 
 	cfg := bookstudio.DefaultConfig()
 	cfg.OvergoURL = *overgoURL
-	cfg.ComfyURL = *comfyURL
+	if *overgoOnly {
+		cfg.ComfyURL = ""
+		cfg.HybridFallback = false
+	} else {
+		cfg.ComfyURL = *comfyURL
+	}
 	cfg.DryRun = !*live
 	cfg.HostRAMGB = *hostRAMGB
 	if *vramGB > 0 {

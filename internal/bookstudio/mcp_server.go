@@ -269,6 +269,20 @@ func (m *MCPServer) ToolDefinitions() []mcpToolDef {
 				},
 			},
 		},
+		{
+			Name:        "verify_parity",
+			Description: "Verify stage-by-stage Overgo-native parity of a BookStudio project against a pinned GoldenReleaseManifest JSON.",
+			InputSchema: map[string]any{
+				"type":     "object",
+				"required": []string{"project_id", "manifest_path"},
+				"properties": map[string]any{
+					"project_id":           map[string]any{"type": "string"},
+					"manifest_path":        map[string]any{"type": "string"},
+					"golden_root":          map[string]any{"type": "string"},
+					"candidate_master_mp4": map[string]any{"type": "string"},
+				},
+			},
+		},
 	}
 }
 
@@ -396,6 +410,35 @@ func (m *MCPServer) callTool(ctx context.Context, name string, rawArgs json.RawM
 			NormalizeAudio: normAudio,
 			TeaserGIFPath:  a.TeaserGIF,
 			TeaserWebPPath: a.TeaserWebP,
+		})
+	case "verify_parity":
+		var a struct {
+			ProjectID          string `json:"project_id"`
+			ManifestPath       string `json:"manifest_path"`
+			GoldenRoot         string `json:"golden_root"`
+			CandidateMasterMP4 string `json:"candidate_master_mp4"`
+		}
+		if err := json.Unmarshal(rawArgs, &a); err != nil || a.ProjectID == "" || a.ManifestPath == "" {
+			return nil, fmt.Errorf("project_id and manifest_path are required")
+		}
+		var (
+			reader *GoldenReleaseReader
+			err    error
+		)
+		if a.GoldenRoot != "" {
+			reader, err = OpenGoldenReleaseWithRoot(a.ManifestPath, a.GoldenRoot)
+		} else {
+			reader, err = OpenGoldenRelease(a.ManifestPath)
+		}
+		if err != nil {
+			return nil, err
+		}
+		cand, err := m.store.Load(a.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		return VerifyOvergoStageParity(ctx, reader, m.store, cand, ParityOptions{
+			CandidateMasterMP4: a.CandidateMasterMP4,
 		})
 	default:
 		return nil, fmt.Errorf("unknown tool: %s", name)

@@ -945,7 +945,29 @@ func freeComfyVRAM(ctx context.Context, p *Project) {
 // via FLUX.1-Krea-dev on ComfyUI (falling back to 20-step MiniMax-H3-Image if Flux is unavailable).
 func (b *OvergoHTTPBackend) GenerateSizedImage(ctx context.Context, p *Project, prompt, outRel string, width, height int) (string, error) {
 	if strings.TrimSpace(p.Config.ComfyURL) == "" {
-		return b.GenerateImage(ctx, p, prompt, outRel)
+		base := strings.TrimRight(p.Config.OvergoURL, "/")
+		model := b.client.ResolveModel(p.Config.ImageModel)
+		req := BuildOvergoImageRequest(b.store, p, model, prompt, "", outRel, width, height)
+		raw, _, err := b.client.PostJSON(ctx, base+"/v1/images/generations", p.Config.OvergoAPIKey, req)
+		if err != nil {
+			if p.Config.HybridFallback {
+				return b.dry.GenerateImage(ctx, p, prompt, outRel)
+			}
+			return "", fmt.Errorf("overgo sized image gen: %w", err)
+		}
+		imgBytes, ext, err := b.resolveMediaResponse(ctx, p, raw, ".png")
+		if err != nil {
+			return "", fmt.Errorf("resolve sized image artifact: %w", err)
+		}
+		outRel = strings.TrimSuffix(outRel, filepath.Ext(outRel)) + ext
+		abs, rel, err := b.store.ArtifactPath(p.ID, outRel)
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(abs, imgBytes, 0o644); err != nil {
+			return "", err
+		}
+		return rel, nil
 	}
 	worker := h3.NewComfyWorker(p.Config.ComfyURL)
 	seed := seedFromString(outRel)
@@ -989,7 +1011,29 @@ func (b *OvergoHTTPBackend) GenerateSizedImage(ctx context.Context, p *Project, 
 // falling back to 20-step MiniMax-H3-Image image-conditioned generation if Kontext is unavailable.
 func (b *OvergoHTTPBackend) GenerateRefGuidedImage(ctx context.Context, p *Project, prompt, refRel, outRel string, width, height int) (string, error) {
 	if strings.TrimSpace(p.Config.ComfyURL) == "" {
-		return b.GenerateImage(ctx, p, prompt, outRel)
+		base := strings.TrimRight(p.Config.OvergoURL, "/")
+		model := b.client.ResolveModel(p.Config.ImageModel)
+		req := BuildOvergoImageRequest(b.store, p, model, prompt, refRel, outRel, width, height)
+		raw, _, err := b.client.PostJSON(ctx, base+"/v1/images/generations", p.Config.OvergoAPIKey, req)
+		if err != nil {
+			if p.Config.HybridFallback {
+				return b.dry.GenerateImage(ctx, p, prompt, outRel)
+			}
+			return "", fmt.Errorf("overgo ref-guided image gen: %w", err)
+		}
+		imgBytes, ext, err := b.resolveMediaResponse(ctx, p, raw, ".png")
+		if err != nil {
+			return "", fmt.Errorf("resolve ref-guided image artifact: %w", err)
+		}
+		outRel = strings.TrimSuffix(outRel, filepath.Ext(outRel)) + ext
+		abs, rel, err := b.store.ArtifactPath(p.ID, outRel)
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(abs, imgBytes, 0o644); err != nil {
+			return "", err
+		}
+		return rel, nil
 	}
 	worker := h3.NewComfyWorker(p.Config.ComfyURL)
 	seed := seedFromString(outRel)
@@ -1343,40 +1387,11 @@ func (b *OvergoHTTPBackend) RenderShotVideo(ctx context.Context, p *Project, sho
 	}
 
 	base := strings.TrimRight(p.Config.OvergoURL, "/")
-	wanFrames := frames
-	if p.Config.VideoEngine == EngineOvergoWan {
-		// Wan 2.1 temporal VAE requires frames == 4*k + 1 (minimum 5); cap at 49 frames
-		// on <=24 GB cards to avoid quadratic attention OOM while FFmpeg tpad preserves full dialog length.
-		if wanFrames < 5 {
-			wanFrames = 5
-		}
-		if p.Config.VRAMBudgetGB <= 24 && wanFrames > 49 {
-			wanFrames = 49
-		}
-		wanFrames = ((wanFrames-1)/4)*4 + 1
-	}
 	videoModel := b.client.ResolveMediaRecipe(ctx, base, p.Config.OvergoAPIKey, nonEmpty(p.Config.VideoModel, string(p.Config.VideoEngine)), "video-gen")
 	if strings.HasPrefix(videoModel, "recipe:") {
 		b.ensureInferenceHost(ctx, p)
 	}
-	payload := map[string]any{
-		"model":  videoModel,
-		"prompt": prompt,
-		"width":  p.Config.Width,
-		"height": p.Config.Height,
-		"frames": wanFrames,
-		"seed":   shot.Seed,
-		"steps":  p.VRAMPlan.RecommendedSteps,
-		"format": "mp4",
-	}
-	if p.Config.VideoEngine != EngineOvergoWan {
-		if len(loras) > 0 {
-			payload["loras"] = loras
-		}
-		if parentTailPath != "" {
-			payload["tail_state"] = parentTailPath
-		}
-	}
+	payload := BuildOvergoVideoRequest(b.store, p, shot, videoModel, prompt, loras, parentTailPath, frames, fps)
 
 	raw, contentType, err := b.client.PostJSON(ctx, base+"/v1/videos/generations", p.Config.OvergoAPIKey, payload)
 	if err != nil {

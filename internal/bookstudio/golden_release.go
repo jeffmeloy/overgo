@@ -196,6 +196,19 @@ func (r *GoldenReleaseReader) FixturesByStage(stage GoldenStage) []GoldenFixture
 	return out
 }
 
+// FixturePath resolves and returns the verified on-disk absolute path for a pinned fixture ID.
+func (r *GoldenReleaseReader) FixturePath(id string) (string, error) {
+	entry, ok := r.byID[id]
+	if !ok {
+		return "", fmt.Errorf("golden fixture %q not found in release %q", id, r.manifest.ReleaseID)
+	}
+	cleanRel, err := cleanGoldenRelPath(entry.RelPath)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(r.rootDir, filepath.FromSlash(cleanRel)), nil
+}
+
 // ReadFixtureBytes reads one pinned fixture and fails loud if its SHA-256 digest differs
 // from the manifest pin.
 func (r *GoldenReleaseReader) ReadFixtureBytes(id string) ([]byte, GoldenFixtureEntry, error) {

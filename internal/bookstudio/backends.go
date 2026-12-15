@@ -783,8 +783,8 @@ Return ONLY valid JSON matching:
 			}
 		}
 
-		// Cap over-emitted shots to len(chunk.Beats) so every beat aligns 1-to-1 without Beat 1 overflow.
-		if totalChunkShots > len(chunk.Beats) {
+		// For multi-beat chunks, cap over-emitted shots to len(chunk.Beats) so Beat 1 cannot overflow the chunk.
+		if len(chunk.Beats) >= 2 && totalChunkShots > len(chunk.Beats) {
 			rem := len(chunk.Beats)
 			var trimmed []Scene
 			for _, sc := range rawScenes {

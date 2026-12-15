@@ -941,8 +941,9 @@ func (target Target) String() string {
 //   - and then by value: back when it is not worse than the target by more than a reading of its column states
 //     (Cell.allows), the target holding already what the cell's readings allowed (Gap)
 //
-// A target open only for an unrecorded start that an approved matched control restores is restored
-// (WithReplacements, DecideReplacement): the history still says it cannot verify it (Restorations).
+// A target open only for an unrecorded start that an approved matched control restores is restored, and one not back by
+// its value alone whose cell stands within the value an answered decision accepted in its place is held
+// (WithReplacements, DecideReplacement): the history still says what it says of it (Restorations).
 func (history History) Restored(rows []Row, targets map[string]Target) error {
 	sources, unbound, err := history.restorationSources(targets)
 	if err != nil {
@@ -970,6 +971,10 @@ type Restoration struct {
 	Column             metric.Name
 	Sources            []RestorationSource
 	Open, Cause        string
+	// value and direction are the cell's reading and the way it improves, where its value alone keeps it from its
+	// target (CampaignFinding), which an accepted value judges (DecideReplacement).
+	value     float64
+	direction runrecord.Direction
 }
 
 // Restorations are what the history says of each restoration target of targets, once each, in the order of their keys
@@ -998,7 +1003,7 @@ func (history History) Restorations(targets map[string]Target) ([]Restoration, e
 	for _, key := range slices.Sorted(maps.Keys(targets)) {
 		keyed := named[key]
 		inventory = append(inventory, Restoration{Key: key, Target: targets[key], Row: keyed.row.Name, Task: string(keyed.row.Task), Column: keyed.column,
-			Measure: keyed.cell.Contract.Metric, Sources: sources[key], Open: open[key].Why, Cause: open[key].Cause})
+			Measure: keyed.cell.Contract.Metric, Sources: sources[key], Open: open[key].Why, Cause: open[key].Cause, value: open[key].value, direction: open[key].direction})
 	}
 	return inventory, nil
 }
@@ -1031,6 +1036,7 @@ func (history History) restorations(rows []Row, targets map[string]Target, sourc
 			return cause != ""
 		})
 		unrecorded := slices.IndexFunc(set, func(source RestorationSource) bool { return source.TimesItsLoad && source.Start == "" })
+		direction := cmp.Or(now.cell.Direction, columnDirections[now.column])
 		switch {
 		case unbound[key] != "":
 			finding.Cause, finding.Why = "a filing that does not set it", unbound[key]
@@ -1052,8 +1058,9 @@ func (history History) restorations(rows []Row, targets map[string]Target, sourc
 		case unrecorded >= 0:
 			finding.Cause, finding.Why = causeUnrecordedStart, fmt.Sprintf("%s, which set its target %g, timed its load from %s, and so does its cell: two loads whose starts nobody recorded may have started from any, so neither matches the other (%s)",
 				set[unrecorded].From, target, startText(""), set[unrecorded].Recovery)
-		case worse(cmp.Or(now.cell.Direction, columnDirections[now.column]), now.cell.Value, target, Cell{Value: target}.allows(now.column, now.cell.Value)):
+		case worse(direction, now.cell.Value, target, Cell{Value: target}.allows(now.column, now.cell.Value)):
 			finding.Verdict, finding.Cause, finding.Why = regressed, string(regressed), fmt.Sprintf("its cell reads %.9g, not back at its restoration target %g", now.cell.Value, target)
+			finding.value, finding.direction = now.cell.Value, direction
 		default:
 			continue
 		}

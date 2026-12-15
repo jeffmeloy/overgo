@@ -8,20 +8,25 @@ import (
 	"strings"
 )
 
-// The two answers a replacement decision offers (Decision.Replaces): its options, exactly these, so an answer approves
-// one replacement or none and no wording stands in for either.
+// The answers a replacement decision offers (Decision.Replaces): its options, exactly ReplaceThePin and KeepThePin for
+// a replacement by a matched control and AcceptTheValue and KeepThePin for an accepted value (Replacement.Accepts), so an
+// answer approves one replacement or none and no wording stands in for either.
 const (
 	// ReplaceThePin approves the replacement: the key's restoration is judged against its matched control.
 	ReplaceThePin = "replace the pin with the matched control"
+	// AcceptTheValue approves an accepted value: the key's restoration holds while its cell stays within the value.
+	AcceptTheValue = "accept the value as the pin"
 	// KeepThePin declines it: the key stays judged against its pin.
 	KeepThePin = "keep the pin"
 )
 
-// Replacement is the replacement of one restoration key's pin by its matched control, which a scope-change decision
-// asks the owner to approve before the control's candidate is judged (linux-evidence/decisions): the key, the pin it
-// replaces, as the target value the plan holds and the filing that set it where the target names one, the frozen
-// restoration protocol of its matched control by its identity, and why the pin is replaced. Decision names the decision
-// that approved it, once it is approved and kept in Plan.Replacements; a decision's own replacement names none.
+// Replacement is the replacement of one restoration key's pin, which a scope-change decision asks the owner to approve
+// (linux-evidence/decisions): the key and why its pin is replaced, and either the pin it replaces, as the target value
+// the plan holds and the filing that set it where the target names one, with the frozen restoration protocol of its
+// matched control by its identity, judged before the control's candidate is; or, naming no control, the value the owner
+// accepts in the pin's place, its reason the attribution of the change (Accepts), which holds the key only while its
+// cell stays within that value in its metric's direction (scorecard.DecideReplacement). Decision names the decision that
+// approved it, once it is approved and kept in Plan.Replacements; a decision's own replacement names none.
 type Replacement struct {
 	Key      string  `json:"key"`
 	Pin      float64 `json:"pin"`
@@ -31,16 +36,30 @@ type Replacement struct {
 	Decision string  `json:"decision,omitzero"`
 }
 
-// validReplacement refuses a replacement that names no one key, no pin, no control or no reason: a key with a space or
-// comma in it names several, a blanket answer no check can hold to one pin and one control.
+// Accepts says the replacement names no matched control: its pin is the value the owner accepts, its reason the
+// attribution of the change.
+func (replacement Replacement) Accepts() bool {
+	return strings.TrimSpace(replacement.Control) == ""
+}
+
+// approving is the answer that approves the replacement: AcceptTheValue for an accepted value, ReplaceThePin for a
+// matched control.
+func (replacement Replacement) approving() string {
+	if replacement.Accepts() {
+		return AcceptTheValue
+	}
+	return ReplaceThePin
+}
+
+// validReplacement refuses a replacement that names no one key, no finite pin or no reason: a key with a space or comma
+// in it names several, a blanket answer no check can hold to one pin, and an accepted value without its attribution
+// says nothing of why the owner accepts it.
 func validReplacement(replacement Replacement) error {
 	switch {
 	case replacement.Key == "" || strings.ContainsAny(replacement.Key, " ,;\t\n"):
 		return fmt.Errorf("plan: a replacement names one restoration key, not %q", replacement.Key)
 	case math.IsNaN(replacement.Pin) || math.IsInf(replacement.Pin, 0) || replacement.Pin <= 0:
 		return fmt.Errorf("plan: the replacement of %s names no pin", replacement.Key)
-	case strings.TrimSpace(replacement.Control) == "":
-		return fmt.Errorf("plan: the replacement of %s names no control", replacement.Key)
 	case strings.TrimSpace(replacement.Reason) == "":
 		return fmt.Errorf("plan: the replacement of %s gives no reason", replacement.Key)
 	}
@@ -48,7 +67,8 @@ func validReplacement(replacement Replacement) error {
 }
 
 // ValidateReplacements refuses a decision that asks for a replacement other than as one: an owner's scope-change
-// offering exactly the two replacement answers (ReplaceThePin, KeepThePin), for one key no other open decision asks for,
+// offering exactly the two answers of its form (ReplaceThePin or AcceptTheValue, then KeepThePin), for one key no other
+// open decision asks for,
 // that, while open, blocks every step it gates (ReplacementGates); and an approved replacement that names no decision,
 // or the same key and control twice. Validate holds a plan to it, and a reader of the approvals holds a plan it reads
 // alone to it too.
@@ -62,8 +82,8 @@ func ValidateReplacements(document Plan) error {
 		if err := validReplacement(replacement); err != nil {
 			return fmt.Errorf("plan decision %q: %w", decision.ID, err)
 		}
-		if decision.OwnersAct != OwnersActScopeChange || !slices.Equal(decision.Options, []string{ReplaceThePin, KeepThePin}) || replacement.Decision != "" {
-			return fmt.Errorf("plan decision %q replaces a pin: it is the owner's %s, offering exactly %q and %q", decision.ID, OwnersActScopeChange, ReplaceThePin, KeepThePin)
+		if decision.OwnersAct != OwnersActScopeChange || !slices.Equal(decision.Options, []string{replacement.approving(), KeepThePin}) || replacement.Decision != "" {
+			return fmt.Errorf("plan decision %q replaces a pin: it is the owner's %s, offering exactly %q and %q", decision.ID, OwnersActScopeChange, replacement.approving(), KeepThePin)
 		}
 		if other, twice := asked[replacement.Key]; twice {
 			return fmt.Errorf("plan decisions %q and %q both ask to replace the pin of %s", other, decision.ID, replacement.Key)
@@ -116,9 +136,9 @@ func ReplacementGates(document Plan, key string) []Ref {
 }
 
 // approvedReplacement is the replacement decision approves, once answered: its own, naming the decision; none where the
-// decision asks for none or was answered otherwise than ReplaceThePin.
+// decision asks for none or was answered otherwise than the answer that approves it (ReplaceThePin, AcceptTheValue).
 func approvedReplacement(decision Decision) (Replacement, bool) {
-	if decision.Replaces == nil || decision.Answer != ReplaceThePin {
+	if decision.Replaces == nil || decision.Answer != decision.Replaces.approving() {
 		return Replacement{}, false
 	}
 	approved := *decision.Replaces

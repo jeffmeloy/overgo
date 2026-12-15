@@ -126,8 +126,11 @@ var errClaimRead = errors.New("the attempts introduced after the claim are read"
 type History struct {
 	records []Record
 	attempt func(artifact.ID) (runrecord.ServingObservation, bool, error)
-	// replaced is what each key's matched control says beside the history (WithReplacements), none where nothing does.
+	// replaced is what each key's matched control says beside the history (WithReplacements), none where nothing does;
+	// accepted is the answered acceptance of each key one holds, by which the cell each judgment reads is held
+	// (unreplaced).
 	replaced map[string]ReplacementOutcome
+	accepted map[string]Replacement
 }
 
 // ReadHistory is the records published in directory, oldest first, as the store judges their serving readings now

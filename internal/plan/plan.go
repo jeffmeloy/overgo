@@ -107,8 +107,8 @@ type Plan struct {
 	// Answered are the decisions answered since the last landing: the plan's save moves an answer here from Decisions,
 	// and the next landing states each in its message and publishes the plan without it, so git keeps the record.
 	Answered []Decision `json:"answered,omitempty"`
-	// Replacements are the replacements of restoration pins by matched controls the owner approved, each by the
-	// decision that asked (Decision.Replaces): the plan's save keeps one here as it moves its decision's answer to
+	// Replacements are the replacements of restoration pins by matched controls, or by accepted values, the owner approved,
+	// each by the decision that asked (Decision.Replaces): the plan's save keeps one here as it moves its decision's answer to
 	// Answered, and every landing keeps them, so the trunk's history says when each was first held.
 	Replacements []Replacement `json:"replacements,omitempty"`
 	// Obligations are the tests whose passes certify the campaign's current behaviour (CampaignObligation), which loop
@@ -257,8 +257,9 @@ type Decision struct {
 	// the owner's answer while the others run, and no recommendation stands in
 	// for it.
 	OwnersAct OwnersAct `json:"owners_act,omitzero"`
-	// Replaces is the replacement of one restoration key's pin by its matched control the decision asks to approve,
-	// a scope-change answered ReplaceThePin or KeepThePin; none where it asks for none.
+	// Replaces is the replacement of one restoration key's pin, by its matched control or by an accepted value, the
+	// decision asks to approve, a scope-change answered ReplaceThePin or AcceptTheValue, or KeepThePin; none where it asks
+	// for none.
 	Replaces *Replacement `json:"replaces,omitempty"`
 }
 

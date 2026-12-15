@@ -1,11 +1,13 @@
 package scorecard
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
 )
 
@@ -20,6 +22,12 @@ type CampaignFinding struct {
 	Measure                 string
 	Verdict                 Verdict
 	Cause, Why              string
+	// value and direction are what the newest cell of a decline reads and the way it improves, and keys the keys a
+	// decline of that cell is filed under (regressionKeys), each set where the finding is one: by these an accepted value
+	// holds the cell, whichever reference finds it not back (History.unreplaced).
+	value     float64
+	direction runrecord.Direction
+	keys      []string
 }
 
 // What found a campaign finding (CampaignFinding.Against): the frozen baseline, the rolling reference, a decline's
@@ -59,6 +67,9 @@ func (history History) CheckCampaign(baseline string, targets map[string]Target)
 //   - against each decline's restoration target in targets, by its key, under the conditions of the reading that set
 //     it (History.Restored), a key an approved matched control restores read as restored (WithReplacements)
 //
+// A decline's cell whose key an answered decision accepted a value for, and which stands within that value, is held
+// against all three: the owner accepted its new level in its target's place (WithReplacements).
+//
 // A cell either reference measured that the newest record lacks, measures on another contract, environment or load
 // start, or that too few readings judge, is unknown (holds), and an unknown is a problem here as a decline is, though a
 // cycle files no row for one. So is a row whose activation is stale, and a carried reading the run owed (Record.Carry).
@@ -86,8 +97,14 @@ func (history History) CampaignFindings(baseline string, targets map[string]Targ
 		for _, pair := range now.Pairs(*reference.record) {
 			for _, column := range metric.Columns {
 				for _, comparison := range pair.Compare(column) {
-					findings = append(findings, CampaignFinding{Against: reference.against, Row: pair.Before.Name, Task: string(pair.Before.Task), Column: column,
-						Measure: comparison.Then.Contract.Metric, Verdict: comparison.Verdict, Cause: comparison.Cause, Why: comparison.Why})
+					finding := CampaignFinding{Against: reference.against, Row: pair.Before.Name, Task: string(pair.Before.Task), Column: column,
+						Measure: comparison.Then.Contract.Metric, Verdict: comparison.Verdict, Cause: comparison.Cause, Why: comparison.Why}
+					if comparison.Verdict == regressed && pair.After != nil {
+						own, inherited := regressionKeys(*pair.After, column, comparison.Now)
+						finding.keys = append(own, inherited...)
+						finding.value, finding.direction = comparison.Now.Value, cmp.Or(comparison.Now.Direction, columnDirections[column])
+					}
+					findings = append(findings, finding)
 				}
 			}
 		}
@@ -113,5 +130,5 @@ func (history History) CampaignFindings(baseline string, targets map[string]Targ
 		return nil, err
 	}
 	restorations, err := history.restorations(now.Rows, targets, sources, unbound)
-	return append(findings, history.unreplaced(restorations)...), err
+	return history.unreplaced(append(findings, restorations...)), err
 }

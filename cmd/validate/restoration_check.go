@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/decided"
 	"overgo/internal/gitauthority"
 	"overgo/internal/landing"
 	"overgo/internal/overgodb"
@@ -34,12 +37,20 @@ const substitutionDecision = "substitution-allowance"
 // repository's trunk branch (landing.TrunkBranch), whichever branch the checkout is on. An approval no commit holds, the
 // checkout's alone, one only a branch off the trunk holds, and one the trunk's plan held and then dropped approve
 // nothing; one the trunk dropped and holds again is approved from when it was given again, and one whose control names
-// no artifact is refused. The plan at root is returned beside them. A checkout that holds no pinned revision has no
-// history since it, and approves nothing. A plan whose replacements are not each one key's, with a pin, a control and a
+// no artifact is refused. An accepted value, which names no control (plan.Replacement.Accepts), carries the landing on
+// the trunk that recorded the owner's answer to its decision (decided.AnsweringLanding): filed in one landing and
+// answered in a later one; one the trunk holds that no landing answered is refused, the plan claiming what its history
+// does not hold. The plan at root is returned beside them. A checkout that holds no pinned revision has no
+// history since it, and approves nothing. A plan whose replacements are not each one key's, with a finite pin and a
 // reason (plan.ValidateReplacements), is refused: a blanket answer approves nothing. A launch, a plan and a judgment of a
-// matched control all read approvals here, and match them by scorecard.ApprovalOf.
+// matched control all read approvals here, and match them by scorecard.ApprovalOf. A checkout with no plan approves
+// nothing.
 func approvalsOf(ctx context.Context, root, pinned string) ([]scorecard.Replacement, plan.Plan, error) {
 	document, err := plan.Load(filepath.Join(root, plan.Path))
+	if errors.Is(err, fs.ErrNotExist) {
+		// A checkout that holds no plan holds no approval: its keys are judged by their history alone.
+		return nil, plan.Plan{}, nil
+	}
 	if err == nil {
 		err = plan.ValidateReplacements(document)
 	}
@@ -93,11 +104,20 @@ func approvalsOf(ctx context.Context, root, pinned string) ([]scorecard.Replacem
 		if err != nil {
 			return nil, document, fmt.Errorf("the approval of %s by %s: %w", replacement.Key, replacement.Decision, err)
 		}
-		control, err := artifact.ParseID(replacement.Control)
-		if err != nil {
+		approval := scorecard.Replacement{Key: replacement.Key, Reason: replacement.Reason, Decision: replacement.Decision, Pin: pin, Approved: approved}
+		if replacement.Accepts() {
+			// The trunk holds an acceptance from the landing that recorded its answer: one no landing answered was never
+			// asked, and the plan claims what its history does not hold.
+			if approval.Landing, _, _, err = decided.AnsweringLanding(ctx, root, replacement.Decision); err != nil {
+				return nil, document, fmt.Errorf("the acceptance of %s by %s: %w", replacement.Key, replacement.Decision, err)
+			}
+			approvals = append(approvals, approval)
+			continue
+		}
+		if approval.Control, err = artifact.ParseID(replacement.Control); err != nil {
 			return nil, document, fmt.Errorf("the approval of %s by %s names control %q: %w", replacement.Key, replacement.Decision, replacement.Control, err)
 		}
-		approvals = append(approvals, scorecard.Replacement{Key: replacement.Key, Reason: replacement.Reason, Decision: replacement.Decision, Pin: pin, Control: control, Approved: approved})
+		approvals = append(approvals, approval)
 	}
 	return approvals, document, nil
 }
@@ -152,20 +172,28 @@ func controlAdmission(ctx context.Context, root, pinned string) (func(runrecord.
 // verdict, untouched; a recorded blocker where the key's control cannot be had (controlDrafts' reason, or a substitution's
 // margin while the plan holds substitutionDecision open); the records of the protocol frozen for the key in store, the
 // one that stands for the commit judged (recordStands) and the others; and the approvals the plan at root keeps since
-// pinned (approvalsOf). Approvals are read only where the history cannot verify some target.
+// pinned (approvalsOf), a matched control's or an accepted value's. Approvals are read wherever the history holds some
+// target open, so an accepted value holds a key the history verifies; the store's controls only where it cannot verify
+// some target, so an accepted key costs no store work.
 func replacedRestorations(ctx context.Context, root string, store artifact.Reader, history scorecard.History, targets map[string]scorecard.Target,
 	judged, pinned string) ([]scorecard.ReplacedRestoration, error) {
 	restorations, err := history.Restorations(targets)
-	if err != nil || !slices.ContainsFunc(restorations, scorecard.Restoration.Unverifiable) {
+	decideAlone := func(approvals []scorecard.Replacement) []scorecard.ReplacedRestoration {
 		replaced := make([]scorecard.ReplacedRestoration, len(restorations))
 		for index, restoration := range restorations {
-			replaced[index] = scorecard.DecideReplacement(restoration, "", scorecard.ControlRecords{}, nil)
+			replaced[index] = scorecard.DecideReplacement(restoration, "", scorecard.ControlRecords{}, approvals)
 		}
-		return replaced, err
+		return replaced
+	}
+	if err != nil || !slices.ContainsFunc(restorations, func(restoration scorecard.Restoration) bool { return restoration.Open != "" }) {
+		return decideAlone(nil), err
 	}
 	approvals, document, err := approvalsOf(ctx, root, pinned)
 	if err != nil {
 		return nil, err
+	}
+	if !slices.ContainsFunc(restorations, scorecard.Restoration.Unverifiable) {
+		return decideAlone(approvals), nil
 	}
 	drafts, blockers, err := controlDrafts(ctx, store, restorations, "")
 	if err != nil {
@@ -512,12 +540,16 @@ func checkRestorationControls(ctx context.Context, output io.Writer, root, store
 	return nil
 }
 
-// replacementLines says, for each key an approved matched control restores, that it does and what its history still
-// says, as a campaign's close and a decline's -gap print it beside their verdict.
+// replacementLines says, for each key an approved matched control restores or an answered acceptance holds, that it
+// does, by whose decision, and what its history still says, as a campaign's close and a decline's -gap print it beside
+// their verdict.
 func replacementLines(output io.Writer, replaced []scorecard.ReplacedRestoration) {
 	for _, one := range replaced {
-		if one.Outcome == scorecard.ReplacementRestored {
+		switch one.Outcome {
+		case scorecard.ReplacementRestored:
 			fmt.Fprintf(output, "%s is restored by its approved replacement: %s; its history still says: %s\n", one.Key, one.Why, one.Open)
+		case scorecard.ReplacementAccepted:
+			fmt.Fprintf(output, "%s is held within its accepted value, %s; its history still says: %s\n", one.Key, one.Why, one.Open)
 		}
 	}
 }

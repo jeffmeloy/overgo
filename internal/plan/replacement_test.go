@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,7 +12,8 @@ import (
 // TestAReplacementIsApprovedForOneKeyPinAndControl holds a decision that asks to replace a restoration pin with its
 // matched control to asking for exactly one (linux-evidence/decisions): the owner's scope-change, offering exactly
 // ReplaceThePin and KeepThePin, of one key, with its pin, its control and a reason. A blanket key naming two, a missing
-// pin, control or reason, another act, other options and a second open decision for the same key are refused. Saved
+// pin or reason, a missing control under a control's answers, another act, other options and a second open decision
+// for the same key are refused. Saved
 // answered with ReplaceThePin, its replacement is kept in the plan's approvals under the decision's name, which landings
 // keep; answered KeepThePin, nothing is approved. Open, it blocks each step it gates (ReplacementGates,
 // restoration-evidence/admission): the decline its key names and the grouped check of matched controls, refused where
@@ -32,11 +34,11 @@ func TestAReplacementIsApprovedForOneKeyPinAndControl(t *testing.T) {
 		t.Fatalf("a decision replacing one pin with its control is refused: %v", err)
 	}
 	for name, change := range map[string]func(*Decision){
-		"a blanket key": func(made *Decision) { made.Replaces.Key += ",scorecard-regressed-ff9470d1916d140b" },
-		"no pin":        func(made *Decision) { made.Replaces.Pin = 0 },
-		"no control":    func(made *Decision) { made.Replaces.Control = "" },
-		"no reason":     func(made *Decision) { made.Replaces.Reason = " " },
-		"another act":   func(made *Decision) { made.OwnersAct = OwnersActBudget },
+		"a blanket key":                        func(made *Decision) { made.Replaces.Key += ",scorecard-regressed-ff9470d1916d140b" },
+		"no pin":                               func(made *Decision) { made.Replaces.Pin = 0 },
+		"no control under a control's answers": func(made *Decision) { made.Replaces.Control = "" },
+		"no reason":                            func(made *Decision) { made.Replaces.Reason = " " },
+		"another act":                          func(made *Decision) { made.OwnersAct = OwnersActBudget },
 		"other options": func(made *Decision) {
 			made.Options, made.Recommendation = []string{ReplaceThePin, "keep the pin for now"}, ReplaceThePin
 		},
@@ -88,5 +90,44 @@ func TestAReplacementIsApprovedForOneKeyPinAndControl(t *testing.T) {
 	if len(saved.Replacements) != 1 || saved.Replacements[0] != want || len(saved.Answered) != 2 || len(saved.Decisions) != 0 {
 		t.Fatalf("the plan saved with one approved and one declined replacement holds approvals %+v, answered %d and open %d; want the approved one alone, under its decision",
 			saved.Replacements, len(saved.Answered), len(saved.Decisions))
+	}
+}
+
+// TestAnAcceptedValueIsApprovedForOneKeyAndPin holds a decision that accepts a value in a restoration pin's place, naming
+// no control (Replacement.Accepts, linux-close/peak-acceptance), to the rules a matched control's is held to: the
+// owner's scope-change, offering exactly AcceptTheValue and KeepThePin, of one key, with a finite pin and a reason, the
+// attribution of the change. One with no reason, a pin that is not a number or is infinite, or a control's answers is
+// refused. Saved answered with AcceptTheValue, it is kept in the plan's approvals under the decision's name.
+func TestAnAcceptedValueIsApprovedForOneKeyAndPin(t *testing.T) {
+	t.Parallel()
+	accepted := Replacement{Key: "scorecard-regressed-206f3f994f77c003", Pin: 5.0067407056e10, Reason: "the expert cache filled what a smaller reserve gave back"}
+	decision := func(change func(*Decision)) Decision {
+		asked := accepted
+		made := Decision{ID: "replace-pin-206f3f994f77c003", Question: "Accept 5.0067407056e10 bytes as the pin?", Options: []string{AcceptTheValue, KeepThePin},
+			Recommendation: AcceptTheValue, Asked: "2026-12-14", OwnersAct: OwnersActScopeChange, Replaces: &asked}
+		if change != nil {
+			change(&made)
+		}
+		return made
+	}
+	testcheck.NoError(t, Validate(Plan{Campaign: "fixture", Decisions: []Decision{decision(nil)}}))
+	for name, change := range map[string]func(*Decision){
+		"no reason":         func(made *Decision) { made.Replaces.Reason = "" },
+		"a pin of no value": func(made *Decision) { made.Replaces.Pin = math.NaN() },
+		"an infinite pin":   func(made *Decision) { made.Replaces.Pin = math.Inf(1) },
+		"a control's answers": func(made *Decision) {
+			made.Options, made.Recommendation = []string{ReplaceThePin, KeepThePin}, ReplaceThePin
+		},
+	} {
+		if err := Validate(Plan{Campaign: "fixture", Decisions: []Decision{decision(change)}}); err == nil {
+			t.Errorf("an accepted value with %s is accepted, want it refused", name)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "plan.json")
+	testcheck.NoError(t, Save(path, Plan{Campaign: "fixture", Decisions: []Decision{decision(func(made *Decision) { made.Answer = AcceptTheValue })}}))
+	want := accepted
+	want.Decision = "replace-pin-206f3f994f77c003"
+	if saved := testcheck.Must(Load(path))(t); len(saved.Replacements) != 1 || saved.Replacements[0] != want || !saved.Replacements[0].Accepts() {
+		t.Fatalf("the plan saved with the accepted value approved holds approvals %+v; want it alone, under its decision", saved.Replacements)
 	}
 }

@@ -1,7 +1,9 @@
 package scorecard
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,15 +22,41 @@ func (restoration Restoration) Unverifiable() bool {
 	return restoration.Cause == causeUnrecordedStart
 }
 
-// Replacement is an approved replacement of one restoration key's pin by its matched control, as the plan keeps it
-// (plan.Replacement): the key, the pin it replaces, the frozen protocol of the control, why, the owner's decision that
-// approved it, and when the trunk began to hold the approval as it holds it now: a reapproval after the trunk dropped it
-// starts a new interval.
+// OpenByValue says the history finds the restoration not back at its target by its cell's value alone, under the
+// conditions that set the target: the one cause an accepted value may hold (DecideReplacement).
+func (restoration Restoration) OpenByValue() bool {
+	return restoration.Cause == string(regressed)
+}
+
+// Replacement is an approved replacement of one restoration key's pin, as the plan keeps it (plan.Replacement): the
+// key, the pin it replaces and the frozen protocol of its matched control, or, naming no control, the value the owner
+// accepts in its place (Accepts); why; the owner's decision that approved it, and when the trunk began to hold the
+// approval as it holds it now: a reapproval after the trunk dropped it starts a new interval. Landing is the landing
+// that recorded the owner's answer, where its reader found it (decided.AnsweringLanding).
 type Replacement struct {
 	Key, Reason, Decision string
 	Pin                   Target
 	Control               artifact.ID
 	Approved              time.Time
+	Landing               string
+}
+
+// Accepts says the replacement names no matched control: its pin is the value the owner accepts in the key's target's
+// place, its reason the attribution of the change.
+func (replacement Replacement) Accepts() bool {
+	return replacement.Control == artifact.ID{}
+}
+
+// answered says the trunk holds the owner's answer to the replacement: a decision named it and the trunk has held the
+// approval since some time. A replacement a decision still asks for (plan.Decision.Replaces) names none, and approves
+// nothing.
+func (replacement Replacement) answered() bool {
+	return replacement.Decision != "" && !replacement.Approved.IsZero()
+}
+
+// within says value stands within the replacement's accepted pin in direction: the same, or better.
+func (replacement Replacement) within(direction runrecord.Direction, value float64) bool {
+	return !worse(direction, value, replacement.Pin.Value, 0)
 }
 
 // ReplacementOutcome is what a restoration key's matched control says beside its history (DecideReplacement).
@@ -59,18 +87,24 @@ const (
 	ReplacementDisplaced ReplacementOutcome = "cost displaced"
 	// ReplacementRestored is a key whose approved control, approved before its candidate was measured, shows it back.
 	ReplacementRestored ReplacementOutcome = "restored"
+	// ReplacementAccepted is a key its history finds not back at its target, whose cell stands within the value an
+	// answered decision accepted in the target's place.
+	ReplacementAccepted ReplacementOutcome = "accepted"
+	// ReplacementPastAccepted is a key whose cell has moved past the value an answered decision accepted: a loss.
+	ReplacementPastAccepted ReplacementOutcome = "past its accepted value"
 )
 
 // Accounted says the outcome accounts for its key in a restoration control check: held by its history, restored by an
-// approved control, or blocked for a recorded reason. Every other outcome fails the check. Accounting grants nothing:
-// only a held or restored key is restored (Restores).
+// approved control, held within an accepted value, or blocked for a recorded reason. Every other outcome fails the
+// check. Accounting grants nothing: only a held, restored or accepted key is restored (Restores).
 func (outcome ReplacementOutcome) Accounted() bool {
-	return outcome == ReplacementHeld || outcome == ReplacementRestored || outcome == ReplacementBlocked
+	return outcome.Restores() || outcome == ReplacementBlocked
 }
 
-// Restores says the outcome holds its key back at its target: by its history, or by an approved matched control.
+// Restores says the outcome holds its key back at its target: by its history, by an approved matched control, or
+// within the value an answered decision accepted in its place.
 func (outcome ReplacementOutcome) Restores() bool {
-	return outcome == ReplacementHeld || outcome == ReplacementRestored
+	return outcome == ReplacementHeld || outcome == ReplacementRestored || outcome == ReplacementAccepted
 }
 
 // ControlRecords is what the store holds of a key's matched control for the code judged: the protocol frozen for it,
@@ -99,27 +133,38 @@ type ReplacedRestoration struct {
 	Approval *Replacement
 }
 
-// DecideReplacement says what a restoration target's matched control says beside its history. A target its history
-// holds stays held, and one its history judges open for any cause but an unrecorded start stays judged by its history:
-// replacement evidence verifies no history and rewrites none. A target its history cannot verify, and no protocol is
-// frozen for, is blocked where blocker records why its control cannot be had and omitted where nothing does; one a
-// protocol is frozen for is judged by its evidence, whatever a blocker says, and unmeasured where that protocol is stale
-// (ControlRecords.Stale);
-// unmeasured where no record of its protocol stands for the code judged; inconclusive where records that stand disagree
-// (ControlRecords.Conflict), none overruling another, or the record that stands is short or rejected
-// (ControlOutcome.Complete); unapproved where no owner's decision approves replacing exactly its pin, the target value and
-// filing the plan holds, with exactly the protocol the record measured; approved late where the trunk first held the
-// approval no earlier than its candidate's first trial began; regressed where the approved control shows a loss; its cost
-// displaced where it shows the timing back and a protected cost raised; and restored only where it shows neither.
+// DecideReplacement says what a restoration target's matched control, or an accepted value, says beside its history. A
+// target its history holds stays held. One its history finds not back at its target by its value alone is accepted
+// where an answered decision accepted a value in the target's place (Replacement.Accepts) and its cell stands within
+// that value in its direction, and past its accepted value where it has moved beyond it; the history still says it is
+// not back (Restorations). One its history judges open for any other cause but an unrecorded start stays judged by its
+// history: replacement evidence verifies no history and rewrites none. A target its history cannot verify, and no
+// protocol is frozen for, is blocked where blocker records why its control cannot be had and omitted where nothing
+// does; one a protocol is frozen for is judged by its evidence, whatever a blocker says, and unmeasured where that
+// protocol is stale (ControlRecords.Stale); unmeasured where no record of its protocol stands for the code judged;
+// inconclusive where records that stand disagree (ControlRecords.Conflict), none overruling another, or the record that
+// stands is short or rejected (ControlOutcome.Complete); unapproved where no owner's decision approves replacing
+// exactly its pin, the target value and filing the plan holds, with exactly the protocol the record measured; approved
+// late where the trunk first held the approval no earlier than its candidate's first trial began; regressed where the
+// approved control shows a loss; its cost displaced where it shows the timing back and a protected cost raised; and
+// restored only where it shows neither.
 func DecideReplacement(restoration Restoration, blocker string, records ControlRecords, approvals []Replacement) ReplacedRestoration {
 	decided := ReplacedRestoration{Restoration: restoration, Records: records}
 	say := func(outcome ReplacementOutcome, format string, args ...any) ReplacedRestoration {
 		decided.Outcome, decided.Why = outcome, fmt.Sprintf(format, args...)
 		return decided
 	}
+	accepted := acceptanceOf(approvals, restoration.Key)
 	switch {
 	case restoration.Open == "":
 		return say(ReplacementHeld, "its history holds its cell back at its target %v", restoration.Target)
+	case restoration.OpenByValue() && accepted != nil:
+		decided.Approval = accepted
+		if !accepted.within(restoration.direction, restoration.value) {
+			return say(ReplacementPastAccepted, "its cell reads %.9g, past the value %v %s accepted", restoration.value, accepted.Pin, accepted.Decision)
+		}
+		return say(ReplacementAccepted, "accepted by %s at %s: %s", accepted.Decision, cmp.Or(accepted.Landing, "the trunk's plan of "+accepted.Approved.UTC().Format(time.RFC3339)),
+			accepted.Reason)
 	case !restoration.Unverifiable():
 		return say(ReplacementBarred, "its history judges it, and a replacement rewrites no history: %s", restoration.Open)
 	case records.Protocol == nil && blocker != "":
@@ -165,6 +210,10 @@ func ApprovalOf(approvals []Replacement, key string, pin Target, control artifac
 		if held.Key != key {
 			continue
 		}
+		if held.Accepts() {
+			named = append(named, fmt.Sprintf("%s accepts the value %v, which no control stands for", held.Decision, held.Pin))
+			continue
+		}
 		if held.Pin != pin || held.Control != control {
 			named = append(named, fmt.Sprintf("%s approves the pin %v with control %s", held.Decision, held.Pin, held.Control))
 			continue
@@ -172,6 +221,17 @@ func ApprovalOf(approvals []Replacement, key string, pin Target, control artifac
 		approval = &held
 	}
 	return approval, named
+}
+
+// acceptanceOf is the answered acceptance, of approvals, of a value in key's target's place (Replacement.Accepts), none
+// where none is: a replacement no decision has answered (Replacement.answered) accepts nothing.
+func acceptanceOf(approvals []Replacement, key string) *Replacement {
+	for _, held := range approvals {
+		if held.Key == key && held.Accepts() && held.answered() {
+			return &held
+		}
+	}
+	return nil
 }
 
 // Precedes says the trunk held the approval, in the interval it has held it since, before started: a candidate first
@@ -203,24 +263,39 @@ func comparisonsSaid(verdict RestorationControlVerdict) string {
 	return strings.Join(said, "; ")
 }
 
-// WithReplacements is the history with what each key's matched control says beside it (DecideReplacement): a campaign's
-// close and a decline's -gap read a key it restores by an approved control as restored, and every other key as its
-// history says it. What the history itself says of each target (Restorations) does not change.
+// WithReplacements is the history with what each key's matched control, or accepted value, says beside it
+// (DecideReplacement): a campaign's close and a decline's -gap read a key it restores by an approved control as
+// restored, a cell an accepted value names that stands within it as accepted against every reference that finds it not
+// back, and every other key as its history says it. What the history itself says of each target (Restorations) does
+// not change.
 func (history History) WithReplacements(replaced []ReplacedRestoration) History {
-	history.replaced = map[string]ReplacementOutcome{}
+	history.replaced, history.accepted = map[string]ReplacementOutcome{}, map[string]Replacement{}
 	for _, one := range replaced {
 		history.replaced[one.Key] = one.Outcome
+		if one.Approval != nil && one.Approval.Accepts() {
+			history.accepted[one.Key] = *one.Approval
+		}
 	}
 	return history
 }
 
-// unreplaced are findings without those of keys an approved matched control restores (WithReplacements).
+// unreplaced are findings without those the history's replacements hold (holds).
 func (history History) unreplaced(findings []CampaignFinding) []CampaignFinding {
-	var kept []CampaignFinding
-	for _, finding := range findings {
-		if finding.Against != againstRestoration || !history.replaced[finding.Key].Restores() {
-			kept = append(kept, finding)
+	return slices.DeleteFunc(findings, history.holds)
+}
+
+// holds says the history's replacements hold a finding: a decline, against a restoration target or a reference, of a
+// cell whose key an answered decision accepted a value for, while the cell, the one the finding judged, stands within
+// that value; and a restoration target an approved matched control restores.
+func (history History) holds(finding CampaignFinding) bool {
+	keys := finding.keys
+	if finding.Against == againstRestoration {
+		keys = []string{finding.Key}
+	}
+	for _, key := range keys {
+		if accepted, accepts := history.accepted[key]; accepts {
+			return finding.Verdict == regressed && accepted.within(finding.direction, finding.value)
 		}
 	}
-	return kept
+	return finding.Against == againstRestoration && history.replaced[finding.Key].Restores()
 }

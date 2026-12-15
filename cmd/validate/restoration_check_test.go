@@ -644,3 +644,84 @@ func TestAControlShortOnlyByWorkBesideItStandsForNoCommit(t *testing.T) {
 		})
 	}
 }
+
+// TestAnAcceptedValueHoldsOnlyOnceALandingAnsweredIt holds an owner's accepted value to standing in a decline's
+// target's place only once a landing on the trunk recorded the answer to the decision that asked it, filed in an earlier
+// landing, and only within the value (linux-close/peak-acceptance, SQA-852). Two loads whose starts their attempts
+// record, so their history verifies each target and no key is open for an unrecorded start, read 130 ms after six near
+// 100 ms, a decline each, and now 128 ms and 129 ms; the owner is asked to accept 128 ms for each. While the decisions
+// are open a decline's -gap and the replayed close find both keys open. Answered, the first key holds in each, its
+// inventory saying the decision, the landing that recorded the answer and the reason, and the second, past the value
+// accepted, stays open. A plan whose trunk holds an acceptance no landing answered is refused.
+func TestAnAcceptedValueHoldsOnlyOnceALandingAnsweredIt(t *testing.T) {
+	t.Parallel()
+	names := []string{"accepted", "risen"}
+	var loads []restorationLoad
+	for index, name := range names {
+		loads = append(loads, restorationLoad{name: name, column: metric.Load, start: runrecord.LoadStartDropped, commit: strings.Repeat("a", 40),
+			readings: []float64{100, 101, 99, 100, 102, 100, 130, float64(128 + index)}})
+	}
+	fixture := newRestorationFixture(t, loads)
+	reason := "the load reads the shards through one more verified pass"
+	// acceptance is the replacement accepting 128 ms for name's key, by its decision once answered.
+	acceptance := func(name string, answered bool) map[string]any {
+		replaces := map[string]any{"key": fixture.keys[name], "pin": 128, "reason": reason}
+		if answered {
+			replaces["decision"] = "replace-pin-" + name
+		}
+		return replaces
+	}
+	question := func(name string) string { return "Accept 128 ms as the pin of the " + name + " load?" }
+	var asked []map[string]any
+	var approved []map[string]any
+	answer := "the owner answers\n\n"
+	for _, name := range names {
+		asked = append(asked, map[string]any{"id": "replace-pin-" + name, "question": question(name), "options": []string{"accept the value as the pin", "keep the pin"},
+			"recommendation": "accept the value as the pin", "asked": "2026-12-14", "owners_act": "scope-change", "blocks": []string{"row-" + name + "/do"},
+			"replaces": acceptance(name, false)})
+		approved = append(approved, acceptance(name, true))
+		answer += "- decision replace-pin-" + name + " answered: " + question(name) + " Answer: accept the value as the pin\n"
+	}
+	records := testcheck.Must(scorecard.OpenHistory(fixture.ctx, fixture.roots.Store))(t).Records()
+	// judged says, for each load, whether a decline's -gap of its key alone finds it open, as openGap judges it
+	// (replacedRestorations, then Restored), and the replayed close's findings and inventory.
+	judged := func() (open map[string]bool, findings, inventory string, err error) {
+		store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+		defer func() { testcheck.NoError(t, store.Close()) }()
+		history := testcheck.Must(scorecard.ReadHistory(fixture.ctx, store, scorecard.Directory(fixture.roots.Store)))(t)
+		newest, _ := history.Newest()
+		open = map[string]bool{}
+		for _, name := range names {
+			targets := map[string]scorecard.Target{fixture.keys[name]: {Value: fixture.targets[name]}}
+			replaced, err := replacedRestorations(fixture.ctx, fixture.repo, store, history, targets, newest.Commit, fixture.pinned)
+			if err != nil {
+				return nil, "", "", err
+			}
+			open[name] = history.WithReplacements(replaced).Restored(newest.Rows, targets) != nil
+		}
+		var said bytes.Buffer
+		err = runArgsIn(fixture.ctx, fixture.roots, []string{"-root", fixture.repo, "-replay-campaign", records[len(records)-1].Name, records[0].Name, fixture.pinned}, &said)
+		findings, inventory, _ = strings.Cut(said.String(), "\nrestoration inventory: ")
+		return open, findings, inventory, err
+	}
+	fixture.commitPlan("the plan asks to accept the values", planMembers(t, nil, asked))
+	if open, findings, _, err := judged(); err != nil || !open["accepted"] || !open["risen"] || !strings.Contains(findings, fixture.keys["accepted"]+" is open") {
+		t.Fatalf("with the acceptances asked and unanswered -gap finds %v and the replay %q (%v); want both open", open, findings, err)
+	}
+	landing := fixture.commitPlan(answer, planMembers(t, approved, nil))
+	open, findings, inventory, err := judged()
+	if err != nil || open["accepted"] || !open["risen"] {
+		t.Fatalf("with the acceptances answered -gap finds %v (%v); want the accepted load held and the risen one, past its value, open", open, err)
+	}
+	if strings.Contains(findings, fixture.keys["accepted"]+" is open") || !strings.Contains(findings, fixture.keys["risen"]+" is open") {
+		t.Errorf("with the acceptances answered the replay finds %q; want the accepted load held and the risen one open", findings)
+	}
+	if !strings.Contains(inventory, "accepted by replace-pin-accepted at "+landing+": "+reason) || !strings.Contains(inventory, "past its accepted value") {
+		t.Errorf("the inventory says %q; want the acceptance said with its decision, its landing and its reason, and the risen load past its value", inventory)
+	}
+	fixture.commitPlan("the plan claims an acceptance no landing answered", planMembers(t, append(approved, map[string]any{"key": fixture.keys["accepted"] + "0", "pin": 1,
+		"reason": reason, "decision": "replace-pin-unasked"}), nil))
+	if _, _, _, err := judged(); err == nil || !strings.Contains(err.Error(), "replace-pin-unasked") {
+		t.Errorf("an acceptance no landing answered reads %v; want it refused by name", err)
+	}
+}

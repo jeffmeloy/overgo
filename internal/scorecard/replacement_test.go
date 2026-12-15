@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/evaluation"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
@@ -124,6 +125,114 @@ func TestReplacementEvidenceCannotRewriteHistoricalRecovery(t *testing.T) {
 			}
 			if !test.outcome.Restores() && history.Restored(test.now.Rows, targets) == nil {
 				t.Errorf("the key reads restored by its history alone; the fixture judges nothing")
+			}
+		})
+	}
+}
+
+// TestAnAcceptedReplacementHoldsOnlyWithinItsPin holds an owner's accepted value to standing in a decline's target's
+// place only while the cell stays within it (linux-close/peak-acceptance, SQA-852). A peak device memory read six
+// times to the byte, the sixth the campaign's frozen baseline, and then a mebibyte higher in the newest record, at the
+// row's base prompt and at each longer fresh prompt, files a decline of each of the three cells, its own readings
+// allowing nothing, and the campaign's close finds each cell not back against its frozen baseline, its rolling
+// reference and its restoration target. With no acceptance, and with ones no decision has answered, the cells stay open
+// everywhere. With an answered acceptance of each key at its new reading, or above it, each decline is accepted, its
+// attribution said, and the close holds; with two of the three accepted the third stays open alone; and a reading past
+// the accepted value is open again everywhere. What the history itself says of each target never changes.
+func TestAnAcceptedReplacementHoldsOnlyWithinItsPin(t *testing.T) {
+	t.Parallel()
+	model := testutil.ArtifactID(t, artifact.KindModel, "accepted model")
+	environment := testutil.ArtifactID(t, artifact.KindEvidence, "accepted environment")
+	scope := testutil.ArtifactID(t, artifact.KindRecipe, "accepted recipe")
+	const held, risen = 50066327760, 50067407056
+	attempts := 0
+	record := func(value float64) Record {
+		attempts++
+		row := Row{Model: model, Name: "accepted", Task: recipe.TaskInference, Cells: map[metric.Name]Cell{}}
+		for _, column := range metric.Columns {
+			row.Cells[column] = gap("not read by this test")
+		}
+		peak := func(measure string, prompt int) Cell {
+			return Cell{Value: value, Unit: "bytes", Environment: environment, Prompt: prompt, Contract: Contract{Metric: measure, Origin: originServing, Scope: scope},
+				Source: testutil.ArtifactID(t, artifact.KindEvidence, fmt.Sprintf("accepted attempt %d at %d", attempts, prompt))}
+		}
+		row.Cells[metric.PeakMemory] = peak("peak device memory", 0)
+		for _, length := range evaluation.PromptLengths {
+			row.Lengths = append(row.Lengths, peak(lengthPeakMetric(length), length))
+		}
+		return Record{Name: fmt.Sprintf("record %d", attempts), Rows: []Row{row}}
+	}
+	var readings []Record
+	for range 6 {
+		readings = append(readings, record(held))
+	}
+	baseline := readings[len(readings)-1].Name
+	filing := record(risen)
+	gaps := slices.DeleteFunc(filing.Gaps(Reference(History{records: append(slices.Clone(readings), filing)})), func(gap Gap) bool { return gap.Kind != metric.Regressed })
+	if len(gaps) != 1+len(evaluation.PromptLengths) {
+		t.Fatalf("a peak a mebibyte over six identical readings, at each prompt, files %+v; want one decline of each of its %d cells", gaps, 1+len(evaluation.PromptLengths))
+	}
+	targets := map[string]Target{}
+	var keys []string
+	for _, gap := range gaps {
+		targets[gap.Key] = Target{Value: gap.Target}
+		keys = append(keys, gap.Key)
+	}
+	answered := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	reason := "the expert cache filled what a smaller host-rows reserve gave back, a slot's rounding over"
+	// accepting is an acceptance of each of keys at value, by decision, held by the trunk since approved.
+	accepting := func(keys []string, value float64, decision string, approved time.Time) []Replacement {
+		var approvals []Replacement
+		for _, key := range keys {
+			approvals = append(approvals, Replacement{Key: key, Pin: Target{Value: value}, Reason: reason, Decision: decision, Approved: approved})
+		}
+		return approvals
+	}
+	for _, test := range []struct {
+		name      string
+		now       float64
+		approvals []Replacement
+		open      []string
+	}{
+		{"no acceptance leaves the declines open", risen, nil, keys},
+		{"acceptances no decision answered leave them open", risen, accepting(keys, risen, "", time.Time{}), keys},
+		{"answered acceptances of the new readings hold them", risen, accepting(keys, risen, "replace-pin-accepted", answered), nil},
+		{"answered acceptances of more hold them", risen, accepting(keys, risen+1, "replace-pin-accepted", answered), nil},
+		{"two of the three accepted leave the third open alone", risen, accepting(keys[1:], risen, "replace-pin-accepted", answered), keys[:1]},
+		{"a reading past the accepted value is open again", risen + 1, accepting(keys, risen, "replace-pin-accepted", answered), keys},
+		{"an acceptance of another key holds nothing", risen, accepting([]string{"scorecard-regressed-0000000000000000"}, risen, "replace-pin-other", answered), keys},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			now := record(test.now)
+			history := History{records: append(slices.Clone(readings), now)}
+			plain, err := history.Restorations(targets)
+			if err != nil || len(plain) != len(keys) || slices.ContainsFunc(plain, func(restoration Restoration) bool { return restoration.Open == "" }) {
+				t.Fatalf("the history says %+v (%v); want each of its %d targets open, the cells not back", plain, err, len(keys))
+			}
+			var replaced []ReplacedRestoration
+			for _, restoration := range plain {
+				decided := DecideReplacement(restoration, "", ControlRecords{}, test.approvals)
+				if holds := !slices.Contains(test.open, restoration.Key); decided.Outcome.Restores() != holds || holds && !strings.Contains(decided.Why, "accepted by replace-pin-accepted") {
+					t.Errorf("the acceptance of %s says %s (%s); want it to hold %t, its decision said", restoration.Key, decided.Outcome, decided.Why, holds)
+				}
+				replaced = append(replaced, decided)
+			}
+			with := history.WithReplacements(replaced)
+			if again, err := with.Restorations(targets); err != nil || !slices.EqualFunc(again, plain, func(a, b Restoration) bool { return a.Key == b.Key && a.Open == b.Open }) {
+				t.Errorf("with the acceptances the history says %+v (%v); want what it said alone", again, err)
+			}
+			restored := with.Restored(now.Rows, targets)
+			for _, key := range keys {
+				if open := restored != nil && strings.Contains(restored.Error(), key); open != slices.Contains(test.open, key) {
+					t.Errorf("-gap reads %s open %t (%v); want %t", key, open, restored, slices.Contains(test.open, key))
+				}
+			}
+			closed := with.CheckCampaign(baseline, targets)
+			if (closed == nil) != (len(test.open) == 0) {
+				t.Errorf("the campaign's close holds %t (%v); want %t", closed == nil, closed, len(test.open) == 0)
+			}
+			if len(test.open) == len(keys) && (closed == nil || !strings.Contains(closed.Error(), "rolling") || !strings.Contains(closed.Error(), "frozen")) {
+				t.Errorf("the close says %v; want the cells open against their frozen baseline and their rolling reference too", closed)
 			}
 		})
 	}

@@ -1735,50 +1735,6 @@
       ]
     }
   ],
-  "decisions": [
-    {
-      "id": "accept-pin-59d564ead45b5f58",
-      "question": "Accept Krea-2-Turbo's image-gen first output (512 x 512) at 14797.500541 ms, the reading scorecard-20261215T112259Z.json holds, as the pin of scorecard-regressed-59d564ead45b5f58, on its attribution?",
-      "options": [
-        "accept the value as the pin",
-        "keep the pin"
-      ],
-      "recommendation": "accept the value as the pin",
-      "blocks": [
-        "scorecard-regressed-59d564ead45b5f58-20261215t101336z/do",
-        "linux-close/close"
-      ],
-      "asked": "2026-12-15",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-59d564ead45b5f58",
-        "pin": 14797.500541,
-        "control": "",
-        "reason": "machine, not code: its matched control evidence:sha256:c06fbec at 2c807fd8b read 8e712e104 at 14261.7 ms and the trunk at 14339 ms, within its 662.09 ms margin of target 14413.928445; the reading is 652a36c34's run of 2026-12-14, which machine state set apart, and the history alone can restore the key, by a full cycle"
-      }
-    },
-    {
-      "id": "accept-pin-2af660c27dcb3d51",
-      "question": "Accept Un-0's video-gen first output (16 x 16, 12 frames) at 68.042298 ms, the reading scorecard-20261215T112259Z.json holds, as the pin of scorecard-regressed-2af660c27dcb3d51, on its attribution?",
-      "options": [
-        "accept the value as the pin",
-        "keep the pin"
-      ],
-      "recommendation": "accept the value as the pin",
-      "blocks": [
-        "scorecard-regressed-2af660c27dcb3d51-20261215t101336z/do",
-        "linux-close/close"
-      ],
-      "asked": "2026-12-15",
-      "owners_act": "scope-change",
-      "replaces": {
-        "key": "scorecard-regressed-2af660c27dcb3d51",
-        "pin": 68.042298,
-        "control": "",
-        "reason": "machine, not code: its matched control evidence:sha256:648373e at 2c807fd8b read abc64eb8d at 57.8349 ms and the trunk at 61.8962 ms, within its 8.18 ms margin of target 66.329903; the reading is 652a36c34's run of 2026-12-14, which machine state set apart, and the history alone can restore the key, by a full cycle"
-      }
-    }
-  ],
   "replacements": [
     {
       "key": "scorecard-regressed-4f4c71f5d82471cf",
@@ -1949,6 +1905,20 @@
       "control": "evidence:sha256:c3e5b45aedc5d4b852b4f7bd1bb1ac91eda368785b4bf034c48bb95ce2acb5f9",
       "reason": "its target's level was read at 8e712e104 and its newest reading at 652a36c34, over a hundred landings apart on a machine whose clocks move between runs; the control rebuilds 8e712e104 and runs it beside the candidate under this frozen protocol, so the trials say whether the code or the machine moved",
       "decision": "replace-pin-59d564ead45b5f58-20261215t101336z"
+    },
+    {
+      "key": "scorecard-regressed-59d564ead45b5f58",
+      "pin": 14797.500541,
+      "control": "",
+      "reason": "machine, not code: its matched control evidence:sha256:c06fbec at 2c807fd8b read 8e712e104 at 14261.7 ms and the trunk at 14339 ms, within its 662.09 ms margin of target 14413.928445; the reading is 652a36c34's run of 2026-12-14, which machine state set apart, and the history alone can restore the key, by a full cycle",
+      "decision": "accept-pin-59d564ead45b5f58"
+    },
+    {
+      "key": "scorecard-regressed-2af660c27dcb3d51",
+      "pin": 68.042298,
+      "control": "",
+      "reason": "machine, not code: its matched control evidence:sha256:648373e at 2c807fd8b read abc64eb8d at 57.8349 ms and the trunk at 61.8962 ms, within its 8.18 ms margin of target 66.329903; the reading is 652a36c34's run of 2026-12-14, which machine state set apart, and the history alone can restore the key, by a full cycle",
+      "decision": "accept-pin-2af660c27dcb3d51"
     }
   ],
   "campaign_obligations": [

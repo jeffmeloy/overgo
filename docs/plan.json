@@ -33,6 +33,7 @@
             "cmd/validate/cell_credit_test.go",
             "cmd/validate/check_cycle.go",
             "cmd/validate/check_cycle_test.go",
+            "cmd/validate/check_cycle_wholetree_test.go",
             "cmd/validate/cycle_record_test.go",
             "cmd/validate/scorecard.go",
             "internal/plan/measurement_run.go",

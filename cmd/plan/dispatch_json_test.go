@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
+	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 	"overgo/internal/worklease"
 )
@@ -101,5 +105,65 @@ func TestTheNextResponseNamesEverythingAnAgentActsOn(t *testing.T) {
 	done := project(from)
 	if !done.Complete || len(done.Land)+len(done.Check) != 0 || len(done.Status) == 0 || len(done.Leftovers) == 0 {
 		t.Fatalf("complete dispatch = %+v", done)
+	}
+}
+
+func TestTheNextResponseNamesAPendingPush(t *testing.T) {
+	t.Setenv(plan.AutomationWorkerEnvironment, "")
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("next-checkpoint"))
+	document := plan.Plan{Campaign: "Publish only on request", Items: []plan.Item{{ID: "item", Title: "Replay", Steps: []plan.Step{{
+		ID: "do", Title: "Replay", Verify: "go test ./x -run '^TestX$'",
+	}}}}}
+	root := initializePlanTestRepository(t, document)
+	t.Chdir(root)
+	git := func(args ...string) string {
+		t.Helper()
+		return strings.TrimSpace(string(testcheck.Must(commandInput(root, nil, "git", args...))(t)))
+	}
+	git("update-ref", "refs/remotes/origin/main", "HEAD")
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, ".gitignore", "/.overgo-runtime/\n/overgodb-store/\n")
+	testcheck.WriteTextFile(t, root, "internal/sample/sample_test.go", "//go:build cudatest\n\npackage sample\nimport \"testing\"\nfunc TestX(t *testing.T){}\n")
+	git("add", "go.mod", ".gitignore", "internal")
+	git("commit", "-qm", "sample")
+	head := git("rev-parse", "HEAD")
+	project := func(c cli) []string {
+		t.Helper()
+		var out bytes.Buffer
+		c.next, c.json = true, true
+		testcheck.NoError(t, printDispatch(c, nil, &out))
+		var answer struct {
+			Pending []string `json:"pending_push"`
+			Error   string   `json:"checkpoint_error"`
+		}
+		testcheck.NoError(t, json.Unmarshal(out.Bytes(), &answer))
+		if answer.Error != "" {
+			t.Fatal(answer.Error)
+		}
+		return answer.Pending
+	}
+	if got := project(cli{}); len(got) != 0 {
+		t.Fatalf("offered a push without results: %q", got)
+	}
+	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), root))(t)
+	key := plan.PassedTest("overgo/internal/sample", "TestX")
+	pass := plan.TestResult{Commit: head, Ended: time.Now(), Lane: "cuda", Reads: map[string]string{}}
+	testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{key: pass}, "cuda"))
+	reach := plan.ExecutedReach{Commit: head, Machine: plan.MachineIdentity(), Functions: []string{"internal/sample/sample_test.go TestX"}}
+	testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: reach}))
+	if got := project(cli{}); !slices.Equal(got, []string{"go", "run", "./cmd/loop", "-push", head, "-confirm-push"}) {
+		t.Fatalf("missing covered checkpoint: %q", got)
+	}
+	for _, c := range []cli{{worker: "test-worker"}, {from: "feature"}} {
+		if got := project(c); len(got) != 0 {
+			t.Fatalf("offered a push to a worker or candidate: %q", got)
+		}
+	}
+	if git("rev-parse", "origin/main") == head {
+		t.Fatal("dispatch moved the tracking ref")
+	}
+	git("update-ref", "refs/remotes/origin/main", head)
+	if got := project(cli{}); len(got) != 0 {
+		t.Fatalf("offered a published checkpoint: %q", got)
 	}
 }

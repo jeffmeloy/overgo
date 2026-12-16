@@ -80,6 +80,9 @@ type treeAt struct {
 	root, at string
 	reads    *treeReads
 	readers  census
+	// A caller needing every result can reject a base as soon as a direct
+	// edit reaches any required result. Partial changes never award credit.
+	reject func(base string, direct codeChanges) bool
 }
 
 // treeReads is what has been read of a tree, each file, directory listing (a commit's Go files by directory, listed
@@ -357,6 +360,9 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		default:
 			data = append(data, path)
 		}
+	}
+	if tree.reject != nil && tree.reject(base, changes) {
+		return codeChanges{}, errors.New("a required test is reached directly")
 	}
 	elsewhere, packageLevel, err := changes.dataChanges(baseTree, tree, data, named, packages)
 	if err != nil {
@@ -1756,13 +1762,17 @@ func resultsHolding(ctx context.Context, root, at string, kept processlock.Trunk
 	if readers != nil {
 		tree.readers = readers
 	}
+	return resultsIn(tree, kept, results)
+}
+
+func resultsIn(tree treeAt, kept processlock.Trunk, results map[string]plan.TestResult) (func(lane, pkg, key string) (bool, ReachFallback), error) {
 	changes := changesAt(tree)
 	judge, err := executedReach(changes, kept)
 	if err != nil {
 		return nil, err
 	}
 	// The whole data root is walked once, and only where a result asks for it: one that kept no reads (StillHolds).
-	holds := StillHolds(ctx, root, results, sync.OnceValues(plan.CurrentDataDigest), changedPaths(changes), judge, tree.readers)
+	holds := StillHolds(tree.ctx, tree.root, results, sync.OnceValues(plan.CurrentDataDigest), changedPaths(changes), judge, tree.readers)
 	return ownFunctionHolds(holds, changes, results), nil
 }
 

@@ -21,24 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "checkpoint",
-      "title": "Use the same test records as the background runner to identify covered checkpoints after interrupted runs. Keep publication an explicit owner action.",
-      "steps": [
-        {
-          "id": "coverage",
-          "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",
-          "verify": "go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestPushableCountsCarriedPasses$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/loop",
-            "cmd/plan"
-          ],
-          "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch.\n\nNote: Measure dispatch cost on master."
-        }
-      ]
-    },
-    {
       "id": "attention",
       "title": "Stabilize Flash Next held prompts and resumed decode. Keep the measured Wan overlap. Reuse compiled bindings and trace Control peak across live sessions, allocator buckets and scratch before changing retention. Keep packing and query error profiles offline. Serialize manifest changes. Screen on L4 and qualify dispatch and fallback locally per workload.",
       "steps": [
@@ -52,7 +34,7 @@
             "internal/cuda/executor",
             "internal/modeldevice"
           ],
-          "rationale": "Reproduce evidence 3cd2ba653b9e38098ec24cf22de141f9fb0117316b1078020422377c4068e8ed on both resident layouts. Trace scratch, pool, graph, fork and prefetch growth before reserving. Derive peak needs from the executed geometry and live owners. Never pad by a fixed byte count. Require unchanged placement after prefill, bitwise cold and warm logits, genuine capacity refusal and protected first-output, throughput and peak-device-memory."
+          "rationale": "Reproduce evidence 3cd2ba653b9e38098ec24cf22de141f9fb0117316b1078020422377c4068e8ed on both resident layouts. Trace scratch, pool, graph, fork and prefetch growth before reserving. Derive peak needs from the executed geometry and live owners. Never pad by a fixed byte count. Require unchanged placement after prefill, bitwise cold and warm logits, genuine capacity refusal and protected first-output, throughput and peak-device-memory.\n\nNote: Check for a full prefix copy on the first decode of each branch."
         },
         {
           "id": "compile-binding",

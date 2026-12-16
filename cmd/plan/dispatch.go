@@ -94,22 +94,25 @@ func recordStopControlCommand(root string, c cli, args []string, output io.Write
 // gate decides evidence reuse and takes the holds when the command runs.
 type nextResponse struct {
 	plan.Dispatch
-	Holders        plan.ResourceHolders `json:"holders"`
-	MeasurementRun string               `json:"measurement_run,omitzero"`
-	Decisions      []string             `json:"open_decisions,omitempty"`
-	Status         []string             `json:"status"`
-	Leftovers      []string             `json:"leftovers"`
-	Files          []string             `json:"files,omitempty"`
-	DependsOn      []string             `json:"depends_on,omitempty"`
-	Rationale      string               `json:"rationale,omitzero"`
-	CardWork       bool                 `json:"card_work"`
-	Run            string               `json:"run,omitzero"`
-	Record         string               `json:"record,omitzero"`
-	Check          []string             `json:"check,omitempty"`
-	Land           []string             `json:"land,omitempty"`
+	Holders         plan.ResourceHolders `json:"holders"`
+	MeasurementRun  string               `json:"measurement_run,omitzero"`
+	Decisions       []string             `json:"open_decisions,omitempty"`
+	Status          []string             `json:"status"`
+	Leftovers       []string             `json:"leftovers"`
+	Files           []string             `json:"files,omitempty"`
+	DependsOn       []string             `json:"depends_on,omitempty"`
+	Rationale       string               `json:"rationale,omitzero"`
+	CardWork        bool                 `json:"card_work"`
+	Run             string               `json:"run,omitzero"`
+	Record          string               `json:"record,omitzero"`
+	Check           []string             `json:"check,omitempty"`
+	Land            []string             `json:"land,omitempty"`
+	PendingPush     []string             `json:"pending_push,omitempty"`
+	CheckpointError string               `json:"checkpoint_error,omitzero"`
 }
 
-func writeNext(output io.Writer, dispatch plan.Dispatch, notice plan.SessionNotice, document plan.Plan, from string) error {
+func writeNext(output io.Writer, trunk processlock.Trunk, dispatch plan.Dispatch, notice plan.SessionNotice, document plan.Plan, c cli) error {
+	from := c.from
 	response := nextResponse{
 		Dispatch: dispatch, Holders: notice.Holders, MeasurementRun: notice.MeasurementRun, Decisions: notice.OpenDecisions,
 		Status: []string{"go", "run", "./cmd/loop", "-status"}, Leftovers: []string{"go", "run", "./cmd/loop", "-leftovers"},
@@ -129,6 +132,16 @@ func writeNext(output io.Writer, dispatch plan.Dispatch, notice plan.SessionNoti
 				return errors.New("plan: a run step writes its own record, omit -from")
 			}
 			response.Check = []string{"go", "run", "./cmd/gate", "-plan", ref, "-from", from, "-preflight"}
+		}
+	}
+	// Only the lead can offer a checkpoint. Failure to prove coverage must
+	// neither suggest publication nor interrupt ordinary dispatch.
+	if from == "" && c.worker == "" && os.Getenv(plan.AutomationWorkerEnvironment) == "" && dispatch.Stop == nil {
+		commit, err := landing.PendingCheckpoint(context.Background(), trunk)
+		if err != nil {
+			response.CheckpointError = err.Error()
+		} else if commit != "" {
+			response.PendingPush = []string{"go", "run", "./cmd/loop", "-push", commit, "-confirm-push"}
 		}
 	}
 	return json.NewEncoder(output).Encode(response)
@@ -192,7 +205,7 @@ func printDispatch(c cli, args []string, output io.Writer) error {
 		}
 		notice := plan.BuildSessionNotice(trunk, dispatch, docPtr)
 		if c.json {
-			return writeNext(output, dispatch, notice, document, c.from)
+			return writeNext(output, trunk, dispatch, notice, document, c)
 		}
 		fmt.Fprintln(output, dispatch.Line)
 		if dispatch.Stop != nil && dispatch.Waiting == "" {

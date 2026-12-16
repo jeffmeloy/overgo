@@ -52,6 +52,7 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
+	"overgo/internal/planverify"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/processmeasure"
@@ -128,7 +129,8 @@ type landing struct {
 	trailers []string
 	// passed are the tests the stages passed (plan.PassedTest), by the build tags of the run that passed them, which say
 	// what each is held to of the data (plan.DataHeld), kept once the change lands.
-	passed map[string][]string
+	passed   map[string][]string
+	verified map[string]plan.TestResult
 	// reaches are what each lane test the stages passed executed (laneTestRuns), recorded once the change lands.
 	reaches map[string]plan.ExecutedReach
 	reachMu sync.Mutex
@@ -506,8 +508,8 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 }
 
 // recordPasses records, in the trunk's record, each test the stages passed as passing at landed, the commit the change
-// landed as, held to the data as its run's build tags say (plan.DataHeld): the gate builds none with the cycle's tags, so none reads the
-// data root, and the whole root's digest, read for a run that does, is read for none (SQA-744). The record drops the
+// landed as, held to the data as its run's build tags say (plan.DataHeld): a verified lane test already holds the paths it read.
+// Other gate tests cannot read the data root (SQA-744). The record drops the
 // tests the landed checkout no longer holds and the lanes the re-test no longer runs (RetestLaneNames, SQA-749).
 func (l *landing) recordPasses(ctx context.Context, landed string) error {
 	digest, ended := sync.OnceValues(plan.CurrentDataDigest), time.Now()
@@ -520,6 +522,10 @@ func (l *landing) recordPasses(ctx context.Context, landed string) error {
 		for _, test := range tests {
 			each[test] = plan.TestResult{Commit: landed, DataDigest: data, Reads: reads, Ended: ended}
 		}
+	}
+	for key, pass := range l.verified {
+		pass.Commit = landed
+		each[key] = pass
 	}
 	return plan.RecordEachTestResult(l.home, each, RetestLaneNames(ctx)...)
 }
@@ -1533,7 +1539,8 @@ func (l *landing) verify(ctx context.Context) error {
 		}
 		// The check shows its progress in the landing's log as it runs, as each stage does.
 		started := time.Now()
-		if _, err := ExecuteCheck(ctx, l.stageRoot(), verifier, l.commandEnvironment(l.stageRoot(), []string{}), l.Log, nil); err != nil {
+		check := planverify.Verifier{Shown: l.Log}
+		if _, err := executeCheck(ctx, l.stageRoot(), verifier, l.commandEnvironment(l.stageRoot(), []string{}), check, l); err != nil {
 			return err
 		}
 		if l.passedWalls == nil {

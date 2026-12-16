@@ -25,27 +25,6 @@
       "title": "Hold short CUDA checks together, reuse exact lane passes and keep the last complete checkpoint through partial runs.",
       "steps": [
         {
-          "id": "verify-turn",
-          "title": "Run each plain CUDA verification group under one existing card turn. Leave host checks outside it and release on failure.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestVerifyHoldsOneTurnForCUDAOnly$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestACheckOnTheCardHoldsTheCardsTurn|TestAnOnTheCardCheckRunsAfterTheTestStage)$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^(TestVerifyHoldsModelScratch|TestRunVerifyPassesTheMachineToItsCheck|TestRunVerifyRejectsSkippedGoTest)$'",
-          "files": [
-            "internal/landing",
-            "internal/planverify",
-            "cmd/plan"
-          ],
-          "rationale": "During prompt-boundary verification a single CUDA test process yielded between contexts. A 129 ms turn followed an 84 s model load. Reuse the landing turn, plain go test segment parser and quiet machine ownership. Preserve order, exact selectors, composite shell behavior, undo, skip rejection and cancellation. Exercise host, device, host again and a failed check on a synthetic turn."
-        },
-        {
-          "id": "verify-once",
-          "title": "Use the existing lane runner for eligible exact verification checks and record their passes only after the checked commit lands.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestVerifyKeepsAnExactLanePassAfterCommit$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestVerificationRejectsPartialLaneCredit|TestALandingRunsNoCycleLane|TestRunTestsRecordsLaneReach)$' \u0026\u0026 go test -count=1 -tags wholetree ./internal/landing -run '^TestReachInvariants$'",
-          "files": [
-            "internal/landing",
-            "internal/planverify"
-          ],
-          "rationale": "749325488 ran the 170 s held replay again immediately in models. Use RunLaneTest with identical tags, data reads, machine and executed reach. Keep the existing verifier and no lane credit for mismatched tags, flags, environment, partial selections or missing evidence. Never credit the undo, a refusal or a standalone check. Exercise the actual lane selection after commit and after changed inputs. Align eligible model selectors explicitly. Measure saved runs and extra build cost."
-        },
-        {
           "id": "milestone",
           "title": "Keep the last complete, bound checkpoint through later partial runs. Skip checkout and discovery for known outstanding coverage.",
           "verify": "go test -count=1 ./internal/landing -run '^TestCheckpointSurvivesLaterPartialRuns$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestPushableCountsCarriedPasses|TestOwedCheckpointSkipsCheckout)$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$'",

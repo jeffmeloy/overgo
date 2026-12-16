@@ -39,16 +39,23 @@ var ErrVacuous = errors.New("VACUOUS")
 // successful process produced non-vacuous evidence. It runs the command once.
 // Overrides bind caller-owned inputs without changing the acceptance command.
 func Execute(ctx context.Context, directory, command string, overrides []string) (runrecord.VerdictClass, error) {
-	return ExecuteShowing(ctx, directory, command, overrides, nil, nil)
+	return Verifier{}.Execute(ctx, directory, command, overrides)
 }
 
-// ExecuteShowing is Execute with the check's progress written to shown as it runs, when shown is given: each line a
-// command prints of its own, and of a go test's JSON each package's verdict and each failed test, every one marked
-// "verify: ". A long check then reports where its caller watches, not at its end alone: a cycle's lanes ran six hours
-// as a landing's check and printed nothing until a page answered a journey with a refusal (2026-11-14). began, where
-// given, is called as a go test's test binary starts, each package's start in go test's JSON, so a caller times the
-// tests apart from the build before them; a check that runs no go test of its own calls began as it starts.
-func ExecuteShowing(ctx context.Context, directory, command string, overrides []string, shown io.Writer, began func()) (runrecord.VerdictClass, error) {
+// Verifier runs a check with its caller's progress reporting and device turn.
+type Verifier struct {
+	Shown io.Writer
+	Began func()
+	// CUDA holds the device across adjacent plain CUDA test commands.
+	CUDA func(func() error) error
+	// Test may execute one plain invocation with equivalent lane evidence.
+	// If it declines, the shell runs the original command.
+	Test func(runrecord.VerifySegment) (bool, error)
+}
+
+// Execute reports each package verdict and failed test to Shown. Began
+// marks the start of each test binary, or of a command with no test binary.
+func (v Verifier) Execute(ctx context.Context, directory, command string, overrides []string) (runrecord.VerdictClass, error) {
 	if ctx == nil {
 		return "", errors.New("verification context is nil")
 	}
@@ -74,24 +81,52 @@ func ExecuteShowing(ctx context.Context, directory, command string, overrides []
 	// An empty -run or a skipped test can exit zero. Inspect its evidence
 	// before spending a card turn on the next command. Keep shell state,
 	// comments and control flow intact for everything except plain tests.
-	if !parsed.Composite && len(tests) > 1 && len(tests) == len(parsed.Segments) && !strings.ContainsAny(command, "#\r\n") {
-		for _, test := range tests {
-			if _, err := ExecuteShowing(ctx, directory, test.Source, overrides, shown, began); err != nil {
+	cuda := func(test runrecord.VerifySegment) bool {
+		return v.CUDA != nil && slices.Contains(test.Flags, "-tags="+runrecord.DeviceTag)
+	}
+	plain := !parsed.Composite && len(tests) == len(parsed.Segments) && !strings.ContainsAny(command, "#\r\n")
+	if plain && (len(tests) > 1 || len(tests) == 1 && cuda(tests[0])) {
+		single := v
+		single.CUDA = nil // a command inherits its group's turn
+		for len(tests) > 0 {
+			device := cuda(tests[0])
+			run := func() error {
+				for len(tests) > 0 && cuda(tests[0]) == device {
+					if _, err := single.Execute(ctx, directory, tests[0].Source, overrides); err != nil {
+						return err
+					}
+					tests = tests[1:]
+				}
+				return nil
+			}
+			if device {
+				err = v.CUDA(run)
+			} else {
+				err = run()
+			}
+			if err != nil {
 				return "", err
 			}
 		}
 		return runrecord.ClassifyVerifyCommand(command), nil
+	}
+	if plain && len(tests) == 1 && v.Test != nil {
+		if ran, err := v.Test(tests[0]); err != nil {
+			return "", err
+		} else if ran {
+			return runrecord.ClassifyVerifyCommand(command), nil
+		}
 	}
 	environment := append(gitauthority.RepositoryEnvironment(), overrides...)
 	structuredGoTest := len(tests) != 0
 	// A check that runs no go test of its own (a wrapper command, a shell pipeline) starts no test
 	// binary go test's JSON would say began, so its caller's clock starts with the check (overrun-every-check): on
 	// 2026-11-24 moss-page/pictures' undo run hung 32 minutes in a browser check and nothing said so.
-	if !structuredGoTest && began != nil {
-		began()
+	if !structuredGoTest && v.Began != nil {
+		v.Began()
 	}
 	executable := parsed.RunCommand(command)
-	first, err := executeShell(ctx, shell, directory, executable, environment, shown, began)
+	first, err := executeShell(ctx, shell, directory, executable, environment, v.Shown, v.Began)
 	if err != nil {
 		detail, failed := clioptions.Tail(first, clioptions.DiagnosticTailBytes), ErrFailed
 		failures, unread := testevidence.FailureSummary(first)

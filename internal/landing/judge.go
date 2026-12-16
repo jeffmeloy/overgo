@@ -19,6 +19,10 @@ import (
 // inventories require hard links on the data root's filesystem, including
 // when plan -verify starts outside the loop's environment.
 func ExecuteCheck(ctx context.Context, directory, command string, overrides []string, shown io.Writer, began func()) (class runrecord.VerdictClass, err error) {
+	return executeCheck(ctx, directory, command, overrides, planverify.Verifier{Shown: shown, Began: began}, nil)
+}
+
+func executeCheck(ctx context.Context, directory, command string, overrides []string, check planverify.Verifier, candidate *landing) (class runrecord.VerdictClass, err error) {
 	if plan.OnTheCard(command) && os.Getenv(dataroot.Env) != "" {
 		var temp GateTemp
 		temp, err = HoldGateTemp(nil)
@@ -26,9 +30,30 @@ func ExecuteCheck(ctx context.Context, directory, command string, overrides []st
 			return "", err
 		}
 		defer func() { err = errors.Join(err, temp.Release()) }()
+		// A nil base would snapshot the parent's turns before CUDA admission
+		// and overwrite the live turn that the child inherits at execution.
+		if overrides == nil {
+			overrides = []string{}
+		}
 		overrides = temp.Environment(overrides)
+		if candidate != nil && candidate.card != nil {
+			check.Test = func(test runrecord.VerifySegment) (bool, error) {
+				return candidate.verifyLane(ctx, temp, test)
+			}
+		}
 	}
-	return planverify.ExecuteShowing(ctx, directory, command, overrides, shown, began)
+	check.CUDA = func(run func() error) (err error) {
+		if err := context.Cause(ctx); err != nil {
+			return err
+		}
+		release, _, err := queueForCard(ctx, laneCardTurn(ctx), "CUDA verification", os.Stderr)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, release()) }()
+		return run()
+	}
+	return check.Execute(ctx, directory, command, overrides)
 }
 
 // JudgeCheck judges the checks of the steps ref names over the working tree at repo as the commit attempt does, by its

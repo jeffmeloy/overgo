@@ -25,16 +25,6 @@
       "title": "Run M2 through M6 offline on the pinned slice. Build panels and rewrites independently from the same split. Keep native model qualification, the sealed handoff and pilot admission distinct.",
       "steps": [
         {
-          "id": "panels",
-          "title": "Reproduce areas, coverage, sampling allocation, intervals, suite audits and multi-turn continuation scores on admitted families.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestReleasedPanelsReproduceIntervalsAndContinuationScores$'",
-          "files": [
-            "internal/evaluation",
-            "internal/dataset"
-          ],
-          "rationale": "Preserve the separate evaluation verdict from retrieval. Exclude held-out families from fitting. Verify selection and interval denominators, carry versus reset and all exclusions on the pinned release. Require these results alongside retrieval and media for parity-run."
-        },
-        {
           "id": "rewrites",
           "title": "Replay M3 phrase statistics, M4 rewrites and M5 prompts on the pinned slice. Read one M6 export as SFT, preferences, labelled completions and rollouts.",
           "verify": "go test ./internal/dataset -count=1 -run '^(TestPhraseStatisticsAndVersionMatchM3|TestRewriteReplayMatchesM4AttemptsVariantsAndStops|TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts)$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
@@ -53,8 +43,7 @@
           ],
           "rationale": "bd05b7445 binds M1 parity to the pinned export. Attribute raw ranking, dedup and overlap to the reference dump. Match M1 through M6 stage evidence and all panel verdicts. Compare clean, unchanged, edited and resumed outputs including removals, exclusions and budgets by source. Report the first divergent stage, record and field and work avoided. Missing or stale evidence cannot qualify. Record scope limits separately from verified capability.",
           "depends_on": [
-            "dataset-release/rewrites",
-            "dataset-release/panels"
+            "dataset-release/rewrites"
           ]
         },
         {
@@ -125,6 +114,15 @@
       "title": "Qualify the installed Qwen4 language and vision paths. Keep independent parent traces separate from ordinary request checks. Match Flash Next suffix and chunk splits. Separate expert arithmetic from mask errors. Prepare manifests during card holds. Keep encoder, placement, MTP and AtomicChat evidence distinct.",
       "steps": [
         {
+          "id": "decisions",
+          "title": "Check Q8_0 decisions and selector replay across both prefill sizes on one existing load, with full-vocabulary score differences and separate raw diagnostics.",
+          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4OrdinaryRequests$'",
+          "files": [
+            "internal/inference"
+          ],
+          "rationale": "Freeze the two discovery prompts (2+2 and France) and two new controls (3+3 and Germany) at 37 and 31 tokens. Require the independent winner and every pairwise logit change below the reference lead, including recording error, at prefill and decode. Check every bit across host and device selectors. Report raw bounds separately, including misses. No raw parity, parent, promotion or scorecard credit. Reuse the ordinary tool, cancellation and image checks."
+        },
+        {
           "id": "inference",
           "title": "Compare ordinary Q8_0 decode and BF16 vision on the shared Flash Next path against independent traces. Reuse the pinned request and tool checks. Measure normal graph replay separately from instrumented launches.",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",
@@ -141,7 +139,10 @@
             "cmd/validate",
             "docs/verification"
           ],
-          "rationale": "Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.\n\nNote: Measure replay host gaps."
+          "rationale": "Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.\n\nNote: Measure replay host gaps.",
+          "depends_on": [
+            "qwen4/decisions"
+          ]
         },
         {
           "id": "encoder",

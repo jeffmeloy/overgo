@@ -1,0 +1,677 @@
+{
+  "commit": "6dfb8ff66519282cc8481f4372b9642a34d47827",
+  "z": 1.959963984540054,
+  "source": {
+    "audit": "e037de091fb3f512bbf453b5e284d031104dc2c83c1e712d4eefc5520b577fed",
+    "allocate": "7c08e307b7c71055821098d537f0be88b621f234ddbab386c87f4b162dfcf760",
+    "select": "a69af2e5c82f2bc5791083f72fbff4018ad31470e9ca718019c5870c2f975f82"
+  },
+  "train": 79,
+  "panel": {
+    "settings": {
+      "half_width": "0.25",
+      "design": "panel",
+      "seed": 3,
+      "weights": {}
+    },
+    "pool": 70,
+    "count": 43,
+    "excluded": {
+      "overlaps-train": 15,
+      "not-selected": 12
+    },
+    "digest": "115680e1e8af1b2be95418771a7b6976f58906ae55dfc604aa3f4692c824328b",
+    "areas": [
+      {
+        "area": "area-00",
+        "needed": 16,
+        "available": 3,
+        "take": 3,
+        "shortfall": 13,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-01",
+        "needed": 16,
+        "available": 5,
+        "take": 5,
+        "shortfall": 11,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-02",
+        "needed": 16,
+        "available": 8,
+        "take": 8,
+        "shortfall": 8,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-03",
+        "needed": 16,
+        "available": 5,
+        "take": 5,
+        "shortfall": 11,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-04",
+        "needed": 16,
+        "available": 6,
+        "take": 6,
+        "shortfall": 10,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-05",
+        "needed": 16,
+        "available": 5,
+        "take": 5,
+        "shortfall": 11,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-06",
+        "needed": 16,
+        "available": 6,
+        "take": 6,
+        "shortfall": 10,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-07",
+        "needed": 16,
+        "available": 5,
+        "take": 5,
+        "shortfall": 11,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "unclustered",
+        "needed": 16,
+        "available": 2,
+        "take": 2,
+        "shortfall": 14,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      }
+    ],
+    "families": 42
+  },
+  "estimate": {
+    "settings": {
+      "half_width": "0.25",
+      "design": "estimate",
+      "seed": 3,
+      "weights": {}
+    },
+    "pool": 70,
+    "count": 42,
+    "excluded": {
+      "overlaps-train": 15,
+      "not-selected": 13
+    },
+    "digest": "a02ecf0410a4b70eda3b435f9ae541e296064e6a66a749f0f65abdef71c9d32b",
+    "areas": [
+      {
+        "area": "area-00",
+        "needed": 16,
+        "available": 3,
+        "take": 3,
+        "shortfall": 13,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      },
+      {
+        "area": "area-01",
+        "needed": 16,
+        "available": 4,
+        "take": 4,
+        "shortfall": 12,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      },
+      {
+        "area": "area-02",
+        "needed": 16,
+        "available": 8,
+        "take": 8,
+        "shortfall": 8,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      },
+      {
+        "area": "area-03",
+        "needed": 16,
+        "available": 3,
+        "take": 3,
+        "shortfall": 13,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      },
+      {
+        "area": "area-04",
+        "needed": 16,
+        "available": 6,
+        "take": 6,
+        "shortfall": 10,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      },
+      {
+        "area": "area-05",
+        "needed": 16,
+        "available": 5,
+        "take": 5,
+        "shortfall": 11,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      },
+      {
+        "area": "area-06",
+        "needed": 16,
+        "available": 6,
+        "take": 6,
+        "shortfall": 10,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      },
+      {
+        "area": "area-07",
+        "needed": 16,
+        "available": 5,
+        "take": 5,
+        "shortfall": 11,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      },
+      {
+        "area": "unclustered",
+        "needed": 16,
+        "available": 2,
+        "take": 2,
+        "shortfall": 14,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      }
+    ],
+    "scores": {
+      "area-00": [
+        0,
+        0,
+        1
+      ],
+      "area-01": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "area-02": [
+        0,
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      "area-03": [
+        1,
+        0,
+        0
+      ],
+      "area-04": [
+        0,
+        0,
+        1,
+        1,
+        0,
+        1
+      ],
+      "area-05": [
+        1,
+        1,
+        0,
+        1,
+        0
+      ],
+      "area-06": [
+        0,
+        1,
+        0,
+        0,
+        1,
+        0
+      ],
+      "area-07": [
+        0,
+        0,
+        1,
+        0,
+        0
+      ],
+      "unclustered": [
+        1,
+        1
+      ]
+    },
+    "intervals": {
+      "area-00": [
+        "0.333333333",
+        "0.000000000"
+      ],
+      "area-01": [
+        "0.250000000",
+        "0.000000000"
+      ],
+      "area-02": [
+        "0.375000000",
+        "0.000000000"
+      ],
+      "area-03": [
+        "0.333333333",
+        "0.000000000"
+      ],
+      "area-04": [
+        "0.500000000",
+        "0.000000000"
+      ],
+      "area-05": [
+        "0.600000000",
+        "0.000000000"
+      ],
+      "area-06": [
+        "0.333333333",
+        "0.000000000"
+      ],
+      "area-07": [
+        "0.200000000",
+        "0.000000000"
+      ],
+      "unclustered": [
+        "1.000000000",
+        "0.000000000"
+      ],
+      "(overall)": [
+        "0.436111111",
+        "0.000000000"
+      ]
+    },
+    "overall": "0.000000",
+    "families": 42
+  },
+  "sample": {
+    "settings": {
+      "half_width": "0.5",
+      "design": "estimate",
+      "seed": 3,
+      "weights": {}
+    },
+    "pool": 70,
+    "count": 32,
+    "excluded": {
+      "overlaps-train": 15,
+      "not-selected": 23
+    },
+    "digest": "e1ebe4611be413a75c227145bda5007b48988e3c2847ccfd4cdc8e70296d9342",
+    "areas": [
+      {
+        "area": "area-00",
+        "needed": 4,
+        "available": 3,
+        "take": 3,
+        "shortfall": 1,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      },
+      {
+        "area": "area-01",
+        "needed": 4,
+        "available": 4,
+        "take": 4,
+        "shortfall": 0,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      },
+      {
+        "area": "area-02",
+        "needed": 4,
+        "available": 8,
+        "take": 4,
+        "shortfall": 0,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.370398"
+      },
+      {
+        "area": "area-03",
+        "needed": 4,
+        "available": 3,
+        "take": 3,
+        "shortfall": 1,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      },
+      {
+        "area": "area-04",
+        "needed": 4,
+        "available": 6,
+        "take": 4,
+        "shortfall": 0,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.309898"
+      },
+      {
+        "area": "area-05",
+        "needed": 4,
+        "available": 5,
+        "take": 4,
+        "shortfall": 0,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.244995"
+      },
+      {
+        "area": "area-06",
+        "needed": 4,
+        "available": 6,
+        "take": 4,
+        "shortfall": 0,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.309898"
+      },
+      {
+        "area": "area-07",
+        "needed": 4,
+        "available": 5,
+        "take": 4,
+        "shortfall": 0,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.244995"
+      },
+      {
+        "area": "unclustered",
+        "needed": 4,
+        "available": 2,
+        "take": 2,
+        "shortfall": 2,
+        "weight": "0.111111111",
+        "p": "0.500000",
+        "half_width": "0.000000"
+      }
+    ],
+    "scores": {
+      "area-00": [
+        0,
+        0,
+        1
+      ],
+      "area-01": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "area-02": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "area-03": [
+        1,
+        0,
+        0
+      ],
+      "area-04": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "area-05": [
+        1,
+        1,
+        0,
+        1
+      ],
+      "area-06": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "area-07": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "unclustered": [
+        1,
+        1
+      ]
+    },
+    "intervals": {
+      "area-00": [
+        "0.333333333",
+        "0.000000000"
+      ],
+      "area-01": [
+        "0.250000000",
+        "0.000000000"
+      ],
+      "area-02": [
+        "0.750000000",
+        "0.320774404"
+      ],
+      "area-03": [
+        "0.333333333",
+        "0.000000000"
+      ],
+      "area-04": [
+        "0.500000000",
+        "0.309897516"
+      ],
+      "area-05": [
+        "0.750000000",
+        "0.212172325"
+      ],
+      "area-06": [
+        "0.250000000",
+        "0.268379122"
+      ],
+      "area-07": [
+        "0.250000000",
+        "0.212172325"
+      ],
+      "unclustered": [
+        "1.000000000",
+        "0.000000000"
+      ],
+      "(overall)": [
+        "0.490740741",
+        "0.066758662"
+      ]
+    },
+    "overall": "0.074479",
+    "families": 32
+  },
+  "distinct": {
+    "settings": {
+      "half_width": "0.25",
+      "design": "panel",
+      "seed": 3,
+      "weights": {}
+    },
+    "pool": 70,
+    "count": 42,
+    "excluded": {
+      "overlaps-train": 15,
+      "not-selected": 13
+    },
+    "digest": "769a6ba92b347be828fc9d1346d717fd6353917b486eb5c9a494425f42c9f904",
+    "areas": [
+      {
+        "area": "area-00",
+        "needed": 16,
+        "available": 3,
+        "take": 3,
+        "shortfall": 13,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-01",
+        "needed": 16,
+        "available": 5,
+        "take": 5,
+        "shortfall": 11,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-02",
+        "needed": 16,
+        "available": 8,
+        "take": 8,
+        "shortfall": 8,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-03",
+        "needed": 16,
+        "available": 5,
+        "take": 5,
+        "shortfall": 11,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-04",
+        "needed": 16,
+        "available": 6,
+        "take": 6,
+        "shortfall": 10,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-05",
+        "needed": 16,
+        "available": 5,
+        "take": 5,
+        "shortfall": 11,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-06",
+        "needed": 16,
+        "available": 6,
+        "take": 6,
+        "shortfall": 10,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "area-07",
+        "needed": 16,
+        "available": 5,
+        "take": 5,
+        "shortfall": 11,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      },
+      {
+        "area": "unclustered",
+        "needed": 16,
+        "available": 2,
+        "take": 2,
+        "shortfall": 14,
+        "weight": "0.111111111",
+        "p": "0.500000"
+      }
+    ],
+    "families": 42
+  },
+  "near": 0.8,
+  "boilerplate": 0.2,
+  "audit": {
+    "items": 51,
+    "field": "task",
+    "tasks": 4,
+    "areas": [
+      {
+        "area": "skill2",
+        "tasks": [
+          "t2a",
+          "t2b",
+          "t2c"
+        ],
+        "items": 30,
+        "half_width": "0.178919",
+        "weight_item_average": "0.588235",
+        "weight_task_average": "0.750000",
+        "weight_equal": "0.500000"
+      },
+      {
+        "area": "t1",
+        "tasks": [
+          "t1"
+        ],
+        "items": 21,
+        "half_width": "0.213850",
+        "weight_item_average": "0.411765",
+        "weight_task_average": "0.250000",
+        "weight_equal": "0.500000"
+      }
+    ],
+    "multi_task_areas": [
+      "skill2"
+    ],
+    "near_copies": [
+      {
+        "a": 3,
+        "b": 50,
+        "area": "t1",
+        "shared": "0.964286"
+      }
+    ],
+    "missing_areas": [
+      "t3"
+    ],
+    "overlap_with_training": {
+      "items": 2,
+      "by_area": {
+        "t1": 2
+      }
+    }
+  }
+}

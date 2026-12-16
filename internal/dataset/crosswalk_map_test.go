@@ -470,9 +470,9 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "eval-set", Kind: CrosswalkReduceStage, Section: "§19", Reference: "combine_sharegpt.evalsets.select.EvalSet",
-			Owner:       toMake(curationPackage, "the eval pool, allocation (panel and estimate designs), item choice and its published generation"),
+			Owner:       toMake(curationPackage, "the eval pool, allocation and published generation. TestReleasedSelectionsKeepOneItemPerFamily replays both designs on stage 010 and reserves each selected family immediately."),
 			Comparisons: []Comparison{exact(SpecificationFixture)},
-			Unpinned:    "no golden file holds an eval-set output or manifest at the pin; only the SPEC's allocation worked examples (item counts, half-widths at their printed places) are pinned, so reference-ready/pin must add an eval-set fixture",
+			Unpinned:    "no golden file holds an eval-set output or manifest at the pin; only the SPEC's allocation worked examples (item counts, half-widths at their printed places) are pinned, the stage 010 reducer recording covers selection and intervals but not publication",
 		},
 		{
 			Name: "export-pairs", Kind: CrosswalkReduceStage, Section: "§8", Reference: "combine_sharegpt.export.pairs.ExportPairs",
@@ -542,7 +542,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "audit", Kind: CrosswalkEntryPoint, Section: "§19", Reference: "python -m combine_sharegpt audit SUITE",
-			Owner:       toMake("internal/evaluation", "per-area items, half-widths and weights of an evaluation suite file, template runs and near-copies, train overlap"),
+			Owner:       toMake("internal/evaluation", "per-area items, half-widths and weights, near-copies and train overlap. TestReleasedSelectionsKeepOneItemPerFamily replays the four-task audit separately from BBH."),
 			Comparisons: []Comparison{exact(SpecificationFixture)},
 			Unpinned:    "the SPEC's measured audit (bbh_sharegpt.json) names a suite file no pinned fixture holds; only its printed half-widths and weights are pinned",
 		},

@@ -169,7 +169,11 @@ func evaluateCarriedContinuation(
 		if !carried.Valid() || !reset.Valid() || carried.LogProbability > 0 || reset.LogProbability > 0 {
 			return carriedContinuationReport{}, fmt.Errorf("evaluation: carried-continuation case %q: the scores are not finite likelihoods", testCase.Name)
 		}
-		observation := carriedObservation{Name: testCase.Name, CarriedLoss: -carried.LogProbability / float64(carried.Tokens), ResetLoss: -reset.LogProbability / float64(reset.Tokens)}
+		opening := uint64(compiled.suite.Opening)
+		if carried.Tokens != opening || reset.Tokens != opening {
+			return carriedContinuationReport{}, fmt.Errorf("evaluation: carried-continuation case %q scored %d carried and %d reset tokens, want %d in each opening", testCase.Name, carried.Tokens, reset.Tokens, opening)
+		}
+		observation := carriedObservation{Name: testCase.Name, CarriedLoss: -carried.LogProbability / float64(opening), ResetLoss: -reset.LogProbability / float64(opening)}
 		report.Observations = append(report.Observations, observation)
 		gains = append(gains, RecordScore{Record: testCase.Name, Value: observation.ResetLoss - observation.CarriedLoss})
 		report.CarriedLoss += observation.CarriedLoss / documents

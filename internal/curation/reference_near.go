@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"cmp"
@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 	"overgo/internal/embedding"
 	"overgo/internal/pyrepr"
 )
@@ -52,7 +53,7 @@ func (conversation nearConversation) shape() []string {
 func (conversation nearConversation) joinedText() string {
 	var texts []string
 	for _, turn := range conversation.turns {
-		if turn.kind == turnText {
+		if turn.kind == dataset.TurnText {
 			texts = append(texts, turn.text)
 		}
 	}
@@ -75,7 +76,7 @@ func (conversation nearConversation) toolCalls() []string {
 func (conversation nearConversation) rendered() string {
 	var lines []string
 	for _, turn := range conversation.turns {
-		if turn.kind == turnText {
+		if turn.kind == dataset.TurnText {
 			lines = append(lines, pythonCapitalize(turn.role)+": "+turn.text)
 		}
 	}
@@ -85,7 +86,7 @@ func (conversation nearConversation) rendered() string {
 // assistantCharacters are the characters of its cleaned assistant text turns (store.py cluster_order).
 func (conversation nearConversation) assistantCharacters() int {
 	characters := 0
-	for _, turn := range conversation.textTurns(roleAssistant) {
+	for _, turn := range conversation.textTurns(dataset.RoleAssistant) {
 		characters += len([]rune(turn.text))
 	}
 	return characters
@@ -121,7 +122,7 @@ func (run *nearRun) keptTurnHashes() []any {
 	var rows []any
 	for _, id := range run.keptIDs() {
 		for _, turn := range run.conversations[id].turns {
-			if turn.kind == turnText && (turn.role == roleUser || turn.role == roleAssistant) {
+			if turn.kind == dataset.TurnText && (turn.role == dataset.RoleUser || turn.role == dataset.RoleAssistant) {
 				rows = append(rows, []any{id, turn.role, turn.textHash})
 			}
 		}
@@ -306,7 +307,7 @@ func (run *nearRun) pairSimilarity(a, b string) (bool, *float64, *float64) {
 		}
 		return &value
 	}
-	return true, least(roleUser), least(roleAssistant)
+	return true, least(dataset.RoleUser), least(dataset.RoleAssistant)
 }
 
 // lexicalFailure is near-verify's checks 1-5, cheapest first (verify.py lexical_failure): the first that fails, or ""
@@ -390,9 +391,6 @@ func (run *nearRun) verify(candidates []nearCandidate, limits nearLimits) []near
 	return verdicts
 }
 
-// pythonDigit is Python's \d for one character: a decimal digit of any script.
-func pythonDigit(character rune) bool { return unicode.Is(unicode.Nd, character) }
-
 // numerals are a text's runs of digits, sorted (calibration/perturb.py numerals).
 func numerals(text string) []string {
 	var found []string
@@ -407,11 +405,11 @@ func numerals(text string) []string {
 func digitRuns(text []rune) [][2]int {
 	var runs [][2]int
 	for at := 0; at < len(text); at++ {
-		if !pythonDigit(text[at]) {
+		if !unicode.Is(unicode.Nd, text[at]) {
 			continue
 		}
 		end := at
-		for end < len(text) && pythonDigit(text[end]) {
+		for end < len(text) && unicode.Is(unicode.Nd, text[end]) {
 			end++
 		}
 		runs = append(runs, [2]int{at, end})
@@ -503,7 +501,7 @@ func perturb(kind string, text, key string) (string, bool) {
 	case "filler_closer":
 		return text + []string{" I hope this helps!", " Let me know if you have any questions."}[value("closer")%2], true
 	case "reformat":
-		sentences := splitSentencesAtCapitals([]rune(strings.TrimFunc(text, pythonIsSpace)))
+		sentences := splitSentencesAtCapitals([]rune(strings.TrimFunc(text, dataset.PythonIsSpace)))
 		if len(sentences) < 2 {
 			return "", false
 		}
@@ -574,7 +572,7 @@ func perturb(kind string, text, key string) (string, bool) {
 		}
 		return strings.Join(shuffled, " "), true
 	case "inserted_answer_sentence":
-		return strings.TrimRightFunc(text, pythonIsSpace) + fmt.Sprintf(" The answer is %d.", 1000+value("answer")%9000), true
+		return strings.TrimRightFunc(text, dataset.PythonIsSpace) + fmt.Sprintf(" The answer is %d.", 1000+value("answer")%9000), true
 	}
 	panic("perturbations.yaml names no function " + kind)
 }
@@ -595,11 +593,11 @@ func splitSentencesAtCapitals(text []rune) []string {
 	var sentences []string
 	start := 0
 	for at := 1; at < len(text); at++ {
-		if !pythonIsSpace(text[at]) || !strings.ContainsRune(".!?", text[at-1]) {
+		if !dataset.PythonIsSpace(text[at]) || !strings.ContainsRune(".!?", text[at-1]) {
 			continue
 		}
 		end := at
-		for end < len(text) && pythonIsSpace(text[end]) {
+		for end < len(text) && dataset.PythonIsSpace(text[end]) {
 			end++
 		}
 		if end < len(text) && (text[end] >= 'A' && text[end] <= 'Z' || text[end] >= '0' && text[end] <= '9') {
@@ -672,7 +670,7 @@ func (run *nearRun) askJudge(a, b string) (judgeVerdict, error) {
 	var answers []string
 	for _, order := range [][2]string{{a, b}, {b, a}} {
 		content := strings.ReplaceAll(strings.ReplaceAll(sameRecordRubric, "{a}", order[0]), "{b}", order[1])
-		request := map[string]any{"messages": []any{map[string]any{"role": roleUser, "content": content}}, "max_tokens": 3, "temperature": 0}
+		request := map[string]any{"messages": []any{map[string]any{"role": dataset.RoleUser, "content": content}}, "max_tokens": 3, "temperature": 0}
 		response, err := run.calls.post(run.judge, completionsPath, request)
 		if err != nil {
 			return judgeVerdict{}, err
@@ -710,17 +708,11 @@ func judgeAnswer(response string) (string, bool, error) {
 		return "", false, nil
 	}
 	choice := body.Choices[0]
-	if strings.TrimFunc(*choice.Message.Content, pythonIsSpace) == "" || choice.FinishReason != nil && *choice.FinishReason == "length" {
+	if dataset.PythonStrip(*choice.Message.Content) == "" || choice.FinishReason != nil && *choice.FinishReason == "length" {
 		return "", false, nil
 	}
-	answer := strings.ToLower(strings.Trim(strings.TrimFunc(*choice.Message.Content, pythonIsSpace), ".!"))
+	answer := strings.ToLower(strings.Trim(dataset.PythonStrip(*choice.Message.Content), ".!"))
 	return answer, answer == "yes" || answer == "no", nil
-}
-
-// stageHash is the reference's hash of a stage's configuration (config.py stage_hash): its keys as the loaded config
-// holds them, defaults filled.
-func stageHash(stage string, keys map[string]any) (string, error) {
-	return canonicalDigest(map[string]any{"stage": stage, "keys": keys})
 }
 
 // calibrateSettings are near-calibrate's keys (calibrate.py config_keys).
@@ -751,7 +743,7 @@ func (run *nearRun) binding(producer string, inputSet map[string]any, keys map[s
 	if err != nil {
 		return CalibrationBinding{}, err
 	}
-	config, err := stageHash(producer, keys)
+	config, err := canonicalDigest(map[string]any{"stage": producer, "keys": keys})
 	if err != nil {
 		return CalibrationBinding{}, err
 	}
@@ -832,9 +824,9 @@ func (run *nearRun) calibrate(candidates []nearCandidate, minJaccard string, con
 	// Constructed: single-exchange conversations' answers under every perturbation, judged against the original.
 	var singles []string
 	for _, id := range slices.SortedFunc(slices.Values(vectors.ids), func(left, right string) int {
-		return cmp.Or(cmp.Compare(artifact.HashUniform("near-cases", left), artifact.HashUniform("near-cases", right)), strings.Compare(left, right))
+		return sampleOrder("near-cases", left, right)
 	}) {
-		if len(singles) < settings.cases && slices.Equal(run.conversations[id].shape(), []string{roleUser + "\x00" + turnText, roleAssistant + "\x00" + turnText}) {
+		if len(singles) < settings.cases && slices.Equal(run.conversations[id].shape(), []string{dataset.RoleUser + "\x00" + dataset.TurnText, dataset.RoleAssistant + "\x00" + dataset.TurnText}) {
 			singles = append(singles, id)
 		}
 	}
@@ -863,7 +855,7 @@ func (run *nearRun) calibrate(candidates []nearCandidate, minJaccard string, con
 			continue
 		}
 		if !constructed.kind.changing {
-			positives = append(positives, dot(run.turnVectors(constructed.source, roleAssistant)[0], constructedVectors[index]))
+			positives = append(positives, dot(run.turnVectors(constructed.source, dataset.RoleAssistant)[0], constructedVectors[index]))
 			judge.Positives++
 			if verdict.label == "yes" {
 				judge.TruePositives++
@@ -1080,7 +1072,7 @@ func (run *nearRun) related(ctx context.Context, verdicts []nearVerdict, setting
 		related = append(related, [2]string{vectors.ids[pair[0]], vectors.ids[pair[1]]})
 	}
 	order := slices.DeleteFunc(run.clusterOrder(), func(id string) bool { _, held := vectors.position[id]; return !held })
-	representative := leaderClusters(order, related)
+	representative := appendClusters(order, related, nil, nil)
 	var near [][2]string
 	for _, verdict := range verdicts {
 		if verdict.reason == "" {
@@ -1120,9 +1112,9 @@ func (run *nearRun) related(ctx context.Context, verdicts []nearVerdict, setting
 	// Recall on constructed related pairs: perturbed questions of single-question conversations.
 	var sample [][2]string
 	for _, id := range slices.SortedFunc(slices.Values(vectors.ids), func(left, right string) int {
-		return cmp.Or(cmp.Compare(artifact.HashUniform("related-cases", left), artifact.HashUniform("related-cases", right)), strings.Compare(left, right))
+		return sampleOrder("related-cases", left, right)
 	}) {
-		if users := run.conversations[id].textTurns(roleUser); len(users) == 1 {
+		if users := run.conversations[id].textTurns(dataset.RoleUser); len(users) == 1 {
 			sample = append(sample, [2]string{id, users[0].text})
 		}
 		if len(sample) >= settings.cases {
@@ -1189,12 +1181,6 @@ func (run *nearRun) related(ctx context.Context, verdicts []nearVerdict, setting
 	return result, nil
 }
 
-// leaderClusters assigns every conversation, in order, to the first representative it is paired with, or makes it a
-// representative (cluster.py leader_clusters).
-func leaderClusters(order []string, pairs [][2]string) map[string]string {
-	return appendClusters(order, pairs, nil, nil)
-}
-
 // appendClusters keeps earlier assignments whose representative is still assigned, and assigns the others in order to
 // the first representative they are paired with, or makes them representatives (cluster.py append_clusters).
 func appendClusters(order []string, pairs [][2]string, assigned map[string]bool, clusters map[string]string) map[string]string {
@@ -1245,7 +1231,7 @@ func splitFamilies(order []string, edges [][2]string, piece map[string]string, m
 		return family, withheld, nil
 	}
 	position := map[string]int{}
-	records := make([]RelatedRecord, len(order))
+	records := make([]dataset.RelatedRecord, len(order))
 	for i, id := range order {
 		position[id] = i
 		records[i].ID = id
@@ -1261,7 +1247,7 @@ func splitFamilies(order []string, edges [][2]string, piece map[string]string, m
 			records[b].Keys = append(records[b].Keys, key)
 		}
 	}
-	grouped, err := GroupRelated(records)
+	grouped, err := dataset.GroupRelated(records)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1342,7 +1328,7 @@ func (run *nearRun) cluster(verdicts []nearVerdict, limits nearLimits) clusterin
 			}
 		}
 	}
-	return clustering{representative: leaderClusters(order, verified), flags: partners}
+	return clustering{representative: appendClusters(order, verified, nil, nil), flags: partners}
 }
 
 // The near stages' other keys as the reference configures them (calibrate.py and related.py config_keys): golden m2
@@ -1384,7 +1370,7 @@ func nullable[T any](value *T) any {
 func panelRuns(conversation nearConversation) map[string]bool {
 	found := map[string]bool{}
 	for _, turn := range conversation.turns {
-		if turn.kind == turnText {
+		if turn.kind == dataset.TurnText {
 			for _, run := range tokenRuns(proseTokens(turn.text)) {
 				found[run] = true
 			}

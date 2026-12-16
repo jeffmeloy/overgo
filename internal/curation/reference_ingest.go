@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"bytes"
@@ -12,6 +12,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"overgo/internal/dataset"
 )
 
 // PanelSource binds one file relative to the panel request to its mapping, terms and role.
@@ -27,7 +29,7 @@ type referenceOccurrence struct {
 	source   PanelSource
 	position int
 	digest   string
-	record   ReferenceRecord
+	record   dataset.ReferenceRecord
 }
 
 // referenceIngest is the ingest stage's result: the occurrences, the quarantined records and each conversation's
@@ -40,7 +42,7 @@ type referenceIngest struct {
 // readSources ranks occurrences once. The optional observer records the
 // originals for the independent M1 dump comparison without building a
 // second copy of all turn data for ordinary panel requests.
-func readSources(dataRoot, mediaRoot string, sources []PanelSource, observe func(PanelSource, RawRecord, ReferenceRecord, *RecordQuarantine)) (referenceIngest, error) {
+func readSources(dataRoot, mediaRoot string, sources []PanelSource, observe func(PanelSource, dataset.RawRecord, dataset.ReferenceRecord, *dataset.RecordQuarantine)) (referenceIngest, error) {
 	root, err := os.OpenRoot(dataRoot)
 	if err != nil {
 		return referenceIngest{}, err
@@ -48,12 +50,12 @@ func readSources(dataRoot, mediaRoot string, sources []PanelSource, observe func
 	defer root.Close()
 	ingest := referenceIngest{conversations: map[string][]referenceOccurrence{}}
 	for _, source := range slices.SortedFunc(slices.Values(sources), func(left, right PanelSource) int { return strings.Compare(left.Path, right.Path) }) {
-		reader := ReferenceSource{DataRoot: dataRoot, MediaRoot: mediaRoot}
+		reader := dataset.ReferenceSource{DataRoot: dataRoot, MediaRoot: mediaRoot}
 		if source.Hermes {
-			reader.Inline = &InlineHermes
+			reader.Inline = &dataset.InlineHermes
 		}
-		convention := map[string]*ReferenceConvention{"alpaca": &ConventionAlpaca, "image_caption": &ConventionImageCaption,
-			"legacy_combine": &ConventionLegacyCombine, "openai_messages": &ConventionOpenAIMessages, "sharegpt": &ConventionShareGPT}[source.Convention]
+		convention := map[string]*dataset.ReferenceConvention{"alpaca": &dataset.ConventionAlpaca, "image_caption": &dataset.ConventionImageCaption,
+			"legacy_combine": &dataset.ConventionLegacyCombine, "openai_messages": &dataset.ConventionOpenAIMessages, "sharegpt": &dataset.ConventionShareGPT}[source.Convention]
 		if convention == nil {
 			return referenceIngest{}, fmt.Errorf("source %s: convention %q is not read as records", source.Path, source.Convention)
 		}
@@ -63,9 +65,9 @@ func readSources(dataRoot, mediaRoot string, sources []PanelSource, observe func
 			return referenceIngest{}, err
 		}
 		hash := sha256.New()
-		err = ReadRawRecords(io.TeeReader(file, hash), DefaultRecordLimits, func(raw RawRecord) error {
+		err = dataset.ReadRawRecords(io.TeeReader(file, hash), dataset.DefaultRecordLimits, func(raw dataset.RawRecord) error {
 			record, err := reader.Read(raw)
-			if refused, ok := errors.AsType[*RecordQuarantine](err); ok {
+			if refused, ok := errors.AsType[*dataset.RecordQuarantine](err); ok {
 				ingest.quarantined++
 				if observe != nil {
 					observe(source, raw, record, refused)
@@ -92,7 +94,7 @@ func readSources(dataRoot, mediaRoot string, sources []PanelSource, observe func
 }
 
 // storedTurns are a conversation's turns as its first occurrence read them, which the reference's store keeps.
-func (ingest referenceIngest) storedTurns(id string) []ReferenceTurn {
+func (ingest referenceIngest) storedTurns(id string) []dataset.ReferenceTurn {
 	return slices.Clone(ingest.conversations[id][0].record.Turns)
 }
 
@@ -138,7 +140,7 @@ func referenceToolNames(tools any) map[string]bool {
 // validateReferenceTools flags a tool-calling conversation (tools.py validate_tools): a call whose arguments are not
 // an object, that names a tool its definitions lack or that no result answers, a result answering no call, and
 // definitions that are missing or unreadable. Flags are (flag, turn or -1, detail), sorted.
-func validateReferenceTools(turns []ReferenceTurn, tools *string) []cleanFlag {
+func validateReferenceTools(turns []dataset.ReferenceTurn, tools *string) []cleanFlag {
 	var flags []cleanFlag
 	var names map[string]bool
 	if tools == nil {
@@ -158,13 +160,13 @@ func validateReferenceTools(turns []ReferenceTurn, tools *string) []cleanFlag {
 	}
 	answered := map[string]bool{}
 	for _, turn := range turns {
-		if turn.Kind == turnToolResult && turn.ToolCallID != nil {
+		if turn.Kind == dataset.TurnToolResult && turn.ToolCallID != nil {
 			answered[*turn.ToolCallID] = true
 		}
 	}
 	for index, turn := range turns {
 		switch {
-		case turn.Kind == turnToolCall:
+		case turn.Kind == dataset.TurnToolCall:
 			if !bytes.HasPrefix(turn.Payload.Bytes(), []byte("{")) {
 				flags = append(flags, cleanFlag{"arguments-invalid", index, *turn.ToolName})
 			}
@@ -174,7 +176,7 @@ func validateReferenceTools(turns []ReferenceTurn, tools *string) []cleanFlag {
 			if !answered[*turn.ToolCallID] {
 				flags = append(flags, cleanFlag{"call-without-result", index, *turn.ToolName})
 			}
-		case turn.Kind == turnToolResult && turn.ToolCallID == nil:
+		case turn.Kind == dataset.TurnToolResult && turn.ToolCallID == nil:
 			flags = append(flags, cleanFlag{"result-without-call", index, ""})
 		}
 	}

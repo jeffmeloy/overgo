@@ -170,7 +170,7 @@
       "recorded": "a ustar archive (sorted names, owner 0, mode 0644, mtime 0) of those files' bytes unchanged, compressed with gzip -9n; its test holds each member to the digest named here, the pin's inventory digest for the golden m1 files"
     },
     {
-      "path": "internal/dataset/testdata/combine_sharegpt_intake.tar.gz",
+      "path": "internal/curation/testdata/combine_sharegpt_intake.tar.gz",
       "obtained": [
         "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/byte_file.jsonl, sha256 3706962fe0eade05cc4c9dee5d027f1b1eaff6224f1e1fa1f509e0169dc33eae",
         "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/dump/byte_source.jsonl, sha256 35bf348323dae2fc055877cd5c4fea890b8e95628ec9d37993e5607e0fc06b50",
@@ -212,28 +212,28 @@
       "recorded": "a ustar archive (sorted names, owner 0, mode 0644, mtime 0) of those files' bytes unchanged, the registry's canonical JSON named clean_version/<its sha256>.json, compressed with gzip -9n; its test holds each golden member to the pin's inventory digest (testdata/combine_sharegpt_pin.json) and the registry to the digest its name and the dump's meta carry"
     },
     {
-      "path": "internal/dataset/testdata/combine_sharegpt_eval_reference.txt",
+      "path": "internal/curation/testdata/combine_sharegpt_eval_reference.txt",
       "obtained": [
         "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/eval_reference.txt, sha256 1146f6334fd98e345784cb7f37e5e276deedb19f371b23c59c44b87caefe80ec"
       ],
       "recorded": "the file's bytes unchanged; its test holds them to the pin's inventory digest"
     },
     {
-      "path": "internal/dataset/testdata/combine_sharegpt_m1_manifest.json",
+      "path": "internal/curation/testdata/combine_sharegpt_m1_manifest.json",
       "obtained": [
         "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m1/export/manifest.json, sha256 05139080e7fd4d2a6621a2e809399025bc8bcec6e9e77d26521c8f679eb54d96"
       ],
       "recorded": "the file's bytes unchanged; its test holds them to the pin's inventory digest"
     },
     {
-      "path": "internal/dataset/testdata/combine_sharegpt_m2_near_candidate.jsonl.gz",
+      "path": "internal/curation/testdata/combine_sharegpt_m2_near_candidate.jsonl.gz",
       "obtained": [
         "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m2/dump/near_candidate.jsonl, sha256 90dc29521f6503bcf3cb3b2e524cd676b7e5608cc16be22840feb65d97133b9c"
       ],
       "recorded": "the file's bytes unchanged, compressed with gzip -9n; its test holds the unpacked bytes to the pin's inventory digest named here"
     },
     {
-      "path": "internal/dataset/testdata/combine_sharegpt_spec.md.gz",
+      "path": "internal/curation/testdata/combine_sharegpt_spec.md.gz",
       "obtained": [
         "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): docs/SPEC.md, sha256 194542c41b2e113bafac9ba3f80f7eb46808f8c8287285e0285e791920f0e945"
       ],
@@ -299,25 +299,25 @@
       "recorded": "one line per call: the stage entry's path, its line number, and that line's model_call row with its bytes unchanged; the smallest recorded row of each model and path the entry records"
     },
     {
-      "path": "internal/dataset/testdata/combine_sharegpt_m2_threshold.jsonl",
+      "path": "internal/curation/testdata/combine_sharegpt_m2_threshold.jsonl",
       "obtained": [
         "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m2/dump/threshold.jsonl, sha256 94604833da75a1dff5540311c1abe58ebf299476504cd0e0c8959b543ed1ef01, the whole file"
       ]
     },
     {
-      "path": "internal/dataset/testdata/combine_sharegpt_media_near.tar.gz",
+      "path": "internal/curation/testdata/combine_sharegpt_media_near.tar.gz",
       "obtained": [
         "Unmodified fixtures/golden/stages/entries/029-media-near.jsonl.gz and fixtures/golden/stages/vectors/files/image-4aab8b99e4ac5503.f32 from combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149, stored in that order with tar --format=ustar --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=0644 and gzip -9n. The intake and vector archives supply the original PNG bytes and vector row identities."
       ]
     },
     {
-      "path": "internal/dataset/testdata/combine_sharegpt_near_stages.tar.gz",
+      "path": "internal/curation/testdata/combine_sharegpt_near_stages.tar.gz",
       "obtained": [
         "The combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 supplies the unmodified near-calibrate, near-verify, related-groups and near-cluster entries 007, 008, 009 and 013 from fixtures/golden/stages/entries. Each member is checked against fixtures/qualification_pin.json."
       ]
     },
     {
-      "path": "internal/dataset/testdata/combine_sharegpt_near_recorded.tar.gz",
+      "path": "internal/curation/testdata/combine_sharegpt_near_recorded.tar.gz",
       "obtained": [
         "Recorded the stub model calls, vectors, caches and near-stage entries omitted from the golden M2 dump of combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 with record_m2.py. The recorder compared the resulting dump with the pinned M2 tables.",
         "At the same revision record_split_families.py replayed the chain from tests/near/test_split_families.py under the merged and withheld settings. Both recordings share the same input entries and vectors. The archive stores those once and both related-groups entries. The recorders and pack.py are in overgo_lead/recorders. The archive uses sorted USTAR members with zero timestamps and gzip without names or timestamps."
@@ -353,14 +353,14 @@
       "recorded": "overgo_lead/recorders/record_moss_donor_requests.py (sha256 2f7a4feaeb9a241d914e3d9311f5a6325c3e541dd0fe65ccd7169493d683cb3d) on the host with the ComfyUI interpreter (Python 3.13.18, transformers 5.24.1, tokenizers 0.23.3, torch 2.14.1+cu130), reading the data root read-only: each processor's files held to the repository fixture that already names them, the native ids held to fixtures/moss/tokenizer.safetensors and the environment to fixtures/chat_modes/Qwen3.5-4B.json's thinking-on ids before anything is written; the reference's byte ends, alignments, preset text, template prefix and suffix, layer choice and streaming statistics computed by the pinned reference itself, the statistics over fixtures/moss/model-small-v3-cuda.safetensors"
     },
     {
-      "path": "internal/dataset/testdata/combine_sharegpt_images.parquet",
+      "path": "internal/curation/testdata/combine_sharegpt_images.parquet",
       "obtained": [
         "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/corpus/images.parquet, sha256 c41daa1f4a6c07279b185091f4c95017e5a62bb1c863482686bf8efb8e0c81bd"
       ],
       "recorded": "the file's bytes unchanged; its test holds them to the pin's inventory digest"
     },
     {
-      "path": "internal/dataset/testdata/qualification_slice.json",
+      "path": "internal/curation/testdata/qualification_slice.json",
       "recorded": "the real qualification slice's declaration, written for bind/real-slice: its sources' digests are the pin's inventory digests and their convention, terms, use and priority golden m1's source table's; its family digests are what GroupRelated gives the admitted conversations, recorded from the test's first freeze and held by it; the MOSS panel names internal/evaluation/moss_control_slice.json by its sha256 and the identities it holds; the decisions quote overgo_plans/dataset_upgrade_plan.json's owner_decisions first-release and model-roles, taken as recommended by the lead on 2026-12-13; the roles' identities are pending until the steps they name bind them"
     }
   ]

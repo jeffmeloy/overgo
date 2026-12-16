@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"crypto/sha256"

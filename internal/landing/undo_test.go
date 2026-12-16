@@ -223,19 +223,27 @@ func TestAChangeWithoutUndoEvidenceLandsSayingSo(t *testing.T) {
 func TestAnUndoRestoresWhatAPackageEmbeds(t *testing.T) {
 	t.Parallel()
 	const embedding = "// Package p is a fixture.\npackage p\n\nimport _ \"embed\"\n\n// value is the fixture's value, as its file holds it.\n//\n//go:embed value.txt\nvar value string\n"
-	fixture := newRowFixture(t, map[string]string{"p/p.go": embedding, "p/value.txt": "base"})
-	editPlan(t, fixture, func(document *plan.Plan) {
-		document.Items[0].Steps[0].Verify = undoneCheck
-	})
-	fixture.git("add", "-A")
-	fixture.git("commit", "-q", "-m", "the row's check")
-	fixture.write("p/value.txt", "shipped")
-	fixture.write("p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n\tt.Parallel()\n\tif value != \"shipped\" {\n\t\tt.Fatal(value)\n\t}\n}\n")
-	l := fixture.candidate()
-	l.Log = &bytes.Buffer{}
-	err := l.verify(t.Context())
-	if message := l.message(); err != nil || !strings.Contains(message, undoSection+"\n- with p/value.txt restored to ") || !strings.Contains(message, "TestValue") {
-		t.Errorf("a change to an embedded file ended as %v, its message:\n%s\nprinting:\n%s", err, message, printed(l))
+	for _, moved := range []bool{false, true} {
+		fixture := newRowFixture(t, map[string]string{"p/p.go": embedding, "p/value.txt": "base"})
+		editPlan(t, fixture, func(document *plan.Plan) {
+			document.Items[0].Steps[0].Verify = undoneCheck
+		})
+		fixture.git("add", "-A")
+		fixture.git("commit", "-q", "-m", "the row's check")
+		if moved {
+			fixture.git("mv", "p/value.txt", "p/new.txt")
+			fixture.write("p/p.go", strings.Replace(embedding, "value.txt", "new.txt", 1))
+			fixture.write("p/new.txt", "shipped")
+		} else {
+			fixture.write("p/value.txt", "shipped")
+		}
+		fixture.write("p/p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n\tt.Parallel()\n\tif value != \"shipped\" {\n\t\tt.Fatal(value)\n\t}\n}\n")
+		l := fixture.candidate()
+		l.Log = &bytes.Buffer{}
+		err := l.verify(t.Context())
+		if message := l.message(); err != nil || !strings.Contains(strings.Join(l.undone, "\n"), "p/value.txt") || !strings.Contains(message, "TestValue") || strings.Contains(message, undoBeforeAssertion) {
+			t.Errorf("a change to an embedded file ended as %v, its message:\n%s\nprinting:\n%s", err, message, printed(l))
+		}
 	}
 }
 

@@ -122,7 +122,8 @@ func writeTabularRequests(ctx context.Context, parquet, directory string) error 
 			return err
 		}
 	}
-	fmt.Printf("tabular requests %s: %d requests from %d rows\n", directory, len(requests), rows.Rows())
+	scanned, decoded, groups := rows.Scan()
+	fmt.Printf("tabular requests %s: %d requests from %d rows, %d bytes scanned across %d of %d groups\n", directory, len(requests), rows.Rows(), scanned, decoded, groups)
 	return nil
 }
 

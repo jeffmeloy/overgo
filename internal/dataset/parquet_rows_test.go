@@ -10,9 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"testing"
-	"time"
 
 	"overgo/internal/testcheck"
 )
@@ -48,6 +46,17 @@ func TestParquetRowsPhysicalJoin(t *testing.T) {
 		if !reflect.DeepEqual(row["audio.bytes"], wantAudio[ordinal]) || !reflect.DeepEqual(row["text"], wantText[ordinal]) || row["id"] == nil || *row["id"] != string(rune('0'+ordinal)) {
 			t.Fatalf("physical row %d = %v", ordinal, row)
 		}
+	}
+	// Same-group hits are free. Each of the two groups was decoded twice.
+	scanned, decoded, groups := r.Scan()
+	var chunks uint64
+	for _, g := range r.metadata.rowGroups {
+		for _, leaf := range r.leaves {
+			chunks += uint64(g.columns[leaf].compressedSize)
+		}
+	}
+	if groups != 2 || decoded != 2*groups || scanned != r.metadata.framingBytes+2*chunks {
+		t.Fatalf("parquet read %d bytes, %d decodes of %d groups", scanned, decoded, groups)
 	}
 	if _, err := r.Read(t.Context(), r.Rows()); !errors.Is(err, io.EOF) {
 		t.Fatalf("end: %v", err)
@@ -129,56 +138,4 @@ func TestParquetReadersRejectDamagedFraming(t *testing.T) {
 			t.Errorf("sparse reader accepted damaged framing at %d", offset)
 		}
 	}
-}
-
-// parquetRead is one read of a parquet source's selected columns, row by row in the order asked, with what it cost:
-// the bytes the reader requested (the file's framing and footer, then the selected columns' chunks of each row group
-// it decoded, again on every return to a group it had left), the row groups it decoded of the file's, and the time from
-// opening the file to its first row.
-type parquetRead struct {
-	rows          map[uint64]map[string]*string
-	scannedBytes  uint64
-	groupsDecoded int
-	groups        int
-}
-
-// readParquetRows reads the rows of a parquet source in order through OpenParquetRows.
-func readParquetRows(t *testing.T, path string, columns []string, budget uint64, reverse bool, order ...uint64) parquetRead {
-	t.Helper()
-	start := time.Now()
-	r := testcheck.Must(OpenParquetRows(t.Context(), path, columns, budget))(t)
-	defer r.Close()
-	read := parquetRead{rows: map[uint64]map[string]*string{}, groups: len(r.metadata.rowGroups)}
-	if len(order) == 0 {
-		for row := range r.Rows() {
-			order = append(order, row)
-		}
-		if reverse {
-			slices.Reverse(order)
-		}
-	}
-	decoded := map[int]bool{}
-	last := -1
-	for index, row := range order {
-		values := testcheck.Must(r.Read(t.Context(), row))(t)
-		if index == 0 {
-			t.Logf("first parquet row after %v", time.Since(start))
-		}
-		read.rows[row] = values
-		if r.group != last {
-			for _, leaf := range r.leaves {
-				read.scannedBytes += uint64(r.metadata.rowGroups[r.group].columns[leaf].compressedSize)
-			}
-			decoded[r.group], last = true, r.group
-		}
-	}
-	read.groupsDecoded = len(decoded)
-	// Inspect only the length field after timing. Reading the whole file
-	// here would defeat a selection that skips most of its groups.
-	var length [4]byte
-	size := testcheck.Must(r.file.Stat())(t).Size()
-	_, err := r.file.ReadAt(length[:], size-int64(len(length)+len(parquetMagic)))
-	testcheck.NoError(t, err)
-	read.scannedBytes += uint64(2*len(parquetMagic)+len(length)) + uint64(binary.LittleEndian.Uint32(length[:]))
-	return read
 }

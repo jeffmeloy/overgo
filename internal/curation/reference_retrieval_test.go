@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"cmp"
@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -22,10 +23,10 @@ func TestSealedFamiliesCannotChangeDevelopmentRetrieval(t *testing.T) {
 	run := stageRun(t, referenceStageVectorsAndEntries(t), rows)
 	settings := readLexicalSettings(t)
 	var questions [][2]string
-	var records []Record
+	var records []dataset.Record
 	for _, id := range run.keptIDs() {
-		records = append(records, Record{ID: id, Group: id})
-		if turns := run.conversations[id].textTurns(roleUser); len(turns) == 1 {
+		records = append(records, dataset.Record{ID: id, Group: id})
+		if turns := run.conversations[id].textTurns(dataset.RoleUser); len(turns) == 1 {
 			questions = append(questions, [2]string{id, turns[0].text})
 		}
 	}
@@ -44,7 +45,7 @@ func TestSealedFamiliesCannotChangeDevelopmentRetrieval(t *testing.T) {
 		t.Fatalf("retrieval asked %d calls for %d queries", len(run.calls.asked), len(cases))
 	}
 	source := testutil.ArtifactID(t, artifact.KindDataset, "retrieval")
-	view := testcheck.Must(NewMembership(source, 0, "development", records))(t)
+	view := testcheck.Must(dataset.NewMembership(source, 0, "development", records))(t)
 	index := testcheck.Must(run.retrievalView(view))(t)
 	orders := map[string]*strings.Builder{"meaning": {}, "words": {}}
 	hits := map[string][3]int{}
@@ -82,14 +83,14 @@ func TestSealedFamiliesCannotChangeDevelopmentRetrieval(t *testing.T) {
 	// for the original documents must change. Search only the admitted view.
 	const rare = "uniquesealedword"
 	challenge := texts[0] + " " + rare
-	sealed := []Record{{ID: "held-a", Group: "held"}, {ID: "held-b", Group: "held"}}
+	sealed := []dataset.Record{{ID: "held-a", Group: "held"}, {ID: "held-b", Group: "held"}}
 	for _, record := range sealed {
-		run.conversations[record.ID] = nearConversation{id: record.ID, turns: []nearTurn{{role: roleUser, kind: turnText, text: challenge, textHash: rare}}}
+		run.conversations[record.ID] = nearConversation{id: record.ID, turns: []nearTurn{{role: dataset.RoleUser, kind: dataset.TurnText, text: challenge, textHash: rare}}}
 	}
 	run.vectors[rare] = queries[0]
-	split := testcheck.Must(SplitOf(source, 0, []PartitionRecords{{Name: "audit", Records: sealed}, {Name: view.Partition, Records: records}}))(t)
+	split := testcheck.Must(dataset.SplitOf(source, 0, []dataset.PartitionRecords{{Name: "audit", Records: sealed}, {Name: view.Partition, Records: records}}))(t)
 	again := testcheck.Must(run.retrievalView(split.Memberships[1]))(t)
-	global := testcheck.Must(run.retrievalView(testcheck.Must(NewMembership(source, 0, "global", slices.Concat(records, sealed)))(t)))(t)
+	global := testcheck.Must(run.retrievalView(testcheck.Must(dataset.NewMembership(source, 0, "global", slices.Concat(records, sealed)))(t)))(t)
 	exposed := global.scores(challenge, queries[0], settings)
 	baseline := index.scores(challenge, queries[0], settings)
 	if exposed["words"][cases[0].source] == baseline["words"][cases[0].source] {

@@ -55,6 +55,8 @@ type codeChanges struct {
 	// file, an embedded one, an import that runs nothing as it initializes (SQA-740), and a changed constant, variable or
 	// type, whose users are found by name (nameUsers).
 	packageLevel []string
+	// embedded marks data read by a production embed in either revision, including a file that moved.
+	embedded map[string]bool
 }
 
 // wholePaths are the changed paths that reach every test of a package: all but a Go file whose edit is narrower
@@ -257,7 +259,7 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		return codeChanges{}, err
 	}
 	changes := codeChanges{functions: map[string]bool{}, packages: map[string]bool{}, testPackages: map[string]bool{},
-		testEntries: map[string]bool{}, narrow: map[string][]string{}}
+		testEntries: map[string]bool{}, narrow: map[string][]string{}, embedded: map[string]bool{}}
 	// The Go files the change touches are read from each commit in one process each, not one each (SQA-686).
 	var touched []string
 	for line := range strings.Lines(string(listed)) {
@@ -492,6 +494,7 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 		for owner, filled := range embedding {
 			helpers.add(owner, filled.tests...)
 			if len(filled.names) > 0 {
+				c.embedded[name] = true
 				named[owner] = append(named[owner], filled.names...)
 				packages[owner] = cmp.Or(packages[owner], filled.pkg)
 			}

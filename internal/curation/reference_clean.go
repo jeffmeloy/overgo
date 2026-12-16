@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"cmp"
@@ -10,6 +10,8 @@ import (
 	"unicode"
 
 	"github.com/dlclark/regexp2/v2"
+
+	"overgo/internal/dataset"
 )
 
 // The reference's clean stage (combine_sharegpt clean/engine.py, clean/registry.py, analysis/segment.py and
@@ -223,14 +225,14 @@ func protectedAt(text []rune, at, end int) (string, int, bool) {
 // inlineMath is $...$ on one line: the opening $ followed by a non-space, the closing $ following a non-space and not
 // followed by a digit.
 func inlineMath(text []rune, at, end int) (string, int, bool) {
-	if at+1 >= end || pythonIsSpace(text[at+1]) {
+	if at+1 >= end || dataset.PythonIsSpace(text[at+1]) {
 		return "", 0, false
 	}
 	closing := at + 1
 	for closing < end && text[closing] != '$' && text[closing] != '\n' {
 		closing++
 	}
-	if closing >= end || text[closing] != '$' || pythonIsSpace(text[closing-1]) || closing+1 < end && unicode.IsDigit(text[closing+1]) {
+	if closing >= end || text[closing] != '$' || dataset.PythonIsSpace(text[closing-1]) || closing+1 < end && unicode.IsDigit(text[closing+1]) {
 		return "", 0, false
 	}
 	return segmentMath, closing + 1, true
@@ -278,7 +280,7 @@ func tagAt(text []rune, at, end int, want string) (string, int, bool) {
 		return "", 0, false
 	case text[name] == '>':
 		return string(text[start:name]), name + 1, true
-	case !pythonIsSpace(text[name]):
+	case !dataset.PythonIsSpace(text[name]):
 		return "", 0, false
 	}
 	for close := name + 1; close < end && close-name-1 <= 500; close++ {
@@ -551,7 +553,7 @@ func blocksBoundary(text []rune, punct int) bool {
 		for lineBegin > 0 && text[lineBegin-1] != '\n' {
 			lineBegin--
 		}
-		return pythonStrip(string(text[lineBegin:start])) == ""
+		return dataset.PythonStrip(string(text[lineBegin:start])) == ""
 	}
 	return false
 }
@@ -709,7 +711,7 @@ func (rule *cleanRule) hits(text []rune) []cleanHit {
 	if rule.position == "first-sentence" || rule.position == "last-sentence" {
 		var units []textSentence
 		for _, sentence := range splitSentences(text) {
-			if !sentence.block && pythonStrip(string(text[sentence.start:sentence.end])) != "" {
+			if !sentence.block && dataset.PythonStrip(string(text[sentence.start:sentence.end])) != "" {
 				units = append(units, sentence)
 			}
 		}
@@ -721,10 +723,10 @@ func (rule *cleanRule) hits(text []rune) []cleanHit {
 			unit = units[len(units)-1]
 		}
 		bodyStart, bodyEnd := unit.start, unit.end
-		for bodyStart < bodyEnd && pythonIsSpace(text[bodyStart]) {
+		for bodyStart < bodyEnd && dataset.PythonIsSpace(text[bodyStart]) {
 			bodyStart++
 		}
-		for bodyEnd > bodyStart && pythonIsSpace(text[bodyEnd-1]) {
+		for bodyEnd > bodyStart && dataset.PythonIsSpace(text[bodyEnd-1]) {
 			bodyEnd--
 		}
 		inside := slices.ContainsFunc(regions, func(region [2]int) bool { return region[0] <= bodyStart && bodyEnd <= region[1] })
@@ -739,10 +741,10 @@ func (rule *cleanRule) hits(text []rune) []cleanHit {
 	}
 	if rule.position == "edge" {
 		first, last := 0, len(text)
-		for first < len(text) && pythonIsSpace(text[first]) {
+		for first < len(text) && dataset.PythonIsSpace(text[first]) {
 			first++
 		}
-		for last > 0 && pythonIsSpace(text[last-1]) {
+		for last > 0 && dataset.PythonIsSpace(text[last-1]) {
 			last--
 		}
 		hits = slices.DeleteFunc(hits, func(hit cleanHit) bool { return hit.start != first && hit.end != last })
@@ -785,13 +787,13 @@ type cleanFlag struct {
 }
 
 // cleanTurns cleans each text turn's text with the enabled rules of its role, to a fixed point (engine.py clean_turns).
-func (registry cleanRegistry) cleanTurns(turns []ReferenceTurn) ([]ReferenceTurn, []cleanEvent, []cleanFlag) {
+func (registry cleanRegistry) cleanTurns(turns []dataset.ReferenceTurn) ([]dataset.ReferenceTurn, []cleanEvent, []cleanFlag) {
 	cleaned := slices.Clone(turns)
 	var events []cleanEvent
 	var flags []cleanFlag
 	for index := range cleaned {
 		turn := &cleaned[index]
-		if turn.Kind != turnText {
+		if turn.Kind != dataset.TurnText {
 			continue
 		}
 		text := []rune(turn.Text)
@@ -821,7 +823,7 @@ func (registry cleanRegistry) cleanTurns(turns []ReferenceTurn) ([]ReferenceTurn
 					continue
 				}
 				if rule.action == "flag" || rule.action == "reject" {
-					flag(rule.id, truncateRunes(pythonStrip(string(text[hits[0].start:hits[0].end])), cleanFlagDetailRunes))
+					flag(rule.id, dataset.TruncateRunes(dataset.PythonStrip(string(text[hits[0].start:hits[0].end])), cleanFlagDetailRunes))
 					if rule.action == "reject" {
 						flag("rejected", rule.id)
 					}
@@ -833,7 +835,7 @@ func (registry cleanRegistry) cleanTurns(turns []ReferenceTurn) ([]ReferenceTurn
 					hits = []cleanHit{{first.start, len(text), ""}}
 				}
 				next := applyHits(text, hits)
-				trimmed := pythonStrip(string(next))
+				trimmed := dataset.PythonStrip(string(next))
 				if rule.position != "any" || rule.action == "truncate" {
 					next = []rune(trimmed)
 				}

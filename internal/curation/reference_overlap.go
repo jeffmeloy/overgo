@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"cmp"
@@ -9,7 +9,7 @@ import (
 	"unicode"
 
 	"overgo/internal/artifact"
-	"overgo/internal/unicodenorm"
+	"overgo/internal/dataset"
 )
 
 // The reference's exact eligibility over many sources (combine_sharegpt dedup/exact.py DedupExact, eval/overlap.py
@@ -35,7 +35,7 @@ const (
 type referenceConversation struct {
 	id, cleanHash, primarySource string
 	priority                     int64
-	cleaned                      []ReferenceTurn
+	cleaned                      []dataset.ReferenceTurn
 	prefixes                     []string
 	evalSources                  []string
 	cleanFlags                   []cleanFlag
@@ -84,7 +84,7 @@ func (ingest referenceIngest) cleanedConversations(registry cleanRegistry) (map[
 // cleanedConversation is a conversation of cleaned turns as the exact stages read it, without its eval-use sources: its
 // clean hash, the identity of its turns read back without payloads, and the clean hashes of its proper prefixes that end
 // on an assistant text turn.
-func cleanedConversation(id, primarySource string, priority int64, cleaned []ReferenceTurn) (referenceConversation, error) {
+func cleanedConversation(id, primarySource string, priority int64, cleaned []dataset.ReferenceTurn) (referenceConversation, error) {
 	identity := make([]artifact.RecordTurn, len(cleaned))
 	for index, turn := range cleaned {
 		identity[index] = artifact.RecordTurn{Role: turn.Role, Kind: turn.Kind, Text: turn.Text, ToolName: turn.ToolName, ToolCallID: turn.ToolCallID}
@@ -95,7 +95,7 @@ func cleanedConversation(id, primarySource string, priority int64, cleaned []Ref
 	}
 	conversation := referenceConversation{id: id, cleanHash: cleanHash, primarySource: primarySource, priority: priority, cleaned: cleaned}
 	for index, turn := range cleaned[:len(cleaned)-1] {
-		if turn.Role == "assistant" && turn.Kind == turnText {
+		if turn.Role == "assistant" && turn.Kind == dataset.TurnText {
 			prefix, err := artifact.ConversationHash(identity[:index+1])
 			if err != nil {
 				return referenceConversation{}, err
@@ -199,17 +199,17 @@ func (exact referenceExact) overlap(references []evalReference) {
 		}
 		reference := conversation.evalSources[0] + "#" + id
 		for _, turn := range conversation.cleaned {
-			if turn.Kind == turnText && turn.Text != "" {
+			if turn.Kind == dataset.TurnText && turn.Text != "" {
 				texts = append(texts, evalText{reference, turn.Text})
 			}
-			if turn.Kind == turnText && turn.Role == "user" {
+			if turn.Kind == dataset.TurnText && turn.Role == "user" {
 				prompts = append(prompts, evalText{reference, turn.Text})
 			}
 		}
 	}
 	for _, file := range references {
 		for number, line := range pythonLines(string(file.data)) {
-			if pythonStrip(line) != "" {
+			if dataset.PythonStrip(line) != "" {
 				line := evalText{file.path + ":" + strconv.Itoa(number+1), strings.TrimRight(line, "\r\n")}
 				texts, prompts = append(texts, line), append(prompts, line)
 			}
@@ -231,7 +231,7 @@ func (exact referenceExact) overlap(references []evalReference) {
 	}
 	for _, conversation := range train {
 		for index, turn := range conversation.cleaned {
-			text := map[bool]string{true: turn.Text}[turn.Kind == turnText]
+			text := map[bool]string{true: turn.Text}[turn.Kind == dataset.TurnText]
 			tokens := proseTokens(text)
 			hit := ""
 			for _, run := range tokenRuns(tokens) {
@@ -296,7 +296,7 @@ func proseTokens(text string) []string {
 		if segment.kind != segmentProse {
 			continue
 		}
-		normalized := []rune(proseApostrophes.Replace(pythonLower(unicodenorm.NFC(string(characters[segment.start:segment.end])))))
+		normalized := []rune(normalizedProse(string(characters[segment.start:segment.end])))
 		var current []rune
 		for index, character := range normalized {
 			switch {

@@ -63,13 +63,19 @@ type ReferenceMessageMedia struct {
 
 // The reference's turn kinds and roles.
 const (
-	turnText       = artifact.RecordTurnText
-	turnToolCall   = "tool_call"
-	turnToolResult = "tool_result"
-	roleUser       = "user"
-	roleAssistant  = "assistant"
-	roleSystem     = "system"
-	roleTool       = "tool"
+	// TurnText identifies a message containing text.
+	TurnText = artifact.RecordTurnText
+	// TurnToolCall identifies a request to invoke a tool.
+	TurnToolCall = "tool_call"
+	// TurnToolResult identifies the response to a tool request.
+	TurnToolResult = "tool_result"
+	// RoleUser marks a turn supplied by the user.
+	RoleUser = "user"
+	// RoleAssistant marks a turn supplied by the assistant.
+	RoleAssistant = "assistant"
+	// RoleSystem marks the instructions governing a conversation.
+	RoleSystem = "system"
+	roleTool   = "tool"
 )
 
 // The conventions the reference ships (ingest/mappings/*.yaml); byte_chunks is read by the byte-files stage, not as
@@ -77,22 +83,22 @@ const (
 var (
 	// ConventionAlpaca is {"instruction", "input", "output"}, a non-empty input appended to the instruction.
 	ConventionAlpaca = ReferenceConvention{Name: "alpaca", System: "system", Fields: []ReferenceFieldTurn{
-		{Role: roleUser, Key: "instruction", Append: "input", Kind: turnText}, {Role: roleAssistant, Key: "output", Kind: turnText}}}
+		{Role: RoleUser, Key: "instruction", Append: "input", Kind: TurnText}, {Role: RoleAssistant, Key: "output", Kind: TurnText}}}
 	// ConventionImageCaption is an image and its generated caption.
 	ConventionImageCaption = ReferenceConvention{Name: "image_caption", Fields: []ReferenceFieldTurn{
-		{Role: roleUser, Key: "image", Kind: "image"}, {Role: roleAssistant, Key: "generated_caption", Kind: turnText}}}
+		{Role: RoleUser, Key: "image", Kind: "image"}, {Role: RoleAssistant, Key: "generated_caption", Kind: TurnText}}}
 	// ConventionLegacyCombine is the old combine_sharegpt output, {"conversation": [{"from", "value"}]}.
 	ConventionLegacyCombine = ReferenceConvention{Name: "legacy_combine", Messages: "conversation", Role: "from", Content: "value",
-		Roles: map[string]string{"human": roleUser, "user": roleUser, "gpt": roleAssistant, "assistant": roleAssistant, "system": roleSystem}}
+		Roles: map[string]string{"human": RoleUser, "user": RoleUser, "gpt": RoleAssistant, "assistant": RoleAssistant, "system": RoleSystem}}
 	// ConventionOpenAIMessages is OpenAI chat messages with tool calls, content parts and message media.
 	ConventionOpenAIMessages = ReferenceConvention{Name: "openai_messages", Messages: "messages", Role: "role", Content: "content",
-		Roles:       map[string]string{"user": roleUser, "assistant": roleAssistant, "system": roleSystem, "developer": roleSystem, "tool": turnToolResult},
+		Roles:       map[string]string{"user": RoleUser, "assistant": RoleAssistant, "system": RoleSystem, "developer": RoleSystem, "tool": TurnToolResult},
 		MessageKeys: []string{"name"}, Tools: "tools", ToolCalls: "tool_calls", ToolCallID: "tool_call_id", ContentParts: true,
 		MessageMedia: []ReferenceMessageMedia{{Key: "audio", Kind: "audio"}, {Key: "image", Kind: "image"}}}
 	// ConventionShareGPT is ShareGPT with LLaMA-Factory's function calls, observations, tools and media lists.
 	ConventionShareGPT = ReferenceConvention{Name: "sharegpt", Messages: "conversations", Role: "from", Content: "value", System: "system",
-		Roles: map[string]string{"human": roleUser, "user": roleUser, "gpt": roleAssistant, "assistant": roleAssistant, "system": roleSystem,
-			"function_call": turnToolCall, "observation": turnToolResult}, Tools: "tools",
+		Roles: map[string]string{"human": RoleUser, "user": RoleUser, "gpt": RoleAssistant, "assistant": RoleAssistant, "system": RoleSystem,
+			"function_call": TurnToolCall, "observation": TurnToolResult}, Tools: "tools",
 		MediaLists: []ReferenceMediaList{{Key: "images", Kind: "image", Placeholder: "<image>"}, {Key: "audios", Kind: "audio", Placeholder: "<audio>"}, {Key: "videos", Kind: "video", Placeholder: "<video>"}}}
 )
 
@@ -106,7 +112,7 @@ type ReferenceInline struct {
 
 // InlineHermes is the Hermes marker set (ingest/inline/hermes.yaml).
 var InlineHermes = ReferenceInline{Name: "hermes", CallOpen: "<tool_call>", CallClose: "</tool_call>",
-	ResultOpen: "<tool_response>", ResultClose: "</tool_response>", Roles: map[string]string{"tool": turnToolResult}}
+	ResultOpen: "<tool_response>", ResultClose: "</tool_response>", Roles: map[string]string{"tool": TurnToolResult}}
 
 // knownInlineMarkers are the inline tool markers a record without a marker set is counted for (profile.py KNOWN_MARKERS).
 var knownInlineMarkers = []string{"<tool_call>", "<tool_response>", "<functioncall>", "<function=", "[TOOL_CALLS]", "<|python_tag|>", "<|tool_call|>"}
@@ -137,7 +143,7 @@ func quarantined(reason, what string, arguments ...any) *RecordQuarantine {
 	if what != "" {
 		detail += ": " + what
 	}
-	return &RecordQuarantine{Reason: reason, Detail: truncateRunes(detail, quarantineDetailRunes)}
+	return &RecordQuarantine{Reason: reason, Detail: TruncateRunes(detail, quarantineDetailRunes)}
 }
 
 // ReferenceTurn is one parsed turn. A tool call carries its tool name, its ordinal call id, the id its source gave,
@@ -153,6 +159,14 @@ type ReferenceTurn struct {
 	TextHash                  string
 	sourceCallOther, hasMedia bool
 	media                     *string
+}
+
+// MediaBytes reads the turn's inline media. It resolves no filesystem paths.
+func (turn ReferenceTurn) MediaBytes() ([]byte, error) {
+	if turn.media == nil {
+		return nil, errors.New("dataset: missing inline media")
+	}
+	return decodeMedia(*turn.media)
 }
 
 // ReferenceMedia is one media value a record holds, by its bytes: SHA-256, MIME type, kind, size, and whether the
@@ -212,7 +226,7 @@ func (source ReferenceSource) Read(raw RawRecord) (ReferenceRecord, error) {
 	}
 	value, err := artifact.ParseRecordJSON(raw.Raw)
 	if err != nil {
-		return ReferenceRecord{}, &RecordQuarantine{Reason: "invalid-json", Detail: truncateRunes(err.Error(), quarantineDetailRunes)}
+		return ReferenceRecord{}, &RecordQuarantine{Reason: "invalid-json", Detail: TruncateRunes(err.Error(), quarantineDetailRunes)}
 	}
 	return source.read(value)
 }
@@ -220,7 +234,8 @@ func (source ReferenceSource) Read(raw RawRecord) (ReferenceRecord, error) {
 // quarantineDetailRunes is the reference's bound on a quarantine detail (ingest.py str(error)[:200]).
 const quarantineDetailRunes = 200
 
-func truncateRunes(text string, limit int) string {
+// TruncateRunes caps a quarantine detail at the recorded character limit.
+func TruncateRunes(text string, limit int) string {
 	if runes := []rune(text); len(runes) > limit {
 		return string(runes[:limit])
 	}
@@ -265,7 +280,7 @@ func (source ReferenceSource) read(value any) (ReferenceRecord, error) {
 			return ReferenceRecord{}, err
 		}
 	} else if slices.ContainsFunc(mapped.Turns, func(turn ReferenceTurn) bool {
-		return turn.Kind != turnToolCall && slices.ContainsFunc(knownInlineMarkers, func(marker string) bool { return strings.Contains(turn.Text, marker) })
+		return turn.Kind != TurnToolCall && slices.ContainsFunc(knownInlineMarkers, func(marker string) bool { return strings.Contains(turn.Text, marker) })
 	}) {
 		notes[NoteUnmappedInline] = 1
 	}
@@ -280,7 +295,7 @@ func (source ReferenceSource) read(value any) (ReferenceRecord, error) {
 	identity := make([]artifact.RecordTurn, len(mapped.Turns))
 	for index, turn := range mapped.Turns {
 		identity[index] = artifact.RecordTurn{Role: turn.Role, Kind: turn.Kind, Text: turn.Text, ToolName: turn.ToolName, ToolCallID: turn.ToolCallID, Payload: turn.Payload}
-		if turn.Kind == turnText {
+		if turn.Kind == TurnText {
 			if mapped.Turns[index].TextHash, err = artifact.RecordTextHash(turn.Text); err != nil {
 				return ReferenceRecord{}, quarantined("invalid-text", err.Error())
 			}
@@ -310,13 +325,14 @@ func conventionByAnchor(record map[string]any) *ReferenceConvention {
 	return nil
 }
 
-// pythonIsSpace is Python's str.isspace for one character: Unicode white space and the separators U+001C-U+001F.
-func pythonIsSpace(character rune) bool {
+// PythonIsSpace is Python's str.isspace for one character: Unicode white space and the separators U+001C-U+001F.
+func PythonIsSpace(character rune) bool {
 	return unicode.IsSpace(character) || character >= 0x1c && character <= 0x1f
 }
 
-func pythonStrip(text string) string {
-	return strings.TrimFunc(text, pythonIsSpace)
+// PythonStrip strips the reference reader's whitespace from both ends.
+func PythonStrip(text string) string {
+	return strings.TrimFunc(text, PythonIsSpace)
 }
 
 // recordKey is a key's step in a key path (profile.py _key): ".name" for an identifier, else ["name"] in JSON.
@@ -441,10 +457,11 @@ func recordText(value any, where string) (string, error) {
 }
 
 func textTurn(role, text string) ReferenceTurn {
-	return ReferenceTurn{Role: role, Kind: turnText, Text: text}
+	return ReferenceTurn{Role: role, Kind: TurnText, Text: text}
 }
 
-func mediaTurn(role, kind string, value *string) ReferenceTurn {
+// MediaTurn carries a source media value until its bytes have been identified.
+func MediaTurn(role, kind string, value *string) ReferenceTurn {
 	return ReferenceTurn{Role: role, Kind: kind, hasMedia: true, media: value}
 }
 
@@ -541,12 +558,12 @@ func (convention *ReferenceConvention) applyFields(record map[string]any, mapped
 		if !present {
 			return quarantined("missing-field", field.Key)
 		}
-		if field.Kind != turnText {
+		if field.Kind != TurnText {
 			media, err := mediaField(value, field.Key)
 			if err != nil {
 				return err
 			}
-			mapped.Turns = append(mapped.Turns, mediaTurn(field.Role, field.Kind, &media))
+			mapped.Turns = append(mapped.Turns, MediaTurn(field.Role, field.Kind, &media))
 			continue
 		}
 		text, err := recordText(value, field.Key)
@@ -575,7 +592,7 @@ func (convention *ReferenceConvention) message(message map[string]any, index int
 	where := fmt.Sprintf("turn %d", index)
 	content := message[convention.Content]
 	switch {
-	case role == roleSystem:
+	case role == RoleSystem:
 		if index != 0 {
 			return nil, quarantined("later-system-message", where)
 		}
@@ -585,12 +602,12 @@ func (convention *ReferenceConvention) message(message map[string]any, index int
 		system, err := recordText(content, where)
 		mapped.System = &system
 		return nil, err
-	case role == turnToolCall:
+	case role == TurnToolCall:
 		call, err := callFromObject(content, index)
 		return []ReferenceTurn{call}, err
-	case role == turnToolResult:
+	case role == TurnToolResult:
 		text, err := recordText(content, where)
-		result := ReferenceTurn{Role: roleTool, Kind: turnToolResult, Text: text}
+		result := ReferenceTurn{Role: roleTool, Kind: TurnToolResult, Text: text}
 		if convention.ToolCallID != "" {
 			switch id := message[convention.ToolCallID].(type) {
 			case string:
@@ -601,7 +618,7 @@ func (convention *ReferenceConvention) message(message map[string]any, index int
 			}
 		}
 		return []ReferenceTurn{result}, err
-	case role == roleAssistant && convention.ToolCalls != "" && message[convention.ToolCalls] != nil:
+	case role == RoleAssistant && convention.ToolCalls != "" && message[convention.ToolCalls] != nil:
 		calls, isList := message[convention.ToolCalls].([]any)
 		if !isList || len(calls) == 0 {
 			return nil, quarantined("malformed-tool-call", "%s: tool calls are not a non-empty list", where)
@@ -612,7 +629,7 @@ func (convention *ReferenceConvention) message(message map[string]any, index int
 			if err != nil {
 				return nil, err
 			}
-			turns = append(turns, textTurn(roleAssistant, text))
+			turns = append(turns, textTurn(RoleAssistant, text))
 		}
 		for _, call := range calls {
 			turn, err := openAICall(call, index)
@@ -673,7 +690,7 @@ func (convention *ReferenceConvention) messageMedia(role string, message map[str
 			if err != nil {
 				return nil, err
 			}
-			turns = append(turns, mediaTurn(role, media.Kind, &text))
+			turns = append(turns, MediaTurn(role, media.Kind, &text))
 		}
 	}
 	return turns, nil
@@ -689,7 +706,7 @@ func openAIParts(role string, parts []any, index int) ([]ReferenceTurn, error) {
 		var path []string
 		switch partType {
 		case "text":
-			kind, path = turnText, []string{"text"}
+			kind, path = TurnText, []string{"text"}
 		case "image_url":
 			kind, path = "image", []string{"image_url", "url"}
 		case "input_audio":
@@ -707,12 +724,12 @@ func openAIParts(role string, parts []any, index int) ([]ReferenceTurn, error) {
 			object, _ := value.(map[string]any)
 			value = object[key]
 		}
-		if kind == turnText {
+		if kind == TurnText {
 			text, err := recordText(value, fmt.Sprintf("turn %d", index))
 			if err != nil {
 				return nil, err
 			}
-			if pythonStrip(text) != "" {
+			if PythonStrip(text) != "" {
 				turns = append(turns, textTurn(role, text))
 			}
 			continue
@@ -721,7 +738,7 @@ func openAIParts(role string, parts []any, index int) ([]ReferenceTurn, error) {
 		if !isText {
 			return nil, quarantined("content-not-a-string", "turn %d: %s part", index, kind)
 		}
-		turns = append(turns, mediaTurn(role, kind, &text))
+		turns = append(turns, MediaTurn(role, kind, &text))
 	}
 	return turns, nil
 }
@@ -739,17 +756,17 @@ func (convention *ReferenceConvention) withPlaceholders(role, text string) []Ref
 			at++
 			continue
 		}
-		if before := pythonStrip(text[position:at]); before != "" {
+		if before := PythonStrip(text[position:at]); before != "" {
 			turns = append(turns, textTurn(role, before))
 		}
-		turns = append(turns, mediaTurn(role, placeholders[index].Kind, nil))
+		turns = append(turns, MediaTurn(role, placeholders[index].Kind, nil))
 		at += len(placeholders[index].Placeholder)
 		position, matched = at, true
 	}
 	if !matched {
 		return []ReferenceTurn{textTurn(role, text)}
 	}
-	if after := pythonStrip(text[position:]); after != "" {
+	if after := PythonStrip(text[position:]); after != "" {
 		turns = append(turns, textTurn(role, after))
 	}
 	return turns
@@ -841,7 +858,7 @@ func callFromObject(content any, index int) (ReferenceTurn, error) {
 	if !present {
 		arguments = map[string]any{}
 	}
-	turn := ReferenceTurn{Role: roleAssistant, Kind: turnToolCall, ToolName: &name}
+	turn := ReferenceTurn{Role: RoleAssistant, Kind: TurnToolCall, ToolName: &name}
 	return turn, toolArguments(&turn, arguments, text)
 }
 
@@ -865,7 +882,7 @@ func openAICall(value any, index int) (ReferenceTurn, error) {
 		}
 		sourceText = string(encoded.Bytes())
 	}
-	turn := ReferenceTurn{Role: roleAssistant, Kind: turnToolCall, ToolName: &name}
+	turn := ReferenceTurn{Role: RoleAssistant, Kind: TurnToolCall, ToolName: &name}
 	if id, isID := call["id"].(string); isID {
 		turn.SourceCallID = &id
 	}
@@ -876,11 +893,11 @@ func openAICall(value any, index int) (ReferenceTurn, error) {
 func (markers *ReferenceInline) apply(turns []ReferenceTurn) ([]ReferenceTurn, error) {
 	var out []ReferenceTurn
 	for index, turn := range turns {
-		if turn.Kind == turnToolCall {
+		if turn.Kind == TurnToolCall {
 			out = append(out, turn)
 			continue
 		}
-		callTurn := turn.Kind == turnText && turn.Role == roleAssistant
+		callTurn := turn.Kind == TurnText && turn.Role == RoleAssistant
 		opening, closing := markers.ResultOpen, markers.ResultClose
 		if callTurn {
 			opening, closing = markers.CallOpen, markers.CallClose
@@ -895,10 +912,10 @@ func (markers *ReferenceInline) apply(turns []ReferenceTurn) ([]ReferenceTurn, e
 			if start >= 0 {
 				before = rest[:start]
 			}
-			if text := pythonStrip(before); text != "" {
+			if text := PythonStrip(before); text != "" {
 				role := turn.Role
-				if turn.Kind != turnText {
-					role = roleUser
+				if turn.Kind != TurnText {
+					role = RoleUser
 				}
 				out = append(out, textTurn(role, text))
 			}
@@ -910,13 +927,13 @@ func (markers *ReferenceInline) apply(turns []ReferenceTurn) ([]ReferenceTurn, e
 				return nil, quarantined("malformed-tool-call", "turn %d: %s is not closed", index, opening)
 			}
 			if callTurn {
-				call, err := callFromObject(pythonStrip(body), index)
+				call, err := callFromObject(PythonStrip(body), index)
 				if err != nil {
 					return nil, err
 				}
 				out = append(out, call)
 			} else {
-				out = append(out, ReferenceTurn{Role: roleTool, Kind: turnToolResult, Text: pythonStrip(body)})
+				out = append(out, ReferenceTurn{Role: roleTool, Kind: TurnToolResult, Text: PythonStrip(body)})
 			}
 			rest = after
 		}
@@ -929,52 +946,52 @@ func (markers *ReferenceInline) apply(turns []ReferenceTurn) ([]ReferenceTurn, e
 // the tool exchange is quarantined. Tool calls are then numbered.
 func validateReferenceTurns(record *ReferenceRecord, notes map[string]int) error {
 	for index, turn := range record.Turns {
-		if turn.Kind == turnText && pythonStrip(turn.Text) == "" {
+		if turn.Kind == TurnText && PythonStrip(turn.Text) == "" {
 			return quarantined("empty-turn", "turn %d", index)
 		}
 	}
 	var turns []ReferenceTurn
 	for _, turn := range record.Turns {
-		if last := len(turns) - 1; last >= 0 && turn.Kind == turnText && turns[last].Kind == turnText && turns[last].Role == turn.Role {
+		if last := len(turns) - 1; last >= 0 && turn.Kind == TurnText && turns[last].Kind == TurnText && turns[last].Role == turn.Role {
 			turns[last].Text += "\n" + turn.Text
 			notes[NoteMergedTurns]++
 			continue
 		}
 		turns = append(turns, turn)
 	}
-	if len(turns) > 0 && turns[0].Role != roleUser {
+	if len(turns) > 0 && turns[0].Role != RoleUser {
 		return quarantined("does-not-start-with-user", "")
 	}
-	if len(turns) > 0 && turns[len(turns)-1].Role == roleUser {
-		for len(turns) > 0 && turns[len(turns)-1].Role == roleUser {
+	if len(turns) > 0 && turns[len(turns)-1].Role == RoleUser {
+		for len(turns) > 0 && turns[len(turns)-1].Role == RoleUser {
 			turns = turns[:len(turns)-1]
 		}
 		notes[NoteTrailingUser] = 1
 	}
-	if !slices.ContainsFunc(turns, func(turn ReferenceTurn) bool { return turn.Kind == turnText && turn.Role == roleAssistant }) {
+	if !slices.ContainsFunc(turns, func(turn ReferenceTurn) bool { return turn.Kind == TurnText && turn.Role == RoleAssistant }) {
 		return quarantined("no-assistant-turn", "")
 	}
 	answers := func(turn ReferenceTurn) bool {
-		return turn.Role == roleAssistant && (turn.Kind == turnText || turn.hasMedia)
+		return turn.Role == RoleAssistant && (turn.Kind == TurnText || turn.hasMedia)
 	}
 	for index, turn := range turns {
 		if index == 0 {
-			if turn.Kind == turnToolResult {
+			if turn.Kind == TurnToolResult {
 				return quarantined("orphan-tool-result", "turn %d", index)
 			}
 			continue
 		}
 		previous := turns[index-1]
 		switch {
-		case turn.Kind == turnToolResult && previous.Kind == turnText:
+		case turn.Kind == TurnToolResult && previous.Kind == TurnText:
 			return quarantined("orphan-tool-result", "turn %d", index)
-		case previous.Kind == turnToolCall && turn.Kind == turnText:
+		case previous.Kind == TurnToolCall && turn.Kind == TurnText:
 			return quarantined("call-not-followed-by-result", "turn %d", index-1)
-		case turn.Role == roleUser && previous.Role != roleUser && !answers(previous):
+		case turn.Role == RoleUser && previous.Role != RoleUser && !answers(previous):
 			return quarantined("exchange-without-answer", "turn %d", index)
 		}
 	}
-	if last := turns[len(turns)-1]; last.Kind == turnToolCall {
+	if last := turns[len(turns)-1]; last.Kind == TurnToolCall {
 		return quarantined("call-not-followed-by-result", "turn %d", len(turns)-1)
 	} else if !answers(last) {
 		return quarantined("ends-without-answer", "")
@@ -994,7 +1011,7 @@ func numberToolCalls(turns []ReferenceTurn) {
 	for index := range turns {
 		turn := &turns[index]
 		switch turn.Kind {
-		case turnToolCall:
+		case TurnToolCall:
 			if results > 0 {
 				run, results = nil, 0
 			}
@@ -1006,7 +1023,7 @@ func numberToolCalls(turns []ReferenceTurn) {
 			if turn.SourceCallID != nil {
 				ordinalOfSource[*turn.SourceCallID] = ordinal
 			}
-		case turnToolResult:
+		case TurnToolResult:
 			var call *ReferenceTurn
 			switch {
 			case turn.SourceCallID != nil:
@@ -1044,7 +1061,7 @@ func (source ReferenceSource) identifyMedia(record *ReferenceRecord) error {
 			if err != nil {
 				return err
 			}
-			if media = identifiedMedia(read); media.MIME == "" {
+			if media = IdentifiedMedia(read); media.MIME == "" {
 				return quarantined("unknown-media-type", filepath.Base(path))
 			}
 			location, err := locatedUnder(source.DataRoot, path)
@@ -1053,13 +1070,13 @@ func (source ReferenceSource) identifyMedia(record *ReferenceRecord) error {
 			}
 			locations[ReferenceMediaLocation{SHA256: media.SHA256, Path: location}] = true
 		} else if looksLikeMediaPath(value) {
-			return quarantined("media-file-missing", truncateRunes(value, quarantineDetailRunes))
+			return quarantined("media-file-missing", TruncateRunes(value, quarantineDetailRunes))
 		} else {
 			decoded, err := decodeMedia(value)
 			if err != nil {
 				return err
 			}
-			media = identifiedMedia(decoded)
+			media = IdentifiedMedia(decoded)
 		}
 		if media.Kind != turn.Kind {
 			return quarantined("media-kind-mismatch", "a %s part holds %s", turn.Kind, media.MIME)
@@ -1080,9 +1097,9 @@ func (source ReferenceSource) identifyMedia(record *ReferenceRecord) error {
 	return nil
 }
 
-// identifiedMedia is the media row of bytes that carry a known signature.
-func identifiedMedia(data []byte) ReferenceMedia {
-	mime := sniffMedia(data)
+// IdentifiedMedia is the media row of bytes that carry a known signature.
+func IdentifiedMedia(data []byte) ReferenceMedia {
+	mime := SniffMedia(data)
 	kind, _, _ := strings.Cut(mime, "/")
 	digest := sha256.Sum256(data)
 	return ReferenceMedia{SHA256: hex.EncodeToString(digest[:]), MIME: mime, Kind: kind, Size: len(data), Complete: mediaComplete(data, mime)}
@@ -1157,7 +1174,7 @@ func decodeMedia(value string) ([]byte, error) {
 		}
 	}
 	for _, data := range candidates {
-		if sniffMedia(data) != "" {
+		if SniffMedia(data) != "" {
 			return data, nil
 		}
 	}
@@ -1190,8 +1207,8 @@ func strictBase64(value string) ([]byte, bool) {
 	return decoded, err == nil
 }
 
-// sniffMedia is the MIME type a file signature names, or "" (parts.py sniff).
-func sniffMedia(data []byte) string {
+// SniffMedia is the MIME type a file signature names, or "" (parts.py sniff).
+func SniffMedia(data []byte) string {
 	riff := len(data) >= 12 && string(data[:4]) == "RIFF"
 	switch {
 	case bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")):

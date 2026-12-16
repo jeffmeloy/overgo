@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"cmp"
@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
@@ -79,16 +80,16 @@ func dumpRows[T any](t *testing.T, files map[string][]byte, table string) []T {
 // turns, and its system prompt.
 func importedIdentity(t *testing.T, path string) (string, *string) {
 	t.Helper()
-	var conversation Conversation
+	var conversation dataset.Conversation
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(path))(t), &conversation))
 	var system *string
 	var turns []artifact.RecordTurn
 	for index, message := range conversation.Messages {
-		if index == 0 && message.Role == roleSystem {
+		if index == 0 && message.Role == dataset.RoleSystem {
 			system = &message.Content
 			continue
 		}
-		turns = append(turns, artifact.RecordTurn{Role: message.Role, Kind: turnText, Text: message.Content})
+		turns = append(turns, artifact.RecordTurn{Role: message.Role, Kind: dataset.TurnText, Text: message.Content})
 	}
 	return testcheck.Must(artifact.ConversationHash(turns))(t), system
 }
@@ -128,7 +129,7 @@ func TestRawM1SourcesReachTheAdmittedRowsWithReasons(t *testing.T) {
 	}](t, files, "message")
 	withOtherKinds := map[string]bool{}
 	for _, message := range messages {
-		withOtherKinds[message.ConvID] = withOtherKinds[message.ConvID] || message.Kind != turnText
+		withOtherKinds[message.ConvID] = withOtherKinds[message.ConvID] || message.Kind != dataset.TurnText
 	}
 	quarantine := dumpRows[struct {
 		Source, Reason string
@@ -150,7 +151,7 @@ func TestRawM1SourcesReachTheAdmittedRowsWithReasons(t *testing.T) {
 		use[source.Path] = source.Use
 		path := filepath.Join(root, filepath.FromSlash(referenceCorpus), source.Path)
 		name := "m1-" + strings.TrimSuffix(source.Path, filepath.Ext(source.Path))
-		registered, read, err := ImportCommonFormat(t.Context(), store, name, path, roots.Datasets)
+		registered, read, err := dataset.ImportCommonFormat(t.Context(), store, name, path, roots.Datasets)
 		leftEmpty := err != nil && len(read.Excluded) > 0 && strings.Contains(err.Error(), "holds no conversation")
 		if err != nil && !leftEmpty {
 			t.Errorf("%s: the import is refused: %v", source.Path, err)
@@ -168,7 +169,7 @@ func TestRawM1SourcesReachTheAdmittedRowsWithReasons(t *testing.T) {
 			switch {
 			case occurrence.Source != source.Path:
 			case withOtherKinds[occurrence.ConvID]:
-				reference[occurrence.Position] = unsupportedKind
+				reference[occurrence.Position] = dataset.UnsupportedKind
 			default:
 				kept = append(kept, occurrence)
 			}
@@ -176,7 +177,7 @@ func TestRawM1SourcesReachTheAdmittedRowsWithReasons(t *testing.T) {
 		want := map[int]string{}
 		for position, reason := range reference {
 			want[position] = cmp.Or(reviewed[fmt.Sprintf("%s#%d", source.Path, position)], reason)
-			if reason == unsupportedKind {
+			if reason == dataset.UnsupportedKind {
 				want[position] = cmp.Or(reviewed[source.Path], want[position])
 			}
 		}
@@ -191,8 +192,8 @@ func TestRawM1SourcesReachTheAdmittedRowsWithReasons(t *testing.T) {
 		if !maps.Equal(got, want) {
 			t.Errorf("%s: left out %v, want the reference's %v", source.Path, got, want)
 		}
-		if formats := []string{source.Convention}; !slices.Equal(read.Formats, formats) && (len(read.Formats) > 0 || slices.ContainsFunc(read.Excluded, func(exclusion RecordExclusion) bool {
-			return exclusion.Reason == unsupportedKind
+		if formats := []string{source.Convention}; !slices.Equal(read.Formats, formats) && (len(read.Formats) > 0 || slices.ContainsFunc(read.Excluded, func(exclusion dataset.RecordExclusion) bool {
+			return exclusion.Reason == dataset.UnsupportedKind
 		})) {
 			t.Errorf("%s: read as %v, the dump's source table names %s", source.Path, read.Formats, source.Convention)
 		}

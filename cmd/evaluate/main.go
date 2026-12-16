@@ -22,6 +22,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
 	"overgo/internal/clioptions"
+	"overgo/internal/curation"
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/discovery"
@@ -196,7 +197,7 @@ func run() error {
 			}
 			return jsonfile.Write(*suiteOut, report, 0600)
 		}
-		var request dataset.PanelRequest
+		var request curation.PanelRequest
 		if err := jsonfile.DecodeStrict(*panelPath, &request); err != nil {
 			return err
 		}
@@ -224,7 +225,7 @@ func run() error {
 				}
 			}
 		}
-		panel, err := dataset.BuildPanel(ctx, view, request, root)
+		panel, err := curation.BuildPanel(ctx, view, request, root)
 		if err != nil {
 			return err
 		}

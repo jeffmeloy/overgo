@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"bytes"
@@ -21,6 +21,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataset"
 	"overgo/internal/embedding"
 )
 
@@ -33,7 +34,7 @@ type mediaPrint struct {
 }
 
 func mediaFingerprint(data []byte) (mediaPrint, error) {
-	record := identifiedMedia(data)
+	record := dataset.IdentifiedMedia(data)
 	if record.Kind != "image" || record.Complete == nil || !*record.Complete {
 		return mediaPrint{}, fmt.Errorf("incomplete or unsupported image %s", record.SHA256)
 	}
@@ -166,7 +167,7 @@ func (run *nearRun) captionPairs(space embedding.VectorSpace, images map[string]
 	if err != nil {
 		return nil, err
 	}
-	if !validName(space.Processor) || !validName(space.Numerics) || space.Modality != "image" || space.Template != shared || space.Model != run.identity.model || space.Dimensions != run.identity.dimension {
+	if !dataset.ValidName(space.Processor) || !dataset.ValidName(space.Numerics) || space.Modality != "image" || space.Template != shared || space.Model != run.identity.model || space.Dimensions != run.identity.dimension {
 		return nil, errors.New("dataset: incompatible image and text spaces")
 	}
 	var pairs []captionPair
@@ -177,7 +178,7 @@ func (run *nearRun) captionPairs(space embedding.VectorSpace, images map[string]
 			if turn.kind != "image" {
 				continue
 			}
-			if image >= 0 || turn.role != roleUser {
+			if image >= 0 || turn.role != dataset.RoleUser {
 				image = -1
 				break
 			}
@@ -195,7 +196,7 @@ func (run *nearRun) captionPairs(space embedding.VectorSpace, images map[string]
 		}
 		for i := image + 1; i < len(c.turns); i++ {
 			turn := c.turns[i]
-			if turn.kind != turnText || turn.role != roleAssistant {
+			if turn.kind != dataset.TurnText || turn.role != dataset.RoleAssistant {
 				continue
 			}
 			if images[blob] != nil && run.vectors[turn.textHash] != nil {
@@ -330,7 +331,7 @@ func (images *PanelImages) imageFamilies(ctx context.Context, all map[string]ref
 			if turn.Kind != "image" {
 				continue
 			}
-			if images == nil || turn.media == nil {
+			if images == nil {
 				return nil, nil, errors.New("dataset: missing recorded image evidence")
 			}
 			var blob string
@@ -345,7 +346,7 @@ func (images *PanelImages) imageFamilies(ctx context.Context, all map[string]ref
 			if len(vector) != space.Dimensions || len(vector) != images.Space.Dimensions || !checked.AllFinite32(vector) || roundDecimals(dot(vector, vector)) != 1 {
 				return nil, nil, fmt.Errorf("dataset: missing or invalid image vector for %s", blob)
 			}
-			data, err := decodeMedia(*turn.media)
+			data, err := turn.MediaBytes()
 			if err != nil {
 				return nil, nil, err
 			}
@@ -391,11 +392,11 @@ func (images *PanelImages) imageFamilies(ctx context.Context, all map[string]ref
 			}
 		}
 	}
-	var rows []RelatedRecord
+	var rows []dataset.RelatedRecord
 	for id, keys := range byID {
-		rows = append(rows, RelatedRecord{ID: id, Keys: keys})
+		rows = append(rows, dataset.RelatedRecord{ID: id, Keys: keys})
 	}
-	groups, err := GroupRelated(rows)
+	groups, err := dataset.GroupRelated(rows)
 	if err != nil {
 		return nil, nil, err
 	}

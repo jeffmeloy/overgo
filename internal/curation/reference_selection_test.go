@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"encoding/json"
@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 	"overgo/internal/testcheck"
 )
 
@@ -162,10 +163,10 @@ func TestReleasedSelectionsKeepOneItemPerFamily(t *testing.T) {
 		if withheld[id] {
 			continue
 		}
-		switch testcheck.Must(FamilyView(family[id]))(t) {
-		case sliceViewFit:
+		switch testcheck.Must(dataset.FamilyView(family[id]))(t) {
+		case dataset.SliceViewFit:
 			train = append(train, id)
-		case sliceViewDevelopment:
+		case dataset.SliceViewDevelopment:
 			pool = append(pool, id)
 		}
 	}
@@ -175,9 +176,9 @@ func TestReleasedSelectionsKeepOneItemPerFamily(t *testing.T) {
 	eligible, excluded := admittedPanel(run, train, pool, family, edges)
 	// Rebuild from the recorded calls, without supplying any of the
 	// reference edges, assignments, thresholds or split decisions.
-	var view Membership
+	var view dataset.Membership
 	for _, id := range eligible {
-		view.Records = append(view.Records, Record{ID: id, Group: family[id]})
+		view.Records = append(view.Records, dataset.Record{ID: id, Group: family[id]})
 	}
 	evidence, reps, err := run.developmentFamilies(t.Context(), view)
 	testcheck.NoError(t, err)

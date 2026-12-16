@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"bytes"
@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 	"overgo/internal/embedding"
 	"overgo/internal/testcheck"
 )
@@ -31,7 +32,7 @@ func stageImages(t *testing.T, vectorsAndEntries map[string][]byte) (embedding.V
 	_, corpus := readReferenceIntake(t)
 	images := map[string][]byte{}
 	for name, data := range corpus {
-		if media := identifiedMedia(data); media.Kind == "image" && len(name) > len(referenceCorpus) && name[:len(referenceCorpus)] == referenceCorpus {
+		if media := dataset.IdentifiedMedia(data); media.Kind == "image" && len(name) > len(referenceCorpus) && name[:len(referenceCorpus)] == referenceCorpus {
 			images[media.SHA256] = data
 		}
 	}
@@ -179,9 +180,9 @@ func checkVerifiedCopies(t *testing.T) {
 		blob := artifact.SHA256Hex(data)
 		encoded := base64.StdEncoding.EncodeToString(data)
 		recording.Vectors[blob] = []float32{1, 0}
-		turn := mediaTurn(roleUser, "image", &encoded)
+		turn := dataset.MediaTurn(dataset.RoleUser, "image", &encoded)
 		turn.Payload = testcheck.Must(artifact.EncodeRecordJSON(blob))(t)
-		conversations[id] = referenceConversation{cleaned: []ReferenceTurn{turn}}
+		conversations[id] = referenceConversation{cleaned: []dataset.ReferenceTurn{turn}}
 	}
 	membership, summary, err := recording.imageFamilies(t.Context(), conversations, space)
 	testcheck.NoError(t, err)

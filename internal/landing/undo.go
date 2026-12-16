@@ -2,14 +2,10 @@ package landing
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"maps"
 	"os"
-	pathpkg "path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -59,59 +55,6 @@ func overrunClock(bound time.Duration, say func()) (began, stop func()) {
 		}
 	}
 	return began, stop
-}
-
-// production says which of the change's written and named paths are production: a source a package's build compiles,
-// by its name in either tree (compiledByName: its Go, and the assembly, C and .syso files beside it), and a file a
-// package of the build embeds, as the kernels' PTX and a package's own records are. An undo run that restored the Go
-// alone ran the old Go on a change's new kernels, and the check of their fixed-order sums passed there (fixed-order/do),
-// and the old Go on its new assembly kernels (SQA-787). A file is embedded only by a package in a directory above it,
-// so those directories alone are listed.
-func (l *landing) production(ctx context.Context) (map[string]bool, error) {
-	if l.produced != nil {
-		return l.produced, nil
-	}
-	produced, above := map[string]bool{}, map[string]bool{}
-	for _, path := range slices.Concat(l.written, l.paths) {
-		if compiledByName(path) {
-			produced[path] = true
-			continue
-		}
-		for directory := pathpkg.Dir(path); directory != "."; directory = pathpkg.Dir(directory) {
-			above["./"+directory] = true
-		}
-	}
-	if len(above) > 0 {
-		root, err := filepath.Abs(l.stageRoot())
-		if err != nil {
-			return nil, err
-		}
-		listed, err := l.runIn(ctx, root, nil, "go", append([]string{"list", "-e", "-json=Dir,EmbedFiles"}, slices.Sorted(maps.Keys(above))...)...)
-		if err != nil {
-			return nil, err
-		}
-		decoder := json.NewDecoder(strings.NewReader(listed))
-		for {
-			var listing struct {
-				Dir        string
-				EmbedFiles []string
-			}
-			if err := decoder.Decode(&listing); errors.Is(err, io.EOF) {
-				break
-			} else if err != nil {
-				return nil, err
-			}
-			for _, file := range listing.EmbedFiles {
-				relative, err := filepath.Rel(root, filepath.Join(listing.Dir, filepath.FromSlash(file)))
-				if err != nil {
-					return nil, err
-				}
-				produced[filepath.ToSlash(relative)] = true
-			}
-		}
-	}
-	l.produced = produced
-	return produced, nil
 }
 
 // undo runs the landed steps' checks on the change with the production Go it wrote restored to the commit it builds
@@ -191,11 +134,17 @@ func (l *landing) undo(ctx context.Context) error {
 // undoable is what the undo run restores, the production the change wrote, and the checks it runs, each the landed
 // steps' checks; or, where it runs none, what the message says instead.
 func (l *landing) undoable(ctx context.Context) (restored, checks []string, none string, err error) {
-	produced, err := l.production(ctx)
+	// The lanes already resolve production embeds in both trees. Listing only the candidate loses
+	// the old file on a rename, so the restored directive fails to compile before a test can run.
+	tree := newTreeAt(ctx, l.Repo, l.candidate)
+	tree.readers = l.census()
+	changes, err := changesSince(tree, l.head)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	restored = slices.DeleteFunc(slices.Clone(l.written), func(path string) bool { return !produced[path] })
+	restored = slices.DeleteFunc(slices.Clone(l.written), func(path string) bool {
+		return !compiledByName(path) && !changes.embedded[path]
+	})
 	checks = slices.DeleteFunc(slices.Clone(l.verifiers), func(check string) bool { return strings.TrimSpace(check) == "" })
 	if len(restored) == 0 {
 		none = undoExempt + "the change touches no production Go"
@@ -204,12 +153,6 @@ func (l *landing) undoable(ctx context.Context) (restored, checks []string, none
 	// A production file whose edit is only comments and layout changes nothing a check can catch, as the declaration
 	// diff the lanes read says (codeChanges.silent), so it is not restored: a comment's fix could not land alone, no
 	// check able to fail without it (plan-tool-friction).
-	tree := newTreeAt(ctx, l.Repo, l.candidate)
-	tree.readers = l.census()
-	changes, err := changesSince(tree, l.head)
-	if err != nil {
-		return nil, nil, "", err
-	}
 	restored = slices.DeleteFunc(restored, changes.silent)
 	if len(restored) == 0 {
 		none = undoExempt + "the change's production Go changes only its comments and layout"

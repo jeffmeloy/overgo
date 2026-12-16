@@ -1,6 +1,9 @@
-package dataset
+package curation
 
-import "overgo/internal/artifact"
+import (
+	"overgo/internal/artifact"
+	"overgo/internal/dataset"
+)
 
 // The crosswalk binds the pinned Python reference pipeline (combine_sharegpt) to its Go owners: one entry per
 // reference stage, contract and entry point, each with its SPEC section, the reference code it ports, the one Go
@@ -222,7 +225,7 @@ func Crosswalk() []CrosswalkEntry {
 		{
 			Name: "hash-derived-choice", Kind: CrosswalkContract, Section: "§3", Reference: "combine_sharegpt/split.py select_partition, uniform, chosen",
 			Owner:       toMake(artifactPackage, "SelectHashPartition: the weighted SHA-256 partition rule (Overgo's selectPartition, deleted from internal/dataset/split.go in 9ec874a92) with its partition refusals, beside HashUniform and HashChosen; the groups a split assigns (related links and verified near pairs) are the splits step's; ported beside its test in internal/artifact/record_identity_port_test.go, it moves into production with the split stage, its first caller"),
-			Reuses:      []GoOwner{bound(datasetPackage, "SplitOf", splitOfSymbol, "builds memberships, views and the split document from records already partitioned")},
+			Reuses:      []GoOwner{bound(artifactPackage, "HashChosen", artifact.HashChosen, "Assign the reward and held-out sets by exact hash fraction."), bound(datasetPackage, "SplitOf", splitOfSymbol, "builds memberships, views and the split document from records already partitioned")},
 			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/export/sharegpt/train.jsonl", SHA256: "2c133119362d06aef90e6b0a572c48d389a288a908f558ed634515df42d3dfa0"}, FixtureRef{Path: "fixtures/golden/m1/export/sharegpt/validation.jsonl", SHA256: "ce01b9717bcc0c8434aec47a538943ecd64d57df17233d5122c8725993d42cb6"}, FixtureRef{Path: "fixtures/golden/m1/export/sharegpt/test.jsonl", SHA256: "63364522458685766529e4b76df1e97750dca3928bffa8db31a09df679b73447"}, FixtureRef{Path: "fixtures/golden/m1/export/manifest.json", SHA256: "05139080e7fd4d2a6621a2e809399025bc8bcec6e9e77d26521c8f679eb54d96"})},
 			Unpinned:    "fixtures/spec/split_vectors.json and uniform_vectors.json lie outside the pin's golden inventory; internal/artifact/testdata/combine_sharegpt_identity.tar.gz carries them under the reference commit's digest",
 		},
@@ -272,7 +275,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "calibration-statistics", Kind: CrosswalkContract, Section: "§14", Reference: "combine_sharegpt/calibration/estimate.py, select.py choose_threshold, binding, resolve_thresholds",
-			Owner:  bound(datasetPackage, "ThresholdRule.Choose", ThresholdRule.Choose, "Select a bound threshold with judge correction."),
+			Owner:  bound(curationPackage, "ThresholdRule.Choose", ThresholdRule.Choose, "Select a bound threshold with judge correction."),
 			Reuses: []GoOwner{existing("internal/tensorstats", "Quantile", "a linear-interpolated quantile; the reference's nearest-rank and k-th smallest rules are not it, and numpy's median, (a + b)/2, differs from it in the last place")},
 			Comparisons: []Comparison{
 				numerical(CalibrationExampleTolerance, SpecificationFixture),
@@ -306,12 +309,12 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "clean", Kind: CrosswalkMapStage, Section: "§11", Reference: "combine_sharegpt.clean.stage.Clean",
-			Owner:       bound(datasetPackage, "cleanRegistry.cleanTurns", cleanRegistry.cleanTurns, "Pinned cleaning rules, events and flags over protected spans. Script statistics still require NFKC and Unicode names."),
+			Owner:       bound(curationPackage, "cleanRegistry.cleanTurns", cleanRegistry.cleanTurns, "Pinned cleaning rules, events and flags over protected spans. Script statistics still require NFKC and Unicode names."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/002-clean.jsonl.gz", SHA256: "4dff7bc12544852e09a79cd638570935a208ed10c96c88df0f86353be9c64564"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/clean_message.jsonl", SHA256: "239e95ac1d3ae3bbcf4f6a0fe8ac839ef8c29d4cc4a44757608f5fce8cb2e051"}, FixtureRef{Path: "fixtures/golden/m1/dump/clean_event.jsonl", SHA256: "656aa170fc8639a3c13b1e78c38ad28b5ebb75ffbf66c53b259b58a933195bda"}, FixtureRef{Path: "fixtures/golden/m1/dump/turn_script.jsonl", SHA256: "e5d54caa2cd80b04102f45b8c6c660e47eae7eba729320e859090c994b1270a6"})},
 		},
 		{
 			Name: "dedup-exact", Kind: CrosswalkReduceStage, Section: "§8", Reference: "combine_sharegpt.dedup.exact.DedupExact",
-			Owner:       bound(datasetPackage, "exactEligibility", exactEligibility, "Rank clean duplicates and prefixes. Keep every evaluation occurrence protected through panel intake."),
+			Owner:       bound(curationPackage, "exactEligibility", exactEligibility, "Rank clean duplicates and prefixes. Keep every evaluation occurrence protected through panel intake."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/003-dedup-exact.jsonl.gz", SHA256: "1deca6547017b38962a2b9d82a9ba02d49cc263b2007e6c5f3d078c17c407408"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation.jsonl", SHA256: "9b729abc477a9278261c06ba0517f9b8ae754a04907342f504014f1dbc00dd27"})},
 		},
 		{
@@ -321,27 +324,27 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "term-df", Kind: CrosswalkMapStage, Section: "§16", Reference: "combine_sharegpt.lexical.df.TermDf",
-			Owner:       bound(datasetPackage, "(*lexicalIndex).pass", (*lexicalIndex).pass, "Maintain lengths, postings and document frequencies on the admitted population."),
+			Owner:       bound(curationPackage, "(*lexicalIndex).pass", (*lexicalIndex).pass, "Maintain lengths, postings and document frequencies on the admitted population."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/005-term-df.jsonl.gz", SHA256: "0b9a6d196a55f82760517aacbb25315bc82ba667c58d3bd952c8c6be92d8ac1e"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/term_df.jsonl", SHA256: "0f452a9025bfa3b34caf778de0d7373ae4dc52bb9d051463c1d19ed697d2bd90"}, FixtureRef{Path: "fixtures/golden/m1/dump/posting.jsonl", SHA256: "1a9874af0a7c5b7e7d709592acaced4dd92c7dedfcfdf53d3947b3662fa96401"}, FixtureRef{Path: "fixtures/golden/m1/dump/lexical_doc.jsonl", SHA256: "c858f6adad48d6347584f54981cac0a316583289195d8ad3a40aeb1a61725adf"})},
 		},
 		{
 			Name: "near-candidates", Kind: CrosswalkReduceStage, Section: "§17", Reference: "combine_sharegpt.dedup.candidates.NearCandidates",
-			Owner:       bound(datasetPackage, "(*nearRun).candidates", (*nearRun).candidates, "Combine question, vector and lexical neighbours."),
+			Owner:       bound(curationPackage, "(*nearRun).candidates", (*nearRun).candidates, "Combine question, vector and lexical neighbours."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/006-near-candidates.jsonl.gz", SHA256: "3cc29e2080afff3fd1d4be84af8f698c4dda7b891d2b0144197b29308c67b369"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m2/dump/near_candidate.jsonl", SHA256: "90dc29521f6503bcf3cb3b2e524cd676b7e5608cc16be22840feb65d97133b9c"}, FixtureRef{Path: "fixtures/golden/m2/dump/near_searched.jsonl", SHA256: "39617b9667009891b25d1d9505df4d20d6099edea852fb9953bcea94b1428736"})},
 		},
 		{
 			Name: "near-calibrate", Kind: CrosswalkReduceStage, Section: "§17", Reference: "combine_sharegpt.dedup.calibrate.NearCalibrate",
-			Owner:       bound(datasetPackage, "(*nearRun).calibrate", (*nearRun).calibrate, "Bind null, constructed and real pairs to the judge and vector identity."),
+			Owner:       bound(curationPackage, "(*nearRun).calibrate", (*nearRun).calibrate, "Bind null, constructed and real pairs to the judge and vector identity."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/007-near-calibrate.jsonl.gz", SHA256: "fee5c5edb0decedfad4b66b56f7e0ec7b554dc190dc33380e521bbfc827bae0d"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m2/dump/threshold.jsonl", SHA256: "94604833da75a1dff5540311c1abe58ebf299476504cd0e0c8959b543ed1ef01"})},
 		},
 		{
 			Name: "near-verify", Kind: CrosswalkReduceStage, Section: "§17", Reference: "combine_sharegpt.dedup.verify.NearVerify",
-			Owner:       bound(datasetPackage, "(*nearRun).verify", (*nearRun).verify, "Check alignment, lexical identity and similarity."),
+			Owner:       bound(curationPackage, "(*nearRun).verify", (*nearRun).verify, "Check alignment, lexical identity and similarity."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/008-near-verify.jsonl.gz", SHA256: "e12dab9b5110258227f6492268143ee40c0bcf3f5d10472d4b5700c212b52af7"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m2/dump/near_verdict.jsonl", SHA256: "aea66ce2a8b88f70565e9cc2dec4a0542dfac277e7350807b28ce6db05e67109"})},
 		},
 		{
 			Name: "related-groups", Kind: CrosswalkReduceStage, Section: "§17", Reference: "combine_sharegpt.dedup.related.RelatedGroups",
-			Owner:       bound(datasetPackage, "(*nearRun).related", (*nearRun).related, "Compute split families and withhold bridges."),
+			Owner:       bound(curationPackage, "(*nearRun).related", (*nearRun).related, "Compute split families and withhold bridges."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/009-related-groups.jsonl.gz", SHA256: "6de902ae1034a6bf646484ca21139597b258c3e0a1830c277fa34e549b044fdc"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m2/dump/related_group.jsonl", SHA256: "060a739ba0a864380c46e7ef7b0f24b6f78d0b39b38b525ab2b2c8ac56800147"}, FixtureRef{Path: "fixtures/golden/m2/dump/related_link.jsonl", SHA256: "ac23a68bfa02633a56eef3858abda6ab3b6e45246d3f5941e79973b28f973ba5"})},
 		},
 		{
@@ -367,32 +370,32 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "near-cluster", Kind: CrosswalkReduceStage, Section: "§17", Reference: "combine_sharegpt.dedup.cluster.NearCluster",
-			Owner:       bound(datasetPackage, "(*nearRun).cluster", (*nearRun).cluster, "Compute canonical leaders and flags."),
+			Owner:       bound(curationPackage, "(*nearRun).cluster", (*nearRun).cluster, "Compute canonical leaders and flags."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/013-near-cluster.jsonl.gz", SHA256: "6fe547da136134e527d1034a6eafc0779208e0905739bd1c431fa92acfe8c51c"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m2/dump/near_cluster.jsonl", SHA256: "1047c54e8ce6911bc627bb987cdcd7f9f32fa8f2d366ff2b99ebf1370f1f233e"}, FixtureRef{Path: "fixtures/golden/m2/dump/near_clustered.jsonl", SHA256: "39617b9667009891b25d1d9505df4d20d6099edea852fb9953bcea94b1428736"})},
 		},
 		{
 			Name: "ngram-counts", Kind: CrosswalkReduceStage, Section: "§20", Reference: "combine_sharegpt.slop.ngrams.NgramCounts",
-			Owner:       toMake(curationPackage, "per-cluster n-gram and template counts with collapse"),
+			Owner:       bound(curationPackage, "phraseCandidates", phraseCandidates, "Count literal and slotted n-grams once per cluster."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/014-ngram-counts.jsonl.gz", SHA256: "7464a3c3cf33847b612a276e3a25c76e4d65aba6d120ec7a8f5cc5fe5dac6701"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m3/dump/phrase_candidate.jsonl", SHA256: "211f13406fb74ca5777e00d02c8827595a83a0a55d109f5f8eda8d9c9fc014d5"})},
 		},
 		{
 			Name: "phrase-z", Kind: CrosswalkReduceStage, Section: "§20", Reference: "combine_sharegpt.slop.reference.PhraseZ",
-			Owner:       toMake(curationPackage, "reference counts and the prior-smoothed log-odds delta and z"),
+			Owner:       bound(curationPackage, "phraseOdds", phraseOdds, "Compare the cleaned user and assistant document counts with the pinned prior."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/015-phrase-z.jsonl.gz", SHA256: "3061b9c99dcb0c432b9a01192b7c35331060d1089b3a6736bd1dfb5ca4878536"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m3/dump/phrase_stat.jsonl", SHA256: "f331b20d0e2545badb734f12bdc5c261a37b1891faad980476001ab04ee2a527"}), numerical(PhraseExampleTolerance, SpecificationFixture)},
 		},
 		{
 			Name: "phrase-null", Kind: CrosswalkReduceStage, Section: "§20", Reference: "combine_sharegpt.slop.null.PhraseNull",
-			Owner:       toMake(curationPackage, "the hash-ordered permutation null of the largest z and its threshold"),
+			Owner:       bound(curationPackage, "phraseCut", phraseCut, "Permute pooled document labels and keep the maximum z in each draw."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/016-phrase-null.jsonl.gz", SHA256: "85762d14a62ab77268f780bd630c888c2443252ba1fd066b30b0ff9f54e4d782"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m3/dump/meta.jsonl", SHA256: "3bf48705726ed6c019cce7f396e5c719ff7074973512a9ed1cd6b34ebaacb417"})},
 		},
 		{
 			Name: "phrase-topics", Kind: CrosswalkReduceStage, Section: "§20", Reference: "combine_sharegpt.slop.topics.PhraseTopics",
-			Owner:       toMake(curationPackage, "neighbour enrichment of a phrase's clusters against a hash-resampled null"),
+			Owner:       bound(curationPackage, "phraseDraw.topicNull", phraseDraw.topicNull, "Compare question neighbourhood enrichment with hash-matched draws."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/017-phrase-topics.jsonl.gz", SHA256: "522108c664d1594ee3c78845f3d9500bb574ef5fe261b71d42becbaf660c2eda"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m3/dump/phrase_topic.jsonl", SHA256: "5ca62073972aa2dc637a98ec716cbb390e1174403e783cdb351c776a1ec63809"})},
 		},
 		{
 			Name: "phrase-accept", Kind: CrosswalkReduceStage, Section: "§20", Reference: "combine_sharegpt.slop.accept.PhraseAccept",
-			Owner: toMake(curationPackage, "the acceptance order (overrides, z, topic bound, sources), reward and held-out sets, the table version; it runs twice in the golden run, the second after the rewriter audit"),
+			Owner: bound(curationPackage, "buildPhrases", buildPhrases, "Rebuild and split the data-derived M3 table. Legacy imports, custom overrides and rewriter candidates still need separate replay."),
 			Comparisons: []Comparison{
 				entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/018-phrase-accept.jsonl.gz", SHA256: "7f54350f8c5e67503ff2a77371ec0bdfba2e200a947d19e69eb68f24afee9a74"}, FixtureRef{Path: "fixtures/golden/stages/entries/032-phrase-accept.jsonl.gz", SHA256: "c0b3bb7f1a08f0ffa301b6f524b6747800d086a37957f991c15c0e9cd5b1c84c"}),
 				numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m3/dump/phrase_table.jsonl", SHA256: "036ab25f4d55fa07d491251ad7c2626e602adcaddef176337963ac69974f17b3"}),
@@ -401,7 +404,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "phrase-hits", Kind: CrosswalkReduceStage, Section: "§20", Reference: "combine_sharegpt.slop.score.PhraseHits",
-			Owner:       toMake(curationPackage, "every accepted phrase's occurrences per assistant turn and the densities, rescored on change"),
+			Owner:       bound(curationPackage, "(*phraseTable).score", (*phraseTable).score, "Match every original occurrence and both densities. Incremental rescoring belongs to export replay."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/019-phrase-hits.jsonl.gz", SHA256: "02fa5552e3cf52b0f221d2d54553f58264e0927cfcbc99a131b8120861fb8237"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m3/dump/phrase_hit.jsonl", SHA256: "b5a2ac9dcec39f6dbfe7c4d1f95c94f132fb1eb6f94ed2cc2c0060a74875c3d9"}, FixtureRef{Path: "fixtures/golden/m3/dump/phrase_density.jsonl", SHA256: "e6deee7892231ae6be8c661863fdec81a4e3af81b4393fefd12e88e3a348c387"})},
 		},
 		{
@@ -426,7 +429,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "eval-overlap", Kind: CrosswalkReduceStage, Section: "§12", Reference: "combine_sharegpt.eval.overlap.EvalOverlap",
-			Owner: bound(datasetPackage, "referenceExact.overlap", referenceExact.overlap, "Check prose runs and short evaluation prompts before selecting development turns."),
+			Owner: bound(curationPackage, "referenceExact.overlap", referenceExact.overlap, "Check prose runs and short evaluation prompts before selecting development turns."),
 			Comparisons: []Comparison{
 				entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/024-eval-overlap.jsonl.gz", SHA256: "5b1139c1c7e921f79b2f1549d3e61dc3b0db5c6c88061bb255d6b47cdbcb6673"}),
 				exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation_flag.jsonl", SHA256: "ab3e740c72029cfde85c6171a42efcff24c3c72d4cc40403fc6db75a7d0631c8"}),
@@ -451,7 +454,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "tool-validate", Kind: CrosswalkMapStage, Section: "§8", Reference: "combine_sharegpt.ingest.tools.ToolValidate",
-			Owner:       bound(datasetPackage, "validateReferenceTools", validateReferenceTools, "Validate definitions, calls and results before turn embedding."),
+			Owner:       bound(curationPackage, "validateReferenceTools", validateReferenceTools, "Validate definitions, calls and results before turn embedding."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/028-tool-validate.jsonl.gz", SHA256: "5dff1cc1ac0a83d39a43c661c2dadc401a6a1f3271bfb1990dbba92cf45faba2"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation_flag.jsonl", SHA256: "ab3e740c72029cfde85c6171a42efcff24c3c72d4cc40403fc6db75a7d0631c8"})},
 		},
 		{
@@ -499,7 +502,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "phrase-stability", Kind: CrosswalkReduceStage, Section: "§20", Reference: "combine_sharegpt.slop.stability.PhraseStability",
-			Owner:       toMake(curationPackage, "the phrase table rebuilt on hash halves and the accepted-set overlap"),
+			Owner:       bound(curationPackage, "(*nearRun).phraseTable", (*nearRun).phraseTable, "Refit both cluster halves against the same reference."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/030-phrase-stability.jsonl.gz", SHA256: "d8fff552cb6c8fd1eea7915d6021e687faf5d3ad3790393f6a82cc7f83f64bcf"})},
 		},
 		{
@@ -521,7 +524,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "score", Kind: CrosswalkEntryPoint, Section: "§20", Reference: "python -m combine_sharegpt score; combine_sharegpt/slop/match.py score_text",
-			Owner:       toMake(curationPackage, "the phrase matcher over token spans and runs"),
+			Owner:       bound(curationPackage, "(*phraseTrie).matches", (*phraseTrie).matches, "Match overlapping literal and single-token wildcard spans inside each sentence and prose run."),
 			Comparisons: []Comparison{numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m3/dump/phrase_hit.jsonl", SHA256: "b5a2ac9dcec39f6dbfe7c4d1f95c94f132fb1eb6f94ed2cc2c0060a74875c3d9"}, FixtureRef{Path: "fixtures/golden/m3/dump/phrase_density.jsonl", SHA256: "e6deee7892231ae6be8c661863fdec81a4e3af81b4393fefd12e88e3a348c387"})},
 			Unpinned:    "fixtures/spec/match_vectors.json lies outside the pin's golden inventory",
 		},
@@ -570,16 +573,16 @@ func Crosswalk() []CrosswalkEntry {
 	}
 }
 
-// The symbols internal/dataset binds by value, so a rename fails to compile.
+// The symbols internal/curation binds by value, so a rename fails to compile.
 var (
 	jsonIDSymbol             = artifact.JSONID
 	recordTextSymbol         = artifact.RecordText
 	encodeRecordJSONSymbol   = artifact.EncodeRecordJSON
 	conversationHashSymbol   = artifact.ConversationHash
-	referenceReadSymbol      = ReferenceSource.Read
-	splitOfSymbol            = SplitOf
-	publicationBatchSymbol   = PublicationBatch
-	publishGenerationSymbol  = PublishGeneration
-	importCommonFormatSymbol = ImportCommonFormat
-	openParquetRowsSymbol    = OpenParquetRows
+	referenceReadSymbol      = dataset.ReferenceSource.Read
+	splitOfSymbol            = dataset.SplitOf
+	publicationBatchSymbol   = dataset.PublicationBatch
+	publishGenerationSymbol  = dataset.PublishGeneration
+	importCommonFormatSymbol = dataset.ImportCommonFormat
+	openParquetRowsSymbol    = dataset.OpenParquetRows
 )

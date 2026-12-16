@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"encoding/json"
@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 	"overgo/internal/testcheck"
 )
 
@@ -84,7 +85,7 @@ func TestReleasedAreasMatchPinnedFamilies(t *testing.T) {
 			ID string `json:"conv_id"`
 		}
 		testcheck.NoError(t, json.Unmarshal(row.Row, &record))
-		if withheld[record.ID] || testcheck.Must(FamilyView(families[record.ID]))(t) != sliceViewFit {
+		if withheld[record.ID] || testcheck.Must(dataset.FamilyView(families[record.ID]))(t) != dataset.SliceViewFit {
 			delete(run.conversations, record.ID)
 		} else {
 			admitted = append(admitted, row)

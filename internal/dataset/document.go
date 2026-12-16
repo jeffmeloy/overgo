@@ -209,18 +209,18 @@ func canonicalizeCatalog(entries *[]CatalogEntry) error {
 		entry.Formats = slices.Compact(entry.Formats)
 		slices.Sort(entry.Modalities)
 		entry.Modalities = slices.Compact(entry.Modalities)
-		if !validName(entry.Name) || entry.Dataset.Kind() != artifact.KindDataset || entry.Inventory.Kind() != artifact.KindDatasetShard ||
-			!validName(entry.StorageKind) || !validName(entry.Source) || !validName(entry.Modality) ||
+		if !ValidName(entry.Name) || entry.Dataset.Kind() != artifact.KindDataset || entry.Inventory.Kind() != artifact.KindDatasetShard ||
+			!ValidName(entry.StorageKind) || !ValidName(entry.Source) || !ValidName(entry.Modality) ||
 			index > 0 && (*entries)[index-1].Name == entry.Name {
 			return errors.New("dataset: invalid catalog entry")
 		}
 		for _, modality := range entry.Modalities {
-			if !validName(modality) {
+			if !ValidName(modality) {
 				return errors.New("dataset: invalid catalog entry modality")
 			}
 		}
 		for _, format := range entry.Formats {
-			if !validName(format) {
+			if !ValidName(format) {
 				return errors.New("dataset: invalid catalog format")
 			}
 		}
@@ -234,7 +234,7 @@ func canonicalizeAssets(assets *[]Asset) error {
 	}
 	sort.Slice(*assets, func(i, j int) bool { return (*assets)[i].Name < (*assets)[j].Name })
 	for index, asset := range *assets {
-		if !validName(asset.Name) || !asset.Artifact.Valid() ||
+		if !ValidName(asset.Name) || !asset.Artifact.Valid() ||
 			asset.Artifact.Kind() != artifact.KindDatasetShard && asset.Artifact.Kind() != artifact.KindFile {
 			return errors.New("dataset: invalid asset")
 		}
@@ -248,7 +248,7 @@ func canonicalizeAssets(assets *[]Asset) error {
 func canonicalizeNames(names *[]string) error {
 	slices.Sort(*names)
 	for index, name := range *names {
-		if !validName(name) {
+		if !ValidName(name) {
 			return errors.New("dataset: invalid field")
 		}
 		if index > 0 && (*names)[index-1] == name {
@@ -265,7 +265,7 @@ func canonicalizePartitions(partitions *[]Partition) error {
 	sort.Slice(*partitions, func(i, j int) bool { return (*partitions)[i].Name < (*partitions)[j].Name })
 	seen := make(map[artifact.ID]struct{}, len(*partitions))
 	for index, partition := range *partitions {
-		if !validName(partition.Name) || partition.View.Kind() != artifact.KindDataset {
+		if !ValidName(partition.Name) || partition.View.Kind() != artifact.KindDataset {
 			return errors.New("dataset: invalid partition")
 		}
 		if index > 0 && (*partitions)[index-1].Name == partition.Name {
@@ -306,7 +306,8 @@ func datasetID(id *artifact.ID) bool {
 	return id != nil && id.Kind() == artifact.KindDataset
 }
 
-func validName(value string) bool {
+// ValidName checks the bound and delimiters of dataset identifiers.
+func ValidName(value string) bool {
 	return textcheck.Bounded(value, artifact.MaxContentBytes, "\r\n\\")
 }
 

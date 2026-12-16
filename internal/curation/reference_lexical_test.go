@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"bytes"
@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataset"
 	"overgo/internal/testcheck"
 )
 
@@ -102,7 +103,7 @@ func requirePinnedTable(t *testing.T, table string, rows []string) {
 // the registry, and their clean hash is their conversation row's.
 func parquetLexicalUnits(t *testing.T, files map[string][]byte, registry cleanRegistry) []lexicalUnit {
 	t.Helper()
-	turns := map[string]map[int]ReferenceTurn{}
+	turns := map[string]map[int]dataset.ReferenceTurn{}
 	for _, line := range dumpLines(files, "message") {
 		var message struct {
 			ConvID            string `json:"conv_id"`
@@ -111,9 +112,9 @@ func parquetLexicalUnits(t *testing.T, files map[string][]byte, registry cleanRe
 		}
 		testcheck.NoError(t, json.Unmarshal([]byte(line), &message))
 		if turns[message.ConvID] == nil {
-			turns[message.ConvID] = map[int]ReferenceTurn{}
+			turns[message.ConvID] = map[int]dataset.ReferenceTurn{}
 		}
-		turns[message.ConvID][message.TurnIdx] = ReferenceTurn{Role: message.Role, Kind: message.Kind, Text: message.Value}
+		turns[message.ConvID][message.TurnIdx] = dataset.ReferenceTurn{Role: message.Role, Kind: message.Kind, Text: message.Value}
 	}
 	var units []lexicalUnit
 	for _, line := range dumpLines(files, "conversation") {
@@ -128,7 +129,7 @@ func parquetLexicalUnits(t *testing.T, files map[string][]byte, registry cleanRe
 		if row.PrimarySource != "images.parquet" || row.DupOf != nil || row.PrefixOf != nil {
 			continue
 		}
-		stored := make([]ReferenceTurn, len(turns[row.ID]))
+		stored := make([]dataset.ReferenceTurn, len(turns[row.ID]))
 		for index, turn := range turns[row.ID] {
 			stored[index] = turn
 		}
@@ -269,8 +270,8 @@ func TestIncrementalLexicalScoresMatchTheM2Rebuild(t *testing.T) {
 		for _, unit := range m2 {
 			conversation, found := conversations[unit.id]
 			last := len(conversation.cleaned) - 1
-			if found && !conversation.evalHeld() && last > 0 && conversation.cleaned[last].Role == "assistant" && conversation.cleaned[last].Kind == turnText &&
-				!slices.ContainsFunc(conversation.cleaned, func(turn ReferenceTurn) bool { return turn.Kind != turnText }) {
+			if found && !conversation.evalHeld() && last > 0 && conversation.cleaned[last].Role == "assistant" && conversation.cleaned[last].Kind == dataset.TurnText &&
+				!slices.ContainsFunc(conversation.cleaned, func(turn dataset.ReferenceTurn) bool { return turn.Kind != dataset.TurnText }) {
 				return conversation
 			}
 		}
@@ -312,7 +313,7 @@ func TestIncrementalLexicalScoresMatchTheM2Rebuild(t *testing.T) {
 		{"demoted to a prefix", func() map[string]referenceConversation {
 			conversations := maps.Clone(m2Conversations)
 			target := plain(conversations)
-			longer := slices.Concat(target.cleaned, []ReferenceTurn{{Role: "user", Kind: turnText, Text: "And after that?"}, {Role: "assistant", Kind: turnText, Text: "Then the harbour lights come on."}})
+			longer := slices.Concat(target.cleaned, []dataset.ReferenceTurn{{Role: "user", Kind: dataset.TurnText, Text: "And after that?"}, {Role: "assistant", Kind: dataset.TurnText, Text: "Then the harbour lights come on."}})
 			extended := testcheck.Must(cleanedConversation(plantedID("prefix"), "planted.jsonl", 0, longer))(t)
 			conversations[extended.id] = extended
 			if kept(conversations, target.id) {

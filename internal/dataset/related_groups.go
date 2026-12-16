@@ -34,7 +34,7 @@ func GroupRelated(records []RelatedRecord) ([]Record, error) {
 	owner, seen := map[string]int{}, map[string]bool{}
 	for at, record := range records {
 		parent[at] = at
-		if !validName(record.ID) || seen[record.ID] {
+		if !ValidName(record.ID) || seen[record.ID] {
 			return nil, fmt.Errorf("dataset: related record %q is unnamed or named twice", record.ID)
 		}
 		seen[record.ID] = true

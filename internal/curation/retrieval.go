@@ -1,8 +1,10 @@
-package dataset
+package curation
 
 import (
 	"fmt"
 	"math"
+
+	"overgo/internal/dataset"
 )
 
 // retrievalView fits both searches on one membership. Filtering the results of a global BM25 search would
@@ -12,7 +14,7 @@ type retrievalView struct {
 	meaning map[string][][]float32
 }
 
-func (run *nearRun) retrievalView(view Membership) (retrievalView, error) {
+func (run *nearRun) retrievalView(view dataset.Membership) (retrievalView, error) {
 	if err := view.ValidateIdentity(); err != nil {
 		return retrievalView{}, err
 	}
@@ -26,12 +28,12 @@ func (run *nearRun) retrievalView(view Membership) (retrievalView, error) {
 		}
 		unit := lexicalUnit{id: id}
 		for _, turn := range conversation.turns {
-			if turn.kind == turnText && (turn.role == roleUser || turn.role == roleAssistant) {
+			if turn.kind == dataset.TurnText && (turn.role == dataset.RoleUser || turn.role == dataset.RoleAssistant) {
 				unit.texts = append(unit.texts, turn.text)
 			}
 		}
 		units = append(units, unit)
-		if vectors := run.turnVectors(id, roleUser); len(vectors) > 0 {
+		if vectors := run.turnVectors(id, dataset.RoleUser); len(vectors) > 0 {
 			index.meaning[id] = vectors
 		}
 	}

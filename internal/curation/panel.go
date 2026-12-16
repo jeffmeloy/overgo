@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"cmp"
@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataset"
 	"overgo/internal/embedding"
 )
 
@@ -179,7 +180,7 @@ type Panel struct {
 
 // BuildPanel fits the graph only after matching the entire development membership.
 // Neither the partition nor the family of a record comes from the vector file.
-func BuildPanel(ctx context.Context, view Membership, request PanelRequest, root string) (Panel, error) {
+func BuildPanel(ctx context.Context, view dataset.Membership, request PanelRequest, root string) (Panel, error) {
 	if err := view.ValidateIdentity(); err != nil {
 		return Panel{}, err
 	}
@@ -187,7 +188,7 @@ func BuildPanel(ctx context.Context, view Membership, request PanelRequest, root
 		return Panel{}, errors.New("dataset: expected exactly the published development membership")
 	}
 	space := request.Space
-	if space.Modality != "text" || space.Dimensions < 1 || !validName(space.Model) || !validName(space.Processor) || !validName(space.Numerics) {
+	if space.Modality != "text" || space.Dimensions < 1 || !dataset.ValidName(space.Model) || !dataset.ValidName(space.Processor) || !dataset.ValidName(space.Numerics) {
 		return Panel{}, errors.New("dataset: missing text embedding space")
 	}
 	var retrieval map[string]map[string]float64

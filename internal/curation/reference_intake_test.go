@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"archive/tar"
@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 )
@@ -199,7 +200,7 @@ func TestReaderMatchesM1RepairsQuarantinesAndPositions(t *testing.T) {
 		t.Errorf("accepted %d records of %d conversations and quarantined %d, want 368 of 283 and 24", accepted, conversations, quarantined)
 	}
 
-	planted := map[string]string{"trailing_user": NoteTrailingUser, "split_turn": NoteMergedTurns}
+	planted := map[string]string{"trailing_user": dataset.NoteTrailingUser, "split_turn": dataset.NoteMergedTurns}
 	want, got := map[string]string{}, map[string]string{}
 	for line := range strings.SplitSeq(strings.TrimSpace(string(run.files[referenceCorpus+"/truth.jsonl"])), "\n") {
 		var entry struct {
@@ -212,7 +213,7 @@ func TestReaderMatchesM1RepairsQuarantinesAndPositions(t *testing.T) {
 		}
 	}
 	for _, occurrence := range run.ingest.occurrences {
-		for _, note := range []string{NoteTrailingUser, NoteMergedTurns} {
+		for _, note := range []string{dataset.NoteTrailingUser, dataset.NoteMergedTurns} {
 			if occurrence.record.Notes[note] > 0 {
 				got[fmt.Sprintf("%s#%d", occurrence.source.Path, occurrence.position)] = note
 			}
@@ -315,8 +316,8 @@ func TestToolAndMediaPayloadsRoundTripWithoutAliasOrChunkLoss(t *testing.T) {
 	run := runReferenceIntake(t)
 	var toolFlags []string
 	for id, occurrences := range run.ingest.conversations {
-		if run.ingest.primaryTools(id) == nil && !slices.ContainsFunc(occurrences[0].record.Turns, func(turn ReferenceTurn) bool {
-			return turn.Kind == turnToolCall || turn.Kind == turnToolResult
+		if run.ingest.primaryTools(id) == nil && !slices.ContainsFunc(occurrences[0].record.Turns, func(turn dataset.ReferenceTurn) bool {
+			return turn.Kind == dataset.TurnToolCall || turn.Kind == dataset.TurnToolResult
 		}) {
 			continue
 		}
@@ -330,7 +331,7 @@ func TestToolAndMediaPayloadsRoundTripWithoutAliasOrChunkLoss(t *testing.T) {
 		return row["stage"] == "tool-validate" && ofRead(row)
 	}))
 	toolTurn := func(row map[string]any) bool {
-		return (row["kind"] == turnToolCall || row["kind"] == turnToolResult) && ofRead(row)
+		return (row["kind"] == dataset.TurnToolCall || row["kind"] == dataset.TurnToolResult) && ofRead(row)
 	}
 	sameRows(t, "message tool turns", projected(t, run.ingest.rows["message"], toolTurn), projected(t, dumpLines(run.files, "message"), toolTurn))
 	sameRows(t, "occurrence_tool", run.ingest.rows["occurrence_tool"], projected(t, dumpLines(run.files, "occurrence_tool"), run.ofReadSource))
@@ -342,18 +343,18 @@ func TestToolAndMediaPayloadsRoundTripWithoutAliasOrChunkLoss(t *testing.T) {
 	call := func(id, name, arguments string) string {
 		return `{"id":"` + id + `","type":"function","function":{"name":"` + name + `","arguments":` + arguments + `}}`
 	}
-	record := func(second string) RawRecord {
+	record := func(second string) dataset.RawRecord {
 		raw := `{"tools":` + tools + `,"messages":[{"role":"user","content":"Weather?"},{"role":"assistant","tool_calls":[` +
 			call("a", "getWeather", `"{\"city\": \"Oslo\"}"`) + `,` + second + `]},{"role":"tool","tool_call_id":"b","content":"cold"},` +
 			`{"role":"tool","tool_call_id":"a","content":"mild"},{"role":"assistant","content":"Mild and cold."}]}`
-		return RawRecord{Raw: []byte(raw)}
+		return dataset.RawRecord{Raw: []byte(raw)}
 	}
-	source := ReferenceSource{Convention: &ConventionOpenAIMessages}
+	source := dataset.ReferenceSource{Convention: &dataset.ConventionOpenAIMessages}
 	both := testcheck.Must(source.Read(record(call("b", "get_weather", `{"city":"Lima"}`))))(t)
 	once := testcheck.Must(source.Read(record(call("b", "getWeather", `{"city":"Lima"}`))))(t)
 	var named []string
 	for _, turn := range both.Turns {
-		if turn.Kind == turnToolCall || turn.Kind == turnToolResult {
+		if turn.Kind == dataset.TurnToolCall || turn.Kind == dataset.TurnToolResult {
 			named = append(named, *turn.ToolCallID+":"+*turn.ToolName+":"+turn.PayloadText+":"+string(turn.Payload.Bytes()))
 		}
 	}
@@ -397,7 +398,7 @@ func TestToolAndMediaPayloadsRoundTripWithoutAliasOrChunkLoss(t *testing.T) {
 	}
 
 	var records []string
-	testcheck.NoError(t, ReadRawRecords(bytes.NewReader(chunks), byteChunkLimits, func(record RawRecord) error {
+	testcheck.NoError(t, dataset.ReadRawRecords(bytes.NewReader(chunks), byteChunkLimits, func(record dataset.RawRecord) error {
 		records = append(records, string(record.Raw))
 		return nil
 	}))
@@ -488,8 +489,8 @@ const sliceViewEval = "eval"
 
 // byView is the families by view name.
 func (families sliceFamilies) byView() map[string][]string {
-	return map[string][]string{sliceViewFit: families.Fit, sliceViewDevelopment: families.Development, sliceViewComparison: families.Comparison,
-		sliceViewAudit: families.Audit, sliceViewEval: families.Eval}
+	return map[string][]string{dataset.SliceViewFit: families.Fit, dataset.SliceViewDevelopment: families.Development, dataset.SliceViewComparison: families.Comparison,
+		dataset.SliceViewAudit: families.Audit, sliceViewEval: families.Eval}
 }
 
 // sliceMOSSPanel binds the MOSS control slice: the evaluation package's declaration by digest, and the TIFA source,
@@ -568,7 +569,7 @@ func freezeSlice(t *testing.T, declaration qualificationSlice, root string, file
 				admitted[occurrence.position] = true
 			}
 		}
-		testcheck.NoError(t, ReadRawRecords(bytes.NewReader(files[referenceCorpus+"/"+source.Path]), DefaultRecordLimits, func(raw RawRecord) error {
+		testcheck.NoError(t, dataset.ReadRawRecords(bytes.NewReader(files[referenceCorpus+"/"+source.Path]), dataset.DefaultRecordLimits, func(raw dataset.RawRecord) error {
 			if admitted[raw.Position] {
 				frozen.selected += uint64(len(raw.Raw))
 			}
@@ -579,7 +580,7 @@ func freezeSlice(t *testing.T, declaration qualificationSlice, root string, file
 	conversations := testcheck.Must(ingest.cleanedConversations(referenceRegistry(t, files)))(t)
 	exact := exactEligibility(conversations, readEvalReference(t))
 	evalRelated := map[string]bool{}
-	var related []RelatedRecord
+	var related []dataset.RelatedRecord
 	for _, id := range slices.Sorted(maps.Keys(conversations)) {
 		keys := []string{id}
 		for _, target := range []string{exact.dupOf[id], exact.prefixOf[id]} {
@@ -604,22 +605,22 @@ func freezeSlice(t *testing.T, declaration qualificationSlice, root string, file
 		if conversations[id].evalHeld() {
 			evalRelated[id] = true
 		}
-		related = append(related, RelatedRecord{ID: id, Keys: keys})
+		related = append(related, dataset.RelatedRecord{ID: id, Keys: keys})
 	}
 	frozen.families = map[string][]string{}
-	for _, record := range testcheck.Must(GroupRelated(related))(t) {
+	for _, record := range testcheck.Must(dataset.GroupRelated(related))(t) {
 		frozen.families[record.Group] = append(frozen.families[record.Group], record.ID)
 	}
 	views := map[string][]string{}
 	for _, family := range slices.Sorted(maps.Keys(frozen.families)) {
-		view := testcheck.Must(FamilyView(family))(t)
+		view := testcheck.Must(dataset.FamilyView(family))(t)
 		if slices.ContainsFunc(frozen.families[family], func(id string) bool { return evalRelated[id] }) {
 			view = sliceViewEval
 		}
 		views[view] = append(views[view], family)
 	}
-	frozen.views = sliceFamilies{Fit: views[sliceViewFit], Development: views[sliceViewDevelopment], Comparison: views[sliceViewComparison],
-		Audit: views[sliceViewAudit], Eval: views[sliceViewEval]}
+	frozen.views = sliceFamilies{Fit: views[dataset.SliceViewFit], Development: views[dataset.SliceViewDevelopment], Comparison: views[dataset.SliceViewComparison],
+		Audit: views[dataset.SliceViewAudit], Eval: views[sliceViewEval]}
 	frozen.declined = sliceDecline(declaration, frozen, conversations)
 	return frozen
 }
@@ -727,8 +728,8 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 			t.Errorf("eval reference %s: declared %s, the pin names %s", reference.Path, reference.SHA256, want)
 		}
 	}
-	if (RecordLimits{MaxRecordBytes: declaration.Limits.MaxRecordBytes, MaxDepth: declaration.Limits.MaxDepth}) != DefaultRecordLimits {
-		t.Errorf("the declared record limits %+v are not the ones each record is read under, %+v", declaration.Limits, DefaultRecordLimits)
+	if (dataset.RecordLimits{MaxRecordBytes: declaration.Limits.MaxRecordBytes, MaxDepth: declaration.Limits.MaxDepth}) != dataset.DefaultRecordLimits {
+		t.Errorf("the declared record limits %+v are not the ones each record is read under, %+v", declaration.Limits, dataset.DefaultRecordLimits)
 	}
 
 	var memory runtime.MemStats
@@ -740,9 +741,9 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 		if source.Terms == "" || first > 0 {
 			continue
 		}
-		reader := ReferenceSource{Convention: map[string]*ReferenceConvention{"openai_messages": &ConventionOpenAIMessages, "sharegpt": &ConventionShareGPT}[source.Convention]}
+		reader := dataset.ReferenceSource{Convention: map[string]*dataset.ReferenceConvention{"openai_messages": &dataset.ConventionOpenAIMessages, "sharegpt": &dataset.ConventionShareGPT}[source.Convention]}
 		errFirst := errors.New("first record admitted")
-		err := ReadRawRecords(bytes.NewReader(files[referenceCorpus+"/"+source.Path]), DefaultRecordLimits, func(raw RawRecord) error {
+		err := dataset.ReadRawRecords(bytes.NewReader(files[referenceCorpus+"/"+source.Path]), dataset.DefaultRecordLimits, func(raw dataset.RawRecord) error {
 			if _, err := reader.Read(raw); err == nil {
 				first = time.Since(start)
 				return errFirst
@@ -803,7 +804,7 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 		}
 		if row.Kind == "image" && row.Payload != nil {
 			turns[row.ConvID]["image"] = strings.Trim(*row.Payload, `"`)
-		} else if row.Kind == turnText {
+		} else if row.Kind == dataset.TurnText {
 			turns[row.ConvID][row.Role] = row.Value
 		}
 	}
@@ -816,7 +817,7 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 			t.Fatalf("images.parquet row %d is missing its image", position)
 		}
 		image := artifact.SHA256Hex([]byte(*values["image.bytes"]))
-		if image != conversation["image"] || !media[image] || values["generated_caption"] == nil || *values["generated_caption"] != conversation[roleAssistant] {
+		if image != conversation["image"] || !media[image] || values["generated_caption"] == nil || *values["generated_caption"] != conversation[dataset.RoleAssistant] {
 			t.Errorf("images.parquet row %d reads image %s and caption %v; golden m1's record there names %v", position, image, values["generated_caption"], conversation)
 		}
 	}
@@ -847,16 +848,16 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 	source := testcheck.Must(artifact.JSONID(artifact.KindDataset, declaration))(t)
 	release := func(slice frozenSlice) artifact.ID {
 		t.Helper()
-		var parts []PartitionRecords
+		var parts []dataset.PartitionRecords
 		total := 0
 		for view, families := range slice.views.byView() {
-			part := PartitionRecords{Name: view}
+			part := dataset.PartitionRecords{Name: view}
 			for _, family := range families {
 				for _, id := range slice.families[family] {
 					if len(slice.admitted[id]) == 0 {
 						t.Fatalf("view %s names unadmitted record %s", view, id)
 					}
-					part.Records = append(part.Records, Record{ID: id, Group: family})
+					part.Records = append(part.Records, dataset.Record{ID: id, Group: family})
 					total++
 				}
 			}
@@ -865,7 +866,7 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 		if total != len(slice.admitted) {
 			t.Fatalf("views hold %d of %d admitted records", total, len(slice.admitted))
 		}
-		plan := testcheck.Must(SplitOf(source, 0, parts))(t)
+		plan := testcheck.Must(dataset.SplitOf(source, 0, parts))(t)
 		testcheck.Must(plan.PublicationBatch("fixture/qualification", nil))(t)
 		return plan.Split.ID
 	}
@@ -957,4 +958,41 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 			}
 		}
 	}
+}
+
+// parquetRead is one read of a parquet source's selected columns, row by row in the order asked, with what it cost:
+// the bytes the reader requested (the file's framing and footer, then the selected columns' chunks of each row group
+// it decoded, again on every return to a group it had left), the row groups it decoded of the file's, and the time from
+// opening the file to its first row.
+type parquetRead struct {
+	rows          map[uint64]map[string]*string
+	scannedBytes  uint64
+	groupsDecoded int
+	groups        int
+}
+
+// readParquetRows reads the rows of a parquet source in order through OpenParquetRows.
+func readParquetRows(t *testing.T, path string, columns []string, budget uint64, reverse bool, order ...uint64) parquetRead {
+	t.Helper()
+	start := time.Now()
+	r := testcheck.Must(dataset.OpenParquetRows(t.Context(), path, columns, budget))(t)
+	defer r.Close()
+	read := parquetRead{rows: map[uint64]map[string]*string{}}
+	if len(order) == 0 {
+		for row := range r.Rows() {
+			order = append(order, row)
+		}
+		if reverse {
+			slices.Reverse(order)
+		}
+	}
+	for index, row := range order {
+		values := testcheck.Must(r.Read(t.Context(), row))(t)
+		if index == 0 {
+			t.Logf("first parquet row after %v", time.Since(start))
+		}
+		read.rows[row] = values
+	}
+	read.scannedBytes, read.groupsDecoded, read.groups = r.Scan()
+	return read
 }

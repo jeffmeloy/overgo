@@ -1,10 +1,9 @@
-package dataset
+// Package curation derives evaluation panels from recorded sources, model responses and family assignments.
+package curation
 
 import (
 	"context"
 	_ "embed"
-	"encoding/binary"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +13,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataset"
 	"overgo/internal/embedding"
 )
 
@@ -28,6 +28,8 @@ var cleanRules []byte
 // Embed each distinct cleaned text once in conversation ID and turn order.
 // A separate optional query uses the same space and the membership's BM25 fit.
 type PanelCuration struct {
+	// FitPhrases scores only the fit families of a full source replay.
+	FitPhrases bool `json:"fit_phrases,omitempty"`
 	// FamilyJudge names the recorded judge for whole-population replay.
 	// Without it, Sources must be the already released development slice.
 	FamilyJudge string            `json:"family_judge,omitempty"`
@@ -46,14 +48,17 @@ type panelAdmission struct {
 	media       *MediaEvidence
 }
 
-func (c PanelCuration) admitted(ctx context.Context, root string, view Membership, space embedding.VectorSpace) (*panelAdmission, error) {
+func (c PanelCuration) admitted(ctx context.Context, root string, view dataset.Membership, space embedding.VectorSpace) (*panelAdmission, error) {
+	if c.FitPhrases && c.FamilyJudge == "" {
+		return nil, errors.New("dataset: phrase fitting needs full family replay")
+	}
 	if c.Images != nil && c.FamilyJudge == "" {
 		return nil, errors.New("dataset: images require full family replay")
 	}
 	seen := map[string]bool{}
 	for _, source := range c.Sources {
-		if !fs.ValidPath(source.Path) || source.Path == "." || !validName(source.Path) || seen[source.Path] ||
-			!artifact.ValidHexDigest(source.SHA256) || !validName(source.Terms) || source.Use != "train" && source.Use != sourceUseEval {
+		if !fs.ValidPath(source.Path) || source.Path == "." || !dataset.ValidName(source.Path) || seen[source.Path] ||
+			!artifact.ValidHexDigest(source.SHA256) || !dataset.ValidName(source.Terms) || source.Use != "train" && source.Use != sourceUseEval {
 			return nil, fmt.Errorf("dataset: invalid or repeated source %q", source.Path)
 		}
 		seen[source.Path] = true
@@ -101,7 +106,9 @@ func (c PanelCuration) admitted(ctx context.Context, root string, view Membershi
 		if slices.ContainsFunc(conversation.cleanFlags, func(flag cleanFlag) bool { return flag.flag == "rejected" || flag.flag == "clean-not-converged" }) {
 			return nil, fmt.Errorf("dataset: cleaning refused %s", id)
 		}
-		if tools := ingest.primaryTools(id); tools != nil || slices.ContainsFunc(conversation.cleaned, func(turn ReferenceTurn) bool { return turn.Kind == turnToolCall || turn.Kind == turnToolResult }) {
+		if tools := ingest.primaryTools(id); tools != nil || slices.ContainsFunc(conversation.cleaned, func(turn dataset.ReferenceTurn) bool {
+			return turn.Kind == dataset.TurnToolCall || turn.Kind == dataset.TurnToolResult
+		}) {
 			if flags := validateReferenceTools(conversation.cleaned, tools); len(flags) > 0 {
 				return nil, fmt.Errorf("dataset: %s has tool flag %s", id, flags[0].flag)
 			}
@@ -111,12 +118,12 @@ func (c PanelCuration) admitted(ctx context.Context, root string, view Membershi
 	return &panelAdmission{records: selected, imageGroups: groups, media: media}, nil
 }
 
-func (c PanelCuration) replay(ctx context.Context, root string, view Membership, space embedding.VectorSpace) (map[string]PanelVector, map[string]map[string]float64, *FamilyEvidence, error) {
+func (c PanelCuration) replay(ctx context.Context, root string, view dataset.Membership, space embedding.VectorSpace) (map[string]PanelVector, map[string]map[string]float64, *FamilyEvidence, error) {
 	template := space.Template
 	if template == "" {
 		template = "{text}"
 	}
-	if c.FamilyJudge != "" && !validName(c.FamilyJudge) || c.BatchSize < 1 || !strings.Contains(template, "{text}") || c.Query != "" && (!validName(c.Query) || !checked.PositiveFinite64(c.K1) || c.B < 0 || c.B > 1) {
+	if c.FamilyJudge != "" && !dataset.ValidName(c.FamilyJudge) || c.BatchSize < 1 || !strings.Contains(template, "{text}") || c.Query != "" && (!dataset.ValidName(c.Query) || !checked.PositiveFinite64(c.K1) || c.B < 0 || c.B > 1) {
 		return nil, nil, nil, errors.New("dataset: invalid embedding batch, template or query settings")
 	}
 	admission, err := c.admitted(ctx, root, view, space)
@@ -136,7 +143,7 @@ func (c PanelCuration) replay(ctx context.Context, root string, view Membership,
 				value := string(payload)
 				row.payload = &value
 			}
-			if turn.Kind == turnText && (turn.Role == roleUser || turn.Role == roleAssistant) {
+			if turn.Kind == dataset.TurnText && (turn.Role == dataset.RoleUser || turn.Role == dataset.RoleAssistant) {
 				hash, err := artifact.RecordTextHash(turn.Text)
 				if err != nil {
 					return nil, nil, nil, err
@@ -175,6 +182,9 @@ func (c PanelCuration) replay(ctx context.Context, root string, view Membership,
 		for _, id := range vectors.ids {
 			run.lexical.apply(conversationLexicalUnit(admitted[id]))
 		}
+		if c.FitPhrases {
+			run.phraseVectors = &vectors
+		}
 		families, representatives, err = run.developmentFamilies(ctx, view)
 		if err != nil {
 			return nil, nil, nil, err
@@ -211,40 +221,23 @@ func (c PanelCuration) replay(ctx context.Context, root string, view Membership,
 	return rows, scores, families, nil
 }
 
-const (
-	sliceViewFit         = "fit"
-	sliceViewDevelopment = "development"
-	sliceViewComparison  = "comparison"
-	sliceViewAudit       = "audit"
-)
-
-// FamilyView assigns a whole family by the first eight bytes of its digest.
-// The four equal shares follow the order used by composition's control slice.
-func FamilyView(family string) (string, error) {
-	digest, err := hex.DecodeString(family)
-	if err != nil || len(digest) < binary.Size(uint64(0)) {
-		return "", fmt.Errorf("dataset: family %q is no digest", family)
-	}
-	views := [...]string{sliceViewFit, sliceViewDevelopment, sliceViewComparison, sliceViewAudit}
-	return views[binary.BigEndian.Uint64(digest)%uint64(len(views))], nil
-}
-
 // FamilyEvidence identifies the pairing and calibration that produced a
 // development membership. Counts summarize exclusions without returning
 // the conversations or vectors of other partitions.
 type FamilyEvidence struct {
-	Media      *MediaEvidence `json:"media,omitempty"`
-	Binding    string         `json:"binding"`
-	Candidates int            `json:"candidates"`
-	Verified   int            `json:"verified"`
-	Duplicates int            `json:"duplicates"`
-	Flagged    int            `json:"flagged"`
-	Withheld   int            `json:"withheld"`
-	Excluded   map[string]int `json:"excluded,omitempty"`
-	Refusal    string         `json:"refusal,omitempty"`
-	Question   string         `json:"min_question"`
-	Answer     string         `json:"min_answer"`
-	Related    string         `json:"related_threshold"`
+	Phrases    *PhraseEvidence `json:"phrases,omitempty"`
+	Media      *MediaEvidence  `json:"media,omitempty"`
+	Binding    string          `json:"binding"`
+	Candidates int             `json:"candidates"`
+	Verified   int             `json:"verified"`
+	Duplicates int             `json:"duplicates"`
+	Flagged    int             `json:"flagged"`
+	Withheld   int             `json:"withheld"`
+	Excluded   map[string]int  `json:"excluded,omitempty"`
+	Refusal    string          `json:"refusal,omitempty"`
+	Question   string          `json:"min_question"`
+	Answer     string          `json:"min_answer"`
+	Related    string          `json:"related_threshold"`
 }
 
 // These are the recording's settings in combine_sharegpt 6dfb8ff6, SPEC
@@ -254,7 +247,7 @@ var (
 	referenceLimits     = nearLimits{minJaccard: "0.6", minQuestion: "0.9", minAnswer: "0.9"}
 )
 
-func (run *nearRun) developmentFamilies(ctx context.Context, view Membership) (*FamilyEvidence, map[string]string, error) {
+func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Membership) (*FamilyEvidence, map[string]string, error) {
 	candidates, err := run.candidates(ctx, referenceCandidates)
 	if err != nil {
 		return nil, nil, err
@@ -278,14 +271,14 @@ func (run *nearRun) developmentFamilies(ctx context.Context, view Membership) (*
 		if related.withheld[id] {
 			continue
 		}
-		partition, err := FamilyView(related.family[id])
+		partition, err := dataset.FamilyView(related.family[id])
 		if err != nil {
 			return nil, nil, err
 		}
 		switch partition {
-		case sliceViewFit:
+		case dataset.SliceViewFit:
 			train = append(train, id)
-		case sliceViewDevelopment:
+		case dataset.SliceViewDevelopment:
 			pool = append(pool, id)
 		}
 	}
@@ -311,6 +304,16 @@ func (run *nearRun) developmentFamilies(ctx context.Context, view Membership) (*
 		if v.reason == "" {
 			summary.Verified++
 		}
+	}
+	if run.phraseVectors != nil {
+		table, err := run.phraseTable(ctx, train, clusters.representative, *run.phraseVectors)
+		if err != nil {
+			return nil, nil, err
+		}
+		// Keep just the aggregate in the panel, freeing the trie and entries.
+		stats := table.PhraseEvidence
+		summary.Phrases = &stats
+		summary.Binding = digestOf([]string{summary.Binding, table.Version})
 	}
 	return summary, related.representative, nil
 }

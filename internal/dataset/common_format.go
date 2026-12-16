@@ -54,8 +54,8 @@ type CommonFormatImport struct {
 	Excluded []RecordExclusion `json:"excluded,omitempty"`
 }
 
-// unsupportedKind is the reference export's reason for a conversation its spec cannot render (export/sft.py).
-const unsupportedKind = "unsupported-kind"
+// UnsupportedKind is the reference export's reason for a conversation its spec cannot render (export/sft.py).
+const UnsupportedKind = "unsupported-kind"
 
 // convertCommonFormat reads a JSON Lines file or a JSON array of records through the reference's bounded reader, each
 // in the convention its anchor names (ReferenceSource with no convention), and returns each conversation once, in the
@@ -79,8 +79,8 @@ func convertCommonFormat(source io.Reader) ([]Conversation, CommonFormatImport, 
 		if !slices.Contains(read.Formats, record.Convention) {
 			read.Formats = append(read.Formats, record.Convention)
 		}
-		if turn := slices.IndexFunc(record.Turns, func(turn ReferenceTurn) bool { return turn.Kind != turnText }); turn >= 0 {
-			read.Excluded = append(read.Excluded, RecordExclusion{Position: raw.Position, Reason: unsupportedKind,
+		if turn := slices.IndexFunc(record.Turns, func(turn ReferenceTurn) bool { return turn.Kind != TurnText }); turn >= 0 {
+			read.Excluded = append(read.Excluded, RecordExclusion{Position: raw.Position, Reason: UnsupportedKind,
 				Detail: fmt.Sprintf("turn %d is a %s turn; the messages form holds text turns only", turn, record.Turns[turn].Kind)})
 			return nil
 		}
@@ -90,7 +90,7 @@ func convertCommonFormat(source io.Reader) ([]Conversation, CommonFormatImport, 
 		seen[record.ID] = true
 		var conversation Conversation
 		if record.System != nil {
-			conversation.Messages = append(conversation.Messages, ChatMessage{Role: roleSystem, Content: *record.System})
+			conversation.Messages = append(conversation.Messages, ChatMessage{Role: RoleSystem, Content: *record.System})
 		}
 		for _, turn := range record.Turns {
 			conversation.Messages = append(conversation.Messages, ChatMessage{Role: turn.Role, Content: turn.Text})

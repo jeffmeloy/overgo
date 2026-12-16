@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"cmp"
@@ -6,6 +6,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"overgo/internal/dataset"
 )
 
 // The reference's lexical stage (combine_sharegpt lexical/df.py TermDf, lexical/bm25.py Index and the lexical half of
@@ -213,7 +215,7 @@ func (index *lexicalIndex) lexicalPairs(searched []string, settings lexicalSetti
 func conversationLexicalUnit(conversation referenceConversation) lexicalUnit {
 	unit := lexicalUnit{id: conversation.id, cleanHash: conversation.cleanHash}
 	for _, turn := range conversation.cleaned {
-		if turn.Kind == turnText && (turn.Role == "user" || turn.Role == "assistant") {
+		if turn.Kind == dataset.TurnText && (turn.Role == "user" || turn.Role == "assistant") {
 			unit.texts = append(unit.texts, turn.Text)
 		}
 	}

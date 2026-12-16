@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"encoding/json"
@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataset"
 )
 
 const embeddingsPath = "/v1/embeddings"
@@ -34,7 +35,7 @@ type nearConversation struct {
 func (conversation nearConversation) textTurns(role string) []nearTurn {
 	var found []nearTurn
 	for _, turn := range conversation.turns {
-		if turn.kind == turnText && turn.role == role {
+		if turn.kind == dataset.TurnText && turn.role == role {
 			found = append(found, turn)
 		}
 	}
@@ -62,6 +63,7 @@ func canonicalDigest(value any) (string, error) {
 // nearRun is one run's state when its near stages start: the kept conversations, their stored turn vectors, the lexical
 // index term-df built over them, the recorded model calls, and the models and identity of its roles.
 type nearRun struct {
+	phraseVectors *conversationVectors
 	imageGroups   map[string]string
 	conversations map[string]nearConversation
 	vectors       map[string][]float32
@@ -113,7 +115,7 @@ func meanDirection(vectors [][]float32) []float32 {
 func (run *nearRun) conversationVectors() conversationVectors {
 	vectors := conversationVectors{position: map[string]int{}}
 	for _, id := range run.keptIDs() {
-		questions, answers := run.turnVectors(id, roleUser), run.turnVectors(id, roleAssistant)
+		questions, answers := run.turnVectors(id, dataset.RoleUser), run.turnVectors(id, dataset.RoleAssistant)
 		if len(questions)+len(answers) == 0 {
 			continue
 		}

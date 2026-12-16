@@ -22,8 +22,19 @@
   "items": [
     {
       "id": "qwen4",
-      "title": "Keep native Qwen4 serving. Partial-tile staging met the eight reference bounds, but the independent forced continuation and capped answers were mixed. Check matched full continuations, resumed reads, memory and Flash Next before changing dispatch. Keep all parent, Q8_0 and BF16 checks.",
+      "title": "Keep Qwen4 native. Compare full matched continuations after mixed partial-tile results. Replay already skips individual warm decode launches. Diagnose cold captures separately. Preserve the pairwise, resumed, BF16 vision, parent, Q8_0 and Flash Next checks.",
       "steps": [
+        {
+          "id": "paired-telemetry",
+          "title": "Summarize interleaved timing and actual token differences by prompt in the paired benchmark. Carry decode launch, update and synchronization counts from existing snapshots.",
+          "verify": "go test -count=1 ./cmd/benchmark -run '^TestPairedCaptureSummarizesMeasuredWork$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestPairedCaptureKeepsEachGreedyPick$' \u0026\u0026 go test -count=1 ./internal/benchmarkrecord -run '^TestPairedThroughputUsesAFixedLossLimitAtEveryPrompt$'",
+          "files": [
+            "internal/inference",
+            "cmd/benchmark",
+            "internal/benchmarkrecord"
+          ],
+          "rationale": "Reuse the existing record and quiet turn. Show measured pairs, missing data, exclusions and first differing pick. Do not treat graph equality as output equality. Keep historical reading, replay and protected verdicts unchanged. Replace recurring one-off launch and comparison diagnostics."
+        },
         {
           "id": "inference",
           "title": "Trace the first drift and compare grouped prefill below, at and above its dispatch boundary with single-token and resumed reads. Check ordinary Q8_0 and BF16 vision, requests and tools against independent traces and Flash Next. Compare normal graph replay and host gaps separately from instrumentation. Protect every bound.",
@@ -114,13 +125,14 @@
     },
     {
       "id": "dataset-release",
-      "title": "Run curation, selection and export through the compiled command on the pinned slice. Keep independent replay, native qualification, sealed handoff and pilot admission distinct.",
+      "title": "Build rewrites and prompts on the versioned fit-only phrase table. Verify M3 again with the four export readers, then prove the pinned offline release before independent live qualification and handoff.",
       "steps": [
         {
-          "id": "rewrites",
+          "id": "export",
           "title": "Run M3 through M6 through the same production path. Replay phrase statistics, rewrites and prompts. Read one export as SFT, preferences, labelled completions and rollouts.",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestPhraseStatisticsAndVersionMatchM3$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
+          "verify": "go test ./internal/curation -count=1 -run '^TestPhraseStatisticsAndVersionMatchM3$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
           "files": [
+            "internal/curation",
             "internal/dataset",
             "internal/artifact",
             "internal/evaluation",
@@ -134,11 +146,13 @@
           "title": "Prove offline parity over the pinned fixture release",
           "verify": "go test ./internal/runrecord -count=1 -run '^TestDatasetParityRequiresEveryDeclaredCapabilityAndRecording$'",
           "files": [
-            "internal/runrecord"
+            "internal/runrecord",
+            "internal/curation",
+            "cmd/evaluate"
           ],
           "rationale": "bd05b7445 binds M1 parity to the pinned export. Attribute raw ranking, dedup and overlap to the reference dump. Match M1 through M6 stage evidence and the 42-family census, 32-family sample, distinct screening panel and scoring verdicts. Compare clean, unchanged, edited and resumed outputs including removals, exclusions and budgets by source. Report the first divergent stage, record and field and work avoided. Missing or stale evidence cannot qualify. Record scope limits separately from verified capability.",
           "depends_on": [
-            "dataset-release/rewrites"
+            "dataset-release/export"
           ]
         },
         {
@@ -226,9 +240,10 @@
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
           "files": [
             "internal/evaluation",
-            "internal/composition"
+            "internal/composition",
+            "cmd/evaluate"
           ],
-          "rationale": "Require permits and the bound protocol. Match prompts, options, seeds, cache and stops. Charge each capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search across all levels. Reject missing attempts and compare once on fresh families. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.",
+          "rationale": "Require permits and the bound protocol. Match prompts, options, seeds, cache and stops. Charge each capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search across all levels. Reject missing attempts and compare once on fresh families. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.\n\nNote: Replay grouped captures through evaluate.",
           "depends_on": [
             "control-study/levels"
           ]
@@ -237,7 +252,7 @@
     },
     {
       "id": "host-throughput",
-      "title": "After integration, improve only costs identified on served workloads. Keep pageable uploads. Count CPU work, stream waits and time saved on the critical path separately.",
+      "title": "Reproduce the Flash Next plain decode divergence with identical control repeats, placement and first differing logits before optimizing the first ungraphed step. Steady replay and driver overhead alone do not justify changing argument storage.",
       "steps": [
         {
           "id": "launch-abi",

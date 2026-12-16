@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"archive/tar"
@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 	"overgo/internal/testcheck"
 )
 
@@ -253,7 +254,7 @@ func newNearRun(t *testing.T, tables *nearTables, setup nearRunSetup) *nearRun {
 			continue
 		}
 		conversation := nearConversation{id: id, source: row.PrimarySource, priority: tables.priorities[row.PrimarySource]}
-		var cleaned []ReferenceTurn
+		var cleaned []dataset.ReferenceTurn
 		for _, index := range slices.Sorted(maps.Keys(tables.messages[id])) {
 			message := tables.messages[id][index]
 			turn := nearTurn{role: message.Role, kind: message.Kind, text: message.Value}
@@ -263,11 +264,11 @@ func newNearRun(t *testing.T, tables *nearTables, setup nearRunSetup) *nearRun {
 			if clean, held := tables.cleaned[id][index]; held {
 				turn.text, turn.textHash = clean.Value, *clean.TextHash
 			}
-			if message.Kind != turnText {
+			if message.Kind != dataset.TurnText {
 				turn.toolName, turn.payload = message.ToolName, message.Payload
 			}
 			conversation.turns = append(conversation.turns, turn)
-			cleaned = append(cleaned, ReferenceTurn{Role: turn.role, Kind: turn.kind, Text: turn.text})
+			cleaned = append(cleaned, dataset.ReferenceTurn{Role: turn.role, Kind: turn.kind, Text: turn.text})
 		}
 		run.conversations[id] = conversation
 		units = append(units, conversationLexicalUnit(referenceConversation{id: id, cleanHash: row.CleanHash, cleaned: cleaned}))
@@ -316,7 +317,7 @@ func newNearRun(t *testing.T, tables *nearTables, setup nearRunSetup) *nearRun {
 	}
 	for _, conversation := range run.conversations {
 		for _, turn := range conversation.turns {
-			if _, stored := run.vectors[turn.textHash]; turn.kind == turnText && (turn.role == roleUser || turn.role == roleAssistant) && !stored {
+			if _, stored := run.vectors[turn.textHash]; turn.kind == dataset.TurnText && (turn.role == dataset.RoleUser || turn.role == dataset.RoleAssistant) && !stored {
 				t.Fatalf("conversation %s has a turn with no stored vector", conversation.id)
 			}
 		}
@@ -784,7 +785,7 @@ func requireFamilyRuleCases(t *testing.T) {
 		return held
 	}
 	order, edges := []string{"a", "b", "c", "d"}, [][2]string{{"a", "b"}, {"b", "c"}}
-	piece := leaderClusters(order, edges)
+	piece := appendClusters(order, edges, nil, nil)
 	same("a chain's pieces", piece, map[string]string{"a": "a", "b": "a", "c": "c", "d": "d"})
 	family, withheld, err := splitFamilies(order, edges, piece, 3)
 	testcheck.NoError(t, err)
@@ -801,7 +802,7 @@ func requireFamilyRuleCases(t *testing.T) {
 
 	order = []string{"h", "a", "b", "c", "x", "y"}
 	related, near := [][2]string{{"h", "a"}, {"h", "b"}, {"h", "c"}, {"x", "y"}}, [][2]string{{"a", "x"}}
-	piece = leaderClusters(order, related)
+	piece = appendClusters(order, related, nil, nil)
 	same("a hub's pieces", piece, map[string]string{"h": "h", "a": "h", "b": "h", "c": "h", "x": "x", "y": "x"})
 	family, withheld, err = splitFamilies(order, slices.Concat(related, near), piece, 4)
 	testcheck.NoError(t, err)
@@ -1010,7 +1011,7 @@ func requireCanonicalRebuilds(t *testing.T, run *nearRun, outcome nearOutcome, s
 	}
 	without := slices.DeleteFunc(slices.Clone(order), func(id string) bool { return id == leader })
 	withoutPairs := slices.DeleteFunc(slices.Clone(verified), func(pair [2]string) bool { return pair[0] == leader || pair[1] == leader })
-	earlier := leaderClusters(without, withoutPairs)
+	earlier := appendClusters(without, withoutPairs, nil, nil)
 	assigned := map[string]bool{}
 	for _, id := range without {
 		assigned[id] = true
@@ -1026,7 +1027,7 @@ func requireCanonicalRebuilds(t *testing.T, run *nearRun, outcome nearOutcome, s
 			t.Errorf("check-clusters lists %s, outside the cluster %s leads in a rebuild", difference, leader)
 		}
 	}
-	if rebuilt := clusterDifferences(order, verified, leaderClusters(order, verified)); len(rebuilt) != 0 {
+	if rebuilt := clusterDifferences(order, verified, appendClusters(order, verified, nil, nil)); len(rebuilt) != 0 {
 		t.Errorf("a rebuild differs from itself: %v", rebuilt)
 	}
 }
@@ -1062,7 +1063,7 @@ func (verdict nearVerdict) row() string {
 // clusterDifferences lists every conversation whose stored representative differs from a canonical rebuild of the
 // verified pairs (dedup/check.py differences), as "conversation: stored -> canonical".
 func clusterDifferences(order []string, verified [][2]string, stored map[string]string) []string {
-	canonical := leaderClusters(order, verified)
+	canonical := appendClusters(order, verified, nil, nil)
 	var found []string
 	for _, id := range order {
 		mine, held := stored[id]

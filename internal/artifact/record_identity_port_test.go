@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"math/big"
 	"slices"
 	"strings"
 
@@ -56,15 +55,4 @@ func SelectHashPartition(seed uint64, group string, partitions []HashPartition) 
 		target -= partition.Weight
 	}
 	return ordered[len(ordered)-1].Name, nil
-}
-
-// HashChosen says whether identifier falls in fraction for purpose (split.py chosen): HashUniform / 2^64 < fraction,
-// compared exactly as integers. A fraction outside [0, 1] is refused.
-func HashChosen(purpose, identifier string, fraction *big.Rat) (bool, error) {
-	if fraction == nil || fraction.Sign() < 0 || fraction.Cmp(big.NewRat(1, 1)) > 0 {
-		return false, fmt.Errorf("artifact: fraction %v is outside [0, 1]", fraction)
-	}
-	value := new(big.Int).Mul(new(big.Int).SetUint64(HashUniform(purpose, identifier)), fraction.Denom())
-	bound := new(big.Int).Lsh(fraction.Num(), 64)
-	return value.Cmp(bound) < 0, nil
 }

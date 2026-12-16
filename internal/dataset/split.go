@@ -229,7 +229,7 @@ func NewMembership(source artifact.ID, seed uint64, partition string, records []
 
 func canonicalizeMembership(membership *Membership) error {
 	if membership == nil || membership.Version != MembershipVersion ||
-		membership.Source.Kind() != artifact.KindDataset || !validName(membership.Partition) {
+		membership.Source.Kind() != artifact.KindDataset || !ValidName(membership.Partition) {
 		return errors.New("dataset: invalid membership")
 	}
 	return canonicalizeRecords(&membership.Records, true)
@@ -241,7 +241,7 @@ func canonicalizeRecords(records *[]Record, allowEmpty bool) error {
 	}
 	sort.Slice(*records, func(i, j int) bool { return (*records)[i].ID < (*records)[j].ID })
 	for index, record := range *records {
-		if !validName(record.ID) || !validName(record.Group) || index > 0 && (*records)[index-1].ID == record.ID {
+		if !ValidName(record.ID) || !ValidName(record.Group) || index > 0 && (*records)[index-1].ID == record.ID {
 			return errors.New("dataset: invalid split record")
 		}
 	}

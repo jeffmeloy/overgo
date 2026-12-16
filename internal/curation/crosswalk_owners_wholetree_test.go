@@ -3,7 +3,7 @@
 // The owners check reads the Go files of every package the crosswalk names, so go test would key this package's suite
 // on those packages: built apart, it runs where the whole-tree checks run.
 
-package dataset
+package curation
 
 import (
 	"go/ast"
@@ -62,7 +62,7 @@ func declaredNames(t *testing.T, root, pkg string) map[string]bool {
 }
 
 // TestEveryCrosswalkOwnerIsDeclared resolves every existing Go place the crosswalk names by string against the tree,
-// so a rename or deletion of an owner, a reused reader or a named duplicate fails here; the places internal/dataset can
+// so a rename or deletion of an owner, a reused reader or a named duplicate fails here; the places internal/curation can
 // import are bound by value and kept by the compiler. A package the crosswalk says an owner is to be made in may not
 // exist yet.
 func TestEveryCrosswalkOwnerIsDeclared(t *testing.T) {

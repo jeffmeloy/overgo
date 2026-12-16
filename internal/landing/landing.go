@@ -199,8 +199,6 @@ type landing struct {
 	// unevidenced are the checks that did not build with the change's production Go restored, so no assertion of
 	// theirs is shown to catch the change's absence (undo).
 	unevidenced []string
-	// produced are the change's paths that are production, nil until the undo run reads them (production).
-	produced map[string]bool
 	// resolveOnce and resolution are the lanes the change reaches, resolved once for every stage that asks (resolveLanes),
 	// and censusOnce and documents the candidate's document census, taken once for every discovery of it (SQA-674).
 	resolveOnce sync.Once

@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"math"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -378,4 +379,15 @@ func hashPrefix(head, tail []byte) uint64 {
 	hasher.Write([]byte{0})
 	hasher.Write(tail)
 	return binary.BigEndian.Uint64(hasher.Sum(nil))
+}
+
+// HashChosen says whether identifier falls in fraction for purpose (split.py chosen): HashUniform / 2^64 < fraction,
+// compared exactly as integers. A fraction outside [0, 1] is refused.
+func HashChosen(purpose, identifier string, fraction *big.Rat) (bool, error) {
+	if fraction == nil || fraction.Sign() < 0 || fraction.Cmp(big.NewRat(1, 1)) > 0 {
+		return false, fmt.Errorf("artifact: fraction %v is outside [0, 1]", fraction)
+	}
+	value := new(big.Int).Mul(new(big.Int).SetUint64(HashUniform(purpose, identifier)), fraction.Denom())
+	bound := new(big.Int).Lsh(fraction.Num(), 64)
+	return value.Cmp(bound) < 0, nil
 }

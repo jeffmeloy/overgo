@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataset"
 )
 
 // dumpIngest holds the additional projections checked against the M1 recording.
@@ -26,7 +27,7 @@ func ingestReferenceSources(dataRoot string, sources []PanelSource) (dumpIngest,
 	add := func(table string, columns map[string]any) {
 		ingest.rows[table] = append(ingest.rows[table], dumpRow(columns))
 	}
-	read, err := readSources(dataRoot, dataRoot, sources, func(source PanelSource, raw RawRecord, record ReferenceRecord, refused *RecordQuarantine) {
+	read, err := readSources(dataRoot, dataRoot, sources, func(source PanelSource, raw dataset.RawRecord, record dataset.ReferenceRecord, refused *dataset.RecordQuarantine) {
 		if refused != nil {
 			add("quarantine", map[string]any{"source": source.Path, "position": int64(raw.Position), "reason": refused.Reason, "detail": refused.Detail, "raw_hash": raw.Digest})
 			return
@@ -37,7 +38,7 @@ func ingestReferenceSources(dataRoot string, sources []PanelSource) (dumpIngest,
 			add("record_extra", map[string]any{"source": source.Path, "position": int64(raw.Position), "path": path, "value": string(value.Bytes())})
 		}
 		for index, turn := range record.Turns {
-			if turn.Kind == turnToolCall {
+			if turn.Kind == dataset.TurnToolCall {
 				add("occurrence_tool", map[string]any{"source": source.Path, "position": int64(raw.Position), "turn_idx": int64(index), "call_id": nullable(turn.SourceCallID), "payload": turn.PayloadText})
 			}
 		}
@@ -54,8 +55,8 @@ func ingestReferenceSources(dataRoot string, sources []PanelSource) (dumpIngest,
 	ingest.referenceIngest = read
 	for id, occurrences := range ingest.conversations {
 		first, best := occurrences[0], ingest.primary(id)
-		hasTools := best.record.Tools != nil || slices.ContainsFunc(first.record.Turns, func(turn ReferenceTurn) bool {
-			return turn.Kind == turnToolCall || turn.Kind == turnToolResult
+		hasTools := best.record.Tools != nil || slices.ContainsFunc(first.record.Turns, func(turn dataset.ReferenceTurn) bool {
+			return turn.Kind == dataset.TurnToolCall || turn.Kind == dataset.TurnToolResult
 		})
 		add("conversation", map[string]any{"id": id, "system": nullable(best.record.System), "primary_source": best.source.Path, "primary_position": int64(best.position),
 			"n_turns": int64(len(first.record.Turns)), "tools": nullable(best.record.Tools), "has_tools": map[bool]int64{true: 1}[hasTools]})
@@ -65,7 +66,7 @@ func ingestReferenceSources(dataRoot string, sources []PanelSource) (dumpIngest,
 			if payload := turn.Payload.Bytes(); payload != nil {
 				row["payload"] = string(payload)
 			}
-			if turn.Kind == turnText {
+			if turn.Kind == dataset.TurnText {
 				row["text_hash"] = turn.TextHash
 			}
 			add("message", row)
@@ -78,7 +79,7 @@ func ingestReferenceSources(dataRoot string, sources []PanelSource) (dumpIngest,
 	return ingest, nil
 }
 
-func mediaRow(media ReferenceMedia) map[string]any {
+func mediaRow(media dataset.ReferenceMedia) map[string]any {
 	row := map[string]any{"sha256": media.SHA256, "mime": media.MIME, "kind": media.Kind, "size": int64(media.Size), "complete": nil}
 	if media.Complete != nil {
 		row["complete"] = map[bool]int64{true: 1}[*media.Complete]
@@ -116,7 +117,7 @@ type byteSource struct {
 }
 
 // byteChunkLimits are the byte-files stage's record bounds (chunks.py ByteFiles config_keys and Limits(limit, 8)).
-var byteChunkLimits = RecordLimits{MaxRecordBytes: 1 << 20, MaxDepth: 8}
+var byteChunkLimits = dataset.RecordLimits{MaxRecordBytes: 1 << 20, MaxDepth: 8}
 
 // chunkHex is the hex text of a chunk record: one message of the chunk role holding only the role and content keys. A
 // record that is no JSON object holds none, as chunks.py reads it irregular; any other failure to read it is returned.
@@ -152,7 +153,7 @@ func readByteChunks(data []byte) (byteSource, error) {
 		}
 	}
 	var previousEnd, firstStart int64 = -1, -1
-	err := ReadRawRecords(bytes.NewReader(data), byteChunkLimits, func(record RawRecord) error {
+	err := dataset.ReadRawRecords(bytes.NewReader(data), byteChunkLimits, func(record dataset.RawRecord) error {
 		found.records++
 		if firstStart < 0 {
 			firstStart = record.Start
@@ -194,7 +195,7 @@ func readByteChunks(data []byte) (byteSource, error) {
 			chunkSize = len(chunk)
 		}
 		ended := current != nil && current.chunkSizes[len(current.chunkSizes)-1] < chunkSize
-		if current == nil || ended || sniffMedia(chunk) != "" {
+		if current == nil || ended || dataset.SniffMedia(chunk) != "" {
 			finish()
 			current = &byteFile{firstPosition: record.Position}
 		}
@@ -267,7 +268,7 @@ func byteRows(path string, source byteSource) map[string][]string {
 	truncated := 0
 	rows := map[string][]string{}
 	for index, file := range source.files {
-		media := identifiedMedia(file.data)
+		media := dataset.IdentifiedMedia(file.data)
 		if media.MIME == "" {
 			media.MIME, media.Kind = "application/octet-stream", "unknown"
 		}

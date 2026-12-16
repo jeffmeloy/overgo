@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"bytes"
@@ -116,7 +116,7 @@ func ownerProblems(owner GoOwner, role string) []string {
 		if owner.Symbol == "" {
 			problems = append(problems, role+" exists but names no symbol")
 		}
-		if owner.Bound == nil && (owner.Package == datasetPackage || owner.Package == artifactPackage) {
+		if owner.Bound == nil && (owner.Package == curationPackage || owner.Package == datasetPackage || owner.Package == artifactPackage) {
 			problems = append(problems, role+" "+owner.Package+"."+owner.Symbol+" is importable but not bound by value")
 		}
 		if owner.Bound != nil {

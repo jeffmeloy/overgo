@@ -1,4 +1,4 @@
-package dataset
+package curation
 
 import (
 	"cmp"
@@ -95,16 +95,11 @@ func areaIndices(n int) []int {
 	return indices
 }
 
-func areaNeighboursGraph(rows [][]float32, cfg AreaSettings) (areaGraph, int) {
+// nearestRows ranks the original indices before the area graph symmetrizes
+// its edges. Phrase enrichment needs these directed neighbourhoods.
+func nearestRows(rows [][]float32, k int) [][]int {
 	n := len(rows)
-	graph := make(areaGraph, n)
-	if n < 2 {
-		return graph, 0
-	}
-	k := min(cfg.Neighbours, n-1)
 	nearest := make([][]int, n)
-	distance := func(i, j int) float64 { return max(0, math.RoundToEven((1-dot(rows[i], rows[j]))*1e9)/1e9) }
-	radius := make([]float64, n)
 	// Keep only k neighbours per row. Restore index order before every
 	// stable sort so equal scores never depend on the preceding row.
 	scores, order := make([]float64, n), make([]int, n)
@@ -116,7 +111,22 @@ func areaNeighboursGraph(rows [][]float32, cfg AreaSettings) (areaGraph, int) {
 		scores[i] = math.Inf(-1)
 		slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(scores[b], scores[a]) })
 		nearest[i] = slices.Clone(order[:k])
-		radius[i] = distance(i, order[k-1])
+	}
+	return nearest
+}
+
+func areaNeighboursGraph(rows [][]float32, cfg AreaSettings) (areaGraph, int) {
+	n := len(rows)
+	graph := make(areaGraph, n)
+	if n < 2 {
+		return graph, 0
+	}
+	k := min(cfg.Neighbours, n-1)
+	nearest := nearestRows(rows, k)
+	distance := func(i, j int) float64 { return max(0, math.RoundToEven((1-dot(rows[i], rows[j]))*1e9)/1e9) }
+	radius := make([]float64, n)
+	for i, list := range nearest {
+		radius[i] = distance(i, list[k-1])
 	}
 	density := make([]float64, n)
 	for i, found := range nearest {

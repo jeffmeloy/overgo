@@ -52,8 +52,8 @@ func TestCommonFormatsConvert(t *testing.T) {
 		{Position: 0, Reason: "no-convention", Detail: "no-convention: the record is none of alpaca {instruction, output}, ShareGPT {conversations}, old combine {conversation} or OpenAI {messages}"},
 		{Position: 1, Reason: "unknown-role", Detail: "unknown-role: turn 0: 'tool'"},
 		{Position: 3, Reason: "content-not-a-string", Detail: "content-not-a-string: turn 0: image part"},
-		{Position: 4, Reason: unsupportedKind, Detail: "turn 1 is a tool_call turn; the messages form holds text turns only"},
-		{Position: 5, Reason: unsupportedKind, Detail: "turn 1 is a tool_call turn; the messages form holds text turns only"},
+		{Position: 4, Reason: UnsupportedKind, Detail: "turn 1 is a tool_call turn; the messages form holds text turns only"},
+		{Position: 5, Reason: UnsupportedKind, Detail: "turn 1 is a tool_call turn; the messages form holds text turns only"},
 	}
 	if err != nil || !reflect.DeepEqual(conversations, want[1:2]) || !reflect.DeepEqual(read.Excluded, wantExcluded) {
 		t.Fatalf("records beside refused ones: conversations=%+v excluded=%+v err=%v; want %+v left out", conversations, read.Excluded, err, wantExcluded)

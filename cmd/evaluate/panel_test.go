@@ -349,7 +349,7 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 	}
 	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "input.jsonl"), raw.Bytes(), 0600))
 	train := map[string]any{"path": "input.jsonl", "convention": "openai_messages", "use": "train", "terms": "local", "sha256": artifact.SHA256Hex(raw.Bytes())}
-	cur := map[string]any{"sources": []any{train}, "responses": calls, "batch_size": 1, "query": "question 1", "k1": 1.2, "b": 0.75, "family_judge": "judge"}
+	cur := map[string]any{"fit_phrases": true, "sources": []any{train}, "responses": calls, "batch_size": 1, "query": "question 1", "k1": 1.2, "b": 0.75, "family_judge": "judge"}
 	spec := map[string]any{"curation": cur, "graph": map[string]any{"max_levels": 5, "gain_epsilon": 1e-12, "min_size": 4, "min_weight": "0.1", "outlier_ratio": "2", "neighbours": 2, "subsamples": 2, "resolutions": []string{"1"}},
 		"space": map[string]any{"model": "frozen", "processor": "pinned", "modality": "text", "dimensions": 2, "numerics": "unit f32"}, "design": "estimate", "half_width": 0.25, "z": 1.96}
 	publish := func(records ...dataset.Record) artifact.ID {
@@ -389,6 +389,11 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 			Items     []struct{ Family string }
 			Retrieval map[string]map[string]float64
 			Families  *struct {
+				Phrases *struct {
+					Version  string
+					Clusters int
+					Sets     map[string]struct{ Words int }
+				}
 				Candidates int
 				Refusal    string
 				Binding    string
@@ -398,6 +403,10 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		testcheck.NoError(t, os.Remove(output))
 		if len(panel.Items) != 1 || panel.Items[0].Family != a.Group || panel.Families == nil || panel.Families.Candidates < 1 || panel.Families.Refusal == "" || !artifact.ValidHexDigest(panel.Families.Binding) {
 			t.Fatalf("expected one family with an explicit calibration fallback, got %+v", panel)
+		}
+		phrases := panel.Families.Phrases
+		if phrases == nil || phrases.Clusters != 1 || !artifact.ValidHexDigest(phrases.Version) || phrases.Sets["reward"].Words != 4 || phrases.Sets["held-out"].Words != 4 {
+			t.Fatalf("fit partition must contain only the two answers of record 0: %+v", phrases)
 		}
 		for _, mode := range []string{"meaning", "words"} {
 			scores := panel.Retrieval[mode]

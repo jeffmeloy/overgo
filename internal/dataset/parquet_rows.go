@@ -15,6 +15,8 @@ import (
 // returned strings are immutable and remain valid after the next read.
 // Read and Close are serialized; closing does not invalidate returned strings.
 type ParquetRows struct {
+	scanned             uint64
+	decoded             int
 	mu                  sync.Mutex
 	file                *os.File
 	metadata            parquetMetadata
@@ -125,6 +127,10 @@ func (r *ParquetRows) Read(ctx context.Context, row uint64) (map[string]*string,
 				return nil, fmt.Errorf("dataset: parquet column %s: %w", r.columns[index], err)
 			}
 		}
+		for _, leaf := range r.leaves {
+			r.scanned += uint64(r.metadata.rowGroups[group].columns[leaf].compressedSize)
+		}
+		r.decoded++
 		r.values, r.group = values, group
 	}
 	start := uint64(0)
@@ -153,4 +159,12 @@ func (r *ParquetRows) Close() error {
 	err := r.file.Close()
 	r.file, r.values, r.group = nil, nil, -1
 	return err
+}
+
+// Scan reports framing and selected chunk bytes, completed group decodes
+// (including rereads) and the number of row groups in the file.
+func (r *ParquetRows) Scan() (bytes uint64, decoded, groups int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.metadata.framingBytes + r.scanned, r.decoded, len(r.metadata.rowGroups)
 }

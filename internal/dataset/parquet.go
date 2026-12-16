@@ -122,8 +122,9 @@ func ParquetLeaves(path string) ([]ParquetLeaf, error) {
 }
 
 type parquetMetadata struct {
-	schema    []parquetSchemaElement
-	rowGroups []parquetRowGroup
+	framingBytes uint64
+	schema       []parquetSchemaElement
+	rowGroups    []parquetRowGroup
 }
 
 type parquetSchemaElement struct {
@@ -183,7 +184,9 @@ func readParquetFooter(file *os.File, maximumBytes uint64) (parquetMetadata, err
 	if _, err := file.ReadAt(footer, end-length); err != nil {
 		return parquetMetadata{}, err
 	}
-	return parseFileMetadata(&thriftCursor{data: footer})
+	metadata, err := parseFileMetadata(&thriftCursor{data: footer})
+	metadata.framingBytes = uint64(len(head) + len(tail) + len(footer))
+	return metadata, err
 }
 
 // parseFileMetadata walks FileMetaData: schema is field 2, row groups

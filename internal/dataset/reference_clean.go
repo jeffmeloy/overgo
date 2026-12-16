@@ -14,8 +14,7 @@ import (
 
 // The reference's clean stage (combine_sharegpt clean/engine.py, clean/registry.py, analysis/segment.py and
 // analysis/sentences.py): the rule registry applied to each text turn to a fixed point, prose-only rules never touching
-// a protected span. No command cleans a dataset yet, so the port lives beside its test: the stage runner
-// (internal/curation, to make) moves it into production with its first caller. Texts are handled as code points, as
+// a protected span. Texts are handled as code points, as
 // the reference's are, so offsets, the removed counts and the 80-character flag details agree.
 
 // The segment kinds (segment.py): prose and the protected spans.
@@ -768,10 +767,6 @@ func applyHits(text []rune, hits []cleanHit) []rune {
 	return append(out, text[position:]...)
 }
 
-func stripRunes(text []rune) []rune {
-	return []rune(pythonStrip(string(text)))
-}
-
 // cleanFlagDetailRunes bounds a flag's detail, the stripped first match (engine.py [:80]).
 const cleanFlagDetailRunes = 80
 
@@ -838,10 +833,11 @@ func (registry cleanRegistry) cleanTurns(turns []ReferenceTurn) ([]ReferenceTurn
 					hits = []cleanHit{{first.start, len(text), ""}}
 				}
 				next := applyHits(text, hits)
+				trimmed := pythonStrip(string(next))
 				if rule.position != "any" || rule.action == "truncate" {
-					next = stripRunes(next)
+					next = []rune(trimmed)
 				}
-				if len(stripRunes(next)) == 0 {
+				if trimmed == "" {
 					flag("would-empty", rule.id)
 					continue
 				}
@@ -869,4 +865,8 @@ func (registry cleanRegistry) cleanTurns(turns []ReferenceTurn) ([]ReferenceTurn
 		}
 	}
 	return cleaned, events, flags
+}
+
+func hexOfCase(text string, digits string) bool {
+	return strings.Trim(text, digits) == ""
 }

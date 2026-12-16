@@ -108,17 +108,17 @@ func sameRows(t *testing.T, table string, got, want []string) {
 // names the hermes marker set (fixtures/golden/stages/config.yaml inline_tools). Two are left out: chunks.json is the
 // byte-files stage's, read by the third test, and images.parquet, whose row the reference reads as the canonical JSON of
 // every column (reader.py _iter_parquet), while Overgo's Parquet reader (OpenParquetRows) reads byte-array columns.
-func referenceTextSources(t *testing.T, files map[string][]byte) []referenceSourceRow {
+func referenceTextSources(t *testing.T, files map[string][]byte) []PanelSource {
 	t.Helper()
-	var sources []referenceSourceRow
+	var sources []PanelSource
 	for _, line := range dumpLines(files, "source") {
-		var source referenceSourceRow
+		var source PanelSource
 		testcheck.NoError(t, json.Unmarshal([]byte(line), &source))
 		if source.Convention == "byte_chunks" || source.Path == "images.parquet" {
 			continue
 		}
 		if source.Path == "hermes.jsonl" {
-			source.inline = &InlineHermes
+			source.Hermes = true
 		}
 		sources = append(sources, source)
 	}
@@ -132,7 +132,7 @@ func referenceTextSources(t *testing.T, files map[string][]byte) []referenceSour
 type referenceIntakeRun struct {
 	files   map[string][]byte
 	sources map[string]bool
-	ingest  referenceIngest
+	ingest  dumpIngest
 }
 
 func runReferenceIntake(t *testing.T) referenceIntakeRun {
@@ -238,7 +238,10 @@ func referenceRegistry(t *testing.T, files map[string][]byte) cleanRegistry {
 	if !found {
 		t.Fatalf("the archive holds no registry digesting to the clean_version %q", version.Value)
 	}
-	return testcheck.Must(parseCleanRegistry(rules, referenceCleanPasses))(t)
+	if !bytes.Equal(rules, cleanRules) {
+		t.Fatal("compiled rules differ from the pinned clean version")
+	}
+	return testcheck.Must(parseCleanRegistry(cleanRules, referenceCleanPasses))(t)
 }
 
 // TestCleanTurnsEventsAndFlagsMatchM1 cleans every conversation the first test reads with the reference's rule
@@ -557,7 +560,7 @@ func freezeSlice(t *testing.T, declaration qualificationSlice, root string, file
 	t.Helper()
 	corpus := filepath.Join(root, filepath.FromSlash(referenceCorpus))
 	var frozen frozenSlice
-	var text []referenceSourceRow
+	var text []PanelSource
 	sources := slices.Clone(declaration.Sources)
 	if reverse {
 		slices.Reverse(sources)
@@ -575,7 +578,7 @@ func freezeSlice(t *testing.T, declaration qualificationSlice, root string, file
 		if source.Terms == "" {
 			continue
 		}
-		text = append(text, referenceSourceRow{Path: source.Path, Convention: source.Convention, Terms: source.Terms, Use: source.Use, Priority: source.Priority})
+		text = append(text, PanelSource{Path: source.Path, Convention: source.Convention, Terms: source.Terms, Use: source.Use, Priority: source.Priority})
 	}
 	ingest := testcheck.Must(ingestReferenceSources(corpus, text))(t)
 	frozen.admitted = ingest.conversations
@@ -720,9 +723,9 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 	root, files := readReferenceIntake(t)
 	pin := loadReferencePin(t)
 
-	table := map[string]referenceSourceRow{}
+	table := map[string]PanelSource{}
 	for _, line := range dumpLines(files, "source") {
-		var source referenceSourceRow
+		var source PanelSource
 		testcheck.NoError(t, json.Unmarshal([]byte(line), &source))
 		table[source.Path] = source
 	}

@@ -331,7 +331,7 @@ func newNearRun(t *testing.T, tables *nearTables, setup nearRunSetup) *nearRun {
 		}
 		testcheck.NoError(t, json.Unmarshal(row.Row, &call))
 		request := testcheck.Must(artifact.ParseRecordJSON([]byte(call.Request)))(t).(map[string]any)
-		if key := testcheck.Must(callKey(call.Model, call.Path, request))(t); key != call.Key {
+		if key := testcheck.Must(canonicalDigest(map[string]any{"model": call.Model, "path": call.Path, "request": request}))(t); key != call.Key {
 			t.Fatalf("a recorded call's key is %s; its model, path and request give %s", call.Key, key)
 		}
 		run.calls.responses[call.Key] = call.Response

@@ -215,7 +215,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "identities", Kind: CrosswalkContract, Section: "§2", Reference: "combine_sharegpt/canon.py record_id, clean_hash, prefix_hashes, text_hash",
-			Owner:       bound(artifactPackage, "ConversationHash", conversationHashSymbol, "record id and clean hash are one rule, beside RecordTextHash; a turn's kind, tool name, call id and payload come as the reader gives them (media by payload digest), and a clean hash is of turns without payloads, as the reference's clean stage reads them back from its store; ConversationPrefixHashes waits beside its test in internal/artifact/record_identity_port_test.go for the clean stage, its caller"),
+			Owner:       bound(artifactPackage, "ConversationHash", conversationHashSymbol, "record id and clean hash are one rule, beside RecordTextHash; a turn's kind, tool name, call id and payload come as the reader gives them (media by payload digest), and a clean hash is of turns without payloads, as the reference's clean stage reads them back from its store. cleanedConversation hashes each eligible prefix."),
 			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation.jsonl", SHA256: "9b729abc477a9278261c06ba0517f9b8ae754a04907342f504014f1dbc00dd27"}, FixtureRef{Path: "fixtures/golden/m1/dump/conversation_prefix.jsonl", SHA256: "02069843471cbabf49e84bd13e1f2efbeda7afe4523336397eea8b17964274ba"}, FixtureRef{Path: "fixtures/golden/m1/dump/message.jsonl", SHA256: "93628deedb7b1e97cdf88574e0da5e34ecf81c8c26a21923f12f84a5fa590ae4"}, FixtureRef{Path: "fixtures/golden/m1/dump/clean_message.jsonl", SHA256: "239e95ac1d3ae3bbcf4f6a0fe8ac839ef8c29d4cc4a44757608f5fce8cb2e051"})},
 			Unpinned:    "fixtures/spec/id_vectors.json lies outside the pin's golden inventory; internal/artifact/testdata/combine_sharegpt_identity.tar.gz carries it under the reference commit's digest; its source_records case maps ShareGPT records, which intake/reader ports",
 		},
@@ -288,7 +288,7 @@ func Crosswalk() []CrosswalkEntry {
 		// Registered stages, in the reference's run order.
 		{
 			Name: "ingest", Kind: CrosswalkMapStage, Section: "§8", Reference: "combine_sharegpt.ingest.ingest.Ingest",
-			Owner: bound(datasetPackage, "ReferenceSource.Read", referenceReadSymbol, "reads one bounded record (ReadRawRecords) through its convention, the inline marker set, the turn grammar and media identification to the reference's turns, extras, tools, media and record id or quarantine reason, and the common-format importer (ImportCommonFormat) reads through it; lacks the stage around it: occurrences ranked by priority and the dump's rows (ported beside the test in reference_ingest_port_test.go), the Parquet row as the canonical JSON of every column, auto selection of a convention by the file's profile, the unit input hash and the run report"),
+			Owner: bound(datasetPackage, "ReferenceSource.Read", referenceReadSymbol, "reads one bounded record (ReadRawRecords) through its convention, the inline marker set, the turn grammar and media identification to the reference's turns, extras, tools, media and record id or quarantine reason, and the common-format importer (ImportCommonFormat) reads through it; readSources ranks occurrences by priority. Still needs the Parquet row as the canonical JSON of every column, auto selection of a convention by the file's profile, the unit input hash and the run report"),
 			Reuses: []GoOwner{
 				bound(datasetPackage, "OpenParquetRows", openParquetRowsSymbol, "the bounded Parquet row reader, for images.parquet"),
 				existing("internal/objectstore", "Store", "content-addressed media bytes"),
@@ -306,12 +306,12 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "clean", Kind: CrosswalkMapStage, Section: "§11", Reference: "combine_sharegpt.clean.stage.Clean",
-			Owner:       toMake(datasetPackage, "the rule registry applied to a fixed point, would-empty and reject flags and clean events, over segments and sentences, ported beside its test (reference_clean_port_test.go) until a command cleans a dataset; lacks the script statistics (turn_script: NFKC and each letter's Unicode name)"),
+			Owner:       bound(datasetPackage, "cleanRegistry.cleanTurns", cleanRegistry.cleanTurns, "Pinned cleaning rules, events and flags over protected spans. Script statistics still require NFKC and Unicode names."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/002-clean.jsonl.gz", SHA256: "4dff7bc12544852e09a79cd638570935a208ed10c96c88df0f86353be9c64564"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/clean_message.jsonl", SHA256: "239e95ac1d3ae3bbcf4f6a0fe8ac839ef8c29d4cc4a44757608f5fce8cb2e051"}, FixtureRef{Path: "fixtures/golden/m1/dump/clean_event.jsonl", SHA256: "656aa170fc8639a3c13b1e78c38ad28b5ebb75ffbf66c53b259b58a933195bda"}, FixtureRef{Path: "fixtures/golden/m1/dump/turn_script.jsonl", SHA256: "e5d54caa2cd80b04102f45b8c6c660e47eae7eba729320e859090c994b1270a6"})},
 		},
 		{
 			Name: "dedup-exact", Kind: CrosswalkReduceStage, Section: "§8", Reference: "combine_sharegpt.dedup.exact.DedupExact",
-			Owner:       toMake(datasetPackage, "dup_of and prefix_of by clean hash, eval members kept, contains-eval flags, and the eligible training view of the exact facts, ported beside TestExactOverlapKeepsHigherPriorityEvalCopiesOutOfTraining (reference_overlap_port_test.go) until the stage runner calls it; prefix hashes are ConversationHash over each prefix of the cleaned turns; lacks the run report's exclusions and notes"),
+			Owner:       bound(datasetPackage, "exactEligibility", exactEligibility, "Rank clean duplicates and prefixes. Keep every evaluation occurrence protected through panel intake."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/003-dedup-exact.jsonl.gz", SHA256: "1deca6547017b38962a2b9d82a9ba02d49cc263b2007e6c5f3d078c17c407408"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation.jsonl", SHA256: "9b729abc477a9278261c06ba0517f9b8ae754a04907342f504014f1dbc00dd27"})},
 		},
 		{
@@ -321,7 +321,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "term-df", Kind: CrosswalkMapStage, Section: "§16", Reference: "combine_sharegpt.lexical.df.TermDf",
-			Owner:       toMake(datasetPackage, "document lengths, postings and document frequencies maintained by addition and retraction"),
+			Owner:       bound(datasetPackage, "(*lexicalIndex).pass", (*lexicalIndex).pass, "Maintain lengths, postings and document frequencies on the admitted population."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/005-term-df.jsonl.gz", SHA256: "0b9a6d196a55f82760517aacbb25315bc82ba667c58d3bd952c8c6be92d8ac1e"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/term_df.jsonl", SHA256: "0f452a9025bfa3b34caf778de0d7373ae4dc52bb9d051463c1d19ed697d2bd90"}, FixtureRef{Path: "fixtures/golden/m1/dump/posting.jsonl", SHA256: "1a9874af0a7c5b7e7d709592acaced4dd92c7dedfcfdf53d3947b3662fa96401"}, FixtureRef{Path: "fixtures/golden/m1/dump/lexical_doc.jsonl", SHA256: "c858f6adad48d6347584f54981cac0a316583289195d8ad3a40aeb1a61725adf"})},
 		},
 		{
@@ -351,7 +351,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "byte-files", Kind: CrosswalkMapStage, Section: "§8", Reference: "combine_sharegpt.media.chunks.ByteFiles",
-			Owner:       toMake(datasetPackage, "files reassembled from hex chunks by signature, completeness and the byte layout that writes the source again, ported beside its test (reference_ingest_port_test.go readByteChunks, writeByteChunks) until a command reads a byte-chunks source; lacks storing the files in the object store"),
+			Owner:       toMake(datasetPackage, "files reassembled from hex chunks by signature, completeness and the byte layout that writes the source again, ported beside its test (reference_ingest_test.go readByteChunks, writeByteChunks) until a command reads a byte-chunks source; lacks storing the files in the object store"),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/011-byte-files.jsonl.gz", SHA256: "e4d0d0d70b04e963bc2d69d2930eb6707984de719c3008b2f2be50f9d0dbc155"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/byte_file.jsonl", SHA256: "3706962fe0eade05cc4c9dee5d027f1b1eaff6224f1e1fa1f509e0169dc33eae"}, FixtureRef{Path: "fixtures/golden/m1/dump/byte_source.jsonl", SHA256: "35bf348323dae2fc055877cd5c4fea890b8e95628ec9d37993e5607e0fc06b50"})},
 		},
 		{
@@ -426,7 +426,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "eval-overlap", Kind: CrosswalkReduceStage, Section: "§12", Reference: "combine_sharegpt.eval.overlap.EvalOverlap",
-			Owner: toMake(datasetPackage, "13-token runs over eval texts and reference lines, overlaps-eval flags and short-prompt matches, with the prose tokens of §10, ported beside TestExactOverlapKeepsHigherPriorityEvalCopiesOutOfTraining (reference_overlap_port_test.go) until the stage runner calls it; lacks NFKC and the run report's exclusions and notes"),
+			Owner: bound(datasetPackage, "referenceExact.overlap", referenceExact.overlap, "Check prose runs and short evaluation prompts before selecting development turns."),
 			Comparisons: []Comparison{
 				entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/024-eval-overlap.jsonl.gz", SHA256: "5b1139c1c7e921f79b2f1549d3e61dc3b0db5c6c88061bb255d6b47cdbcb6673"}),
 				exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation_flag.jsonl", SHA256: "ab3e740c72029cfde85c6171a42efcff24c3c72d4cc40403fc6db75a7d0631c8"}),
@@ -451,7 +451,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "tool-validate", Kind: CrosswalkMapStage, Section: "§8", Reference: "combine_sharegpt.ingest.tools.ToolValidate",
-			Owner:       toMake(datasetPackage, "tool definition and call checks as flags, nothing changed, ported beside its test (reference_ingest_port_test.go validateReferenceTools) until a command validates a dataset's tools"),
+			Owner:       bound(datasetPackage, "validateReferenceTools", validateReferenceTools, "Validate definitions, calls and results before turn embedding."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/028-tool-validate.jsonl.gz", SHA256: "5dff1cc1ac0a83d39a43c661c2dadc401a6a1f3271bfb1990dbba92cf45faba2"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/conversation_flag.jsonl", SHA256: "ab3e740c72029cfde85c6171a42efcff24c3c72d4cc40403fc6db75a7d0631c8"})},
 		},
 		{

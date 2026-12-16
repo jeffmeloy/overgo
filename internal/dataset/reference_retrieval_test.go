@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
-	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -13,53 +12,6 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
-
-// retrievalView fits both searches on one membership. Filtering the results of a global BM25 search would
-// still let sealed turns alter the document count, average length and document frequencies.
-type retrievalView struct {
-	words   *lexicalIndex
-	meaning map[string][][]float32
-}
-
-func (run *nearRun) retrievalView(t *testing.T, view Membership) retrievalView {
-	t.Helper()
-	testcheck.NoError(t, view.ValidateIdentity())
-	index := retrievalView{words: newLexicalIndex(), meaning: map[string][][]float32{}}
-	for _, record := range view.Records {
-		id := record.ID
-		conversation, found := run.conversations[id]
-		if !found {
-			t.Fatalf("missing retrieval record %s", id)
-		}
-		unit := lexicalUnit{id: id}
-		for _, turn := range conversation.turns {
-			if turn.kind == turnText && (turn.role == roleUser || turn.role == roleAssistant) {
-				unit.texts = append(unit.texts, turn.text)
-			}
-		}
-		index.words.apply(unit)
-		if vectors := run.turnVectors(id, roleUser); len(vectors) > 0 {
-			index.meaning[id] = vectors
-		}
-	}
-	return index
-}
-
-func (index retrievalView) scores(text string, vector []float32, settings lexicalSettings) map[string]map[string]float64 {
-	words := index.words.scores(proseTokens(text), settings)
-	for id, score := range words {
-		words[id] = roundDecimals(score)
-	}
-	meaning := make(map[string]float64, len(index.meaning))
-	for id, turns := range index.meaning {
-		best := math.Inf(-1)
-		for _, v := range turns {
-			best = max(best, dot(v, vector))
-		}
-		meaning[id] = roundDecimals(best)
-	}
-	return map[string]map[string]float64{"words": words, "meaning": meaning}
-}
 
 // TestSealedFamiliesCannotChangeDevelopmentRetrieval replays combine_sharegpt at 6dfb8ff6, retrieval/measure.py.
 // Golden stage 031 has 100 questions per perturbation. The separate 300-conversation stub test has only 88.
@@ -93,7 +45,7 @@ func TestSealedFamiliesCannotChangeDevelopmentRetrieval(t *testing.T) {
 	}
 	source := testutil.ArtifactID(t, artifact.KindDataset, "retrieval")
 	view := testcheck.Must(NewMembership(source, 0, "development", records))(t)
-	index := run.retrievalView(t, view)
+	index := testcheck.Must(run.retrievalView(view))(t)
 	orders := map[string]*strings.Builder{"meaning": {}, "words": {}}
 	hits := map[string][3]int{}
 	for i, c := range cases {
@@ -136,8 +88,8 @@ func TestSealedFamiliesCannotChangeDevelopmentRetrieval(t *testing.T) {
 	}
 	run.vectors[rare] = queries[0]
 	split := testcheck.Must(SplitOf(source, 0, []PartitionRecords{{Name: "audit", Records: sealed}, {Name: view.Partition, Records: records}}))(t)
-	again := run.retrievalView(t, split.Memberships[1])
-	global := run.retrievalView(t, testcheck.Must(NewMembership(source, 0, "global", slices.Concat(records, sealed)))(t))
+	again := testcheck.Must(run.retrievalView(split.Memberships[1]))(t)
+	global := testcheck.Must(run.retrievalView(testcheck.Must(NewMembership(source, 0, "global", slices.Concat(records, sealed)))(t)))(t)
 	exposed := global.scores(challenge, queries[0], settings)
 	baseline := index.scores(challenge, queries[0], settings)
 	if exposed["words"][cases[0].source] == baseline["words"][cases[0].source] {

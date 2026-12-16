@@ -32,7 +32,7 @@ func readEvalReference(t *testing.T) []evalReference {
 
 // exactRows are the conversation rows ingest wrote with the clean hash, dup_of and prefix_of the exact stages give
 // them, and the conversation_flag rows of dedup-exact and eval-overlap.
-func exactRows(t *testing.T, ingest referenceIngest, exact referenceExact) (conversations, flags []string) {
+func exactRows(t *testing.T, ingest dumpIngest, exact referenceExact) (conversations, flags []string) {
 	t.Helper()
 	conversations = projected(t, ingest.rows["conversation"], func(row map[string]any) bool {
 		id := row["id"].(string)
@@ -82,7 +82,7 @@ func TestExactOverlapKeepsHigherPriorityEvalCopiesOutOfTraining(t *testing.T) {
 	references := readEvalReference(t)
 	corpus := filepath.Join(root, filepath.FromSlash(referenceCorpus))
 	sources := referenceTextSources(t, files)
-	eligibility := func(sources []referenceSourceRow) (referenceIngest, referenceExact) {
+	eligibility := func(sources []PanelSource) (dumpIngest, referenceExact) {
 		ingest := testcheck.Must(ingestReferenceSources(corpus, sources))(t)
 		return ingest, exactEligibility(testcheck.Must(ingest.cleanedConversations(registry))(t), references)
 	}
@@ -125,8 +125,8 @@ func TestExactOverlapKeepsHigherPriorityEvalCopiesOutOfTraining(t *testing.T) {
 		sharegpt("Name a planted control.", "A control conversation about trains and harbours."),
 	}
 	testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, "planted.jsonl"), []byte(strings.Join(planted, "\n")+"\n"), 0o644))
-	priority := slices.MaxFunc(sources, func(left, right referenceSourceRow) int { return int(left.Priority - right.Priority) }).Priority + 1
-	plantedIngest, plantedExact := eligibility(append(slices.Clone(sources), referenceSourceRow{Path: "planted.jsonl", Convention: "sharegpt", Use: "train", Priority: priority}))
+	priority := slices.MaxFunc(sources, func(left, right PanelSource) int { return int(left.Priority - right.Priority) }).Priority + 1
+	plantedIngest, plantedExact := eligibility(append(slices.Clone(sources), PanelSource{Path: "planted.jsonl", Convention: "sharegpt", Use: "train", Priority: priority}))
 	plantedID := map[int]string{}
 	for _, occurrence := range plantedIngest.occurrences {
 		if occurrence.source.Path == "planted.jsonl" {

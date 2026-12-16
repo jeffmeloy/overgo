@@ -224,7 +224,7 @@ func TestIncrementalLexicalScoresMatchTheM2Rebuild(t *testing.T) {
 	sources := referenceTextSources(t, files)
 	parquet := parquetLexicalUnits(t, files, registry)
 	settings := readLexicalSettings(t)
-	conversationsOf := func(sources []referenceSourceRow) map[string]referenceConversation {
+	conversationsOf := func(sources []PanelSource) map[string]referenceConversation {
 		return testcheck.Must(testcheck.Must(ingestReferenceSources(corpus, sources))(t).cleanedConversations(registry))(t)
 	}
 	unitsOf := func(conversations map[string]referenceConversation) []lexicalUnit {
@@ -281,7 +281,7 @@ func TestIncrementalLexicalScoresMatchTheM2Rebuild(t *testing.T) {
 		digest := sha256.Sum256([]byte(label))
 		return hex.EncodeToString(digest[:])
 	}
-	priority := slices.MaxFunc(sources, func(left, right referenceSourceRow) int { return cmp.Compare(left.Priority, right.Priority) }).Priority + 1
+	priority := slices.MaxFunc(sources, func(left, right PanelSource) int { return cmp.Compare(left.Priority, right.Priority) }).Priority + 1
 	changes := []struct {
 		name   string
 		change func() map[string]referenceConversation

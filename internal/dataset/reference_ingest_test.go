@@ -2,13 +2,11 @@ package dataset
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -16,34 +14,11 @@ import (
 	"overgo/internal/artifact"
 )
 
-// The reference's ingest, tool-validate and byte-files stages over many sources (combine_sharegpt ingest/ingest.py
-// apply and _rerank, ingest/tools.py validate_tools, media/chunks.py read_chunks and write_source), written as the rows
-// of its canonical dump. Reading one record is production (ReferenceSource.Read, which the common-format importer
-// calls); ranking occurrences, validating tools and reassembling byte chunks wait beside their test for the stage
-// runner (internal/curation, to make) that calls them.
-
-// referenceSourceRow is one configured source as the dump's source table holds it, with the inline marker set its
-// configuration names.
-type referenceSourceRow struct {
-	Path, Convention, Terms, Use string
-	Priority                     int64
-	inline                       *ReferenceInline
-}
-
-// referenceOccurrence is one ingested record: its source, position, raw digest and what it read as.
-type referenceOccurrence struct {
-	source   referenceSourceRow
-	position int
-	digest   string
-	record   ReferenceRecord
-}
-
-// referenceIngest is the ingest stage's result: the occurrences, the quarantined records and each conversation's
-// occurrences in arrival order, as dump rows.
-type referenceIngest struct {
-	occurrences   []referenceOccurrence
-	conversations map[string][]referenceOccurrence
-	rows          map[string][]string
+// dumpIngest holds the additional projections checked against the M1 recording.
+type dumpIngest struct {
+	referenceIngest
+	occurrences []referenceOccurrence
+	rows        map[string][]string
 }
 
 // dumpRow is one row of the canonical dump: its columns as canonical record JSON.
@@ -55,65 +30,37 @@ func dumpRow(columns map[string]any) string {
 	return string(encoded.Bytes())
 }
 
-func nullable[T any](value *T) any {
-	if value == nil {
-		return nil
-	}
-	return *value
-}
-
-// ingestReferenceSources reads every record of the sources, in path order, under dataRoot (ingest.py units, process
-// and apply), and returns the rows of the tables ingest writes.
-func ingestReferenceSources(dataRoot string, sources []referenceSourceRow) (referenceIngest, error) {
-	ingest := referenceIngest{conversations: map[string][]referenceOccurrence{}, rows: map[string][]string{}}
+func ingestReferenceSources(dataRoot string, sources []PanelSource) (dumpIngest, error) {
+	ingest := dumpIngest{rows: map[string][]string{}}
 	add := func(table string, columns map[string]any) {
 		ingest.rows[table] = append(ingest.rows[table], dumpRow(columns))
 	}
-	for _, source := range slices.SortedFunc(slices.Values(sources), func(left, right referenceSourceRow) int { return strings.Compare(left.Path, right.Path) }) {
-		reader := ReferenceSource{Inline: source.inline, DataRoot: dataRoot, MediaRoot: dataRoot}
-		convention := map[string]*ReferenceConvention{"alpaca": &ConventionAlpaca, "image_caption": &ConventionImageCaption,
-			"legacy_combine": &ConventionLegacyCombine, "openai_messages": &ConventionOpenAIMessages, "sharegpt": &ConventionShareGPT}[source.Convention]
-		if convention == nil {
-			return referenceIngest{}, fmt.Errorf("source %s: convention %q is not read as records", source.Path, source.Convention)
+	read, err := readSources(dataRoot, dataRoot, sources, func(source PanelSource, raw RawRecord, record ReferenceRecord, refused *RecordQuarantine) {
+		if refused != nil {
+			add("quarantine", map[string]any{"source": source.Path, "position": int64(raw.Position), "reason": refused.Reason, "detail": refused.Detail, "raw_hash": raw.Digest})
+			return
 		}
-		reader.Convention = convention
-		file, err := os.Open(dataRoot + "/" + source.Path)
-		if err != nil {
-			return referenceIngest{}, err
+		ingest.occurrences = append(ingest.occurrences, referenceOccurrence{source, raw.Position, raw.Digest, record})
+		add("occurrence", map[string]any{"source": source.Path, "position": int64(raw.Position), "conv_id": record.ID, "system": nullable(record.System), "raw_hash": raw.Digest, "tools": nullable(record.Tools)})
+		for path, value := range record.Extras {
+			add("record_extra", map[string]any{"source": source.Path, "position": int64(raw.Position), "path": path, "value": string(value.Bytes())})
 		}
-		err = ReadRawRecords(file, DefaultRecordLimits, func(raw RawRecord) error {
-			record, err := reader.Read(raw)
-			if refused, ok := errors.AsType[*RecordQuarantine](err); ok {
-				add("quarantine", map[string]any{"source": source.Path, "position": int64(raw.Position), "reason": refused.Reason, "detail": refused.Detail, "raw_hash": raw.Digest})
-				return nil
+		for index, turn := range record.Turns {
+			if turn.Kind == turnToolCall {
+				add("occurrence_tool", map[string]any{"source": source.Path, "position": int64(raw.Position), "turn_idx": int64(index), "call_id": nullable(turn.SourceCallID), "payload": turn.PayloadText})
 			}
-			if err != nil {
-				return err
-			}
-			occurrence := referenceOccurrence{source, raw.Position, raw.Digest, record}
-			ingest.occurrences = append(ingest.occurrences, occurrence)
-			ingest.conversations[record.ID] = append(ingest.conversations[record.ID], occurrence)
-			add("occurrence", map[string]any{"source": source.Path, "position": int64(raw.Position), "conv_id": record.ID, "system": nullable(record.System), "raw_hash": raw.Digest, "tools": nullable(record.Tools)})
-			for path, value := range record.Extras {
-				add("record_extra", map[string]any{"source": source.Path, "position": int64(raw.Position), "path": path, "value": string(value.Bytes())})
-			}
-			for index, turn := range record.Turns {
-				if turn.Kind == turnToolCall {
-					add("occurrence_tool", map[string]any{"source": source.Path, "position": int64(raw.Position), "turn_idx": int64(index), "call_id": nullable(turn.SourceCallID), "payload": turn.PayloadText})
-				}
-			}
-			for _, media := range record.Media {
-				add("media", mediaRow(media))
-			}
-			for _, location := range record.Locations {
-				add("media_location", map[string]any{"source": source.Path, "position": int64(raw.Position), "sha256": location.SHA256, "path": location.Path})
-			}
-			return nil
-		})
-		if err := errors.Join(err, file.Close()); err != nil {
-			return referenceIngest{}, err
 		}
+		for _, media := range record.Media {
+			add("media", mediaRow(media))
+		}
+		for _, location := range record.Locations {
+			add("media_location", map[string]any{"source": source.Path, "position": int64(raw.Position), "sha256": location.SHA256, "path": location.Path})
+		}
+	})
+	if err != nil {
+		return dumpIngest{}, err
 	}
+	ingest.referenceIngest = read
 	for id, occurrences := range ingest.conversations {
 		first, best := occurrences[0], ingest.primary(id)
 		hasTools := best.record.Tools != nil || slices.ContainsFunc(first.record.Turns, func(turn ReferenceTurn) bool {
@@ -146,99 +93,6 @@ func mediaRow(media ReferenceMedia) map[string]any {
 		row["complete"] = map[bool]int64{true: 1}[*media.Complete]
 	}
 	return row
-}
-
-// storedTurns are a conversation's turns as its first occurrence read them, which the reference's store keeps.
-func (ingest referenceIngest) storedTurns(id string) []ReferenceTurn {
-	return slices.Clone(ingest.conversations[id][0].record.Turns)
-}
-
-// primary is a conversation's best-ranked occurrence (ingest.py _rerank): higher priority, then source path, then
-// position.
-func (ingest referenceIngest) primary(id string) referenceOccurrence {
-	return slices.MinFunc(ingest.conversations[id], func(left, right referenceOccurrence) int {
-		return cmp.Or(cmp.Compare(right.source.Priority, left.source.Priority), strings.Compare(left.source.Path, right.source.Path), cmp.Compare(left.position, right.position))
-	})
-}
-
-// primaryTools is a conversation's tool definitions, its best-ranked occurrence's.
-func (ingest referenceIngest) primaryTools(id string) *string {
-	return ingest.primary(id).record.Tools
-}
-
-// referenceToolNames are the names of tool definitions in the OpenAI form ({"function": {"name"}}) or the bare form
-// ({"name"}); nil when they are not a list of named definitions.
-func referenceToolNames(tools any) map[string]bool {
-	list, isList := tools.([]any)
-	if !isList {
-		return nil
-	}
-	names := map[string]bool{}
-	for _, item := range list {
-		definition, isObject := item.(map[string]any)
-		if !isObject {
-			return nil
-		}
-		var name any = definition["name"]
-		if function, isFunction := definition["function"].(map[string]any); isFunction {
-			name = function["name"]
-		}
-		text, isText := name.(string)
-		if !isText {
-			return nil
-		}
-		names[text] = true
-	}
-	return names
-}
-
-// validateReferenceTools flags a tool-calling conversation (tools.py validate_tools): a call whose arguments are not
-// an object, that names a tool its definitions lack or that no result answers, a result answering no call, and
-// definitions that are missing or unreadable. Flags are (flag, turn or -1, detail), sorted.
-func validateReferenceTools(turns []ReferenceTurn, tools *string) []cleanFlag {
-	var flags []cleanFlag
-	var names map[string]bool
-	if tools == nil {
-		flags = append(flags, cleanFlag{"tools-undefined", -1, ""})
-	} else {
-		var value any
-		_ = json.Unmarshal([]byte(*tools), &value)
-		if text, isText := value.(string); isText {
-			var parsed any
-			if json.Unmarshal([]byte(text), &parsed) == nil {
-				value = parsed
-			}
-		}
-		if names = referenceToolNames(value); names == nil {
-			flags = append(flags, cleanFlag{"tools-unreadable", -1, ""})
-		}
-	}
-	answered := map[string]bool{}
-	for _, turn := range turns {
-		if turn.Kind == turnToolResult && turn.ToolCallID != nil {
-			answered[*turn.ToolCallID] = true
-		}
-	}
-	for index, turn := range turns {
-		switch {
-		case turn.Kind == turnToolCall:
-			if !bytes.HasPrefix(turn.Payload.Bytes(), []byte("{")) {
-				flags = append(flags, cleanFlag{"arguments-invalid", index, *turn.ToolName})
-			}
-			if names != nil && !names[*turn.ToolName] {
-				flags = append(flags, cleanFlag{"unknown-tool", index, *turn.ToolName})
-			}
-			if !answered[*turn.ToolCallID] {
-				flags = append(flags, cleanFlag{"call-without-result", index, *turn.ToolName})
-			}
-		case turn.Kind == turnToolResult && turn.ToolCallID == nil:
-			flags = append(flags, cleanFlag{"result-without-call", index, ""})
-		}
-	}
-	slices.SortFunc(flags, func(left, right cleanFlag) int {
-		return cmp.Or(strings.Compare(left.flag, right.flag), cmp.Compare(left.turn, right.turn), strings.Compare(left.detail, right.detail))
-	})
-	return flags
 }
 
 // byteFile is one file reassembled from hex chunks: its bytes, the position of its first chunk and its chunks' sizes.
@@ -292,10 +146,6 @@ func chunkHex(raw []byte) (string, bool, error) {
 	message, _ := messages[0].(map[string]any)
 	value, isText := message["value"].(string)
 	return value, isText && message["from"] == "human" && len(message) == 2, nil
-}
-
-func hexOfCase(text string, digits string) bool {
-	return strings.Trim(text, digits) == ""
 }
 
 // readByteChunks reassembles the files of a byte-chunks source (chunks.py read_chunks): a file starts at a chunk
@@ -443,4 +293,11 @@ func byteRows(path string, source byteSource) map[string][]string {
 		slices.Sort(rows[table])
 	}
 	return rows
+}
+
+func nullable[T any](value *T) any {
+	if value == nil {
+		return nil
+	}
+	return *value
 }

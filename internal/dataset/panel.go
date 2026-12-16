@@ -128,7 +128,8 @@ func selectFamilies(vectors conversationVectors, eligible []string, area, family
 type PanelRequest struct {
 	Membership artifact.ID            `json:"membership"`
 	Space      embedding.VectorSpace  `json:"space"`
-	Rows       map[string]PanelVector `json:"rows"`
+	Rows       map[string]PanelVector `json:"rows,omitempty"`
+	Curation   *PanelCuration         `json:"curation,omitempty"`
 	Graph      AreaSettings           `json:"graph"`
 	Design     string                 `json:"design"`
 	Seed       int                    `json:"seed"`
@@ -154,28 +155,45 @@ type PanelAllocation struct {
 
 // Panel records selection only. A diversity panel cannot estimate population performance.
 type Panel struct {
-	Membership artifact.ID       `json:"membership"`
-	Input      artifact.ID       `json:"input"`
-	Design     string            `json:"design"`
-	Resolution float64           `json:"resolution"`
-	Stability  *float64          `json:"stability,omitempty"`
-	Outliers   int               `json:"outliers"`
-	Areas      []PanelAllocation `json:"areas"`
-	Items      []PanelItem       `json:"items"`
+	Membership   artifact.ID                   `json:"membership"`
+	Input        artifact.ID                   `json:"input"`
+	Design       string                        `json:"design"`
+	Resolution   float64                       `json:"resolution"`
+	Stability    *float64                      `json:"stability,omitempty"`
+	Outliers     int                           `json:"outliers"`
+	Areas        []PanelAllocation             `json:"areas"`
+	Items        []PanelItem                   `json:"items"`
+	CleanVersion string                        `json:"clean_version,omitempty"`
+	Retrieval    map[string]map[string]float64 `json:"retrieval,omitempty"`
 }
 
 // BuildPanel fits the graph only after matching the entire development membership.
 // Neither the partition nor the family of a record comes from the vector file.
-func BuildPanel(view Membership, request PanelRequest) (Panel, error) {
+func BuildPanel(view Membership, request PanelRequest, root string) (Panel, error) {
 	if err := view.ValidateIdentity(); err != nil {
 		return Panel{}, err
 	}
-	if view.ID != request.Membership || view.Partition != "development" || len(view.Records) == 0 || len(request.Rows) != len(view.Records) {
+	if view.ID != request.Membership || view.Partition != "development" || len(view.Records) == 0 {
 		return Panel{}, errors.New("dataset: expected exactly the published development membership")
 	}
 	space := request.Space
 	if space.Modality != "text" || space.Dimensions < 1 || !validName(space.Model) || !validName(space.Processor) || !validName(space.Numerics) {
 		return Panel{}, errors.New("dataset: missing text embedding space")
+	}
+	var retrieval map[string]map[string]float64
+	var version string
+	if c := request.Curation; c != nil {
+		if request.Rows != nil {
+			return Panel{}, errors.New("dataset: supply source recordings or panel rows, never both")
+		}
+		rows, scores, err := c.replay(root, view, space)
+		if err != nil {
+			return Panel{}, err
+		}
+		request.Rows, retrieval, version = rows, scores, artifact.SHA256Hex(cleanRules)
+	}
+	if len(request.Rows) != len(view.Records) {
+		return Panel{}, errors.New("dataset: panel row count differs from membership")
 	}
 	vectors := conversationVectors{position: map[string]int{}}
 	family, reps := map[string]string{}, map[string]string{}
@@ -222,7 +240,7 @@ func BuildPanel(view Membership, request PanelRequest) (Panel, error) {
 	if err != nil {
 		return Panel{}, err
 	}
-	panel := Panel{Membership: view.ID, Input: input, Design: request.Design, Resolution: resolution, Outliers: outliers, Areas: plans, Items: items}
+	panel := Panel{CleanVersion: version, Retrieval: retrieval, Membership: view.ID, Input: input, Design: request.Design, Resolution: resolution, Outliers: outliers, Areas: plans, Items: items}
 	if checked.Finite64(stability) {
 		panel.Stability = &stability
 	}

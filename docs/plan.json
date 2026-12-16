@@ -26,8 +26,8 @@
       "steps": [
         {
           "id": "curation",
-          "title": "Build the admitted rows and vector bindings consumed by the panel command from source records. Run eligibility, calibration and retrieval through that same path.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestCurationBuildsPanelsFromSourceRows$' \u0026\u0026 go test -count=1 ./internal/dataset -run '^(TestReleasedAreasMatchPinnedFamilies|TestReleasedSelectionsKeepOneItemPerFamily|TestSealedFamiliesCannotChangeDevelopmentRetrieval|TestMediaPanelsBindCalibrationAndModalityEvidence|TestNearDuplicateFamiliesAndWithheldBridgesMatchM2)$' \u0026\u0026 go test -count=1 ./internal/evaluation -run '^TestReleasedPanelsReproduceIntervalsAndContinuationScores$'",
+          "title": "Derive family membership from the same source pipeline. Bind calibration, media evidence, split isolation and interval reporting before export.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestCurationDerivesFamiliesBeforeSampling$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestCurationBuildsPanelsFromSourceRows$' \u0026\u0026 go test -count=1 ./internal/dataset -run '^(TestReleasedAreasMatchPinnedFamilies|TestReleasedSelectionsKeepOneItemPerFamily|TestSealedFamiliesCannotChangeDevelopmentRetrieval|TestMediaPanelsBindCalibrationAndModalityEvidence|TestNearDuplicateFamiliesAndWithheldBridgesMatchM2)$' \u0026\u0026 go test -count=1 ./internal/evaluation -run '^TestReleasedPanelsReproduceIntervalsAndContinuationScores$'",
           "files": [
             "cmd/evaluate",
             "internal/artifact",
@@ -35,7 +35,7 @@
             "internal/evaluation",
             "docs/api_manifest.json"
           ],
-          "rationale": "SQA-878. Route source mapping, cleaning, hash splits, overlap, near and media families, model calls, calibration, BM25, vector search and caption alignment through reachable code. Derive membership and vector inputs for the panel command. Share interval reporting. Keep fixture loaders, recorded answers and expected outputs in tests. Reject missed or stale calls, role leakage and malformed inputs. Compare against full replay and changed sources before M3. No publication."
+          "rationale": "SQA-878. Compute candidates, calibrated near and media families, withheld bridges and hash splits before development retrieval. Share call identities and intervals across replay and evaluate. Preserve independent fixture loaders and expected results. Check pinned and changed sources, exact model calls, byte chunks, caption alignment, Parquet, role isolation and no publication. Keep record formats explicit and refuse stale or partial evidence."
         },
         {
           "id": "rewrites",

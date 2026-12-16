@@ -16,9 +16,7 @@ import (
 // EvalOverlap and analysis/tokens.py prose_tokens, at the pin; SPEC §8, §10 and §12): exact and prefix duplicates by
 // clean hash, evaluation content kept as evaluation content whatever the priority of a training copy, and training
 // conversations sharing text with evaluation text flagged, so the eligible training view leaves out every
-// conversation an eval-use source holds or that holds, repeats or overlaps evaluation text. No command runs a
-// curation stage yet, so the port waits beside its test for the stage runner (internal/curation, to make), as the
-// clean and ingest ports do.
+// conversation an eval-use source holds or that holds, repeats or overlaps evaluation text.
 
 // The flags these stages write (exact.py CONTAINS_EVAL, overlap.py FLAG) and their stages.
 const (
@@ -40,6 +38,7 @@ type referenceConversation struct {
 	cleaned                      []ReferenceTurn
 	prefixes                     []string
 	evalSources                  []string
+	cleanFlags                   []cleanFlag
 }
 
 // referenceExact is what dedup-exact and eval-overlap make of the conversations: each one's dup_of and prefix_of
@@ -63,12 +62,13 @@ type stageFlag struct {
 func (ingest referenceIngest) cleanedConversations(registry cleanRegistry) (map[string]referenceConversation, error) {
 	conversations := map[string]referenceConversation{}
 	for id, occurrences := range ingest.conversations {
-		cleaned, _, _ := registry.cleanTurns(ingest.storedTurns(id))
+		cleaned, _, flags := registry.cleanTurns(ingest.storedTurns(id))
 		primary := ingest.primary(id)
 		conversation, err := cleanedConversation(id, primary.source.Path, primary.source.Priority, cleaned)
 		if err != nil {
 			return nil, err
 		}
+		conversation.cleanFlags = flags
 		for _, occurrence := range occurrences {
 			if occurrence.source.Use == sourceUseEval {
 				conversation.evalSources = append(conversation.evalSources, occurrence.source.Path)
@@ -286,11 +286,6 @@ func tokenRuns(tokens []string) []string {
 // proseApostrophes are the apostrophes tokens.py makes straight.
 var proseApostrophes = strings.NewReplacer("’", "'", "‘", "'", "ʼ", "'", "＇", "'", "′", "'")
 
-// tokenCharacter is a letter, a combining mark or a decimal digit (tokens.py _is_token_char).
-func tokenCharacter(character rune) bool {
-	return unicode.In(character, unicode.L, unicode.M, unicode.Nd)
-}
-
 // proseTokens are the tokens of a text's prose segments (tokens.py prose_tokens): each prose segment normalized,
 // lowercased and its apostrophes made straight, then cut into maximal runs of token characters, an apostrophe between
 // two of them joining them.
@@ -305,9 +300,9 @@ func proseTokens(text string) []string {
 		var current []rune
 		for index, character := range normalized {
 			switch {
-			case tokenCharacter(character):
+			case unicode.In(character, unicode.L, unicode.M, unicode.Nd):
 				current = append(current, character)
-			case character == '\'' && len(current) > 0 && index+1 < len(normalized) && tokenCharacter(normalized[index+1]):
+			case character == '\'' && len(current) > 0 && index+1 < len(normalized) && unicode.In(normalized[index+1], unicode.L, unicode.M, unicode.Nd):
 				current = append(current, character)
 			case len(current) > 0:
 				tokens, current = append(tokens, string(current)), nil

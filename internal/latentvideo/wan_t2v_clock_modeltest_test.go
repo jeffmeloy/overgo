@@ -238,7 +238,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 					}
 					decodeAndClip := processmeasure.Stage(staged, "decode")
 					video, err := writeClip(staged, encoder, func(sink VideoFrameSink) error {
-						_, decodeErr := vaeSession.DecodeContext(staged, profile.LatentStats, denoiseRes.Latent, geom.LatentFrames, geom.LatentHeight, geom.LatentWidth, sink)
+						_, decodeErr := vaeSession.DecodeContext(staged, profile.LatentStats, denoiseRes.Latent, geom.LatentFrames, geom.LatentHeight, geom.LatentWidth, wanProfileSink(sink, tc.variant, recorded, preset, seed))
 						return decodeErr
 					})
 					decodeAndClip()

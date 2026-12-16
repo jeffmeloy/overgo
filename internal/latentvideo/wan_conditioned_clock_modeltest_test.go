@@ -430,7 +430,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 					}
 					decodeAndClip := processmeasure.Stage(staged, "decode")
 					video, err := writeClip(staged, encoder, func(sink VideoFrameSink) error {
-						_, decodeErr := vaeDecoder.DecodeContext(staged, profile.LatentStats, denoiseRes.Latent, geom.LatentFrames, geom.LatentHeight, geom.LatentWidth, sink)
+						_, decodeErr := vaeDecoder.DecodeContext(staged, profile.LatentStats, denoiseRes.Latent, geom.LatentFrames, geom.LatentHeight, geom.LatentWidth, wanProfileSink(sink, tc.variant, recorded, speed, seed))
 						return decodeErr
 					})
 					decodeAndClip()

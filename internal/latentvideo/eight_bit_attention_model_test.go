@@ -3,13 +3,45 @@
 package latentvideo
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"overgo/internal/testcheck"
+	"overgo/internal/workflowclock"
 )
+
+var wanFrameDir = flag.String("wan-frames", "", "save pre-encode frames from separate launch profiles only")
+
+// wanProfileSink saves signed-unit RGB before the served encoder. The unprofiled clock never copies frames.
+func wanProfileSink(sink VideoFrameSink, workflow, recorded, preset string, seed int64) VideoFrameSink {
+	if *wanFrameDir == "" {
+		return sink
+	}
+	dir := filepath.Join(*wanFrameDir, workflow, wanClockPresetName(preset), fmt.Sprintf("%s-%d", recorded, seed))
+	return func(index int, frame []float32, height, width int) error {
+		if os.Getenv(workflowclock.LaunchProfileEnv) != "1" || os.Getenv(workflowclock.RecordEnv) == "" || len(frame) != 3*width*height {
+			return errors.New("Wan frame capture requires a recorded launch profile and an RGB frame")
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		out, err := os.OpenFile(filepath.Join(dir, fmt.Sprintf("%03d-%dx%d.rgb", index, width, height)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		_, err = out.Write(eightBitPixels(frame))
+		if err := errors.Join(err, out.Close()); err != nil {
+			return err
+		}
+		return sink(index, frame, height, width)
+	}
+}
 
 // The 8-bit attention's frame bound (eight-bit-attention/wan-speed), declared before its first run: a clip drawn with
 // 8-bit attention reads, over its frames as 8-bit pixels, a mean peak signal-to-noise ratio of at least 22 dB against

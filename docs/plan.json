@@ -25,19 +25,6 @@
       "title": "Isolate Wan precision first. Fix exact visibility before tuning schedules. Use clean refs, one kernel manifest writer at a time and one matched clip comparison. Screen on L4 and qualify on the local device. Charge selection and fallback to each served workload.",
       "steps": [
         {
-          "id": "wan-site-precision",
-          "title": "SQA-865. Isolate the effect of 8-bit attention before tuning Wan. Keep self and text on the requested path. Test BF16 storage separately for CLIP attention with its residual add and for the feed-forward GELU projection. Use existing fusions.",
-          "verify": "go test -count=1 ./internal/model -run '^TestABlocksNAGIsThePapersEquations$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestWanSitePrecision$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestWanSitePrecisionBindsMatchedProfilesAndQuality$'",
-          "card_work": true,
-          "files": [
-            "internal/model/block_conditioned_diffusion.go",
-            "internal/cuda/executor/native_attention_test.go",
-            "internal/scorecard",
-            "internal/latentvideo/eight_bit_attention_model_test.go"
-          ],
-          "rationale": "486efa55d measures the shipped presets. Its 8-bit flag also disables CLIP and GELU fusion. Check storage on and off, with and without vision. Isolate each change before pairing both. Reprofile affected 8-bit runs on all four workflows, including text-only GELU. Match controls by executed code, inputs and machine. Require actual kernels, clip quality bounds, a wall-time gain and protected peak-device-memory. Keep the incumbent on uncertainty. Reuse matching clips in paired-clips."
-        },
-        {
           "id": "binding",
           "title": "Fix bidirectional reach across cell chunks in the host reference and CUDA. Bind exact reads, scratch and tiles together for each layer and request. Preserve the current numerical policy.",
           "verify": "go test -count=1 ./internal/cuda/executor -run '^(TestAttentionBindingOwnsReadsAndScratch|TestMixedAttentionWorkspace|TestMediaAttentionDispatch|TestAttentionBlockReplayPreservesVisibility)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestAttentionTileChoiceByGeometry|TestAttentionChoiceReplay|TestExecutorFlashAttentionMatchesReference|TestAdaAttentionTileScheduleAndPartialBounds|TestCellAttentionMatchesReference)$' \u0026\u0026 go test -count=1 ./internal/tensor ./internal/cuda/executor -run '^(TestABlockTokenReadsToItsBlocksEnd|TestFreshPromptReadsTheChunksItAdmits)$'",
@@ -62,8 +49,7 @@
           ],
           "rationale": "Preserve arithmetic when testing overlap. Count registers, shared memory, occupancy, metadata and copies. Bind offline timings to device, kernel and layout. Fall back on stale or missing data. For FP16 P/V hold Q/K and V policy fixed. Derive the 64 × 448 × 2.25 bound with rounding and verify FP32 folds, P scale, cancellation, masks, online maxima and tails. Centering preserves the worst case. Require net gains on held-out shapes and matched clips.",
           "depends_on": [
-            "attention/binding",
-            "attention/wan-site-precision"
+            "attention/binding"
           ]
         },
         {

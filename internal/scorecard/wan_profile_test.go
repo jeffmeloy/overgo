@@ -32,12 +32,8 @@ type wanCase struct {
 	receipts                     []string
 }
 
-// TestWanProfileBindsFourLinuxReferencesAndExecutedAttention checks each
-// Linux control against its recorded request and the actual kernels, shapes,
-// wall time and allocation measurements against a single Overgo revision.
-func TestWanProfileBindsFourLinuxReferencesAndExecutedAttention(t *testing.T) {
-	t.Parallel()
-	cases := []wanCase{
+func wanCases() []wanCase {
+	return []wanCase{
 		{"t2v-81f", "t2v", 832, 480, 81, 50, 10101, 20101, []string{
 			"fixtures/comfy/wan-official/recordings/linux-linux-amd64/pass-1/t2v-81f.json",
 			"fixtures/comfy/wan-official/recordings/linux-linux-amd64/seed-2/t2v-81f.json",
@@ -59,6 +55,14 @@ func TestWanProfileBindsFourLinuxReferencesAndExecutedAttention(t *testing.T) {
 			"fixtures/comfy/wan-official/recordings/linux-linux-amd64/pass-2/camera-zoom-in.json",
 		}},
 	}
+}
+
+// TestWanProfileBindsFourLinuxReferencesAndExecutedAttention checks each
+// Linux control against its recorded request and the actual kernels, shapes,
+// wall time and allocation measurements against a single Overgo revision.
+func TestWanProfileBindsFourLinuxReferencesAndExecutedAttention(t *testing.T) {
+	t.Parallel()
+	cases := wanCases()
 	machine := runrecord.Machine{Host: "linux", OS: "linux", Arch: "amd64"}
 	refs := map[string]WorkflowReference{}
 	for _, ref := range declaredWorkflowReferences() {
@@ -75,7 +79,7 @@ func TestWanProfileBindsFourLinuxReferencesAndExecutedAttention(t *testing.T) {
 	for _, tc := range cases {
 		tc.bindReference(t, refs[tc.variant])
 	}
-	sittings := readWanSittings(t, machine, refs)
+	sittings := readWanSittings(t, machine, wanWorkflowTimeRecord, wanBaselineRevision)
 	// The text-only capture gives the text branch length independently
 	// of the image tokens concatenated in conditioned captures.
 	textKeys := readWanBlock(t, "t2v").context
@@ -212,20 +216,21 @@ func (tc wanCase) bindReference(t *testing.T, ref WorkflowReference) {
 	}
 }
 
-// readWanSittings decodes each line once, using the writer's schema. These
-// timings are one baseline, including both precisions and all three modes.
-func readWanSittings(t *testing.T, machine runrecord.Machine, refs map[string]WorkflowReference) map[string][]workflowclock.Timing {
+const wanBaselineRevision = "486efa55d38d1bde6a2104493ef31d5e6092bfd1"
+
+// readWanSittings checks the source and the three runs of each isolated clock.
+func readWanSittings(t *testing.T, machine runrecord.Machine, path, revision string) map[string][]workflowclock.Timing {
 	t.Helper()
-	raw := testcheck.Must(os.ReadFile(wanWorkflowTimeRecord))(t)
+	raw := testcheck.Must(os.ReadFile(path))(t)
 	sittings := map[string][]workflowclock.Timing{}
-	const revision = "486efa55d38d1bde6a2104493ef31d5e6092bfd1"
+	cases := wanCases()
 	seen := map[string]bool{}
 	for line := range bytes.Lines(raw) {
 		var sitting workflowclock.Timing
 		testcheck.NoError(t, strictjson.DecodeBytes(line, &sitting))
 		if sitting.Machine != workflowclock.Machine(machine) || !sitting.Committed || len(sitting.Changed) != 0 ||
 			sitting.Commit != revision || sitting.At == "" || seen[sitting.At] || len(sitting.Runs) != 3 {
-			t.Fatalf("%s: incomplete or inconsistent timing at %s on %v, changed %v", wanWorkflowTimeRecord, sitting.Commit, sitting.Machine, sitting.Changed)
+			t.Fatalf("%s: incomplete or inconsistent timing at %s on %v, changed %v", path, sitting.Commit, sitting.Machine, sitting.Changed)
 		}
 		seen[sitting.At] = true
 		for i, name := range []string{"pass-1", "pass-2", "seed-2"} {
@@ -236,7 +241,7 @@ func readWanSittings(t *testing.T, machine runrecord.Machine, refs map[string]Wo
 			if len(sections) != 1 || sections[0].Section != sitting.Runs[0].Sections[0].Section {
 				t.Fatalf("%s %s: expected one isolated workflow per sitting", sitting.At, name)
 			}
-			if _, ok := refs[sections[0].Section]; !ok {
+			if !slices.ContainsFunc(cases, func(tc wanCase) bool { return tc.variant == sections[0].Section }) {
 				t.Fatalf("%s: unrecognized workflow %q", sitting.At, sections[0].Section)
 			}
 			// A cached prompt removes the encoder stage altogether. Every
@@ -303,7 +308,7 @@ func (tc wanCase) bindProfile(t *testing.T, sittings []workflowclock.Timing, ref
 			}
 			switch {
 			case m.profile:
-				count := block.bindAttention(t, section, tokens, textKeys)
+				count := block.bindAttention(t, section, tokens, textKeys, false)
 				if count%passes != 0 {
 					t.Errorf("%+v: %d logical blocks do not divide evenly across %d passes", key, count, passes)
 				}
@@ -354,9 +359,8 @@ func readWanBlock(t *testing.T, name string) wanBlock {
 }
 
 // bindAttention checks logical blocks against the kernels they actually ran.
-// The 8-bit preset leaves the vision branch on tiled F32. Its raw launch
-// count differs from the fused BF16 branch even on identical input.
-func (block wanBlock) bindAttention(t *testing.T, section workflowclock.SectionTime, tokens, textKeys int) int {
+// Only the frozen 8-bit preset leaves the vision branch on tiled F32.
+func (block wanBlock) bindAttention(t *testing.T, section workflowclock.SectionTime, tokens, textKeys int, fusedVision bool) int {
 	t.Helper()
 	type submission struct {
 		part, kernel string
@@ -429,7 +433,8 @@ func (block wanBlock) bindAttention(t *testing.T, section workflowclock.SectionT
 	for _, count := range keys {
 		shape := self
 		shape.KeyTokens = uint32(count)
-		if eight && count == block.context-textKeys {
+		vision := block.context > textKeys && count == block.context-textKeys
+		if eight && vision && !fusedVision {
 			// The recorded revision's blasAttentionTiles uses eight head
 			// widths of queries and four of keys. Each tile pair computes
 			// QK, online softmax and PV, with one init and finish per strip.
@@ -441,12 +446,16 @@ func (block wanBlock) bindAttention(t *testing.T, section workflowclock.SectionT
 			want[operation{processmeasure.LaunchPhaseLibrary, "cublas_sgemm_strided", shape}] = 2 * pairs
 			continue
 		}
-		want[operation{processmeasure.LaunchPhaseKernel, fused, shape}] = blocks
+		kernel := fused
+		if vision {
+			kernel = "attention_flash_bf16_f32"
+		}
+		want[operation{processmeasure.LaunchPhaseKernel, kernel, shape}] = blocks
 		pack := func(name string, perBlock int) {
 			want[operation{processmeasure.LaunchPhasePreparation, name, shape}] = perBlock * blocks
 		}
 		switch {
-		case eight:
+		case eight && !vision:
 			pack("sage_quantize_i8_f32", 2)
 			pack("sage_block_stats_f32", 1)
 			pack("sage_channel_stats_f32", 1)

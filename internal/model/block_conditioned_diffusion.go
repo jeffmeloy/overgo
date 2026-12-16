@@ -56,10 +56,10 @@ type ConditionedDiffusionBlockOptions struct {
 	RotaryBase         float32
 	AxisChannels       [3]uint64
 	AxisPositions      [3][]uint32
-	// RoundAttentionStorage inserts BF16 storage rounds.
+	// RoundAttentionStorage rounds non-quantized attention inputs and the FFN activation to BF16.
 	RoundAttentionStorage bool
-	// EightBitAttention computes each block's self- and cross-attention in 8 bits (tensor.AttentionAttributes.EightBit),
-	// from F32 heads, so no storage round precedes it.
+	// EightBitAttention consumes F32 heads for self and text attention, including negative text.
+	// The extra vision context keeps the workflow's storage policy.
 	EightBitAttention bool
 	// Attention carries NAG's three scalars [Scale, Tau, Alpha] on each block's
 	// cross-attention (BuildGuidedBlock); its zero value guides nothing (SQA-598).
@@ -362,17 +362,22 @@ func buildConditionedDiffusionBlock(
 	}
 	result.SelfKeyCache, result.SelfValueCache = attentionKey, attentionValue
 	roundStorage := func(x *tensor.Tensor) *tensor.Tensor {
-		if options.RoundAttentionStorage && !options.EightBitAttention {
+		if options.RoundAttentionStorage {
 			return builder.BF16Round(x)
 		}
 		return x
 	}
-	attention := builder.AttentionWithOptions(
-		roundStorage(attentionQuery), roundStorage(attentionKey),
-		roundStorage(attentionValue), tensor.AttentionOptions{
-			Scale: attentionScale, Causal: false, EightBit: options.EightBitAttention,
-			ScoresInRegisters: options.RoundAttentionStorage && !options.EightBitAttention,
+	attend := func(q, k, v *tensor.Tensor, eightBit bool) *tensor.Tensor {
+		// Round per call so a shared query still has one consumer per round.
+		if !eightBit {
+			q, k, v = roundStorage(q), roundStorage(k), roundStorage(v)
+		}
+		return builder.AttentionWithOptions(q, k, v, tensor.AttentionOptions{
+			Scale: attentionScale, EightBit: eightBit,
+			ScoresInRegisters: options.RoundAttentionStorage && !eightBit,
 		})
+	}
+	attention := attend(attentionQuery, attentionKey, attentionValue, options.EightBitAttention)
 
 	result.SelfAttention = builder.Reshape(attention, dim, tokens)
 	result.SelfProjected = buildBiasedProjection(builder, weights.SelfAttention.Output, weights.SelfAttention.OutputBias, result.SelfAttention)
@@ -390,23 +395,16 @@ func buildConditionedDiffusionBlock(
 		weights.CrossAttention.QueryNorm, options.Epsilon,
 	)
 	crossHeads := builder.Reshape(crossQuery, headWidth, heads, tokens)
-	attend := func(key, value *tensor.Tensor, eightBit bool) *tensor.Tensor {
-		// Round per attention call so each BF16Round has one consumer and hits
-		// the fused register-score BF16 attention kernel even when extraKey
-		// adds a secondary CLIP-vision cross-attention branch.
-		return builder.Reshape(builder.AttentionWithOptions(roundStorage(crossHeads), roundStorage(key), roundStorage(value),
-			tensor.AttentionOptions{
-				Scale: attentionScale, Causal: false, EightBit: eightBit,
-				ScoresInRegisters: options.RoundAttentionStorage && !eightBit,
-			}), dim, tokens)
+	cross := func(k, v *tensor.Tensor, eightBit bool) *tensor.Tensor {
+		return builder.Reshape(attend(crossHeads, k, v, eightBit), dim, tokens)
 	}
-	result.CrossAttention = attend(crossKey, crossValue, options.EightBitAttention)
+	result.CrossAttention = cross(crossKey, crossValue, options.EightBitAttention)
 	if negativeKey != nil {
-		result.CrossAttention = BuildNormalizedAttention(builder, result.CrossAttention, attend(negativeKey, negativeValue, options.EightBitAttention), options.Attention)
+		result.CrossAttention = BuildNormalizedAttention(builder, result.CrossAttention, cross(negativeKey, negativeValue, options.EightBitAttention), options.Attention)
 	}
 	if extraKey != nil {
 		// Secondary (CLIP-vision) cross-attention stays full precision (ComfyUI: low_precision_attention=False).
-		result.CrossAttention = builder.Add(result.CrossAttention, attend(extraKey, extraValue, false))
+		result.CrossAttention = builder.Add(result.CrossAttention, cross(extraKey, extraValue, false))
 	}
 
 	result.CrossProjected = buildBiasedProjection(

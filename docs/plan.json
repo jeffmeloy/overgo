@@ -278,24 +278,6 @@
       ]
     },
     {
-      "id": "checkpoint",
-      "title": "Use the same test records as the background runner to identify covered checkpoints after interrupted runs. Keep publication an explicit owner action.",
-      "steps": [
-        {
-          "id": "coverage",
-          "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestPushableCountsCarriedPasses$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/loop",
-            "cmd/plan"
-          ],
-          "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
-        }
-      ]
-    },
-    {
       "id": "dataset-release",
       "title": "Run M2 through M6 offline on the pinned slice. Build panels and rewrites independently from the same split. Keep native model qualification, the sealed handoff and pilot admission distinct.",
       "steps": [
@@ -412,6 +394,24 @@
           "depends_on": [
             "dataset-release/families"
           ]
+        }
+      ]
+    },
+    {
+      "id": "checkpoint",
+      "title": "Use the same test records as the background runner to identify covered checkpoints after interrupted runs. Keep publication an explicit owner action.",
+      "steps": [
+        {
+          "id": "coverage",
+          "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestPushableCountsCarriedPasses$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/loop",
+            "cmd/plan"
+          ],
+          "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
         }
       ]
     },

@@ -27,12 +27,11 @@
         {
           "id": "scale-replay",
           "title": "Use one Wan capture pass for offline quantization and sensitivity replay with the paired-clips metrics. Test 64-token per-channel V scales first at fixed Q/K and accumulation. Isolate V centering, sequence-wide K centering and paired signed Hadamard Q/K rotation.",
-          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanScaleCalibrationSeparatesFitAndHeldOutCaptures$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestAttentionSensitivityReplay$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanQueryWeightedKeyErrorAccountsForGuidanceAndSignalCost$'",
+          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanScaleCalibrationSeparatesFitAndHeldOutCaptures$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestAttentionSensitivityReplay$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanQueryWeightedKeyErrorAccountsForGuidanceAndSignalCost$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanCapturedAttentionReplay$'",
           "files": [
             "internal/cuda/executor",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "internal/latentvideo/wan_block_parity_modeltest_test.go"
+            "internal/latentvideo/wan_block_parity_modeltest_test.go",
+            "internal/latentvideo/wan_attention_replay_modeltest_test.go"
           ],
           "rationale": "Compare existing V block maxima with global scaling. Screen zero, mean, midpoint, block median and the existing K anchor. For V scale s and center c fold N = alpha*N + s*(P8 @ V8)/448 + m*c and L = alpha*L + m with FP32 tile mass m, online rescaling alpha and P8 scaled by 448. Return N/L or zero for L=0. Check constant V, sparse spikes and masks. Advance only for lower held-out output error at similar cost or cheaper parity. Screen MACaQ offline. Route in compile-binding."
         },

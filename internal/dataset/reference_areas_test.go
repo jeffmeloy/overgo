@@ -84,7 +84,7 @@ func TestReleasedAreasMatchPinnedFamilies(t *testing.T) {
 			ID string `json:"conv_id"`
 		}
 		testcheck.NoError(t, json.Unmarshal(row.Row, &record))
-		if withheld[record.ID] || testcheck.Must(familyView(families[record.ID]))(t) != sliceViewFit {
+		if withheld[record.ID] || testcheck.Must(FamilyView(families[record.ID]))(t) != sliceViewFit {
 			delete(run.conversations, record.ID)
 		} else {
 			admitted = append(admitted, row)

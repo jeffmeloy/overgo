@@ -1,11 +1,5 @@
 package composition
 
-import (
-	"encoding/binary"
-	"encoding/hex"
-	"fmt"
-)
-
 // SliceView names one of the four views a family of a frozen slice is assigned to: the fit, development and
 // comparison views a search reads, and the sealed audit view. It is the one home of a slice's views for the slice
 // that assigns them (evaluation's control slice) and every capture taken on one.
@@ -18,21 +12,12 @@ const (
 	viewAudit       SliceView = "audit"
 )
 
-// sliceViews are the views in the order a family's digest indexes them; each takes the same share of the digests,
+// sliceViews are the views in the order dataset.FamilyView assigns them; each takes the same share of the digests,
 // so no proportion is chosen.
 var sliceViews = [...]SliceView{viewFit, viewDevelopment, viewComparison, viewAudit}
 
-// SliceViews are the four views, in the order a family's digest indexes them.
+// SliceViews are the four views, in the order dataset.FamilyView assigns them.
 func SliceViews() []SliceView { return sliceViews[:] }
-
-// FamilyView is the view a family's name indexes: its first eight digest bytes, taken modulo the views.
-func FamilyView(family string) (SliceView, error) {
-	digest, err := hex.DecodeString(family)
-	if err != nil || len(digest) < binary.Size(uint64(0)) {
-		return "", fmt.Errorf("composition: family %q is no digest", family)
-	}
-	return sliceViews[binary.BigEndian.Uint64(digest)%uint64(len(sliceViews))], nil
-}
 
 // Search is the view a search may read that this view is; the sealed audit view, and a name that is no view, is
 // none.

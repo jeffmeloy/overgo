@@ -279,3 +279,9 @@ func TestCalibrationDependsOnPopulationRecipeAndVectorDimensions(t *testing.T) {
 		}
 	})
 }
+
+// ProducerCannotRun is a producer that cannot run now, for reason: a required role not configured
+// ("models.judge is not configured"), or an input it cannot read.
+func ProducerCannotRun(name, reason string) ProducerState {
+	return ProducerState{name: name, cannotRun: reason}
+}

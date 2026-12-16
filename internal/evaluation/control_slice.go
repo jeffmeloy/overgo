@@ -310,10 +310,11 @@ func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(families)) {
 		members := families[name]
-		view, err := composition.FamilyView(name)
+		partition, err := dataset.FamilyView(name)
 		if err != nil {
 			return ControlSlice{}, err
 		}
+		view := composition.SliceView(partition)
 		family := SliceFamily{Family: name, View: view}
 		count := counts[view]
 		count.families++

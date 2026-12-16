@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"compress/gzip"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -485,6 +484,8 @@ type sliceFamilies struct {
 	Eval        []string `json:"eval"`
 }
 
+const sliceViewEval = "eval"
+
 // byView is the families by view name.
 func (families sliceFamilies) byView() map[string][]string {
 	return map[string][]string{sliceViewFit: families.Fit, sliceViewDevelopment: families.Development, sliceViewComparison: families.Comparison,
@@ -515,28 +516,6 @@ type sliceRole struct {
 type sliceRelease struct {
 	Decision string   `json:"decision"`
 	Criteria []string `json:"criteria"`
-}
-
-// The slice's views. fit, development, comparison and audit are composition.SliceView's, which a family's digest
-// indexes (composition.FamilyView); eval is the slice's own, for eval-only material.
-const (
-	sliceViewFit         = "fit"
-	sliceViewDevelopment = "development"
-	sliceViewComparison  = "comparison"
-	sliceViewAudit       = "audit"
-	sliceViewEval        = "eval"
-)
-
-// familyView is composition.FamilyView's rule: a family's first eight digest bytes, big-endian, modulo its four views
-// in their order. internal/composition imports this package, so the rule is applied here; eligibility/splits moves the
-// one home of slice views below both.
-func familyView(family string) (string, error) {
-	digest, err := hex.DecodeString(family)
-	if err != nil || len(digest) < 8 {
-		return "", fmt.Errorf("family %q is no digest", family)
-	}
-	views := []string{sliceViewFit, sliceViewDevelopment, sliceViewComparison, sliceViewAudit}
-	return views[binary.BigEndian.Uint64(digest)%uint64(len(views))], nil
 }
 
 // frozenSlice is a slice frozen from its sources: the admitted conversations and their occurrences, the families by
@@ -633,7 +612,7 @@ func freezeSlice(t *testing.T, declaration qualificationSlice, root string, file
 	}
 	views := map[string][]string{}
 	for _, family := range slices.Sorted(maps.Keys(frozen.families)) {
-		view := testcheck.Must(familyView(family))(t)
+		view := testcheck.Must(FamilyView(family))(t)
 		if slices.ContainsFunc(frozen.families[family], func(id string) bool { return evalRelated[id] }) {
 			view = sliceViewEval
 		}

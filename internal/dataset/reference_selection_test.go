@@ -39,55 +39,6 @@ type releasedSelection struct {
 	Overall   string
 }
 
-func panelRuns(conversation nearConversation) map[string]bool {
-	found := map[string]bool{}
-	for _, turn := range conversation.turns {
-		if turn.kind == turnText {
-			for _, run := range tokenRuns(proseTokens(turn.text)) {
-				found[run] = true
-			}
-		}
-	}
-	return found
-}
-
-// admittedPanel removes both direct split edges and the longer matching
-// passages which are independent of the family assignment.
-func admittedPanel(run *nearRun, train, pool []string, family map[string]string, edges [][2]string) ([]string, map[string]int) {
-	training, groups, linked, passages := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
-	for _, id := range train {
-		training[id] = true
-		groups[family[id]] = true
-		maps.Copy(passages, panelRuns(run.conversations[id]))
-	}
-	for _, edge := range edges {
-		a, b := edge[0], edge[1]
-		if training[a] {
-			linked[b] = true
-		}
-		if training[b] {
-			linked[a] = true
-		}
-	}
-	excluded := map[string]int{}
-	var eligible []string
-candidates:
-	for _, id := range pool {
-		if groups[family[id]] || linked[id] {
-			excluded["related-to-train"]++
-			continue
-		}
-		for key := range panelRuns(run.conversations[id]) {
-			if passages[key] {
-				excluded["overlaps-train"]++
-				continue candidates
-			}
-		}
-		eligible = append(eligible, id)
-	}
-	return eligible, excluded
-}
-
 func checkSelection(t *testing.T, run *nearRun, want releasedSelection, z float64, pool, eligible []string, excluded map[string]int, area, family map[string]string) {
 	t.Helper()
 	got, plans, err := selectFamilies(run.conversationVectors(), eligible, area, family, want.Settings.Design, want.Settings.Seed, z, want.Settings.HalfWidth)
@@ -211,7 +162,7 @@ func TestReleasedSelectionsKeepOneItemPerFamily(t *testing.T) {
 		if withheld[id] {
 			continue
 		}
-		switch testcheck.Must(familyView(family[id]))(t) {
+		switch testcheck.Must(FamilyView(family[id]))(t) {
 		case sliceViewFit:
 			train = append(train, id)
 		case sliceViewDevelopment:
@@ -222,6 +173,30 @@ func TestReleasedSelectionsKeepOneItemPerFamily(t *testing.T) {
 		t.Fatalf("training view %d, want %d", len(train), ref.Train)
 	}
 	eligible, excluded := admittedPanel(run, train, pool, family, edges)
+	// Rebuild from the recorded calls, without supplying any of the
+	// reference edges, assignments, thresholds or split decisions.
+	var view Membership
+	for _, id := range eligible {
+		view.Records = append(view.Records, Record{ID: id, Group: family[id]})
+	}
+	evidence, reps, err := run.developmentFamilies(t.Context(), view)
+	testcheck.NoError(t, err)
+	if evidence.Refusal != "" || evidence.Candidates != len(expected.candidates) || evidence.Withheld != len(withheld) || !maps.Equal(evidence.Excluded, excluded) || evidence.Duplicates == 0 {
+		t.Fatalf("derived development split disagrees with recorded stages: %+v", evidence)
+	}
+	for _, entry := range expected.related {
+		if entry.Table != "related_group" {
+			continue
+		}
+		var group struct {
+			ID             string `json:"conv_id"`
+			Representative string
+		}
+		testcheck.NoError(t, json.Unmarshal(entry.Row, &group))
+		if reps[group.ID] != group.Representative {
+			t.Fatalf("representative for %s = %s, want %s", group.ID, reps[group.ID], group.Representative)
+		}
+	}
 	// The original panel calls usable before marking any family of the
 	// current area as used. The independent control replays its farthest
 	// points one pick at a time with earlier families reserved.

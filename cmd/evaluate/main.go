@@ -212,7 +212,7 @@ func run() error {
 				}
 			}
 		}
-		panel, err := dataset.BuildPanel(view, request, root)
+		panel, err := dataset.BuildPanel(ctx, view, request, root)
 		if err != nil {
 			return err
 		}

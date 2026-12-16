@@ -23,16 +23,12 @@ import (
 // calibrate.py, verify.py, related.py and cluster.py, calibration/perturb.py and judge.py, model/record.py's call key;
 // SPEC §14, §15 and §17): candidate pairs from vectors and BM25, the similarity limits calibrated by a judge on null,
 // constructed and real pairs, the verdicts, the related groups with their split families and withheld bridges, and the
-// leader clusters with their flags. No command runs a curation stage yet, so the port waits beside its test for the
-// stage runner (internal/curation, to make), as the clean, ingest, exact and lexical ports do. It reuses what the tree
-// has: EmbeddingIndex for exact nearest neighbours, the lexical port's BM25 and postings, the calibration
-// port's corrected rate, threshold rule, binding and resolver, artifact.HashUniform and artifact.EncodeRecordJSON.
+// leader clusters with their flags. See combine_sharegpt 6dfb8ff6.
 
 // Stage and threshold names as the reference writes them.
 const (
 	nearCalibrateStage = "near-calibrate"
 	relatedStage       = "related-groups"
-	nearClusterStage   = "near-cluster"
 	minQuestionLimit   = "near-verify.min_question"
 	minAnswerLimit     = "near-verify.min_answer"
 	minJaccardLimit    = "near-verify.min_jaccard"
@@ -253,17 +249,6 @@ type nearCandidate struct {
 	embedding, lexical *float64
 }
 
-// row is the pair as a near_candidate row.
-func (candidate nearCandidate) row() string {
-	measure := func(value *float64) any {
-		if value == nil {
-			return nil
-		}
-		return decimals(*value)
-	}
-	return dumpRow(map[string]any{"a": candidate.a, "b": candidate.b, "embedding": measure(candidate.embedding), "lexical": measure(candidate.lexical)})
-}
-
 // candidates are near-candidates' pairs over every kept conversation (candidates.py reduce, a rebuild): the combined
 // search, the question-only search adding pairs with their combined similarity, and the lexical pairs, by (a, b).
 func (run *nearRun) candidates(ctx context.Context, settings nearCandidateSettings) ([]nearCandidate, error) {
@@ -386,23 +371,6 @@ type nearVerdict struct {
 	reason          string
 }
 
-// row is the verdict as a near_verdict row.
-func (verdict nearVerdict) row() string {
-	measure := func(value *float64) any {
-		if value == nil {
-			return nil
-		}
-		return decimals(*value)
-	}
-	var reason any
-	verified := 1
-	if verdict.reason != "" {
-		reason, verified = verdict.reason, 0
-	}
-	return dumpRow(map[string]any{"a": verdict.a, "b": verdict.b, "s_q": measure(verdict.sq), "s_a": measure(verdict.sa), "jaccard": measure(verdict.jaccard),
-		"verified": verified, "reason": reason})
-}
-
 // verify is near-verify over the candidate pairs in order.
 func (run *nearRun) verify(candidates []nearCandidate, limits nearLimits) []nearVerdict {
 	verdicts := make([]nearVerdict, 0, len(candidates))
@@ -513,11 +481,6 @@ func (kind perturbation) label() string {
 // perturbationSwaps are perturb.py's SWAPS, the names swapped_entity puts in place of an entity.
 var perturbationSwaps = []string{"Paris", "London", "Berlin", "Madrid", "Rome", "Vienna", "Oslo", "Lima", "Cairo", "Tokyo"}
 
-// pythonSpace is Python's \s and str.strip's whitespace for one character.
-func pythonSpace(character rune) bool {
-	return unicode.IsSpace(character) || character == '\x1c' || character == '\x1d' || character == '\x1e' || character == '\x1f'
-}
-
 // perturb applies a perturbation to a text under a key, false when it does not apply (perturb.py FUNCTIONS).
 func perturb(kind string, text, key string) (string, bool) {
 	runes := []rune(text)
@@ -540,7 +503,7 @@ func perturb(kind string, text, key string) (string, bool) {
 	case "filler_closer":
 		return text + []string{" I hope this helps!", " Let me know if you have any questions."}[value("closer")%2], true
 	case "reformat":
-		sentences := splitSentencesAtCapitals([]rune(strings.TrimFunc(text, pythonSpace)))
+		sentences := splitSentencesAtCapitals([]rune(strings.TrimFunc(text, pythonIsSpace)))
 		if len(sentences) < 2 {
 			return "", false
 		}
@@ -611,7 +574,7 @@ func perturb(kind string, text, key string) (string, bool) {
 		}
 		return strings.Join(shuffled, " "), true
 	case "inserted_answer_sentence":
-		return strings.TrimRightFunc(text, pythonSpace) + fmt.Sprintf(" The answer is %d.", 1000+value("answer")%9000), true
+		return strings.TrimRightFunc(text, pythonIsSpace) + fmt.Sprintf(" The answer is %d.", 1000+value("answer")%9000), true
 	}
 	panic("perturbations.yaml names no function " + kind)
 }
@@ -632,11 +595,11 @@ func splitSentencesAtCapitals(text []rune) []string {
 	var sentences []string
 	start := 0
 	for at := 1; at < len(text); at++ {
-		if !pythonSpace(text[at]) || !strings.ContainsRune(".!?", text[at-1]) {
+		if !pythonIsSpace(text[at]) || !strings.ContainsRune(".!?", text[at-1]) {
 			continue
 		}
 		end := at
-		for end < len(text) && pythonSpace(text[end]) {
+		for end < len(text) && pythonIsSpace(text[end]) {
 			end++
 		}
 		if end < len(text) && (text[end] >= 'A' && text[end] <= 'Z' || text[end] >= '0' && text[end] <= '9') {
@@ -747,10 +710,10 @@ func judgeAnswer(response string) (string, bool, error) {
 		return "", false, nil
 	}
 	choice := body.Choices[0]
-	if strings.TrimFunc(*choice.Message.Content, pythonSpace) == "" || choice.FinishReason != nil && *choice.FinishReason == "length" {
+	if strings.TrimFunc(*choice.Message.Content, pythonIsSpace) == "" || choice.FinishReason != nil && *choice.FinishReason == "length" {
 		return "", false, nil
 	}
-	answer := strings.ToLower(strings.Trim(strings.TrimFunc(*choice.Message.Content, pythonSpace), ".!"))
+	answer := strings.ToLower(strings.Trim(strings.TrimFunc(*choice.Message.Content, pythonIsSpace), ".!"))
 	return answer, answer == "yes" || answer == "no", nil
 }
 
@@ -1067,12 +1030,13 @@ func nullThreshold(scores []float64, documents int, bound, floor, tail float64) 
 
 // relatedResult is one run of related-groups: its rows, links, threshold row, binding and the threshold itself.
 type relatedResult struct {
-	groups, links []string
-	threshold     string
-	thresholdRow  string
-	binding       CalibrationBinding
-	family        map[string]string
-	withheld      map[string]bool
+	links          [][2]string
+	threshold      string
+	thresholdRow   string
+	representative map[string]string
+	edges          [][2]string
+	family         map[string]string
+	withheld       map[string]bool
 }
 
 // related is related-groups (related.py reduce and apply): the null's tail model sets the threshold, the question
@@ -1123,7 +1087,8 @@ func (run *nearRun) related(ctx context.Context, verdicts []nearVerdict, setting
 			near = append(near, [2]string{verdict.a, verdict.b})
 		}
 	}
-	family, withheld, err := splitFamilies(order, slices.Concat(related, near), representative, settings.maxFamily)
+	edges := slices.Concat(related, near)
+	family, withheld, err := splitFamilies(order, edges, representative, settings.maxFamily)
 	if err != nil {
 		return relatedResult{}, err
 	}
@@ -1195,20 +1160,8 @@ func (run *nearRun) related(ctx context.Context, verdicts []nearVerdict, setting
 	evidence := dumpRow(map[string]any{"rule": "null, exponential tail over the (1 - tail) quantile, scale median(excess)/ln 2", "null_pairs": len(null),
 		"tail_u": decimals(u), "tail_beta": decimals(beta), "null_alpha": decimals(alpha), "expected_chance_groupings": decimals(chance),
 		"max_chance": settings.maxChance, "documents": n, "recall": recall, "inputs": inputs})
-	result := relatedResult{threshold: decimals(threshold), binding: binding, family: family, withheld: withheld}
+	result := relatedResult{representative: representative, edges: edges, threshold: decimals(threshold), links: related, family: family, withheld: withheld}
 	result.thresholdRow = dumpRow(map[string]any{"name": relatedThreshold, "value": result.threshold, "status": "calibrated", "evidence": evidence})
-	for id, leader := range representative {
-		withheldFlag := 0
-		if withheld[id] {
-			withheldFlag = 1
-		}
-		result.groups = append(result.groups, dumpRow(map[string]any{"conv_id": id, "representative": leader, "family": family[id], "withheld": withheldFlag}))
-	}
-	slices.Sort(result.groups)
-	for _, pair := range related {
-		result.links = append(result.links, dumpRow(map[string]any{"a": pair[0], "b": pair[1]}))
-	}
-	slices.Sort(result.links)
 	return result, nil
 }
 
@@ -1325,8 +1278,8 @@ func splitFamilies(order []string, edges [][2]string, piece map[string]string, m
 
 // clustering is one run of near-cluster: its near_cluster, near_clustered and flag rows.
 type clustering struct {
-	clusters, clustered, flags []string
-	representative             map[string]string
+	flags          map[string]map[string][]string
+	representative map[string]string
 }
 
 // cluster is near-cluster, a rebuild (cluster.py reduce and apply): leader clusters of the verified pairs in near-cluster's
@@ -1339,27 +1292,6 @@ func (run *nearRun) cluster(verdicts []nearVerdict, limits nearLimits) clusterin
 			verified = append(verified, [2]string{verdict.a, verdict.b})
 		}
 	}
-	return clusterRows(order, verified, leaderClusters(order, verified), verdicts, limits)
-}
-
-// clusterRows writes a clustering's rows: the members of each cluster of two or more with their representative, every
-// conversation assigned, and one flag row per conversation and flag, detail its partners' ids in order.
-func clusterRows(order []string, verified [][2]string, representative map[string]string, verdicts []nearVerdict, limits nearLimits) clustering {
-	result := clustering{representative: representative}
-	members := map[string]int{}
-	for _, leader := range representative {
-		members[leader]++
-	}
-	for id, leader := range representative {
-		if members[leader] > 1 {
-			result.clusters = append(result.clusters, dumpRow(map[string]any{"conv_id": id, "representative": leader}))
-		}
-	}
-	slices.Sort(result.clusters)
-	for _, id := range order {
-		result.clustered = append(result.clustered, dumpRow(map[string]any{"conv_id": id}))
-	}
-	slices.Sort(result.clustered)
 	partners := map[string]map[string][]string{}
 	question, answer := fraction(limits.minQuestion), fraction(limits.minAnswer)
 	for _, verdict := range verdicts {
@@ -1386,29 +1318,90 @@ func clusterRows(order []string, verified [][2]string, representative map[string
 			}
 		}
 	}
-	for id, flags := range partners {
-		for flag, others := range flags {
-			result.flags = append(result.flags, dumpRow(map[string]any{"conv_id": id, "stage": nearClusterStage, "flag": flag, "turn_idx": -1,
-				"detail": strings.Join(slices.Sorted(slices.Values(others)), ",")}))
-		}
-	}
-	slices.Sort(result.flags)
-	return result
+	return clustering{representative: leaderClusters(order, verified), flags: partners}
 }
 
-// clusterDifferences lists every conversation whose stored representative differs from a canonical rebuild of the
-// verified pairs (dedup/check.py differences), as "conversation: stored -> canonical".
-func clusterDifferences(order []string, verified [][2]string, stored map[string]string) []string {
-	canonical := leaderClusters(order, verified)
-	var found []string
-	for _, id := range order {
-		mine, held := stored[id]
-		if !held {
-			mine = id
-		}
-		if mine != canonical[id] {
-			found = append(found, id+": "+mine+" -> "+canonical[id])
+// The near stages' other keys as the reference configures them (calibrate.py and related.py config_keys): golden m2
+// and the stage run use the defaults, test_split_families.py sets min_threshold and, for the withheld run, max_family.
+// The configuration digest each recorded binding holds covers every key, so a value the reference did not run with
+// fails the binding's comparison.
+var (
+	referenceCalibrateSettings = calibrateSettings{nullPairs: 2000, cases: 60, perBand: 50, minSample: 30, bands: []string{"0.8", "0.85", "0.9", "0.95", "0.98", "1.000001"},
+		target: "0.9", minYouden: "0.5", maxChance: "1"}
+	referenceRelatedSettings = relatedSettings{neighbours: 20, nullPairs: 20000, cases: 60, maxFamily: 50, maxChance: "1", minThreshold: "0.5", tail: "0.05"}
+)
+
+// resolvedLimits are near-verify's limits as the resolver gives them on near-calibrate's current binding: min_jaccard,
+// which no stage calibrates, at its configured value.
+func resolvedLimits(evidence ThresholdEvidence, current CalibrationBinding, configured nearLimits) nearLimits {
+	return nearLimits{
+		minJaccard:  evidence.Resolve(minJaccardLimit, configured.minJaccard, ProducerState{}).Value,
+		minQuestion: evidence.Resolve(minQuestionLimit, configured.minQuestion, ProducerOn(current)).Value,
+		minAnswer:   evidence.Resolve(minAnswerLimit, configured.minAnswer, ProducerOn(current)).Value,
+	}
+}
+
+// dumpRow is one row of the canonical dump: its columns as canonical record JSON.
+func dumpRow(columns map[string]any) string {
+	encoded, err := artifact.EncodeRecordJSON(columns)
+	if err != nil {
+		panic(err)
+	}
+	return string(encoded.Bytes())
+}
+
+func nullable[T any](value *T) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
+func panelRuns(conversation nearConversation) map[string]bool {
+	found := map[string]bool{}
+	for _, turn := range conversation.turns {
+		if turn.kind == turnText {
+			for _, run := range tokenRuns(proseTokens(turn.text)) {
+				found[run] = true
+			}
 		}
 	}
 	return found
+}
+
+// admittedPanel removes both direct split edges and the longer matching
+// passages which are independent of the family assignment.
+func admittedPanel(run *nearRun, train, pool []string, family map[string]string, edges [][2]string) ([]string, map[string]int) {
+	training, groups, linked, passages := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, id := range train {
+		training[id] = true
+		groups[family[id]] = true
+		maps.Copy(passages, panelRuns(run.conversations[id]))
+	}
+	for _, edge := range edges {
+		a, b := edge[0], edge[1]
+		if training[a] {
+			linked[b] = true
+		}
+		if training[b] {
+			linked[a] = true
+		}
+	}
+	excluded := map[string]int{}
+	var eligible []string
+candidates:
+	for _, id := range pool {
+		if groups[family[id]] || linked[id] {
+			excluded["related-to-train"]++
+			continue
+		}
+		for key := range panelRuns(run.conversations[id]) {
+			if passages[key] {
+				excluded["overlaps-train"]++
+				continue candidates
+			}
+		}
+		eligible = append(eligible, id)
+	}
+	return eligible, excluded
 }

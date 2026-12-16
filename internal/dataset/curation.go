@@ -1,10 +1,14 @@
 package dataset
 
 import (
+	"context"
 	_ "embed"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"slices"
 	"strings"
 
@@ -24,12 +28,15 @@ var cleanRules []byte
 // Embed each distinct cleaned text once in conversation ID and turn order.
 // A separate optional query uses the same space and the membership's BM25 fit.
 type PanelCuration struct {
-	Sources   []PanelSource     `json:"sources"`
-	Responses map[string]string `json:"responses"`
-	BatchSize int               `json:"batch_size"`
-	Query     string            `json:"query,omitempty"`
-	K1        float64           `json:"k1,omitempty"`
-	B         float64           `json:"b,omitempty"`
+	// FamilyJudge names the recorded judge for whole-population replay.
+	// Without it, Sources must be the already released development slice.
+	FamilyJudge string            `json:"family_judge,omitempty"`
+	Sources     []PanelSource     `json:"sources"`
+	Responses   map[string]string `json:"responses"`
+	BatchSize   int               `json:"batch_size"`
+	Query       string            `json:"query,omitempty"`
+	K1          float64           `json:"k1,omitempty"`
+	B           float64           `json:"b,omitempty"`
 }
 
 func (c PanelCuration) admitted(root string, view Membership) (map[string]referenceConversation, error) {
@@ -58,12 +65,12 @@ func (c PanelCuration) admitted(root string, view Membership) (map[string]refere
 		return nil, err
 	}
 	eligible := exactEligibility(all, nil).trainView()
-	if len(eligible) != len(view.Records) {
+	if c.FamilyJudge == "" && len(eligible) != len(view.Records) {
 		return nil, fmt.Errorf("dataset: %d eligible conversations for %d development records", len(eligible), len(view.Records))
 	}
 	selected := make(map[string]referenceConversation, len(eligible))
 	for i, id := range eligible {
-		if id != view.Records[i].ID {
+		if c.FamilyJudge == "" && id != view.Records[i].ID {
 			return nil, fmt.Errorf("dataset: %s is outside the development membership", id)
 		}
 		conversation := all[id]
@@ -80,23 +87,23 @@ func (c PanelCuration) admitted(root string, view Membership) (map[string]refere
 	return selected, nil
 }
 
-func (c PanelCuration) replay(root string, view Membership, space embedding.VectorSpace) (map[string]PanelVector, map[string]map[string]float64, error) {
+func (c PanelCuration) replay(ctx context.Context, root string, view Membership, space embedding.VectorSpace) (map[string]PanelVector, map[string]map[string]float64, *FamilyEvidence, error) {
 	template := space.Template
 	if template == "" {
 		template = "{text}"
 	}
-	if c.BatchSize < 1 || !strings.Contains(template, "{text}") || c.Query != "" && (!validName(c.Query) || !checked.PositiveFinite64(c.K1) || c.B < 0 || c.B > 1) {
-		return nil, nil, errors.New("dataset: invalid embedding batch, template or query settings")
+	if c.FamilyJudge != "" && !validName(c.FamilyJudge) || c.BatchSize < 1 || !strings.Contains(template, "{text}") || c.Query != "" && (!validName(c.Query) || !checked.PositiveFinite64(c.K1) || c.B < 0 || c.B > 1) {
+		return nil, nil, nil, errors.New("dataset: invalid embedding batch, template or query settings")
 	}
 	admitted, err := c.admitted(root, view)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	run := nearRun{conversations: map[string]nearConversation{}, vectors: map[string][]float32{}, embedder: space.Model, batchSize: c.BatchSize,
-		calls: &nearCalls{responses: c.Responses, asked: map[string]int{}}, identity: nearVectorIdentity{dimension: space.Dimensions, documentTemplate: template}}
+		calls: &nearCalls{responses: c.Responses, asked: map[string]int{}}, judge: c.FamilyJudge, identity: nearVectorIdentity{model: space.Model, form: space.Processor, precision: space.Numerics, dimension: space.Dimensions, documentTemplate: template, queryTemplate: template}}
 	var hashes, texts []string
-	for _, record := range view.Records {
-		src := admitted[record.ID]
+	for _, id := range slices.Sorted(maps.Keys(admitted)) {
+		src := admitted[id]
 		conv := nearConversation{id: src.id, priority: src.priority, source: src.primarySource}
 		for _, turn := range src.cleaned {
 			row := nearTurn{kind: turn.Kind, role: turn.Role, text: turn.Text, toolName: turn.ToolName}
@@ -107,7 +114,7 @@ func (c PanelCuration) replay(root string, view Membership, space embedding.Vect
 			if turn.Kind == turnText && (turn.Role == roleUser || turn.Role == roleAssistant) {
 				hash, err := artifact.RecordTextHash(turn.Text)
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, nil, err
 				}
 				row.textHash = hash
 				if _, ok := run.vectors[hash]; !ok {
@@ -122,30 +129,155 @@ func (c PanelCuration) replay(root string, view Membership, space embedding.Vect
 	}
 	values, err := run.embedTexts(texts, template)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for i, hash := range hashes {
 		run.vectors[hash] = values[i]
 	}
 	vectors := run.conversationVectors()
-	rows := make(map[string]PanelVector, len(vectors.ids))
 	for i, id := range vectors.ids {
-		rows[id] = PanelVector{Question: vectors.question[i], Answer: vectors.answer[i]}
+		if !checked.AllFinite32(vectors.question[i]) || !checked.AllFinite32(vectors.answer[i]) {
+			return nil, nil, nil, fmt.Errorf("dataset: undefined mean direction for %s", id)
+		}
+	}
+	if len(vectors.ids) != len(admitted) {
+		return nil, nil, nil, errors.New("dataset: source lacks user or assistant text")
+	}
+	var families *FamilyEvidence
+	var representatives map[string]string
+	if c.FamilyJudge != "" {
+		run.lexical = newLexicalIndex()
+		for _, id := range vectors.ids {
+			run.lexical.apply(conversationLexicalUnit(admitted[id]))
+		}
+		families, representatives, err = run.developmentFamilies(ctx, view)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	rows := make(map[string]PanelVector, len(view.Records))
+	for _, record := range view.Records {
+		id := record.ID
+		i := vectors.position[id]
+		rows[id] = PanelVector{Question: vectors.question[i], Answer: vectors.answer[i], Representative: representatives[id]}
 	}
 	var scores map[string]map[string]float64
 	if c.Query != "" {
 		query, err := run.embedTexts([]string{c.Query}, template)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		index, err := run.retrievalView(view)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		scores = index.scores(c.Query, query[0], lexicalSettings{k1: c.K1, b: c.B})
 	}
 	if len(run.calls.asked) != len(c.Responses) {
-		return nil, nil, errors.New("dataset: curation includes unused model calls")
+		return nil, nil, nil, errors.New("dataset: curation includes unused model calls")
 	}
-	return rows, scores, nil
+	return rows, scores, families, nil
+}
+
+const (
+	sliceViewFit         = "fit"
+	sliceViewDevelopment = "development"
+	sliceViewComparison  = "comparison"
+	sliceViewAudit       = "audit"
+)
+
+// FamilyView assigns a whole family by the first eight bytes of its digest.
+// The four equal shares follow the order used by composition's control slice.
+func FamilyView(family string) (string, error) {
+	digest, err := hex.DecodeString(family)
+	if err != nil || len(digest) < binary.Size(uint64(0)) {
+		return "", fmt.Errorf("dataset: family %q is no digest", family)
+	}
+	views := [...]string{sliceViewFit, sliceViewDevelopment, sliceViewComparison, sliceViewAudit}
+	return views[binary.BigEndian.Uint64(digest)%uint64(len(views))], nil
+}
+
+// FamilyEvidence identifies the pairing and calibration that produced a
+// development membership. Counts summarize exclusions without returning
+// the conversations or vectors of other partitions.
+type FamilyEvidence struct {
+	Binding    string         `json:"binding"`
+	Candidates int            `json:"candidates"`
+	Verified   int            `json:"verified"`
+	Duplicates int            `json:"duplicates"`
+	Flagged    int            `json:"flagged"`
+	Withheld   int            `json:"withheld"`
+	Excluded   map[string]int `json:"excluded,omitempty"`
+	Refusal    string         `json:"refusal,omitempty"`
+	Question   string         `json:"min_question"`
+	Answer     string         `json:"min_answer"`
+	Related    string         `json:"related_threshold"`
+}
+
+// These are the recording's settings in combine_sharegpt 6dfb8ff6, SPEC
+// sections 16 and 17. A change to them requires a new reference recording.
+var (
+	referenceCandidates = nearCandidateSettings{neighbours: 10, embeddingFloor: "0.75", questionFloor: "0.9", lexical: lexicalSettings{k1: 1.2, b: 0.75, floor: 0.3, queryTerms: 8, neighbours: 10}}
+	referenceLimits     = nearLimits{minJaccard: "0.6", minQuestion: "0.9", minAnswer: "0.9"}
+)
+
+func (run *nearRun) developmentFamilies(ctx context.Context, view Membership) (*FamilyEvidence, map[string]string, error) {
+	candidates, err := run.candidates(ctx, referenceCandidates)
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg := referenceLimits
+	cal, err := run.calibrate(candidates, cfg.minJaccard, cfg.minQuestion, cfg.minAnswer, referenceCalibrateSettings)
+	if err != nil {
+		return nil, nil, err
+	}
+	evidence := ThresholdEvidence{}
+	evidence.Record(minQuestionLimit, cal.binding, cal.outcome)
+	evidence.Record(minAnswerLimit, cal.binding, cal.outcome)
+	limits := resolvedLimits(evidence, cal.binding, cfg)
+	verdicts := run.verify(candidates, limits)
+	related, err := run.related(ctx, verdicts, referenceRelatedSettings)
+	if err != nil {
+		return nil, nil, err
+	}
+	var train, pool []string
+	for _, id := range run.keptIDs() {
+		if related.withheld[id] {
+			continue
+		}
+		partition, err := FamilyView(related.family[id])
+		if err != nil {
+			return nil, nil, err
+		}
+		switch partition {
+		case sliceViewFit:
+			train = append(train, id)
+		case sliceViewDevelopment:
+			pool = append(pool, id)
+		}
+	}
+	eligible, excluded := admittedPanel(run, train, pool, related.family, related.edges)
+	if len(eligible) != len(view.Records) {
+		return nil, nil, fmt.Errorf("dataset: derived %d development records, membership holds %d", len(eligible), len(view.Records))
+	}
+	for i, id := range eligible {
+		if record := view.Records[i]; record.ID != id || record.Group != related.family[id] {
+			return nil, nil, errors.New("dataset: derived text families differ from development membership")
+		}
+	}
+	clusters := run.cluster(verdicts, limits)
+	summary := &FamilyEvidence{Flagged: len(clusters.flags), Candidates: len(candidates), Withheld: len(related.withheld), Excluded: excluded, Refusal: cal.refused,
+		Question: limits.minQuestion, Answer: limits.minAnswer, Related: related.threshold,
+		Binding: digestOf(append(slices.Clone(cal.rows), related.thresholdRow))}
+	for id, leader := range clusters.representative {
+		if id != leader {
+			summary.Duplicates++
+		}
+	}
+	for _, v := range verdicts {
+		if v.reason == "" {
+			summary.Verified++
+		}
+	}
+	return summary, related.representative, nil
 }

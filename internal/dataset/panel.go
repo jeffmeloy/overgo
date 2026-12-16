@@ -2,6 +2,7 @@ package dataset
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -160,8 +161,9 @@ type PanelAllocation struct {
 
 // Panel records selection, planned precision and any estimate from a complete sample.
 type Panel struct {
-	PlannedHalfWidth *float64       `json:"planned_half_width,omitempty"`
-	Estimate         *PanelEstimate `json:"estimate,omitempty"`
+	Families         *FamilyEvidence `json:"families,omitempty"`
+	PlannedHalfWidth *float64        `json:"planned_half_width,omitempty"`
+	Estimate         *PanelEstimate  `json:"estimate,omitempty"`
 
 	Membership   artifact.ID                   `json:"membership"`
 	Input        artifact.ID                   `json:"input"`
@@ -177,7 +179,7 @@ type Panel struct {
 
 // BuildPanel fits the graph only after matching the entire development membership.
 // Neither the partition nor the family of a record comes from the vector file.
-func BuildPanel(view Membership, request PanelRequest, root string) (Panel, error) {
+func BuildPanel(ctx context.Context, view Membership, request PanelRequest, root string) (Panel, error) {
 	if err := view.ValidateIdentity(); err != nil {
 		return Panel{}, err
 	}
@@ -190,15 +192,16 @@ func BuildPanel(view Membership, request PanelRequest, root string) (Panel, erro
 	}
 	var retrieval map[string]map[string]float64
 	var version string
+	var families *FamilyEvidence
 	if c := request.Curation; c != nil {
 		if request.Rows != nil {
 			return Panel{}, errors.New("dataset: supply source recordings or panel rows, never both")
 		}
-		rows, scores, err := c.replay(root, view, space)
+		rows, scores, evidence, err := c.replay(ctx, root, view, space)
 		if err != nil {
 			return Panel{}, err
 		}
-		request.Rows, retrieval, version = rows, scores, artifact.SHA256Hex(cleanRules)
+		request.Rows, retrieval, families, version = rows, scores, evidence, artifact.SHA256Hex(cleanRules)
 	}
 	if len(request.Rows) != len(view.Records) {
 		return Panel{}, errors.New("dataset: panel row count differs from membership")
@@ -250,7 +253,7 @@ func BuildPanel(view Membership, request PanelRequest, root string) (Panel, erro
 	if err != nil {
 		return Panel{}, err
 	}
-	panel := Panel{CleanVersion: version, Retrieval: retrieval, Membership: view.ID, Input: input, Design: request.Design, Resolution: resolution, Outliers: outliers, Areas: plans, Items: items}
+	panel := Panel{Families: families, CleanVersion: version, Retrieval: retrieval, Membership: view.ID, Input: input, Design: request.Design, Resolution: resolution, Outliers: outliers, Areas: plans, Items: items}
 	if checked.Finite64(stability) {
 		panel.Stability = &stability
 	}

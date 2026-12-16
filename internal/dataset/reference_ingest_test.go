@@ -21,15 +21,6 @@ type dumpIngest struct {
 	rows        map[string][]string
 }
 
-// dumpRow is one row of the canonical dump: its columns as canonical record JSON.
-func dumpRow(columns map[string]any) string {
-	encoded, err := artifact.EncodeRecordJSON(columns)
-	if err != nil {
-		panic(err)
-	}
-	return string(encoded.Bytes())
-}
-
 func ingestReferenceSources(dataRoot string, sources []PanelSource) (dumpIngest, error) {
 	ingest := dumpIngest{rows: map[string][]string{}}
 	add := func(table string, columns map[string]any) {
@@ -293,11 +284,4 @@ func byteRows(path string, source byteSource) map[string][]string {
 		slices.Sort(rows[table])
 	}
 	return rows
-}
-
-func nullable[T any](value *T) any {
-	if value == nil {
-		return nil
-	}
-	return *value
 }

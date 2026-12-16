@@ -15,10 +15,7 @@ import (
 // The calibration statistics of the dataset reference (combine_sharegpt, SPEC §14: calibration/estimate.py and
 // calibration/select.py at the pin): the judge-corrected rate with its delta-method variance and clamped 95% interval,
 // the Youden refusal, the threshold rule, and the threshold evidence bound to the inputs its producer ran on, with the
-// one resolver of the value in force. Its first callers are the near-duplicate ports beside it (near-calibrate and
-// related-groups, reference_near_port_test.go); no command calibrates a dataset threshold yet, so it waits with them
-// for the curation stage runner, which moves it into production. Wilson intervals land with their first caller (embed
-// selection's measures, deslop-validity's se and sp): no recorded vector holds one.
+// one resolver of the value in force.
 
 // judgeZ95 is the two-sided 95% normal quantile as the reference writes it (estimate.py Z95, SPEC §14).
 const judgeZ95 = 1.959963984540054
@@ -170,7 +167,7 @@ func canonicalJSON(value any) []byte {
 	encoder := json.NewEncoder(&out)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(value); err != nil {
-		panic(fmt.Sprintf("tensorstats: a binding of strings did not encode: %v", err))
+		panic(fmt.Sprintf("dataset: a binding of strings did not encode: %v", err))
 	}
 	return bytes.TrimSuffix(out.Bytes(), []byte("\n"))
 }
@@ -217,12 +214,6 @@ type ProducerState struct {
 // ProducerOn is a producer that can run, on the inputs bound by current.
 func ProducerOn(current CalibrationBinding) ProducerState {
 	return ProducerState{name: current.Producer, current: current}
-}
-
-// ProducerCannotRun is a producer that cannot run now, for reason: a required role not configured
-// ("models.judge is not configured"), or an input it cannot read.
-func ProducerCannotRun(name, reason string) ProducerState {
-	return ProducerState{name: name, cannotRun: reason}
 }
 
 // ResolvedThreshold is the value in force for a threshold, whether it is calibrated, and why not when it is not.

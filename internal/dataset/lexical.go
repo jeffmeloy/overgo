@@ -1,9 +1,11 @@
 package dataset
 
 import (
+	"cmp"
 	"maps"
 	"math"
 	"slices"
+	"strings"
 )
 
 // The reference's lexical stage (combine_sharegpt lexical/df.py TermDf, lexical/bm25.py Index and the lexical half of
@@ -155,4 +157,65 @@ func (index *lexicalIndex) scores(terms []string, settings lexicalSettings) map[
 		}
 	}
 	return found
+}
+
+// lexicalPairs are the near-candidate stage's lexical pairs over the searched conversations (candidates.py
+// lexical_pairs): a conversation's query is its settings.queryTerms terms of highest ln(N/df), ties by term; each other
+// document's BM25 for it over its own gives a ratio; its settings.neighbours best others, ratio descending then id, at
+// or above settings.floor are kept. A pair is keyed smaller id first and holds the larger of its two ratios.
+func (index *lexicalIndex) lexicalPairs(searched []string, settings lexicalSettings) map[[2]string]float64 {
+	found := map[[2]string]float64{}
+	documents := float64(len(index.documents))
+	for _, id := range searched {
+		terms := slices.Clone(index.documents[id].terms)
+		if len(terms) == 0 {
+			continue
+		}
+		weight := func(posting lexicalTerm) float64 {
+			return -math.Log(documents / float64(len(index.postings[posting.term])))
+		}
+		slices.SortFunc(terms, func(left, right lexicalTerm) int {
+			return cmp.Or(cmp.Compare(weight(left), weight(right)), strings.Compare(left.term, right.term))
+		})
+		var query []string
+		for _, posting := range terms[:min(settings.queryTerms, len(terms))] {
+			query = append(query, posting.term)
+		}
+		scores := index.scores(query, settings)
+		own := scores[id]
+		if own <= 0 {
+			continue
+		}
+		type ranked struct {
+			other string
+			ratio float64
+		}
+		var others []ranked
+		for other, score := range scores {
+			if other != id {
+				others = append(others, ranked{other, score / own})
+			}
+		}
+		slices.SortFunc(others, func(left, right ranked) int {
+			return cmp.Or(cmp.Compare(right.ratio, left.ratio), strings.Compare(left.other, right.other))
+		})
+		for _, neighbour := range others[:min(settings.neighbours, len(others))] {
+			if neighbour.ratio >= settings.floor {
+				key := [2]string{min(id, neighbour.other), max(id, neighbour.other)}
+				found[key] = max(found[key], neighbour.ratio)
+			}
+		}
+	}
+	return found
+}
+
+// conversationLexicalUnit is a conversation's term-df unit.
+func conversationLexicalUnit(conversation referenceConversation) lexicalUnit {
+	unit := lexicalUnit{id: conversation.id, cleanHash: conversation.cleanHash}
+	for _, turn := range conversation.cleaned {
+		if turn.Kind == turnText && (turn.Role == "user" || turn.Role == "assistant") {
+			unit.texts = append(unit.texts, turn.Text)
+		}
+	}
+	return unit
 }

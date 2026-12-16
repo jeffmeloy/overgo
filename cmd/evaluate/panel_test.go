@@ -313,3 +313,106 @@ func TestCurationBuildsPanelsFromSourceRows(t *testing.T) {
 	train["path"] = "../train.jsonl"
 	build(0)
 }
+
+// TestCurationDerivesFamiliesBeforeSampling gives two development records
+// the same question direction. Their own hashes, the fit record and the
+// audit record would all be searchable if the supplied view were trusted.
+func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
+	roots, store := overgodbtest.DataRoot(t)
+	source := testutil.ArtifactID(t, artifact.KindDataset, "families")
+	_, err := store.Commit(t.Context(), artifact.Batch{Key: "source", Artifacts: []artifact.Descriptor{{ID: source}}})
+	testcheck.NoError(t, err)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	flags, args := flag.CommandLine, os.Args
+	t.Cleanup(func() { flag.CommandLine, os.Args = flags, args })
+	dir := t.TempDir()
+	calls := map[string]string{}
+	add := func(text, vector string) string {
+		key := artifact.SHA256Hex([]byte(`{"model":"frozen","path":"/v1/embeddings","request":{"input":["` + text + `"]}}`))
+		calls[key] = `{"data":[{"index":0,"embedding":` + vector + `}]}`
+		return key
+	}
+	var raw bytes.Buffer
+	var ids []string
+	for i, label := range []string{"1", "2", "0", "8"} {
+		var turns []artifact.RecordTurn
+		var messages []map[string]string
+		for j, prefix := range []string{"question ", "answer ", "more ", "next "} {
+			role, text := []string{"user", "assistant"}[j%2], prefix+label
+			messages = append(messages, map[string]string{"role": role, "content": text})
+			turns = append(turns, artifact.RecordTurn{Role: role, Kind: "text", Text: text})
+			add(text, []string{"[1,0]", "[1,0]", "[0,1]", "[-1,0]"}[i])
+		}
+		ids = append(ids, testcheck.Must(artifact.ConversationHash(turns))(t))
+		testcheck.NoError(t, json.NewEncoder(&raw).Encode(map[string]any{"messages": messages}))
+	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "input.jsonl"), raw.Bytes(), 0600))
+	train := map[string]any{"path": "input.jsonl", "convention": "openai_messages", "use": "train", "terms": "local", "sha256": artifact.SHA256Hex(raw.Bytes())}
+	cur := map[string]any{"sources": []any{train}, "responses": calls, "batch_size": 1, "query": "question 1", "k1": 1.2, "b": 0.75, "family_judge": "judge"}
+	spec := map[string]any{"curation": cur, "graph": map[string]any{"max_levels": 5, "gain_epsilon": 1e-12, "min_size": 4, "min_weight": "0.1", "outlier_ratio": "2", "neighbours": 2, "subsamples": 2, "resolutions": []string{"1"}},
+		"space": map[string]any{"model": "frozen", "processor": "pinned", "modality": "text", "dimensions": 2, "numerics": "unit f32"}, "design": "estimate", "half_width": 0.25, "z": 1.96}
+	publish := func(records ...dataset.Record) artifact.ID {
+		t.Helper()
+		view := testcheck.Must(dataset.NewMembership(source, 0, "development", records))(t)
+		content := testcheck.Must(view.Content())(t)
+		_, err := store.Commit(t.Context(), artifact.Batch{Key: view.ID.String(), Artifacts: []artifact.Descriptor{content.Descriptor}, Contents: []artifact.Content{content}})
+		testcheck.NoError(t, err)
+		return view.ID
+	}
+	a, b := dataset.Record{ID: ids[0], Group: ids[0]}, dataset.Record{ID: ids[1], Group: ids[0]}
+	good := publish(a, b)
+	wrong := publish(a, dataset.Record{ID: ids[1], Group: ids[1]})
+	short := publish(a)
+	extra := publish(a, b, dataset.Record{ID: ids[2], Group: ids[2]})
+	testcheck.NoError(t, store.Close())
+	input, output := filepath.Join(dir, "request.json"), filepath.Join(dir, "selection.json")
+	check := func(view artifact.ID, valid bool) {
+		t.Helper()
+		spec["membership"] = view
+		testcheck.NoError(t, jsonfile.Write(input, spec, 0600))
+		flag.CommandLine = flag.NewFlagSet("evaluate", flag.ContinueOnError)
+		flag.CommandLine.SetOutput(io.Discard)
+		os.Args = []string{"evaluate", "-build-panel", input, "-suite-out", output}
+		err := run()
+		if !valid {
+			if err == nil {
+				t.Fatal("admitted incorrect family or incomplete replay")
+			}
+			if _, err := os.Stat(output); !os.IsNotExist(err) {
+				t.Fatalf("unexpected output: %v", err)
+			}
+			return
+		}
+		testcheck.NoError(t, err)
+		var panel struct {
+			Items     []struct{ Family string }
+			Retrieval map[string]map[string]float64
+			Families  *struct {
+				Candidates int
+				Refusal    string
+				Binding    string
+			}
+		}
+		testcheck.NoError(t, jsonfile.Decode(output, &panel))
+		testcheck.NoError(t, os.Remove(output))
+		if len(panel.Items) != 1 || panel.Items[0].Family != a.Group || panel.Families == nil || panel.Families.Candidates < 1 || panel.Families.Refusal == "" || !artifact.ValidHexDigest(panel.Families.Binding) {
+			t.Fatalf("expected one family with an explicit calibration fallback, got %+v", panel)
+		}
+		for _, mode := range []string{"meaning", "words"} {
+			scores := panel.Retrieval[mode]
+			if len(scores) != 2 || scores[a.ID] <= 0 || scores[b.ID] <= 0 {
+				t.Fatalf("retrieval outside development: %v", scores)
+			}
+		}
+	}
+	check(good, true)
+	for _, view := range []artifact.ID{wrong, short, extra} {
+		check(view, false)
+	}
+	delete(calls, add("more 0", "[0,1]"))
+	check(good, false)
+	add("more 0", "[0,1]")
+	add("question 2", "[0,1]")
+	add("more 2", "[0,1]")
+	check(good, false)
+}

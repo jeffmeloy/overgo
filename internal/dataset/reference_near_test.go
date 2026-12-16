@@ -482,16 +482,6 @@ func nearSpecSettings(t *testing.T) (nearCandidateSettings, nearLimits) {
 		nearLimits{minJaccard: value("min_jaccard"), minQuestion: value("min_question"), minAnswer: value("min_answer")}
 }
 
-// The near stages' other keys as the reference configures them (calibrate.py and related.py config_keys): golden m2
-// and the stage run use the defaults, test_split_families.py sets min_threshold and, for the withheld run, max_family.
-// The configuration digest each recorded binding holds covers every key, so a value the reference did not run with
-// fails the binding's comparison.
-var (
-	referenceCalibrateSettings = calibrateSettings{nullPairs: 2000, cases: 60, perBand: 50, minSample: 30, bands: []string{"0.8", "0.85", "0.9", "0.95", "0.98", "1.000001"},
-		target: "0.9", minYouden: "0.5", maxChance: "1"}
-	referenceRelatedSettings = relatedSettings{neighbours: 20, nullPairs: 20000, cases: 60, maxFamily: 50, maxChance: "1", minThreshold: "0.5", tail: "0.05"}
-)
-
 // nearExpected are a run's recorded stage rows: each stage's entry, nil for a stage the run did not record.
 type nearExpected struct {
 	candidates        []string
@@ -549,29 +539,20 @@ func runNearStages(t *testing.T, run *nearRun, expected nearExpected, configured
 
 	before = maps.Clone(run.calls.asked)
 	outcome.related = testcheck.Must(run.related(t.Context(), outcome.verdicts, related))(t)
-	requireCloseRows(t, "related_group", outcome.related.groups, tableRows(t, expected.related, "related_group"), expected.tolerance)
-	requireCloseRows(t, "related_link", outcome.related.links, tableRows(t, expected.related, "related_link"), expected.tolerance)
+	requireCloseRows(t, "related_group", outcome.related.groupRows(), tableRows(t, expected.related, "related_group"), expected.tolerance)
+	requireCloseRows(t, "related_link", outcome.related.linkRows(), tableRows(t, expected.related, "related_link"), expected.tolerance)
 	requireCloseThresholds(t, "related-groups", []string{outcome.related.thresholdRow}, tableRows(t, expected.related, "threshold"), expected.tolerance)
 	if asked, recorded := run.calls.askedSince(before), recordedKeys(t, expected.related); !slices.Equal(asked, recorded) {
 		t.Errorf("related-groups asked %d calls, its entry records %d", len(asked), len(recorded))
 	}
 
 	outcome.clustering = run.cluster(outcome.verdicts, outcome.limits)
-	sameRows(t, "near_cluster", outcome.clustering.clusters, tableRows(t, expected.cluster, "near_cluster"))
-	sameRows(t, "near_clustered", outcome.clustering.clustered, tableRows(t, expected.cluster, "near_clustered"))
-	sameRows(t, "near-cluster flags", outcome.clustering.flags, tableRows(t, expected.cluster, "conversation_flag"))
+	clusters, clustered, flags := outcome.clustering.rows()
+	sameRows(t, "near_cluster", clusters, tableRows(t, expected.cluster, "near_cluster"))
+	sameRows(t, "near_clustered", clustered, tableRows(t, expected.cluster, "near_clustered"))
+	sameRows(t, "near-cluster flags", flags, tableRows(t, expected.cluster, "conversation_flag"))
 	sameRows(t, "near-cluster meta", []string{dumpRow(map[string]any{"key": "near_clustering", "value": "canonical"})}, tableRows(t, expected.cluster, "meta"))
 	return outcome
-}
-
-// resolvedLimits are near-verify's limits as the resolver gives them on near-calibrate's current binding: min_jaccard,
-// which no stage calibrates, at its configured value.
-func resolvedLimits(evidence ThresholdEvidence, current CalibrationBinding, configured nearLimits) nearLimits {
-	return nearLimits{
-		minJaccard:  evidence.Resolve(minJaccardLimit, configured.minJaccard, ProducerState{}).Value,
-		minQuestion: evidence.Resolve(minQuestionLimit, configured.minQuestion, ProducerOn(current)).Value,
-		minAnswer:   evidence.Resolve(minAnswerLimit, configured.minAnswer, ProducerOn(current)).Value,
-	}
 }
 
 // readPinnedNearCandidateRows is golden m2's near_candidate table, every row.
@@ -720,6 +701,9 @@ func crossingEdges(family map[string]string, withheld map[string]bool, edges [][
 func TestNearDuplicateFamiliesAndWithheldBridgesMatchM2(t *testing.T) {
 	t.Parallel()
 	candidateSettings, configured := nearSpecSettings(t)
+	if referenceCandidates != candidateSettings || referenceLimits != configured {
+		t.Fatal("production family settings differ from the pinned specification")
+	}
 
 	t.Run("golden m2", func(t *testing.T) {
 		t.Parallel()
@@ -758,8 +742,8 @@ func TestNearDuplicateFamiliesAndWithheldBridgesMatchM2(t *testing.T) {
 			before := maps.Clone(run.calls.asked)
 			result := testcheck.Must(run.related(t.Context(), nil, settings))(t)
 			tolerance := declaredTolerance(t, GoldenEntryTolerance)
-			requireCloseRows(t, setting.name+" related_group", result.groups, tableRows(t, entry, "related_group"), tolerance)
-			requireCloseRows(t, setting.name+" related_link", result.links, tableRows(t, entry, "related_link"), tolerance)
+			requireCloseRows(t, setting.name+" related_group", result.groupRows(), tableRows(t, entry, "related_group"), tolerance)
+			requireCloseRows(t, setting.name+" related_link", result.linkRows(), tableRows(t, entry, "related_link"), tolerance)
 			requireCloseThresholds(t, setting.name+" related-groups", []string{result.thresholdRow}, tableRows(t, entry, "threshold"), tolerance)
 			if asked, recorded := run.calls.askedSince(before), recordedKeys(t, entry); !slices.Equal(asked, recorded) {
 				t.Errorf("%s: related-groups asked %d calls, its entry records %d", setting.name, len(asked), len(recorded))
@@ -977,17 +961,7 @@ func requireCanonicalRebuilds(t *testing.T, run *nearRun, outcome nearOutcome, s
 	smaller := settings
 	smaller.maxFamily = len(members[largest]) - 1
 	cut := testcheck.Must(run.related(t.Context(), outcome.verdicts, smaller))(t)
-	var edges [][2]string
-	for _, row := range cut.links {
-		var link struct{ A, B string }
-		testcheck.NoError(t, json.Unmarshal([]byte(row), &link))
-		edges = append(edges, [2]string{link.A, link.B})
-	}
-	for _, verdict := range outcome.verdicts {
-		if verdict.reason == "" {
-			edges = append(edges, [2]string{verdict.a, verdict.b})
-		}
-	}
+	edges := cut.edges
 	if len(cut.withheld) == 0 || len(crossingEdges(cut.family, cut.withheld, edges)) != 0 {
 		t.Errorf("at max_family %d the rebuild withholds %v and leaves crossing edges %v, want bridges withheld and none crossing",
 			smaller.maxFamily, cut.withheld, crossingEdges(cut.family, cut.withheld, edges))
@@ -1055,4 +1029,94 @@ func requireCanonicalRebuilds(t *testing.T, run *nearRun, outcome nearOutcome, s
 	if rebuilt := clusterDifferences(order, verified, leaderClusters(order, verified)); len(rebuilt) != 0 {
 		t.Errorf("a rebuild differs from itself: %v", rebuilt)
 	}
+}
+
+// row is the pair as a near_candidate row.
+func (candidate nearCandidate) row() string {
+	measure := func(value *float64) any {
+		if value == nil {
+			return nil
+		}
+		return decimals(*value)
+	}
+	return dumpRow(map[string]any{"a": candidate.a, "b": candidate.b, "embedding": measure(candidate.embedding), "lexical": measure(candidate.lexical)})
+}
+
+// row is the verdict as a near_verdict row.
+func (verdict nearVerdict) row() string {
+	measure := func(value *float64) any {
+		if value == nil {
+			return nil
+		}
+		return decimals(*value)
+	}
+	var reason any
+	verified := 1
+	if verdict.reason != "" {
+		reason, verified = verdict.reason, 0
+	}
+	return dumpRow(map[string]any{"a": verdict.a, "b": verdict.b, "s_q": measure(verdict.sq), "s_a": measure(verdict.sa), "jaccard": measure(verdict.jaccard),
+		"verified": verified, "reason": reason})
+}
+
+// clusterDifferences lists every conversation whose stored representative differs from a canonical rebuild of the
+// verified pairs (dedup/check.py differences), as "conversation: stored -> canonical".
+func clusterDifferences(order []string, verified [][2]string, stored map[string]string) []string {
+	canonical := leaderClusters(order, verified)
+	var found []string
+	for _, id := range order {
+		mine, held := stored[id]
+		if !held {
+			mine = id
+		}
+		if mine != canonical[id] {
+			found = append(found, id+": "+mine+" -> "+canonical[id])
+		}
+	}
+	return found
+}
+
+// The canonical dumps are only the wire format of the independent oracle.
+func (result relatedResult) groupRows() []string {
+	var rows []string
+	for id, leader := range result.representative {
+		withheld := 0
+		if result.withheld[id] {
+			withheld = 1
+		}
+		rows = append(rows, dumpRow(map[string]any{"conv_id": id, "representative": leader, "family": result.family[id], "withheld": withheld}))
+	}
+	slices.Sort(rows)
+	return rows
+}
+
+func (result relatedResult) linkRows() []string {
+	var rows []string
+	for _, pair := range result.links {
+		rows = append(rows, dumpRow(map[string]any{"a": pair[0], "b": pair[1]}))
+	}
+	slices.Sort(rows)
+	return rows
+}
+
+func (c clustering) rows() (clusters, clustered, flags []string) {
+	members := map[string]int{}
+	for _, leader := range c.representative {
+		members[leader]++
+	}
+	for id, leader := range c.representative {
+		if members[leader] > 1 {
+			clusters = append(clusters, dumpRow(map[string]any{"conv_id": id, "representative": leader}))
+		}
+		clustered = append(clustered, dumpRow(map[string]any{"conv_id": id}))
+	}
+	for id, byFlag := range c.flags {
+		for flag, others := range byFlag {
+			flags = append(flags, dumpRow(map[string]any{"conv_id": id, "stage": "near-cluster", "flag": flag, "turn_idx": -1, "detail": strings.Join(slices.Sorted(slices.Values(others)), ",")}))
+		}
+	}
+	slices.Sort(clusters)
+	slices.Sort(clustered)
+	slices.Sort(flags)
+	return clusters, clustered, flags
 }

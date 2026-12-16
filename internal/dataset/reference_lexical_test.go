@@ -420,3 +420,45 @@ func sumValues(counts map[string]int) int {
 	}
 	return total
 }
+
+// rows are the lexical tables as dump rows (store.py lexical_state): lexical_doc, posting and term_df.
+func (index *lexicalIndex) rows() map[string][]string {
+	tables := map[string][]string{}
+	for id, document := range index.documents {
+		tables["lexical_doc"] = append(tables["lexical_doc"], dumpRow(map[string]any{"conv_id": id, "length": int64(document.length)}))
+		for _, posting := range document.terms {
+			tables["posting"] = append(tables["posting"], dumpRow(map[string]any{"conv_id": id, "term": posting.term, "tf": int64(posting.tf)}))
+		}
+	}
+	for term, holders := range index.postings {
+		tables["term_df"] = append(tables["term_df"], dumpRow(map[string]any{"df": int64(len(holders)), "term": term}))
+	}
+	for _, rows := range tables {
+		slices.Sort(rows)
+	}
+	return tables
+}
+
+// lexicalCandidateRows are lexical pairs as the near_candidate columns they set: a, b and the ratio written with six
+// decimals (candidates.py f"{ratio:.6f}").
+func lexicalCandidateRows(pairs map[[2]string]float64) []string {
+	var rows []string
+	for key, ratio := range pairs {
+		rows = append(rows, dumpRow(map[string]any{"a": key[0], "b": key[1], "lexical": strconv.FormatFloat(ratio, 'f', 6, 64)}))
+	}
+	slices.Sort(rows)
+	return rows
+}
+
+// lexicalUnits are term-df's units for the exact stages' result (df.py units, store.py kept_clean_hashes): every
+// conversation with neither dup_of nor prefix_of, with its clean hash and the texts of its cleaned user and assistant
+// text turns.
+func (exact referenceExact) lexicalUnits() []lexicalUnit {
+	var units []lexicalUnit
+	for id, conversation := range exact.conversations {
+		if exact.dupOf[id] == "" && exact.prefixOf[id] == "" {
+			units = append(units, conversationLexicalUnit(conversation))
+		}
+	}
+	return units
+}

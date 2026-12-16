@@ -26,8 +26,8 @@
       "steps": [
         {
           "id": "curation",
-          "title": "Derive family membership from the same source pipeline. Bind calibration, media evidence and split isolation before export.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestCurationDerivesFamiliesBeforeSampling$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestCurationBuildsPanelsFromSourceRows$' \u0026\u0026 go test -count=1 ./internal/dataset -run '^(TestReleasedAreasMatchPinnedFamilies|TestReleasedSelectionsKeepOneItemPerFamily|TestSealedFamiliesCannotChangeDevelopmentRetrieval|TestMediaPanelsBindCalibrationAndModalityEvidence|TestNearDuplicateFamiliesAndWithheldBridgesMatchM2)$' \u0026\u0026 go test -count=1 ./internal/evaluation -run '^TestReleasedPanelsReproduceIntervalsAndContinuationScores$'",
+          "title": "Bind source bytes, media copies and caption alignment to the same split before export. Reuse text family and retrieval checks.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestCurationBindsMediaBeforeSelection$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestCurationDerivesFamiliesBeforeSampling$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestCurationBuildsPanelsFromSourceRows$' \u0026\u0026 go test -count=1 ./internal/dataset -run '^(TestReleasedAreasMatchPinnedFamilies|TestReleasedSelectionsKeepOneItemPerFamily|TestSealedFamiliesCannotChangeDevelopmentRetrieval|TestToolAndMediaPayloadsRoundTripWithoutAliasOrChunkLoss|TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies|TestMediaCopiesWithDifferentCaptionsShareAVerifiedLink|TestMediaPanelsBindCalibrationAndModalityEvidence|TestNearDuplicateFamiliesAndWithheldBridgesMatchM2)$' \u0026\u0026 go test -count=1 ./internal/evaluation -run '^TestReleasedPanelsReproduceIntervalsAndContinuationScores$'",
           "files": [
             "cmd/evaluate",
             "internal/artifact",
@@ -35,7 +35,7 @@
             "internal/evaluation",
             "docs/api_manifest.json"
           ],
-          "rationale": "SQA-878. Compute candidates, calibrated near and media families, withheld bridges and hash splits before development retrieval. Share call identities across replay and evaluate. Preserve independent fixture loaders and expected results. Check pinned and changed sources, exact model calls, byte chunks, caption alignment, Parquet, role isolation and no publication. Keep record formats explicit and refuse stale or partial evidence."
+          "rationale": "SQA-878. Join verified media edges to the text graph before bridge exclusion and family assignment. Validate content hashes, source terms, shared embedding identity, caption controls, calibrated thresholds, byte chunks and Parquet. Preserve role isolation, exact calls and all text checks. Reject stale or partial recordings. No publication. Keep independent golden readers. Bind weighted hash splits at export separately from the four pilot views."
         },
         {
           "id": "rewrites",
@@ -128,11 +128,11 @@
     },
     {
       "id": "qwen4",
-      "title": "Qualify Qwen4 against the independent parent and Q8_0 traces. The eight activation combinations left one diagnostic within all bounds, with float inputs at gate/up, down and dense spans. Both native controls missed two of eight. Compare cost before changing any serving policy.",
+      "title": "Qualify Qwen4 against independent parent and Q8_0 traces. Keep native serving. Multi-token float inputs alone met eight diagnostic bounds. Decode held but 31-token first-output regressed. Check the grouped product boundary and chunk invariance before serving trials.",
       "steps": [
         {
           "id": "inference",
-          "title": "Isolate activation error and host gaps on one load. Compare ordinary Q8_0 and BF16 vision against independent traces and Flash Next. Reuse the pinned requests and tool checks. Measure normal graph replay separately from instrumentation. Keep native unless a candidate protects every bound.",
+          "title": "Trace the first drift and compare grouped prefill below, at and above its dispatch boundary with single-token and resumed reads. Check ordinary Q8_0 and BF16 vision, requests and tools against independent traces and Flash Next. Compare normal graph replay and host gaps separately from instrumentation. Protect every bound.",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",
           "files": [
             "internal/inference",

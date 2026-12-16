@@ -3,6 +3,7 @@
 package executor
 
 import (
+	"bytes"
 	"math"
 	"math/rand/v2"
 	"testing"
@@ -327,5 +328,150 @@ func (algorithm *sageAlgorithm) quantised(sequence, row, head uint32, out []floa
 	}
 	for channel := range uint32(sageWidth) {
 		out[channel] *= float64(algorithm.valueScales[(sequence*geometry.keyValueHeads+keyHead)*sageWidth+channel]) / (sum * sageProbabilityRange)
+	}
+}
+
+// TestAdaAttentionTileScheduleAndPartialBounds checks every row of a partial query tile and
+// a one-key tail. A half accumulator would overflow even one 448 by 448 product before
+// the FP32 fold. Scaling V down enough to fit can erase small values in the same channel.
+func TestAdaAttentionTileScheduleAndPartialBounds(t *testing.T) {
+	const (
+		peak    = sageProbabilityRange
+		halfMax = 65504
+		tile    = sageBlock * peak * peak
+	)
+	// The largest power-of-two reduction still too small is 128. At 256 the
+	// product fits but a 1/2048 contribution now rounds to zero in E4M3.
+	reduction := math.Exp2(math.Ceil(math.Log2(tile / halfMax)))
+	if tile/reduction > halfMax || 2*tile/reduction <= halfMax || sageE4M3(peak/2048/reduction) != 0 || sageE4M3(peak/2048) == 0 {
+		t.Fatal("the peak and small V witnesses no longer distinguish the accumulation policies")
+	}
+	// With V still scaled to 448, 2.25 is the largest E4M3 P scale that
+	// fits one tile in half. Rounding to half is monotone: all-positive
+	// peaks bound every signed sum. Model one rounding per 32-key product
+	// and, separately, one per addition. Neither predicts hardware rounding.
+	half := func(x float32) float32 { return strataF32FromF16(strataF16FromF32(x)) }
+	const pScale = 2.25
+	const chunk = sageBlock / 2
+	product := float32(sageE4M3(pScale) * peak)
+	first := half(chunk * product)
+	full := half(first + chunk*product)
+	var serial float32
+	for range sageBlock {
+		serial = half(serial + product)
+	}
+	if full != 64512 || serial != 65024 || !math.IsInf(float64(half(full+product)), 1) ||
+		!math.IsInf(float64(half(float32(sageE4M3(pScale+0.25)*sageBlock*peak))), 1) {
+		t.Fatalf("half peak with two products %g, serial %g, next term %g", full, serial, half(full+product))
+	}
+	// The FP32 fold must happen before a third product and restore the
+	// actual P scale. A later online maximum halves the preceding tile.
+	if folded := (full/2 + full) / ((sageBlock/2 + sageBlock) * pScale); folded != peak {
+		t.Fatalf("fold restored %g instead of %g", folded, peak)
+	}
+	// At this scale a probability of 2^-12 falls below half the smallest
+	// E4M3 subnormal. The existing scale represents the same term exactly.
+	const low = 1.0 / 4096
+	if sageE4M3(pScale*low) != 0 || sageE4M3(peak*low)/peak != low {
+		t.Fatal("P scales no longer distinguish the small probability")
+	}
+	cuda := newFixtureExecutor(t)
+	geometry := eightBitGeometry{queryHeads: 2, keyValueHeads: 1, queryTokens: 2*sageBlock + 1, keyValueTokens: 2*sageBlock + 1, sequences: 1}
+	buffers := newStrataDevice(t, cuda)
+	defer buffers.release(t)
+	rows := geometry.queryTokens * geometry.queryHeads
+	query := buffers.zeros(t, int(rows)*sageWidth*4)
+	key := buffers.zeros(t, int(geometry.keyValueTokens)*sageWidth*4)
+	value := make([]float32, geometry.keyValueTokens*sageWidth)
+	for i := range value {
+		token, channel := i/sageWidth, i%sageWidth
+		v := float32(math.Ldexp(1, channel%17-8))
+		if token >= sageBlock && token < 2*sageBlock {
+			v = -v
+		}
+		if token == 2*sageBlock {
+			v /= 2048
+		}
+		value[i] = v
+	}
+	values := buffers.upload(t, float32Bytes(value))
+	// Statistics precede packing on the same stream and reuse the V storage.
+	// Poison that storage and guard both ends of the declared reservation.
+	guard := bytes.Repeat([]byte{0xa5}, int(eightBitAligned))
+	size := geometry.stagingBytes()
+	base := buffers.upload(t, bytes.Repeat([]byte{0xa5}, int(size)+2*len(guard)))
+	stage := base + driver.DevicePtr(len(guard))
+	bias := make([]float32, geometry.keyValueTokens)
+	mask := buffers.zeros(t, len(bias)*4)
+	poison := make([]float32, rows*sageWidth)
+	for i := range poison {
+		poison[i] = float32(math.NaN())
+	}
+	out := buffers.zeros(t, len(poison)*4)
+	check := func(name string, row []float32, factor float64) {
+		t.Helper()
+		buffers.write(t, mask, float32Bytes(bias))
+		buffers.write(t, out, float32Bytes(poison))
+		trace := &device.LaunchTrace{Census: make(map[string]int)}
+		buffers.run(t, func(state *device.State, functions functionSet) error {
+			previous := state.Trace
+			state.Trace = trace
+			defer func() { state.Trace = previous }()
+			return launchEightBitAttentionKernels(state, functions, query, key, values, mask, out, stage, geometry, 1)
+		})
+		for id, want := range map[kernelFunctionID]int{
+			kernelSageBlockStatsF32: 1, kernelSageChannelStatsF32: 1, kernelSageQuantizeI8F32: 2,
+			kernelSageQuantizeVFp8F32: 1, kernelAttentionSage128F32: 1,
+		} {
+			if trace.Census[kernelFunctionNames[id]] != want {
+				t.Fatalf("%s: %s expected %d launches, got %v", name, kernelFunctionNames[id], want, trace.Census)
+			}
+		}
+		for _, ptr := range []driver.DevicePtr{base, stage + driver.DevicePtr(size)} {
+			if !bytes.Equal(buffers.read(t, ptr, len(guard)), guard) {
+				t.Fatalf("%s: staging write outside %d bytes", name, size)
+			}
+		}
+		for i, y := range float32s(buffers.read(t, out, len(poison)*4)) {
+			want := float64(row[i%sageWidth]) * factor
+			if !(math.Abs(float64(y)-want) <= math.Abs(want)*sageMaximumAlgorithmL1) {
+				t.Fatalf("%s row %d channel %d got %g want %g", name, i/sageWidth, i%sageWidth, y, want)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name       string
+		start, end int
+		factor     float64
+	}{
+		{"peak", 0, sageBlock, 1},
+		{"masked prefix", sageBlock, 2 * sageBlock, -1},
+		{"cancellation", 0, 2 * sageBlock, 0},
+		{"small tail", 2 * sageBlock, len(bias), 1.0 / 2048},
+		{"fully masked", 0, 0, 0},
+	} {
+		for i := range bias {
+			bias[i] = 0
+			if i < tc.start || i >= tc.end {
+				bias[i] = float32(math.Inf(-1))
+			}
+		}
+		check(tc.name, value, tc.factor)
+	}
+	// The only nonzero value is at the low-probability key. Put it
+	// before and after the maximum to check both online rescaling and
+	// direct probability packing on the deployed kernel.
+	last := len(bias) - 1
+	for _, small := range []int{0, last} {
+		clear(value)
+		for i := range bias {
+			bias[i] = float32(math.Inf(-1))
+		}
+		bias[small], bias[last-small] = float32(math.Log(low)), 0
+		for d := range sageWidth {
+			value[small*sageWidth+d] = 1
+		}
+		buffers.write(t, values, float32Bytes(value))
+		check("small probability", value[small*sageWidth:], low/(1+low))
 	}
 }

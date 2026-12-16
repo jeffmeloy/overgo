@@ -153,21 +153,22 @@ const (
 	sparseAttentionKey
 	sparseAttentionValue
 	sparseAttentionIndices
-	sparseAttentionInputs
 )
 
 // sparseAttentionTokenAxis is the queries' token axis, after their channels
 // and heads.
 const sparseAttentionTokenAxis = 2
 
-// sparseStagingBytes is the score staging a selected attention node takes: the
-// FP16 keys and values of its cache the tensor-core prompt kernel gathers, or
-// the partials a split launch folds its spans through; false where it takes
-// one span or another kernel.
-func sparseStagingBytes(node *tensor.Tensor) (uint64, bool) {
-	if node.Op != tensor.OpSparseAttention || len(node.Inputs) < sparseAttentionInputs {
-		return 0, false
-	}
+// sparseAttentionBinding binds the selected reads to their packing or split layout. Each invocation
+// supplies the selection and first query in device memory.
+type sparseAttentionBinding struct {
+	mma     bool
+	split   sparseAttentionSplit
+	grouped sparseAttentionGrouped
+	scores  uint64
+}
+
+func bindSparseAttention(node *tensor.Tensor) sparseAttentionBinding {
 	query, key := node.Inputs[sparseAttentionQuery].Shape, node.Inputs[sparseAttentionKey].Shape
 	value, indices := node.Inputs[sparseAttentionValue].Shape, node.Inputs[sparseAttentionIndices].Shape
 	keyWidth, valueWidth := uint32(query.Dims[0]), uint32(value.Dims[0])
@@ -175,13 +176,14 @@ func sparseStagingBytes(node *tensor.Tensor) (uint64, bool) {
 	queryTokens, selected := uint32(query.Dims[sparseAttentionTokenAxis]), uint32(indices.Dims[0])
 	if mmaSparseAttention(keyWidth, valueWidth, queryHeads, keyValueHeads, queryTokens) {
 		// A cache token's FP16 key and value rows, of one width, take one f32 a channel.
-		return key.Dims[sparseAttentionTokenAxis] * key.Dims[1] * query.Dims[0] * f32ScalarBytes(), true
+		return sparseAttentionBinding{mma: true, scores: key.Dims[sparseAttentionTokenAxis] * key.Dims[1] * query.Dims[0] * f32ScalarBytes()}
 	}
-	geometry, ok := splitSparseAttention(keyWidth, valueWidth, queryHeads, keyValueHeads, queryTokens, selected)
-	if !ok || geometry.splits == 1 {
-		return 0, false
+	if split, ok := splitSparseAttention(keyWidth, valueWidth, queryHeads, keyValueHeads, queryTokens, selected); ok {
+		rows := uint64(queryTokens) * uint64(queryHeads)
+		return sparseAttentionBinding{split: split, scores: splitScoreBytes(rows, uint64(valueWidth), split.splits)}
 	}
-	return uint64(queryTokens) * uint64(queryHeads) * uint64(geometry.splits) * (uint64(valueWidth) + attentionDecodeMetaFloats) * f32ScalarBytes(), true
+	grouped, _ := groupedSparseAttention(keyWidth, valueWidth, queryHeads, keyValueHeads, queryTokens)
+	return sparseAttentionBinding{grouped: grouped}
 }
 
 // sparseAttentionGrouped sizes a grouped sparse attention launch: the query
@@ -465,90 +467,6 @@ func launchRecurrentSelection(
 			state, function, count,
 			&input, &indices, &output, &inner, &indexCount, &inputRows, &count,
 		)
-	case tensor.OpSparseAttention:
-		attributes := runtimeAttributes.(tensor.SparseAttentionAttributes)
-		keyWidth, valueWidth := uint32(node.Inputs[0].Shape.Dims[0]), uint32(node.Inputs[2].Shape.Dims[0])
-		queryHeads, keyValueHeads := uint32(node.Inputs[0].Shape.Dims[1]), uint32(node.Inputs[1].Shape.Dims[1])
-		queryTokens, keyValueTokens := uint32(node.Inputs[0].Shape.Dims[2]), uint32(node.Inputs[1].Shape.Dims[2])
-		selected := uint32(node.Inputs[3].Shape.Dims[0])
-		count := shapeCount32(node.Shape)
-		query, key := pointers.input(0), pointers.input(1)
-		value, indices := pointers.input(2), pointers.input(3)
-		scale := attributes.Scale
-		causal := kernelBool(attributes.Causal)
-		queryStart := pointers.attribute
-		if queryStart == 0 {
-			return errors.New("sparse attention first-query storage is unavailable")
-		}
-		if mmaSparseAttention(keyWidth, valueWidth, queryHeads, keyValueHeads, queryTokens) {
-			// The cache's keys and values convert to FP16 in the score staging, so each query token gathers half the bytes.
-			// Compile reserved the staging (sparseStagingBytes) wherever the node takes this kernel.
-			if blas == nil || blas.scores == 0 {
-				return errors.New("sparse attention FP16 staging is unavailable")
-			}
-			cacheCount := keyValueTokens * keyValueHeads * keyWidth
-			valueStage := blas.scores + driver.DevicePtr(uint64(cacheCount)*f16ScalarBytes())
-			if err := launch1DABI(state, functions[kernelF32ToF16], cacheCount, &key, &blas.scores, &cacheCount); err != nil {
-				return err
-			}
-			if err := launch1DABI(state, functions[kernelF32ToF16], cacheCount, &value, &valueStage, &cacheCount); err != nil {
-				return err
-			}
-			return launchGridSharedABI(
-				state, functions[kernelSparseAttentionMmaF32],
-				driver.Dim3{X: queryTokens, Y: keyValueHeads, Z: 1},
-				driver.Dim3{X: sparseAttentionMMAThreads, Y: 1, Z: 1}, sparseAttentionMMASharedBytes,
-				&query, &blas.scores, &valueStage, &indices, &output,
-				&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &selected,
-				&scale, &causal, &queryStart,
-			)
-		}
-		// A narrower step splits its slots across blocks, whose partials fold through the score staging where
-		// it holds them: one block a query head walked 2,048 slots in 2.3 ms of each Flash-Next decode layer.
-		if geometry, ok := splitSparseAttention(keyWidth, valueWidth, queryHeads, keyValueHeads, queryTokens, selected); ok {
-			rows := uint64(queryTokens) * uint64(queryHeads)
-			partialBytes, _ := sparseStagingBytes(node)
-			if geometry.splits == 1 || blas != nil && blas.scores != 0 && partialBytes <= blas.scoreBytes {
-				span, splits := geometry.span, geometry.splits
-				var partials driver.DevicePtr
-				if splits > 1 {
-					partials = blas.scores
-				}
-				if err := launchGridSharedABI(
-					state, functions[kernelSparseAttentionSplitF32],
-					driver.Dim3{X: queryTokens, Y: keyValueHeads, Z: splits},
-					driver.Dim3{X: sparseAttentionSplitThreads, Y: 1, Z: 1}, geometry.sharedBytes,
-					&query, &key, &value, &indices, &output, &partials, &keyWidth, &valueWidth,
-					&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &selected,
-					&scale, &causal, &queryStart, &span, &splits,
-				); err != nil || splits == 1 {
-					return err
-				}
-				rowCount := uint32(rows)
-				return launchGridABI(
-					state, functions[kernelAttentionDecodeCombineF32],
-					driver.Dim3{X: rowCount, Y: 1, Z: 1}, driver.Dim3{X: attentionDecodeThreads, Y: 1, Z: 1},
-					&partials, &output, &valueWidth, &splits, &rowCount,
-				)
-			}
-		}
-		if geometry, ok := groupedSparseAttention(keyWidth, valueWidth, queryHeads, keyValueHeads, queryTokens); ok {
-			chunkHeads, tile := geometry.chunkHeads, geometry.tile
-			grid := driver.Dim3{X: queryTokens, Y: keyValueHeads, Z: (queryHeads/keyValueHeads-1)/chunkHeads + 1}
-			return launchGridSharedABI(
-				state, functions[kernelSparseAttentionGroupedF32], grid,
-				driver.Dim3{X: sparseAttentionGroupedThreads, Y: 1, Z: 1}, geometry.sharedBytes,
-				&query, &key, &value, &indices, &output, &keyWidth, &valueWidth,
-				&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &selected,
-				&scale, &causal, &queryStart, &chunkHeads, &tile,
-			)
-		}
-		return launch1DABI(
-			state, functions[kernelSparseAttentionF32], count,
-			&query, &key, &value, &indices, &output, &keyWidth, &valueWidth,
-			&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &selected,
-			&scale, &causal, &queryStart, &count,
-		)
 	case tensor.OpIndexerScore:
 		attributes := node.Attrs.(tensor.IndexerScoreAttributes)
 		width, heads := uint32(node.Inputs[0].Shape.Dims[0]), uint32(node.Inputs[0].Shape.Dims[1])
@@ -586,3 +504,87 @@ func launchRecurrentSelection(
 
 // argmaxThreads is argmax_f32's block, its ARGMAX_THREADS.
 const argmaxThreads = uint32(1024)
+
+func (binding sparseAttentionBinding) launch(state *device.State, functions functionSet, blas *blasState, _ *q8InputState,
+	node *tensor.Tensor, runtimeAttributes tensor.Attributes, pointers launchPointerFrame) error {
+	if binding.scores != 0 && (blas == nil || blas.scores == 0 || binding.scores > blas.scoreBytes) {
+		return errors.New("sparse attention staging is unavailable")
+	}
+	output := pointers.output()
+	attributes := runtimeAttributes.(tensor.SparseAttentionAttributes)
+	keyWidth, valueWidth := uint32(node.Inputs[0].Shape.Dims[0]), uint32(node.Inputs[2].Shape.Dims[0])
+	queryHeads, keyValueHeads := uint32(node.Inputs[0].Shape.Dims[1]), uint32(node.Inputs[1].Shape.Dims[1])
+	queryTokens, keyValueTokens := uint32(node.Inputs[0].Shape.Dims[2]), uint32(node.Inputs[1].Shape.Dims[2])
+	selected := uint32(node.Inputs[3].Shape.Dims[0])
+	count := shapeCount32(node.Shape)
+	query, key := pointers.input(0), pointers.input(1)
+	value, indices := pointers.input(2), pointers.input(3)
+	scale := attributes.Scale
+	causal := kernelBool(attributes.Causal)
+	queryStart := pointers.attribute
+	if queryStart == 0 {
+		return errors.New("sparse attention first-query storage is unavailable")
+	}
+	if binding.mma {
+		// The cache's keys and values convert to FP16 in the score staging, so each query token gathers half the bytes.
+		cacheCount := keyValueTokens * keyValueHeads * keyWidth
+		valueStage := blas.scores + driver.DevicePtr(uint64(cacheCount)*f16ScalarBytes())
+		if err := launch1DABI(state, functions[kernelF32ToF16], cacheCount, &key, &blas.scores, &cacheCount); err != nil {
+			return err
+		}
+		if err := launch1DABI(state, functions[kernelF32ToF16], cacheCount, &value, &valueStage, &cacheCount); err != nil {
+			return err
+		}
+		return launchGridSharedABI(
+			state, functions[kernelSparseAttentionMmaF32],
+			driver.Dim3{X: queryTokens, Y: keyValueHeads, Z: 1},
+			driver.Dim3{X: sparseAttentionMMAThreads, Y: 1, Z: 1}, sparseAttentionMMASharedBytes,
+			&query, &blas.scores, &valueStage, &indices, &output,
+			&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &selected,
+			&scale, &causal, &queryStart,
+		)
+	}
+	// A narrower step splits its slots across blocks, whose partials fold through the score staging where
+	// it holds them: one block a query head walked 2,048 slots in 2.3 ms of each Flash-Next decode layer.
+	if geometry := binding.split; geometry.splits != 0 {
+		rows := uint64(queryTokens) * uint64(queryHeads)
+		span, splits := geometry.span, geometry.splits
+		var partials driver.DevicePtr
+		if splits > 1 {
+			partials = blas.scores
+		}
+		if err := launchGridSharedABI(
+			state, functions[kernelSparseAttentionSplitF32],
+			driver.Dim3{X: queryTokens, Y: keyValueHeads, Z: splits},
+			driver.Dim3{X: sparseAttentionSplitThreads, Y: 1, Z: 1}, geometry.sharedBytes,
+			&query, &key, &value, &indices, &output, &partials, &keyWidth, &valueWidth,
+			&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &selected,
+			&scale, &causal, &queryStart, &span, &splits,
+		); err != nil || splits == 1 {
+			return err
+		}
+		rowCount := uint32(rows)
+		return launchGridABI(
+			state, functions[kernelAttentionDecodeCombineF32],
+			driver.Dim3{X: rowCount, Y: 1, Z: 1}, driver.Dim3{X: attentionDecodeThreads, Y: 1, Z: 1},
+			&partials, &output, &valueWidth, &splits, &rowCount,
+		)
+	}
+	if geometry := binding.grouped; geometry.tile != 0 {
+		chunkHeads, tile := geometry.chunkHeads, geometry.tile
+		grid := driver.Dim3{X: queryTokens, Y: keyValueHeads, Z: (queryHeads/keyValueHeads-1)/chunkHeads + 1}
+		return launchGridSharedABI(
+			state, functions[kernelSparseAttentionGroupedF32], grid,
+			driver.Dim3{X: sparseAttentionGroupedThreads, Y: 1, Z: 1}, geometry.sharedBytes,
+			&query, &key, &value, &indices, &output, &keyWidth, &valueWidth,
+			&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &selected,
+			&scale, &causal, &queryStart, &chunkHeads, &tile,
+		)
+	}
+	return launch1DABI(
+		state, functions[kernelSparseAttentionF32], count,
+		&query, &key, &value, &indices, &output, &keyWidth, &valueWidth,
+		&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &selected,
+		&scale, &causal, &queryStart, &count,
+	)
+}

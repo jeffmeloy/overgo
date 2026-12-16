@@ -85,14 +85,18 @@ func cellGeometry(node *tensor.Tensor) strataCellGeometry {
 	return strataCellGeometry{width: int64(width), group: int64(heads / kvHeads), kvHeads: int64(kvHeads), pageCells: tensor.CellPageCells}
 }
 
-// cellReadCapacity is the most cells a token of the node reads: its window where the state holds more, or the
-// state's capacity.
-func cellReadCapacity(node *tensor.Tensor) int64 {
-	attributes := node.Attrs.(tensor.CellAttentionAttributes)
-	if attributes.Window > 0 {
-		return int64(min(attributes.Window, attributes.Capacity))
+// cellReadCapacity bounds a decode after its prefix grows to fill the window.
+// The longest forward reach can need another chunk beyond the window.
+func cellReadCapacity(attributes tensor.CellAttentionAttributes) int64 {
+	capacity := int64(attributes.Capacity)
+	if attributes.Window == 0 || attributes.Window >= attributes.Capacity {
+		return capacity
 	}
-	return int64(attributes.Capacity)
+	var extra uint32
+	for i, end := range attributes.Reach {
+		extra = max(extra, end-attributes.Cells[i])
+	}
+	return min(capacity, int64(attributes.Window)+int64(extra))
 }
 
 // cellDecodes reports whether the node's tokens attend by the decode kernels: a token or a verify window.
@@ -107,13 +111,18 @@ func cellScratchBytes(node *tensor.Tensor) uint64 {
 		return 0
 	}
 	geometry := cellGeometry(node)
-	return uint64(node.Shape.Dims[tensor.CellTokenAxis]) * uint64(cellScratchFloats(geometry, cellReadCapacity(node))) * uint64(f32Bytes)
+	capacity := cellReadCapacity(node.Attrs.(tensor.CellAttentionAttributes))
+	return uint64(node.Shape.Dims[tensor.CellTokenAxis]) * uint64(cellScratchFloats(geometry, capacity)) * uint64(f32Bytes)
+}
+
+// cellChunks counts the split-K partials launched per head.
+func cellChunks(cells int64) int64 {
+	return (cells + strataAttentionChunk - 1) / strataAttentionChunk
 }
 
 // cellScratchFloats is a query's partials for capacity cells.
 func cellScratchFloats(geometry strataCellGeometry, capacity int64) int64 {
-	chunks := (capacity + strataAttentionChunk - 1) / strataAttentionChunk
-	return chunks * geometry.kvHeads * geometry.group * (geometry.width + strataAttentionRunning)
+	return cellChunks(capacity) * geometry.kvHeads * geometry.group * (geometry.width + strataAttentionRunning)
 }
 
 // launchCellAttention runs one cell attention step: its rows appended as cells, then each token's attention.
@@ -146,14 +155,15 @@ func launchCellAttention(
 	if read, fresh := freshPromptOf(node); fresh && attributes.Cells[0] == 0 && len(attributes.Reach) == 0 {
 		return launchFreshPrompt(state, functions, blas, node, read, pointers)
 	}
-	capacity, scale := cellReadCapacity(node), attributes.Scale
+	scale := attributes.Scale
 	if !cellDecodes(node) {
-		return launchStrataCellPrompt(state, functions, geometry, pointers.input(cellInputQuery), pools, 0, steps, capacity,
+		return launchStrataCellPrompt(state, functions, geometry, pointers.input(cellInputQuery), pools, 0, steps, int64(attributes.Capacity),
 			scale, pointers.output(), tokens)
 	}
 	if blas == nil || blas.scores == 0 || cellScratchBytes(node) > blas.scoreBytes {
 		return errors.New("cell attention scratch is unavailable")
 	}
+	capacity := cellReadCapacity(node.Attrs.(tensor.CellAttentionAttributes))
 	return launchStrataCellDecode(state, functions, geometry, pointers.input(cellInputQuery), pools, 0, steps, capacity, scale,
 		blas.scores, pointers.output(), tokens)
 }
@@ -220,7 +230,7 @@ func launchFreshPrompt(
 ) error {
 	fresh, attributes := freshPromptAttention(node)
 	if read.flash {
-		return launchAttentionLayout(state, functions, blas, nil, fresh, attributes, pointers)
+		return bindDenseAttention(fresh, attributes).launch(state, functions, blas, nil, fresh, attributes, pointers)
 	}
 	if blas == nil || blas.staging == 0 || blas.stagingBytes < read.rowBytes {
 		return errors.New("fresh prompt attention staging is unavailable")
@@ -248,7 +258,7 @@ func launchStrataCellDecode(state *device.State, functions functionSet, geometry
 ) error {
 	kernels, _ := strataCellKernelsOf(geometry)
 	heads := geometry.kvHeads * geometry.group
-	chunks := int32((capacity + strataAttentionChunk - 1) / strataAttentionChunk)
+	chunks := int32(cellChunks(capacity))
 	stride := cellScratchFloats(geometry, capacity)
 	accumulators := scratch
 	maxima := scratch + driver.DevicePtr(int64(chunks)*heads*geometry.width*f32Bytes)

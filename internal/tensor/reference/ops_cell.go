@@ -9,9 +9,8 @@ import (
 
 // cellAttention is the host form of the cell attention (tensor.CellAttention): each token's key and value appended as
 // a cell by kv_q8's quantizer (quantizeCellGroup), then each token's query heads attending over the cells it reads,
-// its causal prefix or its sliding window, the scores scaled by the attributes' scale, in float64. It writes the
-// state's codes and scales in place, so a step's state is the next step's input, as on the device; a token reads the
-// cells the step appended before it, its own among them.
+// its causal prefix or sliding window extended to its block end. The scores are scaled in float64.
+// The whole step is appended before any query reads a later key in its block.
 func cellAttention(inputs []Value, attributes tensor.CellAttentionAttributes) (Value, error) {
 	if len(inputs) != tensor.CellAttentionInputs {
 		return Value{}, errors.New("cell attention inputs are invalid")
@@ -25,13 +24,17 @@ func cellAttention(inputs []Value, attributes tensor.CellAttentionAttributes) (V
 		table: inputs[cellInputPageTable].Data,
 	}
 	output := make([]float32, len(query.Data))
+	row := func(data []float32, index, rowHeads int) []float32 {
+		return data[index*rowHeads*width:][:rowHeads*width]
+	}
 	for index, cell := range attributes.Cells {
-		row := func(values []float32, rowHeads int) []float32 { return values[index*rowHeads*width:][:rowHeads*width] }
-		if err := state.appendCell(int(cell), row(key.Data, kvHeads), row(value.Data, kvHeads)); err != nil {
+		if err := state.appendCell(int(cell), row(key.Data, index, kvHeads), row(value.Data, index, kvHeads)); err != nil {
 			return Value{}, err
 		}
+	}
+	for index, cell := range attributes.Cells {
 		first, count := attributes.Reads(cell)
-		state.attend(int(first), int(count), heads, float64(attributes.Scale), row(query.Data, heads), row(output, heads))
+		state.attend(int(first), int(count), heads, float64(attributes.Scale), row(query.Data, index, heads), row(output, index, heads))
 	}
 	return Value{Shape: query.Shape, Data: output}, nil
 }

@@ -83,11 +83,8 @@ func nativeAttentionGeometry(node *tensor.Tensor) (nativeAttentionShape, error) 
 	return g, nil
 }
 
-func launchNativeAttention(state *device.State, functions functionSet, blas *blasState, node *tensor.Tensor, pointers launchPointerFrame) error {
-	g, err := nativeAttentionGeometry(node)
-	if err != nil {
-		return err
-	}
+func (g nativeAttentionShape) launch(state *device.State, functions functionSet, blas *blasState, _ *q8InputState,
+	node *tensor.Tensor, _ tensor.Attributes, pointers launchPointerFrame) error {
 	if blas == nil || blas.handle == 0 || blas.stagingBytes < g.bytes {
 		return errors.New("native math attention requires prepared BLAS staging")
 	}
@@ -107,7 +104,7 @@ func launchNativeAttention(state *device.State, functions functionSet, blas *bla
 			&query, &key, &value, &output, &buffers[nativeAttentionQuery], &buffers[nativeAttentionKey], &buffers[nativeAttentionValue], &buffers[nativeAttentionOutput],
 			&g.width, &g.valueWidth, &g.heads, &g.keyHeads, &g.queries, &g.keys, &g.groups, &scale, &phase, &n)
 	}
-	if err = pack(0, max(g.sizes[nativeAttentionQuery], g.sizes[nativeAttentionKey], g.sizes[nativeAttentionValue])); err != nil {
+	if err := pack(0, max(g.sizes[nativeAttentionQuery], g.sizes[nativeAttentionKey], g.sizes[nativeAttentionValue])); err != nil {
 		return err
 	}
 	product := func(left, right, destination int, transpose cublas.Operation, m, n, k, ldLeft, ldRight, ldOut uint32) error {
@@ -115,7 +112,7 @@ func launchNativeAttention(state *device.State, functions functionSet, blas *bla
 			return blas.library.SGEMMStridedBatched(blas.handle, transpose, cublas.OperationNone, int32(m), int32(n), int32(k), 1, buffers[left], int32(ldLeft), int64(g.sizes[left]), buffers[right], int32(ldRight), int64(g.sizes[right]), 0, buffers[destination], int32(ldOut), int64(g.sizes[destination]), int32(g.groups))
 		}, uint64(buffers[left]), uint64(buffers[right]), uint64(buffers[destination]), uint64(m), uint64(n), uint64(k), uint64(g.groups), uint64(transpose))
 	}
-	if err = product(nativeAttentionKey, nativeAttentionQuery, nativeAttentionScores, cublas.OperationTranspose, g.keys, g.queries, g.width, g.width, g.width, g.keys); err != nil {
+	if err := product(nativeAttentionKey, nativeAttentionQuery, nativeAttentionScores, cublas.OperationTranspose, g.keys, g.queries, g.width, g.width, g.width, g.keys); err != nil {
 		return err
 	}
 	rows, causal := g.groups*g.queries, kernelBool(a.Causal)
@@ -123,10 +120,10 @@ func launchNativeAttention(state *device.State, functions functionSet, blas *bla
 	if g.keys > nativeAttentionPersistentWidth {
 		lanes = nativeAttentionBlockThreads
 	}
-	if err = launchGridABI(state, functions[kernelAttentionNativeSoftmaxF32], driver.Dim3{X: rows, Y: 1, Z: 1}, driver.Dim3{X: lanes, Y: 1, Z: 1}, &buffers[nativeAttentionScores], &g.keys, &g.queries, &rows, &causal); err != nil {
+	if err := launchGridABI(state, functions[kernelAttentionNativeSoftmaxF32], driver.Dim3{X: rows, Y: 1, Z: 1}, driver.Dim3{X: lanes, Y: 1, Z: 1}, &buffers[nativeAttentionScores], &g.keys, &g.queries, &rows, &causal); err != nil {
 		return err
 	}
-	if err = product(nativeAttentionValue, nativeAttentionScores, nativeAttentionOutput, cublas.OperationNone, g.valueWidth, g.queries, g.keys, g.valueWidth, g.keys, g.valueWidth); err != nil {
+	if err := product(nativeAttentionValue, nativeAttentionScores, nativeAttentionOutput, cublas.OperationNone, g.valueWidth, g.queries, g.keys, g.valueWidth, g.keys, g.valueWidth); err != nil {
 		return err
 	}
 	return pack(1, g.sizes[nativeAttentionOutput])

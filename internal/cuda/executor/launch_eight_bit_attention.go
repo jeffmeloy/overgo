@@ -48,14 +48,13 @@ func (geometry eightBitGeometry) blocks(tokens uint32) uint32 {
 }
 
 // stagingParts are the bytes of the attention's staging, in order: Q's and K's INT8 codes, V's transposed FP8 codes
-// padded to whole blocks, Q's and K's block scales, V's channel scales, K's channel means, and K's block sums and V's
-// block maxima.
-func (geometry eightBitGeometry) stagingParts() [9]uint64 {
+// padded to whole blocks, Q's and K's block scales, V's channel scales and K's channel means.
+func (geometry eightBitGeometry) stagingParts() [7]uint64 {
 	sequences, width := uint64(geometry.sequences), uint64(eightBitWidth)
 	queryHeads, keyValueHeads := uint64(geometry.queryHeads), uint64(geometry.keyValueHeads)
 	queryBlocks, keyBlocks := uint64(geometry.blocks(geometry.queryTokens)), uint64(geometry.blocks(geometry.keyValueTokens))
 	channels, floatBytes := sequences*keyValueHeads*width, uint64(f32Bytes)
-	return [9]uint64{
+	return [7]uint64{
 		sequences * uint64(geometry.queryTokens) * queryHeads * width,
 		sequences * uint64(geometry.keyValueTokens) * keyValueHeads * width,
 		channels * keyBlocks * uint64(eightBitBlock),
@@ -63,8 +62,6 @@ func (geometry eightBitGeometry) stagingParts() [9]uint64 {
 		sequences * keyValueHeads * keyBlocks * floatBytes,
 		channels * floatBytes,
 		channels * floatBytes,
-		channels * keyBlocks * floatBytes,
-		channels * keyBlocks * floatBytes,
 	}
 }
 
@@ -109,10 +106,14 @@ func launchEightBitAttentionKernels(state *device.State, functions functionSet, 
 	parts := geometry.stagingParts()
 	offsets, _ := alignedParts(staging, parts[:])
 	queryCodes, keyCodes, valueCodes, queryScales, keyScales := offsets[0], offsets[1], offsets[2], offsets[3], offsets[4]
-	valueScales, keyMean, keySums, valueMaxima := offsets[5], offsets[6], offsets[7], offsets[8]
+	valueScales, keyMean := offsets[5], offsets[6]
 	queryHeads, keyValueHeads, sequences := geometry.queryHeads, geometry.keyValueHeads, geometry.sequences
 	queryTokens, keyValueTokens := geometry.queryTokens, geometry.keyValueTokens
 	queryBlocks, keyBlocks := geometry.blocks(queryTokens), geometry.blocks(keyValueTokens)
+	// The channel reduction finishes before V is packed on the same stream.
+	// Its two F32 statistics per block and channel fit in the 64 bytes of padded V.
+	keySums := valueCodes
+	valueMaxima := keySums + driver.DevicePtr(uint64(keyBlocks)*parts[5])
 	padded := keyBlocks * eightBitBlock
 	threads := driver.Dim3{X: eightBitWidth, Y: 1, Z: 1}
 	keyGrid := driver.Dim3{X: keyBlocks, Y: keyValueHeads, Z: sequences}

@@ -373,8 +373,12 @@ func blasAttentionGeometry(
 		return 0, 0, 0, false
 	}
 	chunk, keyChunk := blasAttentionTiles(keyWidth, queryTokens, keyValueTokens)
-	bytes := uint64(queryHeads) * uint64(chunk) * (uint64(keyChunk) + 2) * 4
-	return chunk, keyChunk, bytes, true
+	return chunk, keyChunk, attentionTileBytes(queryHeads, chunk, keyChunk), true
+}
+
+// attentionTileBytes includes a maximum and sum for each query row, beside its scores.
+func attentionTileBytes(heads, queries, keys uint32) uint64 {
+	return uint64(heads) * uint64(queries) * (uint64(keys) + attentionDecodeMetaFloats) * f32ScalarBytes()
 }
 
 // blasAttentionTiles: derived tile geometry shared by the F32 and BF16
@@ -405,86 +409,117 @@ func decodeSplits(keyCapacityTokens uint32, valueWidth uint64) uint32 {
 	return max(1, min(splits, attentionDecodeMaxSplits))
 }
 
-// decodeAttention reports an attention the decode kernel serves: up to q8InputSpanColumns causal queries (a speculative verify span) that end at the last key, without relative bias, sinks, block mask, key bias, ALiBi, or symmetric or chunked window.
-//   - the decode kernel reads the key count from the device and derives each query's from it, and every other attention path takes the key count and first query as launch arguments
-//   - a span on the online kernel took 0.55 ms a layer (two Flash-Next queries over 100 keys), one block a query head walking the keys
+// decodeCandidate admits a causal span with no host-only masking inputs. Its position can change on replay.
+func decodeCandidate(node *tensor.Tensor, attributes tensor.AttentionAttributes) bool {
+	queries := node.Inputs[0].Shape.Dims[attentionTokenAxis]
+	return queries >= 1 && queries <= q8InputSpanColumns && attributes.Causal && !attributes.NativeMath &&
+		attributes.RelativeBuckets == 0 && !attributes.HasSinks && !attributes.HasBlockMask && !attributes.HasKeyBias &&
+		attributes.MaxALiBiBias == 0 && !attributes.SymmetricWindow && !attributes.ChunkedWindow
+}
+
+// decodeAttention reports whether the device key count alone determines the query positions.
 func decodeAttention(node *tensor.Tensor, attributes tensor.AttentionAttributes) bool {
 	keys := uint64(attributes.KeyValueTokens)
 	if keys == 0 {
 		keys = node.Inputs[1].Shape.Dims[attentionTokenAxis]
 	}
-	queries := node.Inputs[0].Shape.Dims[attentionTokenAxis]
-	return queries >= 1 && queries <= q8InputSpanColumns && attributes.Causal && uint64(attributes.QueryStart)+queries == keys &&
-		attributes.RelativeBuckets == 0 && !attributes.HasSinks && !attributes.HasBlockMask && !attributes.HasKeyBias &&
-		attributes.MaxALiBiBias == 0 && !attributes.SymmetricWindow && !attributes.ChunkedWindow
+	return decodeCandidate(node, attributes) && uint64(attributes.QueryStart)+node.Inputs[0].Shape.Dims[attentionTokenAxis] == keys
 }
 
-// decodePartialBytes: compile-time staging reservation for the split
-// partials of a causal attention node of up to q8InputSpanColumns
-// queries; the score staging the strided-batched path reserves holds
-// them, one stream at a time.
-func decodePartialBytes(node *tensor.Tensor) (uint64, bool) {
-	attributes, ok := node.Attrs.(tensor.AttentionAttributes)
-	if !ok || !attributes.Causal || len(node.Inputs) < 3 {
-		return 0, false
-	}
-	queryNode, keyNode, valueNode := node.Inputs[0], node.Inputs[1], node.Inputs[2]
-	if queryNode.Shape.Rank < 3 || keyNode.Shape.Rank < 3 || queryNode.Shape.Dims[attentionTokenAxis] > q8InputSpanColumns {
-		return 0, false
-	}
-	rows := queryNode.Shape.Dims[1] * queryNode.Shape.Dims[attentionTokenAxis]
-	if queryNode.Shape.Rank == 4 {
-		rows *= queryNode.Shape.Dims[3]
-	}
-	// A capacity past a launch word's uint32 has no decode split.
-	if keyNode.Shape.Dims[2] > math.MaxUint32 {
-		return 0, false
-	}
-	capacity := uint32(keyNode.Shape.Dims[2])
-	splits := decodeSplits(capacity, valueNode.Shape.Dims[0])
-	if splits == 1 {
-		return 0, false
-	}
-	return rows * uint64(splits) * (valueNode.Shape.Dims[0] + attentionDecodeMetaFloats) * 4, true
+// attentionBinding keeps a node's static launch choices in its launcher. Only the current suffix and key count
+// can change, so no ranges or selected IDs need materializing on the host.
+type attentionBinding struct {
+	flash, decode, online              kernelFunctionID
+	flashKeys, splits, chunk, keyChunk uint32
+	scores                             uint64
 }
 
-// blasAttentionScoreBytes: compile-time score staging reservation for
-// OpAttention nodes the strided-batched SGEMM path will accept.
-func blasAttentionScoreBytes(node *tensor.Tensor) (uint64, bool) {
-	attributes, ok := node.Attrs.(tensor.AttentionAttributes)
-	if !ok || len(node.Inputs) < 3 || len(node.Inputs) > 4 ||
-		(attributes.HasKeyBias != (len(node.Inputs) == 4)) {
-		return 0, false
-	}
-	queryNode, keyNode, valueNode := node.Inputs[0], node.Inputs[1], node.Inputs[2]
-	if queryNode.Shape.Rank < 3 || keyNode.Shape.Rank < 3 {
-		return 0, false
-	}
-	dims := []uint64{
-		queryNode.Shape.Dims[0], valueNode.Shape.Dims[0],
-		queryNode.Shape.Dims[1], keyNode.Shape.Dims[1],
-		queryNode.Shape.Dims[2], keyNode.Shape.Dims[2],
-	}
-	// A dimension past a launch word's uint32 has no such layout.
-	checked := make([]uint32, len(dims))
-	for i, dim := range dims {
-		if dim > math.MaxUint32 {
-			return 0, false
+// bindAttention charges the surviving launch after fusion, including attention moved onto a residual Add.
+// Score storage alone needs no cuBLAS handles.
+func (c *CompiledGraph) bindAttention(node *tensor.Tensor, frame *compiledNode) error {
+	var bytes uint64
+	switch {
+	case frame.fusion != nil && frame.fusion.kind == compiledFusionBF16Attention:
+		var ok bool
+		bytes, ok = blasBF16AttentionStagingBytes(frame.fusion.bf16Attention)
+		if !ok {
+			return errors.New("fused attention BF16 staging size overflows")
 		}
-		checked[i] = uint32(dim)
+	case node.Op == tensor.OpCellAttention:
+		// Decode partials share the score buffer. Cell reads never open cuBLAS.
+		bytes = cellScratchBytes(node)
+	case node.Op == tensor.OpSparseAttention:
+		binding := bindSparseAttention(node)
+		frame.launcher, bytes = binding.launch, binding.scores
+	case node.Op == tensor.OpQSAAttention:
+		layout, err := qsaScratchLayout(node)
+		if err != nil {
+			return err
+		}
+		frame.launcher, bytes = layout.launch, layout.total
+	case node.Op == tensor.OpAttention:
+		attributes := node.Attrs.(tensor.AttentionAttributes)
+		if attributes.NativeMath {
+			geometry, err := nativeAttentionGeometry(node)
+			if err != nil {
+				return err
+			}
+			frame.launcher = geometry.launch
+			c.needBlas = true
+			c.matmulStagingBytes = max(c.matmulStagingBytes, geometry.bytes)
+			return nil
+		}
+		binding := bindDenseAttention(node, attributes)
+		frame.launcher, bytes = binding.launch, binding.scores
+		c.needBlas = c.needBlas || binding.chunk != 0 && !attributes.EightBit
+	default:
+		return nil
 	}
-	keyWidth, valueWidth := checked[0], checked[1]
-	queryHeads, keyValueHeads := checked[2], checked[3]
-	queryTokens, keyCapacityTokens := checked[4], checked[5]
-	keyValueTokens := keyCapacityTokens
-	if attributes.KeyValueTokens != 0 {
-		keyValueTokens = attributes.KeyValueTokens
+	c.attentionScoreBytes = max(c.attentionScoreBytes, bytes)
+	return nil
+}
+
+// splitScoreBytes reserves the maximum, sum and output per split. A single block writes the output directly.
+func splitScoreBytes(rows, width uint64, splits uint32) uint64 {
+	if splits <= 1 {
+		return 0
 	}
-	_, _, bytes, ok := blasAttentionGeometry(
-		queryHeads, keyValueHeads, queryTokens, keyValueTokens, keyCapacityTokens,
-		keyWidth, valueWidth, attributes,
-	)
-	return bytes, ok
+	return rows * uint64(splits) * (width + attentionDecodeMetaFloats) * f32ScalarBytes()
+}
+
+func bindDenseAttention(node *tensor.Tensor, a tensor.AttentionAttributes) attentionBinding {
+	binding := attentionBinding{decode: kernelAttentionDecodeF32, online: kernelAttentionOnlineF32}
+	q, k, v := node.Inputs[0].Shape, node.Inputs[1].Shape, node.Inputs[2].Shape
+	g := headsGeometry(q, k)
+	switch {
+	case a.Int8:
+		binding.scores = g.int8StagingBytes()
+	case decodeCandidate(node, a):
+		binding.splits = decodeSplits(g.keyValueTokens, v.Dims[0])
+		rows := uint64(g.queryHeads) * uint64(g.queryTokens) * uint64(g.sequences)
+		binding.scores = splitScoreBytes(rows, v.Dims[0], binding.splits)
+	case flashAttention(node, a):
+		binding.flash, binding.flashKeys, _ = flashAttentionKernel(q.Dims[0])
+	case !a.NaiveF32 && node.Inputs[1].Type != dtype.BF16:
+		// The initial logical length may grow up to the cache capacity. Bound the tile for that
+		// maximum and shorten it at execution, retaining the same per-row window and bias.
+		a.QueryStart = 0
+		binding.chunk, binding.keyChunk, binding.scores, _ = blasAttentionGeometry(
+			g.queryHeads, g.keyValueHeads, g.queryTokens, g.keyValueTokens, g.keyValueTokens,
+			uint32(q.Dims[0]), uint32(v.Dims[0]), a)
+		// On devices without FP8, only use the optional SGEMM fallback if its resources exist.
+		if a.EightBit {
+			binding.scores = g.stagingBytes()
+		}
+	}
+	if node.Inputs[1].Type == dtype.BF16 {
+		binding.decode = bf16CacheKernels[binding.decode]
+		binding.online = bf16CacheKernels[binding.online]
+		if binding.flashKeys != 0 {
+			binding.flash = bf16CacheKernels[binding.flash]
+		}
+	}
+	return binding
 }
 
 // blasAttentionLaunch carries one admitted attention node's geometry and
@@ -644,8 +679,6 @@ func launchAttentionLayout(
 ) error {
 	output := pointers.output()
 	switch node.Op {
-	case tensor.OpQSAAttention:
-		return launchQSAAttention(state, functions, blas, node, runtimeAttributes, pointers)
 	case tensor.OpQSACommit:
 		return launchQSACommit(state, functions, node, pointers)
 	case tensor.OpCellAttention:
@@ -654,277 +687,6 @@ func launchAttentionLayout(
 		count := shapeCount32(node.Shape)
 		input := pointers.input(0)
 		return launch1DABI(state, functions[kernelCopyF32], count, &input, &output, &count)
-	case tensor.OpAttention:
-		attributes := runtimeAttributes.(tensor.AttentionAttributes)
-		if attributes.NativeMath {
-			return launchNativeAttention(state, functions, blas, node, pointers)
-		}
-		if attributes.EightBit {
-			sm89, err := kernel.SupportsSM89(state.Driver)
-			if err != nil {
-				return err
-			}
-			if sm89 {
-				return launchEightBitAttention(state, functions, blas, node, attributes, pointers)
-			}
-		}
-		if attributes.Int8 {
-			if !int8AttentionNode(node, attributes) {
-				return errors.New("int8 attention requires heads of 128 channels in whole groups, with no key bias")
-			}
-			return launchInt8Attention(state, functions, blas, pointers.input(0), pointers.input(1), pointers.input(2), output,
-				eightBitGeometryOf(node), attributes.Scale)
-		}
-		count := shapeCount32(node.Shape)
-		queryNode := node.Inputs[0]
-		keyNode := node.Inputs[1]
-		valueNode := node.Inputs[2]
-		keyWidth, valueWidth := uint32(queryNode.Shape.Dims[0]), uint32(valueNode.Shape.Dims[0])
-		queryHeads, keyValueHeads := uint32(queryNode.Shape.Dims[1]), uint32(keyNode.Shape.Dims[1])
-		queryTokens, keyCapacityTokens := uint32(queryNode.Shape.Dims[2]), uint32(keyNode.Shape.Dims[2])
-		keyValueTokens := keyCapacityTokens
-		if attributes.KeyValueTokens != 0 {
-			keyValueTokens = attributes.KeyValueTokens
-		}
-		if keyValueTokens > keyCapacityTokens {
-			return errors.New("attention logical KV tokens exceed capacity")
-		}
-		sequences := uint32(1)
-		if queryNode.Shape.Rank == 4 {
-			sequences = uint32(queryNode.Shape.Dims[3])
-		}
-		if sequences > 1 && keyValueTokens != keyCapacityTokens {
-			return errors.New("parameterized attention capacity requires one sequence")
-		}
-		query := pointers.input(0)
-		key := pointers.input(1)
-		value := pointers.input(2)
-		bf16Cache := keyNode.Type == dtype.BF16
-		kernelFor := func(function kernelFunctionID) (kernelFunctionID, error) {
-			if !bf16Cache {
-				return function, nil
-			}
-			if replacement, ok := bf16CacheKernels[function]; ok {
-				return replacement, nil
-			}
-			return 0, errors.New("attention over a BF16 cache reaches a path that reads F32 alone")
-		}
-		var relativeBias driver.DevicePtr
-		var sinks driver.DevicePtr
-		var blockIDs driver.DevicePtr
-		var keyBias driver.DevicePtr
-		// Optional inputs follow q/k/v from index 3 in a fixed order:
-		// (bias|sinks), blockIDs, keyBias -- each present per its attribute flag.
-		optIdx := 3
-		if attributes.RelativeBuckets != 0 && optIdx < len(node.Inputs) {
-			relativeBias = pointers.input(optIdx)
-			optIdx++
-		} else if attributes.HasSinks && optIdx < len(node.Inputs) {
-			sinks = pointers.input(optIdx)
-			optIdx++
-		}
-		if attributes.HasBlockMask && optIdx < len(node.Inputs) {
-			blockIDs = pointers.input(optIdx)
-			optIdx++
-		}
-		if attributes.HasKeyBias && optIdx < len(node.Inputs) {
-			keyBias = pointers.input(optIdx)
-			optIdx++
-		}
-		relativeBuckets := attributes.RelativeBuckets
-		relativeBidirectional := kernelBool(attributes.RelativeBidirectional)
-		scale := attributes.Scale
-		softcap := attributes.Softcap
-		maxALiBiBias := attributes.MaxALiBiBias
-		causal := kernelBool(attributes.Causal)
-		queryStart := attributes.QueryStart
-		window := attributes.Window
-		type windowMode uint32
-		const (
-			windowModeNone windowMode = iota
-			windowModeSymmetric
-			windowModeChunked
-		)
-		symmetricWindow := uint32(windowModeNone)
-		if attributes.SymmetricWindow {
-			symmetricWindow = uint32(windowModeSymmetric)
-		} else if attributes.ChunkedWindow {
-			symmetricWindow = uint32(windowModeChunked)
-		}
-		const (
-			attentionDecodeSharedLimit   = uint64(48 * 1024)
-			attentionDecodePartialFloats = uint64(attentionDecodeThreads)
-			f32Bytes                     = uint64(4)
-			// attentionDecodeTileTokens: keys one tile of the decode kernel
-			// scores in shared memory; with the partials it stays under the
-			// launch limit, and the kernel walks the capacity tile by tile.
-			attentionDecodeTileTokens = uint32(8192)
-		)
-		// Logical KV count is device-resident.
-		tokenCountPointer := pointers.attribute
-		hasTokenCount := tokenCountPointer != 0
-		// The keys are split across blocks so a long cache fills the device
-		// (one block per head walked 16k keys on 14 of the SMs); the split
-		// partials combine through the score staging when it holds them,
-		// and a graph without that staging decodes in one block per head.
-		splits := decodeSplits(keyCapacityTokens, uint64(valueWidth))
-		rows := uint64(queryHeads) * uint64(queryTokens) * uint64(sequences)
-		partialBytes := rows * uint64(splits) * (uint64(valueWidth) + attentionDecodeMetaFloats) * f32Bytes
-		if splits > 1 && (blas == nil || blas.scores == 0 || partialBytes > blas.scoreBytes) {
-			splits = 1
-		}
-		// Reserve scores for this split, not the whole cache. Each block also
-		// holds its reduction partials and running output.
-		tileTokens := min((keyCapacityTokens+splits-1)/splits, attentionDecodeTileTokens)
-		sharedBytes := (uint64(tileTokens) + attentionDecodePartialFloats + uint64(valueWidth)) * f32Bytes
-		var partials driver.DevicePtr
-		if splits > 1 {
-			partials = blas.scores
-		}
-		// The decode kernel owns every single-query causal step, including a
-		// causal sliding window and a softcap: the online kernel serves those
-		// only through one thread per block walking the keys, which cost the
-		// gemma-4 sliding layers 1.3 ms per layer at a 250-token context, and
-		// the batched GEMM path below reads the whole capacity as keys, so a
-		// step the kernel cannot serve is refused rather than computed wrong.
-		if decodeAttention(node, attributes) && hasTokenCount {
-			if sharedBytes > attentionDecodeSharedLimit {
-				return fmt.Errorf("decode attention tile of %d keys needs %d bytes of shared memory, past the %d limit", tileTokens, sharedBytes, attentionDecodeSharedLimit)
-			}
-			blocks := rows * uint64(splits)
-			if blocks > math.MaxUint32 {
-				return errors.New("decode attention launch size exceeds uint32")
-			}
-			decode, err := kernelFor(kernelAttentionDecodeF32)
-			if err != nil {
-				return err
-			}
-			if err := launchGridSharedABI(
-				state, functions[decode],
-				driver.Dim3{X: uint32(blocks), Y: 1, Z: 1},
-				driver.Dim3{X: attentionDecodeThreads, Y: 1, Z: 1}, uint32(sharedBytes),
-				&query, &key, &value, &output, &keyWidth, &valueWidth,
-				&queryHeads, &keyValueHeads, &tokenCountPointer, &keyCapacityTokens,
-				&sequences, &queryTokens, &scale, &window, &softcap, &tileTokens, &splits, &partials,
-			); err != nil || splits == 1 {
-				return err
-			}
-			rowCount := uint32(rows)
-			return launchGridABI(
-				state, functions[kernelAttentionDecodeCombineF32],
-				driver.Dim3{X: rowCount, Y: 1, Z: 1}, driver.Dim3{X: attentionDecodeThreads, Y: 1, Z: 1},
-				&partials, &output, &valueWidth, &splits, &rowCount,
-			)
-		}
-		// A prompt's dense attention reads on tensor cores, its scores in registers.
-		if function, keys, ok := flashAttentionKernel(uint64(keyWidth)); ok && flashAttention(node, attributes) {
-			rows := uint64(queryTokens) * uint64(queryHeads/keyValueHeads)
-			blocks := (rows + uint64(attentionFlashRows) - 1) / uint64(attentionFlashRows)
-			if blocks > math.MaxUint32 {
-				return errors.New("flash attention launch size exceeds uint32")
-			}
-			sharedBytes := uint64(keys) * uint64(keyWidth+attentionFlashKeyPad+valueWidth+attentionFlashValuePad) * f32Bytes
-			function, err := kernelFor(function)
-			if err != nil {
-				return err
-			}
-			return launchGridSharedABI(
-				state, functions[function],
-				driver.Dim3{X: uint32(blocks), Y: keyValueHeads, Z: sequences},
-				driver.Dim3{X: attentionFlashThreads, Y: 1, Z: 1}, uint32(sharedBytes),
-				&query, &key, &value, &keyBias, &output, &queryHeads, &keyValueHeads, &queryTokens,
-				&keyValueTokens, &keyCapacityTokens, &scale, &queryStart, &causal, &window, &softcap,
-			)
-		}
-		// Strided-batched SGEMM path: exact F32 gemm+softmax+gemm with the
-		// score tile bounded by the derived query chunk; owns every
-		// qualifying dense-MHA workload when the score staging is resident.
-		if attributes.MemoryEfficientF32 && !bf16Cache {
-			return launchGridSharedABI(state, functions[kernelAttentionTiledF32],
-				driver.Dim3{X: (queryTokens + attentionF32Rows - 1) / attentionF32Rows, Y: queryHeads, Z: sequences},
-				driver.Dim3{X: attentionF32Threads, Y: 1, Z: 1}, attentionF32SharedWords*uint32(f32ScalarBytes()),
-				&query, &key, &value, &keyBias, &output, &keyWidth, &valueWidth,
-				&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &sequences, &scale)
-		}
-		if !attributes.NaiveF32 && !bf16Cache && blas != nil && blas.scores != 0 &&
-			relativeBias == 0 && sinks == 0 && blockIDs == 0 {
-			chunk, keyChunk, scoreBytes, ok := blasAttentionGeometry(
-				queryHeads, keyValueHeads, queryTokens, keyValueTokens, keyCapacityTokens,
-				keyWidth, valueWidth, attributes,
-			)
-			if ok && scoreBytes <= blas.scoreBytes {
-				return launchBlasFullAttention(
-					state, functions, blas,
-					query, key, value, keyBias, output,
-					blasAttentionLaunch{
-						queryHeads: queryHeads, keyValueHeads: keyValueHeads,
-						queryTokens: queryTokens, keyValueTokens: keyValueTokens,
-						keyCapacityTokens: keyCapacityTokens, keyWidth: keyWidth,
-						sequences: sequences, chunk: chunk, keyChunk: keyChunk,
-						scale: scale, queryStart: queryStart, causal: causal,
-						window: window, softcap: softcap,
-					},
-				)
-			}
-		}
-		// Tiled exact path: large featureless non-causal workloads stream
-		// K/V through shared memory with an online softmax (scores never
-		// reach global memory); one block per 32-query-row tile per head.
-		const (
-			attentionTiledTile     = uint32(32)
-			attentionTiledMaxWidth = uint32(128)
-			attentionTiledThreads  = uint32(256)
-		)
-		tiledShared := uint64(2*attentionTiledTile*keyWidth+attentionTiledTile*valueWidth) * f32Bytes
-		if !bf16Cache && causal == 0 && relativeBias == 0 && sinks == 0 && blockIDs == 0 &&
-			softcap == 0 && maxALiBiBias == 0 && window == 0 && symmetricWindow == 0 &&
-			queryStart == 0 && keyValueTokens == keyCapacityTokens &&
-			keyWidth <= attentionTiledMaxWidth && valueWidth <= attentionTiledMaxWidth &&
-			queryTokens >= attentionTiledTile && tiledShared <= attentionDecodeSharedLimit {
-			grid := driver.Dim3{
-				X: (queryTokens + attentionTiledTile - 1) / attentionTiledTile,
-				Y: queryHeads,
-				Z: sequences,
-			}
-			return launchGridSharedABI(
-				state, functions[kernelAttentionTiledF32],
-				grid, driver.Dim3{X: attentionTiledThreads, Y: 1, Z: 1}, uint32(tiledShared),
-				&query, &key, &value, &keyBias, &output, &keyWidth, &valueWidth,
-				&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens,
-				&sequences, &scale,
-			)
-		}
-		const attentionOnlineThreads = uint32(256)
-		if valueWidth <= attentionOnlineThreads {
-			blocks := uint64(queryHeads) * uint64(queryTokens) * uint64(sequences)
-			if blocks > math.MaxUint32 {
-				return errors.New("online attention launch size exceeds uint32")
-			}
-			online, err := kernelFor(kernelAttentionOnlineF32)
-			if err != nil {
-				return err
-			}
-			return launchGridABI(
-				state, functions[online],
-				driver.Dim3{X: uint32(blocks), Y: 1, Z: 1},
-				driver.Dim3{X: attentionOnlineThreads, Y: 1, Z: 1},
-				&query, &key, &value, &relativeBias, &sinks, &blockIDs, &keyBias, &output,
-				&keyWidth, &valueWidth, &queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &sequences,
-				&scale, &softcap, &maxALiBiBias, &causal, &queryStart, &window, &symmetricWindow,
-				&relativeBuckets, &relativeBidirectional,
-			)
-		}
-		naive, err := kernelFor(kernelAttentionF32)
-		if err != nil {
-			return err
-		}
-		return launch1DABI(
-			state, functions[naive], count,
-			&query, &key, &value, &relativeBias, &sinks, &blockIDs, &keyBias, &output,
-			&keyWidth, &valueWidth, &queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &sequences,
-			&scale, &softcap, &maxALiBiBias, &causal, &queryStart, &window, &symmetricWindow,
-			&relativeBuckets, &relativeBidirectional, &count,
-		)
 	case tensor.OpConcat:
 		axis := runtimeAttributes.(tensor.ConcatAttributes).Axis
 		if axis >= uint32(node.Shape.Rank) {
@@ -1019,4 +781,243 @@ func launchAttentionLayout(
 	default:
 		return fmt.Errorf("unsupported CUDA operation %s", node.Op)
 	}
+}
+
+// launch reads the live lengths and addresses for one compiled dense attention.
+func (binding attentionBinding) launch(state *device.State, functions functionSet, blas *blasState, _ *q8InputState,
+	node *tensor.Tensor, runtimeAttributes tensor.Attributes, pointers launchPointerFrame) error {
+	output := pointers.output()
+	attributes := runtimeAttributes.(tensor.AttentionAttributes)
+	if attributes.EightBit {
+		sm89, err := kernel.SupportsSM89(state.Driver)
+		if err != nil {
+			return err
+		}
+		if sm89 {
+			return launchEightBitAttention(state, functions, blas, node, attributes, pointers)
+		}
+	}
+	if attributes.Int8 {
+		if !int8AttentionNode(node, attributes) {
+			return errors.New("int8 attention requires heads of 128 channels in whole groups, with no key bias")
+		}
+		return launchInt8Attention(state, functions, blas, pointers.input(0), pointers.input(1), pointers.input(2), output,
+			eightBitGeometryOf(node), attributes.Scale)
+	}
+	count := shapeCount32(node.Shape)
+	queryNode := node.Inputs[0]
+	keyNode := node.Inputs[1]
+	valueNode := node.Inputs[2]
+	keyWidth, valueWidth := uint32(queryNode.Shape.Dims[0]), uint32(valueNode.Shape.Dims[0])
+	queryHeads, keyValueHeads := uint32(queryNode.Shape.Dims[1]), uint32(keyNode.Shape.Dims[1])
+	queryTokens, keyCapacityTokens := uint32(queryNode.Shape.Dims[2]), uint32(keyNode.Shape.Dims[2])
+	keyValueTokens := keyCapacityTokens
+	if attributes.KeyValueTokens != 0 {
+		keyValueTokens = attributes.KeyValueTokens
+	}
+	if keyValueTokens > keyCapacityTokens {
+		return errors.New("attention logical KV tokens exceed capacity")
+	}
+	sequences := uint32(1)
+	if queryNode.Shape.Rank == 4 {
+		sequences = uint32(queryNode.Shape.Dims[3])
+	}
+	if sequences > 1 && keyValueTokens != keyCapacityTokens {
+		return errors.New("parameterized attention capacity requires one sequence")
+	}
+	query := pointers.input(0)
+	key := pointers.input(1)
+	value := pointers.input(2)
+	bf16Cache := keyNode.Type == dtype.BF16
+	var relativeBias driver.DevicePtr
+	var sinks driver.DevicePtr
+	var blockIDs driver.DevicePtr
+	var keyBias driver.DevicePtr
+	// Optional inputs follow q/k/v from index 3 in a fixed order:
+	// (bias|sinks), blockIDs, keyBias -- each present per its attribute flag.
+	optIdx := 3
+	if attributes.RelativeBuckets != 0 && optIdx < len(node.Inputs) {
+		relativeBias = pointers.input(optIdx)
+		optIdx++
+	} else if attributes.HasSinks && optIdx < len(node.Inputs) {
+		sinks = pointers.input(optIdx)
+		optIdx++
+	}
+	if attributes.HasBlockMask && optIdx < len(node.Inputs) {
+		blockIDs = pointers.input(optIdx)
+		optIdx++
+	}
+	if attributes.HasKeyBias && optIdx < len(node.Inputs) {
+		keyBias = pointers.input(optIdx)
+		optIdx++
+	}
+	relativeBuckets := attributes.RelativeBuckets
+	relativeBidirectional := kernelBool(attributes.RelativeBidirectional)
+	scale := attributes.Scale
+	softcap := attributes.Softcap
+	maxALiBiBias := attributes.MaxALiBiBias
+	causal := kernelBool(attributes.Causal)
+	queryStart := attributes.QueryStart
+	window := attributes.Window
+	type windowMode uint32
+	const (
+		windowModeNone windowMode = iota
+		windowModeSymmetric
+		windowModeChunked
+	)
+	symmetricWindow := uint32(windowModeNone)
+	if attributes.SymmetricWindow {
+		symmetricWindow = uint32(windowModeSymmetric)
+	} else if attributes.ChunkedWindow {
+		symmetricWindow = uint32(windowModeChunked)
+	}
+	const (
+		attentionDecodeSharedLimit   = uint64(48 * 1024)
+		attentionDecodePartialFloats = uint64(attentionDecodeThreads)
+		f32Bytes                     = uint64(4)
+		// attentionDecodeTileTokens: keys one tile of the decode kernel
+		// scores in shared memory; with the partials it stays under the
+		// launch limit, and the kernel walks the capacity tile by tile.
+		attentionDecodeTileTokens = uint32(8192)
+	)
+	// Only a suffix can derive its positions from the device-resident count. The same compiled
+	// span at an earlier offset uses the online path, which takes the offset by value.
+	tokenCountPointer := pointers.attribute
+	if binding.splits != 0 && tokenCountPointer != 0 && uint64(queryStart)+uint64(queryTokens) == uint64(keyValueTokens) {
+		splits := binding.splits
+		rows := uint64(queryHeads) * uint64(queryTokens) * uint64(sequences)
+		var partials driver.DevicePtr
+		if splits > 1 {
+			if blas == nil || blas.scores == 0 || binding.scores > blas.scoreBytes {
+				return errors.New("decode attention partials are unavailable")
+			}
+			partials = blas.scores
+		}
+		tileTokens := min((keyCapacityTokens+splits-1)/splits, attentionDecodeTileTokens)
+		sharedBytes := (uint64(tileTokens) + attentionDecodePartialFloats + uint64(valueWidth)) * f32Bytes
+		if sharedBytes > attentionDecodeSharedLimit {
+			return fmt.Errorf("decode attention tile of %d keys needs %d bytes of shared memory, past the %d limit", tileTokens, sharedBytes, attentionDecodeSharedLimit)
+		}
+		blocks := rows * uint64(splits)
+		if blocks > math.MaxUint32 {
+			return errors.New("decode attention launch size exceeds uint32")
+		}
+
+		if err := launchGridSharedABI(
+			state, functions[binding.decode],
+			driver.Dim3{X: uint32(blocks), Y: 1, Z: 1},
+			driver.Dim3{X: attentionDecodeThreads, Y: 1, Z: 1}, uint32(sharedBytes),
+			&query, &key, &value, &output, &keyWidth, &valueWidth,
+			&queryHeads, &keyValueHeads, &tokenCountPointer, &keyCapacityTokens,
+			&sequences, &queryTokens, &scale, &window, &softcap, &tileTokens, &splits, &partials,
+		); err != nil || splits == 1 {
+			return err
+		}
+		rowCount := uint32(rows)
+		return launchGridABI(
+			state, functions[kernelAttentionDecodeCombineF32],
+			driver.Dim3{X: rowCount, Y: 1, Z: 1}, driver.Dim3{X: attentionDecodeThreads, Y: 1, Z: 1},
+			&partials, &output, &valueWidth, &splits, &rowCount,
+		)
+	}
+	// A prompt's dense attention reads on tensor cores, its scores in registers.
+	if binding.flashKeys != 0 {
+		function, keys := binding.flash, binding.flashKeys
+		rows := uint64(queryTokens) * uint64(queryHeads/keyValueHeads)
+		blocks := (rows + uint64(attentionFlashRows) - 1) / uint64(attentionFlashRows)
+		if blocks > math.MaxUint32 {
+			return errors.New("flash attention launch size exceeds uint32")
+		}
+		sharedBytes := uint64(keys) * uint64(keyWidth+attentionFlashKeyPad+valueWidth+attentionFlashValuePad) * f32Bytes
+
+		return launchGridSharedABI(
+			state, functions[function],
+			driver.Dim3{X: uint32(blocks), Y: keyValueHeads, Z: sequences},
+			driver.Dim3{X: attentionFlashThreads, Y: 1, Z: 1}, uint32(sharedBytes),
+			&query, &key, &value, &keyBias, &output, &queryHeads, &keyValueHeads, &queryTokens,
+			&keyValueTokens, &keyCapacityTokens, &scale, &queryStart, &causal, &window, &softcap,
+		)
+	}
+	// Strided-batched SGEMM path: exact F32 gemm+softmax+gemm with the
+	// score tile bounded by the derived query chunk; owns every
+	// qualifying dense-MHA workload when the score staging is resident.
+	if attributes.MemoryEfficientF32 && !bf16Cache {
+		return launchGridSharedABI(state, functions[kernelAttentionTiledF32],
+			driver.Dim3{X: (queryTokens + attentionF32Rows - 1) / attentionF32Rows, Y: queryHeads, Z: sequences},
+			driver.Dim3{X: attentionF32Threads, Y: 1, Z: 1}, attentionF32SharedWords*uint32(f32ScalarBytes()),
+			&query, &key, &value, &keyBias, &output, &keyWidth, &valueWidth,
+			&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &sequences, &scale)
+	}
+	if binding.chunk != 0 && (attributes.Causal || queryStart == 0) {
+		chunk, keyChunk := binding.chunk, min(binding.keyChunk, keyValueTokens)
+		scoreBytes := attentionTileBytes(queryHeads, chunk, keyChunk)
+		if blas != nil && blas.scores != 0 && scoreBytes <= blas.scoreBytes && (!attributes.EightBit || blas.handle != 0) {
+			return launchBlasFullAttention(
+				state, functions, blas,
+				query, key, value, keyBias, output,
+				blasAttentionLaunch{
+					queryHeads: queryHeads, keyValueHeads: keyValueHeads,
+					queryTokens: queryTokens, keyValueTokens: keyValueTokens,
+					keyCapacityTokens: keyCapacityTokens, keyWidth: keyWidth,
+					sequences: sequences, chunk: chunk, keyChunk: keyChunk,
+					scale: scale, queryStart: queryStart, causal: causal,
+					window: window, softcap: softcap,
+				},
+			)
+		}
+	}
+	// Tiled exact path: large featureless non-causal workloads stream
+	// K/V through shared memory with an online softmax (scores never
+	// reach global memory); one block per 32-query-row tile per head.
+	const (
+		attentionTiledTile     = uint32(32)
+		attentionTiledMaxWidth = uint32(128)
+		attentionTiledThreads  = uint32(256)
+	)
+	tiledShared := uint64(2*attentionTiledTile*keyWidth+attentionTiledTile*valueWidth) * f32Bytes
+	if !bf16Cache && causal == 0 && relativeBias == 0 && sinks == 0 && blockIDs == 0 &&
+		softcap == 0 && maxALiBiBias == 0 && window == 0 && symmetricWindow == 0 &&
+		queryStart == 0 && keyValueTokens == keyCapacityTokens &&
+		keyWidth <= attentionTiledMaxWidth && valueWidth <= attentionTiledMaxWidth &&
+		queryTokens >= attentionTiledTile && tiledShared <= attentionDecodeSharedLimit {
+		grid := driver.Dim3{
+			X: (queryTokens + attentionTiledTile - 1) / attentionTiledTile,
+			Y: queryHeads,
+			Z: sequences,
+		}
+		return launchGridSharedABI(
+			state, functions[kernelAttentionTiledF32],
+			grid, driver.Dim3{X: attentionTiledThreads, Y: 1, Z: 1}, uint32(tiledShared),
+			&query, &key, &value, &keyBias, &output, &keyWidth, &valueWidth,
+			&queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens,
+			&sequences, &scale,
+		)
+	}
+	const attentionOnlineThreads = uint32(256)
+	if valueWidth <= attentionOnlineThreads {
+		blocks := uint64(queryHeads) * uint64(queryTokens) * uint64(sequences)
+		if blocks > math.MaxUint32 {
+			return errors.New("online attention launch size exceeds uint32")
+		}
+
+		return launchGridABI(
+			state, functions[binding.online],
+			driver.Dim3{X: uint32(blocks), Y: 1, Z: 1},
+			driver.Dim3{X: attentionOnlineThreads, Y: 1, Z: 1},
+			&query, &key, &value, &relativeBias, &sinks, &blockIDs, &keyBias, &output,
+			&keyWidth, &valueWidth, &queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &sequences,
+			&scale, &softcap, &maxALiBiBias, &causal, &queryStart, &window, &symmetricWindow,
+			&relativeBuckets, &relativeBidirectional,
+		)
+	}
+	if bf16Cache {
+		return errors.New("attention over a BF16 cache reaches a path that reads F32 alone")
+	}
+	return launch1DABI(
+		state, functions[kernelAttentionF32], count,
+		&query, &key, &value, &relativeBias, &sinks, &blockIDs, &keyBias, &output,
+		&keyWidth, &valueWidth, &queryHeads, &keyValueHeads, &queryTokens, &keyValueTokens, &sequences,
+		&scale, &softcap, &maxALiBiBias, &causal, &queryStart, &window, &symmetricWindow,
+		&relativeBuckets, &relativeBidirectional, &count,
+	)
 }

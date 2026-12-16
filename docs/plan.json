@@ -25,20 +25,6 @@
       "title": "Isolate Wan precision first. Fix exact visibility before tuning schedules. Use clean refs, one kernel manifest writer at a time and one matched clip comparison. Screen on L4 and qualify on the local device. Charge selection and fallback to each served workload.",
       "steps": [
         {
-          "id": "binding",
-          "title": "Fix bidirectional reach across cell chunks in the host reference and CUDA. Bind exact reads, scratch and tiles together for each layer and request. Preserve the current numerical policy.",
-          "verify": "go test -count=1 ./internal/cuda/executor -run '^(TestAttentionBindingOwnsReadsAndScratch|TestMixedAttentionWorkspace|TestMediaAttentionDispatch|TestAttentionBlockReplayPreservesVisibility)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestAttentionTileChoiceByGeometry|TestAttentionChoiceReplay|TestExecutorFlashAttentionMatchesReference|TestAdaAttentionTileScheduleAndPartialBounds|TestCellAttentionMatchesReference)$' \u0026\u0026 go test -count=1 ./internal/tensor ./internal/cuda/executor -run '^(TestABlockTokenReadsToItsBlocksEnd|TestFreshPromptReadsTheChunksItAdmits)$'",
-          "card_work": true,
-          "files": [
-            "internal/cuda/executor",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "internal/tensor/builder_cell.go",
-            "internal/tensor/reference/ops_cell.go"
-          ],
-          "rationale": "Reproduce the truncated read at the 64-cell boundary. Validate actual reach against allocated chunks, including short prefixes and changed bounds. Separate logical visibility, physical pages and compute tiles. Bind masks, positions, Q/KV grouping, head width, dtype, reduction order and workspace before capture. Reuse the existing selector. Require reference, replay and scratch parity even if every scheduling trial loses."
-        },
-        {
           "id": "ada-scheduling",
           "title": "Measure FlashAttention-2 split queries, FlashAttention-3 overlap and SageAttention2++ accumulation independently on the observed Ada shapes. Check eligibility and cost against the best static tile before enabling any selection.",
           "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanSchedulingVerdictUsesMeasuredShapesAndParity$' \u0026\u0026 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanPVPartialBoundsAndRoundingMatchTheDeclaredReference$'",
@@ -47,10 +33,7 @@
             "kernels/cuda",
             "kernels/manifest.json"
           ],
-          "rationale": "Preserve arithmetic when testing overlap. Count registers, shared memory, occupancy, metadata and copies. Bind offline timings to device, kernel and layout. Fall back on stale or missing data. For FP16 P/V hold Q/K and V policy fixed. Derive the 64 × 448 × 2.25 bound with rounding and verify FP32 folds, P scale, cancellation, masks, online maxima and tails. Centering preserves the worst case. Require net gains on held-out shapes and matched clips.",
-          "depends_on": [
-            "attention/binding"
-          ]
+          "rationale": "Preserve arithmetic when testing overlap. Count registers, shared memory, occupancy, metadata and copies. Bind offline timings to device, kernel and layout. Fall back on stale or missing data. For FP16 P/V hold Q/K and V policy fixed. Derive the 64 × 448 × 2.25 bound with rounding and verify FP32 folds, P scale, cancellation, masks, online maxima and tails. Centering preserves the worst case. Require net gains on held-out shapes and matched clips."
         },
         {
           "id": "robust-quantization",

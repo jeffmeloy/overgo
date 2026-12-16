@@ -1,7 +1,7 @@
 overgo operation kinds: what each switch over the tensor operations decides, what one table of operations could hold of it, what the table would delete and add, and how the table stands to the dense block program
 tool: go test ./internal/repoanalysis -count=1 -v -run '^TestShapeReadingFindsPlantedFamilies$'
-code: the tree at 2867b9efd with the change this record was last changed in, and each place the reading names is a place in that tree, while the table's estimate was read at 102f4029b
-taken: 2026-10-14, from the source files alone, with no model loaded, no device used and the store not opened
+code: switch inventory read at ea25ebe7a with the attention binding change, using the original scaffolding estimate at 102f4029b
+taken: 2026-12-15, from the source files alone, with no model loaded, no device used and the store not opened
 read by: TestShapeReadingFindsPlantedFamilies (internal/repoanalysis), which reads the family of switches over the tensor operations again from the tree, holds the part on the switches to it line for line, holds the estimate's sum to the switches and its arithmetic to its own figures, and prints the part as the tree gives it when the two differ
 
 What was asked.
@@ -12,15 +12,15 @@ No production code changed for it.
 
 Where an operation is decided.
 An operation is a constant of internal/tensor/tensor.go and a row of internal/tensor/operation.go#operationDescriptors, which names it, classes it, claims its backends and names the family of device launchers it belongs to.
-Its output shape is decided once, by its method of the graph builder in internal/tensor, and none of the ten switches decides a shape.
+Its output shape is decided once, by its method of the graph builder in internal/tensor, and none of the eleven switches decides a shape.
 Its attribute type says which values it carries, and that type's validFor method, or the list of operations that carry none, says which operations may carry it.
-Its host arithmetic is a case of the reference executor, and its device launch is a case of one family's launcher in internal/cuda/executor, with its kernel in the kernel manifest.
+Its host arithmetic is a case of the reference executor. The CUDA executor binds dense, sparse and QSA attention during graph compilation. Other operations use their family's launch switch.
 An operation whose attributes change at each decode step (a row lookup, a rotary encoding, attention and a cache append) is also a case of the rule for per-step overrides and of the decode session's plan.
-The line operations-by-switches counts, for each number of switches, the operations that many of the ten switches name.
+The line operations-by-switches counts, for each number of switches, the operations that many of the eleven switches name.
 No operation is named by more than four, and the operations named by four are the ones with per-step attributes.
-An operation with attributes is named by its host case and its device case, and one with none is also named by the list of operations that carry none.
+The host and device switches name most operations with attributes. The attribute contract also lists operations with no attributes. Dense, sparse and QSA attention have their device launch bound separately.
 The exceptions are the two views (reshape and flat_slice), which have no host case, input, which has no arithmetic, and moe, whose device launcher switches on it alone and so falls outside the family.
-So the ten switches split the operations between the host, the device families, the attribute contract and the per-step rules, and an operation is a case of at most four of them.
+So the eleven switches split the operations between the host, the device families, the attribute contract and the per-step rules, and an operation is a case of at most four of them.
 The plan's statement that adding or changing an operation means ten places counts the switches and not the places of one operation.
 
 How each switch was read.
@@ -30,7 +30,7 @@ A dispatch line is a line a table deletes from a switch outright, which is the l
 A recheck is an if that refuses a failed type assertion of an operation's attributes, and a dimension check and a count check are an if that returns the error of narrowing a shape to the 32-bit words a kernel takes.
 Every node passes internal/tensor/attributes.go#ValidateOperationAttributes, which refuses a pointer to an attribute type, when the builder adds it, when its program compiles and when the reference executor runs it alone, so an executor's type assertion cannot fail.
 Every device launch's shape passes internal/cuda/executor/fallback.go#checkLaunchWords when its graph compiles, so a launch's narrowing to 32-bit words cannot fail.
-TestNoLaunchRepeatsACompileCheck counts the rechecks, the dimension checks and the count checks of the ten switches with the same reading, and requires none.
+TestNoLaunchRepeatsACompileCheck counts the rechecks, the dimension checks and the count checks of the eleven switches with the same reading, and requires none.
 
 The table this reading prices.
 Package tensor cannot hold the host or the device entries, because internal/tensor/reference and internal/cuda/executor import it.
@@ -39,7 +39,7 @@ In package tensor, the descriptors gain a column for the attribute type, which r
 In the reference executor, one entry per operation holds its host arithmetic, a case of one statement folded onto its row and a longer case as a function literal.
 In the CUDA executor, one entry per operation holds its launch and, for an elementwise operation, its kernel.
 Those entries replace the descriptors' launcher-family column, the table of launcher families (internal/cuda/executor/launch.go#nodeLaunchers), the families' switches and the if chains that pick a kernel by operation.
-The seven attribute types with per-step values gain one interface in package tensor, whose methods replace the rule for per-step overrides.
+The per-step attribute types gain a common interface for override checks that can consult the compiled graph.
 The decode session's switch stays, because its choice of nodes reads the decode graph and its slot kinds are the session's own.
 
 How the estimate was taken.
@@ -53,7 +53,7 @@ The range's low end writes every case as a named function, as the tree writes it
 Its high end also folds into the per-step interface the two type switches beside the family that write per-step values to the device and resolve them (internal/tensor/attributes.go#RuntimeAttributeWords and internal/cuda/executor/executor.go#resolveRuntimeAttributes).
 
 What the reading found.
-The repetition in the ten switches is not their dispatch.
+The repetition in the eleven switches is not their dispatch.
 A table deletes the dispatch and the scaffolding around it and writes a row, and often a frame, for each operation, so its net is a small share of the switches' lines with a range that crosses zero.
 The larger repetition is each case's preamble of checks that the builder and the compile already hold, and one compile rule with an exact attribute type removes it with no table.
 The choice of mul_mat's path by the weight's element type and the choice of attention's path are each one operation's own decision, and they stay whole under any table.
@@ -69,33 +69,33 @@ A table that gained a column of derivative rules would be the pilot's rules unde
 
 What a row would be.
 A row for the table is not worth filing, and the closing field table-row gives the reason.
-The preamble's row is the plan's step shape-reading/launch-checks, and TestNoLaunchRepeatsACompileCheck holds the ten switches free of a recheck, a dimension check and a count check.
+The preamble's row is the plan's step shape-reading/launch-checks, and TestNoLaunchRepeatsACompileCheck holds the eleven switches free of a recheck, a dimension check and a count check.
 
 == switches ==
 family: internal/tensor.Op
 switches: 11
-lines: 1901
+lines: 1553
 functions: 11
 packages: 4
 constants: 77
-operations-by-switches: 1=3 2=33 3=27 4=14
+operations-by-switches: 1=3 2=33 3=30 4=11
 
-switch: internal/cuda/executor/executor.go#validateRuntimeAttributes
-lines: 110
+switch: internal/cuda/executor/executor.go#CompiledGraph.validateRuntimeAttributes
+lines: 119
 constants: 11
 clauses: 11
 dispatch-lines: 14
-decides: the rule for a per-step override of get_rows, the rotary encodings, attention, cache_append, top_k, sparse_attention, qsa_attention and cell_attention, which keeps the compiled row and position counts and policy and lets rows move within the table, attention's query start and logical tokens within its compiled capacity, an append's offset within the cache, the first query of a block selection and of a sparse attention within their compiled blocks and capacity, and a QSA step's or a cell attention step's consecutive cells within its state
-row: a method of each of the nine attribute types with per-step values, in one interface with the words those types write to the device and their resolution from a pointer
+decides: which per-step rows, positions, caches, selections and attention reads fit the compiled graph. Dense attention retains its static kernel policy. Cell attention checks consecutive cells, the last visible cell and the number of partials available for replay.
+row: an override validator per attribute type with access to the compiled node's fusion and workspace
 table: yes
 
 switch: internal/cuda/executor/launch_attention_layout.go#launchAttentionLayout
-lines: 376
-constants: 8
-clauses: 9
-dispatch-lines: 12
-decides: the device launch of reshape as a copy, of attention by one of seven paths (the 8-bit kernel where the node asks it, the split single-query decode kernel, the tensor-core prompt kernel, the batched matrix products, the tiled kernel, the online kernel and the plain kernel), attention over a BF16 cache by the decode, tensor-core prompt and online kernels that widen it as they read it, of concat as an append in place when its output is its left input, F32 or BF16, of cache_store as F32 rows stored as BF16, of cache_append as a copy and a write at a device-resident offset, a BF16 cache's rows rounded as they land, of qsa_attention as Strata's QSA layer, its kernels launched in Strata's order (in place over its fixed state for a verify window), of qsa_commit as the window's commit, its tail restored and its kept rows' keys appended again, and of cell_attention as an attention layer's int8 cells appended and read by Strata's kernels at the layer's geometry
-row: the entry of each operation, while attention's choice of path is attention's own and stays whole in its function
+lines: 103
+constants: 6
+clauses: 7
+dispatch-lines: 10
+decides: the device launch of reshape, concat, cache_store, cache_append, qsa_commit and cell_attention. The compiler separately binds the dense and QSA attention launchers.
+row: the entry of each remaining operation with its own kernel arguments
 table: yes
 
 switch: internal/cuda/executor/launch_linear_layout.go#launchLinearLayout
@@ -117,11 +117,11 @@ row: the entry of each operation and, as a column, the kernel each elementwise o
 table: yes
 
 switch: internal/cuda/executor/launch_recurrent_selection.go#launchRecurrentSelection
-lines: 355
-constants: 20
-clauses: 21
-dispatch-lines: 24
-decides: the device launch of the state-space and recurrent operations (ssm_conv, ssm_scan, gated_delta_net, gated_linear_attention, wkv6, wkv7), the fused gated-delta preparation (gated_delta_conv, gated_delta_gates), Strata's gated-delta window and commit (gated_delta_window_conv, gated_delta_window_step, gated_delta_commit) and its indexed copy (copy_indexed), the row reductions and selections (sum_rows, fwht, the top-k operations, gather_last) and the sparse attention operations (sparse_attention, indexer_score), each by reading its dimensions, narrowing them to 32-bit words and launching its kernel
+lines: 271
+constants: 19
+clauses: 20
+dispatch-lines: 23
+decides: the device launch of state-space and recurrent operations, gated delta preparation, window and commit, indexed copy, row reductions, top-k selection, gather_last and indexer_score. The compiler separately binds sparse_attention.
 row: the entry of each operation, while each body marshals its own kernel's arguments
 table: yes
 
@@ -180,15 +180,15 @@ row: one entry per operation holding its function or a function literal, with ea
 table: yes
 
 == estimate ==
-table-dispatch-lines: 188
+table-dispatch-lines: 185
 estimated-scaffolding-deleted: 192
-table-deleted: 380
+table-deleted: 377
 estimated-rows-added: 131
 estimated-frames-added: 68
 estimated-machinery-added: 44
 table-added: 243
-table-net: 137
-table-net-range: -54 144
+table-net: 134
+table-net-range: -57 141
 makes-possible: a device operation declared in one place where the tree holds two that must agree (its family in the descriptors and its case in that family's switch), and a test that refuses an operation a descriptor claims for a backend whose table lacks it, with no device and no graph run
 not-made-possible: adding an operation in one place, because the host and the device executors import package tensor, so each keeps its own table and an operation stays a constant, a descriptor, a builder method, a host entry, a device entry and a kernel
 dense-block-program: the table reorganizes the forward dispatch and adds no derivative rule, no operation and no trainer, so it neither supplies what the pilot lacked nor repeats it, and a table that gained a column of derivative rules would be the pilot under another name

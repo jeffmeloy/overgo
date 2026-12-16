@@ -156,10 +156,10 @@ func launchQSACommit(state *device.State, functions functionSet, node *tensor.Te
 	return launchCommitWord(state, functions, cells, pointers.output())
 }
 
-// launchQSAAttention runs one QSA step: a token as Strata's decode layer, several consecutive tokens as its prompt
+// launch runs one QSA step: a token as Strata's decode layer, several consecutive tokens as its prompt
 // read.
-func launchQSAAttention(
-	state *device.State, functions functionSet, blas *blasState, node *tensor.Tensor, runtimeAttributes tensor.Attributes,
+func (layout qsaScratch) launch(
+	state *device.State, functions functionSet, blas *blasState, _ *q8InputState, node *tensor.Tensor, runtimeAttributes tensor.Attributes,
 	pointers launchPointerFrame,
 ) error {
 	attributes, ok := runtimeAttributes.(tensor.QSAAttentionAttributes)
@@ -171,10 +171,6 @@ func launchQSAAttention(
 	streamed := inputs == tensor.QSAAttentionInputs+tensor.QSAStreamInputs
 	if !ok || len(attributes.Cells) == 0 || inputs != tensor.QSAAttentionInputs && !streamed {
 		return errors.New("QSA attention node is invalid")
-	}
-	layout, err := qsaScratchLayout(node)
-	if err != nil {
-		return err
 	}
 	if blas == nil || blas.scores == 0 || layout.total > blas.scoreBytes {
 		return errors.New("QSA attention scratch is unavailable")

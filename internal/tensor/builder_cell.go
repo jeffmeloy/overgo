@@ -86,21 +86,22 @@ func (CellAttentionAttributes) validFor(op Op) bool { return sameOp(op, OpCellAt
 // steps are the attributes' step records, QSAStepWords each.
 func (a CellAttentionAttributes) steps() []uint32 {
 	words := make([]uint32, 0, QSAStepWords*len(a.Cells))
-	for index, cell := range a.Cells {
+	for _, cell := range a.Cells {
 		first, count := a.Reads(cell)
-		if len(a.Reach) == len(a.Cells) && a.Reach[index] > cell {
-			count = a.Reach[index] + 1 - first
-		}
 		words = append(words, cell, cell+1, first, count)
 	}
 	return words
 }
 
-// Reads is the cells a token at cell reads: its sliding window's last cells, or every cell up to its own.
+// Reads returns the visible range for a cell of this step. A bidirectional
+// block extends the right edge without moving the token's window start.
 func (a CellAttentionAttributes) Reads(cell uint32) (first, count uint32) {
 	held := cell + 1
 	if a.Window > 0 && held > a.Window {
 		first = held - a.Window
+	}
+	if len(a.Reach) != 0 {
+		held = a.Reach[cell-a.Cells[0]] + 1
 	}
 	return first, held - first
 }
@@ -143,12 +144,7 @@ func validateCellAttention(query, key, value *Tensor, state CellState, attribute
 	if capacity == 0 || capacity%CellPageCells != 0 {
 		return errors.New("cell attention capacity is not whole pages")
 	}
-	for index, cell := range attributes.Cells {
-		if cell >= attributes.Capacity || index > 0 && cell != attributes.Cells[index-1]+1 {
-			return errors.New("cell attention cells are not consecutive inside the state")
-		}
-	}
-	if err := validateCellAttentionReach(attributes); err != nil {
+	if err := attributes.ValidateCells(); err != nil {
 		return err
 	}
 	if state.KeyCodes == nil || state.KeyCodes.Shape.Rank != PairedExtent {
@@ -174,6 +170,19 @@ func validateCellAttention(query, key, value *Tensor, state CellState, attribute
 		}
 	}
 	return nil
+}
+
+// ValidateCells checks the cells and visible bounds when building or replaying a step.
+func (a CellAttentionAttributes) ValidateCells() error {
+	if len(a.Cells) == 0 {
+		return errors.New("cell attention step is empty")
+	}
+	for index, cell := range a.Cells {
+		if cell >= a.Capacity || index > 0 && cell != a.Cells[index-1]+1 {
+			return errors.New("cell attention cells are not consecutive inside the state")
+		}
+	}
+	return validateCellAttentionReach(a)
 }
 
 // validateCellAttentionReach refuses a reach that is not, for each token, its own cell or a later cell of the step:

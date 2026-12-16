@@ -151,6 +151,122 @@ func TestExecutorFlashAttentionMatchesReference(t *testing.T) {
 	}
 }
 
+// requireWindowRead checks the windowed cases below. Their small multiples
+// of 1/16 give exact QK dots and power-of-two scales. Charge each visible
+// key for exponentiation and rescaling, two value products (high and
+// residual on tensor cores) and the probability and weighted sums. The
+// normalized sum of absolute terms is bounded by the largest absolute V.
+func requireWindowRead(t *testing.T, node *tensor.Tensor, values, got, want []float32) {
+	t.Helper()
+	window := int(node.Attrs.(tensor.AttentionAttributes).Window)
+	magnitude := max(slices.Max(values), -slices.Min(values))
+	// The final reciprocal and product round on device, as does the
+	// reference's output store after its two wide reductions.
+	testcheck.RequireRounded(t, "windowed attention", got, want, 6*window+3, 2*window+1, float64(magnitude))
+}
+
+// TestAttentionTileChoiceByGeometry checks the launched entry and its
+// result on partial panels. The data fit exactly in both cache types.
+func TestAttentionTileChoiceByGeometry(t *testing.T) {
+	cuda := newFixtureExecutor(t)
+	for _, tc := range []struct {
+		width        uint64
+		full, narrow kernelFunctionID
+	}{
+		{64, kernelAttentionFlash64F32, kernelAttentionFlash64Bf16CacheF32},
+		{128, kernelAttentionFlash128F32, kernelAttentionFlash128Bf16CacheF32},
+		{256, kernelAttentionFlash256F32, kernelAttentionFlash256Bf16CacheF32},
+	} {
+		var full []float32
+		for _, storage := range []dtype.Type{dtype.F32, dtype.BF16} {
+			b := tensor.NewBuilder()
+			q := b.Input("q", dtype.F32, tensor.MustShape(tc.width, 4, 33))
+			k := b.Input("k", storage, tensor.MustShape(tc.width, 2, 65))
+			v := b.Input("v", storage, k.Shape)
+			node := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{
+				Scale: 0.0625, Causal: true, QueryStart: 32, Window: 31, TensorCores: true,
+			})
+			testcheck.NoError(t, b.Err())
+			graph := testcheck.Must(Compile(node))(t)
+			feeds := map[*tensor.Tensor]reference.Value{q: patternedValue(q.Shape, 1, 0.0625, 0)}
+			inputs := graph.NewDeviceInputs()
+			want := tc.full
+			for i, cache := range []*tensor.Tensor{k, v} {
+				values := patternedValue(cache.Shape, i+2, 0.0625, 0)
+				if storage == dtype.F32 {
+					feeds[cache] = values
+					continue
+				}
+				want = tc.narrow
+				data := testcheck.Must(quant.Quantize(storage, values.Data))(t)
+				testcheck.NoError(t, inputs.Set(cache, copyFixtureDeviceBytes(t, cuda.worker, data)))
+			}
+			ctx, stages := processmeasure.WithStages(t.Context())
+			var calls []string
+			stages.Launches = func(l processmeasure.Launch) {
+				if l.Attention != nil && l.Phase == processmeasure.LaunchPhaseKernel {
+					calls = append(calls, l.Kernel)
+				}
+			}
+			got := testcheck.Must(cuda.ExecuteCompiled(ctx, graph, feeds, inputs))(t)[node].Data
+			if !slices.Equal(calls, []string{kernelFunctionNames[want]}) || graph.attentionScoreBytes != 0 {
+				t.Fatalf("width %d cache %v: launches %v, reserved %d bytes", tc.width, storage, calls, graph.attentionScoreBytes)
+			}
+			if storage == dtype.F32 {
+				full = got
+				oracle := testcheck.Must(reference.Execute([]*tensor.Tensor{node}, feeds))(t)
+				requireWindowRead(t, node, feeds[v].Data, full, oracle[node].Data)
+			} else {
+				compareBits(t, got, full)
+			}
+		}
+	}
+}
+
+// TestAttentionChoiceReplay moves an already bound suffix into the middle
+// of a cache and back. Only suffixes can replay the captured decode kernel.
+func TestAttentionChoiceReplay(t *testing.T) {
+	cuda := newFixtureExecutor(t)
+	b := tensor.NewBuilder()
+	q := b.Input("q", dtype.F32, tensor.MustShape(64, 4, 2))
+	k := b.Input("k", dtype.F32, tensor.MustShape(64, 1, 1024))
+	v := b.Input("v", dtype.F32, k.Shape)
+	node := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{Scale: 0.125, Causal: true, QueryStart: 1022, Window: 61})
+	testcheck.NoError(t, b.Err())
+	graph := testcheck.Must(Compile(node))(t)
+	inputs := graph.NewDeviceInputs()
+	feeds := make(map[*tensor.Tensor]reference.Value)
+	for i, input := range []*tensor.Tensor{q, k, v} {
+		data := patternedValue(input.Shape, i+1, 0.0625, 0)
+		feeds[input] = data
+		testcheck.NoError(t, inputs.Set(input, copyFixtureDeviceBytes(t, cuda.worker, driver.Bytes(data.Data))))
+	}
+	live := node.Attrs.(tensor.AttentionAttributes)
+	override := graph.NewRuntimeAttributes()
+	testcheck.NoError(t, override.Set(node, &live))
+	for _, step := range []struct{ start, keys uint32 }{{1022, 1024}, {510, 512}, {383, 512}, {510, 512}, {1022, 1024}} {
+		live.QueryStart, live.KeyValueTokens = step.start, step.keys
+		oracle := *node
+		oracle.Attrs = live
+		want := testcheck.Must(reference.Execute([]*tensor.Tensor{&oracle}, feeds))(t)
+		before := testcheck.Must(cuda.worker.ExecutionStats())(t)
+		out := testcheck.Must(cuda.ExecuteRetainedCompiled(t.Context(), graph, nil, inputs, nil, override))(t)
+		got, err := out.CopyToHost(t.Context(), node)
+		testcheck.NoError(t, out.Release(t.Context()))
+		testcheck.NoError(t, err)
+		after := testcheck.Must(cuda.worker.ExecutionStats())(t)
+		if launches := after.GraphLaunches - before.GraphLaunches; (launches == 1) != (step.start+2 == step.keys) || launches > 1 {
+			t.Fatalf("query %d of %d: %d graph launches", step.start, step.keys, launches)
+		}
+		requireWindowRead(t, &oracle, feeds[v].Data, got.Data, want[&oracle].Data)
+	}
+	live.KeyValueTokens++
+	if out, err := cuda.ExecuteRetainedCompiled(t.Context(), graph, nil, inputs, nil, override); err == nil {
+		testcheck.NoError(t, out.Release(t.Context()))
+		t.Fatal("a changed key count past capacity reached replay")
+	}
+}
+
 // TestProfiledAttentionKeepsOutputAndScope times a real attention kernel
 // between two ordinary executions of the same compiled graph.
 func TestProfiledAttentionKeepsOutputAndScope(t *testing.T) {

@@ -8,6 +8,8 @@ import (
 	"maps"
 	"math"
 	"math/rand/v2"
+	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/cuda/device"
@@ -31,6 +33,37 @@ import (
 func TestCellAttentionMatchesReference(t *testing.T) {
 	worker := newFixtureWorker(t)
 	cuda := newFixtureExecutorWithWorker(t, worker)
+	t.Run("block beyond a full window", func(t *testing.T) {
+		node, feeds := cellBlockBoundary(t)
+		state := newStrataDevice(t, cuda)
+		defer state.release(t)
+		deviceFeeds := map[*tensor.Tensor]driver.DevicePtr{}
+		for _, input := range node.Inputs[cellInputKeyCodes:] {
+			size := testcheck.Must(input.Shape.Bytes(input.Type))(t)
+			deviceFeeds[input] = state.zeros(t, int(size))
+			delete(feeds, input)
+		}
+		state.write(t, deviceFeeds[node.Inputs[cellInputPageTable]], int32Bytes([]int32{0, 1}))
+		graph, inputs, err := compileDeviceFeeds([]*tensor.Tensor{node}, deviceFeeds)
+		testcheck.NoError(t, err)
+		got := testcheck.Must(cuda.ExecuteCompiled(t.Context(), graph, feeds, inputs))(t)
+		checkCellBlockBoundary(t, got[node].Data)
+		// Passing by value still shares slices. Reject a change after Set,
+		// before the append can write or a captured graph can replay.
+		override := graph.NewRuntimeAttributes()
+		live := node.Attrs.(tensor.CellAttentionAttributes)
+		live.Reach = slices.Clone(live.Reach)
+		testcheck.NoError(t, override.Set(node, live))
+		out := testcheck.Must(cuda.ExecuteRetainedCompiled(t.Context(), graph, feeds, inputs, nil, override))(t)
+		testcheck.NoError(t, out.Release(t.Context()))
+		live.Reach[0] = live.Cells[len(live.Cells)-1] + 1
+		if out, err := cuda.ExecuteRetainedCompiled(t.Context(), graph, feeds, inputs, nil, override); err == nil {
+			testcheck.NoError(t, out.Release(t.Context()))
+			t.Fatal("a mutated block read past the appended cells")
+		} else if !strings.Contains(err.Error(), "cell attention reaches") {
+			t.Fatalf("unexpected replay error: %v", err)
+		}
+	})
 	for _, c := range []struct {
 		name                          string
 		width, heads, kvHeads, window uint64

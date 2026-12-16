@@ -27,13 +27,18 @@ func recordPrecision(t *testing.T, graphs ...*CompiledGraph) ExecutedPrecision {
 // and kvHeads K/V heads, built with fresh prompt cells as fresh says (tensor.Builder.SetFreshPromptCells).
 func cellAttentionNode(t *testing.T, fresh bool, width, heads, kvHeads, tokens uint64) *tensor.Tensor {
 	t.Helper()
-	const capacity = 128
 	builder := tensor.NewBuilder()
 	builder.SetFreshPromptCells(fresh)
 	cells := make([]uint32, tokens)
 	for index := range cells {
 		cells[index] = uint32(index)
 	}
+	return buildTestCellAttention(t, builder, width, heads, kvHeads, tensor.CellAttentionAttributes{Cells: cells, Capacity: 128, Scale: 1})
+}
+
+func buildTestCellAttention(t *testing.T, builder *tensor.Builder, width, heads, kvHeads uint64, a tensor.CellAttentionAttributes) *tensor.Tensor {
+	t.Helper()
+	tokens, capacity := uint64(len(a.Cells)), uint64(a.Capacity)
 	pooled := kvHeads * capacity
 	codes, scales := tensor.MustShape(width, pooled), tensor.MustShape(width/tensor.QSAScaleGroup, pooled)
 	attention := builder.CellAttention(
@@ -45,7 +50,7 @@ func cellAttentionNode(t *testing.T, fresh bool, width, heads, kvHeads, tokens u
 			KeyScales: builder.Input("key_scales", dtype.F16, scales), ValueScales: builder.Input("value_scales", dtype.F16, scales),
 			PageTable: builder.Input("page_table", dtype.I32, tensor.MustShape(capacity/tensor.CellPageCells)),
 		},
-		tensor.CellAttentionAttributes{Cells: cells, Capacity: capacity, Scale: 1},
+		a,
 	)
 	testcheck.NoError(t, builder.Err())
 	return attention

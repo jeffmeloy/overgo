@@ -631,12 +631,15 @@ func (a *RuntimeAttributes) Set(node *tensor.Tensor, attributes tensor.Attribute
 	if err := tensor.ValidateOperationAttributes(node.Op, resolved); err != nil {
 		return err
 	}
-	if err := validateRuntimeAttributes(node, resolved); err != nil {
+	if err := a.compiled.validateRuntimeAttributes(index, resolved); err != nil {
 		return err
 	}
 	a.values[index] = attributes
 	attention, isAttention := resolved.(tensor.AttentionAttributes)
-	a.launchArguments = a.launchArguments || isAttention && !decodeAttention(node, attention)
+	// The same graph can also run without overrides. A previous capture must have
+	// used the device count too, or the two executions cannot share its frame.
+	a.launchArguments = a.launchArguments || isAttention &&
+		(!decodeAttention(node, node.Attrs.(tensor.AttentionAttributes)) || !decodeAttention(node, attention))
 	// A QSA step of several tokens passes its first cell and active blocks as launch arguments; a token's step and a
 	// verify window's rows read only their staged step records, so a window's graph is captured as verify.cpp
 	// record_window's is.
@@ -694,7 +697,8 @@ func resolveRuntimeAttributes(attributes tensor.Attributes) (tensor.Attributes, 
 // attentionTokenAxis is the token axis of an attention operand's [head dimension, heads, tokens] layout.
 const attentionTokenAxis = 2
 
-func validateRuntimeAttributes(node *tensor.Tensor, attributes tensor.Attributes) error {
+func (c *CompiledGraph) validateRuntimeAttributes(index int, attributes tensor.Attributes) error {
+	node := c.order[index]
 	sameLength := func(left, right []uint32) bool { return len(left) == len(right) }
 	switch node.Op {
 	case tensor.OpGetRows:
@@ -740,8 +744,9 @@ func validateRuntimeAttributes(node *tensor.Tensor, attributes tensor.Attributes
 		}
 	case tensor.OpAttention:
 		initial, next := node.Attrs.(tensor.AttentionAttributes), attributes.(tensor.AttentionAttributes)
-		if initial.NativeMath && initial != next {
-			return errors.New("CUDA native math attention requires its compiled static policy")
+		frame := c.nodes[index]
+		if (initial.NativeMath || initial.EightBit || initial.Int8 || frame.skipped || frame.fusion != nil) && initial != next {
+			return errors.New("CUDA attention kernel requires its compiled static policy")
 		}
 		queryStart, logicalTokens := uint64(next.QueryStart), uint64(next.KeyValueTokens)
 		initial.QueryStart, next.QueryStart = 0, 0
@@ -771,12 +776,20 @@ func validateRuntimeAttributes(node *tensor.Tensor, attributes tensor.Attributes
 		// capacity, the window and the scale are compiled, the cells consecutive and inside the state.
 		initial, next := node.Attrs.(tensor.CellAttentionAttributes), attributes.(tensor.CellAttentionAttributes)
 		if len(next.Cells) != len(initial.Cells) || next.Capacity != initial.Capacity || next.Window != initial.Window ||
-			next.Scale != initial.Scale {
+			next.Scale != initial.Scale || next.FreshPrompt != initial.FreshPrompt {
 			return errors.New("CUDA runtime cell attention override changes compiled policy")
 		}
-		for index, cell := range next.Cells {
-			if cell >= next.Capacity || index > 0 && cell != next.Cells[index-1]+1 {
-				return errors.New("CUDA runtime cells are not consecutive inside the state")
+		if err := next.ValidateCells(); err != nil {
+			return err
+		}
+		if cellDecodes(node) && len(next.Reach) != 0 {
+			// A short prefix can read ahead within the same partials.
+			// Only the actual range must fit the captured grid.
+			chunks := cellChunks(cellReadCapacity(initial))
+			for _, cell := range next.Cells {
+				if _, count := next.Reads(cell); cellChunks(int64(count)) > chunks {
+					return errors.New("CUDA runtime cell reach exceeds the compiled decode span")
+				}
 			}
 		}
 	case tensor.OpCacheAppend:
@@ -1359,20 +1372,6 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 		}
 	}
 	for _, node := range order {
-		// A QSA step keeps its selected ids, a batch of block scores and the decode partials in the score staging.
-		if node.Op == tensor.OpQSAAttention {
-			layout, err := qsaScratchLayout(node)
-			if err != nil {
-				return nil, err
-			}
-			compiled.needBlas = true
-			compiled.attentionScoreBytes = max(compiled.attentionScoreBytes, layout.total)
-		}
-		// A decoding cell attention step keeps its partials in the score staging, and calls no cuBLAS: a graph of cell
-		// layers that takes no cuBLAS product opens no cuBLAS (its open and handle took 70 ms of Qwen3.5-9B's first prompt).
-		if node.Op == tensor.OpCellAttention {
-			compiled.attentionScoreBytes = max(compiled.attentionScoreBytes, cellScratchBytes(node))
-		}
 		// A fresh prompt chunk the strided-batched path reads keeps its scores in the matmul staging, a query row at
 		// least.
 		if read, fresh := freshPromptOf(node); fresh && !read.flash {
@@ -1386,14 +1385,6 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 			}
 			compiled.needBlas = true
 			compiled.matmulStagingBytes = max(compiled.matmulStagingBytes, bytes)
-		}
-		if node.Op == tensor.OpAttention && node.Attrs.(tensor.AttentionAttributes).NativeMath {
-			geometry, err := nativeAttentionGeometry(node)
-			if err != nil {
-				return nil, err
-			}
-			compiled.needBlas = true
-			compiled.matmulStagingBytes = max(compiled.matmulStagingBytes, geometry.bytes)
 		}
 		if node.Op == tensor.OpRMSNorm && node.Attrs.(tensor.RMSNormAttributes).Native {
 			if _, _, err := tensor.NativeReductionGeometry(node.Shape, false); err != nil {
@@ -1558,50 +1549,6 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 			compiled.needBlas = true
 			compiled.matmulStagingBytes = max(compiled.matmulStagingBytes, bytes)
 		}
-		if node.Op != tensor.OpAttention {
-			continue
-		}
-		descriptor := compiled.fusions[node]
-		if descriptor != nil && descriptor.kind == compiledFusionBF16Attention {
-			bytes, ok := blasBF16AttentionStagingBytes(descriptor.bf16Attention)
-			if !ok {
-				return nil, errors.New("fused attention BF16 staging size overflows")
-			}
-			compiled.needBlas = true
-			compiled.attentionScoreBytes = max(compiled.attentionScoreBytes, bytes)
-			continue
-		}
-		// The 8-bit attention keeps its codes, scales and statistics in the score staging.
-		if attributes, ok := node.Attrs.(tensor.AttentionAttributes); ok && attributes.EightBit {
-			compiled.attentionScoreBytes = max(compiled.attentionScoreBytes, eightBitGeometryOf(node).stagingBytes())
-			continue
-		}
-		// The int8 attention keeps its codes, scales and anchors there too.
-		if attributes, ok := node.Attrs.(tensor.AttentionAttributes); ok && attributes.Int8 {
-			compiled.needBlas = true
-			compiled.attentionScoreBytes = max(compiled.attentionScoreBytes, eightBitGeometryOf(node).int8StagingBytes())
-			continue
-		}
-		// The tensor-core kernel keeps a prompt's scores in registers, so its attention reserves no score staging.
-		if attributes, ok := node.Attrs.(tensor.AttentionAttributes); ok && flashAttention(node, attributes) {
-			continue
-		}
-		if bytes, ok := blasAttentionScoreBytes(node); ok {
-			compiled.needBlas = true
-			compiled.attentionScoreBytes = max(compiled.attentionScoreBytes, bytes)
-		}
-		if bytes, ok := decodePartialBytes(node); ok {
-			compiled.needBlas = true
-			compiled.attentionScoreBytes = max(compiled.attentionScoreBytes, bytes)
-		}
-	}
-	// A prompt's selected attention gathers FP16 keys and values from the score staging, and one too narrow for
-	// tensor cores folds its spans' partials through it.
-	for _, node := range order {
-		if bytes, ok := sparseStagingBytes(node); ok {
-			compiled.needBlas = true
-			compiled.attentionScoreBytes = max(compiled.attentionScoreBytes, bytes)
-		}
 	}
 	// Retained outputs already own storage, whether pooled or caller-bound.
 	// stagedOnly nodes write directly into tensor-core staging and hold no arena slot.
@@ -1712,7 +1659,6 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 			}
 			frame.launcher = nodeLaunchers[descriptor.CUDA]
 		}
-		compiled.nodes[index] = frame
 		_, elided := compiled.elided[node]
 		if node.Op != tensor.OpInput && !skipped && !elided {
 			// A view that is no graph output aliases its input and never launches.
@@ -1721,8 +1667,12 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 					return nil, err
 				}
 			}
+			if err := compiled.bindAttention(node, &frame); err != nil {
+				return nil, err
+			}
 			compiled.launches = append(compiled.launches, index)
 		}
+		compiled.nodes[index] = frame
 	}
 	dumpOpCounts(compiled)
 	compiled.fusions = nil
@@ -2429,6 +2379,18 @@ func execute(
 			resolved, resolveErr := resolveRuntimeAttributes(attributes)
 			if resolveErr != nil {
 				return nil, resolveErr
+			}
+			// A session can update positions after Set. Cell slices can change
+			// even when the descriptor was passed by value.
+			switch attributes.(type) {
+			case *tensor.AttentionAttributes, *tensor.SparseAttentionAttributes, *tensor.TopKAttributes, *tensor.CacheAppendAttributes,
+				*tensor.QSAAttentionAttributes, tensor.QSAAttentionAttributes, *tensor.CellAttentionAttributes, tensor.CellAttentionAttributes:
+				if err := compiled.validateRuntimeAttributes(index, resolved); err != nil {
+					return nil, err
+				}
+				if a, dense := resolved.(tensor.AttentionAttributes); dense && !decodeAttention(order[index], a) {
+					execCache = nil
+				}
 			}
 			resolvedAttributes[index] = resolved
 		}

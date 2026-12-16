@@ -274,3 +274,83 @@ func runDeclaredReasoningRequest(t *testing.T, handler *Handler, streaming bool,
 	}
 	return message, finish, usage
 }
+
+// TestChatStreamUsageCountsEachChoiceOnce checks the optional aggregate
+// against the same request without streaming and the legacy terminal chunks.
+func TestChatStreamUsageCountsEachChoiceOnce(t *testing.T) {
+	t.Parallel()
+	h := newTestHandler(t, &fakeGenerator{promptCached: 1})
+	request := func(fields string) *httptest.ResponseRecorder {
+		return serveTestRequest(h, http.MethodPost, "/v1/chat/completions",
+			`{"messages":[{"role":"user","content":"hi"}],"max_tokens":2,"n":2`+fields+"}")
+	}
+	var whole chatResponse
+	testcheck.NoError(t, json.Unmarshal(request("").Body.Bytes(), &whole))
+	if len(whole.Choices) != 2 || whole.Usage.PromptTokens == 0 || whole.Usage.CompletionTokens != 4 ||
+		whole.Usage.TotalTokens != whole.Usage.PromptTokens+4 || whole.Usage.PromptTokenDetails.CachedTokens != 1 {
+		t.Fatalf("non-streamed response: %+v", whole)
+	}
+	for _, mode := range []string{"true", "false", ""} {
+		fields := `,"stream":true`
+		if mode != "" {
+			fields += `,"stream_options":{"include_usage":` + mode + `}`
+		}
+		response := request(fields)
+		if response.Code != http.StatusOK {
+			t.Fatalf("include_usage=%q returned %d: %s", mode, response.Code, response.Body)
+		}
+		var finished, summaries int
+		done := false
+		for line := range strings.SplitSeq(response.Body.String(), "\n") {
+			value, ok := strings.CutPrefix(line, "data: ")
+			if !ok {
+				continue
+			}
+			if done {
+				t.Fatal("data after DONE")
+			}
+			if value == "[DONE]" {
+				done = true
+				continue
+			}
+			var chunk chatStreamResponse
+			testcheck.NoError(t, json.Unmarshal([]byte(value), &chunk))
+			if summaries != 0 || chunk.Choices == nil {
+				t.Fatalf("unexpected chunk %s", value)
+			}
+			if len(chunk.Choices) == 0 {
+				if mode != "true" || finished != 2 || chunk.Usage == nil || *chunk.Usage != whole.Usage {
+					t.Fatalf("unexpected summary %s, want %+v", value, whole.Usage)
+				}
+				summaries++
+				continue
+			}
+			terminal := chunk.Choices[0].FinishReason != nil
+			if terminal {
+				finished++
+			}
+			if (chunk.Usage != nil) != (mode == "" && terminal) {
+				t.Fatalf("unexpected usage in %s", value)
+			}
+			if mode == "true" {
+				var wire map[string]json.RawMessage
+				testcheck.NoError(t, json.Unmarshal([]byte(value), &wire))
+				if string(wire["usage"]) != "null" {
+					t.Fatalf("missing null usage: %s", value)
+				}
+			}
+		}
+		if !done || finished != 2 || (summaries == 1) != (mode == "true") {
+			t.Fatalf("incomplete stream: %s", response.Body)
+		}
+	}
+	for _, fields := range []string{
+		`,"stream_options":{"include_usage":true}`,
+		`,"stream":true,"stream_options":{"include_usage":"yes"}`,
+		`,"stream":true,"stream_options":{"unknown":true}`,
+	} {
+		if got := request(fields); got.Code != http.StatusBadRequest {
+			t.Errorf("accepted %s: %d", fields, got.Code)
+		}
+	}
+}

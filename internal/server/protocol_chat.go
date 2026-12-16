@@ -37,7 +37,12 @@ type chatCompletionRequest struct {
 	JSONSchema     json.RawMessage        `json:"json_schema"`
 	ResponseFormat json.RawMessage        `json:"response_format"`
 	samplingParameters
-	Stream bool `json:"stream"`
+	Stream        bool               `json:"stream"`
+	StreamOptions *chatStreamOptions `json:"stream_options"`
+}
+
+type chatStreamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
 }
 
 func chatMediaCount(messages []modelapi.ChatMessage) int {
@@ -400,6 +405,10 @@ func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Re
 	if body.N == 0 {
 		body.N = 1
 	}
+	if body.StreamOptions != nil && !body.Stream {
+		writeInvalidRequestMessage(response, "stream_options requires stream=true")
+		return
+	}
 	if body.N < 1 || body.N > maxCompletionChoices {
 		writeInvalidRequestMessage(response, fmt.Sprintf("n must be in [1,%d]", maxCompletionChoices))
 		return
@@ -479,6 +488,7 @@ func (h *Handler) chatCompletions(response http.ResponseWriter, request *http.Re
 			plan,
 			id,
 			body.N,
+			body.StreamOptions,
 			toolSelection.active,
 			parser,
 		)
@@ -627,6 +637,16 @@ type chatResponse struct {
 	Usage        completionUsage `json:"usage"`
 }
 
+// addChatChoice charges the shared prompt once and each answer once.
+func (usage *completionUsage) addChatChoice(index int, result protocolGenerationResult) {
+	if index == 0 {
+		usage.PromptTokens = result.promptTokens()
+		usage.PromptTokenDetails.CachedTokens = result.cachedTokens()
+	}
+	usage.CompletionTokens += result.completionTokens()
+	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
+}
+
 func (h *Handler) completeChat(
 	response http.ResponseWriter,
 	request *http.Request,
@@ -637,9 +657,7 @@ func (h *Handler) completeChat(
 	parser chatOutputParse,
 ) {
 	choices := make([]chatChoice, 0, n)
-	promptTokens := 0
-	cachedTokens := 0
-	totalCompletionTokens := 0
+	var usage completionUsage
 	for choiceIndex := range n {
 		channel, err := newPromptChatDeltaStream(plan, tools)
 		if err != nil {
@@ -651,12 +669,8 @@ func (h *Handler) completeChat(
 			writeGenerationError(response, err)
 			return
 		}
-		if choiceIndex == 0 {
-			promptTokens = result.promptTokens()
-			cachedTokens = result.cachedTokens()
-		}
+		usage.addChatChoice(choiceIndex, result)
 		pump := result.pump
-		totalCompletionTokens += result.completionTokens()
 		message := modelapi.ChatMessage{
 			Role:    modelapi.ChatRoleAssistant,
 			Content: pump.text(),
@@ -689,12 +703,7 @@ func (h *Handler) completeChat(
 		Model:        h.config.ModelID,
 		Verification: string(h.modelState.Verification),
 		Choices:      choices,
-		Usage: completionUsage{
-			PromptTokenDetails: responseInputTokenDetails{CachedTokens: cachedTokens},
-			PromptTokens:       promptTokens,
-			CompletionTokens:   totalCompletionTokens,
-			TotalTokens:        promptTokens + totalCompletionTokens,
-		},
+		Usage:        usage,
 	})
 }
 
@@ -739,6 +748,7 @@ func (h *Handler) streamChatCompletion(
 	plan *protocolGenerationPlan,
 	id string,
 	n int,
+	options *chatStreamOptions,
 	tools []modelapi.ChatTool,
 	parser chatOutputParse,
 ) {
@@ -748,10 +758,12 @@ func (h *Handler) streamChatCompletion(
 	}
 	stream := newSSEEmitter(request.Context(), response, flusher)
 	created := time.Now().Unix()
+	include := options != nil && options.IncludeUsage
+	var total completionUsage
 	var usage *completionUsage
 	var timings *slotStatusTimings
 	writeChunk := func(index int, delta chatStreamDelta, reason *string) {
-		stream.write(chatStreamResponse{
+		chunk := chatStreamResponse{
 			ID:      id,
 			Object:  "chat.completion.chunk",
 			Created: created,
@@ -763,7 +775,17 @@ func (h *Handler) streamChatCompletion(
 				Delta:        delta,
 				FinishReason: reason,
 			}},
-		})
+		}
+		if include {
+			// Opted-in clients expect an explicit null until the final
+			// summary. Older clients omit usage on intermediate deltas.
+			stream.write(struct {
+				chatStreamResponse
+				Usage *completionUsage `json:"usage"`
+			}{chatStreamResponse: chunk})
+		} else {
+			stream.write(chunk)
+		}
 	}
 	// Each choice is generated while its client is there to read it.
 	for choiceIndex := 0; choiceIndex < n && stream.open(); choiceIndex++ {
@@ -874,16 +896,22 @@ func (h *Handler) streamChatCompletion(
 			finished = message
 		}
 		reason := chatFinish(result.end(plan.maxTokens, finished))
-		terminalUsage := completionUsage{
-			PromptTokenDetails: responseInputTokenDetails{CachedTokens: result.cachedTokens()},
-			PromptTokens:       result.promptTokens(),
-			CompletionTokens:   result.completionTokens(),
-			TotalTokens:        result.promptTokens() + result.completionTokens(),
+		if options == nil {
+			// The embedded client reads per-choice usage with timings.
+			usage = new(completionUsage)
+			usage.addChatChoice(0, result)
+		} else if include {
+			total.addChatChoice(choiceIndex, result)
 		}
 		terminalTimings := h.slotStats[plan.session.ID].metrics(true).Timings
-		usage = &terminalUsage
 		timings = &terminalTimings
 		writeChunk(choiceIndex, chatStreamDelta{}, &reason)
+		if include && choiceIndex == n-1 && stream.open() {
+			stream.write(chatStreamResponse{
+				ID: id, Object: "chat.completion.chunk", Created: created, Model: h.config.ModelID,
+				Choices: []chatStreamChoice{}, Usage: &total,
+			})
+		}
 	}
 	stream.done()
 }

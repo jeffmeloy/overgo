@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"overgo/internal/binaryschema"
@@ -38,8 +39,11 @@ func TestParseQuantizationType(t *testing.T) {
 				input, got, err, want)
 		}
 	}
-	if _, err := parseQuantizationType("unknown"); err == nil {
-		t.Fatal("unsupported type was accepted")
+	for _, name := range []string{"unknown", "Q8-1", "Q8-K"} {
+		_, err := parseQuantizationType(name)
+		if err == nil || strings.Contains(err.Error(), "q8_1") || strings.Contains(err.Error(), "q8_k") || !strings.Contains(err.Error(), "q8_0") {
+			t.Errorf("unsupported GGUF destination %q: %v", name, err)
+		}
 	}
 }
 

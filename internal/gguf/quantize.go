@@ -268,6 +268,28 @@ var quantizedFileTypes = [dtype.Count]fileTypeBinding{
 	dtype.Q2_0:   {fileTypeMostlyQ2_0, true},
 }
 
+// ParseQuantizationType resolves a codec only when GGUF can describe its
+// file type and the caller can supply any required importance matrix.
+func ParseQuantizationType(name string, allowImportance bool) (DType, bool) {
+	target, ok := quant.ParseType(name)
+	if !ok || !allowImportance && quant.RequiresImportance(target) {
+		return 0, false
+	}
+	_, supported := quantizedFileType(target)
+	return target, supported
+}
+
+// QuantizationTypes lists the destinations the GGUF writer accepts.
+func QuantizationTypes(allowImportance bool) []string {
+	var names []string
+	for _, name := range quant.TypeNames() {
+		if _, ok := ParseQuantizationType(name, allowImportance); ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func quantizedFileType(target DType) (FileType, bool) {
 	if target >= dtype.Count {
 		return 0, false

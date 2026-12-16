@@ -149,8 +149,6 @@ func TestExportSizePreviewAnswersTheBytesAnExportWrites(t *testing.T) {
 		}
 		runErr := preview.run(t, workflowExport, capability, input)
 		switch {
-		case answer.status == http.StatusBadRequest && runErr != nil:
-			// Refused when asked, as the run refuses it.
 		case answer.status == http.StatusOK && answer.sized && runErr == nil:
 			if wrote := writtenBytes(t, directory, "hermetic."+name+".gguf"); wrote != answer.bytes {
 				t.Fatalf("a %s export was sized at %d bytes and wrote %d", name, answer.bytes, wrote)

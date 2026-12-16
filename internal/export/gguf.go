@@ -15,19 +15,12 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/hfconvert"
 	"overgo/internal/modelmerge"
-	"overgo/internal/quant"
 )
 
 // GGUFTypes are the quantized types a GGUF export writes without an
 // importance matrix.
 func GGUFTypes() []string {
-	var names []string
-	for _, name := range quant.TypeNames() {
-		if target, ok := quant.ParseType(name); ok && quant.CanQuantize(target) && !quant.RequiresImportance(target) {
-			names = append(names, name)
-		}
-	}
-	return names
+	return gguf.QuantizationTypes(false)
 }
 
 // GGUF writes the GGUF at source into a new directory named name under root,
@@ -77,8 +70,8 @@ func MergeGGUFSize(base string, tuned []string, scales []float32) (uint64, error
 // quantized is the writer of the GGUF at source quantized to typeName, or the
 // refusal of a type an export does not write.
 func quantized(source, typeName string) (func(io.Writer) error, error) {
-	target, ok := quant.ParseType(typeName)
-	if !ok || !quant.CanQuantize(target) || quant.RequiresImportance(target) {
+	target, ok := gguf.ParseQuantizationType(typeName, false)
+	if !ok {
 		return nil, fmt.Errorf("export: %q is not a type an export writes without an importance matrix", typeName)
 	}
 	return func(destination io.Writer) error {

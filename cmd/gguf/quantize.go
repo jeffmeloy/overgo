@@ -142,11 +142,11 @@ func eligibleTensor(tensor gguf.TensorInfo) bool {
 }
 
 func parseQuantizationType(value string) (dtype.Type, error) {
-	if dataType, ok := quant.ParseType(value); ok {
+	if dataType, ok := gguf.ParseQuantizationType(value, true); ok {
 		return dataType, nil
 	}
 	return 0, fmt.Errorf(
 		"gguf quantize:unsupported type %q (use %s)",
-		value, strings.Join(quant.TypeNames(), ", "),
+		value, strings.Join(gguf.QuantizationTypes(true), ", "),
 	)
 }

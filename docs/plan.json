@@ -21,6 +21,25 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "gallery",
+      "title": "Restore first-run image replay when more than one run produced the stored bytes.",
+      "steps": [
+        {
+          "id": "replay",
+          "title": "Keep the explicit run choice for shared outputs and let a person reopen the selected request in the composer. Exercise the newest image through reload, vary and regenerate on the real first-run journey.",
+          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserGalleryUsesRecordedRequest$' \u0026\u0026 OVERGO_MODEL_JOURNEY=1 go test -tags=modeltest -count=1 ./internal/server -run '^TestModelJourneyFirstRun$'",
+          "card_work": true,
+          "files": [
+            "internal/server/webui/mod/chat.js",
+            "internal/server/webui/composer.js",
+            "internal/server/webui_browser_gallery_request_test.go",
+            "internal/server/webui_browser_firstrun_test.go"
+          ],
+          "rationale": "The a71f9fc0e model journey found two producers for one output. A run link alone cannot open the original media card. Match the exact producer and artifact, preserve links to Runs and avoid picking the first producer. Cover distinct requests for identical bytes, missing requests, single outputs and filtering. Retain the original replay and lineage assertions."
+        }
+      ]
+    },
+    {
       "id": "attention",
       "title": "Isolate Wan precision first. Fix exact visibility before tuning schedules. Use clean refs, one kernel manifest writer at a time and one matched clip comparison. Screen on L4 and qualify on the local device. Charge selection and fallback to each served workload.",
       "steps": [
@@ -122,7 +141,9 @@
           ],
           "rationale": "Include qualified variants only. Match workflow, prompt, seed, shape and machine. Link run IDs for synchronized GUI review. Record actual dispatch, first-output, elapsed time, failure-rate and peak-device-memory. Check V-only output error. Freeze a worst-frame PSNR floor on independent controls and require it plus the 22 dB mean floor per clip at every scale. Keep the incumbent on a miss. Recheck affected controls after kernel or pin changes. Require held-out evidence for broader claims.",
           "depends_on": [
-            "attention/packing"
+            "attention/packing",
+            "workflow-recording/quiet",
+            "workflow-recording/wan"
           ]
         },
         {
@@ -200,7 +221,7 @@
             "cmd/validate",
             "docs/verification"
           ],
-          "rationale": "Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.",
+          "rationale": "Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.\n\nNote: Measure replay host gaps.",
           "depends_on": [
             "attention/cache-aware-decode",
             "attention/image-and-encoder"
@@ -272,6 +293,60 @@
             "qwen4/atomicchat",
             "qwen4/serving"
           ]
+        }
+      ]
+    },
+    {
+      "id": "workflow-recording",
+      "title": "Use the existing test runner to capture comparable Wan sittings without losing a batch across a session restart. Implement and test on host fixtures during ordinary card waits.",
+      "steps": [
+        {
+          "id": "quiet",
+          "title": "Reject a timed section if competing work is observed before or after it. Move WorkBeside and its process classification to quietmachine and share them across landing, paired capture, workflowclock and the ComfyUI recorder.",
+          "verify": "go test -count=1 ./internal/workflowclock -run '^TestATimedSectionBesideOtherWorkIsNotRecorded$' \u0026\u0026 go test -count=1 ./cmd/comfy-reference -run '^TestAContendedClipHasNoTimingReceipt$'",
+          "files": [
+            "internal/quietmachine",
+            "internal/landing",
+            "internal/workflowclock",
+            "cmd/benchmark",
+            "cmd/comfy-reference"
+          ],
+          "rationale": "Use the same checks inside an already-held batch. An unreadable census fails closed. Exclude the recorder's own process tree and retain isolated test machines. Check both edges of every section before committing any timing or receipt. Preserve accepted prompt recovery without reusing contaminated timings. Exercise mid-batch contention, cancellation, uncontended success and failures with host doubles."
+        },
+        {
+          "id": "wan",
+          "title": "Extend loop -run-tests only for named Wan clocks. Pin one clean wan-clock.test by source commit and SHA-256. Resume only missing complete sittings. Run bounded batches in a systemd user unit holding one exclusive machine turn and one card turn in the existing order.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestWorkflowRecordingResumesOnlyMissingSittings$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestWorkflowRecordingRefusesAnUnpinnedBuild$'",
+          "files": [
+            "cmd/loop",
+            "internal/landing/run_like_landing.go",
+            "internal/landing/run_like_landing_test.go",
+            "internal/workflowclock",
+            "internal/scorecard",
+            "internal/latentvideo"
+          ],
+          "rationale": "Match build, machine, request, variant, preset, seed set and mode. Use wall, launches, allocations and profile (launches with pre-encode RGB). Exclude instrumented clocks from speed claims. Reject mismatches, duplicates and partial evidence. Resume after cancellation and release turns on every exit. Move RGB reduction into the existing replay check. After landing and replay, remove only superseded scratch scripts and overlays. Keep evidence and allow lanes between batches.",
+          "depends_on": [
+            "workflow-recording/quiet"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "checkpoint",
+      "title": "Report eligible checkpoints across yielded retests. Keep publication an explicit owner action.",
+      "steps": [
+        {
+          "id": "coverage",
+          "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestPushableCountsCarriedPasses$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/loop",
+            "cmd/plan"
+          ],
+          "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
         }
       ]
     },
@@ -538,6 +613,54 @@
       ]
     },
     {
+      "id": "evidence-storage",
+      "title": "Make retained evidence reproducible before retiring any lead scratch. Keep the original files until the replacement has been verified and deletion is separately approved.",
+      "steps": [
+        {
+          "id": "recorders",
+          "title": "Keep the exact MOSS donor, Qwen4 n-gram, M2, split-family and pack recorder sources as non-executable, SHA-256 checked fixture data. Bind their upstream revisions and repoint tests, fixture metadata and test-data origins.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRecorderSourcesMatchTheirDigests$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestPythonLivesOnlyInItsIgnoredPlace$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestEveryFixtureHasAReader$' \u0026\u0026 go test -count=1 ./internal/composition -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
+          "files": [
+            "internal/composition/grouped_capture_test.go",
+            "internal/composition/testdata",
+            "internal/inference/qwen4_ngram_test.go",
+            "internal/inference/testdata",
+            "internal/repoanalysis",
+            "docs/verification/test-data-origins.json",
+            "skill.md"
+          ],
+          "rationale": "Preserve record_moss_donor_requests.py, record_qwen4_ngram.py, record_m2.py, record_split_families.py and pack.py byte for byte. Limit the Euler precedent to those exact fixture paths, require readers and test a changed byte. Keep Python out of Go and gate execution. Preserve the original hashes and outputs. Distinguish the scratch candidate from the sources that actually produced retained evidence. If an upstream revision is unknown, report that gap."
+        },
+        {
+          "id": "citations",
+          "title": "Copy only cited external evidence into one flat, read-only directory under OVERGO_DATA_ROOT. Verify SHA-256 from a plain index mapping original citations to files. Refuse fresh evidence references to unversioned scratch.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestNoTrackedFileCitesUnversionedScratch$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestRetainedEvidenceIndexResolvesCitations$'",
+          "files": [
+            "internal/repoanalysis",
+            "cmd/evaluate/testdata/precision_evidence.json",
+            "cmd/benchmark/testdata/packed_tf32_paired.json",
+            "docs/verification/test-data-origins.json"
+          ],
+          "rationale": "Trace precision_evidence, packed_tf32_paired and landing messages including pathcmp and the zzcensus and zzfixture patch. Preserve tracked results and map immutable historical paths. Verify the real copies before relinking. Use host fixtures for missing, altered and ambiguous inputs. Scan tracked evidence citations for lead scratch, repo tmp and non-input home paths. Distinguish legitimate runtime paths, tests and negative examples. No new archive tool.",
+          "depends_on": [
+            "evidence-storage/recorders"
+          ]
+        },
+        {
+          "id": "inventory",
+          "title": "Verify recoverable copies of unmerged branches, staged, unstaged and untracked work. Recheck live dependencies, running jobs and worktree ownership. Only then reopen retire-lead-scratch for a fresh decision on the exact paths and bytes.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestLeftoversDeletesOnlyWhatItsTableMarksFinished$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoTrackedFileCitesUnversionedScratch$'",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Inventory overgo_lead, overgo-preset, overgo-servev, overgo-pace and inactive worktrees. Keep overgo-bookstudio. Restore exports into a clean location and compare against each source. Keep anything still used, ambiguous or unverified. File the owner decision with restore locations and verified sizes. No deletion under this step. Only after explicit approval recheck changes and reclaim once, using loop -leftovers only for eligible finished worktrees.",
+          "depends_on": [
+            "evidence-storage/citations"
+          ]
+        }
+      ]
+    },
+    {
       "id": "cleanup",
       "title": "Reconcile parked changes by package against current master. Start with evidence, storage and resource release. Keep both error checks. Apply the whole-tree number census once at the end and protect all changed serving paths.",
       "steps": [
@@ -780,7 +903,11 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01"
+          "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01\n\nNote: Approved once for this exact budget, in one GPU turn after attention. Use a fresh output directory. Record failure or inconclusive quality as observed. No retry, activation or publication is authorized.",
+          "depends_on": [
+            "attention/cache-aware-decode",
+            "attention/image-and-encoder"
+          ]
         }
       ]
     },
@@ -1004,22 +1131,6 @@
           ]
         }
       ]
-    }
-  ],
-  "decisions": [
-    {
-      "id": "authorize-text-training",
-      "question": "Authorize one Qwen2.5-0.5B candidate run on objective.registered.text-text with 128 steps, sequence length 512, seed 25, frozen lexical weights and a 10 minute limit? Use a new output directory. Activation and publication remain separate.",
-      "options": [
-        "Authorize this bounded candidate run",
-        "Keep training on hold"
-      ],
-      "recommendation": "Authorize this bounded candidate run",
-      "blocks": [
-        "heldout-intake/train-abf3e440cf2c66e0"
-      ],
-      "asked": "2026-12-15",
-      "owners_act": "budget"
     }
   ],
   "replacements": [

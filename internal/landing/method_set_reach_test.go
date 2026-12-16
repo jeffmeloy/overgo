@@ -31,6 +31,7 @@ const (
 		"func Reflective(v any) bool {\n\t_, ok := reflect.TypeOf(v).MethodByName(\"Quack\")\n\treturn ok\n}\n\n" +
 		// A promoted method a type's own may shadow, and the standard library's assertion (fmt asks for a Stringer).
 		"func Calls(o a.Outer) { o.Quack() }\n\nfunc Shows(t a.T) string { return fmt.Sprint(t) }\n\n" +
+		"func Bound(o a.Outer) func() { return o.Quack }\n\nfunc Expression() func(a.Outer) { return a.Outer.Quack }\n\n" +
 		// A struct embedding a type, whose method set holds the type's methods.
 		"type W struct{ a.V }\n\nfunc UsesW(w W) W { return w }\n\n" +
 		// Code that asks for no method set: it passes a value on, names the type, or asks for its own package's hum.
@@ -44,8 +45,8 @@ const (
 // literal, a named one or one embedding it, in a generic function as elsewhere, and reflection's lookup of a method,
 // each owed where it is, an unexported method's by its own package's interfaces alone; and, where an interface of the
 // standard library or a dependency declares the method (fmt asks for a Stringer) or one of them looks methods up or
-// counts them, where the type embeds a field, whose promoted method its own now shadows, or where a struct embeds the
-// type, the type itself changes, as a change to its declaration does, so what names it is owed. A conversion or an
+// counts them, the type itself changes, so what names it is owed. A promoted method that might be shadowed reaches
+// its selectors, including method values and method expressions. A conversion or an
 // assignment to an interface and a generic constraint are checked as the program compiles, so a method set change
 // reaches none whose text did not change. A method no interface declares owes only what executes it, and an edit to a
 // method's body alone changes no method set. Over the 300 trunk commits to d4e5ee82c the rule adds 4,094 of 43,766
@@ -76,10 +77,11 @@ func TestAMethodSetChangeOwesTheTestsThatAskForIt(t *testing.T) {
 		{name: "a method the standard library asks for", body: "t.n", methods: "\n// String names it.\nfunc (t T) String() string { return \"t\" }\n",
 			owed: []string{"a/a.go T.N", "a/a.go T.String", "b/b.go Makes", "b/b.go Shows"}},
 		{name: "a method that shadows a promoted one", body: "t.n", outer: "\n// Quack quacks outside.\nfunc (Outer) Quack() {}\n",
-			owed: slices.Concat([]string{"a/a.go Outer.Quack", "b/b.go Calls"}, askers)},
+			owed: slices.Concat([]string{"a/a.go Outer.Quack", "b/b.go Calls", "b/b.go Bound", "b/b.go Expression"}, askers)},
 		{name: "an unexported method its own package asks for", body: "t.n", methods: "\n// hum hums.\nfunc (T) hum() {}\n",
 			owed: []string{"a/a.go T.hum", "a/a.go asksHum"}},
-		{name: "a method of a type a struct embeds", body: "t.n", hops: "\n// Hop hops.\nfunc (V) Hop() {}\n", owed: []string{"a/a.go V.Hop", "b/b.go UsesW"}},
+		{name: "an unused method of a type a struct embeds", body: "t.n", hops: "\n// Hop hops.\nfunc (V) Hop() {}\n", owed: []string{"a/a.go V.Hop"}},
+		{name: "an embedded type also asked for by a dependency", body: "t.n", hops: "\nfunc (V) String() string { return \"v\" }\n", owed: []string{"a/a.go V.String", "b/b.go UsesW"}},
 		{name: "a method's body", body: "t.n + 1", owed: []string{"a/a.go T.N"}},
 	} {
 		git("checkout", "-q", "-B", "case", base)
@@ -137,28 +139,39 @@ func TestACountOfAnInterfacesMethodsAsksForNoTypesMethodSet(t *testing.T) {
 }
 
 // TestRepeatedBasesReuseReachWithoutChangingStanding checks that separate bases share the target's syntax
-// and a change to embedding in a different target still changes which functions are owed.
+// and only the target embedding V can change which Hop the method value selects.
 func TestRepeatedBasesReuseReachWithoutChangingStanding(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	git := fixtureGit(t, root)
 	git("init", "-q")
 	write := func(method, field string) string {
+		var alias string
+		if field == "Alias" {
+			alias = "type Alias = a.V\n"
+		}
 		writeModule(t, root, map[string]string{"go.mod": "module fixture\n\ngo 1.26\n",
 			"a/a.go": "package a\n type V struct{}\n" + method + "\n",
-			"b/b.go": "package b\n import \"fixture/a\"\n type W struct{ " + field + " }\n func Uses(w W) W { return w }\n"})
+			"b/b.go": "package b\n import \"fixture/a\"\n type Inner struct{}\n func (Inner) Hop() {}\n type Middle struct{ Inner }\n" +
+				alias + "type W struct{ Middle; " + field + " }\n func Uses(w W) W { return w }\n func Select(w W) any { return w.Hop }\n"})
 		git("add", "-A")
 		git("commit", "-q", "--allow-empty", "-m", "commit")
 		return git("rev-parse", "HEAD")
 	}
-	for _, field := range []string{"a.V", "named a.V"} {
-		first, second := write("", field), write("func (V) hop(int) {}", field)
-		tree := newTreeAt(t.Context(), root, write("func (V) hop() {}", field))
+	for _, field := range []string{"a.V", "*a.V", "Alias", "named a.V"} {
+		first, second := write("", field), write("func (V) Hop(int) {}", field)
+		tree := newTreeAt(t.Context(), root, write("func (V) Hop() {}", field))
 		var syntax *ast.File
 		for _, base := range []string{first, second} {
 			changes := testcheck.Must(changesSince(tree, base))(t)
-			if !changes.functions["a/a.go V.hop"] || changes.functions["b/b.go Uses"] != (field == "a.V") {
+			if !changes.functions["a/a.go V.Hop"] || changes.functions["b/b.go Uses"] || changes.functions["b/b.go Select"] != (field != "named a.V") {
 				t.Fatalf("field %q owes %v", field, changes.functions)
+			}
+			// Removing the nearer method restores Inner.Hop. A call which
+			// previously reached the nearer one must not keep its old pass.
+			reverse := testcheck.Must(changesSince(newTreeAt(t.Context(), root, base), tree.at))(t)
+			if reverse.functions["b/b.go Uses"] || reverse.functions["b/b.go Select"] != (field != "named a.V") {
+				t.Fatalf("reversing field %q owes %v", field, reverse.functions)
 			}
 			testcheck.NoError(t, eachGoFileHolding(tree, "-w", []string{"V"}, func(file string, parsed *ast.File) {
 				if file == "b/b.go" {
@@ -172,10 +185,10 @@ func TestRepeatedBasesReuseReachWithoutChangingStanding(t *testing.T) {
 				t.Fatal("missing receiver user")
 			}
 		}
-		// The signature already matches here. Reusing a different base's edit would owe Uses again.
-		same := write("func (V) hop() { return }", field)
+		// The signature already matches here. Reusing a different base's edit would owe Select again.
+		same := write("func (V) Hop() { return }", field)
 		changes := testcheck.Must(changesSince(tree, same))(t)
-		if !changes.functions["a/a.go V.hop"] || changes.functions["b/b.go Uses"] {
+		if !changes.functions["a/a.go V.Hop"] || changes.functions["b/b.go Uses"] || changes.functions["b/b.go Select"] {
 			t.Fatalf("body-only edit owes %v", changes.functions)
 		}
 	}

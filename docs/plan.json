@@ -25,16 +25,6 @@
       "title": "Use the same test records as the background runner to identify covered checkpoints after interrupted runs. Keep publication an explicit owner action.",
       "steps": [
         {
-          "id": "method-reach",
-          "title": "Narrow method-set retests to selectors that can change through promotion. Keep interface, reflection and dependency coverage conservative.",
-          "verify": "go test -count=1 ./internal/landing -run '^(TestAMethodSetChangeOwesTheTestsThatAskForIt|TestACountOfAnInterfacesMethodsAsksForNoTypesMethodSet|TestRepeatedBasesReuseReachWithoutChangingStanding)$' \u0026\u0026 go test -tags wholetree -count=1 ./internal/landing -run '^TestReachInvariants$'",
-          "files": [
-            "internal/landing/method_set_reach.go",
-            "internal/landing/method_set_reach_test.go"
-          ],
-          "rationale": "SQA-875. Replay 1b819c4f9 against current execution records. Expect no unrelated pass-through invalidation when adding Store.LocalLocations. Cover removal, signature changes, shadowing, method values and repeated bases. Retain whole-type reach for external observers. Check linked sources before touching reflection logic. Compare selected tests and prior durations separately from actual wall time."
-        },
-        {
           "id": "coverage",
           "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",
           "verify": "go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestPushableCountsCarriedPasses$'",
@@ -44,7 +34,7 @@
             "cmd/loop",
             "cmd/plan"
           ],
-          "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
+          "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch.\n\nNote: Measure dispatch cost on master."
         }
       ]
     },

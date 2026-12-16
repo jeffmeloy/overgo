@@ -35,8 +35,8 @@ import (
 //     errors for Unwrap), and which the module's code reaches by handing it the type's values: the type changes then, as
 //     a change to its declaration does, so what names it, what makes its values among it, is owed (askedAbroad);
 //   - a selector whose method is promoted through an embedded field: the type's own method now shadows the promoted one,
-//     or the type's embedders gain, lose or shadow it at their depth (Selectors), so the type changes so too where it
-//     embeds a field or a type of the module embeds it (promotes).
+//     or the type's embedders gain, lose or shadow it at their depth (Selectors). Mark the selectors of that name
+//     where promotion is possible (promotes), including method values and method expressions.
 //
 // A conversion or an assignment to an interface, and a generic constraint, are checked as the program compiles: a
 // change that lets one stand that did not, or breaks one that did, changes code whose text changed with it.
@@ -103,32 +103,35 @@ func methodSetChanges(before, after map[string]map[string]string) map[string][]s
 // methodSetUsers marks in c what a change to the method sets of changed (methodSetChanges) reaches, in the module at
 // tree: the functions whose type assertions, type switches or reflective lookups ask for an interface declaring a
 // changed method, as usersIn marks what names a changed name, the declarations that ask for one changing their names in
-// turn (named); and the receiver types whose change reaches further (askedAbroad, promotes), as a changed name of
-// theirs (named). An unexported method is asked for by its own package's interfaces alone.
+// turn (named); selectors that may have changed through promotion; and the receiver types whose change reaches
+// dependencies (askedAbroad), as changed names (named). Unexported methods are local to their package.
 func (c codeChanges) methodSetUsers(tree treeAt, module string, changed map[string][]string, named map[string][]string, packages map[string]string) (packageLevel []string, err error) {
 	// asked are the changed methods by identity: an exported one's name, an unexported one's directory and name.
 	asked, words := map[string]bool{}, map[string]bool{}
+	promoted := map[string]bool{}
 	exported := false
 	for directory, methods := range changed {
 		for _, method := range methods {
 			receiver, name, _ := strings.Cut(method, ".")
 			asked[methodIdentity(directory, name)], words[name] = true, true
 			exported = exported || token.IsExported(name)
-			further, err := kept(tree, func(reads *treeReads) map[string]treeRead[bool] { return reads.promotion }, module+"\x00"+directory+"\x00"+receiver, func() (bool, error) {
+			embedded, err := kept(tree, func(reads *treeReads) map[string]treeRead[bool] { return reads.promotion }, module+"\x00"+directory+"\x00"+receiver, func() (bool, error) {
 				return promotes(tree, module, directory, receiver)
 			})
 			if err != nil {
 				return nil, err
 			}
-			if !further && token.IsExported(name) {
+			if embedded {
+				promoted[methodIdentity(directory, name)] = true
+			}
+			if token.IsExported(name) {
 				abroad, err := askedAbroad(tree)
 				if err != nil {
 					return nil, err
 				}
-				further = abroad.enumerates || abroad.names[name]
-			}
-			if further && !slices.Contains(named[directory], receiver) {
-				named[directory] = append(named[directory], receiver)
+				if (abroad.enumerates || abroad.names[name]) && !slices.Contains(named[directory], receiver) {
+					named[directory] = append(named[directory], receiver)
+				}
 			}
 		}
 	}
@@ -167,6 +170,8 @@ func (c codeChanges) methodSetUsers(tree treeAt, module string, changed map[stri
 						}
 					case *ast.TypeAssertExpr:
 						found = found || typed.Type != nil && asking(typed.Type, directory, imports, asked, declaring, local)
+					case *ast.SelectorExpr:
+						found = found || promoted[methodIdentity(directory, typed.Sel.Name)]
 					case *ast.CaseClause:
 						found = found || slices.ContainsFunc(typed.List, func(expression ast.Expr) bool {
 							return asking(expression, directory, imports, asked, declaring, local)
@@ -361,7 +366,7 @@ func declaringInterfaces(tree treeAt, module string, asked map[string]bool, word
 
 // promotes says the type receiver of the package in directory takes part in embedding at tree, so a change to its
 // method set reaches selectors through promotion: it embeds a field, or is defined over a type that may (any but a
-// struct of named fields or a type of the language), or is not found; or a struct type of the module embeds it.
+// struct of named fields or a type of the language), or is not found; or the module embeds it or aliases it under another possible embedding name.
 func promotes(tree treeAt, module, directory, receiver string) (bool, error) {
 	files, err := tree.goFiles(directory)
 	if err != nil {
@@ -406,37 +411,38 @@ func promotes(tree treeAt, module, directory, receiver string) (bool, error) {
 	embedded := false
 	err = eachGoFileHolding(tree, "-w", []string{receiver}, func(file string, parsed *ast.File) {
 		imports := moduleImports(parsed, module)
-		ast.Inspect(parsed, func(node ast.Node) bool {
-			structure, isStruct := node.(*ast.StructType)
-			if !isStruct || embedded {
-				return !embedded
+		namesReceiver := func(name ast.Expr) bool {
+			for {
+				switch typed := ast.Unparen(name).(type) {
+				case *ast.StarExpr:
+					name = typed.X
+				case *ast.IndexExpr:
+					name = typed.X
+				case *ast.IndexListExpr:
+					name = typed.X
+				case *ast.Ident:
+					return (path.Dir(file) == directory || imports["."] == directory) && typed.Name == receiver
+				case *ast.SelectorExpr:
+					packaged, isIdentifier := typed.X.(*ast.Ident)
+					return isIdentifier && imports[packaged.Name] == directory && typed.Sel.Name == receiver
+				default:
+					return false
+				}
 			}
-			embedded = slices.ContainsFunc(fieldsOf(structure.Fields), func(field *ast.Field) bool {
-				if len(field.Names) > 0 {
-					return false
-				}
-				embeddedType := field.Type
-				for {
-					switch typed := embeddedType.(type) {
-					case *ast.StarExpr:
-						embeddedType = typed.X
-						continue
-					case *ast.IndexExpr:
-						embeddedType = typed.X
-						continue
-					case *ast.IndexListExpr:
-						embeddedType = typed.X
-						continue
-					case *ast.Ident:
-						return path.Dir(file) == directory && typed.Name == receiver
-					case *ast.SelectorExpr:
-						packaged, isIdentifier := typed.X.(*ast.Ident)
-						return isIdentifier && imports[packaged.Name] == directory && typed.Sel.Name == receiver
-					}
-					return false
-				}
-			})
-			return true
+		}
+		ast.Inspect(parsed, func(node ast.Node) bool {
+			if embedded {
+				return false
+			}
+			switch spec := node.(type) {
+			case *ast.TypeSpec:
+				embedded = spec.Assign.IsValid() && namesReceiver(spec.Type)
+			case *ast.StructType:
+				embedded = slices.ContainsFunc(fieldsOf(spec.Fields), func(field *ast.Field) bool {
+					return len(field.Names) == 0 && namesReceiver(field.Type)
+				})
+			}
+			return !embedded
 		})
 	})
 	return embedded, err

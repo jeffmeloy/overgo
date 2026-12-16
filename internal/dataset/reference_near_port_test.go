@@ -56,6 +56,7 @@ type nearTurn struct {
 
 // nearConversation is a kept conversation: its id, its primary source's priority and its cleaned turns in order.
 type nearConversation struct {
+	source   string
 	id       string
 	priority int64
 	turns    []nearTurn
@@ -895,16 +896,15 @@ func (calls *nearCalls) post(model, path string, request map[string]any) (string
 	return response, nil
 }
 
-// embedDocuments are documents' vectors under the run's identity (embed/embed.py Embedder.documents): each text
-// rendered by the document template, sent in batches of the role's batch size, each response's vectors cut to the
+// embedTexts renders documents or queries with the role's template (embed/embed.py). Each batch returns vectors cut to the
 // identity's dimension and renormalized (truncate).
-func (run *nearRun) embedDocuments(texts []string) ([][]float32, error) {
+func (run *nearRun) embedTexts(texts []string, template string) ([][]float32, error) {
 	var vectors [][]float32
 	for first := 0; first < len(texts); first += run.batchSize {
 		batch := texts[first:min(first+run.batchSize, len(texts))]
 		inputs := make([]any, len(batch))
 		for index, text := range batch {
-			inputs[index] = strings.ReplaceAll(run.identity.documentTemplate, "{text}", text)
+			inputs[index] = strings.ReplaceAll(template, "{text}", text)
 		}
 		response, err := run.calls.post(run.embedder, embeddingsPath, map[string]any{"input": inputs})
 		if err != nil {
@@ -1141,7 +1141,7 @@ func (run *nearRun) calibrate(candidates []nearCandidate, minJaccard string, con
 	for index, constructed := range cases {
 		texts[index] = constructed.text
 	}
-	constructedVectors, err := run.embedDocuments(texts)
+	constructedVectors, err := run.embedTexts(texts, run.identity.documentTemplate)
 	if err != nil {
 		return calibration{}, err
 	}
@@ -1405,7 +1405,7 @@ func (run *nearRun) related(ctx context.Context, verdicts []nearVerdict, setting
 		for index, constructed := range cases {
 			texts[index] = constructed.text
 		}
-		perturbed, err := run.embedDocuments(texts)
+		perturbed, err := run.embedTexts(texts, run.identity.documentTemplate)
 		if err != nil {
 			return relatedResult{}, err
 		}

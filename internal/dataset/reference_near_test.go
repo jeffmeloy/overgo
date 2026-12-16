@@ -109,6 +109,16 @@ type entryRow struct {
 	Row   json.RawMessage `json:"row"`
 }
 
+// pinnedStageEntry checks a standalone stage recording against the reference inventory before replay.
+func pinnedStageEntry(t *testing.T, path, name string) []entryRow {
+	t.Helper()
+	data := testcheck.Must(os.ReadFile(path))(t)
+	if artifact.SHA256Hex(data) != loadReferencePin(t).Inventory.Files[referenceStageEntries+name] {
+		t.Fatalf("%s does not match the pinned %s", path, name)
+	}
+	return nearEntryRows(t, data)
+}
+
 // nearEntryRows reads a gzip'd entry file.
 func nearEntryRows(t *testing.T, data []byte) []entryRow {
 	t.Helper()
@@ -242,7 +252,7 @@ func newNearRun(t *testing.T, tables *nearTables, setup nearRunSetup) *nearRun {
 		if row.DupOf != nil || row.PrefixOf != nil {
 			continue
 		}
-		conversation := nearConversation{id: id, priority: tables.priorities[row.PrimarySource]}
+		conversation := nearConversation{id: id, source: row.PrimarySource, priority: tables.priorities[row.PrimarySource]}
 		var cleaned []ReferenceTurn
 		for _, index := range slices.Sorted(maps.Keys(tables.messages[id])) {
 			message := tables.messages[id][index]
@@ -621,17 +631,22 @@ func stageNearRun(t *testing.T) (*nearRun, nearExpected) {
 	vectors := referenceStageVectorsAndEntries(t)
 	stages := readFixtureArchive(t, referenceNearStagesArchive, referenceNearStagesSHA256, pinnedMembers(t, referenceStageEntries,
 		"007-near-calibrate.jsonl.gz", "008-near-verify.jsonl.gz", "009-related-groups.jsonl.gz", "013-near-cluster.jsonl.gz"))
-	tables := newNearTables()
-	for _, name := range []string{"000-ingest", "002-clean", "003-dedup-exact"} {
-		tables.apply(t, nearEntryRows(t, vectors[referenceStageEntries+name+".jsonl.gz"]))
-	}
 	entry := func(name string) []entryRow { return nearEntryRows(t, stages[referenceStageEntries+name+".jsonl.gz"]) }
 	expected := nearExpected{candidates: tableRows(t, nearEntryRows(t, vectors[referenceStageEntries+"006-near-candidates.jsonl.gz"]), "near_candidate"),
 		calibrate: entry("007-near-calibrate"), verify: entry("008-near-verify"), related: entry("009-related-groups"), cluster: entry("013-near-cluster"),
 		tolerance: declaredTolerance(t, GoldenEntryTolerance)}
-	run := newNearRun(t, tables, nearRunSetup{caches: vectors[referenceStageVectors+"caches.jsonl.gz"], vectorFile: vectors[referenceStageVectors+"files/"+referenceStageVectorFile],
-		calls: slices.Concat(expected.calibrate, expected.related)})
-	return run, expected
+	return stageRun(t, vectors, slices.Concat(expected.calibrate, expected.related)), expected
+}
+
+// stageRun joins the selected stage's call recording with the pinned cleaned conversations and turn vectors.
+func stageRun(t *testing.T, vectors map[string][]byte, calls []entryRow) *nearRun {
+	t.Helper()
+	tables := newNearTables()
+	for _, name := range []string{"000-ingest", "002-clean", "003-dedup-exact"} {
+		tables.apply(t, nearEntryRows(t, vectors[referenceStageEntries+name+".jsonl.gz"]))
+	}
+	return newNearRun(t, tables, nearRunSetup{caches: vectors[referenceStageVectors+"caches.jsonl.gz"], vectorFile: vectors[referenceStageVectors+"files/"+referenceStageVectorFile],
+		calls: calls})
 }
 
 // splitFamilyRun is test_split_families.py's chain as recorded: the run up to related-groups and that stage's entry

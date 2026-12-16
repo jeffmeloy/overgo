@@ -149,13 +149,14 @@ func mediaDistance(a, b mediaPrint) (int, float64, float64) {
 	return distance, roundDecimals(math.Abs(ratio(a) - ratio(b))), roundDecimals(math.Sqrt(total))
 }
 
-func TestMediaCopiesWithDifferentCaptionsShareAVerifiedLink(t *testing.T) {
-	t.Parallel()
+// stageImages reads the pinned image rows and binds their encoder and vector space to the media evidence.
+func stageImages(t *testing.T, vectorsAndEntries map[string][]byte) (embedding.VectorSpace, map[string][]float32, map[string]mediaPrint, []entryRow) {
+	t.Helper()
 	const root = "fixtures/golden/stages/"
 	const vectors = "vectors/files/image-4aab8b99e4ac5503.f32"
 	const entry = "entries/029-media-near.jsonl.gz"
 	files := readFixtureArchive(t, "testdata/combine_sharegpt_media_near.tar.gz", "77e55a672003f0df28e48f6b75643a91168f71927c107d5bdcde0af5c7991529", pinnedMembers(t, root, vectors, entry))
-	cache := nearEntryRows(t, referenceStageVectorsAndEntries(t)[referenceStageVectors+"caches.jsonl.gz"])
+	cache := nearEntryRows(t, vectorsAndEntries[referenceStageVectors+"caches.jsonl.gz"])
 	_, corpus := readReferenceIntake(t)
 	images := map[string][]byte{}
 	for name, data := range corpus {
@@ -208,12 +209,19 @@ func TestMediaCopiesWithDifferentCaptionsShareAVerifiedLink(t *testing.T) {
 	if len(ids)*file.Dimension*4 != len(files[root+vectors]) {
 		t.Fatal("image rows do not cover the vector file")
 	}
+	space := embedding.VectorSpace{Modality: file.Kind, Model: file.Model, Processor: file.Identity, Template: file.Space, Dimensions: file.Dimension, Numerics: "float32"}
+	entries := nearEntryRows(t, files[root+entry])
+	return space, matrix, prints, entries
+}
+
+func TestMediaCopiesWithDifferentCaptionsShareAVerifiedLink(t *testing.T) {
+	t.Parallel()
+	space, matrix, prints, entries := stageImages(t, referenceStageVectorsAndEntries(t))
+	ids := slices.Sorted(maps.Keys(matrix))
 	var rows [][]float32
 	for _, id := range ids {
 		rows = append(rows, matrix[id])
 	}
-	space := embedding.VectorSpace{Modality: file.Kind, Model: file.Model, Processor: file.Identity, Template: file.Space, Dimensions: file.Dimension, Numerics: "float32"}
-	entries := nearEntryRows(t, files[root+entry])
 	limits := map[string]float64{}
 	for _, row := range entries {
 		if row.Table == "threshold" {

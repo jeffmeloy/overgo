@@ -25,15 +25,6 @@
       "title": "Run M2 through M6 offline on the pinned slice. Build panels and rewrites independently from the same split. Keep native model qualification, the sealed handoff and pilot admission distinct.",
       "steps": [
         {
-          "id": "search-and-captions",
-          "title": "Replay keyword and vector retrieval and image-caption scoring on the pinned stage recordings. Fit each search on its admitted view.",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestSealedFamiliesCannotChangeDevelopmentRetrieval$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestMediaPanelsBindCalibrationAndModalityEvidence$'",
-          "files": [
-            "internal/dataset"
-          ],
-          "rationale": "Match stage 031 query calls, ranked selections and hit rates. Adding rare terms or close vectors solely to sealed families must leave development scores and ranks unchanged. Bind stage 012 caption scores, flags and threshold use or refusal to the exact modality evidence. Use the existing dataset readers. Keep the two verdicts separate."
-        },
-        {
           "id": "panels",
           "title": "Reproduce areas, coverage, sampling allocation, intervals, suite audits and multi-turn continuation scores on admitted families.",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestReleasedPanelsReproduceIntervalsAndContinuationScores$'",
@@ -63,7 +54,6 @@
           "rationale": "bd05b7445 binds M1 parity to the pinned export. Attribute raw ranking, dedup and overlap to the reference dump. Match M1 through M6 stage evidence and all panel verdicts. Compare clean, unchanged, edited and resumed outputs including removals, exclusions and budgets by source. Report the first divergent stage, record and field and work avoided. Missing or stale evidence cannot qualify. Record scope limits separately from verified capability.",
           "depends_on": [
             "dataset-release/rewrites",
-            "dataset-release/search-and-captions",
             "dataset-release/panels"
           ]
         },

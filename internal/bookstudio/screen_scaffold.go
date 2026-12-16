@@ -93,14 +93,16 @@ type ScaffoldBeatFill struct {
 	LightingKey            string         `json:"lighting_key"`
 	ColorPalette           string         `json:"color_palette"`
 	MusicMotif             string         `json:"music_motif"`
-	VisualPrompt           string         `json:"visual_prompt"`
-	ActionBeats            []string       `json:"action_beats"`
-	Camera                 string         `json:"camera"`
-	CharacterIDs           []string       `json:"character_ids"`
-	BackgroundCharacterIDs []string       `json:"background_character_ids"`
-	ExitingCharacterIDs    []string       `json:"exiting_character_ids"`
-	PropIDs                []string       `json:"prop_ids"`
-	DialogueTurns          []DialogueTurn `json:"dialogue_turns"`
+	VisualPrompt           string            `json:"visual_prompt"`
+	ActorPositions         []ActorPosition   `json:"actor_positions"`
+	PerformanceBeats       []PerformanceBeat `json:"performance_beats"`
+	ActionBeats            []string          `json:"action_beats"`
+	Camera                 string            `json:"camera"`
+	CharacterIDs           []string          `json:"character_ids"`
+	BackgroundCharacterIDs []string          `json:"background_character_ids"`
+	ExitingCharacterIDs    []string          `json:"exiting_character_ids"`
+	PropIDs                []string          `json:"prop_ids"`
+	DialogueTurns          []DialogueTurn    `json:"dialogue_turns,omitempty"`
 	// Legacy single-turn fields accepted for backward compatibility if a fallback proxy returns them.
 	SpeakerID      string `json:"speaker_id,omitempty"`
 	DialogText     string `json:"dialog_text,omitempty"`
@@ -206,9 +208,11 @@ func BuildSingleShotPolishSchema() map[string]any {
 			"schema": map[string]any{
 				"type":                 "object",
 				"additionalProperties": false,
-				"required":             []string{"visual_prompt", "action_beats", "character_ids", "background_character_ids", "exiting_character_ids", "prop_ids", "dialogue_turns", "entry_state", "exit_state"},
+				"required":             []string{"visual_prompt", "actor_positions", "performance_beats", "action_beats", "character_ids", "background_character_ids", "exiting_character_ids", "prop_ids", "dialogue_turns", "entry_state", "exit_state"},
 				"properties": map[string]any{
-					"visual_prompt": map[string]any{"type": "string", "maxLength": 520},
+					"visual_prompt":     map[string]any{"type": "string", "maxLength": 520},
+					"actor_positions":   actorPositionsJSONSchema(),
+					"performance_beats": performanceBeatsJSONSchema(),
 					"action_beats": map[string]any{
 						"type":     "array",
 						"minItems": 1,
@@ -245,6 +249,44 @@ func BuildSingleShotPolishSchema() map[string]any {
 	}
 }
 
+func actorPositionsJSONSchema() map[string]any {
+	return map[string]any{
+		"type":     "array",
+		"minItems": 1,
+		"maxItems": 4,
+		"items": map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"actor_id", "position", "posture"},
+			"properties": map[string]any{
+				"actor_id": map[string]any{"type": "string", "maxLength": 32},
+				"position": map[string]any{"type": "string", "maxLength": 140},
+				"posture":  map[string]any{"type": "string", "maxLength": 120},
+			},
+		},
+	}
+}
+
+func performanceBeatsJSONSchema() map[string]any {
+	return map[string]any{
+		"type":     "array",
+		"minItems": 1,
+		"maxItems": 5,
+		"items": map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"actor_id", "physical_action", "emotion", "dialog", "vocal_tone"},
+			"properties": map[string]any{
+				"actor_id":        map[string]any{"type": "string", "maxLength": 32},
+				"physical_action": map[string]any{"type": "string", "maxLength": 180},
+				"emotion":         map[string]any{"type": "string", "maxLength": 100},
+				"dialog":          map[string]any{"type": "string", "maxLength": 220},
+				"vocal_tone":      map[string]any{"type": "string", "maxLength": 90},
+			},
+		},
+	}
+}
+
 func dialogueTurnsJSONSchema() map[string]any {
 	return map[string]any{
 		"type":     "array",
@@ -268,19 +310,21 @@ func beatSlotJSONSchema() map[string]any {
 		"additionalProperties": false,
 		"required": []string{
 			"location_id", "scene_title", "mood", "time_of_day", "lighting_key",
-			"color_palette", "music_motif", "visual_prompt", "action_beats", "camera",
-			"character_ids", "background_character_ids", "exiting_character_ids", "prop_ids", "dialogue_turns",
-			"soundscape", "entry_state", "exit_state",
+			"color_palette", "music_motif", "visual_prompt", "actor_positions", "performance_beats",
+			"action_beats", "camera", "character_ids", "background_character_ids", "exiting_character_ids",
+			"prop_ids", "dialogue_turns", "soundscape", "entry_state", "exit_state",
 		},
 		"properties": map[string]any{
-			"location_id":   map[string]any{"type": "string", "maxLength": 32},
-			"scene_title":   map[string]any{"type": "string", "maxLength": 80},
-			"mood":          map[string]any{"type": "string", "maxLength": 64},
-			"time_of_day":   map[string]any{"type": "string", "maxLength": 32},
-			"lighting_key":  map[string]any{"type": "string", "maxLength": 120},
-			"color_palette": map[string]any{"type": "string", "maxLength": 100},
-			"music_motif":   map[string]any{"type": "string", "maxLength": 100},
-			"visual_prompt": map[string]any{"type": "string", "maxLength": 520},
+			"location_id":       map[string]any{"type": "string", "maxLength": 32},
+			"scene_title":       map[string]any{"type": "string", "maxLength": 80},
+			"mood":              map[string]any{"type": "string", "maxLength": 64},
+			"time_of_day":       map[string]any{"type": "string", "maxLength": 32},
+			"lighting_key":      map[string]any{"type": "string", "maxLength": 120},
+			"color_palette":     map[string]any{"type": "string", "maxLength": 100},
+			"music_motif":       map[string]any{"type": "string", "maxLength": 100},
+			"visual_prompt":     map[string]any{"type": "string", "maxLength": 520},
+			"actor_positions":   actorPositionsJSONSchema(),
+			"performance_beats": performanceBeatsJSONSchema(),
 			"action_beats": map[string]any{
 				"type":     "array",
 				"minItems": 1,
@@ -316,11 +360,41 @@ func beatSlotJSONSchema() map[string]any {
 	}
 }
 
-// SyncShotDialogueFromTurns derives DialogText, SpeakerID, and VocalDirection
-// from sh.DialogueTurns so legacy callers and SRT exporters stay aligned while
-// preserving full multi-speaker turn fidelity.
+// SyncShotDialogueFromTurns derives DialogText, SpeakerID, VocalDirection, and (when
+// structured PerformanceBeats are present) DialogueTurns and ActionBeats so every downstream
+// stage shares one authoritative structured performance timeline.
 func SyncShotDialogueFromTurns(sh *Shot) {
-	if sh == nil || len(sh.DialogueTurns) == 0 {
+	if sh == nil {
+		return
+	}
+	if len(sh.PerformanceBeats) > 0 {
+		var turns []DialogueTurn
+		var actions []string
+		for i := range sh.PerformanceBeats {
+			pb := &sh.PerformanceBeats[i]
+			pb.ActorID = strings.TrimSpace(pb.ActorID)
+			pb.PhysicalAction = strings.TrimSpace(pb.PhysicalAction)
+			pb.Emotion = strings.TrimSpace(pb.Emotion)
+			pb.Dialog = strings.TrimSpace(pb.Dialog)
+			pb.VocalTone = strings.TrimSpace(pb.VocalTone)
+			if pb.PhysicalAction != "" {
+				actions = append(actions, pb.PhysicalAction)
+			}
+			if pb.Dialog != "" {
+				turns = append(turns, DialogueTurn{
+					SpeakerID:      pb.ActorID,
+					Line:           pb.Dialog,
+					VocalDirection: pb.VocalTone,
+				})
+			}
+		}
+		if len(actions) > 0 {
+			sh.ActionBeats = actions
+		}
+		sh.DialogueTurns = turns
+	}
+	if len(sh.DialogueTurns) == 0 {
+		sh.DialogText = ""
 		return
 	}
 	var cleaned []DialogueTurn
@@ -349,27 +423,37 @@ func SyncShotDialogueFromTurns(sh *Shot) {
 }
 
 // EstimateMultiTurnShotSeconds computes a comfortable, unhurried H3 clip duration
-// for a shot's multi-turn dialogue (targeting ~2.0 words/sec + 0.7s pause per turn
-// + 2.0s visual establishing/hold breath), clamped into [6.5, 14.0]s.
+// favoring longer continuous clips (targeting ~1.85 words/sec + physical beat dwell +
+// turn pauses + establishing breath), clamped into [9.0, 15.0]s (up to H3's 362f native window).
 func EstimateMultiTurnShotSeconds(sh Shot) float64 {
 	words := len(strings.Fields(sh.DialogText))
 	turns := len(sh.DialogueTurns)
 	if turns == 0 && words > 0 {
 		turns = 1
 	}
+	silentBeats := 0
+	for _, pb := range sh.PerformanceBeats {
+		if strings.TrimSpace(pb.Dialog) == "" && strings.TrimSpace(pb.PhysicalAction) != "" {
+			silentBeats++
+		}
+	}
 	if words == 0 {
-		if sh.TargetSeconds >= 6.0 && sh.TargetSeconds <= 12.0 {
+		if sh.TargetSeconds >= 8.0 && sh.TargetSeconds <= 15.0 {
 			return sh.TargetSeconds
 		}
-		return 7.5
+		sec := 8.5 + float64(silentBeats)*2.0
+		if sec > 13.0 {
+			sec = 13.0
+		}
+		return math.Ceil(sec*2.0) / 2.0
 	}
-	sec := float64(words)/2.0 + float64(turns)*0.7 + 2.0
+	sec := float64(words)/1.85 + float64(turns)*0.85 + float64(silentBeats)*1.6 + 2.4
 	sec = math.Ceil(sec*2.0) / 2.0 // snap to 0.5s
-	if sec < 6.5 {
-		sec = 6.5
+	if sec < 9.0 {
+		sec = 9.0
 	}
-	if sec > 14.0 {
-		sec = 14.0
+	if sec > 15.0 {
+		sec = 15.0
 	}
 	return sec
 }
@@ -505,6 +589,8 @@ func compileScaffoldChunkFill(fill ScaffoldChunkFill, chunkTitle string, beatCou
 		}
 		sh := Shot{
 			VisualPrompt:           strings.TrimSpace(bf.VisualPrompt),
+			ActorPositions:         bf.ActorPositions,
+			PerformanceBeats:       bf.PerformanceBeats,
 			ActionBeats:            bf.ActionBeats,
 			Camera:                 strings.TrimSpace(bf.Camera),
 			CharacterIDs:           bf.CharacterIDs,
@@ -611,7 +697,25 @@ func FormatScreenplayReviewMarkdown(p *Project, rep ContinuityReport) string {
 				}
 				b.WriteString("\n")
 				fmt.Fprintf(&b, "- **Visual:** %s\n", sh.VisualPrompt)
-				if len(sh.DialogueTurns) > 0 {
+				if len(sh.ActorPositions) > 0 {
+					b.WriteString("- **Room Positions:**\n")
+					for _, ap := range sh.ActorPositions {
+						fmt.Fprintf(&b, "  - **%s:** %s (%s)\n", nonEmpty(charName[ap.ActorID], ap.ActorID), ap.Position, ap.Posture)
+					}
+				}
+				if len(sh.PerformanceBeats) > 0 {
+					b.WriteString("- **Performance Beats (Chronological):**\n")
+					for bi, pb := range sh.PerformanceBeats {
+						who := nonEmpty(charName[pb.ActorID], pb.ActorID)
+						if strings.TrimSpace(pb.Dialog) != "" {
+							fmt.Fprintf(&b, "  %d. **%s** — *Action:* %s | *Emotion:* %s | *Says (%s):* \"%s\"\n",
+								bi+1, who, pb.PhysicalAction, pb.Emotion, pb.VocalTone, pb.Dialog)
+						} else {
+							fmt.Fprintf(&b, "  %d. **%s** — *Action:* %s | *Emotion:* %s *(silent beat)*\n",
+								bi+1, who, pb.PhysicalAction, pb.Emotion)
+						}
+					}
+				} else if len(sh.DialogueTurns) > 0 {
 					for _, t := range sh.DialogueTurns {
 						fmt.Fprintf(&b, "  - **%s** *(%s)*: \"%s\"\n", nonEmpty(charName[t.SpeakerID], t.SpeakerID), t.VocalDirection, t.Line)
 					}

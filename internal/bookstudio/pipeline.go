@@ -1393,6 +1393,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 	subSlot := 0
 	audioSlot := 0
 	charToSub := map[string]int{}
+	charToAudio := map[string]int{}
 
 	for _, cid := range shotAllCharacterIDs(*sh) {
 		if c, ok := byID[cid]; ok {
@@ -1405,6 +1406,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 				audioSlot++
 				aSlot = audioSlot
 				aPath = c.VoiceAudioPath
+				charToAudio[cid] = aSlot
 			}
 			bindings = append(bindings, director.ReferenceBinding{
 				Picture:        picSlot,
@@ -1418,6 +1420,37 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 				RequiredInShot: true,
 			})
 		}
+	}
+	var stagePositions []director.StageActorPosition
+	for _, ap := range sh.ActorPositions {
+		sub := charToSub[ap.ActorID]
+		name := ap.ActorID
+		if c, ok := byID[ap.ActorID]; ok {
+			name = c.Name
+		}
+		stagePositions = append(stagePositions, director.StageActorPosition{
+			SubjectIndex:  sub,
+			CharacterName: name,
+			Position:      ap.Position,
+			Posture:       ap.Posture,
+		})
+	}
+	var stageBeats []director.StagePerformanceBeat
+	for _, pb := range sh.PerformanceBeats {
+		sub := charToSub[pb.ActorID]
+		name := pb.ActorID
+		if c, ok := byID[pb.ActorID]; ok {
+			name = c.Name
+		}
+		stageBeats = append(stageBeats, director.StagePerformanceBeat{
+			SubjectIndex:   sub,
+			AudioIndex:     charToAudio[pb.ActorID],
+			CharacterName:  name,
+			PhysicalAction: pb.PhysicalAction,
+			Emotion:        pb.Emotion,
+			Dialog:         pb.Dialog,
+			VocalTone:      pb.VocalTone,
+		})
 	}
 	var sceneTitle, sceneMood string
 	if sc != nil {
@@ -1476,6 +1509,10 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 
 	var dialogue []director.DialogueLine
 	if len(sh.DialogueTurns) > 0 {
+		// Official H3 prompt guide: speaker IDs (S1, S2, ...) index speakers strictly in
+		// playback order rather than character slot numbers.
+		subToSpeakerTag := map[int]string{}
+		nextSpk := 0
 		for _, turn := range sh.DialogueTurns {
 			line := strings.TrimSpace(turn.Line)
 			if line == "" {
@@ -1490,9 +1527,11 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 			if c, ok := byID[spkID]; ok {
 				spkName = c.Name
 			}
-			tag := "S1"
-			if spkSub > 0 {
-				tag = fmt.Sprintf("S%d", spkSub)
+			tag := subToSpeakerTag[spkSub]
+			if tag == "" {
+				nextSpk++
+				tag = fmt.Sprintf("S%d", nextSpk)
+				subToSpeakerTag[spkSub] = tag
 			}
 			dialogue = append(dialogue, director.DialogueLine{
 				SpeakerTag:    tag,
@@ -1513,9 +1552,6 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 			spkName = c.Name
 		}
 		tag := "S1"
-		if spkSub > 0 {
-			tag = fmt.Sprintf("S%d", spkSub)
-		}
 		dialogue = append(dialogue, director.DialogueLine{
 			SpeakerTag:    tag,
 			SubjectIndex:  spkSub,
@@ -1541,7 +1577,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 		if compiled, err := CompileSceneDirection(p, sc); err == nil {
 			for _, cs := range compiled {
 				if cs != nil && cs.ShotID == sh.ID {
-					if desc := cs.DescribeBlocking(); desc != "" {
+					if desc := cs.DescribeBlockingCinematic(); desc != "" {
 						blockingNote = desc
 					}
 					break
@@ -1561,7 +1597,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 				if c, ok := byID[rightName]; ok {
 					rightName = c.Name
 				}
-				axisLock = append(axisLock, fmt.Sprintf("180-DEGREE AXIS LOCK (continuous cut from %s): keep %s on SCREEN-LEFT and %s on SCREEN-RIGHT; do NOT flip sides across the table or hearth.", prev.ID, leftName, rightName))
+				axisLock = append(axisLock, fmt.Sprintf("Keep %s anchored on screen-left and %s anchored on screen-right consistently with %s.", leftName, rightName, prev.ID))
 			}
 		}
 		if len(axisLock) > 0 {
@@ -1584,7 +1620,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 			if blockingNote != "" {
 				blockingNote += "\n"
 			}
-			blockingNote += fmt.Sprintf("ROOM CONTINUITY (do NOT let established characters vanish): %s remain(s) physically present in the room at their fixed mark.", strings.Join(bgNames, ", "))
+			blockingNote += fmt.Sprintf("Room continuity: %s remain(s) visibly present in the room at their established mark.", strings.Join(bgNames, ", "))
 		}
 	}
 	if worldBlock := FormatSceneWorldBlock(sc, byID); worldBlock != "" {
@@ -1620,6 +1656,8 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 		FlavourSkillID:   nonEmpty(p.Config.FlavourSkill, "gothic_suspense"),
 		Bindings:         bindings,
 		Dialogue:         dialogue,
+		ActorPositions:   stagePositions,
+		PerformanceBeats: stageBeats,
 		Continuity:       director.ContinuityContext{Mode: contMode, PreviousShotNote: sh.EntryState, NextShotNote: sh.ExitState},
 		ControllingModel: p.ControllingModel(),
 	}

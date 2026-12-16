@@ -580,11 +580,13 @@ The Go pipeline owns all structural keys ("beat_1".."beat_N"), shot IDs, scene b
 STRICT SLOT-FILLING RULES:
 0. EXACT 1-TO-1 BEAT MAPPING: Fill "beat_1" strictly from [Beat 1], "beat_2" strictly from [Beat 2], ..., "beat_N" strictly from [Beat N]. Never reuse Beat 1 across later slots or skip ahead.
 1. CAST PRESENCE & EXITS (SAME ROOM ONLY): In each beat's "character_ids" (foreground, consistent [screen-left, screen-right] order) and "background_character_ids" (silent onlookers physically in the same room), list ONLY characters present in THAT beat's room. Whenever a character departs or leaves the room during a beat, put their ID in "exiting_character_ids" and omit them from all subsequent beats until they return. NEVER include absent, departed, or deceased characters.
-2. MULTI-SPEAKER DIALOGUE TURNS (CRITICAL): Put spoken lines in "dialogue_turns": [{"speaker_id":"char-1","line":"...","vocal_direction":"..."}].
-   - NEVER combine two different characters' dialogue into one turn! Give each speaker their own turn object with their exact canonical speaker_id (which MUST appear in character_ids).
-   - PURE SPOKEN WORDS ONLY: Put ONLY words spoken aloud inside "line". NEVER include book narration tags ("she cried, loudly", "he said", "was the answer") inside "line".
-   - KEEP EVERY SHOT UNDER 22 SPOKEN WORDS TOTAL across all turns combined so actors speak naturally at ~1.8-2.0 words/sec inside a 7-13s clip (never rushed!). Distill long prose exchanges down to their sharpest, most iconic verbatim lines from the story.
-   - COMPLETE SENTENCES ONLY: Every turn's "line" AND every beat's "visual_prompt" MUST be complete sentences ending cleanly with terminal punctuation (., ?, !). Keep visual_prompt to 1-2 crisp, vivid sentences (~30-45 words). Use [] for silent visual beats.
+2. STRUCTURED PERFORMANCE DATA (CRITICAL — NO LITERARY NARRATION):
+   - "actor_positions": list EVERY on-screen actor's concrete physical placement and posture in the room (e.g. {"actor_id":"char-1","position":"seated at left side of parlour table facing right","posture":"leaning forward over chessboard"}). Keep positions consistent across continuous_latent beats!
+   - "performance_beats": ordered list of 2-5 chronological, strictly CAMERA-OBSERVABLE beats: {"actor_id":"char-1","physical_action":"concrete visible movement ONLY (never literary commentary like 'makes a fatal mistake' or 'prompting a grim check')","emotion":"visible facial expression & body language","dialog":"exact verbatim spoken line or empty string for silent beat","vocal_tone":"delivery tone"}.
+   - Mirror all spoken beats into "dialogue_turns" as well.
+   - PURE SPOKEN WORDS ONLY: Put ONLY words spoken aloud inside "dialog" / "line". NEVER include book narration tags ("she cried, loudly", "he said", "was the answer") or literary commentary.
+   - KEEP EVERY SHOT UNDER 24 SPOKEN WORDS TOTAL across all turns combined so actors speak naturally at ~1.6-2.0 words/sec inside a rich 10-15s continuous clip (never rushed!).
+   - COMPLETE SENTENCES ONLY: Every spoken line AND visual_prompt MUST end cleanly with terminal punctuation (., ?, !). Keep visual_prompt purely camera-observable (describe lighting, framing, and visible action ONLY — zero internal thoughts or narrator interpretation).
 3. PLOT-CRITICAL BEATS & REVEALS: Never omit a critical plot reveal, spoken answer, or major story beat present in the prose (such as exact sums like "Two hundred pounds.", wishes spoken aloud, warnings, burial scenes, or the final wish).
 4. CLEAN TIMELESS CHARACTER CARDS: Never put temporary scene props or furniture (knitting needles, chess board, armchair, monkey's paw, candles) inside a character's visual_prompt, and keep character ages consistent with the story bible across all acts.
 5. SEPARATE SINGLE-ROOM LOCATIONS & EXPLICIT PROPS: Set each beat's "location_id" to ONE single-room kind="location" ID (never a prop ID, never a combined multi-room location). Whenever the beat's prose moves to a different room or outdoor location (e.g. Cemetery, Upstairs Bedroom, Staircase, Parlour, Front Door/Street), switch location_id to that exact canonical location. List ONLY hero props visibly on screen in THIS beat inside "prop_ids" (never include a prop before it enters the story!).
@@ -1041,6 +1043,21 @@ STRICT ASSET HYGIENE RULES:
 					}
 				}
 				sh.PropIDs = mappedProps
+				for api := range sh.ActorPositions {
+					if m, ok := localCharMap[sh.ActorPositions[api].ActorID]; ok {
+						sh.ActorPositions[api].ActorID = m
+					}
+				}
+				for pbi := range sh.PerformanceBeats {
+					if m, ok := localCharMap[sh.PerformanceBeats[pbi].ActorID]; ok {
+						sh.PerformanceBeats[pbi].ActorID = m
+					}
+					aid := strings.TrimSpace(sh.PerformanceBeats[pbi].ActorID)
+					if aid != "" && strings.TrimSpace(sh.PerformanceBeats[pbi].Dialog) != "" && !seenFG[aid] {
+						seenFG[aid] = true
+						sh.CharacterIDs = append(sh.CharacterIDs, aid)
+					}
+				}
 				for ti := range sh.DialogueTurns {
 					if m, ok := localCharMap[sh.DialogueTurns[ti].SpeakerID]; ok {
 						sh.DialogueTurns[ti].SpeakerID = m
@@ -1177,21 +1194,29 @@ Fix EVERY listed lint error cleanly:
 							continue
 						}
 						var fixed struct {
-							VisualPrompt           string         `json:"visual_prompt"`
-							ActionBeats            []string       `json:"action_beats"`
-							CharacterIDs           []string       `json:"character_ids"`
-							BackgroundCharacterIDs []string       `json:"background_character_ids"`
-							ExitingCharacterIDs    []string       `json:"exiting_character_ids"`
-							PropIDs                []string       `json:"prop_ids"`
-							DialogueTurns          []DialogueTurn `json:"dialogue_turns"`
-							EntryState             string         `json:"entry_state"`
-							ExitState              string         `json:"exit_state"`
+							VisualPrompt           string            `json:"visual_prompt"`
+							ActorPositions         []ActorPosition   `json:"actor_positions"`
+							PerformanceBeats       []PerformanceBeat `json:"performance_beats"`
+							ActionBeats            []string          `json:"action_beats"`
+							CharacterIDs           []string          `json:"character_ids"`
+							BackgroundCharacterIDs []string          `json:"background_character_ids"`
+							ExitingCharacterIDs    []string          `json:"exiting_character_ids"`
+							PropIDs                []string          `json:"prop_ids"`
+							DialogueTurns          []DialogueTurn    `json:"dialogue_turns"`
+							EntryState             string            `json:"entry_state"`
+							ExitState              string            `json:"exit_state"`
 						}
 						if json.Unmarshal([]byte(extractJSONObject(pResp.Choices[0].Message.Content)), &fixed) != nil {
 							continue
 						}
 						if strings.TrimSpace(fixed.VisualPrompt) != "" {
 							sh.VisualPrompt = strings.TrimSpace(fixed.VisualPrompt)
+						}
+						if len(fixed.ActorPositions) > 0 {
+							sh.ActorPositions = fixed.ActorPositions
+						}
+						if len(fixed.PerformanceBeats) > 0 {
+							sh.PerformanceBeats = fixed.PerformanceBeats
 						}
 						if len(fixed.ActionBeats) > 0 {
 							sh.ActionBeats = fixed.ActionBeats

@@ -46,6 +46,26 @@ type DialogueLine struct {
 	AudioPath     string `json:"audio_path,omitempty"` // optional Drama 3 / TTS WAV path
 }
 
+// StageActorPosition describes one actor's physical position and posture in the room for H3 prompting.
+type StageActorPosition struct {
+	SubjectIndex  int    `json:"subject_index"`
+	CharacterName string `json:"character_name"`
+	Position      string `json:"position"`
+	Posture       string `json:"posture"`
+}
+
+// StagePerformanceBeat describes one chronological observable action + emotion + optional dialog
+// for interleaved MiniMax H3 audio-video prompting (zero literary narrator commentary).
+type StagePerformanceBeat struct {
+	SubjectIndex   int    `json:"subject_index"`
+	AudioIndex     int    `json:"audio_index,omitempty"` // 1-based <Audio K> when speaking
+	CharacterName  string `json:"character_name"`
+	PhysicalAction string `json:"physical_action"`
+	Emotion        string `json:"emotion"`
+	Dialog         string `json:"dialog,omitempty"`
+	VocalTone      string `json:"vocal_tone,omitempty"`
+}
+
 // ContinuityContext supplies nonlinear neighboring shot boundaries (extend, prepend, bridge)
 // so physical motion, lighting, and gaze remain coherent across cuts.
 type ContinuityContext struct {
@@ -171,9 +191,11 @@ type DirectRequest struct {
 	BlockingNote     string             `json:"blocking_note,omitempty"`
 	DurationSec      float64            `json:"duration_sec"`
 	FlavourSkillID   string             `json:"flavour_skill_id,omitempty"`
-	Bindings         []ReferenceBinding `json:"bindings"`
-	Dialogue         []DialogueLine     `json:"dialogue,omitempty"`
-	Continuity       ContinuityContext  `json:"continuity"`
+	Bindings         []ReferenceBinding     `json:"bindings"`
+	Dialogue         []DialogueLine         `json:"dialogue,omitempty"`
+	ActorPositions   []StageActorPosition   `json:"actor_positions,omitempty"`
+	PerformanceBeats []StagePerformanceBeat `json:"performance_beats,omitempty"`
+	Continuity       ContinuityContext      `json:"continuity"`
 	ControllingModel string             `json:"controlling_model"`
 }
 

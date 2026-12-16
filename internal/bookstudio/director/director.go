@@ -87,14 +87,14 @@ detailed_description:
 overall_soundscape:
 non_diegetic_music:
 
-STRICT OFFICIAL H3 CONTRACTS:
+STRICT OFFICIAL H3 R2V CONTRACTS (per docs/h3/VIDEO_PROMPT_WRITING_GUIDE_ref_en.md):
 - POSITIVE-ONLY (cfg=1): BasicGuider has no negative branch. NEVER write ban lists ("no ...", "do not ..."). Describe only concrete visible details.
-- SUBJECT DEFINITIONS & STANDALONE REFERENCE PLATES: Every bound <Subject N> MUST cite its exact <Picture M>. Each character <Picture> is a clean standalone studio portrait, each location <Picture> is a single unified room plate, and each prop <Picture> is a standalone object plate. Never describe split-screens or 2x2 grids and never invent extra <Subject K> indices.
-- RETENTION ANALYSIS: Use official R2V markers (fully_preserved for cast/hero props, partially_preserved for location plates adapted to camera framing, reference for audio timbre). Write NO dialogue, NO lyrics, and NO (S1)/(S2) speaker IDs inside retention_analysis.
-- DETAILED DESCRIPTION: Open with "[Shot 1]" (no timestamp). For continuous single-take flow keep everything inside ONE [Shot 1] (only emit "[Shot 2] At 00:XX.000, the camera cuts to..." on an intentional cut; NEVER write time ranges like "[0-5s]"). Write 200-340 words of event-anchored choreography weaving official H3 camera moves in-prose (e.g. "The camera pushes in with small amplitude at slow speed...").
-- CANONICAL MULTI-SPEAKER DIALOGUE: Emit ONE separate spoken beat in chronological order for EVERY turn in the authoritative dialogue list — NEVER merge two speakers into one <d> block. Put each speaker's <Subject N> (SN), physical action, voice traits, pitch, timbre, and accent OUTSIDE <d>. Put ONLY [English] and that speaker's verbatim words INSIDE <d>, ending with one terminal mark before </d> and nothing after </d>, with no ellipses:
-  Example: <Subject 1> (S1), an elderly English gentleman with a warm gravelly baritone, glances at the rain-lashed glass and says: <d>[English] Hark at the wind.</d> <Subject 2> (S2), his young son with a dry tenor, moves a chess piece and replies: <d>[English] I'm listening. Check.</d>
-- AUDIO SEPARATION: overall_soundscape = 1-4 sentences of diegetic ambience/foley/weather; non_diegetic_music = 1-3 sentences of score only (or N/A if silent).`, skill.Label, skill.Directives)
+- SUBJECT & AUDIO DEFINITIONS: Each <Subject N> cites its exact <Picture M>. Give each <Audio K> its own line: "<Audio 1> is the voice-timbre reference for <Subject 1> (S1), containing a spoken English vocal layer." Speaker IDs (S1), (S2) index speakers strictly in playback order, NOT character numbers.
+- SUMMARY: Open with square-bracketed task-type prefix ([reference generation + audio reference] or [video continuation + reference generation + audio reference]).
+- RETENTION ANALYSIS: Use one line per label: "<Subject N> (appears in [Shot 1]): fully_preserved - ..." (partially_preserved for location plates) and "<Audio K>: reference - its vocal timbre guides the dialogue delivery of <Subject N> without copying the original signal." Write NO dialogue, NO lyrics, and NO (S1)/(S2) IDs in retention_analysis.
+- DETAILED DESCRIPTION: Open with 1-2 sentences setting visual style & lighting BEFORE "[Shot 1]". Establish every actor's concrete position in the room first, then weave observable physical actions, facial emotions, and verbatim <d>[English] ...</d> dialogue in strict playback order. NEVER include literary narrator commentary (such as "makes a fatal mistake" or internal thoughts). Immediately after EVERY </d>, state that the speaker closes their lips so they never speak extra words between turns!
+  Example: <Subject 1> (S1) leans forward with a sheepish expression and says in the voice timbre referenced from <Audio 1>, <d>[English] Hark at the wind.</d> <Subject 1> closes his lips and watches the board. <Subject 3> (S2) slides a black chess piece forward with a dry half-smile and replies in the voice timbre referenced from <Audio 2>, <d>[English] I'm listening. Check.</d> <Subject 3> closes his lips and meets his father's gaze.
+- AUDIO SEPARATION: overall_soundscape = 1-3 sentences of diegetic ambience/foley/weather only; non_diegetic_music = N/A on dialogue shots (or 1-2 sentences of score only on silent beats).`, skill.Label, skill.Directives)
 
 		composerUser := buildComposerPrompt(req, analysis)
 		if reply, err := chat(ctx, composerSys, composerUser); err == nil && strings.TrimSpace(reply) != "" {
@@ -193,10 +193,31 @@ func buildComposerPrompt(req DirectRequest, analysis SceneAnalysis) string {
 	b.WriteString("REQUIRED REFERENCE BINDINGS:\n")
 	for _, rb := range req.Bindings {
 		if rb.Subject > 0 {
-			fmt.Fprintf(&b, "- <Subject %d> is %s from <Picture %d> (role=%s, required=%v): %s\n",
-				rb.Subject, rb.Label, rb.Picture, rb.Role, rb.RequiredInShot, rb.IdentityPrompt)
+			audioNote := ""
+			if rb.Audio > 0 {
+				audioNote = fmt.Sprintf(", voice_ref=<Audio %d>", rb.Audio)
+			}
+			fmt.Fprintf(&b, "- <Subject %d> is %s from <Picture %d> (role=%s, required=%v%s): %s\n",
+				rb.Subject, rb.Label, rb.Picture, rb.Role, rb.RequiredInShot, audioNote, rb.IdentityPrompt)
 		} else {
 			fmt.Fprintf(&b, "- <Picture %d> (role=%s, required=%v): %s\n", rb.Picture, rb.Role, rb.RequiredInShot, rb.Label)
+		}
+	}
+	if len(req.ActorPositions) > 0 {
+		b.WriteString("\nACTOR POSITIONS IN ROOM (LOCK SPATIALLY):\n")
+		for _, ap := range req.ActorPositions {
+			fmt.Fprintf(&b, "- <Subject %d> (%s): %s (%s)\n", ap.SubjectIndex, ap.CharacterName, ap.Position, ap.Posture)
+		}
+	}
+	if len(req.PerformanceBeats) > 0 {
+		b.WriteString("\nCHRONOLOGICAL PERFORMANCE BEATS (OBSERVABLE ACTION + EMOTION + DIALOG):\n")
+		for i, pb := range req.PerformanceBeats {
+			audioNote := ""
+			if pb.AudioIndex > 0 {
+				audioNote = fmt.Sprintf(" [voice <Audio %d>]", pb.AudioIndex)
+			}
+			fmt.Fprintf(&b, "%d. <Subject %d> (%s)%s | action: %s | emotion: %s | dialog: %q (%s)\n",
+				i+1, pb.SubjectIndex, pb.CharacterName, audioNote, pb.PhysicalAction, pb.Emotion, pb.Dialog, pb.VocalTone)
 		}
 	}
 	if len(req.Dialogue) > 0 {

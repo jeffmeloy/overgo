@@ -292,6 +292,25 @@ type DialogueTurn struct {
 	VocalDirection string `json:"vocal_direction,omitempty"`
 }
 
+// ActorPosition locks one actor's physical placement and posture inside the room for a shot
+// so characters stay anchored to consistent spatial marks rather than teleporting across cuts.
+type ActorPosition struct {
+	ActorID  string `json:"actor_id"`
+	Position string `json:"position"` // concrete location in the room, e.g. "seated at left side of table facing right"
+	Posture  string `json:"posture"`  // observable posture/activity, e.g. "leaning forward over chess board"
+}
+
+// PerformanceBeat represents one chronological, camera-observable beat inside a shot.
+// It separates concrete physical action and observable facial emotion from verbatim spoken
+// dialogue so video+audio models never confuse literary narrator prose with spoken speech.
+type PerformanceBeat struct {
+	ActorID        string `json:"actor_id"`
+	PhysicalAction string `json:"physical_action"`      // strictly observable physical movement
+	Emotion        string `json:"emotion"`              // observable facial expression & body language
+	Dialog         string `json:"dialog,omitempty"`     // exact spoken words only (empty for silent beat)
+	VocalTone      string `json:"vocal_tone,omitempty"` // vocal delivery when Dialog != ""
+}
+
 // Shot is one atomic renderable clip in the timeline with immutable attempt history,
 // continuous-flow screenplay handoff state, Two-Pass H3 Director prompt, and 3D blocking.
 type Shot struct {
@@ -300,6 +319,8 @@ type Shot struct {
 	Mode                   string                     `json:"mode"` // "t2v" or "continue"
 	ParentShotID           string                     `json:"parent_shot_id,omitempty"`
 	VisualPrompt           string                     `json:"visual_prompt"`
+	ActorPositions         []ActorPosition            `json:"actor_positions,omitempty"`   // structured room placement for every on-screen actor
+	PerformanceBeats       []PerformanceBeat          `json:"performance_beats,omitempty"` // chronological observable action + emotion + inline dialog
 	ActionBeats            []string                   `json:"action_beats,omitempty"`
 	EntryState             string                     `json:"entry_state,omitempty"`
 	ExitState              string                     `json:"exit_state,omitempty"`

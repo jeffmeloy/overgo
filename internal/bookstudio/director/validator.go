@@ -533,34 +533,58 @@ func ValidatePrompt(prompt string, bindings []ReferenceBinding, dialogue []Dialo
 func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (PromptSections, ValidationReport) {
 	sec := ParseSections(prompt)
 
-	// Rebuild canonical subject_definitions so every bound Subject cites its exact Picture N.
+	// Build sequential global speaker ID map (S1, S2, ...) in playback order per official MiniMax H3 R2V guide.
+	subToSpeakerTag := map[int]string{}
+	nextSpk := 0
+	for _, dl := range req.Dialogue {
+		if dl.SubjectIndex > 0 && subToSpeakerTag[dl.SubjectIndex] == "" {
+			nextSpk++
+			tag := strings.TrimSpace(dl.SpeakerTag)
+			if tag == "" {
+				tag = fmt.Sprintf("S%d", nextSpk)
+			}
+			subToSpeakerTag[dl.SubjectIndex] = tag
+		}
+	}
+
+	// Rebuild canonical subject_definitions & retention_analysis following docs/h3/VIDEO_PROMPT_WRITING_GUIDE_ref_en.md:
+	// - <Subject N> cites <Picture N> cleanly.
+	// - <Audio K> gets its own line binding to <Subject N> (Sx).
+	// - retention_analysis uses <Subject N> (appears in [Shot 1]): fully_preserved/partially_preserved
+	//   and <Audio K>: reference - ... (with zero (Sx) speaker IDs).
 	var defLines []string
-	var retParts []string
+	var audioDefLines []string
+	var retLines []string
+	hasAudioRef := false
 	for _, b := range req.Bindings {
 		if b.Subject > 0 {
 			desc := strings.TrimSpace(b.IdentityPrompt)
-			audioClause := ""
-			if b.Audio > 0 {
-				audioClause = fmt.Sprintf(", speaking with the voice timbre from <Audio %d>", b.Audio)
-			}
 			if desc != "" {
-				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from <Picture %d>%s (%s).", b.Subject, b.Label, b.Picture, audioClause, desc))
+				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from <Picture %d>, %s.", b.Subject, b.Label, b.Picture, strings.TrimSuffix(desc, ".")))
 			} else {
-				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from <Picture %d>%s.", b.Subject, b.Label, b.Picture, audioClause))
+				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from <Picture %d>.", b.Subject, b.Label, b.Picture))
 			}
 			marker := "fully_preserved"
 			if b.Role == RoleEnvironment {
 				marker = "partially_preserved"
 			}
-			retLine := fmt.Sprintf("<Picture %d>: %s - preserve <Subject %d> (%s) identity and visual fidelity", b.Picture, marker, b.Subject, b.Label)
+			retLines = append(retLines, fmt.Sprintf("<Subject %d> (appears in [Shot 1]): %s - %s identity and visual details from <Picture %d> are retained.", b.Subject, marker, b.Label, b.Picture))
 			if b.Audio > 0 {
-				retLine += fmt.Sprintf("; <Audio %d>: preserve <Subject %d> (%s) vocal timbre", b.Audio, b.Subject, b.Label)
+				hasAudioRef = true
+				spTag := subToSpeakerTag[b.Subject]
+				if spTag == "" {
+					nextSpk++
+					spTag = fmt.Sprintf("S%d", nextSpk)
+					subToSpeakerTag[b.Subject] = spTag
+				}
+				audioDefLines = append(audioDefLines, fmt.Sprintf("<Audio %d> is the voice-timbre reference for <Subject %d> (%s), containing a spoken English vocal layer.", b.Audio, b.Subject, spTag))
+				retLines = append(retLines, fmt.Sprintf("<Audio %d>: reference - its vocal timbre guides the dialogue delivery of <Subject %d> without copying the original signal.", b.Audio, b.Subject))
 			}
-			retParts = append(retParts, retLine)
 		} else if b.RequiredInShot && (b.Role == RoleStoryboard || b.Role == RoleEndKeyframe || b.Role == RoleTargetPerspective) {
-			retParts = append(retParts, fmt.Sprintf("<Picture %d>: partially_preserved - follow %s composition", b.Picture, b.Role))
+			retLines = append(retLines, fmt.Sprintf("<Picture %d> ([Shot 1] anchor): partially_preserved - follow %s composition.", b.Picture, b.Role))
 		}
 	}
+	defLines = append(defLines, audioDefLines...)
 	if len(defLines) > 0 {
 		sec.SubjectDefinitions = strings.Join(defLines, "\n")
 	} else if sec.SubjectDefinitions == "" {
@@ -568,21 +592,22 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 	}
 
 	if strings.TrimSpace(sec.Summary) == "" {
-		cam := strings.TrimSpace(analysis.CameraPlan)
-		if cam == "" {
-			cam = strings.TrimSpace(req.CameraHint)
+		var tasks []string
+		if req.Continuity.Mode == "extend" || req.Continuity.Mode == "continue_clip" {
+			tasks = append(tasks, "video continuation")
 		}
-		if cam == "" {
-			cam = "cinematic shot"
+		tasks = append(tasks, "reference generation")
+		if hasAudioRef {
+			tasks = append(tasks, "audio reference")
 		}
-		sec.Summary = fmt.Sprintf("[%s] %s", cam, strings.TrimSpace(req.BeatPrompt))
+		sec.Summary = fmt.Sprintf("[%s] %s", strings.Join(tasks, " + "), strings.TrimSpace(req.BeatPrompt))
 	}
 
-	if strings.TrimSpace(sec.RetentionAnalysis) == "" || len(retParts) > 0 {
-		baseRet := strings.Join(retParts, ". ")
+	if strings.TrimSpace(sec.RetentionAnalysis) == "" || len(retLines) > 0 {
+		baseRet := strings.Join(retLines, "\n")
 		if strings.TrimSpace(analysis.LightingContinuity) != "" {
 			if baseRet != "" {
-				baseRet += ". "
+				baseRet += "\n"
 			}
 			baseRet += "Lighting continuity: " + strings.TrimSpace(analysis.LightingContinuity)
 		}
@@ -591,12 +616,19 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 		} else {
 			for _, b := range req.Bindings {
 				picTag := fmt.Sprintf("<Picture %d>", b.Picture)
-				if b.RequiredInShot && !strings.Contains(sec.RetentionAnalysis, picTag) {
+				subTag := fmt.Sprintf("<Subject %d>", b.Subject)
+				if b.RequiredInShot && !strings.Contains(sec.RetentionAnalysis, picTag) && (b.Subject == 0 || !strings.Contains(sec.RetentionAnalysis, subTag)) {
 					marker := "fully_preserved"
 					if b.Role == RoleEnvironment || b.Role == RoleStoryboard || b.Role == RoleEndKeyframe || b.Role == RoleTargetPerspective {
 						marker = "partially_preserved"
 					}
-					sec.RetentionAnalysis = strings.TrimSpace(sec.RetentionAnalysis) + " " + fmt.Sprintf("%s: %s (%s).", picTag, marker, b.Role)
+					sec.RetentionAnalysis = strings.TrimSpace(sec.RetentionAnalysis) + "\n" + fmt.Sprintf("<Subject %d> (appears in [Shot 1]): %s - %s from %s.", b.Subject, marker, b.Label, picTag)
+				}
+				if b.Audio > 0 {
+					aTag := fmt.Sprintf("<Audio %d>", b.Audio)
+					if !strings.Contains(sec.RetentionAnalysis, aTag) {
+						sec.RetentionAnalysis = strings.TrimSpace(sec.RetentionAnalysis) + "\n" + fmt.Sprintf("%s: reference - its vocal timbre guides the dialogue delivery of <Subject %d> without copying the original signal.", aTag, b.Subject)
+					}
 				}
 			}
 		}
@@ -706,8 +738,12 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 	if strings.TrimSpace(sec.OverallSoundscape) == "" {
 		sec.OverallSoundscape = nonEmpty(analysis.SoundscapeCue, "Natural diegetic room ambience matching the setting, subtle movement foley, clear foreground speech.")
 	}
-	if strings.TrimSpace(sec.NonDiegeticMusic) == "" {
-		sec.NonDiegeticMusic = nonEmpty(analysis.MusicCue, "Restrained atmospheric underscore supporting the scene mood without masking dialogue.")
+	if len(req.Dialogue) > 0 {
+		// Official H3 guidance: set non_diegetic_music to N/A on dialogue scenes so 100% of
+		// H3's 32 kHz AudioVAE fidelity goes to crisp actor voices and realistic room foley.
+		sec.NonDiegeticMusic = "N/A"
+	} else if strings.TrimSpace(sec.NonDiegeticMusic) == "" {
+		sec.NonDiegeticMusic = nonEmpty(analysis.MusicCue, "N/A")
 	}
 
 	finalRep := ValidatePrompt(sec.Render(), req.Bindings, req.Dialogue)
@@ -716,6 +752,109 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 }
 
 func composeFallbackDescription(req DirectRequest, analysis SceneAnalysis) string {
+	// Structured PerformanceBeats path (docs/h3/VIDEO_PROMPT_WRITING_GUIDE_ref_en.md):
+	// Opens with 1-sentence visual style before [Shot 1], establishes concrete actor positions in the room,
+	// then interleaves chronological observable physical actions, facial emotions, sequential (S1)/(S2)
+	// voice-referenced <d>[English] ...</d> dialogue, and explicit mouth-closing pauses after each </d>.
+	if len(req.PerformanceBeats) > 0 {
+		mood := nonEmpty(strings.TrimSpace(req.SceneMood), "natural low-key lighting")
+		styleLead := fmt.Sprintf("The target video uses a realistic 35mm period cinema style with %s and subtle film grain.", strings.TrimSuffix(mood, "."))
+
+		var parts []string
+		parts = append(parts, "[Shot 1]")
+		switch req.Continuity.Mode {
+		case "continue_clip", "extend":
+			parts = append(parts, fmt.Sprintf("Continuing seamlessly from %s with matching lighting, wardrobe, and camera momentum.", nonEmpty(req.Continuity.PreviousShotNote, "the previous shot")))
+		case "bridge_clip":
+			parts = append(parts, "Bridging smoothly from the opening anchor frame toward the target end frame.")
+		}
+		cam := nonEmpty(strings.TrimSpace(analysis.CameraPlan), strings.TrimSpace(req.CameraHint))
+		envSub := 0
+		for _, b := range req.Bindings {
+			if b.Role == RoleEnvironment && b.Subject > 0 {
+				envSub = b.Subject
+				break
+			}
+		}
+		if cam != "" && envSub > 0 {
+			parts = append(parts, fmt.Sprintf("%s inside <Subject %d>.", strings.TrimSuffix(cam, "."), envSub))
+		} else if envSub > 0 {
+			parts = append(parts, fmt.Sprintf("A medium shot establishes <Subject %d>.", envSub))
+		}
+		if len(req.ActorPositions) > 0 {
+			var posParts []string
+			for _, ap := range req.ActorPositions {
+				if ap.SubjectIndex <= 0 {
+					continue
+				}
+				s := fmt.Sprintf("<Subject %d> is %s", ap.SubjectIndex, strings.TrimSpace(ap.Position))
+				if p := strings.TrimSpace(ap.Posture); p != "" {
+					s += ", " + strings.TrimSuffix(p, ".")
+				}
+				posParts = append(posParts, s)
+			}
+			if len(posParts) > 0 {
+				parts = append(parts, strings.Join(posParts, "; ")+".")
+			}
+		}
+		for _, b := range req.Bindings {
+			if b.Role == RoleObject && b.Subject > 0 && b.RequiredInShot {
+				parts = append(parts, fmt.Sprintf("<Subject %d> rests clearly in frame.", b.Subject))
+			}
+		}
+
+		// Assign sequential speaker IDs (S1, S2, ...) strictly in playback order.
+		subToSpk := map[int]string{}
+		spkCount := 0
+		for _, pb := range req.PerformanceBeats {
+			subj := pb.CharacterName
+			if pb.SubjectIndex > 0 {
+				subj = fmt.Sprintf("<Subject %d>", pb.SubjectIndex)
+			}
+			act := strings.TrimSuffix(strings.TrimSpace(pb.PhysicalAction), ".")
+			emo := strings.TrimSuffix(strings.TrimSpace(pb.Emotion), ".")
+			dlg := strings.TrimSpace(pb.Dialog)
+			tone := strings.TrimSuffix(strings.TrimSpace(pb.VocalTone), ".")
+
+			var beat strings.Builder
+			if dlg != "" {
+				spTag := subToSpk[pb.SubjectIndex]
+				if spTag == "" {
+					spkCount++
+					spTag = fmt.Sprintf("S%d", spkCount)
+					subToSpk[pb.SubjectIndex] = spTag
+				}
+				fmt.Fprintf(&beat, "%s (%s)", subj, spTag)
+				if act != "" {
+					fmt.Fprintf(&beat, " %s", act)
+				}
+				if emo != "" {
+					fmt.Fprintf(&beat, " with a %s expression", emo)
+				}
+				voiceClause := ""
+				if pb.AudioIndex > 0 {
+					voiceClause = fmt.Sprintf(" in the voice timbre referenced from <Audio %d>", pb.AudioIndex)
+				}
+				if tone != "" {
+					fmt.Fprintf(&beat, " and says%s with a %s tone, <d>[English] %s</d> %s closes their lips.", voiceClause, tone, dlg, subj)
+				} else {
+					fmt.Fprintf(&beat, " and says%s, <d>[English] %s</d> %s closes their lips.", voiceClause, dlg, subj)
+				}
+			} else {
+				beat.WriteString(subj)
+				if act != "" {
+					fmt.Fprintf(&beat, " %s", act)
+				}
+				if emo != "" {
+					fmt.Fprintf(&beat, " with a %s expression", emo)
+				}
+				beat.WriteString(".")
+			}
+			parts = append(parts, beat.String())
+		}
+		return styleLead + "\n" + strings.Join(parts, " ")
+	}
+
 	var parts []string
 	parts = append(parts, "[Shot 1]")
 	switch req.Continuity.Mode {

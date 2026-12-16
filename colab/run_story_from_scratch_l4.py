@@ -207,7 +207,7 @@ def main():
     ap.add_argument("--run-stamp", default="", help="YYYYMMDD_HHMMSS stamp (auto-generated when empty)")
     ap.add_argument("--out-root", default="/content/overgo_data/generations", help="Root dir for generate_<stamp>")
     ap.add_argument("--phases", default="screenplay,assets,direct,render,audit,composite")
-    ap.add_argument("--target-beat-words", type=int, default=125)
+    ap.add_argument("--target-beat-words", type=int, default=185)
     ap.add_argument("--max-shots-per-chap", type=int, default=6)
     ap.add_argument("--refine-w", type=int, default=1344)
     ap.add_argument("--refine-h", type=int, default=768)
@@ -263,12 +263,12 @@ def main():
                 "normalize_audio": True,
                 "burn_subtitles": False,
                 "upscale_scale": 1,
-                "video_steps": 12,
+                "video_steps": 10,
                 "flavour_skill": "gothic_suspense",
                 "latent_upscale": True,
                 "refine_width": args.refine_w,
                 "refine_height": args.refine_h,
-                "use_sparse_attention": True,
+                "use_sparse_attention": False,
                 "continuation_overlap_ratio": 0.50,
                 "context_window_frames": 362,
                 "target_beat_words": args.target_beat_words,

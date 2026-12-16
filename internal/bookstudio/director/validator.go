@@ -732,11 +732,12 @@ func composeFallbackDescription(req DirectRequest, analysis SceneAnalysis) strin
 		parts = append(parts, strings.Join(castTags, " and ")+" perform the scene beat:")
 	}
 	parts = append(parts, strings.TrimSpace(req.BeatPrompt)+".")
-	if strings.TrimSpace(analysis.BlockingSummary) != "" {
-		parts = append(parts, "Blocking: "+strings.TrimSpace(analysis.BlockingSummary)+".")
-	}
-	if strings.TrimSpace(req.BlockingNote) != "" {
-		parts = append(parts, strings.TrimSpace(req.BlockingNote)+".")
+	blkSum := strings.TrimSpace(analysis.BlockingSummary)
+	blkNote := strings.TrimSpace(req.BlockingNote)
+	if blkSum != "" {
+		parts = append(parts, "Staging: "+strings.TrimSuffix(blkSum, ".")+".")
+	} else if blkNote != "" {
+		parts = append(parts, "Staging: "+strings.TrimSuffix(blkNote, ".")+".")
 	}
 	if strings.TrimSpace(analysis.CameraPlan) != "" {
 		parts = append(parts, "Camera: "+strings.TrimSpace(analysis.CameraPlan)+".")

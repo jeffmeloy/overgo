@@ -278,6 +278,44 @@ func (s *StageScene) DescribeBlocking() string {
 		s.Width, s.Height, s.Frames, s.FPS, s.Camera.FOVDeg, camMove, strings.Join(parts, "; "))
 }
 
+// DescribeBlockingCinematic returns a clean, natural-language staging summary suitable for
+// video diffusion models (MiniMax H3) without raw pixel/meter/degree telemetry noise.
+func (s *StageScene) DescribeBlockingCinematic() string {
+	if s == nil || len(s.Actors) == 0 {
+		return ""
+	}
+	var parts []string
+	for _, a := range s.Actors {
+		side := "center frame"
+		if a.StartPos.X < -0.25 {
+			side = "frame-left"
+		} else if a.StartPos.X > 0.25 {
+			side = "frame-right"
+		}
+		act := strings.TrimSpace(a.Action)
+		if act == "" {
+			act = "positioned"
+		}
+		desc := fmt.Sprintf("%s %s at %s", a.Name, act, side)
+		if a.Speaking {
+			desc += " facing clearly toward camera"
+		}
+		parts = append(parts, desc)
+	}
+	dz := s.Camera.EndPos.Z - s.Camera.StartPos.Z
+	dx := s.Camera.EndPos.X - s.Camera.StartPos.X
+	camMove := "steady locked camera"
+	switch {
+	case dz < -0.25:
+		camMove = "gentle slow dolly push-in"
+	case dz > 0.25:
+		camMove = "gentle slow dolly pull-back"
+	case math.Abs(dx) > 0.25:
+		camMove = "smooth lateral tracking move"
+	}
+	return fmt.Sprintf("%s; %s", strings.Join(parts, ", "), camMove)
+}
+
 // YedpExportPayload is a clean-room renderer-agnostic export matching Yedp Action Director
 // rig/camera/keyframe capabilities without tying the screenplay to any browser plugin.
 type YedpExportPayload struct {

@@ -562,13 +562,15 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 					if err := r.bakeShotBlocking(p, sh); err == nil {
 						bakedShots++
 					}
-					req := buildDirectRequest(p, sc, sh)
-					if res, dErr := director.TwoPassDirect(ctx, nil, req); dErr == nil {
-						an := res.Analysis
-						val := res.Validation
-						sh.DirectorAnalysis = &an
-						sh.DirectorPrompt = res.PromptText
-						sh.DirectorValidation = &val
+					if strings.TrimSpace(sh.DirectorPrompt) == "" {
+						req := buildDirectRequest(p, sc, sh)
+						if res, dErr := director.TwoPassDirect(ctx, nil, req); dErr == nil {
+							an := res.Analysis
+							val := res.Validation
+							sh.DirectorAnalysis = &an
+							sh.DirectorPrompt = res.PromptText
+							sh.DirectorValidation = &val
+						}
 					}
 				}
 			}
@@ -1503,7 +1505,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 	}
 	blockingNote := ""
 	if sh.StageBlocking != nil {
-		blockingNote = sh.StageBlocking.DescribeBlocking()
+		blockingNote = sh.StageBlocking.DescribeBlockingCinematic()
 	}
 	// M5 structured screenplay & 180-degree screen-direction lock:
 	// Compile shared world positions, prop ownership, and screen-left/right constraints across the scene

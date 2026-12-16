@@ -415,15 +415,6 @@
       "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
       "steps": [
         {
-          "id": "drive-paths",
-          "title": "Check drive-letter ownership on the shared Go source snapshot. Avoid scanning scratch copies and keep production violations visible.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestDriveLetterOwnershipExcludesScratch$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoOtherPackageReadsADriveLetter$'",
-          "files": [
-            "internal/repoanalysis/drive_paths_test.go"
-          ],
-          "rationale": "Finding evidence:sha256:0564a43d7665d2de967d96995d080e44ec3c8f68b46e136751360c601c7f5cf0. The checkout scan spent 8.49 s reading nested source copies and reported ten false violations. Preserve both colon comparisons and Windows prefix checks."
-        },
-        {
           "id": "server-contracts",
           "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
           "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",

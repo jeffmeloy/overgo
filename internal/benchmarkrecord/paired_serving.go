@@ -566,6 +566,14 @@ type PairedServingReading struct {
 	// token. These are observations, independent of the timing verdict. Old
 	// records have none and say nothing about agreement.
 	Selected greedyPicks `json:"selected,omitzero"`
+	// All three counters are absent from historical passes. Zero is an observation.
+	KernelLaunches                *uint64 `json:"kernel_launches,omitempty"`
+	GraphUpdates                  *uint64 `json:"graph_updates,omitempty"`
+	ComputeStreamSynchronizations *uint64 `json:"compute_stream_synchronizations,omitempty"`
+}
+
+func (reading PairedServingReading) hasCounters() bool {
+	return reading.KernelLaunches != nil && reading.GraphUpdates != nil && reading.ComputeStreamSynchronizations != nil
 }
 
 type greedyPicks []int32
@@ -622,13 +630,15 @@ func PublishPairedServing(ctx context.Context, repository artifact.Repository, p
 	}
 	// A record predating pick capture has no selections on any pass.
 	// Mixing old and new readings would silently lose part of a comparison.
-	var present, absent bool
+	var present, absent, counted, uncounted bool
 	for _, prompt := range value.Prompts {
 		for _, turn := range slices.Concat(prompt.Warmups, prompt.Rounds) {
 			for _, reading := range []PairedServingReading{turn.Control, turn.Candidate} {
 				if reading.Failure != "" {
 					continue
 				}
+				counted = counted || reading.hasCounters()
+				uncounted = uncounted || !reading.hasCounters()
 				if reading.Selected == nil {
 					absent = true
 					continue
@@ -642,6 +652,9 @@ func PublishPairedServing(ctx context.Context, repository artifact.Repository, p
 	}
 	if present && absent {
 		return PairedServingRecord{}, errors.New("benchmark: incomplete greedy picks across paired passes")
+	}
+	if counted && uncounted {
+		return PairedServingRecord{}, errors.New("benchmark: incomplete decode counters across paired passes")
 	}
 	record, err := pairedServingCodec().NewInitial(value)
 	if err != nil {
@@ -764,6 +777,9 @@ func validReading(reading PairedServingReading) bool {
 	}
 	if reading.Failure != "" {
 		return reflect.DeepEqual(reading, PairedServingReading{Sequence: reading.Sequence, Failure: reading.Failure, Competing: competing})
+	}
+	if !reading.hasCounters() && (reading.KernelLaunches != nil || reading.GraphUpdates != nil || reading.ComputeStreamSynchronizations != nil) {
+		return false
 	}
 	return finitePositive(reading.FirstOutputMilliseconds) && finitePositive(reading.ThroughputTokensPerSecond) &&
 		reading.PeakDeviceBytes > 0 && validLowerDigest(reading.Executed, 32) && reading.GraphInstantiations <= reading.GraphLaunches &&
@@ -1076,10 +1092,11 @@ func judgePairedServing(protocol PairedServingProtocol, id artifact.ID, record P
 // protocol it measured, and two judgements of it, the historical one under the rule its protocol was judged by and the
 // current one under the rule the protocol freezes now. Neither relabels the record or moves any alias.
 type PairedServingReplay struct {
-	Record     artifact.ID         `json:"record"`
-	Protocol   artifact.ID         `json:"protocol"`
-	Historical PairedServingJudged `json:"historical"`
-	Current    PairedServingJudged `json:"current"`
+	Summaries  []PairedServingSummary `json:"summaries"`
+	Record     artifact.ID            `json:"record"`
+	Protocol   artifact.ID            `json:"protocol"`
+	Historical PairedServingJudged    `json:"historical"`
+	Current    PairedServingJudged    `json:"current"`
 }
 
 // PairedServingJudged is one judgement of a replayed record: the protocol whose rule judges it - the one the record
@@ -1135,7 +1152,7 @@ func ReplayPairedServing(ctx context.Context, reader artifact.Reader, protocol P
 		return PairedServingReplay{}, err
 	}
 	now, err := judge(current, protocol)
-	return PairedServingReplay{Record: record.ID, Protocol: record.Protocol, Historical: then, Current: now}, err
+	return PairedServingReplay{Record: record.ID, Protocol: record.Protocol, Historical: then, Current: now, Summaries: record.Summaries()}, err
 }
 
 // lossLimitBound judges bound, a bound of limit's metric at the prompt at index of a calibrated loss-limit protocol

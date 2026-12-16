@@ -22,19 +22,8 @@
   "items": [
     {
       "id": "qwen4",
-      "title": "Keep Qwen4 native. Compare full matched continuations after mixed partial-tile results. Replay already skips individual warm decode launches. Diagnose cold captures separately. Preserve the pairwise, resumed, BF16 vision, parent, Q8_0 and Flash Next checks.",
+      "title": "Preserve native Qwen4. Locate the first divergent operation under the pinned Q8_0 reference before another kernel trial. Compare matched full continuations, per-prompt timings, decode work, resumed reads and BF16 vision. Require stable Flash Next controls and independent parent checks.",
       "steps": [
-        {
-          "id": "paired-telemetry",
-          "title": "Summarize interleaved timing and actual token differences by prompt in the paired benchmark. Carry decode launch, update and synchronization counts from existing snapshots.",
-          "verify": "go test -count=1 ./cmd/benchmark -run '^TestPairedCaptureSummarizesMeasuredWork$' \u0026\u0026 go test -count=1 ./cmd/benchmark -run '^TestPairedCaptureKeepsEachGreedyPick$' \u0026\u0026 go test -count=1 ./internal/benchmarkrecord -run '^TestPairedThroughputUsesAFixedLossLimitAtEveryPrompt$'",
-          "files": [
-            "internal/inference",
-            "cmd/benchmark",
-            "internal/benchmarkrecord"
-          ],
-          "rationale": "Reuse the existing record and quiet turn. Show measured pairs, missing data, exclusions and first differing pick. Do not treat graph equality as output equality. Keep historical reading, replay and protected verdicts unchanged. Replace recurring one-off launch and comparison diagnostics."
-        },
         {
           "id": "inference",
           "title": "Trace the first drift and compare grouped prefill below, at and above its dispatch boundary with single-token and resumed reads. Check ordinary Q8_0 and BF16 vision, requests and tools against independent traces and Flash Next. Compare normal graph replay and host gaps separately from instrumentation. Protect every bound.",
@@ -125,7 +114,7 @@
     },
     {
       "id": "dataset-release",
-      "title": "Build rewrites and prompts on the versioned fit-only phrase table. Verify M3 again with the four export readers, then prove the pinned offline release before independent live qualification and handoff.",
+      "title": "Replay M4 rewrites and M5 system prompts against the fitted training phrases. Share call verification and protected spans, then check the four M6 readers and offline release before live qualification.",
       "steps": [
         {
           "id": "export",

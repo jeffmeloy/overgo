@@ -199,3 +199,34 @@ func TestPairedProtocolBindsItsDecisionRule(t *testing.T) {
 		t.Fatalf("the protocol whose rule has no source = %v, want a refusal", err)
 	}
 }
+
+// TestPairedSummaryKeepsMissingCountersDistinctFromZero replays the older
+// wire format and checks the two arms and the sign of changes independently.
+func TestPairedSummaryKeepsMissingCountersDistinctFromZero(t *testing.T) {
+	prompt := PairedServingPrompt{Tokens: 7}
+	for i, pair := range [][2]float64{{1, 2}, {8, 1}, {9, 11}} {
+		a := PairedServingReading{ThroughputTokensPerSecond: pair[0], FirstOutputMilliseconds: 1, PeakDeviceBytes: 3}
+		b := a
+		b.ThroughputTokensPerSecond = pair[1]
+		prompt.Rounds = append(prompt.Rounds, PairedServingTurn{Control: a, Candidate: b})
+		if i == 0 {
+			old := PairedServingRecord{Prompts: []PairedServingPrompt{prompt}}.Summaries()[0]
+			if old.Picks != 0 || old.Control != nil || old.Candidate != nil || old.FirstDifference != nil || old.Measured != 1 {
+				t.Fatalf("invented observations on an older record: %+v", old)
+			}
+		}
+		a.Selected, b.Selected = []int32{1, 2}, []int32{0, 2}
+		a.KernelLaunches, a.GraphUpdates, a.ComputeStreamSynchronizations = new(uint64(i)), new(uint64(0)), new(uint64(2))
+		b.KernelLaunches, b.GraphUpdates, b.ComputeStreamSynchronizations = new(uint64(3)), new(uint64(1)), new(uint64(4))
+		prompt.Rounds[i] = PairedServingTurn{Control: a, Candidate: b}
+	}
+	got := PairedServingRecord{Prompts: []PairedServingPrompt{prompt}}.Summaries()[0]
+	if got.FirstDifference == nil || *got.FirstDifference != 0 || got.Differences != 3 || got.Picks != 6 ||
+		got.Control == nil || *got.Control != (decodeTotals{Kernels: 3, Waits: 6}) ||
+		got.Candidate == nil || *got.Candidate != (decodeTotals{Kernels: 9, Updates: 3, Waits: 12}) {
+		t.Fatalf("summary lost measured counters or step zero: %+v", got)
+	}
+	if m := got.Metrics[metric.Throughput]; m.Control != 8 || m.Candidate != 2 || m.Delta != 1 || m.Better != 2 || m.Worse != 1 {
+		t.Fatalf("wanted median of paired changes: %+v", m)
+	}
+}

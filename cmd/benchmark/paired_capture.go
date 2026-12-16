@@ -117,6 +117,13 @@ func capturePaired(ctx context.Context, machine pairedMachine, open pairedOpenin
 	if err != nil {
 		return benchmarkrecord.PairedServingRecord{}, err
 	}
+	for _, summary := range record.Summaries() {
+		line, err := json.Marshal(summary)
+		if err != nil {
+			return benchmarkrecord.PairedServingRecord{}, err
+		}
+		fmt.Fprintf(progress, "measure-paired: summary %s\n", line)
+	}
 	return record, nil
 }
 
@@ -205,7 +212,11 @@ func measurePairedPasses(ctx context.Context, load pairedLoad, machine pairedMac
 				}
 				summary := readings[arm]
 				summary.Selected = nil
-				fmt.Fprintf(progress, "measure-paired: %s prompt=%d pass=%d %+v\n", arms[arm].record.Path, want.Tokens, pass, summary)
+				line, err := json.Marshal(summary)
+				if err != nil {
+					return benchmarkrecord.PairedServingRecord{}, err
+				}
+				fmt.Fprintf(progress, "measure-paired: %s prompt=%d pass=%d %s\n", arms[arm].record.Path, want.Tokens, pass, line)
 				if first[arm] == nil {
 					first[arm] = keys
 				} else if keys != nil && !slices.Equal(keys, first[arm]) {
@@ -213,19 +224,8 @@ func measurePairedPasses(ctx context.Context, load pairedLoad, machine pairedMac
 				}
 			}
 			turn := benchmarkrecord.PairedServingTurn{Control: readings[0], Candidate: readings[1]}
-			if turn.Control.Failure == "" && turn.Candidate.Failure == "" {
-				different, firstAt := 0, -1
-				for i, pick := range turn.Control.Selected {
-					if pick != turn.Candidate.Selected[i] {
-						if different == 0 {
-							firstAt = i
-						}
-						different++
-					}
-				}
-				if different > 0 {
-					fmt.Fprintf(progress, "measure-paired: prompt=%d pass=%d %d of %d picks differ, first at step %d\n", want.Tokens, pass, different, len(turn.Control.Selected), firstAt)
-				}
+			if n, different, first := turn.PickDifferences(); first != nil {
+				fmt.Fprintf(progress, "measure-paired: prompt=%d pass=%d %d of %d picks differ, first at step %d\n", want.Tokens, pass, different, n, *first)
 			}
 			if pass < protocol.Warmups {
 				prompt.Warmups = append(prompt.Warmups, turn)
@@ -275,15 +275,18 @@ func measurePairedPass(ctx context.Context, load pairedLoad, path inference.Proj
 		names[index] = key.Name
 	}
 	return benchmarkrecord.PairedServingReading{
-		Sequence:                  sequence,
-		Selected:                  picks,
-		FirstOutputMilliseconds:   float64(pass.FirstOutput) / float64(time.Millisecond),
-		ThroughputTokensPerSecond: float64(len(forced)) / pass.Decode.Seconds(),
-		PeakDeviceBytes:           pass.PeakDeviceBytes,
-		Executed:                  pass.Executed.Digest,
-		DecodeExecuted:            pass.DecodeExecuted.Digest,
-		GraphLaunches:             pass.GraphLaunches,
-		GraphInstantiations:       pass.GraphInstantiations,
+		Sequence:                      sequence,
+		Selected:                      picks,
+		FirstOutputMilliseconds:       float64(pass.FirstOutput) / float64(time.Millisecond),
+		ThroughputTokensPerSecond:     float64(len(forced)) / pass.Decode.Seconds(),
+		PeakDeviceBytes:               pass.PeakDeviceBytes,
+		Executed:                      pass.Executed.Digest,
+		DecodeExecuted:                pass.DecodeExecuted.Digest,
+		GraphLaunches:                 pass.GraphLaunches,
+		GraphInstantiations:           pass.GraphInstantiations,
+		KernelLaunches:                new(pass.KernelLaunches),
+		GraphUpdates:                  new(pass.GraphUpdates),
+		ComputeStreamSynchronizations: new(pass.ComputeStreamSynchronizations),
 	}, names
 }
 

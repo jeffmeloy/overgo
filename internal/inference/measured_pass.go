@@ -28,6 +28,8 @@ type MeasuredPass struct {
 	// GraphLaunches and GraphInstantiations are the captured graphs the decode steps launched and the captures they
 	// instantiated: a decode that reuses its graphs launches more than it instantiates.
 	GraphLaunches, GraphInstantiations uint64
+	// Decode work comes from the same snapshots as graph reuse, outside the timed interval.
+	KernelLaunches, GraphUpdates, ComputeStreamSynchronizations uint64
 	// Selected is the token the card selected after the prompt and after each forced token.
 	Selected []tokenizer.TokenID
 }
@@ -139,6 +141,9 @@ func (r heldRunner) measurePassLocked(ctx context.Context, plan deviceOutputPlan
 	}
 	pass.GraphLaunches = after.GraphLaunches - before.GraphLaunches
 	pass.GraphInstantiations = after.GraphInstantiations - before.GraphInstantiations
+	pass.KernelLaunches = after.KernelLaunches - before.KernelLaunches
+	pass.GraphUpdates = after.GraphUpdates - before.GraphUpdates
+	pass.ComputeStreamSynchronizations = after.ComputeStreamSynchronizations - before.ComputeStreamSynchronizations
 	memory, err := r.worker.MemoryStats()
 	if err != nil {
 		return pass, err

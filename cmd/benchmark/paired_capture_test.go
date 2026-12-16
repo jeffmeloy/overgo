@@ -782,3 +782,75 @@ func TestAPairedMeasurementHoldsTheMachinesTurn(t *testing.T) {
 		t.Fatalf("committing a calibration a test ran beside = %v, want a refusal naming the round, the work and its clean rounds", err)
 	}
 }
+
+// TestPairedCaptureSummarizesMeasuredWork compares the capture with its
+// offline replay. Warmups, contention and failure have distinct effects.
+func TestPairedCaptureSummarizesMeasuredWork(t *testing.T) {
+	surface := strings.Repeat("ab", sha256.Size)
+	protocol, inputs := pairedCaptureCase(t, surface)
+	load := newFakePairedLoad()
+	load.sameDecode = true
+	load.beside = func(read int) []string {
+		if read == 5 {
+			return []string{"compile"}
+		}
+		return nil
+	}
+	load.change = func(pass int, path inference.ProjectionPath, measured *inference.MeasuredPass) error {
+		if pass == 4 || pass >= 24 {
+			return errors.New("device unavailable")
+		}
+		if path == inference.ExactProjections && pass < 12 {
+			measured.FirstOutput = 60 * time.Millisecond
+			if pass < 6 {
+				measured.Selected[0] = 9
+			} else {
+				measured.Selected[2] = 8
+			}
+		}
+		return nil
+	}
+	var progress strings.Builder
+	record := testcheck.Must(capturePaired(t.Context(), load, load.opening(inputs), &progress))(t)
+	store, config, path := measuredPairedStore(t, protocol, &record)
+	written := testcheck.Must(recordPaired(t.Context(), config, path, store, surface))(t)
+	replay := testcheck.Must(replayPaired(t.Context(), config, written.ID.String(), store))(t)
+	var wire struct {
+		Summaries []struct {
+			Tokens, Warmups, Rounds, Contended, Failed, Measured, Picks, Differences int
+			First                                                                    *int `json:"first_difference"`
+			Control                                                                  *struct {
+				Kernels *uint64 `json:"kernel_launches"`
+				Graphs  uint64  `json:"graph_launches"`
+			}
+			Metrics map[string]struct {
+				Control, Candidate, Delta float64
+				Better, Worse             int
+			}
+		}
+	}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(replay))(t), &wire))
+	if len(wire.Summaries) != len(protocol.Prompts) || strings.Count(progress.String(), "measure-paired: summary ") != len(protocol.Prompts) {
+		t.Fatalf("missing paired summaries: %+v", wire.Summaries)
+	}
+	first, same, failed := wire.Summaries[0], wire.Summaries[1], wire.Summaries[2]
+	if first.Tokens != 5 || first.Warmups != 1 || first.Rounds != 5 || first.Contended != 1 || first.Failed != 1 || first.Measured != 3 ||
+		first.Picks != 12 || first.Differences != 3 || first.First == nil || *first.First != 2 || first.Control == nil || first.Control.Graphs != 9 || first.Control.Kernels == nil || *first.Control.Kernels != 0 {
+		t.Fatalf("wrong clean rounds: %+v", first)
+	}
+	if m := first.Metrics["first-output"]; m.Control != 80 || m.Candidate != 60 || m.Delta != -20 || m.Better != 3 || m.Worse != 0 || len(first.Metrics) != 3 {
+		t.Fatalf("wrong paired timing: %+v", first.Metrics)
+	}
+	if same.Measured != 5 || same.Picks != 20 || same.Differences != 0 || same.First != nil ||
+		failed.Measured != 0 || failed.Failed != 5 || failed.Picks != 0 || failed.First != nil || failed.Control != nil || len(failed.Metrics) != 0 {
+		t.Fatalf("agreement or missing evidence misreported: %+v", wire.Summaries)
+	}
+	data := string(testcheck.Must(os.ReadFile(path))(t))
+	for _, field := range []string{`"kernel_launches":0,`, `"graph_updates":0,`, `"compute_stream_synchronizations":0`} {
+		partial := strings.Replace(data, field, strings.Replace(field, "0", "null", 1), 1)
+		testcheck.NoError(t, os.WriteFile(path, []byte(partial), 0600))
+		if _, err := recordPaired(t.Context(), config, path, store, surface); err == nil || !strings.Contains(err.Error(), "incomplete decode counters") {
+			t.Fatalf("partial counters for %s: %v", field, err)
+		}
+	}
+}

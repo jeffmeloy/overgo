@@ -163,8 +163,9 @@ func run() error {
 	tabularParquet := flag.String("build-tabular-requests", "", "write the held-out classification requests of this credit-g parquet table to the directory -requests-out names: disjoint requests of context rows with their classes and query rows to answer")
 	requestsOut := flag.String("requests-out", "", "with -build-tabular-requests: the directory the request files are written to")
 	promptCases := flag.String("read-prompts", "", "print, as JSON, each multiple-choice case of this file as the model file -model-path names is given it, read from that file's chat template and vocabulary without loading the model: under -protocol chat-template the question as one user turn with the answer opened, and the tokens a generation starts from; else the prompt's tokens and each candidate's continuation, as raw completion scores them; a case that is a bare sequence, as a sequence-scoring suite holds, is read whole after the prefix the vocabulary declares")
+	bridgePath := flag.String("replay-bridges", "", "replay paired development scores and charged attempts on a frozen control slice, writing the offline report to -suite-out")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
-	suiteOut := flag.String("suite-out", "", "with a -build- flag: the suite file to write")
+	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
 	readingsPath := flag.String("readings", "", "run the preset-readings campaign this file declares (guidance-ops/preset-readings): each model's reference and each preset drawn at a person's size, judged once, and each preset read against the reference, every step a process of this build; its records, verdicts and logs go to the campaign's out directory, from which a run again resumes")
 	flag.Parse()
@@ -173,20 +174,31 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
-	if *panelPath != "" {
+	if *panelPath != "" || *bridgePath != "" {
 		if flag.NArg() != 0 || flag.NFlag() != 2 || *suiteOut == "" {
-			return errors.New("usage: evaluate -build-panel <request.json> -suite-out <selection.json>")
+			return errors.New("usage: evaluate -build-panel or -replay-bridges <request.json> -suite-out <report.json>")
 		}
-		var request dataset.PanelRequest
-		if err := jsonfile.DecodeStrict(*panelPath, &request); err != nil {
-			return err
-		}
-		same, err := pathidentity.Same(*panelPath, *suiteOut)
+		same, err := pathidentity.Same(cmp.Or(*panelPath, *bridgePath), *suiteOut)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		if same {
-			return errors.New("evaluate: panel output would replace its input")
+			return errors.New("evaluate: report would replace its input")
+		}
+		if *bridgePath != "" {
+			var request evaluation.BridgeStudy
+			if err := jsonfile.DecodeStrict(*bridgePath, &request); err != nil {
+				return err
+			}
+			report, err := request.ReplayDevelopment()
+			if err != nil {
+				return err
+			}
+			return jsonfile.Write(*suiteOut, report, 0600)
+		}
+		var request dataset.PanelRequest
+		if err := jsonfile.DecodeStrict(*panelPath, &request); err != nil {
+			return err
 		}
 		store, err := overgodb.OpenReadOnly(repository)
 		if err != nil {

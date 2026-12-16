@@ -22,7 +22,7 @@
   "items": [
     {
       "id": "qwen4",
-      "title": "Qualify Qwen4 against independent parent and Q8_0 traces. Keep native serving. Grouping both products passed eight diagnostic bounds but raised memory at 31 tokens and slowed shorter prompts. Test the last partial tile, resumed reads and available scratch before changing dispatch.",
+      "title": "Qualify Qwen4 on independent parent and Q8_0 traces. Check dense staging with floating expert inputs where a partial tile takes as many spans as a full one. Prove scratch fit, resumed reads and Flash Next parity before changing serving. Keep exact products diagnostic.",
       "steps": [
         {
           "id": "inference",
@@ -108,50 +108,6 @@
           "depends_on": [
             "qwen4/atomicchat",
             "qwen4/serving"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "control-study",
-      "title": "Replay the paired PlanoKeys study through evaluate during ordinary card waits. Bind development inputs and attempts before selection. Freeze native MOSS before the paired search and compare once on fresh families.",
-      "steps": [
-        {
-          "id": "select",
-          "title": "Replay paired development results offline. Compare native MOSS, small donor, shuffled matches, scaled Procrustes, ridge and robust fits at matched seeds. For each family select on one seed split, score on the other and swap. Never maximize over noisy per-example scores. Isolate layer and token alignment effects. Select the next unmet problem and untried fit from recorded failures.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBridgeReplayRequiresTheFrozenDevelopmentPanel$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestBridgeSelectionUsesPairedNativeDevelopmentEvidence$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestProblemProgressionReplaysAdvancementRetentionAndStops$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^(TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint|TestControlSliceBindsApprovedLocalInputsAndSearchLimits)$'",
-          "files": [
-            "internal/composition",
-            "internal/evaluation",
-            "cmd/evaluate",
-            "docs/api_manifest.json"
-          ],
-          "rationale": "Replay all attempts in stable order with a fixed tie rule. Use paired uncertainty to separate seed noise from specialization. Advance only on the frozen quality target with prior levels, swaps and rare cases retained. Count first-output, fallback and peak device memory. Missing evidence, exhausted candidates or cap stop search. Prove a failed attempt cannot disappear and comparison or audit results cannot affect selection. Similarity alone cannot qualify."
-        },
-        {
-          "id": "levels",
-          "title": "Verify pinned TIFA v1.0 terms before admitting prompts. Confirm native MOSS difficulty on development families and reserve matched independent seeds for recipe comparisons inside the one-pass cap.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestTheMOSSControlSliceFreezesWithConfirmedLevels$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation/moss_control_slice.json",
-            "internal/evaluation/control_slice.go",
-            "internal/evaluation/control_slice_test.go"
-          ],
-          "rationale": "Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget."
-        },
-        {
-          "id": "compare",
-          "title": "Run the bounded progression against fixed order. Freeze the policy from first-round receipts including failures. Let only development results steer the next trial. Judge both frozen searches on fresh MOSS families and report quality by level.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
-          "files": [
-            "internal/evaluation",
-            "internal/composition"
-          ],
-          "rationale": "Require permits and the bound protocol. Match prompts, options, seeds, cache and stops. Charge each capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search across all levels. Reject missing attempts and compare once on fresh families. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.",
-          "depends_on": [
-            "control-study/select",
-            "control-study/levels"
           ]
         }
       ]
@@ -245,6 +201,37 @@
             "internal/dataset"
           ],
           "rationale": "Version normalization, independent BLAKE2b hashes per head and unigram through trigram keys. Bind source digest and spans, family, role, project and revision. Stream UTF-8 once. Check incomplete words, accents, code, special tokens, media, end of input and rollback against prefix replay. Fit on admitted rows only. Count collisions across heads, common terms and aliases without filtering names. Changing sealed families or another project must leave development addresses and statistics unchanged."
+        }
+      ]
+    },
+    {
+      "id": "control-study",
+      "title": "Confirm TIFA terms and measure native MOSS difficulty first. Freeze levels, paired seeds and one fixed-order GPU budget before the development search. Judge the two frozen policies once on fresh families.",
+      "steps": [
+        {
+          "id": "levels",
+          "title": "Verify pinned TIFA v1.0 terms before admitting prompts. Confirm native MOSS difficulty on development families and reserve matched independent seeds for recipe comparisons inside the one-pass cap.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestTheMOSSControlSliceFreezesWithConfirmedLevels$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation/moss_control_slice.json",
+            "internal/evaluation/control_slice.go",
+            "internal/evaluation/control_slice_test.go"
+          ],
+          "rationale": "Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget."
+        },
+        {
+          "id": "compare",
+          "title": "Run the bounded progression against fixed order. Freeze the policy from first-round receipts including failures. Let only development results steer the next trial. Judge both frozen searches on fresh MOSS families and report quality by level.",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
+          "files": [
+            "internal/evaluation",
+            "internal/composition"
+          ],
+          "rationale": "Require permits and the bound protocol. Match prompts, options, seeds, cache and stops. Charge each capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search across all levels. Reject missing attempts and compare once on fresh families. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.",
+          "depends_on": [
+            "control-study/levels"
+          ]
         }
       ]
     },

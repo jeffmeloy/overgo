@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/cuda/driver"
+	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -102,5 +104,79 @@ func TestDeviceBoundedPrefill(t *testing.T) {
 				t.Fatal("split continuation logits differ")
 			}
 		})
+	}
+}
+
+// TestQSAStageReservationOnDevice compares complete Flash Next executions. The same
+// prefix feeds two different suffixes, each followed by a changed decode.
+func TestQSAStageReservationOnDevice(t *testing.T) {
+	const ring, prefix = 6144, 6171
+	path := writeFlashNextFixture(t, strataFlashNext)
+	tokens := make([]tokenizer.TokenID, prefix)
+	for i := range tokens {
+		tokens[i] = 3 + tokenizer.TokenID(i%int(flashNextVocab-3))
+	}
+	run := func(stream bool) [][]float32 {
+		t.Helper()
+		r := testcheck.Must(openF32FixtureRunner(t, path, OpenOptions{}))(t)
+		defer r.Close()
+		if stream {
+			r.qsaRing = ring
+		}
+		ctx := t.Context()
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		h := heldForTest(r)
+		var results [][]float32
+		step := func(ids []tokenizer.TokenID, past *deviceKVCache) *deviceKVCache {
+			t.Helper()
+			next := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, ids, past, nil))(t)
+			if len(next.Logits) == 0 {
+				t.Fatal("missing logits")
+			}
+			results = append(results, slices.Clone(next.Logits))
+			return next
+		}
+		base := step(tokens, nil)
+		defer base.Release(context.Background())
+		if (base.storage.qsa.slots != 0) != stream || (h.qsaStage != nil) != stream {
+			t.Fatal("the initial dense prompt must stage exactly when streamed")
+		}
+		if stream {
+			bytes := qsaStageBytes(base.storage.qsa.capacity)
+			stage := h.qsaStage.buffer
+			shape := tensor.MustShape(bytes / f32Bytes)
+			if region := testcheck.Must(stage.Value(shape))(t); region.CapacityBytes != bytes {
+				t.Fatalf("stage holds %d B, charged %d B", region.CapacityBytes, bytes)
+			}
+			before := testcheck.Must(h.worker.MemoryStats())(t)
+			testcheck.NoError(t, h.releaseQSAStage(ctx))
+			if _, err := stage.Value(shape); err == nil || h.qsaStage != nil {
+				t.Fatal("stage lease survived release")
+			}
+			after := testcheck.Must(h.worker.MemoryStats())(t)
+			t.Logf("stage lease %d B at %d cells, driver peak including initial read %d B, driver drop on return to pool %d B", bytes, base.storage.qsa.capacity, before.PeakBytes, before.CurrentBytes-after.CurrentBytes)
+		}
+		for _, suffix := range [][]tokenizer.TokenID{{4, 5}, {9, 8}, {7, 6, 5}, {6, 7}} {
+			held := h.qsaStage
+			chunk := step(suffix, base)
+			if stream && ((len(suffix) == 2 && h.qsaStage != held) || (len(suffix) == 3 && h.qsaStage == nil)) {
+				t.Fatalf("unexpected stage for %d rows with %d slots", len(suffix), base.storage.qsa.slots)
+			}
+			held = h.qsaStage
+			next := step([]tokenizer.TokenID{suffix[0] + 1}, chunk)
+			if h.qsaStage != held {
+				t.Fatal("decode allocated staging")
+			}
+			testcheck.NoError(t, next.Release(ctx))
+			testcheck.NoError(t, chunk.Release(ctx))
+		}
+		return results
+	}
+	want, got := run(false), run(true)
+	for i, logits := range want {
+		if !slices.Equal(driver.Bytes(logits), driver.Bytes(got[i])) {
+			t.Fatalf("streamed logits differ at step %d", i)
+		}
 	}
 }

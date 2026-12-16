@@ -625,8 +625,9 @@ type deviceBatchGraph struct {
 	cacheInputs      []layerGraphCacheInputs
 	// qsaInputs are a QSA layer's cell inputs, a layer each (qsaStateInputs), bound once the step's storage is chosen; none
 	// for another layer. qsaPositions are a projected step's cells' temporal, height and width positions, nil for text.
-	qsaInputs    [][]*tensor.Tensor
-	qsaPositions [][tensor.QSAPositionAxes]uint32
+	qsaInputs        [][]*tensor.Tensor
+	qsaStageCapacity uint32
+	qsaPositions     [][tensor.QSAPositionAxes]uint32
 	// cellInputs are an attention cell layer's cell inputs, a layer each (cellStateInputs), bound once the step's storage
 	// is chosen; none for another layer.
 	cellInputs   [][]*tensor.Tensor
@@ -1779,6 +1780,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	cacheBindings := make([]layerGraphCacheInputs, len(r.weights.Layers))
 	var qsaInputs, cellInputs [][]*tensor.Tensor
 	var qsaPositions [][tensor.QSAPositionAxes]uint32
+	var qsaStageCapacity uint32
 	if r.cellsRunner() && (cells == 0 || sequences != tensor.SingletonExtent) {
 		return fail(errors.New("cell layers take one sequence's cells at a capacity"))
 	}
@@ -1787,6 +1789,15 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 	}
 	if r.qsaLayers != nil {
 		qsaInputs = make([][]*tensor.Tensor, len(r.weights.Layers))
+		// A multi-row span can replay at a different prefix. Keep the fallback
+		// bound in that graph. In-place windows always use the decode kernels.
+		first := pastTokens
+		if plan.span() {
+			first = 0
+		}
+		if !window && tensor.QSAStreamNeedsStage(first, uint32(tokensPerSequence), r.qsaSlots(cells)) {
+			qsaStageCapacity = cells
+		}
 		if multiPositions != nil {
 			qsaPositions = make([][tensor.QSAPositionAxes]uint32, tokensPerSequence)
 			for index := range qsaPositions {
@@ -1891,7 +1902,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		if r.holdsQSA(layerIndex) {
 			state, nodes := qsaStateInputs(builder, func(suffix string) string {
 				return prefix + fmt.Sprintf("blk.%d.%s", layerIndex, suffix)
-			}, cells, r.qsaSlots(cells))
+			}, cells, r.qsaSlots(cells), qsaStageCapacity != 0)
 			qsaInputs[layerIndex] = nodes
 			qsa = &model.QSABinding{State: state, Capacity: cells, FirstCell: pastTokens}
 		}
@@ -1999,7 +2010,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		hidden: spanHidden, tokenInput: tokenRowInput, perLayerRows: perLayerRows, positionRows: positionRows,
 		positionFeeds: positionFeeds, ngramEmbedding: ngramEmbedding, ngramHistory: ngramHistory,
 		keys: keys, values: values, states: states, cacheInputs: cacheBindings,
-		qsaInputs: qsaInputs, qsaPositions: qsaPositions, cellInputs: cellInputs,
+		qsaInputs: qsaInputs, qsaStageCapacity: qsaStageCapacity, qsaPositions: qsaPositions, cellInputs: cellInputs,
 		checkpointTokens: checkpoints, checkpoints: layerCheckpoints,
 		pastTokens: pastTokens, nextPosition: nextPosition, positionAfter: positionAfter,
 		tokenCount: uint32(tokensPerSequence), sequences: uint32(sequences), window: windowRows,

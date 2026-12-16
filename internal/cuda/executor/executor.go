@@ -771,6 +771,10 @@ func (c *CompiledGraph) validateRuntimeAttributes(index int, attributes tensor.A
 				return errors.New("CUDA runtime QSA cells are not consecutive inside the state")
 			}
 		}
+		if !next.InPlace && len(node.Inputs) == tensor.QSAAttentionInputs+tensor.QSAStreamMapInputs &&
+			tensor.QSAStreamNeedsStage(next.Cells[0], uint32(len(next.Cells)), qsaStreamSlots(node)) {
+			return errors.New("CUDA runtime QSA prefix needs an unbound staging pool")
+		}
 	case tensor.OpCellAttention:
 		// A replayed cell attention step takes the next tokens' cells over the same state: the token count, the
 		// capacity, the window and the scale are compiled, the cells consecutive and inside the state.

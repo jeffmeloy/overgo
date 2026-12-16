@@ -41,7 +41,50 @@ func strataStreamRunBytes(geometry strataKVGeometry) (codes, scales int32) {
 	return rows * geometry.headDim, rows * (geometry.headDim / int32(strataKVQ8Group)) * int32(f16ScalarBytes())
 }
 
-// launchStrataKVStreamResolve is kv_stream_resolve: the blocks the queryCount selections name (ids [query][capacity],
+// queryLimit bounds a resolve before the kernel records misses in the per-slot arrays.
+// Top-k selects whole pages except for the threshold page and the causal tail.
+// Allow a one-cell tail and round the rest up, even if no two queries share a page.
+func (stream strataKVStreamMap) queryLimit(capacity int64) int64 {
+	if capacity <= 0 {
+		return 0
+	}
+	return stream.slots / tensor.QSASelectionPages(capacity)
+}
+
+// launchQSADecode resolves and consumes each batch before the next resolve can evict its pages.
+// Only the compiled geometry determines the batch boundaries, including during graph replay.
+func launchQSADecode(
+	state *device.State, functions functionSet, queries driver.DevicePtr, pools strataAttentionPools,
+	stream strataKVStreamMap, host strataKVPools, ids, steps driver.DevicePtr, capacity int64,
+	scratch, output driver.DevicePtr, queryCount int64,
+) error {
+	limit := queryCount
+	if stream.table != 0 {
+		limit = stream.queryLimit(capacity)
+		if limit < 1 {
+			return errors.New("a streamed QSA selection cannot fit in its slots")
+		}
+	}
+	geometry := strataKVGeometry{kvHeads: tensor.QSAKeyValueHeads, headDim: tensor.QSAHeadWidth, pageSize: tensor.QSABlockCells}
+	for first := int64(0); first < queryCount; first += limit {
+		count := min(limit, queryCount-first)
+		selected := ids + driver.DevicePtr(first*capacity*i32Bytes)
+		records := steps + driver.DevicePtr(first*tensor.QSAStepWords*i32Bytes)
+		if stream.table != 0 {
+			if err := launchStrataKVStreamResolve(state, functions, stream, pools.kv, host, selected, records, count, capacity, geometry); err != nil {
+				return err
+			}
+		}
+		offset := driver.DevicePtr(first * tensor.QSAQueryHeads * tensor.QSAHeadWidth * f32Bytes)
+		if err := launchStrataDecodeAttention(state, functions, queries+offset, pools, selected, records, capacity,
+			geometry.kvHeads, geometry.pageSize, scratch, output+offset, count, true); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// launchStrataKVStreamResolve is kv_stream_resolve: the blocks the queryCount top-k selections name (ids [query][capacity],
 // widths from the step records) made resident, then the missed blocks copied from the host copy into their slots.
 func launchStrataKVStreamResolve(
 	state *device.State, functions functionSet, stream strataKVStreamMap, slots, host strataKVPools,
@@ -49,6 +92,9 @@ func launchStrataKVStreamResolve(
 ) error {
 	if queryCount <= 0 {
 		return nil
+	}
+	if geometry.pageSize != tensor.QSABlockCells || queryCount > stream.queryLimit(capacity) {
+		return errors.New("a streamed QSA batch can select more pages than its slots")
 	}
 	codes, scales := strataStreamRunBytes(geometry)
 	if int64(scales)%strataStreamRunAlignment != 0 || int64(codes)%strataStreamRunAlignment != 0 {

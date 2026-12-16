@@ -74,18 +74,18 @@ The preamble's row is the plan's step shape-reading/launch-checks, and TestNoLau
 == switches ==
 family: internal/tensor.Op
 switches: 11
-lines: 1553
+lines: 1557
 functions: 11
 packages: 4
 constants: 77
 operations-by-switches: 1=3 2=33 3=30 4=11
 
 switch: internal/cuda/executor/executor.go#CompiledGraph.validateRuntimeAttributes
-lines: 119
+lines: 123
 constants: 11
 clauses: 11
 dispatch-lines: 14
-decides: which per-step rows, positions, caches, selections and attention reads fit the compiled graph. Dense attention retains its static kernel policy. Cell attention checks consecutive cells, the last visible cell and the number of partials available for replay.
+decides: which per-step rows, positions, caches, selections and attention reads fit the compiled graph. Dense attention retains its static kernel policy. Cell attention checks consecutive cells, the last visible cell and the number of partials available for replay. Streamed QSA rejects a prefix that needs staging absent from the compiled graph.
 row: an override validator per attribute type with access to the compiled node's fusion and workspace
 table: yes
 

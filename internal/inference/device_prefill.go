@@ -224,7 +224,7 @@ func (r heldRunner) prefillBuffers(plan deviceCacheTargetPlan, past *deviceKVCac
 		if r.qsaRope == nil {
 			buffers.Fixed = append(buffers.Fixed, qsaRopeBytes(r.qsaRopeRows()))
 		}
-		if capacity := plan.qsaCapacity; r.qsaSlots(capacity) != 0 && (r.qsaStage == nil || r.qsaStage.capacity < capacity) {
+		if capacity := graph.qsaStageCapacity; capacity != 0 && (r.qsaStage == nil || r.qsaStage.capacity < capacity) {
 			buffers.Fixed = append(buffers.Fixed, qsaStageBytes(capacity))
 		}
 	case plan.cellCapacity > 0:

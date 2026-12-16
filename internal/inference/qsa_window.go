@@ -572,7 +572,7 @@ func (r heldRunner) buildWindowCommit(layout []model.LayerWindow, tokens uint64,
 		}
 		feeds = append(feeds, layerFeeds...)
 		if holdsQSA {
-			state, _ := qsaStateInputs(builder, name, cells.capacity, cells.slots)
+			state, _ := qsaStateInputs(builder, name, cells.capacity, cells.slots, false)
 			commit.qsa[layer] = state
 			inputs.QSA = &model.QSABinding{State: state, Capacity: cells.capacity}
 			inputs.Cells = rowCells

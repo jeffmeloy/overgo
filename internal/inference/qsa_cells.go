@@ -209,8 +209,8 @@ func (r heldRunner) prepareQSACells(
 	}
 	// A streamed step stages a chunk's earlier cells into the runner's staging pool.
 	var stage *qsaStage
-	if storage.qsa.slots > 0 {
-		if stage, err = r.qsaStagePool(ctx, capacity); err != nil {
+	if graph.qsaStageCapacity != 0 {
+		if stage, err = r.qsaStagePool(ctx, graph.qsaStageCapacity); err != nil {
 			return err
 		}
 	}
@@ -234,7 +234,7 @@ func (r heldRunner) prepareQSACells(
 
 // qsaStateInputs builds a QSA layer's cells as the step's inputs, in tensor.QSAState's order, which the step binds to
 // the sequence's cells once its storage is chosen (bindQSAInputs).
-func qsaStateInputs(builder *tensor.Builder, name func(string) string, capacity, slots uint32) (tensor.QSAState, []*tensor.Tensor) {
+func qsaStateInputs(builder *tensor.Builder, name func(string) string, capacity, slots uint32, stage bool) (tensor.QSAState, []*tensor.Tensor) {
 	cells := uint64(capacity)
 	pages := cells / tensor.QSABlockCells
 	// A streamed state's pools hold its slots.
@@ -267,21 +267,24 @@ func qsaStateInputs(builder *tensor.Builder, name func(string) string, capacity,
 	codes := []uint64{tensor.QSAHeadWidth, tensor.QSAKeyValueHeads * cells}
 	scales := []uint64{tensor.QSAHeadWidth / tensor.QSAScaleGroup, tensor.QSAKeyValueHeads * cells}
 	stream := &tensor.QSAStream{
-		Slots:            slots,
-		HostKeyCodes:     input("qsa_host_key_codes", dtype.I8, codes...),
-		HostValueCodes:   input("qsa_host_value_codes", dtype.I8, codes...),
-		HostKeyScales:    input("qsa_host_key_scales", dtype.F16, scales...),
-		HostValueScales:  input("qsa_host_value_scales", dtype.F16, scales...),
-		Map:              input("qsa_stream_map", dtype.I32, tensor.QSAStreamMapWords(slots)),
-		StageKeyCodes:    input("qsa_stage_key_codes", dtype.I8, codes...),
-		StageValueCodes:  input("qsa_stage_value_codes", dtype.I8, codes...),
-		StageKeyScales:   input("qsa_stage_key_scales", dtype.F16, scales...),
-		StageValueScales: input("qsa_stage_value_scales", dtype.F16, scales...),
-		StageTable:       input("qsa_stage_table", dtype.I32, pages),
+		Slots:           slots,
+		HostKeyCodes:    input("qsa_host_key_codes", dtype.I8, codes...),
+		HostValueCodes:  input("qsa_host_value_codes", dtype.I8, codes...),
+		HostKeyScales:   input("qsa_host_key_scales", dtype.F16, scales...),
+		HostValueScales: input("qsa_host_value_scales", dtype.F16, scales...),
+		Map:             input("qsa_stream_map", dtype.I32, tensor.QSAStreamMapWords(slots)),
 	}
 	state.Stream = stream
-	return state, append(nodes, stream.HostKeyCodes, stream.HostValueCodes, stream.HostKeyScales, stream.HostValueScales,
-		stream.Map, stream.StageKeyCodes, stream.StageValueCodes, stream.StageKeyScales, stream.StageValueScales, stream.StageTable)
+	nodes = append(nodes, stream.HostKeyCodes, stream.HostValueCodes, stream.HostKeyScales, stream.HostValueScales, stream.Map)
+	if stage {
+		stream.StageKeyCodes = input("qsa_stage_key_codes", dtype.I8, codes...)
+		stream.StageValueCodes = input("qsa_stage_value_codes", dtype.I8, codes...)
+		stream.StageKeyScales = input("qsa_stage_key_scales", dtype.F16, scales...)
+		stream.StageValueScales = input("qsa_stage_value_scales", dtype.F16, scales...)
+		stream.StageTable = input("qsa_stage_table", dtype.I32, pages)
+		nodes = append(nodes, stream.StageKeyCodes, stream.StageValueCodes, stream.StageKeyScales, stream.StageValueScales, stream.StageTable)
+	}
+	return state, nodes
 }
 
 // bindQSAInputs points a step's QSA layers' inputs at the sequence's cells and the runner's rotation table.
@@ -305,17 +308,19 @@ func bindQSAInputs(
 			table, held.pooled.Pointer, held.blockPosition.Pointer, cells.positions.Pointer, rope.cos, rope.sin,
 		}
 		if cells.slots > 0 {
-			if stage == nil || stage.capacity < cells.capacity {
+			if stage != nil && stage.capacity < cells.capacity {
 				return errors.New("inference: a streamed QSA step has no staging pool to bind")
 			}
 			for _, region := range held.host {
 				pointers = append(pointers, region.Pointer)
 			}
 			pointers = append(pointers, held.streamMap.Pointer)
-			for _, pool := range stage.pools {
-				pointers = append(pointers, pool.Pointer)
+			if stage != nil {
+				for _, pool := range stage.pools {
+					pointers = append(pointers, pool.Pointer)
+				}
+				pointers = append(pointers, stage.table.Pointer)
 			}
-			pointers = append(pointers, stage.table.Pointer)
 		}
 		if len(layerNodes) != len(pointers) {
 			return errors.New("inference: QSA step inputs differ from the cells")

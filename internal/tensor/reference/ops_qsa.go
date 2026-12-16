@@ -23,7 +23,7 @@ func qsaAttention(shape tensor.Shape, inputs []Value, attributes tensor.QSAAtten
 	if attributes.InPlace && len(inputs) > 0 {
 		snapshot, inputs = inputs[len(inputs)-1], inputs[:len(inputs)-1]
 	}
-	streamed := len(inputs) == tensor.QSAAttentionInputs+tensor.QSAStreamInputs
+	streamed := len(inputs) == tensor.QSAAttentionInputs+tensor.QSAStreamInputs || len(inputs) == tensor.QSAAttentionInputs+tensor.QSAStreamMapInputs
 	if len(inputs) != tensor.QSAAttentionInputs && !streamed || len(attributes.Cells) == 0 {
 		return Value{}, errors.New("QSA attention inputs are invalid")
 	}

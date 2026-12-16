@@ -5,6 +5,7 @@ package inference
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"math"
 	"slices"
 	"testing"
@@ -252,5 +253,54 @@ func TestQSABranchReadsOnFromAHeldBoundary(t *testing.T) {
 	clearPromptCaches(t, runner)
 	if cold := generate(branch, false); !slices.Equal(warm, cold) {
 		t.Fatalf("the branch decoded %v, a cold read %v", warm[len(branch):], cold[len(branch):])
+	}
+}
+
+// TestQSAAdaptiveSessionReplay checks that cancellation, suffix replacement
+// and reuse of a session for a new prompt cannot carry stale page mappings.
+func TestQSAAdaptiveSessionReplay(t *testing.T) {
+	r := testcheck.Must(openF32FixtureRunner(t, writeFlashNextFixture(t, strataFlashNext), OpenOptions{}))(t)
+	defer func() { testcheck.NoError(t, r.Close()) }()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	h := heldForTest(r)
+	h.qsaStreamed = true
+	h.qsaRing = 6144
+	ctx := t.Context()
+	tokens := make([]tokenizer.TokenID, 6171)
+	for i := range tokens {
+		tokens[i] = 3 + tokenizer.TokenID(i%int(flashNextVocab-3))
+	}
+	run := func(change bool) []float32 {
+		t.Helper()
+		base := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, tokens, nil, nil))(t)
+		defer func() { testcheck.NoError(t, base.Release(ctx)) }()
+		if base.storage.qsa != h.qsaSession || h.qsaSession.slots == 0 {
+			t.Fatal("expected a streamed session")
+		}
+		testcheck.NoError(t, h.releaseQSAStage(ctx))
+		if change {
+			cancelled, cancel := context.WithCancel(ctx)
+			cancel()
+			if _, err := h.forwardDeviceCachedModeLocked(cancelled, deviceOutputLogits, []tokenizer.TokenID{9, 8}, base, nil); !errors.Is(err, context.Canceled) {
+				t.Fatalf("cancelled continuation: %v", err)
+			}
+			discard := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{9, 8}, base, nil))(t)
+			testcheck.NoError(t, discard.Release(ctx))
+		}
+		chunk := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{4, 5}, base, nil))(t)
+		defer func() { testcheck.NoError(t, chunk.Release(ctx)) }()
+		next := testcheck.Must(h.forwardDeviceCachedModeLocked(ctx, deviceOutputLogits, []tokenizer.TokenID{6}, chunk, nil))(t)
+		defer func() { testcheck.NoError(t, next.Release(ctx)) }()
+		if h.qsaStage != nil || len(next.Logits) == 0 {
+			t.Fatal("short continuation staged or returned no logits")
+		}
+		return slices.Clone(next.Logits)
+	}
+	want := run(false)
+	session := h.qsaSession
+	replayed := run(true)
+	if h.qsaSession != session || session.holders.Load() != 0 || !slices.Equal(driver.Bytes(want), driver.Bytes(replayed)) {
+		t.Fatal("reusing the session after discarding a continuation changed the next decode or leaked a holder")
 	}
 }

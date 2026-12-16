@@ -362,13 +362,18 @@ func TestQSAPrefillBufferAccounting(t *testing.T) {
 	}
 
 	graph := deviceBatchGraph{qsaInputs: make([][]*tensor.Tensor, len(r.qsaLayers))}
-	builder := tensor.NewBuilder()
-	for i, prefix := range []string{"first.", "", "last."} {
-		if r.qsaLayers[i] {
-			_, graph.qsaInputs[i] = qsaStateInputs(builder, func(s string) string { return prefix + s }, capacity, r.qsaSlots(capacity))
+	build := func(stage bool) {
+		builder := tensor.NewBuilder()
+		for i, prefix := range []string{"first.", "", "last."} {
+			if r.qsaLayers[i] {
+				_, graph.qsaInputs[i] = qsaStateInputs(builder, func(s string) string { return prefix + s }, capacity, r.qsaSlots(capacity), stage)
+			}
+		}
+		testcheck.NoError(t, builder.Err())
+		if stage {
+			graph.qsaStageCapacity = capacity
 		}
 	}
-	testcheck.NoError(t, builder.Err())
 	check := func(past *deviceKVCache, want uint64) {
 		t.Helper()
 		buffers := testcheck.Must(r.prefillBuffers(plan, past, &graph))(t)
@@ -379,6 +384,9 @@ func TestQSAPrefillBufferAccounting(t *testing.T) {
 			t.Fatalf("prefill took %d bytes, want %d fixed bytes", got, want)
 		}
 	}
+	build(false)
+	check(nil, layout.total+qsaRopeBytes(capacity))
+	build(true)
 	stage := qsaStageBytes(capacity)
 	check(nil, layout.total+qsaRopeBytes(capacity)+stage)
 	r.qsaRope = &qsaRope{rows: capacity}
@@ -406,31 +414,55 @@ func TestQSAPrefillBufferAccounting(t *testing.T) {
 	}
 }
 
-// TestQSAPrefillStageBoundary checks the last streamed page and the first
-// fully resident layout. Only a streamed step binds the stage on this path.
+// TestQSAPrefillStageBoundary checks a resumed read on either side of a
+// single resolve. An extra slot can avoid allocating the whole stage.
 func TestQSAPrefillStageBoundary(t *testing.T) {
-	const capacity = 2 * qsaRingCells
-	for _, ring := range []uint32{capacity - tensor.QSABlockCells, capacity} {
+	const capacity, first, rows = 2 * qsaRingCells, qsaRingCells + 1, 8
+	limit := rows * uint32(tensor.QSASelectionPages(int64(tensor.QSASelectionWidth(capacity))))
+	price := func(slots, prefix uint32, kept bool) uint64 {
+		t.Helper()
 		r := heldForTest(&Runner{})
 		r.spec.ContextLength = capacity
-		r.qsaRing = ring
+		r.qsaRing = slots * tensor.QSABlockCells
 		r.qsaLayers = []bool{true, true}
 		r.qsaRope = &qsaRope{rows: capacity}
-		plan := deviceCacheTargetPlan{qsaCapacity: capacity}
-		charge := func() uint64 {
-			t.Helper()
-			buffers := testcheck.Must(r.prefillBuffers(plan, nil, &deviceBatchGraph{}))(t)
-			return testcheck.Must(buffers.AllocatedBytes())(t)
+		if kept {
+			r.qsaStage = &qsaStage{capacity: capacity}
 		}
-		cold := charge()
-		r.qsaStage = &qsaStage{capacity: capacity}
-		warm := charge()
+		// Two live holders force a fresh target for this continuation.
+		source := &qsaCells{capacity: capacity, slots: r.qsaSlots(capacity)}
+		var past *deviceKVCache
+		if prefix != 0 {
+			past = &deviceKVCache{Tokens: prefix, storage: &deviceCacheStorage{refs: 2, qsa: source}}
+		}
+		graph := deviceBatchGraph{pastTokens: prefix, tokenCount: rows}
+		if tensor.QSAStreamNeedsStage(prefix, rows, source.slots) {
+			graph.qsaStageCapacity = capacity
+		}
+		buffers := testcheck.Must(r.prefillBuffers(deviceCacheTargetPlan{qsaCapacity: capacity}, past, &graph))(t)
+		return testcheck.Must(buffers.AllocatedBytes())(t)
+	}
+	before, after := price(limit-1, first, false), price(limit, first, false)
+	heldBefore, heldAfter := price(limit-1, first, true), price(limit, first, true)
+	if before <= after || heldBefore >= heldAfter || before-heldBefore != qsaStageBytes(capacity) || after != heldAfter {
+		t.Fatalf("at %d slots the new device bytes changed from %d to %d, with stage held from %d to %d", limit, before, after, heldBefore, heldAfter)
+	}
+	// At full residency the stream map and per-layer tables disappear.
+	const full = capacity / tensor.QSABlockCells
+	if price(full, first, false) >= price(full-1, first, false) {
+		t.Fatal("the last page did not retire streaming metadata")
+	}
+	for _, slots := range []uint32{full - 1, full} {
+		r := heldForTest(&Runner{})
+		r.qsaRing = slots * tensor.QSABlockCells
+		r.qsaLayers = []bool{true, true}
+		cold, warm := price(slots, 0, false), price(slots, 0, true)
 		var stage uint64
-		if ring < capacity {
+		if slots < full {
 			stage = qsaStageBytes(capacity)
 		}
 		if warm != r.qsaCellBytes(capacity) || cold != warm+stage {
-			t.Fatalf("ring %d: cold %d warm %d, want %d for staging", ring, cold, warm, stage)
+			t.Fatalf("ring %d: cold %d warm %d, want %d for staging", r.qsaRing, cold, warm, stage)
 		}
 	}
 }

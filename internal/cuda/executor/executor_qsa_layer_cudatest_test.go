@@ -239,3 +239,40 @@ func TestQSALayerMatchesStrata(t *testing.T) {
 		}
 	}
 }
+
+// TestQSAStreamedPromptGraph replays a compiled prompt on both sides of the
+// transfer crossover. The next decode can miss on a completely different set.
+func TestQSAStreamedPromptGraph(t *testing.T) {
+	const slots, capacity = 8192, 131072
+	const pages = 1 + (tensor.QSABudget+tensor.QSABlockCells-2+tensor.QSABlockCells-1)/tensor.QSABlockCells
+	for _, rows := range []int{2, 8, 15, 16} {
+		cells := make([]uint32, rows)
+		for i := range cells {
+			cells[i] = uint32(i)
+		}
+		b := tensor.NewBuilder()
+		node := buildTestQSA(b, cells, capacity, false, slots, true)
+		testcheck.NoError(t, b.Err())
+		graph := testcheck.Must(Compile(node))(t)
+		equal := (rows + 1) * pages * tensor.QSABlockCells
+		for _, first := range []int{equal, equal + 1, capacity - rows, 1} {
+			next := node.Attrs.(tensor.QSAAttentionAttributes)
+			next.Cells = make([]uint32, rows)
+			for i := range next.Cells {
+				next.Cells[i] = uint32(first + i)
+			}
+			runtime := graph.NewRuntimeAttributes()
+			testcheck.NoError(t, runtime.Set(node, next))
+			trace := probeAttention(t, graph, node, next)
+			resolves, copies := 0, 2+strataStreamCopyRuns
+			if first > equal && rows*pages <= slots {
+				resolves, copies = 1, 2
+			}
+			if !runtime.launchArguments || trace[kernelFunctionNames[kernelStrataKvStreamResolve]] != resolves ||
+				trace[kernelFunctionNames[kernelStrataKvStreamCopy]] != resolves ||
+				trace[kernelFunctionNames[kernelCopyF32]] != copies || trace[kernelFunctionNames[kernelStrataPrefillKvAppendQ8]] != 1 {
+				t.Errorf("%d rows after %d cells: want %d resolves, %d copies, got %v", rows, first, resolves, copies, trace)
+			}
+		}
+	}
+}

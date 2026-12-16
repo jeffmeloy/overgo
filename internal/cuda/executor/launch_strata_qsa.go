@@ -207,12 +207,21 @@ func launchStrataBlockTopK(
 	state *device.State, functions functionSet, scores, steps driver.DevicePtr, queryCount, maxBlocks, capacity int64,
 	ids driver.DevicePtr, activeBlocks int64,
 ) error {
+	return launchStrataPitchedTopK(state, functions, scores, steps, queryCount, maxBlocks, maxBlocks, capacity, ids, activeBlocks)
+}
+
+// launchStrataPitchedTopK keeps dispatch tied to the compiled capacity.
+// Only the score row address uses the physical pitch of this batch.
+func launchStrataPitchedTopK(
+	state *device.State, functions functionSet, scores, steps driver.DevicePtr, queryCount, pitch, maxBlocks, capacity int64,
+	ids driver.DevicePtr, activeBlocks int64,
+) error {
 	if queryCount <= 0 {
 		return nil
 	}
 	fit := int64(strataTopKThreads) * strataTopKPerThread
 	if maxBlocks > fit && activeBlocks > 0 && activeBlocks < strataWideMinBlocks {
-		return launchStrataBlockTopKRef(state, functions, scores, steps, queryCount, maxBlocks, capacity, ids)
+		return launchStrataBlockTopKRef(state, functions, scores, steps, queryCount, pitch, capacity, ids)
 	}
 	kernel := kernelStrataBlockTopkReg
 	if maxBlocks > fit {
@@ -220,7 +229,7 @@ func launchStrataBlockTopK(
 	}
 	return launchGridABI(state, functions[kernel],
 		driver.Dim3{X: uint32(queryCount), Y: 1, Z: 1}, driver.Dim3{X: strataTopKThreads, Y: 1, Z: 1},
-		&scores, &steps, &maxBlocks, &capacity, &ids)
+		&scores, &steps, &pitch, &capacity, &ids)
 }
 
 // launchStrataBlockTopKRef is qsa_block_topk_ref: the original kernel, one 256-thread CTA a query.

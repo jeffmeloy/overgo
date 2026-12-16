@@ -78,7 +78,8 @@ type QSAState struct {
 // QSAStream is a streamed state's cells past its VRAM slots (Strata's kv_stream.hpp, kv_plan's mode 1): the host
 // copy at the identity layout in pinned, device-mapped memory, which holds every cell; the residency map's per-slot
 // arrays and its control ints; and the prompt read's staging pool with its identity table, into which a chunk stages
-// the cells before it, one layer at a time. The state's KeyCodes, ValueCodes, KeyScales and ValueScales hold Slots
+// the cells before it, one layer at a time. A step resolving its selection directly can omit all five stage inputs.
+// The state's KeyCodes, ValueCodes, KeyScales and ValueScales hold Slots
 // pages, and its PageTable names a block's slot, or -1 for a block not on the card.
 type QSAStream struct {
 	Slots                          uint32
@@ -170,6 +171,17 @@ func QSASelectionPages(width int64) int64 {
 	return 1 + (width-1+QSABlockCells-1)/QSABlockCells
 }
 
+// QSAStreamNeedsStage keeps the contiguous read unless one resolve fits and
+// even disjoint selections plus a cold decode transfer fewer old pages.
+func QSAStreamNeedsStage(first, rows, slots uint32) bool {
+	if slots == 0 || rows <= 1 {
+		return false
+	}
+	pages := QSASelectionPages(QSABudget + QSATailRows)
+	prior := (int64(first) + QSABlockCells - 1) / QSABlockCells
+	return int64(rows)*pages > int64(slots) || (int64(rows)+1)*pages >= prior
+}
+
 // steps are the attributes' step records.
 func (a QSAAttentionAttributes) steps() []uint32 {
 	words := make([]uint32, 0, QSAStepWords*len(a.Cells))
@@ -181,12 +193,14 @@ func (a QSAAttentionAttributes) steps() []uint32 {
 }
 
 // QSAAttentionInputs is the operation's input count over a state on the card: the six step inputs, the fixed state's
-// two and the state's ten tensors, in QSAAttention's order; a streamed state adds QSAStreamInputs: its host copy's
-// four, its map and its staging pool's five.
+// two and the state's ten tensors, in QSAAttention's order; a streamed state adds the host
+// copy and map, plus the staging pool when needed.
 const (
 	// QSAAttentionInputs is the inputs over a state on the card.
 	QSAAttentionInputs = 18
-	// QSAStreamInputs is the inputs a streamed state adds.
+	// QSAStreamMapInputs counts the host copy and residency map.
+	QSAStreamMapInputs = 5
+	// QSAStreamInputs includes the optional staging pool.
 	QSAStreamInputs = 10
 )
 
@@ -252,8 +266,10 @@ func (b *Builder) qsaAttention(
 	}
 	if stream := state.Stream; stream != nil {
 		inputs = append(inputs, stream.HostKeyCodes, stream.HostValueCodes, stream.HostKeyScales, stream.HostValueScales,
-			stream.Map, stream.StageKeyCodes, stream.StageValueCodes, stream.StageKeyScales, stream.StageValueScales,
-			stream.StageTable)
+			stream.Map)
+		if stream.StageTable != nil {
+			inputs = append(inputs, stream.StageKeyCodes, stream.StageValueCodes, stream.StageKeyScales, stream.StageValueScales, stream.StageTable)
+		}
 	}
 	if snapshot != nil {
 		inputs = append(inputs, snapshot)
@@ -345,11 +361,11 @@ func validateQSAAttention(
 		return errors.New("QSA attention takes tokens and a capacity of whole pages")
 	}
 	for index, cell := range attributes.Cells {
-		if index > 0 && cell != attributes.Cells[index-1]+1 {
+		if uint64(cell) >= capacity || index > 0 && cell != attributes.Cells[index-1]+1 {
 			return errors.New("QSA attention takes consecutive cells")
 		}
 	}
-	if uint64(attributes.Cells[tokens-1]) >= capacity || capacity > qsaMaxCapacity || !(attributes.Epsilon > 0) {
+	if capacity > qsaMaxCapacity || !(attributes.Epsilon > 0) {
 		return errors.New("QSA attention cells or epsilon are outside the state")
 	}
 	pages := capacity / QSABlockCells
@@ -361,11 +377,12 @@ func validateQSAAttention(
 		}
 		pooled = uint64(stream.Slots) * QSABlockCells
 	}
-	want := []struct {
+	type operand struct {
 		tensor *Tensor
 		kind   dtype.Type
 		shape  Shape
-	}{
+	}
+	want := []operand{
 		{query, dtype.F32, MustShape(QSAHeadWidth, QSAQueryHeads, tokens)},
 		{key, dtype.F32, MustShape(QSAHeadWidth, QSAKeyValueHeads, tokens)},
 		{value, dtype.F32, MustShape(QSAHeadWidth, QSAKeyValueHeads, tokens)},
@@ -388,18 +405,19 @@ func validateQSAAttention(
 	if stream := state.Stream; stream != nil {
 		codes := MustShape(QSAHeadWidth, QSAKeyValueHeads*capacity)
 		scales := MustShape(QSAHeadWidth/QSAScaleGroup, QSAKeyValueHeads*capacity)
-		want = append(want, []struct {
-			tensor *Tensor
-			kind   dtype.Type
-			shape  Shape
-		}{
+		want = append(want, []operand{
 			{stream.HostKeyCodes, dtype.I8, codes}, {stream.HostValueCodes, dtype.I8, codes},
 			{stream.HostKeyScales, dtype.F16, scales}, {stream.HostValueScales, dtype.F16, scales},
 			{stream.Map, dtype.I32, MustShape(QSAStreamMapWords(stream.Slots))},
-			{stream.StageKeyCodes, dtype.I8, codes}, {stream.StageValueCodes, dtype.I8, codes},
-			{stream.StageKeyScales, dtype.F16, scales}, {stream.StageValueScales, dtype.F16, scales},
-			{stream.StageTable, dtype.I32, MustShape(pages)},
 		}...)
+		if stream.StageTable != nil || stream.StageKeyCodes != nil || stream.StageKeyScales != nil || stream.StageValueCodes != nil || stream.StageValueScales != nil ||
+			!attributes.InPlace && QSAStreamNeedsStage(attributes.Cells[0], uint32(tokens), stream.Slots) {
+			want = append(want, []operand{
+				{stream.StageKeyCodes, dtype.I8, codes}, {stream.StageValueCodes, dtype.I8, codes},
+				{stream.StageKeyScales, dtype.F16, scales}, {stream.StageValueScales, dtype.F16, scales},
+				{stream.StageTable, dtype.I32, MustShape(pages)},
+			}...)
+		}
 	}
 	for _, input := range want {
 		if input.tensor == nil || input.tensor.Type != input.kind || !input.tensor.Shape.Equal(input.shape) {

@@ -366,15 +366,13 @@ func (w *strataRoundWindow) qsaMixer(layer StrataRoundLayer, qi int64, il *bool)
 	if err := launchStrataBlockTopK(w.state, w.functions, w.scores, w.dStep, n, w.maxBlocks, w.capacity, w.sel, -1); err != nil {
 		return err
 	}
+	var stream strataKVStreamMap
 	if cells.StreamMap != 0 {
-		stream := strataRoundStreamMap(cells, cells.Slots)
-		if err := launchStrataKVStreamResolve(w.state, w.functions, stream, pools, host, w.sel, w.dStep, n, w.capacity, geometry); err != nil {
-			return err
-		}
+		stream = strataRoundStreamMap(cells, cells.Slots)
 	}
 	attention := strataAttentionPools{kv: pools, table: cells.PageTable}
-	if err := launchStrataDecodeAttention(w.state, w.functions, w.qCur, attention, w.sel, w.dStep, w.capacity,
-		tensor.QSAKeyValueHeads, tensor.QSABlockCells, w.attnScratch, w.attn, n, true); err != nil {
+	if err := launchQSADecode(w.state, w.functions, w.qCur, attention, stream, host, w.sel, w.dStep, w.capacity,
+		w.attnScratch, w.attn, n); err != nil {
 		return err
 	}
 	if err := launchStrataNativeQSAGate(w.state, w.functions, w.attn, w.qFull, w.attn32, int32(n*nh), int32(hd)); err != nil {

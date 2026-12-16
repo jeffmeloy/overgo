@@ -1202,3 +1202,96 @@ func uint16s(data []byte) []uint16 {
 	}
 	return values
 }
+
+// TestQSAScorePitchPreservesSelection compares actual prompt scoring and
+// top-k with the old full-capacity rows. Include register, reference and
+// wide dispatch, ties, partial tiles and both sides of a full block.
+func TestQSAScorePitchPreservesSelection(t *testing.T) {
+	cuda := newFixtureExecutor(t)
+	const rows = strataScoresTCQueries + 1
+	width := qsaSelectionCapacity()
+	for _, tc := range []struct{ end, capacity int64 }{
+		{4096, 8192}, {4097, 262144}, {32767, 262144}, {135176, 262144},
+	} {
+		d := newStrataDevice(t, cuda)
+		blocks := tc.capacity/tensor.QSABlockCells + tensor.QSAPooledSpare
+		pitch := tc.end/tensor.QSABlockCells + 1
+		draws := rand.New(rand.NewPCG(uint64(tc.end), uint64(tc.capacity)))
+		upload := func(n int64) driver.DevicePtr {
+			return d.upload(t, float32Bytes(normalDraws(draws, uint64(n))))
+		}
+		pooled := upload(blocks * tensor.QSAIndexerWidth)
+		dead := upload(tensor.QSAIndexerWidth)
+		queries := upload(rows * tensor.QSAIndexerWidth * tensor.QSAIndexerHeads)
+		words := make([]int32, rows*tensor.QSAStepWords)
+		for i := range int64(rows) {
+			held := tc.end - int64(rows) + i + 1
+			copy(words[i*tensor.QSAStepWords:], []int32{int32(held - 1), int32(held), int32(held / tensor.QSABlockCells), int32(width)})
+		}
+		steps := d.upload(t, int32Bytes(words))
+		idBytes := int(rows * width * i32Bytes)
+		baseline, selected := d.zeros(t, idBytes), d.zeros(t, idBytes)
+		full := d.zeros(t, int(rows*blocks*f32Bytes))
+		guard := slices.Repeat([]byte{0xa5}, tensor.QSAIndexerWidth*4)
+		packed := d.zeros(t, int(rows*pitch*f32Bytes)+len(guard))
+		after := packed + driver.DevicePtr(rows*pitch*f32Bytes)
+		d.write(t, after, guard)
+		for _, ties := range []bool{false, true} {
+			if ties {
+				d.write(t, queries, make([]byte, rows*tensor.QSAIndexerWidth*tensor.QSAIndexerHeads*4))
+			}
+			d.run(t, func(s *device.State, f functionSet) error {
+				if err := launchStrataBlockScoresTC(s, f, pooled, dead, queries, steps, rows, blocks, full, pitch); err != nil {
+					return err
+				}
+				if err := launchStrataBlockTopKRef(s, f, full, steps, rows, blocks, width, baseline); err != nil {
+					return err
+				}
+				return launchQSAPromptSelection(s, f, pooled, dead, queries, steps, rows, blocks, pitch, packed, selected)
+			})
+			if !slices.Equal(d.read(t, baseline, idBytes), d.read(t, selected, idBytes)) || !slices.Equal(guard, d.read(t, after, len(guard))) {
+				t.Fatalf("end %d, pitch %d of %d, ties %t: changed selection or overwrote the next region", tc.end, pitch, blocks, ties)
+			}
+		}
+		d.release(t)
+	}
+}
+
+// TestQSAPromptSelectionLifetime checks a combined identity prefix that
+// spans multiple selection batches. The following batch is free to reuse
+// the scores but must leave the preceding rows' IDs intact.
+func TestQSAPromptSelectionLifetime(t *testing.T) {
+	d := newStrataDevice(t, newFixtureExecutor(t))
+	defer d.release(t)
+	width := qsaSelectionCapacity()
+	prefix := width / qsaSelectionBatch * qsaSelectionBatch
+	rows := prefix + qsaSelectionBatch
+	words := make([]int32, rows*tensor.QSAStepWords)
+	for i := range rows {
+		held := i + 1
+		copy(words[i*tensor.QSAStepWords:], []int32{int32(i), int32(held), int32(held / tensor.QSABlockCells), int32(min(held, width))})
+	}
+	steps := d.upload(t, int32Bytes(words))
+	ids := d.upload(t, slices.Repeat([]byte{0xff}, int(rows*width*i32Bytes)))
+	active := rows/tensor.QSABlockCells + 1
+	scores := d.zeros(t, int(qsaSelectionBatch*active*f32Bytes))
+	for _, blocks := range []int64{active, 65536} {
+		d.run(t, func(s *device.State, f functionSet) error {
+			// The identity launch cannot read the unallocated score rows.
+			if err := launchStrataBlockTopK(s, f, 0, steps, prefix, blocks, width, ids, prefix/tensor.QSABlockCells+1); err != nil {
+				return err
+			}
+			return launchStrataPitchedTopK(s, f, scores, steps+driver.DevicePtr(prefix*tensor.QSAStepWords*i32Bytes),
+				qsaSelectionBatch, active, blocks, width, ids+driver.DevicePtr(prefix*width*i32Bytes), active)
+		})
+		data := int32s(d.read(t, ids, int(rows*width*i32Bytes)))
+		for i := range rows {
+			for j := range min(i+1, width) {
+				id := int64(data[i*width+j])
+				if id < 0 || id > i || i < width && id != j {
+					t.Fatalf("row %d ID %d = %d with capacity %d", i, j, id, blocks)
+				}
+			}
+		}
+	}
+}

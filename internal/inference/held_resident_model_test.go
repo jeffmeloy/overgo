@@ -20,23 +20,28 @@ import (
 // TestHeldResidentReplay checks that two different continuations of a live
 // prefix keep one placement through the first decode and repeat every logit.
 func TestHeldResidentReplay(t *testing.T) {
-	t.Run("default", func(t *testing.T) { replayResident(t, false) })
-	t.Run("forced", func(t *testing.T) { replayResident(t, true) })
+	r := openHeldFlashNext(t)
+	replayResidentBranches(t, r, false)
+	replayFlashNextPrompt(t, r)
 }
 
-func replayResident(t *testing.T, forced bool) {
+// TestFlashNextAdaptiveReadsMatchResidentThroughNextDecode keeps the forced
+// resident replay as both controls for the two streamed continuation orders.
+func TestFlashNextAdaptiveReadsMatchResidentThroughNextDecode(t *testing.T) {
+	replayResidentBranches(t, openHeldFlashNext(t), true)
+}
+
+func openHeldFlashNext(t *testing.T) *Runner {
+	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	model := roots.ResolveModelPath(strataRoundModel)
 	requireFlashNext(t, model)
 	r := testcheck.Must(openFixtureRunnerWithResidency(t, model, OpenOptions{HoldExperts: true}, recipe.ResidencyHybridNative))(t)
-	defer func() { testcheck.NoError(t, r.Close()) }()
-	replayResidentBranches(t, r, forced)
-	if !forced {
-		replayFlashNextPrompt(t, r)
-	}
+	t.Cleanup(func() { testcheck.NoError(t, r.Close()) })
+	return r
 }
 
-func replayResidentBranches(t *testing.T, r *Runner, forced bool) {
+func replayResidentBranches(t *testing.T, r *Runner, compareStream bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	h := heldForTest(r)
@@ -48,16 +53,23 @@ func replayResidentBranches(t *testing.T, r *Runner, forced bool) {
 	for i := range prefix {
 		prefix[i] = tokenizer.TokenID(3 + (i*7+i/5)%int(r.spec.VocabularySize-3))
 	}
-	if forced {
-		h.qsaStreamed, h.qsaStreamedContext, h.qsaRing = true, capacity, capacity
+	if compareStream {
+		h.qsaStreamed, h.qsaStreamedContext = true, capacity
 	}
 	expected := h.qsaSequenceCapacity(uint32(len(prefix)))
 	output := testcheck.Must(compileDeviceOutputPlan(deviceOutputLogits, 0, r.spec.VocabularySize))(t)
 	var placed []bool
-	read := func(turn int) [][]float32 {
+	read := func(turn int, stream, reverse bool) [][]float32 {
 		t.Helper()
 		_, err := releasePromptCaches(ctx, h.detachPromptCaches())
 		testcheck.NoError(t, err)
+		if compareStream {
+			h.qsaRing = capacity
+			if stream {
+				h.qsaRing = (3*pages - 1) * tensor.QSABlockCells
+			}
+		}
+		testcheck.Must(h.worker.ResetPeakBytes())(t)
 		checkPlacement := func(row int) {
 			t.Helper()
 			now := strataPlacement(r)
@@ -81,7 +93,11 @@ func replayResidentBranches(t *testing.T, r *Runner, forced bool) {
 			if len(tokens) > 1 {
 				plan = h.promptReadPlan(plan, len(tokens))
 			}
+			start := time.Now()
 			next := testcheck.Must(h.forwardDeviceCachedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens, Past: past}}, plan))(t)[0]
+			elapsed := time.Since(start)
+			memory := testcheck.Must(h.worker.MemoryStats())(t)
+			t.Logf("turn %d stream %t rows %d time to logits %s peak-device-memory %d", turn, stream, len(tokens), elapsed, memory.PeakBytes)
 			if past != nil && past.storage != next.storage {
 				t.Errorf("copied the live prefix at turn %d read %d", turn, len(logits)+1)
 			}
@@ -94,34 +110,52 @@ func replayResidentBranches(t *testing.T, r *Runner, forced bool) {
 		}
 		base := step(prefix, nil)
 		defer func() { testcheck.NoError(t, base.Release(ctx)) }()
-		if base.storage.qsa == nil || base.storage.qsa.capacity != expected || base.storage.qsa.slots != 0 {
-			t.Fatalf("expected a resident cache at %d cells", expected)
+		if base.storage.qsa == nil || base.storage.qsa.capacity != expected || (base.storage.qsa.slots != 0) != stream ||
+			(h.qsaStage != nil) != stream || compareStream && h.qsaSession != base.storage.qsa {
+			t.Fatalf("expected %d cells, streamed %t", expected, stream)
 		}
-		for _, suffix := range [][]tokenizer.TokenID{{53, 37}, {97, 61, 67}} {
+		suffixes := [][]tokenizer.TokenID{{53, 37}, {97, 61, 67}}
+		if reverse {
+			slices.Reverse(suffixes)
+		}
+		for _, suffix := range suffixes {
 			testcheck.NoError(t, h.releaseQSAStage(ctx))
 			chunk := step(suffix, base)
+			if (h.qsaStage != nil) != (stream && len(suffix) == 3) {
+				t.Fatalf("unexpected staging for %d rows, streamed %t", len(suffix), stream)
+			}
 			next := step([]tokenizer.TokenID{41}, chunk)
 			testcheck.NoError(t, next.Release(ctx))
 			testcheck.NoError(t, chunk.Release(ctx))
 		}
+		if reverse {
+			logits[1], logits[2], logits[3], logits[4] = logits[3], logits[4], logits[1], logits[2]
+		}
 		return logits
 	}
-	cold := read(0)
-	warm := read(1)
-	for row := range cold {
-		count := 0
-		var largest float64
-		for token, x := range cold[row] {
-			y := warm[row][token]
-			if math.Float32bits(x) != math.Float32bits(y) || math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
-				count++
-				largest = max(largest, math.Abs(float64(x)-float64(y)))
+	cold := read(0, false, false)
+	match := func(turn int, warm [][]float32) {
+		t.Helper()
+		for row := range cold {
+			count := 0
+			var largest float64
+			for token, x := range cold[row] {
+				y := warm[row][token]
+				if math.Float32bits(x) != math.Float32bits(y) || math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
+					count++
+					largest = max(largest, math.Abs(float64(x)-float64(y)))
+				}
+			}
+			if count != 0 {
+				t.Errorf("turn %d read %d: %d/%d different logits, max absolute delta %g", turn, row, count, len(cold[row]), largest)
 			}
 		}
-		if count != 0 {
-			t.Errorf("read %d: %d/%d different logits, max absolute delta %g", row, count, len(cold[row]), largest)
-		}
 	}
+	if compareStream {
+		match(1, read(1, true, false))
+		match(2, read(2, true, true))
+	}
+	match(3, read(3, false, false))
 }
 
 // replayFlashNextPrompt checks regeneration on the same resident runner as

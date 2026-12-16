@@ -284,7 +284,7 @@ func TestMixedAttentionWorkspace(t *testing.T) {
 	t.Setenv("OVERGO_PTX_ARCH", "")
 	b := tensor.NewBuilder()
 	cell := buildTestCellAttention(t, b, 256, 4, 2, tensor.CellAttentionAttributes{Cells: []uint32{0}, Capacity: 128, Scale: 1})
-	stream := buildTestQSA(b, []uint32{32897, 32898}, 65536, false, 8192)
+	stream := buildTestQSA(b, []uint32{32897, 32898}, 65536, false, 8192, true)
 	input := func(name string, width, heads, rows uint64) *tensor.Tensor {
 		return b.Input(name, dtype.F32, tensor.MustShape(width, heads, rows))
 	}

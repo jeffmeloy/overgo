@@ -25,21 +25,6 @@
       "title": "Replay Flash Next cold and resumed requests on one held model. Compare equal chunk sizes, control for the cost of observing locality and reject a change of prefix that needs missing staging before any write. Apply the compiled Wan bounds to image and encoder reads. Isolate language chunk drift before qualifying prefill and decode. Keep Wan overlap, trace Control peak across sessions, allocator buckets and scratch, and retain offline packing and query error studies. Screen on L4 and qualify each dispatch and fallback locally.",
       "steps": [
         {
-          "id": "stream-replay",
-          "title": "Compare staging, ordered page batches and one resolve on resumed Flash Next requests. Use MSA-style selection only if scoring dominates and top-k including ties is exact.",
-          "verify": "go test -count=1 ./internal/cuda/executor -run '^(TestQSAScratchFollowsLiveBuffers|TestQSAPrefixSkipsOnlyUnusedScores|TestQSAStreamWindowFitsSlots|TestQSAStreamMapAlignsCounters)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestQSAReadCostByResidency|TestQSAScorePitchPreservesSelection|TestKVStreamMatchesResident|TestQSAStreamedPromptGraph|TestQSAPromptSelectionLifetime|TestQSAStreamedPromptBoundary)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/inference -run '^(TestQSAAdaptiveSessionReplay|TestQSAStageReservationOnDevice|TestQSABranchReadsOnFromAHeldBoundary)$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestFlashNextAdaptiveReadsMatchResidentThroughNextDecode$'",
-          "card_work": true,
-          "files": [
-            "internal/cuda/executor",
-            "internal/inference",
-            "kernels/cuda/strata_qsa.cu",
-            "kernels/manifest.json",
-            "internal/tensor/builder_qsa.go",
-            "internal/tensor/reference/ops_qsa.go"
-          ],
-          "rationale": "Reuse the held resident fixture, including the cold prompt. Share the model load across equal-shape cold, warm, locality reversal and forced next-decode pairs. Bound score pitch by legal replay and prove page fit before writes. Use existing counters without new sync. Reset on phase changes, rollback or cancellation. Compare static, observation alone and switching. Require bitwise logits and net first-output or throughput gains with peak-device-memory protected."
-        },
-        {
           "id": "image-and-encoder",
           "title": "Exercise the shared path on image and encoder attention",
           "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestSecondWorkloadUsesItsOwnAdmittedAttentionLayout$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestGuidedAttentionReuse$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestKreaGuidanceByGeometry|TestKreaGuidanceTile)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/latentimage -run '^(TestDenoiserProgramMasksTextPadding|TestKreasNAGGuidesTheImageRowsByTheNegativePrompt|TestDenoiserProgramMatchesHostReference|TestMOSSGeneratorRefusesPicturesBeyondTheCard)$'",

@@ -27,7 +27,7 @@
         {
           "id": "server-contracts",
           "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
-          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
+          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestExportSizePreviewAnswersTheBytesAnExportWrites$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestChatStreamUsageCountsEachChoiceOnce$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
           "files": [
             "cmd/gguf/quantize.go",
             "cmd/gguf/quantize_test.go",

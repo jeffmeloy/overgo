@@ -22,11 +22,11 @@
   "items": [
     {
       "id": "attention",
-      "title": "Replay Flash Next cold and resumed requests on one held model. Compare equal chunk sizes, control for the cost of observing locality and reject a change of prefix that needs missing staging before any write. Apply the compiled Wan bounds to image and encoder reads. Isolate language chunk drift before qualifying prefill and decode. Keep Wan overlap, trace Control peak across sessions, allocator buckets and scratch, and retain offline packing and query error studies. Screen on L4 and qualify each dispatch and fallback locally.",
+      "title": "Replay MOSS Ultra and Krea on their own layouts. Reuse the held Flash Next control to isolate prefill drift before changing cache arithmetic. Keep Wan overlap, trace Control peak across sessions, allocator buckets and scratch, and retain offline packing and query error studies. Screen on L4 and qualify dispatch and fallback locally.",
       "steps": [
         {
           "id": "image-and-encoder",
-          "title": "Exercise the shared path on image and encoder attention",
+          "title": "Check image and encoder layout, mask and precision on one MOSS Ultra load. Compare split and joint Krea queries before changing dispatch.",
           "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestSecondWorkloadUsesItsOwnAdmittedAttentionLayout$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestGuidedAttentionReuse$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestKreaGuidanceByGeometry|TestKreaGuidanceTile)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/latentimage -run '^(TestDenoiserProgramMasksTextPadding|TestKreasNAGGuidesTheImageRowsByTheNegativePrompt|TestDenoiserProgramMatchesHostReference|TestMOSSGeneratorRefusesPicturesBeyondTheCard)$'",
           "files": [
             "internal/latentimage",
@@ -37,7 +37,7 @@
         },
         {
           "id": "language-prefill",
-          "title": "Carry the shared method into long causal prefill",
+          "title": "Isolate chunk drift on the same held Flash Next prefix and forced continuation. Check native and compensated prefill separately.",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestPrefillEvidenceBindsPromptMaskCacheAndPrecision$'",
           "files": [
             "internal/inference"

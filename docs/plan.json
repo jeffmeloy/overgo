@@ -27,7 +27,7 @@
         {
           "id": "wan",
           "title": "Extend loop -run-tests only for named Wan clocks. Pin one clean wan-clock.test by source commit and SHA-256. Resume only missing complete sittings. Run bounded batches in a systemd user unit holding one exclusive machine turn and one card turn in the existing order.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestWorkflowRecordingResumesOnlyMissingSittings$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestWorkflowRecordingRefusesAnUnpinnedBuild$'",
+          "verify": "go test -count=1 ./internal/workflowclock -run '^TestWanClockRejectsAStaleService$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestWorkflowRecordingResumesOnlyMissingSittings$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestWorkflowRecordingRefusesAnUnpinnedBuild$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^(TestWanProfileBindsFourLinuxReferencesAndExecutedAttention|TestWanSitePrecisionBindsMatchedProfilesAndQuality)$'",
           "files": [
             "cmd/loop",
             "internal/landing/run_like_landing.go",
@@ -124,7 +124,10 @@
           "verify": "OVERGO_CUDA_TEST=1 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^(TestEightBitAttentionMatchesTheReferenceWithinItsTolerance|TestExecutorBF16AttentionMatchesRoundedReference|TestAttentionInRegistersAgreesWithTheNativeKernel|TestAttentionWritesEveryRowOnNaN)$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=modeltest ./internal/latentvideo -count=1 -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$'",
           "files": [
             "internal/cuda/executor",
-            "internal/latentvideo"
+            "internal/latentvideo",
+            "internal/scorecard/wan_paired_test.go",
+            "internal/scorecard/wan_paired_time.jsonl",
+            "internal/scorecard/wan_paired_clips.json"
           ],
           "rationale": "Include qualified variants only. Match workflow, prompt, seed, shape and machine. Link run IDs for synchronized GUI review. Record actual dispatch, first-output, elapsed time, failure-rate and peak-device-memory. Check V-only output error. Freeze a worst-frame PSNR floor on independent controls and require it plus the 22 dB mean floor per clip at every scale. Keep the incumbent on a miss. Recheck affected controls after kernel or pin changes. Require held-out evidence for broader claims.",
           "depends_on": [
@@ -414,27 +417,6 @@
       ]
     },
     {
-      "id": "finding-review",
-      "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
-      "steps": [
-        {
-          "id": "server-contracts",
-          "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
-          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
-          "files": [
-            "cmd/gguf/quantize.go",
-            "cmd/gguf/quantize_test.go",
-            "internal/gguf/quantize.go",
-            "internal/export/gguf.go",
-            "internal/server/export_size_preview_test.go",
-            "internal/server/protocol_chat.go",
-            "internal/server/chat_reasoning_test.go"
-          ],
-          "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
-        }
-      ]
-    },
-    {
       "id": "checkpoint",
       "title": "Prove changes with focused checks and recover complete checkpoint coverage across yielded retests. Keep publication an explicit owner action.",
       "steps": [
@@ -461,6 +443,27 @@
             "cmd/plan"
           ],
           "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
+        }
+      ]
+    },
+    {
+      "id": "finding-review",
+      "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
+      "steps": [
+        {
+          "id": "server-contracts",
+          "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
+          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
+          "files": [
+            "cmd/gguf/quantize.go",
+            "cmd/gguf/quantize_test.go",
+            "internal/gguf/quantize.go",
+            "internal/export/gguf.go",
+            "internal/server/export_size_preview_test.go",
+            "internal/server/protocol_chat.go",
+            "internal/server/chat_reasoning_test.go"
+          ],
+          "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
         }
       ]
     },

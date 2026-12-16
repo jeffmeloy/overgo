@@ -1,11 +1,63 @@
 package modelapi
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"overgo/internal/testcheck"
 )
+
+func TestDeclaredToolSyntax(t *testing.T) {
+	// Qwen/Qwen4-35B-A3B c93e56b8, tokenizer-compat/chat_template.jinja, render_tools.
+	const tagged = `{{- '<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n</tool_call>' -}}`
+	const plain = `<tool_call>{{ tool_call | tojson }}</tool_call> Prose about <function=x> and <parameter=y>.`
+	tools := []ChatTool{testcheck.Must(FunctionTool("get_weather", "Look up weather.", json.RawMessage(
+		`{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}`)))(t)}
+	for _, template := range []string{tagged, plain} {
+		source, _, _, err := ChatToolGrammar(template, tools, true, false, false)
+		testcheck.NoError(t, err)
+		if strings.Contains(source, "<function=get_weather>") != (template == tagged) {
+			t.Errorf("wrong grammar for %q: %s", template, source)
+		}
+		call := "<tool_call>\n<function=get_weather>\n<parameter=city>\nOslo\n</parameter>\n</function>\n</tool_call>"
+		if template == plain {
+			call = `<tool_call>{"name":"get_weather","arguments":{"city":"Oslo"}}</tool_call>`
+		}
+		output := call + "\n" + strings.Replace(call, "Oslo", "Paris", 1)
+		for _, piece := range []int{1, 4, len(output)} {
+			stream := testcheck.Must(NewChatOutputStreamForPrompt(template, "", tools))(t)
+			var arguments [2]strings.Builder
+			var started [2]int
+			for i := 0; i < len(output); i += piece {
+				for _, delta := range testcheck.Must(stream.Accept(output[i:min(len(output), i+piece)]))(t) {
+					if delta.Name != "get_weather" || delta.Content != "" {
+						t.Fatalf("unexpected delta %+v", delta)
+					}
+					if delta.Started {
+						started[delta.Index]++
+					}
+					arguments[delta.Index].WriteString(delta.Arguments)
+				}
+			}
+			for i, want := range []string{`{"city":"Oslo"}`, `{"city":"Paris"}`} {
+				if started[i] != 1 || arguments[i].String() != want {
+					t.Errorf("call %d started %d times, arguments %q, want %q", i, started[i], arguments[i].String(), want)
+				}
+			}
+			for _, message := range []ChatMessage{testcheck.Must(stream.Finish())(t), testcheck.Must(ParseChatOutput(template, output, tools))(t)} {
+				if len(message.ToolCalls) != len(arguments) {
+					t.Fatalf("calls = %+v", message.ToolCalls)
+				}
+				for i, call := range message.ToolCalls {
+					if call.Function.Name != "get_weather" || call.Function.Arguments != arguments[i].String() {
+						t.Fatalf("call %d = %+v", i, call)
+					}
+				}
+			}
+		}
+	}
+}
 
 func TestJSONChatOutputStreamDeltas(t *testing.T) {
 	stream := NewChatOutputStream(
@@ -101,7 +153,7 @@ func TestHermesArgumentsSurviveEveryChunkBoundary(t *testing.T) {
 		},
 	}}
 	const template = `<function=example_function_name>`
-	for _, city := range []string{"Paris", "Paris<France", "São Paulo"} {
+	for _, city := range []string{"Paris", "Paris<France", "São Paulo", "\r\n", "A\r\n</paramx>🎵\u2028\u2029\"\\&>\x01\n", "a\n\nb\n</param"} {
 		output := "<tool_call>\n<function=weather>\n<parameter=city>\n" + city +
 			"\n</parameter>\n<parameter=days>\n3\n</parameter>\n</function>\n</tool_call>"
 		whole := testcheck.Must(ParseChatOutput(template, output, tools))(t)

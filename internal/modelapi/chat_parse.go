@@ -14,9 +14,37 @@ import (
 )
 
 const (
-	toolCallOpen  = "<tool_call>"
-	toolCallClose = "</tool_call>"
+	toolCallOpen     = "<tool_call>"
+	toolCallClose    = "</tool_call>"
+	functionPrefix   = "<function="
+	functionClose    = "</function>"
+	parameterPrefix  = "<parameter="
+	parameterClosing = "</parameter>"
 )
+
+// declaresHermes recognizes the call structure in template examples regardless of the
+// placeholder used for the function name. Older templates can declare just the example.
+func declaresHermes(template string) bool {
+	if strings.Contains(template, "<function=example_function_name>") {
+		return true
+	}
+	for {
+		_, rest, ok := strings.Cut(template, toolCallOpen)
+		if !ok {
+			return false
+		}
+		call, _, closed := strings.Cut(rest, toolCallClose)
+		if !closed {
+			return false
+		}
+		call = strings.TrimSpace(call)
+		call = strings.TrimSpace(strings.TrimPrefix(call, `\n`))
+		if strings.HasPrefix(call, functionPrefix) && strings.Contains(call, functionClose) {
+			return true
+		}
+		template = rest
+	}
+}
 
 // ParseChatOutput separates generated output into reasoning, visible content and tool calls by the syntax the chat
 // template declares.
@@ -58,7 +86,7 @@ func parseChatToolOutput(template, body string, tools []ChatTool) (ChatMessage, 
 	}
 	message.Content = body[:firstCall]
 	remainder := body[firstCall:]
-	hermes := strings.Contains(template, "<function=example_function_name>")
+	hermes := declaresHermes(template)
 	for len(remainder) != 0 {
 		remainder = strings.TrimLeft(remainder, " \t\r\n")
 		if remainder == "" {
@@ -218,7 +246,6 @@ func parseHermesToolCall(
 	payload string,
 	tools []ChatTool,
 ) (ChatToolCall, error) {
-	const functionPrefix = "<function="
 	if !strings.HasPrefix(payload, functionPrefix) {
 		return ChatToolCall{}, errors.New("function opening tag is required")
 	}
@@ -237,7 +264,6 @@ func parseHermesToolCall(
 			name,
 		)
 	}
-	const functionClose = "</function>"
 	bodyStart := nameEnd + 1
 	functionEnd := strings.LastIndex(payload, functionClose)
 	if functionEnd < bodyStart ||
@@ -400,8 +426,6 @@ func parseHermesParameters(
 ) (map[string]any, error) {
 	parameters := make(map[string]any)
 	remainder := strings.TrimSpace(body)
-	const parameterPrefix = "<parameter="
-	const parameterClose = "</parameter>"
 	for remainder != "" {
 		if !strings.HasPrefix(remainder, parameterPrefix) {
 			return nil, errors.New("parameter opening tag is required")
@@ -418,7 +442,7 @@ func parseHermesParameters(
 		if _, duplicate := parameters[name]; duplicate {
 			return nil, fmt.Errorf("parameter %q is duplicated", name)
 		}
-		end := strings.Index(remainder[nameEnd+1:], parameterClose)
+		end := strings.Index(remainder[nameEnd+1:], parameterClosing)
 		if end < 0 {
 			return nil, fmt.Errorf("parameter %q is unterminated", name)
 		}
@@ -426,7 +450,7 @@ func parseHermesParameters(
 		value := strings.Trim(remainder[nameEnd+1:end], "\r\n")
 		parameters[name] = coerceToolParameter(toolName, name, value, tools)
 		remainder = strings.TrimSpace(
-			remainder[end+len(parameterClose):],
+			remainder[end+len(parameterClosing):],
 		)
 	}
 	return parameters, nil

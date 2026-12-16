@@ -37,7 +37,11 @@ type chatOutputStream struct {
 	template    string
 	tools       []ChatTool
 	output      strings.Builder
-	snapshots   []chatToolSnapshot
+	snapshot    chatToolSnapshot
+	toolIndex   int
+	toolOffset  int
+	scanned     int
+	hermes      *hermesStream
 	prefixSent  bool
 	markers     reasoningMarkers
 	markerErr   error
@@ -61,6 +65,7 @@ func NewChatOutputStream(
 	markers, err := chatReasoningMarkers(template)
 	return &chatOutputStream{
 		template:  template,
+		hermes:    newHermesStream(template),
 		tools:     slices.Clone(tools),
 		markers:   markers,
 		markerErr: err,
@@ -76,7 +81,7 @@ func NewChatOutputStreamForPrompt(template, prompt string, tools []ChatTool) (Ch
 	if err != nil {
 		return nil, err
 	}
-	return &chatOutputStream{template: template, tools: slices.Clone(tools), channel: channel, prefixSent: true}, nil
+	return &chatOutputStream{template: template, hermes: newHermesStream(template), tools: slices.Clone(tools), channel: channel, prefixSent: true}, nil
 }
 
 // NewChatOutputStreamForVocabulary is NewChatOutputStreamForPrompt whose token events keep the template's reasoning
@@ -140,19 +145,31 @@ func (s *chatOutputStream) Accept(
 }
 
 func (s *chatOutputStream) toolDeltas(reasoning, body string) ([]ChatToolCallDelta, error) {
-	snapshots, err := chatToolSnapshots(
-		s.template,
-		body,
-		s.tools,
-	)
-	if err != nil {
-		return nil, err
-	}
-	deltas := make([]ChatToolCallDelta, 0, len(snapshots))
-	for index, snapshot := range snapshots {
-		var previous chatToolSnapshot
-		if index < len(s.snapshots) {
-			previous = s.snapshots[index]
+	var deltas []ChatToolCallDelta
+	for s.toolOffset <= len(body) {
+		before, payload, found := strings.Cut(body[s.toolOffset:], toolCallOpen)
+		if !found {
+			break
+		}
+		// A closing tag can straddle the last piece. Only its proper prefixes need another look.
+		scan := max(0, s.scanned-len(toolCallClose)+1)
+		if scan > len(payload) {
+			return nil, errors.New("inference: tool call shrank while streaming")
+		}
+		end := strings.Index(payload[scan:], toolCallClose)
+		if end >= 0 {
+			payload = payload[:scan+end]
+		}
+		previous, index := s.snapshot, s.toolIndex
+		var snapshot chatToolSnapshot
+		var err error
+		if s.hermes != nil {
+			snapshot, err = s.hermes.read(payload, s.tools)
+		} else {
+			snapshot, err = jsonToolSnapshot(payload)
+		}
+		if err != nil {
+			return nil, err
 		}
 		if previous.name != "" && snapshot.name != previous.name {
 			return nil, fmt.Errorf(
@@ -183,8 +200,19 @@ func (s *chatOutputStream) toolDeltas(reasoning, body string) ([]ChatToolCallDel
 			}
 			deltas = append(deltas, delta)
 		}
+		if end < 0 {
+			s.snapshot, s.scanned = snapshot, len(payload)
+			break
+		}
+		s.toolOffset += len(before) + len(toolCallOpen) + len(payload) + len(toolCallClose)
+		if snapshot.name != "" {
+			s.toolIndex++
+		}
+		s.snapshot, s.scanned = chatToolSnapshot{}, 0
+		if s.hermes != nil {
+			*s.hermes = hermesStream{}
+		}
 	}
-	s.snapshots = snapshots
 	return deltas, nil
 }
 
@@ -236,44 +264,6 @@ func (s *chatOutputStream) acceptChannel(piece string) ([]ChatToolCallDelta, err
 		deltas = append(deltas, calls...)
 	}
 	return deltas, nil
-}
-
-func chatToolSnapshots(
-	template, output string,
-	tools []ChatTool,
-) ([]chatToolSnapshot, error) {
-	hermes := strings.Contains(template, "<function=example_function_name>")
-	snapshots := make([]chatToolSnapshot, 0, 1)
-	remainder := output
-	for {
-		_, payload, ok := strings.Cut(remainder, toolCallOpen)
-		if !ok {
-			break
-		}
-		if beforeClose, afterClose, ok := strings.Cut(payload, toolCallClose); ok {
-			payload = beforeClose
-			remainder = afterClose
-		} else {
-			remainder = ""
-		}
-		var snapshot chatToolSnapshot
-		var err error
-		if hermes {
-			snapshot, err = hermesToolSnapshot(payload, tools)
-		} else {
-			snapshot, err = jsonToolSnapshot(payload)
-		}
-		if err != nil {
-			return nil, err
-		}
-		if snapshot.name != "" {
-			snapshots = append(snapshots, snapshot)
-		}
-		if remainder == "" {
-			break
-		}
-	}
-	return snapshots, nil
 }
 
 func jsonToolSnapshot(payload string) (chatToolSnapshot, error) {
@@ -449,78 +439,98 @@ func skipJSONSpace(input string, index int) int {
 	return index
 }
 
-func hermesToolSnapshot(
-	payload string,
-	tools []ChatTool,
-) (chatToolSnapshot, error) {
-	const functionPrefix = "<function="
-	start := strings.Index(payload, functionPrefix)
-	if start < 0 {
-		return chatToolSnapshot{}, nil
+// hermesStream retains only the current call. Each snapshot shares the builder's
+// immutable prefix. The cursor stays before partial tags, incomplete UTF-8 and
+// trailing line breaks until the next piece settles them.
+type hermesStream struct {
+	name                          string
+	arguments                     strings.Builder
+	cursor                        int
+	inValue, quoted, valueStarted bool
+}
+
+func newHermesStream(template string) *hermesStream {
+	if declaresHermes(template) {
+		return &hermesStream{}
 	}
-	nameStart := start + len(functionPrefix)
-	nameEnd := strings.IndexByte(payload[nameStart:], '>')
-	if nameEnd < 0 {
-		return chatToolSnapshot{}, nil
+	return nil
+}
+
+func (h *hermesStream) read(payload string, tools []ChatTool) (chatToolSnapshot, error) {
+	if h.cursor > len(payload) {
+		return chatToolSnapshot{}, errors.New("inference: tool payload shrank while streaming")
 	}
-	nameEnd += nameStart
-	name := payload[nameStart:nameEnd]
-	if name == "" {
-		return chatToolSnapshot{}, nil
+	if h.name == "" {
+		_, rest, found := strings.Cut(payload, functionPrefix)
+		if !found {
+			return chatToolSnapshot{}, nil
+		}
+		name, rest, found := strings.Cut(rest, ">")
+		if !found || name == "" {
+			return chatToolSnapshot{}, nil
+		}
+		h.name = name
+		h.cursor = len(payload) - len(rest)
+		h.arguments.WriteByte('{')
 	}
-	arguments := strings.Builder{}
-	arguments.WriteByte('{')
-	remainder := payload[nameEnd+1:]
-	parameterCount := 0
-	for {
-		const parameterPrefix = "<parameter="
-		parameterStart := strings.Index(remainder, parameterPrefix)
-		functionEnd := strings.Index(remainder, "</function>")
-		if functionEnd >= 0 && (parameterStart < 0 || functionEnd < parameterStart) {
-			arguments.WriteByte('}')
-			break
-		}
-		if parameterStart < 0 {
-			break
-		}
-		keyStart := parameterStart + len(parameterPrefix)
-		keyEnd := strings.IndexByte(remainder[keyStart:], '>')
-		if keyEnd < 0 {
-			break
-		}
-		keyEnd += keyStart
-		key := remainder[keyStart:keyEnd]
-		if parameterCount != 0 {
-			arguments.WriteByte(',')
-		}
-		encodedKey, _ := json.Marshal(key)
-		arguments.Write(encodedKey)
-		arguments.WriteByte(':')
-		value, rest, complete := strings.Cut(remainder[keyEnd+1:], "</parameter>")
-		if !complete {
-			// An unfinished value streams only what the whole call will hold: not a piece of the closing tag or an
-			// unfinished character, which the next piece may complete into something else (SQA-778).
-			value = value[:settledPrefix(value, "</parameter>")]
-		}
-		value = strings.Trim(value, "\r\n")
-		kind := chatToolParameterType(tools, name, key)
-		if kind == "" || kind == "string" {
-			encodedValue, _ := json.Marshal(value)
-			if complete {
-				arguments.Write(encodedValue)
-			} else {
-				arguments.Write(encodedValue[:len(encodedValue)-1])
+	for h.cursor < len(payload) {
+		rest := payload[h.cursor:]
+		if !h.inValue {
+			before, field, found := strings.Cut(rest, parameterPrefix)
+			if end := strings.Index(before, functionClose); end >= 0 {
+				h.arguments.WriteByte('}')
+				h.cursor += end + len(functionClose)
+				break
 			}
-		} else {
-			arguments.WriteString(value)
+			if !found {
+				break
+			}
+			key, value, ok := strings.Cut(field, ">")
+			if !ok {
+				break
+			}
+			if h.arguments.Len() > 1 {
+				h.arguments.WriteByte(',')
+			}
+			encoded, _ := json.Marshal(key)
+			h.arguments.Write(encoded)
+			h.arguments.WriteByte(':')
+			kind := chatToolParameterType(tools, h.name, key)
+			h.quoted = kind == "" || kind == "string"
+			if h.quoted {
+				h.arguments.WriteByte('"')
+			}
+			h.inValue, h.valueStarted = true, false
+			rest = value
 		}
-		parameterCount++
+		value, after, complete := strings.Cut(rest, parameterClosing)
+		if !complete {
+			value = value[:settledPrefix(value, parameterClosing)]
+		}
+		value = strings.TrimRight(value, "\r\n")
+		h.cursor = len(payload) - len(rest) + len(value)
+		if !h.valueStarted {
+			value = strings.TrimLeft(value, "\r\n")
+		}
+		if value != "" {
+			if h.quoted {
+				encoded, _ := json.Marshal(value)
+				h.arguments.Write(encoded[1 : len(encoded)-1])
+			} else {
+				h.arguments.WriteString(value)
+			}
+			h.valueStarted = true
+		}
 		if !complete {
 			break
 		}
-		remainder = rest
+		if h.quoted {
+			h.arguments.WriteByte('"')
+		}
+		h.inValue = false
+		h.cursor = len(payload) - len(after)
 	}
-	return chatToolSnapshot{name: name, arguments: arguments.String()}, nil
+	return chatToolSnapshot{name: h.name, arguments: h.arguments.String()}, nil
 }
 
 func chatToolParameterType(

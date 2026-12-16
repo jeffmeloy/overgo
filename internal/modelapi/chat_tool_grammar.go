@@ -15,10 +15,6 @@ import (
 // chatToolNameCharacters are what a tool's name may hold.
 const chatToolNameCharacters = textcheck.Alphanumeric + "_-"
 
-// parameterClosing is what ends a parameter-form value, the only text a value cannot hold: the parser reads a value to
-// its first closing tag (parseHermesParameters).
-const parameterClosing = "</parameter>"
-
 // parameterLessThan is the rule for a less-than sign within a value and what follows it, until the text parts from
 // the closing tag: after each prefix of the tag, any byte but the tag's next one, or another less-than sign, which
 // starts the rule again. A value may hold any text but the tag (loop-proof/tool-value-markup): one whose rule admitted
@@ -41,7 +37,7 @@ func ChatToolGrammar(template string, tools []ChatTool, required, enableThinking
 	if len(tools) == 0 {
 		return "", "", nil, errors.New("inference: tool list is empty")
 	}
-	hermes := strings.Contains(template, "<function=example_function_name>")
+	hermes := declaresHermes(template)
 	if hermes {
 		source, err = hermesToolGrammar(tools, parallelToolCalls)
 	} else if strings.Contains(template, toolCallOpen) {
@@ -169,9 +165,9 @@ func hermesToolGrammar(
 			rules = append(
 				rules,
 				ruleName+" ::= "+
-					strconv.Quote("<parameter="+name+">")+
+					strconv.Quote(parameterPrefix+name+">")+
 					` tool-parameter-value `+
-					strconv.Quote("</parameter>")+" space",
+					strconv.Quote(parameterClosing)+" space",
 			)
 			if propertyIndex >= len(required) {
 				ruleName += "?"
@@ -185,9 +181,9 @@ func hermesToolGrammar(
 		rules = append(
 			rules,
 			functionName+" ::= "+
-				strconv.Quote("<function="+tool.Function.Name+">")+
+				strconv.Quote(functionPrefix+tool.Function.Name+">")+
 				" space"+body+" "+
-				strconv.Quote("</function>"),
+				strconv.Quote(functionClose),
 		)
 	}
 	toolRoot := `tool-root ::= tool-call`

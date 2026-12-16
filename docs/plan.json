@@ -21,8 +21,48 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "checkpoint",
+      "title": "Hold short CUDA checks together, reuse exact lane passes and keep the last complete checkpoint through partial runs.",
+      "steps": [
+        {
+          "id": "verify-turn",
+          "title": "Run each plain CUDA verification group under one existing card turn. Leave host checks outside it and release on failure.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestVerifyHoldsOneTurnForCUDAOnly$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestACheckOnTheCardHoldsTheCardsTurn|TestAnOnTheCardCheckRunsAfterTheTestStage)$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^(TestVerifyHoldsModelScratch|TestRunVerifyPassesTheMachineToItsCheck|TestRunVerifyRejectsSkippedGoTest)$'",
+          "files": [
+            "internal/landing",
+            "internal/planverify",
+            "cmd/plan"
+          ],
+          "rationale": "During prompt-boundary verification a single CUDA test process yielded between contexts. A 129 ms turn followed an 84 s model load. Reuse the landing turn, plain go test segment parser and quiet machine ownership. Preserve order, exact selectors, composite shell behavior, undo, skip rejection and cancellation. Exercise host, device, host again and a failed check on a synthetic turn."
+        },
+        {
+          "id": "verify-once",
+          "title": "Use the existing lane runner for eligible exact verification checks and record their passes only after the checked commit lands.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestVerifyKeepsAnExactLanePassAfterCommit$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestVerificationRejectsPartialLaneCredit|TestALandingRunsNoCycleLane|TestRunTestsRecordsLaneReach)$' \u0026\u0026 go test -count=1 -tags wholetree ./internal/landing -run '^TestReachInvariants$'",
+          "files": [
+            "internal/landing",
+            "internal/planverify"
+          ],
+          "rationale": "749325488 ran the 170 s held replay again immediately in models. Use RunLaneTest with identical tags, data reads, machine and executed reach. Keep the existing verifier and no lane credit for mismatched tags, flags, environment, partial selections or missing evidence. Never credit the undo, a refusal or a standalone check. Exercise the actual lane selection after commit and after changed inputs. Align eligible model selectors explicitly. Measure saved runs and extra build cost."
+        },
+        {
+          "id": "milestone",
+          "title": "Keep the last complete, bound checkpoint through later partial runs. Skip checkout and discovery for known outstanding coverage.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestCheckpointSurvivesLaterPartialRuns$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestPushableCountsCarriedPasses|TestOwedCheckpointSkipsCheckout)$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$'",
+          "files": [
+            "internal/landing",
+            "internal/plan/test_passes.go",
+            "internal/plan/test_passes_test.go",
+            "cmd/validate",
+            "cmd/plan"
+          ],
+          "rationale": "SQA-876. Verify the coverage loss and the cost of JSON dispatch. LastPassed holds no input identity. Retain the proven revision with its original data, machine and required lanes. Never borrow a later digest. Check ancestry, outstanding failures and plan-only successors. Use fresh outstanding counts to reject impossible candidates cheaply. Keep full reach checks for plausible newer candidates. Measure dispatch before and after. Keep push explicit."
+        }
+      ]
+    },
+    {
       "id": "attention",
-      "title": "Reuse the last usable prompt boundary and compare streamed reads to the fixed resident control. Share compiled attention and scratch across compatible workloads. Keep the measured Wan overlap. Trace Control peak across sessions, allocator buckets and scratch before changing retention. Keep packing and query error studies offline. Screen on L4 and qualify each dispatch and fallback locally.",
+      "title": "Share compiled attention and scratch across compatible workloads. Compare streamed reads to the held resident control. Keep the measured Wan overlap. Trace Control peak across sessions, allocator buckets and scratch before changing retention. Keep packing and query error studies offline. Screen on L4 and qualify each dispatch and fallback locally.",
       "steps": [
         {
           "id": "compile-binding",
@@ -70,7 +110,7 @@
           "files": [
             "internal/inference"
           ],
-          "rationale": "Verify prefix invariance over future suffixes and chunk boundaries, including scale selection and masks. Restore per-page K offsets as query-dependent logit corrections before the online maximum. Compare first-output, throughput and peak-device-memory by length, cache, mask and precision on real requests. Share code unless compatibility or measured gains require otherwise. Compare compensated tensor cores to F32 inputs on native BF16 tied K/V under existing answer bounds. Include resumed prompts.",
+          "rationale": "Check suffix and chunk invariance, scales and masks. Reproduce Flash Next drift at 1024 vs 8192 on held placement. Restore per-page K offsets as query-dependent logit corrections before the online maximum. Compare first-output, throughput and peak-device-memory by length, cache, mask and precision on real requests. Share code unless compatibility or measured gains require otherwise. Compare compensated tensor cores to F32 inputs on native BF16 tied K/V under existing answer bounds. Include resumed prompts.",
           "depends_on": [
             "attention/compile-binding"
           ]
@@ -86,46 +126,6 @@
           "depends_on": [
             "attention/language-prefill"
           ]
-        }
-      ]
-    },
-    {
-      "id": "checkpoint",
-      "title": "Keep short device checks together and avoid duplicate model runs when the gate can produce the lane’s evidence.",
-      "steps": [
-        {
-          "id": "verify-turn",
-          "title": "Run each plain CUDA verification group under one existing card turn. Leave host checks outside it and release on failure.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestVerifyHoldsOneTurnForCUDAOnly$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestACheckOnTheCardHoldsTheCardsTurn|TestAnOnTheCardCheckRunsAfterTheTestStage)$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^(TestVerifyHoldsModelScratch|TestRunVerifyPassesTheMachineToItsCheck|TestRunVerifyRejectsSkippedGoTest)$'",
-          "files": [
-            "internal/landing",
-            "internal/planverify",
-            "cmd/plan"
-          ],
-          "rationale": "During prompt-boundary verification a single CUDA test process yielded between contexts. A 129 ms turn followed an 84 s model load. Reuse the landing turn, plain go test segment parser and quiet machine ownership. Preserve order, exact selectors, composite shell behavior, undo, skip rejection and cancellation. Exercise host, device, host again and a failed check on a synthetic turn."
-        },
-        {
-          "id": "verify-once",
-          "title": "Use the existing lane runner for eligible exact verification checks and record their passes only after the checked commit lands.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestVerifyKeepsAnExactLanePassAfterCommit$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestVerificationRejectsPartialLaneCredit|TestALandingRunsNoCycleLane|TestRunTestsRecordsLaneReach)$' \u0026\u0026 go test -count=1 -tags wholetree ./internal/landing -run '^TestReachInvariants$'",
-          "files": [
-            "internal/landing",
-            "internal/planverify"
-          ],
-          "rationale": "749325488 ran the 170 s held replay again immediately in models. Use RunLaneTest with identical tags, data reads, machine and executed reach. Keep the existing verifier and no lane credit for mismatched tags, flags, environment, partial selections or missing evidence. Never credit the undo, a refusal or a standalone check. Exercise the actual lane selection after commit and after changed inputs. Align eligible model selectors explicitly. Measure saved runs and extra build cost."
-        },
-        {
-          "id": "milestone",
-          "title": "Keep the last complete, bound checkpoint through later partial runs. Skip checkout and discovery for known outstanding coverage.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestCheckpointSurvivesLaterPartialRuns$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestPushableCountsCarriedPasses|TestOwedCheckpointSkipsCheckout)$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$'",
-          "files": [
-            "internal/landing",
-            "internal/plan/test_passes.go",
-            "internal/plan/test_passes_test.go",
-            "cmd/validate",
-            "cmd/plan"
-          ],
-          "rationale": "SQA-876. Verify the coverage loss and the cost of JSON dispatch. LastPassed holds no input identity. Retain the proven revision with its original data, machine and required lanes. Never borrow a later digest. Check ancestry, outstanding failures and plan-only successors. Use fresh outstanding counts to reject impossible candidates cheaply. Keep full reach checks for plausible newer candidates. Measure dispatch before and after. Keep push explicit."
         }
       ]
     },

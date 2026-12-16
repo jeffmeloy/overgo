@@ -265,6 +265,80 @@ func checkQwen4Rows(t *testing.T, r *Runner, dir string, paths, prompts []string
 					t.Fatalf("case %d device %t got %d rows from %v", i, card, index, ids)
 				}
 			}
+			if products == NativeProducts {
+				checkQwen4Splits(t, r, i, c.Prompt, [2]tokenizer.TokenID{c.Rows[0].Winner, c.Rows[1].Winner}, host)
+			}
+		}
+	}
+}
+
+// checkQwen4Splits replays each input geometry independently. Varying
+// the prompt width changes the products, so compare all bits within a
+// geometry and both independent decisions across geometries.
+func checkQwen4Splits(t *testing.T, r *Runner, index int, prompt []tokenizer.TokenID, want [2]tokenizer.TokenID, served [][]float32) {
+	t.Helper()
+	if !slices.Contains(r.SamplingEOGTokens(), want[1]) {
+		t.Fatalf("case %d has no independent end token", index)
+	}
+	ctx := t.Context()
+	h := testcheck.Must(r.lockOpen())(t)
+	defer r.mu.Unlock()
+	out := testcheck.Must(compileDeviceOutputPlan(deviceOutputLogits, 0, r.spec.VocabularySize))(t)
+	read := func(width int) [2][]float32 {
+		t.Helper()
+		var past *deviceKVCache
+		defer func() {
+			if past != nil {
+				testcheck.NoError(t, past.Release(ctx))
+			}
+		}()
+		appendRows := func(tokens []tokenizer.TokenID) {
+			t.Helper()
+			previous := past
+			past = testcheck.Must(h.forwardDeviceCachedBatchLocked(ctx, []deviceBatchAppend{{
+				Tokens: tokens, Past: previous, Reserve: uint32(len(prompt) + len(want)),
+			}}, h.promptReadPlan(out, len(tokens))))(t)[0]
+			if previous != nil {
+				testcheck.NoError(t, previous.Release(ctx))
+			}
+		}
+		if width == 0 {
+			for i := range prompt {
+				appendRows(prompt[i : i+1])
+			}
+		} else {
+			at := len(prompt) - width
+			if at > 0 {
+				appendRows(prompt[:at])
+			}
+			appendRows(prompt[at:])
+		}
+		rows := [2][]float32{slices.Clone(past.Logits)}
+		appendRows(want[:1])
+		rows[1] = slices.Clone(past.Logits)
+		return rows
+	}
+	// The 32-column dense and routed tiles meet four 8-column Q8
+	// spans. Include both sides of the final partial span, the two
+	// reference lengths and the single-token continuation.
+	for _, width := range []int{0, 1, 8, 24, 25, 28, 31, 32, 33, 37} {
+		if width > len(prompt) {
+			continue
+		}
+		first, repeat := read(width), read(width)
+		for row, values := range first {
+			if len(values) != len(served[row]) || len(repeat[row]) != len(values) || greedyTokenID(values) != want[row] {
+				t.Fatalf("case %d width %d row %d: got %d/%d logits and token %d, want %d and %d", index, width, row, len(values), len(repeat[row]), greedyTokenID(values), len(served[row]), want[row])
+			}
+			var maxChange float64
+			for token, x := range values {
+				bits := math.Float32bits(x)
+				if math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) || bits != math.Float32bits(repeat[row][token]) || width == len(prompt) && bits != math.Float32bits(served[row][token]) {
+					t.Fatalf("case %d width %d row %d token %d: replay %g, repeat %g, served %g", index, width, row, token, x, repeat[row][token], served[row][token])
+				}
+				maxChange = max(maxChange, math.Abs(float64(x)-float64(served[row][token])))
+			}
+			t.Logf("case %d width %d row %d max logit change from whole read %g", index, width, row, maxChange)
 		}
 	}
 }

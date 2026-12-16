@@ -414,12 +414,12 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "deslop-rewrite", Kind: CrosswalkMapStage, Section: "§21", Reference: "combine_sharegpt.rewrite.deslop.DeslopRewrite",
-			Owner:       toMake(curationPackage, "rewrite units and their recorded attempts with the phrase, invariant, length, meaning and fluency checks"),
+			Owner:       bound(curationPackage, "(*nearRun).replayRewrites", (*nearRun).replayRewrites, "Replay attempts through the first acceptance or exhaustion. Threshold calibration remains with validity."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/021-deslop-rewrite.jsonl.gz", SHA256: "71c2b8c57483d4dcf70a629d172df011abd8646f12d4267aaa12e35a1779b7ff"}), exact(FixtureRef{Path: "fixtures/golden/m4/dump/rewrite_attempt.jsonl", SHA256: "f54d8e8bfee56b65d2cb5dd64ec2e41db8dcb7d4dfd7d3ce93fb563a7afc2c1f"}, FixtureRef{Path: "fixtures/golden/m4/dump/rewrite_unit.jsonl", SHA256: "9cf6478ea2a57e0e91ed749adcf99172c447180311bafbf8b00bb220f612fa59"})},
 		},
 		{
 			Name: "deslop-assemble", Kind: CrosswalkReduceStage, Section: "§21", Reference: "combine_sharegpt.rewrite.assemble.DeslopAssemble",
-			Owner:       toMake(curationPackage, "accepted rewrites spliced into cleaned turns, edits with offsets, exhausted and fully-rewritten flags"),
+			Owner:       bound(curationPackage, "(*rewriteWork).assemble", (*rewriteWork).assemble, "Rebuild only edited turns and retain the exhausted and fully rewritten flags for the export check."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/022-deslop-assemble.jsonl.gz", SHA256: "9846451d8700d8ce0498248d1853c765decdf22b7152eedfc2610f3e463bd4d5"}), exact(FixtureRef{Path: "fixtures/golden/m4/dump/deslop_message.jsonl", SHA256: "d961a30cd414070dd58a4c798eb304a2941108d43b5716b2d063d3be3586bae4"}, FixtureRef{Path: "fixtures/golden/m4/dump/deslop_edit.jsonl", SHA256: "09b92ec2324eb995babec4bdb8d660b514803f22aed703ae9ff8b935f8dd9288"}, FixtureRef{Path: "fixtures/golden/m4/dump/conversation_flag.jsonl", SHA256: "185ddbcf2ac87fa86634a92dfd447f4cc4a750df937d45875af3d5156d4fbf10"})},
 		},
 		{

@@ -349,7 +349,7 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 	}
 	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "input.jsonl"), raw.Bytes(), 0600))
 	train := map[string]any{"path": "input.jsonl", "convention": "openai_messages", "use": "train", "terms": "local", "sha256": artifact.SHA256Hex(raw.Bytes())}
-	cur := map[string]any{"fit_phrases": true, "sources": []any{train}, "responses": calls, "batch_size": 1, "query": "question 1", "k1": 1.2, "b": 0.75, "family_judge": "judge"}
+	cur := map[string]any{"fit_phrases": true, "sources": []any{train}, "responses": calls, "batch_size": 1, "query": "question 1", "k1": 1.2, "b": 0.75, "family_judge": "judge", "rewriter": "writer"}
 	spec := map[string]any{"curation": cur, "graph": map[string]any{"max_levels": 5, "gain_epsilon": 1e-12, "min_size": 4, "min_weight": "0.1", "outlier_ratio": "2", "neighbours": 2, "subsamples": 2, "resolutions": []string{"1"}},
 		"space": map[string]any{"model": "frozen", "processor": "pinned", "modality": "text", "dimensions": 2, "numerics": "unit f32"}, "design": "estimate", "half_width": 0.25, "z": 1.96}
 	publish := func(records ...dataset.Record) artifact.ID {
@@ -395,6 +395,10 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 					Sets          map[string]struct{ Words int }
 					RewriteUnits  int    `json:"rewrite_units"`
 					RewriteDigest string `json:"rewrite_digest"`
+					Rewrites      *struct {
+						Attempts, Accepted, Exhausted int
+						Digest                        string
+					}
 				}
 				Candidates int
 				Refusal    string
@@ -413,6 +417,9 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		if phrases.RewriteUnits != 0 || phrases.RewriteDigest != artifact.SHA256Hex(nil) {
 			t.Fatalf("a fit without reward hits needs an explicit empty rewrite set: %+v", phrases)
 		}
+		if edits := phrases.Rewrites; edits == nil || edits.Attempts != 0 || edits.Accepted != 0 || edits.Exhausted != 0 || edits.Digest != artifact.SHA256Hex(nil) {
+			t.Fatalf("expected an empty rewrite replay without model calls, got %+v", edits)
+		}
 		for _, mode := range []string{"meaning", "words"} {
 			scores := panel.Retrieval[mode]
 			if len(scores) != 2 || scores[a.ID] <= 0 || scores[b.ID] <= 0 {
@@ -421,6 +428,13 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		}
 	}
 	check(good, true)
+	cur["fit_phrases"] = false
+	check(good, false)
+	cur["fit_phrases"] = true
+	delete(cur, "rewriter")
+	cur["fluency_scorer"] = "scorer"
+	check(good, false)
+	delete(cur, "fluency_scorer")
 	for _, view := range []artifact.ID{wrong, short, extra} {
 		check(view, false)
 	}

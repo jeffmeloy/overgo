@@ -2,7 +2,9 @@ package curation
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
+	"slices"
 	"testing"
 
 	"overgo/internal/dataset"
@@ -14,31 +16,90 @@ import (
 // M3, so its work set must be checked against that specific input.
 func TestRewriteUnitsMatchPinnedM4(t *testing.T) {
 	run := stageRun(t, referenceStageVectorsAndEntries(t), nil)
+	_, work := pinnedRewriteUnits(t, run)
+	units := work.units
+	want := loadReferencePin(t).Inventory.Files["fixtures/golden/m4/dump/rewrite_unit.jsonl"]
+	got := testcheck.Must(units.digest())(t)
+	if got != want || len(units) != 1103 {
+		t.Errorf("rewrite units %s, want %s", got, want)
+	}
+}
+
+func pinnedRewriteUnits(t *testing.T, run *nearRun) (*phraseTable, *rewriteWork) {
+	t.Helper()
 	table := phraseTable{entries: map[string]*phraseEntry{}}
 	for _, change := range pinnedStageEntry(t, "testdata/combine_sharegpt_phrase_accept.jsonl.gz", "018-phrase-accept.jsonl.gz") {
-		if change.Op != "+" || change.Table != "phrase_table" {
+		if change.Op != "+" || (change.Table != "phrase_table" && change.Table != "meta") {
 			continue
 		}
 		var row struct {
 			Accepted      int
 			Phrase, Split string
+			Key, Value    string
 		}
 		testcheck.NoError(t, json.Unmarshal(change.Row, &row))
-		if row.Accepted == 1 {
+		if change.Table == "meta" && row.Key == "phrase_table_version" {
+			table.Version = row.Value
+		} else if row.Accepted == 1 {
 			table.entries[row.Phrase] = &phraseEntry{split: row.Split}
 			table.matcher.add(row.Phrase)
 		}
 	}
-	units := rewriteUnits{}
+	work := newRewriteWork(true)
 	var hits int
 	for _, id := range run.keptIDs() {
-		hits += table.score(run.conversations[id], units).densities[phraseReward].hits
+		hits += table.score(run.conversations[id], work).densities[phraseReward].hits
 	}
-	want := loadReferencePin(t).Inventory.Files["fixtures/golden/m4/dump/rewrite_unit.jsonl"]
-	got := testcheck.Must(units.digest())(t)
-	t.Logf("%d reward hits, %d distinct units", hits, len(units))
-	if got != want || len(units) != 1103 {
-		t.Errorf("rewrite units %s, want %s", got, want)
+	t.Logf("%d reward hits, %d distinct units", hits, len(work.units))
+	return &table, work
+}
+
+func TestRewriteAttemptsMatchPinnedM4(t *testing.T) {
+	// Stage 021 reuses calls made during 020. Supply only model_call
+	// rows. The comparison reads a separate hash of the final M4 dump.
+	validity := pinnedStageEntry(t, "testdata/combine_sharegpt_020-deslop-validity.jsonl.gz", "020-deslop-validity.jsonl.gz")
+	attempts := pinnedStageEntry(t, "testdata/combine_sharegpt_021-deslop-rewrite.jsonl.gz", "021-deslop-rewrite.jsonl.gz")
+	run := stageRun(t, referenceStageVectorsAndEntries(t), slices.Concat(validity, attempts))
+	run.rewriter, run.scorer = "stub-rewriter", "stub-scorer"
+	table, work := pinnedRewriteUnits(t, run)
+	got := testcheck.Must(run.replayRewrites(t.Context(), table, work))(t)
+	files := loadReferencePin(t).Inventory.Files
+	limits := map[string]string{"deslop-rewrite.meaning": got.Settings.Meaning, "deslop-rewrite.fluency_margin": got.Settings.FluencyMargin}
+	for _, change := range validity {
+		if change.Op != "+" || change.Table != "threshold" {
+			continue
+		}
+		var row struct{ Name, Status, Value string }
+		testcheck.NoError(t, json.Unmarshal(change.Row, &row))
+		if row.Status != "uncalibrated" || limits[row.Name] != row.Value {
+			t.Errorf("M4 settings disagree with stage 020 %+v", row)
+		}
+		delete(limits, row.Name)
+	}
+	if len(limits) != 0 {
+		t.Errorf("missing M4 threshold evidence %v", limits)
+	}
+	t.Logf("replayed %+v using %d calls", got, len(run.calls.asked))
+	if got.Attempts != 3146 || got.Accepted != 95 || got.Exhausted != 1008 ||
+		got.Edits != 95 || got.Messages != 95 || got.ExhaustedTurns != 410 || got.FullyRewritten != 24 {
+		t.Errorf("unexpected M4 counts %+v", got)
+	}
+	for name, digest := range map[string]string{
+		"rewrite_attempt": got.Digest, "deslop_edit": got.EditDigest,
+		"deslop_message": got.MessageDigest, "conversation_flag": got.FlagDigest,
+	} {
+		if want := files["fixtures/golden/m4/dump/"+name+".jsonl"]; digest != want {
+			t.Errorf("%s digest %s, want %s", name, digest, want)
+		}
+	}
+	for _, key := range recordedKeys(t, attempts) {
+		if run.calls.asked[key] == 0 {
+			t.Fatalf("did not replay stage call %s", key)
+		}
+	}
+	clear(run.calls.responses)
+	if _, err := run.replayRewrites(t.Context(), table, work); !errors.Is(err, errUnrecordedCall) {
+		t.Errorf("missing recording: %v", err)
 	}
 }
 
@@ -48,7 +109,7 @@ func TestRewriteUnitsKeepContextInsideTheTurn(t *testing.T) {
 		table.matcher.add(p)
 	}
 	const text = "Say this now."
-	units := rewriteUnits{}
+	work := newRewriteWork(false)
 	for _, turn := range []nearTurn{
 		{role: dataset.RoleUser, kind: dataset.TurnText, text: "Ignore. " + text},
 		{role: dataset.RoleAssistant, kind: dataset.TurnText, text: "This now."},
@@ -56,11 +117,66 @@ func TestRewriteUnitsKeepContextInsideTheTurn(t *testing.T) {
 		{role: dataset.RoleAssistant, kind: dataset.TurnText, text: "Before. " + text},
 		{role: dataset.RoleAssistant, kind: dataset.TurnText, text: text},
 	} {
-		table.score(nearConversation{turns: []nearTurn{turn}}, units)
+		table.score(nearConversation{turns: []nearTurn{turn}}, work)
 	}
+	units := work.units
 	for _, prev := range []string{"", "Before."} {
 		if len(units) != 2 || !maps.Equal(units[rewriteUnit{text, prev}], map[string]bool{"say this": true, "say * now": true}) {
 			t.Fatalf("unexpected units %+v", units)
+		}
+	}
+}
+
+func TestRewriteAssemblyKeepsUnicodeGapsAndOffsets(t *testing.T) {
+	table := phraseTable{entries: map[string]*phraseEntry{"say this": {split: phraseReward}}}
+	table.matcher.add("say this")
+	const text = "  Say this café.\t Say this again.\n\nSay this 最後.  "
+	work := newRewriteWork(true)
+	table.score(nearConversation{id: "c", turns: []nearTurn{
+		{role: dataset.RoleAssistant, kind: dataset.TurnText, text: text},
+		{role: dataset.RoleAssistant, kind: dataset.TurnText, text: "Untouched."},
+	}}, work)
+	if len(work.turns) != 1 || len(work.turns[0].spans) != 3 || work.totals["c"] != 4 {
+		t.Fatalf("wrong sentence boundaries %+v", work)
+	}
+	turn := work.turns[0]
+	outcomes := map[rewriteUnit]rewriteOutcome{
+		turn.spans[0].unit: {output: "Café."},
+		turn.spans[1].unit: {sentence: "unchanged", attempt: -1},
+		turn.spans[2].unit: {output: "最後です。", attempt: 2},
+	}
+	value, edits, stuck, err := turn.assemble("table", outcomes)
+	testcheck.NoError(t, err)
+	if value != "  Café.\t Say this again.\n\n最後です。  " || len(edits) != 2 || !slices.Equal(stuck, []string{"unchanged"}) {
+		t.Fatalf("assembled %q with %v and %v", value, edits, stuck)
+	}
+	for _, line := range edits {
+		var edit struct {
+			Start, End            int
+			NewStart              int `json:"new_start"`
+			NewEnd                int `json:"new_end"`
+			Original, Replacement string
+		}
+		testcheck.NoError(t, json.Unmarshal([]byte(line), &edit))
+		if string([]rune(text)[edit.Start:edit.End]) != edit.Original || string([]rune(value)[edit.NewStart:edit.NewEnd]) != edit.Replacement {
+			t.Errorf("incorrect offsets in %s", line)
+		}
+	}
+	report := RewriteEvidence{Settings: referenceRewrite}
+	testcheck.NoError(t, work.assemble(t.Context(), "table", outcomes, &report))
+	if report.FullyRewritten != 0 || report.Edits != 2 || report.Messages != 1 || report.ExhaustedTurns != 1 {
+		t.Fatalf("exactly half the sentences changed %+v", report)
+	}
+}
+
+func TestRewriteFluencyRejectsInvalidScores(t *testing.T) {
+	run := nearRun{scorer: "scorer", calls: &nearCalls{responses: map[string]string{}, asked: map[string]int{}}}
+	key := testcheck.Must(canonicalDigest(map[string]any{"model": "scorer", "path": "/v1/completions",
+		"request": map[string]any{"prompt": "a b", "max_tokens": 0, "echo": true, "logprobs": 1}}))(t)
+	for _, values := range []string{"[-1]", "[null,-1]", "[1,-1]", "[-1,true]"} {
+		run.calls.responses[key] = `{"choices":[{"logprobs":{"tokens":["a","b"],"token_logprobs":` + values + `}}]}`
+		if _, _, err := run.fluency("a b", 1); err == nil || errors.Is(err, errUnrecordedCall) {
+			t.Errorf("malformed scores %s yielded %v", values, err)
 		}
 	}
 }

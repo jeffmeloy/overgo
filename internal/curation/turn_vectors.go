@@ -63,16 +63,17 @@ func canonicalDigest(value any) (string, error) {
 // nearRun is one run's state when its near stages start: the kept conversations, their stored turn vectors, the lexical
 // index term-df built over them, the recorded model calls, and the models and identity of its roles.
 type nearRun struct {
-	phraseVectors *conversationVectors
-	imageGroups   map[string]string
-	conversations map[string]nearConversation
-	vectors       map[string][]float32
-	identity      nearVectorIdentity
-	lexical       *lexicalIndex
-	calls         *nearCalls
-	embedder      string
-	judge         string
-	batchSize     int
+	phraseVectors    *conversationVectors
+	imageGroups      map[string]string
+	conversations    map[string]nearConversation
+	vectors          map[string][]float32
+	identity         nearVectorIdentity
+	lexical          *lexicalIndex
+	calls            *nearCalls
+	embedder         string
+	judge            string
+	rewriter, scorer string
+	batchSize        int
 }
 
 // keptIDs are the kept conversations' ids in order (store.py kept_conversations).
@@ -146,16 +147,21 @@ var errUnrecordedCall = errors.New("the call was never recorded")
 
 // post is the recorded response to a request.
 func (calls *nearCalls) post(model, path string, request map[string]any) (string, error) {
+	_, response, err := calls.recorded(model, path, request)
+	return response, err
+}
+
+func (calls *nearCalls) recorded(model, path string, request map[string]any) (string, string, error) {
 	key, err := canonicalDigest(map[string]any{"model": model, "path": path, "request": request})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	response, recorded := calls.responses[key]
 	if !recorded {
-		return "", fmt.Errorf("%s %s call %.12s: %w", model, path, key, errUnrecordedCall)
+		return "", "", fmt.Errorf("%s %s call %.12s: %w", model, path, key, errUnrecordedCall)
 	}
 	calls.asked[key]++
-	return response, nil
+	return key, response, nil
 }
 
 // embedTexts renders documents or queries with the role's template (embed/embed.py). Each batch returns vectors cut to the

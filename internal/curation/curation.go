@@ -30,6 +30,10 @@ var cleanRules []byte
 type PanelCuration struct {
 	// FitPhrases scores only the fit families of a full source replay.
 	FitPhrases bool `json:"fit_phrases,omitempty"`
+	// Rewriter requests the recorded M4 replay on the fit slice. Without
+	// a FluencyScorer the reference records fluency as unmeasured.
+	Rewriter      string `json:"rewriter,omitempty"`
+	FluencyScorer string `json:"fluency_scorer,omitempty"`
 	// FamilyJudge names the recorded judge for whole-population replay.
 	// Without it, Sources must be the already released development slice.
 	FamilyJudge string            `json:"family_judge,omitempty"`
@@ -49,6 +53,10 @@ type panelAdmission struct {
 }
 
 func (c PanelCuration) admitted(ctx context.Context, root string, view dataset.Membership, space embedding.VectorSpace) (*panelAdmission, error) {
+	if c.Rewriter != "" && (!c.FitPhrases || !dataset.ValidName(c.Rewriter)) ||
+		c.FluencyScorer != "" && (c.Rewriter == "" || !dataset.ValidName(c.FluencyScorer)) {
+		return nil, errors.New("dataset: rewrite replay requires fitted phrases and valid model roles")
+	}
 	if c.FitPhrases && c.FamilyJudge == "" {
 		return nil, errors.New("dataset: phrase fitting needs full family replay")
 	}
@@ -184,6 +192,7 @@ func (c PanelCuration) replay(ctx context.Context, root string, view dataset.Mem
 		}
 		if c.FitPhrases {
 			run.phraseVectors = &vectors
+			run.rewriter, run.scorer = c.Rewriter, c.FluencyScorer
 		}
 		families, representatives, err = run.developmentFamilies(ctx, view)
 		if err != nil {
@@ -314,6 +323,9 @@ func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Member
 		stats := table.PhraseEvidence
 		summary.Phrases = &stats
 		summary.Binding = digestOf([]string{summary.Binding, table.Version, table.RewriteDigest})
+		if table.Rewrites != nil {
+			summary.Binding = digestOf([]string{summary.Binding, run.rewriter, run.scorer, digestOf(table.Rewrites)})
+		}
 	}
 	return summary, related.representative, nil
 }

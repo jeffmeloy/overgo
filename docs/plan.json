@@ -26,7 +26,7 @@
       "steps": [
         {
           "id": "inference",
-          "title": "Trace the first drift and compare grouped prefill below, at and above its dispatch boundary with single-token and resumed reads. Check ordinary Q8_0 and BF16 vision, requests and tools against independent traces and Flash Next. Compare normal graph replay and host gaps separately from instrumentation. Protect every bound.",
+          "title": "Resolve the two native Germany misses. Compare the first divergent layer and full matched continuations with the independent parent. Reuse split replay for grouped, single and resumed reads. Qualify ordinary Q8_0 and BF16 vision, requests and tools alongside Flash Next. Separate instrumentation from normal replay. Protect every bound.",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",
           "files": [
             "internal/inference",
@@ -114,11 +114,11 @@
     },
     {
       "id": "dataset-release",
-      "title": "Replay M4 rewrites and M5 system prompts against the fitted training phrases. Share call verification and protected spans, then check the four M6 readers and offline release before live qualification.",
+      "title": "Audit the assembled M4 rewrites and reproduce M5 system prompts from recorded calls. Validate all four M6 readers on one offline release before live qualification.",
       "steps": [
         {
           "id": "export",
-          "title": "Replay M4 and M5 from the fitted phrases. Use one recorded call per distinct request. Keep the independent M3 check. Read one export as SFT, preferences, labelled completions and rollouts.",
+          "title": "Reuse the M4 unit, attempt and assembly replay to check validity, variants, audit and stop rules. Share recorded calls with M5 and keep the independent M3 check. Read one export as SFT, preferences, labelled completions and rollouts.",
           "verify": "go test ./internal/curation -count=1 -run '^TestPhraseStatisticsAndVersionMatchM3$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
           "files": [
             "internal/curation",
@@ -241,41 +241,8 @@
     },
     {
       "id": "host-throughput",
-      "title": "Reproduce the Flash Next plain decode divergence with identical control repeats, placement and first differing logits before optimizing the first ungraphed step. Steady replay and driver overhead alone do not justify changing argument storage.",
+      "title": "Target measured host decoding and synchronization costs. Preserve first-window expert arithmetic across replay and verify actual load and serving gains.",
       "steps": [
-        {
-          "id": "launch-abi",
-          "title": "Wan host gaps stayed under 0.1% of sampling in all 24 profiled sections at 486efa55d. Retire both launch steps unless served Qwen4 decode or Strata shows material CPU submission cost with normal graph replay. Only then trial typed arguments and reusable storage on one hot family.",
-          "verify": "go test ./internal/cuda/executor -count=1 -run '^(TestAWrongArgumentWidthIsRefused|TestGeneratedKernelArgumentCountValidation|TestALaunchCensusCountsEachKernelByName)$' \u0026\u0026 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestReusedLaunchArgumentsPreserveTraceAndDeviceResults$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/cuda/device",
-            "internal/cuda/driver",
-            "internal/cuda/dynlib",
-            "cmd/kernel-bindings"
-          ],
-          "rationale": "Separate caller escapes, reflection, pointer tables, pins and dynlib.Call. Try one bounded argument buffer per worker. Derive sizes and alignment from the manifest including FP64 and 2048-byte by-value parameters. Preserve count, width, nil, probe, trace, graph replay and result checks. Prove pin lifetime, isolation and cleanup on error and close. Report warm allocs/launch and CPU time. Expand only for repeatable end-to-end gains with unchanged memory and parity. Remove losing paths.",
-          "depends_on": [
-            "qwen4/inference"
-          ]
-        },
-        {
-          "id": "launch-path",
-          "title": "Only after a measured launch-abi win, extend typed arguments and reusable pinning to ungraphed kernels, GEMM and cuDNN calls that still pay the cost.",
-          "verify": "go test -tags cudatest -count=1 ./internal/cuda/executor -run '^TestAnUngraphedLaunchAllocatesNothing$'",
-          "card_work": true,
-          "files": [
-            "internal/cuda/executor",
-            "internal/cuda/driver",
-            "internal/cuda/cublas",
-            "internal/cuda/cudnn",
-            "internal/cuda/cublaslt"
-          ],
-          "rationale": "SQA-829. If launch-abi is retired or fails to improve end-to-end cost, retire this expansion with the same evidence. Otherwise start where fallback.go boxes scalars and reflects per argument. Reuse worker-owned pinned storage. Preserve width, lifetime, trace, cancellation and cleanup across all paths. Measure warm allocations, CPU time, peak memory and served latency against the qualified build. Refresh affected comparisons only.",
-          "depends_on": [
-            "host-throughput/launch-abi"
-          ]
-        },
         {
           "id": "simd-and-syncs",
           "title": "The hottest quant block decoders run AVX2 kernels equal to the scalar code bit for bit, and executor host synchronizations between dependent launches become stream events or deferred frees, both chosen by profile.",

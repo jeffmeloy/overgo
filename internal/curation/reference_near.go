@@ -693,6 +693,16 @@ func (run *nearRun) askJudge(a, b string) (judgeVerdict, error) {
 // judgeAnswer is a completion's answer, trimmed of spaces and of . and !, lower case, when it is yes or no
 // (model/validate.py completion with allowed answers).
 func judgeAnswer(response string) (string, bool, error) {
+	text, failure, err := completionText(response)
+	if err != nil || failure != "" {
+		return "", false, err
+	}
+	answer := strings.ToLower(strings.Trim(text, ".!"))
+	return answer, answer == "yes" || answer == "no", nil
+}
+
+// completionText returns the stripped answer or the reference rejection.
+func completionText(response string) (string, string, error) {
 	var body struct {
 		Choices []struct {
 			FinishReason *string `json:"finish_reason"`
@@ -702,17 +712,19 @@ func judgeAnswer(response string) (string, bool, error) {
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal([]byte(response), &body); err != nil {
-		return "", false, err
+		return "", "", err
 	}
-	if len(body.Choices) == 0 || body.Choices[0].Message.Content == nil {
-		return "", false, nil
+	if len(body.Choices) == 0 {
+		return "", "completion:no-choice", nil
 	}
 	choice := body.Choices[0]
-	if dataset.PythonStrip(*choice.Message.Content) == "" || choice.FinishReason != nil && *choice.FinishReason == "length" {
-		return "", false, nil
+	if choice.Message.Content == nil || dataset.PythonStrip(*choice.Message.Content) == "" {
+		return "", "completion:empty-completion", nil
 	}
-	answer := strings.ToLower(strings.Trim(dataset.PythonStrip(*choice.Message.Content), ".!"))
-	return answer, answer == "yes" || answer == "no", nil
+	if choice.FinishReason != nil && *choice.FinishReason == "length" {
+		return "", "completion:truncated", nil
+	}
+	return dataset.PythonStrip(*choice.Message.Content), "", nil
 }
 
 // calibrateSettings are near-calibrate's keys (calibrate.py config_keys).

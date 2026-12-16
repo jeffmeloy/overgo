@@ -31,6 +31,7 @@ type PhraseEvidence struct {
 	Sets          map[string]PhraseSet `json:"sets"`
 	RewriteUnits  int                  `json:"rewrite_units"`
 	RewriteDigest string               `json:"rewrite_digest"`
+	Rewrites      *RewriteEvidence     `json:"rewrites,omitempty"`
 }
 
 // PhraseSet counts accepted phrases and their measured density in one split.
@@ -180,12 +181,12 @@ func (run *nearRun) phraseTable(ctx context.Context, ids []string, representativ
 	// SPEC §20 flags low stability when more phrases appear in only
 	// one half than in both. Compare counts before rounding the overlap.
 	table.Overlap, table.Low = decimals(overlap), common < len(union)-common
-	units := rewriteUnits{}
+	work := newRewriteWork(run.rewriter != "")
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		scores := table.score(run.conversations[id], units)
+		scores := table.score(run.conversations[id], work)
 		for name, d := range scores.densities {
 			set := table.Sets[name]
 			set.Hits += d.hits
@@ -195,10 +196,16 @@ func (run *nearRun) phraseTable(ctx context.Context, ids []string, representativ
 			table.Sets[name] = set
 		}
 	}
-	table.RewriteUnits = len(units)
-	table.RewriteDigest, err = units.digest()
+	table.RewriteUnits = len(work.units)
+	table.RewriteDigest, err = work.units.digest()
 	if err != nil {
 		return nil, err
+	}
+	if run.rewriter != "" {
+		table.Rewrites, err = run.replayRewrites(ctx, table, work)
+		if err != nil {
+			return nil, err
+		}
 	}
 	for name, set := range table.Sets {
 		set.PerThousand = roundDecimals(phraseDensity{hits: set.Hits}.perThousand(set.Words))

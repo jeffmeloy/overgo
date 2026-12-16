@@ -121,7 +121,7 @@ type phraseScores struct {
 	sentences, words int
 }
 
-func (table *phraseTable) score(conversation nearConversation, units rewriteUnits) phraseScores {
+func (table *phraseTable) score(conversation nearConversation, work *rewriteWork) phraseScores {
 	scores := phraseScores{densities: map[string]phraseDensity{phraseReward: {}, phraseHeldOut: {}}}
 	for i, turn := range conversation.turns {
 		if turn.kind != dataset.TurnText || turn.role != dataset.RoleAssistant {
@@ -130,6 +130,14 @@ func (table *phraseTable) score(conversation nearConversation, units rewriteUnit
 		text := []rune(turn.text)
 		runs, sentences := phraseRuns(text)
 		scores.sentences += len(sentences)
+		edits := rewriteTurn{id: conversation.id, index: i, text: turn.text}
+		if work != nil && work.totals != nil {
+			for _, sentence := range sentences {
+				if !sentence.block {
+					work.totals[conversation.id]++
+				}
+			}
+		}
 		lastReward := -1
 		var phrases map[string]bool
 		last := map[string]int{}
@@ -139,9 +147,9 @@ func (table *phraseTable) score(conversation nearConversation, units rewriteUnit
 			for j, tok := range run {
 				table.matcher.matches(run[j:], func(phrase string, end int) {
 					key := table.entries[phrase].split
-					if units != nil && key == phraseReward {
+					if work != nil && key == phraseReward {
 						if lastReward != span.sentence {
-							phrases = units.sentence(text, sentences, span.sentence)
+							phrases = work.sentence(&edits, text, sentences, span.sentence)
 							lastReward = span.sentence
 						}
 						phrases[phrase] = true
@@ -156,6 +164,9 @@ func (table *phraseTable) score(conversation nearConversation, units rewriteUnit
 					scores.hits = append(scores.hits, phraseHit{i, tok.start, end, phrase})
 				})
 			}
+		}
+		if len(edits.spans) > 0 {
+			work.turns = append(work.turns, edits)
 		}
 	}
 	slices.SortFunc(scores.hits, func(a, b phraseHit) int {

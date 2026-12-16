@@ -55,6 +55,7 @@ import (
 // Restrict a turn with -run variant/precision, then repeat to resume.
 func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 	repository := testcheck.RepoRoot(b)
+	ops := wanClockModule(b, repository)
 	roots := testcheck.Must(dataroot.Resolve())(b)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(repository, "internal", "modelrecipe", "wan_official_import.json")))(b)
 	wanRoot := filepath.Join(roots.Models, declared.Name)
@@ -454,6 +455,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 						}
 					}
 					return workflowclock.SectionResult{
+						OpsSHA256:   ops,
 						Sampling:    time.Duration(sampledNS),
 						Passes:      passes,
 						PlacedBytes: placed,

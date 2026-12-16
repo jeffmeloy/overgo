@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"debug/buildinfo"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +21,7 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/runrecord"
 	"overgo/internal/workflowclock/record"
+	"overgo/internal/worklease"
 )
 
 const wanPackage = "./internal/latentvideo"
@@ -29,13 +29,16 @@ const wanPackage = "./internal/latentvideo"
 // wanSelection bounds a turn to one mode of the named benchmarks. The
 // shorter, non-scorecard T2V clock is available only by explicit request.
 func wanSelection(mode, names string) ([]record.WanClock, error) {
-	if !slices.Contains([]string{"wall", "launches", "allocations", "profile"}, mode) {
+	if !slices.Contains([]string{"wall", "launches", "allocations", "profile", "paired"}, mode) {
 		return nil, fmt.Errorf("unknown Wan clock %q", mode)
 	}
 	var clocks []record.WanClock
 	if names == "" {
 		for _, variant := range []string{"t2v-81f", "inp-published", "control-published", "camera-zoom-in"} {
 			for _, preset := range []string{"", "eight-bit-attention"} {
+				if mode == "paired" && preset == "" {
+					continue
+				}
 				clocks = append(clocks, record.WanClock{Variant: variant, Preset: preset, Mode: mode})
 			}
 		}
@@ -44,7 +47,7 @@ func wanSelection(mode, names string) ([]record.WanClock, error) {
 	for name := range strings.SplitSeq(names, ",") {
 		variant, preset, _ := strings.Cut(name, "/")
 		_, known := record.WanRequests[variant]
-		if !known || preset != "workflow-precision" && preset != "eight-bit-attention" {
+		if !known || preset != "eight-bit-attention" && (preset != "workflow-precision" || mode == "paired") {
 			return nil, fmt.Errorf("unknown Wan variant/precision %q", name)
 		}
 		if preset == "workflow-precision" {
@@ -85,13 +88,20 @@ func wanCommand(ctx context.Context, mode, names, commit, base string) error {
 	if err != nil {
 		return err
 	}
+	if (mode == "paired" || base != "") && !worklease.ValidCommit(base) {
+		return errors.New("use -wan-base with a full control commit")
+	}
 	head, err := wanHead(ctx, loopWorktree, commit)
 	if err != nil {
 		return err
 	}
-	if base != "" {
-		if _, err := hex.DecodeString(base); err != nil || len(base) != len(head) || base == head {
-			return errors.New("use a distinct full Wan control commit")
+	if base != "" && (len(base) != len(head) || base == head) {
+		return errors.New("use a distinct full Wan control commit")
+	}
+	if mode == "paired" {
+		clocks, err = record.WanPairs(ctx, loopWorktree, base, head, clocks)
+		if err != nil {
+			return err
 		}
 	}
 	if commit == "" {
@@ -115,6 +125,10 @@ func wanCommand(ctx context.Context, mode, names, commit, base string) error {
 		}
 		args = append(args, exe, "-run-tests", "-card", "-wan-clock", mode, "-run="+names, "-wan-commit", head, "-wan-base="+base)
 		return runToolEnv(ctx, os.Environ(), nil, os.Stdout, os.Stderr, args...)
+	}
+	// Both schedules execute the changed entry. Never skip one by reach.
+	if mode == "paired" {
+		base = ""
 	}
 	opts := landing.RunLikeOptions{Repo: loopWorktree, Run: "Wan " + mode, Card: true, Log: os.Stderr}
 	opts.WanClock = func(ctx context.Context, repo string, env []string) error {
@@ -278,6 +292,9 @@ func wanBenchmark(repo, path, dir string, env []string, clock record.WanClock) (
 	}
 	bench := "^" + name + "$/^" + record.WanPreset(clock.Preset) + "$/^" + clock.Variant + "$"
 	args := []string{"-test.run=^$", "-test.bench=" + bench, "-test.benchtime=1x", "-test.timeout=0", "-test.v"}
+	if clock.OpsCommit != "" {
+		args = append(args, "-wan-ops="+clock.OpsCommit)
+	}
 	launch, allocation := "0", "0"
 	if clock.Mode == "launches" || clock.Mode == "profile" {
 		launch = "1"

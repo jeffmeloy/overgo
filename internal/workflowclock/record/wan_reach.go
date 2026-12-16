@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/processmeasure"
+	"overgo/internal/worklease"
 )
 
 // WanReached narrows a kernel-only experiment when a matched control
@@ -134,4 +135,51 @@ func wanEntryChange(old, next []byte) string {
 		}
 	}
 	return ""
+}
+
+// WanOps reads the compiled module from a full, immutable Git revision.
+func WanOps(ctx context.Context, repo, commit string) ([]byte, error) {
+	if !worklease.ValidCommit(commit) {
+		return nil, fmt.Errorf("invalid Wan module commit %q", commit)
+	}
+	return gitauthority.Query(ctx, repo, "show", commit+"^{commit}:internal/cuda/kernel/ops_f32.ptx")
+}
+
+// WanPairs changes only the Sage entry in the current benchmark. A historical
+// executable could change the recorder, contention checks or inference code.
+func WanPairs(ctx context.Context, repo, base, head string, selected []WanClock) ([]WanClock, error) {
+	old, err := WanOps(ctx, repo, base)
+	if err != nil {
+		return nil, err
+	}
+	next, err := WanOps(ctx, repo, head)
+	if err != nil {
+		return nil, err
+	}
+	return wanPairs(base, head, old, next, selected)
+}
+
+func wanPairs(base, head string, old, next []byte, selected []WanClock) ([]WanClock, error) {
+	if wanEntryChange(old, next) != "attention_sage_128_f32" {
+		return nil, fmt.Errorf("paired Wan schedules must differ only in the Sage attention entry body")
+	}
+	control := WanClock{OpsCommit: base, OpsSHA256: fmt.Sprintf("%x", sha256.Sum256(old))}
+	trial := WanClock{OpsCommit: head, OpsSHA256: fmt.Sprintf("%x", sha256.Sum256(next))}
+	var clocks []WanClock
+	for _, c := range selected {
+		a, b := control, trial
+		// Maintain the same counterbalance even when resuming a subset.
+		if c.Variant == "inp-published" || c.Variant == "camera-zoom-in" {
+			a, b = b, a
+		}
+		a.Variant, b.Variant = c.Variant, c.Variant
+		a.Preset, b.Preset = c.Preset, c.Preset
+		a.Mode, b.Mode = "wall", "wall"
+		clocks = append(clocks, a, b)
+		ref := trial
+		ref.Mode, ref.Variant = "profile", c.Variant
+		a.Mode, b.Mode = ref.Mode, ref.Mode
+		clocks = append(clocks, ref, b, a)
+	}
+	return clocks, nil
 }

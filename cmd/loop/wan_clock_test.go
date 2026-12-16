@@ -275,3 +275,25 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B){
 		t.Fatalf("accepted stale source or wrong refusal: %v", err)
 	}
 }
+
+func TestWanPairsChangeOnlyTheAttentionSchedule(t *testing.T) {
+	selected := testcheck.Must(wanSelection("paired", ""))(t)
+	if len(selected) != 4 {
+		t.Fatalf("need exactly four workflow selections, got %v", selected)
+	}
+	for _, clock := range selected {
+		if clock.Mode != "paired" || clock.Preset != "eight-bit-attention" {
+			t.Fatalf("wrong selection: %+v", clock)
+		}
+	}
+	for _, bad := range []string{"camera-zoom-in/workflow-precision", "t2v-81f/eight-bit-attention,t2v-81f/eight-bit-attention"} {
+		if _, err := wanSelection("paired", bad); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+	for _, base := range []string{"", "unbound"} {
+		if err := wanCommand(t.Context(), "paired", "", "", base); err == nil || !strings.Contains(err.Error(), "control commit") {
+			t.Fatalf("control %q: %v", base, err)
+		}
+	}
+}

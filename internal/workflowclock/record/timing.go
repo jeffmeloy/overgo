@@ -39,8 +39,9 @@ type SectionTime struct {
 	Parts        []Part `json:"parts,omitempty"`
 	// Seed and Preset are the clip's seed and the speed preset it ran ("" for the workflow's own precision), where its
 	// section names them (SectionResult).
-	Seed   int64  `json:"seed,omitzero"`
-	Preset string `json:"preset,omitzero"`
+	Seed      int64  `json:"seed,omitzero"`
+	Preset    string `json:"preset,omitzero"`
+	OpsSHA256 string `json:"ops_sha256,omitzero"`
 	// PeakDeviceBytes is the most device memory the process held while the section ran, where its section reads it.
 	PeakDeviceBytes uint64 `json:"peak_device_bytes,omitzero"`
 	// Steps, KernelLaunches, GraphLaunches, AllocatedBytes and AllocatedObjects are the section's sampling steps, the

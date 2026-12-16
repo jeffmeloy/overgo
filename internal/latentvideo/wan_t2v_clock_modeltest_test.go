@@ -5,6 +5,7 @@ package latentvideo
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"math"
 	"os"
@@ -13,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/artifact"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/cuda/kernel"
 	cudatest "overgo/internal/cuda/testutil"
 	"overgo/internal/dataroot"
 	"overgo/internal/media"
@@ -53,6 +56,7 @@ import (
 // Restrict a turn with -run variant/precision, then repeat to resume.
 func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 	repository := testcheck.RepoRoot(b)
+	ops := wanClockModule(b, repository)
 	roots := testcheck.Must(dataroot.Resolve())(b)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(repository, "internal", "modelrecipe", "wan_official_import.json")))(b)
 	wanRoot := filepath.Join(roots.Models, declared.Name)
@@ -257,6 +261,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 						passes *= 2
 					}
 					return workflowclock.SectionResult{
+						OpsSHA256:   ops,
 						Sampling:    time.Duration(sampledNS),
 						Passes:      passes,
 						PlacedBytes: placed,
@@ -350,4 +355,30 @@ func readWanAllocations() func() runtime.MemStats {
 		runtime.ReadMemStats(&after)
 		return runtime.MemStats{TotalAlloc: after.TotalAlloc - before.TotalAlloc, Mallocs: after.Mallocs - before.Mallocs}
 	}
+}
+
+var wanOps = flag.String("wan-ops", "", "module source revision for a paired Wan sitting")
+
+// wanClockModule installs the selected module before opening any model. Each
+// sitting has its own process. An Ampere fallback would time the same module
+// twice, so refuse it even when the host has forced that path on an Ada card.
+func wanClockModule(b *testing.B, repo string) string {
+	if *wanOps == "" {
+		return ""
+	}
+	if os.Getenv(record.RecordEnv) == "" {
+		b.Fatal("paired Wan schedules require a recorded clock")
+	}
+	lib := testcheck.Must(driver.Open())(b)
+	testcheck.NoError(b, lib.Init())
+	info := testcheck.Must(lib.DeviceInfo(0))(b)
+	testcheck.NoError(b, lib.Close())
+	if !testcheck.Must(kernel.SupportsSM89(nil))(b) || info.ComputeCapabilityMajor < 8 || info.ComputeCapabilityMajor == 8 && info.ComputeCapabilityMinor < 9 {
+		b.Fatal("paired Wan schedules require the compute_89 module")
+	}
+	original := kernel.OpsF32PTX
+	ptx := testcheck.Must(record.WanOps(b.Context(), repo, *wanOps))(b)
+	kernel.OpsF32PTX = ptx
+	b.Cleanup(func() { kernel.OpsF32PTX = original })
+	return artifact.SHA256Hex(ptx)
 }

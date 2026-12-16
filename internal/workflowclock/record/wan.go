@@ -19,9 +19,11 @@ import (
 // WanClock names one isolated invocation of the official Wan benchmarks.
 // Only wall has neither instrumentation nor pre-encode frame copies.
 type WanClock struct {
-	Variant string
-	Preset  string
-	Mode    string
+	Variant   string
+	Preset    string
+	Mode      string
+	OpsCommit string `json:",omitempty"`
+	OpsSHA256 string `json:",omitempty"`
 }
 
 // WanRequest holds the geometry and guidance counts of a benchmark request.
@@ -49,7 +51,13 @@ func WanPreset(preset string) string {
 }
 
 // Name identifies the sitting within one build.
-func (w WanClock) Name() string { return w.Variant + "-" + WanPreset(w.Preset) + "-" + w.Mode }
+func (w WanClock) Name() string {
+	name := w.Variant + "-" + WanPreset(w.Preset) + "-" + w.Mode
+	if w.OpsSHA256 != "" {
+		name += "-" + w.OpsSHA256
+	}
+	return name
+}
 
 // Check verifies the three runs of one benchmark against its exact request.
 func (w WanClock) Check(t Timing, commit string, machine Machine) error {
@@ -72,7 +80,7 @@ func (w WanClock) Check(t Timing, commit string, machine Machine) error {
 			seed = request.HeldOut
 		}
 		encoded := slices.ContainsFunc(s.Parts, func(p Part) bool { return p.Part == "text encoder run" && p.Milliseconds > 0 })
-		if s.Section != w.Variant || s.Preset != w.Preset || s.Seed != seed || s.Steps != request.Steps || s.Passes != request.Passes ||
+		if s.OpsSHA256 != w.OpsSHA256 || s.Section != w.Variant || s.Preset != w.Preset || s.Seed != seed || s.Steps != request.Steps || s.Passes != request.Passes ||
 			run.Milliseconds != s.Milliseconds || run.ComfyMs != s.ComfyMs || s.SamplingMs <= 0 || s.SamplingMs > s.Milliseconds ||
 			s.PeakDeviceBytes == 0 || s.KernelLaunches == 0 || encoded != (i == 0) ||
 			(len(s.Launches) > 0) != traced || (s.GraphLaunches == 0) != traced ||

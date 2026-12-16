@@ -25,17 +25,6 @@
       "title": "Qualify the Ada overlap on Wan clips first. Keep packing and query error profiles offline. In compile-binding, trace the Control peak across live sessions, allocator buckets and scratch before changing retention. Use one manifest writer, screen on L4 and qualify adaptive dispatch and fallback locally per workload.",
       "steps": [
         {
-          "id": "wan-pairing",
-          "title": "Record matched wall, launch and RGB evidence for both schedules with the current quiet checks in one resumable Wan batch.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestWanPairsChangeOnlyTheAttentionSchedule$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestWorkflowRecordingResumesOnlyMissingSittings|TestWorkflowRecordingRefusesAnUnpinnedBuild)$' \u0026\u0026 go test -count=1 ./internal/workflowclock -run '^TestATimedSectionBesideOtherWorkIsNotRecorded$'",
-          "files": [
-            "cmd/loop",
-            "internal/workflowclock",
-            "internal/latentvideo"
-          ],
-          "rationale": "The two historical Wan builds lack the current contention guard. Use the synchronous PTX from e803ae250082 and the embedded overlapped schedule in separate processes with the same build, data and device. Refuse changes outside the one entry body. Verify the selected module per run before granting resume credit. Alternate wall order by workflow and include independent full precision profiles. Leave serving unchanged."
-        },
-        {
           "id": "wan-clips",
           "title": "Pair synchronous and overlapped eight-bit Wan on T2V, InP, Control and Camera. Use loop -run-tests -card -wan-clock paired with one clean executable and two pinned modules. Match pre-encode RGB hashes. Pair other surviving changes and combinations separately. Reuse the block replay for V-only and full output error, softmax total variation, top-mass overlap and Kendall tau-b on the bounded top-token union.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestWanSitePrecisionBindsMatchedProfilesAndQuality$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestWanPairedClipsBindQualityTimeAndPeak$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^(TestEightBitAttentionMatchesTheReferenceWithinItsTolerance|TestExecutorBF16AttentionMatchesRoundedReference|TestAttentionInRegistersAgreesWithTheNativeKernel|TestAttentionWritesEveryRowOnNaN)$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=modeltest ./internal/latentvideo -count=1 -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$'",
@@ -47,10 +36,7 @@
             "internal/scorecard/wan_paired_time.jsonl",
             "internal/scorecard/wan_paired_clips.json"
           ],
-          "rationale": "Replay site captures for quality only. Match workflow, prompt, seed, shape, inputs, machine and recorder before timing. Reuse only proven unaffected controls. Link run IDs for GUI review. Separate profiles proving dispatch from wall runs measuring first-output, elapsed time, failure-rate and peak-device-memory. Freeze worst-frame PSNR on independent controls and require it plus 22 dB mean per clip at every scale. Keep the incumbent on a miss. Require held-out evidence for broader claims.",
-          "depends_on": [
-            "attention/wan-pairing"
-          ]
+          "rationale": "Replay site captures for quality only. Match workflow, prompt, seed, shape, inputs, machine and recorder before timing. Reuse only proven unaffected controls. Link run IDs for GUI review. Separate profiles proving dispatch from wall runs measuring first-output, elapsed time, failure-rate and peak-device-memory. Freeze worst-frame PSNR on independent controls and require it plus 22 dB mean per clip at every scale. Keep the incumbent on a miss. Require held-out evidence for broader claims."
         },
         {
           "id": "compile-binding",

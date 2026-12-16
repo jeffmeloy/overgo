@@ -134,6 +134,7 @@ type SectionResult struct {
 	// where the section reads them (SectionTime).
 	Seed            int64
 	Preset          string
+	OpsSHA256       string
 	PeakDeviceBytes uint64
 	// Steps are the sampling's steps; KernelLaunches and GraphLaunches the kernels and graphs it launched, as its
 	// device's execution counters read them; AllocatedBytes and AllocatedObjects the host memory it allocated, read
@@ -214,7 +215,8 @@ func runSections(ctx context.Context, beside func() []string, recorded string, s
 			ReadBytes:    afterUse.ReadBytes - beforeUse.ReadBytes,
 			Parts:        parts,
 			Seed:         res.Seed, Preset: res.Preset, PeakDeviceBytes: res.PeakDeviceBytes,
-			Steps: res.Steps, KernelLaunches: res.KernelLaunches, GraphLaunches: res.GraphLaunches,
+			OpsSHA256: res.OpsSHA256,
+			Steps:     res.Steps, KernelLaunches: res.KernelLaunches, GraphLaunches: res.GraphLaunches,
 			AllocatedBytes: res.AllocatedBytes, AllocatedObjects: res.AllocatedObjects,
 			Launches: launches.sorted(),
 		})

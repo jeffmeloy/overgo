@@ -21,47 +21,12 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "finding-review",
-      "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
-      "steps": [
-        {
-          "id": "new-tests",
-          "title": "SQA-869. Prioritize due failures, then genuinely new checks in mixed lanes, then the oldest outstanding pass. Report the counts.",
-          "verify": "go test -count=1 ./cmd/validate -run '^(TestNewChecksInAMixedLaneRunBeforeOlderPasses|TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst|TestAYieldKeepsTheLanesLastPass)$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestStatusReportsNewTestsInMixedLanes|TestStatusShowsTheTestsARetestOwes)$'",
-          "files": [
-            "cmd/validate/lane_reach.go",
-            "cmd/validate/lane_starve_test.go",
-            "cmd/validate/lane_last_pass_test.go",
-            "internal/plan/test_passes.go",
-            "cmd/loop/status.go",
-            "cmd/loop/lanes_run_test.go"
-          ],
-          "rationale": "Match the existing within-lane order. Keep the oldest previous pass visible. Distinguish unrun tests from failures, yields and inapplicability. Prove that after a yield the newly answered test no longer promotes the lane. Do not change reach, pass credit or rerun selection."
-        },
-        {
-          "id": "server-contracts",
-          "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
-          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
-          "files": [
-            "cmd/gguf/quantize.go",
-            "cmd/gguf/quantize_test.go",
-            "internal/gguf/quantize.go",
-            "internal/export/gguf.go",
-            "internal/server/export_size_preview_test.go",
-            "internal/server/protocol_chat.go",
-            "internal/server/chat_reasoning_test.go"
-          ],
-          "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
-        }
-      ]
-    },
-    {
       "id": "attention",
       "title": "Qualify the Ada overlap on Wan clips first. Keep packing and query error profiles offline. In compile-binding, trace the Control peak across live sessions, allocator buckets and scratch before changing retention. Use one manifest writer, screen on L4 and qualify adaptive dispatch and fallback locally per workload.",
       "steps": [
         {
           "id": "wan-clips",
-          "title": "Pair the incumbent, surviving single changes and useful combinations with loop -run-tests -card -wan-clock. Reuse the block replay for output error, softmax total variation, top-mass overlap and Kendall tau-b on the bounded top-token union. Reuse controls only on proven unchanged reach.",
+          "title": "Isolate the Ada overlap against synchronous eight-bit Wan on T2V, InP, Control and Camera. Use loop -run-tests -card -wan-clock. Require matching pre-encode RGB hashes for schedule-only changes. Pair other surviving changes and combinations separately. Reuse the block replay for output error, softmax total variation, top-mass overlap and Kendall tau-b on the bounded top-token union.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestWanPairedClipsBindQualityTimeAndPeak$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^(TestEightBitAttentionMatchesTheReferenceWithinItsTolerance|TestExecutorBF16AttentionMatchesRoundedReference|TestAttentionInRegistersAgreesWithTheNativeKernel|TestAttentionWritesEveryRowOnNaN)$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=modeltest ./internal/latentvideo -count=1 -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$'",
           "files": [
             "internal/cuda/executor",
@@ -71,6 +36,19 @@
             "internal/scorecard/wan_paired_clips.json"
           ],
           "rationale": "Include qualified variants only. Match workflow, prompt, seed, shape and machine. Link run IDs for synchronized GUI review. Record actual dispatch, first-output, elapsed time, failure-rate and peak-device-memory. Check V-only output error. Freeze a worst-frame PSNR floor on independent controls and require it plus the 22 dB mean floor per clip at every scale. Keep the incumbent on a miss. Recheck affected controls after kernel or pin changes. Require held-out evidence for broader claims."
+        },
+        {
+          "id": "compile-binding",
+          "title": "Bind the kernel, its workspace and its precision policy together",
+          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanCompiledAttentionBindsPrecisionLayoutAndScratch$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanAttentionFallsBackOnStaleBindings$'",
+          "files": [
+            "internal/cuda/executor",
+            "internal/latentvideo"
+          ],
+          "rationale": "Use the simplest qualified kernel as the default. Select by legal shape, mask, dtype, live cache and available workspace using existing counters and bound timings. Avoid new scans and synchronization. Compare fixed dispatch, observation alone and adaptive dispatch. Count selection, shared K/V and fallback costs. Use the default on stale or missing evidence. Reuse existing descriptors. Recheck actual dispatch, affected paired clips, peak-device-memory and downstream parity before changing a recipe.",
+          "depends_on": [
+            "attention/wan-clips"
+          ]
         },
         {
           "id": "held-replay",
@@ -113,19 +91,6 @@
           "rationale": "A state with logits can lack the device selection needed for regeneration. Keep usable outputs, reject stale or overwritten boundaries and avoid shortening a separate cache entry. Replay greedy and sampled requests, cancellation and divergent histories. Require the uncached answer and report cache reuse and first-output on Flash Next.",
           "depends_on": [
             "attention/stream-replay"
-          ]
-        },
-        {
-          "id": "compile-binding",
-          "title": "Bind the kernel, its workspace and its precision policy together",
-          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanCompiledAttentionBindsPrecisionLayoutAndScratch$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanAttentionFallsBackOnStaleBindings$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/latentvideo"
-          ],
-          "rationale": "Use the simplest qualified kernel as the default. Select by legal shape, mask, dtype, live cache and available workspace using existing counters and bound timings. Avoid new scans and synchronization. Compare fixed dispatch, observation alone and adaptive dispatch. Count selection, shared K/V and fallback costs. Use the default on stale or missing evidence. Reuse existing descriptors. Recheck actual dispatch, affected paired clips, peak-device-memory and downstream parity before changing a recipe.",
-          "depends_on": [
-            "attention/wan-clips"
           ]
         },
         {
@@ -292,6 +257,27 @@
             "cmd/plan"
           ],
           "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
+        }
+      ]
+    },
+    {
+      "id": "finding-review",
+      "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
+      "steps": [
+        {
+          "id": "server-contracts",
+          "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
+          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
+          "files": [
+            "cmd/gguf/quantize.go",
+            "cmd/gguf/quantize_test.go",
+            "internal/gguf/quantize.go",
+            "internal/export/gguf.go",
+            "internal/server/export_size_preview_test.go",
+            "internal/server/protocol_chat.go",
+            "internal/server/chat_reasoning_test.go"
+          ],
+          "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
         }
       ]
     },

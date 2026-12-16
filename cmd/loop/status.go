@@ -121,10 +121,13 @@ func (standing laneStanding) String() string {
 	parts := []string{"what it owes is not read yet"}
 	if owes := standing.Owes; owes != nil {
 		parts[0] = fmt.Sprintf("owes %d of %d tests at %.12s, read %s ago", owes.Owed, owes.Tests, owes.Commit, standing.OwesReadAgo)
+		if owes.NeverRun > 0 {
+			parts[0] += fmt.Sprintf(", %d never run", owes.NeverRun)
+		}
 		switch {
 		case owes.Owed > 0 && owes.OldestPass.Commit != "":
 			parts[0] += ", the oldest pass among them " + passSaid(owes.OldestPass)
-		case owes.Owed > 0:
+		case owes.Owed > owes.NeverRun:
 			parts[0] += ", none of them ever passed"
 		}
 		if owes.Failing > 0 {
@@ -159,6 +162,7 @@ func passSaid(pass plan.Pass) string {
 type retestOwes struct {
 	Commit     string         `json:"commit,omitempty"`
 	Tests      int            `json:"tests"`
+	NeverRun   int            `json:"never_run,omitzero"`
 	Lanes      map[string]int `json:"lanes,omitempty"`
 	At         string         `json:"at,omitempty"`
 	ReadAgo    time.Duration  `json:"read_ago_ns,omitzero"`
@@ -177,6 +181,7 @@ func retestOwesOf(due string, standings []laneStanding) *retestOwes {
 		}
 		if lane.Owed > 0 {
 			owes.Tests += lane.Owed
+			owes.NeverRun += lane.NeverRun
 			owes.Lanes[standing.Lane] = lane.Owed
 		}
 		if lane.Read.After(newest) {
@@ -204,6 +209,9 @@ func (owes retestOwes) String() string {
 			lanes = append(lanes, fmt.Sprintf("%s %d", lane, owes.Lanes[lane]))
 		}
 		said += fmt.Sprintf(" %d tests at %.12s, read %s ago", owes.Tests, owes.At, owes.ReadAgo)
+		if owes.NeverRun > 0 {
+			said += fmt.Sprintf(", %d never run", owes.NeverRun)
+		}
 		if len(lanes) > 0 {
 			said += ": " + strings.Join(lanes, ", ")
 		}

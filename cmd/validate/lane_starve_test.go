@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
@@ -53,6 +54,51 @@ func TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst(t *testing.T) {
 			lanes.wantMovedRun(t, fmt.Sprintf("run %d after the fix", index+1), lane)
 		}
 	})
+}
+
+// TestNewChecksInAMixedLaneRunBeforeOlderPasses exercises a new CUDA check
+// alongside previously passed kernels across two interrupted re-tests.
+func TestNewChecksInAMixedLaneRunBeforeOlderPasses(t *testing.T) {
+	t.Parallel()
+	t.Run("only missing named results count as new", func(t *testing.T) {
+		old := plan.TestResult{Commit: "old", Ended: time.Unix(1, 0)}
+		results := map[string]plan.TestResult{
+			testKey("./gpu", "TestOld"):      old,
+			testKey("./gpu", "TestYield"):    {Commit: "current", Yielded: true},
+			testKey("./gpu", "TestExcluded"): {Commit: "current", Inapplicable: true},
+			testKey("./gpu", "TestFailed"):   {Commit: "current", Failed: true},
+		}
+		steps := []laneStep{{path: "./gpu", test: "TestOld"}, {path: "./gpu", test: "TestYield"}, {path: "./gpu", test: "TestExcluded"}, {path: "./gpu"}}
+		lane := dueLane{}
+		prior := lane.owes(results, steps, nil, nil)
+		steps = append(steps, laneStep{path: "./gpu", test: "TestNew"})
+		mixed := lane.owes(results, steps, nil, nil)
+		failed := lane.owes(results, []laneStep{{path: "./gpu", test: "TestFailed"}}, nil, nil)
+		answered := make([]bool, len(steps))
+		answered[len(steps)-1] = true
+		remaining := lane.owes(results, steps, answered, make([]error, len(steps)))
+		if prior.Owed != 4 || mixed.Owed != 5 || mixed.OldestPass != old.LastPassed() ||
+			plan.CompareWaited(mixed, prior) >= 0 || plan.CompareWaited(failed, mixed) >= 0 ||
+			remaining.Owed != prior.Owed || plan.CompareWaited(remaining, prior) != 0 {
+			t.Fatalf("priority or prior pass lost: failed %+v, mixed %+v, prior %+v", failed, mixed, prior)
+		}
+	})
+	lanes := movedReTestFixture(t)
+	lanes.run(t, false, false)
+	pass := lanes.head
+	testcheck.WriteTextFile(t, lanes.root, "gpu/added_test.go", "package gpu\nimport \"testing\"\nfunc TestAdded(t *testing.T) { _ = Value() }\n")
+	lanes.land(t, true)
+	lanes.wantMovedRun(t, "new kernel beside older kernels", "cuda")
+	results := testcheck.Must(plan.ReadTestResults(lanes.kept))(t)
+	if result := results[testKey("./gpu", "TestAdded")]; result.Commit != lanes.head || !result.Passed() {
+		t.Fatalf("wanted the new test first, got %+v", result)
+	}
+	owed := testcheck.Must(plan.ReadLanesOwed(lanes.kept))(t)["cuda"]
+	if owed.Owed != len(lanes.gpuTests) || owed.OldestPass.Commit != pass {
+		t.Fatalf("yield lost the older kernels: %+v", owed)
+	}
+	lanes.land(t, true)
+	lanes.wantMovedRun(t, "new kernel answered", "journey")
 }
 
 // movedReTest is the fixture of TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst: a repository holding a journey

@@ -17,6 +17,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
+	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
@@ -111,6 +112,36 @@ func TestStatusShowsTheTestsARetestOwes(t *testing.T) {
 	testcheck.NoError(t, writeStatus(t.Context(), root, trunkAt(t, root), &said))
 	if strings.Contains(said.String(), "re-test owes") {
 		t.Fatalf("status after the re-test passed at the commit due says\n%s\nwant nothing owed", said.String())
+	}
+}
+
+// TestStatusReportsNewTestsInMixedLanes reads a mixed lane beside an older
+// record without the optional count and retains both the count and pass age.
+func TestStatusReportsNewTestsInMixedLanes(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	trunk := trunkAt(t, root)
+	testcheck.WriteTextFile(t, root, filepath.Join(processlock.StateDirectory, processlock.TestResults.Name()), `{
+		"tests": {},
+		"lanes": {
+			"cuda": {"commit":"new","read":"2026-01-03T00:00:00Z","owed":4,"tests":5,"never_run":2,"oldest_pass":{"commit":"prior","ended":"2026-01-02T00:00:00Z"}},
+			"models": {"commit":"new","read":"2026-01-03T00:00:00Z","owed":1,"tests":1,"oldest_pass":{"commit":"older","ended":"2026-01-01T00:00:00Z"}}
+		}
+	}`)
+	standings := testcheck.Must(laneStandings(t.Context(), trunk))(t)
+	if len(standings) < 2 || standings[0].Lane != "cuda" || standings[1].Lane != "models" {
+		t.Fatalf("mixed lane lost priority: %+v", standings)
+	}
+	line := standings[0].String()
+	if !strings.Contains(line, "2 never run") || !strings.Contains(line, "oldest pass among them at prior") ||
+		strings.Contains(standings[1].String(), "0 never run") {
+		t.Fatalf("status lost the count or age: %v", standings)
+	}
+	if summary := retestOwesOf("new", standings).String(); !strings.Contains(summary, "2 never run") || !strings.Contains(summary, "at older") {
+		t.Fatalf("unexpected re-test summary: %s", summary)
+	}
+	if plan.CompareWaited(plan.LaneOwed{Owed: 1, FailedDue: 1}, standings[0].owes()) >= 0 {
+		t.Fatal("a new check outranked a due failure")
 	}
 }
 

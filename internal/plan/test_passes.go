@@ -119,7 +119,7 @@ type testResults struct {
 
 // LaneOwed is what a run of the re-test found a lane owes, by the one rule it reads to leave out what holds (cmd/validate
 // testSteps): the commit it ran at and when it read it, how many of the lane's tests it owed a run of all the lane holds,
-// how many failures stood, how many of the tests it owed last failed (FailedDue), and the oldest pass a test it owed
+// how many failures stood, how many of the tests it owed last failed or have no result, and the oldest pass a test it owed
 // kept (TestResult.LastPassed). The run keeps it as it starts, for every lane, and again as each lane ends, for what
 // that lane still owes. Status says it as kept, with its age, and reads no rule itself: 494 cuda tests had last passed
 // before two commits that changed the CUDA driver, 421 models tests over 7 h before, and status said nothing of either
@@ -131,24 +131,22 @@ type LaneOwed struct {
 	Tests      int       `json:"tests"`
 	Failing    int       `json:"failing,omitzero"`
 	FailedDue  int       `json:"failed_due,omitzero"`
+	NeverRun   int       `json:"never_run,omitzero"`
 	OldestPass Pass      `json:"oldest_pass,omitzero"`
 }
 
-// CompareWaited orders two lanes by what each owes (LaneOwed) as the re-test takes them up, and as anything that says
-// its order says it: a lane that owes a test before one that owes none; among those that owe, one owing a test whose
-// last result failed (FailedDue) before one whose owed tests all last passed, so a fix is judged before older passes are
-// renewed (SQA-720, SQA-797); then the one whose owed tests have waited longest for a verdict first, by the oldest pass
-// among them, a lane none of whose owed tests ever passed waiting longest of all. It reads no interval and no count, so
-// a lane in flight that a landing moves keeps its place while its owed tests remain the oldest. The re-test starts
-// with the oldest owed package and test so newer importer tests cannot keep an older lane at the front. Ordered by the walls per
-// due test, the cuda lane, 2.2 s a test, went first at each of the 15 landings of 2026-12-12 02:54 to 04:50 and finished
-// at none of 12 of them; models was reached twice and model-journey never, its tests owed since 2026-12-11 21:15
-// (retest-no-lane-starves).
+// CompareWaited orders lanes for both re-test and status. Among lanes owing
+// work, judge fixes first, then named tests with no recorded result, then
+// the oldest outstanding pass. A new test can share a lane with old passes
+// (SQA-869). Once it runs, those passes again determine the lane's place.
 func CompareWaited(a, b LaneOwed) int {
 	if c := holdsFirst(a.Owed > 0, b.Owed > 0); c != 0 {
 		return c
 	}
 	if c := holdsFirst(a.FailedDue > 0, b.FailedDue > 0); c != 0 {
+		return c
+	}
+	if c := holdsFirst(a.NeverRun > 0, b.NeverRun > 0); c != 0 {
 		return c
 	}
 	return a.OldestPass.Ended.Compare(b.OldestPass.Ended)

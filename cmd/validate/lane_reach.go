@@ -55,8 +55,8 @@ type dueLane struct {
 }
 
 // owes is what the lane owes as the run read it (plan.LaneOwed): its steps of all the tests it holds, those a standing
-// pass leaves out and those a standing failure leaves out, those it owes whose last result in results failed, and the
-// oldest pass a test it owes kept in results; less, of
+// pass leaves out and those a standing failure leaves out, those it owes whose last result failed, those with
+// no recorded result and the oldest pass a test it owes kept in results; less, of
 // steps as it ordered them, those whose test's outcome the run kept (answered): a pass or a declared inapplicability
 // pays the step, and a failure stands in its place.
 func (lane dueLane) owes(results map[string]plan.TestResult, steps []laneStep, answered []bool, verdicts []error) plan.LaneOwed {
@@ -76,7 +76,14 @@ func (lane dueLane) owes(results map[string]plan.TestResult, steps []laneStep, a
 			continue
 		}
 		owed.Owed++
-		result := stepResult(step, results)
+		if step.test == "" {
+			continue // An unlisted package is due, but its individual tests are unknown.
+		}
+		result, seen := results[testKey(step.path, step.test)]
+		if !seen {
+			owed.NeverRun++
+			continue
+		}
 		if result.Failed {
 			owed.FailedDue++
 		}

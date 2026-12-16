@@ -25,17 +25,6 @@
       "title": "Use ordinary card waits to reduce repeat costs in validation and cleanup, then correct the server contracts. Keep proof and public behavior independent of internal speedups.",
       "steps": [
         {
-          "id": "gemma-axes",
-          "title": "Measure all eight Gemma precision paths on demand. Keep a small real execution check of every path in the models lane alongside normal answer parity.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestPrecisionComparisonSeparatesCacheAndProjectionEffects$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestProjectionSwitchChangesOnlyTheArithmetic$' \u0026\u0026 go test -tags=modeltest -count=1 ./cmd/evaluate -run '^TestGemmaPrecisionAxes$'",
-          "files": [
-            "cmd/evaluate/answers_model_test.go",
-            "cmd/evaluate/precision_comparison_test.go",
-            "internal/inference/runner_weights.go"
-          ],
-          "rationale": "SQA-874. The 371 s sweep records answer differences but also checks evidence binding, execution and fallback. Keep those assertions on a pinned prompt across the whole matrix. Preserve the full 24-case comparison as an explicit one-load benchmark. Keep the served answer tests unchanged. Verify benchmark discovery and execution, compare lane time, and avoid changing shared inference APIs for diagnostic-only prefix scores.\n\nNote: Use the proven 2406 cache flip. Mark partial results incomplete."
-        },
-        {
           "id": "server-contracts",
           "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
           "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",

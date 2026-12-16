@@ -235,18 +235,23 @@ func readPrecisionInputs(root, path string) (precisionEvidence, answerReference,
 
 // bindPrecisionEvidence refuses evidence that does not bind to its reference (readPrecisionInputs).
 func bindPrecisionEvidence(evidence precisionEvidence, reference answerReference) error {
+	if !slices.ContainsFunc(evidence.Arms, func(arm precisionArm) bool { return arm.Label == evidence.Control }) {
+		return fmt.Errorf("the evidence holds no control arm %q", evidence.Control)
+	}
+	return bindPrecisionArms(evidence.Arms, evidence.Components, reference)
+}
+
+// bindPrecisionArms checks only the cases the caller actually ran.
+func bindPrecisionArms(arms []precisionArm, components []precisionComponent, reference answerReference) error {
 	answers := make(map[string]answerCase, len(reference.Cases))
 	for _, own := range reference.Cases {
 		answers[own.Name] = own
 	}
-	if !slices.ContainsFunc(evidence.Arms, func(arm precisionArm) bool { return arm.Label == evidence.Control }) {
-		return fmt.Errorf("the evidence holds no control arm %q", evidence.Control)
-	}
-	for _, arm := range evidence.Arms {
-		if len(arm.Precision) != len(evidence.Components) {
-			return fmt.Errorf("arm %s names %d components of %d", arm.Label, len(arm.Precision), len(evidence.Components))
+	for _, arm := range arms {
+		if len(arm.Precision) != len(components) {
+			return fmt.Errorf("arm %s names %d components of %d", arm.Label, len(arm.Precision), len(components))
 		}
-		for _, component := range evidence.Components {
+		for _, component := range components {
 			if !slices.Contains(component.Levels, arm.Precision[component.Name]) {
 				return fmt.Errorf("arm %s holds %s at %q, no level of it", arm.Label, component.Name, arm.Precision[component.Name])
 			}

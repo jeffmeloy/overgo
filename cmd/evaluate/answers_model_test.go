@@ -125,15 +125,7 @@ func TestModelsAnswerAsTransformersDoes(t *testing.T) {
 			if differs {
 				tolerance, margin = known.tolerance, known.margin
 			}
-			asked := testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(reference.Prompts))))(t)
-			if digest := sha256.Sum256(asked); hex.EncodeToString(digest[:]) != reference.PromptsSHA256 {
-				t.Fatalf("%s is not the file the reference answered: write the answers again with %s", reference.Prompts, answersScript)
-			}
-			var prompts promptReference
-			if err := json.Unmarshal(asked, &prompts); err != nil || len(prompts.Cases) != len(reference.Cases) || prompts.Protocol != reference.Protocol {
-				t.Fatalf("%s holds %d cases asked as %q, the reference %d as %q: %v",
-					reference.Prompts, len(prompts.Cases), prompts.Protocol, len(reference.Cases), reference.Protocol, err)
-			}
+			prompts := answerPrompts(t, root, reference)
 			model := roots.ResolveModelPath(reference.File)
 			if _, err := os.Stat(model); err != nil {
 				t.Fatalf("UNAVAILABLE: the scored file %s cannot be read: %v", reference.File, err)
@@ -241,6 +233,22 @@ func TestModelsAnswerAsTransformersDoes(t *testing.T) {
 	}
 }
 
+// answerPrompts binds the precision sweep and ordinary parity check to
+// exactly the same rendered token sequences.
+func answerPrompts(t testing.TB, root string, reference answerReference) promptReference {
+	t.Helper()
+	asked := testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(reference.Prompts))))(t)
+	if digest := sha256.Sum256(asked); hex.EncodeToString(digest[:]) != reference.PromptsSHA256 {
+		t.Fatalf("%s is not the file the reference answered: write the answers again with %s", reference.Prompts, answersScript)
+	}
+	var prompts promptReference
+	if err := json.Unmarshal(asked, &prompts); err != nil || len(prompts.Cases) != len(reference.Cases) || prompts.Protocol != reference.Protocol {
+		t.Fatalf("%s holds %d cases asked as %q, the reference %d as %q: %v",
+			reference.Prompts, len(prompts.Cases), prompts.Protocol, len(reference.Cases), reference.Protocol, err)
+	}
+	return prompts
+}
+
 // answerOnRunner is the answer comparison's reading of one chat case on runner: the reference's answer scored whole,
 // and the runner's own greedy answer to the case's tokens, the evaluation's own generation but for the stop at an end
 // of turn, read to newTokens, the length the reference wrote.
@@ -249,13 +257,19 @@ func answerOnRunner(ctx context.Context, runner *inference.Runner, ids []tokeniz
 	if err != nil {
 		return 0, nil, fmt.Errorf("the reference's answer was not scored: %w", err)
 	}
+	answer, err := generateAnswer(ctx, runner, ids, newTokens, greedy)
+	return scores[0].LogProbability, answer, err
+}
+
+// generateAnswer reads exactly the requested number of greedy tokens.
+func generateAnswer(ctx context.Context, runner *inference.Runner, ids []tokenizer.TokenID, newTokens int, greedy *sampling.Sampler) ([]tokenizer.TokenID, error) {
 	answer, _, err := runner.Generate(ctx, "", modelapi.GenerateOptions{
 		PromptTokenIDs: ids, MaxNewTokens: newTokens, Sampler: greedy, DeviceGreedy: true, ContinueAfterEOG: true,
 	})
 	if err != nil || len(answer) != len(ids)+newTokens {
-		return 0, nil, fmt.Errorf("%d tokens came back for %d given and %d asked: %w", len(answer), len(ids), newTokens, err)
+		return nil, fmt.Errorf("%d tokens came back for %d given and %d asked: %w", len(answer), len(ids), newTokens, err)
 	}
-	return scores[0].LogProbability, answer[len(ids):], nil
+	return answer[len(ids):], nil
 }
 
 // judgeAnswer judges an answer as the comparison holds a model to its reference: the reference's answer, scored at
@@ -276,53 +290,75 @@ func judgeAnswer(own answerCase, score float64, generated []tokenizer.TokenID, t
 	return judged
 }
 
-// TestGemmaPrecisionAxes measures gemma-4-12B-it's native BF16 checkpoint on every projection path its load's switch
-// runs (inference.ProjectionPaths: native or exact products, each over int8 cells, a BF16 cache, an F32 cache and int8
-// cells a prompt reads fresh), a subtest a path, one load for all of them, each path's 24 answers
-// read and judged as TestModelsAnswerAsTransformersDoes reads and judges them (answerOnRunner, judgeAnswer) with each
-// reference token's log-probability kept, the arithmetic each path executed, the layout its load realized, a fallback
-// where either is not the path's (inference.RunOnProjections), and the context each layout holds at the card's free
-// bytes with the model loaded. It logs the measured arms, which testdata/precision_evidence.json takes to keep them,
-// and their comparison with the recorded arms (comparePrecision). A path whose answers fail is evidence, not a failure:
-// only a run that cannot read the answers fails, or one whose subtests ran no path.
+// TestGemmaPrecisionAxes exercises every projection and cache switch on
+// the known cache-sensitive prompt. The served model still answers all
+// prompts in TestModelsAnswerAsTransformersDoes.
 func TestGemmaPrecisionAxes(t *testing.T) {
+	measureGemmaPrecision(t, false)
+}
+
+// BenchmarkGemmaPrecisionAxes records all paths on one load across the
+// complete reference. Use -benchtime=1x for one diagnostic comparison.
+func BenchmarkGemmaPrecisionAxes(b *testing.B) {
+	for b.Loop() {
+		measureGemmaPrecision(b, true)
+	}
+}
+
+// measureGemmaPrecision logs answer differences as evidence. An unreadable
+// case or a load that ran none of the requested paths fails either run.
+func measureGemmaPrecision(t testing.TB, full bool) {
+	t.Helper()
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	evidence, reference, err := readPrecisionInputs(root, filepath.Join("testdata", "precision_evidence.json"))
 	testcheck.NoError(t, err)
-	var prompts promptReference
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(reference.Prompts))))(t), &prompts))
+	prompts := answerPrompts(t, root, reference)
+	if !full {
+		index := slices.IndexFunc(reference.Cases, func(c answerCase) bool { return c.Name == "mmlu-pro/default/test/2406" })
+		if index < 0 {
+			t.Fatal("missing the cache-sensitive reference case")
+		}
+		reference.Cases = reference.Cases[index : index+1]
+		prompts.Cases = prompts.Cases[index : index+1]
+	}
 	private, _ := overgodbtest.DataRoot(t)
 	runner := testcheck.Must(modelcli.OpenRunner(t.Context(), private.Store, roots.ResolveModelPath(reference.File), inference.OpenOptions{}))(t)
-	t.Cleanup(func() { _ = runner.Close() })
+	defer runner.Close()
 	greedy := testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t)
 	budget := testcheck.Must(runner.DeviceMemory(t.Context()))(t).FreeBytes
 	var measured []precisionArm
 	for _, path := range inference.ProjectionPaths() {
-		t.Run(path.String(), func(t *testing.T) {
-			measured = append(measured, measurePrecisionPath(t, runner, path, evidence, reference, prompts, greedy, budget))
-		})
+		arm := measurePrecisionPath(t, runner, path, evidence, reference, prompts, greedy, budget)
+		arm.Complete = full
+		if len(arm.Cases) != len(reference.Cases) || arm.Executed == "" {
+			t.Fatalf("path %s did not record its cases and executed arithmetic", path)
+		}
+		measured = append(measured, arm)
 	}
-	if len(measured) == 0 {
-		t.Fatal("no subtest ran a path")
+	if !slices.ContainsFunc(measured, func(arm precisionArm) bool { return arm.Fallback == "" }) {
+		t.Fatal("every path fell back: the load ran none of them")
+	}
+	// An incomplete recorded arm means that unlisted answers matched.
+	// Never pass a one-prompt smoke result to that comparison.
+	if !full {
+		testcheck.NoError(t, bindPrecisionArms(measured, evidence.Components, reference))
+		return
 	}
 	evidence.Arms = append(evidence.Arms, measured...)
 	testcheck.NoError(t, bindPrecisionEvidence(evidence, reference))
 	t.Logf("measured arms:\n%s", testcheck.Must(json.MarshalIndent(measured, "", " "))(t))
 	t.Logf("comparison:\n%s", testcheck.Must(json.MarshalIndent(comparePrecision(evidence, reference), "", " "))(t))
-	if !slices.ContainsFunc(measured, func(arm precisionArm) bool { return arm.Fallback == "" }) {
-		t.Fatal("every path fell back: the load ran none of them")
-	}
 }
 
-// measurePrecisionPath is TestGemmaPrecisionAxes's arm of one path on the runner (TestGemmaPrecisionAxes).
+// measurePrecisionPath reads one arm on the shared load.
 func measurePrecisionPath(
-	t *testing.T, runner *inference.Runner, path inference.ProjectionPath, evidence precisionEvidence, reference answerReference,
+	t testing.TB, runner *inference.Runner, path inference.ProjectionPath, evidence precisionEvidence, reference answerReference,
 	prompts promptReference, greedy *sampling.Sampler, budget uint64,
 ) precisionArm {
 	t.Helper()
-	arm := precisionArm{Label: "measured " + path.String(), Path: path.String(), Complete: true,
-		Source: "TestGemmaPrecisionAxes on one load of " + reference.File}
+	arm := precisionArm{Label: "measured " + path.String(), Path: path.String(),
+		Source: t.Name() + " on one load of " + reference.File}
 	run, err := runner.RunOnProjections(t.Context(), path, func() error {
 		usable, err := runner.UsableContext(budget)
 		if err != nil {
@@ -331,11 +367,9 @@ func measurePrecisionPath(
 		arm.Context = int(usable)
 		for index, own := range reference.Cases {
 			ids := prompts.Cases[index].IDs
-			score, generated, err := answerOnRunner(t.Context(), runner, ids, own, reference.NewTokens, greedy)
-			if err != nil {
-				return err
+			if len(own.Generated) == 0 {
+				return fmt.Errorf("empty reference answer for %s", own.Name)
 			}
-			judged := judgeAnswer(own, score, generated, answerTolerance, decisiveMargin)
 			// Each reference token's log-probability is its prefix's score less the shorter prefix's.
 			prefixes := make([][]tokenizer.TokenID, len(own.Generated))
 			for length := range prefixes {
@@ -345,6 +379,12 @@ func measurePrecisionPath(
 			if err != nil {
 				return err
 			}
+			// The final prefix already scores the complete answer.
+			generated, err := generateAnswer(t.Context(), runner, ids, reference.NewTokens, greedy)
+			if err != nil {
+				return err
+			}
+			judged := judgeAnswer(own, scores[len(scores)-1].LogProbability, generated, answerTolerance, decisiveMargin)
 			previous := 0.0
 			for _, prefix := range scores {
 				judged.Tokens = append(judged.Tokens, prefix.LogProbability-previous)

@@ -37,17 +37,7 @@ var int8BlockLaunches = map[string]int{
 func textToImageCensus(t *testing.T) (map[string]int, TransformerSpec, int) {
 	t.Helper()
 	ctx := t.Context()
-	root := ultraModelRoot(t)
-	profile := testcheck.Must(ResolveProfile(root))(t)
-	var request Request
-	for _, section := range workflowSections(t) {
-		if section.slug == "text-to-image" {
-			request = section.request(t, readComfySection(t, "pass-2", section.slug))
-		}
-	}
-	request.Steps = int8BudgetSteps
-	generator := testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
-	defer closeReporting(t, ctx, generator)
+	generator, request := openUltraTextToImage(t)
 	session := testcheck.Must(generator.prepare(ctx, request))(t)
 	census := map[string]int{}
 	runtime := generator.rotary.runtime
@@ -68,6 +58,24 @@ func textToImageCensus(t *testing.T) (map[string]int, TransformerSpec, int) {
 		t.Fatalf("%d steps quantized %d blocks' attention outputs; a step runs %d layers for each of its two branches", int8BudgetSteps, blocks, spec.Layers)
 	}
 	return census, spec, blocks
+}
+
+func openUltraTextToImage(t *testing.T) (*Generator, Request) {
+	t.Helper()
+	root := ultraModelRoot(t)
+	profile := testcheck.Must(ResolveProfile(root))(t)
+	for _, section := range workflowSections(t) {
+		if section.slug == "text-to-image" {
+			request := section.request(t, readComfySection(t, "pass-2", section.slug))
+			request.Steps = int8BudgetSteps
+			ctx := t.Context()
+			g := testcheck.Must(LoadGenerator(ctx, root, profile, request))(t)
+			t.Cleanup(func() { closeReporting(t, context.WithoutCancel(ctx), g) })
+			return g, request
+		}
+	}
+	t.Fatal("missing text-to-image workflow")
+	return nil, Request{}
 }
 
 // TestMOSSInt8ProductsMeetTheirBudget holds a MOSS pass's int8 products to comfy_kitchen's form of them

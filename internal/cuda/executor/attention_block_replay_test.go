@@ -331,3 +331,111 @@ func TestAttentionSensitivityReplay(t *testing.T) {
 		})
 	}
 }
+
+// TestGuidedAttentionReuse checks that shared image dots still need
+// separate masked normalization, values and quantization statistics.
+func TestGuidedAttentionReuse(t *testing.T) {
+	t.Run("Krea", func(t *testing.T) {
+		// One group of four query heads. The text ends inside a key tile.
+		const width, heads, text, image = 128, 4, 3, 65
+		const rows = text + image
+		draws := rand.New(rand.NewPCG(text, image))
+		random := func(n int) []float32 {
+			x := make([]float32, n)
+			for i := range x {
+				x[i] = float32(draws.NormFloat64())
+			}
+			return x
+		}
+		type branch struct{ q, k, v, bias, want []float32 }
+		var pair [2]branch
+		scale := float32(1 / math.Sqrt(width))
+		for i := range pair {
+			x := &pair[i]
+			x.q, x.k, x.v, x.bias = random(rows*heads*width), random(rows*width), random(rows*width), make([]float32, rows)
+			x.bias[text-1-i] = -1e9
+			for j := range text * width {
+				x.v[j] *= []float32{0.5, 1.75}[i]
+			}
+			if i == 1 {
+				copy(x.q[text*heads*width:], pair[0].q[text*heads*width:])
+				copy(x.k[text*width:], pair[0].k[text*width:])
+				copy(x.v[text*width:], pair[0].v[text*width:])
+				// A masked text outlier still reaches Sage's channel statistics.
+				x.k[width], x.v[width] = 1024, 2048
+			}
+			b := tensor.NewBuilder()
+			feeds := map[*tensor.Tensor]reference.Value{}
+			input := func(name string, data []float32, dims ...uint64) *tensor.Tensor {
+				node := b.Input(name, dtype.F32, tensor.MustShape(dims...))
+				feeds[node] = reference.Value{Shape: node.Shape, Data: data}
+				return node
+			}
+			q, k, v := b.BF16Round(input("q", x.q, width, heads, rows)), b.BF16Round(input("k", x.k, width, 1, rows)), b.BF16Round(input("v", x.v, width, 1, rows))
+			out := b.AttentionWithOptions(q, k, v, tensor.AttentionOptions{KeyBias: input("bias", x.bias, rows), Scale: scale})
+			testcheck.NoError(t, b.Err())
+			x.want = testcheck.Must(reference.Execute([]*tensor.Tensor{out}, feeds))(t)[out].Data
+		}
+		// Sage centers K across the whole sequence and scales each V channel
+		// against its maximum. Even the final all-image tile sees both changes.
+		stats := func(x branch) (float64, float64) {
+			var sum, peak float64
+			for i := range rows {
+				sum += float64(x.k[i*width])
+				peak = max(peak, math.Abs(float64(x.v[i*width])))
+			}
+			return sum / rows, peak / 448
+		}
+		a, b := stats(pair[0])
+		c, d := stats(pair[1])
+		if a == c || b == d {
+			t.Fatal("changed text must change both Sage statistics")
+		}
+		for _, x := range pair {
+			dtype.RoundBF16Slice(x.q)
+			dtype.RoundBF16Slice(x.k)
+			dtype.RoundBF16Slice(x.v)
+		}
+		saved := 0
+		for r := range rows {
+			for h := range heads {
+				offset := (r*heads + h) * width
+				var common [rows]float64
+				for i, x := range pair {
+					var scores [rows]float64
+					peak := math.Inf(-1)
+					for j := range rows {
+						if i == 1 && r >= text && j >= text {
+							saved++
+						} else {
+							var dot float64
+							for ch := range width {
+								dot += float64(x.q[offset+ch]) * float64(x.k[j*width+ch])
+							}
+							common[j] = dot * float64(scale)
+						}
+						scores[j] = common[j] + float64(x.bias[j])
+						peak = max(peak, scores[j])
+					}
+					var sum float64
+					for j, s := range scores {
+						scores[j] = math.Exp(s - peak)
+						sum += scores[j]
+					}
+					for ch := range width {
+						var weighted float64
+						for j, s := range scores {
+							weighted += s * float64(x.v[j*width+ch])
+						}
+						if float32(weighted/sum) != x.want[offset+ch] {
+							t.Fatalf("branch %d row %d head %d channel %d changed", i, r, h, ch)
+						}
+					}
+				}
+			}
+		}
+		if saved != heads*image*image || slices.Equal(pair[0].want[text*heads*width:], pair[1].want[text*heads*width:]) {
+			t.Fatal("expected shared scores and distinct image outputs")
+		}
+	})
+}

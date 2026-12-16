@@ -5,9 +5,15 @@ package executor
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"math"
+	"math/rand/v2"
 	"slices"
 	"testing"
+	"time"
 
+	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/processmeasure"
 	"overgo/internal/quant"
@@ -445,4 +451,104 @@ func TestProfiledFusedCrossAttentionKeepsBothBranches(t *testing.T) {
 			t.Errorf("%+v: got %d preparation and %d attention launches, want two packs and one kernel", want, packs, kernels)
 		}
 	}
+}
+
+// TestKreaGuidanceTile splits the text and image queries at a partial
+// tile and at both image extents, keeping the full key sequence.
+func TestKreaGuidanceTile(t *testing.T) {
+	cuda := newFixtureExecutor(t)
+	for _, shape := range [][2]uint32{{3, 65}, {512, 4096}, {512, 16384}} {
+		checkGuidanceSplit(t, cuda, shape[0], shape[1], 4, 1)
+	}
+}
+
+// TestKreaGuidanceByGeometry checks the full grouped layout and a padded
+// text boundary on a rectangular grid. No score matrix is materialized.
+func TestKreaGuidanceByGeometry(t *testing.T) {
+	cuda := newFixtureExecutor(t)
+	checkGuidanceSplit(t, cuda, 512, 64*64, 48, 12)
+	checkGuidanceSplit(t, cuda, 257, 64*36, 48, 12)
+}
+
+func checkGuidanceSplit(t *testing.T, cuda *Executor, text, image, heads, kvHeads uint32) {
+	const width = 128
+	rowBytes := width * heads * 4
+	t.Run(fmt.Sprintf("text%d/image%d/heads%d/kv%d", text, image, heads, kvHeads), func(t *testing.T) {
+		rows := text + image
+		d := newStrataDevice(t, cuda)
+		defer d.release(t)
+		draws := rand.New(rand.NewPCG(uint64(text), uint64(image)))
+		q := normalDraws(draws, uint64(2*rows*heads*width))
+		copy(q[(rows+text)*heads*width:], q[text*heads*width:rows*heads*width])
+		query := d.upload(t, driver.Bytes(q))
+		pack := func() driver.DevicePtr {
+			x := make([]uint16, 2*rows*kvHeads*width)
+			for i := range x {
+				x[i] = dtype.Float32ToBF16(float32(draws.NormFloat64()))
+			}
+			copy(x[(rows+text)*kvHeads*width:], x[text*kvHeads*width:rows*kvHeads*width])
+			return d.upload(t, driver.Bytes(x))
+		}
+		key, value := pack(), pack()
+		biases := make([]float32, 2*rows)
+		biases[text-1], biases[rows+text-2] = -1e9, -1e9
+		bias := d.upload(t, driver.Bytes(biases))
+		joint := d.zeros(t, int(2*rows*rowBytes))
+		prompts := d.zeros(t, int(2*text*rowBytes))
+		images := d.zeros(t, int(2*image*rowBytes))
+		call := func(s *device.State, fn boundKernel, branch, start, n uint32, target driver.DevicePtr) error {
+			qp := query + driver.DevicePtr((branch*rows+start)*rowBytes)
+			off := driver.DevicePtr(branch * rows * kvHeads * width * 2)
+			k, v, bp := key+off, value+off, bias+driver.DevicePtr(branch*rows*4)
+			out := target + driver.DevicePtr(branch*n*rowBytes)
+			h, kv, w, batch := heads, kvHeads, uint32(width), uint32(1)
+			scale := float32(1 / math.Sqrt(width))
+			grid := driver.Dim3{X: (n + attentionBF16EstablishedRows - 1) / attentionBF16EstablishedRows, Y: h, Z: 1}
+			return launchGridSharedABI(s, fn, grid, driver.Dim3{X: attentionBF16Threads, Y: 1, Z: 1}, attentionBF16EstablishedShared,
+				&qp, &k, &v, &bp, &out, &h, &kv, &n, &rows, &batch, &w, &scale)
+		}
+		var hashes [2][sha256.Size]byte
+		run := func(split bool) {
+			d.run(t, func(s *device.State, f functionSet) error {
+				fn := f[kernelAttentionTiledBf16F32]
+				for index := range hashes {
+					branch := uint32(index)
+					n, target := rows, joint
+					if split {
+						n, target = text, prompts
+					}
+					if err := call(s, fn, branch, 0, n, target); err != nil {
+						return err
+					}
+				}
+				if split {
+					for index := range hashes {
+						branch := uint32(index)
+						if err := call(s, fn, branch, text, image, images); err != nil {
+							return err
+						}
+					}
+				}
+				return nil
+			})
+		}
+		for _, split := range []bool{false, true, true, false} {
+			start := time.Now()
+			run(split)
+			t.Logf("split %t, resident reads %s", split, time.Since(start))
+		}
+		for index := range hashes {
+			branch := uint32(index)
+			want := d.read(t, joint+driver.DevicePtr(branch*rows*rowBytes), int(rows*rowBytes))
+			first := d.read(t, prompts+driver.DevicePtr(branch*text*rowBytes), int(text*rowBytes))
+			last := d.read(t, images+driver.DevicePtr(branch*image*rowBytes), int(image*rowBytes))
+			if !slices.Equal(first, want[:text*rowBytes]) || !slices.Equal(last, want[text*rowBytes:]) {
+				t.Fatalf("branch %d changed at the image boundary", branch)
+			}
+			hashes[branch] = sha256.Sum256(last)
+		}
+		if hashes[0] == hashes[1] {
+			t.Fatal("image outputs ignored the changed text")
+		}
+	})
 }

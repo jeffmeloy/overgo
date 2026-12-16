@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/envsetting"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/quietmachine"
@@ -24,19 +25,26 @@ func TestVerifyHoldsModelScratch(t *testing.T) {
 	}
 	folder := testcheck.Must(landing.HoldGateTemp(nil))(t)
 	t.Setenv("WANT_GATE_TEMP", folder.Dir())
+	t.Setenv("WANT_PARENT_TURNS", os.Getenv(envsetting.TurnEnvironment))
 	testcheck.NoError(t, folder.Release())
 	t.Chdir(module)
 	testcheck.WriteTextFile(t, module, "go.mod", "module fixture\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, module, "stage_test.go", `package fixture
 import ("os"; "testing")
 func TestStage(t *testing.T) {
+	if os.Getenv("`+envsetting.TurnEnvironment+`") != os.Getenv("WANT_PARENT_TURNS") {
+		t.Fatal("host scratch fixture took a device turn")
+	}
 	for _, name := range []string{"TMPDIR", "GOTMPDIR", "TEMP", "TMP"} {
 		if os.Getenv(name) != os.Getenv("WANT_GATE_TEMP") { t.Fatal(name, os.Getenv(name)) }
 	}
 	if err := os.Link("go.mod", t.TempDir()+"/model"); err != nil { t.Fatal(err) }
 }
 `)
-	const check = "go test -count=1 -tags=modeltest . -run '^TestStage$'"
+	// Check scratch in the shell as well as the child. This is a host
+	// filesystem fixture. The plain device group has its own isolated
+	// turn in TestVerifyHoldsOneTurnForCUDAOnly.
+	const check = `test "$TMPDIR" = "$WANT_GATE_TEMP" && go test -count=1 -tags=modeltest . -run '^TestStage$'`
 	step := plan.Step{ID: "do", Verify: check + " && echo finished && false",
 		VerificationBatch: &plan.VerificationBatch{Checkpoints: []plan.VerificationCheckpoint{{ID: "model", Verify: check}}}}
 	err := runVerify(plan.Item{ID: "fixture"}, step)

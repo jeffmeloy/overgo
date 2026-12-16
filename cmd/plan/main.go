@@ -24,9 +24,7 @@ import (
 	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
-	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
-	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/scorecard/publication"
 	"overgo/internal/strictjson"
@@ -165,7 +163,7 @@ func run(c cli, args []string) error {
 		}
 		filed, source, err := filedRows(c.from, os.Stdin)
 		if err == nil {
-			err = checksRefused(filed.Items)
+			err = plan.ValidateNewVerifiers(plan.Plan{}, filed.Items)
 		}
 		if err != nil {
 			return err
@@ -198,7 +196,7 @@ func run(c cli, args []string) error {
 	case c.setfiles:
 		return editPlan(role, c, args, "")
 	case c.addstep:
-		if err := verifyRefusal(c.verifyCmd); err != nil {
+		if err := plan.ValidateVerify(c.verifyCmd); err != nil {
 			return err
 		}
 		return editPlan(role, c, args, "step added")
@@ -212,7 +210,7 @@ func run(c cli, args []string) error {
 		if len(args) != 1 || strings.TrimSpace(c.title) == "" {
 			return errors.New("usage: plan -add <item-id> -title <title> [-before <id>] [-vcmd <verify>] [-files <a,b>]")
 		}
-		if err := verifyRefusal(c.verifyCmd); err != nil {
+		if err := plan.ValidateVerify(c.verifyCmd); err != nil {
 			return err
 		}
 		return addItem(commandWorktree, args[0], c, role)
@@ -248,7 +246,7 @@ func run(c cli, args []string) error {
 		if len(args) != extent.PairedExtent || strings.TrimSpace(c.verifyCmd) == "" {
 			return errors.New("usage: plan -setverify <item-id> <step-id> -vcmd <cmd>")
 		}
-		if err := verifyRefusal(c.verifyCmd); err != nil {
+		if err := plan.ValidateVerify(c.verifyCmd); err != nil {
 			return err
 		}
 		return setStepVerify(commandWorktree, args[0], args[1], c.verifyCmd)
@@ -896,67 +894,6 @@ FINDINGS park off-scope work: go run ./cmd/finding -h
 		}
 		fmt.Fprintln(output, "BATCH declarations add required acceptance; full gating and parent completion remain mandatory.")
 	}
-}
-
-// verifyRefusal is why a step may not take command as its check, nil where it may: a browser test named outside the
-// lane runner that makes it run, where it skips; or a check that reads a file under the runtime state directory
-// (processlock.StateDirectory) by hand, which the gate's candidate checkout does not hold and whose lines a read's check
-// read wrongly three times (passes-query, SQA-453): the passes the lanes and the landings keep are asked of the tool
-// that keeps them, validate -passed-since; or a check that cannot run as written by the parse the commit's form stage
-// reads it with (runrecord.ParseVerify), so its form fails once, when it is filed, and not at the commit after the work
-// is done (check-form: full-measurement/run's check, s=$(...), was refused at its commit on 2026-11-24, the sixth such
-// refusal). Whether the packages it names hold a test it runs is the commit's to read, in the change that adds them.
-func verifyRefusal(command string) error {
-	switch {
-	case strings.TrimSpace(command) == "false":
-		// A check no work can pass fails at its commit whatever the step did (SQA-482: measured-names-first/do,
-		// contended-credit/do, user-size-inapplicable/do and flash-next-projection/do were each filed with it, retired,
-		// and landed under another step).
-		return errors.New("plan: the check false fails whatever the work does; name the test the change will add (go test ./<package> -run '^<Test>$'), which the commit's form stage finds once it is written")
-	case browserVerifyOutsideLane(command):
-		return errors.New("plan: a browser test is evidence only where it runs (outside it the test skips): run a page acceptance with " + clioptions.WebUILaneEnvironment + "=1 and a model journey with " + clioptions.ModelJourneyEnvironment + "=1, as their lanes do")
-	case strings.Contains(command, processlock.StateDirectory):
-		return fmt.Errorf("plan: a check reads %s by hand, which the gate's candidate checkout does not hold; ask the tool that keeps the records: go run ./cmd/validate -passed-since <commit> <package>.<Test>...", processlock.StateDirectory)
-	}
-	if strings.TrimSpace(command) == "" {
-		return nil
-	}
-	parsed, err := runrecord.ParseVerify(command)
-	if err != nil {
-		return fmt.Errorf("plan: the check cannot run as written, as the commit's form stage reads it: %w", err)
-	}
-	// A check that runs a test more than once passes no commit: the verify stage takes one run of a test as its evidence
-	// and calls a test that ran again ineligible (internal/testevidence). clone-process/hub-test-order was filed with
-	// -count=4000 and refused so by its first preflight, six minutes in (2026-11-27).
-	for _, segment := range parsed.Segments {
-		for _, flag := range segment.Flags {
-			if count, found := strings.CutPrefix(flag, "-count="); segment.Kind == runrecord.SegmentGoTest && found && count != "1" {
-				return fmt.Errorf("plan: the check runs its tests %s times (%s), and a commit takes one run of a test as its evidence and passes none that ran again; "+
-					"run it once, and where the fault shows one run in many say the runs that show it gone in the step's reasoning or have the test repeat its own case", count, flag)
-			}
-		}
-	}
-	return nil
-}
-
-// checksRefused is the first refusal (verifyRefusal) of the checks the rows' steps take, nil where each may.
-func checksRefused(items []plan.Item) error {
-	for _, item := range items {
-		for _, step := range item.Steps {
-			if err := verifyRefusal(step.Verify); err != nil {
-				return fmt.Errorf("%s/%s: %w", item.ID, step.ID, err)
-			}
-		}
-	}
-	return nil
-}
-
-// browserVerifyOutsideLane: a verify naming a browser test without the switch that makes it run, where outside it the
-// test skips: a page acceptance without clioptions.WebUILaneEnvironment and a model journey without
-// clioptions.ModelJourneyEnvironment, which their lanes set as they run each by go test.
-func browserVerifyOutsideLane(command string) bool {
-	return strings.Contains(command, clioptions.BrowserTestPrefix) && !strings.Contains(command, clioptions.WebUILaneEnvironment+"=1") ||
-		strings.Contains(command, clioptions.ModelJourneyPrefix) && !strings.Contains(command, clioptions.ModelJourneyEnvironment+"=1")
 }
 
 // runVerify executes the step's verify command; its exit code is the verdict.

@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"overgo/internal/plan"
+)
 
 // TestBrowserVerifyOutsideLane pins the rule a verify must satisfy: a page acceptance and a model journey are named only
 // with the switch their lanes run them under, by go test, as the lanes run them (SQA-689: the page acceptances had a
@@ -15,7 +19,7 @@ func TestBrowserVerifyOutsideLane(t *testing.T) {
 		"go test ./internal/server -run '^TestModelJourneyFirstRun$' -count=1":                        true,
 		"OVERGO_MODEL_JOURNEY=1 go test ./internal/server -run '^TestModelJourneyFirstRun$' -count=1": false,
 	} {
-		if browserVerifyOutsideLane(command) != outside {
+		if err := plan.ValidateVerify(command); (err != nil) != outside {
 			t.Fatalf("%q outside the lane = %v, want %v", command, !outside, outside)
 		}
 	}

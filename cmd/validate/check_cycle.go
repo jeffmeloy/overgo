@@ -391,7 +391,7 @@ func restorationTargets(ctx context.Context, root, pinned string) (map[string]sc
 	held := map[string]string{}
 	var standing []string
 	take := func(name string, data []byte) error {
-		filed, untargeted, err := planTargets(data)
+		filed, untargeted, err := planTargets(data, name != plan.Path)
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
@@ -438,7 +438,7 @@ func restorationTargets(ctx context.Context, root, pinned string) (map[string]sc
 // names none, and the keys checked with none. One key at two targets is refused. A plan of another revision is read
 // for its checks alone, as landing reads one for its steps, so a field the plan has gained or lost since does not
 // refuse it.
-func planTargets(data []byte) (targets map[string]scorecard.Target, untargeted []string, err error) {
+func planTargets(data []byte, historical bool) (targets map[string]scorecard.Target, untargeted []string, err error) {
 	var document struct {
 		Items []struct {
 			ID    string `json:"id"`
@@ -456,6 +456,13 @@ func planTargets(data []byte) (targets map[string]scorecard.Target, untargeted [
 		for _, step := range item.Steps {
 			check, err := runrecord.ParseVerify(step.Verify)
 			if err != nil {
+				// A broken test in immutable history must not hide another step's
+				// filing (SQA-866). Refuse any possible gap command and every
+				// malformed live check. Always parse valid commands in full.
+				if historical && strings.HasPrefix(strings.TrimSpace(step.Verify), "go test ") &&
+					!strings.Contains(step.Verify, "./cmd/validate") && !strings.Contains(step.Verify, "-gap") {
+					continue
+				}
 				return nil, nil, fmt.Errorf("%s/%s: %w", item.ID, step.ID, err)
 			}
 			for _, segment := range check.Segments {

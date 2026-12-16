@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"encoding/json"
 	"io"
 	"slices"
 	"strings"
@@ -187,6 +188,43 @@ func TestAFindingIsAnsweredOnlyByARowNamingIt(t *testing.T) {
 	}
 }
 
+// checkPlanCandidate prepares the plan as the gate would, without executing the candidate's checks.
+func checkPlanCandidate(t *testing.T, fixture *repoFixture, ref string) error {
+	t.Helper()
+	l := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Ref: ref, Log: io.Discard, Message: []byte("row/do")}, scratch: t.TempDir(), details: map[string]string{}}
+	testcheck.NoError(t, l.parents(t.Context()))
+	return l.shipSet(t.Context())
+}
+
+// TestALandingValidatesNewAndChangedChecks exercises direct edits that bypass cmd/plan (SQA-866).
+func TestALandingValidatesNewAndChangedChecks(t *testing.T) {
+	t.Parallel()
+	fixture := newRowFixture(t, nil)
+	for _, tc := range []struct{ command, want string }{
+		{"go test ./p -run '^TestBroken", "unbalanced"},
+		{"false", "fails whatever"},
+		{"go test ./p -count=2", "one run"},
+		{"cat .overgo-runtime/lanes.log", "validate -passed-since"},
+		{"go test ./p -run '^TestWebUIBrowserFirstRun$'", "browser test"},
+		{"OVERGO_WEBUI_LANE=1 go test ./p && go test ./p -run '^TestWebUIBrowserFirstRun$'", "browser test"},
+	} {
+		for _, id := range []string{"do", "new"} {
+			candidate := rowPlan([2]string{id, tc.command})
+			if id == "new" {
+				candidate.Items[0].Steps = append(candidate.Items[0].Steps, plan.Step{ID: "do", Verify: "true"})
+			}
+			fixture.write(plan.Path, string(testcheck.Must(json.Marshal(candidate))(t)))
+			err := checkPlanCandidate(t, fixture, PlanOnlyRef)
+			if err == nil || !strings.Contains(err.Error(), "row/"+id) || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("row/%s accepted %q or failed for the wrong reason: %v", id, tc.command, err)
+			}
+		}
+	}
+	fixture.commitPlan(rowPlan([2]string{"do", "false"}))
+	testcheck.NoError(t, plan.Save(fixture.planPath(), rowPlan([2]string{"do", "false"}, [2]string{"new", "OVERGO_WEBUI_LANE=1 go test ./p -run '^TestWebUIBrowserFirstRun$'"})))
+	testcheck.NoError(t, checkPlanCandidate(t, fixture, PlanOnlyRef))
+}
+
 // TestChangedCheckPreservesAcceptedObligations exercises the same comparison on filings and code landings.
 func TestChangedCheckPreservesAcceptedObligations(t *testing.T) {
 	t.Parallel()
@@ -196,12 +234,6 @@ func TestChangedCheckPreservesAcceptedObligations(t *testing.T) {
 		both = one + " && go test ./p -count=1 -run '^TestB$'"
 		gap  = "go run ./cmd/validate -scorecard -gap scorecard-regressed-dbb460b2b672d2ab -target 171.412041"
 	)
-	check := func(t *testing.T, fixture *repoFixture, ref string) error {
-		t.Helper()
-		l := &landing{home: trunkAt(t, fixture.repo), Options: Options{Repo: fixture.repo, Ref: ref, Log: io.Discard, Message: []byte("row/do")}, scratch: t.TempDir(), details: map[string]string{}}
-		testcheck.NoError(t, l.parents(t.Context()))
-		return l.shipSet(t.Context())
-	}
 	for _, tc := range []struct {
 		name, prior, next, refused string
 	}{
@@ -229,7 +261,7 @@ func TestChangedCheckPreservesAcceptedObligations(t *testing.T) {
 				if ref != PlanOnlyRef {
 					fixture.write("a.txt", "after\n")
 				}
-				err := check(t, fixture, ref)
+				err := checkPlanCandidate(t, fixture, ref)
 				if tc.refused == "" {
 					testcheck.NoError(t, err)
 				} else if err == nil || !strings.Contains(err.Error(), tc.refused) {
@@ -243,12 +275,12 @@ func TestChangedCheckPreservesAcceptedObligations(t *testing.T) {
 		fixture := newCheckedFixture(t, nil, two)
 		next := rowPlan([2]string{"carry", two})
 		testcheck.NoError(t, plan.Save(fixture.planPath(), next))
-		if err := check(t, fixture, PlanOnlyRef); err == nil || !strings.Contains(err.Error(), "row/do") {
+		if err := checkPlanCandidate(t, fixture, PlanOnlyRef); err == nil || !strings.Contains(err.Error(), "row/do") {
 			t.Fatalf("a mention concealed a deletion: %v", err)
 		}
 		next.Retired = []plan.Retirement{{Row: "row/do", Reason: "the carry step has both checks"}}
 		testcheck.NoError(t, plan.Save(fixture.planPath(), next))
-		testcheck.NoError(t, check(t, fixture, PlanOnlyRef))
+		testcheck.NoError(t, checkPlanCandidate(t, fixture, PlanOnlyRef))
 	})
 	t.Run("only the exact answer", func(t *testing.T) {
 		fixture := newCheckedFixture(t, nil, two)
@@ -258,11 +290,11 @@ func TestChangedCheckPreservesAcceptedObligations(t *testing.T) {
 		next := testcheck.Must(plan.Answer(prior, "choice", one))(t)
 		next.Items[0].Steps[0].Verify = "true"
 		testcheck.NoError(t, plan.Save(fixture.planPath(), next))
-		if err := check(t, fixture, PlanOnlyRef); err == nil || !strings.Contains(err.Error(), "TestA") {
+		if err := checkPlanCandidate(t, fixture, PlanOnlyRef); err == nil || !strings.Contains(err.Error(), "TestA") {
 			t.Fatalf("unrelated replacement: %v", err)
 		}
 		next.Items[0].Steps[0].Verify = one
 		testcheck.NoError(t, plan.Save(fixture.planPath(), next))
-		testcheck.NoError(t, check(t, fixture, PlanOnlyRef))
+		testcheck.NoError(t, checkPlanCandidate(t, fixture, PlanOnlyRef))
 	})
 }

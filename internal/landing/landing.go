@@ -838,6 +838,11 @@ func (l *landing) row(ctx context.Context) error {
 		if before, err = plan.Parse(held); err != nil {
 			return err
 		}
+	}
+	if err := plan.ValidateNewVerifiers(before, document.Items); err != nil {
+		return err
+	}
+	if holds {
 		l.changedTerms = termsChanged(before, l.widenedTerms(document))
 		if err := l.landedAgain(ctx, before, document); err != nil {
 			return err

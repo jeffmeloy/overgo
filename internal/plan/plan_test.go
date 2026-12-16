@@ -1,6 +1,8 @@
 package plan
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -82,6 +84,20 @@ func TestOpenStepRequiresVerifier(t *testing.T) {
 	}}}
 	if err := Validate(document); err == nil {
 		t.Fatal("a step without a verifier passed validation")
+	}
+}
+
+// TestMalformedVerifierCannotEnterThePlan checks every live plan write and the parser used before a landing.
+func TestMalformedVerifierCannotEnterThePlan(t *testing.T) {
+	t.Parallel()
+	const broken = "go test ./p -run '^TestFirst && go test ./q -run '^TestOther$'"
+	document := Plan{Items: []Item{{ID: "row", Steps: []Step{{ID: "check", Verify: broken}}}}}
+	data := testcheck.Must(json.Marshal(document))(t)
+	_, parseErr := Parse(data)
+	for _, err := range []error{Validate(document), parseErr, Save(filepath.Join(t.TempDir(), "plan.json"), document)} {
+		if err == nil || !strings.Contains(err.Error(), "row/check") || !strings.Contains(err.Error(), "unbalanced") {
+			t.Errorf("malformed verifier produced %v, want its step and quote error", err)
+		}
 	}
 }
 

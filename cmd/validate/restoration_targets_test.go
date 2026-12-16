@@ -9,6 +9,47 @@ import (
 	"overgo/internal/testcheck"
 )
 
+// TestHistoricalTargetsIgnoreOnlyUnrelatedBrokenChecks keeps prior filings readable after a broken test was replaced.
+func TestHistoricalTargetsIgnoreOnlyUnrelatedBrokenChecks(t *testing.T) {
+	t.Parallel()
+	const key = "scorecard-regressed-0123456789abcdef"
+	const gap = "go run ./cmd/validate -scorecard -gap " + key + " -target 2.5"
+	const broken = "go test ./p -run '^TestFirst && go test ./q -run '^TestOther$'"
+	document := func(check string) string {
+		return `{"items":[{"id":"row","steps":[{"id":"other","verify":"` + check + `"},{"id":"decline","verify":"` + gap + `"}]}]}`
+	}
+	repo, _ := fixtureRepository(t)
+	write := func(check string) {
+		testcheck.WriteTextFile(t, repo, "docs/plan.json", document(check))
+	}
+	commit := func() string {
+		runTestGit(t, repo, "add", "docs/plan.json")
+		runTestGit(t, repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "filing")
+		return runTestGit(t, repo, "rev-parse", "HEAD")
+	}
+	write(broken)
+	pinned := commit()
+	write("go test ./p")
+	targets, err := restorationTargets(t.Context(), repo, pinned)
+	if err != nil || !maps.Equal(targets, map[string]scorecard.Target{key: {Value: 2.5}}) {
+		t.Fatalf("historical filing beside an unrelated test: %v, %v", targets, err)
+	}
+	life := testcheck.Must(planLives(t.Context(), repo, []string{key}))(t)[key]
+	if len(life) != 1 || !life[0].held || life[0].target != targets[key] {
+		t.Fatalf("lost the original filing: %v", life)
+	}
+	write(broken)
+	if _, err := restorationTargets(t.Context(), repo, pinned); err == nil || !strings.Contains(err.Error(), "row/other") {
+		t.Fatalf("malformed live check: %v", err)
+	}
+	write("go test ./p && " + gap + "'")
+	damaged := commit()
+	write("go test ./p")
+	if _, err := restorationTargets(t.Context(), repo, pinned); err == nil || !strings.Contains(err.Error(), damaged) || !strings.Contains(err.Error(), "row/other") {
+		t.Fatalf("malformed historical gap: %v", err)
+	}
+}
+
 // TestACloseHoldsEachDeclineToTheTargetItWasFiledWith holds the restoration targets a campaign's close reads
 // (restorationTargets) to the plan of the pinned revision and the declines the plan files since: each key, read from its
 // check whatever its row is called (a decline filed again after its row landed carries the scorecard's name), keeps the

@@ -38,7 +38,10 @@ func TestTheRestorationPlanHoldsOnlyTheSixMatchedTargets(t *testing.T) {
 		} `json:"items"`
 	}
 	testcheck.NoError(t, json.Unmarshal(data, &document))
-	targets := testcheck.Must(func() (map[string]scorecard.Target, error) { targets, _, err := planTargets(data); return targets, err }())(t)
+	targets := testcheck.Must(func() (map[string]scorecard.Target, error) {
+		targets, _, err := planTargets(data, true)
+		return targets, err
+	}())(t)
 	filed := regexp.MustCompile(`^Restore (.+) to (\S+) `)
 	var substituted []string
 	for _, item := range document.Items {

@@ -15,7 +15,7 @@ import (
 func TestACheckThatCannotRunAsWrittenIsRefusedWhenFiled(t *testing.T) {
 	t.Parallel()
 	const refused = "A=1 && go test ./internal/plan -run '^TestX$'"
-	if err := verifyRefusal(refused); err == nil || !strings.Contains(err.Error(), "cannot run as written") || !strings.Contains(err.Error(), "runs nothing") {
+	if err := plan.ValidateVerify(refused); err == nil || !strings.Contains(err.Error(), "cannot run as written") || !strings.Contains(err.Error(), "runs nothing") {
 		t.Fatalf("a plain chain whose first segment only assigns is filed: %v", err)
 	}
 	for _, command := range []string{
@@ -24,12 +24,12 @@ func TestACheckThatCannotRunAsWrittenIsRefusedWhenFiled(t *testing.T) {
 		"git merge-base --is-ancestor 3fe41bfa0 HEAD && go run ./cmd/validate -lanes-passed-at 3fe41bfa0",
 		"go run ./cmd/validate -scorecard | grep -oE '^\\| Un-0 \\| image-gen \\| [0-9]' | sort -u | wc -l | grep -qx 1",
 	} {
-		if err := verifyRefusal(command); err != nil {
+		if err := plan.ValidateVerify(command); err != nil {
 			t.Errorf("%q may be a check: %v", command, err)
 		}
 	}
 	rows := []plan.Item{{ID: "measured", Steps: []plan.Step{{ID: "run", Verify: refused}}}}
-	if err := checksRefused(rows); err == nil || !strings.HasPrefix(err.Error(), "measured/run: ") {
+	if err := plan.ValidateNewVerifiers(plan.Plan{}, rows); err == nil || !strings.HasPrefix(err.Error(), "measured/run: ") {
 		t.Fatalf("rows filed whole are refused by the step whose check cannot run as written: %v", err)
 	}
 }
@@ -41,11 +41,11 @@ func TestACheckThatCannotRunAsWrittenIsRefusedWhenFiled(t *testing.T) {
 func TestACheckNoWorkCanPassIsRefusedWhenFiled(t *testing.T) {
 	t.Parallel()
 	for _, command := range []string{"false", " false "} {
-		if err := verifyRefusal(command); err == nil || !strings.Contains(err.Error(), "fails whatever the work does") {
+		if err := plan.ValidateVerify(command); err == nil || !strings.Contains(err.Error(), "fails whatever the work does") {
 			t.Errorf("the check %q was filed as %v; want it refused", command, err)
 		}
 	}
-	if err := verifyRefusal("go test ./internal/plan -count=1 -run '^TestTheChangesOwnTest$'"); err != nil {
+	if err := plan.ValidateVerify("go test ./internal/plan -count=1 -run '^TestTheChangesOwnTest$'"); err != nil {
 		t.Errorf("a check naming the test the change will add was refused: %v", err)
 	}
 }
@@ -63,7 +63,7 @@ func TestACheckThatRepeatsATestIsRefusedWhenFiled(t *testing.T) {
 		"go test ./internal/server -count 2 -run '^TestEventHubFansOutOnce$'",
 		"go vet ./internal/server && go test ./internal/server -count=3",
 	} {
-		if err := verifyRefusal(command); err == nil || !strings.Contains(err.Error(), "one run of a test") {
+		if err := plan.ValidateVerify(command); err == nil || !strings.Contains(err.Error(), "one run of a test") {
 			t.Errorf("the check %q was filed as %v; want it refused as one that repeats a test", command, err)
 		}
 	}
@@ -72,7 +72,7 @@ func TestACheckThatRepeatsATestIsRefusedWhenFiled(t *testing.T) {
 		"go test ./internal/server -run '^TestEventHubFansOutOnce$'",
 		"OVERGO_WEBUI_LANE=1 go test ./internal/webuilane -count=1 -run '^TestWebUIBrowserCaptureWaitsForTransition$'",
 	} {
-		if err := verifyRefusal(command); err != nil {
+		if err := plan.ValidateVerify(command); err != nil {
 			t.Errorf("the check %q, which runs its tests once, was refused: %v", command, err)
 		}
 	}

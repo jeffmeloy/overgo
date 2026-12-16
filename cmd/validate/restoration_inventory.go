@@ -117,7 +117,7 @@ func planLives(ctx context.Context, root string, keys []string) (map[string]plan
 		if err != nil {
 			return nil, err
 		}
-		filed, untargeted, err := planTargets(data)
+		filed, untargeted, err := planTargets(data, true)
 		if err != nil {
 			return nil, fmt.Errorf("%.12s:%s: %w", revision, plan.Path, err)
 		}

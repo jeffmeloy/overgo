@@ -33,6 +33,8 @@ const (
 // VerifySegment is one command of a verifier, words unquoted.
 type VerifySegment struct {
 	Kind segmentKind
+	// Source preserves the original quoting of one command in a plain && chain.
+	Source string
 	// Env holds leading NAME=value assignments, an `env` prefix included.
 	Env []string
 	// Fields are the command words after the environment assignments.
@@ -66,6 +68,7 @@ func ParseVerify(command string) (VerifyCommand, error) {
 		return VerifyCommand{}, err
 	}
 	parsed := VerifyCommand{Composite: composite}
+	start := 0
 	var current []verifyWord
 	flush := func() error {
 		if len(current) == 0 {
@@ -87,6 +90,9 @@ func ParseVerify(command string) (VerifyCommand, error) {
 			}
 			return err
 		}
+		if !composite {
+			segment.Source = strings.TrimSpace(command[start:current[len(current)-1].end])
+		}
 		parsed.Segments = append(parsed.Segments, segment)
 		current = nil
 		return nil
@@ -96,6 +102,7 @@ func ParseVerify(command string) (VerifyCommand, error) {
 			if err := flush(); err != nil {
 				return VerifyCommand{}, err
 			}
+			start = word.end
 			continue
 		}
 		current = append(current, word)
@@ -229,7 +236,9 @@ func verifyWords(command string) (words []verifyWord, composite bool, err error)
 	}
 	operator := func(end int) {
 		emit(end)
-		words = append(words, verifyWord{operator: true})
+		// Only && chains use source positions. Other operators mark the
+		// command composite and keep it in a single shell.
+		words = append(words, verifyWord{operator: true, end: end + len("&&")})
 	}
 	for i := 0; i < len(command); i++ {
 		c := command[i]

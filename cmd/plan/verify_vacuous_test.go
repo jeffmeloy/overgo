@@ -1,12 +1,49 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/quietmachine"
+	"overgo/internal/testcheck"
 )
+
+// TestVerifyHoldsModelScratch checks the checkpoint and parent before the
+// landing judge. A different temporary volume turns model links into symlinks
+// whose canonical targets fall outside their staged inventory.
+func TestVerifyHoldsModelScratch(t *testing.T) {
+	root, session, module := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv(dataroot.Env, root)
+	t.Setenv(quietmachine.HeldEnvironment, "shared")
+	for _, key := range []string{"TMPDIR", "GOTMPDIR", "TEMP", "TMP"} {
+		t.Setenv(key, session)
+	}
+	folder := testcheck.Must(landing.HoldGateTemp(nil))(t)
+	t.Setenv("WANT_GATE_TEMP", folder.Dir())
+	testcheck.NoError(t, folder.Release())
+	t.Chdir(module)
+	testcheck.WriteTextFile(t, module, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, module, "stage_test.go", `package fixture
+import ("os"; "testing")
+func TestStage(t *testing.T) {
+	for _, name := range []string{"TMPDIR", "GOTMPDIR", "TEMP", "TMP"} {
+		if os.Getenv(name) != os.Getenv("WANT_GATE_TEMP") { t.Fatal(name, os.Getenv(name)) }
+	}
+	if err := os.Link("go.mod", t.TempDir()+"/model"); err != nil { t.Fatal(err) }
+}
+`)
+	const check = "go test -count=1 -tags=modeltest . -run '^TestStage$'"
+	step := plan.Step{ID: "do", Verify: check + " && echo finished && false",
+		VerificationBatch: &plan.VerificationBatch{Checkpoints: []plan.VerificationCheckpoint{{ID: "model", Verify: check}}}}
+	err := runVerify(plan.Item{ID: "fixture"}, step)
+	if err == nil || !strings.Contains(err.Error(), "finished") || os.TempDir() != session {
+		t.Fatalf("model check did not inherit private scratch or leaked its settings: %v", err)
+	}
+}
 
 // TestRunVerifyPassesTheMachineToItsCheck checks both commands before the
 // landing judge. A holder's own marker must reach each shell as the held flag.

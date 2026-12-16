@@ -21,6 +21,54 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "finding-review",
+      "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
+      "steps": [
+        {
+          "id": "release-turn",
+          "title": "SQA-870. Share store reads during cleanup and release the commit turn as soon as the next re-test is named.",
+          "verify": "go test -count=1 ./cmd/loop -run '^(TestCommitReadsRegistrationsOnlyForCandidates|TestTheCommitDueIsNamedBeforeTheTurnGoes|TestACommitClearsOnlyALandedRowsFolder|TestRowSequenceStateMachine|TestCommitClearsWhatNothingHolds|TestLeftoversDeletesOnlyWhatItsTableMarksFinished)$'",
+          "files": [
+            "cmd/loop/leftovers.go",
+            "cmd/loop/leftovers_test.go",
+            "cmd/loop/land.go",
+            "cmd/loop/land_test.go",
+            "cmd/loop/land_due_test.go"
+          ],
+          "rationale": "Read the store at most once under the removal lock, only for eligible entries. Preserve explicit listing and deletion semantics, independent worktrees, protected paths, failed reads, receipts and ordering. Keep the gate, confirmation and naming due inside the turn. Never clear on refusal."
+        },
+        {
+          "id": "new-tests",
+          "title": "SQA-869. Prioritize due failures, then genuinely new checks in mixed lanes, then the oldest outstanding pass. Report the counts.",
+          "verify": "go test -count=1 ./cmd/validate -run '^(TestNewChecksInAMixedLaneRunBeforeOlderPasses|TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst|TestAYieldKeepsTheLanesLastPass)$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestStatusReportsNewTestsInMixedLanes|TestStatusShowsTheTestsARetestOwes)$'",
+          "files": [
+            "cmd/validate/lane_reach.go",
+            "cmd/validate/lane_starve_test.go",
+            "cmd/validate/lane_last_pass_test.go",
+            "internal/plan/test_passes.go",
+            "cmd/loop/status.go",
+            "cmd/loop/lanes_run_test.go"
+          ],
+          "rationale": "Match the existing within-lane order. Keep the oldest previous pass visible. Distinguish unrun tests from failures, yields and inapplicability. Prove that after a yield the newly answered test no longer promotes the lane. Do not change reach, pass credit or rerun selection."
+        },
+        {
+          "id": "server-contracts",
+          "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
+          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
+          "files": [
+            "cmd/gguf/quantize.go",
+            "cmd/gguf/quantize_test.go",
+            "internal/gguf/quantize.go",
+            "internal/export/gguf.go",
+            "internal/server/export_size_preview_test.go",
+            "internal/server/protocol_chat.go",
+            "internal/server/chat_reasoning_test.go"
+          ],
+          "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
+        }
+      ]
+    },
+    {
       "id": "attention",
       "title": "Qualify the Ada overlap on Wan clips first. Keep packing and query error profiles offline. In compile-binding, trace the Control peak across live sessions, allocator buckets and scratch before changing retention. Use one manifest writer, screen on L4 and qualify adaptive dispatch and fallback locally per workload.",
       "steps": [
@@ -388,27 +436,6 @@
             "cmd/plan"
           ],
           "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
-        }
-      ]
-    },
-    {
-      "id": "finding-review",
-      "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
-      "steps": [
-        {
-          "id": "server-contracts",
-          "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
-          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
-          "files": [
-            "cmd/gguf/quantize.go",
-            "cmd/gguf/quantize_test.go",
-            "internal/gguf/quantize.go",
-            "internal/export/gguf.go",
-            "internal/server/export_size_preview_test.go",
-            "internal/server/protocol_chat.go",
-            "internal/server/chat_reasoning_test.go"
-          ],
-          "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
         }
       ]
     },

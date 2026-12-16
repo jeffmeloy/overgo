@@ -2,12 +2,34 @@ package landing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 	"time"
+
+	"overgo/internal/dataroot"
+	"overgo/internal/plan"
+	"overgo/internal/planverify"
+	"overgo/internal/runrecord"
 )
+
+// ExecuteCheck holds the gate's model scratch for the entire check. Staged
+// inventories require hard links on the data root's filesystem, including
+// when plan -verify starts outside the loop's environment.
+func ExecuteCheck(ctx context.Context, directory, command string, overrides []string, shown io.Writer, began func()) (class runrecord.VerdictClass, err error) {
+	if plan.OnTheCard(command) && os.Getenv(dataroot.Env) != "" {
+		var temp GateTemp
+		temp, err = HoldGateTemp(nil)
+		if err != nil {
+			return "", err
+		}
+		defer func() { err = errors.Join(err, temp.Release()) }()
+		overrides = temp.Environment(overrides)
+	}
+	return planverify.ExecuteShowing(ctx, directory, command, overrides, shown, began)
+}
 
 // JudgeCheck judges the checks of the steps ref names over the working tree at repo as the commit attempt does, by its
 // own stages (verify-as-gate): the tree is taken as a landing of ref takes it, each go test a check names is listed

@@ -52,7 +52,6 @@ func ExecuteShowing(ctx context.Context, directory, command string, overrides []
 	if ctx == nil {
 		return "", errors.New("verification context is nil")
 	}
-	environment := append(gitauthority.RepositoryEnvironment(), overrides...)
 	command = strings.TrimSpace(command)
 	if command == "" {
 		return "", errors.New("verification command is empty")
@@ -66,12 +65,25 @@ func ExecuteShowing(ctx context.Context, directory, command string, overrides []
 		return "", err
 	}
 	if parsed.BuildsCardTags() && !slices.ContainsFunc(overrides, func(entry string) bool { return strings.HasPrefix(entry, "OVERGO_CUDA_TEST=") }) {
-		environment = append(environment, "OVERGO_CUDA_TEST=1")
+		overrides = append(overrides, "OVERGO_CUDA_TEST=1")
 	}
 	if slices.ContainsFunc(parsed.Segments, handsAShellAString) {
 		return "", fmt.Errorf("%w: the check hands a shell a command string, which hides what it runs from the parse and its evidence from the check; run each command as its own", ErrFailed)
 	}
-	structuredGoTest := len(parsed.GoTests()) != 0
+	tests := parsed.GoTests()
+	// An empty -run or a skipped test can exit zero. Inspect its evidence
+	// before spending a card turn on the next command. Keep shell state,
+	// comments and control flow intact for everything except plain tests.
+	if !parsed.Composite && len(tests) > 1 && len(tests) == len(parsed.Segments) && !strings.ContainsAny(command, "#\r\n") {
+		for _, test := range tests {
+			if _, err := ExecuteShowing(ctx, directory, test.Source, overrides, shown, began); err != nil {
+				return "", err
+			}
+		}
+		return runrecord.ClassifyVerifyCommand(command), nil
+	}
+	environment := append(gitauthority.RepositoryEnvironment(), overrides...)
+	structuredGoTest := len(tests) != 0
 	// A check that runs no go test of its own (a wrapper command, a shell pipeline) starts no test
 	// binary go test's JSON would say began, so its caller's clock starts with the check (overrun-every-check): on
 	// 2026-11-24 moss-page/pictures' undo run hung 32 minutes in a browser check and nothing said so.

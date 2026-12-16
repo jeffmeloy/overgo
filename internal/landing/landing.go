@@ -52,7 +52,6 @@ import (
 	"overgo/internal/gitauthority"
 	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
-	"overgo/internal/planverify"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/processmeasure"
@@ -1534,7 +1533,7 @@ func (l *landing) verify(ctx context.Context) error {
 		}
 		// The check shows its progress in the landing's log as it runs, as each stage does.
 		started := time.Now()
-		if _, err := planverify.ExecuteShowing(ctx, l.stageRoot(), verifier, l.commandEnvironment(l.stageRoot(), []string{}), l.Log, nil); err != nil {
+		if _, err := ExecuteCheck(ctx, l.stageRoot(), verifier, l.commandEnvironment(l.stageRoot(), []string{}), l.Log, nil); err != nil {
 			return err
 		}
 		if l.passedWalls == nil {

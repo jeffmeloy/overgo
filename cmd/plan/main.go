@@ -23,7 +23,6 @@ import (
 	"overgo/internal/extent"
 	"overgo/internal/landing"
 	"overgo/internal/plan"
-	"overgo/internal/planverify"
 	"overgo/internal/quietmachine"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/scorecard/publication"
@@ -913,14 +912,14 @@ func verifyHeld(it plan.Item, st plan.Step) error {
 	if st.VerificationBatch != nil {
 		for _, checkpoint := range st.VerificationBatch.Checkpoints {
 			fmt.Fprintf(os.Stderr, "plan verify %s/%s checkpoint %s: %s\n", it.ID, st.ID, checkpoint.ID, checkpoint.Verify)
-			if _, err := planverify.Execute(context.Background(), commandWorktree, checkpoint.Verify, held); err != nil {
+			if _, err := landing.ExecuteCheck(context.Background(), commandWorktree, checkpoint.Verify, held, os.Stderr, nil); err != nil {
 				return fmt.Errorf("verify %s/%s checkpoint %s: %w", it.ID, st.ID, checkpoint.ID, err)
 			}
 		}
 	}
 	fmt.Fprintf(os.Stderr, "plan verify %s/%s: %s\n", it.ID, st.ID, st.Verify)
 	started := time.Now()
-	class, err := planverify.Execute(context.Background(), commandWorktree, st.Verify, held)
+	class, err := landing.ExecuteCheck(context.Background(), commandWorktree, st.Verify, held, os.Stderr, nil)
 	if err != nil {
 		return fmt.Errorf("verify %s/%s: %w -- run the named oracle against its real prerequisite or record a recorded stop", it.ID, st.ID, err)
 	}

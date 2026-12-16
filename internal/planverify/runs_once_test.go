@@ -1,6 +1,7 @@
 package planverify
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,34 @@ import (
 
 	"overgo/internal/testcheck"
 )
+
+// TestEmptySelectorStopsTheNextTest checks the evidence from each direct
+// invocation before allowing a later, possibly model-backed, one to run.
+func TestEmptySelectorStopsTheNextTest(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testcheck.WriteTextFile(t, dir, "go.mod", "module fixture\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, dir, "probe_test.go", `package fixture
+import ("os"; "testing")
+func TestSkipped(t *testing.T) { t.Skip("no fixture") }
+func TestLater(t *testing.T) {
+	if os.Getenv("PHRASE") != "a && b" { t.Fatal("lost quoting") }
+	if err := os.WriteFile("ran",nil,0600); err != nil { t.Fatal(err) }
+}
+`)
+	const later = "PHRASE='a && b' go test -count=1 . -run '^TestLater$'"
+	for _, name := range []string{"TestMissing", "TestSkipped"} {
+		command := "go test . -count=1 -run '^" + name + "$'&&" + later
+		_, err := Execute(t.Context(), dir, command, nil)
+		_, stat := os.Stat(filepath.Join(dir, "ran"))
+		if !errors.Is(err, ErrVacuous) || !errors.Is(stat, os.ErrNotExist) {
+			t.Fatalf("%s: got %v, later marker %v", name, err, stat)
+		}
+	}
+	if _, err := Execute(t.Context(), dir, later+" && "+later, nil); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // TestACheckRunsOnce holds a step's check to one run (cheap-first/form): a second run of every host check, held to
 // agree with the first, doubled each check's time, and no refusal recorded nor any commit names a run that disagreed.

@@ -21,6 +21,64 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "finding-review",
+      "title": "Use ordinary card waits to reduce repeat costs in validation and cleanup, then correct the server contracts. Keep proof and public behavior independent of internal speedups.",
+      "steps": [
+        {
+          "id": "local-locations",
+          "title": "Read registered local paths directly from the location index for both cleanup and withdrawal.",
+          "verify": "go test -count=1 ./internal/overgodb -run '^TestLocalLocationsMatchVisibleRegistrations$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestLeftoversListsEveryDeclaredPlaceWithItsRule|TestWithdrawalTakesOnlyARunsCheckpointRegistrations|TestCommitReadsRegistrationsOnlyForCandidates)$'",
+          "files": [
+            "internal/overgodb/outside_locations.go",
+            "internal/overgodb/outside_locations_test.go",
+            "cmd/loop/leftovers.go",
+            "cmd/loop/leftovers_test.go"
+          ],
+          "rationale": "SQA-872. The 304-page walk visits 92 million candidates for 8692 registrations and costs 19.6 s when needed. Preserve visibility, order, managed paths, cancellation, read-only behavior and protection on errors. Compare with the previous walk. Leave general pagination alone unless its remaining callers show material cost."
+        },
+        {
+          "id": "tabular-features",
+          "title": "Reuse frozen TabFM inputs within one objective, rerunning the current decoder for every prediction and update.",
+          "verify": "go test -count=1 ./internal/tabularicl -run '^TestFrozenFeaturesPreserveTrainingAndPrediction$' \u0026\u0026 go test -count=1 ./cmd/train -run '^TestTableObjectiveEncodesEachRecordOnce$' \u0026\u0026 go test -count=1 ./cmd/train -run '^(TestTabularObjectiveApprovesOnLabelAccuracyGain|TestTrainTabularRegressionObjective)$'",
+          "files": [
+            "cmd/train/route_tabular.go",
+            "cmd/train/route_tabular_test.go",
+            "internal/tabularicl/forward.go",
+            "internal/tabularicl/train.go",
+            "internal/tabularicl/runtime_test.go",
+            "internal/tabularicl/train_test.go"
+          ],
+          "rationale": "SQA-873. The baseline and candidate encode the same 132 held-out requests in a 1017 s lane test. Bind reuse to a record and frozen head. Hide query targets, validate training labels, avoid retaining single-use training inputs and skip evaluation in proof mode. Check exact predictions, loss, updates and encoder counts on both tasks. Use the device checkpoint test for real optimizer coverage and report the model lane time when available."
+        },
+        {
+          "id": "gemma-axes",
+          "title": "Measure all eight Gemma precision paths on demand. Keep a small real execution check of every path in the models lane alongside normal answer parity.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestPrecisionComparisonSeparatesCacheAndProjectionEffects$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestProjectionSwitchChangesOnlyTheArithmetic$' \u0026\u0026 go test -tags=modeltest -count=1 ./cmd/evaluate -run '^TestGemmaPrecisionAxes$'",
+          "files": [
+            "cmd/evaluate/answers_model_test.go",
+            "cmd/evaluate/precision_comparison_test.go",
+            "internal/inference/runner_weights.go"
+          ],
+          "rationale": "SQA-874. The 371 s sweep records answer differences but also checks evidence binding, execution and fallback. Keep those assertions on a pinned prompt across the whole matrix. Preserve the full 24-case comparison as an explicit one-load benchmark. Keep the served answer tests unchanged. Verify benchmark discovery and execution, compare lane time, and avoid changing shared inference APIs for diagnostic-only prefix scores."
+        },
+        {
+          "id": "server-contracts",
+          "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
+          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
+          "files": [
+            "cmd/gguf/quantize.go",
+            "cmd/gguf/quantize_test.go",
+            "internal/gguf/quantize.go",
+            "internal/export/gguf.go",
+            "internal/server/export_size_preview_test.go",
+            "internal/server/protocol_chat.go",
+            "internal/server/chat_reasoning_test.go"
+          ],
+          "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
+        }
+      ]
+    },
+    {
       "id": "attention",
       "title": "Qualify the Ada overlap on Wan clips first. Keep packing and query error profiles offline. In compile-binding, trace the Control peak across live sessions, allocator buckets and scratch before changing retention. Use one manifest writer, screen on L4 and qualify adaptive dispatch and fallback locally per workload.",
       "steps": [
@@ -132,52 +190,6 @@
           "depends_on": [
             "attention/language-prefill"
           ]
-        }
-      ]
-    },
-    {
-      "id": "finding-review",
-      "title": "Use ordinary card waits to reduce repeat costs in validation and cleanup, then correct the server contracts. Keep proof and public behavior independent of internal speedups.",
-      "steps": [
-        {
-          "id": "tabular-features",
-          "title": "Reuse frozen TabFM inputs within one objective, rerunning the current decoder for every prediction and update.",
-          "verify": "go test -count=1 ./internal/tabularicl -run '^TestFrozenFeaturesPreserveTrainingAndPrediction$' \u0026\u0026 go test -count=1 ./cmd/train -run '^TestTableObjectiveEncodesEachRecordOnce$' \u0026\u0026 go test -count=1 ./cmd/train -run '^(TestTabularObjectiveApprovesOnLabelAccuracyGain|TestTrainTabularRegressionObjective)$'",
-          "files": [
-            "cmd/train/route_tabular.go",
-            "cmd/train/route_tabular_test.go",
-            "internal/tabularicl/forward.go",
-            "internal/tabularicl/train.go",
-            "internal/tabularicl/runtime_test.go"
-          ],
-          "rationale": "SQA-873. The baseline and candidate encode the same 132 held-out requests in a 1017 s lane test. Bind reuse to a record and frozen head. Hide query targets, validate training labels, avoid retaining single-use training inputs and skip evaluation in proof mode. Check exact predictions, loss, updates and encoder counts on both tasks. Report the real lane time when available."
-        },
-        {
-          "id": "local-locations",
-          "title": "Read registered local paths directly from the location index for both cleanup and withdrawal.",
-          "verify": "go test -count=1 ./internal/overgodb -run '^TestLocalLocationsMatchVisibleRegistrations$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestLeftoversListsEveryDeclaredPlaceWithItsRule|TestWithdrawalTakesOnlyARunsCheckpointRegistrations|TestCommitReadsRegistrationsOnlyForCandidates)$'",
-          "files": [
-            "internal/overgodb/outside_locations.go",
-            "internal/overgodb/outside_locations_test.go",
-            "cmd/loop/leftovers.go",
-            "cmd/loop/leftovers_test.go"
-          ],
-          "rationale": "SQA-872. The 304-page walk visits 92 million candidates for 8692 registrations and costs 19.6 s when needed. Preserve visibility, order, managed paths, cancellation, read-only behavior and protection on errors. Compare with the previous walk. Leave general pagination alone unless its remaining callers show material cost."
-        },
-        {
-          "id": "server-contracts",
-          "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
-          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
-          "files": [
-            "cmd/gguf/quantize.go",
-            "cmd/gguf/quantize_test.go",
-            "internal/gguf/quantize.go",
-            "internal/export/gguf.go",
-            "internal/server/export_size_preview_test.go",
-            "internal/server/protocol_chat.go",
-            "internal/server/chat_reasoning_test.go"
-          ],
-          "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
         }
       ]
     },

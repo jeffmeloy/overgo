@@ -158,9 +158,7 @@ func replayResidentBranches(t *testing.T, r *Runner, compareStream bool) {
 	match(3, read(3, false, false))
 }
 
-// replayFlashNextPrompt checks regeneration on the same resident runner as
-// the branch comparison. A logits request leaves no greedy selection.
-func replayFlashNextPrompt(t *testing.T, r *Runner) {
+func flashNextTurn(t *testing.T, r *Runner) []tokenizer.TokenID {
 	t.Helper()
 	start, ok := r.vocab.ID(chatMLStart)
 	if !ok {
@@ -170,7 +168,14 @@ func replayFlashNextPrompt(t *testing.T, r *Runner) {
 	for i := range history {
 		history[i] = tokenizer.TokenID(3 + i%37)
 	}
-	prompt := append(history, start, 53, 37, 97, 61, 67)
+	return append(history, start, 53, 37, 97, 61, 67)
+}
+
+// replayFlashNextPrompt checks regeneration on the same resident runner as
+// the branch comparison. A logits request leaves no greedy selection.
+func replayFlashNextPrompt(t *testing.T, r *Runner) {
+	t.Helper()
+	prompt := flashNextTurn(t, r)
 	run := func(greedy, cache bool, want int) (tokenizer.TokenID, []float32) {
 		t.Helper()
 		var first time.Duration
@@ -213,8 +218,8 @@ func replayFlashNextPrompt(t *testing.T, r *Runner) {
 	// Cache creation splits off the final turn. Compare the same split's
 	// logits on replay and the chosen token across both read geometries.
 	first, split := run(false, true, 0)
-	greedy, _ := run(true, true, len(history))
-	replayed, row := run(false, true, len(history))
+	greedy, _ := run(true, true, promptBoundaryTokens)
+	replayed, row := run(false, true, promptBoundaryTokens)
 	if first != cold || greedy != cold {
 		t.Fatalf("cache creation selected %d, greedy replay %d, uncached %d", first, greedy, cold)
 	}

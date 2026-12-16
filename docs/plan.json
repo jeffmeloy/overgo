@@ -25,25 +25,13 @@
       "title": "Use the held Flash Next control to isolate prefill drift. Compare tied K/V arithmetic and cache layouts together on Gemma. Keep Wan overlap, trace Control peak across sessions, allocator buckets and scratch, and retain offline packing and query error studies. Screen on L4 and qualify dispatch and fallback locally.",
       "steps": [
         {
-          "id": "language-prefill",
-          "title": "Test Flash Next chunk width and causal visibility through the first forced decode on one held placement.",
-          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestPrefillEvidenceBindsPromptMaskCacheAndPrecision$'",
-          "files": [
-            "internal/inference"
-          ],
-          "rationale": "Compare 1024 vs 8192 and resumed prompts. Check causal prefix K/V codes, scales, logits and forced decode. Isolate the first differing layer. Require identical results when toggling cache reuse at the same geometry. Bind reuse to compatible execution. Report cross-width differences, first-output, throughput and peak-device-memory. QSA keys are uncentered. For centered pages restore query-dependent offsets before the online maximum."
-        },
-        {
           "id": "cache-aware-decode",
           "title": "Compare Gemma prefill arithmetic and bandwidth-limited decode on the same loaded weights. Judge each separately.",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestSealedCachePagesPreserveAppendAndDecodeParity$'",
           "files": [
             "internal/inference"
           ],
-          "rationale": "Compare compensated tensor cores to F32 inputs on native BF16 tied K/V. Separate matrix and cache changes on cases 0 and 2406. Check all 24 Transformers cases, resumed prompts, sliding windows and long contexts. Compare sealed pages, local V scales and a writable tail to native. Check append, seal, reuse, rollback, causal parity, first-output, throughput, held-out-quality and peak-device-memory including metadata. Keep native without a protected gain.",
-          "depends_on": [
-            "attention/language-prefill"
-          ]
+          "rationale": "Compare compensated tensor cores to F32 inputs on native BF16 tied K/V. Separate matrix and cache changes on cases 0 and 2406. Check all 24 Transformers cases, resumed prompts, sliding windows and long contexts. Compare sealed pages, local V scales and a writable tail to native. Check append, seal, reuse, rollback, causal parity, first-output, throughput, held-out-quality and peak-device-memory including metadata. Keep native without a protected gain."
         }
       ]
     },

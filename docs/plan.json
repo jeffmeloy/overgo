@@ -25,20 +25,6 @@
       "title": "Use ordinary card waits to reduce repeat costs in validation and cleanup, then correct the server contracts. Keep proof and public behavior independent of internal speedups.",
       "steps": [
         {
-          "id": "tabular-features",
-          "title": "Reuse frozen TabFM inputs within one objective, rerunning the current decoder for every prediction and update.",
-          "verify": "go test -count=1 ./internal/tabularicl -run '^TestFrozenFeaturesPreserveTrainingAndPrediction$' \u0026\u0026 go test -count=1 ./cmd/train -run '^TestTableObjectiveEncodesEachRecordOnce$' \u0026\u0026 go test -count=1 ./cmd/train -run '^(TestTabularObjectiveApprovesOnLabelAccuracyGain|TestTrainTabularRegressionObjective)$'",
-          "files": [
-            "cmd/train/route_tabular.go",
-            "cmd/train/route_tabular_test.go",
-            "internal/tabularicl/forward.go",
-            "internal/tabularicl/train.go",
-            "internal/tabularicl/runtime_test.go",
-            "internal/tabularicl/train_test.go"
-          ],
-          "rationale": "SQA-873. The baseline and candidate encode the same 132 held-out requests in a 1017 s lane test. Bind reuse to a record and frozen head. Hide query targets, validate training labels, avoid retaining single-use training inputs and skip evaluation in proof mode. Check exact predictions, loss, updates and encoder counts on both tasks. Use the device checkpoint test for real optimizer coverage and report the model lane time when available."
-        },
-        {
           "id": "gemma-axes",
           "title": "Measure all eight Gemma precision paths on demand. Keep a small real execution check of every path in the models lane alongside normal answer parity.",
           "verify": "go test -count=1 ./cmd/evaluate -run '^TestPrecisionComparisonSeparatesCacheAndProjectionEffects$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestProjectionSwitchChangesOnlyTheArithmetic$' \u0026\u0026 go test -tags=modeltest -count=1 ./cmd/evaluate -run '^TestGemmaPrecisionAxes$'",

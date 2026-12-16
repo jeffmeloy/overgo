@@ -68,6 +68,15 @@ func (m *Model) Predict(req Request) ([]float32, int, error) {
 
 // Predict validates the request and runs the forward chain.
 func (h *Head) Predict(x, y []float32, rows, cols, trainRows int, catCols []int) ([]float32, error) {
+	input, err := h.encode(x, y, rows, cols, trainRows, catCols)
+	if err != nil {
+		return nil, err
+	}
+	return h.decode(input, rows), nil
+}
+
+// encode validates the support and computes the frozen decoder input.
+func (h *Head) encode(x, y []float32, rows, cols, trainRows int, catCols []int) ([]float32, error) {
 	catMask, err := requestCatMask(x, y, rows, cols, trainRows, catCols)
 	if err != nil {
 		return nil, err
@@ -84,7 +93,7 @@ func (h *Head) Predict(x, y []float32, rows, cols, trainRows int, catCols []int)
 			}
 		}
 	}
-	return h.forward(x, y, rows, cols, trainRows, catMask), nil
+	return h.decoderInput(x, y, rows, cols, trainRows, catMask), nil
 }
 
 func requestCatMask(x, y []float32, rows, cols, trainRows int, catCols []int) ([]bool, error) {
@@ -120,9 +129,8 @@ func requestCatMask(x, y []float32, rows, cols, trainRows int, catCols []int) ([
 	return catMask, nil
 }
 
-// forward: the full input->output chain (mirrors the reference program order).
-func (h *Head) forward(x, y []float32, rows, cols, trainRows int, catMask []bool) []float32 {
-	input := h.decoderInput(x, y, rows, cols, trainRows, catMask)
+// decode applies the current decoder to frozen inputs.
+func (h *Head) decode(input []float32, rows int) []float32 {
 	return mlp2(input, rows, h.decL0W, h.decL0B, h.decL1W, h.decL1B, h.Dims.NumCLS*h.Dims.EmbedDim)
 }
 

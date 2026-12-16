@@ -135,6 +135,7 @@ func trainTableObjective(ctx context.Context, store *overgodb.Store, alias, mode
 		return trainingworkflow.HeldoutResult{}, err
 	}
 	defer func() { err = errors.Join(err, trainer.Close()) }()
+	heldout := tableInputs(requests, trainer.Prepare, true)
 	return trainingworkflow.RunHeldout(ctx, store, trainingworkflow.HeldoutRun{
 		// Record whether the optimizer stepper ran on the host CPU or on the
 		// CUDA device from the stepper's own state, never from runtime.GOOS.
@@ -148,7 +149,11 @@ func trainTableObjective(ctx context.Context, store *overgodb.Store, alias, mode
 			return publishTrained(ctx, store, recipeID, out, trainer, trainingdata.StreamState{Identity: data.Training, Position: uint64(plan.Updates())}, proof)
 		},
 		Predict: func(example trainingworkflow.HeldoutExample) (trainingworkflow.HeldoutPrediction, error) {
-			return predictQueryRows(head, requests[example.Record])
+			table, err := heldout(example.Record)
+			if err != nil {
+				return trainingworkflow.HeldoutPrediction{}, err
+			}
+			return predictQueryRows(head, requests[example.Record], table.Predict()), nil
 		},
 	})
 }
@@ -208,17 +213,55 @@ func objectiveRequests(ctx context.Context, store *overgodb.Store, objective tra
 	return requests, data, err
 }
 
+// tableInputs prepares only records the objective visits. Each membership
+// has its own cache for one trainer. Held-out labels never reach it.
+func tableInputs(requests map[string]tabularicl.Request, prepare func(tabularicl.Request) (*tabularicl.PreparedTable, error), heldout bool) func(string) (*tabularicl.PreparedTable, error) {
+	cache := make(map[string]*tabularicl.PreparedTable)
+	return func(record string) (*tabularicl.PreparedTable, error) {
+		if table := cache[record]; table != nil {
+			return table, nil
+		}
+		request, ok := requests[record]
+		if !ok {
+			return nil, fmt.Errorf("no table for record %q", record)
+		}
+		if heldout {
+			request.Y = slices.Clone(request.Y)
+			clear(request.Y[request.TrainRows:])
+		}
+		table, err := prepare(request)
+		if err != nil {
+			return nil, err
+		}
+		cache[record] = table
+		return table, nil
+	}
+}
+
 // trainTable takes updates optimizer steps over the training requests in
 // turn until ctx ends, refusing a step whose loss is not finite.
 func trainTable(ctx context.Context, trainer *tabularicl.Trainer, requests map[string]tabularicl.Request, shown []trainingworkflow.HeldoutExample, updates int) error {
 	if len(shown) == 0 {
 		return errors.New("the training membership holds no requests")
 	}
+	repeated := tableInputs(requests, trainer.Prepare, false)
 	for step := range updates {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		result, err := trainer.Step(requests[shown[step%len(shown)].Record])
+		index := step % len(shown)
+		record := shown[index].Record
+		var result tabularicl.TrainStepResult
+		var err error
+		if index+len(shown) < updates {
+			table, prepareErr := repeated(record)
+			if prepareErr != nil {
+				return prepareErr
+			}
+			result, err = table.Step()
+		} else {
+			result, err = trainer.Step(requests[record])
+		}
 		if err != nil {
 			return err
 		}
@@ -234,13 +277,7 @@ func trainTable(ctx context.Context, trainer *tabularicl.Trainer, requests map[s
 // with each row's most likely class, a regression head with each row's one
 // emitted value. The query rows' own targets are hidden from the head, which
 // reads only the context rows' targets.
-func predictQueryRows(head *tabularicl.Head, request tabularicl.Request) (trainingworkflow.HeldoutPrediction, error) {
-	targets := slices.Clone(request.Y)
-	clear(targets[request.TrainRows:])
-	outputs, err := head.Predict(request.X, targets, request.Rows, request.Cols, request.TrainRows, request.CatCols)
-	if err != nil {
-		return trainingworkflow.HeldoutPrediction{}, err
-	}
+func predictQueryRows(head *tabularicl.Head, request tabularicl.Request, outputs []float32) trainingworkflow.HeldoutPrediction {
 	width := head.Dims.OutDim
 	values := make([]float64, 0, request.Rows-request.TrainRows)
 	for row := request.TrainRows; row < request.Rows; row++ {
@@ -251,5 +288,5 @@ func predictQueryRows(head *tabularicl.Head, request tabularicl.Request) (traini
 		}
 		values = append(values, value)
 	}
-	return trainingworkflow.HeldoutPrediction{Values: values}, nil
+	return trainingworkflow.HeldoutPrediction{Values: values}
 }

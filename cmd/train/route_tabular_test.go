@@ -235,3 +235,36 @@ func registerObjective(t *testing.T, ctx context.Context, store *overgodb.Store,
 	testcheck.NoError(t, os.WriteFile(modelPath, []byte("head"), 0o600))
 	return objective, modelPath
 }
+
+// TestTableObjectiveEncodesEachRecordOnce checks lazy, membership-local
+// reuse and the target boundary at the encoder.
+func TestTableObjectiveEncodesEachRecordOnce(t *testing.T) {
+	request := tabularicl.Request{Rows: 2, TrainRows: 1, Y: []float32{1, 2}}
+	requests := map[string]tabularicl.Request{"a": request, "b": request}
+	var targets []float32
+	prepare := func(r tabularicl.Request) (*tabularicl.PreparedTable, error) {
+		if r.Y[0] != 1 {
+			t.Fatal("lost a support label")
+		}
+		targets = append(targets, r.Y[1])
+		return &tabularicl.PreparedTable{}, nil
+	}
+	predict := tableInputs(requests, prepare, true)
+	train := tableInputs(requests, prepare, false)
+	for range 3 {
+		testcheck.Must(train("a"))(t)
+	}
+	if len(targets) != 1 || targets[0] != 2 {
+		t.Fatalf("training alone prepared targets %v", targets)
+	}
+	for range 2 {
+		testcheck.Must(predict("a"))(t)
+		testcheck.Must(predict("b"))(t)
+	}
+	if len(targets) != 3 || targets[1] != 0 || targets[2] != 0 || request.Y[1] != 2 {
+		t.Fatalf("baseline/candidate encodings %v, original labels %v", targets, request.Y)
+	}
+	if _, err := predict("missing"); err == nil {
+		t.Fatal("accepted a missing record")
+	}
+}

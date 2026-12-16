@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"overgo/internal/hostmath"
 	"overgo/internal/optimizer"
@@ -115,27 +116,54 @@ type decoderTrainingStep struct {
 	result                 TrainStepResult
 }
 
-// Step runs one query-loss update; support rows remain conditioning only.
+// PreparedTable binds one request's frozen features to the decoder that
+// produced them. Updates change the decoder only, so its inputs remain valid.
+type PreparedTable struct {
+	trainer *Trainer
+	request Request
+	input   []float32
+}
+
+// Prepare encodes a table once for repeated predictions or training steps.
+func (trainer *Trainer) Prepare(request Request) (*PreparedTable, error) {
+	if !slices.Contains(taskNames[:], request.Task) || trainer.head.Dims.IsClassifier != (request.Task == TaskClassification) {
+		return nil, errors.New("tabularicl trainer: task differs from decoder")
+	}
+	input, err := trainer.head.encode(request.X, request.Y, request.Rows, request.Cols, request.TrainRows, request.CatCols)
+	if err != nil {
+		return nil, err
+	}
+	// The backward pass reads the original targets, even if the caller
+	// reuses its request buffers after encoding.
+	return &PreparedTable{
+		trainer: trainer, input: input,
+		request: Request{Rows: request.Rows, TrainRows: request.TrainRows, Y: slices.Clone(request.Y)},
+	}, nil
+}
+
+// Predict evaluates the current decoder, including any intervening updates.
+func (table *PreparedTable) Predict() []float32 {
+	return table.trainer.head.decode(table.input, table.request.Rows)
+}
+
+// Step runs one query-loss update on a single-use request.
 func (trainer *Trainer) Step(request Request) (TrainStepResult, error) {
-	state := decoderTrainingStep{request: request}
-	err := trainer.execution.Run(&state)
+	table, err := trainer.Prepare(request)
+	if err != nil {
+		return TrainStepResult{}, err
+	}
+	return table.Step()
+}
+
+// Step applies one update with fresh activations and gradients.
+func (table *PreparedTable) Step() (TrainStepResult, error) {
+	state := decoderTrainingStep{request: table.request, input: table.input}
+	err := table.trainer.execution.Run(&state)
 	return state.result, err
 }
 
 func (trainer *Trainer) forward(state *decoderTrainingStep) error {
-	request := state.request
-	if err := ValidateRequest(request); err != nil {
-		return err
-	}
-	mask, err := requestCatMask(request.X, request.Y, request.Rows, request.Cols, request.TrainRows, request.CatCols)
-	if err != nil {
-		return err
-	}
-	head := trainer.head
-	if head.Dims.IsClassifier != (request.Task == TaskClassification) {
-		return errors.New("tabularicl trainer: task differs from decoder")
-	}
-	state.input = head.decoderInput(request.X, request.Y, request.Rows, request.Cols, request.TrainRows, mask)
+	request, head := state.request, trainer.head
 	hidden := len(head.decL0B)
 	state.pre = make([]float32, request.Rows*hidden)
 	hostmath.Linear(state.pre, state.input, head.decL0W, request.Rows, head.Dims.NumCLS*head.Dims.EmbedDim, hidden)

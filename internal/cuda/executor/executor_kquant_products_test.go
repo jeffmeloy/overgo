@@ -58,7 +58,7 @@ func TestKQuantSpansReadEachWeightOnce(t *testing.T) {
 			builder := tensor.NewBuilder()
 			weightInput := builder.Input("weights", storage, tensor.MustShape(nIn, nOut))
 			input := builder.Input("input", dtype.F32, tensor.MustShape(nIn, uint64(columns)))
-			product := builder.MulMat(weightInput, input)
+			product := builder.MulMatWithCompute(weightInput, input, tensor.MulMatComputeNativeTensorCore)
 			testcheck.NoError(t, builder.Err())
 			value := testcheck.Must(reference.NewValue(input.Shape, x[:nIn*columns]))(t)
 			results := testcheck.Must(cuda.executeWithDeviceFeeds(context.WithoutCancel(t.Context()), []*tensor.Tensor{product},

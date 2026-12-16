@@ -22,7 +22,7 @@
   "items": [
     {
       "id": "qwen4",
-      "title": "Preserve native Qwen4. Locate the first divergent operation under the pinned Q8_0 reference before another kernel trial. Compare matched full continuations, per-prompt timings, decode work, resumed reads and BF16 vision. Require stable Flash Next controls and independent parent checks.",
+      "title": "Keep Qwen4 native. Check first drift and matched complete continuations against the Q8_0 reference, including single and resumed reads across dispatch boundaries. Separate native and exact operands in every control. Require BF16 vision, independent parent and stable Flash Next evidence.",
       "steps": [
         {
           "id": "inference",

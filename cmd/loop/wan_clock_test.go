@@ -130,6 +130,8 @@ func TestWorkflowRecordingRefusesAnUnpinnedBuild(t *testing.T) {
 	for _, dir := range []string{"overgodb-store", "models/wan-official", "references/comfy/wan-official"} {
 		testcheck.NoError(t, os.MkdirAll(filepath.Join(data, dir), 0o700))
 	}
+	testcheck.WriteTextFile(t, repo, "docs/sqa_findings.json", "pinned")
+	testcheck.WriteTextFile(t, repo, "docs/plan.json", "pinned")
 	testcheck.WriteTextFile(t, repo, "go.mod", "module overgo\n\ngo 1.26\n")
 	testcheck.WriteTextFile(t, repo, ".gitignore", "/tmp/\n")
 	testcheck.WriteTextFile(t, repo, "internal/latentvideo/clock_test.go", `//go:build modeltest
@@ -140,7 +142,10 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B){
  for _,preset:=range []string{"workflow-precision","eight-bit-attention"} {
   b.Run(preset+"/t2v-81f",func(b *testing.B){
    if os.Getenv("OVERGO_QUIET_MACHINE_HELD")!="exclusive" || os.Getenv("OVERGO_CUDA_TEST")!="1" {b.Fatal("missing holds")}
-   raw,err:=os.ReadFile("../../tmp/"+preset)
+   repo:=os.Getenv("WAN_FIXTURE_ROOT")
+   if err:=os.WriteFile(repo+"/docs/sqa_findings.json",[]byte("during "+preset),0600);err!=nil{b.Fatal(err)}
+   if got,err:=os.ReadFile("../../docs/sqa_findings.json");err!=nil || string(got)!="pinned"{b.Fatal("saw a review edit",err)}
+   raw,err:=os.ReadFile(repo+"/tmp/"+preset)
    if err!=nil{b.Fatal(err)}
    if err:=os.WriteFile("../../"+os.Getenv("OVERGO_WORKFLOW_RECORD"),raw,0600);err!=nil{b.Fatal(err)}
   })
@@ -177,7 +182,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B){
 	recordBatch := func() error {
 		var log bytes.Buffer
 		opts := landing.RunLikeOptions{Repo: repo, Card: true, Turn: turn, Log: &log, WanClock: func(ctx context.Context, repo string, env []string) error {
-			return recordWan(ctx, repo, env, head, "", clocks, &log)
+			return recordWan(ctx, repo, append(env, "WAN_FIXTURE_ROOT="+repo), head, "", clocks, &log)
 		}}
 		err := runTestsCommand(t.Context(), opts, wanPackage, io.Discard)
 		if held || quietmachine.Status(quietmachine.Current()) != "" {
@@ -185,6 +190,9 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B){
 		}
 		return err
 	}
+	testcheck.WriteTextFile(t, repo, "docs/sqa_findings.json", "before")
+	testcheck.WriteTextFile(t, repo, "docs/plan.json", "reordered")
+	gitFixture(t, repo, "add", "docs/plan.json")
 	for _, mode := range []string{"wall", "launches"} {
 		for i, c := range clocks {
 			c.Mode = mode
@@ -198,6 +206,19 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B){
 	if taken != 2 {
 		t.Fatalf("took %d card turns for two batches", taken)
 	}
+	if got := testcheck.Must(os.ReadFile(filepath.Join(repo, "docs/sqa_findings.json")))(t); string(got) != "during eight-bit-attention" {
+		t.Fatalf("lost the review written during a sitting: %q", got)
+	}
+	testcheck.NoError(t, recordBatch())
+	for _, file := range []string{"internal/latentvideo/clock_test.go", "kernels/attention.cu"} {
+		testcheck.WriteTextFile(t, repo, file, "changed")
+		if err := recordBatch(); err == nil || !strings.Contains(err.Error(), "clean pinned checkout") {
+			t.Fatalf("dirty %s admitted or wrong refusal: %v", file, err)
+		}
+		testcheck.NoError(t, os.Remove(filepath.Join(repo, file)))
+		gitFixture(t, repo, "restore", "internal/latentvideo/clock_test.go")
+	}
+	gitFixture(t, repo, "restore", "--staged", "--worktree", "docs")
 	build := testcheck.Must(record.ReadWanBuild(root))(t)
 	// Replay the entire baseline on a fixture identity, also on hosts with
 	// no driver. No actual timing is ever admitted from this fixture.
@@ -221,6 +242,14 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B){
 		timing.Commit, timing.Machine = head, machine
 		return writeWanJSON(filepath.Join(stage, "timing.jsonl"), timing)
 	}))
+	// Replace the executable as a rebuild would. In-place writes to a
+	// recently executed image can be refused with ETXTBSY.
+	image := testcheck.Must(os.ReadFile(path))(t)
+	testcheck.NoError(t, os.WriteFile(path+".new", append(image, 'x'), 0o700))
+	testcheck.NoError(t, os.Rename(path+".new", path))
+	if err := recordBatch(); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("accepted altered binary or wrong refusal: %v", err)
+	}
 	candidate := build
 	candidate.Commit = change("after")
 	if err := record.CheckWanBuild(path, candidate); err == nil {
@@ -242,12 +271,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B){
 	if !slices.Equal(reached(), all) {
 		t.Fatal("ignored a dispatch change")
 	}
-	// Replace the executable as a rebuild would. In-place writes to a
-	// recently executed image can be refused with ETXTBSY.
-	image := testcheck.Must(os.ReadFile(path))(t)
-	testcheck.NoError(t, os.WriteFile(path+".new", append(image, 'x'), 0o700))
-	testcheck.NoError(t, os.Rename(path+".new", path))
-	if err := recordBatch(); err == nil || !strings.Contains(err.Error(), "SHA-256") {
-		t.Fatalf("accepted altered binary or wrong refusal: %v", err)
+	if err := recordBatch(); err == nil || !strings.Contains(err.Error(), "clean pinned checkout") {
+		t.Fatalf("accepted stale source or wrong refusal: %v", err)
 	}
 }

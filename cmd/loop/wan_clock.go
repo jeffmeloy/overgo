@@ -59,6 +59,25 @@ func wanSelection(mode, names string) ([]record.WanClock, error) {
 	return clocks, nil
 }
 
+// wanHead admits edits to the two review documents only. The service
+// measures a detached commit, never these edits or the live checkout.
+func wanHead(ctx context.Context, repo, commit string) (string, error) {
+	revision, err := gitauthority.Query(ctx, repo, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	head := strings.TrimSpace(string(revision))
+	status, err := gitauthority.Query(ctx, repo, "status", "--porcelain", "--untracked-files=all", "--",
+		".", ":(top,exclude)docs/plan.json", ":(top,exclude)docs/sqa_findings.json")
+	if err != nil {
+		return "", err
+	}
+	if len(status) != 0 || commit != "" && head != commit {
+		return "", fmt.Errorf("the Wan clocks require a clean pinned checkout except for plan and review edits, got %s: %s", head, status)
+	}
+	return head, nil
+}
+
 // wanCommand starts the same executable under the user manager. Type=exec
 // keeps a go run binary alive until the manager has actually executed it.
 func wanCommand(ctx context.Context, mode, names, commit, base string) error {
@@ -66,12 +85,9 @@ func wanCommand(ctx context.Context, mode, names, commit, base string) error {
 	if err != nil {
 		return err
 	}
-	head, clean, err := gitauthority.CleanHead(ctx, loopWorktree)
+	head, err := wanHead(ctx, loopWorktree, commit)
 	if err != nil {
 		return err
-	}
-	if !clean || commit != "" && head != commit {
-		return fmt.Errorf("the Wan clocks require a clean pinned checkout, got %s (clean %t)", head, clean)
 	}
 	if base != "" {
 		if _, err := hex.DecodeString(base); err != nil || len(base) != len(head) || base == head {
@@ -177,7 +193,24 @@ func pinWan(ctx context.Context, repo, root string, env []string, build record.W
 }
 
 // recordWan runs the named clocks one at a time inside RunLikeLanding's turns.
-func recordWan(ctx context.Context, repo string, env []string, commit, base string, clocks []record.WanClock, log io.Writer) error {
+func recordWan(ctx context.Context, repo string, env []string, commit, base string, clocks []record.WanClock, log io.Writer) (err error) {
+	// Admission may have waited for the machine. Pin again before building.
+	if _, err := wanHead(ctx, repo, commit); err != nil {
+		return err
+	}
+	root := filepath.Join(repo, wanClocks, commit)
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return err
+	}
+	source, err := os.MkdirTemp(root, ".source-")
+	if err != nil {
+		return err
+	}
+	remove, err := gitauthority.DetachedCheckout(ctx, repo, source, commit)
+	if err != nil {
+		return errors.Join(err, os.RemoveAll(source))
+	}
+	defer func() { err = errors.Join(err, remove()) }()
 	machine, err := runrecord.ThisMachine()
 	if err != nil {
 		return err
@@ -186,8 +219,7 @@ func recordWan(ctx context.Context, repo string, env []string, commit, base stri
 	if err != nil {
 		return err
 	}
-	root := filepath.Join(repo, wanClocks, commit)
-	build, err := pinWan(ctx, repo, root, env, record.WanBuild{Commit: commit, Machine: record.Machine(machine), Device: plan.MachineIdentity(), Inputs: inputs})
+	build, err := pinWan(ctx, source, root, env, record.WanBuild{Commit: commit, Machine: record.Machine(machine), Device: plan.MachineIdentity(), Inputs: inputs})
 	if err != nil {
 		return err
 	}
@@ -197,7 +229,7 @@ func recordWan(ctx context.Context, repo string, env []string, commit, base stri
 	path := filepath.Join(root, "build", "wan-clock.test")
 	return resumeWan(ctx, root, build, clocks, log, func(clock record.WanClock, dir string) error {
 		check := func() error {
-			head, clean, err := gitauthority.CleanHead(ctx, repo)
+			head, clean, err := gitauthority.CleanHead(ctx, source)
 			if err != nil {
 				return err
 			}
@@ -213,7 +245,7 @@ func recordWan(ctx context.Context, repo string, env []string, commit, base stri
 		if err := check(); err != nil {
 			return err
 		}
-		cmd, err := wanBenchmark(repo, path, dir, env, clock)
+		cmd, err := wanBenchmark(source, path, dir, env, clock)
 		if err != nil {
 			return err
 		}
@@ -225,17 +257,20 @@ func recordWan(ctx context.Context, repo string, env []string, commit, base stri
 		if result.ExitCode != 0 {
 			return fmt.Errorf("%s exited %d", clock.Name(), result.ExitCode)
 		}
-		return check()
+		if err := check(); err != nil {
+			return err
+		}
+		return fsatomic.Replace(filepath.Join(source, wanTiming), filepath.Join(dir, "timing.jsonl"))
 	})
 }
 
+// The workflow clock appends only inside its source checkout. Move the
+// completed record into the same private stage as its RGB before publication.
+const wanTiming = "tmp/wan-timing.jsonl"
+
 func wanBenchmark(repo, path, dir string, env []string, clock record.WanClock) (processcontrol.Command, error) {
-	relative, err := filepath.Rel(repo, filepath.Join(dir, "timing.jsonl"))
-	if err != nil {
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, wanTiming)), 0o700); err != nil {
 		return processcontrol.Command{}, err
-	}
-	if !filepath.IsLocal(relative) {
-		return processcontrol.Command{}, errors.New("the Wan timing outside checkout")
 	}
 	name := "BenchmarkTheOfficialWanConditionedWorkflows"
 	if strings.HasPrefix(clock.Variant, "t2v-") {
@@ -253,7 +288,7 @@ func wanBenchmark(repo, path, dir string, env []string, clock record.WanClock) (
 	if clock.Mode == "profile" {
 		args = append(args, "-wan-frames="+dir)
 	}
-	env = append(slices.Clone(env), record.RecordEnv+"="+filepath.ToSlash(relative), record.LaunchProfileEnv+"="+launch, record.AllocationEnv+"="+allocation)
+	env = append(slices.Clone(env), record.RecordEnv+"="+wanTiming, record.LaunchProfileEnv+"="+launch, record.AllocationEnv+"="+allocation)
 	return processcontrol.Command{Path: path, Dir: filepath.Join(repo, wanPackage), Args: args, Env: env}, nil
 }
 

@@ -22,7 +22,7 @@
   "items": [
     {
       "id": "attention",
-      "title": "Use the held Flash Next control to isolate prefill drift. Compare tied K/V arithmetic and cache layouts together on Gemma. Keep Wan overlap, trace Control peak across sessions, allocator buckets and scratch, and retain offline packing and query error studies. Screen on L4 and qualify dispatch and fallback locally.",
+      "title": "Measure contiguous cache forks on native BF16 Gemma first. Compare driver copies, bytes and time at the same prefix. Preserve the rolling window, partial page and next logits across rollback. Compare arithmetic separately using the pinned 24 cases and prior cost evidence. Keep the current precision unless all bounds hold.",
       "steps": [
         {
           "id": "cache-aware-decode",
@@ -37,7 +37,7 @@
     },
     {
       "id": "qwen4",
-      "title": "Qualify Qwen4 once on the shared language and vision paths. Prepare local manifests on the host during ordinary card holds. Keep ordinary decode and encoder evidence independent of placement, MTP and the AtomicChat comparison.",
+      "title": "Qualify Qwen4 once on the shared language and vision paths. Prepare manifests during ordinary card holds. Match suffix and chunk splits on Flash Next. Separate mixed CPU/GPU expert arithmetic from mask errors. Keep ordinary decode and encoder evidence independent of placement, MTP and the AtomicChat comparison.",
       "steps": [
         {
           "id": "inference",

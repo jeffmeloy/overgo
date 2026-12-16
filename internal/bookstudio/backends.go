@@ -739,7 +739,7 @@ STRICT ASSET HYGIENE RULES:
 			},
 			"temperature":      0.25,
 			"presence_penalty": 0.15,
-			"max_tokens":       4096,
+			"max_tokens":       7168,
 			"response_format":  BuildScreenPlanChunkSchema(len(beats)),
 		}
 

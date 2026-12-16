@@ -84,6 +84,9 @@ func SplitOf(source artifact.ID, seed uint64, parts []PartitionRecords) (SplitPl
 		plan.Views[index] = view
 		partitionViews[index] = Partition{Name: part.Name, View: view.ID}
 	}
+	if err := ValidateSplitIsolation(plan.Memberships); err != nil {
+		return SplitPlan{}, err
+	}
 	var err error
 	plan.Split, err = NewSplit(source, partitionViews)
 	return plan, err
@@ -176,6 +179,40 @@ func (p SplitPlan) validate() error {
 	}
 	if len(usedMemberships) != len(p.Memberships) {
 		return errors.New("dataset: split plan has unused membership")
+	}
+	return ValidateSplitIsolation(p.Memberships)
+}
+
+// ValidateSplitIsolation checks that individually valid memberships describe
+// one split and that neither records nor their related groups cross partitions.
+func ValidateSplitIsolation(memberships []Membership) error {
+	// Visit the largest partition last. Its membership already enforces
+	// unique IDs, so only the smaller partitions need indexing.
+	largest := 0
+	for i, m := range memberships {
+		if m.Source != memberships[0].Source || m.Seed != memberships[0].Seed {
+			return errors.New("dataset: split memberships differ in source or seed")
+		}
+		if len(m.Records) > len(memberships[largest].Records) {
+			largest = i
+		}
+	}
+	records := make(map[string]struct{})
+	groups := make(map[string]int)
+	for offset := range memberships {
+		i := (largest + 1 + offset) % len(memberships)
+		for _, r := range memberships[i].Records {
+			if _, found := records[r.ID]; found {
+				return errors.New("dataset: record occurs in multiple split partitions")
+			}
+			if owner, found := groups[r.Group]; found && owner != i {
+				return errors.New("dataset: group occurs in multiple split partitions")
+			}
+			if i != largest {
+				records[r.ID] = struct{}{}
+				groups[r.Group] = i
+			}
+		}
 	}
 	return nil
 }

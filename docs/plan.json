@@ -25,18 +25,6 @@
       "title": "Run M2 through M6 offline on the pinned slice. Build panels and rewrites independently from the same split. Keep native model qualification, the sealed handoff and pilot admission distinct.",
       "steps": [
         {
-          "id": "split-isolation",
-          "title": "Reject a record or related group crossing partitions at construction, publication and evaluation. Refuse mixed seeds even with valid view identities.",
-          "verify": "go test -count=1 ./internal/dataset -run '^TestReleasedViewsPreventAuditFamilyLeakage$' \u0026\u0026 go test -count=1 ./internal/evaluation -run '^TestSFTEvaluationViewIsHeldOutAndAuthorityBound$' \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestConversationsSharingAnOpeningNeverSplitAcrossTheVerdict$'",
-          "files": [
-            "internal/dataset/split.go",
-            "internal/dataset/split_test.go",
-            "internal/evaluation/sft_view.go",
-            "internal/evaluation/sft_view_test.go"
-          ],
-          "rationale": "One shared membership check protects the current split and every future M2 view. Rebuild the invalid view identities before trying publication. Preserve transitive groups, empty partitions and valid independent splits. Keep the M2 comparison on the pinned slice separate."
-        },
-        {
           "id": "families",
           "title": "Rebuild M2 families and assign roles once on the same pinned slice. Bind text and media calibration, perturbations, vectors, role models, terms, occurrences, offsets and parser digests. Verify hard edges, aliases and retrieval. Measure sparse Arrow or Parquet reads on the c6c0589f5 fixture.",
           "verify": "go test ./internal/dataset -count=1 -run '^TestNearDuplicateFamiliesAndWithheldBridgesMatchM2$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestMediaCopiesWithDifferentCaptionsShareAVerifiedLink$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestReleasedViewsPreventAuditFamilyLeakage$' \u0026\u0026 go test ./internal/trainingdata -count=1 -run '^(TestMaterializeIndexesMembershipAndDeduplicates|TestInventoryRecordsReadTheirFiles)$'",
@@ -46,10 +34,7 @@
             "internal/trainingdata/materializer_test.go",
             "internal/trainingdata/inventory_asset_test.go"
           ],
-          "rationale": "Compare candidates, verdicts, clusters, transitive splits and written views with a canonical rebuild. Preserve order, weights, deduplication and split isolation. Check changed bindings, refusal after success, stale spans, changed bytes and fallback reasons. Compare memory, reads and first-batch time to full reads, using existing slice measurements. Prefer the simpler tie.",
-          "depends_on": [
-            "dataset-release/split-isolation"
-          ]
+          "rationale": "Compare candidates, verdicts, clusters, transitive splits and written views with a canonical rebuild. Preserve order, weights, deduplication and split isolation. Check changed bindings, refusal after success, stale spans, changed bytes and fallback reasons. Compare memory, reads and first-batch time to full reads, using existing slice measurements. Prefer the simpler tie."
         },
         {
           "id": "retrieval",

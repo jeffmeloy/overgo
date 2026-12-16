@@ -57,19 +57,8 @@ func CompileSFTEvaluationView(
 		heldout.ID == training.ID || len(heldout.Records) == 0 {
 		return SFTEvaluationView{}, errors.New("evaluation: held-out membership differs from training authority")
 	}
-	trainingRecords := make(map[string]struct{}, len(training.Records))
-	trainingGroups := make(map[string]struct{}, len(training.Records))
-	for _, record := range training.Records {
-		trainingRecords[record.ID] = struct{}{}
-		trainingGroups[record.Group] = struct{}{}
-	}
-	for _, record := range heldout.Records {
-		if _, overlap := trainingRecords[record.ID]; overlap {
-			return SFTEvaluationView{}, errors.New("evaluation: held-out record occurs in training membership")
-		}
-		if _, overlap := trainingGroups[record.Group]; overlap {
-			return SFTEvaluationView{}, errors.New("evaluation: held-out group occurs in training membership")
-		}
+	if err := dataset.ValidateSplitIsolation([]dataset.Membership{training, heldout}); err != nil {
+		return SFTEvaluationView{}, err
 	}
 	// A bounded objective is judged on its first held-out records by
 	// identity, the order a membership keeps them in: a subset no score

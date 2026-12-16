@@ -43,6 +43,10 @@ func TestSFTEvaluationViewIsHeldOutAndAuthorityBound(t *testing.T) {
 	if _, err := CompileSFTEvaluationView(objective, training, overlap); err == nil {
 		t.Fatal("group-overlapping held-out membership accepted")
 	}
+	otherSeed := testcheck.Must(dataset.NewMembership(datasetID, heldout.Seed+1, heldout.Partition, heldout.Records))(t)
+	if _, err := CompileSFTEvaluationView(objective, training, otherSeed); err == nil {
+		t.Fatal("mixed-seed held-out membership accepted")
+	}
 }
 
 func fixtureMembership(source artifact.ID, name string, record dataset.Record) (dataset.Membership, error) {

@@ -75,3 +75,52 @@ func DuplicateLineage(duplicate, canonical artifact.ID) (artifact.Lineage, error
 	}
 	return edge, nil
 }
+
+// TestReleasedViewsPreventAuditFamilyLeakage exercises construction and
+// publication independently. A valid document identity alone cannot
+// distinguish a mixed release from a coherent one.
+func TestReleasedViewsPreventAuditFamilyLeakage(t *testing.T) {
+	source := testutil.ArtifactID(t, artifact.KindDataset, "release")
+	related := testcheck.Must(GroupRelated([]RelatedRecord{
+		{ID: "a", Keys: []string{"text"}},
+		{ID: "b", Keys: []string{"text", "media"}},
+		{ID: "c", Keys: []string{"media"}},
+		{ID: "d"},
+	}))(t)
+	parts := []PartitionRecords{
+		{Name: "audit", Records: related[3:]},
+		{Name: "fit", Records: related[:3]},
+		{Name: "tune"},
+	}
+	const seed = 17
+	good := testcheck.Must(SplitOf(source, seed, parts))(t)
+	testcheck.Must(good.PublicationBatch("release/valid", nil))(t)
+	for _, tc := range []struct {
+		name   string
+		record Record
+		seed   uint64
+	}{
+		{"same id renamed group", Record{ID: "a", Group: "other"}, seed},
+		{"transitive group", Record{ID: "copy", Group: related[2].Group}, seed},
+		{"mixed seeds", related[3], seed + 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := testcheck.Must(SplitOf(source, seed, parts))(t)
+			records := []Record{tc.record}
+			if tc.seed == seed {
+				bad := []PartitionRecords{{Name: "audit", Records: records}, parts[1], parts[2]}
+				if _, err := SplitOf(source, seed, bad); err == nil {
+					t.Error("constructed overlapping split")
+				}
+			}
+			m := testcheck.Must(NewMembership(source, tc.seed, "audit", records))(t)
+			v := testcheck.Must(NewView(source, &m.ID, nil))(t)
+			plan.Memberships[0], plan.Views[0] = m, v
+			plan.Split.Partitions[0].View = v.ID
+			plan.Split = testcheck.Must(NewSplit(source, plan.Split.Partitions))(t)
+			if _, err := plan.PublicationBatch("release/invalid", nil); err == nil {
+				t.Error("published invalid split")
+			}
+		})
+	}
+}

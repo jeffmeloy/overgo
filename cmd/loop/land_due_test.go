@@ -25,8 +25,8 @@ func trunkAt(t *testing.T, root string) processlock.Trunk {
 // TestTheCommitDueIsNamedBeforeTheTurnGoes verifies that a landing names its commit due (lanes_due.json) before it
 // gives back the commit-attempt turn it took before the gate took its own, so no re-test waiting on the turns starts a
 // test against the commit before (SQA-658: the gate gave its turn back as it exited, and the due record was written
-// only after the landing's clearing): the turn is taken before the gate and given back after the clearing and the
-// runner's start, the due record naming the commit as it goes; a refused landing gives the turn back and names nothing.
+// only after the landing's clearing): the turn is taken before the gate and given back after the runner's start
+// and before clearing, the due record naming the commit as it goes; a refused landing gives the turn back and names nothing.
 func TestTheCommitDueIsNamedBeforeTheTurnGoes(t *testing.T) {
 	t.Parallel()
 	root, commitPlan := closingFixture(t, "")
@@ -54,7 +54,7 @@ func TestTheCommitDueIsNamedBeforeTheTurnGoes(t *testing.T) {
 		return nil
 	})
 	if err != nil || outcome.Outcome != outcomeReady || named != closed ||
-		!slices.Equal(world.calls, []string{attemptCall, phaseGate, phaseLanded, clearedCall, startCall, givenCall}) {
+		!slices.Equal(world.calls, []string{attemptCall, phaseGate, phaseLanded, startCall, givenCall, clearedCall}) {
 		t.Fatalf("a landing ended %+v (%v) with calls %v, the due record naming %q as the turn went; want the commit %.12s named before the turn goes", outcome, err, world.calls, named, closed)
 	}
 
@@ -66,6 +66,14 @@ func TestTheCommitDueIsNamedBeforeTheTurnGoes(t *testing.T) {
 	due, _, readErr := lanesRecords(trunkAt(t, root))
 	if err != nil || readErr != nil || outcome.Outcome != outcomeReady || outcome.After == "" || due.Commit != closed {
 		t.Fatalf("a landing with a failure after it ended %+v (%v), the due record naming %q (%v); want it landed and %.12s named due", outcome, err, due.Commit, readErr, closed)
+	}
+
+	startErr := errors.New("runner failed to start")
+	stalled := &fakeRowWorld{commit: closed}
+	outcome, err = landNamingDue(trunkAt(t, root), stalled, "closing/do", "", func() error { return startErr })
+	if !errors.Is(err, startErr) || outcome.Outcome != outcomeReady || outcome.Cleared != clearedCall ||
+		!slices.Equal(stalled.calls, []string{attemptCall, phaseGate, phaseLanded, givenCall, clearedCall}) {
+		t.Fatalf("failed runner start lost the landing or its cleanup: %+v, %v, %v", outcome, err, stalled.calls)
 	}
 }
 

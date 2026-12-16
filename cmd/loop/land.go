@@ -81,9 +81,7 @@ type rowWorld interface {
 	Cleared(reference string) string
 }
 
-// landRow runs the sequence and stops at the first phase that does not pass.
-// A landing git confirms clears, once; no other does, and the clearing changes
-// nothing of the outcome but what it says of itself.
+// landRow runs the gate and confirms the landing through git.
 func landRow(world rowWorld, reference, messageFile string) (landOutcome, error) {
 	outcome := landOutcome{Reference: reference, Outcome: outcomeRefused, Phase: phaseGate}
 	refusal, after, err := world.Gate(reference, messageFile)
@@ -96,7 +94,7 @@ func landRow(world rowWorld, reference, messageFile string) (landOutcome, error)
 	if err != nil {
 		return outcome, err
 	}
-	outcome.Commit, outcome.Outcome, outcome.Cleared, outcome.After = commit, outcomeReady, world.Cleared(reference), after
+	outcome.Commit, outcome.Outcome, outcome.After = commit, outcomeReady, after
 	return outcome, nil
 }
 
@@ -370,13 +368,19 @@ func landCommand(ctx context.Context, trunk processlock.Trunk, reference, from, 
 // (lanesAfterLanding) before it gives back the commit-attempt turn it took before the gate took its own, so no run
 // waiting on the turns starts a test against the commit before (SQA-658: the gate gave its turn back as it exited, and
 // the commit was named due only after the landing's clearing). The commit landed whatever the lanes do: a runner that
-// does not start is said, and fails the command.
+// does not start is said, and fails the command. Only a confirmed landing clears, under the separate removal lock
+// after the runner can proceed, even when starting it failed.
 func landNamingDue(trunk processlock.Trunk, world rowWorld, reference, messageFile string, start func() error) (outcome landOutcome, err error) {
 	attempt, err := world.Attempt(reference)
 	if err != nil {
 		return landOutcome{Reference: reference, Outcome: outcomeRefused, Phase: phaseGate}, err
 	}
-	defer func() { err = errors.Join(err, attempt()) }()
+	defer func() {
+		err = errors.Join(err, attempt())
+		if outcome.Outcome == outcomeReady {
+			outcome.Cleared = world.Cleared(reference)
+		}
+	}()
 	if outcome, err = landRow(world, reference, messageFile); err != nil || outcome.Outcome != outcomeReady {
 		return outcome, err
 	}

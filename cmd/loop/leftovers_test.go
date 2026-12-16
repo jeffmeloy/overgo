@@ -1526,6 +1526,69 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 	})
 }
 
+// TestCommitReadsRegistrationsOnlyForCandidates counts store reads under the
+// removal lock. Explicit listings must still account for every scratch entry.
+func TestCommitReadsRegistrationsOnlyForCandidates(t *testing.T) {
+	t.Parallel()
+	repo, commit := closingFixture(t, "")
+	testcheck.WriteTextFile(t, repo, "docs/probes.txt", "tmp/cited/input\nexperiments/done\n")
+	gitFixture(t, repo, "add", "docs/probes.txt")
+	commit("open")
+	s := newSandbox(t)
+	for _, name := range []string{"open", "unrelated", "cited"} {
+		testcheck.WriteTextFile(t, repo, "tmp/"+name+"/input", "keep")
+	}
+	s.write("data/experiments/done/log.txt", "keep")
+	s.write("data/experiments/unrecorded/run/out", "keep")
+	reads := 0
+	h := hygiene{ctx: t.Context(), trunk: trunkAt(t, repo), checkout: repo, running: repo, data: s.at("data"), sessions: s.at("sessions"), temporary: s.at("temporary"),
+		processes: func() ([]string, error) { return nil, nil }, removeTree: fsatomic.RemoveTree,
+		registered: func() ([]string, error) {
+			reads++
+			return []string{filepath.Join(repo, "tmp", "registered", "input"), s.at("data/experiments/done/registered/out")}, nil
+		}}
+	clear := func(want int, rows ...string) {
+		t.Helper()
+		reads = 0
+		said := clearFinished(h, rows)
+		if reads != want {
+			t.Fatalf("landing %v read registrations %d times, want %d: %s", rows, reads, want, said)
+		}
+	}
+	clear(0)
+	clear(0, "open", "cited")
+	testcheck.WriteTextFile(t, repo, "tmp/registered/input", "keep")
+	testcheck.WriteTextFile(t, repo, "tmp/finished/input", "gone")
+	s.write("data/experiments/done/registered/out", "keep")
+	s.write("data/experiments/done/finished/out", "gone")
+	registered := h.registered
+	h.registered = func() ([]string, error) {
+		reads++
+		return nil, errors.New("unreadable store")
+	}
+	clear(1, "registered", "finished")
+	for _, path := range []string{filepath.Join(repo, "tmp"), s.at("data/experiments/done")} {
+		for _, name := range []string{"registered", "finished"} {
+			testcheck.Must(os.Stat(filepath.Join(path, name)))(t)
+		}
+	}
+	h.registered = registered
+	clear(1, "registered", "finished")
+	for _, path := range []string{filepath.Join(repo, "tmp"), s.at("data/experiments/done")} {
+		if _, err := os.Stat(filepath.Join(path, "registered")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(path, "finished")); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("left %s/finished: %v", path, err)
+		}
+	}
+	if entries := testcheck.Must(listLeftovers(h, scratchPlace))(t); !slices.ContainsFunc(entries, func(e leftover) bool {
+		return e.path == filepath.Join(repo, "tmp", "unrelated") && e.state == stateFinished
+	}) {
+		t.Fatalf("explicit listing lost unrelated scratch: %+v", entries)
+	}
+}
+
 // clearingWorld is a row sequence's world whose clearing is the real one over a test's machine. Its
 // gate and git's confirmation answer as scripted; asked to clear, it records the call and clears
 // whatever that machine lists as finished, as the world of a real commit does on the real one.
@@ -1646,6 +1709,9 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 		return state.String()
 	}
 	before, registered := s.seen(), gitState()
+	// Keep the runner's records outside the removal sandbox.
+	laneRepo, laneCommit := closingFixture(t, "")
+	head := laneCommit("kept")
 	// branch is the one finished branch, and unbranched is what git holds once it is gone.
 	const branch = "refs/heads/merged-free"
 	unbranched := strings.Replace(registered, "  "+path.Base(branch)+"\n", "", 1)
@@ -1656,8 +1722,8 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 	// confirming unless an error is given, and returns its outcome and the calls it made.
 	commit := func(t *testing.T, machine hygiene, gate string, unconfirmed error) (landOutcome, []string) {
 		t.Helper()
-		world := &clearingWorld{fakeRowWorld: fakeRowWorld{gate: gate, landedErr: unconfirmed}, machine: machine}
-		outcome, err := landRow(world, "landed-row/do", "message.txt")
+		world := &clearingWorld{fakeRowWorld: fakeRowWorld{gate: gate, landedErr: unconfirmed, commit: head}, machine: machine}
+		outcome, err := landNamingDue(trunkAt(t, laneRepo), world, "landed-row/do", "message.txt", func() error { return nil })
 		if (err != nil) != (unconfirmed != nil) {
 			t.Fatalf("the row sequence answered %v, want an error only when git does not confirm: %v", err, unconfirmed)
 		}
@@ -1720,8 +1786,8 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 			unconfirmed error
 			calls       []string
 		}{
-			{"land: test: failed", nil, []string{phaseGate}},
-			{"", errors.New("HEAD is not the landing"), []string{phaseGate, phaseLanded}},
+			{"land: test: failed", nil, []string{attemptCall, phaseGate, givenCall}},
+			{"", errors.New("HEAD is not the landing"), []string{attemptCall, phaseGate, phaseLanded, givenCall}},
 		} {
 			outcome, calls := commit(t, h, refused.gate, refused.unconfirmed)
 			if outcome.Outcome != outcomeRefused || outcome.Cleared != "" || !slices.Equal(calls, refused.calls) {
@@ -1739,7 +1805,7 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 		testcheck.Must(processlock.StateIgnore.Place(repo))(t)
 		other := testcheck.Must(processlock.Acquire(s.at(removalState+"/"+processlock.Leftovers.Name(removalLock)), 0o600))(t)
 		outcome, calls := commit(t, h, "", nil)
-		if closeErr := other.Close(); closeErr != nil || outcome.Outcome != outcomeReady || outcome.Commit == "" || !strings.Contains(outcome.Cleared, "another removal") || !slices.Equal(calls, []string{phaseGate, phaseLanded, clearedCall}) {
+		if closeErr := other.Close(); closeErr != nil || outcome.Outcome != outcomeReady || outcome.Commit == "" || !strings.Contains(outcome.Cleared, "another removal") || !slices.Equal(calls, []string{attemptCall, phaseGate, phaseLanded, givenCall, clearedCall}) {
 			t.Fatalf("with the removal lock held the commit ended %+v after %v (close: %v), want it ready, saying another removal holds the lock", outcome, calls, closeErr)
 		}
 		if _, err := os.Stat(receipt); !errors.Is(err, fs.ErrNotExist) {
@@ -1761,7 +1827,7 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 		running = []string{"go.exe"}
 		outcome, calls := commit(t, h, "", nil)
 		gone := finished[:len(finished)-1]
-		if outcome.Outcome != outcomeReady || outcome.Commit == "" || !strings.Contains(outcome.Cleared, said(len(gone), len(gone))) || !strings.Contains(outcome.Cleared, receipt) || !slices.Equal(calls, []string{phaseGate, phaseLanded, clearedCall}) {
+		if outcome.Outcome != outcomeReady || outcome.Commit == "" || !strings.Contains(outcome.Cleared, said(len(gone), len(gone))) || !strings.Contains(outcome.Cleared, receipt) || !slices.Equal(calls, []string{attemptCall, phaseGate, phaseLanded, givenCall, clearedCall}) {
 			t.Fatalf("the commit ended %+v after %v, want it ready, saying that each of %d finished entries went and naming the receipt %s", outcome, calls, len(gone), receipt)
 		}
 		if strings.Contains(outcome.Cleared, "\n") {

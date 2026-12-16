@@ -70,7 +70,9 @@ func (w *fakeRowWorld) Cleared(string) string {
 // and an outcome with no clearing prints no word of one.
 func TestRowSequenceStateMachine(t *testing.T) {
 	t.Parallel()
-	full := []string{phaseGate, phaseLanded, clearedCall}
+	root, commit := closingFixture(t, "")
+	head := commit("kept")
+	full := []string{attemptCall, phaseGate, phaseLanded, givenCall, clearedCall}
 	for _, scenario := range []struct {
 		name    string
 		world   fakeRowWorld
@@ -79,14 +81,15 @@ func TestRowSequenceStateMachine(t *testing.T) {
 		calls   []string
 		failed  bool
 	}{
-		{name: "gate refusal", world: fakeRowWorld{gate: "land: test: failed tests/packages: p"}, phase: phaseGate, outcome: outcomeRefused, calls: full[:1]},
-		{name: "gate success git does not confirm", world: fakeRowWorld{landedErr: errors.New("HEAD is not the landing")}, phase: phaseLanded, outcome: outcomeRefused, calls: full[:2], failed: true},
+		{name: "gate refusal", world: fakeRowWorld{gate: "land: test: failed tests/packages: p"}, phase: phaseGate, outcome: outcomeRefused, calls: []string{attemptCall, phaseGate, givenCall}},
+		{name: "gate success git does not confirm", world: fakeRowWorld{landedErr: errors.New("HEAD is not the landing")}, phase: phaseLanded, outcome: outcomeRefused, calls: full[:4], failed: true},
 		{name: "landed", phase: phaseLanded, outcome: outcomeReady, calls: full},
 		// A failure after the trunk moved is no refusal: the commit is confirmed and cleared, the failure said beside it (SQA-697).
 		{name: "landed with a failure after", world: fakeRowWorld{after: "the plan could not follow"}, phase: phaseLanded, outcome: outcomeReady, calls: full},
 	} {
 		world := scenario.world
-		outcome, err := landRow(&world, "row/do", "message.txt")
+		world.commit = head
+		outcome, err := landNamingDue(trunkAt(t, root), &world, "row/do", "message.txt", func() error { return nil })
 		if (err != nil) != scenario.failed || outcome.Phase != scenario.phase || outcome.Outcome != scenario.outcome ||
 			!slices.Equal(world.calls, scenario.calls) {
 			t.Fatalf("%s: outcome=%+v err=%v calls=%v", scenario.name, outcome, err, world.calls)

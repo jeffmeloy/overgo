@@ -121,6 +121,9 @@ type hygiene struct {
 	stores                                                          func() ([]leftover, error)
 	registered, processes                                           func() ([]string, error)
 	removeTree                                                      func(path string) error
+	// landedFolder limits a commit to the scratch folders of the rows it
+	// landed. Explicit listings and deletions leave it nil.
+	landedFolder func(path string) bool
 }
 
 // facts is the fact source with what one listing reads once: git's registered
@@ -640,12 +643,26 @@ func outputs(f *facts, line place) []leftover {
 	if err != nil {
 		return failed(directory, err)
 	}
-	located := f.locatedUnder(directory)
+	located := sync.OnceValue(func() []string { return f.locatedUnder(directory) })
 	decide := func(child os.DirEntry, path string) (string, string) {
 		if at := cited(holding, f.data, path); at != "" {
 			return stateHeld, at
 		}
-		for _, location := range located {
+		// A listing explains even ineligible entries held by the store.
+		// A commit only needs to know whether it can remove them.
+		var reason string
+		switch {
+		case line.action != actionDelete:
+			reason = line.finished
+		case !child.IsDir():
+			reason = "a file beside an experiment's outputs, and nothing says whose"
+		case cited(lines, f.data, filepath.Dir(path)) == "":
+			reason = "no committed record names its experiment"
+		}
+		if f.landedFolder != nil && reason != "" {
+			return stateUnknown, reason
+		}
+		for _, location := range located() {
 			if under(path, location) || under(location, path) {
 				return stateHeld, "the store registers " + location
 			}
@@ -653,12 +670,8 @@ func outputs(f *facts, line place) []leftover {
 		switch {
 		case f.unlocated != nil:
 			return stateUnknown, f.unlocated.Error()
-		case line.action != actionDelete:
-			return stateUnknown, line.finished
-		case !child.IsDir():
-			return stateUnknown, "a file beside an experiment's outputs, and nothing says whose"
-		case cited(lines, f.data, filepath.Dir(path)) == "":
-			return stateUnknown, "no committed record names its experiment"
+		case reason != "":
+			return stateUnknown, reason
 		}
 		state, rule := unnamed(line, f.data, path)
 		if at := cited(lines, f.data, path); at != "" {
@@ -747,14 +760,9 @@ func scratchEntries(f *facts, line place) []leftover {
 	}
 	working, workingErr := plan.Load(filepath.Join(f.checkout, plan.Path))
 	committed, trunkErr := f.trunkPlan()
-	located := f.locatedUnder(directory)
+	located := sync.OnceValue(func() []string { return f.locatedUnder(directory) })
 	return each(directory, func(child os.DirEntry, path string) (state, rule string) {
-		name, holder := child.Name(), cited(lines, f.checkout, path)
-		for _, location := range located {
-			if same, _ := pathidentity.Same(path, location); holder == "" && (same || under(path, location)) {
-				holder = "the store registers " + location
-			}
-		}
+		name := child.Name()
 		holds := func(document plan.Plan) bool {
 			return slices.ContainsFunc(document.Items, func(row plan.Item) bool { return strings.EqualFold(row.ID, name) })
 		}
@@ -765,13 +773,25 @@ func scratchEntries(f *facts, line place) []leftover {
 			return stateUnknown, workingErr.Error()
 		case holds(working):
 			return stateHeld, "the working plan holds its row"
-		case holder != "":
-			return stateHeld, holder
-		case trunkErr != nil:
+		}
+		if at := cited(lines, f.checkout, path); at != "" {
+			return stateHeld, at
+		}
+		if f.landedFolder != nil && (!f.landedFolder(path) || trunkErr != nil || holds(committed)) {
+			return "", ""
+		}
+		for _, location := range located() {
+			if same, _ := pathidentity.Same(path, location); same || under(path, location) {
+				return stateHeld, "the store registers " + location
+			}
+		}
+		if trunkErr != nil {
 			return stateUnknown, trunkErr.Error()
-		case holds(committed):
+		}
+		if holds(committed) {
 			return stateHeld, "the plan of the trunk's commit holds its row"
-		case f.unlocated != nil:
+		}
+		if f.unlocated != nil {
 			return stateUnknown, f.unlocated.Error()
 		}
 		return unnamed(line, f.checkout, path)
@@ -1407,29 +1427,33 @@ func clearFinished(h hygiene, landed []string) string {
 		return "nothing was cleared: " + err.Error()
 	}
 	defer lock.Close()
-	var said strings.Builder
 	unclaimed := 0
+	h.landedFolder = func(path string) bool {
+		if landedRowFolder(path, landed) {
+			return true
+		}
+		unclaimed++
+		return false
+	}
+	places := deletingPlaces()
+	found, err := listLeftovers(h, places...)
+	if err != nil {
+		return "nothing was cleared: " + err.Error()
+	}
+	var said strings.Builder
 	for _, line := range leftoverPlaces {
 		if line.remove == nil {
 			continue
 		}
-		found, failure := listLeftovers(h, line.name)
-		if line.name == scratchPlace {
-			found = slices.DeleteFunc(found, func(entry leftover) bool {
-				if entry.state == stateFinished && !landedRowFolder(entry.path, landed) {
-					unclaimed++
-					return true
-				}
-				return false
-			})
+		n := 0
+		for n < len(found) && found[n].place == line.name {
+			n++
 		}
-		if failure == nil {
-			failure = h.removeFinished(line.remove, nil, "removed", found, &said)
-		}
-		err = errors.Join(err, failure)
+		err = errors.Join(err, h.removeFinished(line.remove, nil, "removed", found[:n], &said))
+		found = found[n:]
 	}
 	text := fmt.Sprintf("cleared %d of %d finished entries of %s, a line for each in %s", strings.Count("\n"+said.String(), "\nremoved\t"),
-		strings.Count(said.String(), "\n"), strings.Join(deletingPlaces(), ", "), processlock.Leftovers.Path(h.trunk, removalReceipt))
+		strings.Count(said.String(), "\n"), strings.Join(places, ", "), processlock.Leftovers.Path(h.trunk, removalReceipt))
 	if unclaimed > 0 {
 		text += fmt.Sprintf("; %s keeps %d entries no landed row is named for, listed by -leftovers", scratchPlace, unclaimed)
 	}

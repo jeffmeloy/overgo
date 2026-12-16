@@ -25,19 +25,6 @@
       "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
       "steps": [
         {
-          "id": "release-turn",
-          "title": "SQA-870. Share store reads during cleanup and release the commit turn as soon as the next re-test is named.",
-          "verify": "go test -count=1 ./cmd/loop -run '^(TestCommitReadsRegistrationsOnlyForCandidates|TestTheCommitDueIsNamedBeforeTheTurnGoes|TestACommitClearsOnlyALandedRowsFolder|TestRowSequenceStateMachine|TestCommitClearsWhatNothingHolds|TestLeftoversDeletesOnlyWhatItsTableMarksFinished)$'",
-          "files": [
-            "cmd/loop/leftovers.go",
-            "cmd/loop/leftovers_test.go",
-            "cmd/loop/land.go",
-            "cmd/loop/land_test.go",
-            "cmd/loop/land_due_test.go"
-          ],
-          "rationale": "Read the store at most once under the removal lock, only for eligible entries. Preserve explicit listing and deletion semantics, independent worktrees, protected paths, failed reads, receipts and ordering. Keep the gate, confirmation and naming due inside the turn. Never clear on refusal."
-        },
-        {
           "id": "new-tests",
           "title": "SQA-869. Prioritize due failures, then genuinely new checks in mixed lanes, then the oldest outstanding pass. Report the counts.",
           "verify": "go test -count=1 ./cmd/validate -run '^(TestNewChecksInAMixedLaneRunBeforeOlderPasses|TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst|TestAYieldKeepsTheLanesLastPass)$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestStatusReportsNewTestsInMixedLanes|TestStatusShowsTheTestsARetestOwes)$'",
@@ -279,6 +266,36 @@
       ]
     },
     {
+      "id": "checkpoint",
+      "title": "Prove changes with focused checks and recover complete checkpoint coverage across yielded retests. Keep publication an explicit owner action.",
+      "steps": [
+        {
+          "id": "undo",
+          "title": "Run the existing undo test for shrinking fixes too. Remove the line-count exemption. Use a focused behavioral or structural assertion that distinguishes the old implementation.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestAShrinkingFixIsProvedByUndo$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestTheLandingUndoesItsChangeAndTheCheckFails|TestACommentOnlyChangeOwesNoFailingCheck|TestAChangeWithoutUndoEvidenceLandsSayingSo|TestTheUndoRunJudgesEachStepByItsFiles)$'",
+          "files": [
+            "internal/landing/undo.go",
+            "internal/landing/undo_test.go",
+            "internal/landing/history.go",
+            "skill.md"
+          ],
+          "rationale": "Five of the last 100 commits through 868613670 skipped proof due to net deletions, including both Wan precision and visibility. Exercise caught and vacuous shrinking fixes, unchanged behavior with a verifiable structural gain, comment-only edits and unbuildable reversions. Keep missing proof explicit. Keep historical status readable. Use the cheapest discriminating check first and measure undo wall time. Retain full positive coverage and align skill.md.\n\nNote: Exercise API changes with mutations too."
+        },
+        {
+          "id": "coverage",
+          "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestPushableCountsCarriedPasses$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/loop",
+            "cmd/plan"
+          ],
+          "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
+        }
+      ]
+    },
+    {
       "id": "dataset-release",
       "title": "Run M2 through M6 offline on the pinned slice. Build panels and rewrites independently from the same split. Keep native model qualification, the sealed handoff and pilot admission distinct.",
       "steps": [
@@ -406,36 +423,6 @@
           "depends_on": [
             "dataset-release/families"
           ]
-        }
-      ]
-    },
-    {
-      "id": "checkpoint",
-      "title": "Prove changes with focused checks and recover complete checkpoint coverage across yielded retests. Keep publication an explicit owner action.",
-      "steps": [
-        {
-          "id": "undo",
-          "title": "Run the existing undo test for shrinking fixes too. Remove the line-count exemption. Use a focused behavioral or structural assertion that distinguishes the old implementation.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAShrinkingFixIsProvedByUndo$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestTheLandingUndoesItsChangeAndTheCheckFails|TestACommentOnlyChangeOwesNoFailingCheck|TestAChangeWithoutUndoEvidenceLandsSayingSo|TestTheUndoRunJudgesEachStepByItsFiles)$'",
-          "files": [
-            "internal/landing/undo.go",
-            "internal/landing/undo_test.go",
-            "internal/landing/history.go",
-            "skill.md"
-          ],
-          "rationale": "Five of the last 100 commits through 868613670 skipped proof due to net deletions, including both Wan precision and visibility. Exercise caught and vacuous shrinking fixes, unchanged behavior with a verifiable structural gain, comment-only edits and unbuildable reversions. Keep missing proof explicit. Keep historical status readable. Use the cheapest discriminating check first and measure undo wall time. Retain full positive coverage and align skill.md.\n\nNote: Exercise API changes with mutations too."
-        },
-        {
-          "id": "coverage",
-          "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestPushableCountsCarriedPasses$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/loop",
-            "cmd/plan"
-          ],
-          "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
         }
       ]
     },

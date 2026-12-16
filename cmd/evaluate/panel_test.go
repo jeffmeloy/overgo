@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -17,9 +19,10 @@ import (
 	"overgo/internal/testutil"
 )
 
-// TestBuildPanelUsesOnlyTheBoundDevelopmentMembership exercises the command
-// from a published split through the output file, with no model or oracle.
-func TestBuildPanelUsesOnlyTheBoundDevelopmentMembership(t *testing.T) {
+func questionRow(q []float32) any { return map[string]any{"question": q} }
+
+func panelFixture(t *testing.T) (map[string]any, map[string]artifact.ID, func(int) []byte) {
+	t.Helper()
 	roots, store := overgodbtest.DataRoot(t)
 	source := testutil.ArtifactID(t, artifact.KindDataset, "panel")
 	_, err := store.Commit(t.Context(), artifact.Batch{Key: "source", Artifacts: []artifact.Descriptor{{ID: source}}})
@@ -47,8 +50,7 @@ func TestBuildPanelUsesOnlyTheBoundDevelopmentMembership(t *testing.T) {
 	flags, args := flag.CommandLine, os.Args
 	t.Cleanup(func() { flag.CommandLine, os.Args = flags, args })
 	input, output := filepath.Join(roots.Datasets, "panel.json"), filepath.Join(t.TempDir(), "result.json")
-	row := func(q []float32) any { return map[string]any{"question": q} }
-	rows := map[string]any{"a": row([]float32{1, 0}), "b": row([]float32{1, 0}), "c": row([]float32{0, 1})}
+	rows := map[string]any{"a": questionRow([]float32{1, 0}), "b": questionRow([]float32{1, 0}), "c": questionRow([]float32{0, 1})}
 	graph := map[string]any{"max_levels": 5, "gain_epsilon": 1e-12, "min_size": 4, "min_weight": "0.1", "outlier_ratio": "2", "neighbours": 2, "subsamples": 2, "resolutions": []string{"1"}}
 	spec := map[string]any{"membership": views["small"], "rows": rows, "graph": graph, "design": "estimate", "half_width": 0.25, "z": 1.96, "seed": 3,
 		"space": map[string]any{"model": "frozen", "processor": "pinned", "modality": "text", "dimensions": 2, "numerics": "unit f32"}}
@@ -94,11 +96,76 @@ func TestBuildPanelUsesOnlyTheBoundDevelopmentMembership(t *testing.T) {
 		testcheck.NoError(t, os.Remove(output))
 		return data
 	}
+	return spec, views, build
+}
+
+// TestPanelEstimatesBindEverySelectedOutcome checks scored and unscored
+// requests at the command boundary, including a changed outcome.
+func TestPanelEstimatesBindEverySelectedOutcome(t *testing.T) {
+	spec, _, build := panelFixture(t)
+	type estimate struct {
+		Mean      float64
+		HalfWidth float64 `json:"half_width"`
+	}
+	type result struct {
+		Input    artifact.ID
+		Items    []struct{ Conversation string }
+		Planned  *float64 `json:"planned_half_width"`
+		Estimate *estimate
+	}
+	read := func() result {
+		t.Helper()
+		var got result
+		testcheck.NoError(t, json.Unmarshal(build(2), &got))
+		return got
+	}
+	base := read()
+	if base.Planned == nil || *base.Planned != 0 || base.Estimate != nil {
+		t.Fatalf("expected unscored census: %+v", base)
+	}
+	a, b := base.Items[0].Conversation, base.Items[1].Conversation
+	values := map[string]any{a: 0, b: 1}
+	spec["scores"] = map[string]any{"input": base.Input, "values": values}
+	for _, score := range []int{0, 1} {
+		values[a] = score
+		got := read()
+		if got.Input != base.Input || !slices.Equal(got.Items, base.Items) || got.Estimate == nil || got.Estimate.Mean != float64(1+score)/2 || got.Estimate.HalfWidth != 0 {
+			t.Fatalf("scoring changed the census or used the wrong outcomes: %+v", got)
+		}
+	}
+	delete(values, a)
+	build(0)
+	values["secret"] = 1
+	build(0)
+	delete(values, "secret")
+	for _, bad := range []any{nil, -1, 0.5, 2} {
+		values[a] = bad
+		build(0)
+	}
+	values[a] = 1
+	spec["seed"] = 4
+	build(0)
+	spec["design"] = "panel"
+	delete(spec, "scores")
+	screen := read()
+	if screen.Planned != nil || screen.Estimate != nil {
+		t.Fatalf("screening supplied a population interval: %+v", screen)
+	}
+	spec["scores"] = map[string]any{"input": screen.Input, "values": values}
+	build(0)
+}
+
+// TestBuildPanelUsesOnlyTheBoundDevelopmentMembership exercises the command
+// from a published split through the output file, with no model or oracle.
+func TestBuildPanelUsesOnlyTheBoundDevelopmentMembership(t *testing.T) {
+	spec, views, build := panelFixture(t)
+	rows := spec["rows"].(map[string]any)
+	graph := spec["graph"].(map[string]any)
 	first := build(2)
 	if !bytes.Equal(first, build(2)) {
 		t.Fatal("replay changed")
 	}
-	rows["d"] = row([]float32{-1, 0})
+	rows["d"] = questionRow([]float32{-1, 0})
 	build(0)
 	spec["membership"] = views["development"]
 	build(3)
@@ -115,14 +182,14 @@ func TestBuildPanelUsesOnlyTheBoundDevelopmentMembership(t *testing.T) {
 	spec["membership"] = views["development"]
 	delete(rows, "a")
 	build(0)
-	rows["a"] = row([]float32{1})
+	rows["a"] = questionRow([]float32{1})
 	build(0)
-	rows["a"] = row([]float32{0, 0})
+	rows["a"] = questionRow([]float32{0, 0})
 	build(0)
 	rows["a"] = map[string]any{"question": []float32{1, 0}, "representative": "secret"}
 	build(0)
 	spec["membership"] = views["audit"]
-	spec["rows"] = map[string]any{"secret": row([]float32{1, 0})}
+	spec["rows"] = map[string]any{"secret": questionRow([]float32{1, 0})}
 	build(0)
 }
 

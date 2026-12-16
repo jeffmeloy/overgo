@@ -126,6 +126,7 @@ func selectFamilies(vectors conversationVectors, eligible []string, area, family
 // PanelRequest describes one offline selection from an existing development view.
 // Rows contain one vector per present side, keyed by the membership's record IDs.
 type PanelRequest struct {
+	Scores     *PanelScores           `json:"scores,omitempty"`
 	Membership artifact.ID            `json:"membership"`
 	Space      embedding.VectorSpace  `json:"space"`
 	Rows       map[string]PanelVector `json:"rows,omitempty"`
@@ -146,6 +147,10 @@ type PanelVector struct {
 
 // PanelAllocation records the population, requested sample size and actual picks in one area.
 type PanelAllocation struct {
+	Weight           float64        `json:"weight,omitempty"`
+	PlannedHalfWidth *float64       `json:"planned_half_width,omitempty"`
+	Estimate         *PanelEstimate `json:"estimate,omitempty"`
+
 	Area      string `json:"area"`
 	Available int    `json:"available"`
 	Needed    int    `json:"needed"`
@@ -153,8 +158,11 @@ type PanelAllocation struct {
 	Selected  int    `json:"selected"`
 }
 
-// Panel records selection only. A diversity panel cannot estimate population performance.
+// Panel records selection, planned precision and any estimate from a complete sample.
 type Panel struct {
+	PlannedHalfWidth *float64       `json:"planned_half_width,omitempty"`
+	Estimate         *PanelEstimate `json:"estimate,omitempty"`
+
 	Membership   artifact.ID                   `json:"membership"`
 	Input        artifact.ID                   `json:"input"`
 	Design       string                        `json:"design"`
@@ -236,6 +244,8 @@ func BuildPanel(view Membership, request PanelRequest, root string) (Panel, erro
 	if err != nil {
 		return Panel{}, err
 	}
+	scores := request.Scores
+	request.Scores = nil
 	input, err := artifact.JSONID(artifact.KindDatasetShard, request)
 	if err != nil {
 		return Panel{}, err
@@ -244,5 +254,79 @@ func BuildPanel(view Membership, request PanelRequest, root string) (Panel, erro
 	if checked.Finite64(stability) {
 		panel.Stability = &stability
 	}
+	if err := panel.summarize(request.Z, scores); err != nil {
+		return Panel{}, err
+	}
 	return panel, nil
+}
+
+// PanelScores binds binary outcomes to the request that selected the conversations.
+// A missing or null outcome cannot stand for a measured zero.
+type PanelScores struct {
+	Input  artifact.ID     `json:"input"`
+	Values map[string]*int `json:"values"`
+}
+
+// PanelEstimate reports the mean and normal-approximation half-width for a family sample.
+type PanelEstimate struct {
+	Mean      float64 `json:"mean"`
+	HalfWidth float64 `json:"half_width"`
+}
+
+// summarize follows combine_sharegpt evalsets/allocate.py. Each area has
+// equal weight. Within an area, sample families without replacement. Use
+// maximum binary variance for planning and the observed rate for scoring.
+// A census has no sampling uncertainty, even in a one-family area.
+func (p *Panel) summarize(z float64, scores *PanelScores) error {
+	if p.Design != "estimate" {
+		if scores != nil {
+			return errors.New("dataset: diversity selection cannot estimate population performance")
+		}
+		return nil
+	}
+	var hits map[string]int
+	if scores != nil {
+		if scores.Input != p.Input || len(scores.Values) != len(p.Items) {
+			return errors.New("dataset: scores do not match the selected sample")
+		}
+		hits = make(map[string]int, len(p.Areas))
+		for _, pick := range p.Items {
+			v := scores.Values[pick.Conversation]
+			if v == nil || *v != 0 && *v != 1 {
+				return fmt.Errorf("dataset: expected a binary score for %q", pick.Conversation)
+			}
+			hits[pick.Area] += *v
+		}
+	}
+	var planned, observed, mean float64
+	weight := 1 / float64(len(p.Areas))
+	for i := range p.Areas {
+		a := &p.Areas[i]
+		n := a.Selected
+		if n <= 0 || n != a.Take || n > a.Available {
+			return fmt.Errorf("dataset: incomplete sample for %q", a.Area)
+		}
+		factor := 0.0
+		if n < a.Available {
+			factor = float64(a.Available-n) / float64(a.Available-1)
+		}
+		a.Weight = weight
+		variance := 0.25 * factor / float64(n)
+		planned += weight * weight * variance
+		width := z * math.Sqrt(variance)
+		a.PlannedHalfWidth = &width
+		if scores != nil {
+			rate := float64(hits[a.Area]) / float64(n)
+			variance = rate * (1 - rate) * factor / float64(n)
+			mean += weight * rate
+			observed += weight * weight * variance
+			a.Estimate = &PanelEstimate{Mean: rate, HalfWidth: z * math.Sqrt(variance)}
+		}
+	}
+	width := z * math.Sqrt(planned)
+	p.PlannedHalfWidth = &width
+	if scores != nil {
+		p.Estimate = &PanelEstimate{Mean: mean, HalfWidth: z * math.Sqrt(observed)}
+	}
+	return nil
 }

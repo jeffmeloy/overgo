@@ -28,10 +28,15 @@ type releasedSelection struct {
 	Excluded              map[string]int
 	Digest                string
 	Areas                 []struct {
-		Area                    string
-		Available, Needed, Take int
+		Area                               string
+		Available, Needed, Take, Shortfall int
+		P                                  float64 `json:"p,string"`
+		Weight                             string
+		Width                              string `json:"half_width"`
 	}
-	Scores map[string][]int
+	Scores    map[string][]int
+	Intervals map[string][2]string
+	Overall   string
 }
 
 func panelRuns(conversation nearConversation) map[string]bool {
@@ -101,20 +106,65 @@ func checkSelection(t *testing.T, run *nearRun, want releasedSelection, z float6
 	}
 	used := map[string]bool{}
 	scores := map[string][]int{}
+	var outcomes *PanelScores
+	if want.Settings.Design == "estimate" {
+		outcomes = &PanelScores{Values: map[string]*int{}}
+	}
 	for _, pick := range got {
-		if want.Settings.Design == "estimate" {
-			scores[pick.Area] = append(scores[pick.Area], int(artifact.HashUniform("population-score", pick.Conversation)%2))
+		if outcomes != nil {
+			value := int(artifact.HashUniform("population-score", pick.Conversation) % 2)
+			scores[pick.Area] = append(scores[pick.Area], value)
+			outcomes.Values[pick.Conversation] = &value
 		}
 		if used[pick.Family] {
 			t.Fatalf("selected family %s twice", pick.Family)
 		}
 		used[pick.Family] = true
 	}
+	checkSelectionIntervals(t, Panel{Design: want.Settings.Design, Items: got, Areas: plans}, want, z, outcomes)
 	reasons := maps.Clone(excluded)
 	reasons["not-selected"] = len(eligible) - len(got)
 	if len(pool) != want.Pool || len(got) != want.Count || len(used) != want.Families || digestOf(got) != want.Digest || !maps.Equal(reasons, want.Excluded) || !maps.EqualFunc(scores, want.Scores, slices.Equal[[]int]) {
 		t.Fatalf("selection %s: %d from %d, %d families, %v, digest %s, want %s", want.Settings.Design, len(got), len(pool), len(used), reasons, digestOf(got), want.Digest)
 	}
+}
+
+// checkSelectionIntervals compares the actual allocation and its binary
+// estimates with the independent recording, including the census and the
+// screen that reserved families across areas.
+func checkSelectionIntervals(t *testing.T, panel Panel, want releasedSelection, z float64, outcomes *PanelScores) {
+	t.Helper()
+	if outcomes != nil {
+		if len(want.Intervals) != len(want.Areas)+1 {
+			t.Fatal("incomplete interval reference")
+		}
+	} else if want.Intervals != nil || want.Overall != "" {
+		t.Fatal("diversity panel claims a population interval")
+	}
+	testcheck.NoError(t, panel.summarize(z, outcomes))
+	compare := func(area, width string, planned *float64, estimate *PanelEstimate) {
+		t.Helper()
+		if outcomes == nil {
+			if planned != nil || estimate != nil || width != "" {
+				t.Fatalf("screen claims interval for %q", area)
+			}
+			return
+		}
+		if planned == nil || fmt.Sprintf("%.6f", *planned) != width || estimate == nil {
+			t.Fatalf("incorrect planned width or absent estimate for %q", area)
+		}
+		if pair := [2]string{fmt.Sprintf("%.9f", estimate.Mean), fmt.Sprintf("%.9f", estimate.HalfWidth)}; pair != want.Intervals[area] {
+			t.Fatalf("area %s got %v want %v", area, pair, want.Intervals[area])
+		}
+	}
+	for i, a := range panel.Areas {
+		recorded := want.Areas[i]
+		if recorded.P != 0.5 || a.Needed-a.Take != recorded.Shortfall || recorded.Weight != fmt.Sprintf("%.9f", 1/float64(len(panel.Areas))) || outcomes != nil && (fmt.Sprintf("%.9f", a.Weight) != recorded.Weight || len(want.Scores[a.Area]) != a.Selected) {
+			t.Fatalf("incorrect allocation for %q", a.Area)
+		}
+		compare(a.Area, recorded.Width, a.PlannedHalfWidth, a.Estimate)
+	}
+	compare("(overall)", want.Overall, panel.PlannedHalfWidth, panel.Estimate)
 }
 
 // TestReleasedSelectionsKeepOneItemPerFamily replays the pinned fit and development views.

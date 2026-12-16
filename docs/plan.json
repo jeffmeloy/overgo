@@ -22,7 +22,7 @@
   "items": [
     {
       "id": "attention",
-      "title": "Measure contiguous cache forks on native BF16 Gemma first. Compare driver copies, bytes and time at the same prefix. Preserve the rolling window, partial page and next logits across rollback. Compare arithmetic separately using the pinned 24 cases and prior cost evidence. Keep the current precision unless all bounds hold.",
+      "title": "Finish native Gemma with the measured contiguous fork. Require exact byte counts, rollback, next-logit parity and the 24-case reference. Use the existing arithmetic comparisons to judge precision independently. Keep native local K/V scales and the writable tail unless all bounds hold.",
       "steps": [
         {
           "id": "cache-aware-decode",

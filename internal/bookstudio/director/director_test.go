@@ -115,7 +115,7 @@ detailed_description:
 [Shot 1] <Subject 1> (S1), gruff British baritone, says: <d>[English] Hark at the wind! Mate! Look at the board, Father!</d> overall_s
 
 overall_soundscape:
-Crackling fire and wind.
+Low hearth whisper and steady rain against the glass.
 
 non_diegetic_music:
 N/A`

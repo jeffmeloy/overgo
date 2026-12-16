@@ -54,3 +54,53 @@ func TestSanitizeSilentShotPrompt(t *testing.T) {
 		t.Fatalf("speaking shot must remain untouched, got %q", unchanged)
 	}
 }
+
+func TestLintH3CleanFrameFX(t *testing.T) {
+	bad := "35mm cinema shot with subtle film grain, crackling hearth fire and flickering lamp. <d>[English] Listen to that crackling fire!</d>"
+	got := LintH3CleanFrameFX(bad)
+	if len(got) < 4 {
+		t.Fatalf("expected 4 CFG=1 FX hits outside <d>, got %v", got)
+	}
+	clean := "Realistic live-action period cinema style with warm steady hearth firelight and low fire whisper. <d>[English] Listen to that crackling 35mm film!</d>"
+	if hits := LintH3CleanFrameFX(clean); len(hits) != 0 {
+		t.Fatalf("expected clean wording (and dialogue inside <d>) to pass cleanly, got %v", hits)
+	}
+}
+
+func TestRepairPromptStructuredBeatsAndTwoPanelCard(t *testing.T) {
+	req := DirectRequest{
+		SceneMood: "warm steady hearth glow",
+		Bindings: []ReferenceBinding{
+			{Picture: 1, Subject: 1, Audio: 1, Role: RoleCharacter, Label: "Mr. White", ImagePath: "/tmp/char-1_card.png", RequiredInShot: true},
+			{Picture: 2, Subject: 2, Role: RoleEnvironment, Label: "Parlour", ImagePath: "/tmp/loc-1.png", RequiredInShot: true},
+		},
+		ActorPositions: []StageActorPosition{
+			{SubjectIndex: 1, CharacterName: "Mr. White", Position: "seated left of the chess table", Posture: "leaning forward"},
+		},
+		PerformanceBeats: []StagePerformanceBeat{
+			{SubjectIndex: 1, AudioIndex: 1, CharacterName: "Mr. White", PhysicalAction: "sets a wooden pawn down", Emotion: "sheepish", Dialog: "Hark at the wind.", VocalTone: "gruff"},
+		},
+		Dialogue: []DialogueLine{
+			{SubjectIndex: 1, SpeakerTag: "S1", CharacterName: "Mr. White", Text: "Hark at the wind."},
+		},
+	}
+	sec, rep := RepairPrompt("", req, defaultSceneAnalysis(req))
+	if !strings.Contains(sec.SubjectDefinitions, "close-up portrait on the left and full-body standing pose on the right of <Picture 1>") {
+		t.Fatalf("expected 2-panel character card callout in subject_definitions, got:\n%s", sec.SubjectDefinitions)
+	}
+	if !strings.Contains(sec.SubjectDefinitions, "<Audio 1> is the voice-timbre reference for <Subject 1> (S1)") {
+		t.Fatalf("expected dedicated <Audio 1> line in subject_definitions, got:\n%s", sec.SubjectDefinitions)
+	}
+	if !strings.Contains(sec.DetailedDescription, "closes their lips.") {
+		t.Fatalf("expected explicit mouth-closing instruction after </d>, got:\n%s", sec.DetailedDescription)
+	}
+	if sec.NonDiegeticMusic != "N/A" {
+		t.Fatalf("expected non_diegetic_music=N/A on dialogue clip, got %q", sec.NonDiegeticMusic)
+	}
+	if fx := LintH3CleanFrameFX(sec.Render()); len(fx) != 0 {
+		t.Fatalf("repaired structured prompt should have zero CFG=1 FX poison terms, got %v\n%s", fx, sec.Render())
+	}
+	if rep.Status == ValidationFail {
+		t.Fatalf("expected passing validation, got errors=%v warnings=%v", rep.Errors, rep.Warnings)
+	}
+}

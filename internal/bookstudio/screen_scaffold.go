@@ -392,9 +392,12 @@ func SyncShotDialogueFromTurns(sh *Shot) {
 			sh.ActionBeats = actions
 		}
 		sh.DialogueTurns = turns
+		if len(sh.DialogueTurns) == 0 {
+			sh.DialogText = ""
+			return
+		}
 	}
 	if len(sh.DialogueTurns) == 0 {
-		sh.DialogText = ""
 		return
 	}
 	var cleaned []DialogueTurn

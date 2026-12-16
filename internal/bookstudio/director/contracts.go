@@ -93,7 +93,7 @@ func BuiltinFlavourSkills() []FlavourSkill {
 		},
 		{
 			ID:         "cinematic_realism",
-			Label:      "Cinematic Realism (35mm)",
+			Label:      "Cinematic Realism",
 			Directives: "Prioritize naturalistic lens physics, motivated practical lighting, grounded human posture and eye-line matches, subtle handheld breathing, and crisp diegetic room tone.",
 		},
 		{

@@ -28,6 +28,60 @@ var diffusionFillerPhrases = []string{
 	"uhd",
 }
 
+// cfg1PoisonFXTerms trigger dark corner vignettes, grain/crackle spikes, or analog artifacts
+// under MiniMax H3 Turbo CFG=1 (which has no negative prompt). Keep clean modern positive wording
+// unless film FX is explicitly requested (see bookstudio_skill.md §4).
+var cfg1PoisonFXTerms = []string{
+	"35mm",
+	"16mm",
+	"anamorphic",
+	"film grain",
+	"vignette",
+	"crackling",
+	"crackle",
+	"flickering",
+	"flicker",
+	"vintage",
+	"analog",
+	"scratches",
+	"light leak",
+	"lens flare",
+	"letterbox",
+	"vhs",
+	"crt",
+	"overlay",
+}
+
+// LintH3CleanFrameFX detects unsolicited film/analog FX poison words outside <d> dialogue
+// that induce vignettes, grain, or audio/visual crackle under MiniMax H3 CFG=1.
+func LintH3CleanFrameFX(text string) []string {
+	clean := stripDialogueForLint(text)
+	low := strings.ToLower(clean)
+	var findings []string
+	seen := map[string]bool{}
+	for _, term := range cfg1PoisonFXTerms {
+		pos := 0
+		for pos < len(low) {
+			rel := strings.Index(low[pos:], term)
+			if rel < 0 {
+				break
+			}
+			idx := pos + rel
+			leftOK := idx == 0 || !isWordByte(low[idx-1])
+			rightOK := idx+len(term) == len(low) || !isWordByte(low[idx+len(term)])
+			if leftOK && rightOK {
+				if !seen[term] {
+					seen[term] = true
+					findings = append(findings, term)
+				}
+				break
+			}
+			pos = idx + 1
+		}
+	}
+	return findings
+}
+
 // houseNegativeExceptions are MiniMax-H3-tested negative phrases that suppress hallucinated
 // speech or text overlays without summoning forbidden visual props.
 var houseNegativeExceptions = []string{

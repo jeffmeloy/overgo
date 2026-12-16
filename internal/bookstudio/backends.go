@@ -120,7 +120,7 @@ func (b *DryRunBackend) GenerateScreenPlan(ctx context.Context, p *Project) (Scr
 	chars := extractCharacters(p.BookText)
 	locs := extractLocations(p.BookText)
 	cameras := []string{
-		"wide establishing push-in, 35mm anamorphic",
+		"wide establishing push-in, natural cinema framing",
 		"medium over-the-shoulder tracking shot",
 		"close-up shallow depth of field, subtle dolly",
 		"low-angle atmospheric crane reveal",
@@ -895,7 +895,7 @@ STRICT ASSET HYGIENE RULES:
 					dialog := extractDialogOrNarration(beat)
 					fallbackShot := Shot{
 						VisualPrompt: fmt.Sprintf("Cinematic film still: %s", truncateText(beat, 180)),
-						Camera:       "medium tracking shot, 35mm film",
+						Camera:       "medium tracking shot, natural cinema framing",
 						DialogText:   dialog,
 						AudioHint:    "dramatic narration",
 					}

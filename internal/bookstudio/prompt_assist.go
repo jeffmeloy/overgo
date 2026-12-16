@@ -97,12 +97,12 @@ func (r *Runner) AssistShotPrompt(ctx context.Context, projectID, shotID string,
 		assetSuffix = " [" + strings.Join(sh.AssetRefs, " ") + "]"
 	}
 	styleTag := map[string]string{
-		"short":     "tight 35mm framing",
-		"detailed":  "35mm cinema composition, natural motivated light, 180-degree axis locked",
-		"elaborate": "anamorphic 35mm cinema composition, layered foreground/background blocking, motivated practical lighting, strict 180-degree axis continuity",
+		"short":     "tight cinema framing",
+		"detailed":  "natural cinema composition, motivated practical light, 180-degree axis locked",
+		"elaborate": "widescreen cinema composition, layered foreground/background blocking, motivated practical lighting, strict 180-degree axis continuity",
 	}[style]
 	if styleTag == "" {
-		styleTag = "35mm cinema composition"
+		styleTag = "natural cinema composition"
 	}
 
 	proposeCamera := func() string {
@@ -114,7 +114,7 @@ func (r *Runner) AssistShotPrompt(ctx context.Context, projectID, shotID string,
 		if instr != "" && !strings.Contains(strings.ToLower(out), strings.ToLower(instr)) {
 			out += "; " + instr
 		}
-		if !strings.Contains(strings.ToLower(out), "35mm") && !strings.Contains(strings.ToLower(out), "180-degree") {
+		if !strings.Contains(strings.ToLower(out), "cinema") && !strings.Contains(strings.ToLower(out), "180-degree") {
 			out += " (" + styleTag + ")"
 		}
 		return out

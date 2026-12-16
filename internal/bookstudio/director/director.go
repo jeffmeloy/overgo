@@ -87,8 +87,8 @@ detailed_description:
 overall_soundscape:
 non_diegetic_music:
 
-STRICT OFFICIAL H3 R2V CONTRACTS (per docs/h3/VIDEO_PROMPT_WRITING_GUIDE_ref_en.md):
-- POSITIVE-ONLY (cfg=1): BasicGuider has no negative branch. NEVER write ban lists ("no ...", "do not ..."). Describe only concrete visible details.
+STRICT OFFICIAL H3 R2V CONTRACTS (per bookstudio_skill.md):
+- POSITIVE-ONLY & CLEAN-FRAME (cfg=1): BasicGuider has no negative branch. NEVER write ban lists ("no ...", "do not ..."). NEVER include unsolicited film/analog FX terms (35mm, 16mm, anamorphic, film grain, vignette, crackle, crackling, flicker, flickering, vintage, analog, lens flare, overlay) — use clean modern positive lighting and sound wording ("steady warm hearth firelight", "low fire whisper").
 - SUBJECT & AUDIO DEFINITIONS: Each <Subject N> cites its exact <Picture M>. Give each <Audio K> its own line: "<Audio 1> is the voice-timbre reference for <Subject 1> (S1), containing a spoken English vocal layer." Speaker IDs (S1), (S2) index speakers strictly in playback order, NOT character numbers.
 - SUMMARY: Open with square-bracketed task-type prefix ([reference generation + audio reference] or [video continuation + reference generation + audio reference]).
 - RETENTION ANALYSIS: Use one line per label: "<Subject N> (appears in [Shot 1]): fully_preserved - ..." (partially_preserved for location plates) and "<Audio K>: reference - its vocal timbre guides the dialogue delivery of <Subject N> without copying the original signal." Write NO dialogue, NO lyrics, and NO (S1)/(S2) IDs in retention_analysis.
@@ -148,7 +148,7 @@ func defaultSceneAnalysis(req DirectRequest) SceneAnalysis {
 	return SceneAnalysis{
 		ParticipatingSubjects: subjects,
 		BlockingSummary:       nonEmpty(req.BlockingNote, "Characters hold clear eye-line and spatial separation inside the scene location"),
-		CameraPlan:            nonEmpty(req.CameraHint, "35mm medium tracking shot, natural cinema framing"),
+		CameraPlan:            nonEmpty(req.CameraHint, "medium tracking shot, natural cinema framing"),
 		LightingContinuity:    nonEmpty(req.SceneMood, "consistent motivated practical lighting matching location card"),
 		ActionBeats:           []string{strings.TrimSpace(req.BeatPrompt)},
 		FacialPerformance:     "natural micro-expressions, attentive gaze, clear lip articulation on every spoken word",

@@ -515,6 +515,9 @@ func ValidatePrompt(prompt string, bindings []ReferenceBinding, dialogue []Dialo
 	if _, fillers := StripDiffusionFiller(sec.DetailedDescription + "\n" + sec.Summary); len(fillers) > 0 {
 		rep.Warnings = append(rep.Warnings, fmt.Sprintf("diffusion filler terms (%s) add noise in H3 prompts", strings.Join(fillers, ", ")))
 	}
+	if fx := LintH3CleanFrameFX(sec.DetailedDescription + "\n" + sec.Summary + "\n" + sec.OverallSoundscape); len(fx) > 0 {
+		rep.Warnings = append(rep.Warnings, fmt.Sprintf("CFG=1 clean-frame FX terms (%s) can trigger vignettes, grain, or crackle in Turbo H3", strings.Join(fx, ", ")))
+	}
 
 	switch {
 	case len(rep.Errors) > 0:
@@ -547,8 +550,8 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 		}
 	}
 
-	// Rebuild canonical subject_definitions & retention_analysis following docs/h3/VIDEO_PROMPT_WRITING_GUIDE_ref_en.md:
-	// - <Subject N> cites <Picture N> cleanly.
+	// Rebuild canonical subject_definitions & retention_analysis following bookstudio_skill.md:
+	// - <Subject N> cites <Picture N> cleanly (noting 2-panel portrait+full-body layout on character sheets).
 	// - <Audio K> gets its own line binding to <Subject N> (Sx).
 	// - retention_analysis uses <Subject N> (appears in [Shot 1]): fully_preserved/partially_preserved
 	//   and <Audio K>: reference - ... (with zero (Sx) speaker IDs).
@@ -559,10 +562,14 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 	for _, b := range req.Bindings {
 		if b.Subject > 0 {
 			desc := strings.TrimSpace(b.IdentityPrompt)
+			picCite := fmt.Sprintf("<Picture %d>", b.Picture)
+			if b.Role == RoleCharacter && strings.Contains(strings.ToLower(b.ImagePath), "_card.") {
+				picCite = fmt.Sprintf("the close-up portrait on the left and full-body standing pose on the right of <Picture %d>", b.Picture)
+			}
 			if desc != "" {
-				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from <Picture %d>, %s.", b.Subject, b.Label, b.Picture, strings.TrimSuffix(desc, ".")))
+				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from %s, %s.", b.Subject, b.Label, picCite, strings.TrimSuffix(desc, ".")))
 			} else {
-				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from <Picture %d>.", b.Subject, b.Label, b.Picture))
+				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from %s.", b.Subject, b.Label, picCite))
 			}
 			marker := "fully_preserved"
 			if b.Role == RoleEnvironment {
@@ -752,13 +759,13 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 }
 
 func composeFallbackDescription(req DirectRequest, analysis SceneAnalysis) string {
-	// Structured PerformanceBeats path (docs/h3/VIDEO_PROMPT_WRITING_GUIDE_ref_en.md):
-	// Opens with 1-sentence visual style before [Shot 1], establishes concrete actor positions in the room,
+	// Structured PerformanceBeats path (bookstudio_skill.md §2-4):
+	// Opens with 1-sentence clean visual style before [Shot 1], establishes concrete actor positions in the room,
 	// then interleaves chronological observable physical actions, facial emotions, sequential (S1)/(S2)
 	// voice-referenced <d>[English] ...</d> dialogue, and explicit mouth-closing pauses after each </d>.
 	if len(req.PerformanceBeats) > 0 {
 		mood := nonEmpty(strings.TrimSpace(req.SceneMood), "natural low-key lighting")
-		styleLead := fmt.Sprintf("The target video uses a realistic 35mm period cinema style with %s and subtle film grain.", strings.TrimSuffix(mood, "."))
+		styleLead := fmt.Sprintf("The target video uses a realistic live-action period cinema style with %s and crisp natural image clarity.", strings.TrimSuffix(mood, "."))
 
 		var parts []string
 		parts = append(parts, "[Shot 1]")

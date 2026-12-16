@@ -273,6 +273,16 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 						Suggestion: "Replace generic quality buzzwords with concrete lighting, lens, and action cues.",
 					})
 				}
+				if fx := director.LintH3CleanFrameFX(sh.VisualPrompt + "\n" + sh.Soundscape); len(fx) > 0 {
+					rep.Issues = append(rep.Issues, ContinuityIssue{
+						Code:       "cfg1_clean_frame_fx",
+						Severity:   "warn",
+						SceneID:    sc.ID,
+						ShotID:     sh.ID,
+						Detail:     fmt.Sprintf("Shot %s includes CFG=1 poison FX terms (%s) that trigger vignettes, grain, or crackle in Turbo H3.", sh.ID, strings.Join(fx, ", ")),
+						Suggestion: "Use clean positive lighting/ambience wording (e.g., steady warm firelight, low fire whisper).",
+					})
+				}
 				if p.Config.VideoEngine != EngineOvergoWan && dur < 4.5 {
 					rep.Issues = append(rep.Issues, ContinuityIssue{
 						Code:       "h3_below_min_frames",

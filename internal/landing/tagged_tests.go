@@ -58,7 +58,11 @@ func laneTests(repo, pkg string, run CycleLane) ([]string, error) {
 // readsFile says the lane reads tests from the test file name in dir (laneTests): one its tags build, and, for a lane
 // with tags that names its tests by no prefix, one that builds only under them.
 func (c CycleLane) readsFile(dir, name string) bool {
-	withTags, withoutTags := build.Default, build.Default
+	return c.readsFileIn(build.Default, dir, name)
+}
+
+func (c CycleLane) readsFileIn(withoutTags build.Context, dir, name string) bool {
+	withTags := withoutTags
 	withTags.BuildTags = c.tags()
 	with, err := withTags.MatchFile(dir, name)
 	without, baseErr := withoutTags.MatchFile(dir, name)

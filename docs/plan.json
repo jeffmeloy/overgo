@@ -21,23 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "checkpoint",
-      "title": "Skip historical checkouts ruled out by a required test in an untouched file, even after a sibling test changes. Verify saved milestones separately and never award coverage from this bound.",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Skip historical checkouts ruled out by a required test in an untouched file, even after a sibling test changes. Verify saved milestones separately and never award coverage from this bound.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestUnchangedTestBoundsTheCheckpointSearch$'",
-          "files": [
-            "internal/landing/checkpoint.go",
-            "internal/landing/milestone_test.go",
-            "internal/landing/tagged_tests.go"
-          ],
-          "rationale": "Note: Dispatch took 29.4 seconds during the background re-test on e47c6f6b9. Check committed declarations, tags and recorded lane. Keep the full search for new or moved tests and ambiguous names. Verify old saved milestones, dirty checkouts and exact reach. SQA-876 is advisory. Stop if the change does not save actual checkouts."
-        }
-      ]
-    },
-    {
       "id": "attention",
       "title": "Measure contiguous cache forks on native BF16 Gemma first. Compare driver copies, bytes and time at the same prefix. Preserve the rolling window, partial page and next logits across rollback. Compare arithmetic separately using the pinned 24 cases and prior cost evidence. Keep the current precision unless all bounds hold.",
       "steps": [

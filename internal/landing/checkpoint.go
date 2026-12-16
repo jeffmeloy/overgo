@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"go/ast"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -75,7 +77,8 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 	if err != nil {
 		return "", err
 	}
-	changed := editedPackages(slices.Collect(strings.SplitSeq(string(edited), "\x00")))
+	files := strings.Split(string(edited), "\x00")
+	changed := editedPackages(files)
 	position := map[string]int{}
 	for i, at := range commits {
 		position[at] = i
@@ -88,6 +91,12 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 	for key, result := range results {
 		if j, ok := position[result.Commit]; ok && j < last && slices.Contains(lanes, result.Lane) && strings.HasPrefix(key, "overgo/") && !changed[moduleRelativePackage(key)] {
 			last = j
+		}
+	}
+	if last > 0 {
+		last, err = boundByUnchangedTests(newTreeAt(ctx, root, head), files, changed, results, position, last)
+		if err != nil {
+			return "", err
 		}
 	}
 	full, known := position[saved.Commit]
@@ -174,6 +183,63 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 		}
 	}
 	return "", nil
+}
+
+// boundByUnchangedTests narrows the search even when a sibling test
+// changed. Read the committed tree, including build constraints. Only
+// a unique declaration in a file untouched throughout the range can
+// rule out earlier per-test snapshots. This never awards a pass.
+func boundByUnchangedTests(tree treeAt, edits []string, changed map[string]bool, results map[string]plan.TestResult, position map[string]int, last int) (int, error) {
+	touched := map[string]bool{}
+	for _, name := range edits {
+		touched[name] = true
+	}
+	lanes := map[string]CycleLane{}
+	for _, l := range retestLanes(tree.ctx) {
+		lanes[l.name] = l.cycle(retestRun)
+	}
+	declared := map[string]map[string]string{}
+	build := tree.buildContext(nil)
+	for key, result := range results {
+		at, known := position[result.Commit]
+		lane, required := lanes[result.Lane]
+		pkg, test, named := strings.Cut(key, " ")
+		dir, local := strings.CutPrefix(pkg, "overgo/")
+		if !known || at >= last || !required || !named || !local || !changed["./"+dir] || !lane.names(test) {
+			continue
+		}
+		if declared[dir] == nil {
+			files, err := tree.testFiles(dir)
+			if err != nil {
+				return 0, err
+			}
+			if err := tree.prefetch(files); err != nil {
+				return 0, err
+			}
+			names := map[string]string{}
+			for _, file := range files {
+				parsed, err := tree.syntax(file)
+				if err != nil {
+					return 0, err
+				}
+				for _, decl := range parsed.Decls {
+					if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
+						name := fn.Name.Name
+						if _, seen := names[name]; seen || touched[file] {
+							names[name] = ""
+						} else {
+							names[name] = file
+						}
+					}
+				}
+			}
+			declared[dir] = names
+		}
+		if file := declared[dir][test]; file != "" && lane.readsFileIn(build, dir, path.Base(file)) {
+			last = at
+		}
+	}
+	return last, nil
 }
 
 // outstanding rules out a revision only while too few individual results

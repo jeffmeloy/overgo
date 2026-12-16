@@ -110,3 +110,53 @@ func TestOwedCheckpointSkipsCheckout(t *testing.T) {
 		}
 	}
 }
+
+// TestUnchangedTestBoundsTheCheckpointSearch checks the negative bound
+// independently of a saved full run. Discovery sees a dirty checkout.
+func TestUnchangedTestBoundsTheCheckpointSearch(t *testing.T) {
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("checkpoint-sibling"))
+	const header = "//go:build cudatest\n\npackage p\nimport \"testing\"\n"
+	const fixed = "internal/p/fixed_test.go"
+	f := newRepoFixture(t, map[string]string{
+		"go.mod": "module overgo\n\ngo 1.26\n", ".gitignore": "/.overgo-runtime/\n",
+		fixed: header + "func TestFixed(t *testing.T){_=Read()}\n",
+	})
+	f.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	const source = "internal/p/p.go"
+	f.write(source, "package p\nfunc Read() int {return 1}\n")
+	f.git("add", source)
+	f.git("commit", "-qm", "source")
+	older := f.git("rev-parse", "HEAD")
+	const sibling = "internal/p/new_test.go"
+	f.write(sibling, header+"func TestNew(t *testing.T){}\n")
+	f.git("add", sibling)
+	f.git("commit", "-qm", "new test")
+	head := f.git("rev-parse", "HEAD")
+	trunk := trunkAt(t, f.repo)
+	found := 0
+	ctx := withLanes(t.Context(), []lane{{name: "cuda", tags: cudaTag, find: func(string) ([]string, error) { found++; return []string{"./internal/p"}, nil }}})
+	save := func(name, commit string) {
+		t.Helper()
+		key := plan.PassedTest("overgo/internal/p", name)
+		testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{key: {Commit: commit, Lane: "cuda", Ended: time.Now(), Reads: map[string]string{}}}, "cuda"))
+		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: commit, Machine: plan.MachineIdentity(), Functions: []string{source + " Read"}}}))
+	}
+	// Head still owes a result. Its new test never ran at the old
+	// revision and must not prevent discovery of the earlier pass.
+	save("TestFixed", older)
+	save("TestNew", head)
+	testcheck.NoError(t, plan.RecordResults(trunk, nil, map[string]plan.LaneOwed{"cuda": {Commit: head, Read: time.Now(), Owed: 2, Tests: 2}}, "cuda"))
+	f.write(fixed, "package p\n")
+	if got := testcheck.Must(PendingCheckpoint(ctx, trunk))(t); got != older {
+		t.Fatalf("new test hid earlier pass, got %q, want %q", got, older)
+	}
+	// Replacing the unchanged test's only result removes the earlier
+	// proof. No historical inventory is necessary even in this package.
+	f.git("restore", fixed)
+	save("TestFixed", head)
+	f.write(fixed, "package p\n")
+	found = 0
+	if got := testcheck.Must(PendingCheckpoint(ctx, trunk))(t); got != "" || found != 0 {
+		t.Fatalf("searched %d inventories despite the unchanged test, got %q", found, got)
+	}
+}

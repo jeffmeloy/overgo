@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"fmt"
+	"iter"
 	"math"
 	"slices"
 	"strings"
@@ -184,25 +185,54 @@ func (ref WorkflowReference) measuredOn() string {
 	return "was measured on " + ref.Machine.String()
 }
 
-// JudgesReference refuses the key of a reference gap (workflowReferenceKeyPrefix) the record can never file: no
-// declared reference's gap has it, or none that does stands on the record's machine. Gaps holds no such key whatever
-// the record's readings, so a verifier reading the key from them would find it closed for ever. Any other key it
-// leaves to Gaps.
+// workflowReadings yields the live measurements displayed beside a local reference.
+func (record Record) workflowReadings(ref WorkflowReference) iter.Seq[Cell] {
+	return func(yield func(Cell) bool) {
+		if !ref.standsOn(record.Machine) {
+			return
+		}
+		for _, row := range record.Rows {
+			if row.Name != ref.Model || row.Task != ref.Task || row.Stale != "" {
+				continue
+			}
+			for _, cell := range row.Warm {
+				if cell.AtUserSize() && cell.Measured() && !yield(cell) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// JudgesReference requires a local reference and a reading of the exact metric before absence from Gaps can
+// close a workflow gap. Time and peak memory have separate keys even when measured in the same run.
 func (record Record) JudgesReference(key string) error {
 	if !strings.HasPrefix(key, workflowReferenceKeyPrefix) {
 		return nil
 	}
 	var keyed []WorkflowReference
 	for _, ref := range declaredWorkflowReferences() {
-		if ref.key(userSizeTimeMetric) == key || ref.key(userSizeMemoryMetric) == key {
-			keyed = append(keyed, ref)
+		var name string
+		switch key {
+		case ref.key(userSizeTimeMetric):
+			name = userSizeTimeMetric
+		case ref.key(userSizeMemoryMetric):
+			name = userSizeMemoryMetric
+		default:
+			continue
+		}
+		keyed = append(keyed, ref)
+		for cell := range record.workflowReadings(ref) {
+			if cell.Contract.Metric == name {
+				return nil
+			}
+		}
+		if ref.standsOn(record.Machine) {
+			return fmt.Errorf("%s is not judged here: no measured %s for %s (%s) on %s", key, name, ref.Model, ref.Variant, record.Machine)
 		}
 	}
 	if len(keyed) == 0 {
 		return fmt.Errorf("%s names no declared workflow reference", key)
-	}
-	if slices.ContainsFunc(keyed, func(ref WorkflowReference) bool { return ref.standsOn(record.Machine) }) {
-		return nil
 	}
 	return fmt.Errorf("%s is not judged here:\n%s", key, record.workflowReferenceNotes(keyed))
 }
@@ -219,21 +249,13 @@ func (record Record) WorkflowParityTable() string {
 		if ref.Machine != (runrecord.Machine{}) {
 			measuredOn = ref.Machine.String()
 		}
-		for _, row := range record.Rows {
-			if !ref.standsOn(record.Machine) || row.Name != ref.Model || row.Task != ref.Task || row.Stale != "" {
-				continue
-			}
-			for _, cell := range row.Warm {
-				if !cell.Measured() {
-					continue
-				}
-				switch cell.Contract.Metric {
-				case userSizeTimeMetric:
-					warmTime = fmt.Sprintf("%.1f s (%.2fx)", cell.Value/1000, cell.Value/ref.WarmMs)
-				case userSizeMemoryMetric:
-					limit := float64(ref.PeakCardBytes)
-					warmMem = fmt.Sprintf("%.1f GiB (%.2fx)", cell.Value/bytesPerGiB, cell.Value/limit)
-				}
+		for cell := range record.workflowReadings(ref) {
+			switch cell.Contract.Metric {
+			case userSizeTimeMetric:
+				warmTime = fmt.Sprintf("%.1f s (%.2fx)", cell.Value/1000, cell.Value/ref.WarmMs)
+			case userSizeMemoryMetric:
+				limit := float64(ref.PeakCardBytes)
+				warmMem = fmt.Sprintf("%.1f GiB (%.2fx)", cell.Value/bytesPerGiB, cell.Value/limit)
 			}
 		}
 		fmt.Fprintf(&lines, "| %s | `%s` | %s | %s | %s | %.1f s | %s | %.1f GiB |\n",

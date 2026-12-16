@@ -172,10 +172,8 @@ func TestOpenGapRefusesAKeyThatNamesNoGap(t *testing.T) {
 	}
 }
 
-// TestAReferenceGapOfAnotherMachineIsNotJudgedHere holds a reference row's verifier, and the scorecard, to the machine
-// they run on (references-by-machine). The key of the row the Linux baseline's publication filed for Wan2.1-T2V-1.3B's
-// wall time against ComfyUI 0.46.0's, measured on Windows, is refused here as not judged, rather than read as closed
-// because no reading here is compared with it; and the scorecard says no reference stands on this machine.
+// TestAReferenceGapOfAnotherMachineIsNotJudgedHere keeps the original Wan gap open wherever it cannot be judged.
+// The fixture has no Wan reading, even on a machine with its own ComfyUI reference.
 func TestAReferenceGapOfAnotherMachineIsNotJudgedHere(t *testing.T) {
 	t.Parallel()
 	roots := scorecardFixture(t)
@@ -190,8 +188,13 @@ func TestAReferenceGapOfAnotherMachineIsNotJudgedHere(t *testing.T) {
 	if err := runArgsIn(t.Context(), roots, []string{"-scorecard"}, &output); err == nil || !strings.Contains(err.Error(), "no published scorecard") {
 		t.Fatalf("scorecard without a published record = %v, want failure naming no published scorecard", err)
 	}
-	if want := "- Wan2.1-T2V-1.3B video-gen: no reference stands on " + here.String(); !strings.Contains(output.String(), want) {
-		t.Fatalf("the scorecard on %s does not say %q:\n%s", here, want, output.String())
+	notice := "- Wan2.1-T2V-1.3B video-gen: no reference stands on " + here.String()
+	missing := strings.Contains((scorecard.Record{Machine: here}).WorkflowReferenceNotes(), notice)
+	if strings.Contains(output.String(), notice) != missing || strings.Contains(err.Error(), notice) != missing {
+		t.Fatalf("scorecard and gap verifier must report a missing reference only where none stands on %s: %v\n%s", here, err, output.String())
+	}
+	if !missing && !strings.Contains(err.Error(), "no measured") {
+		t.Fatalf("the verifier did not explain the missing Wan measurement on %s: %v", here, err)
 	}
 }
 

@@ -18,9 +18,10 @@ import (
 // TestWorkflowReferencesMatchComfyFixtures holds internal/scorecard/workflow_references.json
 // to the exact warm wall time in fixtures/comfy/wan-official/pass_budget.json and the tighter
 // of pass-1/pass-2 peak_card_bytes in fixtures/comfy/wan-official/recordings so the embedded
-// scorecard ceilings can never drift from the recorded ComfyUI fixtures, and each to the
-// machine those were recorded on: Windows, whose environments in the store name it so, and
-// whose references 835d439d4 declared without naming it (references-by-machine).
+// scorecard ceilings stay bound to the historical ComfyUI fixtures.
+// These receipts predate the machine field. Preserve the original Windows
+// label separately from the new machine-stamped Linux references checked
+// by TestWanProfileBindsFourLinuxReferencesAndExecutedAttention.
 func TestWorkflowReferencesMatchComfyFixtures(t *testing.T) {
 	t.Parallel()
 	recordedOn := runrecord.Machine{Host: "AI", OS: "windows", Arch: "amd64"}
@@ -36,13 +37,16 @@ func TestWorkflowReferencesMatchComfyFixtures(t *testing.T) {
 	for _, w := range budget.Workflows {
 		warmByVariant[w.Variant] = w.ComfyWarmMs
 	}
-	if len(declaredWorkflowReferences()) != 4 {
-		t.Fatalf("declaredWorkflowReferences = %d, want 4 official Wan workflows", len(declaredWorkflowReferences()))
-	}
+	var references []WorkflowReference
 	for _, ref := range declaredWorkflowReferences() {
-		if ref.Machine != recordedOn {
-			t.Errorf("%s (%s): machine = %s, want %s, where the fixtures were recorded", ref.Model, ref.Variant, ref.Machine, recordedOn)
+		if ref.Machine == recordedOn {
+			references = append(references, ref)
 		}
+	}
+	if len(references) != 4 {
+		t.Fatalf("the references recorded on %s are %d, want 4 official Wan workflows", recordedOn, len(references))
+	}
+	for _, ref := range references {
 		wantMs, ok := warmByVariant[ref.Variant]
 		if !ok {
 			t.Fatalf("pass_budget.json missing variant %q", ref.Variant)
@@ -150,9 +154,6 @@ func TestTheScorecardSaysNoReferenceStandsOnItsMachine(t *testing.T) {
 
 	for _, ref := range declaredWorkflowReferences() {
 		key := ref.key(userSizeTimeMetric)
-		if err := (Record{Machine: ref.Machine}).JudgesReference(key); err != nil {
-			t.Errorf("a record of %s, where %s's reference stands, refused its key %s: %v", ref.Machine, ref.Model, key, err)
-		}
 		if err := (Record{Machine: here}).JudgesReference(key); err == nil || !strings.Contains(err.Error(), "is not judged here") || !strings.Contains(err.Error(), ref.Machine.String()) {
 			t.Errorf("a record of %s judges the key %s of %s's reference measured on %s: %v", here, key, ref.Model, ref.Machine, err)
 		}

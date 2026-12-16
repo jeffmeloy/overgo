@@ -74,6 +74,20 @@ func TestAReferenceFromAnotherMachineIsComparedWithNothing(t *testing.T) {
 		if got, want := referenceGaps(own), []string{ref.key(userSizeTimeMetric), ref.key(userSizeMemoryMetric)}; !slices.Equal(got, want) {
 			t.Errorf("a record of %s, the machine %s's reference of %s was measured on, filed the reference gaps %v, want its time's and memory's %v", measuredOn, ref.Reference, ref.Model, got, want)
 		}
+		for _, name := range []string{userSizeTimeMetric, userSizeMemoryMetric} {
+			testcheck.NoError(t, own.JudgesReference(ref.key(name)))
+		}
+		// A local ceiling alone cannot close a gap. Each metric needs its own live reading.
+		partial := exceeding(measuredOn, []WorkflowReference{ref})
+		partial.Rows[0].Warm[0].Reason = "no time recorded"
+		testcheck.NoError(t, partial.JudgesReference(ref.key(userSizeMemoryMetric)))
+		if err := partial.JudgesReference(ref.key(userSizeTimeMetric)); err == nil || !strings.Contains(err.Error(), "no measured") {
+			t.Errorf("judged time from memory alone on %s: %v", measuredOn, err)
+		}
+		partial.Rows[0].Stale = "retired activation"
+		if err := partial.JudgesReference(ref.key(userSizeMemoryMetric)); err == nil || !strings.Contains(err.Error(), "no measured") {
+			t.Errorf("judged memory from a stale row on %s: %v", measuredOn, err)
+		}
 		if table := own.WorkflowParityTable(); !strings.Contains(table, compared) {
 			t.Errorf("the parity table of a record of %s does not compare %s with its reference:\n%s", measuredOn, ref.Model, table)
 		}

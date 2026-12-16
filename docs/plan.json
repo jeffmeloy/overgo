@@ -21,23 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "wan-baseline",
-      "title": "Finish the isolated Linux profile on the frozen build. Keep wall time, allocations and launch traces separate. SQA-860, SQA-861 and SQA-864.",
-      "steps": [
-        {
-          "id": "profile",
-          "title": "Bind the four Linux ComfyUI 0.46.0 controls to the official requests and executed kernels. Record wall time, peak device memory, launches, host and stream gaps and denoiser allocations separately for each precision. Compare logical attention blocks even when tiled and fused kernels launch different numbers of calls.",
-          "verify": "go test -count=1 ./internal/latentvideo -run '^TestWanWorkflowStartsColdAndReusesOnlyItsOwnPrompt$' \u0026\u0026 go test -count=1 ./cmd/loop ./cmd/loophook -run '^(TestRunTestsIsolatesWorkflowRecordings|TestStatusAndRecoveryNeverBuildDuringMeasurement)$' \u0026\u0026 go test ./internal/scorecard -count=1 -run '^TestWanProfileBindsFourLinuxReferencesAndExecutedAttention$'",
-          "card_work": true,
-          "files": [
-            "internal/scorecard",
-            "fixtures/comfy/wan-official/recordings"
-          ],
-          "rationale": "SQA-807. Freeze the build. Retain Linux controls and refresh affected cells. Bind run IDs, machine, kernels, masks and Q/K/V to official requests (width x height, frames, steps). Use t2v-81f 832x480/81/50, inp-published 480x768/81/20, control-published 960x544/77/20 and camera-zoom-in 832x480/81/20. Trace tiled, native, register, Flash BF16 and 8-bit. Split self/cross, prep, transfers and kernels. Reuse captures. Separate held-out clips. Check host parity. Report Windows apart unless matched."
-        }
-      ]
-    },
-    {
       "id": "attention",
       "title": "Land exact visibility before changing performance. Use clean refs, one kernel manifest writer at a time and one matched clip comparison. Screen on L4 and qualify on the local device. Charge selection and fallback to each served workload.",
       "steps": [
@@ -53,10 +36,7 @@
             "internal/tensor/builder_cell.go",
             "internal/tensor/reference/ops_cell.go"
           ],
-          "rationale": "Reproduce the truncated read at the 64-cell boundary. Validate actual reach against allocated chunks, including short prefixes and changed bounds. Separate logical visibility, physical pages and compute tiles. Bind masks, positions, Q/KV grouping, head width, dtype, reduction order and workspace before capture. Reuse the existing selector. Require reference, replay and scratch parity even if every scheduling trial loses.",
-          "depends_on": [
-            "wan-baseline/profile"
-          ]
+          "rationale": "Reproduce the truncated read at the 64-cell boundary. Validate actual reach against allocated chunks, including short prefixes and changed bounds. Separate logical visibility, physical pages and compute tiles. Bind masks, positions, Q/KV grouping, head width, dtype, reduction order and workspace before capture. Reuse the existing selector. Require reference, replay and scratch parity even if every scheduling trial loses."
         },
         {
           "id": "wan-site-precision",
@@ -69,10 +49,7 @@
             "internal/scorecard",
             "internal/latentvideo/eight_bit_attention_model_test.go"
           ],
-          "rationale": "486efa55d measures the shipped presets. Its 8-bit flag also disables CLIP and GELU fusion. Check storage on and off, with and without vision. Isolate each change before pairing both. Reprofile affected 8-bit runs on all four workflows, including text-only GELU. Match controls by executed code, inputs and machine. Require actual kernels, clip quality bounds, a wall-time gain and protected peak-device-memory. Keep the incumbent on uncertainty. Reuse matching clips in paired-clips.",
-          "depends_on": [
-            "wan-baseline/profile"
-          ]
+          "rationale": "486efa55d measures the shipped presets. Its 8-bit flag also disables CLIP and GELU fusion. Check storage on and off, with and without vision. Isolate each change before pairing both. Reprofile affected 8-bit runs on all four workflows, including text-only GELU. Match controls by executed code, inputs and machine. Require actual kernels, clip quality bounds, a wall-time gain and protected peak-device-memory. Keep the incumbent on uncertainty. Reuse matching clips in paired-clips."
         },
         {
           "id": "ada-scheduling",
@@ -132,10 +109,7 @@
             "internal/cuda/executor",
             "internal/modeldevice"
           ],
-          "rationale": "Reproduce evidence 3cd2ba653b9e38098ec24cf22de141f9fb0117316b1078020422377c4068e8ed on both resident layouts. Trace scratch, pool, graph, fork and prefetch growth before reserving. Derive peak needs from the executed geometry and live owners. Never pad by a fixed byte count. Require unchanged placement after prefill, bitwise cold and warm logits, genuine capacity refusal and protected first-output, throughput and peak-device-memory.",
-          "depends_on": [
-            "wan-baseline/profile"
-          ]
+          "rationale": "Reproduce evidence 3cd2ba653b9e38098ec24cf22de141f9fb0117316b1078020422377c4068e8ed on both resident layouts. Trace scratch, pool, graph, fork and prefetch growth before reserving. Derive peak needs from the executed geometry and live owners. Never pad by a fixed byte count. Require unchanged placement after prefill, bitwise cold and warm logits, genuine capacity refusal and protected first-output, throughput and peak-device-memory."
         },
         {
           "id": "stream-replay",

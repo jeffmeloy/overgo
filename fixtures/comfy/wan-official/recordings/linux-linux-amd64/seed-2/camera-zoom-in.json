@@ -1,0 +1,1625 @@
+{
+  "workflow_sha256": "7162fba5aec377663d76c30804a623e3f4c2b3144ba7b2a53da8bed4963bdd0d",
+  "workflow_file": "video_wan2.1_fun_camera_v1.1_1.3B.json",
+  "section": "camera-zoom-in",
+  "request_sha256": "bebef3f2e2b8bf02e8bb1500abf6730883ba1fae15b0db092bc6ad6e48976775",
+  "set": {},
+  "precision": {
+    "comfyui_dit": "bf16 (wan2.1_fun_camera_v1.1_1.3B_bf16)",
+    "comfyui_text_encoder": "fp8_e4m3fn_scaled (umt5_xxl_fp8_e4m3fn_scaled)",
+    "comfyui_vae": "bf16/fp16 (wan_2.1_vae)",
+    "comfyui_clip_vision": "fp16 (clip_vision_h)",
+    "overgo_profile": "bf16 weights under fp32 activations (internal/latentvideo/profiles.json)"
+  },
+  "comfyui_version": "0.46.0",
+  "commits": {
+    ".": "892d255e7ad412fb318edad0a06b4e7b667f9ccc",
+    "custom_nodes/ComfyUI-GGUF": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
+    "custom_nodes/ComfyUI-Manager": "055b9cd9b69a07d091521daf2f565e3936adbf8e"
+  },
+  "models": [
+    {
+      "node": "37",
+      "input": "unet_name",
+      "folder": "diffusion_models",
+      "name": "wan2.1_fun_camera_v1.1_1.3B_bf16.safetensors",
+      "sha256": "1a648f6fbb543dd6ac9f2f9af1ca4bc1bbe460482ee4d7984d50565699e97398"
+    },
+    {
+      "node": "38",
+      "input": "clip_name",
+      "folder": "text_encoders",
+      "name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+      "sha256": "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68"
+    },
+    {
+      "node": "39",
+      "input": "vae_name",
+      "folder": "vae",
+      "name": "wan_2.1_vae.safetensors",
+      "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b"
+    },
+    {
+      "node": "49",
+      "input": "clip_name",
+      "folder": "clip_vision",
+      "name": "clip_vision_h.safetensors",
+      "sha256": "64a7ef761bfccbadbaa3da77366aac4185a6c58fa5de5f589b42a65bcc21f161"
+    }
+  ],
+  "prompt_id": "74b373e0-4bc9-4dff-a9e1-3f2d6aa35cf1",
+  "milliseconds": 100427,
+  "peak_card_bytes": 15304475354,
+  "sigmas": {
+    "3": [
+      1,
+      0.9934640526771545,
+      0.9863013625144958,
+      0.9784172773361206,
+      0.9696969985961914,
+      0.9599999785423279,
+      0.9491525292396545,
+      0.9369369745254517,
+      0.9230769276618958,
+      0.9072164297103882,
+      0.8888888955116272,
+      0.8674699068069458,
+      0.8421052694320679,
+      0.8115941882133484,
+      0.774193525314331,
+      0.7272727489471436,
+      0.6666666269302368,
+      0.5853658318519592,
+      0.47058823704719543,
+      0.29629629850387573,
+      0
+    ]
+  },
+  "progress": {
+    "3": [
+      {
+        "value": 1,
+        "max": 20,
+        "us": 1606109
+      },
+      {
+        "value": 2,
+        "max": 20,
+        "us": 6252026
+      },
+      {
+        "value": 3,
+        "max": 20,
+        "us": 10907323
+      },
+      {
+        "value": 4,
+        "max": 20,
+        "us": 15582234
+      },
+      {
+        "value": 5,
+        "max": 20,
+        "us": 20257455
+      },
+      {
+        "value": 6,
+        "max": 20,
+        "us": 24940148
+      },
+      {
+        "value": 7,
+        "max": 20,
+        "us": 29627123
+      },
+      {
+        "value": 8,
+        "max": 20,
+        "us": 34313932
+      },
+      {
+        "value": 9,
+        "max": 20,
+        "us": 38998561
+      },
+      {
+        "value": 10,
+        "max": 20,
+        "us": 43693372
+      },
+      {
+        "value": 11,
+        "max": 20,
+        "us": 48373517
+      },
+      {
+        "value": 12,
+        "max": 20,
+        "us": 53053601
+      },
+      {
+        "value": 13,
+        "max": 20,
+        "us": 57741906
+      },
+      {
+        "value": 14,
+        "max": 20,
+        "us": 62432035
+      },
+      {
+        "value": 15,
+        "max": 20,
+        "us": 67110551
+      },
+      {
+        "value": 16,
+        "max": 20,
+        "us": 71797358
+      },
+      {
+        "value": 17,
+        "max": 20,
+        "us": 76490894
+      },
+      {
+        "value": 18,
+        "max": 20,
+        "us": 81177887
+      },
+      {
+        "value": 19,
+        "max": 20,
+        "us": 85868101
+      },
+      {
+        "value": 20,
+        "max": 20,
+        "us": 93665730
+      }
+    ]
+  },
+  "node_seconds": {
+    "3": 93.753449218,
+    "58": 0.00268554,
+    "59": 0.413847811,
+    "8": 4.393477922,
+    "overgo-latent-3": 0.002353092,
+    "overgo-save-frames-png": 1.8521371979999999
+  },
+  "files": [
+    {
+      "node": "59",
+      "kind": "images",
+      "type": "output",
+      "name": "59-overgo-wan-camera-zoom-in_00002_.mp4",
+      "sha256": "f7478e8dcbbb314a0bb0f09528ba1c3cb320a192f625699ccd74f0e5a51eea08",
+      "bytes": 312328
+    },
+    {
+      "node": "overgo-latent-3",
+      "kind": "latents",
+      "type": "output",
+      "name": "overgo-latent-3-overgo-recorder-camera-zoom-in_00002_.latent",
+      "sha256": "35c4279284d803ecd067ed3f2b8bc222ec626086633eb7d7e2e0400b71f750e5",
+      "bytes": 8391824
+    },
+    {
+      "node": "overgo-save-camera",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-camera-overgo-wan-camera-zoom-in-camera.safetensors",
+      "sha256": "ececbfab81ea4407ed5d0a317ee7a9f74e1132bd4b59bae3b7035e8f5b04e59f",
+      "bytes": 805110008
+    },
+    {
+      "node": "overgo-save-clipv",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-clipv-overgo-wan-camera-zoom-in-clipv.safetensors",
+      "sha256": "8038d147ae82801c246f13e75477aefdd1050b036fd597b60d7346efa7ef56f2",
+      "bytes": 2636448
+    },
+    {
+      "node": "overgo-save-cond-neg",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-cond-neg-overgo-wan-camera-zoom-in-cond-neg.safetensors",
+      "sha256": "9a0622488164baa07f0c26e41ca9dcd02b3f94a2b48aa4b62ee914aabb9c0538",
+      "bytes": 826619104
+    },
+    {
+      "node": "overgo-save-cond-pos",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-cond-pos-overgo-wan-camera-zoom-in-cond-pos.safetensors",
+      "sha256": "3333bea420922e0eed12d0f5b27a92ddad7199f0a7d632353fe5e4e2c10d453f",
+      "bytes": 826619104
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00082_.png",
+      "sha256": "d17b24cff4cf6bbd0192ba6e58364eae6ac0b737a56b226869005fa19ea715df",
+      "bytes": 255341
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00083_.png",
+      "sha256": "01c4764aa74d29efc34dc7d6f7be28c436ee31c6d4829d094b2d5ce8e76178b3",
+      "bytes": 251995
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00084_.png",
+      "sha256": "7b5c14e6cc3c7342fd4388e09c086f0bfd1c4b277a48cdf09d31df60eeb131b5",
+      "bytes": 253030
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00085_.png",
+      "sha256": "083859a29c59460e2f4cfe1650b7965fc2e87e64b14d05d823a3470f27290348",
+      "bytes": 250424
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00086_.png",
+      "sha256": "46409f7a2831687732e43eff6efaf5a117b47b2eb937a5060896dbd9c3b6e3e6",
+      "bytes": 248714
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00087_.png",
+      "sha256": "a4cba1879a456ae40752014860008a610a4e0544365cc2063696a196320baa91",
+      "bytes": 248465
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00088_.png",
+      "sha256": "2d8146d398599a7183045450e1c46a9446b346af83245efa3026254e3ce1a266",
+      "bytes": 248278
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00089_.png",
+      "sha256": "f7aa0d147364d55e8ae6778d76754c65af3dc8ebdb5bf34c8360924789e417fb",
+      "bytes": 240339
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00090_.png",
+      "sha256": "d1a6ffe2a25fdaab6ad6c42995548f5982fbe3b76430d5145a1f1e35e2efb511",
+      "bytes": 237795
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00091_.png",
+      "sha256": "80a83e924d3d56b001ff95ed1dc1cde759060002c77a662b6409f0e2c5780d3d",
+      "bytes": 242959
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00092_.png",
+      "sha256": "ddb6bb322b65b3dbcfc830ebc31e773a9136e803eb2652f10096f2a70c112d51",
+      "bytes": 245956
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00093_.png",
+      "sha256": "bc52a5f54a29efefca6a950eea15230f204f0a1531c874e15d9eb9f045b514cb",
+      "bytes": 245697
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00094_.png",
+      "sha256": "8fffe948baa2b17e08fd35fa4611607469271b1c02795dc5f9b926b283ff0117",
+      "bytes": 244528
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00095_.png",
+      "sha256": "e47e9d9dbedd2ff9f1dfd21e1b8f6f7b84ca6380ff6bdf22e4e72457063be91d",
+      "bytes": 242298
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00096_.png",
+      "sha256": "433903da6b91d32ec1686095501282d4d5084a1ecb6ecf35ba5f0c0b4c3e62d3",
+      "bytes": 240883
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00097_.png",
+      "sha256": "25443e7660a7d4fbf96b01166f125713e58e49a97f886e4dc7f4b5e861a70c00",
+      "bytes": 237810
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00098_.png",
+      "sha256": "74bb9b0a5b83133c52d9c9e729a1094e47a1c724220d28cd880a1ed1b2c52664",
+      "bytes": 233615
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00099_.png",
+      "sha256": "21d1a5bbe9671aa0310413ff8dcfbf3ef279aaedc6fbec401c249b2ad43385db",
+      "bytes": 241787
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00100_.png",
+      "sha256": "b272183a41f3d8555a09da159f869f7f14e3a2e3c66c4b085499ecf3ab16a79a",
+      "bytes": 244183
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00101_.png",
+      "sha256": "a9581053d25d494cfb3c006d85a0ee64fc7623e7f3883e5d1bdf8a499f6692b0",
+      "bytes": 244238
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00102_.png",
+      "sha256": "bc3b83ae18272ad557a756695deb0005ac40432f2a480ddaaeab7bbebb914e2e",
+      "bytes": 242487
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00103_.png",
+      "sha256": "9649c5553b16c8bf6a87e2b3bf22818c69060575207c25d5ade72d50aeca764f",
+      "bytes": 246348
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00104_.png",
+      "sha256": "397177d4e5ecbc2fe6832062afe2adb4e1ec3fc3dfcd449d716ae53d5fc4911b",
+      "bytes": 246107
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00105_.png",
+      "sha256": "6ddbe040b45d4ff6084730873d1bb3f8a99b66bd78559f7720c5cdd8591e6493",
+      "bytes": 247321
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00106_.png",
+      "sha256": "5d22b653eeee234be6c402652d1f9f7512b4a16fba620014415018ddd2065d72",
+      "bytes": 242803
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00107_.png",
+      "sha256": "6be814f6410f02eecb1f73a65892f054d3fb7fde5a65f1d621b51e975c516e0c",
+      "bytes": 252469
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00108_.png",
+      "sha256": "ea64f2fc6b9810be572c41e49e83fd10b716192749b2943a2426f5f6ae274485",
+      "bytes": 251981
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00109_.png",
+      "sha256": "086b3c0386c83aa7870aabff6d70e6eed88a7899f4919268f8fe218fc1871bd6",
+      "bytes": 250704
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00110_.png",
+      "sha256": "8462a5ac9aaf33fecad7a85f21bf8507067ccfcb093449711e480ffcf8b5e312",
+      "bytes": 247904
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00111_.png",
+      "sha256": "b99f98c4bdf3ad8cfba97d4f05cbbc35a452c9143e0c08660e22bc9df14294ae",
+      "bytes": 252578
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00112_.png",
+      "sha256": "1c2f495d024578fe16883d0772126a75f656a0a7d1911df507f044978314c9da",
+      "bytes": 251031
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00113_.png",
+      "sha256": "1b9e33262ec62481fae7bfa35eb311fb3274a38fd868ea9f1c37b12cd13c98d2",
+      "bytes": 247932
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00114_.png",
+      "sha256": "7c878be16aef8ab8b88bfd6f22a68e009cdc8c9cd9d0b3374c8c657263631b89",
+      "bytes": 244503
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00115_.png",
+      "sha256": "4d393eabed59b59b0a2ac7f36c1b5df256bac297b3eee4a8a2a868beb9b0e987",
+      "bytes": 251761
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00116_.png",
+      "sha256": "cfb4e4694ff0537eee56cec09b51c2446939f0080d65d9b17294561af8484684",
+      "bytes": 251584
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00117_.png",
+      "sha256": "07171b3e484e1d8a73ef55836e57d36db9148fc389a9f83c28367cdac61608dc",
+      "bytes": 250114
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00118_.png",
+      "sha256": "a640d474bf573a4ea32881640e16ac0114f57e6d4e55d15b584ca03e8662911f",
+      "bytes": 246844
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00119_.png",
+      "sha256": "1d1db84e7c0f1bac0b14ca38326918008c864c02680a6c0ceefdc833015bfdc9",
+      "bytes": 251190
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00120_.png",
+      "sha256": "10ab8cb7286388a13879769038834c5089788d9321353f9ae4f46dcfd2baeba9",
+      "bytes": 248605
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00121_.png",
+      "sha256": "055af218d4e17e76256d550772a20c3f888ecd11776a1d0911fd8e72f98b4d8b",
+      "bytes": 248504
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00122_.png",
+      "sha256": "b30e42855c77e357872b645734aac1e3df205152b71c9664b6ffdcd33ddd0e6b",
+      "bytes": 244460
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00123_.png",
+      "sha256": "96bd3ae57c61cda221f4bfc252d544e8538f3b2a34f09f278c6da07f16a599df",
+      "bytes": 254221
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00124_.png",
+      "sha256": "125b6605be7bbff8f23aaf73033ab583a383f576a60cb6200e51c6a8701272a2",
+      "bytes": 252906
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00125_.png",
+      "sha256": "9a168879eff8f79bd413b37ab15d21596870e65dbd31f60cfde1002e729b7260",
+      "bytes": 251096
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00126_.png",
+      "sha256": "ab7f53c4a011ea6821b81e6263e94a54332867ed140154d3d8e669674171225c",
+      "bytes": 248613
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00127_.png",
+      "sha256": "2570d2bbb4adffd94ee27c447a5dd96d02d6b30beaefac08f012fa3dbd978bea",
+      "bytes": 252745
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00128_.png",
+      "sha256": "e567f2f7b4f9e8c24f607f5e05edd8d99d31ab4d79a421535a8214655f78645d",
+      "bytes": 252384
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00129_.png",
+      "sha256": "ab0c4b099c4d0ca71474ba781419362460b61665f912925be4b0b0c67cec7605",
+      "bytes": 250913
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00130_.png",
+      "sha256": "0c17af62abed1ed2f7614db81d4b2417a3cb0d0b95bad64fb7659de7feff7f48",
+      "bytes": 247646
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00131_.png",
+      "sha256": "aada5d571d7a6ce73c2e57925d62ec8e51ae67347a8813ad68d731e0c68efbac",
+      "bytes": 255348
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00132_.png",
+      "sha256": "3edd5ecefd908e379e62ce1eadcfc473eb01c883fa8eff3c051d767c7142cef8",
+      "bytes": 254948
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00133_.png",
+      "sha256": "fb25176db85488e2759e8a045794491b8e7783f6bcc23ad8a1b87181fd087f84",
+      "bytes": 252275
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00134_.png",
+      "sha256": "fc907b52d2fa4927ad62142d42757049f0e5209a706abe6a3aaca0552685beb8",
+      "bytes": 249329
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00135_.png",
+      "sha256": "f5ca674454d9f16187b5dd72a28e54d308fb013f6fd04150e6d9bda2bdea9784",
+      "bytes": 254650
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00136_.png",
+      "sha256": "26ac5cc038c18830382b722f43b1f5e48941b498035c0872a5e1794a203fb555",
+      "bytes": 253437
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00137_.png",
+      "sha256": "2959238f68dc39bfb0283e6e49c941b391e1249031de54dccc90f63c3bd5b805",
+      "bytes": 252949
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00138_.png",
+      "sha256": "b45b01cedbcc356a984dc777f89685bc67a19ae7f7030b7eb960c657650b9e48",
+      "bytes": 250084
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00139_.png",
+      "sha256": "ee7321d323da4562b869d29d72bc0c03a8b57c8c8365ad00f8feb4919a2348ea",
+      "bytes": 256336
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00140_.png",
+      "sha256": "21b6e220e62239203b6d0b69c591771c646f1152ffc8416ee03fd06bd73062cb",
+      "bytes": 256527
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00141_.png",
+      "sha256": "02a8f058797f2e584ba7a1dd54b5063a520f1187deb9aca1a30f518ccae64943",
+      "bytes": 254175
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00142_.png",
+      "sha256": "a014ba3a7e61913f33822e189701044cf7af0ec09d0145805b262b30383e9e3b",
+      "bytes": 250427
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00143_.png",
+      "sha256": "0d44342764c3ad5d876d5c110df809fef4ea6c30581021d6a1623b97d009cde1",
+      "bytes": 257806
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00144_.png",
+      "sha256": "ccd2d30ba6119b5120610465302b0893051ad44bbb8b89feb6df648aeda0d29b",
+      "bytes": 256811
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00145_.png",
+      "sha256": "85a6f67ff01e541ac19661f869e83027c2113b6e08da9a992625945dfeb6c4a8",
+      "bytes": 254671
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00146_.png",
+      "sha256": "aa463c03c8e92321d5cda8b907a2e40469461f5b65cb390d9a449e87f1f2f8b4",
+      "bytes": 251039
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00147_.png",
+      "sha256": "7baad41040ce5a46fdc73f2a7d53847a0cef838a8c59063349692753e000f7c5",
+      "bytes": 258588
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00148_.png",
+      "sha256": "e3cce499d4dfed3a7971a8719882e1df3d312864d4415252386e31a05dbafc3f",
+      "bytes": 255776
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00149_.png",
+      "sha256": "fe26429f0c569a01e10a896676fb4d96fbe107a6b00a97cd4e37c1a5d7fc7360",
+      "bytes": 255082
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00150_.png",
+      "sha256": "abce4ae68806823c21761959f00231d12d29738582255adf64d60573dbe28bde",
+      "bytes": 250039
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00151_.png",
+      "sha256": "9cc47f838424484e0468735a7287299a52fb40e9518a69289c1e0e709ad59eea",
+      "bytes": 256392
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00152_.png",
+      "sha256": "7acc0dcbdce4fb9f1b0c8e9aa88fe78ca77fdb8a100332068ca6da6e532cbc2d",
+      "bytes": 254800
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00153_.png",
+      "sha256": "54f0a09adfdd5d513cf80defc408ab6284403bae8c5b393c8061503fae617705",
+      "bytes": 254590
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00154_.png",
+      "sha256": "ff9bdf1753eaeb5db470f845c4df100cc512122069d5c36d9eff6ab28d4fa242",
+      "bytes": 249305
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00155_.png",
+      "sha256": "99725cba0668b72de3847c576e210a82ca75d699417e7fafe6cfad219517f84a",
+      "bytes": 257809
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00156_.png",
+      "sha256": "f43e585364603f402f3d0b42ae9c5764b422ff8b7069e2ceed1aa7fb28664ac3",
+      "bytes": 255724
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00157_.png",
+      "sha256": "4502255f4b65ef81f32fbe0d4fcb8121d7df36976fc2e3399c66ae94b0a6f265",
+      "bytes": 255969
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00158_.png",
+      "sha256": "114843ce92625c0c4df7ec98cf0a2f4748d318ce6df536d8e3d70a3e60e29d18",
+      "bytes": 249556
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00159_.png",
+      "sha256": "7db11a916ca1458e1f50f25075021fc6288737a86ce4f18c9a9ac3880b05b2b2",
+      "bytes": 258984
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00160_.png",
+      "sha256": "0327d5a639bd2e41acde51926183f5784728a3a62de66a33ad28865834dda02b",
+      "bytes": 257333
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00161_.png",
+      "sha256": "d5d8db40bdb0697ef1d14a9923b1cb51523ac667a1d4d2b8016e2991310b0b01",
+      "bytes": 257750
+    },
+    {
+      "node": "overgo-save-frames-png",
+      "kind": "images",
+      "type": "output",
+      "name": "overgo-save-frames-png-overgo-wan-camera-zoom-in-frame_00162_.png",
+      "sha256": "efbb7098a355575abe3ee8ffe7422b6bf7c46ec641556b02d613c0e5c166c15b",
+      "bytes": 252066
+    },
+    {
+      "node": "overgo-save-init",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-init-overgo-wan-camera-zoom-in-init.safetensors",
+      "sha256": "3ca4283d518a5f1b9486a9d8de30961d9bbec3ea4a249cad04eefe2fe8a265b4",
+      "bytes": 8386800
+    },
+    {
+      "node": "overgo-save-neg",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-neg-overgo-wan-camera-zoom-in-neg.safetensors",
+      "sha256": "6bbebdeb36cf4b30d45de9755e6a08d009a103918c8581278caf15f534d149da",
+      "bytes": 8388840
+    },
+    {
+      "node": "overgo-save-pos",
+      "kind": "tensors",
+      "type": "output",
+      "name": "overgo-save-pos-overgo-wan-camera-zoom-in-pos.safetensors",
+      "sha256": "1c2dcbcc8d5fb98696b624b797c7ee2102aca1e1662ff90a84b51cbb8d5b115b",
+      "bytes": 8388840
+    }
+  ],
+  "clips": [
+    {
+      "node": "59",
+      "kind": "images",
+      "file": "59-overgo-wan-camera-zoom-in_00002_.mp4",
+      "sha256": "f7478e8dcbbb314a0bb0f09528ba1c3cb320a192f625699ccd74f0e5a51eea08",
+      "bytes": 312328,
+      "width": 832,
+      "height": 480,
+      "fps": 16,
+      "frames": [
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0000.png",
+          "sha256": "bb008de1036272bde83023a757d1860022bcbbeb6f5e233c689f68e519f2e1fd",
+          "bytes": 83338
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0001.png",
+          "sha256": "b7c18927f635db31d0f44a5f8a8ee306a6448a4d961f493e676538720c449142",
+          "bytes": 99414
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0002.png",
+          "sha256": "3679a7426b9affdbdd32af577e13913fe6cc980ec9463d09411dfbf2c88686d0",
+          "bytes": 97571
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0003.png",
+          "sha256": "bbb8e0023d0669b9842ee5a79e1ff463f2afbe29079091bdc03c54495a6bbe87",
+          "bytes": 99669
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0004.png",
+          "sha256": "89196a2e76b8f275e985fbfca79ed96853b8761c1721450665d441a1396e0f9e",
+          "bytes": 92197
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0005.png",
+          "sha256": "6e172ed0a655e74ec82259cd4bd64db576173afb43bbb453a990037dd7ae92ee",
+          "bytes": 95919
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0006.png",
+          "sha256": "d81b5f4b95b32c9f58739cbdef56378c43f93dac539a214b545585f2766b4f61",
+          "bytes": 101358
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0007.png",
+          "sha256": "ab620770ef8aed6741bea4aa6b654e20c330c52b358ee69f1708e5e1b989d0df",
+          "bytes": 100989
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0008.png",
+          "sha256": "4a60904b1a09cd263d14736b4d7c9001b7442b9b8c5fdfd2321b87ffa009bdeb",
+          "bytes": 102575
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0009.png",
+          "sha256": "6d812c3a8afa4cfa244aada129667dcf13749f256aab195a3be74054fb79b511",
+          "bytes": 98774
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0010.png",
+          "sha256": "f866e1d7f9cf21ab6c9894047d5b95e6cf7278d6f7e86ded386c7d25dd7a6919",
+          "bytes": 103665
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0011.png",
+          "sha256": "5d90ea11f843185db833bfcd3cde14f5097ef863c960e7004c38adcfd52441bf",
+          "bytes": 104354
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0012.png",
+          "sha256": "f7ff38d2f81ff2c256c155c62914cc23ec77e6baa7619a685c6aa05680acf633",
+          "bytes": 106324
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0013.png",
+          "sha256": "d250d95330acbbd08753a7d32cf229ff47aac48773ed8caaa76d4cb1dd06ecab",
+          "bytes": 102176
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0014.png",
+          "sha256": "05849b6d649e6a005daea6153d64f28f4847131241a89e56c80668e420a83857",
+          "bytes": 107413
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0015.png",
+          "sha256": "160c914e8997a849491dd05267c59e76eb4efe10a0fb1e5d48cd299d3a239846",
+          "bytes": 107650
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0016.png",
+          "sha256": "942fdfce007741d1aed4c2dc9df014b523be52a6c74c055822780d2ebd02fcb6",
+          "bytes": 110340
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0017.png",
+          "sha256": "1b690ff2bbc04a89fa9cbcf232e3ada81599295087907ee0f6ce8042f3a812ff",
+          "bytes": 106849
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0018.png",
+          "sha256": "ce7a40d0b206c98f460cc57444fd082ae0ece525db4f0a9fcf8a7099adbcaf03",
+          "bytes": 112531
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0019.png",
+          "sha256": "f78e869e3e82c5cba7c31a546d1065bc9b3f9d5355d28e1aa76fd64da193dabf",
+          "bytes": 112514
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0020.png",
+          "sha256": "5265bb2c5e8540fb32f6415cdbdb6ca47ebc778a6402825fa21fb55a6386e301",
+          "bytes": 114207
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0021.png",
+          "sha256": "b719d3320be99063cfbe4b388a670d5c20c5fc306d02c5c375ec6c0d06ff666c",
+          "bytes": 110182
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0022.png",
+          "sha256": "d72720d4654734a88cc0779d67790f8094908e0b30ae1e8155af07a32593100d",
+          "bytes": 115487
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0023.png",
+          "sha256": "d59b2e742cc87a9983f59e997e139ba9e32ecb2c1d30a0d2b74666186eea4ae1",
+          "bytes": 115810
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0024.png",
+          "sha256": "a160e145f4bde62999de2fd9f1f540a62ff9957c3adf71e6f6f49328bfa45444",
+          "bytes": 117721
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0025.png",
+          "sha256": "49560d07e00a81164bc5d3641c20b179efda1d73531ecbee150890856c53b73f",
+          "bytes": 112131
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0026.png",
+          "sha256": "36e7f72e29b45b24b4ccf0ae9c753beff16c5e577f7cfb7e0a447f8feabc516b",
+          "bytes": 119052
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0027.png",
+          "sha256": "7dcf0a7e9e7ec5a39acd52d7417e1b15c07d71f4286f16d72d8432eba361d020",
+          "bytes": 117913
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0028.png",
+          "sha256": "a98128f693ba156636c39f4bb2babf5d4cb3a5f10f2fbc78ab76325c0735ada3",
+          "bytes": 119061
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0029.png",
+          "sha256": "b08f0f3103e8e2d91816f583fab0388d2dcdb6c01af9ec34da6fadf2872cf011",
+          "bytes": 116534
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0030.png",
+          "sha256": "16ee6a029d6a3e324910b24de10963c2796fd20a1850df9e60c2670d080c7762",
+          "bytes": 121389
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0031.png",
+          "sha256": "08746b0c154a811f172da1b4a0787970ece6acb7a4e3a512d21e877d5717c9e0",
+          "bytes": 120734
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0032.png",
+          "sha256": "fc2fe3a6731c3970d73ff5dbae06fd78ddd41c880ec4e45e8146be63668be0c4",
+          "bytes": 122122
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0033.png",
+          "sha256": "ebab4b6a8a49549f89cf5cae86c33b4c3635f7fb447648a4c1add27c27c39925",
+          "bytes": 119232
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0034.png",
+          "sha256": "fc183921c114c25376f9232e3db5ea6318d1307c1ee2675f36e2f8478090d569",
+          "bytes": 121282
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0035.png",
+          "sha256": "2a375fb58110e90c89dbd8c846164a1b5a1c549389770470e1a3350deb521980",
+          "bytes": 120205
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0036.png",
+          "sha256": "c930461986133ab3ff5b59e32a972a43fce178605f1823a9899375f96e3399d9",
+          "bytes": 120650
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0037.png",
+          "sha256": "5b0566bb6a4e160750f4c87529e2c4ea9ca75f55f8f319d692990d7a59011cb0",
+          "bytes": 117338
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0038.png",
+          "sha256": "b5ae3f5f29000017c5721f06981f01284554cff7b9e3541d0e53e53a4a45c6ea",
+          "bytes": 121836
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0039.png",
+          "sha256": "2f50f2a5e52e94f5b531b05d7590855a6289e1d34e1cb06f5a3a5befd2095e0f",
+          "bytes": 119978
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0040.png",
+          "sha256": "9a6f1730be9fd478fe76bad5d85f9591d5fb7bbd7d996b0fbf6590a9443fdfd9",
+          "bytes": 121825
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0041.png",
+          "sha256": "454a91b1c17a22ee565239f410fc2e6abf33ef5914135d70955e1411fd89e442",
+          "bytes": 119189
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0042.png",
+          "sha256": "8f6986b7cb6e0708c56ed2998fb6043a04ee59d1abf21f4ae59e3d6113e1976c",
+          "bytes": 121826
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0043.png",
+          "sha256": "363ff426130e8bd7aacfe0d9092628a769ee675aee7fbf210a8feab3cc0bcda6",
+          "bytes": 120933
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0044.png",
+          "sha256": "aeaab3b4f71187b0198cbc691782e19df1193a0883bd0e7e16aa31649da8665d",
+          "bytes": 122895
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0045.png",
+          "sha256": "9c6b2beb40f5075c44e018b1d65f3022cc7dc4d73d9225704dd5142a11eb0e61",
+          "bytes": 119174
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0046.png",
+          "sha256": "59a6b00a385b6d2417182bb570eea2391633be300dd1bbf1bf4fa83a2a20ca84",
+          "bytes": 123769
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0047.png",
+          "sha256": "f37921805186b2e33d602497b5e7bc1f0529c080c6c88cd58959be3e1802e35c",
+          "bytes": 123861
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0048.png",
+          "sha256": "53efc042cb98d4abf885fb428f0033fa3bd2544ebcf91dfa6784e6806a9b4480",
+          "bytes": 125673
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0049.png",
+          "sha256": "0c29dc78f5eb46f9cd5ab8a3c275996f0f7281124570f2814bbcdc13e9240b2b",
+          "bytes": 121899
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0050.png",
+          "sha256": "9054cef675f7aa74a73ffed5f5578713b502e25f5377bf024b5e8c787f66f465",
+          "bytes": 125669
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0051.png",
+          "sha256": "dfe5d3af5e51fc12c5cda63a344b02d51343dcfb83610b8e632fe7c830587a4b",
+          "bytes": 124811
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0052.png",
+          "sha256": "7538bf2d123968ce92f99f38e3b3f61e0063c99f022ce3787b10ef643b60f4e3",
+          "bytes": 127093
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0053.png",
+          "sha256": "05350778df66da4786ca473b0a04114ae0d5db3fb632337dfb818fc59b11f351",
+          "bytes": 125298
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0054.png",
+          "sha256": "ea63c1b03f4c8f9374163282ddbc6a171844b1867faee4571483b2c7a79c4801",
+          "bytes": 127005
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0055.png",
+          "sha256": "c446b718a613920aa2f4a735fa31097e4fd87e7c3cc0db841fe9561d5d5f8bb0",
+          "bytes": 126864
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0056.png",
+          "sha256": "a015516dd2c25eb7fd75b28a80daba8be073e3f2e600b80b593ddb66d04cf351",
+          "bytes": 127347
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0057.png",
+          "sha256": "d19ecec380c4fdd3d4b4cb8d4cae11944330bfc2277253fdcb33780dff07d9ed",
+          "bytes": 126050
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0058.png",
+          "sha256": "80317a246186fda3719a8a77afa3a722663624763934da0c355d6a15e7c44c98",
+          "bytes": 129493
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0059.png",
+          "sha256": "beb20c907f7ad3378889d3583dc86c4ee367803ec041e21f2f3716070bd94561",
+          "bytes": 128007
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0060.png",
+          "sha256": "194299f894c3c75d805b8d8abe58c39b1233f337b65ad27682b5f94f4ae0b95a",
+          "bytes": 129976
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0061.png",
+          "sha256": "3b577172b35a0804d08ae42f396bf3fcaa52feb8c19dd005bf1d01c731995a41",
+          "bytes": 127815
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0062.png",
+          "sha256": "b5fa935ed852921e9acc55e00081411cb79ea210f5d5382dd9a6ac3dadd12cad",
+          "bytes": 128777
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0063.png",
+          "sha256": "ea202184922d41317692fa4eac66ec5cd00bb6907249b4e757e6ecd96f495bfd",
+          "bytes": 127542
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0064.png",
+          "sha256": "8b26df7d6cb70c86f3cb52c63e4f809092aa20cf98ec9eed0370db57f7ead122",
+          "bytes": 129653
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0065.png",
+          "sha256": "266db5dc5f98ee257c2ca53ff105460c1abd5c97dad6dc48ea98fc06df91ec86",
+          "bytes": 126497
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0066.png",
+          "sha256": "a5e0247d0a9b1f86155c9ef2b29405a811c2ac333eeef6e6fa48d3be15956258",
+          "bytes": 128685
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0067.png",
+          "sha256": "ada7f8dbf66b7757490f06207888f6d901d357f4fb782ce50fb00d4709bae89c",
+          "bytes": 128089
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0068.png",
+          "sha256": "d71fc0dc79e0890c7d2a790647895c4a103c467752afb9e93dc9c1d536bfb34c",
+          "bytes": 128643
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0069.png",
+          "sha256": "e187fc575e504ae52838902007a6188512287eee5739dcd7c65081d2af1b61ce",
+          "bytes": 125723
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0070.png",
+          "sha256": "65bc4730640bd6c0a60db1785f7c981bf78686b01526bc3c377059aa9cb91d62",
+          "bytes": 128558
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0071.png",
+          "sha256": "8ccda5ef7c2ab8a576abe561067f1701fa5aad2906cc6c2d60906ce3d9fc0d81",
+          "bytes": 129233
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0072.png",
+          "sha256": "b15885d2030e73559ae64cd5de5977aaaa824ced3ad6cdecc8f25307282b081a",
+          "bytes": 130704
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0073.png",
+          "sha256": "526ad2cdcdade5ddf249730c932a0dc67fcbb2e291c5eef49a3ac56ccee07207",
+          "bytes": 129384
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0074.png",
+          "sha256": "9e39abee4a3352efb1ecea172fb28e03419d006d436f1be8691705ce7d61b863",
+          "bytes": 131266
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0075.png",
+          "sha256": "8759bceb99ec6d948eeb57163c5ec5a7b4bd7b90bb1ee5f44876421ef11ff2b3",
+          "bytes": 131239
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0076.png",
+          "sha256": "732b94bb3241208ea24c7657b44b8f3b3dc654631a771f036d77ed7d549d6855",
+          "bytes": 132264
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0077.png",
+          "sha256": "4bf05920d26d59b5afb5c74d98ff72d8a26629b8e0394d98326217c3a246e973",
+          "bytes": 130008
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0078.png",
+          "sha256": "16e098ab7604f114ad3de3bdec588d8f60f50a2501caf5898d7b2513b9c1b8cf",
+          "bytes": 132260
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0079.png",
+          "sha256": "c34d95eb4ced9ae9c8a948c28f3b23204ed4d3f6f83c195a3dd1356e950b08d8",
+          "bytes": 132429
+        },
+        {
+          "node": "59",
+          "kind": "clip_frames",
+          "type": "output",
+          "name": "59-overgo-wan-camera-zoom-in_00002_-frame-0080.png",
+          "sha256": "e78156cf1ce9b3afad999e721c05ac81ccf7d12e5539a015466e9de213f712d8",
+          "bytes": 131907
+        }
+      ]
+    }
+  ],
+  "texts": {
+    "overgo-save-camera": [
+      "{\"tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 24, 21, 480, 832]}}"
+    ],
+    "overgo-save-clipv": [
+      "{\"image_embeds\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 1024]}, \"last_hidden_state\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"penultimate_hidden_states\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}}"
+    ],
+    "overgo-save-cond-neg": [
+      "{\"0.meta.camera_conditions\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 24, 21, 480, 832]}, \"0.meta.clip_vision_output.image_embeds\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 1024]}, \"0.meta.clip_vision_output.last_hidden_state\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.clip_vision_output.penultimate_hidden_states\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.concat_latent_image\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 16, 21, 60, 104]}, \"0.meta.concat_mask\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 4, 21, 60, 104]}, \"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ],
+    "overgo-save-cond-pos": [
+      "{\"0.meta.camera_conditions\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 24, 21, 480, 832]}, \"0.meta.clip_vision_output.image_embeds\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 1024]}, \"0.meta.clip_vision_output.last_hidden_state\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.clip_vision_output.penultimate_hidden_states\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 257, 1280]}, \"0.meta.concat_latent_image\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 16, 21, 60, 104]}, \"0.meta.concat_mask\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 4, 21, 60, 104]}, \"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ],
+    "overgo-save-init": [
+      "{\"samples\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 16, 21, 60, 104]}}"
+    ],
+    "overgo-save-neg": [
+      "{\"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ],
+    "overgo-save-pos": [
+      "{\"0.tensor\": {\"orig_dtype\": \"torch.float32\", \"saved_dtype\": \"torch.float32\", \"shape\": [1, 512, 4096]}}"
+    ]
+  },
+  "cached": [
+    "37",
+    "38",
+    "39",
+    "49",
+    "51",
+    "52",
+    "54",
+    "56",
+    "57",
+    "6",
+    "7",
+    "overgo-save-camera",
+    "overgo-save-clipv",
+    "overgo-save-cond-neg",
+    "overgo-save-cond-pos",
+    "overgo-save-init",
+    "overgo-save-neg",
+    "overgo-save-pos",
+    "overgo-sigma-floats-3",
+    "overgo-sigma-text-3",
+    "overgo-sigmas-3"
+  ],
+  "machine": {
+    "host": "linux",
+    "os": "linux",
+    "arch": "amd64"
+  }
+}

@@ -289,7 +289,7 @@
     // A card behind a run replays its stored request: unchanged, or with a fresh seed.
     const replays = replay && event.run ? ["regenerate", "vary"].map((label) => overgo.action("secondary", { class: "media-replay", text: label, onclick: () => replay(event, label) })) : [];
     const lineage = place.lineage && event.artifact ? overgo.action("secondary", { text: "lineage", onclick: () => place.lineage(event, card) }) : null;
-    const card = el("div", { class: "artifact msg media" }, player,
+    const card = el("div", { class: "artifact msg media", "data-run": event.run }, player,
       el("div", { class: "note" }, [event.caption, facts.join(" · ")].filter(Boolean).join(" — "),
         event.artifact ? el("span", {}, " — stored as ", overgo.artifactLink(event.artifact)) : null, again, ...replays, lineage));
     if (event.kind === 'audio') {

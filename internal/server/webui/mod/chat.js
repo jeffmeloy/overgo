@@ -410,9 +410,9 @@
       }
       // Only a retained media request for this exact output is replayable.
       // An output can have several producers and several inputs of one type.
-      async function requestOf(artifact, run, signal) {
+      async function requestOf(artifact, run, signal, lineage) {
         if (!run.request) return null;
-        const lineage = await overgo.api.get("/artifacts/lineage?id=" + encodeURIComponent(artifact), { signal });
+        lineage ??= await overgo.api.get("/artifacts/lineage?id=" + encodeURIComponent(artifact), { signal });
         const made = lineage.producers.find((item) => item.run === run.id);
         const input = made?.inputs.find((item) => item.id === run.request);
         if (!input?.schema?.endsWith("-input.v1")) return null;
@@ -734,7 +734,14 @@
         // capability that made it; "this model" keeps the picked one's. A thumb opens the record.
         const rail = el("div", { class: "intake-strip gallery", role: "group", "aria-label": "Recent " + (kind || "stored") + " outputs" });
         const only = overgo.controlInput({ type: "check", label: "this model only", attrs: { type: "checkbox" } });
-        const filterRail = () => { for (const thumb of rail.children) thumb.hidden = only.checked && thumb.dataset.recipe !== picker.value; };
+        const filterRail = () => {
+          for (const source of rail.querySelectorAll("[data-recipe]")) source.hidden = only.checked && source.dataset.recipe !== picker.value;
+          for (const group of rail.querySelectorAll(".gallery-sources")) {
+            const count = group.querySelectorAll("[data-recipe]:not([hidden])").length;
+            group.hidden = only.checked && !count;
+            group.querySelector("summary span").textContent = "Choose a run · " + count;
+          }
+        };
         const select = () => {
           retainGenerationValues();
           if (mode === 'speech') speechSelection = picker.value;
@@ -791,34 +798,48 @@
         select();
         releaseTaskModel();
         releaseTaskModel = overgo.bindTaskModel(picker, () => generation.capability);
-        if (kind) galleryRail(rail, kind).then(filterRail);
+        if (kind) galleryRail(rail, kind, filterRail);
       }
-      async function galleryRail(rail, kind) {
+      async function galleryRail(rail, kind, filterRail) {
+        const signal = overgo.signal;
+        const readRun = id => overgo.api.get("/runs?id=" + encodeURIComponent(id), { signal });
+        const modelName = recipe => generation.capabilities.find(model => model.recipe === recipe)?.name || fmt.shortID(recipe);
         try {
-          const listed = await overgo.api.get("/artifacts?kind=output&newest=1&media=" + encodeURIComponent(kind + "/") + "&limit=" + galleryLimit);
+          const listed = await overgo.api.get("/artifacts?kind=output&newest=1&media=" + encodeURIComponent(kind + "/") + "&limit=" + galleryLimit, { signal });
           for (const item of (listed.artifacts || []).filter((item) => item.payload && (item.producers || []).length)) {
+            const id = item.descriptor.id, url = overgo.contentURL(id);
             if (item.producers.length > 1) {
-              rail.appendChild(el("details", { class: "gallery-sources" },
-                el("summary", {}, kind === "image" ? el("img", { src: overgo.contentURL(item.descriptor.id), alt: "" }) : null,
-                  "Choose a run · " + item.producers.length),
-                ...item.producers.map(run => overgo.runLink(run, item.descriptor.id))));
-              continue;
+              // One lineage read supplies every recipe for filtering. Read only the selected run's request.
+              const lineage = await overgo.api.get("/artifacts/lineage?id=" + encodeURIComponent(id), { signal });
+              const choices = lineage.producers.map(({ run, recipe }) => {
+                const name = modelName(recipe);
+                const open = overgo.action("secondary", { type: "button", text: "Open", "data-run": run,
+                  "aria-label": "Open " + fmt.shortID(run) + " in composer", onclick: async () => {
+                    open.disabled = true;
+                    try { await openRecord(item, await readRun(run), name, url, lineage); }
+                    catch (err) { if (!signal.aborted) thread.errorRow(overgo.friendlyError(err)); }
+                    finally { open.disabled = false; }
+                  } });
+                return el("div", { class: "row", "data-recipe": recipe }, name, overgo.runLink(run, id), open);
+              });
+              rail.appendChild(el("details", { class: "gallery-sources", "data-id": id },
+                el("summary", {}, kind === "image" ? el("img", { src: url, alt: "" }) : null, el("span")), ...choices));
+            } else {
+              const run = await readRun(item.producers[0]);
+              const name = modelName(run.recipe);
+              rail.appendChild(overgo.action("plain", { class: "intake-thumb", type: "button", "data-id": id, "data-recipe": run.recipe, "data-run": run.id, title: name,
+                "aria-label": "open " + fmt.shortID(id), onclick: () => openRecord(item, run, name, url) },
+                kind === "image" ? el("img", { src: url, alt: "" }) : el("span", { class: "mono", text: item.descriptor.media_type })));
             }
-            const run = await overgo.api.get("/runs?id=" + encodeURIComponent(item.producers[0]), { signal: overgo.signal });
-            const made = generation.capabilities.find((capability) => capability.recipe === run.recipe);
-            const url = overgo.contentURL(item.descriptor.id);
-            const name = made ? made.name : fmt.shortID(run.recipe);
-            rail.appendChild(overgo.action("plain", { class: "intake-thumb", type: "button", "data-id": item.descriptor.id, "data-recipe": run.recipe, title: name,
-              "aria-label": "open " + fmt.shortID(item.descriptor.id), onclick: () => openRecord(item, run, name, url) },
-              kind === "image" ? el("img", { src: url, alt: "" }) : el("span", { class: "mono", text: item.descriptor.media_type })));
+            filterRail();
           }
         } catch (err) { rail.replaceChildren(el("span", { class: "note", text: overgo.friendlyError(err) })); }
       }
       // openRecord: a gallery output as a media card (use as input, stored-as) with the record that made
       // it: the run's request document as control/value rows, the run, and a download of the bytes.
-      async function openRecord(item, run, name, url) {
+      async function openRecord(item, run, name, url, lineage) {
         let request, error;
-        try { request = await requestOf(item.descriptor.id, run, overgo.signal); } catch (err) { error = err; }
+        try { request = await requestOf(item.descriptor.id, run, overgo.signal, lineage); } catch (err) { error = err; }
         if (overgo.signal.aborted) return;
         const card = thread.mediaCard({ kind: overgo.mediaKind(item.descriptor.media_type), url, artifact: item.descriptor.id, mime: item.descriptor.media_type, bytes: item.descriptor.size, caption: name, run: request && run.id });
         // A new run starts from this one's settings: its capability chosen and its entries filled.

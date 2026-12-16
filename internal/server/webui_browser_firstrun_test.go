@@ -471,20 +471,32 @@ func TestModelJourneyFirstRun(t *testing.T) {
 		captureStates("composer-attachment")
 		assertBrowserPredicate(t, ctx, browser, `(() => { document.querySelector('.composer .attachment-row button[aria-label^="Remove "]').click(); return !document.querySelector('.composer .attachment-row') && !document.querySelector('.send-button').disabled; })()`)
 		// 10b. Gallery after a reload: the image the store holds reappears
-		// newest first in the image mode's gallery rail, and its thumb opens the
-		// record that made it (the request's seed) beside the image.
+		// newest first. Open this run even if another run wrote the same image.
 		var generated string
 		if err := browser.Evaluate(ctx, `new URL(document.querySelector("#panel-chat .msg.media .note a").href).searchParams.get("id")`, &generated); err != nil || generated == "" {
 			t.Fatalf("generated image id = %q, %v", generated, err)
+		}
+		producer := pageText(t, ctx, browser, `document.querySelector("#panel-chat .msg.media").dataset.run`)
+		if producer == "" {
+			t.Fatal("generated image has no producing run")
 		}
 		testcheck.NoError(t, browser.Reload(ctx))
 		settle("page back after the reload", `document.readyState === "complete" && !!window.overgo && !!document.querySelector('.composer select[aria-label="mode"]') && `+mediaCards+` === 0`)
 		if !generationMode("image-gen", "model.oscillator-image-prepare") {
 			t.Fatal("the image mode is gone after the reload")
 		}
-		settle("gallery rail lists the generated image newest first", `(document.querySelector(".mode-controls .gallery .intake-thumb") || {}).dataset && document.querySelector(".mode-controls .gallery .intake-thumb").dataset.id === `+strconv.Quote(generated))
-		assertBrowserPredicate(t, ctx, browser, `(() => { document.querySelector(".mode-controls .gallery .intake-thumb").click(); return true; })()`)
-		settle("gallery thumb opens the image with its record", mediaCards+` === 1 && !!document.querySelector("#panel-chat .msg.media img") &&
+		const newest = `document.querySelector(".mode-controls .gallery > :first-child")`
+		settle("gallery rail lists the generated image newest first", newest+`?.dataset.id === `+strconv.Quote(generated))
+		assertBrowserPredicate(t, ctx, browser, `(() => {
+      const item = `+newest+`;
+      if (item.matches("details")) item.querySelector("summary").click();
+      const choices = item.matches("button") ? [item] : [...item.querySelectorAll("button[data-run]")];
+      const source = choices.find(button => button.dataset.run === `+strconv.Quote(producer)+`);
+      if (!source || !source.checkVisibility()) return false;
+      source.click(); return true;
+    })()`)
+		settle("gallery opens the selected run with its record", mediaCards+` === 1 && !!document.querySelector("#panel-chat .msg.media img") &&
+      document.querySelector("#panel-chat .msg.media")?.dataset.run === `+strconv.Quote(producer)+` &&
       [...document.querySelectorAll("#panel-chat .msg.media .record td")].some((cell) => cell.textContent === "seed") &&
       !!document.querySelector("#panel-chat .msg.media .record a[download]") && [...document.querySelectorAll("#panel-chat .msg.media button")].some((button) => button.textContent === "use as input")`)
 		captureStates("thread-record")

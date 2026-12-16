@@ -21,25 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "gallery",
-      "title": "Restore first-run image replay when more than one run produced the stored bytes.",
-      "steps": [
-        {
-          "id": "replay",
-          "title": "Keep the explicit run choice for shared outputs and let a person reopen the selected request in the composer. Exercise the newest image through reload, vary and regenerate on the real first-run journey.",
-          "verify": "OVERGO_WEBUI_LANE=1 go test -count=1 ./internal/server -run '^TestWebUIBrowserGalleryUsesRecordedRequest$' \u0026\u0026 OVERGO_MODEL_JOURNEY=1 go test -tags=modeltest -count=1 ./internal/server -run '^TestModelJourneyFirstRun$'",
-          "card_work": true,
-          "files": [
-            "internal/server/webui/mod/chat.js",
-            "internal/server/webui/composer.js",
-            "internal/server/webui_browser_gallery_request_test.go",
-            "internal/server/webui_browser_firstrun_test.go"
-          ],
-          "rationale": "The a71f9fc0e model journey found two producers for one output. A run link alone cannot open the original media card. Match the exact producer and artifact, preserve links to Runs and avoid picking the first producer. Cover distinct requests for identical bytes, missing requests, single outputs and filtering. Retain the original replay and lineage assertions."
-        }
-      ]
-    },
-    {
       "id": "attention",
       "title": "Isolate Wan precision first. Fix exact visibility before tuning schedules. Use clean refs, one kernel manifest writer at a time and one matched clip comparison. Screen on L4 and qualify on the local device. Charge selection and fallback to each served workload.",
       "steps": [

@@ -22,12 +22,12 @@
   "items": [
     {
       "id": "checkpoint",
-      "title": "Hold short CUDA checks together, reuse exact lane passes and keep the last complete checkpoint through partial runs.",
+      "title": "Preserve a complete checkpoint through newer partial runs and avoid repeated discovery of known outstanding work.",
       "steps": [
         {
           "id": "milestone",
           "title": "Keep the last complete, bound checkpoint through later partial runs. Skip checkout and discovery for known outstanding coverage.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestCheckpointSurvivesLaterPartialRuns$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestPushableCountsCarriedPasses|TestOwedCheckpointSkipsCheckout)$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$'",
+          "verify": "go test -count=1 ./internal/landing -run '^TestCheckpointSurvivesLaterPartialRuns$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestPushableCountsCarriedPasses|TestOwedCheckpointSkipsCheckout)$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$' \u0026\u0026 go test -count=1 ./internal/plan -run '^TestWholeLaneInputsStayTogether$'",
           "files": [
             "internal/landing",
             "internal/plan/test_passes.go",
@@ -45,7 +45,7 @@
       "steps": [
         {
           "id": "compile-binding",
-          "title": "Reuse the existing compiled precision, layout and scratch binding. Prove fallback on stale inputs and measure the cost of any remaining runtime choice.",
+          "title": "Use compiled workspace bounds before packing Wan attention. Test a short buffer, restored capacity and rejected shape or precision overrides. Measure selection cost on the same inputs.",
           "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanCompiledAttentionBindsPrecisionLayoutAndScratch$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanAttentionFallsBackOnStaleBindings$'",
           "files": [
             "internal/cuda/executor",

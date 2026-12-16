@@ -59,9 +59,9 @@
           ]
         },
         {
-          "id": "site-precision",
+          "id": "wan-site-precision",
           "title": "SQA-865. Isolate the effect of 8-bit attention before tuning Wan. Keep self and text on the requested path. Test BF16 storage separately for CLIP attention with its residual add and for the feed-forward GELU projection. Use existing fusions.",
-          "verify": "go test -count=1 ./internal/model -run '^TestABlocksNAGIsThePapersEquations$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestWanSitePrecision \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestWanSitePrecisionBindsMatchedProfilesAndQuality$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestWanSitePrecisionBindsMatchedProfilesAndQuality$'",
+          "verify": "go test -count=1 ./internal/model -run '^TestABlocksNAGIsThePapersEquations$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestWanSitePrecision$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestWanSitePrecisionBindsMatchedProfilesAndQuality$'",
           "card_work": true,
           "files": [
             "internal/model/block_conditioned_diffusion.go",
@@ -86,7 +86,7 @@
           "rationale": "Preserve arithmetic when testing overlap. Count registers, shared memory, occupancy, metadata and copies. Bind offline timings to device, kernel and layout. Fall back on stale or missing data. For FP16 P/V hold Q/K and V policy fixed. Derive the 64 × 448 × 2.25 bound with rounding and verify FP32 folds, P scale, cancellation, masks, online maxima and tails. Centering preserves the worst case. Require net gains on held-out shapes and matched clips.",
           "depends_on": [
             "attention/binding",
-            "attention/site-precision"
+            "attention/wan-site-precision"
           ]
         },
         {

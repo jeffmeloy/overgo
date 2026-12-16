@@ -7,8 +7,10 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
 	"overgo/internal/graphruntime"
 	"overgo/internal/media"
@@ -28,6 +30,8 @@ type wanBlockCaptureReceipt struct {
 	BlockIndex      int    `json:"block_index"`
 	GridSizes       []int  `json:"grid_sizes"`
 	SafetensorsFile string `json:"safetensors_file"`
+	SHA256          string `json:"safetensors_sha256"`
+	Branches        []int  `json:"cond_or_uncond"`
 }
 
 type wanOfficialInventoryDoc struct {
@@ -59,6 +63,10 @@ func relativeUpdateL2(input, got, want []float32) float64 {
 // CUDA output (with both text and CLIP-vision image cross-attention) to
 // ComfyUI's recorded capture.
 func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
+	checkWanBlocks(t, nil)
+}
+
+func checkWanBlocks(t *testing.T, replay *wanAttentionReplay) {
 	ctx := t.Context()
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
@@ -81,14 +89,17 @@ func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 	}
 
 	cases := []struct {
-		workflow      string
-		modelRel      string
-		frames        int
-		width, height int
+		workflow string
+		modelRel string
+		preset   string
 	}{
-		{"inp", "diffusion_models/wan2.1_fun_inp_1.3B_bf16.safetensors", 81, 480, 768},
-		{"control", "diffusion_models/wan2.1_fun_control_1.3B_bf16.safetensors", 77, 960, 544},
-		{"camera", "diffusion_models/wan2.1_fun_camera_v1.1_1.3B_bf16.safetensors", 81, 832, 480},
+		{"t2v", "diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors", "comfy-official"},
+		{"inp", "diffusion_models/wan2.1_fun_inp_1.3B_bf16.safetensors", OfficialPresetInP},
+		{"control", "diffusion_models/wan2.1_fun_control_1.3B_bf16.safetensors", OfficialPresetControl},
+		{"camera", "diffusion_models/wan2.1_fun_camera_v1.1_1.3B_bf16.safetensors", OfficialPresetCamera},
+	}
+	if replay == nil {
+		cases = cases[1:]
 	}
 
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
@@ -106,7 +117,8 @@ func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 				t.Fatalf("%s config = {InDim:%d OutDim:%d HasImageBranch:%t}; want {InDim:%d OutDim:16 HasImageBranch:%t}",
 					tc.workflow, cfg.InDim, cfg.OutDim, cfg.HasImageBranch, wantInv.inDim, wantInv.hasImageBranch)
 			}
-			geom := testcheck.Must(cfg.CompileLatentGeometry(tc.frames, tc.width, tc.height))(t)
+			req := testcheck.Must(profile.complete(WanRequest{Preset: tc.preset}))(t)
+			geom := testcheck.Must(cfg.CompileLatentGeometry(req.Frames, req.Width, req.Height))(t)
 			if geom.Channels != 16 || geom.InputChannels != wantInv.inDim {
 				t.Fatalf("%s geometry channels=%d inputChannels=%d; want 16, %d", tc.workflow, geom.Channels, geom.InputChannels, wantInv.inDim)
 			}
@@ -118,10 +130,14 @@ func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 			// network's InDim and image cross-attention branch.
 			fullProg := testcheck.Must(compileDenoiserProgram(
 				cfg, weights, geom,
-				DenoiserPrecision{MatmulWeights: dtype.BF16, RoundAttentionStorage: profile.Precision.RoundAttentionStorage},
+				DenoiserPrecision{MatmulWeights: dtype.BF16, RoundAttentionStorage: profile.Precision.RoundAttentionStorage, EightBitAttention: replay != nil},
 				denoiserHistory{}, sampling.NormalizedAttention{},
 			))(t)
-			if fullProg.Head == nil || len(fullProg.stepCrossKeys) != 2*cfg.NumLayers {
+			branches := 1
+			if cfg.HasImageBranch {
+				branches++
+			}
+			if fullProg.Head == nil || len(fullProg.stepCrossKeys) != branches*cfg.NumLayers {
 				t.Fatalf("%s compiled program missing head or image cross keys (got %d)", tc.workflow, len(fullProg.stepCrossKeys))
 			}
 
@@ -135,36 +151,26 @@ func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 				}
 			}
 
-			capSrc := testcheck.Must(safetensors.OpenFile(filepath.Join(blocksRef, receipt.SafetensorsFile)))(t)
+			path := filepath.Join(blocksRef, receipt.SafetensorsFile)
+			if receipt.Workflow != tc.workflow || !slices.Equal(receipt.Branches, []int{1, 0}) || receipt.BlockIndex != 15 || testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t).DigestHex() != receipt.SHA256 {
+				t.Fatal("wrong Wan block, guidance order or capture digest")
+			}
+			capSrc := testcheck.Must(safetensors.OpenFile(path))(t)
 			t.Cleanup(func() { testcheck.NoError(t, capSrc.Close()) })
 			blockIn := testcheck.Must(safetensors.ReadF32(capSrc.Tensors["block_input"]))(t)
-			wantOut := testcheck.Must(safetensors.ReadF32(capSrc.Tensors["block_output"]))(t)
-			ctxAll := testcheck.Must(safetensors.ReadF32(capSrc.Tensors["context"]))(t)
+			var wantOut, ctxAll []float32
+			if replay == nil {
+				wantOut = testcheck.Must(safetensors.ReadF32(capSrc.Tensors["block_output"]))(t)
+				ctxAll = testcheck.Must(safetensors.ReadF32(capSrc.Tensors["context"]))(t)
+			}
 			modAll := testcheck.Must(safetensors.ReadF32(capSrc.Tensors["modulation"]))(t)
 
 			d := uint64(cfg.Dim)
-			heads := uint64(cfg.NumHeads)
-			headWidth := d / heads
 			seq := uint64(geom.Seq)
 			textLen := uint64(cfg.TextLen)
 			imgLen := uint64(cfg.ImageContextLen)
 
-			opts := model.ConditionedDiffusionBlockOptions{
-				Dim: d, Heads: heads, FFNDim: uint64(cfg.FFNDim), Epsilon: float32(cfg.Eps),
-				RotaryBase:            float32(cfg.Policy.RotaryFrequencyBase),
-				AxisChannels:          model.ThreeAxisRotaryChannels(headWidth),
-				RoundAttentionStorage: profile.Precision.RoundAttentionStorage,
-			}
-			for axis := range opts.AxisPositions {
-				opts.AxisPositions[axis] = make([]uint32, geom.Seq)
-			}
-			spatial := grid[1] * grid[2]
-			for tok := range geom.Seq {
-				opts.AxisPositions[0][tok] = uint32(tok / spatial)
-				opts.AxisPositions[1][tok] = uint32(tok % spatial / grid[2])
-				opts.AxisPositions[2][tok] = uint32(tok % grid[2])
-			}
-			diffusion := testcheck.Must(model.CompileConditionedDiffusionProgram(opts))(t)
+			diffusion := testcheck.Must(model.CompileConditionedDiffusionProgram(fullProg.blockOptions))(t)
 
 			builder := tensor.NewBuilder()
 			builder.SetMulMatCompute(tensor.MulMatComputeBF16TensorCore)
@@ -174,13 +180,16 @@ func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 			inNode := builder.Input("block_input", dtype.F32, tensor.MustShape(d, seq))
 			modNode := builder.Input("conditioning_block", dtype.F32, tensor.MustShape(uint64(media.PairedShiftScaleGateWidth(cfg.Dim))))
 			txtCtxNode := builder.Input("text_context", dtype.F32, tensor.MustShape(d, textLen))
-			imgCtxNode := builder.Input("image_context", dtype.F32, tensor.MustShape(d, imgLen))
 
 			prefix := denoiserBlockPrefix(receipt.BlockIndex)
 			txtKey, txtVal, err := diffusion.BuildCrossContext(builder, txtCtxNode, crossContextWeights(bind, prefix+"cross_attn.", "", d))
 			testcheck.NoError(t, err)
-			imgKey, imgVal, err := diffusion.BuildCrossContext(builder, imgCtxNode, crossContextWeights(bind, prefix+"cross_attn.", "_img", d))
-			testcheck.NoError(t, err)
+			var imgKey, imgVal, imgCtxNode *tensor.Tensor
+			if cfg.HasImageBranch {
+				imgCtxNode = builder.Input("image_context", dtype.F32, tensor.MustShape(d, imgLen))
+				imgKey, imgVal, err = diffusion.BuildCrossContext(builder, imgCtxNode, crossContextWeights(bind, prefix+"cross_attn.", "_img", d))
+				testcheck.NoError(t, err)
+			}
 
 			blockWeights := model.ConditionedDiffusionBlockWeights{
 				Modulation:      bind.Input(prefix+"modulation", uint64(media.PairedShiftScaleGateWidth(cfg.Dim))),
@@ -196,9 +205,16 @@ func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 			res := testcheck.Must(diffusion.BuildBlockWithExtraCross(builder, inNode, modNode, txtKey, txtVal, imgKey, imgVal, blockWeights))(t)
 			testcheck.NoError(t, builder.Err())
 
-			prog := testcheck.Must(session.Compile(ctx, "wan-block-"+tc.workflow, nil, res.Output))(t)
+			requested := []*tensor.Tensor{res.Output}
+			if replay != nil {
+				requested = []*tensor.Tensor{res.SelfQueryRotated, res.SelfKeyRotated, res.SelfValue, res.SelfAttention}
+			}
+			prog := testcheck.Must(session.Compile(ctx, "wan-block-"+tc.workflow, nil, requested...))(t)
 			t.Cleanup(func() { testcheck.NoError(t, session.Release(ctx, prog)) })
 			for _, node := range weightBindings {
+				if _, used := prog.Graph.InputSlot(node); replay != nil && !used {
+					continue
+				}
 				testcheck.NoError(t, session.Bind(ctx, prog, ditPath, node.Name, node, func() ([]byte, error) {
 					vals, err := weights.decoded(node.Name)
 					if err != nil {
@@ -211,17 +227,27 @@ func TestEachConditionedBlockMatchesComfyUIs(t *testing.T) {
 			// Split ComfyUI's [2, 769, 1536] context into per-branch [257, 1536] image and [512, 1536] text.
 			branchStride := (cfg.ImageContextLen + cfg.TextLen) * cfg.Dim
 			imgElems := cfg.ImageContextLen * cfg.Dim
-			modSingle := modAll[:media.PairedShiftScaleGateWidth(cfg.Dim)]
+			modWidth := media.PairedShiftScaleGateWidth(cfg.Dim)
 			branchElems := geom.Seq * cfg.Dim
+			if len(blockIn) != 2*branchElems || len(modAll) != 2*modWidth {
+				t.Fatal("missing Wan branch input or modulation")
+			}
 			for b := range 2 {
 				inB := blockIn[b*branchElems : (b+1)*branchElems]
-				branch := ctxAll[b*branchStride : (b+1)*branchStride]
-				outputs := testcheck.Must(session.Execute(ctx, prog, map[*tensor.Tensor]reference.Value{
-					inNode:     {Shape: inNode.Shape, Data: inB},
-					modNode:    {Shape: modNode.Shape, Data: modSingle},
-					txtCtxNode: {Shape: txtCtxNode.Shape, Data: branch[imgElems:]},
-					imgCtxNode: {Shape: imgCtxNode.Shape, Data: branch[:imgElems]},
-				}))(t)
+				feeds := map[*tensor.Tensor]reference.Value{
+					inNode:  {Shape: inNode.Shape, Data: inB},
+					modNode: {Shape: modNode.Shape, Data: modAll[b*modWidth : (b+1)*modWidth]},
+				}
+				if replay == nil {
+					branch := ctxAll[b*branchStride : (b+1)*branchStride]
+					feeds[txtCtxNode] = reference.Value{Shape: txtCtxNode.Shape, Data: branch[imgElems:]}
+					feeds[imgCtxNode] = reference.Value{Shape: imgCtxNode.Shape, Data: branch[:imgElems]}
+				}
+				outputs := testcheck.Must(session.Execute(ctx, prog, feeds))(t)
+				if replay != nil {
+					replay.observe(t, receipt, b, cfg.NumHeads, geom.Seq, req.GuideScale, outputs[res.SelfQueryRotated].Data, outputs[res.SelfKeyRotated].Data, outputs[res.SelfValue].Data, outputs[res.SelfAttention].Data)
+					continue
+				}
 				gotB := outputs[res.Output].Data
 				wantB := wantOut[b*branchElems : (b+1)*branchElems]
 				db := testcheck.Must(testutil.LatentDecibels(gotB, wantB))(t)

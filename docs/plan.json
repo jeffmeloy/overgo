@@ -22,19 +22,8 @@
   "items": [
     {
       "id": "attention",
-      "title": "Screen Wan changes on matched captures before paying for whole clips. Qualify locally after L4 screening. Use one manifest writer and measure the cost of adaptive dispatch and fallback on each workload.",
+      "title": "Measure Wan packing on the current fused BF16 vision path. Price midpoint-centered 64-token V tiles separately against global scales. Keep query error profiles offline. Qualify changes locally on matched clips after L4 screening. Serialize manifest edits and count adaptive dispatch and fallback costs.",
       "steps": [
-        {
-          "id": "scale-replay",
-          "title": "Use one Wan capture pass for offline quantization and sensitivity replay with the paired-clips metrics. Test 64-token per-channel V scales first at fixed Q/K and accumulation. Isolate V centering, sequence-wide K centering and paired signed Hadamard Q/K rotation.",
-          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanScaleCalibrationSeparatesFitAndHeldOutCaptures$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestAttentionSensitivityReplay$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanQueryWeightedKeyErrorAccountsForGuidanceAndSignalCost$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/latentvideo -run '^TestWanCapturedAttentionReplay$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/latentvideo/wan_block_parity_modeltest_test.go",
-            "internal/latentvideo/wan_attention_replay_modeltest_test.go"
-          ],
-          "rationale": "Compare existing V block maxima with global scaling. Screen zero, mean, midpoint, block median and the existing K anchor. For V scale s and center c fold N = alpha*N + s*(P8 @ V8)/448 + m*c and L = alpha*L + m with FP32 tile mass m, online rescaling alpha and P8 scaled by 448. Return N/L or zero for L=0. Check constant V, sparse spikes and masks. Advance only for lower held-out output error at similar cost or cheaper parity. Screen MACaQ offline. Route in compile-binding."
-        },
         {
           "id": "packing",
           "title": "Measure the tiled F32 vision branch separately from fused text and self-attention. Reuse invariant text K/V and remove only measured duplicate packing or patch copies. Preserve guidance and retained outputs.",
@@ -49,10 +38,7 @@
             "internal/latentvideo/denoiser_test.go",
             "internal/latentvideo/peak_sessions_test.go"
           ],
-          "rationale": "Use VAE stride, frame count and patch grid to price retention, packing or recomputation. Account for the control workflow’s peak memory against Linux. Separate CLIP and distinguish request allocations from per-step churn. Reuse K/V only for unchanged conditioning and precision. Tile V scales can avoid a global reduction. Keep global K statistics where needed. Charge staging, metadata, arithmetic and scratch at fixed numerics. Require end-to-end savings.",
-          "depends_on": [
-            "attention/scale-replay"
-          ]
+          "rationale": "Use VAE stride, frame count and patch grid to price retention, packing or recomputation. Account for the control workflow’s peak memory against Linux. Separate CLIP and distinguish request allocations from per-step churn. Reuse K/V only for unchanged conditioning and precision. Tile V scales can avoid a global reduction. Keep global K statistics where needed. Charge staging, metadata, arithmetic and scratch at fixed numerics. Require end-to-end savings.\n\nNote: F32 is historical. Price fused BF16 vision."
         },
         {
           "id": "held-replay",
@@ -100,7 +86,7 @@
         {
           "id": "paired-clips",
           "title": "Compare the incumbent, surviving single changes and their useful combination on matched clips. Screen sampled rows first by streaming softmax total variation, top-mass overlap and attention output error. Limit KendallTauB to the bounded union of top tokens.",
-          "verify": "OVERGO_CUDA_TEST=1 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^(TestEightBitAttentionMatchesTheReferenceWithinItsTolerance|TestExecutorBF16AttentionMatchesRoundedReference|TestAttentionInRegistersAgreesWithTheNativeKernel|TestAttentionWritesEveryRowOnNaN)$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=modeltest ./internal/latentvideo -count=1 -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$'",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestWanPairedClipsBindQualityTimeAndPeak$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^(TestEightBitAttentionMatchesTheReferenceWithinItsTolerance|TestExecutorBF16AttentionMatchesRoundedReference|TestAttentionInRegistersAgreesWithTheNativeKernel|TestAttentionWritesEveryRowOnNaN)$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=modeltest ./internal/latentvideo -count=1 -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$'",
           "files": [
             "internal/cuda/executor",
             "internal/latentvideo",
@@ -428,6 +414,15 @@
       "id": "finding-review",
       "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
       "steps": [
+        {
+          "id": "drive-paths",
+          "title": "Check drive-letter ownership on the shared Go source snapshot. Avoid scanning scratch copies and keep production violations visible.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestDriveLetterOwnershipExcludesScratch$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoOtherPackageReadsADriveLetter$'",
+          "files": [
+            "internal/repoanalysis/drive_paths_test.go"
+          ],
+          "rationale": "Finding evidence:sha256:0564a43d7665d2de967d96995d080e44ec3c8f68b46e136751360c601c7f5cf0. The checkout scan spent 8.49 s reading nested source copies and reported ten false violations. Preserve both colon comparisons and Windows prefix checks."
+        },
         {
           "id": "server-contracts",
           "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",

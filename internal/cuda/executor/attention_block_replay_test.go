@@ -3,6 +3,7 @@ package executor
 import (
 	"math"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"overgo/internal/tensor"
@@ -184,5 +185,149 @@ func TestAttentionBlockReplayPreservesVisibility(t *testing.T) {
 	t.Logf("omitting the final %d keys loses mean softmax mass %.6f, maximum output error %.6f", keys%block, mass/rows, worst)
 	if !(mass > 0 && mass <= rows && worst > 1) {
 		t.Fatal("the omitted high-scoring key must change the dense result")
+	}
+}
+
+// TestAttentionSensitivityReplay tests query-weighted reconstruction error
+// and guidance differences inspired by MACaQ and Diff4Diff (huawei-csl/MACaQ
+// at 5509bc081ce5f46948e548c7b56857b09cabf77e). Only the keys lose precision.
+// A changed correlation can defeat calibration even at the same scale and norm.
+func TestAttentionSensitivityReplay(t *testing.T) {
+	const width = tensor.QSAScaleGroup
+	// Each key is one group. An exact maximum of 127 fixes the stored
+	// FP16 scale at one, including for channels the queries never read.
+	keys := func(rows int, sign float32) ([]float32, []float32) {
+		draws := rand.New(rand.NewPCG(width, uint64(rows)))
+		raw := make([]float32, rows*width)
+		for row := range rows {
+			k := raw[row*width:][:width]
+			for i := range k {
+				k[i] = float32(draws.IntN(5) - 2)
+			}
+			// A one-code margin separates the first two keys. Their
+			// rounding errors reinforce along one direction and cancel
+			// along the other. The remaining keys trail the pair along
+			// the reinforcing direction.
+			if row < 2 {
+				k[0], k[1] = 3, float32(3-row)
+			}
+			residual := float32(2*(row%2)-1) * 0.375
+			k[0] += residual
+			k[1] = sign * (k[1] + residual)
+			k[width-1] = 127
+		}
+		packed := make([]float32, len(raw))
+		for i, x := range raw {
+			packed[i] = float32(math.RoundToEven(float64(x)))
+		}
+		return raw, packed
+	}
+
+	// Estimate E[e_i²] and one E[e_i e_j] on separate rows. Never fit
+	// on a query, key or output from either of the held-out grids.
+	var diagonal [width]float64
+	var cross float64
+	const calibration = 32
+	raw, packed := keys(calibration, 1)
+	for row := range calibration {
+		var e [width]float64
+		for ch := range width {
+			i := row*width + ch
+			e[ch] = float64(raw[i] - packed[i])
+			diagonal[ch] += e[ch] * e[ch] / calibration
+		}
+		cross += e[0] * e[1] / calibration
+	}
+	// Equal norms include a sign reversal and a direction with no error.
+	queries := [][width]float32{{1, 1}, {1, -1}, {-1, -1}, {2: 1, 3: 1}}
+	t.Logf("before quantization: the diagonal estimate reads %d F32 profile bytes and weights %d squared query channels, one cross term adds %d bytes",
+		width*f32Bytes, width, f32Bytes)
+	for _, grid := range []struct {
+		name string
+		rows int
+		sign float32
+	}{
+		{"image", 8 * 8, 1}, {"clip", 3 * 8 * 8, -1},
+	} {
+		t.Run(grid.name, func(t *testing.T) {
+			k, rounded := keys(grid.rows, grid.sign)
+			b := tensor.NewBuilder()
+			feeds := map[*tensor.Tensor]reference.Value{}
+			input := func(name string, data []float32) *tensor.Tensor {
+				x := b.Input(name, dtype.F32, tensor.MustShape(width, 1, uint64(len(data)/width)))
+				feeds[x] = reference.Value{Shape: x.Shape, Data: data}
+				return x
+			}
+			var all []float32
+			for _, q := range queries {
+				all = append(all, q[:]...)
+			}
+			// Values identify the two leading keys independently of their scores.
+			values := make([]float32, len(k))
+			values[0], values[width+1] = 1, 1
+			q, v := input("query", all), input("values", values)
+			options := tensor.AttentionOptions{Scale: 1}
+			base := b.AttentionWithOptions(q, input("raw", k), v, options)
+			low := b.AttentionWithOptions(q, input("rounded", rounded), v, options)
+			testcheck.NoError(t, b.Err())
+			out := testcheck.Must(reference.Execute([]*tensor.Tensor{base, low}, feeds))(t)
+			var branch [2]float64
+			var scoreError, outputError [3]float64
+			var flips int
+			for i, query := range queries {
+				var norm, predicted, actual float64
+				for ch, x := range query {
+					square := float64(x * x)
+					norm += square
+					predicted += square * diagonal[ch]
+				}
+				paired := predicted + 2*float64(query[0]*query[1])*cross
+				for row := range grid.rows {
+					var diff float64
+					for ch, x := range query {
+						at := row*width + ch
+						diff += float64(x) * float64(k[at]-rounded[at])
+					}
+					actual += diff * diff
+				}
+				actual /= float64(grid.rows)
+				a, z := out[base].Data[i*width:][:width], out[low].Data[i*width:][:width]
+				flip := (a[0] > a[1]) != (z[0] > z[1])
+				if i < 2 {
+					branch[i] = float64(z[0]) - float64(a[0])
+					if flip {
+						flips++
+					}
+					if flip != (actual > 0) {
+						t.Fatalf("query %d unexpected ranking %v to %v", i, a[:2], z[:2])
+					}
+				}
+				// Dyadic residuals make these identities exact. A unit
+				// quantization step with uniform noise predicts norm/12.
+				if norm != 2 || (actual == 0) != slices.Equal(a, z) || (paired == actual) != (grid.sign > 0 || predicted == 0) {
+					t.Fatalf("query %d squared error %g, calibrated %g, paired %g", i, actual, predicted, paired)
+				}
+				distance := math.Hypot(float64(a[0])-float64(z[0]), float64(a[1])-float64(z[1]))
+				if i < len(scoreError) {
+					scoreError[i], outputError[i] = actual, distance
+				}
+				t.Logf("query %d score MSE: scale %g diagonal %g paired %g actual %g, first pair reversed %t, output error %g",
+					i, norm/12, predicted, paired, actual, flip, distance)
+			}
+			if flips != 1 || scoreError[0] == scoreError[1] {
+				t.Fatal("the equal-norm pair must expose one rank reversal and two distinct score errors")
+			}
+			if scoreError[0] != scoreError[2] || grid.sign > 0 && outputError[0] <= outputError[2] {
+				t.Fatalf("sign reversal: squared score errors %v, output errors %v", scoreError, outputError)
+			}
+			// Sweep guidance on the difference without retaining another live branch.
+			for _, gain := range []float64{1, 2, 4} {
+				guided := branch[1] + gain*(branch[0]-branch[1])
+				if gain == 4 && math.Abs(guided) <= max(math.Abs(branch[0]), math.Abs(branch[1])) {
+					t.Fatalf("guidance did not amplify branch errors %v", branch)
+				}
+				t.Logf("guidance %g first value error %g", gain, guided)
+			}
+		})
 	}
 }

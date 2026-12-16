@@ -114,11 +114,11 @@
     },
     {
       "id": "dataset-release",
-      "title": "Audit the assembled M4 rewrites and reproduce M5 system prompts from recorded calls. Validate all four M6 readers on one offline release before live qualification.",
+      "title": "Complete M4 validity and replay variant changes alongside M5 system prompts from recorded calls. Validate all four M6 readers on one offline release before live qualification.",
       "steps": [
         {
           "id": "export",
-          "title": "Reuse the M4 unit, attempt and assembly replay to check validity, variants, audit and stop rules. Share recorded calls with M5 and keep the independent M3 check. Read one export as SFT, preferences, labelled completions and rollouts.",
+          "title": "Reuse M4 attempts, assembly and the first audit. Check validity, variant changes, stale attempts and stopping across rounds. Share recorded calls with M5 and keep the independent M3 check. Read one export as SFT, preferences, labelled completions and rollouts.",
           "verify": "go test ./internal/curation -count=1 -run '^TestPhraseStatisticsAndVersionMatchM3$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
           "files": [
             "internal/curation",

@@ -424,7 +424,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "deslop-audit", Kind: CrosswalkReduceStage, Section: "§21", Reference: "combine_sharegpt.slop.audit.DeslopAudit",
-			Owner:       toMake(curationPackage, "the rewriter's inserted n-grams over the null threshold as candidates, by round"),
+			Owner:       bound(curationPackage, "(*rewriteWork).audit", (*rewriteWork).audit, "Check the first proposal and acceptance round. Rewriting stale outputs across further rounds belongs to export replay."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/023-deslop-audit.jsonl.gz", SHA256: "39208a717576a3d83433f511f58fde87d8f0cf476fc09dbb1a3e1f51f1fb7cf8"}), exact(FixtureRef{Path: "fixtures/golden/m4/dump/rewriter_candidate.jsonl", SHA256: "c31a790ebee71d71e3c9d4f34ee54dbd1b59cbc76fac1725198396144b3ed6a1"}, FixtureRef{Path: "fixtures/golden/m4/dump/meta.jsonl", SHA256: "cceef115a7a31ea768ecce043b083a588c988808a92985431710937a7c8e27c4"})},
 		},
 		{

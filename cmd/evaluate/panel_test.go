@@ -398,6 +398,8 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 					Rewrites      *struct {
 						Attempts, Accepted, Exhausted int
 						Digest                        string
+						CandidateDigest               string `json:"candidate_digest"`
+						DecisionDigest                string `json:"decision_digest"`
 					}
 				}
 				Candidates int
@@ -419,6 +421,9 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		}
 		if edits := phrases.Rewrites; edits == nil || edits.Attempts != 0 || edits.Accepted != 0 || edits.Exhausted != 0 || edits.Digest != artifact.SHA256Hex(nil) {
 			t.Fatalf("expected an empty rewrite replay without model calls, got %+v", edits)
+		}
+		if audit := phrases.Rewrites; audit.CandidateDigest != artifact.SHA256Hex(nil) || audit.DecisionDigest != artifact.SHA256Hex(nil) {
+			t.Fatalf("missing empty rewrite audit %+v", audit)
 		}
 		for _, mode := range []string{"meaning", "words"} {
 			scores := panel.Retrieval[mode]

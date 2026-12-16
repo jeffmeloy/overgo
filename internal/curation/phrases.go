@@ -45,6 +45,7 @@ type PhraseSet struct {
 }
 
 type phraseTable struct {
+	topics phraseTopics
 	PhraseEvidence
 	entries  map[string]*phraseEntry
 	accepted [][2]string
@@ -141,6 +142,7 @@ func (run *nearRun) phraseTable(ctx context.Context, ids []string, representativ
 	if err != nil {
 		return nil, err
 	}
+	table.topics.representatives = representatives
 	table.Reference, err = canonicalDigest(docs)
 	if err != nil {
 		return nil, err
@@ -223,6 +225,16 @@ type phraseCount struct {
 	varied      bool
 }
 
+// collapseShorter drops a prefix or suffix when this one-word extension
+// covers at least nine tenths of its holders (slop/ngrams.py collapse).
+func collapseShorter(phrase string, count int, shorterCount func(string) int, kept map[string][]int) {
+	for _, short := range [2]string{phrase[:strings.LastIndexByte(phrase, ' ')], phrase[strings.IndexByte(phrase, ' ')+1:]} {
+		if n := shorterCount(short); n > 0 && 10*count >= 9*n {
+			delete(kept, short)
+		}
+	}
+}
+
 func phraseCandidates(ctx context.Context, clusters []*phraseCluster) (map[string][]int, error) {
 	kept := map[string][]int{}
 	previous := map[string][]int{}
@@ -276,12 +288,7 @@ func phraseCandidates(ctx context.Context, clusters []*phraseCluster) (map[strin
 			}
 			current[key] = c.holders
 			kept[key] = c.holders
-			// Collapse a literal when a one-word extension covers at least 9/10.
-			for _, short := range []string{key[:strings.LastIndexByte(key, ' ')], key[strings.IndexByte(key, ' ')+1:]} {
-				if sub := previous[short]; sub != nil && 10*len(c.holders) >= 9*len(sub) {
-					delete(kept, short)
-				}
-			}
+			collapseShorter(key, len(c.holders), func(short string) int { return len(previous[short]) }, kept)
 		}
 		previous = current
 	}
@@ -395,6 +402,99 @@ func (d phraseDraw) topicNull(ctx context.Context, count int, nearest [][]int) (
 	return phraseNull{mean, values[(len(values)-1)/40] - mean, values[len(values)-1-len(values)/40] - mean}, nil
 }
 
+// poolPhrases counts each reference document once per phrase after the
+// original holders. Both fit and rewrite audit use the same token runs.
+func poolPhrases(ctx context.Context, candidates map[string][]int, refs [][]phraseRun, base int) (map[string][]int, error) {
+	var matcher phraseTrie
+	pooled := maps.Clone(candidates)
+	for text := range candidates {
+		matcher.add(text)
+	}
+	for i, spans := range refs {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		doc := base + i
+		for _, run := range spans {
+			for j := range run.tokens {
+				matcher.matches(run.tokens[j:], func(text string, _ int) {
+					indices := pooled[text]
+					if len(indices) == 0 || indices[len(indices)-1] != doc {
+						pooled[text] = append(indices, doc)
+					}
+				})
+			}
+		}
+	}
+	return pooled, nil
+}
+
+// Reuse the full fit's neighbours and resampled nulls when checking
+// the rewriter's own phrases. A holder votes once per cluster.
+type phraseTopics struct {
+	clusters        []*phraseCluster
+	representatives map[string]string
+	refs            [][]phraseRun
+	nearest         [][]int
+	draw            phraseDraw
+	nulls           map[int]phraseNull
+}
+
+func (topics *phraseTopics) judge(ctx context.Context, entry *phraseEntry, held []int, cut float64, stability bool) error {
+	n := len(held)
+	draw, nearest := topics.draw, topics.nearest
+	var err error
+	sample, ok := topics.nulls[n]
+	if !ok {
+		sample, err = draw.topicNull(ctx, n, nearest)
+		if err != nil {
+			return err
+		}
+		topics.nulls[n] = sample
+	}
+	clear(draw.marked)
+	sources := map[string]bool{}
+	for _, i := range held {
+		draw.marked[i] = true
+		sources[topics.clusters[i].source] = true
+	}
+	entry.count, entry.sources, entry.null, entry.enrichment = n, len(sources), sample, enrichment(held, nearest, draw.marked)
+	lift := 1.0
+	if sample.mean > 0 {
+		lift = roundDecimals(entry.enrichment / sample.mean)
+	} else if entry.enrichment > 0 {
+		lift = math.Inf(1)
+	}
+	entry.lift = decimals(lift)
+	if math.IsInf(lift, 1) {
+		entry.lift = "inf"
+	}
+	// Acceptance reads the stored six-place z. The half-table stability
+	// check instead uses its unrounded recomputation (slop/stability.py).
+	z := entry.z
+	if !stability {
+		z = roundDecimals(z)
+	}
+	switch {
+	case z <= cut:
+		entry.reason = "z-below-threshold"
+	case lift >= fractionFloat(phraseTopicBound):
+		entry.reason = "topic-dependent"
+	case entry.sources < phraseMinSources:
+		entry.reason = "too-few-sources"
+	default:
+		heldOut, err := artifact.HashChosen("phrase-holdout", entry.text, fraction("0.2"))
+		if err != nil {
+			return err
+		}
+		entry.split = phraseReward
+		if heldOut {
+			entry.split = phraseHeldOut
+		}
+	}
+	return nil
+}
+
 func buildPhrases(ctx context.Context, clusters []*phraseCluster, refs [][]phraseRun, stability bool) (*phraseTable, error) {
 	candidates, err := phraseCandidates(ctx, clusters)
 	if err != nil {
@@ -405,26 +505,9 @@ func buildPhrases(ctx context.Context, clusters []*phraseCluster, refs [][]phras
 		table.Threshold, table.Largest = "-inf", "-inf"
 		return table, nil
 	}
-	var matcher phraseTrie
-	pooled := maps.Clone(candidates)
-	for text := range candidates {
-		matcher.add(text)
-	}
-	for i, spans := range refs {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		doc := len(clusters) + i
-		for _, run := range spans {
-			for j := range run.tokens {
-				matcher.matches(run.tokens[j:], func(text string, _ int) {
-					indices := pooled[text]
-					if indices[len(indices)-1] != doc {
-						pooled[text] = append(indices, doc)
-					}
-				})
-			}
-		}
+	pooled, err := poolPhrases(ctx, candidates, refs, len(clusters))
+	if err != nil {
+		return nil, err
 	}
 	ids := make([]string, len(clusters))
 	vectors := make([][]float32, len(clusters))
@@ -440,61 +523,16 @@ func buildPhrases(ctx context.Context, clusters []*phraseCluster, refs [][]phras
 		return nil, err
 	}
 	table.Threshold, table.Largest = decimals(cut), decimals(largest)
-	nearest := nearestRows(vectors, min(phraseNeighbours, len(ids)-1))
-	draw := newPhraseDraw(ids)
-	nulls := map[int]phraseNull{}
-	bound, holdout := fractionFloat(phraseTopicBound), fraction("0.2")
+
+	table.topics = phraseTopics{clusters: clusters, refs: refs, nearest: nearestRows(vectors, min(phraseNeighbours, len(ids)-1)), draw: newPhraseDraw(ids), nulls: map[int]phraseNull{}}
 	for _, text := range slices.Sorted(maps.Keys(candidates)) {
 		held := candidates[text]
-		n := len(held)
-		sample, ok := nulls[n]
-		if !ok {
-			sample, err = draw.topicNull(ctx, n, nearest)
-			if err != nil {
-				return nil, err
-			}
-			nulls[n] = sample
+		entry := &phraseEntry{text: text, reference: len(pooled[text]) - len(held)}
+		entry.delta, entry.z = phraseOdds(len(held), len(ids), entry.reference, len(refs))
+		if err := table.topics.judge(ctx, entry, held, cut, stability); err != nil {
+			return nil, err
 		}
-		clear(draw.marked)
-		sources := map[string]bool{}
-		for _, i := range held {
-			draw.marked[i] = true
-			sources[clusters[i].source] = true
-		}
-		entry := &phraseEntry{text: text, count: n, reference: len(pooled[text]) - n, sources: len(sources), null: sample, enrichment: enrichment(held, nearest, draw.marked)}
-		entry.delta, entry.z = phraseOdds(n, len(ids), entry.reference, len(refs))
-		lift := 1.0
-		if sample.mean > 0 {
-			lift = roundDecimals(entry.enrichment / sample.mean)
-		} else if entry.enrichment > 0 {
-			lift = math.Inf(1)
-		}
-		entry.lift = decimals(lift)
-		if math.IsInf(lift, 1) {
-			entry.lift = "inf"
-		}
-		// Acceptance reads the stored six-place z. The half-table stability
-		// check instead uses its unrounded recomputation (slop/stability.py).
-		z := entry.z
-		if !stability {
-			z = roundDecimals(z)
-		}
-		switch {
-		case z <= cut:
-			entry.reason = "z-below-threshold"
-		case lift >= bound:
-			entry.reason = "topic-dependent"
-		case entry.sources < phraseMinSources:
-			entry.reason = "too-few-sources"
-		default:
-			heldOut, err := artifact.HashChosen("phrase-holdout", text, holdout)
-			if err != nil {
-				return nil, err
-			}
-			entry.split = phraseReward
-			if heldOut {
-				entry.split = phraseHeldOut
-			}
+		if entry.reason == "" {
 			table.accepted = append(table.accepted, [2]string{text, entry.split})
 			table.matcher.add(text)
 			set := table.Sets[entry.split]

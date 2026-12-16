@@ -60,8 +60,20 @@ func TestRewriteAttemptsMatchPinnedM4(t *testing.T) {
 	validity := pinnedStageEntry(t, "testdata/combine_sharegpt_020-deslop-validity.jsonl.gz", "020-deslop-validity.jsonl.gz")
 	attempts := pinnedStageEntry(t, "testdata/combine_sharegpt_021-deslop-rewrite.jsonl.gz", "021-deslop-rewrite.jsonl.gz")
 	run := stageRun(t, referenceStageVectorsAndEntries(t), slices.Concat(validity, attempts))
-	run.rewriter, run.scorer = "stub-rewriter", "stub-scorer"
 	table, work := pinnedRewriteUnits(t, run)
+	// Refit the null threshold and the topic neighbourhoods from the
+	// stage population. Its override changes the accepted set only.
+	near, expected := stageNearRun(t)
+	cfg, thresholds := nearSpecSettings(t)
+	clusters := runNearStages(t, near, expected, thresholds, cfg, referenceRelatedSettings).clustering.representative
+	fit := testcheck.Must(run.phraseTable(t.Context(), run.keptIDs(), clusters, run.conversationVectors()))(t)
+	table.topics, table.Threshold = fit.topics, fit.Threshold
+	for text, entry := range fit.entries {
+		if table.entries[text] == nil && entry.reason != "" {
+			table.entries[text] = entry
+		}
+	}
+	run.rewriter, run.scorer = "stub-rewriter", "stub-scorer"
 	got := testcheck.Must(run.replayRewrites(t.Context(), table, work))(t)
 	files := loadReferencePin(t).Inventory.Files
 	limits := map[string]string{"deslop-rewrite.meaning": got.Settings.Meaning, "deslop-rewrite.fluency_margin": got.Settings.FluencyMargin}
@@ -81,12 +93,14 @@ func TestRewriteAttemptsMatchPinnedM4(t *testing.T) {
 	}
 	t.Logf("replayed %+v using %d calls", got, len(run.calls.asked))
 	if got.Attempts != 3146 || got.Accepted != 95 || got.Exhausted != 1008 ||
-		got.Edits != 95 || got.Messages != 95 || got.ExhaustedTurns != 410 || got.FullyRewritten != 24 {
+		got.Edits != 95 || got.Messages != 95 || got.ExhaustedTurns != 410 || got.FullyRewritten != 24 ||
+		got.Candidates != 1 || got.AcceptedPhrases != 0 {
 		t.Errorf("unexpected M4 counts %+v", got)
 	}
 	for name, digest := range map[string]string{
 		"rewrite_attempt": got.Digest, "deslop_edit": got.EditDigest,
 		"deslop_message": got.MessageDigest, "conversation_flag": got.FlagDigest,
+		"rewriter_candidate": got.CandidateDigest, "phrase_table": got.DecisionDigest,
 	} {
 		if want := files["fixtures/golden/m4/dump/"+name+".jsonl"]; digest != want {
 			t.Errorf("%s digest %s, want %s", name, digest, want)
@@ -178,5 +192,29 @@ func TestRewriteFluencyRejectsInvalidScores(t *testing.T) {
 		if _, _, err := run.fluency("a b", 1); err == nil || errors.Is(err, errUnrecordedCall) {
 			t.Errorf("malformed scores %s yielded %v", values, err)
 		}
+	}
+}
+
+func TestRewriteAuditSeparatesInsertionsFromCopiedWords(t *testing.T) {
+	for _, tc := range []struct {
+		source, result string
+		want           []string
+	}{
+		{"It crossed the old bridge.", "To put it plainly the old bridge.", []string{"to put", "put it", "it plainly", "to put it", "put it plainly", "to put it plainly"}},
+		{"Old name.", "A phrase `kept` stays here. New sentence.", []string{"a phrase", "stays here", "new sentence"}},
+		{"Alpha beta gamma delta.", "Alpha beta added words gamma delta.", []string{"added words"}},
+		{"One two.", "One two one two.", []string{"one two"}},
+		{"Café noir.", "Cafe\u0301 noir.", nil},
+	} {
+		got := insertedPhrases(tc.source, tc.result)
+		slices.Sort(tc.want)
+		if !slices.Equal(slices.Sorted(maps.Keys(got)), tc.want) {
+			t.Errorf("%q to %q got %v, want %v", tc.source, tc.result, got, tc.want)
+		}
+	}
+	// Neither repeated source text nor a repeated target can displace
+	// the first equal-length match chosen by the reference.
+	if anchors := insertionAnchors([]string{"a", "b", "c", "d"}, []string{"c", "d", "a", "b", "a", "b"}); !slices.Equal(anchors, []bool{false, false, true, true, false, false}) {
+		t.Errorf("tied anchors %v", anchors)
 	}
 }

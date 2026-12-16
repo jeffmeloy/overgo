@@ -112,19 +112,23 @@ func dumpDigest(rows []string) string {
 
 // RewriteEvidence summarizes a recorded fit run without exporting its text.
 type RewriteEvidence struct {
-	Settings       rewriteSettings `json:"settings"`
-	Attempts       int             `json:"attempts"`
-	Accepted       int             `json:"accepted"`
-	Exhausted      int             `json:"exhausted"`
-	Failures       map[string]int  `json:"failures"`
-	Digest         string          `json:"digest"`
-	Edits          int             `json:"edits"`
-	Messages       int             `json:"messages"`
-	ExhaustedTurns int             `json:"exhausted_turns"`
-	FullyRewritten int             `json:"fully_rewritten"`
-	EditDigest     string          `json:"edit_digest"`
-	MessageDigest  string          `json:"message_digest"`
-	FlagDigest     string          `json:"flag_digest"`
+	Settings        rewriteSettings `json:"settings"`
+	Attempts        int             `json:"attempts"`
+	Accepted        int             `json:"accepted"`
+	Exhausted       int             `json:"exhausted"`
+	Failures        map[string]int  `json:"failures"`
+	Digest          string          `json:"digest"`
+	Edits           int             `json:"edits"`
+	Messages        int             `json:"messages"`
+	ExhaustedTurns  int             `json:"exhausted_turns"`
+	FullyRewritten  int             `json:"fully_rewritten"`
+	EditDigest      string          `json:"edit_digest"`
+	MessageDigest   string          `json:"message_digest"`
+	FlagDigest      string          `json:"flag_digest"`
+	Candidates      int             `json:"candidates"`
+	AcceptedPhrases int             `json:"accepted_phrases"`
+	CandidateDigest string          `json:"candidate_digest"`
+	DecisionDigest  string          `json:"decision_digest"`
 }
 
 type rewriteSettings struct {
@@ -135,15 +139,16 @@ type rewriteSettings struct {
 	Meaning           string `json:"meaning"`
 	FluencyMargin     string `json:"fluency_margin"`
 	MaxEditedFraction string `json:"max_edited_fraction"`
+	MinUnits          int    `json:"min_units"`
 }
 
-// combine_sharegpt 6dfb8ff6, rewrite/{deslop,assemble}.py config_keys
+// combine_sharegpt 6dfb8ff6, rewrite/{deslop,assemble}.py and slop/audit.py config_keys
 // with the meaning override from fixtures/golden/stages/config.yaml.
 // Stage 020 refused both calibrations. Preserve the configured decimals
 // in the evidence, including for a replay with no attempted rewrites.
 var referenceRewrite = rewriteSettings{
 	MaxAttempts: 3, Temperature: "0.7", MinRatio: "0.5", MaxRatio: "1.5",
-	Meaning: "0.8", FluencyMargin: "0.5", MaxEditedFraction: "0.5",
+	Meaning: "0.8", FluencyMargin: "0.5", MaxEditedFraction: "0.5", MinUnits: 3,
 }
 
 const rewriteTemplate = `Rewrite the sentence below so that it says exactly the same thing in plain words, without these phrases: {phrases}.
@@ -227,6 +232,9 @@ func (run *nearRun) replayRewrites(ctx context.Context, table *phraseTable, work
 	}
 	report.Attempts, report.Exhausted, report.Digest = len(rows), len(units)-report.Accepted, dumpDigest(rows)
 	if err := work.assemble(ctx, table.Version, outcomes, report); err != nil {
+		return nil, err
+	}
+	if err := work.audit(ctx, table, outcomes, report); err != nil {
 		return nil, err
 	}
 	return report, nil

@@ -567,17 +567,7 @@ func freezeSlice(t *testing.T, declaration qualificationSlice, root string, file
 			if source.Terms != "" {
 				t.Fatalf("%s: a parquet source with documented terms would admit records, and Overgo's reader does not give the reference's record identity for its rows", source.Path)
 			}
-			rows := testcheck.Must(OpenParquetRows(t.Context(), parquetPath, source.Columns, declaration.Limits.ParquetDecodeBytes))(t)
-			order := slices.Collect(func(yield func(uint64) bool) {
-				for row := range rows.Rows() {
-					yield(row)
-				}
-			})
-			testcheck.NoError(t, rows.Close())
-			if reverse {
-				slices.Reverse(order)
-			}
-			frozen.parquet = readParquetRows(t, parquetPath, source.Columns, declaration.Limits.ParquetDecodeBytes, order)
+			frozen.parquet = readParquetRows(t, parquetPath, source.Columns, declaration.Limits.ParquetDecodeBytes, reverse)
 			frozen.scanned += frozen.parquet.scannedBytes
 			continue
 		}
@@ -784,8 +774,8 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 	frozen := freezeSlice(t, declaration, root, files, parquetPath, false)
 	runtime.ReadMemStats(&memory)
 	admitted := len(frozen.admitted)
-	t.Logf("selected %d of %d scanned bytes; parquet: %d of %d row groups decoded, %d bytes requested, %v to its first row; %d admitted records, %d bytes allocated per admitted record, %v to the first batch",
-		frozen.selected, frozen.scanned, frozen.parquet.groupsDecoded, frozen.parquet.groups, frozen.parquet.scannedBytes, frozen.parquet.timeToFirstRow,
+	t.Logf("selected %d of %d scanned bytes; parquet: %d of %d row groups decoded, %d bytes requested; %d admitted records, %d bytes allocated per admitted record, %v to the first batch",
+		frozen.selected, frozen.scanned, frozen.parquet.groupsDecoded, frozen.parquet.groups, frozen.parquet.scannedBytes,
 		admitted, (memory.TotalAlloc-allocated)/uint64(max(admitted, 1)), first)
 	perView := map[string]int{}
 	for view, families := range frozen.views.byView() {
@@ -840,27 +830,64 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 	}
 	for position, values := range frozen.parquet.rows {
 		conversation := turns[conversationAt[int64(position)]]
+		if values["image.bytes"] == nil {
+			t.Fatalf("images.parquet row %d is missing its image", position)
+		}
 		image := artifact.SHA256Hex([]byte(*values["image.bytes"]))
-		if values["image.bytes"] == nil || image != conversation["image"] || !media[image] || values["generated_caption"] == nil || *values["generated_caption"] != conversation[roleAssistant] {
+		if image != conversation["image"] || !media[image] || values["generated_caption"] == nil || *values["generated_caption"] != conversation[roleAssistant] {
 			t.Errorf("images.parquet row %d reads image %s and caption %v; golden m1's record there names %v", position, image, values["generated_caption"], conversation)
 		}
+	}
+
+	// Select the last physical row without visiting the first group. Its
+	// contents must match full traversal, including any nullable fields.
+	for _, source := range declaration.Sources {
+		if len(source.Columns) == 0 {
+			continue
+		}
+		full := frozen.parquet
+		last := uint64(len(full.rows) - 1)
+		selected := readParquetRows(t, parquetPath, source.Columns, declaration.Limits.ParquetDecodeBytes, false, last)
+		if len(selected.rows) != 1 || !reflect.DeepEqual(selected.rows[last], full.rows[last]) ||
+			selected.groupsDecoded != 1 || selected.groupsDecoded >= full.groupsDecoded || selected.scannedBytes >= full.scannedBytes {
+			t.Fatalf("sparse read differs or skipped no work for row %d of %d", last, len(full.rows))
+		}
+		t.Logf("parquet selection: 1 of %d rows, %d of %d groups, %d of %d requested bytes",
+			len(full.rows), selected.groupsDecoded, full.groupsDecoded, selected.scannedBytes, full.scannedBytes)
 	}
 
 	// The families the declaration lists are the ones the sources give, each whole in one view.
 	if !reflect.DeepEqual(frozen.views, declaration.Families) {
 		t.Errorf("the sources give families %+v; the declaration lists %+v", frozen.views, declaration.Families)
 	}
-	seen := map[string]string{}
-	for view, families := range frozen.views.byView() {
-		for _, family := range families {
-			for _, id := range frozen.families[family] {
-				if earlier, held := seen[id]; held {
-					t.Errorf("conversation %s is in view %s and %s", id, earlier, view)
+	// Pass the actual partition assignment through the production split
+	// checks. The digest selects the partition directly, with no random seed.
+	source := testcheck.Must(artifact.JSONID(artifact.KindDataset, declaration))(t)
+	release := func(slice frozenSlice) artifact.ID {
+		t.Helper()
+		var parts []PartitionRecords
+		total := 0
+		for view, families := range slice.views.byView() {
+			part := PartitionRecords{Name: view}
+			for _, family := range families {
+				for _, id := range slice.families[family] {
+					if len(slice.admitted[id]) == 0 {
+						t.Fatalf("view %s names unadmitted record %s", view, id)
+					}
+					part.Records = append(part.Records, Record{ID: id, Group: family})
+					total++
 				}
-				seen[id] = view
 			}
+			parts = append(parts, part)
 		}
+		if total != len(slice.admitted) {
+			t.Fatalf("views hold %d of %d admitted records", total, len(slice.admitted))
+		}
+		plan := testcheck.Must(SplitOf(source, 0, parts))(t)
+		testcheck.Must(plan.PublicationBatch("fixture/qualification", nil))(t)
+		return plan.Split.ID
 	}
+	split := release(frozen)
 
 	// The MOSS panel is the control slice the evaluation package records.
 	moss := testcheck.Must(os.ReadFile(mossControlSliceFile))(t)
@@ -933,7 +960,7 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 
 	// Read again in the opposite order: the same records, digests, order and views.
 	again := freezeSlice(t, declaration, root, files, parquetPath, true)
-	if !reflect.DeepEqual(again.views, frozen.views) || !reflect.DeepEqual(again.families, frozen.families) || !reflect.DeepEqual(again.parquet.rows, frozen.parquet.rows) {
+	if release(again) != split || !reflect.DeepEqual(again.views, frozen.views) || !reflect.DeepEqual(again.families, frozen.families) || !reflect.DeepEqual(again.parquet.rows, frozen.parquet.rows) {
 		t.Error("reading the sources and rows in the opposite order gives other families, views or parquet rows")
 	}
 	for id, occurrences := range frozen.admitted {

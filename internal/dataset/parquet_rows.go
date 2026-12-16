@@ -2,7 +2,6 @@ package dataset
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -44,26 +43,7 @@ func OpenParquetRows(ctx context.Context, path string, columns []string, maximum
 		return nil, err
 	}
 	fail := func(err error) (*ParquetRows, error) { _ = file.Close(); return nil, err }
-	info, err := file.Stat()
-	if err != nil {
-		return fail(err)
-	}
-	var head [len(parquetMagic)]byte
-	var tail [len(parquetMagic) + 4]byte
-	if !info.Mode().IsRegular() || info.Size() < int64(len(head)+len(tail)) {
-		return fail(errors.New("dataset: invalid parquet file size"))
-	}
-	if _, err := file.ReadAt(head[:], 0); err != nil {
-		return fail(err)
-	}
-	if _, err := file.ReadAt(tail[:], info.Size()-int64(len(tail))); err != nil {
-		return fail(err)
-	}
-	footerBytes := uint64(binary.LittleEndian.Uint32(tail[:]))
-	if string(head[:]) != parquetMagic || string(tail[4:]) != parquetMagic || footerBytes > maximumBytes || footerBytes > uint64(info.Size()-int64(len(head)+len(tail))) {
-		return fail(errors.New("dataset: parquet framing or footer budget differs"))
-	}
-	metadata, err := readParquetFooter(file, info.Size())
+	metadata, err := readParquetFooter(file, maximumBytes)
 	if err != nil {
 		return fail(err)
 	}

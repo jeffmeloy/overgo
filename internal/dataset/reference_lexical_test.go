@@ -33,12 +33,7 @@ const (
 // columns, sorted.
 func readReferenceNearCandidates(t *testing.T) []string {
 	t.Helper()
-	data := testcheck.Must(io.ReadAll(testcheck.Must(gzip.NewReader(bytes.NewReader(testcheck.Must(os.ReadFile(referenceNearCandidateFile))(t))))(t)))(t)
-	if digest, want := sha256.Sum256(data), loadReferencePin(t).Inventory.Files[referenceM2Dump+"near_candidate.jsonl"]; hex.EncodeToString(digest[:]) != want {
-		t.Fatalf("%s unpacks to bytes digesting to %x; the pin names %q", referenceNearCandidateFile, digest, want)
-	}
-	lines := slices.DeleteFunc(strings.Split(string(data), "\n"), func(line string) bool { return line == "" })
-	return projected(t, lines, func(row map[string]any) bool {
+	return projected(t, readPinnedNearCandidateRows(t), func(row map[string]any) bool {
 		delete(row, "embedding")
 		return row["lexical"] != nil
 	})
@@ -48,17 +43,24 @@ func readReferenceNearCandidates(t *testing.T) []string {
 // gzip, held to the pin's spec digest: §16 states BM25's constants and §17 the lexical source's settings.
 const referenceSpecFile = "testdata/combine_sharegpt_spec.md.gz"
 
-// readLexicalSettings reads BM25's k1 and b from SPEC §16 and the lexical source's query_terms, neighbours and
-// lexical_floor from §17, each as the section writes it.
-func readLexicalSettings(t *testing.T) lexicalSettings {
+// readReferenceSpec is the pinned specification's text, held to the pin's spec digest.
+func readReferenceSpec(t *testing.T) string {
 	t.Helper()
 	pin := loadReferencePin(t)
 	data := testcheck.Must(io.ReadAll(testcheck.Must(gzip.NewReader(bytes.NewReader(testcheck.Must(os.ReadFile(referenceSpecFile))(t))))(t)))(t)
 	if digest := sha256.Sum256(data); hex.EncodeToString(digest[:]) != pin.Spec.SHA256 {
 		t.Fatalf("%s unpacks to bytes digesting to %x; the pin names %q for %s", referenceSpecFile, digest, pin.Spec.SHA256, pin.Spec.Path)
 	}
+	return string(data)
+}
+
+// readLexicalSettings reads BM25's k1 and b from SPEC §16 and the lexical source's query_terms, neighbours and
+// lexical_floor from §17, each as the section writes it.
+func readLexicalSettings(t *testing.T) lexicalSettings {
+	t.Helper()
+	data := readReferenceSpec(t)
 	section := func(number string) string {
-		_, after, found := strings.Cut(string(data), "\n## "+number+". ")
+		_, after, found := strings.Cut(data, "\n## "+number+". ")
 		if !found {
 			t.Fatalf("the specification has no section %s", number)
 		}

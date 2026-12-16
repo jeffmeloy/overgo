@@ -1,4 +1,4 @@
-package tensorstats
+package dataset
 
 import (
 	"bytes"
@@ -15,10 +15,10 @@ import (
 // The calibration statistics of the dataset reference (combine_sharegpt, SPEC §14: calibration/estimate.py and
 // calibration/select.py at the pin): the judge-corrected rate with its delta-method variance and clamped 95% interval,
 // the Youden refusal, the threshold rule, and the threshold evidence bound to the inputs its producer ran on, with the
-// one resolver of the value in force. No command calibrates a dataset threshold yet, so the port lives beside its test:
-// the first calibrating stage that does (near-calibrate, system-leakage or deslop-validity) moves this file to
-// calibration.go with that caller. Wilson intervals land with their first caller (embed selection's measures,
-// deslop-validity's se and sp): no recorded vector holds one.
+// one resolver of the value in force. Its first callers are the near-duplicate ports beside it (near-calibrate and
+// related-groups, reference_near_port_test.go); no command calibrates a dataset threshold yet, so it waits with them
+// for the curation stage runner, which moves it into production. Wilson intervals land with their first caller (embed
+// selection's measures, deslop-validity's se and sp): no recorded vector holds one.
 
 // judgeZ95 is the two-sided 95% normal quantile as the reference writes it (estimate.py Z95, SPEC §14).
 const judgeZ95 = 1.959963984540054
@@ -61,7 +61,7 @@ func JudgeCorrectedRate(yes, samples uint64, judge JudgeCounts, minYouden float6
 	rate := (p + sp - 1) / youden
 	variance := (p*(1-p)/n + rate*rate*se*(1-se)/positives + (1-rate)*(1-rate)*sp*(1-sp)/negatives) / (youden * youden)
 	half := judgeZ95 * math.Sqrt(variance)
-	return CorrectedRate{Rate: rate, Variance: variance, Low: clampUnit(rate - half), High: clampUnit(rate + half), Sensitivity: se, Specificity: sp}, nil
+	return CorrectedRate{Rate: rate, Variance: variance, Low: min(max(0, rate-half), 1), High: max(min(1, rate+half), 0), Sensitivity: se, Specificity: sp}, nil
 }
 
 // JudgedScore is one sampled pair: its score and whether the judge answered yes.

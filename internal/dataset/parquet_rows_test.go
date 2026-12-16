@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -107,34 +108,61 @@ func TestParquetWorkspaceAndMalformedPages(t *testing.T) {
 	}
 }
 
+// TestParquetReadersRejectDamagedFraming checks the same bytes before any
+// row can be admitted by either the streaming or the sparse reader.
+func TestParquetReadersRejectDamagedFraming(t *testing.T) {
+	path, budget := nullableParquetFixture(t)
+	data := testcheck.Must(os.ReadFile(path))(t)
+	for _, offset := range []int{0, len(data) - 1} {
+		data[offset] ^= 1
+		testcheck.NoError(t, os.WriteFile(path, data, 0600))
+		data[offset] ^= 1
+		err := ReadParquetTextRows(t.Context(), path, "text", 1, func(uint64, string) error {
+			t.Fatal("admitted text from a damaged parquet file")
+			return nil
+		})
+		if err == nil {
+			t.Errorf("stream accepted damaged framing at %d", offset)
+		}
+		if r, err := OpenParquetRows(t.Context(), path, []string{"text"}, budget); err == nil {
+			r.Close()
+			t.Errorf("sparse reader accepted damaged framing at %d", offset)
+		}
+	}
+}
+
 // parquetRead is one read of a parquet source's selected columns, row by row in the order asked, with what it cost:
 // the bytes the reader requested (the file's framing and footer, then the selected columns' chunks of each row group
 // it decoded, again on every return to a group it had left), the row groups it decoded of the file's, and the time from
 // opening the file to its first row.
 type parquetRead struct {
-	rows           map[uint64]map[string]*string
-	scannedBytes   uint64
-	groupsDecoded  int
-	groups         int
-	timeToFirstRow time.Duration
+	rows          map[uint64]map[string]*string
+	scannedBytes  uint64
+	groupsDecoded int
+	groups        int
 }
 
 // readParquetRows reads the rows of a parquet source in order through OpenParquetRows.
-func readParquetRows(t *testing.T, path string, columns []string, budget uint64, order []uint64) parquetRead {
+func readParquetRows(t *testing.T, path string, columns []string, budget uint64, reverse bool, order ...uint64) parquetRead {
 	t.Helper()
 	start := time.Now()
 	r := testcheck.Must(OpenParquetRows(t.Context(), path, columns, budget))(t)
 	defer r.Close()
-	data := testcheck.Must(os.ReadFile(path))(t)
-	framing := uint64(2*len(parquetMagic) + 4)
-	read := parquetRead{rows: map[uint64]map[string]*string{}, groups: len(r.metadata.rowGroups),
-		scannedBytes: framing + uint64(binary.LittleEndian.Uint32(data[len(data)-int(framing)+len(parquetMagic):]))}
+	read := parquetRead{rows: map[uint64]map[string]*string{}, groups: len(r.metadata.rowGroups)}
+	if len(order) == 0 {
+		for row := range r.Rows() {
+			order = append(order, row)
+		}
+		if reverse {
+			slices.Reverse(order)
+		}
+	}
 	decoded := map[int]bool{}
 	last := -1
 	for index, row := range order {
 		values := testcheck.Must(r.Read(t.Context(), row))(t)
 		if index == 0 {
-			read.timeToFirstRow = time.Since(start)
+			t.Logf("first parquet row after %v", time.Since(start))
 		}
 		read.rows[row] = values
 		if r.group != last {
@@ -145,5 +173,12 @@ func readParquetRows(t *testing.T, path string, columns []string, budget uint64,
 		}
 	}
 	read.groupsDecoded = len(decoded)
+	// Inspect only the length field after timing. Reading the whole file
+	// here would defeat a selection that skips most of its groups.
+	var length [4]byte
+	size := testcheck.Must(r.file.Stat())(t).Size()
+	_, err := r.file.ReadAt(length[:], size-int64(len(length)+len(parquetMagic)))
+	testcheck.NoError(t, err)
+	read.scannedBytes += uint64(2*len(parquetMagic)+len(length)) + uint64(binary.LittleEndian.Uint32(length[:]))
 	return read
 }

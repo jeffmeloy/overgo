@@ -299,15 +299,28 @@
       "recorded": "one line per call: the stage entry's path, its line number, and that line's model_call row with its bytes unchanged; the smallest recorded row of each model and path the entry records"
     },
     {
-      "path": "internal/tensorstats/testdata/combine_sharegpt_m2_threshold.jsonl",
+      "path": "internal/dataset/testdata/combine_sharegpt_m2_threshold.jsonl",
       "obtained": [
         "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/m2/dump/threshold.jsonl, sha256 94604833da75a1dff5540311c1abe58ebf299476504cd0e0c8959b543ed1ef01, the whole file"
       ]
     },
     {
-      "path": "internal/tensorstats/testdata/combine_sharegpt_spec_corrected_rate.md",
+      "path": "internal/dataset/testdata/combine_sharegpt_media_near.tar.gz",
       "obtained": [
-        "combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed 6dfb8ff66519282cc8481f4372b9642a34d47827): docs/SPEC.md, sha256 194542c41b2e113bafac9ba3f80f7eb46808f8c8287285e0285e791920f0e945, lines 461-467 (§14's corrected-rate worked examples and their declared tolerance)"
+        "Unmodified fixtures/golden/stages/entries/029-media-near.jsonl.gz and fixtures/golden/stages/vectors/files/image-4aab8b99e4ac5503.f32 from combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149, stored in that order with tar --format=ustar --mtime=@0 --owner=0 --group=0 --numeric-owner --mode=0644 and gzip -9n. The intake and vector archives supply the original PNG bytes and vector row identities."
+      ]
+    },
+    {
+      "path": "internal/dataset/testdata/combine_sharegpt_near_stages.tar.gz",
+      "obtained": [
+        "The combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 supplies the unmodified near-calibrate, near-verify, related-groups and near-cluster entries 007, 008, 009 and 013 from fixtures/golden/stages/entries. Each member is checked against fixtures/qualification_pin.json."
+      ]
+    },
+    {
+      "path": "internal/dataset/testdata/combine_sharegpt_near_recorded.tar.gz",
+      "obtained": [
+        "Recorded the stub model calls, vectors, caches and near-stage entries omitted from the golden M2 dump of combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 with record_m2.py. The recorder compared the resulting dump with the pinned M2 tables.",
+        "At the same revision record_split_families.py replayed the chain from tests/near/test_split_families.py under the merged and withheld settings. Both recordings share the same input entries and vectors. The archive stores those once and both related-groups entries. The recorders and pack.py are in overgo_lead/recorders. The archive uses sorted USTAR members with zero timestamps and gzip without names or timestamps."
       ]
     },
     {

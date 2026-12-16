@@ -49,11 +49,7 @@ func ReadParquetTextRows(ctx context.Context, path, column string, limit int, ob
 		return err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return err
-	}
-	metadata, err := readParquetFooter(file, info.Size())
+	metadata, err := readParquetFooter(file, 0)
 	if err != nil {
 		return err
 	}
@@ -110,11 +106,7 @@ func ParquetLeaves(path string) ([]ParquetLeaf, error) {
 		return nil, err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	metadata, err := readParquetFooter(file, info.Size())
+	metadata, err := readParquetFooter(file, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -157,20 +149,38 @@ type parquetColumn struct {
 	hasDictionary    bool
 }
 
-func readParquetFooter(file *os.File, size int64) (parquetMetadata, error) {
-	var tail [8]byte
-	if _, err := file.ReadAt(tail[:], size-8); err != nil {
+// readParquetFooter validates both signatures and bounds the allocation
+// by the file contents and, when supplied, the caller's decode budget.
+func readParquetFooter(file *os.File, maximumBytes uint64) (parquetMetadata, error) {
+	info, err := file.Stat()
+	if err != nil {
 		return parquetMetadata{}, err
 	}
-	if string(tail[4:]) != parquetMagic {
+	var head [len(parquetMagic)]byte
+	var tail [4 + len(parquetMagic)]byte
+	available := info.Size() - int64(len(head)+len(tail))
+	if !info.Mode().IsRegular() || available <= 0 {
+		return parquetMetadata{}, errors.New("dataset: invalid parquet file size")
+	}
+	if _, err := file.ReadAt(head[:], 0); err != nil {
+		return parquetMetadata{}, err
+	}
+	end := info.Size() - int64(len(tail))
+	if _, err := file.ReadAt(tail[:], end); err != nil {
+		return parquetMetadata{}, err
+	}
+	if string(head[:]) != parquetMagic || string(tail[4:]) != parquetMagic {
 		return parquetMetadata{}, errors.New("dataset: not a parquet file")
 	}
 	length := int64(binary.LittleEndian.Uint32(tail[:4]))
-	if length <= 0 || length > size-8 {
+	if length == 0 || length > available {
 		return parquetMetadata{}, errors.New("dataset: parquet footer length is invalid")
 	}
+	if maximumBytes != 0 && uint64(length) > maximumBytes {
+		return parquetMetadata{}, errors.New("dataset: parquet footer exceeds budget")
+	}
 	footer := make([]byte, length)
-	if _, err := file.ReadAt(footer, size-8-length); err != nil {
+	if _, err := file.ReadAt(footer, end-length); err != nil {
 		return parquetMetadata{}, err
 	}
 	return parseFileMetadata(&thriftCursor{data: footer})

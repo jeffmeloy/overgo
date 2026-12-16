@@ -44,6 +44,20 @@ func TestWorkbenchAPIDownloadAdmissionAndCancellation(t *testing.T) {
 	defer close(release)
 	_, store := overgodbtest.DataRoot(t)
 	handler := hubTestHandler(t, hub.URL, store)
+	// Closing the HTTP fixture alone does not join local file writes.
+	// Stop the handler before releasing the hub and removing its data.
+	var job downloadJob
+	defer func() {
+		testcheck.NoError(t, handler.Close())
+		for _, state := range handler.downloads.snapshot() {
+			if state.transferring || state.State == downloadStateRunning {
+				t.Errorf("transfer %d still active at fixture teardown", state.ID)
+			}
+			if state.ID == job.ID && state.State != downloadStateCancelled {
+				t.Errorf("cancelled job %d ended as %s", job.ID, state.State)
+			}
+		}
+	}()
 	start := func(directory string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/hub/downloads",
@@ -60,7 +74,6 @@ func TestWorkbenchAPIDownloadAdmissionAndCancellation(t *testing.T) {
 	if refused := start(strconv.Itoa(len(accepted))); refused.Code != http.StatusTooManyRequests {
 		t.Fatalf("backlog status = %d body=%s", refused.Code, refused.Body.String())
 	}
-	var job downloadJob
 	testcheck.NoError(t, json.Unmarshal(accepted[0].Body.Bytes(), &job))
 	cancel := httptest.NewRecorder()
 	handler.ServeHTTP(cancel, httptest.NewRequest(http.MethodDelete,

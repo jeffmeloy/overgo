@@ -25,36 +25,13 @@
       "title": "Run M2 through M6 offline on the pinned slice. Build panels and rewrites independently from the same split. Keep native model qualification, the sealed handoff and pilot admission distinct.",
       "steps": [
         {
-          "id": "families",
-          "title": "Rebuild M2 families and assign roles once on the same pinned slice. Bind text and media calibration, perturbations, vectors, role models, terms, occurrences, offsets and parser digests. Verify hard edges, aliases and retrieval. Measure sparse Arrow or Parquet reads on the c6c0589f5 fixture.",
-          "verify": "go test -count=1 ./internal/dataset -run '^(TestParquetReadersRejectDamagedFraming|TestParquetWorkspaceAndMalformedPages|TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies|TestCalibrationDependsOnPopulationRecipeAndVectorDimensions)$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestNearDuplicateFamiliesAndWithheldBridgesMatchM2$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestMediaCopiesWithDifferentCaptionsShareAVerifiedLink$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestReleasedViewsPreventAuditFamilyLeakage$' \u0026\u0026 go test ./internal/trainingdata -count=1 -run '^(TestMaterializeIndexesMembershipAndDeduplicates|TestInventoryRecordsReadTheirFiles)$'",
-          "files": [
-            "internal/dataset",
-            "internal/trainingdata/materializer.go",
-            "internal/trainingdata/materializer_test.go",
-            "internal/trainingdata/inventory_asset_test.go",
-            "internal/tensorstats/calibration_port_test.go",
-            "internal/tensorstats/calibration_test.go",
-            "internal/tensorstats/testdata/combine_sharegpt_m2_threshold.jsonl",
-            "internal/tensorstats/testdata/combine_sharegpt_spec_corrected_rate.md",
-            "internal/artifact/record_identity_port_test.go",
-            "internal/artifact/record_identity_test.go",
-            "internal/testcheck/oracle.go",
-            "docs/verification/test-data-origins.json"
-          ],
-          "rationale": "Compare candidates, verdicts, clusters, transitive splits and written views with a canonical rebuild. Preserve order, weights, deduplication and split isolation. Check changed bindings, refusal after success, stale spans, changed bytes and fallback reasons. Compare memory, reads and first-batch time to full reads, using existing slice measurements. Prefer the simpler tie."
-        },
-        {
           "id": "retrieval",
           "title": "Use one admitted view and shared recordings. Verify retrieval, media and evaluation independently.",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestSealedFamiliesCannotChangeDevelopmentRetrieval$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestMediaPanelsBindCalibrationAndModalityEvidence$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestReleasedPanelsReproduceIntervalsAndContinuationScores$'",
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Match pinned retrieval selections and hit rates. Adding rare terms or close vectors solely to sealed families must leave development scores and ranks unchanged. Bind caption scores, flags and thresholds to calibrated modality evidence. Reproduce areas, coverage, sampling allocation, intervals, suite audits and multi-turn continuation scores. Report each verdict separately. Prepare once per exact view and exclude held-out rows from fitted statistics.",
-          "depends_on": [
-            "dataset-release/families"
-          ]
+          "rationale": "Match pinned retrieval selections and hit rates. Adding rare terms or close vectors solely to sealed families must leave development scores and ranks unchanged. Bind caption scores, flags and thresholds to calibrated modality evidence. Reproduce areas, coverage, sampling allocation, intervals, suite audits and multi-turn continuation scores. Report each verdict separately. Prepare once per exact view and exclude held-out rows from fitted statistics."
         },
         {
           "id": "rewrites",
@@ -64,10 +41,7 @@
             "internal/dataset",
             "internal/trainingworkflow"
           ],
-          "rationale": "Match counts, version, z, null threshold, topic lift, attempts, edits, variants, stops, prompts and stage entries. Require exact recorded calls. Recompute affected aggregates. Exclude protected contexts. From one membership match rows, groups, boundaries, terms, held-out bindings, thresholds and fallback reasons in all four readers. Check clean, unchanged and interrupted exports for identical results, no redundant writes or mixed generations. Report first divergence.",
-          "depends_on": [
-            "dataset-release/families"
-          ]
+          "rationale": "Match counts, version, z, null threshold, topic lift, attempts, edits, variants, stops, prompts and stage entries. Require exact recorded calls. Recompute affected aggregates. Exclude protected contexts. From one membership match rows, groups, boundaries, terms, held-out bindings, thresholds and fallback reasons in all four readers. Check clean, unchanged and interrupted exports for identical results, no redundant writes or mixed generations. Report first divergence."
         },
         {
           "id": "parity-run",
@@ -141,10 +115,7 @@
             "internal/tokenizer",
             "internal/dataset"
           ],
-          "rationale": "Version normalization, independent BLAKE2b hashes per head and unigram through trigram keys. Bind source digest and spans, family, role, project and revision. Stream UTF-8 once. Check incomplete words, accents, code, special tokens, media, end of input and rollback against prefix replay. Fit on admitted rows only. Count collisions across heads, common terms and aliases without filtering names. Changing sealed families or another project must leave development addresses and statistics unchanged.",
-          "depends_on": [
-            "dataset-release/families"
-          ]
+          "rationale": "Version normalization, independent BLAKE2b hashes per head and unigram through trigram keys. Bind source digest and spans, family, role, project and revision. Stream UTF-8 once. Check incomplete words, accents, code, special tokens, media, end of input and rollback against prefix replay. Fit on admitted rows only. Count collisions across heads, common terms and aliases without filtering names. Changing sealed families or another project must leave development addresses and statistics unchanged."
         }
       ]
     },

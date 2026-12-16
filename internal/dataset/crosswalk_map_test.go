@@ -272,7 +272,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "calibration-statistics", Kind: CrosswalkContract, Section: "§14", Reference: "combine_sharegpt/calibration/estimate.py, select.py choose_threshold, binding, resolve_thresholds",
-			Owner:  toMake("internal/tensorstats", "JudgeCorrectedRate (the corrected rate, its variance, the clamped 95% interval and the Youden refusal), ThresholdRule.Choose, CalibrationBinding over ProducerInputs, and ThresholdEvidence.Resolve; ported beside its test in internal/tensorstats/calibration_port_test.go (no command calibrates a dataset threshold yet), it moves into production with the first calibrating stage; Wilson intervals land with their first caller, embed selection or deslop-validity"),
+			Owner:  toMake(datasetPackage, "JudgeCorrectedRate, ThresholdRule.Choose, CalibrationBinding and ThresholdEvidence.Resolve are ported in reference_calibration_port_test.go. Move them into production with the first calibrating stage."),
 			Reuses: []GoOwner{existing("internal/tensorstats", "Quantile", "a linear-interpolated quantile; the reference's nearest-rank and k-th smallest rules are not it, and numpy's median, (a + b)/2, differs from it in the last place")},
 			Comparisons: []Comparison{
 				numerical(CalibrationExampleTolerance, SpecificationFixture),
@@ -326,22 +326,22 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "near-candidates", Kind: CrosswalkReduceStage, Section: "§17", Reference: "combine_sharegpt.dedup.candidates.NearCandidates",
-			Owner:       toMake(curationPackage, "combined and question-vector neighbours and BM25 ratio neighbours, measures to 6 places"),
+			Owner:       toMake(datasetPackage, "combined and question-vector neighbours and BM25 ratio neighbours, measures to 6 places. Replayed by TestNearDuplicateFamiliesAndWithheldBridgesMatchM2 in reference_near_test.go."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/006-near-candidates.jsonl.gz", SHA256: "3cc29e2080afff3fd1d4be84af8f698c4dda7b891d2b0144197b29308c67b369"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m2/dump/near_candidate.jsonl", SHA256: "90dc29521f6503bcf3cb3b2e524cd676b7e5608cc16be22840feb65d97133b9c"}, FixtureRef{Path: "fixtures/golden/m2/dump/near_searched.jsonl", SHA256: "39617b9667009891b25d1d9505df4d20d6099edea852fb9953bcea94b1428736"})},
 		},
 		{
 			Name: "near-calibrate", Kind: CrosswalkReduceStage, Section: "§17", Reference: "combine_sharegpt.dedup.calibrate.NearCalibrate",
-			Owner:       toMake(curationPackage, "null, constructed and judged real pairs feeding the §14 threshold rule with the expected-chance condition"),
+			Owner:       toMake(datasetPackage, "null, constructed and judged real pairs feeding the §14 threshold rule with the expected-chance condition. Replayed by TestNearDuplicateFamiliesAndWithheldBridgesMatchM2 in reference_near_test.go."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/007-near-calibrate.jsonl.gz", SHA256: "fee5c5edb0decedfad4b66b56f7e0ec7b554dc190dc33380e521bbfc827bae0d"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m2/dump/threshold.jsonl", SHA256: "94604833da75a1dff5540311c1abe58ebf299476504cd0e0c8959b543ed1ef01"})},
 		},
 		{
 			Name: "near-verify", Kind: CrosswalkReduceStage, Section: "§17", Reference: "combine_sharegpt.dedup.verify.NearVerify",
-			Owner:       toMake(curationPackage, "the six checks in order, s_q and s_a on 6-place values"),
+			Owner:       toMake(datasetPackage, "the six checks in order, s_q and s_a on 6-place values. Replayed by TestNearDuplicateFamiliesAndWithheldBridgesMatchM2 in reference_near_test.go."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/008-near-verify.jsonl.gz", SHA256: "e12dab9b5110258227f6492268143ee40c0bcf3f5d10472d4b5700c212b52af7"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m2/dump/near_verdict.jsonl", SHA256: "aea66ce2a8b88f70565e9cc2dec4a0542dfac277e7350807b28ce6db05e67109"})},
 		},
 		{
 			Name: "related-groups", Kind: CrosswalkReduceStage, Section: "§17", Reference: "combine_sharegpt.dedup.related.RelatedGroups",
-			Owner:       toMake(curationPackage, "the null tail model threshold, leader groups, split families and withheld bridges"),
+			Owner:       toMake(datasetPackage, "the null tail model threshold, leader groups, split families and withheld bridges. Replayed by TestNearDuplicateFamiliesAndWithheldBridgesMatchM2 in reference_near_test.go."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/009-related-groups.jsonl.gz", SHA256: "6de902ae1034a6bf646484ca21139597b258c3e0a1830c277fa34e549b044fdc"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m2/dump/related_group.jsonl", SHA256: "060a739ba0a864380c46e7ef7b0f24b6f78d0b39b38b525ab2b2c8ac56800147"}, FixtureRef{Path: "fixtures/golden/m2/dump/related_link.jsonl", SHA256: "ac23a68bfa02633a56eef3858abda6ab3b6e45246d3f5941e79973b28f973ba5"})},
 		},
 		{
@@ -367,7 +367,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "near-cluster", Kind: CrosswalkReduceStage, Section: "§17", Reference: "combine_sharegpt.dedup.cluster.NearCluster",
-			Owner:       toMake(curationPackage, "leader clustering in canonical order and the same-question and same-answer flags"),
+			Owner:       toMake(datasetPackage, "leader clustering in canonical order and the same-question and same-answer flags. Replayed by TestNearDuplicateFamiliesAndWithheldBridgesMatchM2 in reference_near_test.go."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/013-near-cluster.jsonl.gz", SHA256: "6fe547da136134e527d1034a6eafc0779208e0905739bd1c431fa92acfe8c51c"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m2/dump/near_cluster.jsonl", SHA256: "1047c54e8ce6911bc627bb987cdcd7f9f32fa8f2d366ff2b99ebf1370f1f233e"}, FixtureRef{Path: "fixtures/golden/m2/dump/near_clustered.jsonl", SHA256: "39617b9667009891b25d1d9505df4d20d6099edea852fb9953bcea94b1428736"})},
 		},
 		{
@@ -494,7 +494,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "media-near", Kind: CrosswalkReduceStage, Section: "§15", Reference: "combine_sharegpt.media.near.MediaNear",
-			Owner:       toMake(curationPackage, "vector candidates, the version-1 DCT fingerprint over crop boxes, verification and media clusters"),
+			Owner:       toMake(datasetPackage, "image vector candidates, version-1 DCT crop fingerprints and verified family links in reference_media_near_test.go"),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/029-media-near.jsonl.gz", SHA256: "c07a5dbe2e1a9e43555584ee14a1b122cc7101aa5c9baae85fa1371b4b1147ad"}), exact(FixtureRef{Path: "fixtures/golden/m1/dump/media_fingerprint.jsonl", SHA256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}, FixtureRef{Path: "fixtures/golden/m1/dump/media_near_pair.jsonl", SHA256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}, FixtureRef{Path: "fixtures/golden/m1/dump/media_cluster.jsonl", SHA256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"})},
 		},
 		{

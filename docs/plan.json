@@ -613,7 +613,10 @@
             "cmd/swap",
             "internal/trainingworkflow"
           ],
-          "rationale": "Match comfy/samplers.py at and around 0.9999. Only above it takes the full schedule. Bind GBNF, greedy, regex, adaptive decay, tail, DRY, regularizedBeta and UniPC guards. Recheck load and checkpoint capacity on current master. Derive card units from measured capacity. Replace four polls with events. Bind swap ReadHeaderTimeout to an external limit and training expiry to delivery. Test cancellation and release."
+          "rationale": "Match comfy/samplers.py at and around 0.9999. Only above it takes the full schedule. Bind GBNF, greedy, regex, adaptive decay, tail, DRY, regularizedBeta and UniPC guards. Recheck load and checkpoint capacity on current master. Derive card units from measured capacity. Replace four polls with events. Bind swap ReadHeaderTimeout to an external limit and training expiry to delivery. Test cancellation and release.",
+          "depends_on": [
+            "cleanup/or-conditions"
+          ]
         },
         {
           "id": "definitions",
@@ -642,7 +645,10 @@
             "cmd/evaluate",
             "cmd/benchmark"
           ],
-          "rationale": "Use internal/decided. Match llama.cpp GROUP_MAX_EPS, Q3, QP and NVFP4, Slaney, Pillow, OpenCV, bicubic, WCAG, half, Snappy and Wan. Derive RevIN, SwiGLU and FastWeight from model or measurement. Bind discovery CatalogBound and SenseNova parity. Derive repeats and reportedTestWall from timings, WikiText, MOSS, repairs and Strata from suite records. Test changed and missing inputs. Revisit request limits when models declare them."
+          "rationale": "Use internal/decided. Match llama.cpp GROUP_MAX_EPS, Q3, QP and NVFP4, Slaney, Pillow, OpenCV, bicubic, WCAG, half, Snappy and Wan. Derive RevIN, SwiGLU and FastWeight from model or measurement. Bind discovery CatalogBound and SenseNova parity. Derive repeats and reportedTestWall from timings, WikiText, MOSS, repairs and Strata from suite records. Test changed and missing inputs. Revisit request limits when models declare them.\n\nNote: SQA-867. Require a reproduced defect or a measured reliability gain.",
+          "depends_on": [
+            "cleanup/or-conditions"
+          ]
         },
         {
           "id": "measured-numbers",
@@ -660,7 +666,10 @@
             "internal/mosstrain",
             "internal/cuda/executor"
           ],
-          "rationale": "Check staleRounds, both confident sites, strataDraftMinP and strataAdaptMinUses against recorded draft acceptance. Cover Guttman, host and card Newton-Schulz, LoRA scale, grid and GELU tolerances. Require unchanged outputs and fusion counts on the real workloads. A threshold with no derivation or measurement stays unresolved."
+          "rationale": "Check staleRounds, both confident sites, strataDraftMinP and strataAdaptMinUses against recorded draft acceptance. Cover Guttman, host and card Newton-Schulz, LoRA scale, grid and GELU tolerances. Require unchanged outputs and fusion counts on the real workloads. A threshold with no derivation or measurement stays unresolved.\n\nNote: SQA-867. Require a reproduced defect or a measured reliability gain.",
+          "depends_on": [
+            "cleanup/or-conditions"
+          ]
         },
         {
           "id": "derive-or-decide",
@@ -669,7 +678,7 @@
           "files": [
             "internal/repoanalysis"
           ],
-          "rationale": "Run the existing census once across the tree. Reject unexplained behavior constants, copied costs and renamed thresholds. Accept definitions, derived values, matching measurements and explicit owner decisions. File residual cases at their owning boundary with a focused verifier before closing this check. Check that oversized fixtures use the limits they must exceed.",
+          "rationale": "Run the existing census once across the tree. Reject unexplained behavior constants, copied costs and renamed thresholds. Accept definitions, derived values, matching measurements and explicit owner decisions. File residual cases at their owning boundary with a focused verifier before closing this check. Check that oversized fixtures use the limits they must exceed.\n\nNote: SQA-867. Require a reproduced defect or a measured reliability gain.",
           "depends_on": [
             "cleanup/boundaries",
             "cleanup/definitions",

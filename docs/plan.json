@@ -1,5 +1,5 @@
 {
-  "campaign": "Reduce repeated work and code while improving capability and end-to-end performance. Use the dispatched task and its evidence first. Agents propose changes and investigate failures. Existing Go checks derive selection, credit, comparisons and stop decisions from bound inputs. Freeze the control, eligible population, metrics, costs, margins, exclusions and stop rule before observing candidate results. A changed protocol needs matched controls. Never award a gain for moving the target, narrowing coverage or dropping failures. Keep the incumbent unless complete comparable evidence meets the declared objective and all protected bounds. Missing, conflicting or underpowered evidence is inconclusive. Distinguish that from measured harm, inapplicability and a completed investigation. Reuse negative results. Retire conditional work only against the recorded prerequisite or stop reason. No retirement grants promotion. Prefer deletion, then reuse. Derive decisions once and preserve deterministic replay. Keep the cheapest faithful regression check and distinct integration coverage. Remove superseded paths and duplicate runs together. Rank avoidable work by measured cost times frequency, counting shared work once. Use existing landing, lane and scorecard records. Report net code, tests, dependencies, time to verdict, GPU occupancy, peak memory and user gains at milestones. Count retries, preparation and displaced costs. Keep scratch isolated under OVERGO_DATA_ROOT on quota failures. Respect quiet periods and one live GPU workload. Use ordinary card waits for host checks, recorded replay and CPU fits. During exclusive timing allow only reading and isolated edits. Serialize manifest updates. After each step, use its result to merge ready work that shares setup, evidence or code into one landing with separate checks. Rerank all open work here by user benefit, recurring cost saved and time to unlock other work per engineering and GPU hour. Use list order for priority. Keep a dependency only for a required implementation, input, evidence or approval. Run independent intake on current bindings. Repeat only reached work after changes, using full coverage if reach is unknown. A test pass alone never certifies a timing or quality measurement. Reuse only exact evidence. Select tests by verified reach and credit cells by executed code with conservative fallback. Preserve the Linux baseline and individual targets. Preserve all scope, checks and authorizations. Remove satisfied prerequisites on Landed-Row evidence or explicit retirement. Use pinned combine_sharegpt fixtures and immutable OvergoDB records. Separate fit, comparison and sealed audit families. The local unpublished MOSS-Image-SFT control uses verified TIFA v1.0 terms and serving Qwen3.5-4B. Cap each search at one measured fixed-order pass of GPU time. Compare cost to matched image quality on unseen families, then quality at equal cost. Exploration earns no qualification, serving or scorecard credit. Require proven handoff, final kernels and one frozen audit. Check affected cells and require a current full scorecard for promotion. File measurement work as needed. Keep Flash Next as MoE control, Unsloth Q8_0 as Qwen4 baseline and AtomicChat Uncensored Q8_0 independent. Tune serving separately and require Qwen4 parity for donor trials. Preserve fallback and media replay. This plan owns dispatch. Scope expansions, downloads, training, activation and external publication require separate authorization. SQA-779. Check backup reachability at green milestones. Only an authorized fast-forward to a confirmed destination may publish. Verify remote ancestry. Never auto-push per landing.",
+  "campaign": "Reduce repeated work and code while improving capability and end-to-end performance. Treat SQA findings as suggestions. Verify the cause, scope and cost before ranking a fix. Agents propose changes and investigate failures. Existing Go checks derive selection, credit, comparisons and stop decisions from bound inputs. Freeze the control, eligible population, metrics, costs, margins, exclusions and stop rule before observing candidate results. A changed protocol needs matched controls. Never award a gain for moving the target, narrowing coverage or dropping failures. Keep the incumbent unless complete comparable evidence meets the declared objective and all protected bounds. Missing, conflicting or underpowered evidence is inconclusive. Distinguish that from measured harm, inapplicability and a completed investigation. Reuse negative results. Retire conditional work only against the recorded prerequisite or stop reason. No retirement grants promotion. Prefer deletion, then reuse. Derive decisions once and preserve deterministic replay. Keep the cheapest faithful regression check and distinct integration coverage. Remove superseded paths and duplicate runs together. Rank avoidable work by measured cost times frequency, counting shared work once. Use existing landing, lane and scorecard records. Report net code, tests, dependencies, time to verdict, GPU occupancy, peak memory and user gains at milestones. Count retries, preparation and displaced costs. Keep scratch isolated under OVERGO_DATA_ROOT on quota failures. Respect quiet periods and one live GPU workload. Use ordinary card waits for host checks, recorded replay and CPU fits. During exclusive timing allow only reading and isolated edits. Serialize manifest updates. After each step, use its result to merge ready work that shares setup, evidence or code into one landing with separate checks. Rerank all open work here by user benefit, recurring cost saved and time to unlock other work per engineering and GPU hour. Use list order for priority. Keep all open work ranked here. Keep a dependency only for a required implementation, input, evidence or approval. Run independent intake on current bindings. Repeat only reached work after changes, using full coverage if reach is unknown. A test pass alone never certifies a timing or quality measurement. Reuse only exact evidence. Select tests by verified reach and credit cells by executed code with conservative fallback. Preserve the Linux baseline and individual targets. Preserve all scope, checks and authorizations. Remove satisfied prerequisites on Landed-Row evidence or explicit retirement. Use pinned combine_sharegpt fixtures and immutable OvergoDB records. Separate fit, comparison and sealed audit families. The local unpublished MOSS-Image-SFT control uses verified TIFA v1.0 terms and serving Qwen3.5-4B. Cap each search at one measured fixed-order pass of GPU time. Compare cost to matched image quality on unseen families, then quality at equal cost. Exploration earns no qualification, serving or scorecard credit. Require proven handoff, final kernels and one frozen audit. Check affected cells and require a current full scorecard for promotion. File measurement work as needed. Keep Flash Next as MoE control, Unsloth Q8_0 as Qwen4 baseline and AtomicChat Uncensored Q8_0 independent. Tune serving separately and require Qwen4 parity for donor trials. Preserve fallback and media replay. This plan owns dispatch. Scope expansions, downloads, training, activation and external publication require separate authorization. SQA-779. Check backup reachability at green milestones. Only an authorized fast-forward to a confirmed destination may publish. Verify remote ancestry. Never auto-push per landing.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -25,6 +25,16 @@
       "title": "Qualify the Ada overlap on Wan clips first. Keep packing and query error profiles offline. In compile-binding, trace the Control peak across live sessions, allocator buckets and scratch before changing retention. Use one manifest writer, screen on L4 and qualify adaptive dispatch and fallback locally per workload.",
       "steps": [
         {
+          "id": "wan-checkout",
+          "title": "Isolate the Wan build and each timed sitting from changes in the main checkout. Publish verified results under the original commit and resume only missing sittings.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestWorkflowRecordingRefusesAnUnpinnedBuild$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestWorkflowRecordingResumesOnlyMissingSittings$'",
+          "files": [
+            "cmd/loop/wan_clock.go",
+            "cmd/loop/wan_clock_test.go"
+          ],
+          "rationale": "SQA-871. A review edit can invalidate minutes of GPU work. Accept only plan and SQA edits at admission. Test edits before and during a real fixture benchmark, dirty code and stale pins. Keep ordinary test credit strict, check the detached source, binary, device and inputs, and publish atomically inside the existing exclusive turn."
+        },
+        {
           "id": "wan-clips",
           "title": "Pair synchronous and overlapped eight-bit Wan on T2V, InP, Control and Camera. Pin two clean builds with only the schedule changed. Use loop -run-tests -card -wan-clock. Match pre-encode RGB hashes. Pair other surviving changes and combinations separately. Reuse the block replay for V-only and full output error, softmax total variation, top-mass overlap and Kendall tau-b on the bounded top-token union.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestWanSitePrecisionBindsMatchedProfilesAndQuality$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestWanPairedClipsBindQualityTimeAndPeak$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^(TestEightBitAttentionMatchesTheReferenceWithinItsTolerance|TestExecutorBF16AttentionMatchesRoundedReference|TestAttentionInRegistersAgreesWithTheNativeKernel|TestAttentionWritesEveryRowOnNaN)$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=modeltest ./internal/latentvideo -count=1 -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$'",
@@ -36,7 +46,10 @@
             "internal/scorecard/wan_paired_time.jsonl",
             "internal/scorecard/wan_paired_clips.json"
           ],
-          "rationale": "Replay site captures for quality only. Match workflow, prompt, seed, shape, inputs, machine and recorder before timing. Reuse only proven unaffected controls. Link run IDs for GUI review. Separate profiles proving dispatch from wall runs measuring first-output, elapsed time, failure-rate and peak-device-memory. Freeze worst-frame PSNR on independent controls and require it plus 22 dB mean per clip at every scale. Keep the incumbent on a miss. Require held-out evidence for broader claims."
+          "rationale": "Replay site captures for quality only. Match workflow, prompt, seed, shape, inputs, machine and recorder before timing. Reuse only proven unaffected controls. Link run IDs for GUI review. Separate profiles proving dispatch from wall runs measuring first-output, elapsed time, failure-rate and peak-device-memory. Freeze worst-frame PSNR on independent controls and require it plus 22 dB mean per clip at every scale. Keep the incumbent on a miss. Require held-out evidence for broader claims.",
+          "depends_on": [
+            "attention/wan-checkout"
+          ]
         },
         {
           "id": "compile-binding",
@@ -132,6 +145,52 @@
           "depends_on": [
             "attention/language-prefill"
           ]
+        }
+      ]
+    },
+    {
+      "id": "finding-review",
+      "title": "Use ordinary card waits to reduce repeat costs in validation and cleanup, then correct the server contracts. Keep proof and public behavior independent of internal speedups.",
+      "steps": [
+        {
+          "id": "tabular-features",
+          "title": "Reuse frozen TabFM inputs within one objective, rerunning the current decoder for every prediction and update.",
+          "verify": "go test -count=1 ./internal/tabularicl -run '^TestFrozenFeaturesPreserveTrainingAndPrediction$' \u0026\u0026 go test -count=1 ./cmd/train -run '^TestTableObjectiveEncodesEachRecordOnce$' \u0026\u0026 go test -count=1 ./cmd/train -run '^(TestTabularObjectiveApprovesOnLabelAccuracyGain|TestTrainTabularRegressionObjective)$'",
+          "files": [
+            "cmd/train/route_tabular.go",
+            "cmd/train/route_tabular_test.go",
+            "internal/tabularicl/forward.go",
+            "internal/tabularicl/train.go",
+            "internal/tabularicl/runtime_test.go"
+          ],
+          "rationale": "SQA-873. The baseline and candidate encode the same 132 held-out requests in a 1017 s lane test. Bind reuse to a record and frozen head. Hide query targets, validate training labels, avoid retaining single-use training inputs and skip evaluation in proof mode. Check exact predictions, loss, updates and encoder counts on both tasks. Report the real lane time when available."
+        },
+        {
+          "id": "local-locations",
+          "title": "Read registered local paths directly from the location index for both cleanup and withdrawal.",
+          "verify": "go test -count=1 ./internal/overgodb -run '^TestLocalLocationsMatchVisibleRegistrations$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestLeftoversListsEveryDeclaredPlaceWithItsRule|TestWithdrawalTakesOnlyARunsCheckpointRegistrations|TestCommitReadsRegistrationsOnlyForCandidates)$'",
+          "files": [
+            "internal/overgodb/outside_locations.go",
+            "internal/overgodb/outside_locations_test.go",
+            "cmd/loop/leftovers.go",
+            "cmd/loop/leftovers_test.go"
+          ],
+          "rationale": "SQA-872. The 304-page walk visits 92 million candidates for 8692 registrations and costs 19.6 s when needed. Preserve visibility, order, managed paths, cancellation, read-only behavior and protection on errors. Compare with the previous walk. Leave general pagination alone unless its remaining callers show material cost."
+        },
+        {
+          "id": "server-contracts",
+          "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
+          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
+          "files": [
+            "cmd/gguf/quantize.go",
+            "cmd/gguf/quantize_test.go",
+            "internal/gguf/quantize.go",
+            "internal/export/gguf.go",
+            "internal/server/export_size_preview_test.go",
+            "internal/server/protocol_chat.go",
+            "internal/server/chat_reasoning_test.go"
+          ],
+          "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
         }
       ]
     },
@@ -250,27 +309,6 @@
       ]
     },
     {
-      "id": "finding-review",
-      "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
-      "steps": [
-        {
-          "id": "server-contracts",
-          "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
-          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
-          "files": [
-            "cmd/gguf/quantize.go",
-            "cmd/gguf/quantize_test.go",
-            "internal/gguf/quantize.go",
-            "internal/export/gguf.go",
-            "internal/server/export_size_preview_test.go",
-            "internal/server/protocol_chat.go",
-            "internal/server/chat_reasoning_test.go"
-          ],
-          "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
-        }
-      ]
-    },
-    {
       "id": "dataset-release",
       "title": "Run M2 through M6 offline on the pinned slice. Build panels and rewrites independently from the same split. Keep native model qualification, the sealed handoff and pilot admission distinct.",
       "steps": [
@@ -300,26 +338,15 @@
         },
         {
           "id": "rewrites",
-          "title": "Replay phrase statistics, calibrated rewrites and system prompts on one pinned input",
-          "verify": "go test ./internal/dataset -count=1 -run '^(TestPhraseStatisticsAndVersionMatchM3|TestRewriteReplayMatchesM4AttemptsVariantsAndStops|TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts)$'",
+          "title": "Replay M3 phrase statistics, M4 rewrites and M5 prompts on the pinned slice. Read one M6 export as SFT, preferences, labelled completions and rollouts.",
+          "verify": "go test ./internal/dataset -count=1 -run '^(TestPhraseStatisticsAndVersionMatchM3|TestRewriteReplayMatchesM4AttemptsVariantsAndStops|TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts)$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
           "files": [
-            "internal/dataset"
-          ],
-          "rationale": "Match M3 phrase counts, version, z, null threshold and topic lift, M4 attempts, edits, variants and stopping rounds, and M5 prompts and stage entries. Reuse matching text analysis and recorded model calls only. Fail on a missing replay. Recompute affected aggregates after edits. Keep improved prompts out of held-out, evaluation and paired contexts. Report the first divergent stage.",
-          "depends_on": [
-            "dataset-release/families"
-          ]
-        },
-        {
-          "id": "training-readers",
-          "title": "Read SFT, preference pairs, labelled completions and rollouts from one M6 generation.",
-          "verify": "go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
-          "files": [
+            "internal/dataset",
             "internal/trainingworkflow"
           ],
-          "rationale": "Match canonical rows, group assignments, context boundaries, source terms and held-out bindings through the four normal Go readers. Project from one release membership. Verify recorded thresholds and fallback reasons. Compare unchanged rerun and resume after a partial export with a clean generation. Never expose mixed generations or rewrite identical outputs.",
+          "rationale": "Match counts, version, z, null threshold, topic lift, attempts, edits, variants, stops, prompts and stage entries. Require exact recorded calls. Recompute affected aggregates. Exclude protected contexts. From one membership match rows, groups, boundaries, terms, held-out bindings, thresholds and fallback reasons in all four readers. Check clean, unchanged and interrupted exports for identical results, no redundant writes or mixed generations. Report first divergence.",
           "depends_on": [
-            "dataset-release/rewrites"
+            "dataset-release/families"
           ]
         },
         {
@@ -331,7 +358,7 @@
           ],
           "rationale": "bd05b7445 binds M1 parity to the pinned export. Attribute raw ranking, dedup and overlap to the reference dump. Match M1 through M6 stage evidence and all panel verdicts. Compare clean, unchanged, edited and resumed outputs including removals, exclusions and budgets by source. Report the first divergent stage, record and field and work avoided. Missing or stale evidence cannot qualify. Record scope limits separately from verified capability.",
           "depends_on": [
-            "dataset-release/training-readers",
+            "dataset-release/rewrites",
             "dataset-release/retrieval"
           ]
         },
@@ -503,8 +530,8 @@
       "steps": [
         {
           "id": "recorders",
-          "title": "Keep the exact MOSS donor, Qwen4 n-gram, M2, split-family and pack recorder sources as non-executable, SHA-256 checked fixture data. Bind their upstream revisions and repoint tests, fixture metadata and test-data origins.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRecorderSourcesMatchTheirDigests$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestPythonLivesOnlyInItsIgnoredPlace$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestEveryFixtureHasAReader$' \u0026\u0026 go test -count=1 ./internal/composition -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
+          "title": "Pin record_moss_donor_requests.py, record_qwen4_ngram.py, record_m2.py, record_split_families.py and pack.py as non-executable SHA-256 fixtures. Relink tests, metadata, origins and cited evidence in one pass.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRecorderSourcesMatchTheirDigests$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestPythonLivesOnlyInItsIgnoredPlace$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestEveryFixtureHasAReader$' \u0026\u0026 go test -count=1 ./internal/composition -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestQwen4NGramRowsAndHistoryMatchReference$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoTrackedFileCitesUnversionedScratch$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestRetainedEvidenceIndexResolvesCitations$'",
           "files": [
             "internal/composition/grouped_capture_test.go",
             "internal/composition/testdata",
@@ -512,24 +539,11 @@
             "internal/inference/testdata",
             "internal/repoanalysis",
             "docs/verification/test-data-origins.json",
-            "skill.md"
-          ],
-          "rationale": "Preserve record_moss_donor_requests.py, record_qwen4_ngram.py, record_m2.py, record_split_families.py and pack.py byte for byte. Limit the Euler precedent to those exact fixture paths, require readers and test a changed byte. Keep Python out of Go and gate execution. Preserve the original hashes and outputs. Distinguish the scratch candidate from the sources that actually produced retained evidence. If an upstream revision is unknown, report that gap."
-        },
-        {
-          "id": "citations",
-          "title": "Copy only cited external evidence into one flat, read-only directory under OVERGO_DATA_ROOT. Verify SHA-256 from a plain index mapping original citations to files. Refuse fresh evidence references to unversioned scratch.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestNoTrackedFileCitesUnversionedScratch$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestRetainedEvidenceIndexResolvesCitations$'",
-          "files": [
-            "internal/repoanalysis",
+            "skill.md",
             "cmd/evaluate/testdata/precision_evidence.json",
-            "cmd/benchmark/testdata/packed_tf32_paired.json",
-            "docs/verification/test-data-origins.json"
+            "cmd/benchmark/testdata/packed_tf32_paired.json"
           ],
-          "rationale": "Trace precision_evidence, packed_tf32_paired and landing messages including pathcmp and the zzcensus and zzfixture patch. Preserve tracked results and map immutable historical paths. Verify the real copies before relinking. Use host fixtures for missing, altered and ambiguous inputs. Scan tracked evidence citations for lead scratch, repo tmp and non-input home paths. Distinguish legitimate runtime paths, tests and negative examples. No new archive tool.",
-          "depends_on": [
-            "evidence-storage/recorders"
-          ]
+          "rationale": "Verify exact producing bytes, upstream commits and original outputs. Report unknowns. Limit the Euler exception to these readers. Never execute Python. Copy only cited precision_evidence, packed_tf32_paired and landing evidence including pathcmp and zzcensus/zzfixture to a flat read-only data-root directory. Check a plain SHA-256 index before relinking. Reject missing, changed or ambiguous inputs and new scratch, tmp or non-input home citations. Allow runtime paths and negative examples."
         },
         {
           "id": "inventory",
@@ -540,7 +554,7 @@
           ],
           "rationale": "Inventory overgo_lead, overgo-preset, overgo-servev, overgo-pace and inactive worktrees. Keep overgo-bookstudio. Restore exports into a clean location and compare against each source. Keep anything still used, ambiguous or unverified. File the owner decision with restore locations and verified sizes. No deletion under this step. Only after explicit approval recheck changes and reclaim once, using loop -leftovers only for eligible finished worktrees.",
           "depends_on": [
-            "evidence-storage/citations"
+            "evidence-storage/recorders"
           ]
         }
       ]

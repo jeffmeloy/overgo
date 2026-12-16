@@ -3,6 +3,7 @@ package overgodb
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -10,6 +11,38 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/pathidentity"
 )
+
+// LocalLocations returns every local registration at the current head in
+// artifact ID and recorded location order. Missing files still count.
+func (s *Store) LocalLocations(ctx context.Context) ([]artifact.Location, error) {
+	if err := contextError(ctx); err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := s.ready(false); err != nil {
+		return nil, err
+	}
+	roots, err := s.dataRoots()
+	if err != nil {
+		return nil, err
+	}
+	// Every registration belongs to a committed artifact (locationFacet.validate).
+	// Walk the sparse index once rather than paging over the entire catalog.
+	byID := s.state.locations.byArtifact
+	local := make([]artifact.Location, 0, len(byID))
+	for _, id := range slices.SortedFunc(maps.Keys(byID), artifact.CompareID) {
+		if err := contextError(ctx); err != nil {
+			return nil, err
+		}
+		for _, location := range byID[id] {
+			if location.Kind != artifact.LocationRemote {
+				local = append(local, location)
+			}
+		}
+	}
+	return artifact.ResolveLocationsFor(roots, local)
+}
 
 // OutsideArtifact is an artifact the store records a local location of outside a set of roots with no live copy inside
 // them and no content of its own: its outside locations that exist (Live), which removing those folders would lose, and

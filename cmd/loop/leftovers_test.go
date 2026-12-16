@@ -288,7 +288,7 @@ func TestLeftoversListsEveryDeclaredPlaceWithItsRule(t *testing.T) {
 			defer func() { storesReturned = true }()
 			return decodeStoreLeftovers([]byte(printed))
 		},
-		registered: func() ([]string, error) { return storeLocations(t.Context(), storePath, 1) },
+		registered: func() ([]string, error) { return storeLocations(t.Context(), storePath) },
 		processes: func() ([]string, error) {
 			processesReadEarly = processesReadEarly || !storesReturned
 			return nil, nil
@@ -1201,7 +1201,7 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 		stores: func() ([]leftover, error) {
 			return []leftover{{path: s.at("backups/sealed"), state: stateKept, rule: "a sealed-backup is never deleted"}, {path: s.at("data/overgodb-store.superseded-1"), state: stateKept, rule: "a superseded-store is never deleted"}}, nil
 		},
-		registered: func() ([]string, error) { return storeLocations(t.Context(), storePath, 1) },
+		registered: func() ([]string, error) { return storeLocations(t.Context(), storePath) },
 		processes:  func() ([]string, error) { return running, listing },
 		removeTree: fsatomic.RemoveTree,
 	}
@@ -1215,7 +1215,7 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 		}
 		return state.String()
 	}
-	locations := testcheck.Must(storeLocations(t.Context(), storePath, 1))(t)
+	locations := testcheck.Must(storeLocations(t.Context(), storePath))(t)
 	first, registered := s.seen(), gitState()
 	// untouched fails when anything in the sandbox or in git's view of it moved since the walk
 	// given, but for the command's own lock and receipt and the paths excepted.
@@ -1516,7 +1516,7 @@ func TestLeftoversDeletesOnlyWhatItsTableMarksFinished(t *testing.T) {
 		if stash := gitFixture(t, repo, "stash", "list"); !strings.Contains(stash, "kept work") {
 			t.Errorf("the stash list is %q after the removals, want the stash it held", stash)
 		}
-		if now, err := storeLocations(t.Context(), storePath, 1); err != nil || !slices.Equal(now, locations) {
+		if now, err := storeLocations(t.Context(), storePath); err != nil || !slices.Equal(now, locations) {
 			t.Errorf("the store registers %q (%v) after the removals, want what it registered before: %q", now, err, locations)
 		}
 		// Every path removed has its line, and so has the branch, which is no path.
@@ -2534,7 +2534,7 @@ func TestWithdrawalTakesOnlyARunsCheckpointRegistrations(t *testing.T) {
 		ctx:   t.Context(),
 		trunk: trunkAt(t, repo), checkout: repo, running: repo, data: s.at("data"), store: storePath, temporary: s.at("temporary"),
 		kept:       []string{storePath, s.at("data/models")},
-		registered: func() ([]string, error) { return storeLocations(t.Context(), storePath, 1) },
+		registered: func() ([]string, error) { return storeLocations(t.Context(), storePath) },
 		removeTree: fsatomic.RemoveTree,
 	}
 	withdraw := func(slash, token string) ([][]string, string, error) {
@@ -2565,7 +2565,7 @@ func TestWithdrawalTakesOnlyARunsCheckpointRegistrations(t *testing.T) {
 	// and the store's head, which every commit moves.
 	registered := func(t *testing.T) (paths []string, head artifact.CommitID) {
 		t.Helper()
-		values := testcheck.Must(storeLocations(t.Context(), storePath, 1))(t)
+		values := testcheck.Must(storeLocations(t.Context(), storePath))(t)
 		read(t, func(store *overgodb.Store) { head, _ = store.Head() })
 		return slashes(t, values), head
 	}

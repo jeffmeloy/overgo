@@ -1,6 +1,8 @@
 package overgodb
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,5 +76,73 @@ func TestTheStoreListsTheLocationsItHoldsOutsideItsRoots(t *testing.T) {
 		default:
 			t.Errorf("the store lists %+v; want only the artifact live only outside and the lost one", entry)
 		}
+	}
+}
+
+// TestLocalLocationsMatchVisibleRegistrations compares one sparse read with
+// the catalog walk, including removal and re-opening a read-only store.
+func TestLocalLocationsMatchVisibleRegistrations(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	root := filepath.Join(t.TempDir(), "overgodb-store")
+	store := testcheck.Must(Create(root))(t)
+	defer store.Close()
+	a := fixtureDescriptor(t, artifact.KindFile, "a")
+	b := fixtureDescriptor(t, artifact.KindFile, "b")
+	unplaced := fixtureDescriptor(t, artifact.KindFile, "unplaced")
+	file := artifact.Location{Artifact: a.ID, Kind: artifact.LocationFile, Value: "managed:models/missing.bin"}
+	dir := artifact.Location{Artifact: b.ID, Kind: artifact.LocationDirectory, Value: "managed:datasets/unloaded"}
+	remote := artifact.Location{Artifact: a.ID, Kind: artifact.LocationRemote, Value: "remote://source/a"}
+	other := artifact.Location{Artifact: a.ID, Kind: artifact.LocationFile, Value: "managed:models/copy.bin"}
+	testcheck.Must(store.Commit(ctx, artifact.Batch{
+		Key: "fixture/locations", Artifacts: []artifact.Descriptor{b, unplaced, a},
+		Locations: []artifact.LocationEvent{
+			{Action: artifact.LocationAdd, Location: file}, {Action: artifact.LocationAdd, Location: dir},
+			{Action: artifact.LocationAdd, Location: remote}, {Action: artifact.LocationAdd, Location: other},
+		},
+	}))(t)
+	check := func(store *Store, count int) {
+		t.Helper()
+		head := store.ReadAtHead()
+		var want []artifact.Location
+		query := Query{Projection: ProjectArtifacts, MaxResults: 1}
+		for {
+			page := testcheck.Must(head.Query(ctx, query))(t)
+			for _, item := range page.Artifacts {
+				for _, location := range testcheck.Must(head.Locations(ctx, item.ID))(t) {
+					if location.Kind != artifact.LocationRemote {
+						want = append(want, location)
+					}
+				}
+			}
+			if query.Cursor = page.Next; query.Cursor == nil {
+				break
+			}
+		}
+		got := testcheck.Must(store.LocalLocations(ctx))(t)
+		if len(want) != count || !slices.Equal(got, want) {
+			t.Fatalf("local registrations %v, want %v", got, want)
+		}
+		got[0].Value = "changed"
+		if !slices.Equal(testcheck.Must(store.LocalLocations(ctx))(t), want) {
+			t.Fatal("a caller changed the store's location index")
+		}
+	}
+	check(store, 3)
+	testcheck.Must(store.Commit(ctx, artifact.Batch{Key: "fixture/withdraw",
+		Locations: []artifact.LocationEvent{{Action: artifact.LocationRemove, Location: dir}},
+	}))(t)
+	check(store, 2)
+	testcheck.NoError(t, store.Close())
+	if _, err := store.LocalLocations(ctx); err == nil {
+		t.Fatal("closed store returned registrations")
+	}
+	reader := testcheck.Must(OpenReadOnly(root))(t)
+	defer reader.Close()
+	check(reader, 2)
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if got, err := reader.LocalLocations(cancelled); !errors.Is(err, context.Canceled) || got != nil {
+		t.Fatalf("cancelled read returned %v, %v", got, err)
 	}
 }

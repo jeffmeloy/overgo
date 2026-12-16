@@ -25,18 +25,6 @@
       "title": "Use ordinary card waits to reduce repeat costs in validation and cleanup, then correct the server contracts. Keep proof and public behavior independent of internal speedups.",
       "steps": [
         {
-          "id": "local-locations",
-          "title": "Read registered local paths directly from the location index for both cleanup and withdrawal.",
-          "verify": "go test -count=1 ./internal/overgodb -run '^TestLocalLocationsMatchVisibleRegistrations$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestLeftoversListsEveryDeclaredPlaceWithItsRule|TestWithdrawalTakesOnlyARunsCheckpointRegistrations|TestCommitReadsRegistrationsOnlyForCandidates)$'",
-          "files": [
-            "internal/overgodb/outside_locations.go",
-            "internal/overgodb/outside_locations_test.go",
-            "cmd/loop/leftovers.go",
-            "cmd/loop/leftovers_test.go"
-          ],
-          "rationale": "SQA-872. The 304-page walk visits 92 million candidates for 8692 registrations and costs 19.6 s when needed. Preserve visibility, order, managed paths, cancellation, read-only behavior and protection on errors. Compare with the previous walk. Leave general pagination alone unless its remaining callers show material cost."
-        },
-        {
           "id": "tabular-features",
           "title": "Reuse frozen TabFM inputs within one objective, rerunning the current decoder for every prediction and update.",
           "verify": "go test -count=1 ./internal/tabularicl -run '^TestFrozenFeaturesPreserveTrainingAndPrediction$' \u0026\u0026 go test -count=1 ./cmd/train -run '^TestTableObjectiveEncodesEachRecordOnce$' \u0026\u0026 go test -count=1 ./cmd/train -run '^(TestTabularObjectiveApprovesOnLabelAccuracyGain|TestTrainTabularRegressionObjective)$'",

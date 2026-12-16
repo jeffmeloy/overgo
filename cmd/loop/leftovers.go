@@ -51,9 +51,6 @@ const (
 	agentWorktrees = protection.HarnessConfigDirectory + "worktrees/"
 	// noTrunk is why nothing reads as on the trunk when the main worktree is detached.
 	noTrunk = "the main worktree is on no branch, so nothing says what the trunk is"
-	// registrationPage bounds one read of the store's catalog, which refuses a read with no
-	// bound; it is the page cmd/overgodb's own walk of the catalog defaults to.
-	registrationPage = 1000
 	// pathRunes are the characters a path written in a line of text continues through, in lower case.
 	// runEnd closes a run for cited: only the end of a run names a path given with runEnd after it.
 	pathRunes, runEnd = "abcdefghijklmnopqrstuvwxyz0123456789_-./", "/\x00/"
@@ -1134,45 +1131,18 @@ func decodeStoreLeftovers(printed []byte) (found []leftover, err error) {
 
 // storeLocations reads the paths of the locations on this machine that the
 // store at root registers, through a read-only open, under ctx.
-func storeLocations(ctx context.Context, root string, page int) ([]string, error) {
+func storeLocations(ctx context.Context, root string) ([]string, error) {
 	store, err := overgodb.OpenReadOnly(root)
 	if err != nil {
 		return nil, err
 	}
 	defer store.Close()
-	located, err := localLocations(ctx, store, page)
+	located, err := store.LocalLocations(ctx)
 	var values []string
 	for _, location := range located {
 		values = append(values, location.Value)
 	}
 	return values, err
-}
-
-// localLocations reads the locations on this machine, a file's and a
-// directory's, that an open store registers, each with its artifact, a page
-// of the store's catalog at a time.
-func localLocations(ctx context.Context, store *overgodb.Store, page int) (located []artifact.Location, err error) {
-	query := overgodb.Query{Projection: overgodb.ProjectArtifacts, MaxResults: page}
-	for {
-		result, err := store.Query(ctx, query)
-		if err != nil {
-			return nil, err
-		}
-		for _, descriptor := range result.Artifacts {
-			locations, err := store.Locations(ctx, descriptor.ID)
-			if err != nil {
-				return nil, err
-			}
-			for _, location := range locations {
-				if location.Kind != artifact.LocationRemote {
-					located = append(located, location)
-				}
-			}
-		}
-		if query.Cursor = result.Next; query.Cursor == nil {
-			return located, nil
-		}
-	}
 }
 
 // goProcesses returns, of the processes that run, the go commands and test
@@ -1593,7 +1563,7 @@ func withdrawRegistrations(h hygiene, directory, token string, output io.Writer)
 		}
 		return err
 	})
-	located, locatedErr := localLocations(ctx, store, registrationPage)
+	located, locatedErr := store.LocalLocations(ctx)
 	if err = errors.Join(err, locatedErr); err != nil {
 		return err
 	}
@@ -1708,7 +1678,7 @@ func realMachine(ctx context.Context, trunk processlock.Trunk) (h hygiene, err e
 		}
 		return decodeStoreLeftovers([]byte(printed))
 	}
-	h.registered = func() ([]string, error) { return storeLocations(ctx, roots.Store, registrationPage) }
+	h.registered = func() ([]string, error) { return storeLocations(ctx, roots.Store) }
 	h.processes = func() ([]string, error) {
 		listed, err := processcontrol.Processes()
 		if err != nil {

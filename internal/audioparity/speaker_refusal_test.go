@@ -33,7 +33,7 @@ func verifySpeakerSessionControls(t *testing.T, root string, session *speechreco
 	policy.MaximumSamples = samples
 	lease := testcheck.Must(session.Lease(t.Context()))(t)
 	defer lease.Release()
-	binding := speechrecognition.RunBinding{Key: "speaker/partial-run", CodeCommit: commit, Environment: environment}
+	binding := recipecontract.SpeechRunBinding{Key: "speaker/partial-run", CodeCommit: commit, Environment: environment}
 	first, run, err := lease.Diarize(t.Context(), data, origin, policy, binding)
 	testcheck.NoError(t, err)
 	var oracle []recipecontract.SpeechTurn

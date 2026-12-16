@@ -250,7 +250,7 @@ func testAudioTranscriptionsNative(t *testing.T) {
 		if err != nil || run.CodeCommit != transcriptionHTTPCommit || run.Recipe != fixture.workspace.policy.Recipe || run.Environment != fixture.workspace.environment {
 			t.Fatalf("bound run=%+v err=%v", run, err)
 		}
-		transcription, err := speechrecognition.RequireTranscription(t.Context(), fixture.store, status.Outputs[0])
+		transcription, err := recipecontract.RequireTranscription(t.Context(), fixture.store, status.Outputs[0])
 		if err != nil || transcription.Text != "x" {
 			t.Fatalf("stored transcription=%+v err=%v", transcription, err)
 		}

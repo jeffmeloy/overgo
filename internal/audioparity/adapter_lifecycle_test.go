@@ -294,7 +294,7 @@ func TestASRAdapterPublicationAcceptance(t *testing.T) {
 	content, err = environment.Content()
 	l.content(t, content, err)
 	commit := strings.TrimSpace(baselineCommand(t, l.fixture.root, "git", "rev-parse", "HEAD"))
-	transcript, run, err := transcriber.Transcribe(t.Context(), l.fixture.payload, l.origin, l.policy, speechrecognition.RunBinding{Key: "adapter/reload", CodeCommit: commit, Environment: environment.ID, Dataset: l.spec.Dataset, Split: l.spec.Split})
+	transcript, run, err := transcriber.Transcribe(t.Context(), l.fixture.payload, l.origin, l.policy, recipecontract.SpeechRunBinding{Key: "adapter/reload", CodeCommit: commit, Environment: environment.ID, Dataset: l.spec.Dataset, Split: l.spec.Split})
 	if err != nil || run.Outcome != runrecord.OutcomeSucceeded {
 		t.Fatalf("adapted transcription: %v", err)
 	}

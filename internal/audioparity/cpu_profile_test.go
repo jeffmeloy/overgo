@@ -15,6 +15,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
+	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/strictjson"
@@ -27,7 +28,7 @@ type audioProfileRequest struct {
 	Store, Profile, Predictions string
 	Recipe                      artifact.ID
 	Inputs                      []evaluation.TranscriptionResourceInput
-	Binding                     speechrecognition.RunBinding
+	Binding                     recipecontract.SpeechRunBinding
 }
 
 type audioProfilePrediction struct {
@@ -111,7 +112,7 @@ func (f *audioMeasurementFixture) profile(t *testing.T, baseline audioMeasuredPr
 				t.Fatal("profile changed execution outcome")
 			}
 			if execution.Output.Valid() {
-				transcript, err := speechrecognition.RequireTranscription(t.Context(), f.l.store, execution.Output)
+				transcript, err := recipecontract.RequireTranscription(t.Context(), f.l.store, execution.Output)
 				if err != nil || transcript.Text != prediction.Text {
 					t.Fatalf("profile changed raw transcript: %v", err)
 				}

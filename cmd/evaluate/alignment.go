@@ -11,6 +11,7 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
+	"overgo/internal/recipecontract"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/strictjson"
 )
@@ -70,7 +71,7 @@ func evaluateAlignmentManifest(ctx context.Context, repository, path string) err
 		}
 	}
 	return executeSpeechInputs(ctx, execution, "alignment", manifest, definition.ID, len(manifest.Inputs),
-		func(lease *speechrecognition.SpeechLease, index int, binding speechrecognition.RunBinding) (speechObservation[evaluation.AlignmentScore], []artifact.ID, error) {
+		func(lease *speechrecognition.SpeechLease, index int, binding recipecontract.SpeechRunBinding) (speechObservation[evaluation.AlignmentScore], []artifact.ID, error) {
 			input := manifest.Inputs[index]
 			result := speechObservation[evaluation.AlignmentScore]{Reference: input.Reference}
 			reference, err := speechrecognition.RequireAlignment(ctx, execution.store, input.Reference)

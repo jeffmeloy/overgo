@@ -1,4 +1,4 @@
-package evaluation
+package main
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataset"
+	"overgo/internal/evaluation"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/modelapi"
@@ -35,8 +36,11 @@ type projectedTranscriptionRuntime struct {
 	maxTokens, sampleRate int
 }
 
-func loadProjectedTranscription(ctx context.Context, repository artifact.Repository, plan Plan, prompt string, maxTokens int, decodeRecipe artifact.ID) (transcriptionRuntime, error) {
-	definition, err := recipe.RequireDefinition(ctx, repository, plan.body.RuntimeRecipe)
+func loadTranscriptionRuntime(ctx context.Context, repository artifact.Repository, request recipecontract.TranscriptionLoad) (evaluation.TranscriptionRuntime, error) {
+	if request.Prompt == "" {
+		return speechrecognition.LoadTranscription(ctx, repository, request)
+	}
+	definition, err := recipe.RequireDefinition(ctx, repository, request.RuntimeRecipe)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +65,7 @@ func loadProjectedTranscription(ctx context.Context, repository artifact.Reposit
 		return nil, err
 	}
 	identity, err := loaded.Identity()
-	if err != nil || identity.Model != modelID || identity.Definition != plan.body.ModelDefinition || identity.Recipe != decodeRecipe {
+	if err != nil || identity.Model != modelID || identity.Definition != request.ModelDefinition || identity.Recipe != request.DecodeRecipe {
 		return nil, errors.Join(errors.New("evaluation: active language model differs from transcription plan"), err, loaded.Close())
 	}
 	inventory, media, processor, err := projector.InspectProjection(ctx, projectorPath, hfconvert.OpenProjectorDirectory)
@@ -89,10 +93,10 @@ func loadProjectedTranscription(ctx context.Context, repository artifact.Reposit
 		return nil, errors.Join(err, runner.Close())
 	}
 	runtime := &projectedTranscriptionRuntime{repository: repository, runner: runner, projection: projection, definition: definition,
-		decodeRecipe: identity.Recipe, plan: plan.identity, model: modelID, projector: projectorID, prompt: prompt, maxTokens: maxTokens}
+		decodeRecipe: identity.Recipe, plan: request.Plan, model: modelID, projector: projectorID, prompt: request.Prompt, maxTokens: request.MaxTokens}
 	runtime.sampleRate, err = projector.AudioSampleRate(projection)
 	if err != nil || !projection.Capabilities().Audio {
-		return nil, errors.Join(errors.New("evaluation: projection does not admit waveform input"), err, runtime.close(context.WithoutCancel(ctx)))
+		return nil, errors.Join(errors.New("evaluation: projection does not admit waveform input"), err, runtime.Close(context.WithoutCancel(ctx)))
 	}
 	return runtime, nil
 }
@@ -115,14 +119,16 @@ func transcriptionGGUFPath(ctx context.Context, reader artifact.Reader, id artif
 	return "", errors.New("evaluation: transcription model has no registered GGUF weights")
 }
 
-func (runtime *projectedTranscriptionRuntime) close(context.Context) error {
+// Close releases the projector and the language model.
+func (runtime *projectedTranscriptionRuntime) Close(context.Context) error {
 	return errors.Join(runtime.projection.Close(), runtime.runner.Close())
 }
 
-func (runtime *projectedTranscriptionRuntime) transcribe(ctx context.Context, input TranscriptionResourceInput, data []byte, binding speechrecognition.RunBinding) (recipecontract.Transcription, runrecord.Run, error) {
+// Transcribe runs the bound projector and decoder for one admitted waveform.
+func (runtime *projectedTranscriptionRuntime) Transcribe(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, binding recipecontract.SpeechRunBinding) (recipecontract.Transcription, runrecord.Run, error) {
 	var walls processmeasure.Walls
 	started := processmeasure.NewStopwatch()
-	inspection, err := dataset.InspectAudio(ctx, runtime.repository, data, input.Reference.Origin, input.Policy)
+	inspection, err := dataset.InspectAudio(ctx, runtime.repository, data, origin, policy)
 	if err != nil {
 		return recipecontract.Transcription{}, runrecord.Run{}, err
 	}
@@ -141,7 +147,7 @@ func (runtime *projectedTranscriptionRuntime) transcribe(ctx context.Context, in
 			if err := result.Validate(); err != nil {
 				return result, runrecord.Run{}, err
 			}
-			content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, speechrecognition.TranscriptionSchema), result)
+			content, err := artifact.JSONContent(recipecontract.TranscriptionContract(), result)
 			if err != nil {
 				return result, runrecord.Run{}, err
 			}
@@ -172,7 +178,7 @@ func (runtime *projectedTranscriptionRuntime) transcribe(ctx context.Context, in
 		return result, run, cause
 	}
 	if inspection.Decision.Outcome != recipecontract.AudioAdmissionAccepted {
-		return finish(recipecontract.Transcription{}, speechrecognition.AudioAdmissionFailure, speechrecognition.ErrAudioAdmissionRefused)
+		return finish(recipecontract.Transcription{}, recipecontract.AudioAdmissionFailure, speechrecognition.ErrAudioAdmissionRefused)
 	}
 	if inspection.Signal.Format.Channels != 1 || inspection.Signal.Format.SampleRate != uint64(runtime.sampleRate) {
 		return finish(recipecontract.Transcription{}, speechrecognition.AudioFormatFailure, errors.New("evaluation: waveform differs from projector format"))

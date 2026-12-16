@@ -46,7 +46,7 @@ func testTranscriptionResourcesNativeExecution(t *testing.T) {
 	t.Parallel()
 	fixture := newTranscriptionResourceFixture(t)
 	report := testcheck.Must(EvaluateTranscriptionResources(t.Context(), fixture.store, fixture.compiled, fixture.plan,
-		fixture.model, fixture.inputs, TranscriptionResourceOptions{WarmupRuns: 1, TimedRuns: 2}, 1<<20))(t)
+		fixture.model, fixture.inputs, TranscriptionResourceOptions{WarmupRuns: 1, TimedRuns: 2}, 1<<20, speechrecognition.LoadTranscription))(t)
 	if report.Summary.Runs != 4 || len(report.Executions) != 6 ||
 		report.Summary.AdmissionFailures != 0 || report.Summary.InferenceFailures != 0 ||
 		report.QualityScore.SilentControls != 1 || report.QualityScore.SilentControlFailures != 0 || report.QualityScore.WordErrorRate != 0 ||
@@ -83,7 +83,7 @@ func testTranscriptionResourcesNativeExecution(t *testing.T) {
 			t.Fatalf("misclassified observation: %+v", observation)
 		}
 		if run.Outcome == runrecord.OutcomeSucceeded {
-			output, err := speechrecognition.RequireTranscription(t.Context(), fixture.store, measurement.Output)
+			output, err := recipecontract.RequireTranscription(t.Context(), fixture.store, measurement.Output)
 			if err != nil || output.Text != "x" {
 				t.Fatalf("native output %+v: %v", output, err)
 			}
@@ -114,7 +114,7 @@ func testTranscriptionResourcesNativeExecution(t *testing.T) {
 		t.Fatal("report invents unavailable evidence")
 	}
 	repeated, err := EvaluateTranscriptionResources(t.Context(), fixture.store, fixture.compiled, fixture.plan,
-		fixture.model, fixture.inputs, TranscriptionResourceOptions{TimedRuns: 1}, 1<<20)
+		fixture.model, fixture.inputs, TranscriptionResourceOptions{TimedRuns: 1}, 1<<20, speechrecognition.LoadTranscription)
 	if err != nil || repeated.Summary.Runs != 2 {
 		t.Fatalf("second evaluation must publish new measurements: %v", err)
 	}
@@ -125,7 +125,7 @@ func testTranscriptionResourcesStableOutput(t *testing.T) {
 	stable := transcriptionExecutionSignature{outcome: runrecord.OutcomeSucceeded, output: testutil.ArtifactID(t, artifact.KindOutput, "stable")}
 	for _, changed := range []transcriptionExecutionSignature{
 		{outcome: runrecord.OutcomeSucceeded, output: testutil.ArtifactID(t, artifact.KindOutput, "changed")},
-		{outcome: runrecord.OutcomeFailed, failure: speechrecognition.AudioAdmissionFailure},
+		{outcome: runrecord.OutcomeFailed, failure: recipecontract.AudioAdmissionFailure},
 	} {
 		signatures := make(map[string]transcriptionExecutionSignature)
 		testcheck.NoError(t, recordTranscriptionResourceSignature(signatures, "case", stable))
@@ -154,7 +154,7 @@ func testTranscriptionResourcesFailureDenominators(t *testing.T) {
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident},
 	}))(t)
 	report := testcheck.Must(EvaluateTranscriptionResources(t.Context(), fixture.store, compiled, plan,
-		fixture.model, fixture.inputs, TranscriptionResourceOptions{TimedRuns: 1}, 1<<20))(t)
+		fixture.model, fixture.inputs, TranscriptionResourceOptions{TimedRuns: 1}, 1<<20, speechrecognition.LoadTranscription))(t)
 	if report.Summary.Runs != 2 || report.Summary.AdmissionFailures != 1 || report.QualityScore.AdmissionFailures != 1 ||
 		report.QualityScore.WordErrorRate != .5 || report.QualityScore.CharacterErrorRate != .5 {
 		t.Fatalf("refused sample disappeared from denominator: %+v", report)
@@ -179,7 +179,7 @@ func testTranscriptionResourcesRunAuthority(t *testing.T) {
 	testCase := fixture.compiled.suite.Cases[0]
 	run := testcheck.Must(runrecord.NewBoundRun(fixture.plan.body.RuntimeRecipe, runrecord.OutcomeFailed,
 		[]artifact.ID{fixture.model, fixture.plan.body.Dataset, fixture.plan.body.Split, testCase.Source.Audio, testCase.Source.Profile},
-		nil, speechrecognition.AudioAdmissionFailure, fixture.plan.body.CodeCommit, fixture.plan.body.Environment, 1, nil))(t)
+		nil, recipecontract.AudioAdmissionFailure, fixture.plan.body.CodeCommit, fixture.plan.body.Environment, 1, nil))(t)
 	testcheck.NoError(t, validateTranscriptionResourceRun(run, fixture.plan, fixture.model, testCase))
 	testcheck.NoError(t, publishPlanAuthorities(t.Context(), fixture.store, fixture.plan, nil))
 	batch := testcheck.Must(run.Batch("resource-fixture/run"))(t)
@@ -223,7 +223,7 @@ func testTranscriptionResourcesModelMismatch(t *testing.T) {
 	fixture := newTranscriptionResourceFixture(t)
 	other := testutil.ArtifactID(t, artifact.KindModel, "foreign model")
 	if _, err := EvaluateTranscriptionResources(t.Context(), fixture.store, fixture.compiled, fixture.plan,
-		other, fixture.inputs, TranscriptionResourceOptions{TimedRuns: 1}, 1<<20); err == nil {
+		other, fixture.inputs, TranscriptionResourceOptions{TimedRuns: 1}, 1<<20, speechrecognition.LoadTranscription); err == nil {
 		t.Fatalf("model mismatch: %v", err)
 	}
 	if err := modelrecipe.RequireModelDefinitionBinding(t.Context(), fixture.store, fixture.plan.body.ModelDefinition,
@@ -231,7 +231,7 @@ func testTranscriptionResourcesModelMismatch(t *testing.T) {
 		t.Fatal("task definition accepted a different runtime recipe")
 	}
 	if _, err := EvaluateTranscriptionResources(t.Context(), fixture.store, fixture.compiled, fixture.plan,
-		fixture.model, fixture.inputs, TranscriptionResourceOptions{TimedRuns: 1}, 0); err == nil {
+		fixture.model, fixture.inputs, TranscriptionResourceOptions{TimedRuns: 1}, 0, speechrecognition.LoadTranscription); err == nil {
 		t.Fatal("absent memory bound accepted")
 	}
 }

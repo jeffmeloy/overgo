@@ -114,7 +114,7 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 			policy.MaximumSamples = clip.End - clip.Start
 			lease, err := session.Lease(t.Context())
 			testcheck.NoError(t, err)
-			predicted, run, err := lease.Diarize(t.Context(), data, dataset.AudioPayloadOrigin{Container: id}, policy, speechrecognition.RunBinding{Key: "speaker/run/" + name, CodeCommit: commit, Environment: environment.ID})
+			predicted, run, err := lease.Diarize(t.Context(), data, dataset.AudioPayloadOrigin{Container: id}, policy, recipecontract.SpeechRunBinding{Key: "speaker/run/" + name, CodeCommit: commit, Environment: environment.ID})
 			if releaseErr := lease.Release(); releaseErr != nil {
 				t.Fatal(releaseErr)
 			}
@@ -144,7 +144,7 @@ func verifySpeakerStoredSession(t *testing.T, corpus speakerCorpus) {
 			for i, item := range items {
 				texts[i] = item.Text
 			}
-			transcriptContent, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, speechrecognition.TranscriptionSchema), recipecontract.Transcription{Source: predicted.Source, Text: strings.Join(texts, " "), Language: "en"})
+			transcriptContent, err := artifact.JSONContent(recipecontract.TranscriptionContract(), recipecontract.Transcription{Source: predicted.Source, Text: strings.Join(texts, " "), Language: "en"})
 			testcheck.NoError(t, err)
 			alignment := recipecontract.TimestampedAlignment{Source: predicted.Source, Transcription: transcriptContent.Descriptor.ID, Items: items}
 			testcheck.NoError(t, alignment.Validate())

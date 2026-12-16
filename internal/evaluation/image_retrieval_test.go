@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/embedding"
 	"overgo/internal/modelapi"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/sequencescore"
@@ -29,8 +29,8 @@ func (e vectorEmbedder) Embed(_ context.Context, name string) ([]float32, error)
 }
 
 // EmbeddingSpace is a space of the table's width.
-func (e vectorEmbedder) EmbeddingSpace() inference.VectorSpace {
-	space := inference.VectorSpace{Modality: "image", Model: "vector table"}
+func (e vectorEmbedder) EmbeddingSpace() embedding.VectorSpace {
+	space := embedding.VectorSpace{Modality: "image", Model: "vector table"}
 	for _, vector := range e {
 		space.Dimensions = len(vector)
 	}
@@ -38,9 +38,9 @@ func (e vectorEmbedder) EmbeddingSpace() inference.VectorSpace {
 }
 
 // admitted is an index of the table's vectors under names, in order.
-func (e vectorEmbedder) admitted(t *testing.T, names ...string) (*inference.EmbeddingIndex, error) {
+func (e vectorEmbedder) admitted(t *testing.T, names ...string) (*embedding.EmbeddingIndex, error) {
 	t.Helper()
-	index := testcheck.Must(inference.NewEmbeddingIndex(e.EmbeddingSpace(), 1))(t)
+	index := testcheck.Must(embedding.NewEmbeddingIndex(e.EmbeddingSpace(), 1))(t)
 	return index, index.Admit(t.Context(), imageBatch{embedder: e}, names)
 }
 

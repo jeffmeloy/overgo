@@ -30,7 +30,7 @@ type AlignmentRequest struct {
 // Align executes forced alignment through this recipe's existing component
 // lease. It records the conditioning transcript, source interval, inspection,
 // execution recipe and code/environment binding. It is not ASR prediction.
-func (lease *SpeechLease) Align(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, request AlignmentRequest, binding RunBinding) (recipecontract.TimestampedAlignment, runrecord.Run, error) {
+func (lease *SpeechLease) Align(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, request AlignmentRequest, binding recipecontract.SpeechRunBinding) (recipecontract.TimestampedAlignment, runrecord.Run, error) {
 	if lease == nil || ctx == nil {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, errors.New("alignment: incomplete lease invocation")
 	}
@@ -48,7 +48,7 @@ func (lease *SpeechLease) Align(ctx context.Context, data []byte, origin dataset
 	return bound.align(ctx, data, origin, policy, request, binding, component)
 }
 
-func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, request AlignmentRequest, binding RunBinding, component *transcriptionComponent) (recipecontract.TimestampedAlignment, runrecord.Run, error) {
+func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, request AlignmentRequest, binding recipecontract.SpeechRunBinding, component *transcriptionComponent) (recipecontract.TimestampedAlignment, runrecord.Run, error) {
 	if binding.Key == "" || binding.Dataset.Valid() != binding.Split.Valid() ||
 		binding.Dataset.Valid() && (binding.Dataset.Kind() != artifact.KindDataset || binding.Split.Kind() != artifact.KindDatasetShard) {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, errors.New("alignment: invalid run binding")
@@ -56,7 +56,7 @@ func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, o
 	if err := request.Span.Validate(); err != nil {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, err
 	}
-	transcript, err := RequireTranscription(ctx, transcriber.repository, request.Transcription)
+	transcript, err := recipecontract.RequireTranscription(ctx, transcriber.repository, request.Transcription)
 	if err != nil {
 		return recipecontract.TimestampedAlignment{}, runrecord.Run{}, err
 	}
@@ -83,7 +83,7 @@ func (transcriber *transcriptionModel) align(ctx context.Context, data []byte, o
 	}
 	inputs = uniqueIDs(append(inputs, requestContent.Descriptor.ID)...)
 	if inspection.Decision.Outcome != recipecontract.AudioAdmissionAccepted {
-		return fail(AudioAdmissionFailure, ErrAudioAdmissionRefused)
+		return fail(recipecontract.AudioAdmissionFailure, ErrAudioAdmissionRefused)
 	}
 	if inspection.Signal.Format != transcriber.contract.Format || transcript.Source != inspection.Signal.Source || request.Span.End > uint64(len(inspection.Samples)) {
 		return fail("alignment-source-mismatch", errors.New("alignment: transcript, format or interval differs from admitted audio"))

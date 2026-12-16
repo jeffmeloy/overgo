@@ -11,6 +11,7 @@ import (
 	"overgo/internal/dataset"
 	"overgo/internal/modelintake"
 	"overgo/internal/overgodb"
+	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
 )
@@ -80,7 +81,7 @@ type speechObservation[S any] struct {
 
 // executeSpeechInputs records every attempted input, including failures before
 // a model run exists. Neither failed cases nor zero inputs can become a pass.
-func executeSpeechInputs[S any](ctx context.Context, e *speechEvaluation, kind string, manifest any, definition artifact.ID, count int, attempt func(*speechrecognition.SpeechLease, int, speechrecognition.RunBinding) (speechObservation[S], []artifact.ID, error)) error {
+func executeSpeechInputs[S any](ctx context.Context, e *speechEvaluation, kind string, manifest any, definition artifact.ID, count int, attempt func(*speechrecognition.SpeechLease, int, recipecontract.SpeechRunBinding) (speechObservation[S], []artifact.ID, error)) error {
 	declaration, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/"+kind+"-evaluation-manifest/v1"), manifest)
 	if err != nil {
 		return err
@@ -102,7 +103,7 @@ func executeSpeechInputs[S any](ctx context.Context, e *speechEvaluation, kind s
 	dependencies := []artifact.ID{declaration.Descriptor.ID, definition, e.environment.ID}
 	failed := 0
 	for i := range count {
-		result, parents, err := attempt(lease, i, speechrecognition.RunBinding{Key: fmt.Sprintf("%s-evaluation/run/%s/%d", kind, declaration.Descriptor.ID, i), CodeCommit: e.commit, Environment: e.environment.ID})
+		result, parents, err := attempt(lease, i, recipecontract.SpeechRunBinding{Key: fmt.Sprintf("%s-evaluation/run/%s/%d", kind, declaration.Descriptor.ID, i), CodeCommit: e.commit, Environment: e.environment.ID})
 		if result.Run.Valid() {
 			parents = append(parents, result.Run)
 		}

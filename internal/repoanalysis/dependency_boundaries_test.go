@@ -27,6 +27,18 @@ func listDependencies(t *testing.T, arguments ...string) []string {
 	return strings.Fields(string(output))
 }
 
+// TestRecordReadersExcludeModelExecution keeps changes to live model code and
+// embedded kernels from rebuilding the tools that only read their records.
+func TestRecordReadersExcludeModelExecution(t *testing.T) {
+	t.Parallel()
+	deps := listDependencies(t, "-deps", "./cmd/loop", "./cmd/overgodb", "./internal/scorecard")
+	for _, name := range []string{"cuda/kernel", "cuda/executor", "inference", "projector", "speechrecognition", "adaptertrain", "optimizer"} {
+		if slices.Contains(deps, "overgo/internal/"+name) {
+			t.Errorf("loop, overgodb or scorecard reaches internal/%s through a production import", name)
+		}
+	}
+}
+
 // TestCUDATestClosuresStayFreeOfTheRunRecordClosure holds the CUDA kernel packages' test closure free of the
 // run-record, sampler, model and CLI packages internal/cuda/testutil once pulled in through internal/testevidence
 // (SQA-588); internal/model and internal/cuda/executor free of internal/sampling, so a sampler edit never runs the

@@ -14,8 +14,8 @@ import (
 	"strings"
 
 	"overgo/internal/discovery"
+	"overgo/internal/embedding"
 	"overgo/internal/evaluation"
-	"overgo/internal/inference"
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelapi"
@@ -36,12 +36,12 @@ const defaultSceneDistractors = 400
 type embeddingRuntime struct {
 	encoder *vitencoder.Encoder
 	root    string
-	space   inference.VectorSpace
+	space   embedding.VectorSpace
 }
 
 // EmbeddingSpace is the space of the encoder's vectors: the class token after the final
 // norm, of the encoder's width, of the model under the recipe that prepares its pictures.
-func (r embeddingRuntime) EmbeddingSpace() inference.VectorSpace { return r.space }
+func (r embeddingRuntime) EmbeddingSpace() embedding.VectorSpace { return r.space }
 
 // Embed is the vector the encoder gives the picture the name denotes, once the picture's
 // bytes are shown to be the digest the name carries.
@@ -87,7 +87,7 @@ func openEmbeddingSession(ctx context.Context, store *overgodb.Store, value mani
 			return nil, nil, err
 		}
 		_, _, width := encoder.Shape()
-		space := inference.VectorSpace{
+		space := embedding.VectorSpace{
 			Modality: "image", Processor: definition.ID.String(), Model: definition.Model.String(),
 			Dimensions: width, Numerics: "class token after the final norm, float32",
 		}

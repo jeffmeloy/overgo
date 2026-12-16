@@ -19,7 +19,6 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/sequencescore"
-	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
@@ -181,7 +180,7 @@ func TestE4BValidationAcceptanceContract(t *testing.T) {
 		}))(t)
 		plan := testcheck.Must(evaluation.BindTranscription(compiled, evaluation.ExactAuthorities{ModelDefinition: definition, RuntimeRecipe: projection.ID, CodeCommit: spec.CodeCommit,
 			Environment: environment, Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident}}))(t)
-		output := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, speechrecognition.TranscriptionSchema), recipecontract.Transcription{Source: source, Text: "hello"}))(t)
+		output := testcheck.Must(artifact.JSONContent(recipecontract.TranscriptionContract(), recipecontract.Transcription{Source: source, Text: "hello"}))(t)
 		run := testcheck.Must(runrecord.NewBoundRun(projection.ID, runrecord.OutcomeSucceeded, []artifact.ID{dataset, split, source.Audio, source.Profile}, []artifact.ID{output.Descriptor.ID}, "",
 			spec.CodeCommit, environment.ID, 1, []runrecord.PhaseMetric{{Phase: runrecord.PhaseGenerate, DurationNS: 1}}))(t)
 		runContent := testcheck.Must(run.Content())(t)

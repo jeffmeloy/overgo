@@ -1,6 +1,7 @@
 package recipecontract
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -85,6 +86,43 @@ func (span SampleSpan) Validate() error {
 		return errors.New("audio contract: invalid sample span")
 	}
 	return nil
+}
+
+// TranscriptionSchema identifies persisted typed transcription output.
+const TranscriptionSchema = "overgo/audio-transcription/v1"
+
+// AudioAdmissionFailure is the stable run-record failure code for audio
+// rejected before model execution.
+const AudioAdmissionFailure = "audio-admission-refused"
+
+var transcriptionContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: TranscriptionSchema}
+
+// TranscriptionContract identifies an output shared by native and projected speech.
+func TranscriptionContract() artifact.DocumentContract {
+	return transcriptionContract
+}
+
+// RequireTranscription loads one canonical persisted transcription output.
+func RequireTranscription(ctx context.Context, reader artifact.Reader, id artifact.ID) (Transcription, error) {
+	return artifact.RequireCanonicalJSON[Transcription](ctx, reader, TranscriptionContract(), id)
+}
+
+// SpeechRunBinding supplies the immutable execution authorities recorded with a run.
+type SpeechRunBinding struct {
+	Key         string
+	CodeCommit  string
+	Environment artifact.ID
+	Dataset     artifact.ID
+	Split       artifact.ID
+}
+
+// TranscriptionLoad binds the target-free recipe and resource limits for a measured session.
+type TranscriptionLoad struct {
+	Plan, ModelDefinition, RuntimeRecipe artifact.ID
+	Prompt                               string
+	MaxTokens                            int
+	DecodeRecipe                         artifact.ID
+	MemoryBytes                          uint64
 }
 
 // Transcription is text derived from one exact audio artifact.

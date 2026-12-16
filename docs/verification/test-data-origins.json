@@ -319,7 +319,7 @@
       "recorded": "the paired serving record benchmark -measure-paired wrote on the card for docs/verification/gemma-native-precision.json as frozen before rules were (profile:sha256:fa1bd048), the native control against native products over cells read fresh, measured at 299cb0fc3c44b20f15eb7f384b352f027e53aa2e and committed by benchmark -record-paired as evidence:sha256:2af20d5bc8a3814ee1d16bdce64a3caaa6706bf63b32c7c469246e7513731fc2, the record 1e3b98766 landed gemma-4-12B-it's serving on; kept byte for byte (sha256 8d97865f616623b906e50c55cccb6828067bfc50f5d819c4da95c86ed1ca3042) so its replay (paired-evidence/rules) commits it as that same record, which it names with its model, recipe and environment"
     },
     {
-      "path": "internal/inference/testdata/combine_sharegpt_vectors.tar.gz",
+      "path": "internal/embedding/testdata/combine_sharegpt_vectors.tar.gz",
       "obtained": [
         "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/entries/000-ingest.jsonl.gz, sha256 80379a7f2af7c7230a782738edc4f1646fb14b252f9dfd4822b2f0b3a6dfad1d",
         "the combine_sharegpt repository at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 (fixtures/qualification_pin.json, reviewed code 6dfb8ff66519282cc8481f4372b9642a34d47827): fixtures/golden/stages/entries/002-clean.jsonl.gz, sha256 4dff7bc12544852e09a79cd638570935a208ed10c96c88df0f86353be9c64564",

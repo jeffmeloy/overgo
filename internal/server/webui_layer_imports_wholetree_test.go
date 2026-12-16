@@ -22,7 +22,6 @@ const deviceRuntime = "overgo/internal/cuda/"
 // wires in: the workspaces whose concrete runtime moves out of the web UI layer next. An entry the server no longer
 // imports, or that reaches no device runtime package, fails the check, so the list only shrinks.
 var runtimeStillWired = map[string]string{
-	"overgo/internal/evaluation":        "the evaluation workspace's campaign and the catalog's latest evidence",
 	"overgo/internal/modelbuilder":      "the model builder workspace's scratch session",
 	"overgo/internal/speechrecognition": "the transcription workspace's speech sessions",
 	"overgo/internal/trainingworkflow":  "the training and SFT workspaces' runs and previews",

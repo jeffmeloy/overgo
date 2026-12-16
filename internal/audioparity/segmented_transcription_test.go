@@ -58,7 +58,7 @@ type segmentedFixture struct {
 	definition recipe.Definition
 	policy     dataset.AudioInspectionPolicy
 	origin     dataset.AudioPayloadOrigin
-	binding    speechrecognition.RunBinding
+	binding    recipecontract.SpeechRunBinding
 	want       segmentedReference
 }
 
@@ -103,7 +103,7 @@ func newSegmentedFixture(t *testing.T) *segmentedFixture {
 	testcheck.NoError(t, err)
 	batch, err := environment.Batch("segmented/environment")
 	l.commit(t, batch, err)
-	f.binding = speechrecognition.RunBinding{Key: "segmented/dataset", CodeCommit: strings.TrimSpace(baselineCommand(t, f.clip.root, "git", "rev-parse", "HEAD")), Environment: environment.ID}
+	f.binding = recipecontract.SpeechRunBinding{Key: "segmented/dataset", CodeCommit: strings.TrimSpace(baselineCommand(t, f.clip.root, "git", "rev-parse", "HEAD")), Environment: environment.ID}
 	return f
 }
 
@@ -249,7 +249,7 @@ func (f *segmentedFixture) evaluate(t *testing.T, expected recipecontract.Transc
 	path := librispeechPath(t, "clean", f.clip.record.Split, f.clip.record.Shard)
 	report, err := evaluation.EvaluateTranscriptionResources(t.Context(), f.store, compiled, plan, f.definition.Model,
 		[]evaluation.TranscriptionResourceInput{{Name: f.clip.record.RowID, Reference: dataset.AudioPayloadReference{Path: path, Audio: expected.Source.Audio, Origin: f.origin}, Policy: f.policy}},
-		evaluation.TranscriptionResourceOptions{TimedRuns: 1}, adapterAcceptanceMemory)
+		evaluation.TranscriptionResourceOptions{TimedRuns: 1}, adapterAcceptanceMemory, speechrecognition.LoadTranscription)
 	testcheck.NoError(t, err)
 	if report.Summary.Runs != 1 || report.QualityScore.Utterances != 1 || len(report.Executions) != 1 || report.Summary.InferenceFailures != 0 {
 		t.Fatalf("dataset consumer denominator differs: %+v", report.Summary)
@@ -258,7 +258,7 @@ func (f *segmentedFixture) evaluate(t *testing.T, expected recipecontract.Transc
 	if err != nil || run.Recipe != f.definition.ID || !slices.Contains(run.Inputs, data.Descriptor.ID) || !slices.Contains(run.Inputs, split.Descriptor.ID) {
 		t.Fatalf("dataset run authority differs: %v", err)
 	}
-	got, err := speechrecognition.RequireTranscription(t.Context(), f.store, report.Executions[0].Output)
+	got, err := recipecontract.RequireTranscription(t.Context(), f.store, report.Executions[0].Output)
 	if err != nil || got != expected {
 		t.Fatalf("dataset consumer transcript differs: %v", err)
 	}

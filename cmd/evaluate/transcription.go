@@ -199,7 +199,7 @@ func evaluateTranscriptionResourceManifest(ctx context.Context, repository, path
 	}
 	report, err := evaluation.EvaluateTranscriptionResources(
 		ctx, store, compiled, plan, manifest.Model, inputs, manifest.Options,
-		manifest.MemoryBytes,
+		manifest.MemoryBytes, loadTranscriptionRuntime,
 	)
 	if err != nil {
 		return err

@@ -20,6 +20,7 @@ import (
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
+	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
@@ -102,7 +103,7 @@ func lifecycleHeldout(t *testing.T, l *adapterLifecycle, selectionPath string) l
 	return corpus
 }
 
-func (corpus lifecycleCorpus) evaluate(t *testing.T, l *adapterLifecycle, definition recipe.Definition, binding speechrecognition.RunBinding) evaluation.TranscriptionResourceReport {
+func (corpus lifecycleCorpus) evaluate(t *testing.T, l *adapterLifecycle, definition recipe.Definition, binding recipecontract.SpeechRunBinding) evaluation.TranscriptionResourceReport {
 	t.Helper()
 	metadata, err := modelrecipe.PublishTaskModelDefinition(t.Context(), l.store, definition.ID)
 	testcheck.NoError(t, err)
@@ -111,7 +112,7 @@ func (corpus lifecycleCorpus) evaluate(t *testing.T, l *adapterLifecycle, defini
 		CodeCommit: binding.CodeCommit, Environment: environment, Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident}})
 	testcheck.NoError(t, err)
 	report, err := evaluation.EvaluateTranscriptionResources(t.Context(), l.store, corpus.compiled, plan, definition.Model, corpus.inputs,
-		evaluation.TranscriptionResourceOptions{TimedRuns: 1}, adapterAcceptanceMemory)
+		evaluation.TranscriptionResourceOptions{TimedRuns: 1}, adapterAcceptanceMemory, speechrecognition.LoadTranscription)
 	testcheck.NoError(t, err)
 	if report.Summary.Runs != uint64(len(corpus.inputs)) || report.QualityScore.Utterances == 0 || report.Summary.InferenceFailures != 0 {
 		t.Fatalf("held-out execution denominator: %+v", report.Summary)
@@ -152,7 +153,7 @@ func TestASRCPUClosedLoop(t *testing.T) {
 	testcheck.NoError(t, err)
 	content, err := environment.Content()
 	l.content(t, content, err)
-	binding := speechrecognition.RunBinding{CodeCommit: strings.TrimSpace(baselineCommand(t, l.fixture.root, "git", "rev-parse", "HEAD")), Environment: environment.ID}
+	binding := recipecontract.SpeechRunBinding{CodeCommit: strings.TrimSpace(baselineCommand(t, l.fixture.root, "git", "rev-parse", "HEAD")), Environment: environment.ID}
 	before := corpus.evaluate(t, l, base, binding)
 	initial := adapterWeights(t, l.adapter, l.binding)
 	checkpoint, directory := verifyAdapterResume(t, l)
@@ -185,7 +186,7 @@ func TestASRCPUClosedLoop(t *testing.T) {
 	t.Logf("CPU lifecycle: training rows=1 exact resumed updates=3 held-out rows=%d; WER before=%g after=%g RTF before=%g after=%g; fresh inference, dataset/adapter/segmentation/evaluation/HTTP lineage; no promotion, full-benchmark, process-peak, speedup or GPU claim", len(corpus.inputs), before.QualityScore.WordErrorRate, after.QualityScore.WordErrorRate, before.Summary.RealTimeFactor, after.Summary.RealTimeFactor)
 }
 
-func verifyLifecycleHTTP(t *testing.T, l *adapterLifecycle, corpus lifecycleCorpus, definition recipe.Definition, report evaluation.TranscriptionResourceReport, binding speechrecognition.RunBinding) {
+func verifyLifecycleHTTP(t *testing.T, l *adapterLifecycle, corpus lifecycleCorpus, definition recipe.Definition, report evaluation.TranscriptionResourceReport, binding recipecontract.SpeechRunBinding) {
 	t.Helper()
 	input := corpus.inputs[0]
 	source, err := dataset.NewAudioPayloadReader(adapterAcceptanceMemory)
@@ -193,7 +194,7 @@ func verifyLifecycleHTTP(t *testing.T, l *adapterLifecycle, corpus lifecycleCorp
 	defer source.Close()
 	payload, err := source.Read(t.Context(), input.Reference, input.Policy.MaximumEncodedBytes)
 	testcheck.NoError(t, err)
-	expected, err := speechrecognition.RequireTranscription(t.Context(), l.store, report.Executions[0].Output)
+	expected, err := recipecontract.RequireTranscription(t.Context(), l.store, report.Executions[0].Output)
 	testcheck.NoError(t, err)
 	handler := newAudioHTTPFixture(t, l.store, definition, input.Policy, binding.CodeCommit)
 	response := httptest.NewRecorder()

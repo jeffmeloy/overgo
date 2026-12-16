@@ -1,4 +1,5 @@
-package inference
+// Package embedding indexes vectors and finds exact neighbours within one declared vector space.
+package embedding
 
 import (
 	"cmp"
@@ -97,7 +98,7 @@ type EmbeddingIndex struct {
 // NewEmbeddingIndex is an empty index of space whose lists hold up to neighbours members each.
 func NewEmbeddingIndex(space VectorSpace, neighbours int) (*EmbeddingIndex, error) {
 	if space.Dimensions < 1 || neighbours < 1 {
-		return nil, fmt.Errorf("inference: an embedding index needs vectors of at least one dimension and lists of at least one neighbour, not %d and %d", space.Dimensions, neighbours)
+		return nil, fmt.Errorf("embedding: an embedding index needs vectors of at least one dimension and lists of at least one neighbour, not %d and %d", space.Dimensions, neighbours)
 	}
 	return &EmbeddingIndex{space: space, neighbours: neighbours, stored: map[string]storedVector{}}, nil
 }
@@ -107,7 +108,7 @@ func NewEmbeddingIndex(space VectorSpace, neighbours int) (*EmbeddingIndex, erro
 // and returns one finite, non-zero vector of the space's dimensions for each input it was sent.
 func (x *EmbeddingIndex) Admit(ctx context.Context, embedder VectorEmbedder, inputs []string) error {
 	if differ := x.space.differences(embedder.EmbeddingSpace()); len(differ) > 0 {
-		return fmt.Errorf("inference: an embedder of another vector space: %s", strings.Join(differ, "; "))
+		return fmt.Errorf("embedding: an embedder of another vector space: %s", strings.Join(differ, "; "))
 	}
 	var missing []string
 	sent := map[string]bool{}
@@ -128,12 +129,12 @@ func (x *EmbeddingIndex) Admit(ctx context.Context, embedder VectorEmbedder, inp
 			return err
 		}
 		if len(vectors) != len(missing) {
-			return fmt.Errorf("inference: an incomplete embedding batch: %d vectors for %d inputs", len(vectors), len(missing))
+			return fmt.Errorf("embedding: an incomplete embedding batch: %d vectors for %d inputs", len(vectors), len(missing))
 		}
 		admitted := make([]storedVector, len(vectors))
 		for index, vector := range vectors {
 			if admitted[index], err = x.storable(vector); err != nil {
-				return fmt.Errorf("inference: the vector of input %d of the batch: %w", index, err)
+				return fmt.Errorf("embedding: the vector of input %d of the batch: %w", index, err)
 			}
 		}
 		for index, input := range missing {
@@ -240,7 +241,7 @@ func (x *EmbeddingIndex) cosine(a, b string) float64 {
 // the membership has.
 func (x *EmbeddingIndex) Nearest(position int) ([]Neighbour, error) {
 	if position < 0 || position >= len(x.members) {
-		return nil, fmt.Errorf("inference: position %d of a membership of %d", position, len(x.members))
+		return nil, fmt.Errorf("embedding: position %d of a membership of %d", position, len(x.members))
 	}
 	if x.lists[position] == nil {
 		x.work.rebuilt++

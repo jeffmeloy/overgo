@@ -87,7 +87,7 @@ func evaluateDiarizationManifest(ctx context.Context, repository, path string) e
 		return errors.New("diarization evaluation: task differs")
 	}
 	return executeSpeechInputs(ctx, execution, "diarization", manifest, definition.ID, len(manifest.Inputs),
-		func(lease *speechrecognition.SpeechLease, index int, binding speechrecognition.RunBinding) (speechObservation[evaluation.SpeechTurnScore], []artifact.ID, error) {
+		func(lease *speechrecognition.SpeechLease, index int, binding recipecontract.SpeechRunBinding) (speechObservation[evaluation.SpeechTurnScore], []artifact.ID, error) {
 			input := manifest.Inputs[index]
 			result := speechObservation[evaluation.SpeechTurnScore]{Reference: input.Reference}
 			reference, err := speechrecognition.RequireSpeechTurns(ctx, execution.store, input.Reference)

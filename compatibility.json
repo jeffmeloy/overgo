@@ -119,7 +119,7 @@
    "evidence": [
     {
      "path": "internal/evaluation/transcription_resources.go",
-     "contains": "func EvaluateTranscriptionResources(",
+     "contains": "func EvaluateTranscriptionResources[R TranscriptionRuntime](",
      "role": "source"
     },
     {

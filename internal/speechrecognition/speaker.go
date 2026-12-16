@@ -92,7 +92,7 @@ func loadSpeaker(ctx context.Context, repository artifact.Repository, definition
 // component lease. It records inspection, input, recipe and code/environment
 // identities and preserves overlaps. It neither recognizes words nor links
 // identities across independent recordings.
-func (lease *SpeechLease) Diarize(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, binding RunBinding) (recipecontract.SpeechTurns, runrecord.Run, error) {
+func (lease *SpeechLease) Diarize(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, binding recipecontract.SpeechRunBinding) (recipecontract.SpeechTurns, runrecord.Run, error) {
 	if lease == nil || ctx == nil {
 		return recipecontract.SpeechTurns{}, runrecord.Run{}, errors.New("speaker activity: incomplete invocation")
 	}
@@ -108,7 +108,7 @@ func (lease *SpeechLease) Diarize(ctx context.Context, data []byte, origin datas
 	return component.speaker.diarize(ctx, data, origin, policy, binding, component)
 }
 
-func (p *speakerModel) diarize(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, binding RunBinding, component *transcriptionComponent) (recipecontract.SpeechTurns, runrecord.Run, error) {
+func (p *speakerModel) diarize(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, binding recipecontract.SpeechRunBinding, component *transcriptionComponent) (recipecontract.SpeechTurns, runrecord.Run, error) {
 	if binding.Key == "" || binding.Dataset.Valid() != binding.Split.Valid() || binding.Dataset.Valid() && (binding.Dataset.Kind() != artifact.KindDataset || binding.Split.Kind() != artifact.KindDatasetShard) {
 		return recipecontract.SpeechTurns{}, runrecord.Run{}, errors.New("speaker activity: invalid run binding")
 	}
@@ -132,7 +132,7 @@ func (p *speakerModel) diarize(ctx context.Context, data []byte, origin dataset.
 		return recipecontract.SpeechTurns{}, run, errors.Join(cause, err)
 	}
 	if inspection.Decision.Outcome != recipecontract.AudioAdmissionAccepted {
-		return fail(AudioAdmissionFailure, ErrAudioAdmissionRefused)
+		return fail(recipecontract.AudioAdmissionFailure, ErrAudioAdmissionRefused)
 	}
 	format := inspection.Signal.Format
 	if format.SampleRate != uint64(p.profile.Frontend.SampleRate) || format.Channels != 1 || format.Encoding != "pcm-f32le" {

@@ -14,7 +14,6 @@ import (
 	"overgo/internal/englishnorm"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
-	"overgo/internal/speechrecognition"
 	"overgo/internal/textcheck"
 )
 
@@ -351,7 +350,7 @@ func scoreTranscriptionPrediction(
 		SilentControl: testCase.SilentControl,
 	}
 	if testCase.SilentControl {
-		observation.ControlViolation = run.Outcome != runrecord.OutcomeFailed || run.Failure != speechrecognition.AudioAdmissionFailure
+		observation.ControlViolation = run.Outcome != runrecord.OutcomeFailed || run.Failure != recipecontract.AudioAdmissionFailure
 		if run.Outcome == runrecord.OutcomeSucceeded {
 			output, _, loadErr := requireTranscriptionOutput(ctx, repository, run, testCase.Source)
 			if loadErr != nil {
@@ -389,7 +388,7 @@ func requireTranscriptionOutput(
 	if len(run.Outputs) != 1 || run.Outputs[0].Kind() != artifact.KindOutput {
 		return artifact.ID{}, recipecontract.Transcription{}, errors.New("evaluation: transcription run has no singular output")
 	}
-	transcription, err := speechrecognition.RequireTranscription(ctx, reader, run.Outputs[0])
+	transcription, err := recipecontract.RequireTranscription(ctx, reader, run.Outputs[0])
 	if err != nil {
 		return artifact.ID{}, recipecontract.Transcription{}, err
 	}
@@ -536,7 +535,7 @@ func accumulateTranscription(accumulator *transcriptionAccumulator, observation 
 	accumulator.characterEdits += observation.CharacterEdits
 	accumulator.referenceRunes += observation.ReferenceRunes
 	if observation.Outcome != runrecord.OutcomeSucceeded {
-		if observation.Failure == speechrecognition.AudioAdmissionFailure {
+		if observation.Failure == recipecontract.AudioAdmissionFailure {
 			accumulator.admissionFailures++
 		} else {
 			accumulator.inferenceFailures++

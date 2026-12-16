@@ -19,7 +19,7 @@ import (
 	"overgo/internal/testcheck"
 )
 
-func testAlignmentLease(t *testing.T, store *overgodb.Store, base recipe.Definition, wave []byte, source recipecontract.AudioReference, policy dataset.AudioInspectionPolicy, binding RunBinding) {
+func testAlignmentLease(t *testing.T, store *overgodb.Store, base recipe.Definition, wave []byte, source recipecontract.AudioReference, policy dataset.AudioInspectionPolicy, binding recipecontract.SpeechRunBinding) {
 	t.Helper()
 	profile := testcheck.Must(NewAlignmentProfile(AlignmentProfile{FrameMapping: "pooled-hop-cells", WordMapping: "whitespace-token-spans", BlankBoundary: "excluded", Confidence: "geometric-mean-target-probability"}))(t)
 	batch := testcheck.Must(profile.Batch("fixture/alignment/profile"))(t)
@@ -30,7 +30,7 @@ func testAlignmentLease(t *testing.T, store *overgodb.Store, base recipe.Definit
 	if _, _, err := modelrecipe.PublishCandidate(t.Context(), store, "fixture/alignment/recipe", definition); err != nil {
 		t.Fatal(err)
 	}
-	condition := testcheck.Must(artifact.JSONContent(transcriptionContract, recipecontract.Transcription{Source: source, Text: "b", Language: "en"}))(t)
+	condition := testcheck.Must(artifact.JSONContent(recipecontract.TranscriptionContract(), recipecontract.Transcription{Source: source, Text: "b", Language: "en"}))(t)
 	if _, err := artifact.CommitBatch(t.Context(), store, artifact.Batch{Key: "fixture/alignment/condition", Contents: []artifact.Content{condition}}); err != nil {
 		t.Fatal(err)
 	}

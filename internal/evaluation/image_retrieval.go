@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
-	"overgo/internal/inference"
+	"overgo/internal/embedding"
 )
 
 const (
@@ -51,7 +51,7 @@ var (
 // session holds, named by its file, and the vector space every such vector lies in.
 type ImageEmbedder interface {
 	Embed(ctx context.Context, name string) ([]float32, error)
-	EmbeddingSpace() inference.VectorSpace
+	EmbeddingSpace() embedding.VectorSpace
 }
 
 // imageBatch embeds a batch of pictures one by one through a session, counting each against
@@ -62,7 +62,7 @@ type imageBatch struct {
 }
 
 // EmbeddingSpace is the session's.
-func (b imageBatch) EmbeddingSpace() inference.VectorSpace { return b.embedder.EmbeddingSpace() }
+func (b imageBatch) EmbeddingSpace() embedding.VectorSpace { return b.embedder.EmbeddingSpace() }
 
 // EmbedBatch is the session's vector of each named picture, in order.
 func (b imageBatch) EmbedBatch(ctx context.Context, names []string) ([][]float32, error) {
@@ -145,7 +145,7 @@ func bindImageRetrieval(compiled imageRetrievalPlan, authorities ExactAuthoritie
 // nearestSameGroup is the share of the pictures with a sibling whose nearest neighbour by
 // cosine similarity, among every other picture of the index, is a sibling, and how many
 // pictures were asked. groups gives the group of each member of the index, in its order.
-func nearestSameGroup(index *inference.EmbeddingIndex, groups []string) (queries, correct uint64, err error) {
+func nearestSameGroup(index *embedding.EmbeddingIndex, groups []string) (queries, correct uint64, err error) {
 	sizes := map[string]int{}
 	for _, group := range groups {
 		sizes[group]++
@@ -195,7 +195,7 @@ func evaluateImageRetrieval(
 		groups[index], images[index] = testCase.Group, testCase.Image
 	}
 	// The index embeds each distinct picture once; a picture two cases name is one vector.
-	index, err := inference.NewEmbeddingIndex(embedder.EmbeddingSpace(), 1)
+	index, err := embedding.NewEmbeddingIndex(embedder.EmbeddingSpace(), 1)
 	if err != nil {
 		return imageRetrievalReport{}, err
 	}

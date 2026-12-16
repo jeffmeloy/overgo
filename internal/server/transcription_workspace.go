@@ -14,6 +14,7 @@ import (
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
+	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
 	"overgo/internal/strictjson"
@@ -204,7 +205,7 @@ func (workspace *TranscriptionWorkspace) ExecuteWorkflow(ctx context.Context, ki
 		return completion, errors.New("transcription workspace: audio content is absent")
 	}
 	transcription, run, err := lease.Transcribe(ctx, content.Data, dataset.AudioPayloadOrigin{Container: input.Audio},
-		workspace.policy.Inspection, speechrecognition.RunBinding{
+		workspace.policy.Inspection, recipecontract.SpeechRunBinding{
 			Key: "transcription/run/" + reporter.OperationID().String(), CodeCommit: workspace.commit, Environment: workspace.environment,
 		})
 	completion = operation.Completion{Run: run.ID, Outputs: run.Outputs}

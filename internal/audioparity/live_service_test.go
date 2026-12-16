@@ -27,6 +27,7 @@ import (
 	"overgo/internal/operation"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
+	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/server"
 	"overgo/internal/speechrecognition"
@@ -307,7 +308,7 @@ func (f *liveASRFixture) assertRuns(t *testing.T, front *httptest.Server, defini
 		if run.Recipe != definition.ID || status.Recipe != definition.ID || run.CodeCommit != f.sourceCommit || !run.Environment.Valid() || len(run.Outputs) == 0 {
 			t.Fatalf("unbound served run: %+v", run)
 		}
-		transcript := testcheck.Must(speechrecognition.RequireTranscription(t.Context(), f.store, run.Outputs[0]))(t)
+		transcript := testcheck.Must(recipecontract.RequireTranscription(t.Context(), f.store, run.Outputs[0]))(t)
 		for index, candidate := range f.definitions {
 			if candidate.ID != definition.ID {
 				continue

@@ -99,7 +99,7 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 			MaximumClippedFraction: 0, MaximumAbsoluteDCOffset: .1,
 		},
 	}
-	binding := RunBinding{Key: "fixture/transcription/run/accepted", CodeCommit: transcriptionTestCommit, Environment: environment.Descriptor.ID}
+	binding := recipecontract.SpeechRunBinding{Key: "fixture/transcription/run/accepted", CodeCommit: transcriptionTestCommit, Environment: environment.Descriptor.ID}
 	waveID, _ := artifact.IdentifyBytes(artifact.KindFile, wave)
 	result, run, err := transcriber.Transcribe(t.Context(), wave, dataset.AudioPayloadOrigin{Container: waveID}, policy, binding)
 	testcheck.NoError(t, err)
@@ -114,7 +114,7 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 		t.Fatalf("exact run = %+v, %v", loadedRun, err)
 	}
 	output, err := artifact.RequireTypedContent(t.Context(), store, run.Outputs[0])
-	if err != nil || output.Descriptor.Schema != TranscriptionSchema {
+	if err != nil || output.Descriptor.Schema != recipecontract.TranscriptionSchema {
 		t.Fatalf("transcription output = %+v, %v", output.Descriptor, err)
 	}
 	var persisted recipecontract.Transcription
@@ -123,14 +123,14 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 	}
 
 	second, secondRun, err := transcriber.Transcribe(t.Context(), wave, dataset.AudioPayloadOrigin{Container: waveID}, policy,
-		RunBinding{Key: "fixture/transcription/run/replay", CodeCommit: transcriptionTestCommit, Environment: environment.Descriptor.ID})
+		recipecontract.SpeechRunBinding{Key: "fixture/transcription/run/replay", CodeCommit: transcriptionTestCommit, Environment: environment.Descriptor.ID})
 	if err != nil || second != result || !slices.Equal(secondRun.Outputs, run.Outputs) {
 		t.Fatalf("deterministic replay = %+v, %+v, %v", second, secondRun, err)
 	}
 
 	silenceID, _ := artifact.IdentifyBytes(artifact.KindFile, silence)
 	_, refusedRun, err := transcriber.Transcribe(t.Context(), silence, dataset.AudioPayloadOrigin{Container: silenceID}, policy,
-		RunBinding{Key: "fixture/transcription/run/refused", CodeCommit: transcriptionTestCommit, Environment: environment.Descriptor.ID})
+		recipecontract.SpeechRunBinding{Key: "fixture/transcription/run/refused", CodeCommit: transcriptionTestCommit, Environment: environment.Descriptor.ID})
 	if !errors.Is(err, ErrAudioAdmissionRefused) || refusedRun.Outcome != runrecord.OutcomeFailed || len(refusedRun.Outputs) != 0 {
 		t.Fatalf("refused run = %+v, %v", refusedRun, err)
 	}
@@ -142,7 +142,7 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 	cancelled, cancel := context.WithCancelCause(t.Context())
 	cancel(context.Canceled)
 	_, cancelledRun, err := transcriber.Transcribe(cancelled, wave, dataset.AudioPayloadOrigin{Container: waveID}, policy,
-		RunBinding{Key: "fixture/transcription/run/cancelled", CodeCommit: transcriptionTestCommit, Environment: environment.Descriptor.ID})
+		recipecontract.SpeechRunBinding{Key: "fixture/transcription/run/cancelled", CodeCommit: transcriptionTestCommit, Environment: environment.Descriptor.ID})
 	_, afterCancel := store.Head()
 	if !errors.Is(err, context.Canceled) || cancelledRun.ID.Valid() || afterCancel != beforeCancel {
 		t.Fatalf("cancelled run = %+v, %v; commits %d -> %d", cancelledRun, err, beforeCancel, afterCancel)
@@ -212,7 +212,7 @@ func testTranscriptionRecipeLineage(t *testing.T, device bool) {
 			t.Fatalf("cancelled admission: %v", err)
 		}
 		got, _, err := lease.Transcribe(t.Context(), wave, dataset.AudioPayloadOrigin{Container: waveID}, policy,
-			RunBinding{Key: "fixture/shared-session", CodeCommit: transcriptionTestCommit, Environment: environment.Descriptor.ID})
+			recipecontract.SpeechRunBinding{Key: "fixture/shared-session", CodeCommit: transcriptionTestCommit, Environment: environment.Descriptor.ID})
 		if err != nil || got != result {
 			t.Fatalf("shared session changed clip execution: %+v %v", got, err)
 		}

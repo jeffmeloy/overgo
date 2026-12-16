@@ -15,8 +15,8 @@ import (
 	"overgo/internal/modelrecipe"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
+	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
-	"overgo/internal/speechrecognition"
 )
 
 const (
@@ -124,13 +124,19 @@ type transcriptionMemoryBoundary struct {
 	mallocs uint64
 }
 
+// TranscriptionRuntime runs a single loaded recipe without access to the reference transcript.
+type TranscriptionRuntime interface {
+	Transcribe(context.Context, []byte, dataset.AudioPayloadOrigin, dataset.AudioInspectionPolicy, recipecontract.SpeechRunBinding) (recipecontract.Transcription, runrecord.Run, error)
+	Close(context.Context) error
+}
+
 // EvaluateTranscriptionResources measures the native cold load once, then invokes the
 // loaded recipe for every warmup and timed case. Quality is scored from the
 // first timed execution; no stored transcript is counted as throughput.
 // memoryBytes bounds dataset decode workspace and native CPU frontend/encoder
 // arrays separately. Projected inference uses its active device policy; this
 // report does not establish a separate GPU memory ceiling or total host peak.
-func EvaluateTranscriptionResources(
+func EvaluateTranscriptionResources[R TranscriptionRuntime](
 	ctx context.Context,
 	repository artifact.Repository,
 	compiled TranscriptionPlan,
@@ -139,8 +145,9 @@ func EvaluateTranscriptionResources(
 	inputs []TranscriptionResourceInput,
 	options TranscriptionResourceOptions,
 	memoryBytes uint64,
+	load func(context.Context, artifact.Repository, recipecontract.TranscriptionLoad) (R, error),
 ) (report TranscriptionResourceReport, returnErr error) {
-	if ctx == nil || repository == nil || memoryBytes == 0 || model.Kind() != artifact.KindModel ||
+	if ctx == nil || repository == nil || load == nil || memoryBytes == 0 || model.Kind() != artifact.KindModel ||
 		compiled.identity != plan.body.CaseProfile ||
 		compiled.dataset != plan.body.Dataset || compiled.split != plan.body.Split || options.TimedRuns == 0 {
 		return TranscriptionResourceReport{}, errors.New("evaluation: invalid transcription resource request")
@@ -177,7 +184,10 @@ func EvaluateTranscriptionResources(
 	}
 	loadBefore := readTranscriptionMemoryBoundary()
 	loadStarted := processmeasure.NewStopwatch()
-	executor, loadErr := loadTranscriptionRuntime(ctx, repository, plan, compiled.suite.Prompt, compiled.suite.MaxTokens, compiled.suite.DecodeRecipe, memoryBytes)
+	executor, loadErr := load(ctx, repository, recipecontract.TranscriptionLoad{
+		Plan: plan.identity, RuntimeRecipe: plan.body.RuntimeRecipe, ModelDefinition: plan.body.ModelDefinition,
+		Prompt: compiled.suite.Prompt, MaxTokens: compiled.suite.MaxTokens, DecodeRecipe: compiled.suite.DecodeRecipe, MemoryBytes: memoryBytes,
+	})
 	loadWall, wallErr := loadStarted.Elapsed()
 	loadAfter := readTranscriptionMemoryBoundary()
 	if loadErr != nil {
@@ -186,7 +196,7 @@ func EvaluateTranscriptionResources(
 	closed := false
 	defer func() {
 		if !closed {
-			returnErr = errors.Join(returnErr, executor.close(context.WithoutCancel(ctx)))
+			returnErr = errors.Join(returnErr, executor.Close(context.WithoutCancel(ctx)))
 		}
 	}()
 	if wallErr != nil {
@@ -235,7 +245,7 @@ func EvaluateTranscriptionResources(
 			}
 		}
 	}
-	if err := executor.close(context.WithoutCancel(ctx)); err != nil {
+	if err := executor.Close(context.WithoutCancel(ctx)); err != nil {
 		return TranscriptionResourceReport{}, err
 	}
 	closed = true
@@ -282,7 +292,7 @@ func bindTranscriptionResourceInputs(compiled TranscriptionPlan, inputs []Transc
 func executeTranscriptionResourceCase(
 	ctx context.Context,
 	repository artifact.Repository,
-	executor transcriptionRuntime,
+	executor TranscriptionRuntime,
 	source *dataset.AudioPayloadReader,
 	plan Plan,
 	model artifact.ID,
@@ -301,7 +311,7 @@ func executeTranscriptionResourceCase(
 	}
 	before := readTranscriptionMemoryBoundary()
 	started := processmeasure.NewStopwatch()
-	_, returnedRun, executeErr := executor.transcribe(ctx, input, data, speechrecognition.RunBinding{
+	_, returnedRun, executeErr := executor.Transcribe(ctx, data, input.Reference.Origin, input.Policy, recipecontract.SpeechRunBinding{
 		Key:        fmt.Sprintf("evaluation/transcription-resource/%s/%t/%d/%s", loadAttempt.DigestHex(), warmup, repetition, input.Name),
 		CodeCommit: plan.body.CodeCommit, Environment: plan.body.Environment,
 		Dataset: plan.body.Dataset, Split: plan.body.Split,
@@ -495,7 +505,7 @@ func accumulateTranscriptionResources(summary *transcriptionResourceSummary, mea
 	summary.RecordedWorkSeconds += float64(measurement.RecordedWorkNS) / float64(time.Second)
 	summary.UnrecordedSeconds += float64(measurement.UnrecordedNS) / float64(time.Second)
 	if !measurement.SilentControl && measurement.Outcome != runrecord.OutcomeSucceeded {
-		if measurement.Failure == speechrecognition.AudioAdmissionFailure {
+		if measurement.Failure == recipecontract.AudioAdmissionFailure {
 			summary.AdmissionFailures++
 		} else {
 			summary.InferenceFailures++

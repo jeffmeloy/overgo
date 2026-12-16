@@ -19,7 +19,6 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
-	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/trainingprogram"
@@ -240,7 +239,7 @@ func TestQualityReadsTranscriptionReports(t *testing.T) {
 		var predictions []evaluation.TranscriptionPrediction
 		for index, text := range texts {
 			source := cases[index].Source
-			output := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, speechrecognition.TranscriptionSchema),
+			output := testcheck.Must(artifact.JSONContent(recipecontract.TranscriptionContract(),
 				recipecontract.Transcription{Source: source, Text: text, Language: "en"}))(t)
 			run := testcheck.Must(runrecord.NewBoundRun(transcriber, runrecord.OutcomeSucceeded,
 				[]artifact.ID{set, split, source.Audio, source.Profile}, []artifact.ID{output.Descriptor.ID}, "", commit, environment, 1,

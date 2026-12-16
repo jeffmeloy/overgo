@@ -12,7 +12,6 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
-	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -136,9 +135,9 @@ func TestTranscriptionEvaluationUsesStoredPredictionsAndFailureDenominators(t *t
 	fixture := newTranscriptionEvaluationFixture(t)
 	defer fixture.store.Close()
 	predictions := []TranscriptionPrediction{
-		fixture.failedPrediction(t, "admission", speechrecognition.AudioAdmissionFailure),
+		fixture.failedPrediction(t, "admission", recipecontract.AudioAdmissionFailure),
 		fixture.successfulPrediction(t, "substitution", "the bat sat"),
-		fixture.failedPrediction(t, "silence", speechrecognition.AudioAdmissionFailure),
+		fixture.failedPrediction(t, "silence", recipecontract.AudioAdmissionFailure),
 		fixture.successfulPrediction(t, "exact", "hello world"),
 	}
 	report := testcheck.Must(EvaluateTranscription(t.Context(), fixture.store, fixture.compiled, fixture.plan, predictions))(t)
@@ -361,7 +360,7 @@ func (fixture transcriptionEvaluationFixture) successfulPrediction(t *testing.T,
 	testCase := fixture.cases[name]
 	transcription := recipecontract.Transcription{Source: testCase.Source, Text: text, Language: "en"}
 	output, err := artifact.JSONContent(
-		artifact.JSONContract(artifact.KindOutput, speechrecognition.TranscriptionSchema), transcription,
+		recipecontract.TranscriptionContract(), transcription,
 	)
 	testcheck.NoError(t, err)
 	run := testcheck.Must(runrecord.NewBoundRun(

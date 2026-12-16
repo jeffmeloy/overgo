@@ -95,7 +95,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 			target, err := transform.Apply(test.Text)
 			testcheck.NoError(t, err)
 			transcript := recipecontract.Transcription{Source: inspection.Signal.Source, Text: target, Language: "en"}
-			condition, err := artifact.JSONContent(artifact.JSONContract(artifact.KindOutput, speechrecognition.TranscriptionSchema), transcript)
+			condition, err := artifact.JSONContent(recipecontract.TranscriptionContract(), transcript)
 			testcheck.NoError(t, err)
 			publication.commit(t, artifact.Batch{Key: "alignment/condition/" + test.ID, Contents: []artifact.Content{condition},
 				Lineage: artifact.DependencyLineage(condition.Descriptor.ID, annotations, shard, inspection.Signal.Source.Audio, inspection.Signal.Source.Profile, transform.ID)}, nil)
@@ -103,7 +103,7 @@ func TestSpeechAlignmentAcceptance(t *testing.T) {
 			lease, err := session.Lease(t.Context())
 			testcheck.NoError(t, err)
 			defer lease.Release()
-			binding := speechrecognition.RunBinding{Key: "alignment/run/" + test.ID, CodeCommit: commit, Environment: environment.ID}
+			binding := recipecontract.SpeechRunBinding{Key: "alignment/run/" + test.ID, CodeCommit: commit, Environment: environment.ID}
 			predicted, run, err := lease.Align(t.Context(), payload, origin, policy, request, binding)
 			testcheck.NoError(t, err)
 			if run.Recipe != definition.ID || run.CodeCommit != commit || run.Environment != environment.ID || run.Outcome != runrecord.OutcomeSucceeded || len(run.Outputs) != 1 {

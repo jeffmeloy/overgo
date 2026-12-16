@@ -134,6 +134,24 @@ func LoadSession(ctx context.Context, repository artifact.Repository, id artifac
 	return session, nil
 }
 
+// LoadTranscription opens a native transcription session for a measured corpus.
+func LoadTranscription(ctx context.Context, repository artifact.Repository, request recipecontract.TranscriptionLoad) (*Session, error) {
+	if request.Prompt != "" || request.MaxTokens != 0 || request.DecodeRecipe.Valid() {
+		return nil, errors.New("transcription session: native execution cannot honor a projected decoder")
+	}
+	return LoadSession(ctx, repository, request.RuntimeRecipe, request.MemoryBytes)
+}
+
+// Transcribe measures one utterance under its own workspace lease.
+func (session *Session) Transcribe(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, binding recipecontract.SpeechRunBinding) (result recipecontract.Transcription, run runrecord.Run, err error) {
+	lease, err := session.Lease(ctx)
+	if err != nil {
+		return result, run, err
+	}
+	defer func() { err = errors.Join(err, lease.Release()) }()
+	return lease.Transcribe(ctx, data, origin, policy, binding)
+}
+
 func (session *Session) load(ctx context.Context, module recipe.ModuleID) (*transcriptionComponent, error) {
 	component := &transcriptionComponent{}
 	var err error
@@ -209,7 +227,7 @@ func (session *Session) OpenStream(ctx context.Context, request StreamRequest) (
 // Transcribe decodes one source once, traverses its declared activity spans and
 // publishes output under the complete recipe identity. It never copies corpus
 // audio into the store or changes the recipe's boundaries to improve a score.
-func (lease *SpeechLease) Transcribe(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, binding RunBinding) (result recipecontract.Transcription, run runrecord.Run, err error) {
+func (lease *SpeechLease) Transcribe(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, binding recipecontract.SpeechRunBinding) (result recipecontract.Transcription, run runrecord.Run, err error) {
 	if lease == nil || ctx == nil {
 		return result, run, errors.New("transcription session: incomplete lease execution")
 	}

@@ -10,6 +10,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/operation"
 	"overgo/internal/recipe"
+	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/speechrecognition"
 )
@@ -97,7 +98,7 @@ func (h *Handler) nativeAudioTranscriptions(response http.ResponseWriter, reques
 				writeInvalidRequestMessage(response, audioFormatMessage(audio))
 				return
 			}
-			if readErr == nil && run.Failure == speechrecognition.AudioAdmissionFailure {
+			if readErr == nil && run.Failure == recipecontract.AudioAdmissionFailure {
 				writeInvalidRequestMessage(response, "audio does not satisfy the transcription recipe's admission policy")
 				return
 			}
@@ -105,7 +106,7 @@ func (h *Handler) nativeAudioTranscriptions(response http.ResponseWriter, reques
 		writeError(response, http.StatusInternalServerError, "transcription_failed", status.Failure)
 		return
 	}
-	transcription, err := speechrecognition.RequireTranscription(request.Context(), h.repository, status.Outputs[0])
+	transcription, err := recipecontract.RequireTranscription(request.Context(), h.repository, status.Outputs[0])
 	if err != nil {
 		writeError(response, http.StatusInternalServerError, "invalid_output", "transcription output is unavailable or invalid: "+err.Error())
 		return

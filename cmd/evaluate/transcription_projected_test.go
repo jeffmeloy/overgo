@@ -22,7 +22,6 @@ import (
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
 	"overgo/internal/servingtest"
-	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -130,12 +129,12 @@ func TestE4BProjectedTranscription(t *testing.T) {
 		Execution: evaluation.ExecutionPolicy{Lifecycle: evaluation.LifecycleResident, Prompting: evaluation.PromptingChatTemplate}}
 	plan := testcheck.Must(evaluation.BindTranscription(compiled, authorities))(t)
 	testcheck.NoError(t, source.Close())
-	report := testcheck.Must(evaluation.EvaluateTranscriptionResources(ctx, store, compiled, plan, candidate.Inventory.Manifest.ID, inputs, evaluation.TranscriptionResourceOptions{TimedRuns: 2}, sourceMemoryBytes))(t)
+	report := testcheck.Must(evaluation.EvaluateTranscriptionResources(ctx, store, compiled, plan, candidate.Inventory.Manifest.ID, inputs, evaluation.TranscriptionResourceOptions{TimedRuns: 2}, sourceMemoryBytes, loadTranscriptionRuntime))(t)
 	if report.Summary.Runs != 16 || report.Summary.AdmissionFailures != 0 || report.Summary.InferenceFailures != 0 || report.QualityScore.Utterances != 8 {
 		t.Fatalf("incorrect execution denominator: %+v quality=%+v", report.Summary, report.QualityScore)
 	}
 	for _, execution := range report.Executions {
-		output := testcheck.Must(speechrecognition.RequireTranscription(ctx, store, execution.Output))(t)
+		output := testcheck.Must(recipecontract.RequireTranscription(ctx, store, execution.Output))(t)
 		if !slices.Contains(expected[execution.Name], output.Text) {
 			t.Fatalf("%s transcript differs from both native precisions: %q", execution.Name, output.Text)
 		}
@@ -147,7 +146,7 @@ func TestE4BProjectedTranscription(t *testing.T) {
 	suite.MaxTokens = 1
 	compiled = testcheck.Must(evaluation.CompileTranscription(suite))(t)
 	plan = testcheck.Must(evaluation.BindTranscription(compiled, authorities))(t)
-	truncated := testcheck.Must(evaluation.EvaluateTranscriptionResources(ctx, store, compiled, plan, candidate.Inventory.Manifest.ID, inputs[:1], evaluation.TranscriptionResourceOptions{TimedRuns: 1}, sourceMemoryBytes))(t)
+	truncated := testcheck.Must(evaluation.EvaluateTranscriptionResources(ctx, store, compiled, plan, candidate.Inventory.Manifest.ID, inputs[:1], evaluation.TranscriptionResourceOptions{TimedRuns: 1}, sourceMemoryBytes, loadTranscriptionRuntime))(t)
 	if truncated.Summary.InferenceFailures != 1 || truncated.QualityScore.InferenceFailures != 1 || truncated.QualityScore.WordErrorRate != 1 {
 		t.Fatalf("truncated transcript escaped the failure denominator: %+v", truncated)
 	}

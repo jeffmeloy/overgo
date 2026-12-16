@@ -26,29 +26,11 @@ import (
 	"overgo/internal/trainingprogram"
 )
 
-// TranscriptionSchema identifies persisted typed transcription output.
-const TranscriptionSchema = "overgo/audio-transcription/v1"
-
-// AudioAdmissionFailure is the stable run-record failure code for audio
-// rejected before model execution.
-const AudioAdmissionFailure = "audio-admission-refused"
-
 // AudioFormatFailure identifies decoded audio incompatible with the recipe.
 const AudioFormatFailure = "audio-format-mismatch"
 
-var transcriptionContract = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: TranscriptionSchema}
-
 // ErrAudioAdmissionRefused reports deterministic quarantine before inference.
 var ErrAudioAdmissionRefused = errors.New("speech recognition: audio admission refused")
-
-// RunBinding supplies the immutable execution authorities recorded with a run.
-type RunBinding struct {
-	Key         string
-	CodeCommit  string
-	Environment artifact.ID
-	Dataset     artifact.ID
-	Split       artifact.ID
-}
 
 // transcriptionWorkspace owns all reusable mutable storage for one caller.
 // Its zero value is ready to use and must not be shared concurrently.
@@ -245,7 +227,7 @@ func loadCheckpointProjection(ctx context.Context, repository artifact.Repositor
 	}, checkpoint.Weights)
 }
 
-func (transcriber *transcriptionModel) transcribe(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, workspace *transcriptionWorkspace, binding RunBinding, detector *speechactivity.Detector, activityWorkspace *speechactivity.DetectionWorkspace) (recipecontract.Transcription, runrecord.Run, error) {
+func (transcriber *transcriptionModel) transcribe(ctx context.Context, data []byte, origin dataset.AudioPayloadOrigin, policy dataset.AudioInspectionPolicy, workspace *transcriptionWorkspace, binding recipecontract.SpeechRunBinding, detector *speechactivity.Detector, activityWorkspace *speechactivity.DetectionWorkspace) (recipecontract.Transcription, runrecord.Run, error) {
 	if transcriber == nil || ctx == nil || workspace == nil || binding.Key == "" ||
 		binding.Dataset.Valid() != binding.Split.Valid() ||
 		binding.Dataset.Valid() && (binding.Dataset.Kind() != artifact.KindDataset || binding.Split.Kind() != artifact.KindDatasetShard) {
@@ -271,7 +253,7 @@ func (transcriber *transcriptionModel) transcribe(ctx context.Context, data []by
 	}
 	phases := completedTranscriptionPhases(decodeDuration, 0, 0, 0)
 	if inspection.Decision.Outcome != recipecontract.AudioAdmissionAccepted {
-		return transcriber.failedExecution(ctx, binding, inputs, AudioAdmissionFailure, started, &walls, phases, ErrAudioAdmissionRefused)
+		return transcriber.failedExecution(ctx, binding, inputs, recipecontract.AudioAdmissionFailure, started, &walls, phases, ErrAudioAdmissionRefused)
 	}
 	if inspection.Signal.Format != transcriber.contract.Format {
 		return transcriber.failedExecution(ctx, binding, inputs, AudioFormatFailure, started, &walls, phases, errors.New("speech recognition: decoded audio format differs"))
@@ -293,7 +275,7 @@ func (transcriber *transcriptionModel) transcribe(ctx context.Context, data []by
 			spans[i] = segment.Span
 		}
 		if len(spans) == 0 {
-			return transcriber.failedExecution(ctx, binding, inputs, AudioAdmissionFailure, started, &walls, phases, ErrAudioAdmissionRefused)
+			return transcriber.failedExecution(ctx, binding, inputs, recipecontract.AudioAdmissionFailure, started, &walls, phases, ErrAudioAdmissionRefused)
 		}
 	}
 	pieces := make([]transcriptionPiece, 0, len(spans))
@@ -328,7 +310,7 @@ func (transcriber *transcriptionModel) transcribe(ctx context.Context, data []by
 	if err = result.Validate(); err != nil {
 		return transcriber.failedExecution(ctx, binding, inputs, "transcription-postprocess-failed", started, &walls, phases, err)
 	}
-	output, err := artifact.JSONContent(transcriptionContract, result)
+	output, err := artifact.JSONContent(recipecontract.TranscriptionContract(), result)
 	if err != nil {
 		return recipecontract.Transcription{}, runrecord.Run{}, err
 	}
@@ -371,12 +353,7 @@ func (transcriber *transcriptionModel) transcribe(ctx context.Context, data []by
 	return result, run, nil
 }
 
-// RequireTranscription loads one canonical persisted transcription output.
-func RequireTranscription(ctx context.Context, reader artifact.Reader, id artifact.ID) (recipecontract.Transcription, error) {
-	return artifact.RequireCanonicalJSON[recipecontract.Transcription](ctx, reader, transcriptionContract, id)
-}
-
-func persistSpeechRun(ctx context.Context, repository artifact.Repository, definition artifact.ID, binding RunBinding, outcome runrecord.Outcome, inputs, outputs []artifact.ID, failure string, measured uint64, phases []runrecord.PhaseMetric) (runrecord.Run, error) {
+func persistSpeechRun(ctx context.Context, repository artifact.Repository, definition artifact.ID, binding recipecontract.SpeechRunBinding, outcome runrecord.Outcome, inputs, outputs []artifact.ID, failure string, measured uint64, phases []runrecord.PhaseMetric) (runrecord.Run, error) {
 	// A failure can precede later stages. Omit those unexecuted stages;
 	// zero durations are not measurements and remain invalid run evidence.
 	if outcome == runrecord.OutcomeFailed {
@@ -397,14 +374,14 @@ func persistSpeechRun(ctx context.Context, repository artifact.Repository, defin
 	return run, nil
 }
 
-func (transcriber *transcriptionModel) failedExecution(ctx context.Context, binding RunBinding, inputs []artifact.ID, failure string, started processmeasure.Stopwatch, walls *processmeasure.Walls, phases []runrecord.PhaseMetric, executionErr error) (recipecontract.Transcription, runrecord.Run, error) {
+func (transcriber *transcriptionModel) failedExecution(ctx context.Context, binding recipecontract.SpeechRunBinding, inputs []artifact.ID, failure string, started processmeasure.Stopwatch, walls *processmeasure.Walls, phases []runrecord.PhaseMetric, executionErr error) (recipecontract.Transcription, runrecord.Run, error) {
 	run, err := transcriber.failedRun(ctx, binding, inputs, failure, started, walls, phases, executionErr)
 	return recipecontract.Transcription{}, run, err
 }
 
 // failedRun records a run that failed under failure, with what it measured, and returns it with the cause; a run whose
 // context ended, or whose walls could not be read, records nothing.
-func (transcriber *transcriptionModel) failedRun(ctx context.Context, binding RunBinding, inputs []artifact.ID, failure string, started processmeasure.Stopwatch, walls *processmeasure.Walls, phases []runrecord.PhaseMetric, cause error) (runrecord.Run, error) {
+func (transcriber *transcriptionModel) failedRun(ctx context.Context, binding recipecontract.SpeechRunBinding, inputs []artifact.ID, failure string, started processmeasure.Stopwatch, walls *processmeasure.Walls, phases []runrecord.PhaseMetric, cause error) (runrecord.Run, error) {
 	if ctx.Err() != nil {
 		return runrecord.Run{}, cause
 	}

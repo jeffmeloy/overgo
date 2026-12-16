@@ -241,12 +241,12 @@ func TestASRCPUBaselineAcceptance(t *testing.T) {
 			t.Fatalf("run authority: %v", err)
 		}
 		if expected, speech := want[measured.Name]; speech {
-			transcript, err := speechrecognition.RequireTranscription(t.Context(), store, measured.Output)
+			transcript, err := recipecontract.RequireTranscription(t.Context(), store, measured.Output)
 			if err != nil || run.Outcome != runrecord.OutcomeSucceeded || transcript.Text != expected {
 				t.Fatalf("fresh transcript %s differs: %q, %v", measured.Name, transcript.Text, err)
 			}
 		} else {
-			failure := speechrecognition.AudioAdmissionFailure
+			failure := recipecontract.AudioAdmissionFailure
 			if measured.Name == "wrong-rate" {
 				failure = speechrecognition.AudioFormatFailure
 			}

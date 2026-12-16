@@ -22,7 +22,6 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipecontract"
 	"overgo/internal/runrecord"
-	"overgo/internal/speechrecognition"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -31,7 +30,7 @@ type audioMeasurementFixture struct {
 	l                               *adapterLifecycle
 	corpus                          lifecycleCorpus
 	directory, executable, manifest string
-	binding                         speechrecognition.RunBinding
+	binding                         recipecontract.SpeechRunBinding
 	controls                        []dataset.AudioInspection
 }
 
@@ -51,7 +50,7 @@ func newAudioMeasurementFixture(t *testing.T) *audioMeasurementFixture {
 	environment := testcheck.Must(runrecord.CurrentEnvironment("cpu", fmt.Sprintf("go-host-reference/source=%s/gomaxprocs=%d", sourceIdentity, runtime.GOMAXPROCS(0))))(t)
 	batch, err := environment.Batch("audio-measurement/environment/" + environment.ID.String())
 	l.commit(t, batch, err)
-	f.binding = speechrecognition.RunBinding{CodeCommit: strings.TrimSpace(baselineCommand(t, l.fixture.root, "git", "rev-parse", "HEAD")), Environment: environment.ID, Dataset: f.corpus.suite.Dataset, Split: f.corpus.suite.Split}
+	f.binding = recipecontract.SpeechRunBinding{CodeCommit: strings.TrimSpace(baselineCommand(t, l.fixture.root, "git", "rev-parse", "HEAD")), Environment: environment.ID, Dataset: f.corpus.suite.Dataset, Split: f.corpus.suite.Split}
 	// Silence has known geometry. Corrupt bytes have no decoded duration or
 	// transcript denominator; preserve their admission receipt separately.
 	silence := testutil.MonoPCM16WAV(uint32(l.fixture.frontend.SampleRate), make([]int16, l.fixture.frontend.Geometry.WindowSamples))

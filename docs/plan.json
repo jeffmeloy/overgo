@@ -1,5 +1,5 @@
 {
-  "campaign": "Reduce repeated work and code while improving capability and end-to-end performance. Treat SQA findings as suggestions. Verify the cause, scope and cost before ranking a fix. Agents propose changes and investigate failures. Existing Go checks derive selection, credit, comparisons and stop decisions from bound inputs. Freeze the control, eligible population, metrics, costs, margins, exclusions and stop rule before observing candidate results. A changed protocol needs matched controls. Never award a gain for moving the target, narrowing coverage or dropping failures. Keep the incumbent unless complete comparable evidence meets the declared objective and all protected bounds. Missing, conflicting or underpowered evidence is inconclusive. Distinguish that from measured harm, inapplicability and a completed investigation. Reuse negative results. Retire conditional work only against the recorded prerequisite or stop reason. No retirement grants promotion. Prefer deletion, then reuse. Derive decisions once and preserve deterministic replay. Keep the cheapest faithful regression check and distinct integration coverage. Remove superseded paths and duplicate runs together. Rank avoidable work by measured cost times frequency, counting shared work once. Use existing landing, lane and scorecard records. Report net code, tests, dependencies, time to verdict, GPU occupancy, peak memory and user gains at milestones. Count retries, preparation and displaced costs. Keep scratch isolated under OVERGO_DATA_ROOT on quota failures. Respect quiet periods and one live GPU workload. Use ordinary card waits for host checks, recorded replay and CPU fits. During exclusive timing allow only reading and isolated edits. Serialize manifest updates. After each step, use its result to merge ready work that shares setup, evidence or code into one landing with separate checks. Rerank all open work here by user benefit, recurring cost saved and time to unlock other work per engineering and GPU hour. Use list order for priority. Keep all open work ranked here. Keep a dependency only for a required implementation, input, evidence or approval. Run independent intake on current bindings. Repeat only reached work after changes, using full coverage if reach is unknown. A test pass alone never certifies a timing or quality measurement. Reuse only exact evidence. Select tests by verified reach and credit cells by executed code with conservative fallback. Preserve the Linux baseline and individual targets. Preserve all scope, checks and authorizations. Remove satisfied prerequisites on Landed-Row evidence or explicit retirement. Use pinned combine_sharegpt fixtures and immutable OvergoDB records. Separate fit, comparison and sealed audit families. The local unpublished MOSS-Image-SFT control uses verified TIFA v1.0 terms and serving Qwen3.5-4B. Cap each search at one measured fixed-order pass of GPU time. Compare cost to matched image quality on unseen families, then quality at equal cost. Exploration earns no qualification, serving or scorecard credit. Require proven handoff, final kernels and one frozen audit. Check affected cells and require a current full scorecard for promotion. File measurement work as needed. Keep Flash Next as MoE control, Unsloth Q8_0 as Qwen4 baseline and AtomicChat Uncensored Q8_0 independent. Tune serving separately and require Qwen4 parity for donor trials. Preserve fallback and media replay. This plan owns dispatch. Scope expansions, downloads, training, activation and external publication require separate authorization. SQA-779. Check backup reachability at green milestones. Only an authorized fast-forward to a confirmed destination may publish. Verify remote ancestry. Never auto-push per landing.",
+  "campaign": "Reduce repeated work and code while improving capability and end-to-end performance. Treat SQA findings as suggestions. Verify the cause, scope and cost before ranking a fix. Agents propose changes and investigate failures. Existing Go checks derive selection, credit, comparisons and stop decisions from bound inputs. Freeze the control, eligible population, metrics, costs, margins, exclusions and stop rule before observing candidate results. A changed protocol needs matched controls. Never award a gain for moving the target, narrowing coverage or dropping failures. Keep the incumbent unless complete comparable evidence meets the declared objective and all protected bounds. Missing, conflicting or underpowered evidence is inconclusive. Distinguish that from measured harm, inapplicability and a completed investigation. Reuse negative results. Retire conditional work only against the recorded prerequisite or stop reason. No retirement grants promotion. Prefer deletion, then reuse. Derive decisions once and preserve deterministic replay. Keep the cheapest faithful regression check and distinct integration coverage. Remove superseded paths and duplicate runs together. Rank avoidable work by measured cost times frequency, counting shared work once. Use existing landing, lane and scorecard records. Report net code, tests, dependencies, time to verdict, GPU occupancy, peak memory and user gains at milestones. Count retries, preparation and displaced costs. Keep scratch isolated under OVERGO_DATA_ROOT on quota failures. Respect quiet periods and one live GPU workload. Use ordinary card waits for host checks, recorded replay and CPU fits. During exclusive timing allow only reading and isolated edits. Keep broad cleanup last. Combine its shared package changes in one retest window clear of Wan timing. Serialize manifest updates. After each step, use its result to merge ready work that shares setup, evidence or code into one landing with separate checks. Rerank all open work here by user benefit, recurring cost saved and time to unlock other work per engineering and GPU hour. Use list order for priority. Keep all open work ranked here. Keep a dependency only for a required implementation, input, evidence or approval. Run independent intake on current bindings. Repeat only reached work after changes, using full coverage if reach is unknown. A test pass alone never certifies a timing or quality measurement. Reuse only exact evidence. Select tests by verified reach and credit cells by executed code with conservative fallback. Preserve the Linux baseline and individual targets. Preserve all scope, checks and authorizations. Remove satisfied prerequisites on Landed-Row evidence or explicit retirement. Use pinned combine_sharegpt fixtures and immutable OvergoDB records. Separate fit, comparison and sealed audit families. The local unpublished MOSS-Image-SFT control uses verified TIFA v1.0 terms and serving Qwen3.5-4B. Cap each search at one measured fixed-order pass of GPU time. Compare cost to matched image quality on unseen families, then quality at equal cost. Exploration earns no qualification, serving or scorecard credit. Require proven handoff, final kernels and one frozen audit. Check affected cells and require a current full scorecard for promotion. File measurement work as needed. Keep Flash Next as MoE control, Unsloth Q8_0 as Qwen4 baseline and AtomicChat Uncensored Q8_0 independent. Tune serving separately and require Qwen4 parity for donor trials. Preserve fallback and media replay. This plan owns dispatch. Scope expansions, downloads, training, activation and external publication require separate authorization. SQA-779. Check backup reachability at green milestones. Only an authorized fast-forward to a confirmed destination may publish. Verify remote ancestry. Never auto-push per landing.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -25,8 +25,19 @@
       "title": "Qualify the Ada overlap on Wan clips first. Keep packing and query error profiles offline. In compile-binding, trace the Control peak across live sessions, allocator buckets and scratch before changing retention. Use one manifest writer, screen on L4 and qualify adaptive dispatch and fallback locally per workload.",
       "steps": [
         {
+          "id": "wan-pairing",
+          "title": "Record matched wall, launch and RGB evidence for both schedules with the current quiet checks in one resumable Wan batch.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestWanPairsChangeOnlyTheAttentionSchedule$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestWorkflowRecordingResumesOnlyMissingSittings|TestWorkflowRecordingRefusesAnUnpinnedBuild)$' \u0026\u0026 go test -count=1 ./internal/workflowclock -run '^TestATimedSectionBesideOtherWorkIsNotRecorded$'",
+          "files": [
+            "cmd/loop",
+            "internal/workflowclock",
+            "internal/latentvideo"
+          ],
+          "rationale": "The two historical Wan builds lack the current contention guard. Use the synchronous PTX from e803ae250082 and the embedded overlapped schedule in separate processes with the same build, data and device. Refuse changes outside the one entry body. Verify the selected module per run before granting resume credit. Alternate wall order by workflow and include independent full precision profiles. Leave serving unchanged."
+        },
+        {
           "id": "wan-clips",
-          "title": "Pair synchronous and overlapped eight-bit Wan on T2V, InP, Control and Camera. Pin two clean builds with only the schedule changed. Use loop -run-tests -card -wan-clock. Match pre-encode RGB hashes. Pair other surviving changes and combinations separately. Reuse the block replay for V-only and full output error, softmax total variation, top-mass overlap and Kendall tau-b on the bounded top-token union.",
+          "title": "Pair synchronous and overlapped eight-bit Wan on T2V, InP, Control and Camera. Use loop -run-tests -card -wan-clock paired with one clean executable and two pinned modules. Match pre-encode RGB hashes. Pair other surviving changes and combinations separately. Reuse the block replay for V-only and full output error, softmax total variation, top-mass overlap and Kendall tau-b on the bounded top-token union.",
           "verify": "go test -count=1 ./internal/scorecard -run '^TestWanSitePrecisionBindsMatchedProfilesAndQuality$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestWanPairedClipsBindQualityTimeAndPeak$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^(TestEightBitAttentionMatchesTheReferenceWithinItsTolerance|TestExecutorBF16AttentionMatchesRoundedReference|TestAttentionInRegistersAgreesWithTheNativeKernel|TestAttentionWritesEveryRowOnNaN)$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=modeltest ./internal/latentvideo -count=1 -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$'",
           "files": [
             "internal/cuda/executor",
@@ -36,7 +47,10 @@
             "internal/scorecard/wan_paired_time.jsonl",
             "internal/scorecard/wan_paired_clips.json"
           ],
-          "rationale": "Replay site captures for quality only. Match workflow, prompt, seed, shape, inputs, machine and recorder before timing. Reuse only proven unaffected controls. Link run IDs for GUI review. Separate profiles proving dispatch from wall runs measuring first-output, elapsed time, failure-rate and peak-device-memory. Freeze worst-frame PSNR on independent controls and require it plus 22 dB mean per clip at every scale. Keep the incumbent on a miss. Require held-out evidence for broader claims."
+          "rationale": "Replay site captures for quality only. Match workflow, prompt, seed, shape, inputs, machine and recorder before timing. Reuse only proven unaffected controls. Link run IDs for GUI review. Separate profiles proving dispatch from wall runs measuring first-output, elapsed time, failure-rate and peak-device-memory. Freeze worst-frame PSNR on independent controls and require it plus 22 dB mean per clip at every scale. Keep the incumbent on a miss. Require held-out evidence for broader claims.",
+          "depends_on": [
+            "attention/wan-pairing"
+          ]
         },
         {
           "id": "compile-binding",
@@ -232,6 +246,24 @@
       ]
     },
     {
+      "id": "checkpoint",
+      "title": "Use the same test records as the background runner to identify covered checkpoints after interrupted runs. Keep publication an explicit owner action.",
+      "steps": [
+        {
+          "id": "coverage",
+          "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestPushableCountsCarriedPasses$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/loop",
+            "cmd/plan"
+          ],
+          "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
+        }
+      ]
+    },
+    {
       "id": "dataset-release",
       "title": "Run M2 through M6 offline on the pinned slice. Build panels and rewrites independently from the same split. Keep native model qualification, the sealed handoff and pilot admission distinct.",
       "steps": [
@@ -348,24 +380,6 @@
           "depends_on": [
             "dataset-release/families"
           ]
-        }
-      ]
-    },
-    {
-      "id": "checkpoint",
-      "title": "Use the same test records as the background runner to identify covered checkpoints after interrupted runs. Keep publication an explicit owner action.",
-      "steps": [
-        {
-          "id": "coverage",
-          "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestPushableCountsCarriedPasses$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/loop",
-            "cmd/plan"
-          ],
-          "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
         }
       ]
     },

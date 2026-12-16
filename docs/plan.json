@@ -21,23 +21,41 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "attention",
-      "title": "Qualify the Ada overlap on Wan clips first. Keep packing and query error profiles offline. In compile-binding, trace the Control peak across live sessions, allocator buckets and scratch before changing retention. Use one manifest writer, screen on L4 and qualify adaptive dispatch and fallback locally per workload.",
+      "id": "checkpoint",
+      "title": "Use the same test records as the background runner to identify covered checkpoints after interrupted runs. Keep publication an explicit owner action.",
       "steps": [
         {
-          "id": "compile-binding",
-          "title": "Bind the kernel, its workspace and its precision policy together",
-          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanCompiledAttentionBindsPrecisionLayoutAndScratch$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanAttentionFallsBackOnStaleBindings$'",
+          "id": "method-reach",
+          "title": "Narrow method-set retests to selectors that can change through promotion. Keep interface, reflection and dependency coverage conservative.",
+          "verify": "go test -count=1 ./internal/landing -run '^(TestAMethodSetChangeOwesTheTestsThatAskForIt|TestACountOfAnInterfacesMethodsAsksForNoTypesMethodSet|TestRepeatedBasesReuseReachWithoutChangingStanding)$' \u0026\u0026 go test -tags wholetree -count=1 ./internal/landing -run '^TestReachInvariants$'",
           "files": [
-            "internal/cuda/executor",
-            "internal/latentvideo"
+            "internal/landing/method_set_reach.go",
+            "internal/landing/method_set_reach_test.go"
           ],
-          "rationale": "Use the simplest qualified kernel as the default. Select by legal shape, mask, dtype, live cache and available workspace using existing counters and bound timings. Avoid new scans and synchronization. Compare fixed dispatch, observation alone and adaptive dispatch. Count selection, shared K/V and fallback costs. Use the default on stale or missing evidence. Reuse existing descriptors. Recheck actual dispatch, affected paired clips, peak-device-memory and downstream parity before changing a recipe."
+          "rationale": "SQA-875. Replay 1b819c4f9 against current execution records. Expect no unrelated pass-through invalidation when adding Store.LocalLocations. Cover removal, signature changes, shadowing, method values and repeated bases. Retain whole-type reach for external observers. Check linked sources before touching reflection logic. Compare selected tests and prior durations separately from actual wall time."
         },
+        {
+          "id": "coverage",
+          "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",
+          "verify": "go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestPushableCountsCarriedPasses$'",
+          "files": [
+            "internal/landing",
+            "internal/plan",
+            "cmd/loop",
+            "cmd/plan"
+          ],
+          "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
+        }
+      ]
+    },
+    {
+      "id": "attention",
+      "title": "Stabilize Flash Next held prompts and resumed decode. Keep the measured Wan overlap. Reuse compiled bindings and trace Control peak across live sessions, allocator buckets and scratch before changing retention. Keep packing and query error profiles offline. Serialize manifest changes. Screen on L4 and qualify dispatch and fallback locally per workload.",
+      "steps": [
         {
           "id": "held-replay",
           "title": "Keep Flash Next expert placement stable from a held prompt through a resumed branch and its next decode.",
-          "verify": "go test -count=1 -tags=modeltest ./internal/inference -run '^TestHeldResidentReplay$'",
+          "verify": "go test -count=1 ./internal/inference -run '^TestBranchAppendProtectsSharedPrefixes$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/inference -run '^(TestQSACellsHoldOneCapacity|TestQSABranchReadsOnFromAHeldBoundary)$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestHeldResidentReplay$'",
           "card_work": true,
           "files": [
             "internal/inference",
@@ -45,6 +63,16 @@
             "internal/modeldevice"
           ],
           "rationale": "Reproduce evidence 3cd2ba653b9e38098ec24cf22de141f9fb0117316b1078020422377c4068e8ed on both resident layouts. Trace scratch, pool, graph, fork and prefetch growth before reserving. Derive peak needs from the executed geometry and live owners. Never pad by a fixed byte count. Require unchanged placement after prefill, bitwise cold and warm logits, genuine capacity refusal and protected first-output, throughput and peak-device-memory."
+        },
+        {
+          "id": "compile-binding",
+          "title": "Reuse the existing compiled precision, layout and scratch binding. Prove fallback on stale inputs and measure the cost of any remaining runtime choice.",
+          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanCompiledAttentionBindsPrecisionLayoutAndScratch$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanAttentionFallsBackOnStaleBindings$'",
+          "files": [
+            "internal/cuda/executor",
+            "internal/latentvideo"
+          ],
+          "rationale": "Use the simplest qualified kernel as the default. Select by legal shape, mask, dtype, live cache and available workspace using existing counters and bound timings. Avoid new scans and synchronization. Compare fixed dispatch, observation alone and adaptive dispatch. Count selection, shared K/V and fallback costs. Use the default on stale or missing evidence. Reuse existing descriptors. Recheck actual dispatch, affected paired clips, peak-device-memory and downstream parity before changing a recipe."
         },
         {
           "id": "stream-replay",
@@ -211,34 +239,6 @@
             "qwen4/atomicchat",
             "qwen4/serving"
           ]
-        }
-      ]
-    },
-    {
-      "id": "checkpoint",
-      "title": "Use the same test records as the background runner to identify covered checkpoints after interrupted runs. Keep publication an explicit owner action.",
-      "steps": [
-        {
-          "id": "method-reach",
-          "title": "Narrow method-set retests to selectors that can change through promotion. Keep interface, reflection and dependency coverage conservative.",
-          "verify": "go test -count=1 ./internal/landing -run '^(TestAMethodSetChangeOwesTheTestsThatAskForIt|TestACountOfAnInterfacesMethodsAsksForNoTypesMethodSet|TestRepeatedBasesReuseReachWithoutChangingStanding)$' \u0026\u0026 go test -tags wholetree -count=1 ./internal/landing -run '^TestReachInvariants$'",
-          "files": [
-            "internal/landing/method_set_reach.go",
-            "internal/landing/method_set_reach_test.go"
-          ],
-          "rationale": "SQA-875. Replay 1b819c4f9 against current execution records. Expect no unrelated pass-through invalidation when adding Store.LocalLocations. Cover removal, signature changes, shadowing, method values and repeated bases. Retain whole-type reach for external observers. Check linked sources before touching reflection logic. Compare selected tests and prior durations separately from actual wall time."
-        },
-        {
-          "id": "coverage",
-          "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestPushableCountsCarriedPasses$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "cmd/loop",
-            "cmd/plan"
-          ],
-          "rationale": "Reuse lane discovery, reach digests, ancestry, environment, data and existing pass records. Require complete coverage and zero unresolved failures for that revision. Refuse unknown, stale, skipped, incomplete or divergent evidence. Test a yield, changed inputs, a later failure, and a superseded failure. Keep -next offline using the known tracking ref. Recheck the live remote in -push, require explicit confirmation and fast-forward only. Never push from dispatch."
         }
       ]
     },

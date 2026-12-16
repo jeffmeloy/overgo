@@ -7,7 +7,7 @@
       "handle": "@mr_white",
       "name": "Mr. White",
       "description": "60-year-old retired English gentleman, affectionate yet impulsive and haunted once the paw's curse takes hold.",
-      "visual_prompt": "Mr. White, 60-year-old 1902 English gentleman with silver-white combed hair, thick white handlebar moustache, weathered expressive eyes, wearing a brown herringbone wool tweed jacket over a burgundy waistcoat and white wingtip collar, crisp period cinema portrait.",
+      "visual_prompt": "Mr. White, 60-year-old 1902 English gentleman with combed silver-grey hair, neatly trimmed silver-grey beard and moustache, weathered expressive eyes, wearing a dark charcoal-black Victorian frock coat over a black waistcoat, crisp white collar, and dark silk tie.",
       "voice_profile": "warm gravelly 60-year-old British baritone, shifting from genial warmth to trembling dread",
       "sheet_layout": "two_panel_portrait_full",
       "slot_index": 1
@@ -17,7 +17,7 @@
       "handle": "@herbert",
       "name": "Herbert White",
       "description": "24-year-old son of Mr. and Mrs. White, bright, affectionate, and playfully skeptical factory worker.",
-      "visual_prompt": "Herbert White, 24-year-old 1902 Englishman with neatly parted chestnut hair, warm intelligent eyes, wearing a charcoal wool waistcoat over a crisp white shirt and dark silk cravat, crisp period cinema portrait.",
+      "visual_prompt": "Herbert White, 24-year-old 1902 Englishman with neatly combed dark brown hair, lean athletic build, warm bright smile, wearing a simple dark charcoal-black button-up work shirt and dark trousers.",
       "voice_profile": "bright witty 24-year-old British tenor, warm amused charm",
       "sheet_layout": "two_panel_portrait_full",
       "slot_index": 2
@@ -26,9 +26,9 @@
       "id": "char-mrs-white",
       "handle": "@mrs_white",
       "name": "Mrs. White",
-      "description": "58-year-old devoted Victorian mother, calm and sharp-witted at first, then consumed by fierce maternal grief.",
-      "visual_prompt": "Mrs. White, 58-year-old 1902 English woman with silver-streaked hair pinned in a neat Victorian bun, kind tired eyes, wearing a forest-green wool dress with white lace collar and dark knitted shawl, crisp period cinema portrait.",
-      "voice_profile": "gentle crisp 58-year-old English matron, shifting from warm calm to desperate trembling anguish",
+      "description": "60-year-old devoted Victorian mother, calm and sharp-witted at first, then consumed by fierce maternal grief.",
+      "visual_prompt": "Mrs. White, 60-year-old 1902 English woman with wavy silver-white hair parted softly, kind lined face, wearing a modest black Victorian dress with dark shawl cape.",
+      "voice_profile": "gentle crisp 60-year-old English matron, shifting from warm calm to desperate trembling anguish",
       "sheet_layout": "two_panel_portrait_full",
       "slot_index": 3
     },
@@ -37,7 +37,7 @@
       "handle": "@morris",
       "name": "Sergeant-Major Morris",
       "description": "52-year-old retired British Army veteran returned from twenty-one years in India, bearing the cursed talisman.",
-      "visual_prompt": "Sergeant-Major Morris, 52-year-old retired British Army veteran with weathered sun-lined face, grey-flecked short beard and cropped hair, solemn haunted eyes, wearing a heavy weathered olive wool military trench coat over a dark tweed vest, crisp period cinema portrait.",
+      "visual_prompt": "Sergeant-Major Morris, 52-year-old clean-shaven retired British Army veteran with weathered sun-lined face, cropped dark hair, solemn haunted eyes, wearing a weathered olive-brown wool military uniform tunic with brass buttons, olive shirt, and dark olive tie.",
       "voice_profile": "deep weathered raspy 52-year-old British military bass, solemn haunted urgency",
       "sheet_layout": "two_panel_portrait_full",
       "slot_index": 4
@@ -47,7 +47,7 @@
       "handle": "@stranger",
       "name": "Maw and Meggins Representative",
       "description": "42-year-old formal Victorian company emissary bearing tragic news and two hundred pounds compensation.",
-      "visual_prompt": "42-year-old 1902 Victorian gentleman emissary, pale solemn face, neatly trimmed dark brown hair and moustache, wearing a tailored black wool greatcoat, crisp white wingtip collar, black silk tie, dark leather gloves, holding a black silk top hat, crisp period cinema portrait.",
+      "visual_prompt": "42-year-old clean-shaven Victorian gentleman emissary, pale solemn face, dark hair, wearing a tailored black wool three-piece suit, crisp white collared shirt, and grey-taupe felt fedora hat.",
       "voice_profile": "quiet measured 42-year-old educated British baritone, strained formal sympathy",
       "sheet_layout": "two_panel_portrait_full",
       "slot_index": 5
@@ -59,7 +59,7 @@
       "handle": "@parlour_night",
       "kind": "location",
       "name": "Laburnam Villa Parlour (Stormy Night)",
-      "visual_prompt": "Single-room empty 1902 Victorian parlour at night: steady warm orange coal fireplace centered on rear wall beneath carved dark mahogany mantel with framed landscape oil painting and twin glowing brass wall candle sconces, floral wingback armchair positioned back-left beside the hearth, crimson velvet drapes framing rain-streaked blue leaded storm windows along the rear-left wall, central mahogany table with wooden chessboard in foreground, dark upright wooden piano along the mid-right wall, closed dark paneled mahogany parlour door with brass doorknob on far-right wall, aged dark-plaster ceiling in deep shadow.",
+      "visual_prompt": "Single-room empty 1902 Victorian parlour at night: white paneled parlour doorway and dark sideboard cabinet on the far-left wall, carved dark fireplace with glowing warm orange fire centered on rear wall beneath a framed dark oil portrait and twin dark candlesticks, tall carved dark oak wardrobe to the right of the fireplace, tall sash window with cream roller blinds on the right wall, dark wooden table and wooden chairs on a patterned Persian rug in the center foreground.",
       "sheet_layout": "single_room_plate",
       "slot_index": 6
     },
@@ -68,7 +68,7 @@
       "handle": "@parlour_morning",
       "kind": "location",
       "name": "Laburnam Villa Parlour (Cold Winter Morning)",
-      "visual_prompt": "Single-room empty 1902 Victorian parlour in crisp cold pale winter morning daylight matching Laburnam Villa: carved mahogany fireplace centered on rear wall with pale grey ashes beneath framed landscape oil painting and twin unlit brass wall sconces, floral wingback armchair back-left beside the hearth, crimson velvet drapes drawn open over frosty leaded bay windows on rear-left wall showing a wet winter garden gate, tidy central mahogany breakfast table with white porcelain teacups and wooden chessboard set aside, dark upright piano on mid-right wall, closed dark paneled mahogany parlour door on far-right wall.",
+      "visual_prompt": "Single-room empty 1902 Victorian parlour in crisp cold pale winter daylight matching Laburnam Villa: white paneled doorway on far-left wall, carved dark fireplace centered on rear wall with pale ashes beneath the framed dark oil portrait and twin candlesticks, tall dark oak wardrobe right of fireplace, bright pale winter daylight streaming through the tall sash window on the right wall onto the central dark wooden table and patterned Persian rug.",
       "sheet_layout": "single_room_plate",
       "slot_index": 7
     },
@@ -77,7 +77,7 @@
       "handle": "@bedroom_stairs",
       "kind": "location",
       "name": "Laburnam Villa Upstairs Bedroom (Midnight)",
-      "visual_prompt": "Single-room empty 1902 Victorian upstairs bedroom at midnight: wrought-iron and brass bedstead with heavy dark quilts on center-left, small wooden bedside table in center foreground holding one burning tallow candle in a brass saucer casting steady warm amber light, dark floral patterned Victorian wallpaper, frosted leaded bedroom window on rear-left wall pouring cold silver-blue winter moonlight across the floor, dark open wooden doorway on far-right leading toward the narrow timber landing.",
+      "visual_prompt": "Single-room empty 1902 Victorian upstairs bedroom at midnight: carved dark wood bedstead with white pillows and heavy dark quilts on the left, tall curtained sash window centered on the rear wall admitting cold silver-blue winter moonlight, dark wardrobe to the right of the window, dark wooden dresser with tall oval mirror along the far-right wall, patterned rug on dark floorboards.",
       "sheet_layout": "single_room_plate",
       "slot_index": 8
     },
@@ -86,7 +86,7 @@
       "handle": "@hallway_door",
       "kind": "location",
       "name": "Laburnam Villa Front Hallway & Bolted Oak Door (Midnight)",
-      "visual_prompt": "Single-room empty 1902 Victorian front hallway at midnight: heavy dark paneled oak front door centered ahead fitted with a high gleaming brass slide bolt near the top and heavy iron security chain across the jamb, tall arched leaded glass fanlight above the door pouring cold silver-blue winter moonlight down onto worn dark floorboards and woven hallway runner, shadowy damask Victorian wallpaper, small wooden hall chair beside the narrow dark oak staircase foot along the right wall.",
+      "visual_prompt": "Single-room empty 1902 Victorian front hallway at midnight: narrow dark oak staircase with turned wooden banister descending on the left, heavy dark paneled oak front door centered ahead beneath a small moonlit transom glass pane with high brass slide bolt and iron chain, small wooden hall chair tucked against the right wall on dark timber floorboards.",
       "sheet_layout": "single_room_plate",
       "slot_index": 9
     },
@@ -95,9 +95,18 @@
       "handle": "@paw",
       "kind": "prop",
       "name": "The Cursed Mummified Monkey's Paw",
-      "visual_prompt": "Isolated macro still photograph of a small ancient dried mummified monkey's paw with three withered curled fingers and dark leathery parchment skin resting on dark weathered mahogany wood under warm amber light, crisp sharp focus.",
+      "visual_prompt": "Isolated macro still photograph of a small ancient dried dark brown mummified monkey's paw with withered bony curled fingers and dark parchment skin, crisp sharp focus.",
       "sheet_layout": "macro_prop",
       "slot_index": 10
+    },
+    {
+      "id": "prop-chess",
+      "handle": "@chess",
+      "kind": "prop",
+      "name": "Wooden Chess Board",
+      "visual_prompt": "Isolated macro still photograph of a carved dark and light wooden chessboard with classic black and white wooden chess pieces in mid-game position, warm clear focus.",
+      "sheet_layout": "macro_prop",
+      "slot_index": 11
     }
   ],
   "chapters": [
@@ -114,30 +123,30 @@
           "location_id": "loc-parlour-night",
           "time_of_day": "stormy winter night",
           "mood": "warm domestic intimacy under a howling winter storm",
-          "lighting_key": "steady_amber_hearth_vs_blue_storm_window",
+          "lighting_key": "steady_amber_hearth_vs_cool_window_blinds",
           "scene_state": {
             "present_character_ids": ["char-mr-white", "char-herbert", "char-mrs-white"],
-            "lighting_state": "steady_warm_coal_hearth_and_brass_sconces",
+            "lighting_state": "steady_warm_hearth_firelight",
             "weather_state": "dry_indoors",
             "wardrobe_states": {
-              "char-mr-white": "dry_brown_herringbone_tweed",
-              "char-herbert": "dry_charcoal_waistcoat",
-              "char-mrs-white": "dry_forest_green_dress_and_dark_shawl"
+              "char-mr-white": "dark_charcoal_black_victorian_frock_coat_and_waistcoat",
+              "char-herbert": "dark_black_button_up_work_shirt",
+              "char-mrs-white": "modest_black_victorian_dress_and_dark_shawl"
             }
           },
           "world": {
-            "architecture": "1902 Victorian parlour of Laburnam Villa: roaring coal fireplace centered on rear wall beneath carved mahogany mantel, landscape oil painting, and twin brass wall sconces; crimson-draped blue leaded storm windows on rear-left wall; floral wingback armchair back-left beside the hearth; mahogany chess table center foreground; dark upright piano mid-right wall; dark paneled mahogany parlour door with brass knob on far-right wall.",
-            "lighting_physics": "Lit solely by steady warm amber coal firelight from the center-back hearth and gentle golden candle glow from the twin brass sconces, balanced against cold indigo storm moonlight through the rain-streaked leaded windows.",
-            "period_rules": "Authentic 1902 Edwardian parlour with aged dark-plaster ceiling resting in deep warm shadow, wool fabrics, and weathered mahogany woodwork throughout.",
-            "ambient_soundscape": "Steady warm coal fire hum in the iron grate, fierce winter storm wind moaning against rain-lashed leaded panes, soft rhythmic click of wooden knitting needles.",
+            "architecture": "1902 Victorian parlour of Laburnam Villa: white paneled doorway and dark sideboard on far-left wall; carved dark fireplace with warm glowing fire centered on rear wall beneath framed dark oil portrait and twin candlesticks; tall carved oak wardrobe right of fireplace; tall sash window with cream roller blinds on right wall; central dark wooden chess table and chairs on patterned Persian rug foreground.",
+            "lighting_physics": "Lit solely by steady warm amber firelight from the center-back hearth and soft dim night glow through the cream roller-blind sash window on the right wall.",
+            "period_rules": "Authentic 1902 Edwardian parlour with aged plaster walls, dark oak furniture, wool garments, and warm firelight shadows.",
+            "ambient_soundscape": "Steady warm coal fire hum in the center-back hearth, fierce winter storm wind moaning against the right-wall windowpanes, soft rhythmic click of wooden knitting needles.",
             "atmosphere_arc": "Cozy fireside banter over chess shifting smoothly into warm anticipation as heavy boots crunch up the wet gravel path outside.",
             "background_routines": {
-              "char-mrs-white": "seated comfortably in her floral wingback armchair back-left beside the coal hearth knitting green wool with wooden needles, glancing warmly across the chessboard",
+              "char-mrs-white": "seated calmly center-back beside the glowing fireplace knitting dark wool with wooden needles, glancing warmly across the chessboard",
               "char-herbert": "seated right of the wooden chessboard studying the chess pieces with bright affectionate amusement"
             },
             "shared_motifs": [
-              "raindrops streaming down blue leaded windowpanes",
-              "warm amber hearth glow across herringbone tweed and mahogany"
+              "steady warm hearth glow across dark coats and wooden chess pieces",
+              "winter wind pressing against the cream roller blinds on the right wall"
             ]
           },
           "beats": [
@@ -148,29 +157,30 @@
               "speaker_id": "char-mr-white",
               "dialog_text": "Hark at the wind! That is the worst of living so far out.",
               "vocal_direction": "warm gravelly 60-year-old British baritone, rueful good humor",
-              "visual_beat": "Across the wooden chessboard in the warm firelit parlour, Mr. White seated on screen-left frowns down at his trapped white king, glances ruefully toward the rain-lashed rear-left window, and speaks while Herbert watches warmly from screen-right and Mrs. White knits peacefully back-left by the hearth.",
-              "world_cue": "A gust of storm wind rattles the rain-streaked leaded windowpanes while warm amber hearth light holds steady over the chessboard.",
-              "camera_note": "Eye-level medium two-shot across the wooden chessboard with a slow smooth dolly-in, keeping Mr. White left, Herbert right, and Mrs. White knitting back-left beside the hearth.",
-              "soundscape_cue": "Fierce storm wind humming outside the glass, steady coal hearth warmth, quiet rhythmic wooden knitting needles.",
+              "visual_beat": "Across the wooden chessboard on the central table, Mr. White seated on screen-left frowns down at his trapped white king, glances ruefully toward the tall roller-blind window on the right wall, and speaks while Herbert watches warmly from screen-right and Mrs. White knits peacefully center-back beside the glowing fireplace.",
+              "world_cue": "A gust of winter storm wind rattles the right-wall window while steady amber hearth light holds warm across the chessboard.",
+              "camera_note": "Eye-level medium two-shot across the wooden chessboard with a slow smooth dolly-in, keeping Mr. White left, Herbert right, and Mrs. White knitting center-back beside the fireplace.",
+              "soundscape_cue": "Fierce winter wind humming outside the right window, steady hearth warmth, quiet rhythmic click of wooden knitting needles.",
               "character_ids": ["char-mr-white", "char-herbert"],
               "background_character_ids": ["char-mrs-white"],
-              "asset_refs": ["@mr_white", "@herbert", "@mrs_white", "@parlour_night"],
+              "prop_ids": ["prop-chess"],
+              "asset_refs": ["@mr_white", "@herbert", "@mrs_white", "@parlour_night", "@chess"],
               "actor_positions": [
-                {"actor_id": "char-mr-white", "position": "seated at the left chair of the central mahogany chess table (screen-left, facing right)", "posture": "leaning forward over the wooden chessboard, chin resting lightly near his hand"},
-                {"actor_id": "char-herbert", "position": "seated at the right chair of the central mahogany chess table (screen-right, facing left)", "posture": "resting forearms beside the board with fingers hovering above his black wooden knight"},
-                {"actor_id": "char-mrs-white", "position": "seated in the floral wingback armchair back-left beside the coal fireplace", "posture": "knitting dark green wool calmly with wooden needles"}
+                {"actor_id": "char-mr-white", "position": "seated at the left chair of the central wooden chess table (screen-left, facing right)", "posture": "leaning forward over the wooden chessboard, hand resting near his black pieces"},
+                {"actor_id": "char-herbert", "position": "seated at the right chair of the central wooden chess table (screen-right, facing left)", "posture": "resting forearms beside the board with fingers hovering above his white wooden knight"},
+                {"actor_id": "char-mrs-white", "position": "seated on a wooden chair center-back in front of the glowing fireplace", "posture": "knitting dark wool calmly with wooden needles"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-mr-white",
-                  "physical_action": "frowns down at his trapped white king on the chessboard and glances briefly toward the rain-lashed rear-left window",
+                  "physical_action": "frowns down at his trapped king on the wooden chessboard and glances ruefully toward the right-wall sash window",
                   "emotion": "rueful good-humored exasperation",
                   "dialog": "Hark at the wind! That is the worst of living so far out.",
                   "vocal_tone": "warm gravelly British baritone with rueful humor"
                 }
               ],
-              "entry_state": "Mr. White seated left and Herbert seated right across the central mahogany chessboard; Mrs. White knitting calmly in her floral armchair back-left beside the glowing hearth.",
-              "exit_state": "Mr. White looking back down at the chessboard as Herbert leans forward hovering his fingers over his black wooden knight."
+              "entry_state": "Mr. White seated left and Herbert seated right across the central wooden chessboard; Mrs. White knitting calmly center-back beside the glowing fireplace.",
+              "exit_state": "Mr. White looking back down at the chessboard as Herbert leans forward hovering his fingers over his chess knight."
             },
             {
               "id": "ch1-sc1-b02",
@@ -179,21 +189,22 @@
               "speaker_id": "char-herbert",
               "dialog_text": "Mate! Look at the board, Father — you never saw the knight coming!",
               "vocal_direction": "bright witty 24-year-old British tenor, playful affectionate triumph",
-              "visual_beat": "Maintaining exact screen-left and screen-right placement, Herbert leans forward from screen-right, places his wooden chess knight cleanly onto the winning square with a crisp tap, and grins warmly at Mr. White on screen-left who raises his eyebrows and chuckles in resigned defeat while Mrs. White smiles softly over her knitting back-left.",
+              "visual_beat": "Maintaining exact screen-left and screen-right placement, Herbert leans forward from screen-right, sets his wooden chess knight cleanly onto the winning square with a crisp tap, and grins warmly at Mr. White on screen-left who lifts his eyebrows and chuckles in resigned defeat while Mrs. White smiles softly over her knitting center-back.",
               "camera_note": "Continuous slow dolly-in across the chessboard holding all three family members in balanced frame.",
-              "soundscape_cue": "Crisp wooden tap of chess piece on mahogany board, warm affectionate chuckle, steady coal fire glow.",
+              "soundscape_cue": "Crisp wooden tap of chess piece on wooden board, warm affectionate chuckle, steady hearth fire hum.",
               "character_ids": ["char-mr-white", "char-herbert"],
               "background_character_ids": ["char-mrs-white"],
-              "asset_refs": ["@mr_white", "@herbert", "@mrs_white", "@parlour_night"],
+              "prop_ids": ["prop-chess"],
+              "asset_refs": ["@mr_white", "@herbert", "@mrs_white", "@parlour_night", "@chess"],
               "actor_positions": [
-                {"actor_id": "char-mr-white", "position": "seated at the left chair of the central mahogany chess table (screen-left, facing right)", "posture": "leaning back slightly with eyebrows raised in resigned defeat"},
-                {"actor_id": "char-herbert", "position": "seated at the right chair of the central mahogany chess table (screen-right, facing left)", "posture": "leaning forward placing his wooden chess knight onto the winning square"},
-                {"actor_id": "char-mrs-white", "position": "seated in the floral wingback armchair back-left beside the coal fireplace", "posture": "smiling softly over her knitting needles"}
+                {"actor_id": "char-mr-white", "position": "seated at the left chair of the central wooden chess table (screen-left, facing right)", "posture": "leaning back slightly with eyebrows raised in resigned defeat"},
+                {"actor_id": "char-herbert", "position": "seated at the right chair of the central wooden chess table (screen-right, facing left)", "posture": "leaning forward placing his wooden chess knight cleanly onto the winning square"},
+                {"actor_id": "char-mrs-white", "position": "seated center-back beside the glowing fireplace", "posture": "smiling softly over her knitting needles"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-herbert",
-                  "physical_action": "leans forward smoothly, sets his black wooden chess knight cleanly onto the winning square with a crisp tap, and gestures lightly toward the board",
+                  "physical_action": "leans forward smoothly, sets his wooden chess knight cleanly onto the winning square with a crisp wooden tap, and gestures lightly toward the board",
                   "emotion": "bright playful affectionate triumph",
                   "dialog": "Mate! Look at the board, Father — you never saw the knight coming!",
                   "vocal_tone": "bright witty British tenor"
@@ -204,8 +215,8 @@
                   "emotion": "affectionate rueful defeat"
                 }
               ],
-              "entry_state": "Mr. White looking down at the board as Herbert hovers his fingers over his black chess knight.",
-              "exit_state": "Mr. White chuckling fondly on screen-left, Herbert grinning on screen-right, Mrs. White smiling in her floral armchair back-left beside the hearth."
+              "entry_state": "Mr. White looking down at the board as Herbert hovers his fingers over his chess knight.",
+              "exit_state": "Mr. White chuckling fondly on screen-left, Herbert grinning on screen-right, Mrs. White smiling center-back beside the glowing fireplace."
             },
             {
               "id": "ch1-sc1-b03",
@@ -213,30 +224,31 @@
               "duration_sec": 6.6,
               "speaker_id": "char-mrs-white",
               "dialog_text": "Never mind, dear, perhaps you will win the next one. Listen — there is the gate!",
-              "vocal_direction": "gentle crisp 58-year-old English matron, warm amusement turning to attentive alertness",
-              "visual_beat": "Mrs. White smiles warmly from her floral armchair back-left comforting Mr. White, then stills her wooden knitting needles as an iron garden gate clangs and heavy boots crunch up the wet gravel path outside, turning her gaze intently toward the far-right mahogany parlour door.",
-              "world_cue": "A distant iron gate clangs beneath the storm wind outside while the warm parlour stays dry and calm.",
-              "camera_note": "Smooth gentle pan slightly left then right connecting Mrs. White by the hearth with Mr. White and Herbert at the chess table turning toward the far-right doorway.",
+              "vocal_direction": "gentle crisp 60-year-old English matron, warm amusement turning to attentive alertness",
+              "visual_beat": "Mrs. White smiles warmly from center-back comforting Mr. White, then stills her wooden knitting needles as an iron garden gate clangs and heavy boots crunch outside, turning her gaze intently toward the white paneled parlour doorway on the far-left wall.",
+              "world_cue": "A distant iron garden gate clangs beneath the storm wind outside while the warm parlour stays dry and calm.",
+              "camera_note": "Smooth gentle pan left connecting Mrs. White by the hearth with Mr. White and Herbert at the chess table turning toward the far-left white paneled doorway.",
               "soundscape_cue": "Knitting needles pausing, distant iron garden gate clanging faintly in the storm wind, heavy boots crunching on wet gravel outside.",
               "character_ids": ["char-mrs-white", "char-mr-white"],
               "background_character_ids": ["char-herbert"],
-              "asset_refs": ["@mrs_white", "@mr_white", "@herbert", "@parlour_night"],
+              "prop_ids": ["prop-chess"],
+              "asset_refs": ["@mrs_white", "@mr_white", "@herbert", "@parlour_night", "@chess"],
               "actor_positions": [
-                {"actor_id": "char-mrs-white", "position": "seated in the floral wingback armchair back-left beside the coal fireplace", "posture": "pausing her knitting needles in her lap and turning toward the far-right parlour door"},
-                {"actor_id": "char-mr-white", "position": "seated at the left chair of the central mahogany chess table (screen-left, facing right)", "posture": "turning his head attentively toward the far-right parlour door"},
-                {"actor_id": "char-herbert", "position": "seated at the right chair of the central mahogany chess table (screen-right, facing left)", "posture": "glancing expectantly toward the far-right door with a warm smile"}
+                {"actor_id": "char-mrs-white", "position": "seated center-back beside the glowing fireplace", "posture": "pausing her knitting needles in her lap and turning toward the far-left parlour doorway"},
+                {"actor_id": "char-mr-white", "position": "seated at the left chair of the central wooden chess table (screen-left)", "posture": "turning his head attentively toward the far-left parlour doorway"},
+                {"actor_id": "char-herbert", "position": "seated at the right chair of the central wooden chess table (screen-right)", "posture": "glancing expectantly toward the far-left doorway with a warm smile"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-mrs-white",
-                  "physical_action": "glances warmly toward Mr. White, then stills her wooden knitting needles and turns her head intently toward the far-right mahogany parlour door",
+                  "physical_action": "glances warmly toward Mr. White, then stills her wooden knitting needles and turns her head intently toward the far-left white paneled parlour doorway",
                   "emotion": "warm comforting amusement shifting to bright alertness",
                   "dialog": "Never mind, dear, perhaps you will win the next one. Listen — there is the gate!",
                   "vocal_tone": "gentle crisp English matron voice"
                 }
               ],
-              "entry_state": "Mr. White chuckling on screen-left, Herbert grinning on screen-right, Mrs. White smiling in her floral armchair back-left beside the hearth.",
-              "exit_state": "Mrs. White holding her knitting needles still while all three turn expectantly toward the far-right mahogany parlour door."
+              "entry_state": "Mr. White chuckling on screen-left, Herbert grinning on screen-right, Mrs. White smiling center-back beside the glowing fireplace.",
+              "exit_state": "Mrs. White holding her knitting needles still while all three turn expectantly toward the far-left white paneled parlour doorway."
             },
             {
               "id": "ch1-sc1-b04",
@@ -245,28 +257,28 @@
               "speaker_id": "char-mr-white",
               "dialog_text": "Come in out of that storm, Morris — there is a warm fire waiting.",
               "vocal_direction": "warm welcoming 60-year-old British baritone",
-              "visual_beat": "Mr. White rises briskly from his screen-left chair, walks across behind the chess table to the far-right dark paneled mahogany parlour door, and grips the brass doorknob to welcome their guest while Herbert stays seated smiling expectantly and Mrs. White sets her knitting down beside the hearth.",
-              "camera_note": "Slow smooth pan right tracking Mr. White rising from the chess table and crossing to the far-right mahogany parlour door while Herbert and Mrs. White remain clearly in frame.",
-              "soundscape_cue": "Wooden chair sliding back softly on the rug, firm footsteps across wooden floorboards, brass doorknob turning cleanly.",
+              "visual_beat": "Mr. White pushes back his chair, rises briskly from screen-left, walks straight across to the white paneled parlour doorway on the far-left wall, and opens the door warmly to welcome their guest while Herbert stays seated at the chessboard smiling expectantly and Mrs. White rises softly beside the hearth.",
+              "camera_note": "Slow smooth pan left tracking Mr. White rising from the chess table and opening the far-left white paneled parlour doorway while Mrs. White and Herbert remain clearly visible.",
+              "soundscape_cue": "Wooden chair sliding back softly on the Persian rug, firm footsteps across wooden floorboards, brass door latch turning cleanly.",
               "character_ids": ["char-mr-white", "char-herbert"],
               "background_character_ids": ["char-mrs-white"],
               "asset_refs": ["@mr_white", "@herbert", "@mrs_white", "@parlour_night"],
               "actor_positions": [
-                {"actor_id": "char-mr-white", "position": "rising from the left chess chair and crossing toward the far-right mahogany parlour door", "posture": "striding briskly with welcoming posture, reaching for the brass doorknob"},
-                {"actor_id": "char-herbert", "position": "seated at the right chair of the central mahogany chess table (screen-right)", "posture": "turning his torso toward the door with an expectant smile"},
-                {"actor_id": "char-mrs-white", "position": "seated in the floral wingback armchair back-left beside the hearth", "posture": "setting her knitting wool neatly onto her lap"}
+                {"actor_id": "char-mr-white", "position": "rising from the left chess chair and walking to the far-left white paneled parlour doorway", "posture": "striding briskly with welcoming posture, opening the wooden door"},
+                {"actor_id": "char-herbert", "position": "seated at the right chair of the central chess table (screen-right)", "posture": "turning his torso left toward the doorway with an expectant smile"},
+                {"actor_id": "char-mrs-white", "position": "standing center-back beside the glowing fireplace", "posture": "holding her knitted shawl neatly and facing the far-left doorway"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-mr-white",
-                  "physical_action": "pushes back his chair, stands up briskly, walks to the far-right mahogany parlour door, and turns the brass doorknob warmly",
+                  "physical_action": "pushes back his wooden chair, stands up briskly, walks to the far-left white paneled doorway, and swings the door open warmly",
                   "emotion": "genial hearty hospitality",
                   "dialog": "Come in out of that storm, Morris — there is a warm fire waiting.",
                   "vocal_tone": "warm hearty British baritone"
                 }
               ],
-              "entry_state": "All three glancing expectantly toward the far-right mahogany parlour door.",
-              "exit_state": "Mr. White standing at the far-right mahogany door turning the brass doorknob; Herbert seated expectantly at the chessboard; Mrs. White seated in her floral hearth armchair."
+              "entry_state": "All three glancing expectantly toward the far-left white paneled parlour doorway.",
+              "exit_state": "Mr. White standing at the open far-left doorway welcoming his guest inside; Herbert seated expectantly at the chessboard; Mrs. White standing beside the glowing hearth."
             }
           ]
         },
@@ -276,33 +288,33 @@
           "title": "Part I, Scene 2 — Sergeant-Major Morris and the Monkey's Paw",
           "location_id": "loc-parlour-night",
           "time_of_day": "stormy winter night",
-          "mood": "solemn ominous fascination around the warm coal fire",
-          "lighting_key": "dramatic_amber_coal_hearth",
+          "mood": "solemn ominous fascination around the warm fireplace",
+          "lighting_key": "dramatic_amber_hearth_firelight",
           "scene_state": {
             "present_character_ids": ["char-morris", "char-mr-white", "char-herbert", "char-mrs-white"],
             "prop_owners": {"prop-paw": "char-morris"},
-            "lighting_state": "dramatic_amber_coal_hearth",
+            "lighting_state": "dramatic_amber_hearth_firelight",
             "weather_state": "dry_indoors",
             "wardrobe_states": {
-              "char-morris": "weathered_olive_military_trench_coat_drying_by_hearth",
-              "char-mr-white": "dry_brown_herringbone_tweed",
-              "char-herbert": "dry_charcoal_waistcoat",
-              "char-mrs-white": "dry_forest_green_dress_and_dark_shawl"
+              "char-morris": "weathered_olive_brown_military_wool_uniform_tunic",
+              "char-mr-white": "dark_charcoal_black_victorian_frock_coat_and_waistcoat",
+              "char-herbert": "dark_black_button_up_work_shirt",
+              "char-mrs-white": "modest_black_victorian_dress_and_dark_shawl"
             }
           },
           "world": {
-            "architecture": "Same 1902 Victorian parlour of Laburnam Villa: roaring coal fireplace centered on rear wall beneath carved mahogany mantel and landscape oil painting; crimson-draped storm window rear-left; floral wingback armchair back-left beside hearth; wooden chess table center foreground; dark upright piano mid-right; dark paneled mahogany parlour door on far-right wall.",
-            "lighting_physics": "Dramatic steady amber firelight from the coal hearth modeling weathered faces with deep warm shadows, balanced against cold indigo night light on the rain-streaked leaded windowpanes.",
-            "period_rules": "Authentic 1902 Edwardian parlour lit solely by hearth fire and twin brass wall sconces; dry warm interior air while the winter storm stays outside.",
-            "ambient_soundscape": "Steady coal fire glow in the iron grate, low howling storm wind beyond the leaded glass, soft rustle of heavy olive military wool and leather boots on wooden floorboards.",
-            "atmosphere_arc": "Solemn veteran's tale tightening into horrified urgency as the dried paw passes from Morris toward the flames and into Mr. White's hands.",
+            "architecture": "Same 1902 Victorian parlour of Laburnam Villa: white paneled doorway and sideboard on far-left wall; carved dark fireplace centered rear beneath framed dark oil portrait and twin candlesticks; tall dark oak wardrobe right of fireplace; tall cream-blind sash window on right wall; central wooden chess table foreground on patterned Persian rug.",
+            "lighting_physics": "Dramatic steady amber firelight from the center-back fireplace modeling weathered faces with deep warm shadows against the dark walls and quiet dim night light on the right window blinds.",
+            "period_rules": "Authentic 1902 Edwardian parlour lit solely by hearth firelight; dry warm interior air while the winter storm stays outside.",
+            "ambient_soundscape": "Steady warm hearth fire glow, low howling storm wind beyond the right window, soft rustle of heavy olive military wool and leather boots on wooden floorboards.",
+            "atmosphere_arc": "Solemn veteran's tale tightening into horrified urgency as the dried mummified paw passes from Morris toward the flames and into Mr. White's hands.",
             "background_routines": {
-              "char-mrs-white": "seated in her floral wingback armchair back-left beside the hearth watching Morris and the mummified paw with quiet rising unease",
+              "char-mrs-white": "seated back-left beside the fireplace watching Morris and the mummified paw with quiet rising unease",
               "char-herbert": "seated right of the wooden chessboard watching intently with lively skeptical curiosity"
             },
             "shared_motifs": [
-              "three withered curled fingers of the dried mummified paw catching warm amber firelight",
-              "deep amber hearth glow contrasting with storm-darkened leaded glass"
+              "withered bony fingers of the dried mummified paw catching warm amber firelight",
+              "deep amber hearth glow across dark Victorian coats and olive military wool"
             ]
           },
           "beats": [
@@ -313,29 +325,29 @@
               "speaker_id": "char-morris",
               "dialog_text": "Twenty-one years in India, and I have seen strange things.",
               "vocal_direction": "52-year-old retired British Army veteran, deep weathered raspy military bass, grave solemn weight",
-              "visual_beat": "Inside the warm firelit parlour, Sergeant-Major Morris stands center-left beside the coal hearth in his weathered olive wool trench coat facing Mr. White standing center beside the chess table, while Herbert listens intently from his screen-right chair and Mrs. White watches quietly from her floral armchair back-left.",
-              "camera_note": "Eye-level medium shot framing Morris left-of-center beside the glowing hearth and Mr. White center facing him, with Mrs. White back-left and Herbert seated screen-right.",
-              "soundscape_cue": "Steady coal hearth hum, heavy military wool coat rustling softly, storm wind muttering beyond the glass.",
+              "visual_beat": "Inside the warm firelit parlour, Sergeant-Major Morris stands center-left before the carved fireplace in his weathered olive-brown military uniform tunic facing Mr. White standing center beside the wooden table, while Herbert listens intently from his screen-right chair and Mrs. White watches quietly from her chair on the far left.",
+              "camera_note": "Eye-level medium shot framing Morris left-of-center beside the glowing fireplace and Mr. White center facing him, with Mrs. White seated far-left and Herbert seated screen-right.",
+              "soundscape_cue": "Steady hearth fire hum, heavy olive wool military tunic rustling softly, storm wind muttering beyond the right window.",
               "character_ids": ["char-morris", "char-mr-white"],
               "background_character_ids": ["char-herbert", "char-mrs-white"],
               "asset_refs": ["@morris", "@mr_white", "@herbert", "@mrs_white", "@parlour_night"],
               "actor_positions": [
-                {"actor_id": "char-morris", "position": "standing left-of-center beside the roaring coal hearth (facing right)", "posture": "upright weathered stance, hands warming slightly near his olive coat pockets"},
-                {"actor_id": "char-mr-white", "position": "standing center beside the left edge of the mahogany chess table (facing left toward Morris)", "posture": "leaning slightly forward listening intently"},
-                {"actor_id": "char-herbert", "position": "seated at the right chair of the central mahogany chess table (screen-right, facing left)", "posture": "elbows propped on the table watching with lively curiosity"},
-                {"actor_id": "char-mrs-white", "position": "seated in the floral wingback armchair back-left beside the hearth", "posture": "hands folded over her shawl listening quietly"}
+                {"actor_id": "char-morris", "position": "standing center-left beside the glowing carved fireplace (facing right)", "posture": "upright weathered military stance, hands resting near his olive tunic pockets"},
+                {"actor_id": "char-mr-white", "position": "standing center beside the central wooden table (facing left toward Morris)", "posture": "leaning slightly forward listening intently"},
+                {"actor_id": "char-herbert", "position": "seated at the right chair of the central table (screen-right, facing left)", "posture": "elbows propped on the table watching with lively curiosity"},
+                {"actor_id": "char-mrs-white", "position": "seated on a wooden chair far-left between the doorway and fireplace", "posture": "hands folded over her dark shawl listening quietly"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-morris",
-                  "physical_action": "stands soberly beside the glowing hearth, meets Mr. White's gaze with heavy gravity, and shakes his head slowly",
+                  "physical_action": "stands soberly beside the glowing fireplace, meets Mr. White's gaze with heavy gravity, and shakes his head slowly",
                   "emotion": "grave haunted solemnity",
                   "dialog": "Twenty-one years in India, and I have seen strange things.",
                   "vocal_tone": "deep weathered raspy British military bass"
                 }
               ],
-              "entry_state": "Morris standing left-of-center beside the hearth opposite Mr. White; Herbert seated right at the chessboard; Mrs. White seated back-left in her floral armchair.",
-              "exit_state": "Morris reaching slowly into his deep olive wool coat pocket as Mr. White leans closer."
+              "entry_state": "Morris standing center-left beside the glowing hearth opposite Mr. White; Herbert seated right at the table; Mrs. White seated far-left.",
+              "exit_state": "Morris reaching slowly into his olive military tunic pocket as Mr. White leans closer."
             },
             {
               "id": "ch1-sc2-b02",
@@ -344,7 +356,7 @@
               "speaker_id": "char-morris",
               "dialog_text": "Just an ordinary little paw, dried to a mummy. An old fakir put a spell on it for three wishes.",
               "vocal_direction": "deep weathered raspy British military bass, hushed haunted warning",
-              "visual_beat": "Sergeant-Major Morris draws the small dark dried mummified monkey's paw from his olive coat pocket and holds its three withered curled fingers up in the warm amber firelight between himself and Mr. White; Mr. White stares spellbound while Herbert leans forward over the chessboard and Mrs. White draws her shawl tighter back-left.",
+              "visual_beat": "Sergeant-Major Morris draws the small dark dried mummified monkey's paw from his olive tunic pocket and holds its withered bony fingers up in the warm amber firelight between himself and Mr. White; Mr. White stares spellbound while Herbert leans forward over the table and Mrs. White draws her dark shawl tighter on the left.",
               "world_cue": "Warm amber hearth light catches the withered parchment skin of the dried monkey's paw.",
               "camera_note": "Slow smooth push-in toward the mummified monkey's paw held in Morris's weathered hand between Morris on the left and Mr. White on the right.",
               "soundscape_cue": "Quiet hushed room tone, soft intake of breath, low rumble of winter wind outside.",
@@ -353,21 +365,21 @@
               "prop_ids": ["prop-paw"],
               "asset_refs": ["@morris", "@mr_white", "@herbert", "@mrs_white", "@parlour_night", "@paw"],
               "actor_positions": [
-                {"actor_id": "char-morris", "position": "standing left-of-center beside the coal hearth (facing right)", "posture": "lifting the dried mummified monkey's paw clearly in his right hand"},
-                {"actor_id": "char-mr-white", "position": "standing center beside the chess table (facing left)", "posture": "leaning closer with fascinated eyes locked on the paw"},
-                {"actor_id": "char-herbert", "position": "seated at the right chair of the mahogany chess table (screen-right)", "posture": "leaning forward over the chessboard with skeptical curiosity"},
-                {"actor_id": "char-mrs-white", "position": "seated in the floral wingback armchair back-left beside the hearth", "posture": "drawing her dark shawl tighter around her shoulders"}
+                {"actor_id": "char-morris", "position": "standing center-left beside the fireplace (facing right)", "posture": "lifting the dried mummified monkey's paw clearly in his right hand"},
+                {"actor_id": "char-mr-white", "position": "standing center beside the wooden table (facing left)", "posture": "leaning closer with fascinated eyes locked on the paw"},
+                {"actor_id": "char-herbert", "position": "seated at the right chair of the central table (screen-right)", "posture": "leaning forward over the table with skeptical curiosity"},
+                {"actor_id": "char-mrs-white", "position": "seated on the far-left chair", "posture": "drawing her dark shawl tighter around her shoulders"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-morris",
-                  "physical_action": "draws the small dried mummified monkey's paw from his coat pocket and holds it steady at chest height in the warm firelight",
+                  "physical_action": "draws the small dried mummified monkey's paw from his olive tunic pocket and holds it steady at chest height in the warm firelight",
                   "emotion": "hushed haunted gravity",
                   "dialog": "Just an ordinary little paw, dried to a mummy. An old fakir put a spell on it for three wishes.",
                   "vocal_tone": "low raspy British military bass, solemn warning"
                 }
               ],
-              "entry_state": "Morris reaching into his olive wool coat pocket beside the hearth.",
+              "entry_state": "Morris reaching into his olive military tunic pocket beside the hearth.",
               "exit_state": "Morris holding the dried mummified paw aloft in amber firelight as Mr. White stares spellbound and Herbert leans forward skeptically."
             },
             {
@@ -377,30 +389,30 @@
               "speaker_id": "char-herbert",
               "dialog_text": "Well, why do you keep it, Sergeant-Major, if you have had your three wishes?",
               "vocal_direction": "24-year-old British tenor, lively skeptical amusement laced with curiosity",
-              "visual_beat": "The framing widens smoothly across the chess table as Herbert leans forward on his elbows questioning Morris with lively skepticism; Morris looks gravely down at the dried mummified paw in his palm beside the hearth while Mr. White watches eagerly and Mrs. White sits uneasy back-left.",
-              "camera_note": "Slow smooth pull-back to a balanced medium group framing showing Herbert screen-right at the chess table, Mr. White center, Morris left-of-center by the hearth, and Mrs. White back-left.",
-              "soundscape_cue": "Gentle wooden chair creak as Herbert leans forward, quiet steady coal hearth hum.",
+              "visual_beat": "The framing widens smoothly across the table as Herbert leans forward on his elbows questioning Morris with lively skepticism; Morris looks gravely down at the dried mummified paw in his palm beside the fireplace while Mr. White watches eagerly and Mrs. White sits uneasy on the left.",
+              "camera_note": "Slow smooth pull-back to a balanced medium group framing showing Herbert screen-right at the table, Mr. White center, Morris center-left by the fireplace, and Mrs. White far-left.",
+              "soundscape_cue": "Gentle wooden chair creak as Herbert leans forward, quiet steady hearth hum.",
               "character_ids": ["char-herbert", "char-morris"],
               "background_character_ids": ["char-mr-white", "char-mrs-white"],
               "prop_ids": ["prop-paw"],
               "asset_refs": ["@herbert", "@morris", "@mr_white", "@mrs_white", "@parlour_night", "@paw"],
               "actor_positions": [
-                {"actor_id": "char-herbert", "position": "seated at the right chair of the mahogany chess table (screen-right, facing left)", "posture": "leaning forward on his elbows across the chessboard"},
-                {"actor_id": "char-morris", "position": "standing left-of-center beside the coal hearth (facing right)", "posture": "looking gravely down at the dried paw in his right hand"},
-                {"actor_id": "char-mr-white", "position": "standing center beside the chess table", "posture": "watching intently between Herbert and Morris"},
-                {"actor_id": "char-mrs-white", "position": "seated in the floral wingback armchair back-left beside the hearth", "posture": "sitting upright with uneasy expression"}
+                {"actor_id": "char-herbert", "position": "seated at the right chair of the central table (screen-right, facing left)", "posture": "leaning forward on his elbows across the wooden table"},
+                {"actor_id": "char-morris", "position": "standing center-left beside the fireplace (facing right)", "posture": "looking gravely down at the dried paw in his right hand"},
+                {"actor_id": "char-mr-white", "position": "standing center beside the wooden table", "posture": "watching intently between Herbert and Morris"},
+                {"actor_id": "char-mrs-white", "position": "seated far-left beside the sideboard", "posture": "sitting upright with uneasy expression"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-herbert",
-                  "physical_action": "leans forward across the chessboard with elbows resting on the mahogany edge, raising one eyebrow toward Morris",
+                  "physical_action": "leans forward across the table with elbows resting on the wood edge, raising one eyebrow toward Morris",
                   "emotion": "lively skeptical amusement",
                   "dialog": "Well, why do you keep it, Sergeant-Major, if you have had your three wishes?",
                   "vocal_tone": "bright witty British tenor with playful skepticism"
                 }
               ],
-              "entry_state": "Morris holding the mummified paw by the hearth as Herbert leans forward over the chessboard.",
-              "exit_state": "Morris shuddering grimly as he turns toward the glowing coal fire."
+              "entry_state": "Morris holding the mummified paw by the fireplace as Herbert leans forward over the table.",
+              "exit_state": "Morris shuddering grimly as he turns toward the glowing fireplace."
             },
             {
               "id": "ch1-sc2-b04",
@@ -409,34 +421,34 @@
               "speaker_id": "char-morris",
               "dialog_text": "Better let it burn! Do not blame me for what happens.",
               "vocal_direction": "deep weathered military bass rising to sharp grim warning",
-              "visual_beat": "With a sudden shudder beside the glowing fireplace, Sergeant-Major Morris casts the dried mummified paw toward the roaring coal fire; Mr. White darts forward urgently from beside the chess table, snatches the paw swiftly from the hearth edge in his right hand, and clutches it against his brown tweed waistcoat while Morris glares grimly and Herbert and Mrs. White watch startled.",
-              "camera_note": "Smooth deliberate track slightly left toward the coal hearth as Morris casts the paw and Mr. White snatches it safely into his right hand.",
-              "soundscape_cue": "Urgent scuff of leather shoes on the hearth rug, sudden intake of breath, steady roar of coal flames.",
+              "visual_beat": "With a sudden shudder beside the glowing center-back fireplace, Sergeant-Major Morris casts the dried mummified paw toward the flames; Mr. White darts forward urgently from beside the table, snatches the paw swiftly from the hearthstone edge in his right hand, and clutches it against his black waistcoat while Morris glares grimly and Herbert and Mrs. White watch startled.",
+              "camera_note": "Smooth deliberate push-in toward the center-back fireplace as Morris casts the paw and Mr. White snatches it safely into his right hand.",
+              "soundscape_cue": "Urgent scuff of leather shoes on the Persian rug, sudden intake of breath, steady roar of fireplace flames.",
               "character_ids": ["char-morris", "char-mr-white"],
               "background_character_ids": ["char-herbert", "char-mrs-white"],
               "prop_ids": ["prop-paw"],
               "asset_refs": ["@morris", "@mr_white", "@herbert", "@mrs_white", "@parlour_night", "@paw"],
               "actor_positions": [
-                {"actor_id": "char-morris", "position": "standing left-of-center beside the coal fireplace", "posture": "pivoting toward the grate and flinging the paw from his hand"},
-                {"actor_id": "char-mr-white", "position": "darting forward from center to the hearth edge beside Morris", "posture": "bending swiftly to snatch the dried paw into his right hand"},
-                {"actor_id": "char-herbert", "position": "seated at the right chair of the mahogany chess table (screen-right)", "posture": "jolting upright in startled surprise"},
-                {"actor_id": "char-mrs-white", "position": "seated in the floral wingback armchair back-left beside the hearth", "posture": "raising a hand toward her chest in alarm"}
+                {"actor_id": "char-morris", "position": "standing center-left beside the glowing fireplace", "posture": "pivoting toward the fire grate and flinging the paw from his hand"},
+                {"actor_id": "char-mr-white", "position": "darting forward from center to the hearthstone edge beside Morris", "posture": "bending swiftly to snatch the dried paw into his right hand"},
+                {"actor_id": "char-herbert", "position": "seated at the right chair of the central table (screen-right)", "posture": "jolting upright in startled surprise"},
+                {"actor_id": "char-mrs-white", "position": "seated on the far-left chair", "posture": "raising a hand toward her chest in alarm"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-morris",
-                  "physical_action": "shudders grimly, swings his arm to toss the dried monkey's paw toward the glowing coal grate, and fixes Mr. White with a stern warning glare",
+                  "physical_action": "shudders grimly, swings his arm to toss the dried monkey's paw toward the glowing fireplace grate, and fixes Mr. White with a stern warning glare",
                   "emotion": "sharp grim dread",
                   "dialog": "Better let it burn! Do not blame me for what happens.",
                   "vocal_tone": "deep weathered British military bass, urgent warning"
                 },
                 {
                   "actor_id": "char-mr-white",
-                  "physical_action": "darts forward swiftly, snatches the dried paw from the hearthstone edge in his right hand, and clutches it tightly against his brown tweed waistcoat",
+                  "physical_action": "darts forward swiftly, snatches the dried paw from the hearthstone edge in his right hand, and clutches it tightly against his dark black waistcoat",
                   "emotion": "urgent stubborn fascination"
                 }
               ],
-              "entry_state": "Morris turning with a shudder toward the glowing coal fire.",
+              "entry_state": "Morris turning with a shudder toward the glowing fireplace.",
               "exit_state": "Mr. White clutching the rescued monkey's paw tightly in his right hand while Morris glares grimly beside the hearth."
             },
             {
@@ -446,32 +458,32 @@
               "speaker_id": "char-morris",
               "dialog_text": "Wish for something sensible, White — and pray you never regret it.",
               "vocal_direction": "low raspy British military bass, solemn haunted farewell",
-              "visual_beat": "Sergeant-Major Morris turns away from the fire and strides across the parlour to the dark paneled mahogany front door on far-right, pulls the door open onto the cold blue storm night, pauses on the threshold for one haunted look back at Mr. White standing center clutching the dried paw in his right hand, then steps out and closes the mahogany door firmly while Herbert and Mrs. White watch quietly.",
-              "world_cue": "A brief gust of cold blue night wind sweeps across the doorway before the heavy mahogany door latches shut.",
-              "camera_note": "Slow smooth pan right following Morris across the parlour to the far-right mahogany doorway, holding a medium-wide framing as the door shuts and Mr. White stares down at the paw.",
-              "soundscape_cue": "Heavy leather boots crossing wooden floorboards, brass door latch clicking open, brief swell of storm wind outside, heavy mahogany door thudding firmly shut.",
+              "visual_beat": "Sergeant-Major Morris turns away from the fire and strides left across the parlour to the white paneled parlour doorway on the far-left wall, pulls the door open onto the cold dark hall, pauses on the threshold for one haunted look back at Mr. White standing center clutching the dried paw in his right hand, then steps out and closes the door firmly while Herbert and Mrs. White watch quietly.",
+              "world_cue": "A brief cool draft moves through the far-left doorway before the white paneled door latches shut.",
+              "camera_note": "Slow smooth pan left following Morris across the parlour to the far-left doorway, holding a medium-wide framing as the door shuts and Mr. White stares down at the paw.",
+              "soundscape_cue": "Heavy leather boots crossing wooden floorboards, door latch clicking open, brief swell of storm wind outside, wooden door closing firmly shut.",
               "character_ids": ["char-morris", "char-mr-white"],
               "background_character_ids": ["char-herbert", "char-mrs-white"],
               "prop_ids": ["prop-paw"],
               "exiting_character_ids": ["char-morris"],
               "asset_refs": ["@morris", "@mr_white", "@herbert", "@mrs_white", "@parlour_night", "@paw"],
               "actor_positions": [
-                {"actor_id": "char-morris", "position": "striding from the hearth across the room to the far-right mahogany parlour door", "posture": "turning his olive wool collar up and pausing on the open threshold to look back"},
-                {"actor_id": "char-mr-white", "position": "standing center beside the left side of the mahogany chess table", "posture": "holding the dried monkey's paw tightly in his right hand"},
-                {"actor_id": "char-herbert", "position": "seated at the right chair of the mahogany chess table (screen-right)", "posture": "watching Morris depart with quiet sobriety"},
-                {"actor_id": "char-mrs-white", "position": "seated in the floral wingback armchair back-left beside the hearth", "posture": "watching the doorway uneasily"}
+                {"actor_id": "char-morris", "position": "striding left from the fireplace to the far-left white paneled parlour doorway", "posture": "pausing on the open threshold for one grim backward glance before exiting"},
+                {"actor_id": "char-mr-white", "position": "standing center beside the wooden table", "posture": "holding the dried monkey's paw tightly in his right hand"},
+                {"actor_id": "char-herbert", "position": "seated at the right chair of the central table (screen-right)", "posture": "watching Morris depart with quiet sobriety"},
+                {"actor_id": "char-mrs-white", "position": "seated beside the fireplace", "posture": "watching the far-left doorway uneasily"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-morris",
-                  "physical_action": "strides across the floorboards to the far-right mahogany door, pulls it open into the dark blue storm, turns back on the threshold for one solemn warning look, and steps outside shutting the door firmly behind him",
+                  "physical_action": "strides left across the floorboards to the white paneled doorway, pulls it open, turns back on the threshold for one solemn warning look, and steps out shutting the door firmly behind him",
                   "emotion": "haunted grave finality",
                   "dialog": "Wish for something sensible, White — and pray you never regret it.",
                   "vocal_tone": "low raspy British military bass, solemn farewell"
                 }
               ],
-              "entry_state": "Mr. White clutching the dried paw while Morris turns from the hearth toward the far-right parlour door.",
-              "exit_state": "Far-right mahogany door firmly closed; Morris gone; Mr. White standing center gazing intently at the dried paw in his right hand as Herbert and Mrs. White watch."
+              "entry_state": "Mr. White clutching the dried paw while Morris turns from the fireplace toward the far-left parlour doorway.",
+              "exit_state": "Far-left white paneled doorway firmly closed; Morris gone; Mr. White standing center gazing intently at the dried paw in his right hand as Herbert and Mrs. White watch."
             }
           ]
         },
@@ -489,23 +501,23 @@
             "lighting_state": "low_amber_firelight_deep_shadows",
             "weather_state": "dry_indoors",
             "wardrobe_states": {
-              "char-mr-white": "dry_brown_herringbone_tweed",
-              "char-herbert": "dry_charcoal_waistcoat",
-              "char-mrs-white": "dry_forest_green_dress_and_dark_shawl"
+              "char-mr-white": "dark_charcoal_black_victorian_frock_coat_and_waistcoat",
+              "char-herbert": "dark_black_button_up_work_shirt",
+              "char-mrs-white": "modest_black_victorian_dress_and_dark_shawl"
             }
           },
           "world": {
-            "architecture": "Same 1902 Victorian parlour of Laburnam Villa late at night: glowing coal fireplace and carved mahogany mantel centered rear; crimson-draped blue leaded storm window rear-left; floral wingback armchair back-left beside hearth; mahogany chess table center foreground; dark upright wooden piano on mid-right wall; dark paneled mahogany door far-right.",
-            "lighting_physics": "Deeper, quieter steady amber coal firelight casting long dramatic shadows across the patterned wallpaper, balanced against cold indigo rainlight at the leaded glass.",
-            "period_rules": "Authentic 1902 Edwardian parlour lit solely by low burning coal fire and twin brass wall sconces.",
-            "ambient_soundscape": "Soft steady glow of settling coal embers, quiet patter of rain on leaded glass, deep resonant upright piano strings.",
-            "atmosphere_arc": "Lighthearted family teasing abruptly shattered by a dramatic crashing piano chord and Mr. White's terror, settling into uneasy quiet as the paw rests on the mantel.",
+            "architecture": "Same 1902 Victorian parlour of Laburnam Villa late at night: white paneled doorway far-left; glowing carved dark fireplace and mantel centered rear beneath framed dark oil portrait; tall dark oak wardrobe right of fireplace; tall cream-blind sash window on right wall; central dark wooden table on patterned Persian rug foreground.",
+            "lighting_physics": "Deeper, quieter steady amber firelight from the center-back hearth casting long shadows across the plaster walls and dark Victorian coats.",
+            "period_rules": "Authentic 1902 Edwardian parlour lit solely by low burning hearth firelight.",
+            "ambient_soundscape": "Soft steady glow of settling hearth embers, quiet patter of winter rain on the right-wall window, deep dramatic thump on the sideboard.",
+            "atmosphere_arc": "Lighthearted family teasing abruptly shattered by Mr. White's startled terror as the paw twists in his palm, settling into uneasy quiet as the paw rests on the mantel.",
             "background_routines": {
-              "char-mrs-white": "watching anxiously from her floral armchair back-left beside the hearth, rising in alarm when Mr. White cries out"
+              "char-mrs-white": "watching anxiously from her chair beside the fireplace, rising in alarm when Mr. White cries out"
             },
             "shared_motifs": [
               "the dried monkey's paw gleaming eerily in warm amber firelight",
-              "dark upright piano keys gleaming on mid-right wall"
+              "dark carved fireplace mantel waiting above the glowing embers"
             ]
           },
           "beats": [
@@ -516,29 +528,29 @@
               "speaker_id": "char-herbert",
               "dialog_text": "Well, wish for two hundred pounds, then! That will just pay off the house.",
               "vocal_direction": "24-year-old British tenor, warm lighthearted teasing charm",
-              "visual_beat": "Alone again in the quiet firelit parlour, Herbert laughs warmly across the mahogany chessboard gesturing playfully toward his father as Mr. White examines the dried mummified paw in his right hand on screen-left and Mrs. White watches uneasily from her floral armchair back-left; Herbert rises cheerfully and steps over to the upright wooden piano along the mid-right wall.",
-              "camera_note": "Eye-level medium shot across the table panning smoothly right with small amplitude as Herbert steps playfully over to the upright piano while keeping Mr. White center-left and Mrs. White back-left visible.",
-              "soundscape_cue": "Soft settling coal embers, warm lighthearted chuckle, quiet footsteps crossing to the upright piano.",
+              "visual_beat": "Alone again in the quiet firelit parlour, Herbert laughs warmly on screen-right gesturing playfully across the wooden table toward his father as Mr. White examines the dried mummified paw in his right hand on screen-left and Mrs. White watches uneasily center-back beside the fireplace.",
+              "camera_note": "Eye-level medium shot across the central table holding Mr. White screen-left examining the paw, Herbert grinning on screen-right, and Mrs. White watching center-back by the hearth.",
+              "soundscape_cue": "Soft settling hearth embers, warm lighthearted chuckle, quiet storm wind beyond the right window.",
               "character_ids": ["char-herbert", "char-mr-white"],
               "background_character_ids": ["char-mrs-white"],
               "prop_ids": ["prop-paw"],
               "asset_refs": ["@herbert", "@mr_white", "@mrs_white", "@parlour_night", "@paw"],
               "actor_positions": [
-                {"actor_id": "char-mr-white", "position": "standing center-left beside the mahogany chess table", "posture": "turning the dried mummified monkey's paw thoughtfully in his right hand"},
-                {"actor_id": "char-herbert", "position": "rising from the screen-right chess chair and stepping over to the upright piano on the mid-right wall", "posture": "grinning playfully with hands hovering above the piano keys"},
-                {"actor_id": "char-mrs-white", "position": "seated in the floral wingback armchair back-left beside the coal hearth", "posture": "watching her husband and son with quiet unease"}
+                {"actor_id": "char-mr-white", "position": "standing screen-left beside the central wooden table", "posture": "turning the dried mummified monkey's paw thoughtfully in his right hand"},
+                {"actor_id": "char-herbert", "position": "standing screen-right beside the wooden table and tall right-wall window", "posture": "grinning playfully with hands resting lightly on the table edge"},
+                {"actor_id": "char-mrs-white", "position": "seated center-back beside the carved fireplace", "posture": "watching her husband and son with quiet unease"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-herbert",
-                  "physical_action": "laughs lightly across the chessboard, rises from his chair, steps over to the mid-right upright piano, and poises his fingers playfully above the bass keys",
+                  "physical_action": "laughs warmly across the wooden table, gestures playfully toward the dried paw in his father's hand, and folds his arms with an amused grin",
                   "emotion": "warm lighthearted teasing amusement",
                   "dialog": "Well, wish for two hundred pounds, then! That will just pay off the house.",
                   "vocal_tone": "bright warm British tenor, playful teasing"
                 }
               ],
-              "entry_state": "Mr. White examining the dried paw center-left while Herbert grins on screen-right and Mrs. White watches from her floral armchair back-left.",
-              "exit_state": "Mr. White raising the dried paw solemnly in his right hand while Herbert poises his hands over the upright piano keys on the right."
+              "entry_state": "Mr. White examining the dried paw screen-left while Herbert grins on screen-right and Mrs. White watches center-back beside the hearth.",
+              "exit_state": "Mr. White raising the dried paw solemnly in his right hand while Herbert watches with amused teasing eyes."
             },
             {
               "id": "ch1-sc3-b02",
@@ -547,30 +559,30 @@
               "speaker_id": "char-mr-white",
               "dialog_text": "I wish for two hundred pounds. It moved! It twisted in my hand like a snake!",
               "vocal_direction": "60-year-old British baritone starting solemn and steady, then breaking sharply into pale gasping terror",
-              "visual_beat": "Mr. White holds the mummified monkey's paw aloft in the warm amber firelight and speaks his wish clearly; Herbert strikes a deep dramatic resonant chord on the upright piano, and Mr. White cries out in pale terror, flinging the dried paw onto the woven hearth rug as Mrs. White springs to her feet beside him in dread while Herbert turns from the piano in sudden surprise.",
-              "world_cue": "A deep resonant piano chord shakes the quiet room as the dried paw lands motionless on the hearth rug.",
-              "camera_note": "Slow smooth push-in onto Mr. White's face and raised paw, holding steady as he recoils in shock and drops the paw onto the hearth rug.",
-              "soundscape_cue": "Deep resonant crashing upright piano chord echoing in the parlour, startled horrified gasp, soft dry thud of the paw hitting the hearth rug.",
+              "visual_beat": "Mr. White holds the mummified monkey's paw aloft in the warm amber firelight and speaks his wish clearly; suddenly he flinches violently with a cry of pale terror, flinging the dried paw onto the patterned Persian rug as Mrs. White springs to her feet beside him in dread while Herbert's playful smile drops into startled surprise.",
+              "world_cue": "A deep resonant gust rattles the right sash window right as the dried paw lands motionless on the Persian rug.",
+              "camera_note": "Slow smooth push-in onto Mr. White's face and raised paw, holding steady as he recoils in shock and flings the paw onto the Persian rug.",
+              "soundscape_cue": "Sudden deep gust rattling the windowpane, startled horrified gasp, soft dry thud of the paw hitting the Persian rug.",
               "character_ids": ["char-mr-white", "char-mrs-white"],
               "background_character_ids": ["char-herbert"],
               "prop_ids": ["prop-paw"],
               "asset_refs": ["@mr_white", "@mrs_white", "@herbert", "@parlour_night", "@paw"],
               "actor_positions": [
-                {"actor_id": "char-mr-white", "position": "standing center-left beside the chess table", "posture": "lifting the dried paw high in his right hand, then flinging it away onto the hearth rug and recoiling pale"},
-                {"actor_id": "char-mrs-white", "position": "springing up from the floral wingback armchair back-left beside the hearth", "posture": "stepping forward alarmed, staring down at the fallen paw"},
-                {"actor_id": "char-herbert", "position": "standing at the upright piano on the mid-right wall", "posture": "striking a deep bass chord then turning around toward his father in surprise"}
+                {"actor_id": "char-mr-white", "position": "standing screen-left beside the central wooden table", "posture": "lifting the dried paw high in his right hand, then flinging it onto the Persian rug and recoiling pale"},
+                {"actor_id": "char-mrs-white", "position": "springing up center-back beside the glowing fireplace", "posture": "stepping forward alarmed, staring down at the fallen paw"},
+                {"actor_id": "char-herbert", "position": "standing screen-right beside the wooden table", "posture": "leaning forward in sudden startled concern"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-mr-white",
-                  "physical_action": "raises the dried mummified paw aloft in his right hand, flinches violently as Herbert strikes a deep piano chord, flings the paw onto the hearth rug, and stares down trembling",
+                  "physical_action": "raises the dried mummified paw aloft in his right hand, flinches violently in shock, flings the paw onto the patterned Persian rug, and stares down trembling",
                   "emotion": "solemn gravity shattering into pale horror",
                   "dialog": "I wish for two hundred pounds. It moved! It twisted in my hand like a snake!",
                   "vocal_tone": "steady gravelly British baritone breaking into breathless terror"
                 }
               ],
-              "entry_state": "Mr. White lifting the dried paw solemnly while Herbert poises over the upright piano keys.",
-              "exit_state": "Mr. White trembling pale center-left, Mrs. White standing alarmed beside him staring at the fallen paw on the rug, Herbert turning calmly from the piano."
+              "entry_state": "Mr. White lifting the dried paw solemnly while Herbert watches playfully from screen-right.",
+              "exit_state": "Mr. White trembling pale screen-left, Mrs. White standing alarmed beside him staring at the fallen paw on the rug, Herbert leaning forward surprised."
             },
             {
               "id": "ch1-sc3-b03",
@@ -579,29 +591,29 @@
               "speaker_id": "char-herbert",
               "dialog_text": "Well, I do not see the money, and I bet I never shall. Good night, both of you.",
               "vocal_direction": "24-year-old British tenor, gentle reassuring warmth",
-              "visual_beat": "Herbert crosses calmly from the mid-right upright piano, kneels briefly to lift the motionless dried monkey's paw carefully from the hearth rug, sets it squarely atop the carved mahogany fireplace mantel beneath the landscape painting, and smiles warmly to steady his shaken father and mother as the coal fire settles into quiet glowing embers.",
-              "camera_note": "Slow smooth pull-back into a quiet medium-wide parlour framing showing the dried paw resting clearly on the center-back mahogany mantel above the coal embers while Herbert bids his parents good night.",
-              "soundscape_cue": "Quiet settling coal embers, soft footsteps on the woven rug, gentle reassuring voice.",
+              "visual_beat": "Herbert steps calmly across the Persian rug, kneels briefly to lift the motionless dried monkey's paw carefully from the floor, sets it squarely atop the dark carved fireplace mantel beneath the oil portrait, and smiles warmly to steady his shaken father and mother as the fire settles into quiet glowing embers.",
+              "camera_note": "Slow smooth pull-back into a quiet medium-wide parlour framing showing the dried paw resting clearly on the center-back carved mantel above the embers while Herbert bids his parents good night.",
+              "soundscape_cue": "Quiet settling hearth embers, soft footsteps on the Persian rug, gentle reassuring voice.",
               "character_ids": ["char-herbert", "char-mr-white", "char-mrs-white"],
               "background_character_ids": [],
               "prop_ids": ["prop-paw"],
               "asset_refs": ["@herbert", "@mr_white", "@mrs_white", "@parlour_night", "@paw"],
               "actor_positions": [
-                {"actor_id": "char-herbert", "position": "crossing from the mid-right piano to the center-back hearth mantel", "posture": "lifting the dried paw from the rug and placing it calmly onto the carved mahogany mantel"},
-                {"actor_id": "char-mr-white", "position": "seated at the left chair of the central mahogany chess table (screen-left)", "posture": "sitting shaken and pensive staring toward the mantel"},
-                {"actor_id": "char-mrs-white", "position": "seated in the floral wingback armchair back-left beside the hearth", "posture": "resting her hand gently over her shawl watching Herbert"}
+                {"actor_id": "char-herbert", "position": "crossing from screen-right to the center-back fireplace mantel", "posture": "lifting the dried paw from the rug and setting it calmly onto the carved dark mantel"},
+                {"actor_id": "char-mr-white", "position": "seated at the left chair of the central table (screen-left)", "posture": "sitting shaken and pensive staring toward the mantel"},
+                {"actor_id": "char-mrs-white", "position": "seated beside the fireplace left of center", "posture": "resting her hands over her dark shawl watching Herbert"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-herbert",
-                  "physical_action": "crosses calmly to the hearth rug, picks up the motionless dried monkey's paw, places it squarely on the carved mahogany mantel, and gives his shaken parents a warm reassuring smile",
+                  "physical_action": "crosses calmly across the rug, picks up the motionless dried monkey's paw, places it squarely on the dark carved fireplace mantel beneath the oil portrait, and gives his shaken parents a warm reassuring smile",
                   "emotion": "calm affectionate reassurance",
                   "dialog": "Well, I do not see the money, and I bet I never shall. Good night, both of you.",
                   "vocal_tone": "gentle warm British tenor"
                 }
               ],
-              "entry_state": "Mr. White and Mrs. White shaken by the hearth as Herbert steps away from the upright piano.",
-              "exit_state": "The dried monkey's paw resting clearly on the mahogany fireplace mantel; Mr. White seated pensively screen-left, Mrs. White in her floral armchair back-left, Herbert smiling good night."
+              "entry_state": "Mr. White and Mrs. White shaken by the hearth as Herbert steps calmly across the rug.",
+              "exit_state": "The dried monkey's paw resting clearly on the dark fireplace mantel; Mr. White seated pensively screen-left, Mrs. White seated beside the hearth, Herbert smiling good night."
             }
           ]
         }
@@ -620,30 +632,30 @@
           "location_id": "loc-parlour-morning",
           "time_of_day": "crisp cold winter morning",
           "mood": "bright cheerful morning warmth turning into uneasy afternoon stillness",
-          "lighting_key": "crisp_cold_winter_morning_sunlight",
+          "lighting_key": "crisp_cold_winter_morning_daylight",
           "scene_state": {
             "present_character_ids": ["char-herbert", "char-mr-white", "char-mrs-white"],
             "prop_owners": {"prop-paw": "loc-parlour-morning"},
             "lighting_state": "crisp_winter_morning_daylight",
             "weather_state": "dry_indoors",
             "wardrobe_states": {
-              "char-herbert": "charcoal_waistcoat_and_morning_shirt",
-              "char-mr-white": "brown_herringbone_tweed_and_burgundy_waistcoat",
-              "char-mrs-white": "forest_green_wool_dress_and_dark_shawl"
+              "char-herbert": "dark_black_button_up_work_shirt",
+              "char-mr-white": "dark_charcoal_black_victorian_frock_coat_and_waistcoat",
+              "char-mrs-white": "modest_black_victorian_dress_and_dark_shawl"
             }
           },
           "world": {
-            "architecture": "Exact same Laburnam Villa parlour bathed in pale crisp winter daylight: carved mahogany fireplace centered rear with pale grey ashes and the small dried monkey's paw resting on the mantel beneath the framed landscape oil painting; crimson drapes drawn wide open over frosty leaded bay windows on rear-left wall showing the wet winter garden gate; tidy central mahogany breakfast table with white porcelain teacups; floral wingback armchair back-left beside hearth; dark upright piano mid-right; dark paneled mahogany parlour door on far-right wall.",
-            "lighting_physics": "Crisp cool natural winter daylight streaming generously through the open rear-left leaded bay windows across white porcelain teacups and polished mahogany, lifting away last night's storm shadows.",
-            "period_rules": "Authentic 1902 Edwardian morning parlour illuminated purely by natural wintry window light.",
-            "ambient_soundscape": "Soft clink of porcelain teacups on saucers, cheerful morning footsteps on wooden floorboards, quiet winter birdsong outside the leaded panes.",
-            "atmosphere_arc": "Lighthearted sunlit family farewell giving way to quiet watchful stillness at the leaded bay window as an unknown gentleman in black hesitates outside the iron garden gate.",
+            "architecture": "Exact same Laburnam Villa parlour bathed in pale crisp winter daylight: white paneled doorway far-left; carved dark fireplace centered rear with pale ashes and the small dried monkey's paw resting on the mantel beneath the framed dark oil portrait; tall dark oak wardrobe right of fireplace; bright winter daylight streaming through the tall sash window on the right wall onto the central wooden breakfast table with white porcelain teacups.",
+            "lighting_physics": "Crisp cool natural winter daylight streaming generously through the right-wall sash window across white porcelain teacups and dark wood, lifting away last night's storm shadows.",
+            "period_rules": "Authentic 1902 Edwardian morning parlour illuminated purely by natural wintry daylight from the right window.",
+            "ambient_soundscape": "Soft clink of porcelain teacups on saucers, cheerful morning footsteps on wooden floorboards, quiet winter birdsong outside.",
+            "atmosphere_arc": "Lighthearted sunlit family farewell giving way to quiet watchful stillness at the right-wall sash window as a solemn stranger in a black suit and felt fedora hesitates outside the iron garden gate.",
             "background_routines": {
-              "char-mr-white": "seated calmly left of the sunlit breakfast table sipping tea from a white porcelain cup, chuckling softly at Herbert's teasing"
+              "char-mr-white": "seated calmly left of the sunlit central table sipping tea from a white porcelain cup, chuckling softly at Herbert's teasing"
             },
             "shared_motifs": [
-              "pale winter sunlight glinting across leaded windowpanes and porcelain teacups",
-              "the dried monkey's paw lying small and forgotten atop the center-back mahogany mantel"
+              "pale winter daylight streaming through the right-wall sash window",
+              "the dried monkey's paw lying small and forgotten atop the center-back fireplace mantel"
             ]
           },
           "beats": [
@@ -654,30 +666,30 @@
               "speaker_id": "char-herbert",
               "dialog_text": "I expect you will find the cash tied up in a bag on your bed! Goodbye, Mother — do not spend all two hundred pounds!",
               "vocal_direction": "24-year-old British tenor, bright sunny teasing cheerfulness",
-              "visual_beat": "In crisp pale winter morning sunlight streaming through the wide-open rear-left bay windows, Herbert laughs cheerfully standing beside the tidy central breakfast table while Mr. White chuckles softly over his porcelain teacup on screen-left and Mrs. White smiles warmly from back-left; Herbert crosses briskly to the dark paneled mahogany front door on far-right, waves fondly back over his shoulder, and steps out closing the door firmly behind him.",
-              "camera_note": "Slow smooth tracking pan right following Herbert from the sunlit breakfast table to the far-right mahogany front door as he waves goodbye and exits to work.",
-              "soundscape_cue": "Porcelain teacup clinking softly on saucer, bright cheerful laughter, brisk footsteps across wooden floorboards, heavy mahogany door clicking shut.",
+              "visual_beat": "In crisp pale winter morning daylight streaming through the right-wall sash window, Herbert laughs cheerfully standing beside the central wooden breakfast table while Mr. White chuckles softly over his porcelain teacup on screen-left and Mrs. White smiles warmly center-back; Herbert crosses briskly left to the white paneled parlour doorway on the far-left wall, waves fondly back over his shoulder, and steps out closing the door firmly behind him.",
+              "camera_note": "Slow smooth tracking pan left following Herbert from the sunlit breakfast table to the far-left white paneled parlour doorway as he waves goodbye and exits to work.",
+              "soundscape_cue": "Porcelain teacup clinking softly on saucer, bright cheerful laughter, brisk footsteps across wooden floorboards, wooden door clicking shut.",
               "character_ids": ["char-herbert", "char-mr-white", "char-mrs-white"],
               "background_character_ids": [],
               "prop_ids": ["prop-paw"],
               "exiting_character_ids": ["char-herbert"],
               "asset_refs": ["@herbert", "@mr_white", "@mrs_white", "@parlour_morning", "@paw"],
               "actor_positions": [
-                {"actor_id": "char-herbert", "position": "standing center-right beside the sunlit breakfast table, crossing to the far-right mahogany parlour door", "posture": "buttoning his wool waistcoat with bright cheerful energy, waving back fondly before exiting"},
-                {"actor_id": "char-mr-white", "position": "seated at the left chair of the central breakfast table (screen-left)", "posture": "holding a white porcelain teacup and chuckling warmly"},
-                {"actor_id": "char-mrs-white", "position": "standing back-left beside her floral hearth armchair", "posture": "smiling fondly and raising a hand to wave goodbye"}
+                {"actor_id": "char-herbert", "position": "standing center-right beside the sunlit table, crossing left to the far-left white paneled doorway", "posture": "smiling brightly, waving back fondly over his shoulder before exiting"},
+                {"actor_id": "char-mr-white", "position": "seated at the left chair of the central table", "posture": "holding a white porcelain teacup and chuckling warmly"},
+                {"actor_id": "char-mrs-white", "position": "standing center-back beside the unlit fireplace", "posture": "smiling fondly and raising a hand to wave goodbye"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-herbert",
-                  "physical_action": "laughs cheerfully beside the sunlit breakfast table, crosses briskly to the far-right mahogany parlour door, waves fondly over his shoulder, and steps outside shutting the door cleanly behind him",
+                  "physical_action": "laughs cheerfully beside the sunlit breakfast table, walks briskly left to the white paneled doorway, waves fondly over his shoulder, and steps outside shutting the door cleanly behind him",
                   "emotion": "bright affectionate sunny humor",
                   "dialog": "I expect you will find the cash tied up in a bag on your bed! Goodbye, Mother — do not spend all two hundred pounds!",
                   "vocal_tone": "bright cheerful British tenor"
                 }
               ],
-              "entry_state": "Sunlit morning parlour breakfast table with Herbert standing cheerfully beside seated Mr. White and smiling Mrs. White.",
-              "exit_state": "Far-right mahogany door closed behind departed Herbert; sunlit parlour suddenly quiet as Mrs. White turns toward the rear-left bay window."
+              "entry_state": "Sunlit morning parlour table with Herbert standing cheerfully beside seated Mr. White and smiling Mrs. White.",
+              "exit_state": "Far-left white paneled doorway closed behind departed Herbert; sunlit parlour suddenly quiet as Mrs. White turns right toward the tall sash window."
             },
             {
               "id": "ch2-sc1-b02",
@@ -685,29 +697,29 @@
               "duration_sec": 11.0,
               "speaker_id": "char-mrs-white",
               "dialog_text": "Silly old tales. Who is that gentleman in black at our gate? He has paused three times.",
-              "vocal_direction": "58-year-old English matron, amused warmth fading into sudden quiet apprehension",
-              "visual_beat": "Mrs. White steps up to the frosty leaded bay window on the rear-left wall gazing out across the pale winter lane while Mr. White sits quietly at the breakfast table behind her; her gentle smile vanishes into taut stillness as she watches a tall stranger in a black wool greatcoat and silk top hat hesitate outside the iron garden gate before slowly pushing it open, and Mr. White rises quietly behind her.",
-              "world_cue": "Pale grey afternoon cloud light dims the bright morning sunlight across the frosty leaded panes.",
-              "camera_note": "Slow ominous push-in over Mrs. White's shoulder toward the rear-left leaded bay window as the dark figure pauses outside the iron gate.",
+              "vocal_direction": "60-year-old English matron, amused warmth fading into sudden quiet apprehension",
+              "visual_beat": "Mrs. White steps up to the tall sash window on the right wall peering past the edge of the cream blind onto the pale winter lane while Mr. White sits quietly at the central table behind her; her gentle smile vanishes into taut stillness as she watches a solemn gentleman in a black three-piece suit and grey felt fedora hesitate outside the garden gate before opening it, and Mr. White rises quietly behind her.",
+              "world_cue": "Pale grey afternoon cloud light dims the bright morning daylight across the right-wall sash window.",
+              "camera_note": "Slow ominous push-in past Mrs. White toward the right-wall sash window as her expression freezes in quiet dread while Mr. White steps up behind her.",
               "soundscape_cue": "Quiet hushed indoor room tone, faint distant iron garden gate latch clicking open in the cold winter air.",
               "character_ids": ["char-mrs-white", "char-mr-white"],
               "background_character_ids": [],
               "asset_refs": ["@mrs_white", "@mr_white", "@stranger", "@parlour_morning"],
               "actor_positions": [
-                {"actor_id": "char-mrs-white", "position": "standing at the frosty leaded bay window on the rear-left wall looking outside", "posture": "pressing a hand lightly to the wooden sill as her smile vanishes into tense watchfulness"},
-                {"actor_id": "char-mr-white", "position": "rising from the left chair of the central mahogany table behind Mrs. White", "posture": "stepping forward quietly to look past her toward the front gate"}
+                {"actor_id": "char-mrs-white", "position": "standing right beside the tall sash window on the right wall peering outside", "posture": "holding the edge of the blind lightly as her smile vanishes into tense watchfulness"},
+                {"actor_id": "char-mr-white", "position": "rising from the central wooden table behind Mrs. White on screen-left", "posture": "stepping forward quietly to look past her toward the window"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-mrs-white",
-                  "physical_action": "looks out through the frosty leaded bay window with a brief dismissive smile that freezes into taut stillness as she watches the black-coated gentleman hesitate at the garden gate",
+                  "physical_action": "peers out past the edge of the right-wall window blind with a brief amused smile that freezes into taut stillness as she watches the dark-suited visitor hesitate outside",
                   "emotion": "warm dismissal turning into sudden cold apprehension",
                   "dialog": "Silly old tales. Who is that gentleman in black at our gate? He has paused three times.",
                   "vocal_tone": "gentle crisp English matron voice tightening with unease"
                 }
               ],
-              "entry_state": "Mrs. White crossing toward the bright rear-left leaded bay window while Mr. White sits by the table.",
-              "exit_state": "Mrs. White pressed close to the leaded bay window in tense stillness with Mr. White standing right behind her."
+              "entry_state": "Mrs. White crossing toward the bright right-wall sash window while Mr. White sits by the table.",
+              "exit_state": "Mrs. White pressed close to the right-wall window in tense stillness with Mr. White standing right behind her."
             }
           ]
         },
@@ -725,23 +737,23 @@
             "lighting_state": "cold_overcast_winter_daylight",
             "weather_state": "dry_indoors",
             "wardrobe_states": {
-              "char-stranger": "tailored_black_wool_greatcoat_and_gloves",
-              "char-mr-white": "brown_herringbone_tweed_and_burgundy_waistcoat",
-              "char-mrs-white": "forest_green_wool_dress_and_dark_shawl"
+              "char-stranger": "tailored_black_wool_three_piece_suit_and_felt_fedora",
+              "char-mr-white": "dark_charcoal_black_victorian_frock_coat_and_waistcoat",
+              "char-mrs-white": "modest_black_victorian_dress_and_dark_shawl"
             }
           },
           "world": {
-            "architecture": "Same Laburnam Villa parlour under cold flat grey winter afternoon light: dark unlit fireplace centered rear with grey ashes beneath the carved mahogany mantel holding the dried monkey's paw and framed landscape oil painting above; frosty leaded bay windows rear-left; floral armchair back-left; central mahogany table foreground; dark paneled mahogany door far-right.",
-            "lighting_physics": "Pale desaturated overcast winter daylight filtering coldly through the rear-left leaded windows, draining warmth from faces and dark mahogany woodwork.",
+            "architecture": "Same Laburnam Villa parlour under cold flat grey winter afternoon light: white paneled doorway far-left; dark unlit carved fireplace centered rear with pale ashes beneath the mantel holding the small dried monkey's paw and framed dark oil portrait above; tall oak wardrobe right of fireplace; cold pale grey light from the right sash window; central wooden table foreground.",
+            "lighting_physics": "Pale desaturated overcast winter daylight filtering coldly through the right-wall sash window, draining warmth from faces and dark woodwork.",
             "period_rules": "Authentic 1902 Edwardian parlour lit solely by muted grey winter afternoon window light.",
-            "ambient_soundscape": "Heavy hushed parlour silence, slow steady ticking of the mantel clock, faint rustle of black wool coat and leather gloves turning a silk top hat brim.",
+            "ambient_soundscape": "Heavy hushed parlour silence, slow steady ticking of the mantel clock, faint rustle of tailored black wool and felt hat brim.",
             "atmosphere_arc": "Stiff formal hesitation breaking into Mrs. White's frantic maternal panic and Mr. White's horrified collapse as the cursed sum is named.",
             "background_routines": {
-              "char-mr-white": "standing rigidly beside the mahogany table as color drains slowly from his weathered face"
+              "char-mr-white": "standing rigidly beside the central table as color drains slowly from his weathered face"
             },
             "shared_motifs": [
-              "gloved fingers turning the brim of a black silk top hat nervously",
-              "the dried monkey's paw sitting small and motionless on the center-back mahogany mantel behind them"
+              "solemn fingers turning the brim of a grey-taupe felt fedora nervously",
+              "the dried monkey's paw sitting small and motionless on the center-back fireplace mantel behind them"
             ]
           },
           "beats": [
@@ -752,28 +764,28 @@
               "speaker_id": "char-stranger",
               "dialog_text": "I was asked to call. I come from Maw and Meggins.",
               "vocal_direction": "42-year-old educated British baritone, quiet strained formal reluctance",
-              "visual_beat": "Standing stiffly left-of-center near the cold ash-filled fireplace in pale grey afternoon daylight, the pale representative from Maw and Meggins turns his black silk top hat nervously in dark gloved hands while Mr. White and Mrs. White stand frozen on screen-right staring at him in sudden dread.",
-              "camera_note": "Static eye-level medium two-shot in cold overcast daylight framing the black-coated emissary on screen-left and Mr. and Mrs. White standing together on screen-right.",
-              "soundscape_cue": "Heavy hushed room tone, slow steady ticking mantel clock, soft whisper of leather gloves turning a silk hat brim.",
+              "visual_beat": "Standing stiffly screen-left near the white paneled doorway and cold fireplace in pale grey afternoon daylight, the pale representative from Maw and Meggins holds his grey felt fedora nervously in both hands while Mr. White and Mrs. White stand frozen on screen-right staring at him in sudden dread.",
+              "camera_note": "Static eye-level medium two-shot in cold overcast daylight framing the black-suited emissary on screen-left and Mr. and Mrs. White standing together on screen-right.",
+              "soundscape_cue": "Heavy hushed room tone, slow steady ticking mantel clock, quiet nervous shift of polished shoes on wooden floorboards.",
               "character_ids": ["char-stranger", "char-mr-white", "char-mrs-white"],
               "background_character_ids": [],
               "prop_ids": ["prop-paw"],
               "asset_refs": ["@stranger", "@mr_white", "@mrs_white", "@parlour_morning", "@paw"],
               "actor_positions": [
-                {"actor_id": "char-stranger", "position": "standing stiffly left-of-center near the cold ash-filled fireplace (facing right)", "posture": "head bowed slightly, dark gloved fingers turning his black silk top hat brim"},
-                {"actor_id": "char-mr-white", "position": "standing center-right beside the mahogany table (facing left)", "posture": "rigid alert stillness staring at the visitor"},
+                {"actor_id": "char-stranger", "position": "standing stiffly screen-left near the cold carved fireplace (facing right)", "posture": "head bowed slightly, holding his grey-taupe felt fedora in both hands"},
+                {"actor_id": "char-mr-white", "position": "standing center-right beside the wooden table (facing left)", "posture": "rigid alert stillness staring at the visitor"},
                 {"actor_id": "char-mrs-white", "position": "standing right beside Mr. White on screen-right (facing left)", "posture": "eyes widening in sudden maternal dread"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-stranger",
-                  "physical_action": "turns the brim of his black silk top hat nervously between dark gloved hands and meets their eyes reluctantly",
+                  "physical_action": "turns the brim of his grey felt hat nervously in his hands and meets their eyes reluctantly",
                   "emotion": "strained solemn discomfort",
                   "dialog": "I was asked to call. I come from Maw and Meggins.",
                   "vocal_tone": "quiet measured educated British baritone"
                 }
               ],
-              "entry_state": "Representative standing stiffly screen-left near the cold hearth turning his silk hat; Mr. and Mrs. White facing him on screen-right.",
+              "entry_state": "Representative standing stiffly screen-left near the cold fireplace holding his hat; Mr. and Mrs. White facing him on screen-right.",
               "exit_state": "Mrs. White stepping swiftly beside Mr. White with wide terrified eyes."
             },
             {
@@ -782,29 +794,29 @@
               "duration_sec": 6.8,
               "speaker_id": "char-mrs-white",
               "dialog_text": "Is anything the matter? Has anything happened to Herbert? What is it?",
-              "vocal_direction": "58-year-old English matron, breathless rising maternal terror",
-              "visual_beat": "Mrs. White steps swiftly beside Mr. White on screen-right, gripping his brown tweed sleeve tightly with trembling fingers, her eyes fixed wide on the pale representative on screen-left in desperate dread while Mr. White places a steadying hand over hers.",
-              "camera_note": "Slow smooth push-in onto Mrs. White clutching Mr. White's tweed sleeve while keeping the representative's somber profile visible on screen-left.",
-              "soundscape_cue": "Trembling intake of breath, slow steady mantel clock ticking, quiet rustle of wool shawl.",
+              "vocal_direction": "60-year-old English matron, breathless rising maternal terror",
+              "visual_beat": "Mrs. White steps swiftly beside Mr. White on screen-right, gripping his black coat sleeve tightly with trembling fingers, her eyes fixed wide on the pale representative on screen-left in desperate dread while Mr. White places a steadying hand over hers.",
+              "camera_note": "Slow smooth push-in onto Mrs. White clutching Mr. White's black coat sleeve while keeping the representative's somber profile visible on screen-left.",
+              "soundscape_cue": "Trembling intake of breath, slow steady mantel clock ticking, quiet rustle of dark wool shawl.",
               "character_ids": ["char-mrs-white", "char-mr-white"],
               "background_character_ids": ["char-stranger"],
               "asset_refs": ["@mrs_white", "@mr_white", "@stranger", "@parlour_morning"],
               "actor_positions": [
-                {"actor_id": "char-stranger", "position": "standing left-of-center near the cold hearth (facing right)", "posture": "lowering his gaze gravely over his silk top hat"},
-                {"actor_id": "char-mr-white", "position": "standing center-right beside the mahogany table (facing left)", "posture": "laying a trembling hand gently over Mrs. White's fingers"},
-                {"actor_id": "char-mrs-white", "position": "standing tight beside Mr. White on screen-right (facing left)", "posture": "gripping Mr. White's brown tweed sleeve with both trembling hands"}
+                {"actor_id": "char-stranger", "position": "standing screen-left near the cold fireplace (facing right)", "posture": "lowering his gaze gravely over his felt hat"},
+                {"actor_id": "char-mr-white", "position": "standing center-right beside the wooden table (facing left)", "posture": "laying a trembling hand gently over Mrs. White's fingers"},
+                {"actor_id": "char-mrs-white", "position": "standing tight beside Mr. White on screen-right (facing left)", "posture": "gripping Mr. White's black coat sleeve with both trembling hands"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-mrs-white",
-                  "physical_action": "steps forward half a pace, grips Mr. White's tweed sleeve tightly with trembling fingers, and stares desperately at the representative",
+                  "physical_action": "steps forward half a pace, grips Mr. White's black coat sleeve tightly with trembling fingers, and stares desperately at the representative",
                   "emotion": "breathless frantic maternal terror",
                   "dialog": "Is anything the matter? Has anything happened to Herbert? What is it?",
                   "vocal_tone": "trembling urgent English matron voice"
                 }
               ],
               "entry_state": "Mrs. White stepping forward anxiously toward the emissary.",
-              "exit_state": "Mrs. White clinging tightly to Mr. White's tweed sleeve as the emissary lowers his gaze solemnly."
+              "exit_state": "Mrs. White clinging tightly to Mr. White's black coat sleeve as the emissary lowers his gaze solemnly."
             },
             {
               "id": "ch2-sc2-b03",
@@ -813,21 +825,21 @@
               "speaker_id": "char-stranger",
               "dialog_text": "He was badly hurt, caught in the machinery. He is past all pain.",
               "vocal_direction": "quiet measured British baritone heavy with solemn sorrow",
-              "visual_beat": "The representative in his black wool greatcoat lowers his eyes solemnly on screen-left, swallowing hard as he delivers the fatal news; on screen-right Mrs. White's face crumples in silent disbelief and Mr. White goes pale as stone.",
+              "visual_beat": "The representative in his black wool three-piece suit lowers his eyes solemnly on screen-left, swallowing hard as he delivers the fatal news; on screen-right Mrs. White's face crumples in silent disbelief and Mr. White goes pale as stone.",
               "camera_note": "Quiet steady medium close-up holding the solemn representative on screen-left and the stricken faces of Mr. and Mrs. White on screen-right.",
               "soundscape_cue": "Dead silence punctuated only by the slow mantel clock and Mrs. White's quiet choked sob.",
               "character_ids": ["char-stranger", "char-mr-white", "char-mrs-white"],
               "background_character_ids": [],
               "asset_refs": ["@stranger", "@mr_white", "@mrs_white", "@parlour_morning"],
               "actor_positions": [
-                {"actor_id": "char-stranger", "position": "standing left-of-center near the cold fireplace (facing right)", "posture": "gaze lowered solemnly, holding his silk hat still"},
-                {"actor_id": "char-mr-white", "position": "standing center-right beside the mahogany table (facing left)", "posture": "standing pale as stone with one arm around Mrs. White"},
+                {"actor_id": "char-stranger", "position": "standing screen-left near the cold fireplace (facing right)", "posture": "gaze lowered solemnly, holding his hat still"},
+                {"actor_id": "char-mr-white", "position": "standing center-right beside the table (facing left)", "posture": "standing pale as stone with one arm around Mrs. White"},
                 {"actor_id": "char-mrs-white", "position": "standing screen-right beside Mr. White", "posture": "face crumpling in silent shock, burying her brow against Mr. White's shoulder"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-stranger",
-                  "physical_action": "lowers his gaze solemnly, swallows hard, and speaks gently without moving his gloved hands",
+                  "physical_action": "lowers his gaze solemnly, swallows hard, and speaks gently without moving his hands",
                   "emotion": "heavy solemn sorrow",
                   "dialog": "He was badly hurt, caught in the machinery. He is past all pain.",
                   "vocal_tone": "low restrained British baritone heavy with grief"
@@ -848,16 +860,16 @@
               "speaker_id": "char-stranger",
               "dialog_text": "The firm conveys its sympathy, and compensation — two hundred pounds.",
               "vocal_direction": "low restrained British baritone speaking the fateful sum gently",
-              "visual_beat": "As the representative names the exact sum softly on screen-left, Mr. White's eyes dart past him in sheer cold horror toward the small dried mummified monkey's paw resting visibly atop the center-back mahogany fireplace mantel; his knees buckle and he sinks slowly into the wooden chair beside the table while Mrs. White weeps beside him.",
+              "visual_beat": "As the representative names the exact sum softly on screen-left, Mr. White's eyes dart past him in sheer cold horror toward the small dried mummified monkey's paw resting visibly atop the center-back carved fireplace mantel; his knees buckle and he sinks slowly into the wooden chair beside the table while Mrs. White weeps beside him.",
               "camera_note": "Slow smooth push-in past the representative onto Mr. White's horrified gaze locking onto the dried monkey's paw resting on the center-back mantel behind them.",
-              "soundscape_cue": "Muted quiet weeping, heavy wooden chair creaking as Mr. White sinks down, cold winter wind brushing the frosty windowpane.",
+              "soundscape_cue": "Muted quiet weeping, heavy wooden chair creaking as Mr. White sinks down, cold winter wind brushing the right windowpane.",
               "character_ids": ["char-stranger", "char-mr-white", "char-mrs-white"],
               "background_character_ids": [],
               "prop_ids": ["prop-paw"],
               "asset_refs": ["@stranger", "@mr_white", "@mrs_white", "@parlour_morning", "@paw"],
               "actor_positions": [
-                {"actor_id": "char-stranger", "position": "standing left-of-center near the cold fireplace (facing right)", "posture": "speaking gently with bowed shoulders, dried paw visible on the mantel behind him"},
-                {"actor_id": "char-mr-white", "position": "sinking slowly into the wooden chair center-right beside the mahogany table", "posture": "eyes locked wide in cold horror past the emissary onto the dried paw on the mantel"},
+                {"actor_id": "char-stranger", "position": "standing screen-left near the cold fireplace (facing right)", "posture": "speaking gently with bowed shoulders, dried paw visible on the mantel behind him"},
+                {"actor_id": "char-mr-white", "position": "sinking slowly into the wooden chair center-right beside the table", "posture": "eyes locked wide in cold horror past the emissary onto the dried paw on the mantel"},
                 {"actor_id": "char-mrs-white", "position": "kneeling weeping beside Mr. White's chair on screen-right", "posture": "head bowed in devastating grief"}
               ],
               "performance_beats": [
@@ -875,7 +887,7 @@
                 }
               ],
               "entry_state": "Representative hesitating gently while Mrs. White weeps against Mr. White.",
-              "exit_state": "Mr. White collapsed in horror in his chair staring at the dried monkey's paw on the mahogany mantel while Mrs. White weeps beside him."
+              "exit_state": "Mr. White collapsed in horror in his chair staring at the dried monkey's paw on the fireplace mantel while Mrs. White weeps beside him."
             }
           ]
         }
@@ -901,21 +913,21 @@
             "lighting_state": "single_tallow_candle_and_silver_moonlight",
             "weather_state": "dry_indoors",
             "wardrobe_states": {
-              "char-mrs-white": "dark_shawl_over_forest_green_dress",
-              "char-mr-white": "brown_tweed_coat_thrown_over_waistcoat"
+              "char-mrs-white": "modest_black_victorian_dress_and_dark_shawl",
+              "char-mr-white": "dark_charcoal_black_victorian_frock_coat_and_waistcoat"
             }
           },
           "world": {
-            "architecture": "Dark 1902 Victorian upstairs bedroom of Laburnam Villa at midnight: wrought-iron and brass bedstead with rumpled dark quilts center-left; shadowy patterned floral wallpaper; frosted leaded bedroom window rear-left glowing with cold silver-blue winter moonlight; wooden bedside table center foreground holding one burning tallow candle in a brass saucer; dark open bedroom doorway far-right leading to the narrow stairwell.",
-            "lighting_physics": "Chiaroscuro midnight darkness carved solely by one steady warm golden tallow candle flame in the foreground and cold silver-blue winter moonlight falling across the frosted leaded panes.",
+            "architecture": "Dark 1902 Victorian upstairs bedroom of Laburnam Villa at midnight: carved dark wood bedstead with white pillows and heavy dark quilt on the left; tall curtained sash window centered on the rear wall letting in cold silver-blue winter moonlight; dark wardrobe to the right of the window; tall mirrored wooden dresser on the far-right wall; small wooden bedside stand holding a single burning tallow candle.",
+            "lighting_physics": "Chiaroscuro midnight darkness carved solely by one steady warm golden tallow candle flame beside the bed and cold silver-blue winter moonlight falling through the center-back curtained window.",
             "period_rules": "Authentic 1902 Victorian midnight bedroom illuminated purely by one melting tallow candle and cold winter moonlight.",
-            "ambient_soundscape": "Deep dead-of-night silence, faint creak of old timber floorboards, quiet hiss of a single candle wick, cold winter wind breathing outside the frosted glass.",
+            "ambient_soundscape": "Deep dead-of-night silence, faint creak of old timber floorboards, quiet hiss of a single candle wick, cold winter wind breathing outside the window.",
             "atmosphere_arc": "Desperate maternal insistence overpowering Mr. White's trembling horror until the second wish is whispered and the candle flame goes out.",
             "background_routines": {
-              "char-mrs-white": "clinging fiercely to Mr. White's coat lapels, eyes shining with feverish maternal resolve in the warm candlelight"
+              "char-mrs-white": "clinging fiercely to Mr. White's dark coat lapels, eyes shining with feverish maternal resolve in the warm candlelight"
             },
             "shared_motifs": [
-              "single golden tallow candle casting long shadows across dark floral wallpaper",
+              "single golden tallow candle casting long shadows across dark wallpaper",
               "the dried monkey's paw clutched in Mr. White's shaking fingers"
             ]
           },
@@ -926,27 +938,27 @@
               "duration_sec": 12.0,
               "speaker_id": "char-mrs-white",
               "dialog_text": "The paw! We have only had one wish. Go down and fetch it, and wish our boy alive again!",
-              "vocal_direction": "58-year-old English matron, feverish trembling maternal desperation",
-              "visual_beat": "In the pitch-dark upstairs bedroom lit solely by one golden tallow candle on the bedside table and cold blue moonlight through the rear-left frosted window, Mrs. White on screen-left grips Mr. White's tweed lapels beside the brass bedstead pleading fiercely, her face gaunt with grief, while Mr. White on screen-right shrinks back trembling in cold horror.",
+              "vocal_direction": "60-year-old English matron, feverish trembling maternal desperation",
+              "visual_beat": "In the pitch-dark upstairs bedroom lit solely by one golden tallow candle beside the carved dark wood bedstead and cold blue moonlight through the center-back curtained window, Mrs. White on screen-left grips Mr. White's dark coat lapels pleading fiercely, her face gaunt with grief, while Mr. White on screen-right shrinks back trembling in cold horror.",
               "camera_note": "Close eye-level two-shot in chiaroscuro candlelight pushing in slowly with small amplitude onto Mrs. White's feverish desperate eyes.",
               "soundscape_cue": "Dead midnight silence, quiet hiss of burning tallow candle, ragged trembling breaths.",
               "character_ids": ["char-mrs-white", "char-mr-white"],
               "background_character_ids": [],
               "asset_refs": ["@mrs_white", "@mr_white", "@bedroom_stairs"],
               "actor_positions": [
-                {"actor_id": "char-mrs-white", "position": "standing center-left beside the brass bedstead (screen-left, facing right)", "posture": "gripping Mr. White's brown tweed lapels fiercely with both hands"},
-                {"actor_id": "char-mr-white", "position": "standing center-right beside the candlelit bedside table (screen-right, facing left)", "posture": "shrinking back with wide pale eyes and trembling shoulders"}
+                {"actor_id": "char-mrs-white", "position": "standing screen-left beside the carved dark wood bedstead (facing right)", "posture": "gripping Mr. White's dark coat lapels fiercely with both hands"},
+                {"actor_id": "char-mr-white", "position": "standing center-right in front of the moonlit curtained window (facing left)", "posture": "shrinking back with wide pale eyes and trembling shoulders"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-mrs-white",
-                  "physical_action": "grips Mr. White's brown tweed coat lapels tightly and shakes him urgently in the golden candlelight, staring straight into his eyes",
+                  "physical_action": "grips Mr. White's dark coat lapels tightly and shakes him urgently in the golden candlelight, staring straight into his eyes",
                   "emotion": "feverish desperate maternal grief",
                   "dialog": "The paw! We have only had one wish. Go down and fetch it, and wish our boy alive again!",
                   "vocal_tone": "trembling feverish English matron voice, fierce urgency"
                 }
               ],
-              "entry_state": "Dark candlelit bedroom; Mrs. White gripping Mr. White's tweed lapels beside the brass bedstead.",
+              "entry_state": "Dark candlelit bedroom; Mrs. White gripping Mr. White's coat lapels beside the carved dark wood bedstead.",
               "exit_state": "Mr. White shaking his head in pale terror while clutching the dried monkey's paw in his right palm."
             },
             {
@@ -956,17 +968,17 @@
               "speaker_id": "char-mr-white",
               "dialog_text": "He has been dead ten days, mangled in the machinery! I wish my son alive again.",
               "vocal_direction": "60-year-old British baritone trembling with terrified anguish, dropping to a hoarse broken whisper on the wish",
-              "visual_beat": "Holding the dried mummified monkey's paw in his shaking right hand beside the bedside tallow candle, Mr. White on screen-right protests in horrified anguish before yielding to Mrs. White's fierce gaze on screen-left, raising the withered paw in the dark and whispering the second wish aloud as the tallow candle flame gutters out suddenly, plunging the bedroom into cold silver-blue moonlight.",
-              "world_cue": "The single golden candle flame dips and extinguishes, leaving only cold silver-blue moonlight across the bedroom.",
+              "visual_beat": "Holding the dried mummified monkey's paw in his shaking right hand beside the tallow candle, Mr. White on screen-right protests in horrified anguish before yielding to Mrs. White's fierce gaze on screen-left, raising the withered paw in the shadows and whispering the second wish aloud as the tallow candle flame gutters out suddenly, plunging the bedroom into cold silver-blue moonlight.",
+              "world_cue": "The single golden candle flame dips and extinguishes, leaving only cold silver-blue moonlight from the center-back window.",
               "camera_note": "Slow smooth push-in onto Mr. White's trembling hand holding the dried paw as warm candlelight gives way to cold silver-blue moonlight.",
-              "soundscape_cue": "Hoarse trembling protest dropping to a broken whisper, soft hiss of candle wick dying out, cold winter wind sighing outside the frosted glass.",
+              "soundscape_cue": "Hoarse trembling protest dropping to a broken whisper, soft hiss of candle wick dying out, cold winter wind sighing outside the window.",
               "character_ids": ["char-mrs-white", "char-mr-white"],
               "background_character_ids": [],
               "prop_ids": ["prop-paw"],
-              "asset_refs": ["@mr_white", "@mrs_white", "@bedroom_stairs", "@paw"],
+              "asset_refs": ["@mrs_white", "@mr_white", "@bedroom_stairs", "@paw"],
               "actor_positions": [
-                {"actor_id": "char-mrs-white", "position": "standing center-left beside the brass bedstead (screen-left, facing right)", "posture": "staring intently with fierce unyielding tears"},
-                {"actor_id": "char-mr-white", "position": "standing center-right beside the bedside candle table (screen-right, facing left)", "posture": "lifting the dried monkey's paw in his shaking right hand as the candle goes out"}
+                {"actor_id": "char-mrs-white", "position": "standing screen-left beside the carved wood bedstead (facing right)", "posture": "staring intently with fierce unyielding tears"},
+                {"actor_id": "char-mr-white", "position": "standing center-right in front of the moonlit window (facing left)", "posture": "lifting the dried monkey's paw in his shaking right hand as the candle goes out"}
               ],
               "performance_beats": [
                 {
@@ -989,21 +1001,21 @@
           "location_id": "loc-hallway-door",
           "time_of_day": "pitch-dark midnight",
           "mood": "escalating gothic terror resolving into eerie empty silence",
-          "lighting_key": "cold_silver_moonlight_through_fanlight",
+          "lighting_key": "cold_silver_moonlight_through_transom",
           "scene_state": {
             "present_character_ids": ["char-mrs-white", "char-mr-white"],
             "prop_owners": {"prop-paw": "loc-hallway-door"},
             "lighting_state": "cold_blue_moonlight_and_distant_streetlamp",
             "weather_state": "dry_indoors",
             "wardrobe_states": {
-              "char-mrs-white": "dark_shawl_over_forest_green_dress",
-              "char-mr-white": "brown_tweed_coat_over_burgundy_waistcoat"
+              "char-mrs-white": "modest_black_victorian_dress_and_dark_shawl",
+              "char-mr-white": "dark_charcoal_black_victorian_frock_coat_and_waistcoat"
             }
           },
           "world": {
-            "architecture": "Narrow 1902 Victorian front hallway of Laburnam Villa at midnight: heavy dark paneled oak front door centered ahead fitted with a high gleaming brass slide bolt near the top and heavy iron chain; tall arched leaded glass fanlight pouring cold silver-blue winter moonlight down onto dark floorboards and woven hallway runner; small wooden hall chair along the right wall beside the staircase foot; empty cold gas-lit winter street stretching outside when the door opens.",
-            "lighting_physics": "Cold silver-blue moonlight streaming down through the leaded fanlight onto dark oak panels and pale terrified faces, opening onto a quiet distant amber gas streetlamp down the empty cold street.",
-            "period_rules": "Authentic 1902 Victorian front hallway lit solely by moonlight through the fanlight and distant streetlamp outside.",
+            "architecture": "Narrow 1902 Victorian front hallway of Laburnam Villa at midnight: narrow dark oak staircase with turned wooden banister on the left; heavy dark paneled oak front door centered ahead beneath a small moonlit transom glass pane fitted with a high brass slide bolt and iron chain; small wooden hall chair tucked against the right wall; empty wet cobblestone winter street glowing beneath one distant Victorian gas streetlamp when the door swings wide open.",
+            "lighting_physics": "Cold silver-blue moonlight pouring down through the transom window onto dark oak panels and pale terrified faces, opening onto quiet distant amber gas streetlamp light down the empty wet cobblestone street.",
+            "period_rules": "Authentic 1902 Victorian front hallway lit solely by moonlight through the transom and distant gas streetlamp outside.",
             "ambient_soundscape": "Hollow midnight hallway acoustics, ominous heavy knocking building into thunderous reverberating blows shaking the solid oak door, frantic rattling of iron chain and brass bolt, sudden cold empty winter street silence.",
             "atmosphere_arc": "Frantic terror rising to deafening pounding at the oak door, breaking instantaneously into cold wind and silent empty moonlight as the third wish is gasped.",
             "background_routines": {
@@ -1021,28 +1033,28 @@
               "duration_sec": 7.0,
               "speaker_id": "char-mrs-white",
               "dialog_text": "It is Herbert! It is my boy! Let me open the door!",
-              "vocal_direction": "58-year-old English matron, ecstatic frantic sobbing urgency",
-              "visual_beat": "Down in the cold moonlit front hallway, slow thunderous knocking reverberates through the heavy dark oak front door centered ahead; Mrs. White breaks free from Mr. White's trembling grasp, rushes down the woven runner to the oak door, unhooks the rattling iron chain, and drags the wooden hall chair from the right wall to climb up toward the high brass slide bolt while the heavy oak panels shudder under louder blows.",
-              "world_cue": "Cold silver moonlight pours through the leaded fanlight onto the trembling dark oak door panels.",
-              "camera_note": "Urgent smooth forward track behind Mrs. White rushing down the moonlit hallway runner toward the shuddering oak front door.",
+              "vocal_direction": "60-year-old English matron, ecstatic frantic sobbing urgency",
+              "visual_beat": "Down in the cold moonlit front hallway beside the dark oak staircase on the left, slow thunderous knocking reverberates through the heavy dark paneled oak front door centered ahead; Mrs. White breaks free from Mr. White's trembling grasp, rushes down the hall to the oak door, unhooks the rattling iron chain, and drags the wooden hall chair from the right wall to climb up toward the high brass slide bolt while the heavy oak panels shudder under louder blows.",
+              "world_cue": "Cold silver moonlight pours through the small transom pane onto the trembling dark oak door panels.",
+              "camera_note": "Urgent smooth forward track behind Mrs. White rushing down the moonlit hallway past the left oak banister toward the shuddering oak front door.",
               "soundscape_cue": "Heavy hollow reverberating knocks booming against solid oak, iron security chain clattering loose, wooden hall chair scraping quickly across floorboards.",
               "character_ids": ["char-mrs-white", "char-mr-white"],
               "background_character_ids": [],
               "asset_refs": ["@mrs_white", "@mr_white", "@hallway_door"],
               "actor_positions": [
-                {"actor_id": "char-mrs-white", "position": "rushing down the center woven hallway runner to the center-back oak front door", "posture": "unhooking the iron chain and dragging the wooden chair from the right wall to climb toward the high brass bolt"},
-                {"actor_id": "char-mr-white", "position": "trailing desperately behind her in the center foreground hallway", "posture": "reaching out in terror then dropping toward the dark floorboards searching for the fallen paw"}
+                {"actor_id": "char-mrs-white", "position": "rushing down the narrow dark hallway toward the center-back oak front door", "posture": "unhooking the iron chain and dragging the wooden hall chair from the right wall to climb toward the high brass bolt"},
+                {"actor_id": "char-mr-white", "position": "trailing desperately behind her at the foot of the left oak staircase", "posture": "reaching out in terror then dropping toward the dark floorboards searching for the fallen paw"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-mrs-white",
-                  "physical_action": "wrenches free from Mr. White's grasp, runs down the moonlit hallway to the shuddering oak door, throws off the iron chain, drags the wooden chair forward, and climbs onto it straining for the high brass bolt",
+                  "physical_action": "wrenches free from Mr. White's grasp, runs down the moonlit hallway to the shuddering oak door, throws off the iron chain, drags the wooden chair from the right wall, and climbs onto it straining for the high brass bolt",
                   "emotion": "ecstatic frantic sobbing urgency",
                   "dialog": "It is Herbert! It is my boy! Let me open the door!",
                   "vocal_tone": "frantic breathless sobbing English matron voice"
                 }
               ],
-              "entry_state": "Moonlit front hallway; thunderous knocking shaking the heavy oak front door as Mrs. White rushes forward.",
+              "entry_state": "Moonlit front hallway beside the left oak staircase; thunderous knocking shaking the heavy oak front door as Mrs. White rushes forward.",
               "exit_state": "Mrs. White standing on the wooden chair straining at the high brass slide bolt while Mr. White drops desperately to his knees on the dark floorboards."
             },
             {
@@ -1083,22 +1095,22 @@
               "speaker_id": "",
               "dialog_text": "",
               "vocal_direction": "",
-              "visual_beat": "Instantly the thunderous knocking stops dead; the high brass slide bolt snaps open cleanly, Mrs. White steps down and flings the heavy dark oak front door wide open, and a cold winter breeze sweeps inside as Mr. White rises slowly beside her holding the motionless paw — together they stand in quiet silhouette on the moonlit threshold staring out onto a completely empty, silent winter street lit only by a steady distant gas streetlamp.",
-              "world_cue": "Cold silver moonlight and pale winter mist drift silently across the empty cobblestone lane outside.",
-              "camera_note": "Slow solemn push-in past Mr. and Mrs. White standing motionless in the open doorway out onto the silent, empty, moonlit winter street.",
+              "visual_beat": "Instantly the thunderous knocking stops dead; the high brass slide bolt snaps open cleanly, Mrs. White steps down and swings the heavy dark oak front door wide open to the left, and a cold winter breeze sweeps inside as Mr. White rises slowly beside her holding the motionless paw — together they stand in quiet silhouette on the moonlit threshold staring out onto a completely empty, wet, silent cobblestone street lit only by a single steady Victorian gas streetlamp beneath a pale moon.",
+              "world_cue": "Cold silver moonlight and quiet mist rest over the completely empty wet cobblestone winter street outside.",
+              "camera_note": "Slow solemn push-in past Mr. and Mrs. White standing motionless in the open dark oak doorway out onto the silent, empty, gas-lit cobblestone winter street.",
               "soundscape_cue": "Crisp metallic snap of brass bolt, heavy oak door creaking wide open, sudden hushed sigh of cold winter night wind over an utterly silent empty street.",
               "character_ids": ["char-mrs-white", "char-mr-white"],
               "background_character_ids": [],
               "prop_ids": ["prop-paw"],
               "asset_refs": ["@mrs_white", "@mr_white", "@hallway_door", "@paw"],
               "actor_positions": [
-                {"actor_id": "char-mrs-white", "position": "standing center-left in the wide-open dark oak front doorway", "posture": "gazing out onto the empty street as her shoulders drop in hollow grief"},
-                {"actor_id": "char-mr-white", "position": "standing center-right beside Mrs. White on the moonlit threshold", "posture": "holding the motionless dried paw loosely at his side, staring into the empty cold night"}
+                {"actor_id": "char-mrs-white", "position": "standing center-left in the wide-open dark oak front doorway", "posture": "gazing out onto the empty wet cobblestone street as her shoulders drop in hollow grief"},
+                {"actor_id": "char-mr-white", "position": "standing center-right beside Mrs. White on the moonlit threshold", "posture": "holding the motionless dried paw loosely at his side, staring down the empty gas-lit winter road"}
               ],
               "performance_beats": [
                 {
                   "actor_id": "char-mrs-white",
-                  "physical_action": "snaps back the high brass bolt, flings the heavy oak front door wide open, and freezes motionless on the threshold staring down the empty moonlit road",
+                  "physical_action": "snaps back the high brass bolt, swings the heavy oak front door wide open, and freezes motionless on the threshold staring down the empty wet gas-lit cobblestone road",
                   "emotion": "hollow devastated stillness"
                 },
                 {

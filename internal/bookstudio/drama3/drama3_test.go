@@ -39,11 +39,13 @@ func TestFormatScenePromptMonkeysPaw(t *testing.T) {
 		{SpeakerSlot: 0, SpeakerName: "Mr. White", Direction: "gruff, leaning over chess board", Text: "Hark at the wind!"},
 		{SpeakerSlot: 1, SpeakerName: "Herbert White", Direction: "playful", Text: "I'm listening. Check."},
 		{SpeakerSlot: 2, SpeakerName: "Sergeant-Major Morris", Direction: "[whispering]", Text: "Better let it burn."},
+		{SpeakerSlot: 3, SpeakerName: "Mrs. White", Direction: "trembling feverish maternal desperation, voice cracking with urgent grief", Text: "[gasping] The paw! Wish our boy alive again!"},
 	})
 	for _, want := range []string{
 		"<|speaker:0|> [gruff, leaning over chess board] Hark at the wind!",
 		"<|speaker:1|> [playful] I'm listening. Check.",
 		"<|speaker:2|> [whispering] Better let it burn.",
+		"<|speaker:3|> [trembling feverish maternal desperation, voice cracking with urgent grief] [gasping] The paw! Wish our boy alive again!",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("missing %q in prompt:\n%s", want, prompt)

@@ -49,13 +49,15 @@ func normalizeDirectionTag(raw string) string {
 	if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
 		return s
 	}
-	// Strip outer punctuation and wrap concise vocal direction in inline brackets.
+	// Strip outer punctuation and wrap rich natural-language vocal/emotional acting
+	// direction in inline brackets (Drama 3 supports full descriptive stage directions
+	// such as "[warm gravelly British baritone, chuckling ruefully, animated cadence]").
 	s = strings.Trim(s, "()[]\"' ")
 	if s == "" {
 		return ""
 	}
-	if len(s) > 48 {
-		s = strings.TrimSpace(s[:48])
+	if len(s) > 180 {
+		s = strings.TrimSpace(s[:180])
 	}
 	return "[" + s + "]"
 }

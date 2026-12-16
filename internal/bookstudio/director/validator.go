@@ -836,16 +836,16 @@ func composeFallbackDescription(req DirectRequest, analysis SceneAnalysis) strin
 					fmt.Fprintf(&beat, " %s", act)
 				}
 				if emo != "" {
-					fmt.Fprintf(&beat, " with a %s expression", emo)
+					fmt.Fprintf(&beat, ", showing vivid %s across their face and eyes,", emo)
 				}
 				voiceClause := ""
 				if pb.AudioIndex > 0 {
 					voiceClause = fmt.Sprintf(" in the voice timbre referenced from <Audio %d>", pb.AudioIndex)
 				}
 				if tone != "" {
-					fmt.Fprintf(&beat, " and says%s with a %s tone, <d>[English] %s</d> %s closes their lips.", voiceClause, tone, dlg, subj)
+					fmt.Fprintf(&beat, " and speaks expressively%s with dynamic emotional delivery (%s): <d>[English] %s</d> %s closes their lips.", voiceClause, tone, dlg, subj)
 				} else {
-					fmt.Fprintf(&beat, " and says%s, <d>[English] %s</d> %s closes their lips.", voiceClause, dlg, subj)
+					fmt.Fprintf(&beat, " and speaks expressively%s: <d>[English] %s</d> %s closes their lips.", voiceClause, dlg, subj)
 				}
 			} else {
 				beat.WriteString(subj)

@@ -585,7 +585,8 @@ STRICT SLOT-FILLING RULES:
    - "performance_beats": ordered list of 2-5 chronological, strictly CAMERA-OBSERVABLE beats: {"actor_id":"char-1","physical_action":"concrete visible movement ONLY (never literary commentary like 'makes a fatal mistake' or 'prompting a grim check')","emotion":"visible facial expression & body language","dialog":"exact verbatim spoken line or empty string for silent beat","vocal_tone":"delivery tone"}.
    - Mirror all spoken beats into "dialogue_turns" as well.
    - PURE SPOKEN WORDS ONLY: Put ONLY words spoken aloud inside "dialog" / "line". NEVER include book narration tags ("she cried, loudly", "he said", "was the answer") or literary commentary.
-   - KEEP EVERY SHOT UNDER 24 SPOKEN WORDS TOTAL across all turns combined so actors speak naturally at ~1.6-2.0 words/sec inside a rich 10-15s continuous clip (never rushed!).
+   - KEEP EVERY SHOT 18-32 SPOKEN WORDS TOTAL across all turns combined so actors deliver EVERY iconic line from the story naturally at ~1.7-2.2 words/sec inside a rich 11-15s continuous clip (never rushed, and never dropping key dialogue lines!). End each clip with ~1s of silent closing physical action so trailing latent trims never clip a final word.
+   - CHAIN AIRLOCK & LIVING HOLD: On continuous_latent clips that change framing/blocking, open with the previous shot's exact closing framing and a subtle living micro-action (breath, gaze turn, weight shift — never static) before transitioning.
    - COMPLETE SENTENCES ONLY: Every spoken line AND visual_prompt MUST end cleanly with terminal punctuation (., ?, !). Keep visual_prompt purely camera-observable (describe lighting, framing, and visible action ONLY — zero internal thoughts or narrator interpretation).
 3. PLOT-CRITICAL BEATS & REVEALS: Never omit a critical plot reveal, spoken answer, or major story beat present in the prose (such as exact sums like "Two hundred pounds.", wishes spoken aloud, warnings, burial scenes, or the final wish).
 4. CLEAN TIMELESS CHARACTER CARDS: Never put temporary scene props or furniture (knitting needles, chess board, armchair, monkey's paw, candles) inside a character's visual_prompt, and keep character ages consistent with the story bible across all acts.
@@ -1885,6 +1886,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	contMode := "new_clip"
 	validatedTail := ""
 	parentLastFrameRel := ""
+	parentMCLatentRel := ""
 	parentTailClipRel := ""
 	parentOverlapFrames := 0
 	var parentTailFramesRel []string
@@ -1898,6 +1900,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		contMode = res.Mode
 		if res.State != nil {
 			parentLastFrameRel = strings.TrimSpace(res.State.LastFramePNGPath)
+			parentMCLatentRel = strings.TrimSpace(res.State.MotionContextLatentPath)
 			parentTailClipRel = strings.TrimSpace(res.State.TailClipPath)
 			parentOverlapFrames = res.State.OverlapFrames
 			parentTailFramesRel = append([]string(nil), res.State.TailFramePaths...)
@@ -1956,9 +1959,27 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	var startGuideAbs string
 	var startGuideFramesAbs []string
 	var startGuideAudioAbs string
+	var parentMCLatentAbs string
 	guideOverlapFrames := 0
+	mcLastClip := !nextShotContinuesInScene(p, shot.ID)
+	mcSaveAbs := ""
+	mcSaveRel := ""
+	if p.Config.UseMotionContext {
+		mcRel := fmt.Sprintf("video/%s/%s_mc_latent.safetensors", shot.ID, attemptID)
+		if absPath, cleanRel, aErr := b.store.ArtifactPath(p.ID, mcRel); aErr == nil {
+			mcSaveAbs = absPath
+			mcSaveRel = cleanRel
+		}
+	}
 	if shot.Mode == "continue" && (shot.TransitionIn == "" || shot.TransitionIn == "continuous_latent") {
-		if parentTailClipRel != "" {
+		if p.Config.UseMotionContext && parentMCLatentRel != "" {
+			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentMCLatentRel))
+			if _, err := os.Stat(cand); err == nil {
+				parentMCLatentAbs = cand
+				guideOverlapFrames = 22 // zero-VAE masked hold context_length
+			}
+		}
+		if parentMCLatentAbs == "" && parentTailClipRel != "" {
 			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailClipRel))
 			if _, err := os.Stat(cand); err == nil {
 				startGuideVideoAbs = cand
@@ -1969,7 +1990,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 				}
 			}
 		}
-		if startGuideVideoAbs == "" && len(parentTailFramesRel) == 5 {
+		if parentMCLatentAbs == "" && startGuideVideoAbs == "" && len(parentTailFramesRel) == 5 {
 			allOK := true
 			for _, rel := range parentTailFramesRel {
 				cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(rel))
@@ -1985,14 +2006,14 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 				guideOverlapFrames = 5
 			}
 		}
-		if startGuideVideoAbs == "" && len(startGuideFramesAbs) == 0 && parentLastFrameRel != "" {
+		if parentMCLatentAbs == "" && startGuideVideoAbs == "" && len(startGuideFramesAbs) == 0 && parentLastFrameRel != "" {
 			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentLastFrameRel))
 			if _, err := os.Stat(cand); err == nil {
 				startGuideAbs = cand
 				guideOverlapFrames = 1
 			}
 		}
-		if startGuideVideoAbs == "" && parentTailAudioRel != "" {
+		if parentMCLatentAbs == "" && startGuideVideoAbs == "" && parentTailAudioRel != "" {
 			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailAudioRel))
 			if _, err := os.Stat(cand); err == nil {
 				startGuideAudioAbs = cand
@@ -2008,6 +2029,10 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 				prompt = fmt.Sprintf("CONTINUITY REFERENCE: <Picture %d> shows the lighting and wardrobe from the preceding shot.\n", slot) + prompt
 			}
 		}
+	}
+	if p.Config.UseMotionContext && !mcLastClip {
+		// Reserve 17 frames for Geiru drop so the trimmed delivered clip retains full target duration.
+		guideOverlapFrames += 17
 	}
 
 	// Reserve the anchored prefix frames (e.g., last half of previous clip) on top of net target
@@ -2109,11 +2134,20 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		ContextWindowFrames:    ctxWindowFrames,
 		ContextWindowOverlap:   ctxWindowOverlap,
 		ContextSequentialSteps: maxInt(2, steps/2),
-		LatentUpscaleModel:     latentUpscaler,
-		RefineWidth:            refW,
-		RefineHeight:           refH,
-		UseSparseAttention:     p.Config.UseSparseAttention,
-		SilentShot:             strings.TrimSpace(shot.DialogText) == "" && !director.PromptHasDialogue(prompt),
+		LatentUpscaleModel:            latentUpscaler,
+		RefineWidth:                   refW,
+		RefineHeight:                  refH,
+		UseSparseAttention:            p.Config.UseSparseAttention,
+		UseMotionContext:              p.Config.UseMotionContext,
+		MotionContextParentLatentPath: parentMCLatentAbs,
+		MotionContextSavePath:         mcSaveAbs,
+		MotionContextSavePrefix:       "bookstudio_mc/" + shot.ID + "_" + attemptID,
+		MotionContextLength:           22,
+		MotionContextAudioLength:      120,
+		MotionContextGeiruDrop:        p.Config.UseMotionContext,
+		MotionContextSoundRelease:     12,
+		MotionContextLastClip:         mcLastClip,
+		SilentShot:                    strings.TrimSpace(shot.DialogText) == "" && !director.PromptHasDialogue(prompt),
 	})
 	if err != nil {
 		return VideoResult{}, fmt.Errorf("comfy h3 render (%s): %w", graph, err)
@@ -2163,36 +2197,74 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 			tailAudioRel = filepath.ToSlash(r)
 		}
 	}
+	savedMCLatentRel := ""
+	if mcSaveAbs != "" {
+		if st, sErr := os.Stat(mcSaveAbs); sErr == nil && st.Size() > 0 {
+			savedMCLatentRel = mcSaveRel
+		}
+	}
 	tailRel := fmt.Sprintf("video/%s/%s_tail.json", shot.ID, attemptID)
 	absTail, cleanTail, err := b.store.ArtifactPath(p.ID, tailRel)
 	if err == nil {
 		_ = h3.SaveTailState(absTail, h3.AVTailState{
-			ShotID:           shot.ID,
-			AttemptID:        attemptID,
-			Engine:           string(p.Config.VideoEngine),
-			Width:            p.Config.Width,
-			Height:           p.Config.Height,
-			FPS:              fps,
-			TailFrames:       actualOverlap,
-			OverlapFrames:    actualOverlap,
-			HasAudioLatent:   true,
-			LastFramePNGPath: cleanLastFrame,
-			TailClipPath:     tailClipRel,
-			TailFramePaths:   tailFramesRel,
-			TailAudioWAVPath: tailAudioRel,
+			ShotID:                  shot.ID,
+			AttemptID:               attemptID,
+			Engine:                  string(p.Config.VideoEngine),
+			Width:                   p.Config.Width,
+			Height:                  p.Config.Height,
+			FPS:                     fps,
+			TailFrames:              actualOverlap,
+			OverlapFrames:           actualOverlap,
+			HasAudioLatent:          true,
+			LastFramePNGPath:        cleanLastFrame,
+			MotionContextLatentPath: savedMCLatentRel,
+			TailClipPath:            tailClipRel,
+			TailFramePaths:          tailFramesRel,
+			TailAudioWAVPath:        tailAudioRel,
 		}, nil)
 	}
 
+	// When UseMotionContext is active, MiniMaxH3MotionContextTrim already trimmed the carried head
+	// and Geiru-dropped tail inside ComfyUI before writing the MP4, so the compositor must NOT
+	// trim GuideOverlapFrames a second time!
+	reportedOverlap := guideOverlapFrames
+	if p.Config.UseMotionContext {
+		reportedOverlap = 0
+	}
 	return VideoResult{
 		VideoRelPath:       rel,
 		PreviewRelPath:     rel,
 		LatentTailPath:     cleanTail,
 		ContinuationMode:   contMode,
-		GuideOverlapFrames: guideOverlapFrames,
+		GuideOverlapFrames: reportedOverlap,
 		Segments:           maxInt(1, int(math.Ceil((dur*float64(fps))/float64(maxSeg)))),
 		QAScore:            0.92,
-		QANotes:            fmt.Sprintf("Rendered via MiniMax H3 worker (%s, %df total, %df anchored prefix, %d LoRAs)", graph, frames, guideOverlapFrames, len(loraNodes)),
+		QANotes:            fmt.Sprintf("Rendered via MiniMax H3 worker (%s, %df total, motion_ctx=%v, %d LoRAs)", graph, frames, p.Config.UseMotionContext, len(loraNodes)),
 	}, nil
+}
+
+// nextShotContinuesInScene reports whether the immediately following shot inside the same scene
+// uses mode="continue" with a continuous_latent join, so Motion Context Geiru drop knows whether
+// to trim the final 17f tail or keep this shot's ending intact.
+func nextShotContinuesInScene(p *Project, shotID string) bool {
+	if p == nil || shotID == "" {
+		return false
+	}
+	for ci := range p.Chapters {
+		for si := range p.Chapters[ci].Scenes {
+			shots := p.Chapters[ci].Scenes[si].Shots
+			for hi := range shots {
+				if shots[hi].ID == shotID {
+					if hi+1 >= len(shots) {
+						return false
+					}
+					nxt := shots[hi+1]
+					return nxt.Mode == "continue" && (nxt.TransitionIn == "" || nxt.TransitionIn == "continuous_latent")
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (b *OvergoHTTPBackend) DirectShot(ctx context.Context, p *Project, req director.DirectRequest) (director.DirectResult, error) {

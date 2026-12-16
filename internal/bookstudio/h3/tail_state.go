@@ -33,8 +33,9 @@ type AVTailState struct {
 	HasAudioLatent   bool      `json:"has_audio_latent"`
 	TensorFile       string    `json:"tensor_file,omitempty"`
 	TensorSHA256     string    `json:"tensor_sha256,omitempty"`
-	LastFramePNGPath string    `json:"last_frame_png_path,omitempty"`
-	TailClipPath     string    `json:"tail_clip_path,omitempty"`      // multi-second last-half MP4 (17*k+5 frames + stereo audio) for LoadVideo -> MiniMaxH3AddGuide(frame_idx=0)
+	LastFramePNGPath        string    `json:"last_frame_png_path,omitempty"`
+	MotionContextLatentPath string    `json:"motion_context_latent_path,omitempty"` // portable .safetensors AV latent saved by MiniMaxH3MotionContextSaveLatent for zero-VAE masked continuation
+	TailClipPath            string    `json:"tail_clip_path,omitempty"`             // multi-second last-half MP4 (17*k+5 frames + stereo audio) fallback for LoadVideo -> MiniMaxH3AddGuide(frame_idx=0)
 	TailFramePaths   []string  `json:"tail_frame_paths,omitempty"`    // legacy 5 closing PNG frames (17*0+5) fallback
 	TailAudioWAVPath string    `json:"tail_audio_wav_path,omitempty"` // legacy closing ~0.21s 32kHz audio tail fallback
 	CreatedAt        time.Time `json:"created_at"`

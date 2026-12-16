@@ -138,6 +138,7 @@ type ProjectConfig struct {
 	RefineWidth              int             `json:"refine_width,omitempty"`
 	RefineHeight             int             `json:"refine_height,omitempty"`
 	UseSparseAttention       bool            `json:"use_sparse_attention,omitempty"`
+	UseMotionContext         bool            `json:"use_motion_context,omitempty"`         // enables zero-VAE masked latent continuation + Geiru 17f drop + SparseHold via ComfyUI-H3-Motion-Context
 	ContinuationOverlapRatio float64         `json:"continuation_overlap_ratio,omitempty"` // fraction of previous clip seeded into next clip's latent prefix (default 0.50 = last half)
 	ContextWindowFrames      int             `json:"context_window_frames,omitempty"`      // optional MiniMax H3 rolling context window length on 17*k+5 grid (default 362 when >362f)
 	MultiPassScreenplay      bool            `json:"multi_pass_screenplay,omitempty"`      // enables 4-pass prose->bible->multi-turn beats->lint->polish screenplay loop

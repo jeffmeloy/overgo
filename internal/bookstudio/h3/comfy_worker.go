@@ -73,9 +73,19 @@ type RenderSpec struct {
 	RefineHeight           int     // Stage-2 latent upscale height (e.g. 864 or 1088, multiple of 32)
 	RefineSteps            int     // Stage-2 denoise refinement steps (default 4)
 	RefineDenoise          float64 // Stage-2 denoise strength (default 0.50 "faithful detail")
-	UseSparseAttention     bool    // enables Comfy Kitchen INT8 attention + BlockSparseAttention (sla keep=20%, start=0.2)
-	SaveLatentPrefix       string  // optional: when set, attaches SaveLatent node ("95") to persist AV latent .safetensors for M6 range edits
-	SilentShot             bool    // when true, omits carried audio guide conditioning & <Audio N> tokens so H3 never hallucinates phantom speech
+	UseSparseAttention            bool    // enables Comfy Kitchen INT8 attention + BlockSparseAttention (sla keep=35%, start=0.2, end=0.9)
+	UseMotionContext              bool    // enables zero-VAE masked latent continuation + Geiru 17f drop + SparseHold via ComfyUI-H3-Motion-Context
+	MotionContextParentLatentPath string  // optional local .safetensors latent from parent shot (uploaded to ComfyUI input/ for LoadLatent folder="input")
+	MotionContextSavePath         string  // optional local path where MiniMaxH3MotionContextSaveLatent output .safetensors is downloaded after render
+	MotionContextSavePrefix       string  // ComfyUI output prefix for SaveLatent (default "bookstudio_mc/clip")
+	MotionContextLength           int     // carried video frames (5, 22, 39, or 56; default 22)
+	MotionContextAudioLength      int     // backwards-reaching audio frames (default 120 = 5s for multi-speaker voice continuity)
+	MotionContextGeiruDrop        bool    // drops previous clip's final 17f latent cycle for clean motion energy
+	MotionContextSoundRelease     int     // masked-hold audio handover feather ticks (default 12)
+	MotionContextLastClip         bool    // true on final clip of a chain so Trim keeps its last 17f ending
+	UploadedMotionLatent          string  // internal: ComfyUI input filename after uploading MotionContextParentLatentPath
+	SaveLatentPrefix              string  // optional: when set, attaches SaveLatent node ("95") to persist AV latent .safetensors for M6 range edits
+	SilentShot                    bool    // when true, omits carried audio guide conditioning & <Audio N> tokens so H3 never hallucinates phantom speech
 }
 
 // ComfyWorker bridges BookStudio to an isolated ComfyUI + MiniMax H3 worker
@@ -797,90 +807,154 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 		"inputs":     condInputs,
 	}
 
-	// True seamless clip continuity: prefer a multi-second last-half tail MP4
-	// (LoadVideo -> GetVideoComponents -> MiniMaxH3AddGuide at frame_idx=0) carrying both
-	// video motion/geometry and stereo voice acoustics; fall back to 5-frame PNGs + WAV.
+	// True seamless clip continuity:
+	// - Preferred path (UseMotionContext): ComfyUI-H3-Motion-Context zero-VAE masked latent hold
+	//   (LoadLatent(folder="input") -> MiniMaxH3MotionContext(hold="masked", geiru_drop, audio_context_length=120)
+	//   -> MiniMaxH3SparseHold(dense_after=24) -> SaveLatent + Trim(match_tail=true)).
+	// - Fallback path: trailing last-half MP4 (LoadVideo -> GetVideoComponents -> MiniMaxH3AddGuide).
 	condRef := []any{"50", 0}
+	latentImageRef := []any{"50", 1}
 	var guideImageRef []any
 	var guideAudioRef []any
-	if strings.TrimSpace(uploadedGuideVideo) != "" {
-		vidID := fmt.Sprintf("%d", nextID)
-		nextID++
-		graph[vidID] = map[string]any{
-			"class_type": "LoadVideo",
-			"inputs":     map[string]any{"file": uploadedGuideVideo},
+	if spec.UseMotionContext {
+		ctxLen := spec.MotionContextLength
+		switch ctxLen {
+		case 5, 22, 39, 56:
+		default:
+			ctxLen = 22
 		}
-		compID := fmt.Sprintf("%d", nextID)
-		nextID++
-		graph[compID] = map[string]any{
-			"class_type": "GetVideoComponents",
-			"inputs":     map[string]any{"video": []any{vidID, 0}},
+		audioCtxLen := spec.MotionContextAudioLength
+		if audioCtxLen <= 0 {
+			audioCtxLen = 120
 		}
-		guideImageRef = []any{compID, 0}
-		if !spec.SilentShot {
-			guideAudioRef = []any{compID, 1}
+		soundRel := spec.MotionContextSoundRelease
+		if soundRel < 0 {
+			soundRel = 0
 		}
-	} else if len(uploadedGuideFrames) > 0 {
-		var frameRefs [][]any
-		for _, fname := range uploadedGuideFrames {
-			if strings.TrimSpace(fname) == "" {
-				continue
+		if soundRel == 0 && spec.MotionContextGeiruDrop {
+			soundRel = 12
+		}
+		mcInputs := map[string]any{
+			"conditioning":         condRef,
+			"vae":                  []any{"3", 0},
+			"latent":               []any{"50", 1},
+			"context_length":       fmt.Sprintf("%d", ctxLen),
+			"audio_context_length": audioCtxLen,
+			"hold":                 "masked",
+			"geiru_drop":           spec.MotionContextGeiruDrop,
+			"sound_release":        soundRel,
+		}
+		if strings.TrimSpace(spec.UploadedMotionLatent) != "" {
+			graph["51"] = map[string]any{
+				"class_type": "MiniMaxH3MotionContextLoadLatent",
+				"inputs": map[string]any{
+					"latent_path":  spec.UploadedMotionLatent,
+					"clip_index":   1,
+					"stock_format": false,
+					"folder":       "input",
+				},
 			}
-			id := fmt.Sprintf("%d", nextID)
-			nextID++
-			graph[id] = map[string]any{
-				"class_type": "LoadImage",
-				"inputs":     map[string]any{"image": fname},
-			}
-			frameRefs = append(frameRefs, []any{id, 0})
-		}
-		if len(frameRefs) == 1 {
-			guideImageRef = frameRefs[0]
-		} else if len(frameRefs) > 1 {
-			cur := frameRefs[0]
-			for _, nxt := range frameRefs[1:] {
-				bid := fmt.Sprintf("%d", nextID)
-				nextID++
-				graph[bid] = map[string]any{
-					"class_type": "ImageBatch",
-					"inputs": map[string]any{
-						"image1": cur,
-						"image2": nxt,
-					},
-				}
-				cur = []any{bid, 0}
-			}
-			guideImageRef = cur
-		}
-	}
-	if !spec.SilentShot && guideAudioRef == nil && strings.TrimSpace(uploadedGuideAudio) != "" {
-		aid := fmt.Sprintf("%d", nextID)
-		nextID++
-		graph[aid] = map[string]any{
-			"class_type": "LoadAudio",
-			"inputs":     map[string]any{"audio": uploadedGuideAudio},
-		}
-		guideAudioRef = []any{aid, 0}
-	}
-	if guideImageRef != nil || guideAudioRef != nil {
-		guideInputs := map[string]any{
-			"positive":  condRef,
-			"latent":    []any{"50", 1},
-			"frame_idx": 0,
-		}
-		if guideImageRef != nil {
-			guideInputs["vae"] = []any{"3", 0}
-			guideInputs["image"] = guideImageRef
-		}
-		if guideAudioRef != nil {
-			guideInputs["audio_vae"] = []any{"4", 0}
-			guideInputs["audio"] = guideAudioRef
+			mcInputs["context_latent"] = []any{"51", 0}
 		}
 		graph["52"] = map[string]any{
-			"class_type": "MiniMaxH3AddGuide",
-			"inputs":     guideInputs,
+			"class_type": "MiniMaxH3MotionContext",
+			"inputs":     mcInputs,
 		}
 		condRef = []any{"52", 0}
+		latentImageRef = []any{"52", 2}
+		// When sparse attention is enabled alongside Motion Context, keep the carried join + 24f
+		// (1 second after the join) at 100% dense attention via MiniMaxH3SparseHold.
+		if spec.UseSparseAttention {
+			graph["47b"] = map[string]any{
+				"class_type": "MiniMaxH3SparseHold",
+				"inputs": map[string]any{
+					"model":       modelRef,
+					"hold_frames": []any{"52", 1},
+					"dense_after": 24,
+				},
+			}
+			modelRef = []any{"47b", 0}
+		}
+	} else {
+		if strings.TrimSpace(uploadedGuideVideo) != "" {
+			vidID := fmt.Sprintf("%d", nextID)
+			nextID++
+			graph[vidID] = map[string]any{
+				"class_type": "LoadVideo",
+				"inputs":     map[string]any{"file": uploadedGuideVideo},
+			}
+			compID := fmt.Sprintf("%d", nextID)
+			nextID++
+			graph[compID] = map[string]any{
+				"class_type": "GetVideoComponents",
+				"inputs":     map[string]any{"video": []any{vidID, 0}},
+			}
+			guideImageRef = []any{compID, 0}
+			if !spec.SilentShot {
+				guideAudioRef = []any{compID, 1}
+			}
+		} else if len(uploadedGuideFrames) > 0 {
+			var frameRefs [][]any
+			for _, fname := range uploadedGuideFrames {
+				if strings.TrimSpace(fname) == "" {
+					continue
+				}
+				id := fmt.Sprintf("%d", nextID)
+				nextID++
+				graph[id] = map[string]any{
+					"class_type": "LoadImage",
+					"inputs":     map[string]any{"image": fname},
+				}
+				frameRefs = append(frameRefs, []any{id, 0})
+			}
+			if len(frameRefs) == 1 {
+				guideImageRef = frameRefs[0]
+			} else if len(frameRefs) > 1 {
+				cur := frameRefs[0]
+				for _, nxt := range frameRefs[1:] {
+					bid := fmt.Sprintf("%d", nextID)
+					nextID++
+					graph[bid] = map[string]any{
+						"class_type": "ImageBatch",
+						"inputs": map[string]any{
+							"image1": cur,
+							"image2": nxt,
+						},
+					}
+					cur = []any{bid, 0}
+				}
+				guideImageRef = cur
+			}
+		}
+		if !spec.SilentShot && guideAudioRef == nil && strings.TrimSpace(uploadedGuideAudio) != "" {
+			aid := fmt.Sprintf("%d", nextID)
+			nextID++
+			graph[aid] = map[string]any{
+				"class_type": "LoadAudio",
+				"inputs":     map[string]any{"audio": uploadedGuideAudio},
+			}
+			guideAudioRef = []any{aid, 0}
+		}
+		if guideImageRef != nil || guideAudioRef != nil {
+			guideInputs := map[string]any{
+				"positive":  condRef,
+				"latent":    []any{"50", 1},
+				"frame_idx": 0,
+			}
+			if guideImageRef != nil {
+				guideInputs["vae"] = []any{"3", 0}
+				guideInputs["image"] = guideImageRef
+			}
+			if guideAudioRef != nil {
+				guideInputs["audio_vae"] = []any{"4", 0}
+				guideInputs["audio"] = guideAudioRef
+			}
+			graph["52"] = map[string]any{
+				"class_type": "MiniMaxH3AddGuide",
+				"inputs":     guideInputs,
+			}
+			condRef = []any{"52", 0}
+		}
 	}
 
 	graph["55"] = map[string]any{
@@ -914,7 +988,7 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 			"guider":       []any{"56", 0},
 			"sampler":      []any{"57", 0},
 			"sigmas":       []any{"58", 0},
-			"latent_image": []any{"50", 1},
+			"latent_image": latentImageRef,
 		},
 	}
 
@@ -1040,11 +1114,30 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 			"vae":     []any{"4", 0},
 		},
 	}
+	videoOutRef := []any{"65", 0}
+	audioOutRef := []any{"66", 0}
+	if spec.UseMotionContext {
+		graph["67"] = map[string]any{
+			"class_type": "MiniMaxH3MotionContextTrim",
+			"inputs": map[string]any{
+				"images":            []any{"65", 0},
+				"trim_frames":       []any{"52", 1},
+				"audio":             []any{"66", 0},
+				"fps":               float64(fps),
+				"level_first_frame": false,
+				"match_tail":        true,
+				"geiru_drop":        []any{"52", 3},
+				"last_clip":         spec.MotionContextLastClip,
+			},
+		}
+		videoOutRef = []any{"67", 0}
+		audioOutRef = []any{"67", 1}
+	}
 	graph["68"] = map[string]any{
 		"class_type": "CreateVideo",
 		"inputs": map[string]any{
-			"images": []any{"65", 0},
-			"audio":  []any{"66", 0},
+			"images": videoOutRef,
+			"audio":  audioOutRef,
 			"fps":    float64(fps),
 		},
 	}
@@ -1060,7 +1153,23 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 			"codec":                     "h264",
 		},
 	}
-	if prefix := strings.TrimSpace(spec.SaveLatentPrefix); prefix != "" {
+	if spec.UseMotionContext {
+		mcPrefix := strings.TrimSpace(spec.MotionContextSavePrefix)
+		if mcPrefix == "" {
+			mcPrefix = "bookstudio_mc/clip"
+		}
+		graph["95"] = map[string]any{
+			"class_type": "MiniMaxH3MotionContextSaveLatent",
+			"inputs": map[string]any{
+				"latent":          finalAVLatent,
+				"filename_prefix": mcPrefix,
+				"clip_index":      1,
+				"pin_frames":      []any{"52", 1},
+				"geiru_drop":      []any{"52", 3},
+				"conditioning":    []any{"50", 0},
+			},
+		}
+	} else if prefix := strings.TrimSpace(spec.SaveLatentPrefix); prefix != "" {
 		graph["95"] = map[string]any{
 			"class_type": "SaveLatent",
 			"inputs": map[string]any{
@@ -1183,11 +1292,24 @@ func (w *ComfyWorker) Render(ctx context.Context, spec RenderSpec) ([]byte, erro
 		}
 	}
 	spec.UploadedRefAudios = uploadedRefAudios
+	if spec.UseMotionContext && strings.TrimSpace(spec.MotionContextParentLatentPath) != "" {
+		if _, err := os.Stat(spec.MotionContextParentLatentPath); err == nil {
+			name, err := w.UploadImage(ctx, spec.MotionContextParentLatentPath)
+			if err != nil {
+				return nil, fmt.Errorf("upload motion context latent %s: %w", spec.MotionContextParentLatentPath, err)
+			}
+			spec.UploadedMotionLatent = name
+		}
+	}
 	graph := BuildWorkflowGraphWithGuides(spec, uploaded, uploadedGuideVideo, uploadedGuideFrames, uploadedGuideAudio)
-	return w.queueAndDownload(ctx, graph)
+	return w.queueAndDownloadWithLatent(ctx, graph, spec.MotionContextSavePath)
 }
 
 func (w *ComfyWorker) queueAndDownload(ctx context.Context, graph map[string]any) ([]byte, error) {
+	return w.queueAndDownloadWithLatent(ctx, graph, "")
+}
+
+func (w *ComfyWorker) queueAndDownloadWithLatent(ctx context.Context, graph map[string]any, saveLatentPath string) ([]byte, error) {
 	payload, err := json.Marshal(map[string]any{"prompt": graph})
 	if err != nil {
 		return nil, err
@@ -1225,11 +1347,17 @@ func (w *ComfyWorker) queueAndDownload(ctx context.Context, graph map[string]any
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		filename, subfolder, mediaType, ready, err := w.pollHistory(ctx, queued.PromptID)
+		filename, subfolder, mediaType, latentRef, ready, err := w.pollHistory(ctx, queued.PromptID)
 		if err != nil {
 			return nil, err
 		}
 		if ready {
+			if strings.TrimSpace(saveLatentPath) != "" && latentRef.Filename != "" {
+				if lbytes, lerr := w.downloadView(ctx, latentRef.Filename, latentRef.Subfolder, latentRef.Type); lerr == nil && len(lbytes) > 0 {
+					_ = os.MkdirAll(filepath.Dir(saveLatentPath), 0o755)
+					_ = os.WriteFile(saveLatentPath, lbytes, 0o644)
+				}
+			}
 			return w.downloadView(ctx, filename, subfolder, mediaType)
 		}
 		if ticker != nil {
@@ -1263,24 +1391,25 @@ func (w *ComfyWorker) FreeMemory(ctx context.Context) error {
 	return nil
 }
 
-func (w *ComfyWorker) pollHistory(ctx context.Context, promptID string) (filename, subfolder, mediaType string, ready bool, err error) {
+type comfyFileRef struct {
+	Filename  string `json:"filename"`
+	Subfolder string `json:"subfolder"`
+	Type      string `json:"type"`
+}
+
+func (w *ComfyWorker) pollHistory(ctx context.Context, promptID string) (filename, subfolder, mediaType string, latentRef comfyFileRef, ready bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.BaseURL+"/history/"+url.PathEscape(promptID), nil)
 	if err != nil {
-		return "", "", "", false, err
+		return "", "", "", comfyFileRef{}, false, err
 	}
 	resp, err := w.Client.Do(req)
 	if err != nil {
-		return "", "", "", false, err
+		return "", "", "", comfyFileRef{}, false, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", "", "", false, err
-	}
-	type fileRef struct {
-		Filename  string `json:"filename"`
-		Subfolder string `json:"subfolder"`
-		Type      string `json:"type"`
+		return "", "", "", comfyFileRef{}, false, err
 	}
 	var hist map[string]struct {
 		Status struct {
@@ -1288,22 +1417,33 @@ func (w *ComfyWorker) pollHistory(ctx context.Context, promptID string) (filenam
 			Messages  []any  `json:"messages"`
 		} `json:"status"`
 		Outputs map[string]struct {
-			Videos []fileRef `json:"videos"`
-			Gifs   []fileRef `json:"gifs"`
-			Images []fileRef `json:"images"`
+			Videos  []comfyFileRef `json:"videos"`
+			Gifs    []comfyFileRef `json:"gifs"`
+			Images  []comfyFileRef `json:"images"`
+			Latents []comfyFileRef `json:"latents"`
 		} `json:"outputs"`
 	}
 	if err := json.Unmarshal(raw, &hist); err != nil {
-		return "", "", "", false, nil
+		return "", "", "", comfyFileRef{}, false, nil
 	}
 	entry, ok := hist[promptID]
 	if !ok {
-		return "", "", "", false, nil
+		return "", "", "", comfyFileRef{}, false, nil
 	}
 	if strings.EqualFold(entry.Status.StatusStr, "error") {
-		return "", "", "", false, fmt.Errorf("comfy execution error for %s: %v", promptID, entry.Status.Messages)
+		return "", "", "", comfyFileRef{}, false, fmt.Errorf("comfy execution error for %s: %v", promptID, entry.Status.Messages)
 	}
-	// Prefer explicit final save nodes ("65" SaveVideo, "90" SaveImage) and type=="output"
+	if node95, ok := entry.Outputs["95"]; ok && len(node95.Latents) > 0 {
+		latentRef = node95.Latents[0]
+	} else {
+		for _, node := range entry.Outputs {
+			if len(node.Latents) > 0 {
+				latentRef = node.Latents[0]
+				break
+			}
+		}
+	}
+	// Prefer explicit final save nodes ("70" SaveVideo, "65" SaveVideo, "90" SaveImage) and type=="output"
 	// so intermediate input-node previews (like LoadVideo's has_intermediate_output type=="input")
 	// can never shadow the rendered video output!
 	pickFromNode := func(nodeID string, requireOutputType bool) (string, string, string, bool) {
@@ -1311,7 +1451,7 @@ func (w *ComfyWorker) pollHistory(ctx context.Context, promptID string) (filenam
 		if !ok {
 			return "", "", "", false
 		}
-		for _, list := range [][]fileRef{node.Videos, node.Gifs, node.Images} {
+		for _, list := range [][]comfyFileRef{node.Videos, node.Gifs, node.Images} {
 			for _, v := range list {
 				if requireOutputType && v.Type != "" && !strings.EqualFold(v.Type, "output") {
 					continue
@@ -1321,22 +1461,22 @@ func (w *ComfyWorker) pollHistory(ctx context.Context, promptID string) (filenam
 		}
 		return "", "", "", false
 	}
-	for _, preferredID := range []string{"65", "90"} {
+	for _, preferredID := range []string{"70", "65", "90"} {
 		if f, sf, mt, ok := pickFromNode(preferredID, true); ok {
-			return f, sf, mt, true, nil
+			return f, sf, mt, latentRef, true, nil
 		}
 	}
 	for nodeID := range entry.Outputs {
 		if f, sf, mt, ok := pickFromNode(nodeID, true); ok {
-			return f, sf, mt, true, nil
+			return f, sf, mt, latentRef, true, nil
 		}
 	}
 	for nodeID := range entry.Outputs {
 		if f, sf, mt, ok := pickFromNode(nodeID, false); ok {
-			return f, sf, mt, true, nil
+			return f, sf, mt, latentRef, true, nil
 		}
 	}
-	return "", "", "", false, nil
+	return "", "", "", comfyFileRef{}, false, nil
 }
 
 func (w *ComfyWorker) downloadView(ctx context.Context, filename, subfolder, mediaType string) ([]byte, error) {

@@ -253,7 +253,7 @@ func TestPollHistoryPrefersSaveVideoOverLoadVideoInputPreview(t *testing.T) {
 
 	worker := NewComfyWorker(srv.URL)
 	for i := 0; i < 20; i++ {
-		fn, sf, mt, ready, err := worker.pollHistory(context.Background(), "pid-1")
+		fn, sf, mt, _, ready, err := worker.pollHistory(context.Background(), "pid-1")
 		if err != nil || !ready {
 			t.Fatalf("pollHistory: ready=%v err=%v", ready, err)
 		}
@@ -294,5 +294,58 @@ func TestBuildFluxKreaAndKontextGraphs(t *testing.T) {
 	}
 	if kontext["90"].(map[string]any)["class_type"] != "SaveImage" {
 		t.Fatalf("expected SaveImage at node 90, got %+v", kontext["90"])
+	}
+}
+
+func TestBuildWorkflowGraphMotionContextAndSparseHold(t *testing.T) {
+	spec := RenderSpec{
+		Graph:                    "ref2va",
+		Prompt:                   "Continuation clip inside parlour",
+		Width:                    1344,
+		Height:                   768,
+		Frames:                   243,
+		FPS:                      24,
+		Steps:                    20,
+		Seed:                     4242,
+		UseSparseAttention:       true,
+		UseMotionContext:         true,
+		UploadedMotionLatent:     "parent_mc_latent.safetensors",
+		MotionContextSavePrefix:  "bookstudio_mc/ch1-sc1-sh02",
+		MotionContextLength:      22,
+		MotionContextAudioLength: 120,
+		MotionContextGeiruDrop:   true,
+		MotionContextSoundRelease: 12,
+		MotionContextLastClip:    false,
+	}
+	g := BuildWorkflowGraphWithGuides(spec, []string{"char1.png"}, "", nil, "")
+	loadNode, ok := g["51"].(map[string]any)
+	if !ok || loadNode["class_type"] != "MiniMaxH3MotionContextLoadLatent" {
+		t.Fatalf("expected MiniMaxH3MotionContextLoadLatent at node 51, got %+v", g["51"])
+	}
+	if loadNode["inputs"].(map[string]any)["folder"] != "input" {
+		t.Fatalf("expected portable input folder on LoadLatent, got %+v", loadNode["inputs"])
+	}
+	mcNode, ok := g["52"].(map[string]any)
+	if !ok || mcNode["class_type"] != "MiniMaxH3MotionContext" {
+		t.Fatalf("expected MiniMaxH3MotionContext at node 52, got %+v", g["52"])
+	}
+	mcIn := mcNode["inputs"].(map[string]any)
+	if mcIn["hold"] != "masked" || mcIn["context_length"] != "22" || mcIn["audio_context_length"] != 120 || mcIn["geiru_drop"] != true || mcIn["sound_release"] != 12 {
+		t.Fatalf("unexpected MotionContext inputs: %+v", mcIn)
+	}
+	shNode, ok := g["47b"].(map[string]any)
+	if !ok || shNode["class_type"] != "MiniMaxH3SparseHold" {
+		t.Fatalf("expected MiniMaxH3SparseHold at node 47b, got %+v", g["47b"])
+	}
+	if g["47"].(map[string]any)["inputs"].(map[string]any)["end_percent"] != 0.9 {
+		t.Fatalf("expected BlockSparseAttention end_percent=0.9, got %+v", g["47"])
+	}
+	trimNode, ok := g["67"].(map[string]any)
+	if !ok || trimNode["class_type"] != "MiniMaxH3MotionContextTrim" {
+		t.Fatalf("expected MiniMaxH3MotionContextTrim at node 67, got %+v", g["67"])
+	}
+	saveNode, ok := g["95"].(map[string]any)
+	if !ok || saveNode["class_type"] != "MiniMaxH3MotionContextSaveLatent" {
+		t.Fatalf("expected MiniMaxH3MotionContextSaveLatent at node 95, got %+v", g["95"])
 	}
 }

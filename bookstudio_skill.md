@@ -27,7 +27,7 @@ Single authoritative reference for BookStudio screenplay authoring, asset stagin
   1. `actor_positions`: Concrete room mark, posture, and gaze/facing for every visible actor (locked across `continuous_latent` shots; no 180° axis flips).
   2. `performance_beats`: Chronological list of `{actor_id, physical_action, emotion, dialog, vocal_tone}` — observable body/hand motion, visible facial expression, and verbatim spoken words only.
   3. `exiting_character_ids`: Explicitly record departures so exited/deceased characters never return as background ghosts.
-- **Longer Continuous Clips (`9–15s`):** Target `10–15s` continuous beats (up to H3's `362f` / `15.08s` native window) to preserve acting momentum, natural pacing (`<= 24–26` words per `10–12s` beat, `~0.8–1.5s` per physical move/turn), and minimize hard cuts. Never split 1 dialogue line = 1 short cut.
+- **Longer Continuous Clips (`10–15s`):** Target `11–15s` continuous beats (up to H3's `362f` / `15.08s` native window) to preserve acting momentum, faithful verbatim story dialogue (`<= 32` spoken words per `12–15s` clip at `<= 2.4 wps`, `~0.8–1.5s` per physical move/turn), and minimize hard cuts. Never split 1 dialogue line = 1 short cut or drop iconic lines to fit an artificially tiny clip.
 - **Pre-Render Lint Gate:** Reject unknown `transition_in` / `mode` names loudly; block truncated dialogue/visual prompts, prose narration tags (`"he said"`, `"she cried"`), speaker-not-in-shot, axis flips, rushed WPM, and CFG=1 FX poison words before spending GPU time.
 
 ---
@@ -75,8 +75,16 @@ Turbo / distilled MiniMax H3 runs at **`CFG=1` with no negative prompt**:
   - **Fresh clip (`cut: true`):** `17k + 5` frames (`>= 22`, max native `362` = `15.08s`): `124, 141, 158, 175, 192, 209, 226, 243, 260, 277, 294, 311, 328, 345, 362`.
   - **Continuing clip (`cut: false`):** `17k` **new** frames (`>= 17`, up to `362 - context_frames`) after frozen `context_frames` (`22, 39, 90, 141` — prefer `90f` / `3.75s` or half-clip latent carry for long chains) + 40 Hz tick-aligned `carry_audio`.
   - Off-grid `exact: true` clips drop tail frames and **cannot** be continued (`cut: false` requires `dropped_frames == 0` and predecessor length `>= context_frames`).
+- **Zero-VAE Latent Continuation (`ComfyUI-H3-Motion-Context`):**
+  - Prefer **`hold: "masked"`** (Roycho's zero-VAE method via `MiniMaxH3MotionContext` + portable `.safetensors` latents) over pixel MP4 round-trips (`LoadVideo -> AddGuide`), which decode/re-encode pixels on every link, cost extra tokens, and drift color/brightness.
+  - Enable **`geiru_drop: true`** across every clip in a chain (drops the previous clip's slightly degraded final `17f` latent cycle so motion stays energetic; set `last_clip: true` on `Trim` for the scene's final clip only).
+  - Use **`context_length: 22`** (`0.92s`), **`audio_context_length: 120`** (`5.0s` backwards-reaching reference so *all* speakers' voices stay locked across multi-character dialogue chains), **`sound_release: 12`** (prevents wind/fire pops), and **`Trim(match_tail=true, level_first_frame=false)`** (fixes H3's ~8 ms 40 Hz audio-grid overhang).
+- **Chain Prompting Rules (Airlock, Living Hold, No Unions, Dialogue Window):**
+  - **Contradictions render as unions:** Never open Clip N+1 with a cast or framing contradicting Clip N's ending — H3 merges both setups together.
+  - **Airlock + Living Hold:** When a `continue` clip changes framing/blocking, hold Clip N's closing framing silently for ~1.5–2s with a living micro-action (breath, weight shift, gaze turn — never static, or H3 freezes) before transitioning.
+  - **Sampled vs. Delivered Dialogue Window:** Keep all spoken `<d>` dialogue strictly inside `[context_length, length - 17]` of the sampled clip (leaving ~1s silent closing action before the Geiru-dropped tail) so `Trim` never clips the last words of a sentence.
 - **Choosing Joins:**
-  - **Same scene, continuous action (`cut: false, new_scene: false`):** Carry frozen tail latents + 40 Hz audio; match outgoing pose, framing scale, lighting, and camera speed (never jump wide -> close-up or brake motion across `cut: false`). Wire first-pass 24 fps decode as guide (`continuation_guide`), never interpolated/upscaled frames.
+  - **Same scene, continuous action (`cut: false, new_scene: false`):** Carry frozen masked tail latents + backwards-reaching audio; match outgoing pose, framing scale, lighting, and camera speed (never jump wide -> close-up or brake motion across `cut: false`).
   - **Same scene, new camera angle (`cut: true, new_scene: false`):** Fresh clip with visual memory (`cast` when bible exists, `scene_tail` after blocking changed; 5-frame memory on dialogue cuts so old lip motion isn't mimicked).
   - **New location / time / wardrobe (`cut: true, new_scene: true`):** Fresh scene root; prompt establishes the new room/time/look.
 - **Surgical Patching (Instead of Full Re-Renders):** When 90% of a clip works and 1–3s fails:
@@ -89,8 +97,9 @@ Turbo / distilled MiniMax H3 runs at **`CFG=1` with no negative prompt**:
 
 - **Official Un-Merged Checkpoint First:** Prefer official Comfy-Org **`minimax_h3_ref2va_pruned_int8_convrot.safetensors`** (Hadamard-rotated INT8) over community 6-bit (`w6a8_g32`) Turbo merges, which introduce texture artifacts and moving-hand smears.
 - **Native 16:9 Single-Pass Canvas:** Render directly at native **`1344×768` (0.98 MP)** (or `1152×640` if VRAM/time constrained) in a **single pass** (`LatentUpscale: false`). Avoid downscaled Pass 1 (`960×544`) + 3D-conv latent-upscaler 2nd-pass refine, which shrinks R2V reference sheets during Pass 1 and introduces double-pass smear while doubling render time.
-- **Official Sampler & Scheduler:** Use **`res_multistep` + `simple`** (matching ComfyUI's official MiniMax H3 blueprint) — avoid stochastic `er_sde / beta` which adds noise artifacts. Use **`20` un-distilled steps** (`UseSpeedLoRA: false`) for maximum cinema fidelity on both video and 32 kHz audio (audio degrades below ~6 steps).
-- **Attention:** Default to **dense attention** (`use_sparse_attention: False`). If `BlockSparseAttention` is explicitly enabled for speed on long high-res takes, keep `keep_percent >= 35%`, `start_percent: 0.2`, and **`end_percent: 0.9`** so the closing detail steps always finish at 100% dense attention.
+- **Official Sampler & Scheduler:** Use **`res_multistep` + `simple`** (matching ComfyUI's official MiniMax H3 blueprint) — avoid stochastic `er_sde / beta` which adds noise artifacts. Use **`20` un-distilled steps** (`UseSpeedLoRA: false`, **no Turbo LoRA**, **no Spectrum** — both soften picture and thicken/muffle 32 kHz audio) for maximum cinema fidelity.
+- **Attention & Sparse Hold Speedup:** Default to **dense attention** (`use_sparse_attention: False`). To achieve ~1.7–2× L4 speedup without Turbo-LoRA degradation, enable `BlockSparseAttention` (`sla`, `keep_percent: 35%`, `start_percent: 0.2`, **`end_percent: 0.9`** so final detail steps run 100% dense) **paired with `MiniMaxH3SparseHold(hold_frames=trim_frames, dense_after=24)`** so the entire carried join + 1 second after it always runs 100% dense.
+- **32 kHz Native Audio Resample Guard:** H3 natively emits **32 kHz** audio — always probe sample rate and resample explicitly to unified `48 kHz` stereo when compositing (never blind stream-copy concat across mismatched rates).
 - **Shot-1 Watch-and-Listen Gate:** Always render **Shot 1 alone**, pull the MP4 locally, and **watch + listen to it directly** to verify zero narration leaks, distinct voice-timbre fidelity, lip sync, character likeness, and artifact-free visual quality before rendering Shots 2..N.
 
 ---

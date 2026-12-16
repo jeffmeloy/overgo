@@ -402,7 +402,7 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 				// 3. Spoken dialogue pacing & breathing room check (single unified DeriveShotPacing rule).
 				pacing := DeriveShotPacing(sh, p.Config, p.VRAMPlan)
 				totalWords += pacing.WordCount
-				hardPacingOverflow := pacing.WordCount > 26 || (pacing.EffectiveSec > 0 && float64(pacing.WordCount)/pacing.EffectiveSec > 2.65)
+				hardPacingOverflow := pacing.WordCount > 34 || (pacing.EffectiveSec > 0 && float64(pacing.WordCount)/pacing.EffectiveSec > 2.65)
 				if pacing.IsRushed || hardPacingOverflow {
 					sev := "warn"
 					if hardPacingOverflow {
@@ -413,8 +413,8 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 						Severity:   sev,
 						SceneID:    sc.ID,
 						ShotID:     sh.ID,
-						Detail:     fmt.Sprintf("Shot %s has %d words in %.2fs (%.0f WPM); keep <= 24 words (<= 2.2 wps) for natural dramatic delivery.", sh.ID, pacing.WordCount, pacing.EffectiveSec, pacing.EffectiveWPM),
-						Suggestion: fmt.Sprintf("Tighten or split dialogue to <= 22 spoken words (recommended >= %.2fs).", pacing.MinComfortableSec),
+						Detail:     fmt.Sprintf("Shot %s has %d words in %.2fs (%.0f WPM); keep <= 32 words (<= 2.4 wps) for natural dramatic delivery on 11-15s clips.", sh.ID, pacing.WordCount, pacing.EffectiveSec, pacing.EffectiveWPM),
+						Suggestion: fmt.Sprintf("Tighten or split dialogue to <= 32 spoken words (recommended >= %.2fs).", pacing.MinComfortableSec),
 					})
 				}
 

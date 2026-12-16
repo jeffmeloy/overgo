@@ -22,24 +22,8 @@
   "items": [
     {
       "id": "attention",
-      "title": "Measure Wan end to end before generalizing. Keep query error profiles offline. Use one manifest writer, screen on L4 and qualify locally. Measure adaptive dispatch and fallback costs for each workload.",
+      "title": "Qualify the Ada overlap on Wan clips first. Keep packing and query error profiles offline. In compile-binding, trace the Control peak across live sessions, allocator buckets and scratch before changing retention. Use one manifest writer, screen on L4 and qualify adaptive dispatch and fallback locally per workload.",
       "steps": [
-        {
-          "id": "context-packing",
-          "title": "Measure the fused BF16 vision branch separately from text and self-attention. Reuse unchanged text K/V. Remove only measured duplicate packs or patch copies. Preserve retained outputs, guidance and bitwise results.",
-          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanPackingPreservesNumericsAndAccountsForRemovedPasses$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestWanDenoiserRunsOfficialGuidanceForms$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestWanAttentionByPhaseBudget|TestWanContextLifetime|TestWanPackedContextReplay)$' \u0026\u0026 go test -count=1 ./internal/latentvideo -run '^(TestWanLayoutBufferOwnership|TestConditionedInputWidthAndImageBranch|TestPeakAcrossSessionsCountsWhatTheOthersHold)$'",
-          "files": [
-            "internal/cuda/executor",
-            "kernels/cuda",
-            "kernels/manifest.json",
-            "internal/latentvideo/denoiser.go",
-            "internal/latentvideo/guidance_test.go",
-            "internal/latentvideo/denoiser_session.go",
-            "internal/latentvideo/denoiser_test.go",
-            "internal/latentvideo/peak_sessions_test.go"
-          ],
-          "rationale": "Use VAE stride, frame count and patch grid to price retention against recomputation. Compare peak-device-memory on Control to Linux. Charge request and per-step allocations, staging, metadata and scratch. Invalidate on source, precision or lifetime changes. Separately price 64-token midpoint V scales against global scaling at fixed Q/K. Include the extra center loads, reductions and arithmetic. Keep K statistics global. Require end-to-end savings and paired clips before changing precision."
-        },
         {
           "id": "wan-clips",
           "title": "Pair the incumbent, surviving single changes and useful combinations with loop -run-tests -card -wan-clock. Reuse the block replay for output error, softmax total variation, top-mass overlap and Kendall tau-b on the bounded top-token union. Reuse controls only on proven unchanged reach.",
@@ -51,10 +35,7 @@
             "internal/scorecard/wan_paired_time.jsonl",
             "internal/scorecard/wan_paired_clips.json"
           ],
-          "rationale": "Include qualified variants only. Match workflow, prompt, seed, shape and machine. Link run IDs for synchronized GUI review. Record actual dispatch, first-output, elapsed time, failure-rate and peak-device-memory. Check V-only output error. Freeze a worst-frame PSNR floor on independent controls and require it plus the 22 dB mean floor per clip at every scale. Keep the incumbent on a miss. Recheck affected controls after kernel or pin changes. Require held-out evidence for broader claims.",
-          "depends_on": [
-            "attention/context-packing"
-          ]
+          "rationale": "Include qualified variants only. Match workflow, prompt, seed, shape and machine. Link run IDs for synchronized GUI review. Record actual dispatch, first-output, elapsed time, failure-rate and peak-device-memory. Check V-only output error. Freeze a worst-frame PSNR floor on independent controls and require it plus the 22 dB mean floor per clip at every scale. Keep the incumbent on a miss. Recheck affected controls after kernel or pin changes. Require held-out evidence for broader claims."
         },
         {
           "id": "held-replay",

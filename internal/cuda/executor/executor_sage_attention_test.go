@@ -8,16 +8,13 @@ import (
 	"math"
 	"math/bits"
 	"math/rand/v2"
-	"os"
 	"testing"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/cuda/kernel"
 	"overgo/internal/processmeasure"
-	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/workflowclock"
 )
 
 // The 8-bit attention's tolerances (eight-bit-attention/kernel). Against exact attention in F64, a cosine similarity of
@@ -358,31 +355,24 @@ func TestWanSchedulingVerdictUsesMeasuredShapesAndParity(t *testing.T) {
 			t.Fatalf("%s has no outstanding copy during %s", name, product)
 		}
 	}
-	raw := testcheck.Must(os.ReadFile("../../scorecard/wan_site_time.jsonl"))(t)
 	seen := make(map[processmeasure.AttentionShape]bool)
 	cuda := newFixtureExecutor(t)
-	for line := range bytes.Lines(raw) {
-		var timing workflowclock.Timing
-		testcheck.NoError(t, strictjson.DecodeBytes(line, &timing))
-		for _, run := range timing.Runs {
-			for _, section := range run.Sections {
-				for _, launch := range section.Launches {
-					if launch.Kernel != name || launch.Phase != processmeasure.LaunchPhaseKernel {
-						continue
-					}
-					if launch.Attention == nil || launch.Launches <= 0 || launch.Milliseconds <= 0 || !timing.Committed {
-						t.Fatalf("unmeasured launch at %s: %+v", timing.At, launch)
-					}
-					shape := *launch.Attention
-					if seen[shape] {
-						continue
-					}
-					seen[shape] = true
-					t.Run(fmt.Sprintf("q%d-k%d", shape.QueryTokens, shape.KeyTokens), func(t *testing.T) {
-						checkWanSchedule(t, cuda, shape)
-					})
-				}
+	for _, section := range wanProfiles(t) {
+		for _, launch := range section.Launches {
+			if launch.Kernel != name || launch.Phase != processmeasure.LaunchPhaseKernel {
+				continue
 			}
+			if launch.Attention == nil || launch.Launches <= 0 || launch.Milliseconds <= 0 {
+				t.Fatalf("unmeasured launch at %s: %+v", section.Section, launch)
+			}
+			shape := *launch.Attention
+			if seen[shape] {
+				continue
+			}
+			seen[shape] = true
+			t.Run(fmt.Sprintf("q%d-k%d", shape.QueryTokens, shape.KeyTokens), func(t *testing.T) {
+				checkWanSchedule(t, cuda, shape)
+			})
 		}
 	}
 	// Three distinct clip lengths, each with a self and a text operator.

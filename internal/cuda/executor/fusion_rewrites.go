@@ -655,7 +655,7 @@ func applyQ8GatedAddRewrite(context *rewriteContext) {
 // q8DecodeProduct reports a Q8_0 product of an F32 input of at most q8InputSpanColumns columns, a decode step's or a
 // verify span's, that one node reads and no fusion has taken.
 func (context *rewriteContext) q8DecodeProduct(node *tensor.Tensor) bool {
-	if node == nil || node.Op != tensor.OpMulMat || len(node.Inputs) != tensor.PairedExtent || node.Inputs[0].Type != dtype.Q8_0 {
+	if kernel, ok := q8InputKernel(node); !ok || kernel != kernelMulMatQ80InputF32 {
 		return false
 	}
 	right := node.Inputs[1]
@@ -890,7 +890,7 @@ func applyLayerNormModulateRewrite(context *rewriteContext) {
 func applyQ8EmissionRewrite(context *rewriteContext) {
 	compiled := context.compiled
 	for _, node := range context.order {
-		if node.Op != tensor.OpMulMat || node.Inputs[0].Type != dtype.Q8_0 ||
+		if kernel, ok := q8InputKernel(node); !ok || kernel != kernelMulMatQ80InputF32 ||
 			node.Inputs[1].Shape.Rank != 2 || node.Inputs[1].Shape.Dims[1] > q8InputSpanColumns {
 			continue
 		}
@@ -915,7 +915,7 @@ func applyQ8EmissionRewrite(context *rewriteContext) {
 func applyQ8ArgmaxRewrite(context *rewriteContext) {
 	compiled := context.compiled
 	for _, projection := range context.order {
-		if projection.Op != tensor.OpMulMat || projection.Inputs[0].Type != dtype.Q8_0 ||
+		if kernel, ok := q8InputKernel(projection); !ok || kernel != kernelMulMatQ80InputF32 ||
 			projection.Inputs[1].Shape.Rank != 2 || projection.Inputs[1].Shape.Dims[1] != 1 ||
 			context.uses[projection] != 1 {
 			continue

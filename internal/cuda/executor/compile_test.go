@@ -762,6 +762,7 @@ func hyperNorms(builder *tensor.Builder, input, weight, down, up *tensor.Tensor)
 func TestCompileFusesHyperNorms(t *testing.T) {
 	const width, streams, rank = 64, 4, 32
 	builder := tensor.NewBuilder()
+	builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 	input := builder.Input("input", dtype.F32, tensor.MustShape(width, streams, 1))
 	weight := builder.Input("weight", dtype.F32, tensor.MustShape(width, streams))
 	down := builder.Input("down", dtype.Q8_0, tensor.MustShape(width*streams, rank))

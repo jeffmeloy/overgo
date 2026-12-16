@@ -50,7 +50,7 @@ func TestExecutorStreamSumMatchesTheUnfusedGraph(t *testing.T) {
 		patternedValue(tensor.MustShape(width*streams, 1), 7, 0.05, 0.02),
 		func(builder *tensor.Builder, left, right *tensor.Tensor) *tensor.Tensor {
 			sum, _ := streamMix(builder, right, width, streams)
-			return builder.MulMat(left, sum)
+			return builder.MulMatWithCompute(left, sum, tensor.MulMatComputeNativeTensorCore)
 		}, inputQuantizedDecodeTolerance)
 }
 
@@ -74,6 +74,7 @@ func TestExecutorQ8EmissionKeepsASpansColumns(t *testing.T) {
 	run := func(first, tokens uint64) (low, high []float32) {
 		t.Helper()
 		builder := tensor.NewBuilder()
+		builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 		input := builder.Input("input", dtype.F32, tensor.MustShape(width, streams, tokens))
 		weight := builder.Input("weight", dtype.F32, weights.Shape)
 		downNode, upNode := builder.Input("down", dtype.Q8_0, downShape), builder.Input("up", dtype.Q8_0, upShape)
@@ -155,7 +156,7 @@ func TestExecutorHyperNormsMatchTheUnfusedGraph(t *testing.T) {
 	checkResidentBinaryGraph(t, dtype.Q8_0, projectionShape, storage, dequantized,
 		patternedValue(tensor.MustShape(width, 1), 7, 0.5, 0.02),
 		func(builder *tensor.Builder, left, right *tensor.Tensor) *tensor.Tensor {
-			return builder.MulMat(left, builder.SiLU(builder.Scale(right, 0.25)))
+			return builder.MulMatWithCompute(left, builder.SiLU(builder.Scale(right, 0.25)), tensor.MulMatComputeNativeTensorCore)
 		}, inputQuantizedDecodeTolerance)
 }
 

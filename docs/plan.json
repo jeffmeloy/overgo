@@ -21,95 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "dataset-release",
-      "title": "Run M2 through M6 offline on the pinned slice. Build panels and rewrites independently from the same split. Keep native model qualification, the sealed handoff and pilot admission distinct.",
-      "steps": [
-        {
-          "id": "rewrites",
-          "title": "Replay M3 phrase statistics, M4 rewrites and M5 prompts on the pinned slice. Read one M6 export as SFT, preferences, labelled completions and rollouts.",
-          "verify": "go test ./internal/dataset -count=1 -run '^(TestPhraseStatisticsAndVersionMatchM3|TestRewriteReplayMatchesM4AttemptsVariantsAndStops|TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts)$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
-          "files": [
-            "internal/dataset",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Match counts, version, z, null threshold, topic lift, attempts, edits, variants, stops, prompts and stage entries. Require exact recorded calls. Recompute affected aggregates. Exclude protected contexts. From one membership match rows, groups, boundaries, terms, held-out bindings, thresholds and fallback reasons in all four readers. Check clean, unchanged and interrupted exports for identical results, no redundant writes or mixed generations. Report first divergence."
-        },
-        {
-          "id": "parity-run",
-          "title": "Prove offline parity over the pinned fixture release",
-          "verify": "go test ./internal/runrecord -count=1 -run '^TestDatasetParityRequiresEveryDeclaredCapabilityAndRecording$'",
-          "files": [
-            "internal/runrecord"
-          ],
-          "rationale": "bd05b7445 binds M1 parity to the pinned export. Attribute raw ranking, dedup and overlap to the reference dump. Match M1 through M6 stage evidence and all panel verdicts. Compare clean, unchanged, edited and resumed outputs including removals, exclusions and budgets by source. Report the first divergent stage, record and field and work avoided. Missing or stale evidence cannot qualify. Record scope limits separately from verified capability.",
-          "depends_on": [
-            "dataset-release/rewrites"
-          ]
-        },
-        {
-          "id": "qwen3-vl-serving",
-          "title": "Serve Qwen3-VL-Embedding-2B natively in Overgo",
-          "verify": "go test -tags=modeltest ./internal/server -count=1 -run '^TestNativeQwen3VLTextAndImageRetrievalQualifiesThroughHTTP$'",
-          "files": [
-            "internal/server",
-            "internal/projector",
-            "internal/inference"
-          ],
-          "rationale": "The ordinary HTTP route serves the reference text and image requests under one pinned recipe. Prepared inputs, reference vectors, text retrieval and a discriminating caption-to-image search pass the predeclared criteria. The compatibility record names the exact scope. Develop independently of Wan. Recheck embeddings on final kernels in dataset-release/live-qualification before release."
-        },
-        {
-          "id": "live-qualification",
-          "title": "Qualify a bounded mixed-source release on the actual models",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestQualifiedMixedSliceBindsNativeRecipesAndProtectedViews$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Pin actual text, image, scoring and kernel identities after Wan. Check any reachable decode path before freezing views. Verify native Qwen3-VL embeddings. Reject stale vectors, related audit families and exploratory data in protected views. Change one binding and compare selective requalification with a full run. Reuse identical evidence only. Carry release and run IDs into the GUI and both handoff receipts.\n\nNote: Pin current kernels now. After Wan, requalify only affected bindings.",
-          "depends_on": [
-            "dataset-release/parity-run",
-            "dataset-release/qwen3-vl-serving"
-          ]
-        },
-        {
-          "id": "prove",
-          "title": "Prove text and MOSS consumers from one immutable candidate. Verify denied audit reads and recovery before publishing the authorized role views.",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestCandidateReleaseSealsMembershipAndRoleViews$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads$'",
-          "files": [
-            "internal/dataset",
-            "internal/evaluation"
-          ],
-          "rationale": "Resolve source, family and membership evidence by ID, including the cases for composition admission. Bind the plan revision, data and actual kernels to both receipts. Exclude exploratory families and near duplicates from sealed evaluation. Check failure and interruption leave the prior alias intact. Retry idempotently. Require this proven handoff for qualification fits.",
-          "depends_on": [
-            "dataset-release/live-qualification"
-          ]
-        },
-        {
-          "id": "bind",
-          "title": "Freeze the MOSS baseline and check both candidate routes against that exact protocol before any qualification fit.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestPilotsBindQualifiedHandoffAndNativeMOSSBaseline$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestCandidateAdmissionRejectsIncompatibleSeamsAndEditSites$'",
-          "files": [
-            "internal/composition",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Bind handoff, splits, suites, final kernels, native MOSS and local teachers. Freeze prompts, seeds, budgets, protected families and fresh sealed sets. Reject stale evidence, changed policy, incompatible seams or edit sites through existing representation and publication checks. Require a normal serving entry and exact provenance for each candidate. Start with Qwen3.5-4B. Admit Qwen4 separately after encoder parity. Require a local target or scoped decline.",
-          "depends_on": [
-            "dataset-release/prove"
-          ]
-        },
-        {
-          "id": "memory-addresses",
-          "title": "Prove shared Engram keys on released text before using the GPU. Compare completed words and CJK character spans at the same visible prefix across byte BPE and SentencePiece tokenizers. Preserve Qwen4's native token hashes.",
-          "verify": "go test ./internal/tokenizer -count=1 -run '^TestSharedMemoryAddressesAgreeAcrossTokenizersAndChunkBoundaries$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestSharedMemoryCollisionsRespectReleasedRolesAndProjectScope$' \u0026\u0026 go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
-          "files": [
-            "internal/tokenizer",
-            "internal/dataset"
-          ],
-          "rationale": "Version normalization, independent BLAKE2b hashes per head and unigram through trigram keys. Bind source digest and spans, family, role, project and revision. Stream UTF-8 once. Check incomplete words, accents, code, special tokens, media, end of input and rollback against prefix replay. Fit on admitted rows only. Count collisions across heads, common terms and aliases without filtering names. Changing sealed families or another project must leave development addresses and statistics unchanged."
-        }
-      ]
-    },
-    {
       "id": "qwen4",
       "title": "Qualify the installed Qwen4 language and vision paths. Keep independent parent traces separate from ordinary request checks. Match Flash Next suffix and chunk splits. Separate expert arithmetic from mask errors. Prepare manifests during card holds. Keep encoder, placement, MTP and AtomicChat evidence distinct.",
       "steps": [
@@ -210,6 +121,95 @@
             "qwen4/atomicchat",
             "qwen4/serving"
           ]
+        }
+      ]
+    },
+    {
+      "id": "dataset-release",
+      "title": "Run M2 through M6 offline on the pinned slice. Build panels and rewrites independently from the same split. Keep native model qualification, the sealed handoff and pilot admission distinct.",
+      "steps": [
+        {
+          "id": "rewrites",
+          "title": "Replay M3 phrase statistics, M4 rewrites and M5 prompts on the pinned slice. Read one M6 export as SFT, preferences, labelled completions and rollouts.",
+          "verify": "go test ./internal/dataset -count=1 -run '^TestPhraseStatisticsAndVersionMatchM3$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
+          "files": [
+            "internal/dataset",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Match counts, version, z, null threshold, topic lift, attempts, edits, variants, stops, prompts and stage entries. Require exact recorded calls. Recompute affected aggregates. Exclude protected contexts. From one membership match rows, groups, boundaries, terms, held-out bindings, thresholds and fallback reasons in all four readers. Check clean, unchanged and interrupted exports for identical results, no redundant writes or mixed generations. Report first divergence."
+        },
+        {
+          "id": "parity-run",
+          "title": "Prove offline parity over the pinned fixture release",
+          "verify": "go test ./internal/runrecord -count=1 -run '^TestDatasetParityRequiresEveryDeclaredCapabilityAndRecording$'",
+          "files": [
+            "internal/runrecord"
+          ],
+          "rationale": "bd05b7445 binds M1 parity to the pinned export. Attribute raw ranking, dedup and overlap to the reference dump. Match M1 through M6 stage evidence and the 42-family census, 32-family sample, distinct screening panel and scoring verdicts. Compare clean, unchanged, edited and resumed outputs including removals, exclusions and budgets by source. Report the first divergent stage, record and field and work avoided. Missing or stale evidence cannot qualify. Record scope limits separately from verified capability.",
+          "depends_on": [
+            "dataset-release/rewrites"
+          ]
+        },
+        {
+          "id": "qwen3-vl-serving",
+          "title": "Serve Qwen3-VL-Embedding-2B natively in Overgo",
+          "verify": "go test -tags=modeltest ./internal/server -count=1 -run '^TestNativeQwen3VLTextAndImageRetrievalQualifiesThroughHTTP$'",
+          "files": [
+            "internal/server",
+            "internal/projector",
+            "internal/inference"
+          ],
+          "rationale": "The ordinary HTTP route serves the reference text and image requests under one pinned recipe. Prepared inputs, reference vectors, text retrieval and a discriminating caption-to-image search pass the predeclared criteria. The compatibility record names the exact scope. Recheck embeddings on final kernels in dataset-release/live-qualification before release."
+        },
+        {
+          "id": "live-qualification",
+          "title": "Qualify a bounded mixed-source release on the actual models",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestQualifiedMixedSliceBindsNativeRecipesAndProtectedViews$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Pin actual text, image, scoring and kernel identities. Check reachable decode paths and native Qwen3-VL embeddings before freezing views. Reject stale vectors, related audit families and exploratory data in protected views. Change one binding and compare selective requalification with a full run. Reuse identical evidence only. Carry release and run IDs into the GUI and both handoff receipts.",
+          "depends_on": [
+            "dataset-release/parity-run",
+            "dataset-release/qwen3-vl-serving"
+          ]
+        },
+        {
+          "id": "prove",
+          "title": "Prove text and MOSS consumers from one immutable candidate. Verify denied audit reads and recovery before publishing the authorized role views.",
+          "verify": "go test ./internal/dataset -count=1 -run '^TestCandidateReleaseSealsMembershipAndRoleViews$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads$'",
+          "files": [
+            "internal/dataset",
+            "internal/evaluation"
+          ],
+          "rationale": "Resolve source, family and membership evidence by ID, including the cases for composition admission. Bind the plan revision, data and actual kernels to both receipts. Exclude exploratory families and near duplicates from sealed evaluation. Check failure and interruption leave the prior alias intact. Retry idempotently. Require this proven handoff for qualification fits.",
+          "depends_on": [
+            "dataset-release/live-qualification"
+          ]
+        },
+        {
+          "id": "bind",
+          "title": "Freeze the MOSS baseline and check both candidate routes against that exact protocol before any qualification fit.",
+          "verify": "go test ./internal/composition -count=1 -run '^TestPilotsBindQualifiedHandoffAndNativeMOSSBaseline$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestCandidateAdmissionRejectsIncompatibleSeamsAndEditSites$'",
+          "files": [
+            "internal/composition",
+            "internal/modelrecipe"
+          ],
+          "rationale": "Bind handoff, splits, suites, final kernels, native MOSS and local teachers. Freeze prompts, seeds, budgets, protected families and fresh sealed sets. Reject stale evidence, changed policy, incompatible seams or edit sites through existing representation and publication checks. Require a normal serving entry and exact provenance for each candidate. Start with Qwen3.5-4B. Admit Qwen4 separately after encoder parity. Require a local target or scoped decline.",
+          "depends_on": [
+            "dataset-release/prove"
+          ]
+        },
+        {
+          "id": "memory-addresses",
+          "title": "Prove shared Engram keys on released text before using the GPU. Compare completed words and CJK character spans at the same visible prefix across byte BPE and SentencePiece tokenizers. Preserve Qwen4's native token hashes.",
+          "verify": "go test ./internal/tokenizer -count=1 -run '^TestSharedMemoryAddressesAgreeAcrossTokenizersAndChunkBoundaries$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestSharedMemoryCollisionsRespectReleasedRolesAndProjectScope$' \u0026\u0026 go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
+          "files": [
+            "internal/tokenizer",
+            "internal/dataset"
+          ],
+          "rationale": "Version normalization, independent BLAKE2b hashes per head and unigram through trigram keys. Bind source digest and spans, family, role, project and revision. Stream UTF-8 once. Check incomplete words, accents, code, special tokens, media, end of input and rollback against prefix replay. Fit on admitted rows only. Count collisions across heads, common terms and aliases without filtering names. Changing sealed families or another project must leave development addresses and statistics unchanged."
         }
       ]
     },

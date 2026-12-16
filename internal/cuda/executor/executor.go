@@ -1512,11 +1512,8 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 				}
 			}
 		}
-		// Every column count stages: prefill chunks its columns through
-		// the span kernel, so the workspace holds the whole right operand.
-		if fast := node.Op == tensor.OpMulMat && len(node.Inputs) == 2 &&
-			q8InputFastPathType(node.Inputs[0].Type); fast &&
-			node.Inputs[1].Shape.Rank == 2 {
+		// A native span stages the whole right operand across launches.
+		if _, fast := q8InputKernel(node); fast && node.Inputs[1].Shape.Rank == tensor.PairedExtent {
 			elements, elementErr := node.Inputs[1].Shape.Elements()
 			if elementErr != nil || elements%q8InputTraits().BlockSize != 0 ||
 				elements/q8InputTraits().BlockSize > math.MaxUint64/q8InputTraits().TypeSize {

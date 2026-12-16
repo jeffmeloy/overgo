@@ -27,6 +27,7 @@ func TestAnOversizedKQuantProductKeepsItsSpanKernels(t *testing.T) {
 		t.Fatal("a flattened extent past int32 was accepted")
 	}
 	builder := tensor.NewBuilder()
+	builder.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 	weights := builder.Input("weights", dtype.Q4K, tensor.MustShape(inner, 1))
 	input := builder.Input("input", dtype.F32, tensor.MustShape(inner, columns))
 	product := builder.MulMat(weights, input)
@@ -94,5 +95,56 @@ func TestQuantMulMatSpansRespectThreadIndex(t *testing.T) {
 		if _, err := quantMulMatSpanRows(dtype.Q3K, width); err == nil {
 			t.Fatalf("accepted unlaunchable width %d", width)
 		}
+	}
+}
+
+// TestQuantizedProductsRespectInputPrecision checks the workspace decision and the
+// rewrites that can bypass a projection's own launch.
+func TestQuantizedProductsRespectInputPrecision(t *testing.T) {
+	for _, kind := range []dtype.Type{dtype.Q8_0, dtype.Q4K, dtype.Q5K, dtype.Q6K} {
+		for _, policy := range []tensor.MulMatCompute{tensor.MulMatComputeExact, tensor.MulMatComputeNativeTensorCore} {
+			b := tensor.NewBuilder()
+			b.SetMulMatCompute(policy)
+			x := b.Input("input", dtype.F32, tensor.MustShape(256, 1))
+			w := b.Input("weight", kind, tensor.MustShape(256, 4096))
+			logits := b.MulMat(w, x)
+			top := b.TopK(logits, 1)
+			testcheck.NoError(t, b.Err())
+			graph := testcheck.Must(Compile(top))(t)
+			native := policy == tensor.MulMatComputeNativeTensorCore
+			if (graph.q8InputBytes != 0) != native || (graph.q81Bytes != 0) != (native && kind != dtype.Q8_0) {
+				t.Errorf("%s policy %d reserved q8 %d, q8_1 %d", kind, policy, graph.q8InputBytes, graph.q81Bytes)
+			}
+			fusion := graph.nodes[graph.orderIndexes[top]].fusion
+			if (fusion != nil && fusion.kind == compiledFusionQ8ArgmaxReduction) != (native && kind == dtype.Q8_0) {
+				t.Errorf("%s policy %d chose the wrong argmax", kind, policy)
+			}
+		}
+	}
+}
+
+// TestSharedInputKeepsItsExactConsumer checks that native products can still
+// read Q8 blocks without taking the exact half of a shared expert with them.
+func TestSharedInputKeepsItsExactConsumer(t *testing.T) {
+	b := tensor.NewBuilder()
+	b.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
+	shape := tensor.MustShape(256, 1)
+	weight := func(name string) *tensor.Tensor { return b.Input(name, dtype.Q8_0, tensor.MustShape(256, 256)) }
+	x := b.Input("x", dtype.F32, shape)
+	gate := b.MulMat(weight("gate"), x)
+	up := b.MulMatWithCompute(weight("up"), x, tensor.MulMatComputeExact)
+	product := b.SwiGLU(gate, up)
+	down := b.MulMatWithCompute(weight("down"), product, tensor.MulMatComputeExact)
+	shared := b.Multiply(down, b.Sigmoid(b.Input("mix", dtype.F32, tensor.MustShape(1, 1))))
+	output := b.Add(b.Input("residual", dtype.F32, shape), shared)
+	testcheck.NoError(t, b.Err())
+	graph := testcheck.Must(Compile(output))(t)
+	for _, n := range []*tensor.Tensor{gate, up, output} {
+		if f := graph.nodes[graph.orderIndexes[n]].fusion; f != nil {
+			t.Fatalf("node %d changed the exact input through fusion %d", n.ID, f.kind)
+		}
+	}
+	if f := graph.nodes[graph.orderIndexes[product]].fusion; f == nil || f.kind != compiledFusionActivatedGate || f.emitQ8 {
+		t.Fatal("the gated activation must feed its exact projection directly")
 	}
 }

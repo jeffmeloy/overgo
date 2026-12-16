@@ -182,23 +182,13 @@ type MulMatCompute uint8
 const (
 	MulMatComputeExact MulMatCompute = iota
 	MulMatComputeBF16TensorCore
-	// MulMatComputeNativeTensorCore multiplies a resident F16 or BF16
-	// weight in its own precision on tensor cores: the F32 activation is
-	// rounded to the weight's dtype and products accumulate in F32, the
-	// arithmetic llama.cpp and cuBLAS-backed runtimes use for prefill. It
-	// applies only where a native half-precision weight meets an F32
-	// activation; every other mul_mat in the graph stays exact.
+	// MulMatComputeNativeTensorCore allows native arithmetic for resident
+	// weights, including rounding F32 inputs to half precision or quantizing
+	// them in blocks for integer dot products. F32 weights stay exact.
 	MulMatComputeNativeTensorCore
 )
 
-// nativeTensorCoreApplies reports whether the native tensor-core policy
-// governs a mul_mat with these operand types.
-// nativeTensorCoreApplies: the mul_mat operand types the native
-// tensor-core policy names: half-precision weights, which cuBLAS
-// multiplies in their dtype, and quantized weights, which the executor
-// stages to F32 and multiplies exactly past its column floor (the span
-// kernels serve below it). F32 weights keep the exact arithmetic
-// regardless.
+// nativeTensorCoreApplies reports the products that admit native arithmetic.
 func nativeTensorCoreApplies(left, right dtype.Type) bool {
 	return (left == dtype.F16 || left == dtype.BF16 || left == dtype.F8E4M3 || left.IsQuantized()) && right == dtype.F32
 }

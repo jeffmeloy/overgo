@@ -1215,7 +1215,7 @@ func TestExecutorQ6KMulMatMatchesDequantizedReference(t *testing.T) {
 					checkResidentBinaryGraph(
 						t, storageType, leftShape, storage, dequantized, rightValue,
 						func(builder *tensor.Builder, left, right *tensor.Tensor) *tensor.Tensor {
-							output := builder.MulMat(left, right)
+							output := builder.MulMatWithCompute(left, right, tensor.MulMatComputeNativeTensorCore)
 							if testCase.selectTopK {
 								return builder.TopK(output, 1)
 							}

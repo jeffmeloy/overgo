@@ -18,7 +18,7 @@ func modelFusionCases() []fusionEdgeCase {
 		if x.Shape.Dims[0]%32 != 0 {
 			return nil
 		}
-		return []*tensor.Tensor{g.MulMat(g.weight(name, dtype.Q8_0, x.Shape.Dims[0], rows), x)}
+		return []*tensor.Tensor{g.MulMatWithCompute(g.weight(name, dtype.Q8_0, x.Shape.Dims[0], rows), x, tensor.MulMatComputeNativeTensorCore)}
 	}
 	// cached is an F32 cache of capacity tokens of width by heads appended at active (tensor Builder.AppendCache).
 	cached := func(g *chainGraph, name string, width, heads, capacity uint64) *tensor.Tensor {
@@ -119,6 +119,7 @@ func modelFusionCases() []fusionEdgeCase {
 			return fusionChain{outputs: []*tensor.Tensor{g.Add(g.input("residual", 2.3, 0.1, width, streams, tokens), product)}, kept: []*tensor.Tensor{product}}
 		}},
 		{"Q8_0 shared expert", 3, folding(compiledFusionQ8Pair, compiledFusionQ8PairPeer, compiledFusionQ8GatedAdd), func(g *chainGraph, edge bool) fusionChain {
+			g.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 			// A gated shared expert (model buildSharedSwiGLU, expert_composition): its gate and up products in one launch,
 			// its down product gated by its router and added; at the edge one token, over rows long enough that warps
 			// share each.
@@ -131,6 +132,7 @@ func modelFusionCases() []fusionEdgeCase {
 			return fusionChain{outputs: []*tensor.Tensor{routed}, kept: []*tensor.Tensor{gateProduct, upProduct, shared}}
 		}},
 		{"Q8_0 greedy selection", 2, folding(compiledFusionQ8ArgmaxPartials, compiledFusionQ8ArgmaxReduction), func(g *chainGraph, edge bool) fusionChain {
+			g.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 			// A Q8_0 output head's logits for a decode step's token, selected greedily; at the edge a vocabulary no warp
 			// block divides.
 			width, vocabulary := pick(edge, 256, 160), pick(edge, 4096, 1001)

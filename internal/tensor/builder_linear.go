@@ -105,8 +105,6 @@ func (b *Builder) mulMat(left, right *Tensor, compute MulMatCompute) *Tensor {
 		return nil
 	}
 	if compute == MulMatComputeNativeTensorCore && !nativeTensorCoreApplies(left.Type, right.Type) {
-		// The graph-wide policy names the half-precision projections; an
-		// F32 or quantized mul_mat under it keeps its exact arithmetic.
 		compute = MulMatComputeExact
 	}
 	if left.Shape.Rank != 2 || right.Shape.Rank != 2 {

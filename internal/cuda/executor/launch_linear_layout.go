@@ -308,8 +308,8 @@ func launchLinearLayout(
 			if dequantKernel, staged := quantStagedKernels[leftNode.Type]; staged &&
 				quantStagedMulMat(node) && rightRows >= quantStagedColumnFloor {
 				// Staged prefill for quantized weights: the weight rows are
-				// dequantized chunk-wise into the F32 staging and multiplied
-				// by the exact SGEMM, so the weight is read once per forward.
+				// dequantized chunk-wise into F16 staging and multiplied
+				// with F32 accumulation, so the weight is read once per forward.
 				// The span kernels below re-read it once per eight prompt
 				// columns, which held the Q8_0 9B to 812 prompt tok/s and the
 				// Q6_K 27B to 104.
@@ -320,10 +320,10 @@ func launchLinearLayout(
 					state, functions, blas, dequantKernel, left, right, output, inner, leftRows, rightRows,
 				)
 			}
-			if ggml, routed := kQuantNativeProduct(leftNode.Type, uint64(inner), uint64(rightRows)); routed && q8Input != nil && q8Input.q81 != 0 {
-				return launchKQuantProduct(state, functions, q8Input, ggml, rightNode, left, right, output, inner, leftRows, rightRows)
-			}
-			if inputKernel, fast := q8InputMulMatKernels[leftNode.Type]; fast {
+			if inputKernel, fast := q8InputKernel(node); fast {
+				if ggml, routed := kQuantNativeProduct(leftNode.Type, uint64(inner), uint64(rightRows)); routed && q8Input != nil && q8Input.q81 != 0 {
+					return launchKQuantProduct(state, functions, q8Input, ggml, rightNode, left, right, output, inner, leftRows, rightRows)
+				}
 				if q8Input == nil || q8Input.staging == 0 {
 					return fmt.Errorf("%s mul_mat input workspace is unavailable", leftNode.Type)
 				}
@@ -1756,11 +1756,19 @@ func launchKQuantProduct(
 	return launchStrataNativeMMVQ(state, functions, ggml, left, q8Input.q81, output, int32(inner), int32(leftRows), int32(rightRows))
 }
 
-// q8InputFastPathType reports storage types whose single-vector decode
-// routes through the q8-input integer kernels.
-func q8InputFastPathType(storage dtype.Type) (ok bool) {
-	_, ok = q8InputMulMatKernels[storage]
-	return ok
+// q8InputKernel selects products allowed to round an F32 input to Q8.
+// Planning, fusion and launch must agree even when an exact product shares
+// its source or workspace with a native product.
+func q8InputKernel(node *tensor.Tensor) (kernelFunctionID, bool) {
+	if node == nil || node.Op != tensor.OpMulMat || len(node.Inputs) != tensor.PairedExtent {
+		return 0, false
+	}
+	attrs, ok := node.Attrs.(tensor.MulMatAttributes)
+	if !ok || attrs.Compute != tensor.MulMatComputeNativeTensorCore {
+		return 0, false
+	}
+	kernel, ok := q8InputMulMatKernels[node.Inputs[0].Type]
+	return kernel, ok
 }
 
 // launchQuantMulMatSpans splits columns without changing individual dot products.

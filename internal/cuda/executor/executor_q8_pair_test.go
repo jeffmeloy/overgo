@@ -47,6 +47,7 @@ func TestSharedExpertFusionsMatchTheComposedKernels(t *testing.T) {
 			}
 			run := func(composed bool) []float32 {
 				b := tensor.NewBuilder()
+				b.SetMulMatCompute(tensor.MulMatComputeNativeTensorCore)
 				input := b.Input("x", dtype.F32, tensor.MustShape(width, tokens))
 				routedInput := b.Input("routed", dtype.F32, tensor.MustShape(width, tokens))
 				routerInput := b.Input("router", dtype.F32, tensor.MustShape(width, tensor.SingletonExtent))

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/landing"
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
@@ -158,6 +159,32 @@ func TestTheNextResponseNamesAPendingPush(t *testing.T) {
 		if got := project(c); len(got) != 0 {
 			t.Fatalf("offered a push to a worker or candidate: %q", got)
 		}
+	}
+	// Finishing the next individual test and yielding a lane does not
+	// unpublish the preceding complete milestone from dispatch.
+	t.Setenv("OVERGO_DATA_ROOT", root)
+	names := landing.RetestLaneNames(t.Context())
+	digest := testcheck.Must(plan.CurrentDataDigest())(t)
+	whole := map[string]plan.TestResult{}
+	for _, name := range names {
+		lane := plan.TestResult{Commit: head, Ended: time.Now(), DataDigest: digest}
+		if name == "cuda" {
+			lane.Reads = map[string]string{}
+			lane.DataDigest = ""
+		}
+		whole[plan.LaneTest(name)] = lane
+	}
+	testcheck.NoError(t, plan.RecordEachTestResult(trunk, whole, names...))
+	testcheck.WriteTextFile(t, root, "internal/sample/new_test.go", "//go:build cudatest\n\npackage sample\nimport \"testing\"\nfunc TestNew(t *testing.T){}\n")
+	git("add", "internal")
+	git("commit", "-qm", "partial")
+	tip := git("rev-parse", "HEAD")
+	testcheck.NoError(t, plan.RecordResults(trunk, map[string]plan.TestResult{
+		key:                   {Lane: "cuda", Commit: tip, Reads: map[string]string{}, Ended: time.Now()},
+		plan.LaneTest("cuda"): {Commit: tip, Yielded: true, Ended: time.Now()},
+	}, map[string]plan.LaneOwed{"cuda": {Commit: tip, Read: time.Now(), Tests: 2, Owed: 1}}, names...))
+	if got := project(cli{}); !slices.Equal(got, []string{"go", "run", "./cmd/loop", "-push", head, "-confirm-push"}) {
+		t.Fatalf("partial run hid the older milestone: %q", got)
 	}
 	if git("rev-parse", "origin/main") == head {
 		t.Fatal("dispatch moved the tracking ref")

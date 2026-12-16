@@ -25,7 +25,10 @@ type TestResult struct {
 	Commit string `json:"commit"`
 	// Lane is the lane the test ran in, whose reach of a change says whether it reaches the test; a result kept with
 	// none, as the gate keeps its passes, is judged by the lane its reader names.
-	Lane         string    `json:"lane,omitzero"`
+	Lane string `json:"lane,omitzero"`
+	// Machine binds a whole lane at the time of its pass. Individual tests
+	// carry their machine in their executed reach.
+	Machine      string    `json:"machine,omitzero"`
 	DataDigest   string    `json:"data_digest,omitzero"`
 	Failed       bool      `json:"failed,omitzero"`
 	Yielded      bool      `json:"yielded,omitzero"`
@@ -95,15 +98,59 @@ func LaneTest(lane string) string { return "cycle lane " + lane }
 // a run of the cycle's lanes or a reader stands in (processlock.TrunkEntry, SQA-796); it kept passes alone before,
 // which read as results that did not fail.
 func ReadTestResults(trunk processlock.Trunk) (map[string]TestResult, error) {
+	results, _, _, err := ReadCoverage(trunk)
+	return results, err
+}
+
+// ReadCoverage reads results, outstanding work and the last full run together.
+func ReadCoverage(trunk processlock.Trunk) (map[string]TestResult, map[string]LaneOwed, LaneCheckpoint, error) {
 	kept, err := readTestResults(trunk)
 	if err != nil {
-		return nil, err
+		return nil, nil, LaneCheckpoint{}, err
 	}
 	results := make(map[string]TestResult, len(kept.Tests))
 	for test, entry := range kept.Tests {
 		results[test] = kept.result(entry)
 	}
-	return results, nil
+	return results, kept.Lanes, kept.Checkpoint, nil
+}
+
+// LaneCheckpoint holds the last common revision of the required lanes.
+// Data binds each lane to its original digest, empty only for a lane
+// barred from the data root. A newer partial run cannot supply these inputs.
+type LaneCheckpoint struct {
+	Commit  string            `json:"commit"`
+	Machine string            `json:"machine"`
+	Data    map[string]string `json:"data"`
+}
+
+// checkpoint keeps a single completed set, even across later partial passes.
+func (kept *testResults) checkpoint(lanes []string) {
+	if len(lanes) == 0 {
+		return
+	}
+	var complete LaneCheckpoint
+	var digest string
+	for _, name := range lanes {
+		lane := kept.Tests[LaneTest(name)]
+		if !lane.Passed() || lane.Commit == "" || lane.Machine == "" || lane.Ended.IsZero() || lane.DataDigest == "" && lane.Reads == nil {
+			return
+		}
+		if len(lane.Reads) != 0 || lane.DataDigest != "" && digest != "" && lane.DataDigest != digest {
+			return
+		}
+		if lane.DataDigest != "" {
+			digest = lane.DataDigest
+		}
+		if complete.Commit == "" {
+			complete = LaneCheckpoint{Commit: lane.Commit, Machine: lane.Machine, Data: map[string]string{}}
+		}
+		if complete.Commit != lane.Commit || complete.Machine != lane.Machine {
+			return
+		}
+		complete.Data[name] = lane.DataDigest
+	}
+	kept.Checkpoint = complete
 }
 
 // testResults is the record of results as kept: each path of the data root a result read with what its pass holds it by
@@ -111,8 +158,9 @@ func ReadTestResults(trunk processlock.Trunk) (map[string]TestResult, error) {
 // it, as test_reach.json names the functions its tests executed (recordTable). The record had held each result's reads
 // inline: 37,802 of them over 13,357 paths and digests, 5.8 of its 7.1 MB on 2026-12-10 (SQA-761).
 type testResults struct {
-	Reads [][2]string           `json:"reads"`
-	Tests map[string]keptResult `json:"tests"`
+	Checkpoint LaneCheckpoint        `json:"checkpoint,omitzero"`
+	Reads      [][2]string           `json:"reads"`
+	Tests      map[string]keptResult `json:"tests"`
 	// Lanes are what each lane owed as the re-test last read it, by lane (LaneOwed).
 	Lanes map[string]LaneOwed `json:"lanes,omitzero"`
 }
@@ -264,6 +312,7 @@ func RecordResults(trunk processlock.Trunk, each map[string]TestResult, owed map
 		kept.Tests = map[string]keptResult{}
 	}
 	older, read := ancestorOf(root), recordTable(&kept.Reads)
+	var whole bool
 	for _, test := range slices.Sorted(maps.Keys(each)) {
 		result := each[test]
 		recorded, known := kept.Tests[test]
@@ -273,12 +322,24 @@ func RecordResults(trunk processlock.Trunk, each map[string]TestResult, owed map
 		if known && !result.Passed() && result.LastPass.Commit == "" {
 			result.LastPass = recorded.LastPassed()
 		}
+		if strings.HasPrefix(test, LaneTest("")) && result.Passed() {
+			result.Machine = MachineIdentity()
+			whole = true
+		}
+		// A failure on the saved revision remains a disproof even after
+		// a later revision overwrites this individual result.
+		if result.Failed && !result.Yielded && result.Commit == kept.Checkpoint.Commit {
+			kept.Checkpoint = LaneCheckpoint{}
+		}
 		kept.Tests[test] = kept.entry(result, read)
 	}
 	if len(owed) > 0 && kept.Lanes == nil {
 		kept.Lanes = map[string]LaneOwed{}
 	}
 	maps.Copy(kept.Lanes, owed)
+	if whole {
+		kept.checkpoint(lanes)
+	}
 	pruneRecords(root, lanes, kept.Tests)
 	if lanes != nil {
 		maps.DeleteFunc(kept.Lanes, func(lane string, _ LaneOwed) bool { return !slices.Contains(lanes, lane) })

@@ -126,3 +126,39 @@ func TestADeletedTestLeavesTheRecords(t *testing.T) {
 		t.Errorf("%s reads its functions as %v after the table was compacted", kept, functions)
 	}
 }
+
+// TestWholeLaneInputsStayTogether checks that incompatible or legacy
+// whole-lane records cannot displace a complete bound checkpoint.
+func TestWholeLaneInputsStayTogether(t *testing.T) {
+	t.Parallel()
+	names := []string{"cuda", "models", "journey"}
+	key := LaneTest("models")
+	entry := func(digest string) keptResult {
+		return keptResult{TestResult: TestResult{Commit: "current", Ended: time.Now(), Machine: "device", DataDigest: digest}}
+	}
+	device := entry("")
+	device.Reads = []int{}
+	saved := testResults{Tests: map[string]keptResult{LaneTest("cuda"): device, key: entry("input"), LaneTest("journey"): entry("input")}}
+	saved.checkpoint(names)
+	if saved.Checkpoint.Commit != "current" || saved.Checkpoint.Machine != "device" || !maps.Equal(saved.Checkpoint.Data, map[string]string{"cuda": "", "models": "input", "journey": "input"}) {
+		t.Fatalf("checkpoint %+v", saved.Checkpoint)
+	}
+	for _, change := range []func(*keptResult){
+		func(r *keptResult) { r.Machine = "" },
+		func(r *keptResult) { r.Machine = "other device" },
+		func(r *keptResult) { r.DataDigest = "other data" },
+		func(r *keptResult) { r.DataDigest = "" },
+		func(r *keptResult) { r.Yielded = true },
+		func(r *keptResult) { r.Failed = true },
+		func(r *keptResult) { r.Inapplicable = true },
+	} {
+		saved.Checkpoint.Commit = "previous"
+		model := entry("input")
+		change(&model)
+		saved.Tests[key] = model
+		saved.checkpoint(names)
+		if saved.Checkpoint.Commit != "previous" {
+			t.Fatalf("replaced valid checkpoint with %+v", model)
+		}
+	}
+}

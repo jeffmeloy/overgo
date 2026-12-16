@@ -60,7 +60,7 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 		}
 		snapshot[file] = info
 	}
-	results, err := plan.ReadTestResults(trunk)
+	results, owed, saved, err := plan.ReadCoverage(trunk)
 	if err != nil || len(results) == 0 {
 		return "", err
 	}
@@ -81,11 +81,35 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 		position[at] = i
 	}
 	first, last := 0, len(commits)-1
-	for i, at := range commits {
-		if i > last {
-			break
+	lanes := RetestLaneNames(ctx)
+	// A test already run by a required lane, whose package kept its tests
+	// throughout the unpublished range, bounds per-test evidence even when
+	// discovery of the outstanding head is skipped. A full pass stands apart.
+	for key, result := range results {
+		if j, ok := position[result.Commit]; ok && j < last && slices.Contains(lanes, result.Lane) && strings.HasPrefix(key, "overgo/") && !changed[moduleRelativePackage(key)] {
+			last = j
 		}
-		if i < first {
+	}
+	full, known := position[saved.Commit]
+	for i, next := 0, 0; i < len(commits) && (i <= last || known && i <= full); i = next {
+		at := commits[i]
+		// A plan-only successor has the same coverage as its parent.
+		next = i + 1
+		for next < len(commits) {
+			only, err := PlanOnlyCommit(ctx, root, commits[next-1])
+			if err != nil {
+				return "", err
+			}
+			if !only {
+				break
+			}
+			next++
+		}
+		proven := known && i <= full && full < next
+		if !proven && (i < first || i > last) {
+			continue
+		}
+		if outstanding(lanes, position, i, next-1, owed, results) {
 			continue
 		}
 		// A directly changed function rules out all earlier candidates that
@@ -109,17 +133,18 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 				first = max(first, j+1)
 			}
 		}
-		if i > 0 {
-			only, err := PlanOnlyCommit(ctx, root, commits[i-1])
+		var covered bool
+		if proven {
+			covered, err = completeCheckpoint(ctx, saved, results, position, i)
 			if err != nil {
 				return "", err
 			}
-			if only {
-				continue
-			}
 		}
-		var covered bool
-		if at == current && clean {
+		switch {
+		case covered:
+		case i < first || i > last:
+			continue
+		case at == current && clean:
 			covered, err = checkpointCovered(ctx, root, at, trunk, results, bound)
 			if err == nil {
 				var now string
@@ -128,7 +153,7 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 					return "", err
 				}
 			}
-		} else {
+		default:
 			covered, err = historicalCoverage(ctx, trunk, at, results, bound)
 		}
 		if err != nil || historyErr != nil {
@@ -149,6 +174,66 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 		}
 	}
 	return "", nil
+}
+
+// outstanding rules out a revision only while too few individual results
+// have arrived to discharge the recorded debt. A newer result can trigger
+// the normal proof again. The count itself never establishes coverage.
+func outstanding(names []string, position map[string]int, start, end int, owed map[string]plan.LaneOwed, results map[string]plan.TestResult) bool {
+	for _, name := range names {
+		lane := owed[name]
+		at, ok := position[lane.Commit]
+		if !ok || at < start || at > end || lane.Owed <= 0 || lane.Read.IsZero() {
+			continue
+		}
+		left := lane.Owed
+		for _, result := range results {
+			if result.Lane == name && result.Ended.After(lane.Read) {
+				left--
+				if left == 0 {
+					break
+				}
+			}
+		}
+		if left > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// completeCheckpoint validates the inputs of the last whole pass. No
+// later partial result supplies evidence for an earlier revision.
+func completeCheckpoint(ctx context.Context, saved plan.LaneCheckpoint, results map[string]plan.TestResult, position map[string]int, start int) (bool, error) {
+	lanes := retestLanes(ctx)
+	if len(lanes) == 0 || len(lanes) != len(saved.Data) || saved.Machine == "" || saved.Machine != plan.MachineIdentity() {
+		return false, nil
+	}
+	for _, result := range results {
+		if result.Failed && !result.Yielded {
+			if at, ok := position[result.Commit]; !ok || at >= start {
+				return false, nil
+			}
+		}
+	}
+	var digest string
+	for _, lane := range lanes {
+		data, ok := saved.Data[lane.name]
+		if !ok || plan.BarredFromData(lane.tags) != (data == "") {
+			return false, nil
+		}
+		if data != "" && digest != "" && data != digest {
+			return false, nil
+		}
+		if data != "" {
+			digest = data
+		}
+	}
+	if digest == "" {
+		return true, nil
+	}
+	current, err := plan.CurrentDataDigest()
+	return current == digest, err
 }
 
 func historicalCoverage(ctx context.Context, trunk processlock.Trunk, at string, results map[string]plan.TestResult, bound func(string, plan.TestResult, string)) (bool, error) {

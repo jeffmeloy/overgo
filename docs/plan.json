@@ -21,25 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "checkpoint",
-      "title": "Preserve a complete checkpoint through newer partial runs and avoid repeated discovery of known outstanding work.",
-      "steps": [
-        {
-          "id": "milestone",
-          "title": "Keep the last complete, bound checkpoint through later partial runs. Skip checkout and discovery for known outstanding coverage.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestCheckpointSurvivesLaterPartialRuns$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestPushableCountsCarriedPasses|TestOwedCheckpointSkipsCheckout)$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestTheNextResponseNamesAPendingPush$' \u0026\u0026 go test -count=1 ./internal/plan -run '^TestWholeLaneInputsStayTogether$'",
-          "files": [
-            "internal/landing",
-            "internal/plan/test_passes.go",
-            "internal/plan/test_passes_test.go",
-            "cmd/validate",
-            "cmd/plan"
-          ],
-          "rationale": "SQA-876. Verify the coverage loss and the cost of JSON dispatch. LastPassed holds no input identity. Retain the proven revision with its original data, machine and required lanes. Never borrow a later digest. Check ancestry, outstanding failures and plan-only successors. Use fresh outstanding counts to reject impossible candidates cheaply. Keep full reach checks for plausible newer candidates. Measure dispatch before and after. Keep push explicit."
-        }
-      ]
-    },
-    {
       "id": "attention",
       "title": "Share compiled attention and scratch across compatible workloads. Compare streamed reads to the held resident control. Keep the measured Wan overlap. Trace Control peak across sessions, allocator buckets and scratch before changing retention. Keep packing and query error studies offline. Screen on L4 and qualify each dispatch and fallback locally.",
       "steps": [

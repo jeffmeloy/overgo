@@ -1,0 +1,112 @@
+package landing
+
+import (
+	"testing"
+	"time"
+
+	"overgo/internal/plan"
+	"overgo/internal/quietmachine"
+	"overgo/internal/testcheck"
+)
+
+// TestCheckpointSurvivesLaterPartialRuns overwrites both individual results
+// and one successful whole lane. Only the earlier complete run has both lanes.
+func TestCheckpointSurvivesLaterPartialRuns(t *testing.T) {
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("full-lanes"))
+	data := t.TempDir()
+	t.Setenv("OVERGO_DATA_ROOT", data)
+	testcheck.WriteTextFile(t, data, "overgodb-store/fixture", "")
+	testcheck.WriteTextFile(t, data, "models/input", "original")
+	digest := testcheck.Must(plan.CurrentDataDigest())(t)
+	const file = "internal/p/p.go"
+	const pkg = "./internal/p"
+	f := newRepoFixture(t, map[string]string{
+		"go.mod": "module overgo\n\ngo 1.26\n", ".gitignore": "/.overgo-runtime/\n",
+		file:                          "package p\nfunc Read() int {return 0}\n",
+		"internal/p/p_device_test.go": "//go:build cudatest\n\npackage p\nimport \"testing\"\nfunc TestDevice(t *testing.T){_=Read()}\n",
+		"internal/p/p_model_test.go":  "//go:build modeltest\n\npackage p\nimport \"testing\"\nfunc TestModel(t *testing.T){_=Read()}\n",
+	})
+	f.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	ctx := withLanes(t.Context(), []lane{{name: "cuda", tags: cudaTag, packages: []string{pkg}}, {name: "models", tags: CycleTags, packages: []string{pkg}}})
+	trunk := trunkAt(t, f.repo)
+	land := func(path, body string) string {
+		f.write(path, body)
+		f.git("add", path)
+		f.git("commit", "-qm", "fixture")
+		return f.git("rev-parse", "HEAD")
+	}
+	green := land(file, "package p\nfunc Read() int {return 1}\n")
+	save := func(records map[string]plan.TestResult) {
+		t.Helper()
+		testcheck.NoError(t, plan.RecordEachTestResult(trunk, records, "cuda", "models"))
+	}
+	check := func(want string) {
+		t.Helper()
+		if got := testcheck.Must(PendingCheckpoint(ctx, trunk))(t); got != want {
+			t.Fatalf("pending %q, want %q", got, want)
+		}
+	}
+	now := time.Now()
+	model, device := plan.LaneTest("models"), plan.LaneTest("cuda")
+	key := plan.PassedTest("overgo/internal/p", "TestDevice")
+	save(map[string]plan.TestResult{device: {Commit: green, Ended: now, Reads: map[string]string{}}})
+	testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: green, Machine: plan.MachineIdentity(), Functions: []string{file + " Read"}}}))
+	check("")
+	save(map[string]plan.TestResult{model: {Commit: green, Ended: now, DataDigest: digest}})
+	milestone := land(plan.Path, "{}\n")
+	changed := land(file, "package p\nfunc Read() int {return 2}\n")
+	save(map[string]plan.TestResult{
+		key:   {Lane: "cuda", Commit: changed, Ended: time.Now(), Reads: map[string]string{}},
+		model: {Commit: changed, Ended: time.Now(), Yielded: true, DataDigest: "different inputs"},
+	})
+	check(milestone)
+	save(map[string]plan.TestResult{device: {Commit: changed, Ended: time.Now(), Reads: map[string]string{}}})
+	check(milestone)
+	if got := testcheck.Must(PendingCheckpoint(withLanes(ctx, append(retestLanes(ctx), lane{name: "additional", tags: "extra", packages: []string{pkg}})), trunk))(t); got != "" {
+		t.Fatalf("changed lanes inherited %s", got)
+	}
+	testcheck.WriteTextFile(t, data, "models/input", "different inputs")
+	check("")
+	testcheck.WriteTextFile(t, data, "models/input", "original")
+	// Even a matching data digest cannot override a failure on the checkpoint.
+	save(map[string]plan.TestResult{model: {Commit: changed, Ended: time.Now(), DataDigest: testcheck.Must(plan.CurrentDataDigest())(t)}})
+	check(changed)
+	save(map[string]plan.TestResult{key: {Lane: "cuda", Commit: changed, Ended: time.Now(), Failed: true, Reads: map[string]string{}}})
+	check("")
+	newer := land(file, "package p\nfunc Read() int {return 3}\n")
+	save(map[string]plan.TestResult{key: {Lane: "cuda", Commit: newer, Ended: time.Now(), Reads: map[string]string{}}})
+	check("")
+}
+
+// TestOwedCheckpointSkipsCheckout refuses discovery until enough results
+// have arrived to cover the recorded debt, including on a dirty plan edit.
+func TestOwedCheckpointSkipsCheckout(t *testing.T) {
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("owed-checkpoint"))
+	f := newRepoFixture(t, map[string]string{"go.mod": "module overgo\n\ngo 1.26\n", ".gitignore": "/.overgo-runtime/\n", "internal/p/p_device_test.go": "//go:build cudatest\n\npackage p\nimport \"testing\"\nfunc TestDevice(t *testing.T){}\nfunc TestSecond(t *testing.T){}\n"})
+	f.git("update-ref", "refs/remotes/origin/main", "HEAD")
+	f.write("internal/p/p.go", "package p\nfunc Read() int {return 1}\n")
+	f.git("add", "internal/p/p.go")
+	f.git("commit", "-qm", "source")
+	base := f.git("rev-parse", "HEAD")
+	f.write(plan.Path, "{}\n")
+	f.git("add", plan.Path)
+	f.git("commit", "-qm", "plan")
+	f.write("docs/readme.md", "dirty\n")
+	trunk := trunkAt(t, f.repo)
+	before := time.Now()
+	keys := []string{"overgo/internal/p TestDevice", "overgo/internal/p TestSecond"}
+	testcheck.NoError(t, plan.RecordResults(trunk, nil, map[string]plan.LaneOwed{"cuda": {Commit: base, Read: before, Owed: 2, Tests: 2}}, "cuda"))
+	found := 0
+	ctx := withLanes(t.Context(), []lane{{name: "cuda", tags: cudaTag, find: func(string) ([]string, error) { found++; return []string{"./internal/p"}, nil }}})
+	for i, key := range keys {
+		testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{key: {Lane: "cuda", Commit: base, Ended: before.Add(time.Duration(i+1) * time.Second), Reads: map[string]string{}}}, "cuda"))
+		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: base, Machine: plan.MachineIdentity(), Functions: []string{"internal/p/p.go Read"}}}))
+		got := testcheck.Must(PendingCheckpoint(ctx, trunk))(t)
+		if i == 0 && (found != 0 || got != "") {
+			t.Fatalf("still owed a test, discovered %d times, got %q", found, got)
+		}
+		if i == 1 && (found == 0 || got != f.git("rev-parse", "HEAD")) {
+			t.Fatalf("debt cleared, discovered %d times, got %q", found, got)
+		}
+	}
+}

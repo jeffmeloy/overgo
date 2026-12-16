@@ -6,9 +6,12 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
+	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
@@ -27,6 +30,13 @@ func replayResident(t *testing.T, forced bool) {
 	requireFlashNext(t, model)
 	r := testcheck.Must(openFixtureRunnerWithResidency(t, model, OpenOptions{HoldExperts: true}, recipe.ResidencyHybridNative))(t)
 	defer func() { testcheck.NoError(t, r.Close()) }()
+	replayResidentBranches(t, r, forced)
+	if !forced {
+		replayFlashNextPrompt(t, r)
+	}
+}
+
+func replayResidentBranches(t *testing.T, r *Runner, forced bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	h := heldForTest(r)
@@ -112,4 +122,67 @@ func replayResident(t *testing.T, forced bool) {
 			t.Errorf("read %d: %d/%d different logits, max absolute delta %g", row, count, len(cold[row]), largest)
 		}
 	}
+}
+
+// replayFlashNextPrompt checks regeneration on the same resident runner as
+// the branch comparison. A logits request leaves no greedy selection.
+func replayFlashNextPrompt(t *testing.T, r *Runner) {
+	t.Helper()
+	start, ok := r.vocab.ID(chatMLStart)
+	if !ok {
+		t.Fatal("missing chat boundary")
+	}
+	history := make([]tokenizer.TokenID, promptBoundaryTokens)
+	for i := range history {
+		history[i] = tokenizer.TokenID(3 + i%37)
+	}
+	prompt := append(history, start, 53, 37, 97, 61, 67)
+	run := func(greedy, cache bool, want int) (tokenizer.TokenID, []float32) {
+		t.Helper()
+		var first time.Duration
+		var row []float32
+		cached := -1
+		clock := time.Now()
+		ids, _, err := r.Generate(t.Context(), "", modelapi.GenerateOptions{
+			PromptTokenIDs: prompt, MaxNewTokens: 1, DeviceGreedy: greedy, CachePrompt: cache,
+			Sampler:           testcheck.Must(sampling.New(sampling.Config{Temperature: 0}))(t),
+			OnPromptEvaluated: func(e modelapi.PromptEvaluation) { cached = e.Cached },
+			OnToken: func(event modelapi.TokenEvent) error {
+				first = time.Since(clock)
+				row = slices.Clone(event.Logits)
+				return nil
+			},
+		})
+		testcheck.NoError(t, err)
+		t.Logf("greedy %t, cached %d of %d, first-output %s", greedy, cached, len(prompt), first)
+		if cached != want || first == 0 || len(ids) != len(prompt)+1 {
+			t.Fatalf("cached %d, want %d, tokens %d, first-output %s", cached, want, len(ids), first)
+		}
+		return ids[len(prompt)], row
+	}
+	// A different preceding prompt changes the forecast for the first
+	// read. The next read has the same inputs and must keep all its bits.
+	cold, full := run(false, false, 0)
+	again, second := run(false, false, 0)
+	check := func(label string, id tokenizer.TokenID, row, expected []float32) {
+		t.Helper()
+		if id != cold || len(row) != int(r.spec.VocabularySize) || len(expected) != len(row) {
+			t.Fatalf("%s: token %d, want %d, logits %d/%d", label, id, cold, len(row), len(expected))
+		}
+		for i, x := range row {
+			if math.Float32bits(x) != math.Float32bits(expected[i]) || math.IsNaN(float64(x)) || math.IsInf(float64(x), 0) {
+				t.Fatalf("%s: logit %d = %g, want %g", label, i, x, expected[i])
+			}
+		}
+	}
+	check("cold repeat", again, second, full)
+	// Cache creation splits off the final turn. Compare the same split's
+	// logits on replay and the chosen token across both read geometries.
+	first, split := run(false, true, 0)
+	greedy, _ := run(true, true, len(history))
+	replayed, row := run(false, true, len(history))
+	if first != cold || greedy != cold {
+		t.Fatalf("cache creation selected %d, greedy replay %d, uncached %d", first, greedy, cold)
+	}
+	check("regeneration", replayed, row, split)
 }

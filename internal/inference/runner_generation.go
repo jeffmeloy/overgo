@@ -150,96 +150,13 @@ func (r heldRunner) generateHeld(
 		}
 		cached := 0
 		if useDeviceCache {
-			var retainedPrefix *deviceKVCache
 			if options.CachePrompt {
-				selectedPromptCache, cached = r.selectPromptCache(
-					read,
-					options.MinCacheReuse,
-					true,
-				)
-			}
-			if selectedPromptCache != nil {
-				if cached > 0 &&
-					cached < len(selectedPromptCache.Tokens) &&
-					r.promptCacheCapacity > 1 {
-					// device suffix view would mutate selected entry
-					// Preserve independent multi-entry caches and evaluate
-					// divergent prompt from scratch
-					selectedPromptCache = nil
-					cached = 0
-				}
-				// A recurrent state cannot step back a token: the prompt reads on from the entry's longest boundary
-				// within it, or from its start.
-				if cached > 0 &&
-					cached < len(selectedPromptCache.Tokens) &&
-					r.hasRecurrentCache() {
-					if cached, err = r.readFromPromptBoundary(ctx, selectedPromptCache, cached); err != nil {
-						return nil, "", err
-					}
-				}
-				hasGreedySelection := deviceGreedy &&
-					selectedPromptCache.Device != nil &&
-					selectedPromptCache.Device.Selection.Pointer != 0 &&
-					cached == len(selectedPromptCache.Tokens) &&
-					!(r.hyperDraft != nil && r.deviceSpeculationReady(options))
-				// Device greedy selects from the prompt's last token: reuse an exact entry that
-				// already holds its device selection; otherwise a recurrent state cannot step
-				// back a token and reads the prompt again.
-				if deviceGreedy && needLogits && cached == len(read) && !hasGreedySelection {
-					cached = 0
-				}
-				if cached > 0 {
-					retainedPrefix = selectedPromptCache.Device
-					if cached < len(selectedPromptCache.Tokens) {
-						base := cached
-						// retained logits describe old final token
-						// For exact shorter prompt, reevaluate its final
-						// token from preceding cache entry
-						if needLogits && cached == len(read) {
-							base--
-						}
-						if base == 0 {
-							cached = 0
-							retainedPrefix = nil
-						} else if trimErr := trimDeviceCacheSuffix(
-							retainedPrefix,
-							uint32(base),
-							r.program.Decode.Session, r.cacheType,
-						); trimErr != nil {
-							return nil, "", trimErr
-						} else {
-							selectedPromptCache.Tokens = slices.Clone(read[:base])
-							cached = base
-						}
-					}
+				deviceCache, cached, err = r.devicePromptPrefix(ctx, read, options, deviceGreedy, needLogits)
+				if err != nil {
+					return nil, "", err
 				}
 			}
-			hasGreedySelection := deviceGreedy &&
-				retainedPrefix != nil &&
-				retainedPrefix.Selection.Pointer != 0 &&
-				!(r.hyperDraft != nil && r.deviceSpeculationReady(options))
-			if needLogits && cached == len(read) &&
-				retainedPrefix != nil &&
-				!hasGreedySelection &&
-				len(retainedPrefix.Logits) == 0 {
-				if cached <= 1 {
-					cached = 0
-					retainedPrefix = nil
-				} else if trimErr := trimDeviceCacheSuffix(
-					retainedPrefix,
-					uint32(cached-1),
-					r.program.Decode.Session, r.cacheType,
-				); trimErr != nil {
-					return nil, "", trimErr
-				} else {
-					cached--
-					selectedPromptCache.Tokens = slices.Clone(read[:cached])
-				}
-			}
-			if cached == len(read) && (!needLogits || hasGreedySelection || (!deviceGreedy && len(retainedPrefix.Logits) > 0)) {
-				deviceCache = retainedPrefix
-			} else {
-				deviceCache = retainedPrefix
+			if cached < len(read) {
 				var nextDevice *deviceKVCache
 				var projected *modelapi.ProjectedInputs
 				if projectedOnDevice {
@@ -249,7 +166,7 @@ func (r heldRunner) generateHeld(
 				if planErr != nil {
 					return nil, "", planErr
 				}
-				if retainedPrefix == nil && options.CachePrompt {
+				if deviceCache == nil && options.CachePrompt {
 					if err := r.releaseEvictedPromptCaches(ctx); err != nil {
 						return nil, "", err
 					}
@@ -268,7 +185,7 @@ func (r heldRunner) generateHeld(
 					}
 					defer func() { r.strataPrompt = nil }()
 				}
-				nextDevice, boundary, err = r.readDevicePromptLocked(ctx, plan, read, cached, options.MaxNewTokens, retainedPrefix, projected, options.CachePrompt)
+				nextDevice, boundary, err = r.readDevicePromptLocked(ctx, plan, read, cached, options.MaxNewTokens, deviceCache, projected, options.CachePrompt)
 				if r.hyperDraft != nil {
 					err = errors.Join(err, r.hyperDraft.prompt.releaseStreams(context.WithoutCancel(ctx)))
 				}

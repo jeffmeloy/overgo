@@ -196,6 +196,11 @@ func (r heldRunner) selectPromptCache(
 			continue
 		}
 		common := reusablePromptPrefix(candidate.Tokens, requested, minimum)
+		// A device entry in a multi-entry cache must remain independently
+		// reusable. A divergent suffix cannot displace a shorter, usable hit.
+		if device && r.promptCacheCapacity > 1 && common < len(candidate.Tokens) {
+			continue
+		}
 		// On a tie the entry with fewer tokens past the prefix trims least.
 		if common > best || (common == best && common > 0 && len(candidate.Tokens) < len(selected.Tokens)) {
 			selected = candidate
@@ -276,29 +281,71 @@ const promptBoundaryLimit = 4
 // the reads a kept boundary saves.
 const promptBoundaryTokens = 1024
 
-// readFromPromptBoundary keeps the entry's longest boundary within the common tokens that still holds its state as the
-// entry itself, releasing its longer caches, and answers the tokens it keeps; zero where none fits. A decoded entry
-// kept as a boundary names its sequence's live state, which the next decode moves on (staleLive), and a sliding cell
-// layer's later steps write over its ring (staleCells): such a boundary holds its tokens no longer.
-func (r *Runner) readFromPromptBoundary(ctx context.Context, entry *cachedPrompt, common int) (int, error) {
-	index := -1
-	for at, boundary := range entry.Boundaries {
-		if int(boundary.Tokens) <= common && !boundary.staleLive() && !boundary.staleCells() {
-			index = at
+// devicePromptPrefix returns a prefix the request can continue, including
+// its final selection or logits when no prompt tokens remain to read.
+func (r heldRunner) devicePromptPrefix(ctx context.Context, read []tokenizer.TokenID, options modelapi.GenerateOptions, greedy, needLogits bool) (*deviceKVCache, int, error) {
+	entry, common := r.selectPromptCache(read, options.MinCacheReuse, true)
+	if entry == nil {
+		return nil, 0, nil
+	}
+	usable := func(cache *deviceKVCache) bool {
+		if !needLogits || int(cache.Tokens) < len(read) {
+			return true
 		}
+		if greedy {
+			return cache.Selection.Pointer != 0 && !(r.hyperDraft != nil && r.deviceSpeculationReady(options))
+		}
+		return len(cache.Logits) > 0
 	}
-	if index < 0 {
-		return 0, nil
+	if common == len(entry.Tokens) && usable(entry.Device) {
+		return entry.Device, common, nil
 	}
-	boundary := entry.Boundaries[index]
-	longer := append([]*deviceKVCache{entry.Device}, entry.Boundaries[index+1:]...)
-	entry.Device, entry.Boundaries = boundary, slices.Clone(entry.Boundaries[:index])
-	entry.Tokens, entry.Hidden, entry.Decoded = slices.Clone(entry.Tokens[:boundary.Tokens]), reference.Value{}, false
-	var errs []error
-	for _, cache := range longer {
-		errs = append(errs, cache.Release(context.WithoutCancel(ctx)))
+	// An exact match can lack this output. Keep it intact and look for a
+	// shorter independent entry from which the final row can be recomputed.
+	if r.promptCacheCapacity > 1 {
+		if shorter, n := r.selectPromptCache(read[:len(read)-1], options.MinCacheReuse, true); shorter != nil {
+			return shorter.Device, n, nil
+		}
+		return nil, 0, nil
 	}
-	return int(boundary.Tokens), errors.Join(errs...)
+	if r.hasRecurrentCache() {
+		// A recurrent state cannot step back a token. If the matching
+		// boundary lacks the output this request needs, keep looking for
+		// an earlier turn whose suffix we can read again.
+		for index, boundary := range slices.Backward(entry.Boundaries) {
+			if int(boundary.Tokens) < options.MinCacheReuse {
+				break
+			}
+			if int(boundary.Tokens) > common || boundary.staleLive() || boundary.staleCells() || !usable(boundary) {
+				continue
+			}
+			longer := append([]*deviceKVCache{entry.Device}, entry.Boundaries[index+1:]...)
+			entry.Device, entry.Boundaries = boundary, slices.Clone(entry.Boundaries[:index])
+			entry.Tokens, entry.Hidden, entry.Decoded = slices.Clone(entry.Tokens[:boundary.Tokens]), reference.Value{}, false
+			var err error
+			for _, cache := range longer {
+				err = errors.Join(err, cache.Release(context.WithoutCancel(ctx)))
+			}
+			return boundary, int(boundary.Tokens), err
+		}
+		return nil, 0, nil
+	}
+	// A dense cache can drop the suffix. Its final logits belonged to the
+	// old prompt, so evaluate the last requested token again when needed.
+	if needLogits && common == len(read) {
+		if common <= 1 || common <= options.MinCacheReuse {
+			return nil, 0, nil
+		}
+		common--
+	}
+	if err := trimDeviceCacheSuffix(entry.Device, uint32(common), r.program.Decode.Session, r.cacheType); err != nil {
+		if errors.Is(err, errCellsStale) {
+			return nil, 0, nil
+		}
+		return nil, 0, err
+	}
+	entry.Tokens = slices.Clone(read[:common])
+	return entry.Device, common, nil
 }
 
 // inheritPromptBoundaries moves to next, as its boundaries, the caches of an entry it replaces that hold next's leading
@@ -541,8 +588,11 @@ func trimDeviceCacheSuffix(cache *deviceKVCache, keep uint32, session recipe.Ses
 	if cache.storage != nil && cache.storage.qsa != nil {
 		return errors.New("inference: a QSA cache keeps its fixed state at its last token")
 	}
+	if cache.storage != nil && cache.storage.cells.stale(keep) {
+		return errCellsStale
+	}
 	for index := range cache.Keys {
-		// A layer over attention cells keeps no value of its own: its cells hold every shorter prefix.
+		// The cells hold the retained window for this layer.
 		if cache.storage != nil && cache.storage.cells != nil && cache.Keys[index].Pointer == 0 {
 			continue
 		}

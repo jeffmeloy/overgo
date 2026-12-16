@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/cuda/driver"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 )
@@ -34,7 +35,7 @@ func TestAPromptGroupsHostExpertsFollowItsRoutesAlone(t *testing.T) {
 	}
 	const onCard, partly = 3, 5
 	g.experts = uint64(len(slots))
-	plan := func() (hostExperts, bool) {
+	plan := func(prefetched bool) (hostExperts, bool) {
 		b := &blasState{moeOffsets: make([]uint32, len(slots)+1), moeHosted: make([][]byte, len(banks)*len(slots))}
 		for expert, count := range slots {
 			b.moeOffsets[expert+1] = b.moeOffsets[expert] + count
@@ -46,9 +47,33 @@ func TestAPromptGroupsHostExpertsFollowItsRoutesAlone(t *testing.T) {
 		}
 		count := b.moeOffsets[len(slots)] / topK
 		b.stagingBytes = g.stagingBytes(count, topK)
+		if prefetched {
+			// A previous prompt routed heavily to all these experts.
+			// The current prompt only needs the last copy on the card.
+			node := &tensor.Tensor{}
+			p := &b.moePrefetch
+			p.begin([]*tensor.Tensor{node})
+			p.node, p.sources = node, make([]driver.DevicePtr, len(b.moeHosted))
+			for at, host := range b.moeHosted {
+				if host != nil {
+					p.sources[at] = driver.DevicePtr(at + 1)
+				}
+			}
+			p.observe(node, b.moeOffsets)
+			sources := make([]driver.DevicePtr, len(b.moeHosted))
+			if took, err := p.take(nil, node, sources, b.moeHosted); err != nil || !took {
+				t.Fatalf("take = %t, %v", took, err)
+			}
+			for bank := range banks {
+				last := (bank+1)*len(slots) - 1
+				if sources[last] != driver.DevicePtr(last+1) || b.moeHosted[last] != nil {
+					t.Fatalf("lost the needed prefetch of bank %d", bank)
+				}
+			}
+		}
 		return b.planHostExperts(a, banks, g, count, false, routedExperts{})
 	}
-	got, ok := plan()
+	got, ok := plan(false)
 	if !ok {
 		t.Fatal("no expert was planned for the CPU")
 	}
@@ -67,7 +92,7 @@ func TestAPromptGroupsHostExpertsFollowItsRoutesAlone(t *testing.T) {
 			t.Fatalf("expert %d on the CPU is %v", expert, got.onCPU[expert])
 		}
 	}
-	if again, _ := plan(); !slices.Equal(again.experts, got.experts) || again.slots != got.slots {
-		t.Fatalf("a second executor's CPU takes experts %v, the first's %v", again.experts, got.experts)
+	if again, _ := plan(true); !slices.Equal(again.experts, got.experts) || again.slots != got.slots {
+		t.Fatalf("after prefetch the CPU takes experts %v, without it %v", again.experts, got.experts)
 	}
 }

@@ -25,21 +25,6 @@
       "title": "Reuse the last usable prompt boundary and compare streamed reads to the fixed resident control. Share compiled attention and scratch across compatible workloads. Keep the measured Wan overlap. Trace Control peak across sessions, allocator buckets and scratch before changing retention. Keep packing and query error studies offline. Screen on L4 and qualify each dispatch and fallback locally.",
       "steps": [
         {
-          "id": "prompt-boundary",
-          "title": "Resume a repeated recurrent prompt at the last usable boundary when the next request needs a different output.",
-          "verify": "go test -count=1 ./internal/cuda/executor -run '^TestAPromptGroupsHostExpertsFollowItsRoutesAlone$' \u0026\u0026 go test -count=1 ./internal/inference -run '^(TestRecurrentPrefixRequiresTheRequestedOutput|TestMultiplePromptCacheSelectionAndEviction)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/inference -run '^(TestRegenerationReusesTheLastTurn|TestRecurrentPromptCacheReadsOnFromItsTurn|TestQSABranchReadsOnFromAHeldBoundary|TestPromptCacheReuseAfterDecodeTokens|TestPromptCacheRetainsDecodedTokensDevice)$'",
-          "files": [
-            "internal/inference/prompt_cache.go",
-            "internal/inference/runner_generation.go",
-            "internal/inference/prompt_cache_test.go",
-            "internal/inference/prompt_cache_generation_device_test.go",
-            "internal/inference/held_resident_model_test.go",
-            "internal/cuda/executor/moe_prefetch.go",
-            "internal/cuda/executor/moe_host_test.go"
-          ],
-          "rationale": "Choose the longest usable history for the requested output. A matching prompt may hold logits when regeneration needs a device selection or the reverse. Skip stale or overwritten states. Preserve independent entries and the minimum reuse threshold. Compare greedy and sampled requests, cancellation and divergent histories to uncached answers. Record reuse and first-output on Flash Next with the same loaded model.\n\nNote: Keep routing and cold logits stable across different prefetch histories."
-        },
-        {
           "id": "compile-binding",
           "title": "Reuse the existing compiled precision, layout and scratch binding. Prove fallback on stale inputs and measure the cost of any remaining runtime choice.",
           "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanCompiledAttentionBindsPrecisionLayoutAndScratch$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanAttentionFallsBackOnStaleBindings$'",
@@ -87,8 +72,7 @@
           ],
           "rationale": "Verify prefix invariance over future suffixes and chunk boundaries, including scale selection and masks. Restore per-page K offsets as query-dependent logit corrections before the online maximum. Compare first-output, throughput and peak-device-memory by length, cache, mask and precision on real requests. Share code unless compatibility or measured gains require otherwise. Compare compensated tensor cores to F32 inputs on native BF16 tied K/V under existing answer bounds. Include resumed prompts.",
           "depends_on": [
-            "attention/compile-binding",
-            "attention/prompt-boundary"
+            "attention/compile-binding"
           ]
         },
         {

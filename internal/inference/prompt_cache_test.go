@@ -2,6 +2,7 @@ package inference
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"runtime"
 	"testing"
@@ -281,5 +282,44 @@ func TestShiftDeviceCachePreservesRecurrentState(t *testing.T) {
 		cache.Values[0].Pointer != 2000 ||
 		!cache.Keys[0].Shape.Equal(stateShape) {
 		t.Fatalf("shifted recurrent cache = %+v", cache)
+	}
+}
+
+// TestRecurrentPrefixRequiresTheRequestedOutput checks which device entry
+// can supply an independent request. A longer divergent entry cannot be
+// shortened in a multi-entry cache. Its logits belong to a different suffix.
+func TestRecurrentPrefixRequiresTheRequestedOutput(t *testing.T) {
+	r := heldForTest(&Runner{preparedModel: preparedModel{promptCacheCapacity: 2}})
+	read := []tokenizer.TokenID{1, 2, 3, 4}
+	history := &cachedPrompt{Tokens: read[:2], Device: &deviceKVCache{Tokens: 2}}
+	longer := &cachedPrompt{Tokens: []tokenizer.TokenID{1, 2, 3, 5}, Device: &deviceKVCache{Tokens: 4, Logits: []float32{1}}}
+	r.promptCaches = []*cachedPrompt{longer, history}
+	if got, count := r.selectPromptCache(read, 0, true); got != history || count != 2 {
+		t.Fatalf("a divergent suffix hid the reusable history, selected %d tokens", count)
+	}
+	if got, _ := r.selectPromptCache(read, 3, true); got != nil {
+		t.Fatal("selected history below the reuse minimum")
+	}
+	if got, count := r.selectPromptCache(longer.Tokens, 0, true); got != longer || count != 4 {
+		t.Fatal("lost the other prompt's output")
+	}
+	longer.Device.storage = &deviceCacheStorage{qsa: &qsaCells{live: &qsaLive{tokens: 5}}}
+	if got, _ := r.selectPromptCache(longer.Tokens, 0, true); got != history {
+		t.Fatal("reused fixed state advanced by a later window")
+	}
+	longer.Device.storage = &deviceCacheStorage{cells: &attentionCells{ringPages: 1, written: 2 * tensor.CellPageCells, window: tensor.CellPageCells}}
+	if got, _ := r.selectPromptCache(longer.Tokens, 0, true); got != history {
+		t.Fatal("reused overwritten cells")
+	}
+	// The tail itself can be valid even when a shorter branch would
+	// start on an overwritten page. Refuse the trim before mutation.
+	cache := longer.Device
+	cache.Tokens = 2 * tensor.CellPageCells
+	if cache.staleCells() {
+		t.Fatal("expected the current window to fit")
+	}
+	err := trimDeviceCacheSuffix(cache, tensor.CellPageCells, recipe.SessionCapacity, dtype.F32)
+	if !errors.Is(err, errCellsStale) || cache.Tokens != 2*tensor.CellPageCells {
+		t.Fatalf("trimmed into an overwritten window: %d tokens, %v", cache.Tokens, err)
 	}
 }

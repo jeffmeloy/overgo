@@ -63,8 +63,18 @@ func (p *moePrefetch) observe(node *tensor.Tensor, offsets []uint32) {
 		p.routed = append(p.routed, nil)
 	}
 	slots := p.routed[at][:0]
-	for expert := range len(offsets) - 1 {
-		slots = append(slots, offsets[expert+1]-offsets[expert])
+	experts := len(offsets) - 1
+	for expert := range experts {
+		count := offsets[expert+1] - offsets[expert]
+		slots = append(slots, count)
+		// A previous prompt predicted the copies. Never let a prediction
+		// hide a current CPU candidate from planHostExperts: the two
+		// products round differently. Keep the event for the whole batch.
+		if p.node == node && count <= hostExpertSlotsMost {
+			for bank := expert; bank < len(p.sources); bank += experts {
+				p.sources[bank] = 0
+			}
+		}
 	}
 	p.routed[at] = slots
 }

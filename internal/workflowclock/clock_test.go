@@ -14,10 +14,26 @@ import (
 	"testing"
 	"time"
 
+	"overgo/internal/processcontrol"
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 	"overgo/internal/testcheck"
 )
+
+// TestWanClockRejectsAStaleService exercises the command across revisions.
+// A service queued on a previous checkout must stop before taking any turn.
+func TestWanClockRejectsAStaleService(t *testing.T) {
+	root, _ := clockRepository(t)
+	binary := filepath.Join(t.TempDir(), "loop.exe")
+	build := processcontrol.Command{Path: "go", Args: []string{"build", "-o", binary, "./cmd/loop"}, Dir: testcheck.RepoRoot(t)}
+	if out, err := processcontrol.CombinedOutput(t.Context(), build); err != nil {
+		t.Fatalf("building loop: %v: %s", err, out)
+	}
+	out, err := processcontrol.CombinedOutput(t.Context(), processcontrol.Command{Path: binary, Dir: root, Args: []string{"-run-tests", "-card", "-wan-clock", "wall", "-wan-commit", strings.Repeat("0", 40)}})
+	if err == nil || !bytes.Contains(out, []byte("require a clean pinned checkout")) {
+		t.Fatalf("expected source refusal before card admission, got %v: %s", err, out)
+	}
+}
 
 // TestTheWorkflowClockTimesAnyWorkflowsSections verifies that internal/workflowclock times a stand-in two-section
 // workflow across two passes, reads each section's ledger parts (wall, CPU, read bytes), the seed, preset and peak

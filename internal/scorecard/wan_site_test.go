@@ -4,8 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -17,7 +17,7 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/workflowclock"
+	"overgo/internal/workflowclock/record"
 )
 
 // These clocks share the baseline's inference sources except for the storage
@@ -40,15 +40,17 @@ type wanClipPair struct {
 	Squared   []uint64 `json:"frame_squared_errors"`
 }
 
-var wanReplay = flag.String("wan-replay", "", "also verify the pre-encode RGB captures from the profiled Wan clocks")
+var wanReplay = flag.String("wan-replay", "", "verify the original pre-encode RGB captures or a loop Wan clock build directory")
+var wanControl = flag.String("wan-control", "", "with -wan-replay: original build folder supplying proven unaffected profiles")
+var wanReduce = flag.String("wan-reduce", "", "with -wan-replay: write the replayed profile pairs to a new JSON file")
 
-func (tc wanCase) compareFrames(t *testing.T, root, arm string, control, trial workflowclock.Timing, index int) wanClipPair {
+func (tc wanCase) compareFrames(t *testing.T, reference, candidate string, control, trial record.Timing, index int) wanClipPair {
 	t.Helper()
 	run := trial.Runs[index]
 	pair := wanClipPair{ControlAt: control.At, TrialAt: trial.At, Run: run.Recorded, Seed: run.Sections[0].Seed}
-	read := func(arm, preset string, i int) []byte {
-		dir := filepath.Join(root, arm, tc.variant, preset, fmt.Sprintf("%s-%d", pair.Run, pair.Seed))
-		name := filepath.Join(dir, fmt.Sprintf("%03d-%dx%d.rgb", i, tc.width, tc.height))
+	read := func(dir string, source record.RunTime, i int) []byte {
+		clock := record.WanClock{Variant: tc.variant, Preset: source.Sections[0].Preset}
+		name := clock.WanFrame(dir, source, i)
 		pixels := testcheck.Must(os.ReadFile(name))(t)
 		if len(pixels) != 3*tc.width*tc.height {
 			t.Fatalf("%s has %d bytes", name, len(pixels))
@@ -57,7 +59,7 @@ func (tc wanCase) compareFrames(t *testing.T, root, arm string, control, trial w
 	}
 	ref, got := sha256.New(), sha256.New()
 	for frame := range tc.frames {
-		a, b := read("profiles", "workflow-precision", frame), read(arm, wanEightBitPreset, frame)
+		a, b := read(reference, control.Runs[index], frame), read(candidate, run, frame)
 		ref.Write(a)
 		got.Write(b)
 		var squared uint64
@@ -71,10 +73,10 @@ func (tc wanCase) compareFrames(t *testing.T, root, arm string, control, trial w
 	return pair
 }
 
-func (tc wanCase) checkClips(t *testing.T, all []wanClipPair, arm string, control, trial workflowclock.Timing) {
+func (tc wanCase) checkClips(t *testing.T, all []wanClipPair, arm string, control, trial record.Timing) {
 	t.Helper()
 	var fit wanClipPair
-	for index, run := range trial.Runs {
+	for _, run := range trial.Runs {
 		var pair wanClipPair
 		for _, clip := range all {
 			if clip.TrialAt == trial.At && clip.Run == run.Recorded {
@@ -82,12 +84,6 @@ func (tc wanCase) checkClips(t *testing.T, all []wanClipPair, arm string, contro
 					t.Fatalf("duplicate clip %s %s", trial.At, run.Recorded)
 				}
 				pair = clip
-			}
-		}
-		if *wanReplay != "" {
-			actual := tc.compareFrames(t, *wanReplay, arm, control, trial, index)
-			if !slices.Equal(actual.Squared, pair.Squared) || actual.Trial != pair.Trial || actual.Control != pair.Control {
-				t.Errorf("capture differs: %s", testcheck.Must(json.Marshal(actual))(t))
 			}
 		}
 		if pair.ControlAt != control.At || pair.Seed != run.Sections[0].Seed || len(pair.Squared) != tc.frames ||
@@ -130,9 +126,9 @@ func (tc wanCase) checkClips(t *testing.T, all []wanClipPair, arm string, contro
 	}
 }
 
-func wanSitting(t *testing.T, timings []workflowclock.Timing, preset string, profile bool) workflowclock.Timing {
+func wanSitting(t *testing.T, timings []record.Timing, preset string, profile bool) record.Timing {
 	t.Helper()
-	var match workflowclock.Timing
+	var match record.Timing
 	for _, timing := range timings {
 		first := timing.Runs[0].Sections[0]
 		if first.Preset != preset || (len(first.Launches) > 0) != profile || first.AllocatedBytes != 0 {
@@ -160,7 +156,7 @@ func wanSitting(t *testing.T, timings []workflowclock.Timing, preset string, pro
 
 // Cold prompt encoding has GELUs of its own. Match their count to the same
 // pass of the workflow-precision control, then account for every block.
-func wanEpilogues(s workflowclock.SectionTime) (adds, gelu, fused int) {
+func wanEpilogues(s record.SectionTime) (adds, gelu, fused int) {
 	for _, l := range s.Launches {
 		switch {
 		case l.Phase == processmeasure.LaunchPhaseLibrary && l.Part == "bf16_round" && l.Kernel == "cublaslt_bf16_matmul":
@@ -185,6 +181,15 @@ func TestWanSitePrecisionBindsMatchedProfilesAndQuality(t *testing.T) {
 	var clips []wanClipPair
 	testcheck.NoError(t, strictjson.DecodeBytes(testcheck.Must(os.ReadFile("wan_site_clips.json"))(t), &clips))
 	cases := wanCases()
+	var reduced []wanClipPair
+	var build record.WanBuild
+	if *wanReplay != "" {
+		if _, err := os.Stat(filepath.Join(*wanReplay, "build")); !errors.Is(err, os.ErrNotExist) {
+			build = testcheck.Must(record.ReadWanBuild(*wanReplay))(t)
+		}
+
+	}
+
 	if len(vision) != 1 || len(vision["camera-zoom-in"]) != 1 || len(clips) != 3*(len(cases)+1) {
 		t.Fatal("require all four paired workflows and the separate Camera vision comparison")
 	}
@@ -208,13 +213,57 @@ func TestWanSitePrecisionBindsMatchedProfilesAndQuality(t *testing.T) {
 			before := wanSitting(t, base[tc.variant], wanEightBitPreset, false)
 			after := wanSitting(t, sites[tc.variant], wanEightBitPreset, false)
 			oldProfile := wanSitting(t, base[tc.variant], wanEightBitPreset, true)
-			traces := []workflowclock.Timing{oldProfile, control, trial}
+			reduce := func(left, right string, a, b record.Timing) []wanClipPair {
+				var pairs []wanClipPair
+				for i := range b.Runs {
+					pairs = append(pairs, tc.compareFrames(t, left, right, a, b, i))
+				}
+				reduced = append(reduced, pairs...)
+				return pairs
+			}
+			original := func(arm string, other record.Timing) {
+				if *wanReplay != "" && build.Commit == "" {
+					for _, actual := range reduce(filepath.Join(*wanReplay, "profiles"), filepath.Join(*wanReplay, arm), control, other) {
+						if !slices.ContainsFunc(clips, func(pair wanClipPair) bool {
+							return pair.TrialAt == actual.TrialAt && pair.ControlAt == actual.ControlAt && pair.Run == actual.Run &&
+								pair.Seed == actual.Seed && pair.Trial == actual.Trial && pair.Control == actual.Control && slices.Equal(pair.Squared, actual.Squared)
+						}) {
+							t.Fatalf("capture differs at %s %s", actual.TrialAt, actual.Run)
+						}
+					}
+				}
+				tc.checkClips(t, clips, arm, control, other)
+			}
+			if build.Commit != "" {
+				ref := record.WanClock{Variant: tc.variant, Mode: "profile"}
+				candidate := ref
+				candidate.Preset = wanEightBitPreset
+				left, right := filepath.Join(*wanReplay, ref.Name()), filepath.Join(*wanReplay, candidate.Name())
+				_, aErr := os.Stat(left)
+				_, bErr := os.Stat(right)
+				if !errors.Is(aErr, os.ErrNotExist) || !errors.Is(bErr, os.ErrNotExist) {
+					read := func(clock record.WanClock, folder *string, missing error) record.Timing {
+						if errors.Is(missing, os.ErrNotExist) && *wanControl != "" {
+							if len(record.WanReached(t.Context(), testcheck.RepoRoot(t), *wanControl, build, []record.WanClock{clock}, os.Stderr)) != 0 {
+								t.Fatalf("control is not proven unaffected for %s", clock.Name())
+							}
+							*folder = filepath.Join(*wanControl, clock.Name())
+							pin := testcheck.Must(record.ReadWanBuild(*wanControl))(t)
+							return testcheck.Must(clock.Read(*wanControl, pin))(t)
+						}
+						return testcheck.Must(clock.Read(*wanReplay, build))(t)
+					}
+					a, b := read(ref, &left, aErr), read(candidate, &right, bErr)
+					tc.checkClips(t, reduce(left, right, a, b), build.Commit, a, b)
+				}
+			}
+			traces := []record.Timing{oldProfile, control, trial}
 			if isolated := vision[tc.variant]; len(isolated) > 0 {
 				only := wanSitting(t, isolated, wanEightBitPreset, true)
 				traces = append(traces, only)
-				tc.checkClips(t, clips, "vision", control, only)
+				original("vision", only)
 			}
-			tc.checkClips(t, clips, "profiles", control, trial)
+			original("profiles", trial)
 			block := readWanBlock(t, tc.block)
 			tokens := ((tc.frames-1)/4 + 1) * (tc.height / 16) * (tc.width / 16)
 			for i, run := range before.Runs {
@@ -255,5 +304,14 @@ func TestWanSitePrecisionBindsMatchedProfilesAndQuality(t *testing.T) {
 				}
 			}
 		})
+	}
+	if (*wanReplay != "" || *wanReduce != "") && len(reduced) == 0 {
+		t.Fatal("no paired captures to replay")
+	}
+	if *wanReduce != "" && !t.Failed() {
+		raw := testcheck.Must(json.Marshal(reduced))(t)
+		out := testcheck.Must(os.OpenFile(*wanReduce, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600))(t)
+		_, err := out.Write(append(raw, '\n'))
+		testcheck.NoError(t, errors.Join(err, out.Close()))
 	}
 }

@@ -21,26 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "workflow-recording",
-      "title": "Make Wan timing resumable on the existing runner. Prove selective replay against a full batch. Use recorded execution reach to time only affected workflows, all on uncertainty. Require matched controls, intact timings and complete builds. Recovered outputs alone carry no timing credit.",
-      "steps": [
-        {
-          "id": "wan",
-          "title": "Extend loop -run-tests only for named Wan clocks. Pin one clean wan-clock.test by source commit and SHA-256. Resume only missing complete sittings. Run bounded batches in a systemd user unit holding one exclusive machine turn and one card turn in the existing order.",
-          "verify": "go test -count=1 ./internal/workflowclock -run '^TestWanClockRejectsAStaleService$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestWorkflowRecordingResumesOnlyMissingSittings$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestWorkflowRecordingRefusesAnUnpinnedBuild$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^(TestWanProfileBindsFourLinuxReferencesAndExecutedAttention|TestWanSitePrecisionBindsMatchedProfilesAndQuality)$'",
-          "files": [
-            "cmd/loop",
-            "internal/landing/run_like_landing.go",
-            "internal/landing/run_like_landing_test.go",
-            "internal/workflowclock",
-            "internal/scorecard",
-            "internal/latentvideo"
-          ],
-          "rationale": "Match build, machine, request, variant, preset, seed set and mode. Use wall, launches, allocations and profile (launches with pre-encode RGB). Exclude instrumented clocks from speed claims. Reject mismatches, duplicates and partial evidence. Resume after cancellation and release turns on every exit. Move RGB reduction into the existing replay check. After landing and replay, remove only superseded scratch scripts and overlays. Keep evidence and allow lanes between batches."
-        }
-      ]
-    },
-    {
       "id": "attention",
       "title": "Screen Wan changes on matched captures before paying for whole clips. Qualify locally after L4 screening. Use one manifest writer and measure the cost of adaptive dispatch and fallback on each workload.",
       "steps": [
@@ -131,8 +111,7 @@
           ],
           "rationale": "Include qualified variants only. Match workflow, prompt, seed, shape and machine. Link run IDs for synchronized GUI review. Record actual dispatch, first-output, elapsed time, failure-rate and peak-device-memory. Check V-only output error. Freeze a worst-frame PSNR floor on independent controls and require it plus the 22 dB mean floor per clip at every scale. Keep the incumbent on a miss. Recheck affected controls after kernel or pin changes. Require held-out evidence for broader claims.",
           "depends_on": [
-            "attention/packing",
-            "workflow-recording/wan"
+            "attention/packing"
           ]
         },
         {

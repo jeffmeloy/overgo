@@ -25,6 +25,7 @@ import (
 	"overgo/internal/testcheck"
 	"overgo/internal/torchrng"
 	"overgo/internal/workflowclock"
+	"overgo/internal/workflowclock/record"
 )
 
 // BenchmarkTheOfficialWanT2VWorkflow times served Wan 2.1 1.3B text-to-video,
@@ -47,9 +48,9 @@ import (
 // the host memory its sampling allocated. So a sitting is timed, profiled and allocation-profiled apart
 // (wan-baseline/profile):
 //
-//	OVERGO_WORKFLOW_RECORD=internal/scorecard/wan_workflow_time.jsonl go test -tags modeltest -run '^$' -bench '^BenchmarkTheOfficialWanT2VWorkflow$' -benchtime=1x -timeout=0 ./internal/latentvideo
-//	OVERGO_LAUNCH_PROFILE=1 OVERGO_WORKFLOW_RECORD=internal/scorecard/wan_workflow_time.jsonl go test -tags modeltest -run '^$' -bench '^BenchmarkTheOfficialWanT2VWorkflow$' -benchtime=1x -timeout=0 ./internal/latentvideo
-//	OVERGO_ALLOCATION_PROFILE=1 OVERGO_WORKFLOW_RECORD=internal/scorecard/wan_workflow_time.jsonl go test -tags modeltest -run '^$' -bench '^BenchmarkTheOfficialWanT2VWorkflow$' -benchtime=1x -timeout=0 ./internal/latentvideo
+// Run loop -run-tests -card -wan-clock wall for the eight scorecard sittings.
+// Use launches, allocations or profile separately. Profile also records RGB.
+// Restrict a turn with -run variant/precision, then repeat to resume.
 func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 	repository := testcheck.RepoRoot(b)
 	roots := testcheck.Must(dataroot.Resolve())(b)
@@ -271,7 +272,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B) {
 
 	for _, preset := range wanClockPresets {
 		for _, tc := range cases {
-			b.Run(wanClockPresetName(preset)+"/"+tc.variant, func(b *testing.B) {
+			b.Run(record.WanPreset(preset)+"/"+tc.variant, func(b *testing.B) {
 				for b.Loop() {
 					sitting(b, preset, tc)
 				}
@@ -321,14 +322,6 @@ func timeWanWorkflow(b *testing.B, root, variant string, closeWorkflow func() er
 // wanClockPresets are the precisions each Wan clock sits once at: the workflow's own and 8-bit attention, so each
 // executed attention is profiled at both before either is compared.
 var wanClockPresets = []string{"", eightBitPreset}
-
-// wanClockPresetName names a clock's sitting at preset.
-func wanClockPresetName(preset string) string {
-	if preset == "" {
-		return "workflow-precision"
-	}
-	return preset
-}
 
 // wanClockComfyWall is ComfyUI's wall of a workflow's run as its pass budget holds it: cold for pass-1, warm for
 // pass-2, and none for the held-out clip, which the budget does not split.

@@ -49,6 +49,9 @@ type RunLikeOptions struct {
 	// card take (laneCardTurn).
 	Turn CardTurn
 	Log  io.Writer
+	// WanClock runs a batch of the Wan benchmarks in the same environment and
+	// turns as a recorded test. Benchmarks never publish a lane pass.
+	WanClock func(ctx context.Context, repo string, environment []string) error
 }
 
 // CardTurn is how a run on the card queues for the card's turn: Take waits for it for purpose, saying on output whom it
@@ -93,7 +96,10 @@ func RunLikeLanding(ctx context.Context, opts RunLikeOptions) (_ RunLikeReport, 
 	// Take the machine before the card. A child cannot upgrade a shared
 	// parent, so a workflow recording has to start with the exclusive turn.
 	log := cmp.Or[io.Writer](opts.Log, io.Discard)
-	if os.Getenv(quietmachine.WorkflowRecord) != "" {
+	if opts.WanClock != nil && !opts.Card {
+		return RunLikeReport{}, errors.New("the Wan clock requires the card")
+	}
+	if opts.WanClock != nil || os.Getenv(quietmachine.WorkflowRecord) != "" {
 		release, _, err := quietmachine.Exclusive(ctx, quietmachine.Current(), func() {
 			fmt.Fprintln(log, "run-tests: waiting for the machine to record workflow timings")
 		})
@@ -150,17 +156,22 @@ func runTestsHeld(ctx context.Context, opts RunLikeOptions, held string) (_ RunL
 		return RunLikeReport{TempDir: gateTemp.Dir(), Queued: queued}, err
 	}
 	tempDir := gateTemp.Dir()
-	// The data a run's results are held to is read as it starts, and none for a run built without the cycle's tags.
-	reads, digest, err := plan.DataHeld(opts.Tags, plan.CurrentDataDigest)
-	if err != nil {
-		return RunLikeReport{}, err
-	}
 	env = append(env,
 		driver.IdentityEnvironment+"="+driver.LibraryIdentity(),
 		quietmachine.HeldEnvironment+"="+held,
 	)
 	if opts.Card {
 		env = append(env, cudaTestEnvironment)
+	}
+	if opts.WanClock != nil {
+		start := time.Now()
+		err := opts.WanClock(ctx, repo, env)
+		return RunLikeReport{Queued: queued, Executed: time.Since(start), Unkept: "workflow timings are not test passes"}, err
+	}
+	// The data a run's results are held to is read as it starts, and none for a run built without the cycle's tags.
+	reads, digest, err := plan.DataHeld(opts.Tags, plan.CurrentDataDigest)
+	if err != nil {
+		return RunLikeReport{}, err
 	}
 
 	// What ran is kept under HEAD only where HEAD is what ran: a checkout with uncommitted changes ran them, and its

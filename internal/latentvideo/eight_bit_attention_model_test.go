@@ -14,6 +14,7 @@ import (
 
 	"overgo/internal/testcheck"
 	"overgo/internal/workflowclock"
+	"overgo/internal/workflowclock/record"
 )
 
 var wanFrameDir = flag.String("wan-frames", "", "save pre-encode frames from separate launch profiles only")
@@ -23,7 +24,7 @@ func wanProfileSink(sink VideoFrameSink, workflow, recorded, preset string, seed
 	if *wanFrameDir == "" {
 		return sink
 	}
-	dir := filepath.Join(*wanFrameDir, workflow, wanClockPresetName(preset), fmt.Sprintf("%s-%d", recorded, seed))
+	dir := filepath.Join(*wanFrameDir, workflow, record.WanPreset(preset), fmt.Sprintf("%s-%d", recorded, seed))
 	return func(index int, frame []float32, height, width int) error {
 		if os.Getenv(workflowclock.LaunchProfileEnv) != "1" || os.Getenv(workflowclock.RecordEnv) == "" || len(frame) != 3*width*height {
 			return errors.New("Wan frame capture requires a recorded launch profile and an RGB frame")

@@ -1,0 +1,137 @@
+package record
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"strings"
+
+	"overgo/internal/gitauthority"
+	"overgo/internal/processmeasure"
+)
+
+// WanReached narrows a kernel-only experiment when a matched control
+// actually executed other attention. Keep its original source and time:
+// skipping a clock never manufactures a candidate timing.
+func WanReached(ctx context.Context, repo, root string, build WanBuild, clocks []WanClock, log io.Writer) []WanClock {
+	control, err := ReadWanBuild(root)
+	base := control.Commit
+	if err != nil || control.Inputs != build.Inputs || control.Compiler != build.Compiler || control.Machine != build.Machine || control.Device == "" || control.Device != build.Device {
+		fmt.Fprintln(log, "no matching Wan control build, running full selection")
+		return clocks
+	}
+	kernel := wanKernelChange(ctx, repo, base, build.Commit, log)
+	if kernel == "" {
+		fmt.Fprintln(log, "unknown Wan execution reach, running full selection")
+		return clocks
+	}
+	var reached []WanClock
+	for _, clock := range clocks {
+		sample, err := clock.Read(root, control)
+		if err != nil {
+			fmt.Fprintln(log, "no matched control, running full selection:", err)
+			return clocks
+		}
+		trace := sample
+		if clock.Mode != "launches" && clock.Mode != "profile" {
+			launches := clock
+			launches.Mode = "launches"
+			trace, err = launches.Read(root, control)
+			if err != nil {
+				fmt.Fprintln(log, "no matched trace, running full selection:", err)
+				return clocks
+			}
+		}
+		if wanUses(trace, kernel) {
+			reached = append(reached, clock)
+		}
+	}
+	fmt.Fprintf(log, "%s reached %d/%d sittings at %s, unchanged controls remain at their original commit\n", kernel, len(reached), len(clocks), base)
+	return reached
+}
+
+func wanUses(trace Timing, kernel string) bool {
+	if len(trace.Runs) != 3 || kernel == "" {
+		return true
+	}
+	for _, run := range trace.Runs {
+		if len(run.Sections) != 1 || run.Sections[0].Passes <= 0 {
+			return true
+		}
+		var blocks int
+		for _, launch := range run.Sections[0].Launches {
+			if launch.Kernel == kernel {
+				return true
+			}
+			if launch.Phase == processmeasure.LaunchPhaseKernel && launch.Attention != nil && (launch.Kernel == "attention_flash_bf16_f32" || launch.Kernel == "attention_sage_128_f32") {
+				blocks += launch.Launches
+			}
+		}
+		if blocks == 0 || blocks%run.Sections[0].Passes != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// wanKernelChange only recognizes an isolated attention entry body edit.
+// Changes to dispatch, inputs, ABI, shared PTX or any other entry need all
+// clocks. Compare the generated Go binding modulo its verified asset digest.
+func wanKernelChange(ctx context.Context, repo, base, head string, log io.Writer) string {
+	const ptx = "internal/cuda/kernel/ops_f32.ptx"
+	const binding = "internal/cuda/kernel/manifest_generated.go"
+	files, err := gitauthority.Query(ctx, repo, "diff", "--name-only", "--no-renames", "-z", base, head)
+	if err != nil {
+		fmt.Fprintln(log, "reading Wan kernel change:", err)
+		return ""
+	}
+	for file := range strings.SplitSeq(string(files), "\x00") {
+		switch file {
+		case "", ptx, binding, "kernels/manifest.json", "docs/plan.json", "docs/sqa_findings.json", "docs/verification/exact-pins.json":
+		default:
+			if !(strings.HasPrefix(file, "kernels/cuda/") && (strings.HasSuffix(file, ".cu") || strings.HasSuffix(file, ".cuh"))) &&
+				!(strings.HasPrefix(file, "internal/cuda/executor/") && strings.HasSuffix(file, "_test.go")) {
+				return ""
+			}
+		}
+	}
+	blobs, err := gitauthority.Objects(ctx, repo, []string{base + ":" + ptx, head + ":" + ptx, base + ":" + binding, head + ":" + binding})
+	if err != nil {
+		fmt.Fprintln(log, "reading Wan kernel change:", err)
+		return ""
+	}
+	old, next := blobs[base+":"+ptx], blobs[head+":"+ptx]
+	a, b := blobs[base+":"+binding], blobs[head+":"+binding]
+	oldHash, newHash := fmt.Appendf(nil, "%x", sha256.Sum256(old)), fmt.Appendf(nil, "%x", sha256.Sum256(next))
+	if len(a) == 0 || !bytes.Contains(a, oldHash) || !bytes.Equal(bytes.Replace(a, oldHash, newHash, 1), b) {
+		return ""
+	}
+	return wanEntryChange(old, next)
+}
+
+func wanEntryChange(old, next []byte) string {
+	if bytes.Equal(old, next) {
+		return ""
+	}
+	for _, kernel := range []string{"attention_sage_128_f32", "attention_flash_bf16_f32"} {
+		prefix := []byte("\n.visible .entry " + kernel + "(")
+		before, left, found := bytes.Cut(old, prefix)
+		after, right, other := bytes.Cut(next, prefix)
+		if !found || !other || !bytes.Equal(before, after) {
+			continue
+		}
+		header, left, found := bytes.Cut(left, []byte("\n{\n"))
+		signature, right, other := bytes.Cut(right, []byte("\n{\n"))
+		if !found || !other || !bytes.Equal(header, signature) {
+			continue
+		}
+		_, tail, found := bytes.Cut(left, []byte("\n}\n"))
+		_, rest, other := bytes.Cut(right, []byte("\n}\n"))
+		if found && other && bytes.Equal(tail, rest) {
+			return kernel
+		}
+	}
+	return ""
+}

@@ -83,6 +83,9 @@ func run(args []string) error {
 	runTestsPackages := flags.String("packages", "", "with -run-tests: comma-separated package patterns (default ./...)")
 	runTestsSelection := flags.String("run", "", "with -run-tests: go test's -run pattern selecting the tests of the packages to run (default all); a selection that runs no test is an error")
 	runTestsTags := flags.String("tags", "", "with -run-tests: Go build tags such as modeltest,integration or cudatest")
+	wanMode := flags.String("wan-clock", "", "with -run-tests -card: start a resumable systemd user batch of wall, launches, allocations or profile clocks. -run selects comma-separated variant/precision pairs, default both precisions of all four scorecard workflows")
+	wanBase := flags.String("wan-base", "", "with -wan-clock: consult recorded launches at this full control commit for an isolated kernel change")
+	wanCommit := flags.String("wan-commit", "", "with -wan-clock: run in the foreground on this exact clean commit (used by the user service)")
 	runTestsCard := flags.Bool("card", false, "with -run-tests: the run uses the GPU card: queue for the card's turn as the cycle's card lanes do, then start go test with OVERGO_CUDA_TEST=1 holding it, so its tests ride the turn and time execution alone; an interrupt while queued starts nothing")
 	publishScorecard := flags.Bool("publish-scorecard", false, "publish the scorecard of what the store holds at HEAD and file its gaps as rows, as a measurement run's publication does; cmd/validate publishes only for the loop")
 	improveOnce := flags.Bool("improve", false, "run one improvement cycle now if one is due (HandStartDue says why when none is), for a dispatched measurement row once lanes are green: measure the scorecard, judge each cell against what its earlier readings held, and file the declines and the other gaps as rows")
@@ -110,6 +113,12 @@ func run(args []string) error {
 	}
 	if err := removalFlags(*leftovers, *deletePlace, *withdrawRun, *confirmToken); err != nil {
 		return err
+	}
+	if *wanMode != "" || *wanCommit != "" || *wanBase != "" {
+		if !*runTests || !*runTestsCard || *runTestsTags != "" || *runTestsPackages != "" {
+			return errors.New("use -run-tests -card -wan-clock <mode> without -tags or -packages")
+		}
+		return wanCommand(signalled, *wanMode, *runTestsSelection, *wanCommit, *wanBase)
 	}
 	if *checkCampaign {
 		var binaries gosource.Binaries

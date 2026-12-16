@@ -25,6 +25,7 @@ import (
 	"overgo/internal/torchrng"
 	"overgo/internal/vitencoder"
 	"overgo/internal/workflowclock"
+	"overgo/internal/workflowclock/record"
 )
 
 // BenchmarkTheOfficialWanConditionedWorkflows times served Wan 2.1 Fun 1.3B
@@ -49,9 +50,9 @@ import (
 // the host memory its sampling allocated. So a sitting is timed, profiled and allocation-profiled apart
 // (wan-baseline/profile):
 //
-//	OVERGO_WORKFLOW_RECORD=internal/scorecard/wan_workflow_time.jsonl go test -tags modeltest -run '^$' -bench '^BenchmarkTheOfficialWanConditionedWorkflows$' -benchtime=1x -timeout=0 ./internal/latentvideo
-//	OVERGO_LAUNCH_PROFILE=1 OVERGO_WORKFLOW_RECORD=internal/scorecard/wan_workflow_time.jsonl go test -tags modeltest -run '^$' -bench '^BenchmarkTheOfficialWanConditionedWorkflows$' -benchtime=1x -timeout=0 ./internal/latentvideo
-//	OVERGO_ALLOCATION_PROFILE=1 OVERGO_WORKFLOW_RECORD=internal/scorecard/wan_workflow_time.jsonl go test -tags modeltest -run '^$' -bench '^BenchmarkTheOfficialWanConditionedWorkflows$' -benchtime=1x -timeout=0 ./internal/latentvideo
+// Run loop -run-tests -card -wan-clock wall for the eight scorecard sittings.
+// Use launches, allocations or profile separately. Profile also records RGB.
+// Restrict a turn with -run variant/precision, then repeat to resume.
 func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 	repository := testcheck.RepoRoot(b)
 	roots := testcheck.Must(dataroot.Resolve())(b)
@@ -468,7 +469,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 
 	for _, speed := range wanClockPresets {
 		for _, tc := range cases {
-			b.Run(wanClockPresetName(speed)+"/"+tc.variant, func(b *testing.B) {
+			b.Run(record.WanPreset(speed)+"/"+tc.variant, func(b *testing.B) {
 				for b.Loop() {
 					sitting(b, speed, tc)
 				}

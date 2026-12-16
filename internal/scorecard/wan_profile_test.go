@@ -15,7 +15,7 @@ import (
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
-	"overgo/internal/workflowclock"
+	"overgo/internal/workflowclock/record"
 )
 
 const (
@@ -219,41 +219,32 @@ func (tc wanCase) bindReference(t *testing.T, ref WorkflowReference) {
 const wanBaselineRevision = "486efa55d38d1bde6a2104493ef31d5e6092bfd1"
 
 // readWanSittings checks the source and the three runs of each isolated clock.
-func readWanSittings(t *testing.T, machine runrecord.Machine, path, revision string) map[string][]workflowclock.Timing {
+func readWanSittings(t *testing.T, machine runrecord.Machine, path, revision string) map[string][]record.Timing {
 	t.Helper()
 	raw := testcheck.Must(os.ReadFile(path))(t)
-	sittings := map[string][]workflowclock.Timing{}
+	sittings := map[string][]record.Timing{}
 	cases := wanCases()
 	seen := map[string]bool{}
 	for line := range bytes.Lines(raw) {
-		var sitting workflowclock.Timing
+		var sitting record.Timing
 		testcheck.NoError(t, strictjson.DecodeBytes(line, &sitting))
-		if sitting.Machine != workflowclock.Machine(machine) || !sitting.Committed || len(sitting.Changed) != 0 ||
-			sitting.Commit != revision || sitting.At == "" || seen[sitting.At] || len(sitting.Runs) != 3 {
-			t.Fatalf("%s: incomplete or inconsistent timing at %s on %v, changed %v", path, sitting.Commit, sitting.Machine, sitting.Changed)
+		if len(sitting.Runs) == 0 || len(sitting.Runs[0].Sections) == 0 || seen[sitting.At] {
+			t.Fatalf("%s: empty or duplicate timing at %s", path, sitting.At)
 		}
 		seen[sitting.At] = true
-		for i, name := range []string{"pass-1", "pass-2", "seed-2"} {
-			if sitting.Runs[i].Recorded != name {
-				t.Fatalf("%s: run %d is %q, want %q", sitting.At, i, sitting.Runs[i].Recorded, name)
-			}
-			sections := sitting.Runs[i].Sections
-			if len(sections) != 1 || sections[0].Section != sitting.Runs[0].Sections[0].Section {
-				t.Fatalf("%s %s: expected one isolated workflow per sitting", sitting.At, name)
-			}
-			if !slices.ContainsFunc(cases, func(tc wanCase) bool { return tc.variant == sections[0].Section }) {
-				t.Fatalf("%s: unrecognized workflow %q", sitting.At, sections[0].Section)
-			}
-			// A cached prompt removes the encoder stage altogether. Every
-			// precision pays for its own first pass, including the held files.
-			encoded := slices.ContainsFunc(sections[0].Parts, func(p workflowclock.Part) bool {
-				return p.Part == "text encoder run" && p.Milliseconds > 0
-			})
-			if encoded != (i == 0) {
-				t.Fatalf("%s %s: unexpected prompt reuse for %s", sitting.At, name, sections[0].Section)
-			}
+		first := sitting.Runs[0].Sections[0]
+		variant := first.Section
+		if !slices.ContainsFunc(cases, func(tc wanCase) bool { return tc.variant == variant }) {
+			t.Fatalf("%s: unrecognized workflow %q", sitting.At, variant)
 		}
-		variant := sitting.Runs[0].Sections[0].Section
+		clock := record.WanClock{Variant: variant, Preset: first.Preset, Mode: "wall"}
+		if len(first.Launches) > 0 {
+			clock.Mode = "launches"
+		}
+		if first.AllocatedBytes > 0 {
+			clock.Mode = "allocations"
+		}
+		testcheck.NoError(t, clock.Check(sitting, revision, record.Machine(machine)))
 		sittings[variant] = append(sittings[variant], sitting)
 	}
 	return sittings
@@ -262,7 +253,7 @@ func readWanSittings(t *testing.T, machine runrecord.Machine, path, revision str
 // bindProfile keeps wall timings distinct from launch and allocation
 // profiles, including on the held-out seed. It compares whole shape sets,
 // independent of the order in which the launches were reported.
-func (tc wanCase) bindProfile(t *testing.T, sittings []workflowclock.Timing, ref WorkflowReference, textKeys int) {
+func (tc wanCase) bindProfile(t *testing.T, sittings []record.Timing, ref WorkflowReference, textKeys int) {
 	t.Helper()
 	block := readWanBlock(t, tc.block)
 	tokens := ((tc.frames-1)/4 + 1) * (tc.height / 16) * (tc.width / 16)
@@ -360,7 +351,7 @@ func readWanBlock(t *testing.T, name string) wanBlock {
 
 // bindAttention checks logical blocks against the kernels they actually ran.
 // Only the frozen 8-bit preset leaves the vision branch on tiled F32.
-func (block wanBlock) bindAttention(t *testing.T, section workflowclock.SectionTime, tokens, textKeys int, fusedVision bool) int {
+func (block wanBlock) bindAttention(t *testing.T, section record.SectionTime, tokens, textKeys int, fusedVision bool) int {
 	t.Helper()
 	type submission struct {
 		part, kernel string

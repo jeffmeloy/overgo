@@ -148,6 +148,10 @@ func (r *renderer) exec(s stmt, sc *scope, out *strings.Builder) error {
 		return r.execSet(n, sc, out)
 	case macroStmt:
 		return r.execMacro(n, sc)
+	case generationStmt:
+		// Transformers' AssistantTracker renders the caller in a local
+		// scope. Only training needs offsets for the assistant loss mask.
+		return r.execAll(n, newScope(sc), out)
 	}
 	return fmt.Errorf("jinja: unknown statement %T", s)
 }

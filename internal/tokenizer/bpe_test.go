@@ -39,6 +39,19 @@ func TestEndOfGenerationUsesDeclaredTokenIDs(t *testing.T) {
 	}
 }
 
+// TestQwen4PreTokenizerMatchesPublishedSplit checks the split before byte
+// encoding in Qwen/Qwen4-35B-A3B c93e56b8 tokenizer-compat/tokenizer.json.
+func TestQwen4PreTokenizerMatchesPublishedSplit(t *testing.T) {
+	if !supportedPreTokenizer("qwen4") {
+		t.Fatal("missing published pre-tokenizer")
+	}
+	got := preTokenizeFor("qwen4", "WE'RE Cafe\u0301 12345!\r\n  今天")
+	want := []string{"WE", "'RE", " Cafe\u0301", " ", "1", "2", "3", "4", "5", "!\r\n", " ", " 今天"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestPreTokenizeQwen2(t *testing.T) {
 	tests := []struct {
 		text string

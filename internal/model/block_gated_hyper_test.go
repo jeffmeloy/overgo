@@ -40,6 +40,11 @@ func hostBridgeOperation(outputs ...*tensor.Tensor) (tensor.Op, bool) {
 // Python model's FP32 forward and continuation state, including distinct streams,
 // and holds the block to operations the device computes itself.
 func TestFlashNextGatedBlocks(t *testing.T) {
+	checkGatedBlocks(t, false)
+}
+
+func checkGatedBlocks(t *testing.T, joined bool) {
+	t.Helper()
 	data := testcheck.Must(os.ReadFile("testdata/flashnext_gated.json"))(t)
 	var fixture struct {
 		Tolerance float64
@@ -54,6 +59,26 @@ func TestFlashNextGatedBlocks(t *testing.T) {
 		}
 	}
 	testcheck.NoError(t, json.Unmarshal(data, &fixture))
+	if joined {
+		// Repack the original rows exactly as conversion/qwen4exp.py
+		// does. Keep the independent forward and cache targets unchanged.
+		for _, pair := range [][3]string{
+			{"hc_attn_down_inject", "hc_attn_down", "hc_attn_inject"},
+			{"hc_ffn_down_inject", "hc_ffn_down", "hc_ffn_inject"},
+			{"attn_qkv_gate", "attn_qkv", "attn_gate"},
+			{"ssm_beta_alpha", "ssm_beta", "ssm_alpha"},
+		} {
+			for i := range pair {
+				pair[i] = "blk.0." + pair[i] + ".weight"
+			}
+			left, right := fixture.Weights[pair[1]], fixture.Weights[pair[2]]
+			left.Shape[1] += right.Shape[1]
+			left.Data = append(left.Data, right.Data...)
+			fixture.Weights[pair[0]] = left
+			delete(fixture.Weights, pair[1])
+			delete(fixture.Weights, pair[2])
+		}
+	}
 	spec := qwen35TestSpec()
 	spec.Architecture, spec.BlockCount, spec.VocabularySize = "qwen4exp", 1, 32
 	spec.HyperConnectionCount, spec.HyperConnectionRank = 4, 3
@@ -73,12 +98,10 @@ func TestFlashNextGatedBlocks(t *testing.T) {
 			feeds := map[*tensor.Tensor]reference.Value{}
 			input := fedInput(builder, feeds)
 			weights := LayerGraphWeights{Recurrent: true}
-			if err := BindLayerGraphInventory(&inventory.Layers[0], &weights, func(_ LayerBindingSlot, info *gguf.TensorInfo) (*tensor.Tensor, error) {
+			testcheck.NoError(t, BindLayerGraphInventory(&inventory.Layers[0], &weights, func(_ LayerBindingSlot, info *gguf.TensorInfo) (*tensor.Tensor, error) {
 				value := fixture.Weights[info.Name]
 				return input(info.Name, reference.Value{Shape: tensor.MustShape(value.Shape...), Data: value.Data}), nil
-			}); err != nil {
-				t.Fatal(err)
-			}
+			}))
 			if test.Start == 0 {
 				conv = reference.ZeroValue(tensor.MustShape(2, 16))
 				state = reference.ZeroValue(tensor.MustShape(2, 2, 4, 1))

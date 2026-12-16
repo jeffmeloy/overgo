@@ -63,7 +63,7 @@ func (p DraftPlan) HasHead(offset uint32) bool {
 
 // SessionEligible: supported runtime coordinator cardinality.
 func (p DraftPlan) SessionEligible() bool {
-	if !p.HasHead(firstDraftHead) {
+	if p.Session == draftSessionNone || !p.HasHead(firstDraftHead) {
 		return false
 	}
 	return p.Session != DraftSessionSingle || p.Heads == singleDraftHeadCount
@@ -388,7 +388,11 @@ func (p ArchitectureProfile) DraftPlan(heads uint32) DraftPlan {
 	switch p.DraftKind {
 	case draftSingleCatalog:
 		plan.SingleCatalog = true
-		plan.SupportsMTPOnly, plan.Session = true, DraftSessionSingle
+		// An embedded hyperconnection head consumes residual streams.
+		// The single-head coordinator accepts only a dense hidden state.
+		if p.LayerTopology != layerTopologyGatedHyper {
+			plan.SupportsMTPOnly, plan.Session = true, DraftSessionSingle
+		}
 	case draftAppendedMultiCarry:
 		plan.AppendedBlocks, plan.Session = true, DraftSessionMulti
 		plan.CarryRawHidden = true

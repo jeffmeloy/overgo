@@ -29,15 +29,19 @@ func bindGatedHyperWeights(catalog weightCatalog, prefix string, spec Spec, laye
 			return err
 		}
 	}
+	if err := bindProjectionPair(catalog, prefix, "hc_attn_down_inject.weight", "hc_attn_down.weight", "hc_attn_inject.weight",
+		&layer.HyperAttentionDown, &layer.HyperAttentionInject, width, rank, streams); err != nil {
+		return err
+	}
+	if err := bindProjectionPair(catalog, prefix, "hc_ffn_down_inject.weight", "hc_ffn_down.weight", "hc_ffn_inject.weight",
+		&layer.HyperFeedForwardDown, &layer.HyperFeedForwardInject, width, rank, streams); err != nil {
+		return err
+	}
 	if err := bindTensorProgram(catalog, prefix, []tensorBinding{
 		requiredTensorPointer("hc_attn_norm.weight", &layer.HyperAttentionNorm, width),
-		requiredTensorPointer("hc_attn_down.weight", &layer.HyperAttentionDown, width, rank),
 		requiredTensorPointer("hc_attn_up.weight", &layer.HyperAttentionUp, rank, width),
-		requiredTensorPointer("hc_attn_inject.weight", &layer.HyperAttentionInject, width, streams),
 		requiredTensorPointer("hc_ffn_norm.weight", &layer.HyperFeedForwardNorm, width),
-		requiredTensorPointer("hc_ffn_down.weight", &layer.HyperFeedForwardDown, width, rank),
 		requiredTensorPointer("hc_ffn_up.weight", &layer.HyperFeedForwardUp, rank, width),
-		requiredTensorPointer("hc_ffn_inject.weight", &layer.HyperFeedForwardInject, width, streams),
 	}); err != nil {
 		return err
 	}

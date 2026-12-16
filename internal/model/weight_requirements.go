@@ -66,6 +66,26 @@ func requiredTensorPointer(name string, destination **gguf.TensorInfo, shape ...
 	return tensorBinding{name: name, shapes: [][]uint64{shape}, pointer: destination}
 }
 
+// bindProjectionPair preserves each GGUF matrix intact. The converter
+// concatenates output rows in the order given here (llama.cpp f5e6915c,
+// conversion/qwen4exp.py). A joined matrix occupies the first slot.
+func bindProjectionPair(catalog weightCatalog, prefix, joined, first, second string,
+	a, b **gguf.TensorInfo, input, rows, extra uint64,
+) error {
+	if _, ok := catalog.tensor(prefix + joined); ok {
+		for _, name := range []string{first, second} {
+			if _, exists := catalog.tensor(prefix + name); exists {
+				return fmt.Errorf("tensor %q conflicts with %q", prefix+name, prefix+joined)
+			}
+		}
+		return bindTensorProgram(catalog, prefix, []tensorBinding{requiredTensorPointer(joined, a, input, rows+extra)})
+	}
+	return bindTensorProgram(catalog, prefix, []tensorBinding{
+		requiredTensorPointer(first, a, input, rows),
+		requiredTensorPointer(second, b, input, extra),
+	})
+}
+
 func optionalTensorPointer(name string, destination **gguf.TensorInfo, shape ...uint64) tensorBinding {
 	return tensorBinding{name: name, shapes: [][]uint64{shape}, pointer: destination, optional: true}
 }

@@ -17,6 +17,30 @@ import (
 // the machine that ran it and not in git: the golden is the data.
 const semanticsScript = "scripts/python_golden_references/jinja_semantics.py"
 
+func TestGenerationBlockRendersAssistantTurns(t *testing.T) {
+	env := New()
+	const src = "{% set reply = 'outside' %}{% for turn in turns | sort(attribute='position') %}assistant: {%- generation -%}" +
+		"{% set reply = turn.message %}{{ reply }}{% if loop.last %}!{% endif %}<|im_end|>{%- endgeneration -%}{% endfor %}{{ reply }}{{ turns[0].message }}"
+	turns := []any{
+		map[string]any{"position": 10, "message": "third"},
+		map[string]any{"position": 2, "message": "first"},
+		map[string]any{"position": 2, "message": "second"},
+	}
+	got := testcheck.Must(env.Render(src, map[string]any{"turns": turns}))(t)
+	if got != "assistant:first<|im_end|>assistant:second<|im_end|>assistant:third!<|im_end|>outsidethird" {
+		t.Fatalf("unexpected rendered turns %q", got)
+	}
+	for _, malformed := range []string{
+		"{% generation %}", "{% endgeneration %}", "{% generation x %}{% endgeneration %}",
+		"{% generation %}{% endgeneration x %}", "{% generation %}{% if true %}{% endgeneration %}",
+		"{{ [{}] | sort(attribute='position') }}", "{{ [] | sort(attribute='position', reverse=true) }}",
+	} {
+		if _, err := env.Render(malformed, nil); err == nil {
+			t.Errorf("accepted %q", malformed)
+		}
+	}
+}
+
 // TestRendersAsPythonJinjaDoes holds the engine, construct by construct, to
 // the language the templates it serves are written in: Python's Jinja2 in
 // the environment transformers compiles a chat template in. Each case of

@@ -168,6 +168,16 @@ func (dp *docParser) parseBlock(c chunk) (stmt, error) {
 		return dp.parseSet(c)
 	case "macro":
 		return dp.parseMacro(c)
+	case "generation":
+		body, term, err := dp.parseUntil("endgeneration")
+		if err != nil {
+			return nil, err
+		}
+		if term == "" || len(c.toks) != 0 || len(dp.chunks[dp.pos].toks) != 0 {
+			return nil, fmt.Errorf("jinja: expected paired generation tags without arguments")
+		}
+		dp.pos++
+		return generationStmt(body), nil
 	default:
 		return nil, fmt.Errorf("jinja: unsupported control structure {%% %s %%}", c.name)
 	}

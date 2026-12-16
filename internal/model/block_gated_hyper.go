@@ -19,7 +19,14 @@ func buildGatedHyperMix(builder *tensor.Builder, input, norm, down, up, inject *
 	tokens := input.Shape.Dims[tensor.PairedExtent]
 	normalized := builder.Multiply(builder.RMSNorm(input, spec.RMSNormEpsilon), builder.Reshape(norm, width, streams))
 	normalized = builder.Reshape(normalized, width*streams, tokens)
-	low := builder.SiLU(builder.Scale(builder.MulMat(down, normalized), tensor.UnitScale/float32(streams)))
+	low := builder.MulMat(down, normalized)
+	var injection *tensor.Tensor
+	if inject != nil {
+		injection = builder.MulMat(inject, normalized)
+	} else if down.Shape.Dims[1] == uint64(spec.HyperConnectionRank)+streams {
+		low, injection = splitProjectionRows(builder, low, uint64(spec.HyperConnectionRank), streams, tokens)
+	}
+	low = builder.SiLU(builder.Scale(low, tensor.UnitScale/float32(streams)))
 	gated := builder.Multiply(normalized, builder.Sigmoid(builder.MulMat(up, low)))
 	var mixed *tensor.Tensor
 	for stream := range streams {
@@ -31,9 +38,7 @@ func buildGatedHyperMix(builder *tensor.Builder, input, norm, down, up, inject *
 		}
 	}
 	mixed = builder.Scale(mixed, tensor.UnitScale/float32(streams))
-	var injection *tensor.Tensor
-	if inject != nil {
-		injection = builder.MulMat(inject, normalized)
+	if injection != nil {
 		injection = builder.Scale(builder.Sigmoid(builder.Scale(injection, tensor.UnitScale/float32(streams))), tensor.PairedExtent)
 		injection = builder.Reshape(injection, tensor.SingletonExtent, streams, tokens)
 	}
@@ -77,14 +82,13 @@ func executeGatedHyperMix(options blockDispatchOptions, operator layerOperator, 
 	} else if operator == layerOperatorGatedHyperHead {
 		norm, down, up, inject = weights.HyperHeadNorm, weights.HyperHeadDown, weights.HyperHeadUp, nil
 	}
-	if operator != layerOperatorGatedHyperHead && inject == nil {
-		return errors.New("gated hyperconnection injection weight is nil")
-	}
 	execution.residual = execution.current
 	var err error
 	execution.current, execution.injection, err = buildGatedHyperMix(builder, execution.current, norm, down, up, inject, spec)
 	if operator == layerOperatorGatedHyperHead {
 		execution.result.Output, execution.result.Streams = execution.current, execution.residual
+	} else if err == nil && execution.injection == nil {
+		return errors.New("gated hyperconnection injection weight is nil")
 	}
 	return err
 }

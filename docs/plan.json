@@ -25,17 +25,6 @@
       "title": "Qualify Qwen4 once on the shared language and vision paths. Prepare manifests during ordinary card holds. Match suffix and chunk splits on Flash Next. Separate mixed CPU/GPU expert arithmetic from mask errors. Keep ordinary decode and encoder evidence independent of placement, MTP and the AtomicChat comparison.",
       "steps": [
         {
-          "id": "bind-input",
-          "title": "Bind ordinary Qwen4 weights and the published tokenizer together on the host before loading the card.",
-          "verify": "go test ./internal/model -count=1 -run '^TestPinnedHyperTrunkBindsWithoutDraftExecution$' \u0026\u0026 go test ./internal/tokenizer -count=1 -run '^TestQwen4PreTokenizerMatchesPublishedSplit$' \u0026\u0026 go test ./internal/jinja -count=1 -run '^TestGenerationBlockRendersAssistantTurns$'",
-          "files": [
-            "internal/model",
-            "internal/tokenizer",
-            "internal/jinja"
-          ],
-          "rationale": "The installed pin fails before execution. Detect the hyperconnection trunk independently of a dense norm. Validate embedded draft ownership without executing it. Check fused and split projections, all 40 trunk layers, existing Flash Next paths and invalid shapes. Match the upstream tokenizer and preserve special tokens. Keep full serving qualification in inference.\n\nNote: Match assistant spans and stable tool result order, including duplicate and unresolved IDs."
-        },
-        {
           "id": "inference",
           "title": "Qualify ordinary Q8_0 decode and BF16 vision input on the shared Flash Next path. Measure long streamed tool arguments separately. If repeated JSON work dominates, reuse settled prefixes. Preserve exact JSON escaping, split UTF-8 and incomplete tags. Never substitute Go literal quoting.",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",
@@ -52,10 +41,7 @@
             "cmd/validate",
             "docs/verification"
           ],
-          "rationale": "Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.\n\nNote: Measure replay host gaps.",
-          "depends_on": [
-            "qwen4/bind-input"
-          ]
+          "rationale": "Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.\n\nNote: Measure replay host gaps."
         },
         {
           "id": "encoder",

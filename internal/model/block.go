@@ -922,13 +922,8 @@ func buildGatedDeltaMixCached(
 	}
 	if deltaPolicy == gatedDeltaInterleavedProjections {
 		required = append(required, weights.SSMBetaAlpha)
-		if weights.AttentionGate != nil {
-			required = append(required, weights.AttentionGate)
-		}
 	} else {
-		required = append(required, weights.AttentionGate)
 		required = append(required, weights.SSMBeta)
-		required = append(required, weights.SSMAlpha)
 	}
 	if err := required.validate("gated-delta recurrent mix"); err != nil {
 		return DenseBlockResult{}, err
@@ -945,6 +940,11 @@ func buildGatedDeltaMixCached(
 	keyDimension := stateWidth * keyHeads
 	valueDimension := uint64(spec.SSMInnerSize)
 	convChannels := tensor.PairedExtent*keyDimension + valueDimension
+	if deltaPolicy != gatedDeltaInterleavedProjections &&
+		(weights.AttentionGate == nil && weights.AttentionQKV.Shape.Dims[1] != convChannels+valueDimension ||
+			weights.SSMAlpha == nil && weights.SSMBeta.Shape.Dims[1] != tensor.PairedExtent*valueHeads) {
+		return DenseBlockResult{}, errors.New("gated-delta projection pair is incomplete")
+	}
 	convStateWidth := uint64(spec.SSMConvKernel - tensor.SingletonExtent)
 	validConvState := tensor.HasDimensions(convState.Shape, convStateWidth, convChannels)
 	if sequences > tensor.SingletonExtent {
@@ -981,13 +981,15 @@ func buildGatedDeltaMixCached(
 			tensor.FirstOffset,
 		)
 		z = builder.Reshape(z, stateWidth, valueHeads, tokens, sequences)
+	} else if weights.AttentionGate == nil {
+		qkvMixed, z = splitProjectionRows(builder, qkvProjection, convChannels, valueDimension, tokens*sequences)
 	} else {
 		z = spec.Arithmetic.project(builder, weights.AttentionGate, normalized)
 	}
 	// A decode step's or a verify span's separate-projection layer prepares its query, key, value, gate and beta in two
 	// operations (GatedDeltaConv, GatedDeltaGates) whose bits are the composed operations': Flash-Next's decode ran the
 	// composed preparation as 17 kernels a layer.
-	fused := !spec.Arithmetic.native() && deltaPolicy != gatedDeltaInterleavedProjections && sequences == tensor.SingletonExtent &&
+	fused := !spec.Arithmetic.native() && deltaPolicy != gatedDeltaInterleavedProjections && weights.SSMAlpha != nil && sequences == tensor.SingletonExtent &&
 		tensor.GatedDeltaFused(stateWidth, uint64(spec.SSMConvKernel), tokens, weights.SSMConv1D.Type, weights.SSMAlpha.Type, weights.SSMBeta.Type)
 	// Tokens no checkpoint divides (a prompt's) prepare their query, key and value in one operation too
 	// (GatedDeltaPromptConv), with the composed operations' bits: a Flash-Next 16K read ran the composed preparation's
@@ -1013,11 +1015,13 @@ func buildGatedDeltaMixCached(
 		beta = builder.Reshape(builder.Sigmoid(beta), tensor.SingletonExtent, valueHeads, tokens, sequences)
 		alpha = builder.Reshape(alpha, valueHeads, tokens, sequences)
 	default:
-		beta = builder.Reshape(
-			spec.Arithmetic.round(builder, builder.Sigmoid(spec.Arithmetic.project(builder, weights.SSMBeta, normalized))),
-			tensor.SingletonExtent, valueHeads, tokens, sequences,
-		)
-		alpha = spec.Arithmetic.project(builder, weights.SSMAlpha, normalized)
+		beta = spec.Arithmetic.project(builder, weights.SSMBeta, normalized)
+		if weights.SSMAlpha == nil {
+			beta, alpha = splitProjectionRows(builder, beta, valueHeads, valueHeads, tokens*sequences)
+		} else {
+			alpha = spec.Arithmetic.project(builder, weights.SSMAlpha, normalized)
+		}
+		beta = builder.Reshape(spec.Arithmetic.round(builder, builder.Sigmoid(beta)), tensor.SingletonExtent, valueHeads, tokens, sequences)
 		if sequences > tensor.SingletonExtent {
 			alpha = builder.Reshape(alpha, valueHeads, tokens, sequences)
 		}
@@ -1168,6 +1172,15 @@ func buildGatedDeltaMixCached(
 		return DenseBlockResult{}, err
 	}
 	return DenseBlockResult{Output: attention, Key: nextConvState, Value: nextSSMState, Checkpoints: checkpoints}, nil
+}
+
+// splitProjectionRows splits a joined product at each token's row boundary.
+// The original quantized weights stay in one matrix on the device.
+func splitProjectionRows(b *tensor.Builder, product *tensor.Tensor, first, second, tokens uint64) (*tensor.Tensor, *tensor.Tensor) {
+	part := func(offset, width uint64) *tensor.Tensor {
+		return b.Reshape(b.GroupSlice(product, offset, width, tensor.SingletonExtent, first+second), width, tokens)
+	}
+	return part(tensor.FirstOffset, first), part(first, second)
 }
 
 // gatedDeltaTokenAxis is the token axis of a gated-delta scan's per-token outputs (width, heads, tokens, sequences).

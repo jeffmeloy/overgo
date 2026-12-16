@@ -416,6 +416,7 @@ var preTokenizers = map[string]preTokenizerPolicy{
 	"deepseek-llm":     {split: preTokenizeDeepSeekLLM},
 	"deepseek-v3":      {split: preTokenizeDeepSeekV3},
 	"qwen35":           {split: preTokenizeQwen35},
+	"qwen4":            {split: preTokenizeQwen35},
 	"kimi":             {split: preTokenizeKimi, ignoreMerges: true, rankBPE: true},
 	"dbrx":             {split: preTokenizeLlama3, addBOS: true, ignoreMerges: true},
 	"llama3":           {split: preTokenizeLlama3, addBOS: true, ignoreMerges: true},

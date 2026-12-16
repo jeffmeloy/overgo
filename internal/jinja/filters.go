@@ -1,8 +1,9 @@
 package jinja
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -18,6 +19,7 @@ func registerBuiltinFilters(e *Env) {
 	e.filters["safe"] = filterSafe
 	e.filters["string"] = filterString
 	e.filters["dictsort"] = filterDictsort
+	e.filters["sort"] = filterSort
 	e.filters["items"] = filterItems
 	e.filters["min"] = filterMin
 	e.filters["max"] = filterMax
@@ -98,6 +100,36 @@ func filterString(in any, _ []any, _ map[string]any) (any, error) {
 	return stringify(in), nil
 }
 
+// filterSort implements stable ordering by an integer attribute, used to
+// restore tool results to call order before rendering a conversation.
+func filterSort(in any, args []any, kwargs map[string]any) (any, error) {
+	attr, ok := kwargs["attribute"].(string)
+	values, list := in.([]any)
+	if !ok || !list || len(args) != 0 || len(kwargs) != 1 {
+		return nil, fmt.Errorf("jinja: sort requires a list and an integer attribute")
+	}
+	type item struct {
+		key   int
+		value any
+	}
+	entries := make([]item, len(values))
+	for i, value := range values {
+		key, found := getAttr(value, attr)
+		if !found || !isInteger(key) {
+			return nil, fmt.Errorf("jinja: sort item %d requires integer attribute %q", i, attr)
+		}
+		entries[i] = item{toInt(key), value}
+	}
+	slices.SortStableFunc(entries, func(a, b item) int {
+		return cmp.Compare(a.key, b.key)
+	})
+	out := make([]any, len(entries))
+	for i, entry := range entries {
+		out[i] = entry.value
+	}
+	return out, nil
+}
+
 func filterDictsort(in any, _ []any, _ map[string]any) (any, error) {
 	dl, ok := asDictLike(in)
 	if !ok {
@@ -112,8 +144,8 @@ func filterDictsort(in any, _ []any, _ map[string]any) (any, error) {
 		v, _ := dl.lookup(k)
 		pairs = append(pairs, kv{k, v})
 	}
-	sort.SliceStable(pairs, func(i, j int) bool {
-		return strings.ToLower(pairs[i].k) < strings.ToLower(pairs[j].k)
+	slices.SortStableFunc(pairs, func(a, b kv) int {
+		return strings.Compare(strings.ToLower(a.k), strings.ToLower(b.k))
 	})
 	out := make([]any, len(pairs))
 	for i, p := range pairs {

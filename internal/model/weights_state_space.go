@@ -122,12 +122,15 @@ func loadRecurrentMixerLayer(
 					))
 				}
 			} else {
-				bindings = append(bindings,
-					requiredTensorPointer("attn_qkv.weight", &layer.AttentionQKV,
-						uint64(spec.EmbeddingLength), keyDimension*tensor.PairedExtent+valueDimension),
-					requiredTensorPointer("attn_gate.weight", &layer.AttentionGate,
-						uint64(spec.EmbeddingLength), valueDimension),
-				)
+				embed, heads := uint64(spec.EmbeddingLength), uint64(spec.SSMTimeStepRank)
+				if err := bindProjectionPair(catalog, prefix, "attn_qkv_gate.weight", "attn_qkv.weight", "attn_gate.weight",
+					&layer.AttentionQKV, &layer.AttentionGate, embed, keyDimension*tensor.PairedExtent+valueDimension, valueDimension); err != nil {
+					return true, err
+				}
+				if err := bindProjectionPair(catalog, prefix, "ssm_beta_alpha.weight", "ssm_beta.weight", "ssm_alpha.weight",
+					&layer.SSMBeta, &layer.SSMAlpha, embed, heads, heads); err != nil {
+					return true, err
+				}
 			}
 			bindings = append(bindings,
 				requiredTensorPointer("ssm_conv1d.weight", &layer.SSMConv1D,
@@ -137,12 +140,6 @@ func loadRecurrentMixerLayer(
 				requiredTensorPointer("ssm_norm.weight", &layer.SSMNorm, uint64(spec.SSMStateSize)),
 				requiredTensorPointer("ssm_out.weight", &layer.SSMOutput, valueDimension, uint64(spec.EmbeddingLength)),
 			)
-			if plan.AttentionGraph.deltaProjection != gatedDeltaInterleavedProjections {
-				bindings = append(bindings,
-					requiredTensorPointer("ssm_beta.weight", &layer.SSMBeta, uint64(spec.EmbeddingLength), uint64(spec.SSMTimeStepRank)),
-					requiredTensorPointer("ssm_alpha.weight", &layer.SSMAlpha, uint64(spec.EmbeddingLength), uint64(spec.SSMTimeStepRank)),
-				)
-			}
 		} else {
 			bindings = append(bindings,
 				requiredTensorPointer(attentionQueryWeightTensor, &layer.AttentionQ,

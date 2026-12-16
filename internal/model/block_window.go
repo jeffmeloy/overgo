@@ -26,7 +26,7 @@ func (s Spec) HoldsGatedDeltaWindow(plan LayerPlan, weights LayerWeights) bool {
 	f32 := func(info *gguf.TensorInfo) bool { return info != nil && info.Type == gguf.DTypeF32 }
 	return plan.Recurrent && windowGatesBy(plan.AttentionGraph.deltaProjection) &&
 		s.SSMStateSize == tensor.GatedDeltaWindowWidth && s.SSMConvKernel == tensor.GatedDeltaWindowKernel &&
-		f32(weights.SSMConv1D) && weights.SSMAlpha != nil && weights.SSMBeta != nil
+		f32(weights.SSMConv1D) && weights.AttentionGate != nil && weights.SSMAlpha != nil && weights.SSMBeta != nil
 }
 
 // LayerWindow is the rows a layer's verify window keeps for its commit (verify.cpp's qkv_L_, h_L_, gate_L_ and beta_L_,

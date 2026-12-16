@@ -90,6 +90,7 @@ func (condNode) isExpr()    {}
 type stmt interface{ isStmt() }
 
 type textStmt struct{ text string }
+type generationStmt []stmt
 type outputStmt struct {
 	expr expr
 	cond expr // ternary condition (nullable)
@@ -127,9 +128,10 @@ type macroStmt struct {
 	body   []stmt
 }
 
-func (textStmt) isStmt()   {}
-func (outputStmt) isStmt() {}
-func (ifStmt) isStmt()     {}
-func (forStmt) isStmt()    {}
-func (setStmt) isStmt()    {}
-func (macroStmt) isStmt()  {}
+func (textStmt) isStmt()       {}
+func (generationStmt) isStmt() {}
+func (outputStmt) isStmt()     {}
+func (ifStmt) isStmt()         {}
+func (forStmt) isStmt()        {}
+func (setStmt) isStmt()        {}
+func (macroStmt) isStmt()      {}

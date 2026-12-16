@@ -51,6 +51,75 @@ var standInKeys = []string{"tokenizer.ggml.tokens", "tokenizer.ggml.token_type",
 // controlTokenType is the GGUF token type of a control token, which a recording keeps at its id.
 const controlTokenType = 3
 
+func pinnedHeaderFiles(t *testing.T) []headerFile {
+	t.Helper()
+	var headers recordedHeaders
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(qwen4Headers))(t), &headers))
+	files := make([]headerFile, len(headers.Files))
+	for index, file := range headers.Files {
+		files[index] = decodeHeaderFile(t, file)
+	}
+	return files
+}
+
+func TestPinnedHyperTrunkBindsWithoutDraftExecution(t *testing.T) {
+	t.Run("joined projections", func(t *testing.T) { checkGatedBlocks(t, true) })
+	pin := testcheck.Must(lookupPinnedRecipe("Qwen4-35B-A3B"))(t)
+	root := layOutRecipe(t, t.TempDir(), "base", pin, pinnedHeaderFiles(t), nil)
+	recipe := testcheck.Must(OpenPinnedRecipe(pin.Name, root))(t)
+	file := testcheck.Must(gguf.Open(recipe.Paths()[0]))(t)
+	defer func() { testcheck.NoError(t, file.Close()) }()
+	spec := recipe.Spec()
+	weights := testcheck.Must(ReadWeights(file, spec))(t)
+	plan := testcheck.Must(CompileModelPlanWithProfile(spec, weights, spec.Profile()))(t)
+	draft := plan.Draft()
+	if !draft.HasHead(0) || draft.SessionEligible() || draft.SupportsMTPOnly || weights.SingleCatalogDraft != nil {
+		t.Fatalf("expected an embedded head outside the dense draft session, got %+v", draft)
+	}
+	if _, err := plan.DraftProgram(0); err == nil {
+		t.Fatal("ordinary decode compiled an unqualified draft")
+	}
+	if len(weights.Layers) != 40 || !plan.HasCacheSchemas() || weights.NGramTokenEmbedding == nil || weights.NGramTokenEmbedding.Shard != 1 {
+		t.Fatal("incomplete trunk, cache or lexical table")
+	}
+	for block, layer := range weights.Layers {
+		compiled := testcheck.Must(plan.Layer(uint32(block)))(t)
+		if layer.Recurrent != (block%4 != 3) || compiled.Recurrent != layer.Recurrent || (layer.NGramKey != nil) != (block == 1) {
+			t.Fatalf("unexpected mixer or n-gram ownership at block %d", block)
+		}
+	}
+	bound := make(map[string]gguf.TensorInfo)
+	for _, info := range weights.TensorInfos() {
+		bound[info.Name] = info
+	}
+	for _, info := range file.Tensors {
+		if strings.HasPrefix(info.Name, "blk.40.") {
+			if _, ok := bound[info.Name]; ok {
+				t.Fatalf("draft tensor %s in ordinary decode", info.Name)
+			}
+		} else if bound[info.Name] != info {
+			t.Fatalf("trunk tensor %s missing or changed", info.Name)
+		}
+	}
+	for _, name := range []string{"blk.0.hc_attn_down_inject.weight", "blk.0.hc_ffn_down_inject.weight",
+		"blk.0.attn_qkv_gate.weight", "blk.0.ssm_beta_alpha.weight", "blk.40.nextn.eh_proj.weight"} {
+		i := slices.IndexFunc(file.Tensors, func(info gguf.TensorInfo) bool { return info.Name == name })
+		if i < 0 {
+			t.Fatalf("missing test tensor %s", name)
+		}
+		file.Tensors[i].Shape[1]--
+		_, err := ReadWeights(file, spec)
+		file.Tensors[i].Shape[1]++
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Fatalf("wrong shape for %s returned %v", name, err)
+		}
+	}
+	file.Tensors = append(file.Tensors, tensorInfo("blk.0.attn_gate.weight", 2048, 4096))
+	if _, err := ReadWeights(file, spec); err == nil || !strings.Contains(err.Error(), "blk.0.attn_gate.weight") {
+		t.Fatalf("ambiguous projection layout returned %v", err)
+	}
+}
+
 // TestQwen4RecipeMatchesPinnedReference binds the Qwen4-35B-A3B recipe (two Unsloth Q8_0 shards, the draft layer the
 // first embeds and the BF16 vision projector) to its recorded headers, laid out as the pinned files (each its pinned
 // size, its tensor bytes absent), and checks what it derives: 40 trunk blocks of three gated-delta layers to an
@@ -63,12 +132,7 @@ func TestQwen4RecipeMatchesPinnedReference(t *testing.T) {
 	if folder := os.Getenv("OVERGO_RECORD_QWEN4_HEADERS"); folder != "" {
 		recordQwen4Headers(t, pin, folder)
 	}
-	var headers recordedHeaders
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(qwen4Headers))(t), &headers))
-	files := make([]headerFile, len(headers.Files))
-	for index, file := range headers.Files {
-		files[index] = decodeHeaderFile(t, file)
-	}
+	files := pinnedHeaderFiles(t)
 	root := t.TempDir()
 	base := layOutRecipe(t, root, "base", pin, files, nil)
 

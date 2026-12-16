@@ -983,6 +983,10 @@ func (l *layerCatalogLoader) loadDraftCatalogs(result Weights) (Weights, error) 
 	catalog := l.catalog
 	spec, profile, draftPlan, mtpOnly := l.spec, l.profile, l.draftPlan, l.mtpOnly
 	hasOptionalDraft, optionalDraftOnly := l.hasOptionalDraft, l.optionalDraftOnly
+	if profile.LayerTopology == layerTopologyGatedHyper && draftPlan.HasHead(firstDraftHead) {
+		_, err := bindEmbeddedHyperDraft(catalog, spec)
+		return result, err
+	}
 	if draftPlan.Kind == draftSingleCatalog && draftPlan.SessionEligible() {
 		prefix := fmt.Sprintf("blk.%d.", draftPlan.Block(spec.BlockCount, tensor.FirstOffset))
 		mtp := &SingleDraftWeights{}

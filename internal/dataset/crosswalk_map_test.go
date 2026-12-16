@@ -346,7 +346,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "areas", Kind: CrosswalkReduceStage, Section: "§19", Reference: "combine_sharegpt.evalsets.areas.Areas",
-			Owner:       toMake(curationPackage, "declared areas, or the rank graph with local outlier factor and deterministic Leiden communities"),
+			Owner:       toMake(curationPackage, "declared areas, or the rank graph with local outlier factor and deterministic Leiden communities. TestReleasedAreasMatchPinnedFamilies replays the graph on both pinned releases and isolates the fit view."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/010-areas.jsonl.gz", SHA256: "090b85e4df8e0e6e98694a06a6bde042fc53f243d5466b34478bc5bf7577a5dc"}), numerical(MilestoneTolerance, FixtureRef{Path: "fixtures/golden/m2/dump/area.jsonl", SHA256: "8c5952ebc9714348ba14414fa12b7f7166dfe35ce11e70806d657f9d1a47c353"})},
 		},
 		{

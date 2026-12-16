@@ -1,0 +1,20 @@
+{
+  "commit": "6dfb8ff66519282cc8481f4372b9642a34d47827",
+  "areas_sha256": "8d04598250f7630e367b31d868d035f93ecb0976021c17dd59fed18040c694ba",
+  "graph_sha256": "268119eb82ee393e30326467713807922811bb20107d278e19860bb0f72d6c23",
+  "max_levels": 50,
+  "gain_epsilon": 1e-12,
+  "min_size": 3,
+  "min_weight": "0.0666667",
+  "outlier_ratio": "2",
+  "neighbours": 15,
+  "subsamples": 5,
+  "resolutions": [
+    "0.5",
+    "1",
+    "2"
+  ],
+  "stability": 0.945554,
+  "outliers": 6,
+  "resolution": 2.0
+}

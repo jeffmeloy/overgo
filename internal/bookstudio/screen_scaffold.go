@@ -664,6 +664,36 @@ func FormatScreenplayReviewMarkdown(p *Project, rep ContinuityReport) string {
 		for _, sc := range ch.Scenes {
 			fmt.Fprintf(&b, "\n### Scene `%s` — %s (`%s`: %s | %s | %s)\n",
 				sc.ID, sc.Title, sc.LocationID, nonEmpty(locName[sc.LocationID], sc.LocationID), sc.TimeOfDay, sc.LightingKey)
+			if sc.SceneState != nil {
+				var stParts []string
+				if sc.SceneState.LightingState != "" {
+					stParts = append(stParts, "lighting=`"+sc.SceneState.LightingState+"`")
+				}
+				if sc.SceneState.WeatherState != "" {
+					stParts = append(stParts, "weather=`"+sc.SceneState.WeatherState+"`")
+				}
+				if len(sc.SceneState.PropOwners) > 0 {
+					var po []string
+					for k, v := range sc.SceneState.PropOwners {
+						po = append(po, fmt.Sprintf("%s→%s", k, nonEmpty(charName[v], v)))
+					}
+					stParts = append(stParts, "props=("+strings.Join(po, ", ")+")")
+				}
+				if len(stParts) > 0 {
+					fmt.Fprintf(&b, "- **Scene State:** %s\n", strings.Join(stParts, " | "))
+				}
+			}
+			if sc.World != nil {
+				if sc.World.Architecture != "" {
+					fmt.Fprintf(&b, "- **World Architecture:** %s\n", sc.World.Architecture)
+				}
+				if sc.World.LightingPhysics != "" {
+					fmt.Fprintf(&b, "- **Lighting Physics:** %s\n", sc.World.LightingPhysics)
+				}
+				if sc.World.AmbientSoundscape != "" {
+					fmt.Fprintf(&b, "- **Ambient Soundscape:** %s\n", sc.World.AmbientSoundscape)
+				}
+			}
 			for _, sh := range sc.Shots {
 				words := len(strings.Fields(sh.DialogText))
 				wps := 0.0
@@ -698,7 +728,21 @@ func FormatScreenplayReviewMarkdown(p *Project, rep ContinuityReport) string {
 				if len(propNames) > 0 {
 					fmt.Fprintf(&b, " | **Props:** %s", strings.Join(propNames, ", "))
 				}
+				if len(sh.AssetRefs) > 0 {
+					fmt.Fprintf(&b, " | **Assets:** `%s`", strings.Join(sh.AssetRefs, "`, `"))
+				}
 				b.WriteString("\n")
+				if strings.TrimSpace(sh.Camera) != "" {
+					fmt.Fprintf(&b, "- **Camera:** %s\n", sh.Camera)
+				}
+				if strings.TrimSpace(sh.Soundscape) != "" {
+					fmt.Fprintf(&b, "- **Soundscape:** %s\n", sh.Soundscape)
+				}
+				if strings.TrimSpace(sh.EntryState) != "" || strings.TrimSpace(sh.ExitState) != "" {
+					fmt.Fprintf(&b, "- **Continuity:** *Entry:* %s → *Exit:* %s\n",
+						nonEmpty(strings.TrimSpace(sh.EntryState), "(opening)"),
+						nonEmpty(strings.TrimSpace(sh.ExitState), "(hold)"))
+				}
 				fmt.Fprintf(&b, "- **Visual:** %s\n", sh.VisualPrompt)
 				if len(sh.ActorPositions) > 0 {
 					b.WriteString("- **Room Positions:**\n")

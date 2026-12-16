@@ -186,9 +186,10 @@ type DirectRequest struct {
 	ShotID           string             `json:"shot_id"`
 	SceneTitle       string             `json:"scene_title"`
 	SceneMood        string             `json:"scene_mood"`
-	BeatPrompt       string             `json:"beat_prompt"`
-	CameraHint       string             `json:"camera_hint"`
-	BlockingNote     string             `json:"blocking_note,omitempty"`
+	BeatPrompt       string                 `json:"beat_prompt"`
+	CameraHint       string                 `json:"camera_hint"`
+	SoundscapeHint   string                 `json:"soundscape_hint,omitempty"`
+	BlockingNote     string                 `json:"blocking_note,omitempty"`
 	DurationSec      float64            `json:"duration_sec"`
 	FlavourSkillID   string             `json:"flavour_skill_id,omitempty"`
 	Bindings         []ReferenceBinding     `json:"bindings"`

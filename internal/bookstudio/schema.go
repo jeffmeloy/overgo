@@ -254,11 +254,15 @@ type StoryBeat struct {
 	WorldCue               string   `json:"world_cue,omitempty"` // environmental/world-building progression during this beat
 	CameraNote             string   `json:"camera_note,omitempty"`
 	SoundscapeCue          string   `json:"soundscape_cue,omitempty"`
-	CharacterIDs           []string `json:"character_ids,omitempty"`
-	BackgroundCharacterIDs []string `json:"background_character_ids,omitempty"`
-	AssetRefs              []string `json:"asset_refs,omitempty"`
-	EntryState             string   `json:"entry_state,omitempty"`
-	ExitState              string   `json:"exit_state,omitempty"`
+	CharacterIDs           []string          `json:"character_ids,omitempty"`
+	BackgroundCharacterIDs []string          `json:"background_character_ids,omitempty"`
+	PropIDs                []string          `json:"prop_ids,omitempty"`
+	ExitingCharacterIDs    []string          `json:"exiting_character_ids,omitempty"`
+	AssetRefs              []string          `json:"asset_refs,omitempty"`
+	ActorPositions         []ActorPosition   `json:"actor_positions,omitempty"`
+	PerformanceBeats       []PerformanceBeat `json:"performance_beats,omitempty"`
+	EntryState             string            `json:"entry_state,omitempty"`
+	ExitState              string            `json:"exit_state,omitempty"`
 }
 
 // SceneState tracks physical room continuity across a scene so characters, props,

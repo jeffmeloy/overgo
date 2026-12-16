@@ -4,7 +4,10 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 )
 
 //go:embed examples/the_monkeys_paw.txt
@@ -79,4 +82,70 @@ func extractOpeningBeats(full string, count int) string {
 		}
 	}
 	return strings.Join(kept, "\n\n")
+}
+
+// MasterScreenplayJSON represents an explicit-attribute JSON screenplay master
+// (cast bible, single-room plates/props, scenes with World/SceneState, and Beats/Shots)
+// that can be imported directly into BookStudio, compiled to clips, and reviewed in Markdown
+// before spending any GPU render time.
+type MasterScreenplayJSON struct {
+	Title      string          `json:"title,omitempty"`
+	Author     string          `json:"author,omitempty"`
+	Characters []CharacterCard `json:"characters"`
+	Locations  []AssetCard     `json:"locations"`
+	Chapters   []Chapter       `json:"chapters"`
+}
+
+// ImportMasterScreenplay loads a curated MasterScreenplayJSON file into the BookStudio store,
+// compiles scene beats into continuous clips sized to cfg/VRAMPlan (when shots aren't already
+// explicit), runs screenplay normalization & continuity validation, and persists the project.
+func ImportMasterScreenplay(store *Store, masterPath string, cfg ProjectConfig) (*Project, ClipCompileReport, ContinuityReport, error) {
+	raw, err := os.ReadFile(masterPath)
+	if err != nil {
+		return nil, ClipCompileReport{}, ContinuityReport{}, fmt.Errorf("read master screenplay %s: %w", masterPath, err)
+	}
+	var m MasterScreenplayJSON
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, ClipCompileReport{}, ContinuityReport{}, fmt.Errorf("parse master screenplay %s: %w", masterPath, err)
+	}
+	title := nonEmpty(strings.TrimSpace(m.Title), strings.TrimSuffix(filepath.Base(masterPath), filepath.Ext(masterPath)))
+	p, err := store.Create(title, "", cfg)
+	if err != nil {
+		return nil, ClipCompileReport{}, ContinuityReport{}, err
+	}
+	p.Characters = m.Characters
+	p.Locations = m.Locations
+	p.Chapters = m.Chapters
+	p.VRAMPlan = DeriveVRAMPlan(p.Config)
+
+	needsCompile := false
+	for _, ch := range p.Chapters {
+		for _, sc := range ch.Scenes {
+			if len(sc.Beats) > 0 && len(sc.Shots) == 0 {
+				needsCompile = true
+				break
+			}
+		}
+	}
+	var compRep ClipCompileReport
+	if needsCompile {
+		compRep = CompileContinuousScenesToClips(p)
+	} else {
+		assignReferenceLines(p)
+		NormalizeScreenplayAssetsAndLines(p)
+	}
+	now := time.Now().UTC()
+	p.StageStatus[StageScreenPlan] = StageSummary{
+		Status:    StatusCompleted,
+		Completed: countShots(p),
+		Total:     countShots(p),
+		StartedAt: now,
+		EndedAt:   now,
+		Note:      fmt.Sprintf("Imported master screenplay %s (%d shots)", filepath.Base(masterPath), countShots(p)),
+	}
+	contRep := ValidateScreenplayContinuity(p)
+	if err := store.Save(p); err != nil {
+		return nil, compRep, contRep, err
+	}
+	return p, compRep, contRep, nil
 }

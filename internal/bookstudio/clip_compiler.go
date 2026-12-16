@@ -116,7 +116,11 @@ func ExtractContinuousBeats(sc Scene) []StoryBeat {
 			SoundscapeCue:          sh.Soundscape,
 			CharacterIDs:           append([]string(nil), sh.CharacterIDs...),
 			BackgroundCharacterIDs: append([]string(nil), sh.BackgroundCharacterIDs...),
+			PropIDs:                append([]string(nil), sh.PropIDs...),
+			ExitingCharacterIDs:    append([]string(nil), sh.ExitingCharacterIDs...),
 			AssetRefs:              append([]string(nil), sh.AssetRefs...),
+			ActorPositions:         append([]ActorPosition(nil), sh.ActorPositions...),
+			PerformanceBeats:       append([]PerformanceBeat(nil), sh.PerformanceBeats...),
 			EntryState:             sh.EntryState,
 			ExitState:              sh.ExitState,
 		})
@@ -136,7 +140,11 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 	maxFrames, maxSec := DeriveSegmentLimitSeconds(p.Config, p.VRAMPlan)
 	fps := maxInt(1, p.Config.FPS)
 	overlapFrames := p.VRAMPlan.ContinuationOverlap
-	if overlapFrames <= 0 {
+	if p.Config.UseMotionContext && p.Config.ContinuationOverlapRatio <= 0 {
+		// Zero-VAE ComfyUI-H3-Motion-Context carries a compact 22f (~0.92s) masked latent join,
+		// freeing nearly the full 15.08s L4 window for brand-new story on every continuation clip.
+		overlapFrames = 22
+	} else if overlapFrames <= 0 {
 		overlapFrames = DeriveHalfClipOverlapFrames(maxFrames, p.Config.ContinuationOverlapRatio, maxFrames/2)
 	}
 	rep := ClipCompileReport{
@@ -149,6 +157,15 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 	byID := map[string]CharacterCard{}
 	for _, c := range p.Characters {
 		byID[c.ID] = c
+	}
+	propByHandle := map[string]string{}
+	for _, l := range p.Locations {
+		if strings.EqualFold(l.Kind, "prop") {
+			if l.Handle != "" {
+				propByHandle[strings.ToLower(strings.TrimSpace(l.Handle))] = l.ID
+			}
+			propByHandle[strings.ToLower(strings.TrimSpace(l.ID))] = l.ID
+		}
 	}
 
 	globalShot := 0
@@ -167,8 +184,8 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 
 			// On swapless <=56 GB hosts (e.g. Colab L4 53 GB), total rendered frames cap at 362f (15.08s),
 			// so Clip 1 of each scene carries up to maxSec (15.08s) of new story while every subsequent
-			// continuous_latent clip carries overlapSec (e.g. 7.29s last half) + (maxSec - overlapSec)
-			// of brand-new story so no dialogue or choreography is ever compressed at the clip tail!
+			// continuous_latent clip carries overlapSec + (maxSec - overlapSec) of brand-new story
+			// so no dialogue or choreography is ever compressed at the clip tail!
 			firstClipBudgetSec := maxSec
 			contClipBudgetSec := maxSec
 			if !(p.VRAMPlan.BudgetVRAMGB >= 40 && p.VRAMPlan.HostRAMGB >= 64) && maxSec > rep.OverlapSec+3.5 {
@@ -178,7 +195,7 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 			// Normalize each beat's natural dramatic duration (never rushing dialogue).
 			normBeats := make([]StoryBeat, len(beats))
 			for i, b := range beats {
-				words := len(strings.Fields(b.DialogText))
+				words := countBeatSpokenWords(b)
 				minDur := b.DurationSec
 				if words > 0 {
 					speechMin := round2(float64(words)/DramaticSpeechWordsPerSecond + ActionBeatPadSeconds)
@@ -196,22 +213,28 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 				normBeats[i] = b
 			}
 
-			// Greedily pack consecutive beats into maximal continuous clips respecting per-clip net budgets.
+			// Greedily pack consecutive beats into maximal continuous clips respecting per-clip
+			// duration budgets and H3 spoken-word density (<= 32 words/clip so speech is never rushed).
 			var groups [][]StoryBeat
 			var cur []StoryBeat
 			curDur := 0.0
+			curWords := 0
 			for _, b := range normBeats {
 				budget := firstClipBudgetSec
 				if len(groups) > 0 {
 					budget = contClipBudgetSec
 				}
-				if len(cur) > 0 && curDur+b.DurationSec > budget+0.05 {
+				bw := countBeatSpokenWords(b)
+				maxWords := maxInt(28, int(math.Round(budget*2.25)))
+				if len(cur) > 0 && (curDur+b.DurationSec > budget+0.05 || (curWords > 0 && bw > 0 && curWords+bw > maxWords)) {
 					groups = append(groups, cur)
 					cur = nil
 					curDur = 0
+					curWords = 0
 				}
 				cur = append(cur, b)
 				curDur += b.DurationSec
+				curWords += bw
 			}
 			if len(cur) > 0 {
 				groups = append(groups, cur)
@@ -243,8 +266,14 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 				var dlgParts, vocalParts, visualParts, actionBeats, soundParts, camParts []string
 				charSet := map[string]bool{}
 				bgSet := map[string]bool{}
+				propSet := map[string]bool{}
+				exitSet := map[string]bool{}
 				refSet := map[string]bool{}
-				var charIDs, bgIDs, assetRefs []string
+				posSeen := map[string]bool{}
+				var charIDs, bgIDs, propIDs, exitIDs, assetRefs []string
+				var actorPositions []ActorPosition
+				var perfBeats []PerformanceBeat
+				var dialogueTurns []DialogueTurn
 				speakerID := ""
 
 				for bi, b := range grp {
@@ -262,26 +291,100 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 							bgIDs = append(bgIDs, cid)
 						}
 					}
+					for _, pid := range b.PropIDs {
+						if pid != "" && !propSet[pid] {
+							propSet[pid] = true
+							propIDs = append(propIDs, pid)
+						}
+					}
+					for _, cid := range b.ExitingCharacterIDs {
+						if cid != "" && !exitSet[cid] {
+							exitSet[cid] = true
+							exitIDs = append(exitIDs, cid)
+						}
+					}
 					for _, ref := range b.AssetRefs {
 						if ref != "" && !refSet[ref] {
 							refSet[ref] = true
 							assetRefs = append(assetRefs, ref)
 						}
-					}
-					if speakerID == "" && b.SpeakerID != "" {
-						speakerID = b.SpeakerID
-					}
-					if d := strings.TrimSpace(b.DialogText); d != "" {
-						dlgParts = append(dlgParts, d)
-						spkName := b.SpeakerID
-						if c, ok := byID[b.SpeakerID]; ok && c.Name != "" {
-							spkName = c.Name
+						if pid, ok := propByHandle[strings.ToLower(strings.TrimSpace(ref))]; ok && !propSet[pid] {
+							propSet[pid] = true
+							propIDs = append(propIDs, pid)
 						}
-						vd := strings.TrimSpace(b.VocalDirection)
-						if vd == "" {
-							vd = fmt.Sprintf("%s speaks naturally", nonEmpty(spkName, "Speaker"))
+					}
+					for _, ap := range b.ActorPositions {
+						aid := strings.TrimSpace(ap.ActorID)
+						if aid != "" && !posSeen[aid] {
+							posSeen[aid] = true
+							actorPositions = append(actorPositions, ap)
 						}
-						vocalParts = append(vocalParts, fmt.Sprintf("%s (%s)", nonEmpty(spkName, "Speaker"), vd))
+					}
+					if len(b.PerformanceBeats) > 0 {
+						for _, pb := range b.PerformanceBeats {
+							perfBeats = append(perfBeats, pb)
+							if d := strings.TrimSpace(pb.Dialog); d != "" {
+								spk := nonEmpty(strings.TrimSpace(pb.ActorID), b.SpeakerID)
+								if speakerID == "" && spk != "" {
+									speakerID = spk
+								}
+								vd := strings.TrimSpace(pb.VocalTone)
+								if vd == "" {
+									vd = strings.TrimSpace(b.VocalDirection)
+								}
+								dialogueTurns = append(dialogueTurns, DialogueTurn{
+									SpeakerID:      spk,
+									Line:           d,
+									VocalDirection: vd,
+								})
+								dlgParts = append(dlgParts, d)
+								spkName := spk
+								if c, ok := byID[spk]; ok && c.Name != "" {
+									spkName = c.Name
+								}
+								vocalParts = append(vocalParts, fmt.Sprintf("%s (%s)", nonEmpty(spkName, "Speaker"), nonEmpty(vd, "speaks naturally")))
+							}
+						}
+					} else {
+						if speakerID == "" && b.SpeakerID != "" {
+							speakerID = b.SpeakerID
+						}
+						if d := strings.TrimSpace(b.DialogText); d != "" {
+							dlgParts = append(dlgParts, d)
+							spkName := b.SpeakerID
+							if c, ok := byID[b.SpeakerID]; ok && c.Name != "" {
+								spkName = c.Name
+							}
+							vd := strings.TrimSpace(b.VocalDirection)
+							if vd == "" {
+								vd = fmt.Sprintf("%s speaks naturally", nonEmpty(spkName, "Speaker"))
+							}
+							vocalParts = append(vocalParts, fmt.Sprintf("%s (%s)", nonEmpty(spkName, "Speaker"), vd))
+							dialogueTurns = append(dialogueTurns, DialogueTurn{
+								SpeakerID:      b.SpeakerID,
+								Line:           d,
+								VocalDirection: vd,
+							})
+							perfActor := b.SpeakerID
+							if perfActor == "" && len(b.CharacterIDs) > 0 {
+								perfActor = b.CharacterIDs[0]
+							}
+							perfBeats = append(perfBeats, PerformanceBeat{
+								ActorID:        perfActor,
+								PhysicalAction: strings.TrimSpace(b.VisualBeat),
+								Dialog:         d,
+								VocalTone:      vd,
+							})
+						} else if vb := strings.TrimSpace(b.VisualBeat); vb != "" {
+							perfActor := b.SpeakerID
+							if perfActor == "" && len(b.CharacterIDs) > 0 {
+								perfActor = b.CharacterIDs[0]
+							}
+							perfBeats = append(perfBeats, PerformanceBeat{
+								ActorID:        perfActor,
+								PhysicalAction: vb,
+							})
+						}
 					}
 					vb := strings.TrimSpace(b.VisualBeat)
 					if wc := strings.TrimSpace(b.WorldCue); wc != "" {
@@ -343,15 +446,20 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 					TransitionIn:           trIn,
 					TransitionOut:          trOut,
 					VisualPrompt:           worldPrefix + strings.Join(visualParts, " Continuing smoothly in the same shot, "),
+					ActorPositions:         actorPositions,
+					PerformanceBeats:       perfBeats,
 					ActionBeats:            actionBeats,
 					EntryState:             grp[0].EntryState,
 					ExitState:              grp[len(grp)-1].ExitState,
 					Camera:                 cam,
 					CharacterIDs:           charIDs,
 					BackgroundCharacterIDs: cleanBG,
+					PropIDs:                propIDs,
+					ExitingCharacterIDs:    exitIDs,
 					AssetRefs:              assetRefs,
 					SpeakerID:              speakerID,
 					DialogText:             strings.Join(dlgParts, " "),
+					DialogueTurns:          dialogueTurns,
 					VocalDirection:         strings.Join(vocalParts, "; "),
 					Soundscape:             strings.Join(dedupeStrings(soundParts), "; "),
 					TargetSeconds:          totalDur,
@@ -373,6 +481,19 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 	assignReferenceLines(p)
 	NormalizeScreenplayAssetsAndLines(p)
 	return rep
+}
+
+func countBeatSpokenWords(b StoryBeat) int {
+	if len(b.PerformanceBeats) > 0 {
+		total := 0
+		for _, pb := range b.PerformanceBeats {
+			total += len(strings.Fields(pb.Dialog))
+		}
+		if total > 0 {
+			return total
+		}
+	}
+	return len(strings.Fields(b.DialogText))
 }
 
 func dedupeStrings(in []string) []string {

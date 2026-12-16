@@ -1676,6 +1676,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 		SceneMood:        sceneMood,
 		BeatPrompt:       sh.VisualPrompt,
 		CameraHint:       sh.Camera,
+		SoundscapeHint:   sh.Soundscape,
 		BlockingNote:     blockingNote,
 		DurationSec:      dur,
 		FlavourSkillID:   nonEmpty(p.Config.FlavourSkill, "gothic_suspense"),

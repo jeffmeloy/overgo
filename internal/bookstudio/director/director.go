@@ -152,7 +152,7 @@ func defaultSceneAnalysis(req DirectRequest) SceneAnalysis {
 		LightingContinuity:    nonEmpty(req.SceneMood, "consistent motivated practical lighting matching location card"),
 		ActionBeats:           []string{strings.TrimSpace(req.BeatPrompt)},
 		FacialPerformance:     "natural micro-expressions, attentive gaze, clear lip articulation on every spoken word",
-		SoundscapeCue:         fmt.Sprintf("Diegetic ambience for %s with clear foreground voice and subtle movement foley", nonEmpty(req.SceneTitle, "scene")),
+		SoundscapeCue:         nonEmpty(strings.TrimSpace(req.SoundscapeHint), fmt.Sprintf("Diegetic ambience for %s with clear foreground voice and subtle movement foley", nonEmpty(req.SceneTitle, "scene"))),
 		MusicCue:              fmt.Sprintf("Subtle atmospheric underscore matching mood: %s", nonEmpty(req.SceneMood, "cinematic")),
 		AuthoritativeDialogue: append([]DialogueLine(nil), req.Dialogue...),
 	}

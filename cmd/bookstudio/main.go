@@ -49,7 +49,9 @@ func main() {
 	dailiesMP4 := flag.String("dailies-mp4", "", "Output MP4 path for -dailies")
 	dailiesNotes := flag.String("dailies-notes", "", "Output notes.md path for -dailies")
 	screenplayReviewID := flag.String("screenplay-review", "", "Print/write a human-readable screenplay & timing review sheet for a project ID and exit")
-	screenplayReviewOut := flag.String("screenplay-review-out", "", "Optional Markdown file path for -screenplay-review")
+	screenplayReviewOut := flag.String("screenplay-review-out", "", "Optional Markdown file path for -screenplay-review or -import-master")
+	importMasterPath := flag.String("import-master", "", "Import an explicit-attribute Master Screenplay JSON into the BookStudio store, validate continuity, and exit")
+	useMotionContext := flag.Bool("motion-context", true, "Enable zero-VAE ComfyUI-H3-Motion-Context (22f overlap) when importing/compiling a master screenplay")
 	mcpMode := flag.Bool("mcp", false, "Run BookStudio as a stdio MCP JSON-RPC 2.0 server for coding agents")
 	flag.Parse()
 
@@ -93,6 +95,40 @@ func main() {
 	store, err := bookstudio.NewStore(*dataDir)
 	if err != nil {
 		log.Fatalf("bookstudio store: %v", err)
+	}
+	if *importMasterPath != "" {
+		cfg := bookstudio.DefaultConfig()
+		cfg.VideoEngine = bookstudio.EngineMiniMaxH3Ref2VA
+		cfg.UseSparseAttention = true
+		cfg.UseMotionContext = *useMotionContext
+		cfg.HostRAMGB = *hostRAMGB
+		if *vramGB > 0 {
+			cfg.VRAMBudgetGB = *vramGB
+		}
+		if *useMotionContext {
+			cfg.ContinuationOverlapRatio = 0 // use compact 22f Motion Context overlap
+		}
+		p, compRep, contRep, err := bookstudio.ImportMasterScreenplay(store, *importMasterPath, cfg)
+		if err != nil {
+			log.Fatalf("import master %s: %v", *importMasterPath, err)
+		}
+		if *screenplayReviewOut != "" {
+			md := bookstudio.FormatScreenplayReviewMarkdown(p, contRep)
+			if err := os.WriteFile(*screenplayReviewOut, []byte(md), 0o644); err != nil {
+				log.Fatalf("write screenplay review: %v", err)
+			}
+		}
+		out, _ := json.MarshalIndent(map[string]any{
+			"project_id": p.ID,
+			"title":      p.Title,
+			"compile":    compRep,
+			"continuity": contRep,
+		}, "", "  ")
+		fmt.Println(string(out))
+		if !contRep.Pass {
+			os.Exit(1)
+		}
+		return
 	}
 	if *screenplayReviewID != "" {
 		p, err := store.Load(*screenplayReviewID)

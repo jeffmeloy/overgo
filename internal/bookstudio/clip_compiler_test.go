@@ -2,11 +2,15 @@ package bookstudio
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"overgo/internal/bookstudio/director"
 )
 
 func buildContinuousWorldTestProject(vramGB float64) *Project {
@@ -191,5 +195,80 @@ func TestCompileClipsHTTPEndpoint(t *testing.T) {
 	}
 	if resp.Compile.CompiledClips < 3 || !resp.TableRead.Pass {
 		t.Fatalf("unexpected compile response: %+v", resp)
+	}
+}
+
+func TestImportMonkeysPawV4MasterPreservesPerClipAttributes(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	cfg := DefaultConfig()
+	cfg.VideoEngine = EngineMiniMaxH3Ref2VA
+	cfg.VRAMBudgetGB = 24.0
+	cfg.HostRAMGB = 53.0
+	cfg.UseSparseAttention = true
+	cfg.UseMotionContext = true
+	cfg.ContinuationOverlapRatio = 0
+
+	masterPath := filepath.Join("examples", "monkeys_paw_v4_master.json")
+	p, compRep, contRep, err := ImportMasterScreenplay(store, masterPath, cfg)
+	if err != nil {
+		t.Fatalf("ImportMasterScreenplay: %v", err)
+	}
+	if compRep.OverlapFrames != 22 {
+		t.Fatalf("expected compact 22f Motion Context overlap, got %d", compRep.OverlapFrames)
+	}
+	if compRep.CompiledClips < 13 || compRep.CompiledClips > 17 {
+		t.Fatalf("expected 13-17 continuous 11-14s clips on L4, got %d (%+v)", compRep.CompiledClips, compRep)
+	}
+	if !contRep.Pass || contRep.ErrorCount != 0 {
+		t.Fatalf("expected v4 master to pass continuity gate with 0 errors, got %+v", contRep)
+	}
+	if contRep.WarningCount != 0 {
+		t.Fatalf("expected v4 master to have 0 warnings (clean-frame hygiene & pacing), got %d: %+v", contRep.WarningCount, contRep.Issues)
+	}
+
+	// Verify Clip 1 merges Beat 1 (Mr. White) + Beat 2 (Herbert) while preserving
+	// multi-speaker DialogueTurns, ActorPositions, PerformanceBeats, EntryState, ExitState, and Soundscape.
+	sc0 := &p.Chapters[0].Scenes[0]
+	sh0 := &sc0.Shots[0]
+	if len(sh0.DialogueTurns) != 2 {
+		t.Fatalf("expected 2 multi-speaker DialogueTurns in Clip 1, got %d (%+v)", len(sh0.DialogueTurns), sh0.DialogueTurns)
+	}
+	if sh0.DialogueTurns[0].SpeakerID != "char-mr-white" || sh0.DialogueTurns[1].SpeakerID != "char-herbert" {
+		t.Fatalf("unexpected speaker order in Clip 1: %+v", sh0.DialogueTurns)
+	}
+	if len(sh0.ActorPositions) < 3 {
+		t.Fatalf("expected 3 explicit ActorPositions in Clip 1, got %d", len(sh0.ActorPositions))
+	}
+	if len(sh0.PerformanceBeats) < 2 {
+		t.Fatalf("expected chronological PerformanceBeats in Clip 1, got %d", len(sh0.PerformanceBeats))
+	}
+	if sh0.EntryState == "" || sh0.ExitState == "" {
+		t.Fatalf("expected explicit EntryState and ExitState on Clip 1")
+	}
+
+	// Bind voice paths so <Audio 1>/<Audio 2> fire and verify deterministic 6-section H3 prompt compilation.
+	p.Characters[0].TurnaroundSheetPath = "assets/char-mr-white_card.png"
+	p.Characters[0].VoiceAudioPath = "assets/char-mr-white_voice.wav"
+	p.Characters[1].TurnaroundSheetPath = "assets/char-herbert_card.png"
+	p.Characters[1].VoiceAudioPath = "assets/char-herbert_voice.wav"
+	req := buildDirectRequest(p, sc0, sh0)
+	res, err := director.TwoPassDirect(context.Background(), nil, req)
+	if err != nil {
+		t.Fatalf("TwoPassDirect: %v", err)
+	}
+	for _, want := range []string{"<Audio 1>", "<Audio 2>", "(S1)", "(S2)", "By the closing frame,", "wooden tap"} {
+		if !strings.Contains(res.PromptText, want) {
+			t.Fatalf("expected compiled H3 prompt to contain %q, got:\n%s", want, res.PromptText)
+		}
+	}
+
+	md := FormatScreenplayReviewMarkdown(p, contRep)
+	for _, want := range []string{"World Architecture:", "Continuity:", "Room Positions:", "Performance Beats (Chronological):"} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("expected Markdown review to contain %q", want)
+		}
 	}
 }

@@ -859,6 +859,9 @@ func composeFallbackDescription(req DirectRequest, analysis SceneAnalysis) strin
 			}
 			parts = append(parts, beat.String())
 		}
+		if nextNote := strings.TrimSuffix(strings.TrimSpace(req.Continuity.NextShotNote), "."); nextNote != "" {
+			parts = append(parts, fmt.Sprintf("By the closing frame, %s.", nextNote))
+		}
 		return styleLead + "\n" + strings.Join(parts, " ")
 	}
 

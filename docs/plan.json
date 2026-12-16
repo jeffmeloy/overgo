@@ -25,20 +25,6 @@
       "title": "Qualify the Ada overlap on Wan clips first. Keep packing and query error profiles offline. In compile-binding, trace the Control peak across live sessions, allocator buckets and scratch before changing retention. Use one manifest writer, screen on L4 and qualify adaptive dispatch and fallback locally per workload.",
       "steps": [
         {
-          "id": "wan-clips",
-          "title": "Pair synchronous and overlapped eight-bit Wan on T2V, InP, Control and Camera. Use loop -run-tests -card -wan-clock paired with one clean executable and two pinned modules. Match pre-encode RGB hashes. Pair other surviving changes and combinations separately. Reuse the block replay for V-only and full output error, softmax total variation, top-mass overlap and Kendall tau-b on the bounded top-token union.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestWanSitePrecisionBindsMatchedProfilesAndQuality$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestWanPairedClipsBindQualityTimeAndPeak$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^(TestEightBitAttentionMatchesTheReferenceWithinItsTolerance|TestExecutorBF16AttentionMatchesRoundedReference|TestAttentionInRegistersAgreesWithTheNativeKernel|TestAttentionWritesEveryRowOnNaN)$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=modeltest ./internal/latentvideo -count=1 -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/latentvideo",
-            "internal/scorecard/wan_site_test.go",
-            "internal/scorecard/wan_paired_test.go",
-            "internal/scorecard/wan_paired_time.jsonl",
-            "internal/scorecard/wan_paired_clips.json"
-          ],
-          "rationale": "Use e803ae250082 as the control module. Match the build, hardware, data, workflow, seed, prompt and geometry. Require identical pre-encode RGB across schedules, mean PSNR at least 22 dB per clip against fresh full precision, and worst frame no worse than the historical site profile minimum per workflow. Require lower wall time at unchanged or lower peak for cold, warm and held-out runs separately. Report failures, first-output limits and run IDs. Keep the incumbent on any miss. No broader claim."
-        },
-        {
           "id": "compile-binding",
           "title": "Bind the kernel, its workspace and its precision policy together",
           "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanCompiledAttentionBindsPrecisionLayoutAndScratch$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanAttentionFallsBackOnStaleBindings$'",
@@ -46,10 +32,7 @@
             "internal/cuda/executor",
             "internal/latentvideo"
           ],
-          "rationale": "Use the simplest qualified kernel as the default. Select by legal shape, mask, dtype, live cache and available workspace using existing counters and bound timings. Avoid new scans and synchronization. Compare fixed dispatch, observation alone and adaptive dispatch. Count selection, shared K/V and fallback costs. Use the default on stale or missing evidence. Reuse existing descriptors. Recheck actual dispatch, affected paired clips, peak-device-memory and downstream parity before changing a recipe.",
-          "depends_on": [
-            "attention/wan-clips"
-          ]
+          "rationale": "Use the simplest qualified kernel as the default. Select by legal shape, mask, dtype, live cache and available workspace using existing counters and bound timings. Avoid new scans and synchronization. Compare fixed dispatch, observation alone and adaptive dispatch. Count selection, shared K/V and fallback costs. Use the default on stale or missing evidence. Reuse existing descriptors. Recheck actual dispatch, affected paired clips, peak-device-memory and downstream parity before changing a recipe."
         },
         {
           "id": "held-replay",
@@ -235,6 +218,16 @@
       "id": "checkpoint",
       "title": "Use the same test records as the background runner to identify covered checkpoints after interrupted runs. Keep publication an explicit owner action.",
       "steps": [
+        {
+          "id": "method-reach",
+          "title": "Narrow method-set retests to selectors that can change through promotion. Keep interface, reflection and dependency coverage conservative.",
+          "verify": "go test -count=1 ./internal/landing -run '^(TestAMethodSetChangeOwesTheTestsThatAskForIt|TestACountOfAnInterfacesMethodsAsksForNoTypesMethodSet|TestRepeatedBasesReuseReachWithoutChangingStanding)$' \u0026\u0026 go test -tags wholetree -count=1 ./internal/landing -run '^TestReachInvariants$'",
+          "files": [
+            "internal/landing/method_set_reach.go",
+            "internal/landing/method_set_reach_test.go"
+          ],
+          "rationale": "SQA-875. Replay 1b819c4f9 against current execution records. Expect no unrelated pass-through invalidation when adding Store.LocalLocations. Cover removal, signature changes, shadowing, method values and repeated bases. Retain whole-type reach for external observers. Check linked sources before touching reflection logic. Compare selected tests and prior durations separately from actual wall time."
+        },
         {
           "id": "coverage",
           "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",

@@ -36,7 +36,7 @@
             "internal/scorecard/wan_paired_time.jsonl",
             "internal/scorecard/wan_paired_clips.json"
           ],
-          "rationale": "Replay site captures for quality only. Match workflow, prompt, seed, shape, inputs, machine and recorder before timing. Reuse only proven unaffected controls. Link run IDs for GUI review. Separate profiles proving dispatch from wall runs measuring first-output, elapsed time, failure-rate and peak-device-memory. Freeze worst-frame PSNR on independent controls and require it plus 22 dB mean per clip at every scale. Keep the incumbent on a miss. Require held-out evidence for broader claims."
+          "rationale": "Use e803ae250082 as the control module. Match the build, hardware, data, workflow, seed, prompt and geometry. Require identical pre-encode RGB across schedules, mean PSNR at least 22 dB per clip against fresh full precision, and worst frame no worse than the historical site profile minimum per workflow. Require lower wall time at unchanged or lower peak for cold, warm and held-out runs separately. Report failures, first-output limits and run IDs. Keep the incumbent on any miss. No broader claim."
         },
         {
           "id": "compile-binding",

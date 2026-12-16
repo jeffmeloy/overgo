@@ -22,8 +22,21 @@
   "items": [
     {
       "id": "attention",
-      "title": "Land exact visibility before changing performance. Use clean refs, one kernel manifest writer at a time and one matched clip comparison. Screen on L4 and qualify on the local device. Charge selection and fallback to each served workload.",
+      "title": "Isolate Wan precision first. Fix exact visibility before tuning schedules. Use clean refs, one kernel manifest writer at a time and one matched clip comparison. Screen on L4 and qualify on the local device. Charge selection and fallback to each served workload.",
       "steps": [
+        {
+          "id": "wan-site-precision",
+          "title": "SQA-865. Isolate the effect of 8-bit attention before tuning Wan. Keep self and text on the requested path. Test BF16 storage separately for CLIP attention with its residual add and for the feed-forward GELU projection. Use existing fusions.",
+          "verify": "go test -count=1 ./internal/model -run '^TestABlocksNAGIsThePapersEquations$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestWanSitePrecision$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestWanSitePrecisionBindsMatchedProfilesAndQuality$'",
+          "card_work": true,
+          "files": [
+            "internal/model/block_conditioned_diffusion.go",
+            "internal/cuda/executor/native_attention_test.go",
+            "internal/scorecard",
+            "internal/latentvideo/eight_bit_attention_model_test.go"
+          ],
+          "rationale": "486efa55d measures the shipped presets. Its 8-bit flag also disables CLIP and GELU fusion. Check storage on and off, with and without vision. Isolate each change before pairing both. Reprofile affected 8-bit runs on all four workflows, including text-only GELU. Match controls by executed code, inputs and machine. Require actual kernels, clip quality bounds, a wall-time gain and protected peak-device-memory. Keep the incumbent on uncertainty. Reuse matching clips in paired-clips."
+        },
         {
           "id": "binding",
           "title": "Fix bidirectional reach across cell chunks in the host reference and CUDA. Bind exact reads, scratch and tiles together for each layer and request. Preserve the current numerical policy.",
@@ -37,19 +50,6 @@
             "internal/tensor/reference/ops_cell.go"
           ],
           "rationale": "Reproduce the truncated read at the 64-cell boundary. Validate actual reach against allocated chunks, including short prefixes and changed bounds. Separate logical visibility, physical pages and compute tiles. Bind masks, positions, Q/KV grouping, head width, dtype, reduction order and workspace before capture. Reuse the existing selector. Require reference, replay and scratch parity even if every scheduling trial loses."
-        },
-        {
-          "id": "wan-site-precision",
-          "title": "SQA-865. Isolate the effect of 8-bit attention before tuning Wan. Keep self and text on the requested path. Test BF16 storage separately for CLIP attention with its residual add and for the feed-forward GELU projection. Use existing fusions.",
-          "verify": "go test -count=1 ./internal/model -run '^TestABlocksNAGIsThePapersEquations$' \u0026\u0026 go test -count=1 ./internal/cuda/executor -run '^TestWanSitePrecision$' \u0026\u0026 go test -count=1 ./internal/scorecard -run '^TestWanSitePrecisionBindsMatchedProfilesAndQuality$'",
-          "card_work": true,
-          "files": [
-            "internal/model/block_conditioned_diffusion.go",
-            "internal/cuda/executor/native_attention_test.go",
-            "internal/scorecard",
-            "internal/latentvideo/eight_bit_attention_model_test.go"
-          ],
-          "rationale": "486efa55d measures the shipped presets. Its 8-bit flag also disables CLIP and GELU fusion. Check storage on and off, with and without vision. Isolate each change before pairing both. Reprofile affected 8-bit runs on all four workflows, including text-only GELU. Match controls by executed code, inputs and machine. Require actual kernels, clip quality bounds, a wall-time gain and protected peak-device-memory. Keep the incumbent on uncertainty. Reuse matching clips in paired-clips."
         },
         {
           "id": "ada-scheduling",
@@ -312,7 +312,7 @@
       "steps": [
         {
           "id": "reconcile",
-          "title": "Recount findings on the current trunk. Match each disposition to its proof, test interrupted publication and reject missing landing verdicts. Keep every gap covered by a shared fixture visible to publication.",
+          "title": "Fix verifiesGap before the next publication. Parse every validate command in compound checks and prevent duplicate intake rows. Recount findings on current trunk, bind dispositions to proof, test interrupted publication and reject missing landing verdicts.",
           "verify": "go test -count=1 ./cmd/finding -run '^(TestDispositionBatchResumesOnlyMatchingResolutions|TestOneResolutionDisposesEveryFindingItProves)$' \u0026\u0026 go test -count=1 ./cmd/overgodb -run '^TestFindingsRequireEvidenceForEveryDisposition$' \u0026\u0026 go run ./cmd/overgodb query -findings \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestAGapThatOpensAgainIsFiledUnderANewID|TestScorecardGapsBecomeProposals|TestGateNeedsItsOwnVerdict|TestLandReadsStructuredVerdict|TestAToolThatEndsWithoutAResultNamesItsCause|TestRowSequenceStateMachine)$' \u0026\u0026 go test -count=1 ./cmd/plan ./internal/plan -run '^(TestTheNextResponseNamesEverythingAnAgentActsOn|TestAStepHoldsOnlyItsFields)$'",
           "files": [
             "cmd/finding/main.go",
@@ -345,113 +345,6 @@
             "internal/server/chat_reasoning_test.go"
           ],
           "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
-        }
-      ]
-    },
-    {
-      "id": "cleanup",
-      "title": "Reconcile parked changes by package against current master. Start with evidence, storage and resource release. Keep both error checks. Apply the whole-tree number census once at the end and protect all changed serving paths.",
-      "steps": [
-        {
-          "id": "blank-errors",
-          "title": "Reconcile overgo-preset/blank-errors (fe947527e) and the parked 08b8729d0 edits by package. Preserve errors at the call site and keep concurrent serving changes.",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoBlankDiscardsAnError$'",
-          "files": [
-            "internal",
-            "cmd"
-          ],
-          "rationale": "The original census counted 532 discarded errors across 99 production packages. Recount on master. Propagate failures or report them at the boundary. Keep documented infallible writes exempt by type, including strings.Builder, bytes.Buffer, hash.Hash and fmt.Fprint to those writers. Track unchecked calls in tests and deferred cleanup separately."
-        },
-        {
-          "id": "or-conditions",
-          "title": "Reconcile overgo-servev/or-conditions (b10d0afff) against the same packages. Keep errors distinct from ordinary fallback conditions. Reuse the matching edits from or-on-blank only where their base agrees.",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorIsJoinedToAnotherReasonAndDropped$'",
-          "files": [
-            "internal",
-            "cmd"
-          ],
-          "rationale": "Check compound conditions such as err != nil || !holds in landing reach and validation. Keep ordinary fallback when the condition fails. Propagate or report the error when the operation fails. Allow a shared branch only if it handles the error. Test both outcomes against the merged blank-error changes.",
-          "depends_on": [
-            "cleanup/blank-errors"
-          ]
-        },
-        {
-          "id": "boundaries",
-          "title": "Reconcile overgo-preset/nmn (abc7c6485) and overgo-pace (9d59605f2). Share the ComfyUI boundary and derive machine capacity, wait and cancellation behavior from their sources.",
-          "verify": "go test ./internal/sampling -count=1 -run '^TestADenoiseAtComfysBoundaryCutsTheSchedule$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestSamplingNumbersAreBoundOrDerived$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestMachineNumbersAreDerived$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestWaitNumbersAreEventsOrDeclaredLimits$'",
-          "files": [
-            "internal/sampling",
-            "internal/latentimage/runtime_cuda.go",
-            "internal/repoanalysis",
-            "internal/modeldevice",
-            "internal/overgodb",
-            "internal/processcontrol",
-            "cmd/comfy-reference",
-            "cmd/swap",
-            "internal/trainingworkflow"
-          ],
-          "rationale": "Match comfy/samplers.py at and around 0.9999. Only above it takes the full schedule. Bind GBNF, greedy, regex, adaptive decay, tail, DRY, regularizedBeta and UniPC guards. Recheck load and checkpoint capacity on current master. Derive card units from measured capacity. Replace four polls with events. Bind swap ReadHeaderTimeout to an external limit and training expiry to delivery. Test cancellation and release."
-        },
-        {
-          "id": "definitions",
-          "title": "Bind decisions, reference formulas and all 36 command defaults at their source. Cover false-gain (0.05), media bytes (25,165,824) and image pixels (33,554,432) at the limit and one over. Retain preset and reading-room decisions.",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOwnerNumbersAreDecided$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestADecidedNumberIsTheAnswerItsCommitHolds$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^(TestFormulaNumbersAreDefinitions|TestQuantNumbersAreDefinitions)$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestNoNumericFlagDefaultIsTypedByHand$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^(TestValidateNumbersAreBoundOrDerived|TestSuiteSizesAreTheirRecords)$'",
-          "files": [
-            "internal/evaluation",
-            "internal/server",
-            "internal/decided",
-            "internal/repoanalysis",
-            "internal/audiodsp",
-            "internal/media",
-            "internal/vitencoder",
-            "internal/webuilane",
-            "internal/hostexpert",
-            "internal/dataset",
-            "internal/latentvideo",
-            "internal/seriesforecast",
-            "internal/hostmath",
-            "internal/thoughtbank",
-            "internal/quant",
-            "cmd",
-            "internal/discovery",
-            "cmd/validate",
-            "cmd/train",
-            "cmd/evaluate",
-            "cmd/benchmark"
-          ],
-          "rationale": "Use internal/decided. Match llama.cpp GROUP_MAX_EPS, Q3, QP and NVFP4, Slaney, Pillow, OpenCV, bicubic, WCAG, half, Snappy and Wan. Derive RevIN, SwiGLU and FastWeight from model or measurement. Bind discovery CatalogBound and SenseNova parity. Derive repeats and reportedTestWall from timings, WikiText, MOSS, repairs and Strata from suite records. Test changed and missing inputs. Revisit request limits when models declare them."
-        },
-        {
-          "id": "measured-numbers",
-          "title": "Use measured draft acceptance for Strata policy and derive numerical floors from roundoff. Keep independent parity and real-model fusion counts.",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestStrataPolicyNumbersAreRead$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestNumericFloorsAreDerived$'",
-          "card_work": true,
-          "files": [
-            "internal/strataspec",
-            "internal/inference",
-            "internal/repoanalysis",
-            "internal/server",
-            "internal/hostoptimizer",
-            "internal/optimizer",
-            "internal/hfconvert",
-            "internal/mosstrain",
-            "internal/cuda/executor"
-          ],
-          "rationale": "Check staleRounds, both confident sites, strataDraftMinP and strataAdaptMinUses against recorded draft acceptance. Cover Guttman, host and card Newton-Schulz, LoRA scale, grid and GELU tolerances. Require unchanged outputs and fusion counts on the real workloads. A threshold with no derivation or measurement stays unresolved."
-        },
-        {
-          "id": "derive-or-decide",
-          "title": "Enforce the origin of every production decision after resolving each class",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoHandPickedNumberRemainsInCode$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "Run the existing census once across the tree. Reject unexplained behavior constants, copied costs and renamed thresholds. Accept definitions, derived values, matching measurements and explicit owner decisions. File residual cases at their owning boundary with a focused verifier before closing this check. Check that oversized fixtures use the limits they must exceed.",
-          "depends_on": [
-            "cleanup/boundaries",
-            "cleanup/definitions",
-            "cleanup/measured-numbers"
-          ]
         }
       ]
     },
@@ -647,7 +540,7 @@
       "steps": [
         {
           "id": "launch-abi",
-          "title": "Only if Wan or Strata shows material host submission cost on the served path, trial typed arguments and reusable storage on one hot kernel family. Otherwise retire this trial and launch-path together. Profiled execution disables graph replay.",
+          "title": "Wan host gaps stayed under 0.1% of sampling in all 24 profiled sections at 486efa55d. Retire both launch steps unless served Qwen4 decode or Strata shows material CPU submission cost with normal graph replay. Only then trial typed arguments and reusable storage on one hot family.",
           "verify": "go test ./internal/cuda/executor -count=1 -run '^(TestAWrongArgumentWidthIsRefused|TestGeneratedKernelArgumentCountValidation|TestALaunchCensusCountsEachKernelByName)$' \u0026\u0026 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestReusedLaunchArgumentsPreserveTraceAndDeviceResults$'",
           "files": [
             "internal/cuda/executor",
@@ -658,7 +551,8 @@
           ],
           "rationale": "Separate caller escapes, reflection, pointer tables, pins and dynlib.Call. Try one bounded argument buffer per worker. Derive sizes and alignment from the manifest including FP64 and 2048-byte by-value parameters. Preserve count, width, nil, probe, trace, graph replay and result checks. Prove pin lifetime, isolation and cleanup on error and close. Report warm allocs/launch and CPU time. Expand only for repeatable end-to-end gains with unchanged memory and parity. Remove losing paths.",
           "depends_on": [
-            "attention/compile-binding"
+            "attention/compile-binding",
+            "qwen4/inference"
           ]
         },
         {
@@ -691,6 +585,116 @@
           "rationale": "Rank Q8_0, Q4_K, Q6_K and BF16/FP16 conversion by measured load cost. Use feature detection and retain the scalar fallback. Review StreamSynchronize in prefill and MoE, starting with executor.go, int8_convrot_merge.go, moe_host.go and moe_matrix.go. Replace measured waits with events or deferred frees only where lifetime and cancellation remain correct. Verify load-time, throughput and peak-device-memory.",
           "depends_on": [
             "attention/compile-binding"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cleanup",
+      "title": "Reconcile parked changes by package against current master. Start with evidence, storage and resource release. Keep both error checks. Apply the whole-tree number census once at the end and protect all changed serving paths.",
+      "steps": [
+        {
+          "id": "blank-errors",
+          "title": "Reconcile overgo-preset/blank-errors (fe947527e) and the parked 08b8729d0 edits by package. Preserve errors at the call site and keep concurrent serving changes.",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoBlankDiscardsAnError$'",
+          "files": [
+            "internal",
+            "cmd"
+          ],
+          "rationale": "The original census counted 532 discarded errors across 99 production packages. Recount on master. Propagate failures or report them at the boundary. Keep documented infallible writes exempt by type, including strings.Builder, bytes.Buffer, hash.Hash and fmt.Fprint to those writers. Track unchecked calls in tests and deferred cleanup separately.",
+          "depends_on": [
+            "qwen4/inference"
+          ]
+        },
+        {
+          "id": "or-conditions",
+          "title": "Reconcile overgo-servev/or-conditions (b10d0afff) against the same packages. Keep errors distinct from ordinary fallback conditions. Reuse the matching edits from or-on-blank only where their base agrees.",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoErrorIsJoinedToAnotherReasonAndDropped$'",
+          "files": [
+            "internal",
+            "cmd"
+          ],
+          "rationale": "Check compound conditions such as err != nil || !holds in landing reach and validation. Keep ordinary fallback when the condition fails. Propagate or report the error when the operation fails. Allow a shared branch only if it handles the error. Test both outcomes against the merged blank-error changes.",
+          "depends_on": [
+            "cleanup/blank-errors"
+          ]
+        },
+        {
+          "id": "boundaries",
+          "title": "Reconcile overgo-preset/nmn (abc7c6485) and overgo-pace (9d59605f2). Share the ComfyUI boundary and derive machine capacity, wait and cancellation behavior from their sources.",
+          "verify": "go test ./internal/sampling -count=1 -run '^TestADenoiseAtComfysBoundaryCutsTheSchedule$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestSamplingNumbersAreBoundOrDerived$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestMachineNumbersAreDerived$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestWaitNumbersAreEventsOrDeclaredLimits$'",
+          "files": [
+            "internal/sampling",
+            "internal/latentimage/runtime_cuda.go",
+            "internal/repoanalysis",
+            "internal/modeldevice",
+            "internal/overgodb",
+            "internal/processcontrol",
+            "cmd/comfy-reference",
+            "cmd/swap",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "Match comfy/samplers.py at and around 0.9999. Only above it takes the full schedule. Bind GBNF, greedy, regex, adaptive decay, tail, DRY, regularizedBeta and UniPC guards. Recheck load and checkpoint capacity on current master. Derive card units from measured capacity. Replace four polls with events. Bind swap ReadHeaderTimeout to an external limit and training expiry to delivery. Test cancellation and release."
+        },
+        {
+          "id": "definitions",
+          "title": "Bind decisions, reference formulas and all 36 command defaults at their source. Cover false-gain (0.05), media bytes (25,165,824) and image pixels (33,554,432) at the limit and one over. Retain preset and reading-room decisions.",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOwnerNumbersAreDecided$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestADecidedNumberIsTheAnswerItsCommitHolds$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^(TestFormulaNumbersAreDefinitions|TestQuantNumbersAreDefinitions)$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestNoNumericFlagDefaultIsTypedByHand$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^(TestValidateNumbersAreBoundOrDerived|TestSuiteSizesAreTheirRecords)$'",
+          "files": [
+            "internal/evaluation",
+            "internal/server",
+            "internal/decided",
+            "internal/repoanalysis",
+            "internal/audiodsp",
+            "internal/media",
+            "internal/vitencoder",
+            "internal/webuilane",
+            "internal/hostexpert",
+            "internal/dataset",
+            "internal/latentvideo",
+            "internal/seriesforecast",
+            "internal/hostmath",
+            "internal/thoughtbank",
+            "internal/quant",
+            "cmd",
+            "internal/discovery",
+            "cmd/validate",
+            "cmd/train",
+            "cmd/evaluate",
+            "cmd/benchmark"
+          ],
+          "rationale": "Use internal/decided. Match llama.cpp GROUP_MAX_EPS, Q3, QP and NVFP4, Slaney, Pillow, OpenCV, bicubic, WCAG, half, Snappy and Wan. Derive RevIN, SwiGLU and FastWeight from model or measurement. Bind discovery CatalogBound and SenseNova parity. Derive repeats and reportedTestWall from timings, WikiText, MOSS, repairs and Strata from suite records. Test changed and missing inputs. Revisit request limits when models declare them."
+        },
+        {
+          "id": "measured-numbers",
+          "title": "Use measured draft acceptance for Strata policy and derive numerical floors from roundoff. Keep independent parity and real-model fusion counts.",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestStrataPolicyNumbersAreRead$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestNumericFloorsAreDerived$'",
+          "card_work": true,
+          "files": [
+            "internal/strataspec",
+            "internal/inference",
+            "internal/repoanalysis",
+            "internal/server",
+            "internal/hostoptimizer",
+            "internal/optimizer",
+            "internal/hfconvert",
+            "internal/mosstrain",
+            "internal/cuda/executor"
+          ],
+          "rationale": "Check staleRounds, both confident sites, strataDraftMinP and strataAdaptMinUses against recorded draft acceptance. Cover Guttman, host and card Newton-Schulz, LoRA scale, grid and GELU tolerances. Require unchanged outputs and fusion counts on the real workloads. A threshold with no derivation or measurement stays unresolved."
+        },
+        {
+          "id": "derive-or-decide",
+          "title": "Enforce the origin of every production decision after resolving each class",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoHandPickedNumberRemainsInCode$'",
+          "files": [
+            "internal/repoanalysis"
+          ],
+          "rationale": "Run the existing census once across the tree. Reject unexplained behavior constants, copied costs and renamed thresholds. Accept definitions, derived values, matching measurements and explicit owner decisions. File residual cases at their owning boundary with a focused verifier before closing this check. Check that oversized fixtures use the limits they must exceed.",
+          "depends_on": [
+            "cleanup/boundaries",
+            "cleanup/definitions",
+            "cleanup/measured-numbers"
           ]
         }
       ]
@@ -1047,15 +1051,18 @@
   ],
   "decisions": [
     {
-      "id": "retire-lead-scratch",
-      "question": "Delete the lead's scratch under /home/ai/Projects/overgo_lead (83 GiB: 136 scripts, logs and copies) and the landing and card worktrees through loop -leftovers, each first checked to hold no uncommitted delegate work?",
+      "id": "authorize-text-training",
+      "question": "Authorize one Qwen2.5-0.5B candidate run on objective.registered.text-text with 128 steps, sequence length 512, seed 25, frozen lexical weights and a 10 minute limit? Use a new output directory. Activation and publication remain separate.",
       "options": [
-        "delete through loop -leftovers after the check",
-        "keep them"
+        "Authorize this bounded candidate run",
+        "Keep training on hold"
       ],
-      "recommendation": "delete through loop -leftovers after the check",
+      "recommendation": "Authorize this bounded candidate run",
+      "blocks": [
+        "heldout-intake/train-abf3e440cf2c66e0"
+      ],
       "asked": "2026-12-15",
-      "owners_act": "delete-data"
+      "owners_act": "budget"
     }
   ],
   "replacements": [

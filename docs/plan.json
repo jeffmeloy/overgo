@@ -22,7 +22,7 @@
   "items": [
     {
       "id": "qwen4",
-      "title": "Qualify the installed Qwen4 language and vision paths. Keep independent parent traces separate from ordinary request checks. Match Flash Next suffix and chunk splits. Separate expert arithmetic from mask errors. Prepare manifests during card holds. Keep encoder, placement, MTP and AtomicChat evidence distinct.",
+      "title": "Qualify native Qwen4 text and vision on the shared runtime. Isolate activation rounding from routing and cache errors. Keep parent traces, parity, placement and MTP distinct. Compare AtomicChat only on matched inputs.",
       "steps": [
         {
           "id": "inference",
@@ -41,7 +41,7 @@
             "cmd/validate",
             "docs/verification"
           ],
-          "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Compare DeltaNet, indexed attention, residuals, both expert paths, logits, decode and vision. Native parity needs every pairwise bound on all eight rows including Germany. Exact replay gives none. Keep MTP off. Check text, tools, images, cancellation and isolation. Preserve Flash Next. Record held-out-quality, failure-rate, load-time, first-output, throughput, peak-device-memory and normal replay host gaps."
+          "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Compare DeltaNet, indexed attention, residuals, both expert paths, logits, decode and vision. Native parity needs every pairwise bound on all eight rows including Germany. Exact replay earns no native credit. Keep MTP off. Check text, tools, images, cancellation and isolation. Preserve Flash Next. Record held-out-quality, failure-rate, load-time, first-output, throughput, peak-device-memory and normal replay host gaps."
         },
         {
           "id": "encoder",
@@ -113,33 +113,35 @@
       ]
     },
     {
-      "id": "checkpoint",
-      "title": "Remove repeated checkpoint discovery during verification without changing push eligibility.",
+      "id": "dataset-release",
+      "title": "Run curation, selection and export through the compiled command on the pinned slice. Keep independent replay, native qualification, sealed handoff and pilot admission distinct.",
       "steps": [
         {
-          "id": "history",
-          "title": "Bound historical coverage checks across recent executor and fixture landings. Reuse test declarations and missing results before opening a historical worktree.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestCheckpointSearchSkipsUncoveredHistory$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestPushableCountsCarriedPasses|TestCheckpointSurvivesLaterPartialRuns|TestOwedCheckpointSkipsCheckout|TestUnchangedTestBoundsTheCheckpointSearch)$'",
+          "id": "curation",
+          "title": "Expose one production path through evaluate for admitted source rows, families, retrieval and panel selection. Use it for pinned replay and new inputs.",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestCurationBuildsPanelsFromSourceRows$' \u0026\u0026 go test -count=1 ./internal/dataset -run '^(TestReleasedAreasMatchPinnedFamilies|TestReleasedSelectionsKeepOneItemPerFamily|TestSealedFamiliesCannotChangeDevelopmentRetrieval|TestMediaPanelsBindCalibrationAndModalityEvidence|TestNearDuplicateFamiliesAndWithheldBridgesMatchM2)$' \u0026\u0026 go test -count=1 ./internal/evaluation -run '^TestReleasedPanelsReproduceIntervalsAndContinuationScores$'",
           "files": [
-            "internal/landing"
+            "cmd/evaluate",
+            "internal/artifact",
+            "internal/dataset",
+            "internal/evaluation",
+            "docs/api_manifest.json"
           ],
-          "rationale": "SQA-876 follow-up. At d65e8608c, plan -next -json took 17.63 s and returned no push during a retest. Identify the exact remaining work first. Keep prior green checkpoints eligible, including before a test appeared or changed. Prove identical answers against exhaustive discovery and count avoided checkouts and go list calls on clean and dirty trees. No new cache or daemon."
-        }
-      ]
-    },
-    {
-      "id": "dataset-release",
-      "title": "Run M2 through M6 offline on the pinned slice. Build panels and rewrites independently from the same split. Keep native model qualification, the sealed handoff and pilot admission distinct.",
-      "steps": [
+          "rationale": "SQA-878. Move algorithms confined to tests into their owning packages as reachable code. Share identity, cleaning, calibration, lexical and vector search, media, splits, graph, allocation and interval logic. Keep independent recordings and expected values in tests. Derive output from admitted inputs and exact model calls. Reject missing calls, bad inputs and role leaks. Show that changing an eligible input changes results. No training or publication."
+        },
         {
           "id": "rewrites",
-          "title": "Replay M3 phrase statistics, M4 rewrites and M5 prompts on the pinned slice. Read one M6 export as SFT, preferences, labelled completions and rollouts.",
+          "title": "Run M3 through M6 through the same production path. Replay phrase statistics, rewrites and prompts. Read one export as SFT, preferences, labelled completions and rollouts.",
           "verify": "go test ./internal/dataset -count=1 -run '^TestPhraseStatisticsAndVersionMatchM3$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
           "files": [
             "internal/dataset",
-            "internal/trainingworkflow"
+            "internal/trainingworkflow",
+            "cmd/evaluate"
           ],
-          "rationale": "Match counts, version, z, null threshold, topic lift, attempts, edits, variants, stops, prompts and stage entries. Require exact recorded calls. Recompute affected aggregates. Exclude protected contexts. From one membership match rows, groups, boundaries, terms, held-out bindings, thresholds and fallback reasons in all four readers. Check clean, unchanged and interrupted exports for identical results, no redundant writes or mixed generations. Report first divergence."
+          "rationale": "Match counts, version, z, null threshold, topic lift, attempts, edits, variants, stops, prompts and stage entries. Require exact recorded calls. Recompute affected aggregates. Exclude protected contexts. From one membership match rows, groups, boundaries, terms, held-out bindings, thresholds and fallback reasons in all four readers. Check clean, unchanged and interrupted exports for identical results, no redundant writes or mixed generations. Report first divergence.",
+          "depends_on": [
+            "dataset-release/curation"
+          ]
         },
         {
           "id": "parity-run",

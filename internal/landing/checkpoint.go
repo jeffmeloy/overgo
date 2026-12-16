@@ -15,6 +15,7 @@ import (
 	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
+	"overgo/internal/repoanalysis"
 	"overgo/internal/worklease"
 )
 
@@ -84,10 +85,12 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 		position[at] = i
 	}
 	lanes := RetestLaneNames(ctx)
-	first, last, err := checkpointBounds(newTreeAt(ctx, root, head), base, files, results, position)
+	stable := checkpointTests{}
+	first, last, err := checkpointBounds(newTreeAt(ctx, root, head), base, files, results, position, stable)
 	if err != nil {
 		return "", err
 	}
+	var reaches map[string]plan.TestReach
 	full, known := position[saved.Commit]
 	for i, next := 0, 0; i < len(commits) && (i <= last || known && i <= full); i = next {
 		at := commits[i]
@@ -136,10 +139,26 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 				return "", err
 			}
 		}
+		if !covered {
+			if i < first || i > last {
+				continue
+			}
+			if reaches == nil {
+				reaches, err = plan.ReadTestReach(trunk)
+				if err != nil {
+					return "", err
+				}
+			}
+			invalid, err := stable.invalidated(newTreeAt(ctx, root, at), reaches, results, bound)
+			if err != nil || historyErr != nil {
+				return "", errors.Join(err, historyErr)
+			}
+			if invalid {
+				continue
+			}
+		}
 		switch {
 		case covered:
-		case i < first || i > last:
-			continue
 		case at == current && clean:
 			covered, err = checkpointCovered(ctx, root, at, trunk, results, bound)
 			if err == nil {
@@ -190,7 +209,7 @@ func checkpointChange(ctx context.Context, root, base, at string, position map[s
 // from known lane packages. A missing result excludes every revision with
 // that declaration. A result for an untouched test excludes revisions older
 // than the result. Neither inference awards coverage or excludes a saved run.
-func checkpointBounds(tree treeAt, base string, edits []string, results map[string]plan.TestResult, position map[string]int) (int, int, error) {
+func checkpointBounds(tree treeAt, base string, edits []string, results map[string]plan.TestResult, position map[string]int, stable checkpointTests) (int, int, error) {
 	touched := map[string]bool{}
 	for _, file := range edits {
 		touched[file] = true
@@ -239,7 +258,8 @@ func checkpointBounds(tree treeAt, base string, edits []string, results map[stri
 				if !ok || fn.Recv != nil || !lane.names(fn.Name.Name) {
 					continue
 				}
-				result := results[plan.PassedTest("overgo/"+dir, fn.Name.Name)]
+				key := plan.PassedTest("overgo/"+dir, fn.Name.Name)
+				result := results[key]
 				if !hasCheckpointResult(result) {
 					if !touched[file] {
 						return last + 1, last, nil
@@ -251,8 +271,11 @@ func checkpointBounds(tree treeAt, base string, edits []string, results map[stri
 					first = max(first, stop)
 					break
 				}
-				if at, known := position[result.Commit]; known && result.Lane == lane.Name && !touched[file] {
-					last = min(last, at)
+				if result.Lane == lane.Name && !touched[file] {
+					stable[result.Commit] = append(stable[result.Commit], requiredTest{"./" + dir, key})
+					if at, known := position[result.Commit]; known {
+						last = min(last, at)
+					}
 				}
 			}
 			if first > last {
@@ -343,6 +366,94 @@ func historicalCoverage(ctx context.Context, trunk processlock.Trunk, at string,
 	return ok, errors.Join(err, remove())
 }
 
+type requiredTest struct{ pkg, key string }
+type checkpointTests map[string][]requiredTest
+
+func (byBase checkpointTests) bases() []string {
+	bases := make([]string, 0, len(byBase))
+	for base := range byBase {
+		bases = append(bases, base)
+	}
+	slices.SortFunc(bases, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(byBase[b]), len(byBase[a])), strings.Compare(a, b))
+	})
+	return bases
+}
+
+// invalidated can disprove a candidate before discovery. Only declarations
+// present throughout the range participate. Compare the committed versions
+// of modified Go files with the same token comparison as changesSince.
+// Other edits go to the full check. Report any unreadable history.
+func (byBase checkpointTests) invalidated(tree treeAt, reaches map[string]plan.TestReach, results map[string]plan.TestResult, bound func(string, plan.TestResult, string)) (bool, error) {
+	for _, base := range byBase.bases() {
+		if base == tree.at {
+			continue
+		}
+		diff, err := gitauthority.Query(tree.ctx, tree.root, "diff", "--no-renames", "--diff-filter=M", "--name-only", "-z", base, tree.at, "--", "*.go", ":(exclude)*_test.go")
+		if err != nil {
+			return false, err
+		}
+		if len(diff) == 0 {
+			continue
+		}
+		files := strings.Split(strings.TrimSuffix(string(diff), "\x00"), "\x00")
+		before := newTreeAt(tree.ctx, tree.root, base)
+		if err := errors.Join(before.prefetch(files), tree.prefetch(files)); err != nil {
+			return false, err
+		}
+		functions := map[string]bool{}
+		for _, file := range files {
+			if repoanalysis.Testdata(file) {
+				continue
+			}
+			old, beforeErr := before.read(file)
+			next, afterErr := tree.read(file)
+			if err := errors.Join(beforeErr, afterErr); err != nil {
+				return false, err
+			}
+			edit, err := tree.edit(file, old, next)
+			if err != nil {
+				return false, err
+			}
+			for _, name := range edit.functions {
+				functions[name] = true
+			}
+		}
+		if byBase.missed(base, functions, reaches, results, bound) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (byBase checkpointTests) missed(base string, functions map[string]bool, reaches map[string]plan.TestReach, results map[string]plan.TestResult, bound func(string, plan.TestResult, string)) bool {
+	missed := false
+	seen := map[[2]string]bool{}
+	for _, test := range byBase[base] {
+		reach := reaches[test.key]
+		if reach.Spawns {
+			continue
+		}
+		named := 0
+		for function := range reach.Functions() {
+			named++
+			if functions[function] {
+				file, _, _ := strings.Cut(function, " ")
+				pair := [2]string{test.pkg, file}
+				if !seen[pair] {
+					bound(test.pkg, results[test.key], file)
+					seen[pair] = true
+				}
+				missed = true
+			}
+		}
+		if named != len(reach.Executed) {
+			return true
+		}
+	}
+	return missed
+}
+
 // checkpointCovered uses the same inventory and executed reach as the re-test.
 // A yielded lane may leave complete individual passes. A declared inapplicability
 // excludes one test only while its evidence still holds in that lane. A lane
@@ -354,8 +465,7 @@ func checkpointCovered(ctx context.Context, tree, at string, trunk processlock.T
 	}
 	// Collect the complete required set before checking any reach. This
 	// bounds the historical search even when the first result is missing.
-	type requiredTest struct{ pkg, key string }
-	byBase := map[string][]requiredTest{}
+	byBase := checkpointTests{}
 	covered, passed := true, false
 	for _, lane := range lanes {
 		lanePassed := false
@@ -384,7 +494,6 @@ func checkpointCovered(ctx context.Context, tree, at string, trunk processlock.T
 	if !covered || !passed {
 		return false, nil
 	}
-	var bases []string
 	for base := range byBase {
 		if base != at {
 			common, err := gitauthority.Matches(ctx, tree, "merge-base", base, at)
@@ -392,50 +501,22 @@ func checkpointCovered(ctx context.Context, tree, at string, trunk processlock.T
 				return false, err
 			}
 		}
-		bases = append(bases, base)
 	}
 	// A carried pass on the most common base is cheap to disprove when
 	// a function it executed changed. Only the full re-test rule can prove it.
-	slices.SortFunc(bases, func(a, b string) int {
-		return cmp.Or(cmp.Compare(len(byBase[b]), len(byBase[a])), strings.Compare(a, b))
-	})
 	reaches, err := plan.ReadTestReach(trunk)
 	if err != nil {
 		return false, err
 	}
 	target := newTreeAt(ctx, tree, "")
 	target.reject = func(base string, direct codeChanges) bool {
-		missed := false
-		seen := map[[2]string]bool{}
-		for _, test := range byBase[base] {
-			reach := reaches[test.key]
-			if reach.Spawns {
-				continue
-			}
-			named := 0
-			for function := range reach.Functions() {
-				named++
-				if direct.functions[function] {
-					file, _, _ := strings.Cut(function, " ")
-					pair := [2]string{test.pkg, file}
-					if !seen[pair] {
-						bound(test.pkg, results[test.key], file)
-						seen[pair] = true
-					}
-					missed = true
-				}
-			}
-			if named != len(reach.Executed) {
-				return true
-			}
-		}
-		return missed
+		return byBase.missed(base, direct.functions, reaches, results, bound)
 	}
 	holds, err := resultsIn(target, trunk, results)
 	if err != nil {
 		return false, err
 	}
-	for _, base := range bases {
+	for _, base := range byBase.bases() {
 		for _, test := range byBase[base] {
 			ok, fallback := holds(results[test.key].Lane, test.pkg, test.key)
 			if !ok || fallback != "" && fallback != fallbackSpawns {

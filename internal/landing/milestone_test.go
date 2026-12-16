@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -173,4 +174,79 @@ func TestUnchangedTestBoundsTheCheckpointSearch(t *testing.T) {
 	if got := testcheck.Must(PendingCheckpoint(ctx, trunk))(t); got != "" || found != 0 {
 		t.Fatalf("searched %d inventories despite the unchanged test, got %q", found, got)
 	}
+}
+
+// TestCheckpointSearchSkipsUncoveredHistory compares dispatch with a full
+// checkout of each revision. Every test has a pass, but that pass executed
+// a function that changed before the runner reported any new results.
+func TestCheckpointSearchSkipsUncoveredHistory(t *testing.T) {
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("checkpoint-history"))
+	const source = "internal/p/p.go"
+	const original = "package p\nfunc Read() int {return 0}\n"
+	const test = "internal/p/p_device_test.go"
+	const header = "//go:build cudatest\n\npackage p\nimport \"testing\"\n"
+	f := newRepoFixture(t, map[string]string{
+		"go.mod": "module overgo\n\ngo 1.26\n", ".gitignore": "/.overgo-runtime/\n",
+		source: original, test: header + "func TestDevice(t *testing.T){_=Read()}\n",
+	})
+	base := f.git("rev-parse", "HEAD")
+	f.git("update-ref", "refs/remotes/origin/main", base)
+	trunk := trunkAt(t, f.repo)
+	key := plan.PassedTest("overgo/internal/p", "TestDevice")
+	testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{
+		key: {Lane: "cuda", Commit: base, Ended: time.Now(), Reads: map[string]string{}},
+	}, "cuda"))
+	testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{
+		key: {Commit: base, Machine: plan.MachineIdentity(), Functions: []string{source + " Read"}},
+	}))
+	inventories := 0
+	ctx := withLanes(t.Context(), []lane{{name: "cuda", tags: cudaTag, find: func(string) ([]string, error) {
+		inventories++
+		return []string{"./internal/p"}, nil
+	}}})
+	var commits []string
+	land := func(file, contents string) {
+		f.write(file, contents)
+		f.git("add", file)
+		f.git("commit", "-qm", "fixture")
+		commits = append(commits, f.git("rev-parse", "HEAD"))
+	}
+	check := func(want string, maxInventories int) {
+		t.Helper()
+		results := testcheck.Must(plan.ReadTestResults(trunk))(t)
+		var exhaustive string
+		for _, commit := range slices.Backward(commits) {
+			if testcheck.Must(historicalCoverage(ctx, trunk, commit, results, func(string, plan.TestResult, string) {}))(t) {
+				exhaustive = commit
+				break
+			}
+		}
+		if exhaustive != want {
+			t.Fatalf("exhaustive search got %q, want %q", exhaustive, want)
+		}
+		for _, dirty := range []bool{false, true} {
+			if dirty {
+				f.write(source, original+"// local edit\n")
+			}
+			inventories = 0
+			got := testcheck.Must(PendingCheckpoint(ctx, trunk))(t)
+			if got != exhaustive || inventories > maxInventories {
+				t.Errorf("dirty %t: got %q after %d inventories, want %q after at most %d", dirty, got, inventories, exhaustive, maxInventories)
+			}
+			if dirty {
+				f.git("restore", source)
+			}
+		}
+	}
+	land(source, "package p\nfunc Read() int {return 1}\n")
+	testcheck.NoError(t, plan.RecordResults(trunk, nil, map[string]plan.LaneOwed{"cuda": {Commit: commits[0], Read: time.Now(), Owed: 1, Tests: 1}}, "cuda"))
+	land("internal/p/other.go", "package p\n")
+	land("internal/p/more.go", "package p\n")
+	check("", 0)
+	// Restoring the executed function makes the old pass useful again.
+	land(source, original)
+	green := commits[3]
+	check(green, 1)
+	land(source, "package p\nfunc Read() int {return 2}\n")
+	check(green, 1)
 }

@@ -170,6 +170,7 @@ type CharacterCard struct {
 	Description         string   `json:"description"`
 	VisualPrompt        string   `json:"visual_prompt"`
 	VoiceProfile        string   `json:"voice_profile"`
+	VoiceAudioPath      string   `json:"voice_audio_path,omitempty"` // canonical 3-5s standalone voice actor reference WAV (<Audio K> in H3 Ref2VA)
 	SheetLayout         string   `json:"sheet_layout,omitempty"` // "turnaround_16x9" (2 portraits + 4 full-body) or "portrait_fullbody"
 	TurnaroundSheetPath string   `json:"turnaround_sheet_path,omitempty"`
 	FaceImagePath       string   `json:"face_image_path,omitempty"`

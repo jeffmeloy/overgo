@@ -539,16 +539,24 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 	for _, b := range req.Bindings {
 		if b.Subject > 0 {
 			desc := strings.TrimSpace(b.IdentityPrompt)
+			audioClause := ""
+			if b.Audio > 0 {
+				audioClause = fmt.Sprintf(", speaking with the voice timbre from <Audio %d>", b.Audio)
+			}
 			if desc != "" {
-				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from <Picture %d> (%s).", b.Subject, b.Label, b.Picture, desc))
+				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from <Picture %d>%s (%s).", b.Subject, b.Label, b.Picture, audioClause, desc))
 			} else {
-				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from <Picture %d>.", b.Subject, b.Label, b.Picture))
+				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from <Picture %d>%s.", b.Subject, b.Label, b.Picture, audioClause))
 			}
 			marker := "fully_preserved"
 			if b.Role == RoleEnvironment {
 				marker = "partially_preserved"
 			}
-			retParts = append(retParts, fmt.Sprintf("<Picture %d>: %s - preserve <Subject %d> (%s) identity and visual fidelity", b.Picture, marker, b.Subject, b.Label))
+			retLine := fmt.Sprintf("<Picture %d>: %s - preserve <Subject %d> (%s) identity and visual fidelity", b.Picture, marker, b.Subject, b.Label)
+			if b.Audio > 0 {
+				retLine += fmt.Sprintf("; <Audio %d>: preserve <Subject %d> (%s) vocal timbre", b.Audio, b.Subject, b.Label)
+			}
+			retParts = append(retParts, retLine)
 		} else if b.RequiredInShot && (b.Role == RoleStoryboard || b.Role == RoleEndKeyframe || b.Role == RoleTargetPerspective) {
 			retParts = append(retParts, fmt.Sprintf("<Picture %d>: partially_preserved - follow %s composition", b.Picture, b.Role))
 		}

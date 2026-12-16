@@ -1900,9 +1900,17 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	for _, c := range p.Characters {
 		byID[c.ID] = c
 	}
+	speakers := shotSpeakingCharacterIDs(shot)
+	var refAudioPaths []string
 	for _, cid := range shotAllCharacterIDs(shot) {
 		if c, ok := byID[cid]; ok {
 			addRef(characterCardImagePath(c))
+			if speakers[cid] && strings.TrimSpace(c.VoiceAudioPath) != "" && len(refAudioPaths) < 3 {
+				absVoice := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(c.VoiceAudioPath))
+				if _, err := os.Stat(absVoice); err == nil {
+					refAudioPaths = append(refAudioPaths, absVoice)
+				}
+			}
 		}
 	}
 	if _, sc := findShotAndScene(p, shot.ID); sc != nil {
@@ -2067,6 +2075,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		UseSpeedLoRA:           useSpeedLoRA,
 		LoRAs:                  loraNodes,
 		RefImagePaths:          refPaths,
+		RefAudioPaths:          refAudioPaths,
 		StartGuideVideoPath:    startGuideVideoAbs,
 		StartGuideImagePath:    startGuideAbs,
 		StartGuideFrames:       startGuideFramesAbs,

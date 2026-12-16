@@ -58,6 +58,8 @@ type RenderSpec struct {
 	ShiftAudio             float64 // optional override
 	LoRAs                  []LoRANodeSpec
 	RefImagePaths          []string // local PNG/JPG character/room/prop sheets uploaded via /upload/image
+	RefAudioPaths          []string // optional up to 3 local voice actor reference WAVs (<Audio 1..3>) for speaking characters in THIS shot only
+	UploadedRefAudios      []string // internal: ComfyUI filenames after UploadAudio(RefAudioPaths)
 	StartGuideVideoPath    string   // optional multi-second trailing MP4 (last half of previous clip, 17*k+5 frames + stereo audio) anchored at frame_idx=0 via LoadVideo -> GetVideoComponents -> MiniMaxH3AddGuide
 	StartGuideImagePath    string   // optional single closing frame of previous shot anchored at frame_idx=0
 	StartGuideFrames       []string // optional 5-frame closing clip (17*0+5) anchored via ImageBatch -> MiniMaxH3AddGuide(frame_idx=0) for full motion-vector continuity!
@@ -774,6 +776,22 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 		condInputs[fmt.Sprintf("ref_images.ref_image_%d", i)] = []any{id, 0}
 		refLoadIDs = append(refLoadIDs, id)
 	}
+	refAudioLoadIDs := make([]string, 0, len(spec.UploadedRefAudios))
+	if !spec.SilentShot {
+		for i, name := range spec.UploadedRefAudios {
+			if i >= 3 || strings.TrimSpace(name) == "" {
+				break
+			}
+			id := fmt.Sprintf("%d", nextID)
+			nextID++
+			graph[id] = map[string]any{
+				"class_type": "LoadAudio",
+				"inputs":     map[string]any{"audio": name},
+			}
+			condInputs[fmt.Sprintf("ref_audios.ref_audio_%d", i)] = []any{id, 0}
+			refAudioLoadIDs = append(refAudioLoadIDs, id)
+		}
+	}
 	graph["50"] = map[string]any{
 		"class_type": "MiniMaxH3ReferenceToVideo",
 		"inputs":     condInputs,
@@ -942,6 +960,9 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 		}
 		for i, loadID := range refLoadIDs {
 			cond2Inputs[fmt.Sprintf("ref_images.ref_image_%d", i)] = []any{loadID, 0}
+		}
+		for i, loadID := range refAudioLoadIDs {
+			cond2Inputs[fmt.Sprintf("ref_audios.ref_audio_%d", i)] = []any{loadID, 0}
 		}
 		graph["82"] = map[string]any{
 			"class_type": "MiniMaxH3ReferenceToVideo",
@@ -1141,6 +1162,27 @@ func (w *ComfyWorker) Render(ctx context.Context, spec RenderSpec) ([]byte, erro
 			}
 		}
 	}
+	var uploadedRefAudios []string
+	if !spec.SilentShot {
+		for _, p := range spec.RefAudioPaths {
+			if len(uploadedRefAudios) >= 3 {
+				break
+			}
+			p = strings.TrimSpace(p)
+			if p == "" {
+				continue
+			}
+			if _, err := os.Stat(p); err != nil {
+				continue
+			}
+			name, err := w.UploadAudio(ctx, p)
+			if err != nil {
+				return nil, fmt.Errorf("upload voice reference %s: %w", p, err)
+			}
+			uploadedRefAudios = append(uploadedRefAudios, name)
+		}
+	}
+	spec.UploadedRefAudios = uploadedRefAudios
 	graph := BuildWorkflowGraphWithGuides(spec, uploaded, uploadedGuideVideo, uploadedGuideFrames, uploadedGuideAudio)
 	return w.queueAndDownload(ctx, graph)
 }

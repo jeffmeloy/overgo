@@ -26,10 +26,12 @@ const (
 type ReferenceBinding struct {
 	Picture        int           `json:"picture"`                   // 1-based <Picture N>
 	Subject        int           `json:"subject,omitempty"`         // 1-based <Subject M> (0 for direct frame refs)
+	Audio          int           `json:"audio,omitempty"`           // 1-based <Audio K> standalone voice actor segment (only for speaking characters in this shot)
 	Role           ReferenceRole `json:"role"`                      // character, environment, storyboard, end_keyframe, etc.
 	Label          string        `json:"label"`                     // human name, e.g. "Mr. White"
 	IdentityPrompt string        `json:"identity_prompt,omitempty"` // immutable appearance/architecture anchor
 	ImagePath      string        `json:"image_path,omitempty"`      // local artifact relative path
+	AudioPath      string        `json:"audio_path,omitempty"`      // local voice reference WAV relative path
 	RequiredInShot bool          `json:"required_in_shot"`
 }
 

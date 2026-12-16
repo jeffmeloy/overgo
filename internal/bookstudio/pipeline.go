@@ -1366,14 +1366,32 @@ func (r *Runner) bakeShotBlocking(p *Project, sh *Shot) error {
 	return nil
 }
 
+func shotSpeakingCharacterIDs(sh Shot) map[string]bool {
+	out := map[string]bool{}
+	if len(sh.DialogueTurns) > 0 {
+		for _, t := range sh.DialogueTurns {
+			if strings.TrimSpace(t.Line) != "" && strings.TrimSpace(t.SpeakerID) != "" {
+				out[strings.TrimSpace(t.SpeakerID)] = true
+			}
+		}
+		return out
+	}
+	if strings.TrimSpace(sh.DialogText) != "" && strings.TrimSpace(sh.SpeakerID) != "" {
+		out[strings.TrimSpace(sh.SpeakerID)] = true
+	}
+	return out
+}
+
 func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest {
 	byID := map[string]CharacterCard{}
 	for _, c := range p.Characters {
 		byID[c.ID] = c
 	}
+	speakers := shotSpeakingCharacterIDs(*sh)
 	var bindings []director.ReferenceBinding
 	picSlot := 0
 	subSlot := 0
+	audioSlot := 0
 	charToSub := map[string]int{}
 
 	for _, cid := range shotAllCharacterIDs(*sh) {
@@ -1381,13 +1399,22 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 			picSlot++
 			subSlot++
 			charToSub[cid] = subSlot
+			aSlot := 0
+			aPath := ""
+			if speakers[cid] && strings.TrimSpace(c.VoiceAudioPath) != "" && audioSlot < 3 {
+				audioSlot++
+				aSlot = audioSlot
+				aPath = c.VoiceAudioPath
+			}
 			bindings = append(bindings, director.ReferenceBinding{
 				Picture:        picSlot,
 				Subject:        subSlot,
+				Audio:          aSlot,
 				Role:           director.RoleCharacter,
 				Label:          c.Name,
 				IdentityPrompt: c.VisualPrompt,
 				ImagePath:      characterCardImagePath(c),
+				AudioPath:      aPath,
 				RequiredInShot: true,
 			})
 		}

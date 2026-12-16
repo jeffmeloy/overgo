@@ -312,8 +312,21 @@ func (r *Runner) RegenerateShot(ctx context.Context, projectID, shotID, editInst
 	attemptID := fmt.Sprintf("take-%02d-%s", len(shotPtr.Attempts)+1, randomHex(2))
 	isH3 := p.Config.VideoEngine == EngineMiniMaxH3Ref2VA || p.Config.VideoEngine == EngineMiniMaxH3FL2VA
 	fullPrompt := composeShotPrompt(p, *shotPtr)
-	if isH3 && strings.TrimSpace(shotPtr.DirectorPrompt) != "" {
-		fullPrompt = shotPtr.DirectorPrompt
+	if isH3 {
+		if strings.TrimSpace(shotPtr.DirectorPrompt) == "" {
+			_, scenePtr := findShotAndScene(p, shotPtr.ID)
+			req := buildDirectRequest(p, scenePtr, shotPtr)
+			if dres, derr := director.TwoPassDirect(ctx, nil, req); derr == nil && strings.TrimSpace(dres.PromptText) != "" {
+				an := dres.Analysis
+				val := dres.Validation
+				shotPtr.DirectorAnalysis = &an
+				shotPtr.DirectorPrompt = dres.PromptText
+				shotPtr.DirectorValidation = &val
+			}
+		}
+		if strings.TrimSpace(shotPtr.DirectorPrompt) != "" {
+			fullPrompt = shotPtr.DirectorPrompt
+		}
 	}
 	decorated, validLoRAs, err := ValidateAndDecoratePrompt(p.Config.VideoEngine, fullPrompt, p.Config.LoRAs)
 	if err != nil {
@@ -734,8 +747,20 @@ func (r *Runner) runStage(ctx context.Context, p *Project, st Stage) error {
 					attemptID := fmt.Sprintf("take-%02d-%s", len(sh.Attempts)+1, randomHex(2))
 					isH3 := p.Config.VideoEngine == EngineMiniMaxH3Ref2VA || p.Config.VideoEngine == EngineMiniMaxH3FL2VA
 					fullPrompt := composeShotPrompt(p, *sh)
-					if isH3 && strings.TrimSpace(sh.DirectorPrompt) != "" {
-						fullPrompt = sh.DirectorPrompt
+					if isH3 {
+						if strings.TrimSpace(sh.DirectorPrompt) == "" {
+							req := buildDirectRequest(p, &p.Chapters[ci].Scenes[si], sh)
+							if dres, derr := director.TwoPassDirect(ctx, nil, req); derr == nil && strings.TrimSpace(dres.PromptText) != "" {
+								an := dres.Analysis
+								val := dres.Validation
+								sh.DirectorAnalysis = &an
+								sh.DirectorPrompt = dres.PromptText
+								sh.DirectorValidation = &val
+							}
+						}
+						if strings.TrimSpace(sh.DirectorPrompt) != "" {
+							fullPrompt = sh.DirectorPrompt
+						}
 					}
 					decorated, validLoRAs, err := ValidateAndDecoratePrompt(p.Config.VideoEngine, fullPrompt, p.Config.LoRAs)
 					if err != nil {

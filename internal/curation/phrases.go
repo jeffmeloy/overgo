@@ -18,17 +18,19 @@ import (
 // PhraseEvidence is the fit partition's summary. A development panel never
 // publishes the training records, phrases, or individual hit locations.
 type PhraseEvidence struct {
-	Version    string               `json:"version"`
-	Reference  string               `json:"reference"`
-	Clusters   int                  `json:"clusters"`
-	Documents  int                  `json:"reference_documents"`
-	Candidates int                  `json:"candidates"`
-	Threshold  string               `json:"threshold"`
-	Largest    string               `json:"largest_null_maximum"`
-	Halves     [2]int               `json:"halves"`
-	Overlap    string               `json:"overlap"`
-	Low        bool                 `json:"low_overlap"`
-	Sets       map[string]PhraseSet `json:"sets"`
+	Version       string               `json:"version"`
+	Reference     string               `json:"reference"`
+	Clusters      int                  `json:"clusters"`
+	Documents     int                  `json:"reference_documents"`
+	Candidates    int                  `json:"candidates"`
+	Threshold     string               `json:"threshold"`
+	Largest       string               `json:"largest_null_maximum"`
+	Halves        [2]int               `json:"halves"`
+	Overlap       string               `json:"overlap"`
+	Low           bool                 `json:"low_overlap"`
+	Sets          map[string]PhraseSet `json:"sets"`
+	RewriteUnits  int                  `json:"rewrite_units"`
+	RewriteDigest string               `json:"rewrite_digest"`
 }
 
 // PhraseSet counts accepted phrases and their measured density in one split.
@@ -108,7 +110,7 @@ func (run *nearRun) phraseTable(ctx context.Context, ids []string, representativ
 			}
 			switch turn.role {
 			case dataset.RoleAssistant:
-				spans, _ := phraseRuns(turn.text)
+				spans, _ := phraseRuns([]rune(turn.text))
 				c.answers = append(c.answers, spans...)
 			case dataset.RoleUser:
 				c.questions = append(c.questions, turn.text)
@@ -126,7 +128,7 @@ func (run *nearRun) phraseTable(ctx context.Context, ids []string, representativ
 		halves[half] = append(halves[half], c)
 		if len(c.questions) != 0 {
 			doc := strings.Join(c.questions, "\n\n")
-			spans, _ := phraseRuns(doc)
+			spans, _ := phraseRuns([]rune(doc))
 			docs = append(docs, doc)
 			refs = append(refs, spans)
 		}
@@ -178,11 +180,12 @@ func (run *nearRun) phraseTable(ctx context.Context, ids []string, representativ
 	// SPEC §20 flags low stability when more phrases appear in only
 	// one half than in both. Compare counts before rounding the overlap.
 	table.Overlap, table.Low = decimals(overlap), common < len(union)-common
+	units := rewriteUnits{}
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		scores := table.score(run.conversations[id])
+		scores := table.score(run.conversations[id], units)
 		for name, d := range scores.densities {
 			set := table.Sets[name]
 			set.Hits += d.hits
@@ -191,6 +194,11 @@ func (run *nearRun) phraseTable(ctx context.Context, ids []string, representativ
 			set.SentencesHit += d.sentences
 			table.Sets[name] = set
 		}
+	}
+	table.RewriteUnits = len(units)
+	table.RewriteDigest, err = units.digest()
+	if err != nil {
+		return nil, err
 	}
 	for name, set := range table.Sets {
 		set.PerThousand = roundDecimals(phraseDensity{hits: set.Hits}.perThousand(set.Words))

@@ -23,6 +23,7 @@ func TestHeldResidentReplay(t *testing.T) {
 	r := openHeldFlashNext(t)
 	replayResidentBranches(t, r, false)
 	replayFlashNextPrompt(t, r)
+	replayFirstWindowFeedback(t, r)
 }
 
 // TestFlashNextAdaptiveReadsMatchResidentThroughNextDecode keeps the forced

@@ -41,7 +41,7 @@
             "cmd/validate",
             "docs/verification"
           ],
-          "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Compare DeltaNet, indexed attention, residuals, both expert paths, logits, decode and vision. Native parity needs every pairwise bound on all eight rows including Germany. Keep exact products diagnostic only. Keep MTP off. Check text, tools, images, cancellation and isolation. Preserve Flash Next. Record held-out-quality, failure-rate, load-time, first-output, throughput, peak-device-memory and normal replay host gaps."
+          "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Compare DeltaNet, indexed attention, residuals, both expert paths, logits, decode and vision. Native parity needs every pairwise bound on all eight rows including Germany. Exact is diagnostic. MTP off. Check text, tools, images, cancellation and isolation. Match Flash Next expert arithmetic as well as placement. Record held-out-quality, failure-rate, load-time, first-output, throughput, peak-device-memory and normal replay host gaps."
         },
         {
           "id": "encoder",
@@ -118,7 +118,7 @@
       "steps": [
         {
           "id": "export",
-          "title": "Run M3 through M6 through the same production path. Replay phrase statistics, rewrites and prompts. Read one export as SFT, preferences, labelled completions and rollouts.",
+          "title": "Replay M4 and M5 from the fitted phrases. Use one recorded call per distinct request. Keep the independent M3 check. Read one export as SFT, preferences, labelled completions and rollouts.",
           "verify": "go test ./internal/curation -count=1 -run '^TestPhraseStatisticsAndVersionMatchM3$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
           "files": [
             "internal/curation",
@@ -128,7 +128,7 @@
             "internal/trainingworkflow",
             "cmd/evaluate"
           ],
-          "rationale": "Match counts, version, z, null threshold, topic lift, attempts, edits, variants, stops, prompts and stage entries. Require exact recorded calls. Recompute affected aggregates. Exclude protected contexts. From one membership match rows, groups, boundaries, terms, held-out bindings, thresholds and fallback reasons in all four readers. Check clean, unchanged and interrupted exports for identical results, no redundant writes or mixed generations. Report first divergence."
+          "rationale": "Match counts, version, z, null threshold, topic lift, attempts, edits, variants, stops, prompts and stage entries. Bind exact calls to distinct sentence and context pairs. Recompute affected aggregates. Exclude protected contexts. From one membership match rows, groups, boundaries, terms, held-out bindings, thresholds and fallback reasons in all four readers. Check clean, unchanged and interrupted exports for identical results, no redundant writes or mixed generations. Report first divergence."
         },
         {
           "id": "parity-run",

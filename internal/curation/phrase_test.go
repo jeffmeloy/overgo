@@ -33,7 +33,7 @@ func TestPhraseStatisticsAndVersionMatchM3(t *testing.T) {
 		add("phrase_table", map[string]any{"phrase": p.text, "count": p.count, "sources": p.sources, "origin": "data", "z": decimals(p.z), "topic_lift": p.lift, "accepted": indicator(p.reason == ""), "reason": reason, "split": split})
 	}
 	for _, id := range ids {
-		scores := table.score(run.conversations[id])
+		scores := table.score(run.conversations[id], nil)
 		for _, h := range scores.hits {
 			add("phrase_hit", map[string]any{"conv_id": id, "variant": "original", "turn_idx": h.turn, "start": h.start, "end": h.end, "phrase": h.phrase})
 		}
@@ -95,7 +95,7 @@ func TestPhraseSpansPreserveProseBoundaries(t *testing.T) {
 			table.matcher.add(p)
 			table.entries[p] = &phraseEntry{split: phraseReward}
 		}
-		result := table.score(nearConversation{turns: []nearTurn{{role: dataset.RoleAssistant, kind: dataset.TurnText, text: tc.text}, {role: dataset.RoleUser, kind: dataset.TurnText, text: tc.text}}})
+		result := table.score(nearConversation{turns: []nearTurn{{role: dataset.RoleAssistant, kind: dataset.TurnText, text: tc.text}, {role: dataset.RoleUser, kind: dataset.TurnText, text: tc.text}}}, nil)
 		if !slices.Equal(result.hits, tc.want) {
 			t.Errorf("%q: got %v, want %v", tc.text, result.hits, tc.want)
 		}

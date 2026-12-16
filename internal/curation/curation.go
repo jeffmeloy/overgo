@@ -313,7 +313,7 @@ func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Member
 		// Keep just the aggregate in the panel, freeing the trie and entries.
 		stats := table.PhraseEvidence
 		summary.Phrases = &stats
-		summary.Binding = digestOf([]string{summary.Binding, table.Version})
+		summary.Binding = digestOf([]string{summary.Binding, table.Version, table.RewriteDigest})
 	}
 	return summary, related.representative, nil
 }

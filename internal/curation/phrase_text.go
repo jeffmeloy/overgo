@@ -23,8 +23,7 @@ type phraseRun struct {
 	sentence int
 }
 
-func phraseRuns(text string) ([]phraseRun, int) {
-	chars := []rune(text)
+func phraseRuns(chars []rune) ([]phraseRun, []textSentence) {
 	segments, sentences := segmentText(chars), splitSentences(chars)
 	var runs []phraseRun
 	for number, sentence := range sentences {
@@ -60,7 +59,7 @@ func phraseRuns(text string) ([]phraseRun, int) {
 			}
 		}
 	}
-	return runs, len(sentences)
+	return runs, sentences
 }
 
 func normalizedProse(text string) string {
@@ -122,14 +121,17 @@ type phraseScores struct {
 	sentences, words int
 }
 
-func (table *phraseTable) score(conversation nearConversation) phraseScores {
+func (table *phraseTable) score(conversation nearConversation, units rewriteUnits) phraseScores {
 	scores := phraseScores{densities: map[string]phraseDensity{phraseReward: {}, phraseHeldOut: {}}}
 	for i, turn := range conversation.turns {
 		if turn.kind != dataset.TurnText || turn.role != dataset.RoleAssistant {
 			continue
 		}
-		runs, n := phraseRuns(turn.text)
-		scores.sentences += n
+		text := []rune(turn.text)
+		runs, sentences := phraseRuns(text)
+		scores.sentences += len(sentences)
+		lastReward := -1
+		var phrases map[string]bool
 		last := map[string]int{}
 		for _, span := range runs {
 			run := span.tokens
@@ -137,6 +139,13 @@ func (table *phraseTable) score(conversation nearConversation) phraseScores {
 			for j, tok := range run {
 				table.matcher.matches(run[j:], func(phrase string, end int) {
 					key := table.entries[phrase].split
+					if units != nil && key == phraseReward {
+						if lastReward != span.sentence {
+							phrases = units.sentence(text, sentences, span.sentence)
+							lastReward = span.sentence
+						}
+						phrases[phrase] = true
+					}
 					density := scores.densities[key]
 					density.hits++
 					if last[key] != span.sentence+1 {

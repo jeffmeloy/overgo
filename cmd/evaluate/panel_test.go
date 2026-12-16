@@ -390,9 +390,11 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 			Retrieval map[string]map[string]float64
 			Families  *struct {
 				Phrases *struct {
-					Version  string
-					Clusters int
-					Sets     map[string]struct{ Words int }
+					Version       string
+					Clusters      int
+					Sets          map[string]struct{ Words int }
+					RewriteUnits  int    `json:"rewrite_units"`
+					RewriteDigest string `json:"rewrite_digest"`
 				}
 				Candidates int
 				Refusal    string
@@ -407,6 +409,9 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		phrases := panel.Families.Phrases
 		if phrases == nil || phrases.Clusters != 1 || !artifact.ValidHexDigest(phrases.Version) || phrases.Sets["reward"].Words != 4 || phrases.Sets["held-out"].Words != 4 {
 			t.Fatalf("fit partition must contain only the two answers of record 0: %+v", phrases)
+		}
+		if phrases.RewriteUnits != 0 || phrases.RewriteDigest != artifact.SHA256Hex(nil) {
+			t.Fatalf("a fit without reward hits needs an explicit empty rewrite set: %+v", phrases)
 		}
 		for _, mode := range []string{"meaning", "words"} {
 			scores := panel.Retrieval[mode]

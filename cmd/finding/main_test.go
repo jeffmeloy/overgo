@@ -91,15 +91,13 @@ func TestLeftOutCleanCheckFailsWhenDirtyAndPassesWhenClean(t *testing.T) {
 	}
 }
 
-// TestOneResolutionDisposesEveryFindingItProves closes two parked findings with one -resolution, a reconciliation's
-// proof that covers both, and holds a run that names a finding already disposed, or one finding twice, to publishing
-// nothing: every finding named is checked before any disposition is.
-func TestOneResolutionDisposesEveryFindingItProves(t *testing.T) {
+func parkFindings(t *testing.T, titles ...string) (string, []artifact.ID) {
+	t.Helper()
 	roots := dataroot.ForBase(t.TempDir())
 	testcheck.NoError(t, os.MkdirAll(roots.Store, 0o755))
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
-	park := func(title string) artifact.ID {
-		t.Helper()
+	var ids []artifact.ID
+	for _, title := range titles {
 		var output bytes.Buffer
 		testcheck.NoError(t, runArgs([]string{"-title", title, "-severity", "high", "-owner", "internal/x", "-evidence", "seen",
 			"-closure", "fix it", "-check", "go test ./internal/x"}, &output))
@@ -107,9 +105,16 @@ func TestOneResolutionDisposesEveryFindingItProves(t *testing.T) {
 		if !found {
 			t.Fatalf("parking %q said %q", title, output.String())
 		}
-		return testcheck.Must(artifact.ParseID(parked))(t)
+		ids = append(ids, testcheck.Must(artifact.ParseID(parked))(t))
 	}
-	first, second, third := park("first failure"), park("second failure"), park("third failure")
+	return roots.Store, ids
+}
+
+// TestOneResolutionDisposesEveryFindingItProves checks every named finding
+// before publishing any of the dispositions that share a proof.
+func TestOneResolutionDisposesEveryFindingItProves(t *testing.T) {
+	root, ids := parkFindings(t, "first failure", "second failure", "third failure")
+	first, second, third := ids[0], ids[1], ids[2]
 	var output bytes.Buffer
 	testcheck.NoError(t, runArgs([]string{"-close", first.String(), "-close", second.String(), "-resolution", "the recipe's newest success"}, &output))
 	if lines := strings.Split(strings.TrimSpace(output.String()), "\n"); len(lines) != 2 ||
@@ -124,10 +129,64 @@ func TestOneResolutionDisposesEveryFindingItProves(t *testing.T) {
 			t.Fatalf("finding %v published a disposition", refused)
 		}
 	}
-	store := overgodbtest.Create(t, roots.Store)
+	store := overgodbtest.Create(t, root)
 	for id, want := range map[artifact.ID]bool{first: true, second: true, third: false} {
 		if _, disposed, err := finding.Disposition(t.Context(), store, id); err != nil || disposed != want {
 			t.Errorf("finding %s disposed = %v, %v; want %v", id, disposed, err, want)
 		}
+	}
+}
+
+// TestDispositionBatchResumesOnlyMatchingResolutions simulates interruption
+// after the first durable commit, then repeats the original command twice.
+func TestDispositionBatchResumesOnlyMatchingResolutions(t *testing.T) {
+	root, ids := parkFindings(t, "first failure", "second failure")
+	ctx := t.Context()
+	names := []string{ids[0].String(), ids[1].String()}
+	const proof = "verified by the same later attempt"
+	store := testcheck.Must(overgodb.Open(root))(t)
+	_, batches, err := dispositionBatches(ctx, store, names, finding.StatusClosed, proof)
+	testcheck.NoError(t, err)
+	testcheck.Must(store.Commit(ctx, batches[0]))(t)
+	first, found, err := finding.Disposition(ctx, store, ids[0])
+	testcheck.NoError(t, err)
+	if !found {
+		t.Fatal("first disposition missing before retry")
+	}
+	_, before := store.Head()
+	testcheck.NoError(t, store.Close())
+
+	// Put the uncommitted member first so a late conflict must stop it too.
+	args := []string{"-close", names[1], "-close", names[0], "-resolution", proof}
+	for _, change := range [][]string{{"-status", "refuted"}, {"-resolution", "different proof"}} {
+		var output bytes.Buffer
+		if err := runArgs(append(args, change...), &output); err == nil || output.Len() != 0 {
+			t.Fatalf("retry with %v returned %v and printed %q", change, err, output.String())
+		}
+	}
+	store = testcheck.Must(overgodb.Open(root))(t)
+	if _, after := store.Head(); after != before {
+		t.Fatalf("conflicting retries wrote %d commits", after-before)
+	}
+	testcheck.NoError(t, store.Close())
+
+	args[1], args[3] = names[0], names[1]
+	var resumed, replayed bytes.Buffer
+	testcheck.NoError(t, runArgs(args, &resumed))
+	testcheck.NoError(t, runArgs(args, &replayed))
+	store = overgodbtest.Create(t, root)
+	if _, after := store.Head(); after != before+1 {
+		t.Fatalf("retries wrote %d commits, want only the missing one", after-before)
+	}
+	var want bytes.Buffer
+	for i, id := range ids {
+		got, found, err := finding.Disposition(ctx, store, id)
+		if err != nil || !found || got.Status != finding.StatusClosed || i == 0 && got.ID != first.ID {
+			t.Fatalf("disposition for %s = %+v, found %t, err %v", id, got, found, err)
+		}
+		want.WriteString("FINDING closed: " + names[i] + " -> " + got.ID.String() + "\n")
+	}
+	if resumed.String() != want.String() || replayed.String() != want.String() {
+		t.Fatalf("resume %q and replay %q, want %q", resumed.String(), replayed.String(), want.String())
 	}
 }

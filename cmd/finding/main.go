@@ -43,7 +43,7 @@ func runArgs(args []string, output io.Writer) error {
 		Audience: "an agent that must record a finding without growing prompt state, and the owner who later disposes it",
 		Constraints: []string{
 			"create requires -title, -severity, at least one -owner and -evidence, -closure and -check",
-			"disposition requires -close <finding-id>, repeatable, and -resolution, with -status closed|refuted|deferred; every finding named is checked before any disposition is published",
+			"disposition requires -close <finding-id>, repeatable, and -resolution, with -status closed|refuted|deferred; repeat the same status and resolution to resume after interruption",
 			"clean check (-clean <path>) opens no store, fails while path is dirty, and passes once clean",
 			"help opens no store and writes no finding",
 		},
@@ -137,11 +137,6 @@ func dispositionBatch(ctx context.Context, store *overgodb.Store, closeID string
 	original, err := finding.Parse(content.Data)
 	if err != nil {
 		return "", artifact.Batch{}, err
-	}
-	if _, disposed, err := finding.Disposition(ctx, store, id); err != nil {
-		return "", artifact.Batch{}, err
-	} else if disposed {
-		return "", artifact.Batch{}, errors.New("finding: the finding already has a disposition")
 	}
 	document, batch, err := finding.NewDispositionBatch(ctx, store, original, status, resolution)
 	if err != nil {

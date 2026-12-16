@@ -11,17 +11,15 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/finding"
 	"overgo/internal/gitauthority"
+	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
 )
 
 // writeFindings prints the findings ledger, grouped by cause and the recipe a cause affects: every parked finding that
 // has no disposition bound, and the gate's one live advisory finding. Older advisory documents are history the alias
-// has moved past, and a disposed finding is read through its disposition, so neither is a live row. A finding whose
-// closure the store or the trunk's history proves is shown with that closure proposed beside the evidence that proves
-// it: a failed serving attempt its recipe's newest success clears from the failure rate, and a path a scoped landing
-// left out that a later trunk commit changed. Every other finding is shown live with what was checked, so no failure
-// or unknown reads as closed, and a proposal is no disposition until finding -close publishes one.
+// has moved past, and a disposed finding is read through its disposition, so neither is a live row. A comparable
+// later success or a change to a left-out path is proposed for review. Only finding -close publishes a disposition.
 func writeFindings(output io.Writer, repository string) error {
 	store, err := overgodb.OpenReadOnly(repository)
 	if err != nil {
@@ -156,15 +154,17 @@ func readLiveFinding(ctx context.Context, store *overgodb.Store, document findin
 	return read, nil
 }
 
-// said is the cause read shares with other findings, with the recipe it affects, and the ledger's line for it: the
-// closure the store or the trunk's history proves, proposed beside its evidence, else live with what was checked.
+// said reports the cause, the evidence reviewed and whether it supports a proposal.
 func (read liveFinding) said(cleared map[artifact.ID]runrecord.ServingObservation, history trunkHistory) (cause, line string, proves bool) {
 	id := read.document.ID
 	if attempt := read.attempt; attempt.ID.Valid() {
 		cause = fmt.Sprintf("%q model=%s recipe=%s", string(attempt.Task)+" serving attempt failed: "+attempt.Failure, attempt.Model, attempt.Recipe)
 		if success, found := cleared[attempt.ID]; found {
-			return cause, fmt.Sprintf("propose closed %s attempt=%s evidence=%s: the recipe's newest success, at commit %s, clears the failure, at commit %s, from its failure rate",
-				id, attempt.ID, success.ID, commitSaid(success.CodeCommit), commitSaid(attempt.CodeCommit)), true
+			if reason := reviewSuccess(attempt, success); reason != "" {
+				return cause, fmt.Sprintf("live %s attempt=%s evidence=%s: %s", id, attempt.ID, success.ID, reason), false
+			}
+			return cause, fmt.Sprintf("propose closed %s attempt=%s evidence=%s: the recipe succeeded at %s after failing at %s",
+				id, attempt.ID, success.ID, success.CodeCommit, attempt.CodeCommit), true
 		}
 		return cause, fmt.Sprintf("live %s attempt=%s: no newer success of the recipe clears it from the failure rate", id, attempt.ID), false
 	}
@@ -179,12 +179,23 @@ func (read liveFinding) said(cleared map[artifact.ID]runrecord.ServingObservatio
 	return fmt.Sprintf("%q", read.document.Title), fmt.Sprintf("live %s severity=%s", id, read.document.Severity), false
 }
 
-// commitSaid is an attempt's commit as the ledger says it, none for a record from before attempts named theirs.
-func commitSaid(commit string) string {
-	if commit == "" {
-		return "none"
+// reviewSuccess explains why a success that meets the failure tally's Clears rule
+// still needs investigation before it can support a proposal to close a finding.
+func reviewSuccess(failure, success runrecord.ServingObservation) string {
+	switch {
+	case failure.CodeCommit == "" || success.CodeCommit == "":
+		return "a serving attempt has no recorded commit"
+	case success.Verification != string(modelrecipe.StateVerified):
+		return "the later success lacks current verification"
+	case len(failure.Lost) != 0 || len(success.Lost) != 0:
+		return "a serving record is incomplete"
+	case failure.Model != success.Model || failure.Task != success.Task || failure.Environment != success.Environment ||
+		failure.Policy != success.Policy || failure.Compatibility != success.Compatibility || failure.RealizedResidency != success.RealizedResidency:
+		return "the later success used a different serving configuration"
+	case failure.UserSize != success.UserSize || failure.Preset != success.Preset || failure.SessionReused != success.SessionReused:
+		return "the later success used a different request size, preset or session state"
 	}
-	return commit
+	return ""
 }
 
 // clearingSuccesses is, for each failed attempt attempts holds, the success that clears it from its recipe's failure

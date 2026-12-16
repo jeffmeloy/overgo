@@ -12,9 +12,9 @@ import (
 )
 
 // stepFields are what a step of the live plan holds beside its id: its title, its check (verify), the live card work
-// its host check cannot show (card_work), the files it may write, its order (depends_on), and its cause and what it
-// serves (rationale).
-var stepFields = []string{"id", "title", "verify", "card_work", "files", "depends_on", "rationale"}
+// its host check cannot show (card_work), the files a code step may write, a run step's command and output record,
+// its order (depends_on) and its reason (rationale).
+var stepFields = []string{"id", "title", "verify", "card_work", "files", "run", "record", "depends_on", "rationale"}
 
 // TestAStepHoldsOnlyItsFields holds every step of the live plan, as the plan reads it, to its id and fields
 // (stepFields), and every item to no owner and no status (single-source/step-fields): all 76 open steps held status
@@ -23,6 +23,10 @@ var stepFields = []string{"id", "title", "verify", "card_work", "files", "depend
 func TestAStepHoldsOnlyItsFields(t *testing.T) {
 	t.Parallel()
 	document := testcheck.Must(Load(filepath.Join(testcheck.RepoRoot(t), filepath.FromSlash(Path))))(t)
+	// Exercise the schema even when the current campaign has only code steps.
+	document.Items = append(document.Items, Item{ID: "fixture", Steps: []Step{{
+		ID: "measure", Title: "Measure", Run: "measure > result.json", Record: "result.json", Verify: "check result.json",
+	}}})
 	for _, item := range document.Items {
 		var held map[string]json.RawMessage
 		testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(item))(t), &held))

@@ -15,6 +15,48 @@ import (
 
 const messageEcho = "OVERGO_TEST_ECHO_MESSAGE"
 
+// TestGateNeedsItsOwnVerdict runs a stand-in gate which can exit successfully
+// without publishing a commit, even with another row's verdict in its output.
+func TestGateNeedsItsOwnVerdict(t *testing.T) {
+	const mode = "OVERGO_TEST_GATE_VERDICT"
+	hash := strings.Repeat("a", 40)
+	if child := os.Getenv(mode); child != "" {
+		switch child {
+		case "silent":
+		case "progress":
+			fmt.Fprintln(os.Stderr, "checking the plan")
+		case "other":
+			fmt.Println("land: other/do landed as " + hash)
+		case "invalid":
+			fmt.Println("land: plan landed as HEAD")
+		case "landed", "after":
+			fmt.Println("land: plan landed as " + hash)
+			if child == "after" {
+				clioptions.Main(func() error { return errors.New("plan save failed") })
+			}
+		}
+		os.Exit(0)
+	}
+	world := execRowWorld{ctx: t.Context(), read: true}
+	for _, child := range []string{"landed", "silent", "progress", "other", "invalid", "after"} {
+		t.Setenv(mode, child)
+		refusal, after := world.runGate(io.Discard, "plan", os.Args[0], "-test.run=^TestGateNeedsItsOwnVerdict$")
+		if child == "landed" || child == "after" {
+			if refusal != "" || world.reported != hash || (after == "plan save failed") != (child == "after") {
+				t.Fatalf("%s: got %q, %q, %q", child, world.reported, refusal, after)
+			}
+			continue
+		}
+		if !strings.Contains(refusal, "without a verdict") || after != "" || world.reported != "" ||
+			child == "progress" && !strings.Contains(refusal, "checking the plan") {
+			t.Fatalf("%s: got %q, %q, %q", child, world.reported, refusal, after)
+		}
+		if _, err := world.Landed("plan"); err == nil {
+			t.Fatal("a silent gate credited HEAD")
+		}
+	}
+}
+
 // TestLandReadsStructuredVerdict holds a landing to the tool's own channels,
 // with no filter over its text: the echo is the tool's standard output, its
 // verdict, never the progress on standard error, which is said apart as it

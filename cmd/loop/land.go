@@ -119,9 +119,6 @@ type execRowWorld struct {
 	reported string
 }
 
-// landedAs opens the commit in the gate's line that says a row landed.
-const landedAs = " landed as "
-
 // tool runs one repository tool, echoing its standard output -- a tool's
 // verdict -- to echo and its standard error -- its progress -- to said as it
 // comes, and returns a failed run's refusal: the final error the tool wrote to
@@ -245,7 +242,6 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, string, erro
 		// A checker that cannot be set up refuses with what stopped it.
 		return cmp.Or(refusal, err.Error()), "", nil
 	}
-	var said bytes.Buffer
 	arguments := []string{gate, "-plan", reference}
 	if w.from != "" {
 		arguments = append(arguments, "-from", w.from)
@@ -253,15 +249,29 @@ func (w *execRowWorld) Gate(reference, messageFile string) (string, string, erro
 	if messageFile != "" {
 		arguments = append(arguments, "-message-file", messageFile)
 	}
-	// The gate's progress is said as it comes, a wait for the card's turn among it, whom it waits for and since
-	// when: a landing's output had said nothing for the 6.8 hours its lanes waited (card-handover/lane-turn).
-	refusal, _ = w.tool(io.MultiWriter(os.Stderr, &said), os.Stderr, arguments...)
-	if _, commit, found := strings.Cut(said.String(), landedAs); found {
-		// The gate says its commit whatever failed after the trunk moved: what failed is no refusal.
-		w.reported, _, _ = strings.Cut(commit, "\n")
-		return "", refusal, nil
+	refusal, after := w.runGate(os.Stderr, reference, arguments...)
+	return refusal, after, nil
+}
+
+// runGate streams progress while retaining the gate's verdict. Only the named
+// row's commit can advance to Git confirmation, even for a plan-only change.
+func (w *execRowWorld) runGate(log io.Writer, reference string, arguments ...string) (refusal, after string) {
+	w.reported = ""
+	var said strings.Builder
+	var progress processcontrol.TailWriter
+	refusal, _ = w.tool(io.MultiWriter(log, &said), io.MultiWriter(log, &progress), arguments...)
+	for line := range strings.Lines(said.String()) {
+		if commit, found := strings.CutPrefix(strings.TrimSpace(line), "land: "+reference+" landed as "); found && gitauthority.ValidObjectID(commit) {
+			// A failure after publication is reported beside the confirmed commit.
+			w.reported = commit
+			return "", refusal
+		}
 	}
-	return refusal, "", nil
+	if refusal == "" {
+		last := cmp.Or(strings.TrimSpace(said.String()), strings.TrimSpace(progress.Tail()), "no output")
+		refusal = fmt.Sprintf("gate ended without a verdict for %s (exit status 0): %s", reference, last)
+	}
+	return refusal, ""
 }
 
 // Attempt holds the checkout's commit-attempt turn for this process (landing.HoldAttemptTurn).
@@ -269,13 +279,15 @@ func (w *execRowWorld) Attempt(reference string) (func() error, error) {
 	return landing.HoldAttemptTurn(loopWorktree, reference, os.Stderr)
 }
 
-// Landed confirms from git that the commit the gate reported, or HEAD when it
-// reported none, is the landing of reference and that HEAD holds it. It is
+// Landed confirms from git that the commit the gate reported is the landing
+// of reference and that HEAD holds it. It is
 // HEAD itself for a commit just made; for one the trunk already held, which a
 // worktree brought up to the trunk finds, it is a commit HEAD descends from.
 func (w *execRowWorld) Landed(reference string) (string, error) {
-	named := cmp.Or(strings.TrimSpace(w.reported), "HEAD")
-	message, err := gitauthority.Query(w.ctx, loopWorktree, "log", "-1", "--format=%H%n%B", named)
+	if !gitauthority.ValidObjectID(w.reported) {
+		return "", fmt.Errorf("loop: the gate reported no commit for %s", reference)
+	}
+	message, err := gitauthority.Query(w.ctx, loopWorktree, "log", "-1", "--format=%H%n%B", w.reported)
 	if err != nil {
 		return "", err
 	}

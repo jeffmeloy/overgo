@@ -14,6 +14,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/finding"
 	"overgo/internal/gitauthority"
+	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -83,6 +84,7 @@ func TestFindingsRequireEvidenceForEveryDisposition(t *testing.T) {
 		observation := testcheck.Must(runrecord.NewServingObservation(runrecord.ServingObservation{
 			Model: model, Recipe: recipeID, Environment: environment, Task: recipe.TaskInference,
 			Outcome: outcome, Failure: failure, StartedUnixNS: started, MeasuredNS: 1, CodeCommit: code,
+			Verification: string(modelrecipe.StateVerified),
 		}))(t)
 		commit(testcheck.Must(observation.Batch(fmt.Sprintf("ledger/attempt-%d", started)))(t))
 		if outcome != runrecord.OutcomeFailed {
@@ -94,11 +96,40 @@ func TestFindingsRequireEvidenceForEveryDisposition(t *testing.T) {
 		commit(batch)
 		return observation, parked
 	}
-	firstFailure, clearedFinding := attempt(fixed, runrecord.OutcomeFailed, "")
+	firstFailure, clearedFinding := attempt(fixed, runrecord.OutcomeFailed, "old")
 	success, _ := attempt(fixed, runrecord.OutcomeSucceeded, "new")
 	recurring, recurringFinding := attempt(fixed, runrecord.OutcomeFailed, "new")
 	sameCode, sameCodeFinding := attempt(flaky, runrecord.OutcomeFailed, "same")
 	attempt(flaky, runrecord.OutcomeSucceeded, "same")
+
+	// A newer success can age a failure out of the tally without showing
+	// that the same request now works. Keep both records visible for review.
+	for _, change := range []func(failure, later *runrecord.ServingObservation){
+		func(failure, later *runrecord.ServingObservation) { failure.CodeCommit = "" },
+		func(failure, later *runrecord.ServingObservation) { later.CodeCommit = "" },
+		func(failure, later *runrecord.ServingObservation) {
+			later.Verification = string(modelrecipe.StateOutOfDate)
+		},
+		func(failure, later *runrecord.ServingObservation) { later.Lost = []string{"policy"} },
+		func(failure, later *runrecord.ServingObservation) {
+			later.Environment = testutil.ArtifactID(t, artifact.KindEvidence, "another machine")
+		},
+		func(failure, later *runrecord.ServingObservation) {
+			later.Policy = testutil.ArtifactID(t, artifact.KindProfile, "changed policy")
+		},
+		func(failure, later *runrecord.ServingObservation) { failure.UserSize = true },
+		func(failure, later *runrecord.ServingObservation) { later.Preset.Width = 512 },
+		func(failure, later *runrecord.ServingObservation) { later.SessionReused = true },
+	} {
+		failure, later := firstFailure, success
+		change(&failure, &later)
+		read := liveFinding{document: clearedFinding, attempt: failure}
+		_, line, proposed := read.said(map[artifact.ID]runrecord.ServingObservation{failure.ID: later}, trunkHistory{})
+		if proposed || !strings.HasPrefix(line, "live "+clearedFinding.ID.String()) ||
+			!strings.Contains(line, failure.ID.String()) || !strings.Contains(line, later.ID.String()) {
+			t.Errorf("insufficient evidence for a fix came back as %q", line)
+		}
+	}
 
 	agent, batch, err := finding.NewTextBatch("the ranking document is stale", finding.SeverityLow,
 		[]string{"docs/report.md"}, []string{"the report ranks a fixed defect"}, "bind the report to evidence", "go test ./cmd/gate")

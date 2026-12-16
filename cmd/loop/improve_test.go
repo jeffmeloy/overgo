@@ -171,6 +171,32 @@ func TestAGapThatOpensAgainIsFiledUnderANewID(t *testing.T) {
 	if added := testcheck.Must(improver.Propose(published, gaps))(t); added != 0 {
 		t.Errorf("a second pass proposed %d rows; want none while their rows are open", added)
 	}
+	// A shared setup can land both checks together. Each gap stays
+	// covered even though neither the item nor the step names a key.
+	document := testcheck.Must(plan.Load(improver.plan))(t)
+	first := document.Items[0].Steps[0].Verify
+	second := document.Items[1].Steps[0].Verify
+	document.Items = document.Items[:1]
+	document.Items[0].ID = "shared-fixture"
+	step := &document.Items[0].Steps[0]
+	step.Verify = first + " && " + second
+	for _, check := range []string{first + " || " + second, first + " && " + second + "'", "echo " + second, strings.Replace(second, "-scorecard ", "", 1)} {
+		if verifiesGap(check, gaps[1].Key) {
+			t.Errorf("credited a gap without a required scorecard check: %q", check)
+		}
+	}
+	testcheck.NoError(t, plan.Save(improver.plan, document))
+	if added := testcheck.Must(improver.Propose(published, gaps))(t); added != 0 {
+		t.Errorf("a grouped check refiled %d gaps", added)
+	}
+	step.Verify = "go test ./fixture -args -gap " + gaps[0].Key + " && " + second
+	testcheck.NoError(t, plan.Save(improver.plan, document))
+	if added := testcheck.Must(improver.Propose(published, gaps))(t); added != 1 {
+		t.Fatalf("a test argument hid a missing gap check: added %d", added)
+	}
+	if got := testcheck.Must(plan.Load(improver.plan))(t).Items[1].Steps[0].Verify; got != first {
+		t.Errorf("refiled %q, want %q", got, first)
+	}
 }
 
 // TestCycleComparesWithTheNewestEarlierScorecardWithoutAMain publishes two scorecards of a

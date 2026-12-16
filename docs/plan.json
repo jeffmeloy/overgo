@@ -311,27 +311,6 @@
       "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
       "steps": [
         {
-          "id": "reconcile",
-          "title": "Fix verifiesGap before the next publication. Parse every validate command in compound checks and prevent duplicate intake rows. Recount findings on current trunk, bind dispositions to proof, test interrupted publication and reject missing landing verdicts.",
-          "verify": "go test -count=1 ./cmd/finding -run '^(TestDispositionBatchResumesOnlyMatchingResolutions|TestOneResolutionDisposesEveryFindingItProves)$' \u0026\u0026 go test -count=1 ./cmd/overgodb -run '^TestFindingsRequireEvidenceForEveryDisposition$' \u0026\u0026 go run ./cmd/overgodb query -findings \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestAGapThatOpensAgainIsFiledUnderANewID|TestScorecardGapsBecomeProposals|TestGateNeedsItsOwnVerdict|TestLandReadsStructuredVerdict|TestAToolThatEndsWithoutAResultNamesItsCause|TestRowSequenceStateMachine)$' \u0026\u0026 go test -count=1 ./cmd/plan ./internal/plan -run '^(TestTheNextResponseNamesEverythingAnAgentActsOn|TestAStepHoldsOnlyItsFields)$'",
-          "files": [
-            "cmd/finding/main.go",
-            "cmd/finding/main_test.go",
-            "internal/finding",
-            "cmd/overgodb/query_findings.go",
-            "cmd/overgodb/query_findings_test.go",
-            "docs/plan.json",
-            "cmd/loop/improve.go",
-            "cmd/loop/improve_test.go",
-            "cmd/loop/land.go",
-            "cmd/loop/land_output_test.go",
-            "cmd/plan/dispatch_json_test.go",
-            "internal/plan/card.go",
-            "internal/plan/step_fields_test.go"
-          ],
-          "rationale": "Recount the original 1,282 proposals by 47 proofs and inspect the other 182 IDs and new findings. Check changed paths and recipe identities, including eight unproved paths and four missing commits. Retry only identical dispositions. Report every ID and file a focused check for each unresolved cause. Before publishing grouped results, verify that each required gap is recognized once. Test run and record dispatch, card tags, exact gate references and post-publication errors."
-        },
-        {
           "id": "server-contracts",
           "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
           "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",

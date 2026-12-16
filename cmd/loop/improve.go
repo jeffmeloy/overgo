@@ -29,6 +29,7 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
+	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
 )
@@ -497,11 +498,23 @@ func truncateUTF8(text string, limit int) string {
 	return strings.TrimSpace(text[:end])
 }
 
-// verifiesGap says a step's check is the gap's: validate -scorecard -gap naming that key, whatever the row's id.
+// verifiesGap recognizes each required scorecard check in a shared fixture's
+// verifier. A test argument or an optional shell branch cannot cover a gap.
 func verifiesGap(verify, key string) bool {
-	fields := strings.Fields(verify)
-	at := slices.Index(fields, "-gap")
-	return at >= 0 && at+1 < len(fields) && fields[at+1] == key
+	check, err := runrecord.ParseVerify(verify)
+	if err != nil || check.Composite {
+		return false
+	}
+	for _, segment := range check.Segments {
+		fields := segment.Fields
+		if len(fields) < 3 || !slices.Equal(fields[:3], []string{"go", "run", "./cmd/validate"}) || !slices.Contains(fields[3:], "-scorecard") {
+			continue
+		}
+		if at := slices.Index(fields, "-gap"); at >= 0 && at+1 < len(fields) && fields[at+1] == key {
+			return true
+		}
+	}
+	return false
 }
 
 // targetBits is the precision a decline's restoration target is written in, the float64 it is read as.

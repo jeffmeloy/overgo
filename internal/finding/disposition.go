@@ -30,8 +30,8 @@ const LeftOutAliasPrefix = "finding/active/left-out/"
 // document keeps the finding's title, severity, owners, closure path, and
 // check, cites the original and the resolution text as evidence, and binds
 // the disposition alias so the ledger reads the finding as disposed.
-// Findings are immutable, so a disposition is a new document, never an
-// edit; the original stays readable as the observation that was made.
+// Rebuilding the same disposition returns the original batch, including
+// its create-only binding, so an interrupted series can replay by key.
 func NewDispositionBatch(ctx context.Context, reader artifact.Reader, original Document, status Status, resolution string) (Document, artifact.Batch, error) {
 	if status != StatusClosed && status != StatusRefuted && status != StatusDeferred {
 		return Document{}, artifact.Batch{}, errors.New("finding: a disposition is closed, refuted, or deferred")
@@ -57,10 +57,10 @@ func NewDispositionBatch(ctx context.Context, reader artifact.Reader, original D
 		return Document{}, artifact.Batch{}, err
 	}
 	alias := artifact.AliasBinding{Name: DispositionAliasPrefix + original.ID.String(), Target: document.ID}
-	if previous, found, err := artifact.ResolveAlias(ctx, reader, alias.Name); err != nil {
+	if previous, found, err := Disposition(ctx, reader, original.ID); err != nil {
 		return Document{}, artifact.Batch{}, err
-	} else if found {
-		alias = artifact.AliasMove(alias.Name, alias.Target, previous)
+	} else if found && previous.ID != document.ID {
+		return Document{}, artifact.Batch{}, errors.New("finding: the finding already has a different disposition")
 	}
 	batch, err := artifact.NewDocumentBatch("finding/"+document.ID.String(),
 		append(resolutionContents, content), document.Lineage(), []artifact.AliasBinding{alias})

@@ -45,6 +45,7 @@ type nextProjection struct {
 	Files, Status, Leftovers, Check, Land []string
 	CardWork                              bool `json:"card_work"`
 	Rationale                             string
+	Run, Record                           string
 }
 
 // TestTheNextResponseNamesEverythingAnAgentActsOn checks that the
@@ -57,7 +58,8 @@ func TestTheNextResponseNamesEverythingAnAgentActsOn(t *testing.T) {
 		Rationale: "The host checks a recording made on the device.",
 	}
 	document := plan.Plan{Campaign: "Dispatch test", Items: []plan.Item{{ID: "replay", Title: "Replay", Steps: []plan.Step{step}}}}
-	t.Chdir(initializePlanTestRepository(t, document))
+	root := initializePlanTestRepository(t, document)
+	t.Chdir(root)
 	var out bytes.Buffer
 	project := func(from string) nextProjection {
 		t.Helper()
@@ -81,6 +83,18 @@ func TestTheNextResponseNamesEverythingAnAgentActsOn(t *testing.T) {
 	}
 	if err := printDispatch(cli{verify: true, from: from}, nil, &out); err == nil {
 		t.Fatal("verification ignored its candidate and checked the wrong checkout")
+	}
+	const run, record = "go test -tags modeltest ./internal/inference -run '^TestCapture$'", "result.json"
+	if output, err := planCommand(t, root, "-addstep", "-before", "do", "-title", "Capture", "-reason", "Record the device run.",
+		"-run", run, "-record", record, "-vcmd", "go test ./internal/inference -run '^TestReceipt$'", "replay/capture"); err != nil {
+		t.Fatalf("add run step: %v\n%s", err, output)
+	}
+	if capture := project(""); capture.Step != "capture" || capture.Run != run || capture.Record != record ||
+		!capture.CardWork || plan.OnTheCard(capture.Verify) {
+		t.Fatalf("dispatch lost the device command, its record or its host check: %+v", capture)
+	}
+	if err := printDispatch(cli{next: true, json: true, from: from}, nil, &out); err == nil {
+		t.Fatal("run step accepted a candidate in place of its record")
 	}
 	document.Items = nil
 	testcheck.NoError(t, plan.Save(plan.Path, document))

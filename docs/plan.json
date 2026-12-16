@@ -22,7 +22,7 @@
   "items": [
     {
       "id": "qwen4",
-      "title": "Qualify Qwen4 once on the shared language and vision paths. Prepare manifests during ordinary card holds. Match suffix and chunk splits on Flash Next. Separate mixed CPU/GPU expert arithmetic from mask errors. Keep ordinary decode and encoder evidence independent of placement, MTP and the AtomicChat comparison.",
+      "title": "Qualify the installed Qwen4 language and vision paths. Keep independent parent traces separate from ordinary request checks. Match Flash Next suffix and chunk splits. Separate expert arithmetic from mask errors. Prepare manifests during card holds. Keep encoder, placement, MTP and AtomicChat evidence distinct.",
       "steps": [
         {
           "id": "inference",

@@ -27,7 +27,7 @@
         {
           "id": "families",
           "title": "Rebuild M2 families and assign roles once on the same pinned slice. Bind text and media calibration, perturbations, vectors, role models, terms, occurrences, offsets and parser digests. Verify hard edges, aliases and retrieval. Measure sparse Arrow or Parquet reads on the c6c0589f5 fixture.",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestNearDuplicateFamiliesAndWithheldBridgesMatchM2$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestMediaCopiesWithDifferentCaptionsShareAVerifiedLink$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestReleasedViewsPreventAuditFamilyLeakage$' \u0026\u0026 go test ./internal/trainingdata -count=1 -run '^(TestMaterializeIndexesMembershipAndDeduplicates|TestInventoryRecordsReadTheirFiles)$'",
+          "verify": "go test -count=1 ./internal/dataset -run '^(TestParquetReadersRejectDamagedFraming|TestParquetWorkspaceAndMalformedPages|TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies|TestCalibrationDependsOnPopulationRecipeAndVectorDimensions)$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestNearDuplicateFamiliesAndWithheldBridgesMatchM2$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestMediaCopiesWithDifferentCaptionsShareAVerifiedLink$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestReleasedViewsPreventAuditFamilyLeakage$' \u0026\u0026 go test ./internal/trainingdata -count=1 -run '^(TestMaterializeIndexesMembershipAndDeduplicates|TestInventoryRecordsReadTheirFiles)$'",
           "files": [
             "internal/dataset",
             "internal/trainingdata/materializer.go",

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -47,7 +46,7 @@ type Reading struct {
 // reads the machine's processes as it starts and as it ends and reports the
 // build and test work it saw, including under an exclusive parent.
 func Measuring(ctx context.Context, output io.Writer, run func() error) (Reading, error) {
-	return timed(ctx, quietmachine.Current(), WorkBeside, output, run)
+	return timed(ctx, quietmachine.Current(), quietmachine.WorkBeside, output, run)
 }
 
 // MeasureOnCard takes the whole device inside one timed cell's machine turn.
@@ -56,30 +55,6 @@ func MeasureOnCard(ctx context.Context, output io.Writer, run func() error) (Rea
 	return Measuring(ctx, output, func() error {
 		return HoldLaneTurn(ctx, "a timed scorecard cell", run)
 	})
-}
-
-// WorkBeside names the build and test work running on this machine beside this
-// process and its own run, read now, as Measuring reads it as a measurement
-// starts and as it ends: a measurement that holds its turn across many timed
-// pieces reads it around each piece, so each piece says what ran beside it.
-// A fixture using its own machine never competes with a real workload.
-func WorkBeside() []string {
-	if quietmachine.Current() != quietmachine.Name {
-		return nil
-	}
-	return seenBeside(Processes, os.Getpid())
-}
-
-// seenBeside names the build and test work that one reading of the process
-// list shows beside the process self and its own run. A list that cannot be
-// read is named as what was seen, so an unread machine is never taken for a
-// quiet one.
-func seenBeside(read func() ([]Process, error), self int) []string {
-	listed, err := read()
-	if err != nil {
-		return []string{"an unreadable process list (" + err.Error() + ")"}
-	}
-	return competing(listed, self)
 }
 
 // timed is Measuring on the machine named, with beside as its reading of the

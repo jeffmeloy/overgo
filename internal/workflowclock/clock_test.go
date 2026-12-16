@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,23 +28,8 @@ func TestTheWorkflowClockTimesAnyWorkflowsSections(t *testing.T) {
 	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
 	t.Setenv(LaunchProfileEnv, "1")
 	t.Setenv(AllocationEnv, "")
-	root := t.TempDir()
+	root, head := clockRepository(t)
 	const record = "docs/verification/standin-workflow-time.jsonl"
-	testcheck.WriteTextFile(t, root, "sample.bin", strings.Repeat("x", 1<<18), 0o600)
-	git := func(args ...string) string {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", root, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath="}, args...)...)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git("init", "-q")
-	git("add", "-A")
-	git("commit", "-q", "-m", "initial")
-	head := git("rev-parse", "HEAD")
-
 	samplePath := filepath.Join(root, "sample.bin")
 	attention := processmeasure.AttentionShape{QueryTokens: 64, KeyTokens: 64, QueryHeads: 2, KeyValueHeads: 2, Width: 8, Sequences: 1}
 	cross := processmeasure.AttentionShape{QueryTokens: 64, KeyTokens: 16, QueryHeads: 2, KeyValueHeads: 2, Width: 8, Sequences: 1}
@@ -135,10 +121,10 @@ func TestLaunchMeasurementsStayWithTheirSection(t *testing.T) {
 	emit := func(ctx context.Context, kernel string) {
 		processmeasure.Recorder(ctx).Add("attention", nil, processmeasure.LaunchPhaseKernel, kernel, 1)
 	}
-	outer := testcheck.Must(RunSections(t.Context(), "outer", []SectionSpec{{
+	outer := testcheck.Must(runSections(t.Context(), nil, "outer", []SectionSpec{{
 		Name: "outer", Run: func(ctx context.Context) (SectionResult, error) {
 			emit(ctx, "outer")
-			inner := testcheck.Must(RunSections(t.Context(), "inner", []SectionSpec{{
+			inner := testcheck.Must(runSections(t.Context(), nil, "inner", []SectionSpec{{
 				Name: "inner", Run: func(nested context.Context) (SectionResult, error) {
 					emit(ctx, "outer")
 					emit(nested, "inner")
@@ -170,13 +156,91 @@ func TestTheWorkflowClockSeparatesDiagnosticRuns(t *testing.T) {
 		}
 		return SectionResult{}, nil
 	}}}
-	if _, err := RunSections(t.Context(), "mixed", sections); err == nil || ran {
+	if _, err := runSections(t.Context(), nil, "mixed", sections); err == nil || ran {
 		t.Fatalf("mixed profile: ran=%v, err=%v", ran, err)
 	}
 	t.Setenv(LaunchProfileEnv, "")
 	t.Setenv(AllocationEnv, "")
-	testcheck.Must(RunSections(t.Context(), "ordinary", sections))(t)
+	testcheck.Must(runSections(t.Context(), nil, "ordinary", sections))(t)
 	if !ran {
 		t.Fatal("ordinary timing did not run")
+	}
+}
+
+func clockRepository(t *testing.T) (string, string) {
+	t.Helper()
+	root := t.TempDir()
+	testcheck.WriteTextFile(t, root, "sample.bin", strings.Repeat("x", 1<<18), 0o600)
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", root, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath="}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	git("add", "-A")
+	git("commit", "-q", "-m", "initial")
+	return root, git("rev-parse", "HEAD")
+}
+
+// TestATimedSectionBesideOtherWorkIsNotRecorded checks both edges inside a batch
+// and requires a clean retry to be the only record.
+func TestATimedSectionBesideOtherWorkIsNotRecorded(t *testing.T) {
+	t.Setenv(quietmachine.HeldEnvironment, quietmachine.HeldExclusive)
+	t.Setenv(LaunchProfileEnv, "")
+	root, _ := clockRepository(t)
+	const record = "clock.jsonl"
+	for _, test := range []struct {
+		name           string
+		busy, wantRuns int
+	}{{"before first", 1, 0}, {"after first", 2, 1}, {"before second", 3, 1}, {"after second", 4, 2}, {"canceled", -1, 1}, {"quiet", 0, 2}} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var reads, runs int
+			beside := func() []string {
+				reads++
+				if reads == test.busy {
+					return []string{"compile"}
+				}
+				return nil
+			}
+			run := func(context.Context) (SectionResult, error) {
+				runs++
+				if test.busy < 0 {
+					cancel()
+				}
+				return SectionResult{}, nil
+			}
+			sections := func(string) ([]SectionSpec, error) {
+				return []SectionSpec{{Name: "one", Run: run}, {Name: "two", Run: run}}, nil
+			}
+			var out bytes.Buffer
+			got, _, err := measureAndAppend(ctx, root, record, testcheck.MachineName("clock"), &out, nil, []string{"pass"}, sections, beside)
+			if runs != test.wantRuns {
+				t.Fatalf("ran %d sections, want %d: %v", runs, test.wantRuns, err)
+			}
+			data, readErr := os.ReadFile(filepath.Join(root, record))
+			if test.busy == 0 {
+				testcheck.NoError(t, err)
+				testcheck.NoError(t, readErr)
+				if reads != 4 || bytes.Count(data, []byte("\n")) != 1 || len(got.Runs) != 1 {
+					t.Fatalf("got %d readings and %d runs: %s", reads, len(got.Runs), data)
+				}
+				return
+			}
+			if err == nil || !os.IsNotExist(readErr) || len(got.Runs) != 0 {
+				t.Fatalf("recorded rejected timing: %v, %v, %s", err, readErr, data)
+			}
+			if test.busy > 0 && !strings.Contains(err.Error(), "compile") {
+				t.Fatal(err)
+			}
+			if test.busy < 0 && !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+		})
 	}
 }

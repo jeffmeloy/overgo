@@ -22,6 +22,7 @@ import (
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelartifact"
 	"overgo/internal/pathidentity"
+	"overgo/internal/quietmachine"
 	"overgo/internal/runrecord"
 )
 
@@ -41,18 +42,19 @@ type recordedPrecision struct {
 }
 
 type recording struct {
-	Workflow      string             `json:"workflow_sha256"`
-	WorkflowFile  string             `json:"workflow_file,omitzero"`
-	Section       string             `json:"section"`
-	Request       string             `json:"request_sha256"`
-	Set           map[string]any     `json:"set,omitzero"`
-	Precision     *recordedPrecision `json:"precision,omitzero"`
-	ComfyUI       string             `json:"comfyui_version"`
-	Commits       map[string]string  `json:"commits"`
-	Models        []recordedModel    `json:"models"`
-	Prompt        string             `json:"prompt_id"`
-	Milliseconds  int64              `json:"milliseconds"`
-	PeakCardBytes uint64             `json:"peak_card_bytes,omitzero"`
+	Workflow     string             `json:"workflow_sha256"`
+	WorkflowFile string             `json:"workflow_file,omitzero"`
+	Section      string             `json:"section"`
+	Request      string             `json:"request_sha256"`
+	Set          map[string]any     `json:"set,omitzero"`
+	Precision    *recordedPrecision `json:"precision,omitzero"`
+	ComfyUI      string             `json:"comfyui_version"`
+	Commits      map[string]string  `json:"commits"`
+	Models       []recordedModel    `json:"models"`
+	Prompt       string             `json:"prompt_id"`
+	// Milliseconds is absent for recovered outputs whose full run was not observed.
+	Milliseconds  int64  `json:"milliseconds,omitzero"`
+	PeakCardBytes uint64 `json:"peak_card_bytes,omitzero"`
 	// ResumedPeakCardBytes is the most of the card's memory in use from a resume on, where the recording resumed a run
 	// (Resumed): its memory was read only from then, so it is not the run's peak, which stays unrecorded (SQA-388).
 	ResumedPeakCardBytes uint64               `json:"resumed_peak_card_bytes,omitzero"`
@@ -73,6 +75,14 @@ type recording struct {
 	// Machine is the machine the recording ran on, as a run's environment names it: its time and memory are that
 	// machine's (references-by-machine). A recording from before this field names none.
 	Machine runrecord.Machine `json:"machine,omitzero"`
+}
+
+func (taken recording) summary() string {
+	files := fmt.Sprintf("%d files, %d clips", len(taken.Files), len(taken.Clips))
+	if taken.Resumed {
+		return files + ", recovered without timing or full peak"
+	}
+	return fmt.Sprintf("%s, %d ms, peak %.2f GiB", files, taken.Milliseconds, float64(taken.PeakCardBytes)/(1<<30))
 }
 
 // accepted is the prompt ComfyUI accepted for a request, kept beside the recording it will make from the moment
@@ -122,6 +132,8 @@ type recorder struct {
 	poll time.Duration
 	// quietMachine overrides the quiet-machine resource name in tests; empty uses quietmachine.Name.
 	quietMachine string
+	// workBeside reads the competing processes on a fixture's machine.
+	workBeside func() []string
 	// skipQuiet skips per-request quiet-machine acquisition when the caller already holds it for a whole sitting.
 	skipQuiet bool
 	// output receives wait notices; nil writes to os.Stderr.
@@ -223,6 +235,13 @@ func (r recorder) recordAPIRequest(ctx context.Context, title, workflowFile, wor
 		return recording{}, err
 	}
 	taken.ComfyUI = stats.System.Version
+	beside := r.workBeside
+	if r.quietMachine == "" || r.quietMachine == quietmachine.Name {
+		beside = quietmachine.WorkBeside
+	}
+	if err := quietmachine.CheckTiming(ctx, beside); err != nil {
+		return recording{}, fmt.Errorf("comfy-reference: before %q: %w", title, err)
+	}
 	var watch *progressWatch
 	if before.Request == taken.Request && before.Prompt != "" {
 		// A resumed prompt's outputs are its producer's: one accepted under another version, commit or model file is
@@ -254,7 +273,7 @@ func (r recorder) recordAPIRequest(ctx context.Context, title, workflowFile, wor
 		}
 	}
 	run, peak, err := r.await(ctx, taken.Prompt, stats)
-	if err != nil {
+	if err = errors.Join(err, quietmachine.CheckTiming(ctx, beside)); err != nil {
 		return recording{}, fmt.Errorf("comfy-reference: %q: %w", title, err)
 	}
 	if watch != nil {
@@ -262,15 +281,16 @@ func (r recorder) recordAPIRequest(ctx context.Context, title, workflowFile, wor
 			return recording{}, err
 		}
 	}
-	// A resumed run's memory was read from the resume on alone, so it is kept as that, not as the run's peak (SQA-388).
-	if taken.Resumed {
-		taken.ResumedPeakCardBytes = peak
-	} else {
-		taken.PeakCardBytes = peak
-	}
-	taken.Milliseconds, taken.Cached, err = run.events()
+	wall, cached, err := run.events()
 	if err != nil {
 		return recording{}, err
+	}
+	taken.Cached = cached
+	if taken.Resumed {
+		// History can recover the files, but cannot prove the machine was quiet.
+		taken.ResumedPeakCardBytes = peak
+	} else {
+		taken.Milliseconds, taken.PeakCardBytes = wall, peak
 	}
 	sigmaOf := map[string]string{}
 	for node, preview := range previews {
@@ -325,6 +345,9 @@ func (r recorder) recordAPIRequest(ctx context.Context, title, workflowFile, wor
 		}
 	}
 	if err := validateRecording(taken); err != nil {
+		return recording{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return recording{}, err
 	}
 	if err := jsonfile.Write(kept, taken, fixtureMode); err != nil {

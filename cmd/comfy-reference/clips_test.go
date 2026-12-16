@@ -186,11 +186,8 @@ func (f *clipFakeComfyUI) serveSocket(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(io.Discard, bufio.NewReader(buffered))
 }
 
-// TestARecordingKeepsAClipItsFramesAndEachNodesTime verifies that a clip workflow recording keeps the clip by size and
-// SHA-256, decodes every frame with its rate, records each node's execution seconds and named latents, and refuses any
-// recording that drops either its clip frames or its node times.
-func TestARecordingKeepsAClipItsFramesAndEachNodesTime(t *testing.T) {
-	t.Setenv(quietmachine.HeldEnvironment, "")
+func clipRecorder(t *testing.T) (recorder, *clipFakeComfyUI, []byte) {
+	t.Helper()
 	clipBytes := makeFixtureGIF(t, 4, 16, 12)
 	fx, recipe := writeCustomWorkflowFixture(t, "TEXT TO VIDEO")
 	install := filepath.Join(t.TempDir(), "ComfyUI")
@@ -199,17 +196,70 @@ func TestARecordingKeepsAClipItsFramesAndEachNodesTime(t *testing.T) {
 
 	fake := newClipFake(clipBytes, nil)
 	server := httptest.NewServer(fake)
-	defer func() {
+	t.Cleanup(func() {
 		close(fake.quit)
 		server.Close()
-	}()
+	})
 
-	out := t.TempDir()
-	taken := testcheck.Must(recorder{
-		ultra: fx, recipe: recipe, server: server.URL, install: install, out: out,
+	return recorder{
+		ultra: fx, recipe: recipe, server: server.URL, install: install, out: t.TempDir(),
 		latents: []string{"2"}, poll: time.Millisecond,
 		quietMachine: testcheck.MachineName("clip-recording"),
-	}.record(t.Context(), "TEXT TO VIDEO"))(t)
+	}, fake, clipBytes
+}
+
+// TestAContendedClipHasNoTimingReceipt checks both sides of a prompt in an already
+// held sitting, then recovers its output once without reusing history timing.
+func TestAContendedClipHasNoTimingReceipt(t *testing.T) {
+	t.Setenv(quietmachine.HeldEnvironment, quietmachine.HeldExclusive)
+	const title = "TEXT TO VIDEO"
+	r, fake, _ := clipRecorder(t)
+	r.skipQuiet = true
+	name := filepath.Join(r.out, slug(title))
+	for _, busy := range []int{1, 2} {
+		reads := 0
+		r.workBeside = func() []string {
+			reads++
+			if reads == busy {
+				return []string{"compile"}
+			}
+			return nil
+		}
+		if _, err := r.record(t.Context(), title); err == nil || !strings.Contains(err.Error(), "compile") {
+			t.Fatalf("busy at reading %d: %v", busy, err)
+		}
+		if _, err := os.Stat(name + ".json"); !os.IsNotExist(err) {
+			t.Fatalf("contended timing at reading %d: %v", busy, err)
+		}
+		if _, err := os.Stat(name + ".accepted.json"); (busy == 1 && !os.IsNotExist(err)) || (busy == 2 && err != nil) {
+			t.Fatalf("accepted prompt at reading %d: %v", busy, err)
+		}
+	}
+	r.workBeside = nil
+	taken := testcheck.Must(r.record(t.Context(), title))(t)
+	fake.mu.Lock()
+	posts := fake.posts
+	fake.mu.Unlock()
+	if posts != 1 || !taken.Resumed || len(taken.Clips) != 1 || taken.Milliseconds != 0 || taken.PeakCardBytes != 0 || len(taken.NodeSeconds) != 0 {
+		t.Fatalf("resumed prompt: posts=%d resumed=%t clips=%d wall=%d peak=%d nodes=%v", posts, taken.Resumed, len(taken.Clips), taken.Milliseconds, taken.PeakCardBytes, taken.NodeSeconds)
+	}
+	var receipt map[string]json.RawMessage
+	testcheck.NoError(t, readJSON(name+".json", &receipt))
+	if receipt["milliseconds"] != nil || receipt["node_seconds"] != nil || strings.Contains(taken.summary(), " ms") {
+		t.Fatal("history gave an interrupted clip timing credit")
+	}
+	if _, err := os.Stat(name + ".accepted.json"); !os.IsNotExist(err) {
+		t.Fatalf("finished recovery kept the pending prompt: %v", err)
+	}
+}
+
+// TestARecordingKeepsAClipItsFramesAndEachNodesTime verifies that a clip workflow recording keeps the clip by size and
+// SHA-256, decodes every frame with its rate, records each node's execution seconds and named latents, and refuses any
+// recording that drops either its clip frames or its node times.
+func TestARecordingKeepsAClipItsFramesAndEachNodesTime(t *testing.T) {
+	t.Setenv(quietmachine.HeldEnvironment, "")
+	r, _, clipBytes := clipRecorder(t)
+	taken := testcheck.Must(r.record(t.Context(), "TEXT TO VIDEO"))(t)
 
 	if len(taken.Clips) != 1 {
 		t.Fatalf("recording kept %d clips; want 1", len(taken.Clips))
@@ -219,7 +269,7 @@ func TestARecordingKeepsAClipItsFramesAndEachNodesTime(t *testing.T) {
 		t.Fatalf("recorded clip = %+v; want sha %s, %d bytes, 16x12 @ 10fps, 4 frames", clip, hashOf(clipBytes), len(clipBytes))
 	}
 	for _, frame := range clip.Frames {
-		frameData := testcheck.Must(os.ReadFile(filepath.Join(out, slug("TEXT TO VIDEO"), frame.Name)))(t)
+		frameData := testcheck.Must(os.ReadFile(filepath.Join(r.out, slug("TEXT TO VIDEO"), frame.Name)))(t)
 		if hashOf(frameData) != frame.SHA256 || len(frameData) != frame.Bytes {
 			t.Errorf("frame %s on disk does not match recorded digest/size", frame.Name)
 		}

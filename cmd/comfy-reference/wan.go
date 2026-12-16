@@ -563,8 +563,7 @@ func recordWanSitting(ctx context.Context, fixtureDir, dataOut, server, installD
 					return fmt.Errorf("wan %s/%s latent tensor hash: %w", job.run, spec.Name, err)
 				}
 			}
-			fmt.Fprintf(out, "comfy-reference: recorded wan %s/%s in %d ms (%d files, %d clips, peak %.2f GiB)\n",
-				job.run, spec.Name, taken.Milliseconds, len(taken.Files), len(taken.Clips), float64(taken.PeakCardBytes)/(1<<30))
+			fmt.Fprintf(out, "comfy-reference: recorded wan %s/%s (%s)\n", job.run, spec.Name, taken.summary())
 		}
 		if spec.BlockWorkflow != "" {
 			if err := recordWanBlock(ctx, fixtureDir, dataOut, server, installDir, recipe, spec, neg, wfHash, pass1Latent, out); err != nil {

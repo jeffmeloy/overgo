@@ -1,18 +1,48 @@
-package landing
+package quietmachine
 
 import (
+	"context"
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 
 	"overgo/internal/processcontrol"
 )
 
-// Process is one process that runs on this machine, by its image name, its
-// id and the id of the process that started it.
-type Process = processcontrol.Process
+// WorkBeside lists other builds and tests at one boundary of a timed section.
+// A fixture using a private machine never competes with a real workload.
+func WorkBeside() []string {
+	if Current() != Name {
+		return nil
+	}
+	return seenBeside(processcontrol.Processes, os.Getpid())
+}
 
-// Processes lists every process that runs on this machine.
-var Processes = processcontrol.Processes
+// seenBeside names the build and test work that one reading of the process
+// list shows beside the process self and its own run. A list that cannot be
+// read is named as what was seen, so an unread machine is never taken for a
+// quiet one.
+func seenBeside(read func() ([]processcontrol.Process, error), self int) []string {
+	listed, err := read()
+	if err != nil {
+		return []string{"an unreadable process list (" + err.Error() + ")"}
+	}
+	return competing(listed, self)
+}
+
+// CheckTiming refuses a measurement when cancellation or competing work invalidates it.
+func CheckTiming(ctx context.Context, beside func() []string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if beside != nil {
+		if seen := beside(); len(seen) != 0 {
+			return fmt.Errorf("contended measurement: %s ran beside it", strings.Join(seen, ", "))
+		}
+	}
+	return nil
+}
 
 // goCommand and testBinary are how a go command and a test binary are named.
 // A test binary's name ends with testBinary.
@@ -28,7 +58,7 @@ var buildTools = []string{"compile", "link", "asm", "cgo", "vet", "cover"}
 // waits on a child does no work of its own and the child is read by its own
 // name. The ancestors of self are its own run and never compete, and neither
 // does anything self started.
-func competing(listed []Process, self int) []string {
+func competing(listed []processcontrol.Process, self int) []string {
 	parent, waits := map[int]int{}, map[int]bool{}
 	for _, process := range listed {
 		parent[process.ID], waits[process.Parent] = process.Parent, true

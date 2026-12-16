@@ -209,9 +209,9 @@ type SectionSpec struct {
 	Run  func(ctx context.Context) (SectionResult, error)
 }
 
-// RunSections executes sections in order under processmeasure.WithStages, reading each section's wall, CPU, read bytes,
+// runSections executes sections in order under processmeasure.WithStages, reading each section's wall, CPU, read bytes,
 // and inner ledger parts beside ComfyUI's recorded wall.
-func RunSections(ctx context.Context, recorded string, sections []SectionSpec) (RunTime, error) {
+func runSections(ctx context.Context, beside func() []string, recorded string, sections []SectionSpec) (RunTime, error) {
 	run := RunTime{Recorded: recorded}
 	var overgo, comfy time.Duration
 	profile := envsetting.Neutral(LaunchProfileEnv, "collect kernel timing only for a separate workflow profile") == "1"
@@ -219,9 +219,15 @@ func RunSections(ctx context.Context, recorded string, sections []SectionSpec) (
 		return RunTime{}, errors.New("workflowclock: profile launches and allocations in separate runs")
 	}
 	for _, spec := range sections {
+		if err := quietmachine.CheckTiming(ctx, beside); err != nil {
+			return RunTime{}, fmt.Errorf("workflowclock: before %s: %w", spec.Name, err)
+		}
 		beforeUse, measured, err := processmeasure.ReadUse()
-		if err != nil || !measured {
-			return RunTime{}, fmt.Errorf("workflowclock: read process use for %s: measured=%t err=%w", spec.Name, measured, err)
+		if err != nil {
+			return RunTime{}, fmt.Errorf("workflowclock: read process use for %s: %w", spec.Name, err)
+		}
+		if !measured {
+			return RunTime{}, fmt.Errorf("workflowclock: missing initial process use for %s", spec.Name)
 		}
 		staged, stages := processmeasure.WithStages(ctx)
 		var launches launchSums
@@ -229,19 +235,16 @@ func RunSections(ctx context.Context, recorded string, sections []SectionSpec) (
 			stages.Launches = launches.take
 		}
 		clock := processmeasure.NewStopwatch()
-		res, err := spec.Run(staged)
-		if err != nil {
+		res, runErr := spec.Run(staged)
+		wallNS, elapsedErr := clock.Elapsed()
+		afterUse, measured, useErr := processmeasure.ReadUse()
+		if err := errors.Join(runErr, elapsedErr, useErr, quietmachine.CheckTiming(ctx, beside)); err != nil {
 			return RunTime{}, fmt.Errorf("workflowclock: section %s: %w", spec.Name, err)
 		}
-		wallNS, err := clock.Elapsed()
-		if err != nil {
-			return RunTime{}, err
+		if !measured {
+			return RunTime{}, fmt.Errorf("workflowclock: missing end process use for %s", spec.Name)
 		}
 		wall := time.Duration(wallNS)
-		afterUse, measured, err := processmeasure.ReadUse()
-		if err != nil || !measured {
-			return RunTime{}, fmt.Errorf("workflowclock: read end process use for %s: measured=%t err=%w", spec.Name, measured, err)
-		}
 		ledgerParts, err := stages.Parts()
 		if err != nil {
 			return RunTime{}, err
@@ -280,9 +283,17 @@ func RunSections(ctx context.Context, recorded string, sections []SectionSpec) (
 	return run, nil
 }
 
-// MeasureAndAppend validates recordPath before running, times recordedRuns via TimedQuietly + RunSections, and appends
+// MeasureAndAppend validates recordPath before running, times recordedRuns under the machine and card turns, and appends
 // the resulting Timing record when recordPath is non-empty.
 func MeasureAndAppend(ctx context.Context, repository, recordPath, machine string, output io.Writer, hold func(work func() error) error, recordedRuns []string, sectionsFor func(recorded string) ([]SectionSpec, error)) (Timing, time.Duration, error) {
+	var beside func() []string
+	if recordPath != "" && machine == quietmachine.Name {
+		beside = quietmachine.WorkBeside
+	}
+	return measureAndAppend(ctx, repository, recordPath, machine, output, hold, recordedRuns, sectionsFor, beside)
+}
+
+func measureAndAppend(ctx context.Context, repository, recordPath, machine string, output io.Writer, hold func(work func() error) error, recordedRuns []string, sectionsFor func(recorded string) ([]SectionSpec, error), beside func() []string) (Timing, time.Duration, error) {
 	var source Source
 	if recordPath != "" {
 		var err error
@@ -297,7 +308,7 @@ func MeasureAndAppend(ctx context.Context, repository, recordPath, machine strin
 			if err != nil {
 				return err
 			}
-			run, err := RunSections(ctx, recorded, specs)
+			run, err := runSections(ctx, beside, recorded, specs)
 			if err != nil {
 				return err
 			}

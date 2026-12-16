@@ -19,6 +19,7 @@ import (
 	"overgo/internal/inferencesurface"
 	"overgo/internal/landing"
 	"overgo/internal/modelcli"
+	"overgo/internal/quietmachine"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 	"overgo/internal/tokenizer"
@@ -36,7 +37,7 @@ type pairedLoad interface {
 
 // pairedMachine is the machine a paired measurement runs on: its measurement turn, which the whole measurement holds
 // as a timed measurement holds it (landing.Measuring), so the lanes and landings wait for it to end, and the build and
-// test work that runs beside it there all the same, read as each pass starts and as it ends (landing.WorkBeside).
+// test work that runs beside it there all the same, read as each pass starts and as it ends (quietmachine.WorkBeside).
 type pairedMachine interface {
 	Measuring(ctx context.Context, output io.Writer, run func() error) (landing.Reading, error)
 	WorkBeside() []string
@@ -50,8 +51,8 @@ func (hostMachine) Measuring(ctx context.Context, output io.Writer, run func() e
 	return landing.Measuring(ctx, output, run)
 }
 
-// WorkBeside names the build and test work beside this process on this machine now (landing.WorkBeside).
-func (hostMachine) WorkBeside() []string { return landing.WorkBeside() }
+// WorkBeside names the build and test work beside this process on this machine now (quietmachine.WorkBeside).
+func (hostMachine) WorkBeside() []string { return quietmachine.WorkBeside() }
 
 // pairedOpening opens the load a paired measurement passes, taking the card, and answers the inputs the capture binds
 // beside its passes and what closes the load, giving the card up.

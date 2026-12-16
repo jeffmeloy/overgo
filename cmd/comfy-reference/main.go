@@ -133,8 +133,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Printf("comfy-reference: recorded %q in %d ms, %d files, at most %d bytes of the card in use; %s\n",
-		taken.Section, taken.Milliseconds, len(taken.Files), taken.PeakCardBytes, filepath.Join(*out, slug(taken.Section)+".json"))
+	_, err = fmt.Printf("comfy-reference: recorded %q (%s) at %s\n", taken.Section, taken.summary(), filepath.Join(*out, slug(taken.Section)+".json"))
 	return err
 }
 

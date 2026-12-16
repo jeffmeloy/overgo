@@ -282,6 +282,7 @@ func recipePath(t *testing.T) string {
 func recordWith(t *testing.T, comfy *fakeComfyUI, install, out string) error {
 	t.Helper()
 	t.Setenv(quietmachine.HeldEnvironment, "exclusive")
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("record-with"))
 	server := httptest.NewServer(comfy)
 	t.Cleanup(func() { close(comfy.quit) })
 	t.Cleanup(server.Close)

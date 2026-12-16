@@ -30,6 +30,7 @@ import (
 	"overgo/internal/overgodb"
 	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
+	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/protection"
 	"overgo/internal/repoanalysis"
@@ -1157,7 +1158,7 @@ func localLocations(ctx context.Context, store *overgodb.Store, page int) (locat
 // goProcesses returns, of the processes that run, the go commands and test
 // binaries but for the process parent: go run is this command's own parent.
 // A list that names no process is refused, since this command itself runs.
-func goProcesses(listed []landing.Process, parent int) (running []string, err error) {
+func goProcesses(listed []processcontrol.Process, parent int) (running []string, err error) {
 	if len(listed) == 0 {
 		return nil, errors.New("the process list names no process")
 	}
@@ -1685,7 +1686,7 @@ func realMachine(ctx context.Context, trunk processlock.Trunk) (h hygiene, err e
 	}
 	h.registered = func() ([]string, error) { return storeLocations(ctx, roots.Store, registrationPage) }
 	h.processes = func() ([]string, error) {
-		listed, err := landing.Processes()
+		listed, err := processcontrol.Processes()
 		if err != nil {
 			return nil, err
 		}

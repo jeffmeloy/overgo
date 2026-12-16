@@ -142,15 +142,15 @@ func DeriveVRAMPlan(cfg ProjectConfig) VRAMPlan {
 	// and BlockSparseAttention + MiniMaxH3LowVRAM + MiniMaxH3ContextWindows scale cleanly to 15-22s.
 	switch {
 	case usable >= 40:
-		if isH3 && cfg.UseSparseAttention {
-			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*16)/math.Sqrt(pixelRatio))), fps*8, fps*22)
+		if isH3 {
+			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*16)/math.Sqrt(pixelRatio))), fps*10, fps*22)
 		} else {
 			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*10)/math.Sqrt(pixelRatio))), fps*4, fps*15)
 		}
 	case usable >= 20: // Colab L4 24 GB (~21.6 GB usable)
-		if isH3 && cfg.UseSparseAttention {
-			// BlockSparseAttention + MiniMaxH3LowVRAM supports MiniMax H3's full 15s (362f = 17*21+5) native window on 24 GB L4.
-			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*15)/math.Sqrt(pixelRatio))), fps*8, 362)
+		if isH3 {
+			// MiniMaxH3LowVRAM + dynamic VRAM loading supports MiniMax H3's full 15s (362f = 17*21+5) native window on 24 GB L4.
+			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*15)/math.Sqrt(pixelRatio))), fps*10, 362)
 		} else {
 			plan.MaxFramesPerSegment = clampInt(int(math.Round(float64(fps*5)/math.Sqrt(pixelRatio))), fps*3, fps*8)
 		}

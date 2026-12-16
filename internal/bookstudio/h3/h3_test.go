@@ -148,7 +148,7 @@ func TestComfyWorkerEndToEndMock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
-	if !sawUpload || !sawPrompt || gotSteps != 8 || gotSampler != "er_sde" || gotScheduler != "beta" ||
+	if !sawUpload || !sawPrompt || gotSteps != 8 || gotSampler != "res_multistep" || gotScheduler != "simple" ||
 		gotCondClass != "MiniMaxH3ReferenceToVideo" || gotGuideClass != "MiniMaxH3AddGuide" ||
 		gotUpscaleClass != "MiniMaxH3LatentUpscaleWithModel" || gotLength%17 != 5 || string(mp4) != "FAKE-MP4-BYTES" {
 		t.Fatalf("unexpected render state: upload=%v prompt=%v steps=%d sampler=%q sched=%q cond=%q guide=%q upscale=%q len=%d bytes=%q",

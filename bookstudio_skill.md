@@ -87,10 +87,11 @@ Turbo / distilled MiniMax H3 runs at **`CFG=1` with no negative prompt**:
 
 ## 6. Sampling, Resolution & Video Quality
 
-- **Native 16:9 Canvas:** **`1344×768` (0.98 MP)**, multiples of 32. Larger canvas shrinks R2V reference images less, holding facial identity and fine detail dramatically better than `864×480` or `960×544` (and audio + video share the joint latent pass, so canvas size directly affects prompt adherence and speech clarity).
-- **Dense Attention:** Keep `use_sparse_attention: False` (`BlockSparseAttention` at 20% drops 80% of attention tokens and degrades faces/detail).
-- **Sampling & Steps:** Prefer slightly more steps (`10–14` on TurboFusion / LightX2V Turbo-8 v1.1 with `er_sde / beta`, or `20` steps `res_multistep / simple` on un-distilled `int8_convrot`) over under-stepped fast drafts; verify Stage-2 refine passes carry the active prompt and clean latents.
-- **Shot-1 Watch-and-Listen Gate:** Always render **Shot 1 alone**, pull the MP4 locally, and **watch + listen to it directly** to verify zero narration leaks, distinct voice-timbre fidelity, lip sync, character likeness, and crisp visual quality before rendering Shots 2..N.
+- **Official Un-Merged Checkpoint First:** Prefer official Comfy-Org **`minimax_h3_ref2va_pruned_int8_convrot.safetensors`** (Hadamard-rotated INT8) over community 6-bit (`w6a8_g32`) Turbo merges, which introduce texture artifacts and moving-hand smears.
+- **Native 16:9 Single-Pass Canvas:** Render directly at native **`1344×768` (0.98 MP)** (or `1152×640` if VRAM/time constrained) in a **single pass** (`LatentUpscale: false`). Avoid downscaled Pass 1 (`960×544`) + 3D-conv latent-upscaler 2nd-pass refine, which shrinks R2V reference sheets during Pass 1 and introduces double-pass smear while doubling render time.
+- **Official Sampler & Scheduler:** Use **`res_multistep` + `simple`** (matching ComfyUI's official MiniMax H3 blueprint) — avoid stochastic `er_sde / beta` which adds noise artifacts. Use **`20` un-distilled steps** (`UseSpeedLoRA: false`) for maximum cinema fidelity on both video and 32 kHz audio (audio degrades below ~6 steps).
+- **Attention:** Default to **dense attention** (`use_sparse_attention: False`). If `BlockSparseAttention` is explicitly enabled for speed on long high-res takes, keep `keep_percent >= 35%`, `start_percent: 0.2`, and **`end_percent: 0.9`** so the closing detail steps always finish at 100% dense attention.
+- **Shot-1 Watch-and-Listen Gate:** Always render **Shot 1 alone**, pull the MP4 locally, and **watch + listen to it directly** to verify zero narration leaks, distinct voice-timbre fidelity, lip sync, character likeness, and artifact-free visual quality before rendering Shots 2..N.
 
 ---
 

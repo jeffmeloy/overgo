@@ -561,10 +561,10 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 	steps := spec.Steps
 	if spec.UseSpeedLoRA || (steps > 0 && steps <= 10) {
 		if sampler == "" {
-			sampler = "er_sde"
+			sampler = "res_multistep"
 		}
 		if scheduler == "" {
-			scheduler = "beta"
+			scheduler = "simple"
 		}
 		if steps <= 0 || steps > 12 {
 			steps = 8
@@ -678,9 +678,9 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 			"inputs": map[string]any{
 				"model":                  []any{"46", 0},
 				"selection":              "sla",
-				"selection.keep_percent": 20.0,
+				"selection.keep_percent": 35.0,
 				"start_percent":          0.2,
-				"end_percent":            1.0,
+				"end_percent":            0.9,
 				"dense_blocks":           "",
 				"min_tokens":             12288,
 				"extra_tokens":           256,

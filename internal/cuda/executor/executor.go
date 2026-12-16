@@ -2122,9 +2122,7 @@ func (e *Executor) runCompiled(
 		prefetched := arenaSize
 		if !cacheGraph && resources.experts != nil {
 			ensure = resources.ensurePromptArena
-			if resources.blas != nil {
-				prefetched = compiled.prefetchArena(arenaSize, &resources.blas.moePrefetch)
-			}
+			prefetched = compiled.prefetchArena(arenaSize, resources)
 		}
 		arena, arenaErr := ensure(state, prefetched)
 		if arenaErr != nil {

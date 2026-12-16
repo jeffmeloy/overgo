@@ -25,18 +25,6 @@
       "title": "Stabilize Flash Next held prompts and resumed decode. Keep the measured Wan overlap. Reuse compiled bindings and trace Control peak across live sessions, allocator buckets and scratch before changing retention. Keep packing and query error profiles offline. Serialize manifest changes. Screen on L4 and qualify dispatch and fallback locally per workload.",
       "steps": [
         {
-          "id": "held-replay",
-          "title": "Keep Flash Next expert placement stable from a held prompt through a resumed branch and its next decode.",
-          "verify": "go test -count=1 ./internal/inference -run '^TestBranchAppendProtectsSharedPrefixes$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/inference -run '^(TestQSACellsHoldOneCapacity|TestQSABranchReadsOnFromAHeldBoundary)$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestHeldResidentReplay$'",
-          "card_work": true,
-          "files": [
-            "internal/inference",
-            "internal/cuda/executor",
-            "internal/modeldevice"
-          ],
-          "rationale": "Reproduce evidence 3cd2ba653b9e38098ec24cf22de141f9fb0117316b1078020422377c4068e8ed on both resident layouts. Trace scratch, pool, graph, fork and prefetch growth before reserving. Derive peak needs from the executed geometry and live owners. Never pad by a fixed byte count. Require unchanged placement after prefill, bitwise cold and warm logits, genuine capacity refusal and protected first-output, throughput and peak-device-memory.\n\nNote: Check for a full prefix copy on the first decode of each branch."
-        },
-        {
           "id": "compile-binding",
           "title": "Reuse the existing compiled precision, layout and scratch binding. Prove fallback on stale inputs and measure the cost of any remaining runtime choice.",
           "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanCompiledAttentionBindsPrecisionLayoutAndScratch$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanAttentionFallsBackOnStaleBindings$'",
@@ -57,10 +45,7 @@
             "kernels/cuda/strata_qsa.cu",
             "kernels/manifest.json"
           ],
-          "rationale": "Bound score pitch by legal replay. Prove current page fit before writes. Prior misses may rank reads but cannot prove fit. Reuse device counters without a new sync. Compare static, observation alone and switching on cold, warm and equal-shape locality reversals. Reset stale history on phase changes, rollback and cancellation. Pair whole requests through next decode. Require exact resident logits and net gains in first-output or throughput after overhead, with peak-device-memory protected.",
-          "depends_on": [
-            "attention/held-replay"
-          ]
+          "rationale": "Bound score pitch by legal replay. Prove current page fit before writes. Prior misses may rank reads but cannot prove fit. Reuse device counters without a new sync. Compare static, observation alone and switching on cold, warm and equal-shape locality reversals. Reset stale history on phase changes, rollback and cancellation. Pair whole requests through next decode. Require exact resident logits and net gains in first-output or throughput after overhead, with peak-device-memory protected."
         },
         {
           "id": "prompt-boundary",

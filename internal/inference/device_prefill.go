@@ -152,15 +152,15 @@ func (r heldRunner) readDevicePromptLocked(
 	return end, boundary, nil
 }
 
-// reusableDeviceCacheStorage is the storage an append from past writes in place: past's own where it fits the append
-// and nothing holds it but past and prompt-cache entries that end at or before past's tokens, which an append after
-// them leaves as they are (a copy beside a 240,000-token Flash-Next cache asked another 14 GiB); nil otherwise.
-//   - past is one of those entries or the one cache beside them, since the runner's own steps hold a storage in turn
+// reusableDeviceCacheStorage admits an in-place append when every live
+// reader ends at or before past. A branch can keep its prefix alive outside
+// the prompt cache. Its first append proved the prefix fits, so the next
+// decode need not fork the whole sequence to protect that shorter reader.
 func (r heldRunner) reusableDeviceCacheStorage(past *deviceKVCache, plan deviceCacheTargetPlan) *deviceCacheStorage {
 	if past == nil || !past.storage.aliases(past) || !deviceCacheStorageFits(past.storage, plan, r.cacheType) {
 		return nil
 	}
-	entries := make(map[*deviceKVCache]struct{})
+	entries := map[*deviceKVCache]struct{}{past: {}}
 	for _, entry := range r.promptCaches {
 		for _, cache := range entry.deviceCaches() {
 			if cache.storage != past.storage {
@@ -172,7 +172,7 @@ func (r heldRunner) reusableDeviceCacheStorage(past *deviceKVCache, plan deviceC
 			entries[cache] = struct{}{}
 		}
 	}
-	if holders := past.storage.holders(); holders == 0 || holders > len(entries)+1 {
+	if holders := past.storage.holders(); holders < len(entries) || holders > len(entries) && !past.storage.readWithin(past.Tokens) {
 		return nil
 	}
 	return past.storage

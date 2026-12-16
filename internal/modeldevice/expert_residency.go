@@ -827,6 +827,20 @@ func (w *DeviceWeights) HoldExperts() {
 	}
 }
 
+// HeldHostExperts reports whether a held replay has experts off the card.
+// Count the resident slots across stride classes, without scanning expert weights
+// or counting the host copies of experts still present on the device.
+func (w *DeviceWeights) HeldHostExperts() bool {
+	if !w.HasExpertResidency() || !w.experts.held {
+		return false
+	}
+	var total uint64
+	for _, blob := range w.experts.blobs {
+		total += uint64(len(blob.head().pointers))
+	}
+	return w.experts.cardExperts() < total
+}
+
 // TierExperts leaves the experts' places to an adaptive tier (SwapExperts) and the prompt's loans and refills
 // (RefillExperts), as Strata's expert cache changes by nothing else: a run's routes promote no miss. A prompt read's
 // short tail, a run of a decode's width, had otherwise promoted its misses and dropped the experts its reclaims had

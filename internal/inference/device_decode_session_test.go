@@ -15,6 +15,50 @@ import (
 	"overgo/internal/tokenizer"
 )
 
+// TestBranchAppendProtectsSharedPrefixes exercises admission and reservation
+// without device allocations. The model replay exercises the same path with cells.
+func TestBranchAppendProtectsSharedPrefixes(t *testing.T) {
+	r := heldForTest(&Runner{})
+	compiled := &executor.CompiledGraph{}
+	plan := deviceCacheTargetPlan{}
+	extend := func(past *deviceKVCache) *deviceKVCache {
+		t.Helper()
+		graph := deviceBatchGraph{pastTokens: past.Tokens, tokenCount: 1}
+		_, storages, err := r.prepareDeviceCacheTargets(t.Context(), compiled, compiled.NewDeviceInputs(),
+			[]deviceBatchGraph{graph}, []deviceBatchAppend{{Past: past}}, []deviceCacheTargetPlan{plan})
+		testcheck.NoError(t, err)
+		return &deviceKVCache{Tokens: past.Tokens + 1, storage: storages[0]}
+	}
+	base := &deviceKVCache{Tokens: 3, storage: &deviceCacheStorage{refs: 1}}
+	branch := extend(base)
+	if branch.storage != base.storage || r.reusableDeviceCacheStorage(branch, plan) != base.storage {
+		t.Fatal("next decode would copy a live shorter prefix")
+	}
+	decode := extend(branch)
+	if decode.storage != base.storage || r.reusableDeviceCacheStorage(branch, plan) != nil || r.reusableDeviceCacheStorage(base, plan) != nil {
+		t.Fatal("append must preserve the longest live reader")
+	}
+	testcheck.NoError(t, decode.Release(t.Context()))
+	testcheck.NoError(t, branch.Release(t.Context()))
+	if r.reusableDeviceCacheStorage(base, plan) != base.storage {
+		t.Fatal("released branches kept the prefix pinned")
+	}
+	branch = extend(base)
+	if !branch.storage.retain() {
+		t.Fatal("expected a live storage")
+	}
+	r.promptCaches = []*cachedPrompt{{Device: branch, Boundaries: []*deviceKVCache{base}}}
+	if r.reusableDeviceCacheStorage(branch, plan) != nil {
+		t.Fatal("counting the same prompt twice hid an unknown reader")
+	}
+	testcheck.NoError(t, branch.storage.release(t.Context()))
+	if r.reusableDeviceCacheStorage(branch, plan) != base.storage || r.reusableDeviceCacheStorage(base, plan) != nil {
+		t.Fatal("a known prompt boundary was treated as longer than its own suffix")
+	}
+	testcheck.NoError(t, branch.Release(t.Context()))
+	testcheck.NoError(t, base.Release(t.Context()))
+}
+
 func TestDecodeStateOutputsDoNotRetainLayerHistories(t *testing.T) {
 	builder := tensor.NewBuilder()
 	input := builder.Input("input", dtype.F32, tensor.MustShape(1024, 1))

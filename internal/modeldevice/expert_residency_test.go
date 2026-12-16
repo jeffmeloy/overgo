@@ -707,6 +707,17 @@ func TestExpertResidencyFillsTheCardWhenItFrees(t *testing.T) {
 	if card := admit(t, limited, mem); card != 2 {
 		t.Fatalf("promotions took %d experts past the load's limit", card)
 	}
+	// All experts have host copies in both loads. Only the held, partial
+	// placement needs prefetch space before its first prompt.
+	resident, partial := &DeviceWeights{experts: cache}, &DeviceWeights{experts: limited}
+	if partial.HeldHostExperts() {
+		t.Fatal("adaptive placement reserved a held prompt's buffers")
+	}
+	resident.HoldExperts()
+	partial.HoldExperts()
+	if resident.HeldHostExperts() || !partial.HeldHostExperts() {
+		t.Fatal("held prefetch failed to distinguish host copies from offloaded experts")
+	}
 	// A tiered residency promotes no miss, with memory to spare: only its tier and its refills move experts.
 	tiered, mem := open(t, 0)
 	mem.freeBytes = freed

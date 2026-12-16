@@ -64,10 +64,13 @@ type deviceCacheStorage struct {
 	mu        sync.Mutex
 	refs      int
 	releasing bool
-	buffer    *executor.DeviceBuffer
-	keys      []executor.DeviceValue
-	values    []executor.DeviceValue
-	states    []deviceLayerStates
+	// through bounds every live reader after an admitted in-place append.
+	// An unclassified retain clears the bound. Release can only shorten it.
+	through uint32
+	buffer  *executor.DeviceBuffer
+	keys    []executor.DeviceValue
+	values  []executor.DeviceValue
+	states  []deviceLayerStates
 	// qsa is the sequence's QSA cells, a QSA runner's token-aligned storage (qsa_cells.go); nil elsewhere.
 	qsa *qsaCells
 	// cells is the sequence's attention cells, an attention cell runner's token-aligned storage (attention_cells.go);
@@ -76,6 +79,10 @@ type deviceCacheStorage struct {
 }
 
 func (s *deviceCacheStorage) retain() bool {
+	return s.retainThrough(0)
+}
+
+func (s *deviceCacheStorage) retainThrough(end uint32) bool {
 	if s == nil {
 		return false
 	}
@@ -85,7 +92,16 @@ func (s *deviceCacheStorage) retain() bool {
 		return false
 	}
 	s.refs++
+	s.through = end
 	return true
+}
+
+// readWithin reports whether the last admitted append bounds every other
+// reader to the prefix the caller will leave intact.
+func (s *deviceCacheStorage) readWithin(tokens uint32) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.through != 0 && s.through <= tokens && !s.releasing && s.refs > 0
 }
 
 // holders is the caches that hold the storage, none while it is released.
@@ -1432,7 +1448,7 @@ func (r heldRunner) prepareDeviceCacheTargets(
 		past := appends[branch].Past
 		var storage *deviceCacheStorage
 		if reusable := r.reusableDeviceCacheStorage(past, plans[branch]); reusable != nil {
-			if _, duplicate := used[past.storage]; !duplicate && past.storage.retain() {
+			if _, duplicate := used[past.storage]; !duplicate && past.storage.retainThrough(graph.pastTokens+graph.tokenCount) {
 				storage = past.storage
 				used[storage] = struct{}{}
 			}

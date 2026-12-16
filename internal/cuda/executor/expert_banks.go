@@ -18,6 +18,7 @@ import (
 // AdvanceExperts applies the last run's routes to residency before the next run, and moves no expert after a prompt.
 // StartExpertCopies starts the copies the last advance recorded, once the run is launched, so the run's own copies to
 // the card do not wait behind them.
+// HeldHostExperts identifies a held replay whose prompt can prefetch offloaded experts.
 // ReserveExpertMemory releases only completed expert reads before another owner allocates.
 // LendExpertMemory lends the experts card memory the executor holds between its uses, and ReclaimExpertMemory takes back
 // the part the executor uses next, its experts moved out, before it does.
@@ -26,6 +27,7 @@ import (
 // as the advance before it left them, and which ExpertSources' bytes then agree with.
 type ExpertBanks interface {
 	IsExpertBank(string) bool
+	HeldHostExperts() bool
 	ExpertRoutes(*device.State, []*tensor.Tensor) (driver.DevicePtr, []byte, error)
 	ExpertsOnHost(*device.State, []*tensor.Tensor) (driver.DevicePtr, error)
 	ExpertSources(*device.State, *tensor.Tensor, []driver.DevicePtr, [][]byte) error

@@ -90,6 +90,7 @@ func (*lendingExperts) ExpertSources(*device.State, *tensor.Tensor, []driver.Dev
 func (*lendingExperts) AdvanceExperts(context.Context, *device.State, bool) error { return nil }
 func (*lendingExperts) StartExpertCopies(context.Context, *device.State) error    { return nil }
 func (*lendingExperts) ReserveExpertMemory(*device.State, uint64) error           { return nil }
+func (*lendingExperts) HeldHostExperts() bool                                     { return false }
 func (*lendingExperts) ExpertMemory(*device.State) (uint64, error)                { return 0, nil }
 func (l *lendingExperts) LendExpertMemory(_ context.Context, _ *device.State, pointer driver.DevicePtr, bytes uint64) error {
 	l.lent[pointer] = bytes

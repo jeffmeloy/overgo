@@ -74,10 +74,14 @@ func (p *moePrefetch) begin(nodes []*tensor.Tensor) {
 	p.nodes, p.node = nodes, nil
 }
 
-// prefetchArena is the prompt arena a run of arena bytes takes with its routed prompt nodes' halves past them, where
-// the last such run found experts in host memory.
-func (c *CompiledGraph) prefetchArena(arena uint64, prefetch *moePrefetch) uint64 {
-	if c.prefetchBytes == 0 || prefetch == nil || !prefetch.wants {
+// prefetchArena includes the two copy buffers when the last run found host
+// experts. A held replay needs room on the first prompt for the same arena
+// its second prompt will use, before placement affects the first logit.
+func (c *CompiledGraph) prefetchArena(arena uint64, resources *executorResources) uint64 {
+	if c.prefetchBytes == 0 || resources.blas == nil || resources.experts == nil {
+		return arena
+	}
+	if !resources.blas.moePrefetch.wants && !resources.experts.HeldHostExperts() {
 		return arena
 	}
 	return moeAlign(arena) + c.prefetchBytes

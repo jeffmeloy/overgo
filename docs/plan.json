@@ -33,7 +33,7 @@
             "cmd/evaluate/precision_comparison_test.go",
             "internal/inference/runner_weights.go"
           ],
-          "rationale": "SQA-874. The 371 s sweep records answer differences but also checks evidence binding, execution and fallback. Keep those assertions on a pinned prompt across the whole matrix. Preserve the full 24-case comparison as an explicit one-load benchmark. Keep the served answer tests unchanged. Verify benchmark discovery and execution, compare lane time, and avoid changing shared inference APIs for diagnostic-only prefix scores."
+          "rationale": "SQA-874. The 371 s sweep records answer differences but also checks evidence binding, execution and fallback. Keep those assertions on a pinned prompt across the whole matrix. Preserve the full 24-case comparison as an explicit one-load benchmark. Keep the served answer tests unchanged. Verify benchmark discovery and execution, compare lane time, and avoid changing shared inference APIs for diagnostic-only prefix scores.\n\nNote: Use the proven 2406 cache flip. Mark partial results incomplete."
         },
         {
           "id": "server-contracts",

@@ -31,6 +31,7 @@ type PanelCuration struct {
 	// FamilyJudge names the recorded judge for whole-population replay.
 	// Without it, Sources must be the already released development slice.
 	FamilyJudge string            `json:"family_judge,omitempty"`
+	Images      *PanelImages      `json:"images,omitempty"`
 	Sources     []PanelSource     `json:"sources"`
 	Responses   map[string]string `json:"responses"`
 	BatchSize   int               `json:"batch_size"`
@@ -39,7 +40,16 @@ type PanelCuration struct {
 	B           float64           `json:"b,omitempty"`
 }
 
-func (c PanelCuration) admitted(root string, view Membership) (map[string]referenceConversation, error) {
+type panelAdmission struct {
+	records     map[string]referenceConversation
+	imageGroups map[string]string
+	media       *MediaEvidence
+}
+
+func (c PanelCuration) admitted(ctx context.Context, root string, view Membership, space embedding.VectorSpace) (*panelAdmission, error) {
+	if c.Images != nil && c.FamilyJudge == "" {
+		return nil, errors.New("dataset: images require full family replay")
+	}
 	seen := map[string]bool{}
 	for _, source := range c.Sources {
 		if !fs.ValidPath(source.Path) || source.Path == "." || !validName(source.Path) || seen[source.Path] ||
@@ -64,7 +74,21 @@ func (c PanelCuration) admitted(root string, view Membership) (map[string]refere
 	if err != nil {
 		return nil, err
 	}
-	eligible := exactEligibility(all, nil).trainView()
+	groups, media, err := c.Images.imageFamilies(ctx, all, space)
+	if err != nil {
+		return nil, err
+	}
+	exact := exactEligibility(all, nil)
+	eligible := exact.trainView()
+	if media != nil {
+		protected := map[string]bool{}
+		for id, group := range groups {
+			if all[id].evalHeld() || len(exact.flags[id]) > 0 {
+				protected[group] = true
+			}
+		}
+		eligible = slices.DeleteFunc(eligible, func(id string) bool { return protected[groups[id]] })
+	}
 	if c.FamilyJudge == "" && len(eligible) != len(view.Records) {
 		return nil, fmt.Errorf("dataset: %d eligible conversations for %d development records", len(eligible), len(view.Records))
 	}
@@ -84,7 +108,7 @@ func (c PanelCuration) admitted(root string, view Membership) (map[string]refere
 		}
 		selected[id] = conversation
 	}
-	return selected, nil
+	return &panelAdmission{records: selected, imageGroups: groups, media: media}, nil
 }
 
 func (c PanelCuration) replay(ctx context.Context, root string, view Membership, space embedding.VectorSpace) (map[string]PanelVector, map[string]map[string]float64, *FamilyEvidence, error) {
@@ -95,11 +119,12 @@ func (c PanelCuration) replay(ctx context.Context, root string, view Membership,
 	if c.FamilyJudge != "" && !validName(c.FamilyJudge) || c.BatchSize < 1 || !strings.Contains(template, "{text}") || c.Query != "" && (!validName(c.Query) || !checked.PositiveFinite64(c.K1) || c.B < 0 || c.B > 1) {
 		return nil, nil, nil, errors.New("dataset: invalid embedding batch, template or query settings")
 	}
-	admitted, err := c.admitted(root, view)
+	admission, err := c.admitted(ctx, root, view, space)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	run := nearRun{conversations: map[string]nearConversation{}, vectors: map[string][]float32{}, embedder: space.Model, batchSize: c.BatchSize,
+	admitted := admission.records
+	run := nearRun{imageGroups: admission.imageGroups, conversations: map[string]nearConversation{}, vectors: map[string][]float32{}, embedder: space.Model, batchSize: c.BatchSize,
 		calls: &nearCalls{responses: c.Responses, asked: map[string]int{}}, judge: c.FamilyJudge, identity: nearVectorIdentity{model: space.Model, form: space.Processor, precision: space.Numerics, dimension: space.Dimensions, documentTemplate: template, queryTemplate: template}}
 	var hashes, texts []string
 	for _, id := range slices.Sorted(maps.Keys(admitted)) {
@@ -154,6 +179,13 @@ func (c PanelCuration) replay(ctx context.Context, root string, view Membership,
 		if err != nil {
 			return nil, nil, nil, err
 		}
+		if admission.media != nil {
+			if err := run.captionEvidence(*c.Images, admission.media); err != nil {
+				return nil, nil, nil, err
+			}
+			families.Media = admission.media
+			families.Binding = digestOf([]string{families.Binding, admission.media.Binding})
+		}
 	}
 	rows := make(map[string]PanelVector, len(view.Records))
 	for _, record := range view.Records {
@@ -201,6 +233,7 @@ func FamilyView(family string) (string, error) {
 // development membership. Counts summarize exclusions without returning
 // the conversations or vectors of other partitions.
 type FamilyEvidence struct {
+	Media      *MediaEvidence `json:"media,omitempty"`
 	Binding    string         `json:"binding"`
 	Candidates int            `json:"candidates"`
 	Verified   int            `json:"verified"`
@@ -262,7 +295,7 @@ func (run *nearRun) developmentFamilies(ctx context.Context, view Membership) (*
 	}
 	for i, id := range eligible {
 		if record := view.Records[i]; record.ID != id || record.Group != related.family[id] {
-			return nil, nil, errors.New("dataset: derived text families differ from development membership")
+			return nil, nil, errors.New("dataset: derived families differ from development membership")
 		}
 	}
 	clusters := run.cluster(verdicts, limits)

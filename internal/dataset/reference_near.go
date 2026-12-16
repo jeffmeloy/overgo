@@ -1088,9 +1088,33 @@ func (run *nearRun) related(ctx context.Context, verdicts []nearVerdict, setting
 		}
 	}
 	edges := slices.Concat(related, near)
+	// Connect the admitted owners of a picture in priority order. The
+	// first owner in the source may have been excluded at exact dedup.
+	first := map[string]string{}
+	for _, id := range order {
+		if group := run.imageGroups[id]; group != "" {
+			if leader := first[group]; leader != "" {
+				edges = append(edges, [2]string{leader, id})
+			} else {
+				first[group] = id
+			}
+		}
+	}
 	family, withheld, err := splitFamilies(order, edges, representative, settings.maxFamily)
 	if err != nil {
 		return relatedResult{}, err
+	}
+	// If a bridge cut removed the first owner, other copies can still
+	// be in different pieces. Keep at most one piece for each picture.
+	clear(first)
+	for _, id := range order {
+		if group := run.imageGroups[id]; group != "" && !withheld[id] {
+			if leader := first[group]; leader != "" && family[leader] != family[id] {
+				withheld[id] = true
+			} else {
+				first[group] = id
+			}
+		}
 	}
 
 	// Recall on constructed related pairs: perturbed questions of single-question conversations.

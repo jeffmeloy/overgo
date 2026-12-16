@@ -62,6 +62,7 @@ func canonicalDigest(value any) (string, error) {
 // nearRun is one run's state when its near stages start: the kept conversations, their stored turn vectors, the lexical
 // index term-df built over them, the recorded model calls, and the models and identity of its roles.
 type nearRun struct {
+	imageGroups   map[string]string
 	conversations map[string]nearConversation
 	vectors       map[string][]float32
 	identity      nearVectorIdentity

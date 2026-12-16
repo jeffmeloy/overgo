@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"io"
@@ -415,4 +416,125 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 	add("question 2", "[0,1]")
 	add("more 2", "[0,1]")
 	check(good, false)
+}
+
+// TestCurationBindsMediaBeforeSelection separates the two captions in text
+// space. Their red PNGs have different dimensions and byte identities but
+// the same aspect, colour and crop hashes. Both IDs would land in development.
+func TestCurationBindsMediaBeforeSelection(t *testing.T) {
+	roots, store := overgodbtest.DataRoot(t)
+	source := testutil.ArtifactID(t, artifact.KindDataset, "captions")
+	dir := t.TempDir()
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	flags, args := flag.CommandLine, os.Args
+	t.Cleanup(func() { flag.CommandLine, os.Args = flags, args })
+	var raw bytes.Buffer
+	var records []dataset.Record
+	calls := map[string]string{}
+	images := map[string][]float32{}
+	var blobs, keys []string
+	for i, encoded := range []string{
+		"iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg==",
+		"iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAIAAAACDbGyAAAAEUlEQVR4nGP4z8CAjBgo5AMA/XwY6E/Yk2MAAAAASUVORK5CYII=",
+	} {
+		caption := []string{"caption 1", "caption 6"}[i]
+		testcheck.NoError(t, json.NewEncoder(&raw).Encode(map[string]string{"image": "data:image/png;base64," + encoded, "generated_caption": caption}))
+		blob := artifact.SHA256Hex(testcheck.Must(base64.StdEncoding.DecodeString(encoded))(t))
+		blobs = append(blobs, blob)
+		images[blob] = []float32{1, 0}
+		id := testcheck.Must(artifact.ConversationHash([]artifact.RecordTurn{{Role: "user", Kind: "image", Payload: testcheck.Must(artifact.EncodeRecordJSON(blob))(t)}, {Role: "assistant", Kind: "text", Text: caption}}))(t)
+		records = append(records, dataset.Record{ID: id, Group: id})
+		key := artifact.SHA256Hex([]byte(`{"model":"frozen","path":"/v1/embeddings","request":{"input":["` + caption + `"]}}`))
+		keys = append(keys, key)
+		calls[key] = `{"data":[{"index":0,"embedding":` + []string{"[1,0]", "[0,1]"}[i] + `}]}`
+	}
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "input.jsonl"), raw.Bytes(), 0600))
+	apparent := testcheck.Must(dataset.NewMembership(source, 0, "development", slices.Clone(records)))(t)
+	second := testcheck.Must(dataset.NewMembership(source, 0, "development", slices.Clone(records[1:])))(t)
+	group := min(records[0].ID, records[1].ID)
+	records[0].Group, records[1].Group = group, group
+	joined := testcheck.Must(dataset.NewMembership(source, 0, "development", records))(t)
+	_, err := store.Commit(t.Context(), artifact.Batch{Key: "source", Artifacts: []artifact.Descriptor{{ID: source}}, Contents: []artifact.Content{testcheck.Must(joined.Content())(t), testcheck.Must(apparent.Content())(t), testcheck.Must(second.Content())(t)}})
+	testcheck.NoError(t, err)
+	testcheck.NoError(t, store.Close())
+	shared := artifact.SHA256Hex([]byte(`{"dimension":2,"model":"frozen"}`))
+	space := map[string]any{"model": "frozen", "processor": "image", "modality": "image", "dimensions": 2, "template": shared, "numerics": "unit f32"}
+	media := map[string]any{"space": space, "vectors": images, "max_pixels": 25}
+	src := map[string]any{"path": "input.jsonl", "convention": "image_caption", "use": "train", "terms": "local", "sha256": artifact.SHA256Hex(raw.Bytes())}
+	cur := map[string]any{"sources": []any{src}, "responses": calls, "batch_size": 1, "family_judge": "judge", "images": media}
+	spec := map[string]any{"curation": cur, "graph": map[string]any{"max_levels": 5, "gain_epsilon": 1e-12, "min_size": 4, "min_weight": "0.1", "outlier_ratio": "2", "neighbours": 2, "subsamples": 2, "resolutions": []string{"1"}},
+		"space": map[string]any{"model": "frozen", "processor": "text", "modality": "text", "dimensions": 2, "numerics": "unit f32"}, "design": "estimate", "half_width": 0.25, "z": 1.96}
+	input, output := filepath.Join(dir, "in.json"), filepath.Join(dir, "out.json")
+	check := func(view artifact.ID, valid bool) {
+		t.Helper()
+		spec["membership"] = view
+		testcheck.NoError(t, jsonfile.Write(input, spec, 0600))
+		flag.CommandLine = flag.NewFlagSet("evaluate", flag.ContinueOnError)
+		flag.CommandLine.SetOutput(io.Discard)
+		os.Args = []string{"evaluate", "-build-panel", input, "-suite-out", output}
+		err := run()
+		if !valid {
+			if err == nil {
+				t.Fatal("admitted inconsistent media evidence")
+			}
+			if _, err := os.Stat(output); !os.IsNotExist(err) {
+				t.Fatalf("unexpected output: %v", err)
+			}
+			return
+		}
+		testcheck.NoError(t, err)
+		var result struct {
+			Items    []struct{ Family string }
+			Families struct {
+				Media *struct {
+					Images, Verified, Captions, Flagged, Moved int
+					Refusal, Binding, Threshold                string
+				}
+			}
+		}
+		testcheck.NoError(t, jsonfile.Decode(output, &result))
+		testcheck.NoError(t, os.Remove(output))
+		m := result.Families.Media
+		if view == second.ID {
+			if len(result.Items) != 1 || result.Items[0].Family != records[1].ID || m == nil || m.Verified != 0 || m.Captions != 1 || m.Moved != 0 {
+				t.Fatalf("unrelated training picture was excluded or held caption leaked: %+v, %+v", result, m)
+			}
+			return
+		}
+		if len(result.Items) != 1 || result.Items[0].Family != group || m == nil || m.Images != 2 || m.Verified != 1 || m.Captions != 2 || m.Flagged != 1 || m.Moved != 2 || m.Threshold != "0.2" || m.Refusal == "" || !artifact.ValidHexDigest(m.Binding) {
+			t.Fatalf("wrong image membership or caption evidence %+v, %+v", result, m)
+		}
+	}
+	check(joined.ID, true)
+	check(apparent.ID, false)
+	space["template"] = "other"
+	check(joined.ID, false)
+	space["template"] = shared
+	media["max_pixels"] = 24
+	check(joined.ID, false)
+	media["max_pixels"] = 25
+	delete(images, blobs[0])
+	check(joined.ID, false)
+	images[blobs[0]] = []float32{0, 0}
+	check(joined.ID, false)
+	images[blobs[0]] = []float32{1, 0}
+	images[artifact.SHA256Hex([]byte("extra"))] = []float32{1, 0}
+	check(joined.ID, false)
+	delete(cur, "images")
+	check(apparent.ID, false)
+	cur["images"] = media
+	delete(images, artifact.SHA256Hex([]byte("extra")))
+	delete(cur, "family_judge")
+	check(apparent.ID, false)
+	cur["family_judge"] = "judge"
+	// Only the first caption belongs to evaluation. A verified copy
+	// must be excluded before requesting the other text embedding.
+	held, _, _ := bytes.Cut(raw.Bytes(), []byte("\n"))
+	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "eval.jsonl"), held, 0600))
+	cur["sources"] = []any{src, map[string]any{"path": "eval.jsonl", "convention": "image_caption", "use": "eval", "terms": "evaluation only", "sha256": artifact.SHA256Hex(held)}}
+	delete(calls, keys[0])
+	images[blobs[0]] = []float32{1, 0}
+	check(second.ID, false)
+	images[blobs[0]] = []float32{0, 1}
+	check(second.ID, true)
 }

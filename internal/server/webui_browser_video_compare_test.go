@@ -92,22 +92,29 @@ func savedClips(t *testing.T) (*Handler, *nativeMediaWorkspace, runrecord.Run, r
 // scrubClipMidpoint checks the decoded frames of savedClips after both
 // seeks. The container lasts 17/16 s. Chromium may report the requested
 // time (0.53125 s) or the frame start (0.5 s) on either playback clock.
-// Chromium can deliver seeked before the compositor replaces the old frame.
-// Check the clock first, then check the frame when it is presented.
+// Playback also seeks both clips. Its queued event can arrive during the
+// scrub. Wait for the active seek, then check the clock and presented frame.
 func scrubClipMidpoint(panel string) string {
 	return `(async () => {
   const compare = document.querySelector("#panel-` + panel + ` .ab-compare");
   const bar = compare.querySelector(".ab-scrub");
   const clips = [...compare.querySelectorAll(".ab-clip-video")];
   if (clips.length !== 2 || clips.some(v => !v.paused)) throw new Error("expected a paused pair");
-  const sought = clips.map(v => new Promise(resolve => v.addEventListener("seeked", resolve, { once: true })));
+  const sought = clips.map(v => new Promise(resolve => {
+    function settled() {
+      if (v.seeking) return;
+      v.removeEventListener("seeked", settled);
+      resolve();
+    }
+    v.addEventListener("seeked", settled);
+  }));
   bar.value = "500";
   bar.dispatchEvent(new Event("input", { bubbles: true }));
   await Promise.all(sought);
   const expected = 8 / 16;
   const frames = await Promise.all(clips.map(async v => {
     if (!v.paused || v.seeking || v.currentTime < expected || v.currentTime >= expected + 1 / 16)
-      throw new Error("wrong midpoint seek: " + v.currentTime);
+      throw new Error("wrong midpoint seek: " + v.currentTime + " paused=" + v.paused + " seeking=" + v.seeking);
     const frame = new VideoFrame(v);
     const timestamp = frame.timestamp;
     frame.close();

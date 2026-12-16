@@ -25,16 +25,6 @@
       "title": "Prove Wan workspace fallback and recovery first. Reuse the held Flash Next control for stream comparisons at identical chunk sizes. Isolate chunk drift before qualifying shared language prefill and decode. Check the same compiled mechanism on image and encoder workloads. Keep Wan overlap, trace Control peak across sessions, allocator buckets and scratch, and retain offline packing and query error studies. Screen on L4 and qualify each dispatch and fallback locally.",
       "steps": [
         {
-          "id": "compile-binding",
-          "title": "Use compiled workspace bounds before packing Wan attention. Test a short buffer, restored capacity and rejected shape or precision overrides. Measure selection cost on the same inputs.",
-          "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanCompiledAttentionBindsPrecisionLayoutAndScratch$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanAttentionFallsBackOnStaleBindings$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/latentvideo"
-          ],
-          "rationale": "Use the simplest qualified kernel as the default. Select by legal shape, mask, dtype, live cache and available workspace using existing counters and bound timings. Avoid new scans and synchronization. Compare fixed dispatch, observation alone and adaptive dispatch. Count selection, shared K/V and fallback costs. Use the default on stale or missing evidence. Reuse existing descriptors. Recheck actual dispatch, affected paired clips, peak-device-memory and downstream parity before changing a recipe."
-        },
-        {
           "id": "stream-replay",
           "title": "Compare staging, ordered page batches and one resolve on resumed Flash Next requests. Use MSA-style selection only if scoring dominates and top-k including ties is exact.",
           "verify": "go test -count=1 ./internal/cuda/executor -run '^(TestQSAScratchFollowsLiveBuffers|TestQSAPrefixSkipsOnlyUnusedScores|TestQSAStreamWindowFitsSlots|TestQSAStreamMapAlignsCounters)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestQSAReadCostByResidency|TestQSAScorePitchPreservesSelection|TestKVStreamMatchesResident|TestQSAStreamedPromptGraph|TestQSAPromptSelectionLifetime|TestQSAStreamedPromptBoundary)$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/inference -run '^(TestQSAAdaptiveSessionReplay|TestQSAStageReservationOnDevice|TestQSABranchReadsOnFromAHeldBoundary)$' \u0026\u0026 go test -count=1 -tags=modeltest ./internal/inference -run '^TestFlashNextAdaptiveReadsMatchResidentThroughNextDecode$'",
@@ -58,10 +48,7 @@
             "internal/cuda/executor/executor_flash_attention_test.go",
             "internal/cuda/executor/attention_block_replay_test.go"
           ],
-          "rationale": "Recheck MOSS Ultra step cost against a matched reference at its own size. Separate preprocessing and copies from attention. Prove the same compiled mechanism on a second workload. Compare dispatch, masks, outputs, first-output, throughput and peak-device-memory to native. Bind precision eligibility per recipe. Keep the incumbent on protected loss. Refresh only affected vectors before release. Price shared Krea reads by grid, padding and head groups. Fall back on any guidance input mismatch.",
-          "depends_on": [
-            "attention/compile-binding"
-          ]
+          "rationale": "Recheck MOSS Ultra step cost against a matched reference at its own size. Separate preprocessing and copies from attention. Prove the same compiled mechanism on a second workload. Compare dispatch, masks, outputs, first-output, throughput and peak-device-memory to native. Bind precision eligibility per recipe. Keep the incumbent on protected loss. Refresh only affected vectors before release. Price shared Krea reads by grid, padding and head groups. Fall back on any guidance input mismatch."
         },
         {
           "id": "language-prefill",
@@ -70,10 +57,7 @@
           "files": [
             "internal/inference"
           ],
-          "rationale": "Check suffix and chunk invariance, scales and masks. Reproduce Flash Next drift at 1024 vs 8192 on held placement. Restore per-page K offsets as query-dependent logit corrections before the online maximum. Compare first-output, throughput and peak-device-memory by length, cache, mask and precision on real requests. Share code unless compatibility or measured gains require otherwise. Compare compensated tensor cores to F32 inputs on native BF16 tied K/V under existing answer bounds. Include resumed prompts.",
-          "depends_on": [
-            "attention/compile-binding"
-          ]
+          "rationale": "Check suffix and chunk invariance, scales and masks. Reproduce Flash Next drift at 1024 vs 8192 on held placement. Restore per-page K offsets as query-dependent logit corrections before the online maximum. Compare first-output, throughput and peak-device-memory by length, cache, mask and precision on real requests. Share code unless compatibility or measured gains require otherwise. Compare compensated tensor cores to F32 inputs on native BF16 tied K/V under existing answer bounds. Include resumed prompts."
         },
         {
           "id": "cache-aware-decode",
@@ -363,7 +347,6 @@
           ],
           "rationale": "Separate caller escapes, reflection, pointer tables, pins and dynlib.Call. Try one bounded argument buffer per worker. Derive sizes and alignment from the manifest including FP64 and 2048-byte by-value parameters. Preserve count, width, nil, probe, trace, graph replay and result checks. Prove pin lifetime, isolation and cleanup on error and close. Report warm allocs/launch and CPU time. Expand only for repeatable end-to-end gains with unchanged memory and parity. Remove losing paths.",
           "depends_on": [
-            "attention/compile-binding",
             "qwen4/inference"
           ]
         },
@@ -394,10 +377,7 @@
             "internal/hostmath",
             "internal/cuda/executor"
           ],
-          "rationale": "Rank Q8_0, Q4_K, Q6_K and BF16/FP16 conversion by measured load cost. Use feature detection and retain the scalar fallback. Review StreamSynchronize in prefill and MoE, starting with executor.go, int8_convrot_merge.go, moe_host.go and moe_matrix.go. Replace measured waits with events or deferred frees only where lifetime and cancellation remain correct. Verify load-time, throughput and peak-device-memory.",
-          "depends_on": [
-            "attention/compile-binding"
-          ]
+          "rationale": "Rank Q8_0, Q4_K, Q6_K and BF16/FP16 conversion by measured load cost. Use feature detection and retain the scalar fallback. Review StreamSynchronize in prefill and MoE, starting with executor.go, int8_convrot_merge.go, moe_host.go and moe_matrix.go. Replace measured waits with events or deferred frees only where lifetime and cancellation remain correct. Verify load-time, throughput and peak-device-memory."
         }
       ]
     },

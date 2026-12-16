@@ -788,13 +788,21 @@ func (binding attentionBinding) launch(state *device.State, functions functionSe
 	node *tensor.Tensor, runtimeAttributes tensor.Attributes, pointers launchPointerFrame) error {
 	output := pointers.output()
 	attributes := runtimeAttributes.(tensor.AttentionAttributes)
-	if attributes.EightBit {
+	// Only pack when the live workspace covers the layout bound at compile
+	// time. Otherwise use the same unpacked path as a device without FP8.
+	// Once packing starts an error is final, as the stream may hold writes.
+	if attributes.EightBit && blas != nil && blas.scores != 0 && binding.scores <= blas.scoreBytes {
 		sm89, err := kernel.SupportsSM89(state.Driver)
 		if err != nil {
 			return err
 		}
 		if sm89 {
-			return launchEightBitAttention(state, functions, blas, node, attributes, pointers)
+			var keyBias driver.DevicePtr
+			if attributes.HasKeyBias {
+				keyBias = pointers.input(len(node.Inputs) - 1)
+			}
+			return launchEightBitAttentionKernels(state, functions, pointers.input(0), pointers.input(1), pointers.input(2),
+				keyBias, output, blas.scores, eightBitGeometryOf(node), attributes.Scale)
 		}
 	}
 	if attributes.Int8 {

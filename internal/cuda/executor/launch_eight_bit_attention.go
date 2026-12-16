@@ -1,8 +1,6 @@
 package executor
 
 import (
-	"errors"
-
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 	"overgo/internal/processmeasure"
@@ -81,22 +79,6 @@ func alignedParts(base driver.DevicePtr, parts []uint64) ([]driver.DevicePtr, ui
 		total += (bytes + eightBitAligned - 1) &^ (eightBitAligned - 1)
 	}
 	return offsets, total
-}
-
-// launchEightBitAttention launches a graph's 8-bit attention node over the score staging, its key bias the final input
-// where it has one.
-func launchEightBitAttention(state *device.State, functions functionSet, blas *blasState, node *tensor.Tensor,
-	attributes tensor.AttentionAttributes, pointers launchPointerFrame) error {
-	geometry := eightBitGeometryOf(node)
-	if blas == nil || blas.scores == 0 || geometry.stagingBytes() > blas.scoreBytes {
-		return errors.New("8-bit attention staging is unavailable")
-	}
-	var keyBias driver.DevicePtr
-	if attributes.HasKeyBias {
-		keyBias = pointers.input(len(node.Inputs) - 1)
-	}
-	return launchEightBitAttentionKernels(state, functions, pointers.input(0), pointers.input(1), pointers.input(2), keyBias,
-		pointers.output(), blas.scores, geometry, attributes.Scale)
 }
 
 // launchEightBitAttentionKernels runs the attention's six launches over query, key and value, writing output in the

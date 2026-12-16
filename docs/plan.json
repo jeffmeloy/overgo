@@ -22,7 +22,7 @@
   "items": [
     {
       "id": "qwen4",
-      "title": "Qualify Qwen4 on independent parent and Q8_0 traces. Check dense staging with floating expert inputs where a partial tile takes as many spans as a full one. Prove scratch fit, resumed reads and Flash Next parity before changing serving. Keep exact products diagnostic.",
+      "title": "Keep native Qwen4 serving. Partial-tile staging met the eight reference bounds, but the independent forced continuation and capped answers were mixed. Check matched full continuations, resumed reads, memory and Flash Next before changing dispatch. Keep all parent, Q8_0 and BF16 checks.",
       "steps": [
         {
           "id": "inference",

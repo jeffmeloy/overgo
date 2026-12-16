@@ -2,6 +2,7 @@ package benchmarkrecord
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -561,6 +562,33 @@ type PairedServingReading struct {
 	GraphInstantiations       uint64   `json:"graph_instantiations,omitzero"`
 	Failure                   string   `json:"failure,omitzero"`
 	Competing                 []string `json:"competing,omitzero"`
+	// Selected holds the greedy pick after the prompt and after each forced
+	// token. These are observations, independent of the timing verdict. Old
+	// records have none and say nothing about agreement.
+	Selected greedyPicks `json:"selected,omitzero"`
+}
+
+type greedyPicks []int32
+
+// UnmarshalJSON refuses nulls, which decoding into integers would turn
+// into valid vocabulary ID zero. A historical reading omits the field.
+func (p *greedyPicks) UnmarshalJSON(data []byte) error {
+	var picks []*int32
+	if err := json.Unmarshal(data, &picks); err != nil {
+		return err
+	}
+	if len(picks) == 0 {
+		return errors.New("benchmark: empty greedy picks")
+	}
+	ids := make(greedyPicks, len(picks))
+	for i, pick := range picks {
+		if pick == nil || *pick < 0 {
+			return fmt.Errorf("benchmark: invalid greedy picks at step %d", i)
+		}
+		ids[i] = *pick
+	}
+	*p = ids
+	return nil
 }
 
 var pairedServingCodec = sync.OnceValue(func() artifact.DocumentCodec[PairedServingRecord] {
@@ -591,6 +619,29 @@ func PublishPairedServing(ctx context.Context, repository artifact.Repository, p
 	}
 	if value.Protocol != id || value.Surface != surface {
 		return PairedServingRecord{}, fmt.Errorf("benchmark: the paired serving record measured protocol %s and inference surface %s, not %s and this tree's %s", value.Protocol, value.Surface, id, surface)
+	}
+	// A record predating pick capture has no selections on any pass.
+	// Mixing old and new readings would silently lose part of a comparison.
+	var present, absent bool
+	for _, prompt := range value.Prompts {
+		for _, turn := range slices.Concat(prompt.Warmups, prompt.Rounds) {
+			for _, reading := range []PairedServingReading{turn.Control, turn.Candidate} {
+				if reading.Failure != "" {
+					continue
+				}
+				if reading.Selected == nil {
+					absent = true
+					continue
+				}
+				present = true
+				if len(reading.Selected)-1 != protocol.Forced.Tokens {
+					return PairedServingRecord{}, fmt.Errorf("benchmark: invalid greedy picks in pass %d", reading.Sequence)
+				}
+			}
+		}
+	}
+	if present && absent {
+		return PairedServingRecord{}, errors.New("benchmark: incomplete greedy picks across paired passes")
 	}
 	record, err := pairedServingCodec().NewInitial(value)
 	if err != nil {

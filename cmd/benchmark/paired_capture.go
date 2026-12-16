@@ -203,7 +203,9 @@ func measurePairedPasses(ctx context.Context, load pairedLoad, machine pairedMac
 					slices.Sort(beside)
 					readings[arm].Competing = slices.Compact(beside)
 				}
-				fmt.Fprintf(progress, "measure-paired: %s prompt=%d pass=%d %+v\n", arms[arm].record.Path, want.Tokens, pass, readings[arm])
+				summary := readings[arm]
+				summary.Selected = nil
+				fmt.Fprintf(progress, "measure-paired: %s prompt=%d pass=%d %+v\n", arms[arm].record.Path, want.Tokens, pass, summary)
 				if first[arm] == nil {
 					first[arm] = keys
 				} else if keys != nil && !slices.Equal(keys, first[arm]) {
@@ -211,6 +213,20 @@ func measurePairedPasses(ctx context.Context, load pairedLoad, machine pairedMac
 				}
 			}
 			turn := benchmarkrecord.PairedServingTurn{Control: readings[0], Candidate: readings[1]}
+			if turn.Control.Failure == "" && turn.Candidate.Failure == "" {
+				different, firstAt := 0, -1
+				for i, pick := range turn.Control.Selected {
+					if pick != turn.Candidate.Selected[i] {
+						if different == 0 {
+							firstAt = i
+						}
+						different++
+					}
+				}
+				if different > 0 {
+					fmt.Fprintf(progress, "measure-paired: prompt=%d pass=%d %d of %d picks differ, first at step %d\n", want.Tokens, pass, different, len(turn.Control.Selected), firstAt)
+				}
+			}
 			if pass < protocol.Warmups {
 				prompt.Warmups = append(prompt.Warmups, turn)
 			} else {
@@ -244,12 +260,23 @@ func measurePairedPass(ctx context.Context, load pairedLoad, path inference.Proj
 	if pass.FirstOutput <= 0 || pass.Decode <= 0 {
 		return failed(errors.New("benchmark: the pass read no time"))
 	}
+	if len(pass.Selected)-1 != len(forced) {
+		return failed(fmt.Errorf("benchmark: got %d greedy picks for the prompt and %d forced steps", len(pass.Selected), len(forced)))
+	}
+	picks := make([]int32, len(pass.Selected))
+	for i, pick := range pass.Selected {
+		if pick < 0 {
+			return failed(fmt.Errorf("benchmark: invalid greedy pick %d at step %d", pick, i))
+		}
+		picks[i] = int32(pick)
+	}
 	names := make([]string, len(pass.Executed.Keys))
 	for index, key := range pass.Executed.Keys {
 		names[index] = key.Name
 	}
 	return benchmarkrecord.PairedServingReading{
 		Sequence:                  sequence,
+		Selected:                  picks,
 		FirstOutputMilliseconds:   float64(pass.FirstOutput) / float64(time.Millisecond),
 		ThroughputTokensPerSecond: float64(len(forced)) / pass.Decode.Seconds(),
 		PeakDeviceBytes:           pass.PeakDeviceBytes,

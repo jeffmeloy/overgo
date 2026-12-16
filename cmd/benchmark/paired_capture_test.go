@@ -120,6 +120,7 @@ func (l *fakePairedLoad) MeasurePass(_ context.Context, prompt, forced []tokeniz
 	l.log = append(l.log, fmt.Sprintf("%s@%d", l.path, len(prompt)))
 	sum := sha256.Sum256([]byte(l.path.String()))
 	measured := inference.MeasuredPass{
+		Selected:    make([]tokenizer.TokenID, len(forced)+1),
 		FirstOutput: 80 * time.Millisecond, Decode: time.Duration(len(forced)) * 30 * time.Millisecond, PeakDeviceBytes: 24 << 30,
 		Executed:       executor.ExecutedPrecision{Digest: hex.EncodeToString(sum[:])},
 		DecodeExecuted: executor.ExecutedPrecision{Digest: fakeDecodeDigest(l.path, l.sameDecode)},
@@ -174,6 +175,66 @@ func pairedCaptureCase(t *testing.T, surface string) (benchmarkrecord.PairedServ
 // newFakePairedLoad is a fake load whose two paths' layouts hold the same context.
 func newFakePairedLoad() *fakePairedLoad {
 	return &fakePairedLoad{contexts: map[inference.ProjectionPath]uint32{inference.NativeProjections: 262144, inference.ExactProjections: 262144}}
+}
+
+// TestPairedCaptureKeepsEachGreedyPick makes the two paths agree at the
+// first output and in their graph arithmetic but part on the last forced
+// step. Inspect the written record so a missing field fails on the evidence.
+func TestPairedCaptureKeepsEachGreedyPick(t *testing.T) {
+	surface := strings.Repeat("ab", sha256.Size)
+	protocol, inputs := pairedCaptureCase(t, surface)
+	load := newFakePairedLoad()
+	load.sameDecode = true
+	load.change = func(_ int, path inference.ProjectionPath, pass *inference.MeasuredPass) error {
+		pass.Selected = []tokenizer.TokenID{0, 7, 9, 11}
+		if path == inference.ExactProjections {
+			pass.Selected[3] = 13
+		}
+		return nil
+	}
+	var progress strings.Builder
+	record := testcheck.Must(capturePaired(t.Context(), load, load.opening(inputs), &progress))(t)
+	store, config, path := measuredPairedStore(t, protocol, &record)
+	written := testcheck.Must(recordPaired(t.Context(), config, path, store, surface))(t)
+	type reading struct{ Selected []int32 }
+	type turn struct{ Control, Candidate reading }
+	var wire struct {
+		Prompts []struct{ Warmups, Rounds []turn }
+	}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(written))(t), &wire))
+	for _, prompt := range wire.Prompts {
+		for _, pass := range slices.Concat(prompt.Warmups, prompt.Rounds) {
+			if !slices.Equal(pass.Control.Selected, []int32{0, 7, 9, 11}) || !slices.Equal(pass.Candidate.Selected, []int32{0, 7, 9, 13}) {
+				t.Fatalf("greedy selections lost after publication: %+v", pass)
+			}
+		}
+	}
+	if !strings.Contains(progress.String(), "1 of 4 picks differ, first at step 3") {
+		t.Fatal("the forced continuation changed without a diagnostic")
+	}
+	if got := judgedPaired(t, protocol, &record, surface, surface); got.Outcome != benchmarkrecord.PairedServingPass {
+		t.Fatalf("diagnostic changed timing judgment: %+v", got)
+	}
+	// A partial trace in the file is not a historical reading. Corrupt
+	// the warmup before the store sees it, leaving the measured rounds.
+	data := testcheck.Must(os.ReadFile(path))(t)
+	for _, picks := range []string{"null", "[]", "[0,7,9]", "[0,7,9,-1]", "[null,7,9,11]"} {
+		changed := strings.Replace(string(data), `"selected":[0,7,9,11]`, `"selected":`+picks, 1)
+		testcheck.NoError(t, os.WriteFile(path, []byte(changed), 0600))
+		if _, err := recordPaired(t.Context(), config, path, store, surface); err == nil || !strings.Contains(err.Error(), "greedy picks") {
+			t.Fatalf("published invalid picks %s: %v", picks, err)
+		}
+	}
+	for _, bad := range [][]tokenizer.TokenID{nil, {1, 2, 3}, {1, 2, 3, 4, 5}, {1, 2, -1, 4}} {
+		load.change = func(_ int, _ inference.ProjectionPath, pass *inference.MeasuredPass) error {
+			pass.Selected = bad
+			return nil
+		}
+		failed := testcheck.Must(captureFake(t.Context(), load, inputs))(t)
+		if failed.Prompts[0].Rounds[0].Control.Failure == "" {
+			t.Fatalf("accepted invalid picks %v", bad)
+		}
+	}
 }
 
 // TestPairedCaptureBindsTheExecutedArms runs the producer benchmark -measure-paired runs (capturePaired) on a fake load

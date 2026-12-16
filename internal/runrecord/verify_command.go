@@ -162,23 +162,39 @@ const CardTags = CycleTags + "," + DeviceTag
 // BuildsCardTags reports whether any go test segment in c passes a build tag
 // from CardTags.
 func (c VerifyCommand) BuildsCardTags() bool {
-	card := strings.Split(CardTags, ",")
-	for _, segment := range c.GoTests() {
-		for _, flag := range segment.Flags {
-			raw, ok := strings.CutPrefix(flag, "-tags=")
-			if !ok {
-				raw, ok = strings.CutPrefix(flag, "--tags=")
-			}
-			if ok && slices.ContainsFunc(buildTags(raw), func(tag string) bool { return slices.Contains(card, tag) }) {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(c.Segments, VerifySegment.BuildsCardTags)
 }
 
-// buildTags splits go's -tags list, written with commas or spaces.
-func buildTags(tags string) []string {
+// BuildsCardTags reports whether this invocation needs a device turn.
+func (segment VerifySegment) BuildsCardTags() bool {
+	card := strings.Split(CardTags, ",")
+	return segment.Kind == SegmentGoTest && slices.ContainsFunc(splitTags(BuildTags(segment.Flags)), func(tag string) bool {
+		return slices.Contains(card, tag)
+	})
+}
+
+// BuildTags collects the build tags supplied to go test, including its
+// two-dash spelling and flags whose value is a separate argument.
+func BuildTags(arguments []string) string {
+	var tags []string
+	for index, argument := range arguments {
+		if argument == "-args" {
+			break
+		}
+		name, value, attached := strings.Cut(argument, "=")
+		if name != "-tags" && name != "--tags" {
+			continue
+		}
+		if !attached && index+1 < len(arguments) {
+			value = arguments[index+1]
+		}
+		tags = append(tags, value)
+	}
+	return strings.Join(tags, ",")
+}
+
+// splitTags splits go's -tags list, written with commas or spaces.
+func splitTags(tags string) []string {
 	return strings.FieldsFunc(tags, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' })
 }
 
@@ -187,7 +203,7 @@ func buildTags(tags string) []string {
 // run that keeps its tests' results ask it alike (SQA-744).
 func CycleTagged(tags string) bool {
 	cycle := strings.Split(CycleTags, ",")
-	return slices.ContainsFunc(buildTags(tags), func(tag string) bool {
+	return slices.ContainsFunc(splitTags(tags), func(tag string) bool {
 		return slices.Contains(cycle, tag)
 	})
 }
@@ -356,6 +372,9 @@ func (segment *VerifySegment) parseGoTest(arguments []string) error {
 			continue
 		}
 		name, value, attached := strings.Cut(argument, "=")
+		if name == "--tags" {
+			name = "-tags"
+		}
 		if !attached && slices.Contains(goTestValueFlags, name) {
 			if i+1 == len(arguments) {
 				return fmt.Errorf("go test flag %s has no value", name)

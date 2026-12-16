@@ -83,21 +83,10 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 	for i, at := range commits {
 		position[at] = i
 	}
-	first, last := 0, len(commits)-1
 	lanes := RetestLaneNames(ctx)
-	// A test already run by a required lane, whose package kept its tests
-	// throughout the unpublished range, bounds per-test evidence even when
-	// discovery of the outstanding head is skipped. A full pass stands apart.
-	for key, result := range results {
-		if j, ok := position[result.Commit]; ok && j < last && slices.Contains(lanes, result.Lane) && strings.HasPrefix(key, "overgo/") && !changed[moduleRelativePackage(key)] {
-			last = j
-		}
-	}
-	if last > 0 {
-		last, err = boundByUnchangedTests(newTreeAt(ctx, root, head), files, changed, results, position, last)
-		if err != nil {
-			return "", err
-		}
+	first, last, err := checkpointBounds(newTreeAt(ctx, root, head), base, files, results, position)
+	if err != nil {
+		return "", err
 	}
 	full, known := position[saved.Commit]
 	for i, next := 0, 0; i < len(commits) && (i <= last || known && i <= full); i = next {
@@ -129,18 +118,16 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 			if j, ok := position[result.Commit]; ok && !changed[pkg] {
 				last = min(last, j)
 			}
-			if file == "" || first > last || historyErr != nil {
+			if first > last || historyErr != nil || file == "" && hasCheckpointResult(result) {
 				return
 			}
-			testFiles := ":(glob)" + strings.TrimPrefix(pkg, "./") + "/*_test.go"
-			log, err := gitauthority.Query(ctx, root, "log", "-1", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--format=%H", base+".."+at, "--", file, testFiles)
-			if err != nil {
-				historyErr = err
-				return
+			paths := []string{":(glob)" + strings.TrimPrefix(pkg, "./") + "/*_test.go"}
+			if file != "" {
+				paths = append(paths, file)
 			}
-			if j, ok := position[strings.TrimSpace(string(log))]; ok {
-				first = max(first, j+1)
-			}
+			var stop int
+			stop, historyErr = checkpointChange(ctx, root, base, at, position, paths...)
+			first = max(first, stop)
 		}
 		var covered bool
 		if proven {
@@ -185,61 +172,100 @@ func PendingCheckpoint(ctx context.Context, trunk processlock.Trunk) (commit str
 	return "", nil
 }
 
-// boundByUnchangedTests narrows the search even when a sibling test
-// changed. Read the committed tree, including build constraints. Only
-// a unique declaration in a file untouched throughout the range can
-// rule out earlier per-test snapshots. This never awards a pass.
-func boundByUnchangedTests(tree treeAt, edits []string, changed map[string]bool, results map[string]plan.TestResult, position map[string]int, last int) (int, error) {
+// checkpointChange returns the first older revision where a disqualifying
+// input might differ. The first-parent list runs from newest to oldest.
+func checkpointChange(ctx context.Context, root, base, at string, position map[string]int, paths ...string) (int, error) {
+	args := []string{"log", "-1", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--format=%H", base + ".." + at, "--"}
+	log, err := gitauthority.Query(ctx, root, append(args, paths...)...)
+	if err != nil {
+		return 0, err
+	}
+	if j, ok := position[strings.TrimSpace(string(log))]; ok {
+		return j + 1, nil
+	}
+	return len(position), nil
+}
+
+// checkpointBounds narrows the per-test search using committed declarations
+// from known lane packages. A missing result excludes every revision with
+// that declaration. A result for an untouched test excludes revisions older
+// than the result. Neither inference awards coverage or excludes a saved run.
+func checkpointBounds(tree treeAt, base string, edits []string, results map[string]plan.TestResult, position map[string]int) (int, int, error) {
 	touched := map[string]bool{}
-	for _, name := range edits {
-		touched[name] = true
+	for _, file := range edits {
+		touched[file] = true
 	}
 	lanes := map[string]CycleLane{}
 	for _, l := range retestLanes(tree.ctx) {
 		lanes[l.name] = l.cycle(retestRun)
 	}
-	declared := map[string]map[string]string{}
-	build := tree.buildContext(nil)
+	packages := map[string]map[string]CycleLane{}
 	for key, result := range results {
-		at, known := position[result.Commit]
 		lane, required := lanes[result.Lane]
-		pkg, test, named := strings.Cut(key, " ")
+		pkg, _, named := strings.Cut(key, " ")
 		dir, local := strings.CutPrefix(pkg, "overgo/")
-		if !known || at >= last || !required || !named || !local || !changed["./"+dir] || !lane.names(test) {
-			continue
-		}
-		if declared[dir] == nil {
-			files, err := tree.testFiles(dir)
-			if err != nil {
-				return 0, err
+		if required && named && local {
+			if packages[dir] == nil {
+				packages[dir] = map[string]CycleLane{}
 			}
-			if err := tree.prefetch(files); err != nil {
-				return 0, err
-			}
-			names := map[string]string{}
-			for _, file := range files {
-				parsed, err := tree.syntax(file)
-				if err != nil {
-					return 0, err
-				}
-				for _, decl := range parsed.Decls {
-					if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
-						name := fn.Name.Name
-						if _, seen := names[name]; seen || touched[file] {
-							names[name] = ""
-						} else {
-							names[name] = file
-						}
-					}
-				}
-			}
-			declared[dir] = names
-		}
-		if file := declared[dir][test]; file != "" && lane.readsFileIn(build, dir, path.Base(file)) {
-			last = at
+			packages[dir][lane.Name] = lane
 		}
 	}
-	return last, nil
+	var files []string
+	for dir := range packages {
+		tests, err := tree.testFiles(dir)
+		if err != nil {
+			return 0, 0, err
+		}
+		files = append(files, tests...)
+	}
+	if err := tree.prefetch(files); err != nil {
+		return 0, 0, err
+	}
+	first, last := 0, len(position)-1
+	build := tree.buildContext(nil)
+	for _, file := range files {
+		dir := path.Dir(file)
+		for _, lane := range packages[dir] {
+			if !lane.readsFileIn(build, dir, path.Base(file)) {
+				continue
+			}
+			parsed, err := tree.syntax(file)
+			if err != nil {
+				return 0, 0, err
+			}
+			for _, decl := range parsed.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok || fn.Recv != nil || !lane.names(fn.Name.Name) {
+					continue
+				}
+				result := results[plan.PassedTest("overgo/"+dir, fn.Name.Name)]
+				if !hasCheckpointResult(result) {
+					if !touched[file] {
+						return last + 1, last, nil
+					}
+					stop, err := checkpointChange(tree.ctx, tree.root, base, tree.at, position, file)
+					if err != nil {
+						return 0, 0, err
+					}
+					first = max(first, stop)
+					break
+				}
+				if at, known := position[result.Commit]; known && result.Lane == lane.Name && !touched[file] {
+					last = min(last, at)
+				}
+			}
+			if first > last {
+				return first, last, nil
+			}
+		}
+	}
+	return first, last, nil
+}
+
+func hasCheckpointResult(result plan.TestResult) bool {
+	return !result.Ended.IsZero() && !result.Failed && !result.Yielded && worklease.ValidCommit(result.Commit) &&
+		(result.Reads != nil || result.DataDigest != "")
 }
 
 // outstanding rules out a revision only while too few individual results
@@ -342,7 +368,7 @@ func checkpointCovered(ctx context.Context, tree, at string, trunk processlock.T
 				key := plan.PassedTest("overgo/"+strings.TrimPrefix(pkg, "./"), name)
 				result := results[key]
 				bound(pkg, result, "")
-				if result.Ended.IsZero() || result.Lane != lane.Name || result.Failed || result.Yielded || !worklease.ValidCommit(result.Commit) || result.Reads == nil && result.DataDigest == "" {
+				if result.Lane != lane.Name || !hasCheckpointResult(result) {
 					covered = false
 					continue
 				}

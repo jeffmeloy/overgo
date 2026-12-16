@@ -58,6 +58,7 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 	"overgo/internal/repoanalysis"
+	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testevidence"
 )
@@ -1272,23 +1273,10 @@ func (l *landing) goTestsWith(ctx context.Context, stage string, settings []stri
 		if err != nil {
 			return "", err
 		}
-		l.keepPassed(buildTags(arguments), passed...)
+		l.keepPassed(runrecord.BuildTags(arguments), passed...)
 	}
 	l.details[stage] = ranPackages(outputs.String())
 	return outputs.String(), nil
-}
-
-// buildTags are the build tags go test's arguments name (-tags), none where they name none.
-func buildTags(arguments []string) string {
-	for index, argument := range arguments {
-		if tags, named := strings.CutPrefix(argument, "-tags="); named {
-			return tags
-		}
-		if argument == "-tags" && index+1 < len(arguments) {
-			return arguments[index+1]
-		}
-	}
-	return ""
 }
 
 // treeIdentity is the identity of what a go command loads from the stage root, by its bytes, read once a landing: the

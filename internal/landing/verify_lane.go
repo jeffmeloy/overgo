@@ -9,22 +9,44 @@ import (
 	"time"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/gosource"
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
 	"overgo/internal/runrecord"
 	"overgo/internal/testevidence"
 )
 
+// sameLaneBuild allows one cycle tag to stand for both only if Go selects
+// the same inputs throughout the test binary, including helpers, native
+// code, embedded data and imports. Unknown builds keep the original check.
+func sameLaneBuild(ctx context.Context, root, pkg, tags, laneTags string) bool {
+	if tags == laneTags {
+		return true
+	}
+	if laneTags != CycleTags || !slices.Contains(strings.Split(CycleTags, ","), tags) {
+		return false
+	}
+	check, err := gosource.ListGraph(ctx, root, true, "-test", "-tags="+tags, pkg)
+	if err != nil || len(check) == 0 {
+		return false
+	}
+	lane, err := gosource.ListGraph(ctx, root, true, "-test", "-tags="+laneTags, pkg)
+	return err == nil && slices.EqualFunc(check, lane, func(a, b gosource.Package) bool {
+		return a.ImportPath == b.ImportPath && a.Dir == b.Dir && slices.Equal(a.Imports, b.Imports) &&
+			slices.Equal(a.Compiled(), b.Compiled()) && slices.Equal(a.EmbedFiles, b.EmbedFiles)
+	})
+}
+
 // verifyLane uses the re-test's covered runner only for one whole test
-// with the same tags and environment. Discovery can decline before execution.
+// with an equivalent build. Discovery can decline before execution.
 // Once the test starts its verdict stands, even if coverage is unavailable.
-func (l *landing) verifyLane(ctx context.Context, temp GateTemp, test runrecord.VerifySegment) (ran bool, err error) {
+func (l *landing) verifyLane(ctx context.Context, temp GateTemp, test runrecord.VerifySegment, began func()) (ran bool, err error) {
 	if len(test.Env) != 0 || test.Short || len(test.Packages) != 1 || test.Target == nil || len(test.Target.Names) != 1 ||
 		len(test.Flags) != 2 || !slices.Contains(test.Flags, "-count=1") || slices.Contains(test.Fields, "-args") || os.Getenv(clioptions.RecordExactPinsEnvironment) != "" {
 		return false, nil
 	}
-	tags := buildTags(test.Flags)
-	if tags != cudaTag && tags != CycleTags {
+	tags := runrecord.BuildTags(test.Flags)
+	if !test.BuildsCardTags() {
 		return false, nil
 	}
 	root := l.stageRoot()
@@ -37,8 +59,10 @@ func (l *landing) verifyLane(ctx context.Context, temp GateTemp, test runrecord.
 		return false, nil
 	}
 	one := selected.whole[0]
-	if one.pkg != test.Packages[0] || one.test != test.Target.Names[0] || one.lane.Tags != tags ||
-		!slices.Equal(one.lane.Command, retestRun) || !slices.Equal(one.lane.Environment, []string{cudaTestEnvironment}) {
+	host := one.lane.Name == "models-host" && one.lane.Tags == CycleTags && len(one.lane.Environment) == 0
+	if one.pkg != test.Packages[0] || one.test != test.Target.Names[0] || !slices.Equal(one.lane.Command, retestRun) ||
+		!host && !slices.Equal(one.lane.Environment, []string{cudaTestEnvironment}) ||
+		!sameLaneBuild(ctx, root, one.pkg, tags, one.lane.Tags) {
 		return false, nil
 	}
 	env, err := laneEnvironment(temp, lane{environment: one.lane.Environment})
@@ -46,10 +70,16 @@ func (l *landing) verifyLane(ctx context.Context, temp GateTemp, test runrecord.
 		fmt.Fprintf(l.Log, "land: verifying %s without lane credit, environment unavailable: %v\n", one.key, err)
 		return false, nil
 	}
+	progress := testProgress(l.Log, "verify")
 	result, err := RunLaneTest(ctx, LaneTest{
 		Root: root, Module: selected.module, Scratch: l.scratch, Lane: one.lane,
 		Package: one.pkg, Test: one.test, Reads: true, Environment: l.commandEnvironment(root, env),
-		Options: testevidence.GoTestOptions{Tests: testProgress(l.Log, "verify")},
+		Options: testevidence.GoTestOptions{Tests: func(event testevidence.TestProgress) {
+			if event.Action == "run" && began != nil {
+				began()
+			}
+			progress(event)
+		}},
 	})
 	report := result.Report
 	if err != nil {

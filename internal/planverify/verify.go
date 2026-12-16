@@ -46,7 +46,7 @@ func Execute(ctx context.Context, directory, command string, overrides []string)
 type Verifier struct {
 	Shown io.Writer
 	Began func()
-	// CUDA holds the device across adjacent plain CUDA test commands.
+	// CUDA holds the device across adjacent plain card test commands.
 	CUDA func(func() error) error
 	// Test may execute one plain invocation with equivalent lane evidence.
 	// If it declines, the shell runs the original command.
@@ -82,7 +82,7 @@ func (v Verifier) Execute(ctx context.Context, directory, command string, overri
 	// before spending a card turn on the next command. Keep shell state,
 	// comments and control flow intact for everything except plain tests.
 	cuda := func(test runrecord.VerifySegment) bool {
-		return v.CUDA != nil && slices.Contains(test.Flags, "-tags="+runrecord.DeviceTag)
+		return v.CUDA != nil && test.BuildsCardTags()
 	}
 	plain := !parsed.Composite && len(tests) == len(parsed.Segments) && !strings.ContainsAny(command, "#\r\n")
 	if plain && (len(tests) > 1 || len(tests) == 1 && cuda(tests[0])) {

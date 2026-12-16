@@ -30,10 +30,12 @@ func TestFailure(t *testing.T) { check(t, true); t.Fatal("device failed") }
 `)
 	const host = "go test -count=1 . -run '^TestHost$'"
 	const device = "go test -tags=cudatest -count=1 . -run '^(TestFirst|TestSecond)$'"
+	const model = "go test -tags=modeltest -count=1 . -run '^TestFirst$'"
+	const alternate = "go test --tags=cudatest -count=1 . -run '^TestSecond$'"
 	const failed = "go test -tags cudatest -count=1 . -run '^TestFailure$'"
 	outer := atLaneTurn(t.Context(), testcheck.MachineName("verify-outer"))
 	err := HoldLaneTurn(outer, "parent", func() error {
-		_, err := ExecuteCheck(ctx, root, host+" && "+device+" && "+device+" && "+host, nil, nil, nil)
+		_, err := ExecuteCheck(ctx, root, strings.Join([]string{host, device, model, alternate, host}, " && "), nil, nil, nil)
 		return err
 	})
 	testcheck.NoError(t, err)

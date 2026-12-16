@@ -38,7 +38,7 @@ func executeCheck(ctx context.Context, directory, command string, overrides []st
 		overrides = temp.Environment(overrides)
 		if candidate != nil && candidate.card != nil {
 			check.Test = func(test runrecord.VerifySegment) (bool, error) {
-				return candidate.verifyLane(ctx, temp, test)
+				return candidate.verifyLane(ctx, temp, test, check.Began)
 			}
 		}
 	}

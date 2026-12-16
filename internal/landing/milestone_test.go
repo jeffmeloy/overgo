@@ -101,6 +101,15 @@ func TestOwedCheckpointSkipsCheckout(t *testing.T) {
 	for i, key := range keys {
 		testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{key: {Lane: "cuda", Commit: base, Ended: before.Add(time.Duration(i+1) * time.Second), Reads: map[string]string{}}}, "cuda"))
 		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: {Commit: base, Machine: plan.MachineIdentity(), Functions: []string{"internal/p/p.go Read"}}}))
+		if i == 0 {
+			// The lane still owes TestSecond on base. New landings leave
+			// that declaration in place. None needs a checkout or go list.
+			for _, file := range []string{"other.go", "another.go"} {
+				f.write("internal/p/"+file, "package p\n")
+				f.git("add", "internal/p/"+file)
+				f.git("commit", "-qm", "unrelated production edit")
+			}
+		}
 		got := testcheck.Must(PendingCheckpoint(ctx, trunk))(t)
 		if i == 0 && (found != 0 || got != "") {
 			t.Fatalf("still owed a test, discovered %d times, got %q", found, got)
@@ -144,6 +153,11 @@ func TestUnchangedTestBoundsTheCheckpointSearch(t *testing.T) {
 	// Head still owes a result. Its new test never ran at the old
 	// revision and must not prevent discovery of the earlier pass.
 	save("TestFixed", older)
+	f.write(fixed, "package p\n")
+	if got := testcheck.Must(PendingCheckpoint(ctx, trunk))(t); got != older || found != 1 {
+		t.Fatalf("unrun sibling: searched %d inventories, got %q, want only %q", found, got, older)
+	}
+	f.git("restore", fixed)
 	save("TestNew", head)
 	testcheck.NoError(t, plan.RecordResults(trunk, nil, map[string]plan.LaneOwed{"cuda": {Commit: head, Read: time.Now(), Owed: 2, Tests: 2}}, "cuda"))
 	f.write(fixed, "package p\n")

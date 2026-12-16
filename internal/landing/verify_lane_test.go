@@ -15,9 +15,21 @@ import (
 // including its failed undo and the next commit's coverage decision.
 func TestVerifyKeepsAnExactLanePassAfterCommit(t *testing.T) {
 	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("verify-lane"))
-	for _, group := range []lane{{name: "cuda", tags: cudaTag}, {name: "models", tags: CycleTags}} {
-		t.Run(group.name, func(t *testing.T) {
-			group.environment = []string{cudaTestEnvironment}
+	for _, tc := range []struct {
+		lane, tags, flag, constraint string
+		different                    bool
+	}{
+		{"cuda", cudaTag, "-tags=cudatest", "", false},
+		{"models", CycleTags, "-tags=" + CycleTags, "modeltest && integration", false},
+		{"models", CycleTags, "-tags=modeltest", "modeltest", false},
+		{"models-host", CycleTags, "--tags=integration", "integration", false},
+		{"models", CycleTags, "-tags=modeltest", "modeltest", true},
+	} {
+		t.Run(tc.lane+"/"+tc.flag, func(t *testing.T) {
+			group := lane{name: tc.lane, tags: tc.tags}
+			if group.name != "models-host" {
+				group.environment = []string{cudaTestEnvironment}
+			}
 			group.packages = []string{"./internal/p"}
 			data := t.TempDir()
 			testcheck.WriteTextFile(t, data, "overgodb-store/fixture", "")
@@ -26,7 +38,7 @@ func TestVerifyKeepsAnExactLanePassAfterCommit(t *testing.T) {
 			testcheck.WriteTextFile(t, data, "models/input", "initial")
 			source := strings.Replace(shippedModelTest, "modeltest", "cudatest", 1)
 			if group.tags == CycleTags {
-				source = `//go:build modeltest && integration
+				source = `//go:build ` + tc.constraint + `
 
 package p
 import ("testing"; "os"; "path/filepath")
@@ -36,14 +48,18 @@ func TestShipped(t *testing.T) {
 }
 `
 			}
-			check := "go test -tags=" + group.tags + " ./internal/p -count=1 -run '^TestShipped$'"
+			check := "go test " + tc.flag + " ./internal/p -count=1 -run '^TestShipped$'"
 			const file = "internal/p/p.go"
-			f := newCheckedFixture(t, map[string]string{
+			files := map[string]string{
 				"go.mod":                      "module overgo\n\ngo 1.26\n",
 				".gitignore":                  "/.overgo-runtime/\n",
 				file:                          "package p\n\nfunc a() string { return \"base\" }\n",
 				"internal/p/p_device_test.go": source,
-			}, check)
+			}
+			if tc.different {
+				files["internal/p/extra.go"] = "//go:build integration\n\npackage p\nfunc init() {panic(\"wrong build\")}\n"
+			}
+			f := newCheckedFixture(t, files, check)
 			ctx := withLanes(atLaneTurn(t.Context(), testcheck.MachineName("verify-lane-turn")), []lane{group})
 			f.git("update-ref", "refs/remotes/origin/main", "HEAD")
 			f.write(file, "package p\n\nfunc a() string { return \"shipped\" }\n")
@@ -56,6 +72,12 @@ func TestShipped(t *testing.T) {
 			key := plan.PassedTest("overgo/internal/p", "TestShipped")
 			pass := testcheck.Must(plan.ReadTestResults(trunk))(t)[key]
 			reach := testcheck.Must(plan.ReadTestReach(trunk))(t)[key]
+			if tc.different {
+				if pass.Commit != "" || reach.Commit != "" {
+					t.Fatalf("different build received credit: %+v, %+v", pass, reach)
+				}
+				return
+			}
 			if pass.Commit != head || pass.Failed || pass.Lane != group.name || pass.Reads == nil || reach.Commit != head || reach.Machine != plan.MachineIdentity() || !slices.Contains(slices.Collect(reach.Functions()), file+" a") {
 				t.Fatalf("verification kept %+v, reach %+v at %s\n%s", pass, reach, head, log.String())
 			}

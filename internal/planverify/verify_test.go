@@ -11,6 +11,32 @@ import (
 	"overgo/internal/testcheck"
 )
 
+func TestAdjacentDeviceBuildsShareOneTurn(t *testing.T) {
+	var held bool
+	var turns, ran int
+	v := Verifier{
+		CUDA: func(run func() error) error {
+			turns++
+			held = true
+			defer func() { held = false }()
+			return run()
+		},
+		Test: func(test runrecord.VerifySegment) (bool, error) {
+			ran++
+			if held == (test.Packages[0] == "./host") {
+				t.Errorf("turn held %v for %q", held, test.Source)
+			}
+			return true, nil
+		},
+	}
+	const chain = "go test -tags=modeltest ./a && go test --tags=cudatest ./b && go test ./host && go test --tags integration ./c"
+	_, err := v.Execute(t.Context(), t.TempDir(), chain, nil)
+	testcheck.NoError(t, err)
+	if turns != 2 || ran != 4 {
+		t.Fatalf("%d turns for %d invocations", turns, ran)
+	}
+}
+
 func TestMixedVerifierRepeatEvidence(t *testing.T) {
 	for _, test := range []struct {
 		name, source, auxiliary, wantError string

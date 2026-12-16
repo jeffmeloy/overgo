@@ -119,9 +119,10 @@
         {
           "id": "select",
           "title": "Replay paired development results offline. Compare native MOSS, small donor, shuffled matches, scaled Procrustes, ridge and robust fits at matched seeds. For each family select on one seed split, score on the other and swap. Never maximize over noisy per-example scores. Isolate layer and token alignment effects. Select the next unmet problem and untried fit from recorded failures.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestBridgeSelectionUsesPairedNativeDevelopmentEvidence$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestProblemProgressionReplaysAdvancementRetentionAndStops$'",
+          "verify": "go test -count=1 ./cmd/evaluate -run '^TestBridgeReplayRequiresTheFrozenDevelopmentPanel$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestBridgeSelectionUsesPairedNativeDevelopmentEvidence$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestProblemProgressionReplaysAdvancementRetentionAndStops$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^(TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint|TestControlSliceBindsApprovedLocalInputsAndSearchLimits)$'",
           "files": [
             "internal/composition",
+            "internal/evaluation",
             "cmd/evaluate",
             "docs/api_manifest.json"
           ],

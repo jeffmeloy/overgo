@@ -142,6 +142,22 @@ extern "C" __global__ void sage_quantize_v_fp8_f32(
     }
 }
 
+// sage_stage_keys issues one 64-key tile. Zero the unused rows of the final tile.
+__device__ __forceinline__ void sage_stage_keys(
+        unsigned char * keys, const signed char * key, unsigned int first,
+        unsigned int key_value_tokens, unsigned int heads) {
+    for (unsigned int part = threadIdx.x; part < SAGE_BLOCK * 8u; part += blockDim.x) {
+        const unsigned int row = part >> 3, column = (part & 7u) * 16u, token = first + row;
+        unsigned char * destination = keys + row * SAGE_KLD + column;
+        if (token < key_value_tokens) {
+            __pipeline_memcpy_async(destination, key + (size_t) token * heads * SAGE_WIDTH + column, 16);
+        } else {
+            *reinterpret_cast<uint4 *>(destination) = make_uint4(0u, 0u, 0u, 0u);
+        }
+    }
+    __pipeline_commit();
+}
+
 // attention_sage_128_f32: non-causal attention of 64 query rows a block, four warps of 16 rows, over 64-key tiles. A
 // warp's scores of a tile are eight 16x8 INT32 tiles; their softmax probabilities, times 448, are its FP8 A operand
 // directly: in each 32-key chunk the thread's k positions 4t..4t+3 hold the keys 2t, 2t+1, 8+2t and 9+2t of the chunk
@@ -187,23 +203,19 @@ extern "C" __global__ void __launch_bounds__(128) attention_sage_128_f32(
     }
     float maximum0 = -INFINITY, maximum1 = -INFINITY, sum0 = 0.0f, sum1 = 0.0f;
 
+    // Reuse the same two shared tiles. All warps finish the previous P.V before
+    // overwriting V, and finish Q.K before issuing the next K into the same rows.
+    key += ((size_t) sequence * key_value_tokens * key_value_heads + key_value_head) * SAGE_WIDTH;
+    sage_stage_keys(keys, key, 0, key_value_tokens, key_value_heads);
     for (unsigned int block = 0; block < key_blocks; ++block) {
+        __pipeline_wait_prior(0);
         __syncthreads();
-        // The tile's 64 keys, 128 INT8 channels each, and its V, 128 channels of 64 FP8 keys.
-        for (unsigned int part = threadIdx.x; part < SAGE_BLOCK * 8u; part += blockDim.x) {
-            const unsigned int row = part >> 3, column = (part & 7u) * 16u, token = block * SAGE_BLOCK + row;
-            uint4 bytes = make_uint4(0u, 0u, 0u, 0u);
-            if (token < key_value_tokens) {
-                bytes = *reinterpret_cast<const uint4 *>(key + ((sequence * key_value_tokens + token) * key_value_heads + key_value_head) * SAGE_WIDTH + column);
-            }
-            *reinterpret_cast<uint4 *>(keys + row * SAGE_KLD + column) = bytes;
-        }
         for (unsigned int part = threadIdx.x; part < SAGE_WIDTH * 4u; part += blockDim.x) {
             const unsigned int channel = part >> 2, column = (part & 3u) * 16u;
-            *reinterpret_cast<uint4 *>(values + channel * SAGE_VLD + column) = *reinterpret_cast<const uint4 *>(
-                value + ((size_t) (sequence * key_value_heads + key_value_head) * SAGE_WIDTH + channel) * padded + block * SAGE_BLOCK + column);
+            __pipeline_memcpy_async(values + channel * SAGE_VLD + column,
+                value + ((size_t) (sequence * key_value_heads + key_value_head) * SAGE_WIDTH + channel) * padded + block * SAGE_BLOCK + column, 16);
         }
-        __syncthreads();
+        __pipeline_commit();
 
         // Scores: eight 16x8 tiles of keys, each over four 32-channel chunks.
         const float key_scale = key_scales[(sequence * key_value_heads + key_value_head) * key_blocks + block];
@@ -254,6 +266,12 @@ extern "C" __global__ void __launch_bounds__(128) attention_sage_128_f32(
         }
         sum0 = sum0 * correction0 + tile_sum0;
         sum1 = sum1 * correction1 + tile_sum1;
+
+        __pipeline_wait_prior(0);
+        __syncthreads();
+        if (block + 1u < key_blocks) {
+            sage_stage_keys(keys, key, (block + 1u) * SAGE_BLOCK, key_value_tokens, key_value_heads);
+        }
 
         // P.V over the tile's two 32-key chunks, P as FP8 times 448. The FP8 tensor cores accumulate in FP22, keeping
         // 13 mantissa bits, so each output tile sums one key tile from zero and adds it to the F32 output, which

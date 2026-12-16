@@ -4,12 +4,20 @@ package executor
 
 import (
 	"bytes"
+	"fmt"
 	"math"
+	"math/bits"
 	"math/rand/v2"
+	"os"
 	"testing"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/cuda/kernel"
+	"overgo/internal/processmeasure"
+	"overgo/internal/strictjson"
+	"overgo/internal/testcheck"
+	"overgo/internal/workflowclock"
 )
 
 // The 8-bit attention's tolerances (eight-bit-attention/kernel). Against exact attention in F64, a cosine similarity of
@@ -331,10 +339,100 @@ func (algorithm *sageAlgorithm) quantised(sequence, row, head uint32, out []floa
 	}
 }
 
-// TestAdaAttentionTileScheduleAndPartialBounds checks every row of a partial query tile and
-// a one-key tail. A half accumulator would overflow even one 448 by 448 product before
-// the FP32 fold. Scaling V down enough to fit can erase small values in the same channel.
-func TestAdaAttentionTileScheduleAndPartialBounds(t *testing.T) {
+// TestWanSchedulingVerdictUsesMeasuredShapesAndParity checks the measured schedule on
+// the self and text layouts that actually ran. Timing decides the schedule offline.
+func TestWanSchedulingVerdictUsesMeasuredShapesAndParity(t *testing.T) {
+	name := kernelFunctionNames[kernelAttentionSage128F32]
+	// Output parity alone cannot tell a synchronous kernel from an overlapped
+	// one. Each product must have a copy group issued since the last wait.
+	_, start, found := bytes.Cut(kernel.OpsF32PTX, []byte(".entry "+name+"("))
+	body, _, closed := bytes.Cut(start, []byte("\n}"))
+	if !found || !closed {
+		t.Fatalf("missing PTX body for %s", name)
+	}
+	for _, product := range []string{".s32.s8.s8.s32", ".f32.e4m3.e4m3.f32"} {
+		before, _, present := bytes.Cut(body, []byte(product))
+		wait := bytes.LastIndex(before, []byte("cp.async.wait_group"))
+		commit := bytes.LastIndex(before, []byte("cp.async.commit_group"))
+		if !present || wait < 0 || commit <= wait || !bytes.Contains(before[wait:commit], []byte(".shared.global")) {
+			t.Fatalf("%s has no outstanding copy during %s", name, product)
+		}
+	}
+	raw := testcheck.Must(os.ReadFile("../../scorecard/wan_site_time.jsonl"))(t)
+	seen := make(map[processmeasure.AttentionShape]bool)
+	cuda := newFixtureExecutor(t)
+	for line := range bytes.Lines(raw) {
+		var timing workflowclock.Timing
+		testcheck.NoError(t, strictjson.DecodeBytes(line, &timing))
+		for _, run := range timing.Runs {
+			for _, section := range run.Sections {
+				for _, launch := range section.Launches {
+					if launch.Kernel != name || launch.Phase != processmeasure.LaunchPhaseKernel {
+						continue
+					}
+					if launch.Attention == nil || launch.Launches <= 0 || launch.Milliseconds <= 0 || !timing.Committed {
+						t.Fatalf("unmeasured launch at %s: %+v", timing.At, launch)
+					}
+					shape := *launch.Attention
+					if seen[shape] {
+						continue
+					}
+					seen[shape] = true
+					t.Run(fmt.Sprintf("q%d-k%d", shape.QueryTokens, shape.KeyTokens), func(t *testing.T) {
+						checkWanSchedule(t, cuda, shape)
+					})
+				}
+			}
+		}
+	}
+	// Three distinct clip lengths, each with a self and a text operator.
+	if len(seen) != 6 {
+		t.Fatalf("unexpected Wan layout coverage: %v", seen)
+	}
+}
+
+// checkWanSchedule uses two opposite sign vectors per head. With K = V and
+// scores of ±128 the unselected weight underflows, so every output must be
+// its query. Alternating the sign order across blocks exposes stale tiles.
+func checkWanSchedule(t *testing.T, cuda *Executor, shape processmeasure.AttentionShape) {
+	g := eightBitGeometry{shape.QueryHeads, shape.KeyValueHeads, shape.QueryTokens, shape.KeyTokens, shape.Sequences}
+	if shape.Width != sageWidth || shape.KeyBias || shape.Causal || shape.BlockMask || g.sequences != 1 ||
+		g.queryHeads == 0 || g.queryHeads != g.keyValueHeads || g.keyValueTokens < 2 || g.keyValueTokens%2 != 0 || g.keyValueTokens > g.queryTokens {
+		t.Fatalf("unexpected Wan layout: %+v", shape)
+	}
+	want := make([]float32, g.queryTokens*g.queryHeads*sageWidth)
+	for row := range g.queryTokens {
+		for head := range g.queryHeads {
+			for channel := range uint32(sageWidth) {
+				sign := (row ^ (row / sageBlock) ^ uint32(bits.OnesCount32(head&channel))) & 1
+				want[(row*g.queryHeads+head)*sageWidth+channel] = 1 - 2*float32(sign)
+			}
+		}
+	}
+	buffers := newStrataDevice(t, cuda)
+	defer buffers.release(t)
+	// The text keys and values use a prefix of the same read-only tensor.
+	x := buffers.upload(t, driver.Bytes(want))
+	got := make([]float32, len(want))
+	output := buffers.upload(t, driver.Bytes(got))
+	stage := buffers.zeros(t, int(g.stagingBytes()))
+	buffers.run(t, func(state *device.State, functions functionSet) error {
+		return launchEightBitAttentionKernels(state, functions, x, x, x, 0, output, stage, g, 1)
+	})
+	buffers.do(t, func(state *device.State) error {
+		return state.Driver.MemcpyDtoH(driver.Bytes(got), output)
+	})
+	// Each key pair contributes one unit of mass and one signed 448².
+	// Tile sums are exact (at most 32 × 49 × 2^12), as is the integer
+	// denominator on these layouts. Allow one F32 addition per further
+	// tile, one ulp each for the V scale and reciprocal, and two products.
+	tiles := int((g.keyValueTokens + sageBlock - 1) / sageBlock)
+	testcheck.RequireRounded(t, "Wan attention", got, want, tiles-1+2*2+2, 0, 1)
+}
+
+// TestWanPVPartialBoundsAndRoundingMatchTheDeclaredReference checks the two
+// half rounding models and the P and V contributions each rescaling can lose.
+func TestWanPVPartialBoundsAndRoundingMatchTheDeclaredReference(t *testing.T) {
 	const (
 		peak    = sageProbabilityRange
 		halfMax = 65504
@@ -351,17 +449,17 @@ func TestAdaAttentionTileScheduleAndPartialBounds(t *testing.T) {
 	// peaks bound every signed sum. Model one rounding per 32-key product
 	// and, separately, one per addition. Neither predicts hardware rounding.
 	half := func(x float32) float32 { return strataF32FromF16(strataF16FromF32(x)) }
-	const pScale = 2.25
+	pScale := float32(sageE4M3(halfMax / (sageBlock * peak)))
 	const chunk = sageBlock / 2
-	product := float32(sageE4M3(pScale) * peak)
+	product := pScale * peak
 	first := half(chunk * product)
 	full := half(first + chunk*product)
 	var serial float32
 	for range sageBlock {
 		serial = half(serial + product)
 	}
-	if full != 64512 || serial != 65024 || !math.IsInf(float64(half(full+product)), 1) ||
-		!math.IsInf(float64(half(float32(sageE4M3(pScale+0.25)*sageBlock*peak))), 1) {
+	if pScale != 2.25 || full != 64512 || serial != 65024 || !math.IsInf(float64(half(full+product)), 1) ||
+		!math.IsInf(float64(half(float32(sageE4M3(float64(pScale)+0.25)*sageBlock*peak))), 1) {
 		t.Fatalf("half peak with two products %g, serial %g, next term %g", full, serial, half(full+product))
 	}
 	// The FP32 fold must happen before a third product and restore the
@@ -371,10 +469,16 @@ func TestAdaAttentionTileScheduleAndPartialBounds(t *testing.T) {
 	}
 	// At this scale a probability of 2^-12 falls below half the smallest
 	// E4M3 subnormal. The existing scale represents the same term exactly.
-	const low = 1.0 / 4096
-	if sageE4M3(pScale*low) != 0 || sageE4M3(peak*low)/peak != low {
+	if sageE4M3(float64(pScale)*sageLowProbability) != 0 || sageE4M3(peak*sageLowProbability)/peak != sageLowProbability {
 		t.Fatal("P scales no longer distinguish the small probability")
 	}
+}
+
+const sageLowProbability = 1.0 / 4096
+
+// TestAdaAttentionTileScheduleAndPartialBounds checks every row of a partial query tile and
+// a one-key tail against the deployed kernel, including both discarded half-scale witnesses.
+func TestAdaAttentionTileScheduleAndPartialBounds(t *testing.T) {
 	cuda := newFixtureExecutor(t)
 	geometry := eightBitGeometry{queryHeads: 2, keyValueHeads: 1, queryTokens: 2*sageBlock + 1, keyValueTokens: 2*sageBlock + 1, sequences: 1}
 	buffers := newStrataDevice(t, cuda)
@@ -462,6 +566,7 @@ func TestAdaAttentionTileScheduleAndPartialBounds(t *testing.T) {
 	// before and after the maximum to check both online rescaling and
 	// direct probability packing on the deployed kernel.
 	last := len(bias) - 1
+	const low = sageLowProbability
 	for _, small := range []int{0, last} {
 		clear(value)
 		for i := range bias {

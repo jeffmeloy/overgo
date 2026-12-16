@@ -21,27 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "finding-review",
-      "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
-      "steps": [
-        {
-          "id": "server-contracts",
-          "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
-          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
-          "files": [
-            "cmd/gguf/quantize.go",
-            "cmd/gguf/quantize_test.go",
-            "internal/gguf/quantize.go",
-            "internal/export/gguf.go",
-            "internal/server/export_size_preview_test.go",
-            "internal/server/protocol_chat.go",
-            "internal/server/chat_reasoning_test.go"
-          ],
-          "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
-        }
-      ]
-    },
-    {
       "id": "workflow-recording",
       "title": "Use ordinary card waits to prepare uncontended, resumable Wan timing. Time only workflows reached by the change. Prove reach on the actual execution, use all on uncertainty and reuse controls only when every binding and protocol matches. Test selective replay against a full batch.",
       "steps": [
@@ -54,9 +33,11 @@
             "internal/landing",
             "internal/workflowclock",
             "cmd/benchmark",
-            "cmd/comfy-reference"
+            "cmd/comfy-reference",
+            "cmd/loop/leftovers.go",
+            "cmd/loop/leftovers_test.go"
           ],
-          "rationale": "Use the same checks inside an already-held batch. An unreadable census fails closed. Exclude the recorder's own process tree and retain isolated test machines. Check both edges of every section before committing any timing or receipt. Preserve accepted prompt recovery without reusing contaminated timings. Exercise mid-batch contention, cancellation, uncontended success and failures with host doubles."
+          "rationale": "Use the same checks inside an already-held batch. An unreadable census fails closed. Exclude the recorder's own process tree and retain isolated test machines. Check both edges of every section before committing any timing or receipt. Preserve accepted prompt recovery without reusing contaminated timings. Exercise mid-batch contention, cancellation, uncontended success and failures with host doubles.\n\nNote: Recover interrupted outputs without claiming wall time or a full peak."
         },
         {
           "id": "wan",
@@ -447,6 +428,27 @@
           "depends_on": [
             "dataset-release/families"
           ]
+        }
+      ]
+    },
+    {
+      "id": "finding-review",
+      "title": "Use ordinary card waits for host-side finding review. Preserve independent SQA review, failed attempts, unknown provenance and unrelated edits.",
+      "steps": [
+        {
+          "id": "server-contracts",
+          "title": "Correct the export choices and streaming usage reports found during the server review. Test both public contracts separately.",
+          "verify": "go test -count=1 ./cmd/gguf -run '^TestParseQuantizationType$' \u0026\u0026 go test -count=1 ./internal/server -run '^(TestExportSizePreviewAnswersTheBytesAnExportWrites|TestChatStreamUsageCountsEachChoiceOnce|TestChatReasoningDeclaredChannels|TestStreamingChatToolCallsAreStructured)$'",
+          "files": [
+            "cmd/gguf/quantize.go",
+            "cmd/gguf/quantize_test.go",
+            "internal/gguf/quantize.go",
+            "internal/export/gguf.go",
+            "internal/server/export_size_preview_test.go",
+            "internal/server/protocol_chat.go",
+            "internal/server/chat_reasoning_test.go"
+          ],
+          "rationale": "Require an actual GGUF writer and matching file size for every advertised export type. Keep importance matrices scoped to supported commands. For stream_options.include_usage aggregate prompt tokens once and completion tokens across choices before the final marker. Preserve legacy clients and reject malformed options. Use the matching tests to resolve only the findings they prove."
         }
       ]
     },

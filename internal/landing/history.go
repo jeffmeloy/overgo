@@ -347,8 +347,7 @@ const (
 // undoProof is what a landing's message says its undo run proved, the weakest of its checks: no evidence where one
 // failed before a test asserted anything (said so since undo-every-check, and before it a failure that was not on an
 // assertion), or the trailer says so; an assertion where one failed on one; otherwise the rule by which none ran
-// (the change touches no production Go, shrinks it, or changes only its comments); unrecorded where it says none of
-// these.
+// (including the historical exemption for net deletions). A message with none of these is unrecorded.
 func undoProof(body string) string {
 	if strings.Contains(body, "\n"+undoEvidenceTrailer+": none") {
 		return undoNoEvidence

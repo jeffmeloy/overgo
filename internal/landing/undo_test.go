@@ -58,7 +58,7 @@ func printed(l *landing) string {
 // TestTheLandingUndoesItsChangeAndTheCheckFails runs a landed step's check with the change's production Go restored
 // and its tests kept: by hand, the lead undid each change and wrote what the check did. A behaviour change whose test
 // fails on its assertion without it is caught and says so in the message, which carries no word of missing evidence;
-// one whose test passes without it is refused; and a consolidation, which passes before and after, takes no undo run.
+// one whose test passes without it is refused.
 // A change whose test does not build without it is TestAChangeWithoutUndoEvidenceLandsSayingSo's.
 func TestTheLandingUndoesItsChangeAndTheCheckFails(t *testing.T) {
 	t.Parallel()
@@ -71,11 +71,46 @@ func TestTheLandingUndoesItsChangeAndTheCheckFails(t *testing.T) {
 		"func TestValue(t *testing.T) {\n\tt.Parallel()\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n"); err == nil || !strings.Contains(err.Error(), "proves nothing") {
 		t.Errorf("a change whose test passes without it ended as %v, want it refused", err)
 	}
-	shrinking, err := undone(t, "", strings.Replace(undoneValue, "// Value is the fixture's value.\nfunc Value() int { return 1 }\n", "func Value() int { return 2 - 1 }\n", 1),
-		"func TestValue(t *testing.T) {\n\tt.Parallel()\n\tif Value() != 1 {\n\t\tt.Fatal(Value())\n\t}\n}\n")
-	if err != nil || !strings.Contains(strings.Join(shrinking.undone, "\n"), "shrinks production Go") {
-		t.Errorf("a shrinking production change ended as %v, %q; want no undo run", err, shrinking.undone)
+}
+
+// TestAShrinkingFixIsProvedByUndo requires the same evidence after a net
+// deletion as after an addition, including when only structure changed.
+func TestAShrinkingFixIsProvedByUndo(t *testing.T) {
+	t.Parallel()
+	const fix = "package p\nfunc Value() int { return 2 }\n"
+	caught, err := undone(t, "", fix, caughtTest)
+	if err != nil || undoProof(caught.message()) != undoAssertion {
+		t.Errorf("smaller fix missed the assertion: %v, %v", err, caught.undone)
 	}
+	if _, err := undone(t, "", fix, "func TestValue(t *testing.T) { if Value() < 1 { t.Fatal(Value()) } }\n"); err == nil || !strings.Contains(err.Error(), "proves nothing") {
+		t.Errorf("smaller fix accepted a test passing both versions: %v", err)
+	}
+	// A constant replaces a function returning the same value. Inspect the
+	// public binding in both builds so the old one fails an assertion.
+	const folded = "package p\nconst Value = 1\n"
+	structure, err := undone(t, "", folded, "func TestValue(t *testing.T) { if v, ok := any(Value).(int); !ok || v != 1 { t.Fatal(v, ok) } }\n")
+	if err != nil || undoProof(structure.message()) != undoAssertion {
+		t.Errorf("structural change missed the assertion: %v, %v", err, structure.undone)
+	}
+	unbuilt, err := undone(t, "", folded, "func TestValue(t *testing.T) { if Value != 1 { t.Fatal(Value) } }\n")
+	if err != nil || undoProof(unbuilt.message()) != undoNoEvidence {
+		t.Errorf("unbuildable reversal lost its missing evidence: %v, %v", err, unbuilt.undone)
+	}
+	t.Run("deleting an obsolete override", func(t *testing.T) {
+		fixture := newRowFixture(t, map[string]string{
+			"p/p.go":     "package p\nvar Value = 2\n",
+			"p/stale.go": "package p\nfunc init() { Value = 1 }\n",
+		})
+		editPlan(t, fixture, func(document *plan.Plan) { document.Items[0].Steps[0].Verify = undoneCheck })
+		fixture.git("add", "-A")
+		fixture.git("commit", "-q", "-m", "stale override")
+		fixture.git("rm", "p/stale.go")
+		fixture.write("p/p_test.go", "package p\nimport \"testing\"\nfunc TestValue(t *testing.T) { if Value != 2 { t.Fatal(Value) } }\n")
+		l := fixture.candidate()
+		if err := l.verify(t.Context()); err != nil || undoProof(l.message()) != undoAssertion {
+			t.Fatalf("deletion missed the assertion: %v, %v", err, l.undone)
+		}
+	})
 }
 
 // TestACommentOnlyChangeOwesNoFailingCheck holds the undo run to what a check can catch (plan-tool-friction): a change

@@ -12,7 +12,6 @@ import (
 	pathpkg "path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -119,8 +118,7 @@ func (l *landing) production(ctx context.Context) (map[string]bool, error) {
 // on, and its tests and the stages' own rewrites kept, whatever each check runs (undo-every-check/every-kind). A check
 // that passes there proves nothing of the change and is refused; one that fails on a test's assertion caught it; any
 // check that fails before a test asserts anything, such as a package or browser discovery build failure, is no evidence
-// and is said so. A change that shrinks production Go, touches none, or changes only its comments and layout takes no
-// undo run (SQA-623). What it found goes into the message.
+// and is said so. Only changes without production edits beyond comments and layout skip this run.
 func (l *landing) undo(ctx context.Context) error {
 	restored, checks, none, err := l.undoable(ctx)
 	if err != nil {
@@ -212,16 +210,9 @@ func (l *landing) undoable(ctx context.Context) (restored, checks []string, none
 	if err != nil {
 		return nil, nil, "", err
 	}
-	if restored = slices.DeleteFunc(restored, changes.silent); len(restored) == 0 {
+	restored = slices.DeleteFunc(restored, changes.silent)
+	if len(restored) == 0 {
 		none = undoExempt + "the change's production Go changes only its comments and layout"
-		return restored, checks, none, nil
-	}
-	shrinks, err := l.shrinksProductionGo(ctx, restored)
-	if err != nil {
-		return nil, nil, "", err
-	}
-	if shrinks {
-		none = undoExempt + "the change shrinks production Go"
 	}
 	return restored, checks, none, nil
 }
@@ -298,35 +289,6 @@ const undoEvidenceTrailer = "Undo-Evidence"
 func (l *landing) unevidencedNote() string {
 	return "- No undo evidence: " + strings.Join(l.unevidenced, "; ") +
 		" do not build with the change's production Go restored, so no assertion here is shown to catch its absence."
-}
-
-// shrinksProductionGo reports whether the change deletes strictly more production Go lines across
-// restored than it adds: shrinking refactors and deletions skip the undo run, while any change that
-// adds at least as many production Go lines as it deletes runs its undo check (SQA-623).
-func (l *landing) shrinksProductionGo(ctx context.Context, restored []string) (bool, error) {
-	out, err := l.git(ctx, append([]string{"diff", "--numstat", l.head, l.candidate, "--"}, restored...)...)
-	if err != nil {
-		return false, err
-	}
-	var added, deleted int
-	for line := range strings.Lines(out) {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		// A binary file counts no lines (git writes a dash for each).
-		if fields[0] == "-" && fields[1] == "-" {
-			continue
-		}
-		a, errA := strconv.Atoi(fields[0])
-		d, errD := strconv.Atoi(fields[1])
-		if err := errors.Join(errA, errD); err != nil {
-			return false, fmt.Errorf("land: git diff --numstat line %q: %w", line, err)
-		}
-		added += a
-		deleted += d
-	}
-	return added < deleted, nil
 }
 
 // treeAt checks the commit the change builds on out in a worktree of its own, named name in the scratch, and returns

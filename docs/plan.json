@@ -232,20 +232,8 @@
     },
     {
       "id": "checkpoint",
-      "title": "Prove changes with focused checks and recover complete checkpoint coverage across yielded retests. Keep publication an explicit owner action.",
+      "title": "Use the same test records as the background runner to identify covered checkpoints after interrupted runs. Keep publication an explicit owner action.",
       "steps": [
-        {
-          "id": "undo",
-          "title": "Run the existing undo test for shrinking fixes too. Remove the line-count exemption. Use a focused behavioral or structural assertion that distinguishes the old implementation.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestAShrinkingFixIsProvedByUndo$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestTheLandingUndoesItsChangeAndTheCheckFails|TestACommentOnlyChangeOwesNoFailingCheck|TestAChangeWithoutUndoEvidenceLandsSayingSo|TestTheUndoRunJudgesEachStepByItsFiles)$'",
-          "files": [
-            "internal/landing/undo.go",
-            "internal/landing/undo_test.go",
-            "internal/landing/history.go",
-            "skill.md"
-          ],
-          "rationale": "Five of the last 100 commits through 868613670 skipped proof due to net deletions, including both Wan precision and visibility. Exercise caught and vacuous shrinking fixes, unchanged behavior with a verifiable structural gain, comment-only edits and unbuildable reversions. Keep missing proof explicit. Keep historical status readable. Use the cheapest discriminating check first and measure undo wall time. Retain full positive coverage and align skill.md.\n\nNote: Exercise API changes with mutations too."
-        },
         {
           "id": "coverage",
           "title": "Find the newest trunk commit whose entire required test set is covered by current or carried passes. Show the exact pending loop -push command in plan -next -json for a qualified milestone ahead of origin/main.",

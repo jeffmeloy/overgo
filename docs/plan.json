@@ -22,11 +22,11 @@
   "items": [
     {
       "id": "attention",
-      "title": "Measure Wan packing on the current fused BF16 vision path. Price midpoint-centered 64-token V tiles separately against global scales. Keep query error profiles offline. Qualify changes locally on matched clips after L4 screening. Serialize manifest edits and count adaptive dispatch and fallback costs.",
+      "title": "Measure Wan end to end before generalizing. Keep query error profiles offline. Use one manifest writer, screen on L4 and qualify locally. Measure adaptive dispatch and fallback costs for each workload.",
       "steps": [
         {
-          "id": "packing",
-          "title": "Measure the tiled F32 vision branch separately from fused text and self-attention. Reuse invariant text K/V and remove only measured duplicate packing or patch copies. Preserve guidance and retained outputs.",
+          "id": "context-packing",
+          "title": "Measure the fused BF16 vision branch separately from text and self-attention. Reuse unchanged text K/V. Remove only measured duplicate packs or patch copies. Preserve retained outputs, guidance and bitwise results.",
           "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanPackingPreservesNumericsAndAccountsForRemovedPasses$' \u0026\u0026 go test ./internal/latentvideo -count=1 -run '^TestWanDenoiserRunsOfficialGuidanceForms$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^(TestWanAttentionByPhaseBudget|TestWanContextLifetime|TestWanPackedContextReplay)$' \u0026\u0026 go test -count=1 ./internal/latentvideo -run '^(TestWanLayoutBufferOwnership|TestConditionedInputWidthAndImageBranch|TestPeakAcrossSessionsCountsWhatTheOthersHold)$'",
           "files": [
             "internal/cuda/executor",
@@ -38,7 +38,23 @@
             "internal/latentvideo/denoiser_test.go",
             "internal/latentvideo/peak_sessions_test.go"
           ],
-          "rationale": "Use VAE stride, frame count and patch grid to price retention, packing or recomputation. Account for the control workflow’s peak memory against Linux. Separate CLIP and distinguish request allocations from per-step churn. Reuse K/V only for unchanged conditioning and precision. Tile V scales can avoid a global reduction. Keep global K statistics where needed. Charge staging, metadata, arithmetic and scratch at fixed numerics. Require end-to-end savings.\n\nNote: F32 is historical. Price fused BF16 vision."
+          "rationale": "Use VAE stride, frame count and patch grid to price retention against recomputation. Compare peak-device-memory on Control to Linux. Charge request and per-step allocations, staging, metadata and scratch. Invalidate on source, precision or lifetime changes. Separately price 64-token midpoint V scales against global scaling at fixed Q/K. Include the extra center loads, reductions and arithmetic. Keep K statistics global. Require end-to-end savings and paired clips before changing precision."
+        },
+        {
+          "id": "wan-clips",
+          "title": "Pair the incumbent, surviving single changes and useful combinations with loop -run-tests -card -wan-clock. Reuse the block replay for output error, softmax total variation, top-mass overlap and Kendall tau-b on the bounded top-token union. Reuse controls only on proven unchanged reach.",
+          "verify": "go test -count=1 ./internal/scorecard -run '^TestWanPairedClipsBindQualityTimeAndPeak$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^(TestEightBitAttentionMatchesTheReferenceWithinItsTolerance|TestExecutorBF16AttentionMatchesRoundedReference|TestAttentionInRegistersAgreesWithTheNativeKernel|TestAttentionWritesEveryRowOnNaN)$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=modeltest ./internal/latentvideo -count=1 -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$'",
+          "files": [
+            "internal/cuda/executor",
+            "internal/latentvideo",
+            "internal/scorecard/wan_paired_test.go",
+            "internal/scorecard/wan_paired_time.jsonl",
+            "internal/scorecard/wan_paired_clips.json"
+          ],
+          "rationale": "Include qualified variants only. Match workflow, prompt, seed, shape and machine. Link run IDs for synchronized GUI review. Record actual dispatch, first-output, elapsed time, failure-rate and peak-device-memory. Check V-only output error. Freeze a worst-frame PSNR floor on independent controls and require it plus the 22 dB mean floor per clip at every scale. Keep the incumbent on a miss. Recheck affected controls after kernel or pin changes. Require held-out evidence for broader claims.",
+          "depends_on": [
+            "attention/context-packing"
+          ]
         },
         {
           "id": "held-replay",
@@ -84,22 +100,6 @@
           ]
         },
         {
-          "id": "paired-clips",
-          "title": "Compare the incumbent, surviving single changes and their useful combination on matched clips. Screen sampled rows first by streaming softmax total variation, top-mass overlap and attention output error. Limit KendallTauB to the bounded union of top tokens.",
-          "verify": "go test -count=1 ./internal/scorecard -run '^TestWanPairedClipsBindQualityTimeAndPeak$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^(TestEightBitAttentionMatchesTheReferenceWithinItsTolerance|TestExecutorBF16AttentionMatchesRoundedReference|TestAttentionInRegistersAgreesWithTheNativeKernel|TestAttentionWritesEveryRowOnNaN)$' \u0026\u0026 OVERGO_CUDA_TEST=1 go test -tags=modeltest ./internal/latentvideo -count=1 -run '^TestWanEightBitAttentionKeepsItsClipsWithinTheirBound$'",
-          "files": [
-            "internal/cuda/executor",
-            "internal/latentvideo",
-            "internal/scorecard/wan_paired_test.go",
-            "internal/scorecard/wan_paired_time.jsonl",
-            "internal/scorecard/wan_paired_clips.json"
-          ],
-          "rationale": "Include qualified variants only. Match workflow, prompt, seed, shape and machine. Link run IDs for synchronized GUI review. Record actual dispatch, first-output, elapsed time, failure-rate and peak-device-memory. Check V-only output error. Freeze a worst-frame PSNR floor on independent controls and require it plus the 22 dB mean floor per clip at every scale. Keep the incumbent on a miss. Recheck affected controls after kernel or pin changes. Require held-out evidence for broader claims.",
-          "depends_on": [
-            "attention/packing"
-          ]
-        },
-        {
           "id": "compile-binding",
           "title": "Bind the kernel, its workspace and its precision policy together",
           "verify": "go test -tags=cudatest ./internal/cuda/executor -count=1 -run '^TestWanCompiledAttentionBindsPrecisionLayoutAndScratch$' \u0026\u0026 go test -count=1 -tags=cudatest ./internal/cuda/executor -run '^TestWanAttentionFallsBackOnStaleBindings$'",
@@ -109,7 +109,7 @@
           ],
           "rationale": "Use the simplest qualified kernel as the default. Select by legal shape, mask, dtype, live cache and available workspace using existing counters and bound timings. Avoid new scans and synchronization. Compare fixed dispatch, observation alone and adaptive dispatch. Count selection, shared K/V and fallback costs. Use the default on stale or missing evidence. Reuse existing descriptors. Recheck actual dispatch, affected paired clips, peak-device-memory and downstream parity before changing a recipe.",
           "depends_on": [
-            "attention/paired-clips"
+            "attention/wan-clips"
           ]
         },
         {

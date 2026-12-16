@@ -78,7 +78,7 @@ func TestSealedFamiliesCannotChangeDevelopmentRetrieval(t *testing.T) {
 		}
 	}
 	slices.SortStableFunc(questions, func(a, b [2]string) int {
-		return cmp.Compare(nearUniform("retrieval-cases", a[0]), nearUniform("retrieval-cases", b[0]))
+		return cmp.Compare(artifact.HashUniform("retrieval-cases", a[0]), artifact.HashUniform("retrieval-cases", b[0]))
 	})
 	const count = 100
 	preserving := slices.DeleteFunc(slices.Clone(perturbations), func(p perturbation) bool { return p.changing })

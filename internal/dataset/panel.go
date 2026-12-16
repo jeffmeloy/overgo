@@ -1,0 +1,230 @@
+package dataset
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+
+	"overgo/internal/artifact"
+	"overgo/internal/checked"
+	"overgo/internal/embedding"
+)
+
+// PanelItem names a selected conversation and its related family.
+type PanelItem struct {
+	Area         string `json:"area"`
+	Conversation string `json:"conversation"`
+	Family       string `json:"family"`
+}
+
+// spreadPanel chooses a medoid and then the most distant remaining question.
+// A family's first pick consumes its place immediately, even within one area.
+func spreadPanel(ids []string, vectors conversationVectors, take int, family map[string]string, used map[string]bool) []string {
+	if len(ids) == 0 || take <= 0 {
+		return nil
+	}
+	distance := func(a, b string) float64 {
+		x, y := vectors.question[vectors.position[a]], vectors.question[vectors.position[b]]
+		if x == nil || y == nil {
+			return 1
+		}
+		return 1 - math.RoundToEven(dot(x, y)*1e9)/1e9
+	}
+	nearest := make([]float64, len(ids))
+	for i, a := range ids {
+		for _, b := range ids {
+			nearest[i] += 1 - distance(a, b)
+		}
+	}
+	var chosen []string
+	for len(chosen) < take {
+		best := -1
+		for i, id := range ids {
+			if !used[family[id]] && (best < 0 || nearest[i] > nearest[best]) {
+				best = i
+			}
+		}
+		if best < 0 {
+			break
+		}
+		id := ids[best]
+		chosen = append(chosen, id)
+		used[family[id]] = true
+		for i, next := range ids {
+			d := distance(next, id)
+			if len(chosen) == 1 || d < nearest[i] {
+				nearest[i] = d
+			}
+		}
+	}
+	return chosen
+}
+
+func sampleOrder(purpose, a, b string) int {
+	return cmp.Or(cmp.Compare(artifact.HashUniform(purpose, a), artifact.HashUniform(purpose, b)), cmp.Compare(a, b))
+}
+
+// selectFamilies assigns each family to one sampled question before counting
+// the population. A diversity panel reserves families as it selects them.
+func selectFamilies(vectors conversationVectors, eligible []string, area, family map[string]string, design string, seed int, z, width float64) ([]PanelItem, []PanelAllocation, error) {
+	if design != "estimate" && design != "panel" || !checked.PositiveFinite64(z) || !checked.PositiveFinite64(width) || width > 1 {
+		return nil, nil, errors.New("dataset: invalid panel design or precision")
+	}
+	// Use the maximum binary variance p(1-p) at p=1/2 before scores exist.
+	needed := math.Ceil(z * z * 0.25 / (width * width))
+	if !checked.PositiveFinite64(needed) || needed >= float64(math.MaxInt) {
+		return nil, nil, errors.New("dataset: unusable panel sample size")
+	}
+	estimate := design == "estimate"
+	byArea := map[string][]string{}
+	designated := map[string]string{}
+	for _, id := range eligible {
+		f := family[id]
+		if !estimate {
+			byArea[area[id]] = append(byArea[area[id]], id)
+			continue
+		}
+		if old := designated[f]; old == "" || sampleOrder("eval-set-item", id, old) < 0 {
+			designated[f] = id
+		}
+	}
+	for f, id := range designated {
+		byArea[area[id]] = append(byArea[area[id]], f)
+	}
+	var picks []PanelItem
+	var plans []PanelAllocation
+	used := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(byArea)) {
+		ids := byArea[name]
+		available := len(ids)
+		var chosen []string
+		if estimate {
+			purpose := fmt.Sprintf("eval-set-sample:%d:%s", seed, name)
+			slices.SortFunc(ids, func(a, b string) int { return sampleOrder(purpose, a, b) })
+			for _, f := range ids[:min(int(needed), available)] {
+				chosen = append(chosen, designated[f])
+			}
+		} else {
+			groups := map[string]bool{}
+			for _, id := range ids {
+				groups[family[id]] = true
+			}
+			available = len(groups)
+			chosen = spreadPanel(ids, vectors, min(int(needed), available), family, used)
+		}
+		plans = append(plans, PanelAllocation{Area: name, Available: available, Needed: int(needed), Take: min(int(needed), available), Selected: len(chosen)})
+		for _, id := range chosen {
+			picks = append(picks, PanelItem{Area: name, Conversation: id, Family: family[id]})
+		}
+	}
+	return picks, plans, nil
+}
+
+// PanelRequest describes one offline selection from an existing development view.
+// Rows contain one vector per present side, keyed by the membership's record IDs.
+type PanelRequest struct {
+	Membership artifact.ID            `json:"membership"`
+	Space      embedding.VectorSpace  `json:"space"`
+	Rows       map[string]PanelVector `json:"rows"`
+	Graph      AreaSettings           `json:"graph"`
+	Design     string                 `json:"design"`
+	Seed       int                    `json:"seed"`
+	Z          float64                `json:"z"`
+	HalfWidth  float64                `json:"half_width"`
+}
+
+// PanelVector pairs question and answer directions with the record representing their related group.
+type PanelVector struct {
+	Question       []float32 `json:"question,omitempty"`
+	Answer         []float32 `json:"answer,omitempty"`
+	Representative string    `json:"representative,omitempty"`
+}
+
+// PanelAllocation records the population, requested sample size and actual picks in one area.
+type PanelAllocation struct {
+	Area      string `json:"area"`
+	Available int    `json:"available"`
+	Needed    int    `json:"needed"`
+	Take      int    `json:"take"`
+	Selected  int    `json:"selected"`
+}
+
+// Panel records selection only. A diversity panel cannot estimate population performance.
+type Panel struct {
+	Membership artifact.ID       `json:"membership"`
+	Input      artifact.ID       `json:"input"`
+	Design     string            `json:"design"`
+	Resolution float64           `json:"resolution"`
+	Stability  *float64          `json:"stability,omitempty"`
+	Outliers   int               `json:"outliers"`
+	Areas      []PanelAllocation `json:"areas"`
+	Items      []PanelItem       `json:"items"`
+}
+
+// BuildPanel fits the graph only after matching the entire development membership.
+// Neither the partition nor the family of a record comes from the vector file.
+func BuildPanel(view Membership, request PanelRequest) (Panel, error) {
+	if err := view.ValidateIdentity(); err != nil {
+		return Panel{}, err
+	}
+	if view.ID != request.Membership || view.Partition != "development" || len(view.Records) == 0 || len(request.Rows) != len(view.Records) {
+		return Panel{}, errors.New("dataset: expected exactly the published development membership")
+	}
+	space := request.Space
+	if space.Modality != "text" || space.Dimensions < 1 || !validName(space.Model) || !validName(space.Processor) || !validName(space.Numerics) {
+		return Panel{}, errors.New("dataset: missing text embedding space")
+	}
+	vectors := conversationVectors{position: map[string]int{}}
+	family, reps := map[string]string{}, map[string]string{}
+	for _, record := range view.Records {
+		id := record.ID
+		row, ok := request.Rows[id]
+		if !ok || row.Question == nil && row.Answer == nil {
+			return Panel{}, fmt.Errorf("dataset: no vector for %q", id)
+		}
+		for _, side := range [][]float32{row.Question, row.Answer} {
+			if side == nil {
+				continue
+			}
+			if len(side) != space.Dimensions || !checked.AllFinite32(side) || roundDecimals(dot(side, side)) != 1 {
+				return Panel{}, fmt.Errorf("dataset: %q requires unit vectors of width %d", id, space.Dimensions)
+			}
+		}
+		family[id] = record.Group
+		reps[id] = cmp.Or(row.Representative, id)
+		vectors.position[id] = len(vectors.ids)
+		vectors.ids = append(vectors.ids, id)
+		vectors.question = append(vectors.question, row.Question)
+		vectors.answer = append(vectors.answer, row.Answer)
+	}
+	for _, id := range vectors.ids {
+		rep := reps[id]
+		if family[id] != family[rep] || reps[rep] != rep {
+			return Panel{}, fmt.Errorf("dataset: %q has no admitted representative %q in its family", id, rep)
+		}
+	}
+	names, resolution, stability, outliers, err := vectors.areas(reps, space.Dimensions, request.Graph)
+	if err != nil {
+		return Panel{}, err
+	}
+	areas := map[string]string{}
+	for id, rep := range reps {
+		areas[id] = names[rep]
+	}
+	items, plans, err := selectFamilies(vectors, vectors.ids, areas, family, request.Design, request.Seed, request.Z, request.HalfWidth)
+	if err != nil {
+		return Panel{}, err
+	}
+	input, err := artifact.JSONID(artifact.KindDatasetShard, request)
+	if err != nil {
+		return Panel{}, err
+	}
+	panel := Panel{Membership: view.ID, Input: input, Design: request.Design, Resolution: resolution, Outliers: outliers, Areas: plans, Items: items}
+	if checked.Finite64(stability) {
+		panel.Stability = &stability
+	}
+	return panel, nil
+}

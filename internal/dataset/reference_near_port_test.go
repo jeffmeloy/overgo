@@ -3,8 +3,6 @@ package dataset
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,7 +26,7 @@ import (
 // leader clusters with their flags. No command runs a curation stage yet, so the port waits beside its test for the
 // stage runner (internal/curation, to make), as the clean, ingest, exact and lexical ports do. It reuses what the tree
 // has: EmbeddingIndex for exact nearest neighbours, the lexical port's BM25 and postings, the calibration
-// port's corrected rate, threshold rule, binding and resolver, nearUniform and artifact.EncodeRecordJSON.
+// port's corrected rate, threshold rule, binding and resolver, artifact.HashUniform and artifact.EncodeRecordJSON.
 
 // Stage and threshold names as the reference writes them.
 const (
@@ -43,7 +41,6 @@ const (
 	sameAnswerFlag     = "same-answer-different-question"
 	embeddingsPath     = "/v1/embeddings"
 	completionsPath    = "/v1/chat/completions"
-	scoreDecimals      = 6
 	kindToolCall       = "tool_call"
 )
 
@@ -215,17 +212,6 @@ func (run *nearRun) turnVectors(id, role string) [][]float32 {
 	return vectors
 }
 
-// dot is the dot product of two float32 vectors, each product and the sum in float64. The reference takes it in
-// float32 (numpy's dot of float32 arrays); the two agree to within the declared tolerance its golden runs compare
-// decimals by.
-func dot(a, b []float32) float64 {
-	var sum float64
-	for index := range a {
-		sum += float64(a[index]) * float64(b[index])
-	}
-	return sum
-}
-
 // meanDirection is the normalized float64 mean of unit vectors, one vector as it is, stored as float32
 // (embed/conversation.py mean_direction).
 func meanDirection(vectors [][]float32) []float32 {
@@ -251,14 +237,6 @@ func meanDirection(vectors [][]float32) []float32 {
 	return values
 }
 
-// conversationVectors are the question and answer vectors of every kept conversation with a user or assistant text
-// turn, in id order (embed/conversation.py conversation_vectors): a side the conversation lacks is nil.
-type conversationVectors struct {
-	ids              []string
-	position         map[string]int
-	question, answer [][]float32
-}
-
 func (run *nearRun) conversationVectors() conversationVectors {
 	vectors := conversationVectors{position: map[string]int{}}
 	for _, id := range run.keptIDs() {
@@ -279,28 +257,6 @@ func (run *nearRun) conversationVectors() conversationVectors {
 		vectors.answer = append(vectors.answer, answer)
 	}
 	return vectors
-}
-
-// combined is each conversation's question and answer vectors side by side, divided by the square root of the sides
-// present, a missing side zero (candidates.py combined).
-func (vectors conversationVectors) combined(dimension int) [][]float32 {
-	rows := make([][]float32, len(vectors.ids))
-	for position := range vectors.ids {
-		row := make([]float32, 2*dimension)
-		sides := 0
-		for offset, side := range [][]float32{vectors.question[position], vectors.answer[position]} {
-			if side != nil {
-				copy(row[offset*dimension:], side)
-				sides++
-			}
-		}
-		scale := float32(math.Sqrt(float64(max(sides, 1))))
-		for index := range row {
-			row[index] /= scale
-		}
-		rows[position] = row
-	}
-	return rows
 }
 
 // questions are the question vectors, a zero vector for a conversation without one (candidates.py, related.py).
@@ -377,15 +333,6 @@ func nearestPairs(ctx context.Context, rows [][]float32, ids []string, space emb
 		}
 	}
 	return found, nil
-}
-
-// roundDecimals is Python's round(value, 6): the float nearest the value's six-decimal rounding.
-func roundDecimals(value float64) float64 {
-	rounded, err := strconv.ParseFloat(strconv.FormatFloat(value, 'f', scoreDecimals, 64), 64)
-	if err != nil {
-		panic(err)
-	}
-	return rounded
 }
 
 // decimals writes a value to six places (Python f"{value:.6f}").
@@ -680,12 +627,6 @@ func (kind perturbation) label() string {
 	return "preserving"
 }
 
-// nearUniform reproduces split.py uniform for each calibration purpose.
-func nearUniform(purpose, key string) uint64 {
-	sum := sha256.Sum256([]byte(purpose + "\x00" + key))
-	return binary.BigEndian.Uint64(sum[:])
-}
-
 // perturbationSwaps are perturb.py's SWAPS, the names swapped_entity puts in place of an entity.
 var perturbationSwaps = []string{"Paris", "London", "Berlin", "Madrid", "Rome", "Vienna", "Oslo", "Lima", "Cairo", "Tokyo"}
 
@@ -697,7 +638,7 @@ func pythonSpace(character rune) bool {
 // perturb applies a perturbation to a text under a key, false when it does not apply (perturb.py FUNCTIONS).
 func perturb(kind string, text, key string) (string, bool) {
 	runes := []rune(text)
-	value := func(purpose string) uint64 { return nearUniform("perturb:"+purpose, key) }
+	value := func(purpose string) uint64 { return artifact.HashUniform("perturb:"+purpose, key) }
 	switch kind {
 	case "whitespace":
 		var spaces []int
@@ -766,7 +707,7 @@ func perturb(kind string, text, key string) (string, bool) {
 		}
 		var kept []string
 		for index, word := range words {
-			if nearUniform("perturb:delete", key+":"+strconv.Itoa(index))%10 >= 3 {
+			if artifact.HashUniform("perturb:delete", key+":"+strconv.Itoa(index))%10 >= 3 {
 				kept = append(kept, word)
 			}
 		}
@@ -780,7 +721,7 @@ func perturb(kind string, text, key string) (string, bool) {
 			return "", false
 		}
 		shuffled := slices.SortedStableFunc(slices.Values(words), func(left, right string) int {
-			return cmp.Or(cmp.Compare(nearUniform("perturb:shuffle", key+":"+left), nearUniform("perturb:shuffle", key+":"+right)), strings.Compare(left, right))
+			return cmp.Or(cmp.Compare(artifact.HashUniform("perturb:shuffle", key+":"+left), artifact.HashUniform("perturb:shuffle", key+":"+right)), strings.Compare(left, right))
 		})
 		if slices.Equal(shuffled, words) {
 			shuffled = append(slices.Clone(words[1:]), words[0])
@@ -1098,12 +1039,12 @@ func (run *nearRun) calibrate(candidates []nearCandidate, minJaccard string, con
 			yield(position)
 		}
 	})), func(left, right int) int {
-		return cmp.Or(cmp.Compare(nearUniform("near-null", vectors.ids[left]), nearUniform("near-null", vectors.ids[right])), strings.Compare(vectors.ids[left], vectors.ids[right]))
+		return cmp.Or(cmp.Compare(artifact.HashUniform("near-null", vectors.ids[left]), artifact.HashUniform("near-null", vectors.ids[right])), strings.Compare(vectors.ids[left], vectors.ids[right]))
 	})
 	var null []float64
 	if n > 1 {
 		for _, i := range order[:min(settings.nullPairs, n)] {
-			j := (uint64(i) + 1 + nearUniform("near-null-partner", vectors.ids[i])%uint64(n-1)) % uint64(n)
+			j := (uint64(i) + 1 + artifact.HashUniform("near-null-partner", vectors.ids[i])%uint64(n-1)) % uint64(n)
 			if vectors.question[i] != nil && vectors.question[j] != nil && vectors.answer[i] != nil && vectors.answer[j] != nil {
 				null = append(null, min(dot(vectors.question[i], vectors.question[j]), dot(vectors.answer[i], vectors.answer[j])))
 			}
@@ -1126,7 +1067,7 @@ func (run *nearRun) calibrate(candidates []nearCandidate, minJaccard string, con
 	// Constructed: single-exchange conversations' answers under every perturbation, judged against the original.
 	var singles []string
 	for _, id := range slices.SortedFunc(slices.Values(vectors.ids), func(left, right string) int {
-		return cmp.Or(cmp.Compare(nearUniform("near-cases", left), nearUniform("near-cases", right)), strings.Compare(left, right))
+		return cmp.Or(cmp.Compare(artifact.HashUniform("near-cases", left), artifact.HashUniform("near-cases", right)), strings.Compare(left, right))
 	}) {
 		if len(singles) < settings.cases && slices.Equal(run.conversations[id].shape(), []string{roleUser + "\x00" + turnText, roleAssistant + "\x00" + turnText}) {
 			singles = append(singles, id)
@@ -1192,7 +1133,7 @@ func (run *nearRun) calibrate(candidates []nearCandidate, minJaccard string, con
 			}
 		}
 		slices.SortFunc(inBand, func(left, right scoredPair) int {
-			return cmp.Or(cmp.Compare(nearUniform("near-band", left.a+"|"+left.b), nearUniform("near-band", right.a+"|"+right.b)),
+			return cmp.Or(cmp.Compare(artifact.HashUniform("near-band", left.a+"|"+left.b), artifact.HashUniform("near-band", right.a+"|"+right.b)),
 				strings.Compare(left.a, right.a), strings.Compare(left.b, right.b))
 		})
 		for _, pair := range inBand[:min(settings.perBand, len(inBand))] {
@@ -1343,8 +1284,8 @@ func (run *nearRun) related(ctx context.Context, verdicts []nearVerdict, setting
 		if n < 2 {
 			break
 		}
-		i := nearUniform("related-null-a", strconv.Itoa(k)) % uint64(n)
-		j := (i + 1 + nearUniform("related-null-b", strconv.Itoa(k))%uint64(n-1)) % uint64(n)
+		i := artifact.HashUniform("related-null-a", strconv.Itoa(k)) % uint64(n)
+		j := (i + 1 + artifact.HashUniform("related-null-b", strconv.Itoa(k))%uint64(n-1)) % uint64(n)
 		if vectors.question[i] != nil && vectors.question[j] != nil {
 			null = append(null, roundDecimals(dot(vectors.question[i], vectors.question[j])))
 		}
@@ -1388,7 +1329,7 @@ func (run *nearRun) related(ctx context.Context, verdicts []nearVerdict, setting
 	// Recall on constructed related pairs: perturbed questions of single-question conversations.
 	var sample [][2]string
 	for _, id := range slices.SortedFunc(slices.Values(vectors.ids), func(left, right string) int {
-		return cmp.Or(cmp.Compare(nearUniform("related-cases", left), nearUniform("related-cases", right)), strings.Compare(left, right))
+		return cmp.Or(cmp.Compare(artifact.HashUniform("related-cases", left), artifact.HashUniform("related-cases", right)), strings.Compare(left, right))
 	}) {
 		if users := run.conversations[id].textTurns(roleUser); len(users) == 1 {
 			sample = append(sample, [2]string{id, users[0].text})

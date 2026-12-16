@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/embedding"
 	"overgo/internal/testcheck"
 )
@@ -73,7 +74,9 @@ func (run *nearRun) shiftedCaptionScores(pairs []captionPair, images map[string]
 			continue
 		}
 		key := captionStage + ":" + source
-		slices.SortStableFunc(group, func(a, b captionPair) int { return cmp.Compare(nearUniform(key, a.id), nearUniform(key, b.id)) })
+		slices.SortStableFunc(group, func(a, b captionPair) int {
+			return cmp.Compare(artifact.HashUniform(key, a.id), artifact.HashUniform(key, b.id))
+		})
 		for i, p := range group {
 			other := group[(i+1)%len(group)]
 			scores = append(scores, dot(images[p.image], run.vectors[other.hash]))

@@ -3,6 +3,7 @@ package artifact
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -23,8 +24,7 @@ import (
 // record JSON, and the conversation and text hashes derived from them. They sit beside Overgo's own artifact
 // identities (JSONID, IdentifyBytes), which they neither replace nor change: a record id is the bare lowercase hex the
 // reference writes, not an artifact ID. The dataset reader (internal/dataset ReferenceSource) reads records through
-// them; the prefix hashes and the hash-derived choices wait beside their test (record_identity_port_test.go) for the
-// clean and split stages that call them.
+// them; the graph and sampling stages share the same hash-derived choices.
 
 // RecordText is the reference's canonical text (canon.py canonical_text): valid UTF-8, refused and never repaired
 // when it is not (an encoded surrogate included), CRLF and a lone CR made LF, then Unicode NFC (unicodenorm.NFC,
@@ -363,4 +363,19 @@ func conversationForms(turns []RecordTurn) ([]any, error) {
 func SHA256Hex(data []byte) string {
 	digest := sha256.Sum256(data)
 	return hex.EncodeToString(digest[:])
+}
+
+// HashUniform is the hash-derived uniform integer in [0, 2^64) of identifier for purpose (split.py uniform): the first
+// eight bytes of SHA-256(purpose, 0x00, identifier) as a big-endian integer.
+func HashUniform(purpose, identifier string) uint64 {
+	return hashPrefix([]byte(purpose), []byte(identifier))
+}
+
+// hashPrefix is the first eight bytes of SHA-256(head, 0x00, tail) as a big-endian integer.
+func hashPrefix(head, tail []byte) uint64 {
+	hasher := sha256.New()
+	hasher.Write(head)
+	hasher.Write([]byte{0})
+	hasher.Write(tail)
+	return binary.BigEndian.Uint64(hasher.Sum(nil))
 }

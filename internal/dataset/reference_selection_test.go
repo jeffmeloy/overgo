@@ -1,7 +1,6 @@
 package dataset
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -21,24 +20,18 @@ import (
 // fit and development views, seed 3 and the primary spec of the M2 export.
 type releasedSelection struct {
 	Settings struct {
-		Seed int
-
-		Design string
+		Seed      int
+		HalfWidth float64 `json:"half_width,string"`
+		Design    string
 	}
 	Pool, Count, Families int
 	Excluded              map[string]int
 	Digest                string
 	Areas                 []struct {
-		Area            string
-		Available, Take int
+		Area                    string
+		Available, Needed, Take int
 	}
 	Scores map[string][]int
-}
-
-type panelItem struct {
-	Area         string `json:"area"`
-	Conversation string `json:"conversation"`
-	Family       string `json:"family"`
 }
 
 func panelRuns(conversation nearConversation) map[string]bool {
@@ -90,109 +83,28 @@ candidates:
 	return eligible, excluded
 }
 
-// spreadPanel chooses a medoid and then the most distant remaining question.
-// A family's first pick consumes its place immediately, even within one area.
-func spreadPanel(ids []string, vectors conversationVectors, take int, family map[string]string, used map[string]bool) []string {
-	if len(ids) == 0 || take <= 0 {
-		return nil
-	}
-	distance := func(a, b string) float64 {
-		x, y := vectors.question[vectors.position[a]], vectors.question[vectors.position[b]]
-		if x == nil || y == nil {
-			return 1
-		}
-		return 1 - math.RoundToEven(dot(x, y)*1e9)/1e9
-	}
-	nearest := make([]float64, len(ids))
-	for i, a := range ids {
-		for _, b := range ids {
-			nearest[i] += 1 - distance(a, b)
-		}
-	}
-	var chosen []string
-	for len(chosen) < take {
-		best := -1
-		for i, id := range ids {
-			if !used[family[id]] && (best < 0 || nearest[i] > nearest[best]) {
-				best = i
-			}
-		}
-		if best < 0 {
-			break
-		}
-		id := ids[best]
-		chosen = append(chosen, id)
-		used[family[id]] = true
-		for i, next := range ids {
-			d := distance(next, id)
-			if len(chosen) == 1 || d < nearest[i] {
-				nearest[i] = d
-			}
-		}
-	}
-	return chosen
-}
-
-func sampleOrder(purpose, a, b string) int {
-	return cmp.Or(cmp.Compare(nearUniform(purpose, a), nearUniform(purpose, b)), cmp.Compare(a, b))
-}
-
-func checkSelection(t *testing.T, run *nearRun, want releasedSelection, pool, eligible []string, excluded map[string]int, area, family map[string]string) {
+func checkSelection(t *testing.T, run *nearRun, want releasedSelection, z float64, pool, eligible []string, excluded map[string]int, area, family map[string]string) {
 	t.Helper()
-	estimate := want.Settings.Design == "estimate"
-	byArea := map[string][]string{}
-	designated := map[string]string{}
-	for _, id := range eligible {
-		f := family[id]
-		if !estimate {
-			byArea[area[id]] = append(byArea[area[id]], id)
-			continue
+	got, plans, err := selectFamilies(run.conversationVectors(), eligible, area, family, want.Settings.Design, want.Settings.Seed, z, want.Settings.HalfWidth)
+	testcheck.NoError(t, err)
+	if len(plans) != len(want.Areas) {
+		t.Fatalf("got %d areas, expected %d", len(plans), len(want.Areas))
+	}
+	byArea := map[string]int{}
+	for _, pick := range got {
+		byArea[pick.Area]++
+	}
+	for i, expected := range want.Areas {
+		if plan := plans[i]; plan.Area != expected.Area || plan.Available != expected.Available || plan.Needed != expected.Needed || plan.Take != expected.Take || plan.Selected != byArea[plan.Area] || plan.Selected > plan.Take {
+			t.Fatalf("allocation %+v, want %+v", plan, expected)
 		}
-		if old := designated[f]; old == "" || sampleOrder("eval-set-item", id, old) < 0 {
-			designated[f] = id
-		}
 	}
-	for f, id := range designated {
-		byArea[area[id]] = append(byArea[area[id]], f)
-	}
-	if len(byArea) != len(want.Areas) {
-		t.Fatalf("areas %d, want %d", len(byArea), len(want.Areas))
-	}
-	var got []panelItem
 	used := map[string]bool{}
 	scores := map[string][]int{}
-	vectors := run.conversationVectors()
-	for _, plan := range want.Areas {
-		ids := byArea[plan.Area]
-		if estimate {
-			purpose := fmt.Sprintf("eval-set-sample:%d:%s", want.Settings.Seed, plan.Area)
-			slices.SortFunc(ids, func(a, b string) int { return sampleOrder(purpose, a, b) })
-			if len(ids) != plan.Available {
-				t.Fatalf("area %s has %d eligible families, want %d", plan.Area, len(ids), plan.Available)
-			}
-			if plan.Take > len(ids) {
-				t.Fatalf("too few families for %s", plan.Area)
-			}
-			for _, f := range ids[:plan.Take] {
-				id := designated[f]
-				got = append(got, panelItem{plan.Area, id, f})
-				scores[plan.Area] = append(scores[plan.Area], int(nearUniform("population-score", id)%2))
-			}
-		} else {
-			groups := map[string]bool{}
-			for _, id := range ids {
-				groups[family[id]] = true
-			}
-			if len(groups) != plan.Available {
-				t.Fatalf("area %s has %d families, want %d", plan.Area, len(groups), plan.Available)
-			}
-			for _, id := range spreadPanel(ids, vectors, plan.Take, family, used) {
-				got = append(got, panelItem{plan.Area, id, family[id]})
-			}
-		}
-	}
-	clear(used)
 	for _, pick := range got {
+		if want.Settings.Design == "estimate" {
+			scores[pick.Area] = append(scores[pick.Area], int(artifact.HashUniform("population-score", pick.Conversation)%2))
+		}
 		if used[pick.Family] {
 			t.Fatalf("selected family %s twice", pick.Family)
 		}
@@ -267,7 +179,7 @@ func TestReleasedSelectionsKeepOneItemPerFamily(t *testing.T) {
 		t.Fatal("missing duplicate-family control")
 	}
 	for _, selection := range []releasedSelection{ref.Distinct, ref.Estimate, ref.Sample} {
-		checkSelection(t, run, selection, pool, eligible, excluded, area, family)
+		checkSelection(t, run, selection, ref.Z, pool, eligible, excluded, area, family)
 
 	}
 	_, negative := admittedPanel(run, train, []string{train[0], eligible[0]}, family, [][2]string{{eligible[0], train[0]}})
@@ -318,7 +230,7 @@ func checkReleasedAudit(t *testing.T, data json.RawMessage, near, boilerplate, z
 		for n := range count {
 			words := make([]string, 40)
 			for i := range words {
-				words[i] = "w" + strconv.Itoa(int(nearUniform("audit-words", fmt.Sprintf("%s-%d:%d", task, n, i))%500))
+				words[i] = "w" + strconv.Itoa(int(artifact.HashUniform("audit-words", fmt.Sprintf("%s-%d:%d", task, n, i))%500))
 			}
 			questions = append(questions, strings.Join(words, " "))
 			areas = append(areas, name)

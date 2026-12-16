@@ -1,7 +1,6 @@
 package artifact
 
 import (
-	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -59,12 +58,6 @@ func SelectHashPartition(seed uint64, group string, partitions []HashPartition) 
 	return ordered[len(ordered)-1].Name, nil
 }
 
-// HashUniform is the hash-derived uniform integer in [0, 2^64) of identifier for purpose (split.py uniform): the first
-// eight bytes of SHA-256(purpose, 0x00, identifier) as a big-endian integer.
-func HashUniform(purpose, identifier string) uint64 {
-	return hashPrefix([]byte(purpose), []byte(identifier))
-}
-
 // HashChosen says whether identifier falls in fraction for purpose (split.py chosen): HashUniform / 2^64 < fraction,
 // compared exactly as integers. A fraction outside [0, 1] is refused.
 func HashChosen(purpose, identifier string, fraction *big.Rat) (bool, error) {
@@ -74,13 +67,4 @@ func HashChosen(purpose, identifier string, fraction *big.Rat) (bool, error) {
 	value := new(big.Int).Mul(new(big.Int).SetUint64(HashUniform(purpose, identifier)), fraction.Denom())
 	bound := new(big.Int).Lsh(fraction.Num(), 64)
 	return value.Cmp(bound) < 0, nil
-}
-
-// hashPrefix is the first eight bytes of SHA-256(head, 0x00, tail) as a big-endian integer.
-func hashPrefix(head, tail []byte) uint64 {
-	hasher := sha256.New()
-	hasher.Write(head)
-	hasher.Write([]byte{0})
-	hasher.Write(tail)
-	return binary.BigEndian.Uint64(hasher.Sum(nil))
 }

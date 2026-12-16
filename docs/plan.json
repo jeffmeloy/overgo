@@ -21,24 +21,19 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "attention",
-      "title": "Finish native Gemma with the measured contiguous fork. Require exact byte counts, rollback, next-logit parity and the 24-case reference. Use the existing arithmetic comparisons to judge precision independently. Keep native local K/V scales and the writable tail unless all bounds hold.",
-      "steps": [
-        {
-          "id": "cache-aware-decode",
-          "title": "Compare Gemma prefill arithmetic and bandwidth-limited decode on the same loaded weights. Judge each separately.",
-          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestSealedCachePagesPreserveAppendAndDecodeParity$'",
-          "files": [
-            "internal/inference"
-          ],
-          "rationale": "Compare compensated tensor cores to F32 inputs on native BF16 tied K/V. Separate matrix and cache changes on cases 0 and 2406. Check all 24 Transformers cases, resumed prompts, sliding windows and long contexts. Compare sealed pages, local V scales and a writable tail to native. Check append, seal, reuse, rollback, causal parity, first-output, throughput, held-out-quality and peak-device-memory including metadata. Keep native without a protected gain."
-        }
-      ]
-    },
-    {
       "id": "qwen4",
       "title": "Qualify Qwen4 once on the shared language and vision paths. Prepare manifests during ordinary card holds. Match suffix and chunk splits on Flash Next. Separate mixed CPU/GPU expert arithmetic from mask errors. Keep ordinary decode and encoder evidence independent of placement, MTP and the AtomicChat comparison.",
       "steps": [
+        {
+          "id": "bind-input",
+          "title": "Bind ordinary Qwen4 weights and the published tokenizer together on the host before loading the card.",
+          "verify": "go test ./internal/model -count=1 -run '^TestPinnedHyperTrunkBindsWithoutDraftExecution$' \u0026\u0026 go test ./internal/tokenizer -count=1 -run '^TestQwen4PreTokenizerMatchesPublishedSplit$'",
+          "files": [
+            "internal/model",
+            "internal/tokenizer"
+          ],
+          "rationale": "The installed pin fails before execution. Detect the hyperconnection trunk independently of a dense norm. Validate embedded draft ownership without executing it. Check fused and split projections, all 40 trunk layers, existing Flash Next paths and invalid shapes. Match the upstream tokenizer and preserve special tokens. Keep full serving qualification in inference."
+        },
         {
           "id": "inference",
           "title": "Qualify ordinary Q8_0 decode and BF16 vision input on the shared Flash Next path. Measure long streamed tool arguments separately. If repeated JSON work dominates, reuse settled prefixes. Preserve exact JSON escaping, split UTF-8 and incomplete tags. Never substitute Go literal quoting.",
@@ -58,7 +53,7 @@
           ],
           "rationale": "Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.\n\nNote: Measure replay host gaps.",
           "depends_on": [
-            "attention/cache-aware-decode"
+            "qwen4/bind-input"
           ]
         },
         {
@@ -469,10 +464,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01\n\nNote: Approved once for this exact budget, in one GPU turn after attention. Use a fresh output directory. Record failure or inconclusive quality as observed. No retry, activation or publication is authorized.",
-          "depends_on": [
-            "attention/cache-aware-decode"
-          ]
+          "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01\n\nNote: Approved once for this exact budget, in one GPU turn after attention. Use a fresh output directory. Record failure or inconclusive quality as observed. No retry, activation or publication is authorized."
         }
       ]
     },
@@ -628,8 +620,7 @@
           "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Compare native, shuffled keys, a parameter-matched adapter and retrieval including misses and cost. Score supplied facts separately as an oracle. Audit once on fresh families. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results.",
           "depends_on": [
             "dataset-release/memory-addresses",
-            "dataset-release/prove",
-            "attention/cache-aware-decode"
+            "dataset-release/prove"
           ]
         },
         {

@@ -211,14 +211,6 @@ func (r heldRunner) newAttentionCells(ctx context.Context, capacity uint32) (*at
 	return cells, nil
 }
 
-// poolPage is the pool page a layer's cells keep a logical page at.
-func (c *attentionCells) poolPage(layer int, page uint64) uint64 {
-	if c.layers[layer].ring {
-		return page % c.ringPages
-	}
-	return page
-}
-
 // stale reports whether the cells no longer hold what a cache of tokens reads: a ring that later steps carried past
 // the cache has written over the pages of the cells its window reads back from it.
 func (c *attentionCells) stale(tokens uint32) bool {
@@ -258,12 +250,17 @@ func (r heldRunner) forkAttentionCells(ctx context.Context, source *attentionCel
 		}
 		codes, scales := r.cellLayerBytes(layer)
 		to, from := cells.layers[layer], source.layers[layer]
-		first := uint64(0)
-		if to.ring || from.ring {
-			first = pages - min(pages, min(cells.poolPages(layer, capacity), source.poolPages(layer, source.capacity)))
+		targetPages, sourcePages := cells.poolPages(layer), source.poolPages(layer)
+		left := min(pages, targetPages, sourcePages)
+		page := pages - left
+		// Equal pools have identical physical offsets. Even after a wrap
+		// the whole retained ring can move in one copy per region.
+		if targetPages == sourcePages {
+			page = 0
 		}
-		for page := first; page < pages; page++ {
-			target, origin := cells.poolPage(layer, page), source.poolPage(layer, page)
+		for left > 0 {
+			target, origin := page%targetPages, page%sourcePages
+			run := min(left, targetPages-target, sourcePages-origin)
 			for _, pair := range []struct {
 				target, origin executor.DeviceValue
 				bytes          uint64
@@ -272,9 +269,14 @@ func (r heldRunner) forkAttentionCells(ctx context.Context, source *attentionCel
 				{to.keyScales, from.keyScales, scales}, {to.valueScales, from.valueScales, scales},
 			} {
 				span := tensor.CellPageCells * pair.bytes
-				copies = appendCellRun(copies, pair.target.Pointer+driver.DevicePtr(target*span),
-					pair.origin.Pointer+driver.DevicePtr(origin*span), span)
+				copies = append(copies, executor.DeviceRangeCopy{
+					Target: pair.target.Pointer + driver.DevicePtr(target*span),
+					Source: pair.origin.Pointer + driver.DevicePtr(origin*span),
+					Bytes:  run * span,
+				})
 			}
+			page += run
+			left -= run
 		}
 	}
 	if err := r.cuda.CopyDeviceRanges(ctx, copies); err != nil {
@@ -284,23 +286,11 @@ func (r heldRunner) forkAttentionCells(ctx context.Context, source *attentionCel
 }
 
 // poolPages is the pages a layer's pools hold.
-func (c *attentionCells) poolPages(layer int, capacity uint32) uint64 {
+func (c *attentionCells) poolPages(layer int) uint64 {
 	if c.layers[layer].ring {
 		return c.ringPages
 	}
-	return uint64(capacity) / tensor.CellPageCells
-}
-
-// appendCellRun adds a page's copy to the copies, joined to the copy before it where both follow on from it.
-func appendCellRun(copies []executor.DeviceRangeCopy, target, source driver.DevicePtr, bytes uint64) []executor.DeviceRangeCopy {
-	if last := len(copies) - tensor.SingletonExtent; last >= 0 {
-		run := &copies[last]
-		if run.Target+driver.DevicePtr(run.Bytes) == target && run.Source+driver.DevicePtr(run.Bytes) == source {
-			run.Bytes += bytes
-			return copies
-		}
-	}
-	return append(copies, executor.DeviceRangeCopy{Target: target, Source: source, Bytes: bytes})
+	return uint64(c.capacity) / tensor.CellPageCells
 }
 
 // release frees the cells' buffer.

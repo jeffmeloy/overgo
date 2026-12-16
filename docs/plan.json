@@ -27,12 +27,13 @@
         {
           "id": "bind-input",
           "title": "Bind ordinary Qwen4 weights and the published tokenizer together on the host before loading the card.",
-          "verify": "go test ./internal/model -count=1 -run '^TestPinnedHyperTrunkBindsWithoutDraftExecution$' \u0026\u0026 go test ./internal/tokenizer -count=1 -run '^TestQwen4PreTokenizerMatchesPublishedSplit$'",
+          "verify": "go test ./internal/model -count=1 -run '^TestPinnedHyperTrunkBindsWithoutDraftExecution$' \u0026\u0026 go test ./internal/tokenizer -count=1 -run '^TestQwen4PreTokenizerMatchesPublishedSplit$' \u0026\u0026 go test ./internal/jinja -count=1 -run '^TestGenerationBlockRendersAssistantTurns$'",
           "files": [
             "internal/model",
-            "internal/tokenizer"
+            "internal/tokenizer",
+            "internal/jinja"
           ],
-          "rationale": "The installed pin fails before execution. Detect the hyperconnection trunk independently of a dense norm. Validate embedded draft ownership without executing it. Check fused and split projections, all 40 trunk layers, existing Flash Next paths and invalid shapes. Match the upstream tokenizer and preserve special tokens. Keep full serving qualification in inference."
+          "rationale": "The installed pin fails before execution. Detect the hyperconnection trunk independently of a dense norm. Validate embedded draft ownership without executing it. Check fused and split projections, all 40 trunk layers, existing Flash Next paths and invalid shapes. Match the upstream tokenizer and preserve special tokens. Keep full serving qualification in inference.\n\nNote: Match assistant spans and stable tool result order, including duplicate and unresolved IDs."
         },
         {
           "id": "inference",
@@ -122,6 +123,32 @@
             "qwen4/atomicchat",
             "qwen4/serving"
           ]
+        }
+      ]
+    },
+    {
+      "id": "evidence-pace",
+      "title": "Keep exact verification evidence before the next expensive model check. Bound checkpoint searches from missing evidence during ordinary card waits.",
+      "steps": [
+        {
+          "id": "lane-credit",
+          "title": "Preserve an exact model verifier pass and group adjacent device checks under one turn.",
+          "verify": "go test -count=1 ./internal/landing -run '^(TestVerifyKeepsAnExactLanePassAfterCommit|TestVerificationRejectsPartialLaneCredit|TestVerifyHoldsOneTurnForCUDAOnly)$' \u0026\u0026 go test -count=1 ./internal/planverify ./internal/runrecord",
+          "files": [
+            "internal/landing",
+            "internal/planverify",
+            "internal/runrecord"
+          ],
+          "rationale": "SQA-877. The exact modeltest check falls through even for a full matching test. Share tag parsing and start reporting. Use the declared lane build for credit only where selection, environment and input code agree. Include host models. Keep ambiguous builds, extra environments, partial and skipped cases uncredited. Never run twice on a failed assertion."
+        },
+        {
+          "id": "checkpoint",
+          "title": "Skip historical checkouts ruled out by missing required tests across newer source commits.",
+          "verify": "go test -count=1 ./internal/landing -run '^(TestOwedCheckpointSkipsCheckout|TestUnchangedTestBoundsTheCheckpointSearch|TestCheckpointSurvivesLaterPartialRuns)$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-876. Reproduce missing results despite newer landings. Use existing committed declarations and lane evidence to reject impossible candidates before checkout. Preserve the newest earlier eligible revision, including before a test appeared or after removal. Keep whole saved passes independent. Count historical discovery on dirty and clean trees and check live dispatch."
         }
       ]
     },

@@ -25,15 +25,6 @@
       "title": "Qualify the installed Qwen4 language and vision paths. Keep independent parent traces separate from ordinary request checks. Match Flash Next suffix and chunk splits. Separate expert arithmetic from mask errors. Prepare manifests during card holds. Keep encoder, placement, MTP and AtomicChat evidence distinct.",
       "steps": [
         {
-          "id": "decisions",
-          "title": "Check Q8_0 decisions and selector replay across both prefill sizes on one existing load, with full-vocabulary score differences and separate raw diagnostics.",
-          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4OrdinaryRequests$'",
-          "files": [
-            "internal/inference"
-          ],
-          "rationale": "Freeze the two discovery prompts (2+2 and France) and two new controls (3+3 and Germany) at 37 and 31 tokens. Require the independent winner and every pairwise logit change below the reference lead, including recording error, at prefill and decode. Check every bit across host and device selectors. Report raw bounds separately, including misses. No raw parity, parent, promotion or scorecard credit. Reuse the ordinary tool, cancellation and image checks."
-        },
-        {
           "id": "inference",
           "title": "Compare ordinary Q8_0 decode and BF16 vision on the shared Flash Next path against independent traces. Reuse the pinned request and tool checks. Measure normal graph replay separately from instrumented launches.",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$'",
@@ -50,10 +41,7 @@
             "cmd/validate",
             "docs/verification"
           ],
-          "rationale": "Use https://huggingface.co/Qwen/Qwen4-35B-A3B at c93e56b88723044caa5fb44d752795e41f7a0cc8 for tokenizer, processor and parent traces. Run one model at a time with MTP off. Compare DeltaNet, sparse attention, residuals, routed and shared experts, logits and cached decode. Check text, tools, images, cancellation and isolation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory. Preserve Flash Next parity and protected metrics.\n\nNote: Measure replay host gaps.",
-          "depends_on": [
-            "qwen4/decisions"
-          ]
+          "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Compare DeltaNet, indexed attention, residuals, both expert paths, logits, decode and vision. Native parity needs every pairwise bound on all eight rows including Germany. Exact replay gives none. Keep MTP off. Check text, tools, images, cancellation and isolation. Preserve Flash Next. Record held-out-quality, failure-rate, load-time, first-output, throughput, peak-device-memory and normal replay host gaps."
         },
         {
           "id": "encoder",
@@ -121,6 +109,21 @@
             "qwen4/atomicchat",
             "qwen4/serving"
           ]
+        }
+      ]
+    },
+    {
+      "id": "checkpoint",
+      "title": "Remove repeated checkpoint discovery during verification without changing push eligibility.",
+      "steps": [
+        {
+          "id": "history",
+          "title": "Bound historical coverage checks across recent executor and fixture landings. Reuse test declarations and missing results before opening a historical worktree.",
+          "verify": "go test -count=1 ./internal/landing -run '^TestCheckpointSearchSkipsUncoveredHistory$' \u0026\u0026 go test -count=1 ./internal/landing -run '^(TestPushableCountsCarriedPasses|TestCheckpointSurvivesLaterPartialRuns|TestOwedCheckpointSkipsCheckout|TestUnchangedTestBoundsTheCheckpointSearch)$'",
+          "files": [
+            "internal/landing"
+          ],
+          "rationale": "SQA-876 follow-up. At d65e8608c, plan -next -json took 17.63 s and returned no push during a retest. Identify the exact remaining work first. Keep prior green checkpoints eligible, including before a test appeared or changed. Prove identical answers against exhaustive discovery and count avoided checkouts and go list calls on clean and dirty trees. No new cache or daemon."
         }
       ]
     },

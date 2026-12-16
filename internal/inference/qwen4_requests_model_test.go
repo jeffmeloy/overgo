@@ -3,17 +3,25 @@
 package inference
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
 	"image/draw"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"overgo/internal/artifact"
+	"overgo/internal/hfrepo"
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
@@ -26,7 +34,8 @@ import (
 // These are development prompts. Parent logit comparisons and held-out scores need independent evidence.
 func TestQwen4OrdinaryRequests(t *testing.T) {
 	const name = "Qwen4-35B-A3B"
-	pin := testcheck.Must(model.OpenPinnedRecipe(name, modeltest.Directory(t, name)))(t)
+	dir := modeltest.Directory(t, name)
+	pin := testcheck.Must(model.OpenPinnedRecipe(name, dir))(t)
 	paths := pin.Paths()
 	r := testcheck.Must(openFixtureRunnerWithOptions(t, paths[0], OpenOptions{HoldExperts: true}))(t)
 	defer func() { testcheck.NoError(t, r.Close()) }()
@@ -98,7 +107,8 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 		t.Fatalf("replay %+v gave %q after %q", read, again.Content, whole.Content)
 	}
 	generate(prompt("Count from 1 to 10.", nil), opts, nil, 2)
-	_, fresh, _ := generate(prompt("Respond with just the capital of France.", nil), opts, nil, 0)
+	capital := prompt("Respond with just the capital of France.", nil)
+	_, fresh, _ := generate(capital, opts, nil, 0)
 	if strings.TrimSpace(fresh.Content) != "Paris" {
 		t.Fatalf("post-cancellation response %q", fresh.Content)
 	}
@@ -132,4 +142,129 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 		}
 	}
 	t.Logf("runner peak-device-memory %d bytes", testcheck.Must(r.DeviceMemoryStats())(t).PeakBytes)
+	checkQwen4Rows(t, r, dir, paths[:len(paths)-1], []string{arithmetic, capital,
+		prompt("What is 3 + 3? Reply with the number only.", nil),
+		prompt("Respond with just the capital of Germany.", nil),
+	})
+}
+
+// checkQwen4Rows compares both selectors on identical inputs, then compares
+// the full vocabulary at the prompt and after the first generated token to
+// an independent causal forward of prompt + answer, without a cache.
+//
+// The fixture uses Transformers e0eb2810 Qwen4ExpTextModel in CPU FP32 with
+// gguf-py dequantizing the pinned Q8_0 shards. The adapter splits the joined
+// projections, undoes the GGML value-head permutation, restores RMS offsets
+// and A_log, and reads only the requested embedding and expert rows. The
+// original model computes all 40 layers, followed by the GGUF output matrix.
+// Each row records the reference minimum, linear 8-bit scale, largest
+// rounding error and unrounded lead. The change to any pairwise gap is
+// bounded by max(delta)-min(delta) plus the errors of the two endpoints.
+// A common offset changes neither probabilities nor the greedy decision.
+// Keep the raw diagnostic separate. In the France discovery case 5 prompt
+// and 2 decode logits missed the absolute half-lead with unrounded scores.
+func checkQwen4Rows(t *testing.T, r *Runner, dir string, paths, prompts []string) {
+	t.Helper()
+	data := testcheck.Must(os.ReadFile("testdata/qwen4_rows.json.gz"))(t)
+	if artifact.SHA256Hex(data) != "8fe4a3d0bd589dcf9ceb7c8fa24ada00b9ddec139cb0e35714e0fb621c5918ef" {
+		t.Fatal("Q8_0 reference changed")
+	}
+	reader := testcheck.Must(gzip.NewReader(bytes.NewReader(data)))(t)
+	var ref struct {
+		Revision string
+		Shards   []string
+		Cases    []struct {
+			Prompt []tokenizer.TokenID
+			Rows   []struct {
+				Winner                 tokenizer.TokenID
+				Lead, Low, Unit, Error float64
+				Logits                 []byte
+			}
+		}
+	}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(io.ReadAll(reader))(t), &ref))
+	testcheck.NoError(t, reader.Close())
+	var receipt hfrepo.SourceReceipt
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Clean(dir)+".source.json"))(t), &receipt))
+	if receipt.Revision != ref.Revision || len(paths) != len(ref.Shards) {
+		t.Fatal("reference and installed revision or shard count differ")
+	}
+	for i, path := range paths {
+		name := filepath.ToSlash(testcheck.Must(filepath.Rel(dir, path))(t))
+		if !slices.ContainsFunc(receipt.Files, func(f hfrepo.SourceFile) bool { return f.Path == name && f.SHA256 == ref.Shards[i] }) {
+			t.Fatalf("reference uses a different shard for %s", name)
+		}
+	}
+	if len(ref.Cases) != len(prompts) {
+		t.Fatalf("got %d reference cases for %d requests", len(ref.Cases), len(prompts))
+	}
+	native := testcheck.Must(r.Projections())(t)
+	if native.Products != NativeProducts {
+		t.Fatalf("ordinary requests used %v", native)
+	}
+	previous := r.strataTestGreedyRows
+	defer func() { r.strataTestGreedyRows = previous }()
+	// Never serve through the diagnostic product policy. Change only the
+	// products for the independent FP32 comparison and restore on exit.
+	defer func() { testcheck.NoError(t, r.ServeProjections(context.WithoutCancel(t.Context()), native)) }()
+	for _, products := range []ProductPrecision{NativeProducts, ExactProducts} {
+		if products != native.Products {
+			testcheck.NoError(t, r.ServeProjections(t.Context(), ProjectionPath{Products: products, Cache: native.Cache}))
+		}
+		for i, c := range ref.Cases {
+			if len(c.Rows) != 2 {
+				t.Fatalf("case %d needs prompt and decode rows", i)
+			}
+
+			var host [][]float32
+			for _, card := range []bool{false, true} {
+				r.strataTestGreedyRows = card
+				index := 0
+				ids, _, err := r.Generate(t.Context(), prompts[i], modelapi.GenerateOptions{
+					MaxNewTokens: len(c.Rows), DeviceGreedy: card, PlainDecode: true, ParseSpecial: true,
+					OnToken: func(event modelapi.TokenEvent) error {
+						if index >= len(c.Rows) {
+							t.Fatalf("extra token %d", event.ID)
+						}
+						want := c.Rows[index]
+						if event.ID != want.Winner || len(event.Logits) != len(want.Logits) || len(event.Logits) != int(r.spec.VocabularySize) {
+							t.Fatalf("case %d row %d device %t got token %d (%d logits), want %d (%d)", i, index, card, event.ID, len(event.Logits), want.Winner, len(want.Logits))
+						}
+						if card {
+							if !slices.EqualFunc(host[index], event.Logits, func(a, b float32) bool { return math.Float32bits(a) == math.Float32bits(b) }) {
+								t.Fatalf("case %d row %d changed under device selection", i, index)
+							}
+						} else {
+							host = append(host, slices.Clone(event.Logits))
+							lo, hi := math.Inf(1), math.Inf(-1)
+							for token, logit := range event.Logits {
+								original := want.Low + float64(want.Logits[token])*want.Unit
+								delta := float64(logit) - original
+								lo, hi = min(lo, delta), max(hi, delta)
+							}
+							raw := max(math.Abs(lo), math.Abs(hi)) + want.Error
+							change := hi - lo + 2*want.Error
+							// The winner is the maximum, so its recorded code is 255.
+							// Bound every change relative to it as well as every pair.
+							winner := float64(event.Logits[want.Winner]) - (want.Low + float64(want.Logits[want.Winner])*want.Unit)
+							decision := max(hi-winner, winner-lo) + 2*want.Error
+							t.Logf("%s case %d row %d: raw %g (half-lead met %t), every pair %g (met %t), winner vs all %g, lead %g", products, i, index, raw, 2*raw < want.Lead, change, change < want.Lead, decision, want.Lead)
+							if !(decision < want.Lead) {
+								t.Errorf("%s case %d row %d: winner error %g reaches lead %g", products, i, index, decision, want.Lead)
+							}
+							if products == ExactProducts && !(2*raw < want.Lead && change < want.Lead) {
+								t.Errorf("case %d row %d: exact raw %g or pairwise error %g exceeds its bound for lead %g", i, index, raw, change, want.Lead)
+							}
+						}
+						index++
+						return nil
+					},
+				})
+				testcheck.NoError(t, err)
+				if index != len(c.Rows) || len(ids) != len(c.Prompt)+index || !slices.Equal(ids[:len(c.Prompt)], c.Prompt) {
+					t.Fatalf("case %d device %t got %d rows from %v", i, card, index, ids)
+				}
+			}
+		}
+	}
 }

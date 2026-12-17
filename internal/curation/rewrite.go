@@ -112,6 +112,10 @@ func dumpDigest(rows []string) string {
 
 // RewriteEvidence summarizes a recorded fit run without exporting its text.
 type RewriteEvidence struct {
+	Rounds          []rewriteRound     `json:"rounds"`
+	Settled         bool               `json:"settled"`
+	MetaDigest      string             `json:"meta_digest"`
+	UnitDigest      string             `json:"unit_digest"`
 	Calibration     rewriteCalibration `json:"calibration"`
 	Settings        rewriteSettings    `json:"settings"`
 	Attempts        int                `json:"attempts"`
@@ -188,36 +192,153 @@ func (run *nearRun) rewriteCall(u rewriteUnit, avoid map[string]bool, id string,
 	return rewriteReply{key: key, parameters: parameters, output: output, failure: failure, seed: seed}, err
 }
 
-func (run *nearRun) replayRewrites(ctx context.Context, table *phraseTable, work *rewriteWork) (*RewriteEvidence, error) {
+type rewriteRound struct {
+	Replayed int    `json:"replayed"`
+	Added    int    `json:"added"`
+	Accepted int    `json:"accepted"`
+	Version  string `json:"version"`
+}
+
+// The pinned deslop-audit configuration permits three runs, including
+// the final run that must discover no new phrases.
+const rewriteRoundLimit = 3
+
+func (run *nearRun) replayRewrites(ctx context.Context, table *phraseTable, work *rewriteWork, ids []string, limit int) (*RewriteEvidence, error) {
 	report := &RewriteEvidence{Failures: map[string]int{}}
-	first, err := run.calibrateRewrites(ctx, table, work.units, report)
+	audit := rewriteAudit{seen: map[string]bool{}}
+	outcomes := make(map[rewriteUnit]rewriteOutcome, len(work.units))
+	current := *table
+	var units string
+	for round := range limit {
+		var first map[rewriteUnit]rewriteReply
+		prior := report.Settings
+		if round == 0 || units != current.RewriteDigest {
+			var err error
+			first, err = run.calibrateRewrites(ctx, &current, work.units, report)
+			if err != nil {
+				return nil, err
+			}
+			units = current.RewriteDigest
+		}
+		changed, err := run.retryRewrites(ctx, &current, work, outcomes, first, report.Settings, prior != report.Settings)
+		if err != nil {
+			return nil, err
+		}
+		if err := work.audit(ctx, &current, outcomes, &audit); err != nil {
+			return nil, err
+		}
+		report.Rounds = append(report.Rounds, rewriteRound{changed, len(audit.added), len(audit.accepted), current.Version})
+		report.AcceptedPhrases += len(audit.accepted)
+		if len(audit.added) == 0 {
+			report.Settled = true
+			break
+		}
+		if round+1 == limit {
+			break
+		}
+		if len(audit.accepted) == 0 {
+			// Every new proposal was rejected. The unchanged next run
+			// cannot add a candidate, since the first evidence is frozen.
+			report.Rounds = append(report.Rounds, rewriteRound{Version: current.Version})
+			report.Settled = true
+			break
+		}
+		if err := current.admitRewrites(audit.accepted); err != nil {
+			return nil, err
+		}
+		work, err = run.scorePhrases(ctx, &current, ids)
+		if err != nil {
+			return nil, err
+		}
+	}
+	report.Candidates = len(audit.proposed)
+	report.CandidateDigest, report.DecisionDigest = dumpDigest(audit.proposed), dumpDigest(audit.judged)
+	report.MetaDigest = audit.metaDigest(report.Calibration)
+	var rows []string
+	avoided := make(rewriteUnits, len(outcomes))
+	for unit, result := range outcomes {
+		rows = append(rows, result.rows...)
+		avoided[unit] = result.avoid
+		for _, reason := range result.failed {
+			report.Failures[reason]++
+		}
+		if result.attempt >= 0 {
+			report.Accepted++
+		}
+	}
+	var err error
+	report.UnitDigest, err = avoided.digest()
 	if err != nil {
 		return nil, err
 	}
-	cfg := report.Settings
-	units := work.units
-	outcomes := make(map[rewriteUnit]rewriteOutcome, len(units))
-	var rows []string
-	keys := slices.SortedFunc(maps.Keys(units), func(a, b rewriteUnit) int {
+	report.Attempts, report.Exhausted, report.Digest = len(rows), len(outcomes)-report.Accepted, dumpDigest(rows)
+	if err := work.assemble(ctx, current.Version, outcomes, report); err != nil {
+		return nil, err
+	}
+	*table = current
+	return report, nil
+}
+
+// admitRewrites rebuilds the matcher for the next round. Neither a failed
+// replay nor a last-round proposal can change the table used by prior edits.
+func (table *phraseTable) admitRewrites(entries []*phraseEntry) error {
+	table.entries = maps.Clone(table.entries)
+	for _, entry := range entries {
+		table.entries[entry.text] = entry
+	}
+	table.matcher = phraseTrie{}
+	table.accepted = nil
+	table.Sets = map[string]PhraseSet{phraseReward: {}, phraseHeldOut: {}}
+	for _, text := range slices.Sorted(maps.Keys(table.entries)) {
+		if split := table.entries[text].split; split != "" {
+			table.accept(text, split)
+		}
+	}
+	var err error
+	table.Version, err = table.version()
+	return err
+}
+
+func (run *nearRun) retryRewrites(ctx context.Context, table *phraseTable, work *rewriteWork, outcomes map[rewriteUnit]rewriteOutcome, first map[rewriteUnit]rewriteReply, cfg rewriteSettings, limitsChanged bool) (int, error) {
+	changed := 0
+	keys := slices.SortedFunc(maps.Keys(work.units), func(a, b rewriteUnit) int {
 		return cmp.Or(strings.Compare(a.sentence, b.sentence), strings.Compare(a.context, b.context))
 	})
 	version := artifact.SHA256Hex([]byte(rewriteTemplate))[:16]
 	for _, u := range keys {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return 0, err
 		}
+		avoid := work.units[u]
+		old, seen := outcomes[u]
+		if seen {
+			// Accepted sets grow monotonically within a single replay. Keep
+			// earlier instructions even after the replacement no longer
+			// contains the phrase that made its predecessor stale.
+			avoid = maps.Clone(avoid)
+			maps.Copy(avoid, old.avoid)
+			if old.attempt >= 0 {
+				for _, hit := range table.textHits(old.output) {
+					avoid[hit.phrase] = true
+				}
+			}
+			if !limitsChanged && maps.Equal(avoid, old.avoid) {
+				continue
+			}
+		}
+		changed++
 		sentence, previous, err := u.hashes()
 		if err != nil {
-			return nil, err
+			return 0, err
 		}
 		check := rewriteCheck{unit: u, table: table, run: run, settings: cfg}
-		result := rewriteOutcome{sentence: sentence, previous: previous, attempt: -1}
+		result := rewriteOutcome{sentence: sentence, previous: previous, attempt: -1, avoid: avoid}
 		for attempt := range cfg.MaxAttempts {
 			reply, ok := first[u]
-			if attempt != 0 || !ok {
-				reply, err = run.rewriteCall(u, units[u], sentence+":"+previous, attempt, cfg)
+			if attempt != 0 || !ok || !maps.Equal(avoid, work.units[u]) {
+				reply, err = run.rewriteCall(u, avoid, sentence+":"+previous, attempt, cfg)
 				if err != nil {
-					return nil, err
+					return 0, err
 				}
 			}
 			output, failed := reply.output, reply.failure
@@ -225,20 +346,19 @@ func (run *nearRun) replayRewrites(ctx context.Context, table *phraseTable, work
 			if failed == "" {
 				failed, err = check.assess(output, scores)
 				if err != nil {
-					return nil, fmt.Errorf("rewrite %.12s attempt %d: %w", sentence, attempt, err)
+					return 0, fmt.Errorf("rewrite %.12s attempt %d: %w", sentence, attempt, err)
 				}
 			}
 			var reason any
 			accepted := 0
 			if failed != "" {
 				reason = failed
-				report.Failures[failed]++
+				result.failed = append(result.failed, failed)
 			} else {
 				accepted = 1
-				report.Accepted++
 				result.attempt, result.output = attempt, output
 			}
-			rows = append(rows, dumpRow(map[string]any{
+			result.rows = append(result.rows, dumpRow(map[string]any{
 				"sentence_hash": sentence, "context_hash": previous, "attempt": attempt, "call_key": reply.key,
 				"model": run.rewriter, "template_version": version, "parameters": reply.parameters,
 				"seed": reply.seed, "output": output, "logprobs": nil, "scores": string(canonicalJSON(scores)),
@@ -250,17 +370,12 @@ func (run *nearRun) replayRewrites(ctx context.Context, table *phraseTable, work
 		}
 		outcomes[u] = result
 	}
-	report.Attempts, report.Exhausted, report.Digest = len(rows), len(units)-report.Accepted, dumpDigest(rows)
-	if err := work.assemble(ctx, table.Version, outcomes, report); err != nil {
-		return nil, err
-	}
-	if err := work.audit(ctx, table, outcomes, report); err != nil {
-		return nil, err
-	}
-	return report, nil
+	return changed, nil
 }
 
 type rewriteOutcome struct {
+	avoid              map[string]bool
+	rows, failed       []string
 	sentence, previous string
 	attempt            int
 	output             string
@@ -374,11 +489,12 @@ func protectedSpans(text string) []string {
 	return result
 }
 
+func (table *phraseTable) textHits(text string) []phraseHit {
+	return table.score(nearConversation{turns: []nearTurn{{kind: dataset.TurnText, role: dataset.RoleAssistant, text: text}}}, nil).hits
+}
+
 func (c *rewriteCheck) exactFailure(output string, scores map[string]string) string {
-	hits := func(text string) []phraseHit {
-		return c.table.score(nearConversation{turns: []nearTurn{{kind: dataset.TurnText, role: dataset.RoleAssistant, text: text}}}, nil).hits
-	}
-	if len(hits(output)) > 0 {
+	if len(c.table.textHits(output)) > 0 {
 		return "phrase"
 	}
 	source := c.unit.sentence
@@ -387,7 +503,7 @@ func (c *rewriteCheck) exactFailure(output string, scores map[string]string) str
 	}
 	// Count the union of the original matched spans, including overlaps.
 	end, covered := 0, 0
-	for _, hit := range hits(source) {
+	for _, hit := range c.table.textHits(source) {
 		covered += max(0, hit.end-max(end, hit.start))
 		end = max(end, hit.end)
 	}

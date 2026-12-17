@@ -5,6 +5,10 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
+
+	"overgo/internal/artifact"
 	"testing"
 
 	"overgo/internal/dataset"
@@ -54,7 +58,8 @@ func pinnedRewriteUnits(t *testing.T, run *nearRun) (*phraseTable, *rewriteWork)
 	return &table, work
 }
 
-func TestRewriteAttemptsMatchPinnedM4(t *testing.T) {
+func pinnedReplay(t *testing.T) (*nearRun, *phraseTable, *rewriteWork, []entryRow, []entryRow) {
+	t.Helper()
 	// Stage 021 reuses calls made during 020. Supply only model_call
 	// rows. The comparison reads a separate hash of the final M4 dump.
 	validity := pinnedStageEntry(t, "testdata/combine_sharegpt_020-deslop-validity.jsonl.gz", "020-deslop-validity.jsonl.gz")
@@ -67,14 +72,20 @@ func TestRewriteAttemptsMatchPinnedM4(t *testing.T) {
 	cfg, thresholds := nearSpecSettings(t)
 	clusters := runNearStages(t, near, expected, thresholds, cfg, referenceRelatedSettings).clustering.representative
 	fit := testcheck.Must(run.phraseTable(t.Context(), run.keptIDs(), clusters, run.conversationVectors()))(t)
-	table.topics, table.Threshold = fit.topics, fit.Threshold
+	table.topics, table.Threshold, table.Reference = fit.topics, fit.Threshold, fit.Reference
+	table.RewriteDigest = testcheck.Must(work.units.digest())(t)
 	for text, entry := range fit.entries {
 		if table.entries[text] == nil && entry.reason != "" {
 			table.entries[text] = entry
 		}
 	}
 	run.rewriter, run.scorer = "stub-rewriter", "stub-scorer"
-	got := testcheck.Must(run.replayRewrites(t.Context(), table, work))(t)
+	return run, table, work, validity, attempts
+}
+
+func TestRewriteAttemptsMatchPinnedM4(t *testing.T) {
+	run, table, work, validity, attempts := pinnedReplay(t)
+	got := testcheck.Must(run.replayRewrites(t.Context(), table, work, run.keptIDs(), rewriteRoundLimit))(t)
 	files := loadReferencePin(t).Inventory.Files
 	cal := got.Calibration
 	if cal.Units != 60 || cal.Judged != 24 || !cal.Scorer || cal.Preserving != 180 || cal.Disfluent != 120 {
@@ -103,12 +114,16 @@ func TestRewriteAttemptsMatchPinnedM4(t *testing.T) {
 		t.Errorf("missing M4 threshold evidence %v", limits)
 	}
 	t.Logf("replayed %+v using %d calls", got, len(run.calls.asked))
+	if !got.Settled || !slices.Equal(got.Rounds, []rewriteRound{{1103, 1, 0, table.Version}, {Version: table.Version}}) {
+		t.Errorf("rejected proposal should settle without another call: %+v", got.Rounds)
+	}
 	if got.Attempts != 3146 || got.Accepted != 95 || got.Exhausted != 1008 ||
 		got.Edits != 95 || got.Messages != 95 || got.ExhaustedTurns != 410 || got.FullyRewritten != 24 ||
 		got.Candidates != 1 || got.AcceptedPhrases != 0 {
 		t.Errorf("unexpected M4 counts %+v", got)
 	}
 	for name, digest := range map[string]string{
+		"rewrite_unit": got.UnitDigest, "meta": got.MetaDigest,
 		"rewrite_attempt": got.Digest, "deslop_edit": got.EditDigest,
 		"deslop_message": got.MessageDigest, "conversation_flag": got.FlagDigest,
 		"rewriter_candidate": got.CandidateDigest, "phrase_table": got.DecisionDigest,
@@ -121,8 +136,74 @@ func TestRewriteAttemptsMatchPinnedM4(t *testing.T) {
 		t.Fatalf("replayed %d distinct calls, expected both stages' %d", len(run.calls.asked), len(want))
 	}
 	clear(run.calls.responses)
-	if _, err := run.replayRewrites(t.Context(), table, work); !errors.Is(err, errUnrecordedCall) {
+	if _, err := run.replayRewrites(t.Context(), table, work, run.keptIDs(), rewriteRoundLimit); !errors.Is(err, errUnrecordedCall) {
 		t.Errorf("missing recording: %v", err)
+	}
+}
+
+// Change only topic proximity on M4 to exercise the accepting branch in
+// tests/deslop/test_audit_staleness.py. The pinned recording itself rejects
+// the proposal. Supply explicit empty replies only to newly bound requests.
+func TestRewriteReplayMatchesM4AttemptsVariantsAndStops(t *testing.T) {
+	run, table, work, _, _ := pinnedReplay(t)
+	ids := run.keptIDs()
+	table.topics.nearest = make([][]int, len(table.topics.clusters))
+	clear(table.topics.nulls)
+	original := table.Version
+	first := testcheck.Must(run.replayRewrites(t.Context(), table, work, ids, 1))(t)
+	if first.Settled || !slices.Equal(first.Rounds, []rewriteRound{{1103, 1, 1, original}}) || first.Edits != 95 {
+		t.Fatalf("one round must stop with a pending proposal: %+v", first)
+	}
+	initial := maps.Clone(run.calls.asked)
+	const inserted = "to put it plainly"
+	if _, err := run.replayRewrites(t.Context(), table, work, ids, rewriteRoundLimit); !errors.Is(err, errUnrecordedCall) || table.Version != original || table.entries[inserted] != nil {
+		t.Fatalf("missing retry calls must leave the fit unchanged, got %v", err)
+	}
+
+	// Only the 33 outputs holding this insertion should be redone. Each
+	// must explicitly name the new phrase, use its own context and keep
+	// its seed. All three failures leave the original turn intact.
+	for u, avoid := range work.units {
+		phrases := append(slices.Collect(maps.Keys(avoid)), inserted)
+		slices.Sort(phrases)
+		before := u.context
+		if before == "" {
+			before = "(none)"
+		}
+		prompt := strings.NewReplacer("{phrases}", `"`+strings.Join(phrases, `"; "`)+`"`, "{context}", before, "{sentence}", u.sentence).Replace(rewriteTemplate)
+		a, b, err := u.hashes()
+		testcheck.NoError(t, err)
+		for i := range referenceRewrite.MaxAttempts {
+			seed := artifact.HashUniform("deslop-seed", a+":"+b+":"+strconv.Itoa(i)) % (1 << 31)
+			key := testcheck.Must(canonicalDigest(map[string]any{
+				"path": completionsPath, "model": run.rewriter, "request": map[string]any{
+					"messages": []any{map[string]any{"role": "user", "content": prompt}},
+					"seed":     seed, "temperature": json.Number("0.7"), "max_tokens": 2*len(strings.Fields(u.sentence)) + 32,
+				},
+			}))(t)
+			run.calls.responses[key] = `{"choices":[]}`
+		}
+	}
+	clear(run.calls.asked)
+	got := testcheck.Must(run.replayRewrites(t.Context(), table, work, ids, rewriteRoundLimit))(t)
+	if !got.Settled || table.Version == original || !slices.Equal(got.Rounds, []rewriteRound{{1103, 1, 1, original}, {33, 0, 0, table.Version}}) ||
+		got.Accepted != 62 || got.Edits != 62 || got.Exhausted != 1041 || got.Failures["completion:no-choice"] != 99 ||
+		got.CandidateDigest != first.CandidateDigest || got.DecisionDigest != first.DecisionDigest || got.MetaDigest != first.MetaDigest ||
+		got.UnitDigest == first.UnitDigest || got.EditDigest == first.EditDigest || got.MessageDigest == first.MessageDigest {
+		t.Fatalf("stale attempts survived or the original evidence changed: %+v", got)
+	}
+	if len(run.calls.asked) != len(initial)+99 {
+		t.Fatalf("expected exactly 99 new requests, got %d", len(run.calls.asked)-len(initial))
+	}
+	for key, n := range initial {
+		if run.calls.asked[key] != n {
+			t.Fatalf("initial request %s asked %d instead of %d times", key, run.calls.asked[key], n)
+		}
+	}
+	for _, turn := range work.turns {
+		if run.conversations[turn.id].turns[turn.index].text != turn.text {
+			t.Fatalf("cleaned input changed in %s", turn.id)
+		}
 	}
 }
 

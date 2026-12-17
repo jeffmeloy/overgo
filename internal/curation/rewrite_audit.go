@@ -96,11 +96,20 @@ func insertedPhrases(original, replacement string) map[string]bool {
 	return added
 }
 
-// audit checks the first round against the same fit and reference as the
-// original phrases. Count unique sentence-context pairs for log odds and
-// distinct conversation clusters for topic dependence. Never add a candidate
-// to the matcher used to produce its evidence.
-func (w *rewriteWork) audit(ctx context.Context, table *phraseTable, outcomes map[rewriteUnit]rewriteOutcome, report *RewriteEvidence) error {
+// Freeze each proposal when first seen, even if it is rejected or its
+// supporting edits disappear in a later round (slop/audit.py).
+type rewriteAudit struct {
+	seen             map[string]bool
+	proposed, judged []string
+	added            []string
+	accepted         []*phraseEntry
+	rounds           []map[string]any
+}
+
+// audit judges insertions on the original fit, counting each unit once
+// for log odds and each cluster once for topic dependence.
+func (w *rewriteWork) audit(ctx context.Context, table *phraseTable, outcomes map[rewriteUnit]rewriteOutcome, audit *rewriteAudit) error {
+	audit.added, audit.accepted = nil, nil
 	holders := map[rewriteUnit][]string{}
 	for _, turn := range w.turns {
 		for _, span := range turn.spans {
@@ -128,22 +137,21 @@ func (w *rewriteWork) audit(ctx context.Context, table *phraseTable, outcomes ma
 	}
 	candidates := map[string][]int{}
 	for gram, count := range counts {
-		if count >= report.Settings.MinUnits {
+		if count >= referenceRewrite.MinUnits {
 			candidates[gram] = nil
 		}
 	}
 	for gram, count := range counts {
-		if count >= report.Settings.MinUnits {
+		if count >= referenceRewrite.MinUnits {
 			collapseShorter(gram, count, func(short string) int { return counts[short] }, candidates)
 		}
 	}
 	for text := range candidates {
-		if existing := table.entries[text]; existing != nil && existing.split != "" {
+		if existing := table.entries[text]; audit.seen[text] || existing != nil && existing.split != "" {
 			delete(candidates, text)
 		}
 	}
 	if len(candidates) == 0 {
-		report.CandidateDigest, report.DecisionDigest = dumpDigest(nil), dumpDigest(nil)
 		return nil
 	}
 	t := &table.topics
@@ -159,15 +167,16 @@ func (w *rewriteWork) audit(ctx context.Context, table *phraseTable, outcomes ma
 		positions[c.id] = i
 	}
 	cut := fractionFloat(table.Threshold)
-	var proposed, judged []string
 	for _, text := range slices.Sorted(maps.Keys(candidates)) {
 		_, z := phraseOdds(counts[text], len(holders), len(references[text]), len(t.refs))
 		if z <= cut {
 			continue
 		}
 		ids := slices.Sorted(maps.Keys(sources[text]))
-		proposed = append(proposed, dumpRow(map[string]any{
-			"phrase": text, "units": counts[text], "round": 1, "z": decimals(z), "holders": string(canonicalJSON(ids)),
+		audit.seen[text] = true
+		audit.added = append(audit.added, text)
+		audit.proposed = append(audit.proposed, dumpRow(map[string]any{
+			"phrase": text, "units": counts[text], "round": len(audit.rounds) + 1, "z": decimals(z), "holders": string(canonicalJSON(ids)),
 		}))
 		if table.entries[text] != nil {
 			continue
@@ -192,14 +201,37 @@ func (w *rewriteWork) audit(ctx context.Context, table *phraseTable, outcomes ma
 		} else {
 			split = entry.split
 			accepted = 1
-			report.AcceptedPhrases++
+			audit.accepted = append(audit.accepted, entry)
 		}
-		judged = append(judged, dumpRow(map[string]any{
+		audit.judged = append(audit.judged, dumpRow(map[string]any{
 			"phrase": text, "origin": "rewriter", "count": entry.count, "sources": entry.sources,
 			"z": decimals(z), "topic_lift": entry.lift, "accepted": accepted, "reason": reason, "split": split,
 		}))
 	}
-	report.Candidates = len(proposed)
-	report.CandidateDigest, report.DecisionDigest = dumpDigest(proposed), dumpDigest(judged)
+	if len(audit.added) != 0 {
+		audit.rounds = append(audit.rounds, map[string]any{"added": audit.added, "round": len(audit.rounds) + 1})
+	}
 	return nil
+}
+
+func (audit *rewriteAudit) metaDigest(cal rewriteCalibration) string {
+	var meta []string
+	add := func(key, value string) {
+		meta = append(meta, dumpRow(map[string]any{"key": key, "value": value}))
+	}
+	if cal.MeaningRefused != "" {
+		add("deslop-validity.meaning-refused", cal.MeaningRefused)
+	}
+	if cal.Scorer {
+		add("deslop_fluency", "measured")
+	} else {
+		add("deslop_fluency", "unmeasured")
+	}
+	if cal.FluencyRefused != "" && (cal.Scorer || cal.Units == 0) {
+		add("deslop-validity.fluency-refused", cal.FluencyRefused)
+	}
+	if len(audit.rounds) != 0 {
+		add("deslop_audit_rounds", string(canonicalJSON(audit.rounds)))
+	}
+	return dumpDigest(meta)
 }

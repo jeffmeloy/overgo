@@ -409,12 +409,12 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "deslop-validity", Kind: CrosswalkReduceStage, Section: "§21", Reference: "combine_sharegpt.rewrite.validity.DeslopValidity",
-			Owner:       toMake(curationPackage, "the meaning threshold and fluency margin calibrated on judged constructed and real pairs"),
+			Owner:       bound(curationPackage, "(*nearRun).calibrateRewrites", (*nearRun).calibrateRewrites, "Derive both limits from the current sample and withdraw unsupported settings."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/020-deslop-validity.jsonl.gz", SHA256: "38b376782401ba281cd364b3ef35ea81d2174ce1249dbd6b7abe60b843d8a622"}), exact(FixtureRef{Path: "fixtures/golden/m4/dump/threshold.jsonl", SHA256: "ac5e1a585dd6366cdc348fdc2c69a4b1bd74cbbbbbc756835178aa95b7662b66"})},
 		},
 		{
 			Name: "deslop-rewrite", Kind: CrosswalkMapStage, Section: "§21", Reference: "combine_sharegpt.rewrite.deslop.DeslopRewrite",
-			Owner:       bound(curationPackage, "(*nearRun).replayRewrites", (*nearRun).replayRewrites, "Replay attempts through the first acceptance or exhaustion. Threshold calibration remains with validity."),
+			Owner:       bound(curationPackage, "(*nearRun).replayRewrites", (*nearRun).replayRewrites, "Replay each distinct unit through acceptance or exhaustion. Recheck stale units on a changed fit."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/021-deslop-rewrite.jsonl.gz", SHA256: "71c2b8c57483d4dcf70a629d172df011abd8646f12d4267aaa12e35a1779b7ff"}), exact(FixtureRef{Path: "fixtures/golden/m4/dump/rewrite_attempt.jsonl", SHA256: "f54d8e8bfee56b65d2cb5dd64ec2e41db8dcb7d4dfd7d3ce93fb563a7afc2c1f"}, FixtureRef{Path: "fixtures/golden/m4/dump/rewrite_unit.jsonl", SHA256: "9cf6478ea2a57e0e91ed749adcf99172c447180311bafbf8b00bb220f612fa59"})},
 		},
 		{
@@ -424,7 +424,7 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "deslop-audit", Kind: CrosswalkReduceStage, Section: "§21", Reference: "combine_sharegpt.slop.audit.DeslopAudit",
-			Owner:       bound(curationPackage, "(*rewriteWork).audit", (*rewriteWork).audit, "Check the first proposal and acceptance round. Rewriting stale outputs across further rounds belongs to export replay."),
+			Owner:       bound(curationPackage, "(*rewriteWork).audit", (*rewriteWork).audit, "Freeze proposal evidence and judge each new insertion against the original fit."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/023-deslop-audit.jsonl.gz", SHA256: "39208a717576a3d83433f511f58fde87d8f0cf476fc09dbb1a3e1f51f1fb7cf8"}), exact(FixtureRef{Path: "fixtures/golden/m4/dump/rewriter_candidate.jsonl", SHA256: "c31a790ebee71d71e3c9d4f34ee54dbd1b59cbc76fac1725198396144b3ed6a1"}, FixtureRef{Path: "fixtures/golden/m4/dump/meta.jsonl", SHA256: "cceef115a7a31ea768ecce043b083a588c988808a92985431710937a7c8e27c4"})},
 		},
 		{
@@ -514,7 +514,7 @@ func Crosswalk() []CrosswalkEntry {
 		// Entry points that are not stages.
 		{
 			Name: "deslop-rounds", Kind: CrosswalkEntryPoint, Section: "§21", Reference: "python -m combine_sharegpt deslop --rounds N",
-			Owner:       stagesRule,
+			Owner:       bound(curationPackage, "(*nearRun).replayRewrites", (*nearRun).replayRewrites, "Stop when no candidate is new or the configured round bound is reached."),
 			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m4/calls.json", SHA256: "9b66c2a35a05ef6717d964efb07a682267b743cd4658ba602abec3c35da02577"})},
 		},
 		{

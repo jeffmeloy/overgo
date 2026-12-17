@@ -147,15 +147,7 @@ func (run *nearRun) phraseTable(ctx context.Context, ids []string, representativ
 	if err != nil {
 		return nil, err
 	}
-	accepted := make([]any, 0, len(table.accepted))
-	for _, pair := range table.accepted {
-		accepted = append(accepted, pair[0])
-	}
-	table.Version, err = canonicalDigest(map[string]any{
-		"accepted": accepted, "reference": table.Reference,
-		"thresholds": map[string]any{"z": table.Threshold, "topic_bound": phraseTopicBound, "min_sources": phraseMinSources},
-		"overrides":  map[string]any{"include": []any{}, "exclude": []any{}},
-	})
+	table.Version, err = table.version()
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +175,32 @@ func (run *nearRun) phraseTable(ctx context.Context, ids []string, representativ
 	// SPEC §20 flags low stability when more phrases appear in only
 	// one half than in both. Compare counts before rounding the overlap.
 	table.Overlap, table.Low = decimals(overlap), common < len(union)-common
+	work, err := run.scorePhrases(ctx, table, ids)
+	if err != nil {
+		return nil, err
+	}
+	if run.rewriter != "" {
+		table.Rewrites, err = run.replayRewrites(ctx, table, work, ids, rewriteRoundLimit)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return table, nil
+}
+
+func (table *phraseTable) version() (string, error) {
+	accepted := make([]any, 0, len(table.accepted))
+	for _, pair := range table.accepted {
+		accepted = append(accepted, pair[0])
+	}
+	return canonicalDigest(map[string]any{
+		"accepted": accepted, "reference": table.Reference,
+		"thresholds": map[string]any{"z": table.Threshold, "topic_bound": phraseTopicBound, "min_sources": phraseMinSources},
+		"overrides":  map[string]any{"include": []any{}, "exclude": []any{}},
+	})
+}
+
+func (run *nearRun) scorePhrases(ctx context.Context, table *phraseTable, ids []string) (*rewriteWork, error) {
 	work := newRewriteWork(run.rewriter != "")
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
@@ -199,21 +217,16 @@ func (run *nearRun) phraseTable(ctx context.Context, ids []string, representativ
 		}
 	}
 	table.RewriteUnits = len(work.units)
+	var err error
 	table.RewriteDigest, err = work.units.digest()
 	if err != nil {
 		return nil, err
-	}
-	if run.rewriter != "" {
-		table.Rewrites, err = run.replayRewrites(ctx, table, work)
-		if err != nil {
-			return nil, err
-		}
 	}
 	for name, set := range table.Sets {
 		set.PerThousand = roundDecimals(phraseDensity{hits: set.Hits}.perThousand(set.Words))
 		table.Sets[name] = set
 	}
-	return table, nil
+	return work, nil
 }
 
 // Keep document indices in cluster order. Consecutive occurrences inside
@@ -533,13 +546,17 @@ func buildPhrases(ctx context.Context, clusters []*phraseCluster, refs [][]phras
 			return nil, err
 		}
 		if entry.reason == "" {
-			table.accepted = append(table.accepted, [2]string{text, entry.split})
-			table.matcher.add(text)
-			set := table.Sets[entry.split]
-			set.Phrases++
-			table.Sets[entry.split] = set
+			table.accept(text, entry.split)
 		}
 		table.entries[text] = entry
 	}
 	return table, nil
+}
+
+func (table *phraseTable) accept(text, split string) {
+	table.accepted = append(table.accepted, [2]string{text, split})
+	table.matcher.add(text)
+	set := table.Sets[split]
+	set.Phrases++
+	table.Sets[split] = set
 }

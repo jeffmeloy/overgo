@@ -397,6 +397,8 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 					RewriteDigest string `json:"rewrite_digest"`
 					Rewrites      *struct {
 						Attempts, Accepted, Exhausted int
+						Settled                       bool
+						Rounds                        []struct{ Added, Replayed int }
 						Digest                        string
 						CandidateDigest               string `json:"candidate_digest"`
 						DecisionDigest                string `json:"decision_digest"`
@@ -428,6 +430,9 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		}
 		if audit := phrases.Rewrites; audit.CandidateDigest != artifact.SHA256Hex(nil) || audit.DecisionDigest != artifact.SHA256Hex(nil) {
 			t.Fatalf("missing empty rewrite audit %+v", audit)
+		}
+		if r := phrases.Rewrites; !r.Settled || len(r.Rounds) != 1 || r.Rounds[0].Added != 0 || r.Rounds[0].Replayed != 0 {
+			t.Fatalf("empty fit should stop on the first audit: %+v", r)
 		}
 		if c := phrases.Rewrites.Calibration; c.MeaningRefused != "no rewrite units to calibrate on" || c.FluencyRefused != c.MeaningRefused {
 			t.Fatalf("missing empty fit calibration refusals %+v", c)

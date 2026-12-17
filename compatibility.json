@@ -2327,7 +2327,8 @@
     "f32-preload",
     "native-quant"
    ],
-   "real_model_validation": "pending-fixture"
+   "multimodal_validated_fixture": "Qwen3-VL-Embedding-2B at 9f2f7e71, native BF16 on CUDA, four text and two single-image requests per embedding route against the CPU reference in internal/server/testdata/qwen3vl_retrieval.json",
+   "real_model_validation": "text and image retrieval only. Generation, video and broader retrieval quality remain unverified"
   },
   "qwen3vlmoe": {
    "execution": [

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/modelapi"
@@ -258,10 +259,7 @@ func (h *Handler) nativeEmbeddings(response http.ResponseWriter, request *http.R
 		return
 	}
 	pooling := modelapi.EmbeddingPooling(body.Pooling)
-	if pooling == "" {
-		pooling = modelapi.EmbeddingPoolingMean
-	}
-	if pooling != modelapi.EmbeddingPoolingMean &&
+	if pooling != "" && pooling != modelapi.EmbeddingPoolingMean &&
 		pooling != modelapi.EmbeddingPoolingLast &&
 		pooling != modelapi.EmbeddingPoolingNone {
 		writeInvalidRequestMessage(response, "pooling must be mean, last, or none")
@@ -286,6 +284,10 @@ type projectedEmbedder interface {
 	EmbedTokensWithProjectedInputs(context.Context, []tokenizer.TokenID, *modelapi.ProjectedInputs, modelapi.EmbeddingOptions) (modelapi.EmbeddingResult, error)
 }
 
+type embeddingPrompter interface {
+	EmbeddingPrompt(string, []tokenizer.TokenID) (string, bool, error)
+}
+
 // embedInputs uses the generation projector for media and keeps the original text and exact-token APIs for plain inputs.
 func (h *Handler) embedInputs(response http.ResponseWriter, request *http.Request, embedder Embedder, raw json.RawMessage, options *modelapi.EmbeddingOptions) []modelapi.EmbeddingResult {
 	ctx := request.Context()
@@ -302,25 +304,50 @@ func (h *Handler) embedInputs(response http.ResponseWriter, request *http.Reques
 	}
 	result := make([]modelapi.EmbeddingResult, len(inputs))
 	for index, input := range inputs {
+		pooling := modelapi.EmbeddingOptions{Normalize: 2}
+		if options != nil {
+			pooling = *options
+		}
+		rendered := false
+		if formatter, ok := embedder.(embeddingPrompter); ok {
+			input.Text, rendered, err = formatter.EmbeddingPrompt(input.Text, input.TokenIDs)
+			if err != nil {
+				writeInvalidRequestMessage(response, err.Error())
+				return nil
+			}
+		}
+		if rendered {
+			if pooling.Pooling == "" {
+				pooling.Pooling = modelapi.EmbeddingPoolingLast
+			}
+			parts := strings.Split(input.Text, nativeMediaMarker)
+			if len(input.Images) > 1 || len(parts) != len(input.Images)+1 || len(input.Audio)+len(input.Video)+len(input.Media) > 0 {
+				writeInvalidRequestMessage(response, "embedding requires text or a single projected image")
+				return nil
+			}
+			if len(input.Images) > 0 {
+				input.MediaHistory = true
+				input.MediaText = parts
+			}
+		}
+		if pooling.Pooling == "" {
+			pooling.Pooling = modelapi.EmbeddingPoolingMean
+		}
 		switch {
-		case nativePromptHasMedia(input):
+		case rendered || nativePromptHasMedia(input):
 			projected, ok := embedder.(projectedEmbedder)
 			if !ok {
 				writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "projected embeddings are unavailable")
 				return nil
 			}
-			prompt, projectionErr := h.preparePrompt(ctx, input, false)
+			prompt, projectionErr := h.preparePrompt(ctx, input, rendered)
 			if projectionErr != nil {
 				writeInvalidRequestMessage(response, "embedding input: "+projectionErr.Error())
 				return nil
 			}
-			pooling := modelapi.EmbeddingOptions{Pooling: modelapi.EmbeddingPoolingMean, Normalize: 2}
-			if options != nil {
-				pooling = *options
-			}
 			result[index], err = projected.EmbedTokensWithProjectedInputs(ctx, prompt.TokenIDs, prompt.ProjectedInputs, pooling)
 		case options != nil:
-			result[index], err = h.embedPromptAdvanced(ctx, embedder, input, *options)
+			result[index], err = h.embedPromptAdvanced(ctx, embedder, input, pooling)
 		default:
 			var vector []float32
 			vector, result[index].Tokens, err = h.embedPrompt(ctx, embedder, input)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"overgo/internal/gguf"
 	"overgo/internal/model"
@@ -14,6 +15,35 @@ import (
 	"overgo/internal/tensor/reference"
 	"overgo/internal/tokenizer"
 )
+
+// EmbeddingPrompt renders the sentence transformer's instruction and terminal
+// token, reporting whether the published model supplies such a contract.
+func (r *Runner) EmbeddingPrompt(text string, ids []tokenizer.TokenID) (string, bool, error) {
+	instruction := metadataString(r.file, "embedding.instruction")
+	if instruction == "" {
+		return text, false, nil
+	}
+	terminal := metadataString(r.file, "embedding.terminal")
+	if terminal == "" {
+		return "", true, errors.New("inference: missing embedding terminal")
+	}
+	for _, marker := range []string{"<|image_pad|>", "<|video_pad|>"} {
+		id, known := r.vocab.ID(marker)
+		if strings.Contains(text, marker) || known && slices.Contains(ids, id) {
+			return "", true, errors.New("inference: unprojected media in embedding input")
+		}
+	}
+	if ids != nil {
+		return text, true, nil // An exact token request already owns its prompt.
+	}
+	if text == "" {
+		text = "NULL"
+	}
+	rendered, err := r.FormatChatWithOptions([]modelapi.ChatMessage{
+		{Role: modelapi.ChatRoleSystem, Content: instruction}, {Role: modelapi.ChatRoleUser, Content: text},
+	}, modelapi.ChatFormatOptions{AddGenerationPrompt: true})
+	return rendered + terminal, true, err
+}
 
 // Embed: returns historical mean-pooled, L2-normalized embedding
 func (r *Runner) Embed(ctx context.Context, text string) ([]float32, int, error) {

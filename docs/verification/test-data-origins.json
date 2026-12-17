@@ -1,6 +1,13 @@
 {
   "records": [
     {
+      "path": "internal/server/testdata/qwen3vl_retrieval.json",
+      "obtained": [
+        "Qwen/Qwen3-VL-Embedding-2B at 9f2f7e710d6d81056aa5c0a4f04764fec6bb7bda. The reference pins all 17 files and the recorder. Two unpadded 96 by 64 RGB inputs depict a red square and a blue circle. The text set includes their captions and two paraphrases."
+      ],
+      "recorded": "Offline CPU PyTorch 2.14.1+cu130 and Transformers 5.24.1 Qwen3VLModel with eager attention in float32. AutoProcessor applies the published template and tokenizer, including the final special token. Each input is encoded separately. The last hidden row is L2 normalized. The image cases retain patch hashes, rotary positions, merger and three deepstack arrays in little-endian float32. Source retained at references/golden-scripts/record_qwen3vl_retrieval.py (sha256 8d29ef2ff2d11e3a1668a1de3efea1bb06e973e04de66674f0a6ae3b943bbc6d)."
+    },
+    {
       "path": "internal/evaluation/testdata/control_slice.json",
       "recorded": "a control slice's inputs written for its test (control-study/slice): every identity in it is the SHA-256 of a made-up label, naming nothing the store holds, and its cases' names were chosen so each view holds the families its minimums need"
     },

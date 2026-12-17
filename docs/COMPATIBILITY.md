@@ -199,7 +199,7 @@ A prototype is structural architecture support guarded by strict metadata/catalo
 | `qwen35moe` | bounded-host, f32-preload, native-quantized-experts | pending-fixture | - |
 | `qwen3moe` | bounded-host, f32-preload, native-quantized-experts | pending-fixture | - |
 | `qwen3next` | bounded-host, f32-preload, native-quantized-experts | pending-fixture | - |
-| `qwen3vl` | bounded-host, f32-preload, native-quant | pending-fixture | - |
+| `qwen3vl` | bounded-host, f32-preload, native-quant | multimodal: Qwen3-VL-Embedding-2B at 9f2f7e71, native BF16 on CUDA, four text and two single-image requests per embedding route against the CPU reference in internal/server/testdata/qwen3vl_retrieval.json; text and image retrieval only. Generation, video and broader retrieval quality remain unverified | - |
 | `qwen3vlmoe` | bounded-host, f32-preload, native-quantized-experts | pending-fixture | classification-rerank-head-absent-from-pinned-graph |
 | `qwen4exp` | native-cuda-expert-offloaded | validated: internal/model/testdata/flashnext_gated.json + internal/model/testdata/flashnext_sparse.json + internal/model/testdata/flashnext_ngram.json | - |
 | `refact` | model-dependent | pending-fixture | - |

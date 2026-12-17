@@ -113,14 +113,18 @@ func View(directory, name string) (*gguf.File, error) {
 		// The FP8 feed-forward stays as it is stored, as the served conversion holds it.
 		return gemma4convert.ModelView(directory, name, true)
 	}
-	if config.ModelType != qwen35ModelType {
+	if config.ModelType != qwen35ModelType && config.ModelType != qwen3VLModelType {
 		return nil, fmt.Errorf("HF converter: model type %q has no mapping from its files to a prototype", config.ModelType)
 	}
 	repository, err := hfrepo.Open(directory)
 	if err != nil {
 		return nil, err
 	}
-	file, err := viewQwen35(directory, repository, name)
+	open := viewQwen35
+	if config.ModelType == qwen3VLModelType {
+		open = qwen3VLEmbeddingView
+	}
+	file, err := open(directory, repository, name)
 	if err != nil {
 		return nil, errors.Join(err, repository.Close())
 	}
@@ -137,7 +141,7 @@ func Viewed(directory string) (bool, error) {
 		return false, err
 	}
 	_, profiled := archProfiles[config.ModelType]
-	return config.ModelType == qwen35ModelType || config.ModelType == gemma4ModelType || profiled, nil
+	return config.ModelType == qwen3VLModelType || config.ModelType == qwen35ModelType || config.ModelType == gemma4ModelType || profiled, nil
 }
 
 // OpenDirectory is the gguf.DirectoryOpener for a model directory's language model, its View under no name: a model
@@ -151,6 +155,21 @@ func OpenProjectorDirectory(directory string) (*gguf.File, error) {
 	var config modelConfig
 	if err := jsonfile.Decode(filepath.Join(directory, "config.json"), &config); err != nil {
 		return nil, fmt.Errorf("HF converter: config: %w", err)
+	}
+	if config.ModelType == qwen3VLModelType {
+		repo, err := hfrepo.Open(directory)
+		if err != nil {
+			return nil, err
+		}
+		metadata, tensors, err := hfgguf.QwenProjectorView(repo)
+		if err == nil {
+			var file *gguf.File
+			file, err = gguf.View(metadata, tensors, gguf.WriteOptions{}, directory, repo)
+			if err == nil {
+				return file, nil
+			}
+		}
+		return nil, errors.Join(err, repo.Close())
 	}
 	if config.ModelType != gemma4ModelType {
 		return nil, fmt.Errorf("HF converter: model type %q has no projector served from its files", config.ModelType)
@@ -202,7 +221,7 @@ func qwen35ModelMetadata(directory string, repository *hfrepo.Repository, metada
 	if text.Vocabulary == 0 {
 		return nil, 0, errors.New("HF converter: qwen3_5 vocabulary size is missing")
 	}
-	tokenizerItems, err := tokenizerMetadata(directory, text.Vocabulary, text.EOS)
+	tokenizerItems, err := tokenizerMetadata(directory, text.Vocabulary, text.EOS, repository.Identity.ModelType == qwen3VLModelType)
 	if err != nil {
 		return nil, 0, err
 	}

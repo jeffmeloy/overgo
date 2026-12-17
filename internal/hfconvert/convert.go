@@ -203,7 +203,7 @@ func modelMetadata(directory, name string, profile archProfile, config modelConf
 		gguf.Uint32Metadata(prefix+"rope.dimension_count", config.headDim()),
 		gguf.Uint32Metadata(prefix+"vocab_size", config.Vocabulary),
 	}
-	tokenizerItems, err := tokenizerMetadata(directory, config.Vocabulary, config.EOS)
+	tokenizerItems, err := tokenizerMetadata(directory, config.Vocabulary, config.EOS, false)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +221,7 @@ func noSpecialTokens() specialTokenIDs {
 
 // tokenizerMetadata retains the complete EOS declaration, with generation
 // configuration taking precedence over the model configuration.
-func tokenizerMetadata(directory string, vocabulary uint32, configuredEOS json.RawMessage) ([]gguf.Metadata, error) {
+func tokenizerMetadata(directory string, vocabulary uint32, configuredEOS json.RawMessage, embedding bool) ([]gguf.Metadata, error) {
 	encoded, err := os.ReadFile(filepath.Join(directory, "tokenizer.json"))
 	if err != nil {
 		return nil, fmt.Errorf("HF converter: read tokenizer: %w", err)
@@ -318,6 +318,13 @@ func tokenizerMetadata(directory string, vocabulary uint32, configuredEOS json.R
 		return nil, err
 	}
 	metadata = append(metadata, extension...)
+	if embedding {
+		suffix, err := embeddingTerminal(file)
+		if err != nil {
+			return nil, err
+		}
+		metadata = append(metadata, gguf.StringMetadata("embedding.terminal", suffix))
+	}
 	return metadata, nil
 }
 

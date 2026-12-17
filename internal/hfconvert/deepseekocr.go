@@ -69,7 +69,7 @@ func writeDeepSeekOCRModel(directory string, repository *hfrepo.Repository, opti
 	if vocabulary == 0 {
 		return Report{}, errors.New("HF converter: DeepSeek-OCR vocabulary size is missing")
 	}
-	tokenizerItems, err := tokenizerMetadata(directory, vocabulary, language["eos_token_id"])
+	tokenizerItems, err := tokenizerMetadata(directory, vocabulary, language["eos_token_id"], false)
 	if err != nil {
 		return Report{}, err
 	}

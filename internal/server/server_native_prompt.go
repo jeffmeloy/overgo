@@ -75,6 +75,8 @@ func (h *Handler) parseNativePrompts(ctx context.Context, raw json.RawMessage) (
 	return result, nil
 }
 
+const nativeMediaMarker = "<__media__>"
+
 func (h *Handler) parseNativeMultimodalPrompt(ctx context.Context, raw json.RawMessage) (nativePrompt, error) {
 	if h.config.Qwen3VLProjector == nil && h.config.ImageProjector == nil && h.config.AudioProjector == nil {
 		return nativePrompt{}, errors.New("multimodal data provided, but the server has no multimodal projector")
@@ -92,11 +94,10 @@ func (h *Handler) parseNativeMultimodalPrompt(ctx context.Context, raw json.RawM
 	if len(document.MultimodalData) == 0 || len(document.MultimodalData) > 8 {
 		return nativePrompt{}, errors.New("multimodal prompt requires one to eight media items")
 	}
-	const marker = "<__media__>"
-	if strings.Count(document.PromptString, marker) != len(document.MultimodalData) {
+	if strings.Count(document.PromptString, nativeMediaMarker) != len(document.MultimodalData) {
 		return nativePrompt{}, errors.New("prompt_string media marker count must match multimodal_data")
 	}
-	segments := strings.Split(document.PromptString, marker)
+	segments := strings.Split(document.PromptString, nativeMediaMarker)
 	before, after := segments[0], segments[1]
 	images := make([][]byte, 0, len(document.MultimodalData))
 	media := make([]nativeMedia, 0, len(document.MultimodalData))

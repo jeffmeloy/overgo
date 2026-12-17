@@ -315,7 +315,7 @@ func openActiveAs[T Projector](
 		if !ok || bound != inventory.Manifest.ID {
 			return nil, errors.New("projector: loaded artifact differs from active projection recipe")
 		}
-		declared, hasDeclared, err := catalogMediaPreprocessProfile(descriptor.kind)
+		declared, hasDeclared, err := artifactMediaPreprocessProfile(file, descriptor.kind)
 		if err != nil {
 			return nil, err
 		}
@@ -355,7 +355,7 @@ func InspectProjection(ctx context.Context, path string, directory gguf.Director
 	}
 	descriptor, descriptorErr := resolveProjectorDescriptor(file)
 	inventory, inventoryErr := modelartifact.FromGGUF(file, artifact.KindProjector)
-	profile, found, profileErr := catalogMediaPreprocessProfile(descriptor.kind)
+	profile, found, profileErr := artifactMediaPreprocessProfile(file, descriptor.kind)
 	if err := errors.Join(descriptorErr, inventoryErr, profileErr, file.Close()); err != nil {
 		return modelartifact.Inventory{}, nil, nil, err
 	}
@@ -385,7 +385,7 @@ func openAs[T Projector](
 			options.MediaPreprocess = profile
 		}
 		if options.MediaPreprocess == nil {
-			profile, found, err := catalogMediaPreprocessProfile(descriptor.kind)
+			profile, found, err := artifactMediaPreprocessProfile(file, descriptor.kind)
 			if err != nil {
 				return nil, err
 			}

@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/gguf"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/recipe"
@@ -151,4 +152,29 @@ func catalogMediaPreprocessProfile(projectorType string) (MediaPreprocessProfile
 		}
 	}
 	return MediaPreprocessProfile{}, false, nil
+}
+
+// artifactMediaPreprocessProfile applies a tower's declared pixel bounds before computing its recipe identity.
+func artifactMediaPreprocessProfile(file *gguf.File, kind string) (MediaPreprocessProfile, bool, error) {
+	profile, found, err := catalogMediaPreprocessProfile(kind)
+	if err != nil || !found || kind != qwen3VLProjectorType {
+		return profile, found, err
+	}
+	_, hasMin := file.MetadataValue(visionMinPixelsKey)
+	_, hasMax := file.MetadataValue(visionMaxPixelsKey)
+	if !hasMin && !hasMax {
+		return profile, found, nil
+	}
+	low, err := metadataUint32(file, visionMinPixelsKey)
+	if err != nil {
+		return MediaPreprocessProfile{}, false, err
+	}
+	high, err := metadataUint32(file, visionMaxPixelsKey)
+	if err != nil {
+		return MediaPreprocessProfile{}, false, err
+	}
+	profile.ID = artifact.ID{}
+	profile.Image = mediaPixelBudget{MinPixels: int(low), MaxPixels: int(high)}
+	profile, err = mediaPreprocessProfileCodec().New(profile)
+	return profile, err == nil, err
 }

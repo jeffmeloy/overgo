@@ -35,7 +35,7 @@ func TestQwen35ProjectorMappingAndTemporalSplit(t *testing.T) {
 		{0, 1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21},
 		{2, 3, 6, 7, 10, 11, 14, 15, 18, 19, 22, 23},
 	} {
-		got := testcheck.Must(io.ReadAll(parts[index].Data))(t)
+		got := testcheck.Must(io.ReadAll(testcheck.Must(parts[index].Open())(t)))(t)
 		if !slices.Equal(got, want) {
 			t.Fatalf("temporal %d = %v, want %v", index, got, want)
 		}

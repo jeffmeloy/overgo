@@ -26,18 +26,15 @@
       "title": "Qualify native Qwen3-VL retrieval, then prove both consumers from one frozen mixed release. Reuse the offline M1 to M6 controls.",
       "steps": [
         {
-          "id": "qwen3-vl-serving",
-          "title": "Serve Qwen3-VL-Embedding-2B natively in Overgo",
-          "verify": "go test -tags=modeltest ./internal/server -count=1 -run '^TestNativeQwen3VLTextAndImageRetrievalQualifiesThroughHTTP$'",
+          "id": "seal",
+          "title": "Seal the candidate text source, family and role views before any model calls. Exercise the pinned mixed slice through evaluate.",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestCandidatePanelRejectsLeakageBeforeModelCalls$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestCandidateReleaseSealsMembershipAndRoleViews$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies$'",
           "files": [
-            "internal/server",
-            "internal/projector",
-            "internal/inference",
-            "internal/hfgguf",
-            "internal/modelrecipe",
-            "compatibility.json"
+            "internal/dataset",
+            "internal/curation",
+            "cmd/evaluate"
           ],
-          "rationale": "Pin Qwen/Qwen3-VL-Embedding-2B at 9f2f7e710d6d81056aa5c0a4f04764fec6bb7bda. Exercise all three embedding routes. Reject unsupported media instead of pooling markers. Freeze independent vectors and retrieval bounds before testing. Compare exact tokens, pixels, positions and deepstack rows, last-token L2 embeddings, text ranks and discriminating caption-to-image search including swapped images. Record exact compatibility scope. Recheck final kernels before release."
+          "rationale": "Host work during CUDA validation. Derive family membership and held-out exclusions from source bytes and eval references, preserve matched contexts, prevent exploratory reuse and expose only the allowed views. Bind the result into both live receipts. Preserve the negative baseline."
         },
         {
           "id": "live-qualification",
@@ -46,11 +43,15 @@
           "card_work": true,
           "files": [
             "internal/evaluation",
-            "internal/dataset"
+            "internal/dataset",
+            "internal/curation",
+            "cmd/evaluate",
+            "internal/server"
           ],
           "rationale": "Bind source, family, membership, plan, text, image, scorer, decode, Qwen3-VL and final kernel identities. Carry release and run IDs to the GUI and both receipts. Reject stale vectors, audit reads, related families, near duplicates and exploratory leakage. Resolve composition cases by ID. Compare selective requalification to a full run after one binding changes. Reuse only identical evidence. Keep aliases on failure or interruption. Retry idempotently. Require both receipts before qualification fits.",
           "depends_on": [
-            "dataset-release/qwen3-vl-serving"
+            "dataset-release/seal",
+            "control-study/levels"
           ]
         },
         {
@@ -64,6 +65,39 @@
           "rationale": "Bind handoff, splits, suites, final kernels, native MOSS and local teachers. Freeze prompts, seeds, budgets, protected families and fresh sealed sets. Reject stale evidence, changed policy, incompatible seams or edit sites through existing representation and publication checks. Require a normal serving entry and exact provenance for each candidate. Start with Qwen3.5-4B. Admit Qwen4 separately after encoder parity. Require a local target or scoped decline.",
           "depends_on": [
             "dataset-release/live-qualification"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "control-study",
+      "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
+      "steps": [
+        {
+          "id": "levels",
+          "title": "Verify pinned TIFA v1.0 terms before admitting prompts. Confirm native MOSS difficulty on development families and reserve matched independent seeds for recipe comparisons inside the one-pass cap.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestTheMOSSControlSliceFreezesWithConfirmedLevels$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation/moss_control_slice.json",
+            "internal/evaluation/control_slice.go",
+            "internal/evaluation/control_slice_test.go"
+          ],
+          "rationale": "Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget.\n\nNote: Bind TIFA at Yushi-Hu/tifa 8e37050f and the final kernels."
+        },
+        {
+          "id": "compare",
+          "title": "Run the bounded progression against fixed order. Freeze the policy from first-round receipts including failures. Let only development results steer the next trial. Judge both frozen searches on fresh MOSS families and report quality by level.",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
+          "files": [
+            "internal/evaluation",
+            "internal/composition",
+            "cmd/evaluate"
+          ],
+          "rationale": "Require permits and the bound protocol. Match prompts, options, seeds, cache and stops. Charge each capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search across all levels. Reject missing attempts and compare once on fresh families. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.\n\nNote: Replay grouped captures through evaluate.",
+          "depends_on": [
+            "control-study/levels",
+            "dataset-release/bind"
           ]
         }
       ]
@@ -90,38 +124,6 @@
             "docs/verification"
           ],
           "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Share one load for grouped, single and resumed replay. Add the joint serving check here. Compare DeltaNet, indexed attention, residuals, both expert paths, logits and decode. MTP off. Retain exact diagnostics, tools, images, cancellation, isolation and Flash Next arithmetic and placement. Separate normal host gaps from instrumentation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory."
-        }
-      ]
-    },
-    {
-      "id": "control-study",
-      "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
-      "steps": [
-        {
-          "id": "levels",
-          "title": "Verify pinned TIFA v1.0 terms before admitting prompts. Confirm native MOSS difficulty on development families and reserve matched independent seeds for recipe comparisons inside the one-pass cap.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestTheMOSSControlSliceFreezesWithConfirmedLevels$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation/moss_control_slice.json",
-            "internal/evaluation/control_slice.go",
-            "internal/evaluation/control_slice_test.go"
-          ],
-          "rationale": "Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget."
-        },
-        {
-          "id": "compare",
-          "title": "Run the bounded progression against fixed order. Freeze the policy from first-round receipts including failures. Let only development results steer the next trial. Judge both frozen searches on fresh MOSS families and report quality by level.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
-          "files": [
-            "internal/evaluation",
-            "internal/composition",
-            "cmd/evaluate"
-          ],
-          "rationale": "Require permits and the bound protocol. Match prompts, options, seeds, cache and stops. Charge each capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search across all levels. Reject missing attempts and compare once on fresh families. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.\n\nNote: Replay grouped captures through evaluate.",
-          "depends_on": [
-            "control-study/levels"
-          ]
         }
       ]
     },

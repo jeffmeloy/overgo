@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"overgo/internal/gguf"
@@ -27,6 +28,7 @@ const (
 const qwen35VisionLayerPrefix = "model.visual.blocks."
 
 type qwen35VisionConfig struct {
+	DType             string   `json:"dtype"`
 	Depth             uint32   `json:"depth"`
 	HiddenActivation  string   `json:"hidden_act"`
 	HiddenSize        uint32   `json:"hidden_size"`
@@ -63,9 +65,34 @@ func Qwen35ProjectorConversion(repository *hfrepo.Repository) ([]gguf.Metadata, 
 	if repository == nil || repository.Tensors == nil || repository.Identity.ModelType != "qwen3_5" {
 		return nil, nil, errors.New("HF/GGUF adapter: invalid Qwen 3.5 projector repository")
 	}
-	var config qwen35VisionConfig
-	if err := strictjson.DecodeBytes(repository.Config["vision_config"], &config); err != nil {
-		return nil, nil, fmt.Errorf("HF/GGUF adapter: Qwen 3.5 vision config: %w", err)
+	metadata, views, err := QwenProjectorView(repository)
+	if err != nil {
+		return nil, nil, err
+	}
+	data := make([]gguf.TensorData, len(views))
+	for i, v := range views {
+		var r io.Reader
+		if source, ok := v.Payload.(safetensors.Tensor); ok {
+			r = source.Reader()
+		} else {
+			r, err = v.Open()
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		data[i] = gguf.TensorData{Name: v.Name, Shape: v.Shape, Type: v.Type, Data: r}
+	}
+	return metadata, data, nil
+}
+
+// QwenProjectorView reads the published vision tower with its temporal patch split and optional deepstack mergers.
+func QwenProjectorView(repository *hfrepo.Repository) ([]gguf.Metadata, []gguf.ViewTensor, error) {
+	if repository == nil || repository.Tensors == nil || (repository.Identity.ModelType != "qwen3_5" && repository.Identity.ModelType != "qwen3_vl") {
+		return nil, nil, errors.New("HF/GGUF adapter: unsupported vision repository")
+	}
+	config, err := qwenVisionConfig(repository)
+	if err != nil {
+		return nil, nil, err
 	}
 	ropeTheta, err := resolveQwen35VisionRope(config.RopeTheta)
 	if err != nil {
@@ -76,7 +103,39 @@ func Qwen35ProjectorConversion(repository *hfrepo.Repository) ([]gguf.Metadata, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("HF/GGUF adapter: Qwen 3.5 processor: %w", err)
 	}
-	decodeErr := strictjson.DecodeBounded(file, 1<<20, &processor)
+	var decodeErr error
+	if config.ModelType == "qwen3_vl" {
+		var published struct {
+			qwen35VisionProcessor
+			CropSize        *struct{} `json:"crop_size"`
+			DataFormat      string    `json:"data_format"`
+			DefaultSquare   bool      `json:"default_to_square"`
+			Device          *string   `json:"device"`
+			DisableGrouping *bool     `json:"disable_grouping"`
+			Crop            bool      `json:"do_center_crop"`
+			RGB             bool      `json:"do_convert_rgb"`
+			Pad             bool      `json:"do_pad"`
+			InputFormat     *string   `json:"input_data_format"`
+			PadSize         *struct{} `json:"pad_size"`
+			ReturnTensors   *string   `json:"return_tensors"`
+			Min             uint32    `json:"min_pixels"`
+			Max             uint32    `json:"max_pixels"`
+			Resample        int       `json:"resample"`
+			Normalize       bool      `json:"do_normalize"`
+			Rescale         bool      `json:"do_rescale"`
+			Resize          bool      `json:"do_resize"`
+			Scale           float64   `json:"rescale_factor"`
+		}
+		decodeErr = strictjson.DecodeBounded(file, 1<<20, &published)
+		processor = published.qwen35VisionProcessor
+		if decodeErr == nil && (published.Min == 0 || published.Min > published.Max || published.Min != processor.Size.ShortestEdge || published.Max != processor.Size.LongestEdge ||
+			published.Crop || published.Pad || !published.RGB || published.DataFormat != "channels_first" ||
+			!published.Normalize || !published.Rescale || !published.Resize || published.Resample != 3 || published.Scale != 1.0/255) {
+			decodeErr = errors.New("HF/GGUF adapter: unsupported image processor")
+		}
+	} else {
+		decodeErr = strictjson.DecodeBounded(file, 1<<20, &processor)
+	}
 	closeErr := file.Close()
 	if decodeErr != nil || closeErr != nil {
 		return nil, nil, errors.Join(decodeErr, closeErr)
@@ -104,6 +163,15 @@ func Qwen35ProjectorConversion(repository *hfrepo.Repository) ([]gguf.Metadata, 
 		gguf.ArrayMetadata("clip.vision.image_mean", gguf.ValueTypeFloat32, processor.ImageMean),
 		gguf.ArrayMetadata("clip.vision.image_std", gguf.ValueTypeFloat32, processor.ImageStd),
 	}
+	if config.ModelType == "qwen3_vl" {
+		layers := make([]bool, config.Depth)
+		for _, layer := range config.DeepstackIndexes {
+			layers[layer] = true
+		}
+		metadata = append(metadata, gguf.ArrayMetadata("clip.vision.is_deepstack_layers", gguf.ValueTypeBool, layers),
+			gguf.Uint32Metadata("clip.vision.image_min_pixels", processor.Size.ShortestEdge),
+			gguf.Uint32Metadata("clip.vision.image_max_pixels", processor.Size.LongestEdge))
+	}
 	tensors, err := qwen35ProjectorTensors(repository.Tensors, config)
 	if err != nil {
 		return nil, nil, err
@@ -113,12 +181,12 @@ func Qwen35ProjectorConversion(repository *hfrepo.Repository) ([]gguf.Metadata, 
 
 func validateQwen35VisionConfig(config qwen35VisionConfig, processor qwen35VisionProcessor) error {
 	side := uint32(math.Sqrt(float64(config.Positions)))
-	if config.ModelType != "qwen3_5" || config.HiddenActivation != "gelu_pytorch_tanh" || config.InChannels != qwen35VisionChannels ||
+	if config.HiddenActivation != "gelu_pytorch_tanh" || config.InChannels != qwen35VisionChannels ||
 		config.Depth == 0 || config.HiddenSize == 0 || config.IntermediateSize == 0 || config.Heads == 0 ||
 		config.Positions == 0 || side*side != config.Positions || config.OutputHidden == 0 || config.PatchSize == 0 ||
 		config.MergeSize == 0 || config.TemporalPatchSize != qwen35TemporalPatchSlices || config.HiddenSize%config.Heads != 0 ||
 		processor.PatchSize != config.PatchSize || processor.TemporalPatchSize != config.TemporalPatchSize ||
-		processor.MergeSize != config.MergeSize || len(config.DeepstackIndexes) != 0 ||
+		processor.MergeSize != config.MergeSize ||
 		len(processor.ImageMean) != qwen35VisionChannels || len(processor.ImageStd) != qwen35VisionChannels {
 		return errors.New("HF/GGUF adapter: Qwen 3.5 vision configuration is unsupported")
 	}
@@ -144,8 +212,8 @@ func finiteFloat32(value float32) bool {
 	return !math.IsNaN(float64(value)) && !math.IsInf(float64(value), 0)
 }
 
-func qwen35ProjectorTensors(source *safetensors.Source, config qwen35VisionConfig) ([]gguf.TensorData, error) {
-	result := make([]gguf.TensorData, 0, 2+int(config.Depth)*12)
+func qwen35ProjectorTensors(source *safetensors.Source, config qwen35VisionConfig) ([]gguf.ViewTensor, error) {
+	result := make([]gguf.ViewTensor, 0, len(source.Tensors))
 	for _, sourceName := range source.Names() {
 		if !strings.HasPrefix(sourceName, "model.visual.") {
 			continue
@@ -163,11 +231,21 @@ func qwen35ProjectorTensors(source *safetensors.Source, config qwen35VisionConfi
 			continue
 		}
 		destination, ok := qwen35ProjectorTensorName(sourceName)
+		if index, suffix, found := safetensors.LayerName(sourceName, "model.visual.deepstack_merger_list."); found {
+			i, err := strconv.Atoi(index)
+			if err != nil || i < 0 || i >= len(config.DeepstackIndexes) {
+				return nil, fmt.Errorf("HF/GGUF adapter: invalid deepstack index %s", index)
+			}
+			switch suffix {
+			case "norm.weight", "norm.bias", "linear_fc1.weight", "linear_fc1.bias", "linear_fc2.weight", "linear_fc2.bias":
+				destination, ok = fmt.Sprintf("v.deepstack.%d.%s", config.DeepstackIndexes[i], strings.TrimPrefix(suffix, "linear_")), true
+			}
+		}
 		if !ok {
 			return nil, fmt.Errorf("HF/GGUF adapter: Qwen 3.5 projector tensor %q has no mapping", sourceName)
 		}
-		result = append(result, gguf.TensorData{
-			Name: destination, Shape: gguf.ReverseShape(tensor.Shape), Type: gguf.DTypeBF16, Data: tensor.Reader(),
+		result = append(result, gguf.ViewTensor{
+			Name: destination, Shape: gguf.ReverseShape(tensor.Shape), Type: gguf.DTypeBF16, Payload: tensor,
 		})
 	}
 	sort.Slice(result, func(left, right int) bool { return result[left].Name < result[right].Name })
@@ -207,7 +285,7 @@ func qwen35ProjectorTensorName(source string) (string, bool) {
 	return "v.blk." + layer + "." + destination, true
 }
 
-func qwen35TemporalPatchTensors(tensor safetensors.Tensor, config qwen35VisionConfig) ([]gguf.TensorData, error) {
+func qwen35TemporalPatchTensors(tensor safetensors.Tensor, config qwen35VisionConfig) ([]gguf.ViewTensor, error) {
 	want := []uint64{uint64(config.HiddenSize), qwen35VisionChannels, uint64(config.TemporalPatchSize), uint64(config.PatchSize), uint64(config.PatchSize)}
 	if len(tensor.Shape) != len(want) {
 		return nil, errors.New("HF/GGUF adapter: Qwen 3.5 temporal patch rank is invalid")
@@ -218,15 +296,15 @@ func qwen35TemporalPatchTensors(tensor safetensors.Tensor, config qwen35VisionCo
 		}
 	}
 	shape := []uint64{uint64(config.PatchSize), uint64(config.PatchSize), qwen35VisionChannels, uint64(config.HiddenSize)}
-	result := make([]gguf.TensorData, qwen35TemporalPatchSlices)
+	result := make([]gguf.ViewTensor, qwen35TemporalPatchSlices)
 	for temporal := range result {
 		name := "v.patch_embd.weight"
 		if temporal == 1 {
 			name += ".1"
 		}
-		result[temporal] = gguf.TensorData{
+		result[temporal] = gguf.ViewTensor{
 			Name:  name,
-			Shape: shape, Type: gguf.DTypeBF16, Data: qwen35TemporalPatchReader(tensor, temporal, config),
+			Shape: shape, Type: gguf.DTypeBF16, Open: func() (io.Reader, error) { return qwen35TemporalPatchReader(tensor, temporal, config), nil },
 		}
 	}
 	return result, nil

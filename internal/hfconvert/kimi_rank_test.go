@@ -42,7 +42,7 @@ func TestKimiDeclaredRankConversion(t *testing.T) {
 		t.Helper()
 		data := testcheck.Must(json.Marshal(source))(t)
 		testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "tokenizer.json"), data, 0600))
-		return tokenizerMetadata(dir, 163588, nil)
+		return tokenizerMetadata(dir, 163588, nil, false)
 	}
 	metadata := testcheck.Must(convert(makeSource()))(t)
 	vocab := testcheck.Must(tokenizer.Load(&gguf.File{Metadata: metadata}))(t)

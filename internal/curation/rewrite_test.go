@@ -76,6 +76,17 @@ func TestRewriteAttemptsMatchPinnedM4(t *testing.T) {
 	run.rewriter, run.scorer = "stub-rewriter", "stub-scorer"
 	got := testcheck.Must(run.replayRewrites(t.Context(), table, work))(t)
 	files := loadReferencePin(t).Inventory.Files
+	cal := got.Calibration
+	if cal.Units != 60 || cal.Judged != 24 || !cal.Scorer || cal.Preserving != 180 || cal.Disfluent != 120 {
+		t.Errorf("unexpected M4 calibration %+v", cal)
+	}
+	meta := []string{
+		dumpRow(map[string]any{"key": "deslop-validity.meaning-refused", "value": cal.MeaningRefused}),
+		dumpRow(map[string]any{"key": "deslop-validity.fluency-refused", "value": cal.FluencyRefused}),
+		dumpRow(map[string]any{"key": "deslop_fluency", "value": "measured"}),
+	}
+	slices.Sort(meta)
+	sameRows(t, "rewrite calibration", meta, tableRows(t, validity, "meta"))
 	limits := map[string]string{"deslop-rewrite.meaning": got.Settings.Meaning, "deslop-rewrite.fluency_margin": got.Settings.FluencyMargin}
 	for _, change := range validity {
 		if change.Op != "+" || change.Table != "threshold" {
@@ -106,14 +117,48 @@ func TestRewriteAttemptsMatchPinnedM4(t *testing.T) {
 			t.Errorf("%s digest %s, want %s", name, digest, want)
 		}
 	}
-	for _, key := range recordedKeys(t, attempts) {
-		if run.calls.asked[key] == 0 {
-			t.Fatalf("did not replay stage call %s", key)
-		}
+	if want := recordedKeys(t, slices.Concat(validity, attempts)); !slices.Equal(run.calls.askedSince(nil), want) {
+		t.Fatalf("replayed %d distinct calls, expected both stages' %d", len(run.calls.asked), len(want))
 	}
 	clear(run.calls.responses)
 	if _, err := run.replayRewrites(t.Context(), table, work); !errors.Is(err, errUnrecordedCall) {
 		t.Errorf("missing recording: %v", err)
+	}
+}
+
+func TestRewriteCalibrationWithdrawsUnsupportedLimits(t *testing.T) {
+	validity := pinnedStageEntry(t, "testdata/combine_sharegpt_020-deslop-validity.jsonl.gz", "020-deslop-validity.jsonl.gz")
+	run := stageRun(t, referenceStageVectorsAndEntries(t), validity)
+	run.rewriter = "stub-rewriter"
+	table, work := pinnedRewriteUnits(t, run)
+	var report RewriteEvidence
+	report.Settings.Meaning, report.Settings.FluencyMargin = "0.99", "0.1"
+	first := testcheck.Must(run.calibrateRewrites(t.Context(), table, work.units, &report))(t)
+	if len(first) != 60 || report.Settings != referenceRewrite || report.Calibration.MeaningRefused == "" || report.Calibration.Scorer || report.Calibration.FluencyRefused != "no fluency_scorer role: the condition is unmeasured" {
+		t.Fatalf("retained unsupported calibration %+v", report)
+	}
+	run.scorer = "stub-scorer"
+	clear(run.calls.asked)
+	testcheck.Must(run.calibrateRewrites(t.Context(), table, work.units, &report))(t)
+	if want := recordedKeys(t, validity); !slices.Equal(run.calls.askedSince(nil), want) {
+		t.Fatalf("calibration asked %d distinct calls, want exactly %d", len(run.calls.asked), len(want))
+	}
+	if report.Settings != referenceRewrite || !report.Calibration.Scorer || report.Calibration.FluencyRefused == "" {
+		t.Fatalf("missing calibration refusal %+v", report)
+	}
+	for _, tc := range []struct {
+		positive, negative []float64
+		want               string
+	}{
+		{[]float64{0, -0.25}, []float64{-0.5, -1}, "0.250000"},
+		{[]float64{0, -1}, []float64{-1, -2}, "0"},
+		{[]float64{0, -1}, []float64{0, -1}, ""},
+		{nil, []float64{-1}, ""},
+	} {
+		value, reason := fluencyMargin(tc.positive, tc.negative, "0.5")
+		if value != tc.want || (value == "") != (reason != "") {
+			t.Errorf("%+v got %q (%s)", tc, value, reason)
+		}
 	}
 }
 

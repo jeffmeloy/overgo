@@ -400,6 +400,10 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 						Digest                        string
 						CandidateDigest               string `json:"candidate_digest"`
 						DecisionDigest                string `json:"decision_digest"`
+						Calibration                   struct {
+							MeaningRefused string `json:"meaning_refused"`
+							FluencyRefused string `json:"fluency_refused"`
+						}
 					}
 				}
 				Candidates int
@@ -424,6 +428,9 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		}
 		if audit := phrases.Rewrites; audit.CandidateDigest != artifact.SHA256Hex(nil) || audit.DecisionDigest != artifact.SHA256Hex(nil) {
 			t.Fatalf("missing empty rewrite audit %+v", audit)
+		}
+		if c := phrases.Rewrites.Calibration; c.MeaningRefused != "no rewrite units to calibrate on" || c.FluencyRefused != c.MeaningRefused {
+			t.Fatalf("missing empty fit calibration refusals %+v", c)
 		}
 		for _, mode := range []string{"meaning", "words"} {
 			scores := panel.Retrieval[mode]

@@ -664,12 +664,12 @@ type judgeVerdict struct {
 	inconsistent bool
 }
 
-// askJudge puts the same_record question to the judge in both orders (judge.py Judge.ask): an answer that is not yes
+// askJudge puts a symmetric question to the judge in both orders (judge.py Judge.ask): an answer that is not yes
 // or no is a failure, two orders that disagree are inconsistent.
-func (run *nearRun) askJudge(a, b string) (judgeVerdict, error) {
+func (run *nearRun) askJudge(rubric, a, b string) (judgeVerdict, error) {
 	var answers []string
 	for _, order := range [][2]string{{a, b}, {b, a}} {
-		content := strings.ReplaceAll(strings.ReplaceAll(sameRecordRubric, "{a}", order[0]), "{b}", order[1])
+		content := strings.ReplaceAll(strings.ReplaceAll(rubric, "{a}", order[0]), "{b}", order[1])
 		request := map[string]any{"messages": []any{map[string]any{"role": dataset.RoleUser, "content": content}}, "max_tokens": 3, "temperature": 0}
 		response, err := run.calls.post(run.judge, completionsPath, request)
 		if err != nil {
@@ -859,7 +859,7 @@ func (run *nearRun) calibrate(candidates []nearCandidate, minJaccard string, con
 	var judge JudgeCounts
 	for index, constructed := range cases {
 		conversation := run.conversations[constructed.source]
-		verdict, err := run.askJudge(conversation.rendered(), "User: "+conversation.turns[0].text+"\nAssistant: "+constructed.text)
+		verdict, err := run.askJudge(sameRecordRubric, conversation.rendered(), "User: "+conversation.turns[0].text+"\nAssistant: "+constructed.text)
 		if err != nil {
 			return calibration{}, err
 		}
@@ -906,7 +906,7 @@ func (run *nearRun) calibrate(candidates []nearCandidate, minJaccard string, con
 				strings.Compare(left.a, right.a), strings.Compare(left.b, right.b))
 		})
 		for _, pair := range inBand[:min(settings.perBand, len(inBand))] {
-			verdict, err := run.askJudge(run.conversations[pair.a].rendered(), run.conversations[pair.b].rendered())
+			verdict, err := run.askJudge(sameRecordRubric, run.conversations[pair.a].rendered(), run.conversations[pair.b].rendered())
 			if err != nil {
 				return calibration{}, err
 			}

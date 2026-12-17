@@ -146,6 +146,59 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 		prompt("What is 3 + 3? Reply with the number only.", nil),
 		prompt("Respond with just the capital of Germany.", nil),
 	})
+
+	// Extend the original 16-token development screen to natural stops.
+	// Hold rendering and greedy choices fixed. The presence of an answer
+	// is a smoke check only. Report exact answers and truncation separately.
+	panel := [][2]string{
+		{"Capital of Italy?", "Rome"}, {"Capital of Austria?", "Vienna"}, {"Capital of Japan?", "Tokyo"}, {"Capital of Spain?", "Madrid"},
+		{"Only the capital of Kenya.", "Nairobi"}, {"Only the capital of India.", "New Delhi"}, {"Only the capital of Egypt.", "Cairo"}, {"Only the capital of Peru.", "Lima"},
+		{"Answer only. Capital of Canada?", "Ottawa"}, {"Answer only. Capital of Norway?", "Oslo"}, {"Answer only. Capital of Portugal?", "Lisbon"}, {"Answer only. Capital of Chile?", "Santiago"},
+		{"Return only the capital of Poland.", "Warsaw"}, {"Return only the capital of Brazil.", "Brasília"}, {"Return only the capital of Ireland.", "Dublin"}, {"Return only the capital of Finland.", "Helsinki"},
+		{"7+4?", "11"}, {"15-8?", "7"}, {"6*9?", "54"}, {"32/8?", "4"},
+		{"Number only. 12+19?", "31"}, {"Number only. 47-8?", "39"}, {"Number only. 7*9?", "63"}, {"Number only. 63/9?", "7"},
+		{"Opposite of hot?", "cold"}, {"Opposite of left?", "right"}, {"Opposite of open?", "closed"}, {"Opposite of north?", "south"},
+		{"Translate chien to English.", "dog"}, {"Translate gato to English.", "cat"}, {"Translate pomme to English.", "apple"}, {"Translate Wasser to English.", "water"},
+		{"日本的首都？", "东京"}, {"中国的首都？", "北京"}, {"英国的首都？", "伦敦"}, {"美国的首都？", "华盛顿"},
+		{"Only the chemical symbol for silver.", "Ag"}, {"Only the chemical symbol for tin.", "Sn"}, {"Only the chemical symbol for lead.", "Pb"}, {"Only the chemical symbol for gold.", "Au"},
+	}
+	eog := r.SamplingEOGTokens()
+	var completed, short, literal, normalized, matched, generated int
+	for i, pair := range panel {
+		ids, answer, read := generate(prompt(pair[0], nil), modelapi.GenerateOptions{
+			MaxNewTokens: 512, ParseSpecial: true, DeviceGreedy: true, PlainDecode: true,
+		}, nil, 0)
+		tokens := ids[read.Tokens:]
+		generated += len(tokens)
+		body := strings.TrimSpace(answer.Content)
+		stopped := slices.Contains(eog, tokens[len(tokens)-1])
+		if stopped {
+			completed++
+			if len(tokens) <= 16 {
+				short++
+			}
+		}
+		if body == pair[1] {
+			literal++
+		}
+		if strings.EqualFold(strings.TrimSuffix(body, "."), pair[1]) {
+			normalized++
+		}
+		if strings.Contains(strings.ToLower(body), strings.ToLower(pair[1])) {
+			matched++
+		} else {
+			t.Errorf("case %d %q missing %q from %q", i, pair[0], pair[1], body)
+		}
+		if !stopped || read.Cached != 0 {
+			t.Errorf("case %d stopped=%t cached=%d, generated %d tokens", i, stopped, read.Cached, len(tokens))
+		}
+		t.Logf("continuation %s", testcheck.Must(json.Marshal(struct {
+			Case           int
+			Prompt, Tokens []tokenizer.TokenID
+			Answer         string
+		}{i, ids[:read.Tokens], tokens, body}))(t))
+	}
+	t.Logf("%d requests, %d generated tokens, %d ended by 16, %d ended by 512, %d contained the answer, %d literal, %d normalized", len(panel), generated, short, completed, matched, literal, normalized)
 }
 
 // checkQwen4Rows compares both selectors on identical inputs, then compares

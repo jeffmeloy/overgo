@@ -112,23 +112,24 @@ func dumpDigest(rows []string) string {
 
 // RewriteEvidence summarizes a recorded fit run without exporting its text.
 type RewriteEvidence struct {
-	Settings        rewriteSettings `json:"settings"`
-	Attempts        int             `json:"attempts"`
-	Accepted        int             `json:"accepted"`
-	Exhausted       int             `json:"exhausted"`
-	Failures        map[string]int  `json:"failures"`
-	Digest          string          `json:"digest"`
-	Edits           int             `json:"edits"`
-	Messages        int             `json:"messages"`
-	ExhaustedTurns  int             `json:"exhausted_turns"`
-	FullyRewritten  int             `json:"fully_rewritten"`
-	EditDigest      string          `json:"edit_digest"`
-	MessageDigest   string          `json:"message_digest"`
-	FlagDigest      string          `json:"flag_digest"`
-	Candidates      int             `json:"candidates"`
-	AcceptedPhrases int             `json:"accepted_phrases"`
-	CandidateDigest string          `json:"candidate_digest"`
-	DecisionDigest  string          `json:"decision_digest"`
+	Calibration     rewriteCalibration `json:"calibration"`
+	Settings        rewriteSettings    `json:"settings"`
+	Attempts        int                `json:"attempts"`
+	Accepted        int                `json:"accepted"`
+	Exhausted       int                `json:"exhausted"`
+	Failures        map[string]int     `json:"failures"`
+	Digest          string             `json:"digest"`
+	Edits           int                `json:"edits"`
+	Messages        int                `json:"messages"`
+	ExhaustedTurns  int                `json:"exhausted_turns"`
+	FullyRewritten  int                `json:"fully_rewritten"`
+	EditDigest      string             `json:"edit_digest"`
+	MessageDigest   string             `json:"message_digest"`
+	FlagDigest      string             `json:"flag_digest"`
+	Candidates      int                `json:"candidates"`
+	AcceptedPhrases int                `json:"accepted_phrases"`
+	CandidateDigest string             `json:"candidate_digest"`
+	DecisionDigest  string             `json:"decision_digest"`
 }
 
 type rewriteSettings struct {
@@ -158,8 +159,41 @@ Sentence before it: {context}
 Sentence: {sentence}
 `
 
+type rewriteReply struct {
+	key, parameters, output, failure string
+	seed                             uint64
+}
+
+func (run *nearRun) rewriteCall(u rewriteUnit, avoid map[string]bool, id string, attempt int, cfg rewriteSettings) (rewriteReply, error) {
+	phrases := slices.Sorted(maps.Keys(avoid))
+	for i, p := range phrases {
+		phrases[i] = `"` + p + `"`
+	}
+	prompt := strings.ReplaceAll(rewriteTemplate, "{phrases}", strings.Join(phrases, "; "))
+	prompt = strings.ReplaceAll(prompt, "{context}", cmp.Or(u.context, "(none)"))
+	prompt = strings.ReplaceAll(prompt, "{sentence}", u.sentence)
+	// The reference budgets twice the sentence's words plus 32 tokens.
+	limit := 2*len(strings.FieldsFunc(u.sentence, dataset.PythonIsSpace)) + 32
+	parameters := string(canonicalJSON(map[string]any{"temperature": cfg.Temperature, "max_tokens": limit}))
+
+	seed := artifact.HashUniform("deslop-seed", id+":"+strconv.Itoa(attempt)) % (1 << 31)
+	key, response, err := run.calls.recorded(run.rewriter, completionsPath, map[string]any{
+		"messages":   []any{map[string]any{"role": "user", "content": prompt}},
+		"max_tokens": limit, "seed": seed, "temperature": json.Number(cfg.Temperature),
+	})
+	if err != nil {
+		return rewriteReply{}, fmt.Errorf("rewrite %.12s: %w", id, err)
+	}
+	output, failure, err := completionText(response)
+	return rewriteReply{key: key, parameters: parameters, output: output, failure: failure, seed: seed}, err
+}
+
 func (run *nearRun) replayRewrites(ctx context.Context, table *phraseTable, work *rewriteWork) (*RewriteEvidence, error) {
-	report := &RewriteEvidence{Settings: referenceRewrite, Failures: map[string]int{}}
+	report := &RewriteEvidence{Failures: map[string]int{}}
+	first, err := run.calibrateRewrites(ctx, table, work.units, report)
+	if err != nil {
+		return nil, err
+	}
 	cfg := report.Settings
 	units := work.units
 	outcomes := make(map[rewriteUnit]rewriteOutcome, len(units))
@@ -176,31 +210,17 @@ func (run *nearRun) replayRewrites(ctx context.Context, table *phraseTable, work
 		if err != nil {
 			return nil, err
 		}
-		phrases := slices.Sorted(maps.Keys(units[u]))
-		for i, p := range phrases {
-			phrases[i] = `"` + p + `"`
-		}
-		prompt := strings.ReplaceAll(rewriteTemplate, "{phrases}", strings.Join(phrases, "; "))
-		prompt = strings.ReplaceAll(prompt, "{context}", cmp.Or(u.context, "(none)"))
-		prompt = strings.ReplaceAll(prompt, "{sentence}", u.sentence)
-		// The reference budgets twice the sentence's words plus 32 tokens.
-		limit := 2*len(strings.FieldsFunc(u.sentence, dataset.PythonIsSpace)) + 32
-		parameters := string(canonicalJSON(map[string]any{"temperature": cfg.Temperature, "max_tokens": limit}))
 		check := rewriteCheck{unit: u, table: table, run: run, settings: cfg}
 		result := rewriteOutcome{sentence: sentence, previous: previous, attempt: -1}
 		for attempt := range cfg.MaxAttempts {
-			seed := artifact.HashUniform("deslop-seed", sentence+":"+previous+":"+strconv.Itoa(attempt)) % (1 << 31)
-			key, response, err := run.calls.recorded(run.rewriter, completionsPath, map[string]any{
-				"messages":   []any{map[string]any{"role": "user", "content": prompt}},
-				"max_tokens": limit, "seed": seed, "temperature": json.Number(cfg.Temperature),
-			})
-			if err != nil {
-				return nil, fmt.Errorf("rewrite %.12s: %w", sentence, err)
+			reply, ok := first[u]
+			if attempt != 0 || !ok {
+				reply, err = run.rewriteCall(u, units[u], sentence+":"+previous, attempt, cfg)
+				if err != nil {
+					return nil, err
+				}
 			}
-			output, failed, err := completionText(response)
-			if err != nil {
-				return nil, err
-			}
+			output, failed := reply.output, reply.failure
 			scores := map[string]string{}
 			if failed == "" {
 				failed, err = check.assess(output, scores)
@@ -219,9 +239,9 @@ func (run *nearRun) replayRewrites(ctx context.Context, table *phraseTable, work
 				result.attempt, result.output = attempt, output
 			}
 			rows = append(rows, dumpRow(map[string]any{
-				"sentence_hash": sentence, "context_hash": previous, "attempt": attempt, "call_key": key,
-				"model": run.rewriter, "template_version": version, "parameters": parameters,
-				"seed": seed, "output": output, "logprobs": nil, "scores": string(canonicalJSON(scores)),
+				"sentence_hash": sentence, "context_hash": previous, "attempt": attempt, "call_key": reply.key,
+				"model": run.rewriter, "template_version": version, "parameters": reply.parameters,
+				"seed": reply.seed, "output": output, "logprobs": nil, "scores": string(canonicalJSON(scores)),
 				"failed": reason, "accepted": accepted,
 			}))
 			if accepted == 1 {
@@ -354,16 +374,16 @@ func protectedSpans(text string) []string {
 	return result
 }
 
-func (c *rewriteCheck) assess(output string, scores map[string]string) (string, error) {
+func (c *rewriteCheck) exactFailure(output string, scores map[string]string) string {
 	hits := func(text string) []phraseHit {
 		return c.table.score(nearConversation{turns: []nearTurn{{kind: dataset.TurnText, role: dataset.RoleAssistant, text: text}}}, nil).hits
 	}
 	if len(hits(output)) > 0 {
-		return "phrase", nil
+		return "phrase"
 	}
 	source := c.unit.sentence
 	if !slices.Equal(numerals(source), numerals(output)) || !slices.Equal(protectedSpans(source), protectedSpans(output)) {
-		return "invariants", nil
+		return "invariants"
 	}
 	// Count the union of the original matched spans, including overlaps.
 	end, covered := 0, 0
@@ -375,7 +395,14 @@ func (c *rewriteCheck) assess(output string, scores map[string]string) (string, 
 	ratio, kept := n/float64(max(1, length)), n/float64(max(1, length-covered))
 	scores["length_ratio"], scores["kept_ratio"] = decimals(ratio), decimals(kept)
 	if fraction(scores["kept_ratio"]).Cmp(fraction(c.settings.MinRatio)) < 0 || fraction(scores["length_ratio"]).Cmp(fraction(c.settings.MaxRatio)) > 0 {
-		return "length", nil
+		return "length"
+	}
+	return ""
+}
+
+func (c *rewriteCheck) assess(output string, scores map[string]string) (string, error) {
+	if failed := c.exactFailure(output, scores); failed != "" {
+		return failed, nil
 	}
 	embed := func(text string) ([]float32, error) {
 		rows, err := c.run.embedTexts([]string{text}, c.run.identity.documentTemplate)
@@ -386,7 +413,7 @@ func (c *rewriteCheck) assess(output string, scores map[string]string) (string, 
 	}
 	var err error
 	if c.original == nil {
-		c.original, err = embed(source)
+		c.original, err = embed(c.unit.sentence)
 		if err != nil {
 			return "", err
 		}
@@ -404,6 +431,19 @@ func (c *rewriteCheck) assess(output string, scores map[string]string) (string, 
 		scores["fluency"] = "unmeasured"
 		return "", nil
 	}
+	delta, err := c.fluencyDelta(output)
+	if err != nil {
+		return "", err
+	}
+	scores["fluency_delta"] = decimals(delta)
+	if fraction(scores["fluency_delta"]).Cmp(fraction("-"+c.settings.FluencyMargin)) < 0 {
+		return "fluency", nil
+	}
+	return "", nil
+}
+
+func (c *rewriteCheck) fluencyDelta(output string) (float64, error) {
+	var err error
 	prefix := c.unit.context
 	if prefix != "" {
 		prefix += "\n"
@@ -412,25 +452,20 @@ func (c *rewriteCheck) assess(output string, scores map[string]string) (string, 
 		if prefix != "" {
 			_, c.skip, err = c.run.fluency(prefix, 0)
 			if err != nil {
-				return "", err
+				return 0, err
 			}
 		}
-		base, _, err := c.run.fluency(prefix+source, c.skip)
+		base, _, err := c.run.fluency(prefix+c.unit.sentence, c.skip)
 		if err != nil {
-			return "", err
+			return 0, err
 		}
 		c.fluency = &base
 	}
 	value, _, err := c.run.fluency(prefix+output, c.skip)
 	if err != nil {
-		return "", err
+		return 0, err
 	}
-	delta := value - *c.fluency
-	scores["fluency_delta"] = decimals(delta)
-	if fraction(scores["fluency_delta"]).Cmp(fraction("-"+c.settings.FluencyMargin)) < 0 {
-		return "fluency", nil
-	}
-	return "", nil
+	return value - *c.fluency, nil
 }
 
 func (run *nearRun) fluency(text string, skip int) (float64, int, error) {

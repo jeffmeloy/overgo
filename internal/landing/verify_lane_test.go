@@ -106,6 +106,7 @@ func TestShipped(t *testing.T) {
 // TestVerificationRejectsPartialLaneCredit exercises the gate with
 // selectors the ordinary verifier still owns and two refusals after start.
 func TestVerificationRejectsPartialLaneCredit(t *testing.T) {
+	t.Parallel()
 	const whole = "go test -tags=cudatest -count=1 ./internal/p -run '^TestShipped$'"
 	const assertion = "if a() != \"shipped\" { t.Fatal(a()) }"
 	for _, tc := range []struct {
@@ -121,12 +122,13 @@ func TestVerificationRejectsPartialLaneCredit(t *testing.T) {
 		{"undo-passed", whole, "if a()==\"\" {t.Fatal(a())}", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			f := newCheckedFixture(t, map[string]string{
 				"internal/p/p.go":             "package p\n\nfunc a() string { return \"base\" }\n",
 				"internal/p/p_device_test.go": "//go:build cudatest\n\npackage p\n\nimport \"testing\"\n\nfunc TestShipped(t *testing.T) { " + tc.body + " }\n",
 			}, tc.check)
 			f.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
-			ctx := withLanes(atLaneTurn(t.Context(), testcheck.MachineName("verify-partial")), []lane{{name: "cuda", tags: cudaTag, environment: []string{cudaTestEnvironment}, packages: []string{"./internal/p"}}})
+			ctx := withLanes(atLaneTurn(t.Context(), testcheck.MachineName("verify-partial-"+tc.name)), []lane{{name: "cuda", tags: cudaTag, environment: []string{cudaTestEnvironment}, packages: []string{"./internal/p"}}})
 			var log strings.Builder
 			head, err := Run(ctx, Options{Repo: f.repo, Ref: "row/do", Log: &log, Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 			if (err != nil) != tc.refuse || (head == "") != tc.refuse || tc.refuse && !strings.Contains(log.String(), "verify") {

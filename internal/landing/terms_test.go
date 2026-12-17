@@ -255,6 +255,7 @@ func TestChangedCheckPreservesAcceptedObligations(t *testing.T) {
 		{"more evidence", gap, gap + " && " + two, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			fixture := newCheckedFixture(t, map[string]string{"a.txt": "before\n"}, tc.prior)
 			editPlan(t, fixture, func(d *plan.Plan) { d.Items[0].Steps[0].Verify = tc.next })
 			for _, ref := range []string{PlanOnlyRef, "row/do"} {
@@ -272,6 +273,7 @@ func TestChangedCheckPreservesAcceptedObligations(t *testing.T) {
 	}
 
 	t.Run("a retirement earns no pass", func(t *testing.T) {
+		t.Parallel()
 		fixture := newCheckedFixture(t, nil, two)
 		next := rowPlan([2]string{"carry", two})
 		testcheck.NoError(t, plan.Save(fixture.planPath(), next))
@@ -283,6 +285,7 @@ func TestChangedCheckPreservesAcceptedObligations(t *testing.T) {
 		testcheck.NoError(t, checkPlanCandidate(t, fixture, PlanOnlyRef))
 	})
 	t.Run("only the exact answer", func(t *testing.T) {
+		t.Parallel()
 		fixture := newCheckedFixture(t, nil, two)
 		prior := rowPlan([2]string{"do", two})
 		prior.Decisions = []plan.Decision{{ID: "choice", Question: "Which check?", Options: []string{two, one}, Recommendation: two, Asked: "2026-12-12", Blocks: []string{"row"}}}

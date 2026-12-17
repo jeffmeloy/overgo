@@ -158,6 +158,10 @@ func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 	// Serial: the fixture's cells phase sets GOFLAGS for its builds, and it and its onboarding read OVERGO_DATA_ROOT.
 	t.Setenv("GOFLAGS", "-trimpath")
 	t.Setenv("NV_VIDEO_EFFECTS_PATH", "")
+	// The store path is part of the measured inputs. Keep it fixed and
+	// restore each data edit before the next case. Every checkout is private.
+	measured := measureFixtureCycle(t)
+	record := testcheck.Must(filepath.Rel(measured.repo, measured.record))(t)
 	unchanged := func(map[string]string) {}
 	for name, test := range map[string]struct {
 		change func(*testing.T, measuredCycle)
@@ -193,11 +197,16 @@ func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 		}, want: "kept no coverage of every cell it chose passed"},
 		"a record published beside the run": {change: func(t *testing.T, cycle measuredCycle) {
 			data := testcheck.Must(os.ReadFile(cycle.published(t)))(t)
-			testcheck.WriteTextFile(t, scorecard.Directory(cycle.roots.Store), "scorecard-29991231T000000Z.json", string(data))
+			dir := scorecard.Directory(cycle.roots.Store)
+			const name = "scorecard-29991231T000000Z.json"
+			testcheck.WriteTextFile(t, dir, name, string(data))
+			t.Cleanup(func() { testcheck.NoError(t, os.Remove(filepath.Join(dir, name))) })
 		}, want: "a hand publication: the newest record is scorecard-29991231T000000Z.json"},
 		"a record changed since its publication": {change: func(t *testing.T, cycle measuredCycle) {
 			path := cycle.published(t)
-			testcheck.NoError(t, os.WriteFile(path, append(testcheck.Must(os.ReadFile(path))(t), '\n'), 0o644))
+			original := testcheck.Must(os.ReadFile(path))(t)
+			t.Cleanup(func() { testcheck.NoError(t, os.WriteFile(path, original, 0o644)) })
+			testcheck.NoError(t, os.WriteFile(path, append(original, '\n'), 0o644))
 		}, want: "a hand publication"},
 		"a credited publication of another record": {change: func(t *testing.T, cycle measuredCycle) {
 			cycle.edit(t, func(phases []map[string]any) {
@@ -220,7 +229,9 @@ func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 			})
 		}, want: "stale credit: "},
 		"a data root rewritten since its cells read it": {change: func(t *testing.T, cycle measuredCycle) {
-			testcheck.WriteTextFile(t, cycle.roots.Datasets, "written-since.txt", "rewritten\n")
+			const name = "written-since.txt"
+			testcheck.WriteTextFile(t, cycle.roots.Datasets, name, "rewritten\n")
+			t.Cleanup(func() { testcheck.NoError(t, os.Remove(filepath.Join(cycle.roots.Datasets, name))) })
 		}, want: "the data root no longer holds what its cells read"},
 		"a cell more measured than a cycle chooses now": {change: func(t *testing.T, cycle measuredCycle) {
 			cycle.run(t, func(run *plan.MeasurementRun) { progress(t, run).Total, progress(t, run).Done = 1, 1 })
@@ -246,7 +257,10 @@ func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 		"the run's publication as the plan's closing baseline": {closing: unchanged, closingName: true, pastBaseline: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			cycle := measureFixtureCycle(t)
+			cycle := measured
+			cycle.repo = t.TempDir()
+			cycle.record = filepath.Join(cycle.repo, record)
+			testcheck.NoError(t, os.CopyFS(cycle.repo, os.DirFS(measured.repo)))
 			if test.change != nil {
 				test.change(t, cycle)
 			}

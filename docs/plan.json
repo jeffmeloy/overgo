@@ -22,22 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Use the occupied card time for failure accounting and faster host checks before measuring the updated checkout.",
-      "steps": [
-        {
-          "id": "fixtures",
-          "title": "Reuse the measured cycle in publication tests and run independent landing fixtures concurrently.",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestFullPublicationBindsTheMeasuredCycle$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestVerificationRejectsPartialLaneCredit|TestChangedCheckPreservesAcceptedObligations)$'",
-          "files": [
-            "cmd/validate",
-            "internal/landing"
-          ],
-          "rationale": "SQA-903. Preserve the original path, reset all mutable fixture state and isolate machine locks. Compare matched package tests and the race detector. Keep environment inheritance checks serial unless isolation and a measured gain are demonstrated."
-        }
-      ]
-    },
-    {
       "id": "pilots",
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [

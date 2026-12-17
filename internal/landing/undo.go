@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -31,28 +32,47 @@ const (
 // said: they are the same tests, and the change's wall holds its build besides.
 const undoOverrun = 2
 
+// undoLog serializes a verifier's progress and its asynchronous warning.
+type undoLog struct {
+	mu  sync.Mutex
+	out io.Writer
+}
+
+// Write keeps a complete progress or warning message together on the landing log.
+func (log *undoLog) Write(p []byte) (int, error) {
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	return log.out.Write(p)
+}
+
 // overrunClock says, by say, a run without the change whose tests outlast bound: timed from began, the moment its first
 // test binary starts, not the command's, since the run first builds the production the change's run found built. On
 // 2026-11-16 three undo runs that rebuilt and failed within seconds were each said to wait (undo-overrun/do). stop ends
-// the clock, said or not; a clock stopped before its tests began says nothing.
+// the clock and waits for any warning already writing to the log.
 func overrunClock(bound time.Duration, say func()) (began, stop func()) {
 	var mu sync.Mutex
 	var timer *time.Timer
+	var warning sync.WaitGroup
 	stopped := false
 	began = func() {
 		mu.Lock()
 		defer mu.Unlock()
 		if timer == nil && !stopped {
-			timer = time.AfterFunc(bound, say)
+			warning.Add(1)
+			timer = time.AfterFunc(bound, func() {
+				defer warning.Done()
+				say()
+			})
 		}
 	}
 	stop = func() {
 		mu.Lock()
-		defer mu.Unlock()
-		stopped = true
-		if timer != nil {
-			timer.Stop()
+		if !stopped && timer != nil && timer.Stop() {
+			warning.Done()
 		}
+		stopped = true
+		mu.Unlock()
+		warning.Wait()
 	}
 	return began, stop
 }
@@ -101,13 +121,15 @@ func (l *landing) undo(ctx context.Context) error {
 		// (waiter-bound/do). The clock says and ends nothing (TestNoClockEndsWorkInsideTheMachine): a run ended by hand
 		// fails before a test asserts, and is no evidence.
 		began, stop := func() {}, func() {}
+		shown := l.Log
 		if wall, timed := l.passedWalls[check]; timed && l.Log != nil {
+			shown = &undoLog{out: l.Log}
 			began, stop = overrunClock(undoOverrun*wall, func() {
-				fmt.Fprintf(l.Log, "land: with %s, the tests of %s have run %s since they started, twice the %s it took with the change: it may wait on what only the change sends; ending its processes in %s ends it as no evidence\n",
+				fmt.Fprintf(shown, "land: with %s, the tests of %s have run %s since they started, twice the %s it took with the change: it may wait on what only the change sends; ending its processes in %s ends it as no evidence\n",
 					said, check, (undoOverrun * wall).Round(time.Second), wall.Round(time.Second), tree)
 			})
 		}
-		_, err := ExecuteCheck(ctx, tree, check, l.commandEnvironment(tree, []string{}), l.Log, began)
+		_, err := ExecuteCheck(ctx, tree, check, l.commandEnvironment(tree, []string{}), shown, began)
 		stop()
 		failure, _, _ := strings.Cut(fmt.Sprint(err), "\n")
 		switch {

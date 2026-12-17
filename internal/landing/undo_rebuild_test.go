@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,34 +15,56 @@ import (
 func TestAnUndoRunsRebuildIsNoWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const bound = time.Minute
-		said := 0
-		began, stop := overrunClock(bound, func() { said++ })
+		var said atomic.Int32
+		began, stop := overrunClock(bound, func() { said.Add(1) })
 		time.Sleep(10 * bound)
 		synctest.Wait()
-		if said != 0 {
+		if said := said.Load(); said != 0 {
 			t.Fatalf("a run building for ten times its bound before its tests began was said %d times; want none", said)
 		}
 		began()
 		time.Sleep(bound / 2)
 		synctest.Wait()
-		if said != 0 {
+		if said := said.Load(); said != 0 {
 			t.Fatal("tests were said half their bound after they began")
 		}
 		began()
 		time.Sleep(bound)
 		synctest.Wait()
-		if said != 1 {
+		if said := said.Load(); said != 1 {
 			t.Fatalf("tests that outlasted their bound were said %d times; want once, a second package's start arming nothing", said)
 		}
 		stop()
 
-		quick, ended := overrunClock(bound, func() { said++ })
+		// A fired callback owns the log until its write returns.
+		writing, release, stopped := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		start, finish := overrunClock(bound, func() {
+			close(writing)
+			<-release
+		})
+		start()
+		<-writing
+		go func() {
+			finish()
+			close(stopped)
+		}()
+		synctest.Wait()
+		select {
+		case <-stopped:
+			t.Error("stop returned during the warning write")
+		default:
+		}
+		close(release)
+		<-stopped
+		finish()
+
+		quick, ended := overrunClock(bound, func() { said.Add(1) })
 		quick()
 		time.Sleep(bound / 2)
 		ended()
 		time.Sleep(10 * bound)
 		synctest.Wait()
-		if said != 1 {
+		if said := said.Load(); said != 1 {
 			t.Fatal("tests that ended before their bound were said")
 		}
 	})

@@ -79,7 +79,7 @@ Lean, empirically verified production reference for BookStudio on an NVIDIA L4 (
 ## 6. Colab L4 Operations, QA Loop & Archive Layout
 
 - **Keep the L4 Runtime Alive:** Always run multi-hour batch drivers in a **foreground pure-Python cell** (`subprocess.Popen` line-by-line + `flush=True` + 60s `[HB +Xm]` heartbeat) — never background `nohup` (90-min idle VM recycle) and never `%%bash` (stdout buffered until exit).
-- **ComfyUI Launch Flags:** `--lowvram --max-upload-size 512 --disable-auto-launch`; guard `apt-get` (`command -v aria2c && command -v ffmpeg`); set `"loras": []` when optional LoRAs aren't downloaded; never `json.loads()` `/free`.
+- **ComfyUI Launch Flags:** `--lowvram --cache-none --max-upload-size 512 --disable-auto-launch` (`--cache-none` frees intermediate node RAM immediately and prevents host-RAM OOMs during `362f` `1344×768` VAEDecode on 52 GiB swapless L4 VMs); guard `apt-get` (`command -v aria2c && command -v ffmpeg`); set `"loras": []` when optional LoRAs aren't downloaded; never `json.loads()` `/free`.
 - **Incremental Pulls (`<= 35 min`):** Upload each clip immediately and pull locally before `tmpfiles.org`'s 60-minute expiry. For final movies `> 100 MB`, split into 60 MB chunks (`split -b 60M`) and verify `sha256sum` after reassembly.
 - **Targeted Polish Loop (Saves Hours vs. Full Re-Renders):**
   1. **Shot-1 Gate:** Pull & watch/listen to Clip 1 before rendering Shots 2..N.

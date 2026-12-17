@@ -84,7 +84,7 @@ fi
 echo "=== 4. Launch ComfyUI H3 LowVRAM worker on 127.0.0.1:${PORT} ==="
 pkill -f "ComfyUI/main.py" 2>/dev/null || true
 sleep 0.5
-nohup python3 "$COMFY_DIR/main.py" --listen 127.0.0.1 --port "$PORT" --lowvram --max-upload-size 512 --disable-auto-launch >/content/comfy_h3.log 2>&1 &
+nohup python3 "$COMFY_DIR/main.py" --listen 127.0.0.1 --port "$PORT" --lowvram --cache-none --max-upload-size 512 --disable-auto-launch >/content/comfy_h3.log 2>&1 &
 
 for i in $(seq 1 45); do
   if curl -fsS "http://127.0.0.1:${PORT}/system_stats" >/dev/null 2>&1; then

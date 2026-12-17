@@ -22,6 +22,105 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "control-study",
+      "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
+      "steps": [
+        {
+          "id": "compare",
+          "title": "Compare the single combined objective against fixed order. Freeze both searches from development receipts including failures. Judge them once on fresh MOSS families and report both component scores alongside joint quality.",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation",
+            "internal/composition",
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion."
+        }
+      ]
+    },
+    {
+      "id": "verification",
+      "title": "Keep background GPU checks running during host work and avoid rebuilding unrelated generators.",
+      "steps": [
+        {
+          "id": "turns",
+          "title": "Hold priority through device checks and across commit publication, leaving host checks concurrent with card retests.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestTheCommitDueIsNamedBeforeTheTurnGoes$' \u0026\u0026 go test -count=1 ./internal/landing -run '^Test.*Turn|^TestLanding'",
+          "files": [
+            "cmd/loop",
+            "internal/landing",
+            "internal/processcontrol"
+          ],
+          "rationale": "SQA-892. A host-only landing at 36835b712 held the active model lane for 96.759 seconds. Preserve the no-gap handover to lanes_due on both paths, including worktrees. Use actual checks and test overlapping work."
+        },
+        {
+          "id": "derive",
+          "title": "Run derivation after cheap refusals and decouple the route and compatibility generators from unrelated evaluation builds.",
+          "verify": "go test -count=1 ./internal/landing -run '^(TestPreflightRunsTheCheapStagesOnly|TestGeneratorsAreThoseTheRepositoryHas|TestADerivedFileEntersACommitOnlyFromDerive|TestLandingRecordsItsWaitsByCause)$' \u0026\u0026 go test -count=1 ./cmd/api-manifest ./cmd/validate -run '^Test.*Claim|^Test.*Manifest'",
+          "files": [
+            "internal/landing",
+            "cmd/api-manifest",
+            "cmd/validate",
+            "internal/server"
+          ],
+          "rationale": "SQA-893. Reproduce generator costs and measure before and after on a matched edit. Preserve exact generation, CLI behavior, preflight, refusal and stale-output checks."
+        }
+      ]
+    },
+    {
+      "id": "forward-fit",
+      "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
+      "steps": [
+        {
+          "id": "transfer",
+          "title": "Transfer selected positive token activations from matched or shuffled conditioning into one native MOSS projection and verify the executed replacement.",
+          "verify": "go test ./internal/latentimage -count=1 -run '^TestProjectionTransferPreservesTheOtherRowsAndNativeResidual$'",
+          "files": [
+            "internal/latentimage",
+            "internal/representation",
+            "cmd/evaluate"
+          ],
+          "rationale": "Reuse one resident text graph for native, donor and intervention. Read each source before the edit. Hold native residual, negative branch and every unselected position fixed. Only the edited branch needs image sampling. Keep exact operands and the completed PNG for the subsequent paired sweep."
+        },
+        {
+          "id": "probe-sweep",
+          "title": "Reuse one development failure and matched control for the two-site MOSS probe.",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestTwoSiteMOSSProbesLinkLocalChangesToServedImages$'",
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Hold recipe, prompt and seed fixed. Compare native, matched and shuffled conditioning at one site or stage at a time. Remove it and check baseline recovery. Link dataset ID, executed site, local effect, finished image and protected losses in the existing receipt. Reuse recorded results first. Keep helpful, harmful and null outcomes. Use an admitted development case if the early study declined. Keep comparison and audit families sealed.",
+          "depends_on": [
+            "forward-fit/transfer"
+          ]
+        },
+        {
+          "id": "media-latent-inspection",
+          "title": "Inspect one image or clip and replay a localized change to its latent trajectory",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestLocalizedMOSSAndWanReplayPreservesPairedTraceIdentity$'",
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Reopen paired image and clip traces through the ordinary experiment entry. Reuse the matched and swapped control design for one region-scoped MOSS edit and one time-scoped Wan edit. Measure the intended change and preservation elsewhere, including motion and order, on complete outputs. Keep a scoped null result. Require separate evidence for each modality.",
+          "depends_on": [
+            "forward-fit/probe-sweep"
+          ]
+        },
+        {
+          "id": "response-attribution",
+          "title": "Identify activations that change the quality of a response",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestResponseAttributionUsesMatchedPrefixesAndProtectedControls$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights."
+        }
+      ]
+    },
+    {
       "id": "pilots",
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
@@ -131,62 +230,6 @@
           "depends_on": [
             "pilots/frozen-memory"
           ]
-        }
-      ]
-    },
-    {
-      "id": "forward-fit",
-      "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
-      "steps": [
-        {
-          "id": "probe-sweep",
-          "title": "Reuse one development failure and matched control for the two-site MOSS probe.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestTwoSiteMOSSProbesLinkLocalChangesToServedImages$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Hold recipe, prompt and seed fixed. Compare native, matched and shuffled conditioning at one site or stage at a time. Remove it and check baseline recovery. Link dataset ID, executed site, local effect, finished image and protected losses in the existing receipt. Reuse recorded results first. Keep helpful, harmful and null outcomes. Use an admitted development case if the early study declined. Keep comparison and audit families sealed."
-        },
-        {
-          "id": "media-latent-inspection",
-          "title": "Inspect one image or clip and replay a localized change to its latent trajectory",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestLocalizedMOSSAndWanReplayPreservesPairedTraceIdentity$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Reopen paired image and clip traces through the ordinary experiment entry. Reuse the matched and swapped control design for one region-scoped MOSS edit and one time-scoped Wan edit. Measure the intended change and preservation elsewhere, including motion and order, on complete outputs. Keep a scoped null result. Require separate evidence for each modality.",
-          "depends_on": [
-            "forward-fit/probe-sweep"
-          ]
-        },
-        {
-          "id": "response-attribution",
-          "title": "Identify activations that change the quality of a response",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestResponseAttributionUsesMatchedPrefixesAndProtectedControls$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights."
-        }
-      ]
-    },
-    {
-      "id": "control-study",
-      "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
-      "steps": [
-        {
-          "id": "compare",
-          "title": "Compare the single combined objective against fixed order. Freeze both searches from development receipts including failures. Judge them once on fresh MOSS families and report both component scores alongside joint quality.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/composition",
-            "internal/latentimage",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion."
         }
       ]
     },
@@ -388,16 +431,6 @@
       "id": "planokeys-pilot",
       "title": "Reuse the measured value basis and donor bridge for deployment cost and one localized correction. Keep the two comparisons independent.",
       "steps": [
-        {
-          "id": "compact-values",
-          "title": "Measure whether the qualified value bridge reduces executed work",
-          "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestReloadedCompactValuesRetainQualityAndAccountForExecutedWork$'",
-          "card_work": true,
-          "files": [
-            "internal/latentimage"
-          ],
-          "rationale": "A value bridge met the development margins and a cheaper representation is plausible on the admitted backend. Reuse the attention campaign's measured width and layout support. Report a compact serving gain only for a reloaded recipe that retains quality and improves a declared resource metric over its explicit form. Report its total cost against native and full-width donor serving. A useful value representation can stand even when the compact form has no serving advantage."
-        },
         {
           "id": "dataset-guided-fit",
           "title": "Only for a measured gap, fit one reversible dataset-derived correction to an admitted bridge.",

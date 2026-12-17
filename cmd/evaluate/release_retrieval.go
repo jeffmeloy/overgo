@@ -254,7 +254,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare, drawComparison, judgeComparison, replayComparison, values string }
+type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare, drawComparison, judgeComparison, replayComparison, values, recoverDraw string }
 
 type pilotReceipt struct {
 	Baseline artifact.ID                  `json:"baseline"`
@@ -435,6 +435,17 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		requests, err = qualified.RecordPilotRequests(ctx, store, candidate.Definition, native.Tokenize, donor.Tokenize)
 		if err != nil {
 			return err
+		}
+		if o.recoverDraw != "" {
+			log, err := os.ReadFile(o.recoverDraw)
+			if err != nil {
+				return err
+			}
+			lost, err := qualified.RecoverPilotDraw(ctx, store, string(log), native.CheckRows)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(lost)
 		}
 		if operation.Valid() {
 			prepare := func(draws evaluation.PilotDraws, judge evaluation.MediaRuntime) evaluation.Runtime {

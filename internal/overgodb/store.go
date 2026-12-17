@@ -785,6 +785,20 @@ func (s *Store) OpenContent(ctx context.Context, id artifact.ID) (artifact.Descr
 	if err := contextError(ctx); err != nil {
 		return artifact.Descriptor{}, nil, false, err
 	}
+	d, reader, found, err := s.openContent(id)
+	if s.readOnly || !errors.Is(err, ErrStaleContent) {
+		return d, reader, found, err
+	}
+	// A writer may outlive a seal by another writer between admission and
+	// completion. Re-resolve the same immutable ID once, outside the read
+	// lock. Read-only views advance only on an explicit Refresh.
+	if err := s.Refresh(ctx); err != nil {
+		return artifact.Descriptor{}, nil, false, err
+	}
+	return s.openContent(id)
+}
+
+func (s *Store) openContent(id artifact.ID) (artifact.Descriptor, io.Reader, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if err := s.ready(false); err != nil {

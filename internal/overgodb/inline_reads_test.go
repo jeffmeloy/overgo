@@ -290,3 +290,22 @@ func TestInlineReadsSurviveSealRefreshAndClose(t *testing.T) {
 		}
 	})
 }
+
+// TestWriterResolvesAStageAfterAnotherHandleSeals reproduces a long draw
+// whose running receipt moved between admission and terminal publication.
+func TestWriterResolvesAStageAfterAnotherHandleSeals(t *testing.T) {
+	t.Parallel()
+	f := newInlineReuse(t)
+	first := testcheck.Must(Create(f.root))(t)
+	defer first.Close()
+	f.commit(t, first, "inline/0", f.first)
+	second := testcheck.Must(Open(f.root))(t)
+	defer second.Close()
+	f.sealAndReuse(t, second)
+	for _, want := range f.first {
+		got, found, err := artifact.ReadContent(t.Context(), first, want.Descriptor.ID)
+		if err != nil || !found || !bytes.Equal(got.Data, want.Data) {
+			t.Fatalf("writer lost the original receipt after seal and offset reuse: found %v, error %v", found, err)
+		}
+	}
+}

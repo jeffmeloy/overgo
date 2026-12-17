@@ -270,6 +270,9 @@ func (d PilotDraw) attempt(ctx context.Context, store artifact.Repository, recip
 	}
 	inputs := uniqueArtifactIDs([]artifact.ID{id, source.Projection, source.Rows, d.Request})
 	if found {
+		if stage.State == runrecord.StageRunning && stage.Recipe == recipe && stage.Operation == id && stage.Node == drawNode {
+			return d, &pendingDraw{stage.ID, d, picture.Index, picture.Total}
+		}
 		if stage.Operation != id || stage.Recipe != recipe || stage.Node != drawNode || len(stage.Outputs) != 1 || stage.Outputs[0].Port != "run" || len(stage.Outputs[0].Artifacts) != 2 {
 			return d, errors.New("evaluation: incomplete pilot draw stage")
 		}
@@ -328,6 +331,10 @@ func (d PilotDraw) attempt(ctx context.Context, store artifact.Repository, recip
 			err = errors.Join(err, errors.New("evaluation: unmeasured or invalid image"))
 		}
 	}
+	return d.finish(ctx, store, stage, source, inputs, image, err)
+}
+
+func (d PilotDraw) finish(ctx context.Context, store artifact.Repository, stage runrecord.StageReceipt, source drawSource, inputs []artifact.ID, image artifact.Content, err error) (PilotDraw, error) {
 	var contents []artifact.Content
 	var outputs []artifact.ID
 	outcome, code := runrecord.OutcomeSucceeded, ""
@@ -345,7 +352,7 @@ func (d PilotDraw) attempt(ctx context.Context, store artifact.Repository, recip
 	if err != nil {
 		return d, err
 	}
-	run, err := runrecord.NewBoundRun(recipe, outcome, inputs, append(outputs, charge.Descriptor.ID), code, source.Build, env.ID, uint64(d.Wall), nil)
+	run, err := runrecord.NewBoundRun(stage.Recipe, outcome, inputs, append(outputs, charge.Descriptor.ID), code, source.Build, source.Environment, uint64(d.Wall), nil)
 	if err != nil {
 		return d, err
 	}

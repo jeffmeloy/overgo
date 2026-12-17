@@ -6,7 +6,6 @@
 package landing
 
 import (
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -39,22 +38,9 @@ func TestAnEditToAPackagesStateOwesOnlyItsReaders(t *testing.T) {
 			}
 			fset := token.NewFileSet()
 			parsed := testcheck.Must(parser.ParseFile(fset, file, testcheck.Must(os.ReadFile(file))(t), parser.SkipObjectResolution))(t)
-			for _, declaration := range parsed.Decls {
-				general, isGeneral := declaration.(*ast.GenDecl)
-				if !isGeneral || general.Tok != token.VAR {
-					continue
-				}
-				for _, single := range specsKeyedAlone(general) {
-					key := filepath.ToSlash(testcheck.Must(filepath.Rel(root, file))(t)) + " " + strings.Join(declaredNames(single), ", ")
-					if _, intended := startCaptures[key]; intended && effectful(single, parsed) {
-						captured[key] = true
-						continue
-					}
-					if effectful(single, parsed) {
-						t.Errorf("%s: %s runs the module's code as its package initializes; make it a value made at its first use (sync.OnceValue), plain data or a constant",
-							fset.Position(single.Pos()), strings.Join(declaredNames(single), ", "))
-					}
-				}
+			name := filepath.ToSlash(testcheck.Must(filepath.Rel(root, file))(t))
+			if err := checkInitializers(name, parsed, func(p token.Pos) int { return fset.PositionFor(p, false).Line }, captured); err != nil {
+				t.Error(err)
 			}
 			return nil
 		}))
@@ -64,10 +50,4 @@ func TestAnEditToAPackagesStateOwesOnlyItsReaders(t *testing.T) {
 			t.Errorf("%s no longer reads anything as its package starts; take it out of startCaptures", key)
 		}
 	}
-}
-
-// startCaptures are the package variables read as the process starts by intent, each with why its first use is too
-// late, by file and name.
-var startCaptures = map[string]string{
-	"internal/dataroot/test_reach.go liveRoot": "the data root this process was started with: a test's t.Setenv changes the setting after, so read at its first use it would name a fixture's root",
 }

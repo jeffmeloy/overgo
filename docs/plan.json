@@ -35,6 +35,16 @@
           "rationale": "After green lanes, resume interrupted phases. Measure changed inputs and reuse only exact matches. Require a publication covering the current surface and compare to the Linux baseline and each prior cell. Reconcile every selected model and task with held-out evidence or an explicit open gap. File new regressions and unscored tasks once. Report failures, exclusions and missing coverage separately. Record the pilot verdict alongside the scorecard. Neither authorizes activation."
         },
         {
+          "id": "memory-pair",
+          "title": "Bind the smaller verified model and the donor before collecting either set of Engram control answers.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^(TestMemoryControlsFreezeBothModelsBeforeScoring|TestMemoryControlsReplayRetrievedDocumentsAndSeparateTheOracle|TestMemoryControlScoringChecksRawAnswersAndChargesSharedPromptsOnce)$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^(TestMemoryControlsRequireAQualifiedRelease|TestMemoryResultsReadOnlyRecordedEvaluations)$'",
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate"
+          ],
+          "rationale": "The development profile binds all 25 unique requests but a scorer currently chooses the smaller recipe after generation. Freeze Qwen2.5-0.5B with the released Qwen3.5-4B and the shared protocol on the host. Reuse the current control suite, verification and evaluation paths. Reject changed identities before credit. Do not read the audit or load weights."
+        },
+        {
           "id": "memory-baseline",
           "title": "Measure the two frozen text models on the deduplicated memory controls before judging a transfer.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestReleasedMemoryControlsBindBothModelsAndEveryAnswer$'",
@@ -42,7 +52,10 @@
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "Compare Qwen2.5-0.5B and Qwen3.5-4B on the released case numbers. Report free answers, shuffled distractors, actual retrieval, the supplied original, corrections and irrelevant edits separately. Bind each answer and model to the same questions, budgets and scoring. Reuse exact matches. Report failures and charge the complete gallery once, separately from inference. These synthetic development questions have unknown prior exposure. No audit or transfer credit."
+          "rationale": "Compare Qwen2.5-0.5B and Qwen3.5-4B on the released case numbers. Report free answers, shuffled distractors, actual retrieval, the supplied original, corrections and irrelevant edits separately. Bind each answer and model to the same questions, budgets and scoring. Reuse exact matches. Report failures and charge the complete gallery once, separately from inference. These synthetic development questions have unknown prior exposure. No audit or transfer credit.",
+          "depends_on": [
+            "pilots/memory-pair"
+          ]
         },
         {
           "id": "qwen4",
@@ -102,22 +115,6 @@
           "depends_on": [
             "pilots/frozen-memory"
           ]
-        }
-      ]
-    },
-    {
-      "id": "verification",
-      "title": "Keep evidence readable across writers and reject source errors before expensive verification.",
-      "steps": [
-        {
-          "id": "early-rules",
-          "title": "SQA-895. Run the five late source checks on changed packages at the existing rules stage.",
-          "verify": "go test -count=1 ./internal/landing -run '^(TestChangedSourcesFailBeforeTheExpensiveGate|TestEveryRuleRefusalFixesOrPrintsItsEdit|TestPreflightRunsTheCheapStagesOnly)$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^(TestNoErrorFallsBackToABuiltInValue|TestATestFailsOnTheErrorItAnswers|TestEveryDecidingNumberSaysWhereItComesFrom|TestEveryToleranceSaysWhereItComesFrom)$'",
-          "files": [
-            "internal/landing",
-            "internal/repoanalysis"
-          ],
-          "rationale": "The review attributes 31 of 90 late refusals to package state, error branches and unsupported numbers. Reproduce each class. Reuse the whole-tree predicates against the changed sources and necessary imports. Keep global enforcement, compare matched timings and print the clearing edit."
         }
       ]
     },

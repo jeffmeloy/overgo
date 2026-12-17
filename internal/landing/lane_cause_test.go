@@ -22,8 +22,8 @@ func TestALanesRefusalNamesTheLaneThatFailedFirst(t *testing.T) {
 	})
 	fixture := newCheckedFixture(t, map[string]string{"internal/p/p.go": "package p\n\nfunc a() string { return \"base\" }\n"}, shippedCheck)
 	fixture.write("internal/p/p.go", "package p\n\nfunc a() string { return \"shipped\" }\n")
-	fixture.write("internal/p/lane_test.go", "//go:build fixturelane\n\npackage p\n\nimport (\n\t\"testing\"\n\t\"time\"\n)\n\n"+
-		"func TestWaits(t *testing.T) { time.Sleep(time.Hour) }\n\nfunc TestFails(t *testing.T) { t.Fatal(\"the page showed nothing\") }\n")
+	fixture.write("internal/p/lane_test.go", "//go:build fixturelane\n\npackage p\n\nimport \"testing\"\n\n"+
+		"func TestWaits(t *testing.T) {\n\tt.Log(\"waiting for cancellation\")\n\t<-t.Context().Done()\n}\n\nfunc TestFails(t *testing.T) { t.Fatal(\"the page showed nothing\") }\n")
 	_, err := Run(ctx, Options{Repo: fixture.repo, Ref: "row/do", Log: io.Discard,
 		Message: []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")})
 	const failed = "fixture/internal/p: TestFails"

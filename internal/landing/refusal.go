@@ -53,6 +53,10 @@ var stageRules = []struct{ name, phrase string }{
 	{"style", "new Go style findings"},
 	{"legacy-forms", "new sort.Slice"},
 	{"weakened-checks", weakensACheck},
+	{"package-state", "runs the module's code as its package initializes"},
+	{"error-branch", "unanswered error branch"},
+	{"number-provenance", "has no provenance (written at "},
+	{"roundoff", "duplicate roundoff"},
 }
 
 const (

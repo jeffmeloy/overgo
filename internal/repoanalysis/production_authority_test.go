@@ -142,21 +142,6 @@ func addAuthorityFinding(report *ProductionAuthorityReport, finding ProductionAu
 	report.Findings = append(report.Findings, finding)
 }
 
-func authorityReceiverName(expression ast.Expr) string {
-	switch typed := expression.(type) {
-	case *ast.Ident:
-		return typed.Name
-	case *ast.StarExpr:
-		return authorityReceiverName(typed.X)
-	case *ast.IndexExpr:
-		return authorityReceiverName(typed.X)
-	case *ast.IndexListExpr:
-		return authorityReceiverName(typed.X)
-	default:
-		return ""
-	}
-}
-
 type authoritySiteKey struct {
 	File     string
 	Function string
@@ -231,16 +216,6 @@ func authoritySiteCount(sites map[authoritySiteKey][]int) int {
 		count += len(lines)
 	}
 	return count
-}
-
-func authorityFunctionName(function *ast.FuncDecl) string {
-	if function == nil {
-		return "<file>"
-	}
-	if function.Recv == nil || len(function.Recv.List) == 0 {
-		return function.Name.Name
-	}
-	return authorityReceiverName(function.Recv.List[0].Type) + "." + function.Name.Name
 }
 
 func authoritySelectorImport(source productionAuthoritySource, selector *ast.SelectorExpr) string {

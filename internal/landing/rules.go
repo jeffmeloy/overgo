@@ -63,6 +63,9 @@ func (l *landing) rules(ctx context.Context) error {
 	if len(findings) != 0 {
 		return errors.New(strings.Join(findings, "; "))
 	}
+	if err := l.sourceRules(ctx, candidate, base); err != nil {
+		return err
+	}
 	baselineNote := ""
 	if l.advanced.Baseline != nil {
 		if size, err := plan.MeasureCampaignSize(l.stageRoot()); err != nil {
@@ -174,6 +177,16 @@ func (l *landing) changedSource(ctx context.Context) (gosyntax.Snapshot, gosynta
 		}
 		before[entry.Path] = data
 	}
+	candidate, err := l.packageSource(directories)
+	if err != nil {
+		return gosyntax.Snapshot{}, gosyntax.Snapshot{}, err
+	}
+	base, err := candidate.Overlay(before)
+	return candidate, base, err
+}
+
+// packageSource loads the Go files of the named packages in the candidate.
+func (l *landing) packageSource(directories map[string]bool) (gosyntax.Snapshot, error) {
 	var names []string
 	for directory := range directories {
 		entries, err := os.ReadDir(filepath.Join(l.stageRoot(), filepath.FromSlash(directory)))
@@ -181,7 +194,7 @@ func (l *landing) changedSource(ctx context.Context) (gosyntax.Snapshot, gosynta
 			continue
 		}
 		if err != nil {
-			return gosyntax.Snapshot{}, gosyntax.Snapshot{}, err
+			return gosyntax.Snapshot{}, err
 		}
 		for _, entry := range entries {
 			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") {
@@ -189,12 +202,7 @@ func (l *landing) changedSource(ctx context.Context) (gosyntax.Snapshot, gosynta
 			}
 		}
 	}
-	candidate, err := gosyntax.LoadGo(l.stageRoot(), names)
-	if err != nil {
-		return gosyntax.Snapshot{}, gosyntax.Snapshot{}, err
-	}
-	base, err := candidate.Overlay(before)
-	return candidate, base, err
+	return gosyntax.LoadGo(l.stageRoot(), names)
 }
 
 // newLegacyForms names the forms go fix does not rewrite that a changed
@@ -262,4 +270,71 @@ func legacyForm(node ast.Node, imports map[string]string) string {
 		return "sort." + selector.Sel.Name + " (use slices.SortFunc or slices.SortStableFunc)"
 	}
 	return ""
+}
+
+// startCaptures are the package variables read as the process starts by intent, each with why its first use is too
+// late, by file and name.
+var startCaptures = map[string]string{
+	"internal/dataroot/test_reach.go liveRoot": "the data root this process was started with: a test's t.Setenv changes the setting after, so read at its first use it would name a fixture's root",
+}
+
+// checkInitializers reports state that runs at process start. The whole-tree
+// check also accounts for the intended captures across all packages.
+func checkInitializers(name string, file *ast.File, line func(token.Pos) int, captured map[string]bool) error {
+	for _, declaration := range file.Decls {
+		general, ok := declaration.(*ast.GenDecl)
+		if !ok || general.Tok != token.VAR {
+			continue
+		}
+		for _, single := range specsKeyedAlone(general) {
+			if !effectful(single, file) {
+				continue
+			}
+			names := strings.Join(declaredNames(single), ", ")
+			key := name + " " + names
+			if _, intended := startCaptures[key]; !intended {
+				return fmt.Errorf("%s:%d: %s runs the module's code as its package initializes, edit: use sync.OnceValue at first use, plain data or a constant", name, line(single.Pos()), names)
+			}
+			if captured != nil {
+				captured[key] = true
+			}
+		}
+	}
+	return nil
+}
+
+// sourceRules checks the changed packages and supplies their direct imports
+// for resolving definitions and tolerance helpers in the number census.
+func (l *landing) sourceRules(ctx context.Context, candidate, base gosyntax.Snapshot) error {
+	if len(candidate.Files) == 0 {
+		return nil
+	}
+	imports := map[string]bool{}
+	for _, file := range candidate.Files {
+		if strings.Contains("/"+file.Path, "/testdata/") {
+			continue
+		}
+		syntax, err := file.Syntax()
+		if err != nil {
+			return err
+		}
+		if !file.Test {
+			if err := checkInitializers(file.Path, syntax, file.Line, nil); err != nil {
+				return err
+			}
+		}
+		for _, spec := range syntax.Imports {
+			if dir, local := strings.CutPrefix(gosyntax.ImportPath(spec), "overgo/"); local && filepath.IsLocal(dir) {
+				imports[dir] = true
+			}
+		}
+	}
+	for _, file := range candidate.Files {
+		delete(imports, path.Dir(file.Path))
+	}
+	dependencies, err := l.packageSource(imports)
+	if err != nil {
+		return err
+	}
+	return repoanalysis.ValidateSourceDelta(ctx, l.Repo, l.builtOn(), l.candidate, candidate, base, dependencies)
 }

@@ -2,11 +2,7 @@ package repoanalysis
 
 import (
 	"fmt"
-	"go/ast"
-	"go/constant"
-	"go/token"
 	"maps"
-	"math"
 	"path"
 	"slices"
 	"strings"
@@ -15,11 +11,6 @@ import (
 	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
 )
-
-// roundoffHome is the package that alone writes a float format's unit roundoff or machine epsilon (roundoff.F32,
-// roundoff.F64 and their epsilons), a package of constants alone, so the census reads them as definitions: production's
-// derived bounds and the tests' rounding bounds read them there.
-const roundoffHome = "internal/roundoff"
 
 // roundoffAllowance is, by file, how many epsilon writes still stand outside roundoffHome (writtenRoundoffs), each
 // file's count only falling: cmd/validate/parity_bounds.go's f32Ulp and f64Ulp move to the home once the row changing
@@ -120,20 +111,19 @@ var half = 0x1p-1
 	testcheck.WriteTextFile(t, root, "internal/probe/epsilon.go", epsilons)
 	testcheck.WriteTextFile(t, root, "internal/roundoff/roundoff.go", "package roundoff\n\nconst F32 = 0x1p-24\n")
 	fixture := testcheck.Must(gosyntax.DiscoverGo(root, "internal"))(t)
-	var want []string
+	var want []lineSite
 	for index, line := range strings.Split(epsilons, "\n") {
 		if strings.HasSuffix(line, "// want") {
-			want = append(want, fmt.Sprintf("internal/probe/epsilon.go:%d", index+1))
+			want = append(want, lineSite{"internal/probe/epsilon.go", index + 1})
 		}
 	}
 	if got := testcheck.Must(writtenRoundoffs(fixture))(t); !slices.Equal(got, want) {
-		t.Fatalf("the fixture's epsilons outside the home = %q, want %q", got, want)
+		t.Fatalf("the fixture's epsilons outside the home = %v, want %v", got, want)
 	}
 
 	written := map[string][]string{}
 	for _, site := range testcheck.Must(writtenRoundoffs(testcheck.Must(liveTree())(t)))(t) {
-		file, _, _ := strings.Cut(site, ":")
-		written[file] = append(written[file], site)
+		written[site.file] = append(written[site.file], fmt.Sprintf("%s:%d", site.file, site.line))
 	}
 	for _, file := range slices.Sorted(maps.Keys(written)) {
 		switch count, allowed := len(written[file]), roundoffAllowance[file]; {
@@ -174,59 +164,4 @@ var half = 0x1p-1
 		}
 	}
 	t.Logf("tolerances without provenance: %d in %d packages", total, len(sites))
-}
-
-// writtenRoundoffs lists, as file:line, each place outside roundoffHome and testdata that writes a float format's unit
-// roundoff or machine epsilon: a literal equal to 2^-24 or 2^-23 once rounded to float32, or to 2^-53 or 2^-52, or
-// math.Nextafter32(1, 2) - 1 and math.Nextafter(1, 2) - 1.
-func writtenRoundoffs(snapshot gosyntax.Snapshot) ([]string, error) {
-	epsilon := func(literal *ast.BasicLit) bool {
-		if literal.Kind != token.FLOAT {
-			return false
-		}
-		value, _ := constant.Float64Val(constant.MakeFromLiteral(literal.Value, literal.Kind, 0))
-		narrow := float64(float32(value))
-		return narrow == math.Ldexp(1, -24) || narrow == math.Ldexp(1, -23) || value == math.Ldexp(1, -53) || value == math.Ldexp(1, -52)
-	}
-	nextAboveOne := func(expression ast.Expr) bool {
-		call, isCall := ast.Unparen(expression).(*ast.CallExpr)
-		if !isCall || len(call.Args) != 2 {
-			return false
-		}
-		selector, isSelector := call.Fun.(*ast.SelectorExpr)
-		if !isSelector || !isNamed(selector.X, "math") || selector.Sel.Name != "Nextafter" && selector.Sel.Name != "Nextafter32" {
-			return false
-		}
-		first, isFirst := call.Args[0].(*ast.BasicLit)
-		second, isSecond := call.Args[1].(*ast.BasicLit)
-		return isFirst && isSecond && first.Value == "1" && second.Value == "2"
-	}
-	one := func(expression ast.Expr) bool {
-		literal, isLiteral := ast.Unparen(expression).(*ast.BasicLit)
-		return isLiteral && literal.Value == "1"
-	}
-	var sites []string
-	for _, file := range snapshot.Files {
-		if strings.Contains("/"+file.Path, "/testdata/") || path.Dir(file.Path) == roundoffHome {
-			continue
-		}
-		syntax, err := file.Syntax()
-		if err != nil {
-			return nil, fmt.Errorf("written roundoffs: parse %s: %w", file.Path, err)
-		}
-		ast.Inspect(syntax, func(node ast.Node) bool {
-			switch typed := node.(type) {
-			case *ast.BasicLit:
-				if epsilon(typed) {
-					sites = append(sites, fmt.Sprintf("%s:%d", file.Path, file.Line(typed.Pos())))
-				}
-			case *ast.BinaryExpr:
-				if typed.Op == token.SUB && nextAboveOne(typed.X) && one(typed.Y) {
-					sites = append(sites, fmt.Sprintf("%s:%d", file.Path, file.Line(typed.Pos())))
-				}
-			}
-			return true
-		})
-	}
-	return slices.Compact(sites), nil
 }

@@ -45,3 +45,80 @@ func Exported(values []int) int {
 		t.Fatalf("a refusal of the test stage classed %s naming %v, want test naming none", other.Class, other.Rules)
 	}
 }
+
+// TestChangedSourcesFailBeforeTheExpensiveGate exercises the live rules
+// stage with each refusal separately and a clean edit on the same base.
+func TestChangedSourcesFailBeforeTheExpensiveGate(t *testing.T) {
+	t.Parallel()
+	const (
+		production = "internal/p/p.go"
+		test       = "internal/p/p_test.go"
+		start      = "package p\n\n"
+	)
+	for _, tc := range []struct{ name, file, body, rule string }{
+		{"initializer", production, "var loaded = read()\n\nfunc read() int { return 1 }\n", "package-state"},
+		{"fallback", production, "func read(err error) int {\n	if err != nil {\n		return 0\n	}\n	return 1\n}\n", "error-branch"},
+		{"test-fallback", test, "import \"testing\"\n\nfunc TestRead(t *testing.T) {\n	_, err := load()\n	if err != nil {\n		t.Skip(err)\n	}\n}\n", "error-branch"},
+		{"tolerance", test, "import \"testing\"\n\nfunc TestRead(t *testing.T) {\n	if read() > 0.031 {\n		t.Fatal(\"changed\")\n	}\n}\n", "number-provenance"},
+		{"threshold", production, "func ok(x float64) bool { return x > 0.812 }\n", "number-provenance"},
+		{"import", production, "import \"overgo/internal/limits\"\n\nfunc ok(x float64) bool { return x > limits.Cutoff }\n", "number-provenance"},
+		{"roundoff", test, "const gap = 1.1920929e-7\n", "roundoff"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newRowFixture(t, map[string]string{
+				production:                  emptyPackage,
+				"internal/limits/limits.go": "package limits\n\nconst Cutoff = 0.812\n\nfunc read() {}\n",
+			})
+			f.write(tc.file, start+tc.body)
+			err := f.candidate().rules(t.Context())
+			if err == nil || !strings.Contains(err.Error(), tc.file+":") || !strings.Contains(err.Error(), "edit:") {
+				t.Fatalf("rules missed %s or its clearing edit: %v", tc.name, err)
+			}
+			got := Classify("row/do", "gate: "+stagePrefix+"rules: "+err.Error())
+			if !slices.Contains(got.Rules, tc.rule) {
+				t.Fatalf("wrong rule %v for %v", got.Rules, err)
+			}
+			f.write(tc.file, start+"func ok(x, bound float64) bool { return x > bound }\n")
+			if err := f.candidate().rules(t.Context()); err != nil {
+				t.Fatal("refused the clearing edit", err)
+			}
+		})
+	}
+}
+
+// TestSourceRulesFollowTheEditedDeclaration checks an unchanged use of an
+// edited constant and an unchanged condition whose branch drops an error.
+func TestSourceRulesFollowTheEditedDeclaration(t *testing.T) {
+	t.Parallel()
+	const limits = "internal/p/limits.go"
+	const read = "internal/p/read.go"
+	const uses = `package p
+
+func read(x float64, err error) bool {
+	if err != nil {
+		panic(err)
+	}
+	return x > limit
+}
+`
+	const definition = "package p\n\nconst limit = 0.4\n"
+	f := newRowFixture(t, map[string]string{
+		limits: definition, read: uses,
+		"internal/units/units.go":      "package units\n\nconst Width = 0.75\n",
+		"internal/units/units_test.go": "package units\n\nimport \"testing\"\n\nfunc TestWidth(t *testing.T) { if Width != 0.75 { t.Fatal(Width) } }\n",
+	})
+	f.write(limits, "package p\n\nconst limit = 0.5\n")
+	if err := f.candidate().rules(t.Context()); err == nil || !strings.Contains(err.Error(), read+":") || !strings.Contains(err.Error(), limits+":3") {
+		t.Fatalf("missing unchanged use or edited definition: %v", err)
+	}
+	f.write(limits, definition)
+	f.write(read, strings.Replace(uses, "panic(err)", "return false", 1))
+	if err := f.candidate().rules(t.Context()); err == nil || !strings.Contains(err.Error(), "unanswered error branch") {
+		t.Fatalf("ignored dropped error: %v", err)
+	}
+	f.write(read, strings.Replace(uses, "func read", "import \"overgo/internal/units\"\n\nfunc read", 1)+"\nfunc narrow(x float64) bool { return x < units.Width }\n")
+	if err := f.candidate().rules(t.Context()); err != nil {
+		t.Fatal("unchanged comparison or bound definition refused", err)
+	}
+}

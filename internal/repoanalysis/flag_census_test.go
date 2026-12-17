@@ -22,15 +22,6 @@ import (
 // reached (delete-dead-code/unused-flags).
 const unsetFlagList = "testdata/unset_flags.txt"
 
-// flagDefiners are the flag package's definitions a command's flag is declared by, with the number of arguments each
-// takes and the place of the flag's name among them.
-var flagDefiners = map[string][2]int{
-	"Bool": {3, 0}, "String": {3, 0}, "Int": {3, 0}, "Int64": {3, 0}, "Uint": {3, 0}, "Uint64": {3, 0}, "Float64": {3, 0},
-	"Duration": {3, 0}, "Func": {3, 0}, "BoolFunc": {3, 0}, "Var": {3, 1}, "BoolVar": {4, 1}, "StringVar": {4, 1},
-	"IntVar": {4, 1}, "Int64Var": {4, 1}, "UintVar": {4, 1}, "Uint64Var": {4, 1}, "Float64Var": {4, 1},
-	"DurationVar": {4, 1}, "TextVar": {4, 1},
-}
-
 // repositoryCommands are the commands that work the repository, whose flags the census holds: the gate, the loop, the
 // plan, the checks and the findings (delete-dead-code/unused-flags: 168 flags on 2026-12-06, a harness for an operator
 // nobody runs). A product command's flags are its users', whom no file names.

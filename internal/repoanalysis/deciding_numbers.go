@@ -7,10 +7,10 @@ import (
 	"go/constant"
 	"go/token"
 	"maps"
+	"math"
 	"path"
 	"slices"
 	"strings"
-	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -39,9 +39,6 @@ const (
 	// numberTolerance is a float bound a test compares a result with: a tolerance, a floor or a threshold.
 	numberTolerance = "tolerance"
 )
-
-// numberClasses are the census's places in the order it reports them.
-var numberClasses = []string{numberTimer, numberElapsed, numberWindow, numberDuration, numberCap, numberFlag, numberThreshold, numberTolerance}
 
 // numberCures say, by place, what a number without provenance becomes.
 var numberCures = map[string]string{
@@ -188,19 +185,10 @@ func (census *numberCensus) follow(declaration ast.Node, read func() numberReadi
 	return read()
 }
 
-// liveDecidingNumbers is the census of the checkout, read once for every test that judges it.
-var liveDecidingNumbers = sync.OnceValues(func() ([]decidingNumber, error) {
-	snapshot, err := liveTree()
-	if err != nil {
-		return nil, err
-	}
-	return decidingNumbers(snapshot, "overgo")
-})
-
 // decidingNumbers lists every number at a place that decides behaviour (numberClasses) whose provenance the source
 // does not say, in the snapshot's Go files outside testdata, module naming the module the files' imports belong to.
-func decidingNumbers(snapshot gosyntax.Snapshot, module string) ([]decidingNumber, error) {
-	census, files, err := readNumberCensus(snapshot, module)
+func decidingNumbers(snapshot gosyntax.Snapshot, module string, imports ...gosyntax.File) ([]decidingNumber, error) {
+	census, files, err := readNumberCensus(snapshot, module, imports...)
 	if err != nil {
 		return nil, err
 	}
@@ -214,33 +202,10 @@ func decidingNumbers(snapshot gosyntax.Snapshot, module string) ([]decidingNumbe
 	return found, nil
 }
 
-// unboundDefinitions are the numbers of the snapshot's definitions packages that no test function of their package
-// reads, as "dir.Name": a constant whose value has no provenance of its own (a zero, a one or a string needs none)
-// held unbound in a definitions package is a number renamed, not a definition.
-func unboundDefinitions(snapshot gosyntax.Snapshot, module string) ([]string, error) {
-	census, _, err := readNumberCensus(snapshot, module)
-	if err != nil {
-		return nil, err
-	}
-	var unbound []string
-	for dir, definitions := range census.definitions {
-		for name, named := range census.packages[dir] {
-			key := layoutKey(dir, name)
-			if !definitions || !named.constant || named.file.test || named.value == nil || census.bound[key] || census.decided[key] {
-				continue
-			}
-			if reading := census.follow(named.value, func() numberReading { return census.read(named.file, named.value) }); len(reading.unproven()) > 0 {
-				unbound = append(unbound, layoutKey(dir, name))
-			}
-		}
-	}
-	slices.Sort(unbound)
-	return unbound, nil
-}
-
 // readNumberCensus indexes the snapshot's Go files outside testdata for the census: their package-level names, the
-// definitions packages, the layouts, the names tests bind and the tolerance helpers.
-func readNumberCensus(snapshot gosyntax.Snapshot, module string) (*numberCensus, []*censusFile, error) {
+// definitions packages, the layouts, the names tests bind and the tolerance helpers. Direct imports supply
+// context but only files in the snapshot are returned for scanning.
+func readNumberCensus(snapshot gosyntax.Snapshot, module string, imports ...gosyntax.File) (*numberCensus, []*censusFile, error) {
 	census := &numberCensus{
 		module: module, packages: map[string]map[string]censusName{}, definitions: map[string]bool{}, bound: map[string]bool{},
 		decided: map[string]bool{},
@@ -249,7 +214,8 @@ func readNumberCensus(snapshot gosyntax.Snapshot, module string) (*numberCensus,
 	}
 	var files []*censusFile
 	declares := map[string]map[token.Token]bool{}
-	for _, file := range snapshot.Files {
+	selected := 0
+	for i, file := range append(slices.Clip(snapshot.Files), imports...) {
 		if strings.Contains("/"+file.Path, "/testdata/") {
 			continue
 		}
@@ -259,7 +225,7 @@ func readNumberCensus(snapshot gosyntax.Snapshot, module string) (*numberCensus,
 		}
 		read := &censusFile{path: file.Path, dir: path.Dir(file.Path), test: file.Test, file: file, syntax: syntax, imports: map[string]string{}}
 		for _, spec := range syntax.Imports {
-			imported := strings.Trim(spec.Path.Value, `"`)
+			imported := gosyntax.ImportPath(spec)
 			name := path.Base(imported)
 			if spec.Name != nil {
 				name = spec.Name.Name
@@ -267,13 +233,16 @@ func readNumberCensus(snapshot gosyntax.Snapshot, module string) (*numberCensus,
 			read.imports[name] = imported
 		}
 		files = append(files, read)
+		if i < len(snapshot.Files) {
+			selected = len(files)
+		}
 		census.index(read, declares)
 	}
 	for dir, kinds := range declares {
 		census.definitions[dir] = kinds[token.CONST] && !kinds[token.FUNC] && !kinds[token.VAR]
 	}
 	census.toleranceHelpers(files)
-	return census, files, nil
+	return census, files[:selected], nil
 }
 
 // index records a file's package-level names, its constant specs' expressions, the variables it changes after their
@@ -1267,4 +1236,119 @@ func (census *numberCensus) calleeKey(file *censusFile, call *ast.CallExpr) stri
 		}
 	}
 	return ""
+}
+
+// refusedNumbers are the numbers without provenance a change adds: its place, or a line where its number is written,
+// is among the added lines.
+func refusedNumbers(found []decidingNumber, added addedLineSet) []string {
+	var refused []string
+	for _, number := range found {
+		if added.has(number.file, number.line) || slices.ContainsFunc(number.written, func(site lineSite) bool { return added.has(site.file, site.line) }) {
+			refused = append(refused, numberRefusal(number))
+		}
+	}
+	return refused
+}
+
+// numberRefusal says a number has no provenance, where it is written, and what it becomes.
+func numberRefusal(number decidingNumber) string {
+	written := make([]string, len(number.written))
+	for index, site := range number.written {
+		written[index] = fmt.Sprintf("%s:%d", site.file, site.line)
+	}
+	return fmt.Sprintf("%s:%d: the %s number in %s has no provenance (written at %s), edit: %s, or take it from a definition (zero, a constant of the language, the OS or a protocol, a constant a package of constants alone declares and its tests bind to what it states, or a width the code lays an array out by)",
+		number.file, number.line, number.class, number.function, strings.Join(written, ", "), numberCures[number.class])
+}
+
+// decidedDir is the package of the numbers the owner decides. Each constant there cites, in its comment, the decision
+// it is and the landing that recorded the decision's answer ("decided <decision> at <commit>"): an answered decision
+// leaves the plan at the next landing, which records its question and answer in its message (landing's plan section).
+const decidedDir = "internal/decided"
+
+// decidedCitation opens the comment line by which a decided constant names its decision and the landing recording it.
+const decidedCitation = "decided"
+
+// decidedCitationOf reads a decided constant's comment for its citation: the decision and the commit of the line
+// "decided <decision> at <commit>", and false where no line is one.
+func decidedCitationOf(groups ...*ast.CommentGroup) (decision, commit string, cited bool) {
+	for _, group := range groups {
+		if group == nil {
+			continue
+		}
+		for line := range strings.Lines(group.Text()) {
+			if words := strings.Fields(line); len(words) == 4 && words[0] == decidedCitation && words[2] == "at" {
+				return words[1], words[3], true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// roundoffHome is the package that alone writes a float format's unit roundoff or machine epsilon (roundoff.F32,
+// roundoff.F64 and their epsilons), a package of constants alone, so the census reads them as definitions: production's
+// derived bounds and the tests' rounding bounds read them there.
+const roundoffHome = "internal/roundoff"
+
+// writtenRoundoffs lists, as file:line, each place outside roundoffHome and testdata that writes a float format's unit
+// roundoff or machine epsilon: a literal equal to 2^-24 or 2^-23 once rounded to float32, or to 2^-53 or 2^-52, or
+// math.Nextafter32(1, 2) - 1 and math.Nextafter(1, 2) - 1.
+func writtenRoundoffs(snapshot gosyntax.Snapshot) ([]lineSite, error) {
+	epsilon := func(literal *ast.BasicLit) bool {
+		if literal.Kind != token.FLOAT {
+			return false
+		}
+		value, _ := constant.Float64Val(constant.MakeFromLiteral(literal.Value, literal.Kind, 0))
+		narrow := float64(float32(value))
+		return narrow == math.Ldexp(1, -24) || narrow == math.Ldexp(1, -23) || value == math.Ldexp(1, -53) || value == math.Ldexp(1, -52)
+	}
+	nextAboveOne := func(expression ast.Expr) bool {
+		call, isCall := ast.Unparen(expression).(*ast.CallExpr)
+		if !isCall || len(call.Args) != 2 {
+			return false
+		}
+		selector, isSelector := call.Fun.(*ast.SelectorExpr)
+		if !isSelector || !isNamed(selector.X, "math") || selector.Sel.Name != "Nextafter" && selector.Sel.Name != "Nextafter32" {
+			return false
+		}
+		first, isFirst := call.Args[0].(*ast.BasicLit)
+		second, isSecond := call.Args[1].(*ast.BasicLit)
+		return isFirst && isSecond && first.Value == "1" && second.Value == "2"
+	}
+	one := func(expression ast.Expr) bool {
+		literal, isLiteral := ast.Unparen(expression).(*ast.BasicLit)
+		return isLiteral && literal.Value == "1"
+	}
+	var sites []lineSite
+	for _, file := range snapshot.Files {
+		if strings.Contains("/"+file.Path, "/testdata/") || path.Dir(file.Path) == roundoffHome {
+			continue
+		}
+		syntax, err := file.Syntax()
+		if err != nil {
+			return nil, fmt.Errorf("written roundoffs: parse %s: %w", file.Path, err)
+		}
+		ast.Inspect(syntax, func(node ast.Node) bool {
+			switch typed := node.(type) {
+			case *ast.BasicLit:
+				if epsilon(typed) {
+					sites = append(sites, lineSite{file.Path, file.Line(typed.Pos())})
+				}
+			case *ast.BinaryExpr:
+				if typed.Op == token.SUB && nextAboveOne(typed.X) && one(typed.Y) {
+					sites = append(sites, lineSite{file.Path, file.Line(typed.Pos())})
+				}
+			}
+			return true
+		})
+	}
+	return slices.Compact(sites), nil
+}
+
+// flagDefiners are the flag package's definitions a command's flag is declared by, with the number of arguments each
+// takes and the place of the flag's name among them.
+var flagDefiners = map[string][2]int{
+	"Bool": {3, 0}, "String": {3, 0}, "Int": {3, 0}, "Int64": {3, 0}, "Uint": {3, 0}, "Uint64": {3, 0}, "Float64": {3, 0},
+	"Duration": {3, 0}, "Func": {3, 0}, "BoolFunc": {3, 0}, "Var": {3, 1}, "BoolVar": {4, 1}, "StringVar": {4, 1},
+	"IntVar": {4, 1}, "Int64Var": {4, 1}, "UintVar": {4, 1}, "Uint64Var": {4, 1}, "Float64Var": {4, 1},
+	"DurationVar": {4, 1}, "TextVar": {4, 1},
 }

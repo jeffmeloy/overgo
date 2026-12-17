@@ -430,3 +430,13 @@ func getterMethod(function *ast.FuncDecl) bool {
 	}
 	return function.Type.Results != nil && len(function.Type.Results.List) != 0
 }
+
+func authorityFunctionName(function *ast.FuncDecl) string {
+	if function == nil {
+		return "<file>"
+	}
+	if function.Recv == nil || len(function.Recv.List) == 0 {
+		return function.Name.Name
+	}
+	return receiverTypeName(function.Recv.List[0].Type) + "." + function.Name.Name
+}

@@ -125,15 +125,26 @@ func TestAChangeCannotWeakenACheckWithoutTheToolsEvidence(t *testing.T) {
 	}
 	fixture.git("reset", "-q", "--hard")
 
-	for _, admitted := range []struct{ name, from, to string }{
-		{"a count the behaviour states", "count() != 4", "count() != 5"},
+	// Neither edit weakens a check. Both add lines that name a tolerance
+	// without provenance, which the rules stage now also checks.
+	for _, edit := range []struct{ name, from, to string }{
 		{"a commented and reflowed tolerance", "const relativeL2 = 5e-5", "const relativeL2 = 5e-5 // ComfyUI's spread"},
+		{"a test it adds", "func TestOutput", "func TestAdded(t *testing.T) {\n\tif math.Abs(a()-0.5) > 1e-3 {\n\t\tt.Skip(\"new\")\n\t}\n}\n\nfunc TestOutput"},
+	} {
+		said := refused(strings.Replace(heldTest, edit.from, edit.to, 1))
+		if !strings.Contains(said, "has no provenance") || strings.Contains(said, weakensACheck) {
+			t.Errorf("%s: want a provenance refusal alone, got %q", edit.name, said)
+		}
+	}
+	for _, admitted := range []struct{ name, from, to string }{
+		{"a commented and reflowed tolerance", "const relativeL2 = 5e-5", "// ComfyUI's spread\nconst relativeL2 = 5e-5"},
+		{"a test it adds", "func TestOutput", "func TestAdded(t *testing.T) {\n\tif math.Abs(a()-0.5) > recorded(t).Spread {\n\t\tt.Skip(\"new\")\n\t}\n}\n\nfunc TestOutput"},
+		{"a count the behaviour states", "count() != 4", "count() != 5"},
 		{"a tolerance read from the reference's record", "within(t, got, 0.25, 1e-6)", "within(t, got, 0.25, recorded(t).Spread)"},
 		{"a loop's own bound", "step < 10", "step < 20"},
 		{"a classified skip", "\tgot := a()\n", "\tif !cardPresent() {\n\t\ttestskip.NotApplicable(t, \"the card lane runs it\")\n\t}\n\tgot := a()\n"},
 		{"a test moved to a lane's tags", "package p\n", "//go:build modeltest\n\npackage p\n"},
 		{"a test moved to the cuda lane alone", "package p\n", "//go:build " + cudaTag + " && !modeltest\n\npackage p\n"},
-		{"a test it adds", "func TestOutput", "func TestAdded(t *testing.T) {\n\tif math.Abs(a()-0.5) > 1e-3 {\n\t\tt.Skip(\"new\")\n\t}\n}\n\nfunc TestOutput"},
 		{"a check it removes", "\twithin(t, got, 0.25, 1e-6)\n", ""},
 		{"a golden case it adds", `{"quarter", 0.25},`, `{"quarter", 0.25},
 		{"eighth", 0.125},`},

@@ -4,12 +4,49 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 )
+
+// numberClasses are the census's places in the order it reports them.
+var numberClasses = []string{numberTimer, numberElapsed, numberWindow, numberDuration, numberCap, numberFlag, numberThreshold, numberTolerance}
+
+// liveDecidingNumbers is the census of the checkout, read once for every test that judges it.
+var liveDecidingNumbers = sync.OnceValues(func() ([]decidingNumber, error) {
+	snapshot, err := liveTree()
+	if err != nil {
+		return nil, err
+	}
+	return decidingNumbers(snapshot, "overgo")
+})
+
+// unboundDefinitions are the numbers of the snapshot's definitions packages that no test function of their package
+// reads, as "dir.Name": a constant whose value has no provenance of its own (a zero, a one or a string needs none)
+// held unbound in a definitions package is a number renamed, not a definition.
+func unboundDefinitions(snapshot gosyntax.Snapshot, module string) ([]string, error) {
+	census, _, err := readNumberCensus(snapshot, module)
+	if err != nil {
+		return nil, err
+	}
+	var unbound []string
+	for dir, definitions := range census.definitions {
+		for name, named := range census.packages[dir] {
+			key := layoutKey(dir, name)
+			if !definitions || !named.constant || named.file.test || named.value == nil || census.bound[key] || census.decided[key] {
+				continue
+			}
+			if reading := census.follow(named.value, func() numberReading { return census.read(named.file, named.value) }); len(reading.unproven()) > 0 {
+				unbound = append(unbound, layoutKey(dir, name))
+			}
+		}
+	}
+	slices.Sort(unbound)
+	return unbound, nil
+}
 
 // TestNoFixedTimers holds the owner's rule that no wait is bound to a duration the source fixes, the census's timer
 // place (decidingNumbers): a literal, a unit, a constant and a variable initialised from those are fixed, a constant a
@@ -549,26 +586,4 @@ func TestADefinitionIsBoundToWhatItStates(t *testing.T) {
 	for _, name := range testcheck.Must(unboundDefinitions(testcheck.Must(liveTree())(t), "overgo"))(t) {
 		t.Errorf("%s: a definitions package's constant that no test function of its package binds to what it states; bind it there, or move it to the code that decides it", name)
 	}
-}
-
-// refusedNumbers are the numbers without provenance a change adds: its place, or a line where its number is written,
-// is among the added lines.
-func refusedNumbers(found []decidingNumber, added addedLineSet) []string {
-	var refused []string
-	for _, number := range found {
-		if added.has(number.file, number.line) || slices.ContainsFunc(number.written, func(site lineSite) bool { return added.has(site.file, site.line) }) {
-			refused = append(refused, numberRefusal(number))
-		}
-	}
-	return refused
-}
-
-// numberRefusal says a number has no provenance, where it is written, and what it becomes.
-func numberRefusal(number decidingNumber) string {
-	written := make([]string, len(number.written))
-	for index, site := range number.written {
-		written[index] = fmt.Sprintf("%s:%d", site.file, site.line)
-	}
-	return fmt.Sprintf("%s:%d: the %s number in %s has no provenance (written at %s): %s, or take it from a definition (zero, a constant of the language, the OS or a protocol, a constant a package of constants alone declares and its tests bind to what it states, or a width the code lays an array out by)",
-		number.file, number.line, number.class, number.function, strings.Join(written, ", "), numberCures[number.class])
 }

@@ -31,9 +31,6 @@ const (
 	workflowClockImport = "overgo/internal/workflowclock"
 )
 
-// testFailures are the methods of a test's handle that fail it.
-var testFailures = []string{"Error", "Errorf", "Fatal", "Fatalf", "Fail", "FailNow"}
-
 // reading names what a value of a test was read from: a statistical test's result, a measured duration, or two
 // measured durations set against each other (their ratio or difference).
 type reading int

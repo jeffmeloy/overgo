@@ -21,14 +21,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// decidedDir is the package of the numbers the owner decides. Each constant there cites, in its comment, the decision
-// it is and the landing that recorded the decision's answer ("decided <decision> at <commit>"): an answered decision
-// leaves the plan at the next landing, which records its question and answer in its message (landing's plan section).
-const decidedDir = "internal/decided"
-
-// decidedCitation opens the comment line by which a decided constant names its decision and the landing recording it.
-const decidedCitation = "decided"
-
 // decidedNumber is a constant of the decided package: its name, its value, and the decision and landing it cites, none
 // where it cites none.
 type decidedNumber struct {
@@ -37,22 +29,6 @@ type decidedNumber struct {
 	name             string
 	value            constant.Value
 	decision, commit string
-}
-
-// decidedCitationOf reads a decided constant's comment for its citation: the decision and the commit of the line
-// "decided <decision> at <commit>", and false where no line is one.
-func decidedCitationOf(groups ...*ast.CommentGroup) (decision, commit string, cited bool) {
-	for _, group := range groups {
-		if group == nil {
-			continue
-		}
-		for line := range strings.Lines(group.Text()) {
-			if words := strings.Fields(line); len(words) == 4 && words[0] == decidedCitation && words[2] == "at" {
-				return words[1], words[3], true
-			}
-		}
-	}
-	return "", "", false
 }
 
 // decidedNumbers reads the snapshot's decided package: each package-level numeric constant of its code, its value as the

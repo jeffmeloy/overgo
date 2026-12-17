@@ -215,13 +215,17 @@ func (s mixedShard) publish(ctx context.Context, store artifact.Repository, proo
 	return proof, nil
 }
 
-// ReleasedText resolves an open role by immutable release and membership. It never reads a protected payload.
-func ReleasedText(ctx context.Context, store artifact.Reader, release artifact.ID, role string, membership artifact.ID) (map[string]dataset.Conversation, error) {
+func releasedShard(ctx context.Context, store artifact.Reader, release artifact.ID) (mixedShard, error) {
 	version, found, err := dataset.Load(ctx, store, release)
 	if err != nil || !found || version.Type != dataset.TypeVersion || len(version.Assets) != 1 || version.Assets[0].Name != "composition" {
-		return nil, errors.Join(err, errors.New("evaluation: unknown composition release"))
+		return mixedShard{}, errors.Join(err, errors.New("evaluation: unknown composition release"))
 	}
-	s, err := artifact.RequireJSON[mixedShard](ctx, store, mixedContract, version.Assets[0].Artifact)
+	return artifact.RequireJSON[mixedShard](ctx, store, mixedContract, version.Assets[0].Artifact)
+}
+
+// ReleasedText resolves an open role by immutable release and membership. It never reads a protected payload.
+func ReleasedText(ctx context.Context, store artifact.Reader, release artifact.ID, role string, membership artifact.ID) (map[string]dataset.Conversation, error) {
+	s, err := releasedShard(ctx, store, release)
 	if err != nil {
 		return nil, err
 	}
@@ -238,4 +242,55 @@ func ReleasedText(ctx context.Context, store artifact.Reader, release artifact.I
 		result[record.ID] = s.Conversations[record.ID]
 	}
 	return result, nil
+}
+
+// MeasureReleasedMemory applies the original address study to the two open
+// memberships of the current release. Only aggregate counts and digests leave it.
+func (q QualifiedRelease) MeasureReleasedMemory(ctx context.Context, store artifact.Repository, build string, layout dataset.MemoryLayout) (artifact.Content, error) {
+	current, err := dataset.CurrentHandoff(ctx, store)
+	if err != nil || current == nil || *current != q.Handoff || build == "" {
+		return artifact.Content{}, errors.Join(err, errors.New("evaluation: memory requires the current handoff and build"))
+	}
+	s, err := releasedShard(ctx, store, current.Release)
+	if err != nil {
+		return artifact.Content{}, err
+	}
+	open, err := s.open()
+	if err != nil {
+		return artifact.Content{}, err
+	}
+	fit, err := open.View(dataset.SliceViewFit, open.Views[dataset.SliceViewFit].Membership)
+	if err != nil {
+		return artifact.Content{}, err
+	}
+	dev, err := open.View(dataset.SliceViewDevelopment, s.Controls.Membership)
+	if err != nil {
+		return artifact.Content{}, err
+	}
+	report, err := layout.Measure(ctx, fit, dev, func(id string) []dataset.ReferenceTurn {
+		var turns []dataset.ReferenceTurn
+		for _, msg := range s.Conversations[id].Messages {
+			turns = append(turns, dataset.ReferenceTurn{Role: msg.Role, Kind: dataset.TurnText, Text: msg.Content})
+		}
+		return turns
+	})
+	if err != nil {
+		return artifact.Content{}, err
+	}
+	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/released-memory/v1"), struct {
+		Handoff     artifact.ID           `json:"handoff"`
+		Release     artifact.ID           `json:"release"`
+		Source      artifact.ID           `json:"source"`
+		Split       artifact.ID           `json:"split"`
+		Fit         artifact.ID           `json:"fit"`
+		Development artifact.ID           `json:"development"`
+		Build       string                `json:"build"`
+		Report      *dataset.MemoryReport `json:"report"`
+	}{current.Receipt, current.Release, fit.Source, open.Split, fit.ID, dev.ID, build, report})
+	if err != nil {
+		return artifact.Content{}, err
+	}
+	id := content.Descriptor.ID
+	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/released-memory/" + id.String(), Contents: []artifact.Content{content}, Lineage: artifact.DependencyLineage(id, current.Receipt, current.Release)})
+	return content, err
 }

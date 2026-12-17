@@ -1,17 +1,19 @@
 package evaluation
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"overgo/internal/curation"
-	"overgo/internal/dataset"
-	"overgo/internal/testutil"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/curation"
+	"overgo/internal/dataset"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // TestQualifiedMixedSliceBindsNativeRecipesAndProtectedViews rejects rankings backed by unrelated or missing vectors.
@@ -46,10 +48,8 @@ func (f failedHandoff) Commit(context.Context, artifact.Batch) (artifact.CommitI
 	return artifact.CommitID{}, errors.New("failed write")
 }
 
-// TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads checks both aliases across refusal, retry and role reads.
-func TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
+func mixedFixture(t *testing.T) (artifact.Repository, mixedShard, dataset.Handoff) {
+	t.Helper()
 	store := overgodbtest.Open(t, t.TempDir())
 	id := func(kind artifact.Kind, label string) artifact.ID {
 		v := planID(t, kind, label)
@@ -80,6 +80,15 @@ func TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads(t *testing.T) {
 		}
 	}
 	s.Controls.ID = testcheck.Must(artifact.JSONID(artifact.KindProfile, s.Controls))(t)
+	return store, s, proof
+}
+
+// TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads checks both aliases across refusal, retry and role reads.
+func TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store, s, proof := mixedFixture(t)
+	panel := s.Text
 	before, _ := store.Head()
 	for _, missing := range []*artifact.ID{&s.Native, &s.Greedy, &s.Continuation, &proof.MOSS, &proof.Continuation, &proof.Greedy, &proof.Retrieval} {
 		original := *missing
@@ -130,5 +139,56 @@ func TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads(t *testing.T) {
 	next := testcheck.Must(s.publish(ctx, store, proof, first.Receipt, true))(t)
 	if first.Release == next.Release || *testcheck.Must(dataset.CurrentHandoff(ctx, store))(t) != next {
 		t.Fatal("authorized release did not change both bindings")
+	}
+}
+
+// TestReleasedMemoryBindsOnlyTheCurrentOpenViews checks the measured address
+// population, sealed memberships, project isolation and repeat publication.
+func TestReleasedMemoryBindsOnlyTheCurrentOpenViews(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	store, s, proof := mixedFixture(t)
+	for key, conv := range s.Conversations {
+		conv.Messages = append(conv.Messages, dataset.ChatMessage{Role: dataset.RoleSystem, Content: "private system instructions"})
+		s.Conversations[key] = conv
+	}
+	first := testcheck.Must(s.publish(ctx, store, proof, artifact.ID{}, true))(t)
+	type measurer interface {
+		MeasureReleasedMemory(context.Context, artifact.Repository, string, dataset.MemoryLayout) (artifact.Content, error)
+	}
+	q, ok := any(QualifiedRelease{Handoff: first}).(measurer)
+	if !ok {
+		t.Fatal("missing shared address measurement on the qualified handoff")
+	}
+	layout := dataset.MemoryLayout{Project: "composition", Revision: "first", Rows: 65536}
+	measure := func() (artifact.Content, error) { return q.MeasureReleasedMemory(ctx, store, planTestCommit, layout) }
+	report := testcheck.Must(measure())(t)
+	held := testcheck.Must(artifact.RequireTypedContent(ctx, store, report.Descriptor.ID))(t)
+	var result struct {
+		Handoff, Release, Fit, Development artifact.ID
+		Report                             dataset.MemoryReport
+	}
+	testcheck.NoError(t, json.Unmarshal(held.Data, &result))
+	fit, dev := s.Text.Views["fit"], s.Text.Views["development"]
+	if result.Handoff != first.Receipt || result.Release != first.Release || result.Fit != fit.Membership || result.Development != dev.Membership || result.Report.Layout != layout ||
+		result.Report.Fit.Keys != 3*fit.Records || result.Report.Development.Keys != 3*dev.Records || result.Report.Development.InFit != 1 ||
+		bytes.Contains(held.Data, []byte("source-")) || bytes.Contains(held.Data, []byte("private system")) {
+		t.Fatal("wrong or disclosed population", result)
+	}
+	before, _ := store.Head()
+	if testcheck.Must(measure())(t).Descriptor.ID != report.Descriptor.ID {
+		t.Fatal("address replay changed")
+	}
+	if after, _ := store.Head(); before != after {
+		t.Fatal("replay wrote again")
+	}
+	layout.Project = "another"
+	if testcheck.Must(measure())(t).Descriptor.ID == report.Descriptor.ID {
+		t.Fatal("project reused an earlier study")
+	}
+	s.Exclusions = append(s.Exclusions, "scope changed")
+	testcheck.Must(s.publish(ctx, store, proof, first.Receipt, true))(t)
+	if _, err := measure(); err == nil {
+		t.Fatal("accepted stale memory handoff")
 	}
 }

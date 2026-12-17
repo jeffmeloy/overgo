@@ -174,6 +174,7 @@ func run() error {
 	contextMeasure := flag.String("context-measure", "", "with -context-membership, write the continuation, greedy or retrieval cases for the same development questions")
 	releaseRetrieval := flag.Bool("release-retrieval", false, "with -seal-panel and -context-membership, measure native text and image retrieval against the exact judged development inputs without activation")
 	qualifyRelease := flag.String("qualify-release", "", "check a mixed release request against its stored native and text runs, printing immutable proof IDs")
+	memoryLayout := flag.String("memory-layout", "", "with -qualify-release, measure shared memory addresses on the current fit and development views using this layout JSON")
 	publishRelease := flag.Bool("publish-release", false, "with -qualify-release, atomically publish both qualified composition aliases")
 	bindPilots := flag.String("bind-pilots", "", "with -qualify-release and -model-path, freeze the current handoff ID and local generator for composition")
 	pilotBaseline := flag.String("pilot-baseline", "", "with -bind-pilots, require the exact previously frozen profile ID")
@@ -246,6 +247,12 @@ func run() error {
 			drawComparison: *drawComparison, judgeComparison: *judgeComparison, replayComparison: *replayComparison,
 			values: *valuePilots, recoverDraw: *recoverPilot, probe: *probePilots, judgeProbes: *judgeProbes, calibrate: *calibratePilots, compile: *compilePilots,
 		})
+	}
+	if *memoryLayout != "" {
+		if *qualifyRelease == "" || flag.NArg() != 0 || flag.NFlag() != 2 {
+			return errors.New("usage: evaluate -qualify-release <request.json> -memory-layout <layout.json>")
+		}
+		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{memory: *memoryLayout})
 	}
 	if *qualifyRelease != "" || *publishRelease {
 		if *qualifyRelease == "" || flag.NArg() != 0 || (!*publishRelease && flag.NFlag() != 1) || (*publishRelease && flag.NFlag() != 2) {

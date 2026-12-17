@@ -255,7 +255,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare, drawComparison, judgeComparison, replayComparison, values, recoverDraw, probe, judgeProbes, calibrate, compile string }
+type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare, drawComparison, judgeComparison, replayComparison, values, recoverDraw, probe, judgeProbes, calibrate, compile, memory string }
 
 type pilotReceipt struct {
 	Baseline artifact.ID                  `json:"baseline"`
@@ -349,6 +349,24 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 	qualified, err := evaluation.QualifyMixedRelease(ctx, store, roots, filepath.Dir(path), request, publish)
 	if err != nil {
 		return err
+	}
+	if pilot.memory != "" {
+		var layout dataset.MemoryLayout
+		if err := jsonfile.DecodeStrict(pilot.memory, &layout); err != nil {
+			return err
+		}
+		build, err := runrecord.ExecutableCodeCommit(".")
+		if err != nil {
+			return err
+		}
+		result, err := qualified.MeasureReleasedMemory(ctx, store, build, layout)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(struct {
+			Receipt artifact.ID     `json:"receipt"`
+			Study   json.RawMessage `json:"study"`
+		}{result.Descriptor.ID, result.Data})
 	}
 	proof := qualified.Handoff
 	if pilot.bind != "" {

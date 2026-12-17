@@ -137,6 +137,7 @@ type PilotSolve struct {
 }
 
 var (
+	poolInput   = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-pool-input/v1"}
 	poolReport  = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-pool/v1"}
 	poolFactors = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/conditioning-factors/v1"}
 )
@@ -160,61 +161,28 @@ func (q QualifiedRelease) SolvePilot(ctx context.Context, store artifact.Reposit
 	if err := env.Publish(ctx, store, "pilot-pool"); err != nil {
 		return result, err
 	}
-	input, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/pilot-pool-input/v1"), pilotFitInput{q.requests, donor, native, build, env.ID})
+	source := pilotFitInput{q.requests, donor, native, build, env.ID}
+	input, err := artifact.JSONContent(poolInput, source)
 	if err != nil {
 		return result, err
 	}
 	result.Input = input.Descriptor.ID
-	r, err := artifact.RequireJSON[pilotRequests](ctx, store, requestContract, q.requests)
-	if err != nil || r.Baseline != q.baseline {
-		return result, errors.Join(err, errors.New("evaluation: stale fit baseline"))
-	}
-	d := q.slice.Declaration
-	s := captureSource{Requests: q.requests, Recipe: d.Control.Recipe, Width: q.donorWidth, Kernels: d.Kernels}
-	seq, n := r.sequences(true)
-	s, x, err := s.readStage(ctx, store, donor, seq, n)
+	data, err := q.readPilot(ctx, store, result.Input, source)
 	if err != nil {
 		return result, err
 	}
-	s.Recipe, s.Width = d.Native.Recipe, q.nativeWidth
-	seq, n = r.sequences(false)
-	_, y, err := s.readStage(ctx, store, native, seq, n)
-	if err != nil {
-		return result, err
-	}
-	result.Captures = []PilotCapture{x.Cost, y.Cost}
+	result = data.report
 	for i, claim := range captures {
-		result.Captures[i].Stage = claim.Stage
 		claim.Reused = false
 		if result.Captures[i] != claim {
-			return result, errors.New("evaluation: capture cost differs from stored rows")
+			return PilotSolve{}, errors.New("evaluation: capture cost differs from stored rows")
 		}
 	}
-	fit, dev, err := q.splitRows(r, x, y)
-	if err != nil {
-		return result, err
+	if data.stage.Valid() {
+		return result, nil
 	}
-	result.FitRows = len(fit.source)
-	const node = "pilot-pool"
-	inputs := []artifact.ID{donor, native, q.requests, env.ID}
-	prior, found, err := runrecord.ResolveStageReceipt(ctx, store, result.Input, node)
-	if err != nil {
-		return result, err
-	}
-	if found {
-		if prior.Recipe != s.Recipe || prior.Operation != result.Input || prior.Node != node || prior.State != runrecord.StageCompleted ||
-			len(prior.Inputs) != 1 || prior.Inputs[0].Port != "captures" || !slices.Equal(prior.Inputs[0].Artifacts, inputs) ||
-			len(prior.Outputs) != 1 || prior.Outputs[0].Port != "fit" || len(prior.Outputs[0].Artifacts) == 0 {
-			return result, errors.New("evaluation: invalid pool stage")
-		}
-		ids := prior.Outputs[0].Artifacts
-		saved, err := artifact.RequireJSON[PilotSolve](ctx, store, poolReport, ids[0])
-		if err != nil || saved.Input != result.Input || !slices.Equal(saved.Captures, result.Captures) || saved.FitRows != result.FitRows {
-			return result, errors.Join(err, errors.New("evaluation: stale pool report"))
-		}
-		return saved, saved.checkPool(ctx, store, d.Protocol.Pool, fit, dev, ids[1:])
-	}
-	factors, err := result.fitPool(ctx, store, d.Protocol.Pool, fit, dev)
+	d := q.slice.Declaration
+	factors, err := result.fitPool(ctx, store, d.Protocol.Pool, data.fit, data.dev)
 	if err != nil {
 		return result, err
 	}
@@ -228,9 +196,82 @@ func (q QualifiedRelease) SolvePilot(ctx context.Context, store artifact.Reposit
 		return result, err
 	}
 	outputs := append([]artifact.ID{report.Descriptor.ID}, factors...)
-	stage := runrecord.StageReceipt{Recipe: s.Recipe, Node: node, Operation: result.Input, Attempt: 1, State: runrecord.StageCompleted,
-		Inputs:  []runrecord.StageBinding{{Port: "captures", Artifacts: inputs}},
+	stage := runrecord.StageReceipt{Recipe: d.Native.Recipe, Node: pilotPoolNode, Operation: result.Input, Attempt: 1, State: runrecord.StageCompleted,
+		Inputs:  []runrecord.StageBinding{{Port: "captures", Artifacts: data.inputs}},
 		Outputs: []runrecord.StageBinding{{Port: "fit", Artifacts: outputs}}}
 	_, err = runrecord.PublishStageReceipt(ctx, store, stage, []artifact.Content{input, report}, nil)
 	return result, err
+}
+
+const pilotPoolNode = "pilot-pool"
+
+type pilotData struct {
+	requests      pilotRequests
+	donor, native captureRows
+	report        PilotSolve
+	fit, dev      pilotInputs
+	stage         artifact.ID
+	inputs        []artifact.ID
+}
+
+// readPilot resolves the original stages before either fitting or replaying the maps.
+func (q QualifiedRelease) readPilot(ctx context.Context, store artifact.Reader, id artifact.ID, source pilotFitInput) (pilotData, error) {
+	var data pilotData
+	if source.Requests != q.requests || source.Build == "" || source.Donor == source.Native || !q.requests.Valid() {
+		return data, errors.New("evaluation: incompatible pilot input")
+	}
+	if _, err := runrecord.RequireEnvironment(ctx, store, source.Environment); err != nil {
+		return data, err
+	}
+	result := &data.report
+	result.Input = id
+	donor, native := source.Donor, source.Native
+	r, err := artifact.RequireJSON[pilotRequests](ctx, store, requestContract, q.requests)
+	if err != nil || r.Baseline != q.baseline {
+		return data, errors.Join(err, errors.New("evaluation: stale fit baseline"))
+	}
+	d := q.slice.Declaration
+	s := captureSource{Requests: q.requests, Recipe: d.Control.Recipe, Width: q.donorWidth, Kernels: d.Kernels}
+	seq, n := r.sequences(true)
+	s, x, err := s.readStage(ctx, store, donor, seq, n)
+	if err != nil {
+		return data, err
+	}
+	s.Recipe, s.Width = d.Native.Recipe, q.nativeWidth
+	seq, n = r.sequences(false)
+	_, y, err := s.readStage(ctx, store, native, seq, n)
+	if err != nil {
+		return data, err
+	}
+	data.requests, data.donor, data.native = r, x, y
+	result.Captures = []PilotCapture{x.Cost, y.Cost}
+	result.Captures[0].Stage, result.Captures[1].Stage = donor, native
+	fit, dev, err := q.splitRows(r, x, y)
+	if err != nil {
+		return data, err
+	}
+	data.fit, data.dev = fit, dev
+	result.FitRows = len(fit.source)
+	inputs := []artifact.ID{donor, native, q.requests, source.Environment}
+	data.inputs = inputs
+	prior, found, err := runrecord.ResolveStageReceipt(ctx, store, result.Input, pilotPoolNode)
+	if err != nil {
+		return data, err
+	}
+	if found {
+		if prior.Recipe != s.Recipe || prior.Operation != result.Input || prior.Node != pilotPoolNode || prior.State != runrecord.StageCompleted ||
+			len(prior.Inputs) != 1 || prior.Inputs[0].Port != "captures" || !slices.Equal(prior.Inputs[0].Artifacts, inputs) ||
+			len(prior.Outputs) != 1 || prior.Outputs[0].Port != "fit" || len(prior.Outputs[0].Artifacts) == 0 {
+			return data, errors.New("evaluation: invalid pool stage")
+		}
+		ids := prior.Outputs[0].Artifacts
+		saved, err := artifact.RequireJSON[PilotSolve](ctx, store, poolReport, ids[0])
+		if err != nil || saved.Input != result.Input || !slices.Equal(saved.Captures, result.Captures) || saved.FitRows != result.FitRows {
+			return data, errors.Join(err, errors.New("evaluation: stale pool report"))
+		}
+		data.report, data.stage = saved, prior.ID
+		return data, saved.checkPool(ctx, store, d.Protocol.Pool, fit, dev, ids[1:])
+	}
+
+	return data, nil
 }

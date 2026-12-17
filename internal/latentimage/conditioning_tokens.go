@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"overgo/internal/checked"
 	"overgo/internal/graphruntime"
 	"overgo/internal/hfbpe"
 	"overgo/internal/hfgguf"
@@ -128,4 +129,29 @@ func (c *ConditioningEncoder) Capture(ctx context.Context, sequences [][]int) (r
 	stats, readErr := session.Stats()
 	err = errors.Join(err, readErr, session.Close(ctx))
 	return rows, stats.Device.PeakBytes, time.Since(start), err
+}
+
+// CheckRows verifies a replayed matrix against the exact native input already tokenized.
+// The projection sees every row in order, including the template and empty prompt.
+func (c *ConditioningEncoder) CheckRows(index int, ids []int, hidden []float32) error {
+	if index < 0 || index >= len(c.inputs) {
+		return errors.New("latent image: unknown conditioning sequence")
+	}
+	return c.inputs[index].checkRows(ids, hidden, int(c.model.catalog.Spec.EmbeddingLength))
+}
+
+func (text textInput) checkRows(ids []int, hidden []float32, width int) error {
+	n, ok := checked.ProductInt(len(ids), width)
+	if !ok || width <= 0 || len(hidden) != n || text.Truncated || text.Weights != nil || text.PromptRows != len(ids) || !slices.Equal(ids, text.IDs) {
+		return errors.New("latent image: conditioning differs from the projection input")
+	}
+	if err := unpadded(text); err != nil {
+		return err
+	}
+	for _, v := range hidden {
+		if !checked.Finite32(v) {
+			return errors.New("latent image: nonfinite conditioning")
+		}
+	}
+	return nil
 }

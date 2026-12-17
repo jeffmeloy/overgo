@@ -3,6 +3,7 @@ package evaluation
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
@@ -17,15 +18,34 @@ type pilotInputs struct {
 	families       []string
 }
 
-func (q QualifiedRelease) splitRows(r pilotRequests, donor, native captureRows) (fit, dev pilotInputs, err error) {
-	read := func(data []byte, width, position int) []float64 {
-		row := make([]float64, width)
-		at := position * width * binaryschema.Uint32Bytes
-		for i := range row {
-			row[i] = float64(binaryschema.LittleEndian.Float32(data[at:]))
-			at += binaryschema.Uint32Bytes
+func capturedValues[T float32 | float64](data []byte, width, position int) []T {
+	row := make([]T, width)
+	at := position * width * binaryschema.Uint32Bytes
+	for i := range row {
+		row[i] = T(binaryschema.LittleEndian.Float32(data[at:]))
+		at += binaryschema.Uint32Bytes
+	}
+	return row
+}
+
+// complete requires a match at every increasing byte boundary. With no
+// exclusions, both tokenizers must advance at each pair, including template rows.
+func (p pilotPair) complete() bool {
+	n := len(p.Pairs)
+	if n == 0 || n != len(p.Donor.IDs) || n != len(p.Native.IDs) || n != len(p.Content) || n != len(p.Native.Ends) || len(p.Excluded) != 0 || !slices.Equal(p.Donor.Ends, p.Native.Ends) {
+		return false
+	}
+	for i, pair := range p.Pairs {
+		if pair != [2]int{i, i} || p.Native.Ends[i] <= 0 || i > 0 && p.Native.Ends[i] <= p.Native.Ends[i-1] {
+			return false
 		}
-		return row
+	}
+	return true
+}
+
+func (q QualifiedRelease) splitRows(r pilotRequests, donor, native captureRows) (fit, dev pilotInputs, err error) {
+	if !r.Negative.complete() || r.Negative.Case.Valid() || slices.Contains(r.Negative.Content, true) {
+		return fit, dev, errors.New("evaluation: incomplete negative control")
 	}
 	at := 1 // matrix zero encodes the empty negative prompt
 	for _, part := range []struct {
@@ -43,7 +63,7 @@ func (q QualifiedRelease) splitRows(r pilotRequests, donor, native captureRows) 
 		}
 		for _, pair := range part.pairs {
 			family := families[pair.Case]
-			if family == "" || len(pair.Pairs) != len(pair.Content) || len(pair.Excluded) != 0 {
+			if family == "" || !pair.complete() || !slices.Contains(pair.Content, true) {
 				return fit, dev, errors.New("evaluation: missing or foreign fit case")
 			}
 			delete(families, pair.Case)
@@ -51,10 +71,7 @@ func (q QualifiedRelease) splitRows(r pilotRequests, donor, native captureRows) 
 				if !pair.Content[i] {
 					continue
 				}
-				if indices[0] < 0 || indices[0] >= len(pair.Donor.IDs) || indices[1] < 0 || indices[1] >= len(pair.Native.IDs) {
-					return fit, dev, errors.New("evaluation: position outside captured sequence")
-				}
-				x, y := read(donor.Matrices[at], q.donorWidth, indices[0]), read(native.Matrices[at], q.nativeWidth, indices[1])
+				x, y := capturedValues[float64](donor.Matrices[at], q.donorWidth, indices[0]), capturedValues[float64](native.Matrices[at], q.nativeWidth, indices[1])
 				part.rows.source = append(part.rows.source, x)
 				part.rows.target = append(part.rows.target, y)
 				part.rows.families = append(part.rows.families, family)

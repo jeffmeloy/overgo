@@ -32,3 +32,18 @@ func TestPilotSolveRequiresFrozenCaptures(t *testing.T) {
 		}
 	}
 }
+
+// TestPilotConditioningRequiresAStoredPool checks the replay path before opening the models.
+func TestPilotConditioningRequiresAStoredPool(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	args := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-pilot-donor", "donor", "-condition-pilots", "unrecorded"}
+	if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "pool input") {
+		t.Fatalf("an unbound request reached the release: %v", err)
+	}
+	for _, other := range []string{"-capture-pilots", "-solve-pilots"} {
+		if err := runEvaluationCommand(append(args, other, "extra")...); err == nil || !strings.Contains(err.Error(), "usage:") {
+			t.Fatalf("allowed conditioning beside %s: %v", other, err)
+		}
+	}
+}

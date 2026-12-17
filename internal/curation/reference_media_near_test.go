@@ -13,6 +13,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
@@ -27,12 +28,14 @@ func stageImages(t *testing.T, vectorsAndEntries map[string][]byte) (embedding.V
 	const root = "fixtures/golden/stages/"
 	const vectors = "vectors/files/image-4aab8b99e4ac5503.f32"
 	const entry = "entries/029-media-near.jsonl.gz"
-	files := readFixtureArchive(t, "testdata/combine_sharegpt_media_near.tar.gz", "77e55a672003f0df28e48f6b75643a91168f71927c107d5bdcde0af5c7991529", pinnedMembers(t, root, vectors, entry))
+	files := readFixtureArchive(t, "testdata/combine_sharegpt_media_near.tar.gz", "77e55a672003f0df28e48f6b75643a91168f71927c107d5bdcde0af5c7991529", loadReferencePin(t).members(t, root, vectors, entry))
 	cache := nearEntryRows(t, vectorsAndEntries[referenceStageVectors+"caches.jsonl.gz"])
-	_, corpus := readReferenceIntake(t)
 	images := map[string][]byte{}
-	for name, data := range corpus {
-		if media := dataset.IdentifiedMedia(data); media.Kind == "image" && len(name) > len(referenceCorpus) && name[:len(referenceCorpus)] == referenceCorpus {
+	for name, data := range intakeFiles(t) {
+		if !strings.HasPrefix(name, referenceCorpus+"/") {
+			continue
+		}
+		if media := dataset.IdentifiedMedia(data); media.Kind == "image" {
 			images[media.SHA256] = data
 		}
 	}

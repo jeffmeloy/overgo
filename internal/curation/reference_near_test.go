@@ -58,15 +58,23 @@ var referenceNearRecordedFiles = map[string]string{
 	"split_families/vectors/files/" + referenceSplitFamilyVectorFile: "3f309f04b567bc8591bb93325dcdf0fa7904e7e85ef1607aa91d751a69a648f1",
 }
 
-// readFixtureArchive reads a ustar archive under gzip, holding it to its digest and each member to the digest members
-// names, and returns the members by name; a member members does not name, or one it names that the archive lacks, fails.
-func readFixtureArchive(t *testing.T, path, digest string, members map[string]string) map[string][]byte {
+// pinnedFixture verifies the file before interpreting its contents.
+func pinnedFixture(t *testing.T, path, digest string) []byte {
 	t.Helper()
 	data := testcheck.Must(os.ReadFile(path))(t)
 	if got := artifact.SHA256Hex(data); got != digest {
 		t.Fatalf("%s digests to %s, want %s", path, got, digest)
 	}
-	reader := tar.NewReader(testcheck.Must(gzip.NewReader(bytes.NewReader(data)))(t))
+	return data
+}
+
+// readFixtureArchive checks the exact set of regular members and each digest.
+func readFixtureArchive(t *testing.T, path, digest string, members map[string]string) map[string][]byte {
+	t.Helper()
+	data := pinnedFixture(t, path, digest)
+	gz := testcheck.Must(gzip.NewReader(bytes.NewReader(data)))(t)
+	defer gz.Close()
+	reader := tar.NewReader(gz)
 	files := map[string][]byte{}
 	for {
 		header, err := reader.Next()
@@ -74,6 +82,9 @@ func readFixtureArchive(t *testing.T, path, digest string, members map[string]st
 			break
 		}
 		testcheck.NoError(t, err)
+		if header.Typeflag != tar.TypeReg {
+			t.Fatalf("%s: non-file member %s", path, header.Name)
+		}
 		body := testcheck.Must(io.ReadAll(reader))(t)
 		if want, named := members[header.Name]; !named || artifact.SHA256Hex(body) != want {
 			t.Fatalf("%s: member %s digests to %s, want %q", path, header.Name, artifact.SHA256Hex(body), want)
@@ -89,10 +100,10 @@ func readFixtureArchive(t *testing.T, path, digest string, members map[string]st
 	return files
 }
 
-// pinnedMembers names each of names under prefix with the digest the pin's inventory gives it.
-func pinnedMembers(t *testing.T, prefix string, names ...string) map[string]string {
+// members binds each fixture name under prefix to its pinned digest.
+func (pin referencePin) members(t *testing.T, prefix string, names ...string) map[string]string {
 	t.Helper()
-	inventory := loadReferencePin(t).Inventory.Files
+	inventory := pin.Inventory.Files
 	members := map[string]string{}
 	for _, name := range names {
 		if inventory[prefix+name] == "" {
@@ -113,10 +124,7 @@ type entryRow struct {
 // pinnedStageEntry checks a standalone stage recording against the reference inventory before replay.
 func pinnedStageEntry(t *testing.T, path, name string) []entryRow {
 	t.Helper()
-	data := testcheck.Must(os.ReadFile(path))(t)
-	if artifact.SHA256Hex(data) != loadReferencePin(t).Inventory.Files[referenceStageEntries+name] {
-		t.Fatalf("%s does not match the pinned %s", path, name)
-	}
+	data := pinnedFixture(t, path, loadReferencePin(t).Inventory.Files[referenceStageEntries+name])
 	return nearEntryRows(t, data)
 }
 
@@ -124,7 +132,7 @@ func pinnedStageEntry(t *testing.T, path, name string) []entryRow {
 func nearEntryRows(t *testing.T, data []byte) []entryRow {
 	t.Helper()
 	var rows []entryRow
-	for line := range bytes.Lines(testcheck.Must(io.ReadAll(testcheck.Must(gzip.NewReader(bytes.NewReader(data)))(t)))(t)) {
+	for line := range bytes.Lines(fixtureBytes(t, data)) {
 		var row entryRow
 		testcheck.NoError(t, json.Unmarshal(line, &row))
 		rows = append(rows, row)
@@ -558,14 +566,29 @@ func runNearStages(t *testing.T, run *nearRun, expected nearExpected, configured
 	return outcome
 }
 
+// fixtureBytes reads a gzip recording to EOF, including its checksum.
+func fixtureBytes(t *testing.T, compressed []byte) []byte {
+	t.Helper()
+	gz := testcheck.Must(gzip.NewReader(bytes.NewReader(compressed)))(t)
+	defer gz.Close()
+	return testcheck.Must(io.ReadAll(gz))(t)
+}
+
+// pinnedText checks the digest of the original text stored under gzip.
+func pinnedText(t *testing.T, path, want string) string {
+	t.Helper()
+	data := fixtureBytes(t, testcheck.Must(os.ReadFile(path))(t))
+	if got := artifact.SHA256Hex(data); got != want {
+		t.Fatalf("%s unpacks to %s, want %s", path, got, want)
+	}
+	return string(data)
+}
+
 // readPinnedNearCandidateRows is golden m2's near_candidate table, every row.
 func readPinnedNearCandidateRows(t *testing.T) []string {
 	t.Helper()
-	data := testcheck.Must(io.ReadAll(testcheck.Must(gzip.NewReader(bytes.NewReader(testcheck.Must(os.ReadFile(referenceNearCandidateFile))(t))))(t)))(t)
-	if want := loadReferencePin(t).Inventory.Files[referenceM2Dump+"near_candidate.jsonl"]; artifact.SHA256Hex(data) != want {
-		t.Fatalf("%s unpacks to bytes the pin does not name (%s)", referenceNearCandidateFile, want)
-	}
-	return slices.DeleteFunc(strings.Split(string(data), "\n"), func(line string) bool { return line == "" })
+	data := pinnedText(t, referenceNearCandidateFile, loadReferencePin(t).Inventory.Files[referenceM2Dump+"near_candidate.jsonl"])
+	return slices.DeleteFunc(strings.Split(data, "\n"), func(line string) bool { return line == "" })
 }
 
 // m2NearRun is golden m2's run when its near stages start: the m1 dump's tables (golden m2 is the m1 corpus through
@@ -573,7 +596,7 @@ func readPinnedNearCandidateRows(t *testing.T) []string {
 // run's vectors and model calls, and its recorded near entries.
 func m2NearRun(t *testing.T) (*nearRun, nearExpected) {
 	t.Helper()
-	_, intake := readReferenceIntake(t)
+	intake := intakeFiles(t)
 	tables := newNearTables()
 	for _, table := range []string{"source", "conversation", "message", "clean_message"} {
 		for _, line := range dumpLines(intake, table) {
@@ -604,7 +627,7 @@ func m2NearRun(t *testing.T) (*nearRun, nearExpected) {
 // referenceStageVectorsAndEntries reads the pinned stage vectors and their inputs.
 func referenceStageVectorsAndEntries(t *testing.T) map[string][]byte {
 	t.Helper()
-	return readFixtureArchive(t, referenceVectorsArchive, referenceVectorsDigest, pinnedMembers(t, "fixtures/golden/stages/",
+	return readFixtureArchive(t, referenceVectorsArchive, referenceVectorsDigest, loadReferencePin(t).members(t, "fixtures/golden/stages/",
 		"entries/000-ingest.jsonl.gz", "entries/002-clean.jsonl.gz", "entries/003-dedup-exact.jsonl.gz", "entries/006-near-candidates.jsonl.gz",
 		"vectors/caches.jsonl.gz", "vectors/files/"+referenceStageVectorFile))
 }
@@ -613,7 +636,7 @@ func referenceStageVectorsAndEntries(t *testing.T) map[string][]byte {
 func stageNearRun(t *testing.T) (*nearRun, nearExpected) {
 	t.Helper()
 	vectors := referenceStageVectorsAndEntries(t)
-	stages := readFixtureArchive(t, referenceNearStagesArchive, referenceNearStagesSHA256, pinnedMembers(t, referenceStageEntries,
+	stages := readFixtureArchive(t, referenceNearStagesArchive, referenceNearStagesSHA256, loadReferencePin(t).members(t, referenceStageEntries,
 		"007-near-calibrate.jsonl.gz", "008-near-verify.jsonl.gz", "009-related-groups.jsonl.gz", "013-near-cluster.jsonl.gz"))
 	entry := func(name string) []entryRow { return nearEntryRows(t, stages[referenceStageEntries+name+".jsonl.gz"]) }
 	expected := nearExpected{candidates: tableRows(t, nearEntryRows(t, vectors[referenceStageEntries+"006-near-candidates.jsonl.gz"]), "near_candidate"),

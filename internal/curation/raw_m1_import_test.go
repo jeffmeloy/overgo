@@ -118,7 +118,7 @@ func importedIdentity(t *testing.T, path string) (string, *string) {
 // read: its 4 unsupported-kind conversations are counted apart.
 func TestRawM1SourcesReachTheAdmittedRowsWithReasons(t *testing.T) {
 	t.Parallel()
-	root, files := readReferenceIntake(t)
+	corpus, files := readReferenceIntake(t)
 	manifest := loadReferenceManifest(t)
 	sources := referenceTextSources(t, files)
 	roots, store := overgodbtest.DataRoot(t)
@@ -149,7 +149,7 @@ func TestRawM1SourcesReachTheAdmittedRowsWithReasons(t *testing.T) {
 	importedBy := map[string][]string{}
 	for _, source := range sources {
 		use[source.Path] = source.Use
-		path := filepath.Join(root, filepath.FromSlash(referenceCorpus), source.Path)
+		path := filepath.Join(corpus, source.Path)
 		name := "m1-" + strings.TrimSuffix(source.Path, filepath.Ext(source.Path))
 		registered, read, err := dataset.ImportCommonFormat(t.Context(), store, name, path, roots.Datasets)
 		leftEmpty := err != nil && len(read.Excluded) > 0 && strings.Contains(err.Error(), "holds no conversation")

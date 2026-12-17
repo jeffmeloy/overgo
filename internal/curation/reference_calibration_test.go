@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -72,11 +71,7 @@ const referenceThresholds = "testdata/combine_sharegpt_m2_threshold.jsonl"
 // readReferenceThresholds reads golden m2's threshold rows, held to the pin.
 func readReferenceThresholds(t *testing.T) []byte {
 	t.Helper()
-	data := testcheck.Must(os.ReadFile(referenceThresholds))(t)
-	if want := loadReferencePin(t).Inventory.Files[referenceM2Dump+"threshold.jsonl"]; artifact.SHA256Hex(data) != want {
-		t.Fatalf("%s is not the pinned golden m2 threshold dump %s", referenceThresholds, want)
-	}
-	return data
+	return pinnedFixture(t, referenceThresholds, loadReferencePin(t).Inventory.Files[referenceM2Dump+"threshold.jsonl"])
 }
 
 // A threshold's outcome depends on everything its producer calibrated on: the corrected rate and the threshold rule

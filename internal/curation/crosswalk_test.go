@@ -333,11 +333,9 @@ func TestCrosswalkPinMatchesTheReference(t *testing.T) {
 
 	first := CrosswalkFirstTextFixture()
 	source := path.Base(first.Source.Path)
-	entryBytes := testcheck.Must(os.ReadFile(filepath.Join(referenceCheckout, filepath.FromSlash(first.ExpectedRows.Path))))(t)
-	if sum := sha256.Sum256(entryBytes); hex.EncodeToString(sum[:]) != first.ExpectedRows.SHA256 {
-		t.Fatalf("%s is not the pinned file", first.ExpectedRows.Path)
-	}
+	entryBytes := pinnedFixture(t, filepath.Join(referenceCheckout, filepath.FromSlash(first.ExpectedRows.Path)), first.ExpectedRows.SHA256)
 	rows := testcheck.Must(gzip.NewReader(bytes.NewReader(entryBytes)))(t)
+	defer rows.Close()
 	occurrences, excluded := 0, map[string]int{}
 	decoder := json.NewDecoder(rows)
 	for decoder.More() {

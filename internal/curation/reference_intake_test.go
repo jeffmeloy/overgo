@@ -1,16 +1,13 @@
 package curation
 
 import (
-	"archive/tar"
 	"bytes"
 	"cmp"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -27,47 +24,42 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// referenceIntakeArchive holds the golden m1 inputs and dump of the dataset reference (combine_sharegpt at
-// CrosswalkPinCommit), each file under its path there and the digest the pin's inventory names: the stage corpus's
-// text sources, their media files, the byte-chunks source and the corpus's truth, and the m1 dump's source,
-// occurrence, quarantine, conversation, message, record_extra, occurrence_tool, media, media_location, clean_message,
-// clean_event, conversation_flag, byte_file, byte_source and meta tables. Beside them, clean_version/<digest>.json is the
-// reference's clean/rules.yaml as parsed, in canonical JSON: its SHA-256 is the clean_version the dump's meta records.
-const referenceIntakeArchive = "testdata/combine_sharegpt_intake.tar.gz"
-
-// The corpus and dump directories of the archive.
+// The intake fixture holds the golden m1 corpus and dump subset at CrosswalkPinCommit.
 const (
-	referenceCorpus = "fixtures/golden/stages/corpus"
-	referenceDump   = "fixtures/golden/m1/dump/"
+	referenceIntakeArchive = "testdata/combine_sharegpt_intake.tar.gz"
+	referenceIntakeDigest  = "3b57211c5a78932c0f9cbd4c7b00de677d73df60aa961f966d2159d38e0470d0"
+	referenceCorpus        = "fixtures/golden/stages/corpus"
+	referenceDump          = "fixtures/golden/m1/dump/"
 )
 
-// readReferenceIntake unpacks the archive under a temporary root, holding each file to the pin's digest, and returns
-// the root and the files by path.
-func readReferenceIntake(t *testing.T) (string, map[string][]byte) {
+// intakeFiles checks the archive and its exact members, including the canonical rules
+// whose digest referenceRegistry compares with the dump's clean_version.
+func intakeFiles(t *testing.T) map[string][]byte {
 	t.Helper()
 	pin := loadReferencePin(t)
-	archive := testcheck.Must(os.Open(referenceIntakeArchive))(t)
-	defer archive.Close()
-	reader := tar.NewReader(testcheck.Must(gzip.NewReader(archive))(t))
+	members := pin.members(t, referenceCorpus+"/", "chunks.json", "conv-alpaca.json", "conv-legacy.jsonl", "conv-openai.jsonl",
+		"eval.jsonl", "hermes.jsonl", "part-a.json", "part-b.json", "part-c.jsonl", "tools-openai.jsonl", "tools-sharegpt.jsonl",
+		"truth.jsonl", "media/audio-0.wav", "media/audio-1.wav", "media/audio-2.wav", "media/audio-3.wav",
+		"media/image-0.png", "media/image-1.png", "media/image-2.png", "media/image-3.png")
+	maps.Copy(members, pin.members(t, referenceDump, "byte_file.jsonl", "byte_source.jsonl", "clean_event.jsonl", "clean_message.jsonl",
+		"conversation.jsonl", "conversation_flag.jsonl", "media.jsonl", "media_location.jsonl", "message.jsonl", "meta.jsonl",
+		"occurrence.jsonl", "occurrence_tool.jsonl", "quarantine.jsonl", "record_extra.jsonl", "source.jsonl"))
+	version := artifact.SHA256Hex(cleanRules)
+	members["clean_version/"+version+".json"] = version
+	return readFixtureArchive(t, referenceIntakeArchive, referenceIntakeDigest, members)
+}
+
+// readReferenceIntake materializes only the corpus for readers that open source files.
+func readReferenceIntake(t *testing.T) (string, map[string][]byte) {
+	t.Helper()
+	files := intakeFiles(t)
 	root := t.TempDir()
-	files := map[string][]byte{}
-	for {
-		header, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			break
+	for name, data := range files {
+		relative, source := strings.CutPrefix(name, referenceCorpus+"/")
+		if !source {
+			continue
 		}
-		testcheck.NoError(t, err)
-		data := testcheck.Must(io.ReadAll(reader))(t)
-		digest := sha256.Sum256(data)
-		want := pin.Inventory.Files[header.Name]
-		if derived, isRules := strings.CutPrefix(header.Name, "clean_version/"); isRules {
-			want = strings.TrimSuffix(derived, ".json")
-		}
-		if hex.EncodeToString(digest[:]) != want {
-			t.Fatalf("the archive's %s digests to %x; the pin names %q", header.Name, digest, want)
-		}
-		files[header.Name] = data
-		path := filepath.Join(root, filepath.FromSlash(header.Name))
+		path := filepath.Join(root, filepath.FromSlash(relative))
 		testcheck.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 		testcheck.NoError(t, os.WriteFile(path, data, 0o644))
 	}
@@ -137,9 +129,9 @@ type referenceIntakeRun struct {
 
 func runReferenceIntake(t *testing.T) referenceIntakeRun {
 	t.Helper()
-	root, files := readReferenceIntake(t)
+	corpus, files := readReferenceIntake(t)
 	sources := referenceTextSources(t, files)
-	ingest := testcheck.Must(ingestReferenceSources(filepath.Join(root, filepath.FromSlash(referenceCorpus)), sources))(t)
+	ingest := testcheck.Must(ingestReferenceSources(corpus, sources))(t)
 	read := map[string]bool{}
 	for _, source := range sources {
 		read[source.Path] = true
@@ -536,9 +528,8 @@ type frozenSlice struct {
 // given, cleaned by the reference's registry, deduplicated and checked for eval overlap by the exact port, grouped by
 // GroupRelated and assigned to views. A record is admitted only from a source with documented terms. reverse takes the
 // sources in the opposite order of their declaration and reads the parquet rows from the last.
-func freezeSlice(t *testing.T, declaration qualificationSlice, root string, files map[string][]byte, parquetPath string, reverse bool) frozenSlice {
+func freezeSlice(t *testing.T, declaration qualificationSlice, corpus string, files map[string][]byte, parquetPath string, reverse bool) frozenSlice {
 	t.Helper()
-	corpus := filepath.Join(root, filepath.FromSlash(referenceCorpus))
 	var frozen frozenSlice
 	var text []PanelSource
 	sources := slices.Clone(declaration.Sources)
@@ -700,7 +691,7 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 	t.Parallel()
 	var declaration qualificationSlice
 	testcheck.NoError(t, strictjson.DecodeBytes(testcheck.Must(os.ReadFile(qualificationSliceFile))(t), &declaration))
-	root, files := readReferenceIntake(t)
+	corpus, files := readReferenceIntake(t)
 	pin := loadReferencePin(t)
 
 	table := map[string]PanelSource{}
@@ -754,7 +745,7 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 			t.Fatalf("%s admits no record: %v", source.Path, err)
 		}
 	}
-	frozen := freezeSlice(t, declaration, root, files, parquetPath, false)
+	frozen := freezeSlice(t, declaration, corpus, files, parquetPath, false)
 	runtime.ReadMemStats(&memory)
 	admitted := len(frozen.admitted)
 	t.Logf("selected %d of %d scanned bytes; parquet: %d of %d row groups decoded, %d bytes requested; %d admitted records, %d bytes allocated per admitted record, %v to the first batch",
@@ -903,7 +894,7 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 	whatIf := declaration
 	whatIf.Sources = append(slices.Clone(declaration.Sources), sliceSource{Path: "part-c.jsonl", SHA256: pin.Inventory.Files[referenceCorpus+"/part-c.jsonl"],
 		Convention: table["part-c.jsonl"].Convention, Terms: "documented, for this check only", Use: "train"})
-	if variants := freezeSlice(t, whatIf, root, files, parquetPath, false); slices.Contains(variants.declined, "release criterion not met: matched context variants") {
+	if variants := freezeSlice(t, whatIf, corpus, files, parquetPath, false); slices.Contains(variants.declined, "release criterion not met: matched context variants") {
 		t.Errorf("with part-c.jsonl admitted the slice still declines with %q", variants.declined)
 	}
 	// Every admitted occurrence is golden m1's at its source and position: the same record identity and raw digest.
@@ -942,7 +933,7 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 	}
 
 	// Read again in the opposite order: the same records, digests, order and views.
-	again := freezeSlice(t, declaration, root, files, parquetPath, true)
+	again := freezeSlice(t, declaration, corpus, files, parquetPath, true)
 	if release(again) != split || !reflect.DeepEqual(again.views, frozen.views) || !reflect.DeepEqual(again.families, frozen.families) || !reflect.DeepEqual(again.parquet.rows, frozen.parquet.rows) {
 		t.Error("reading the sources and rows in the opposite order gives other families, views or parquet rows")
 	}

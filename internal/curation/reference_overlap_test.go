@@ -1,8 +1,6 @@
 package curation
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,11 +20,7 @@ const (
 // readEvalReference reads the eval_references file, held to the pin's digest.
 func readEvalReference(t *testing.T) []evalReference {
 	t.Helper()
-	data := testcheck.Must(os.ReadFile(referenceEvalReferenceFile))(t)
-	digest := sha256.Sum256(data)
-	if want := loadReferencePin(t).Inventory.Files[referenceCorpus+"/"+referenceEvalReferencePath]; hex.EncodeToString(digest[:]) != want {
-		t.Fatalf("%s digests to %x; the pin names %q", referenceEvalReferenceFile, digest, want)
-	}
+	data := pinnedFixture(t, referenceEvalReferenceFile, loadReferencePin(t).Inventory.Files[referenceCorpus+"/"+referenceEvalReferencePath])
 	return []evalReference{{referenceEvalReferencePath, data}}
 }
 
@@ -77,10 +71,9 @@ func exactRows(t *testing.T, ingest dumpIngest, exact referenceExact) (conversat
 // the dump, SPEC §4) wait for the stage runner.
 func TestExactOverlapKeepsHigherPriorityEvalCopiesOutOfTraining(t *testing.T) {
 	t.Parallel()
-	root, files := readReferenceIntake(t)
+	corpus, files := readReferenceIntake(t)
 	registry := referenceRegistry(t, files)
 	references := readEvalReference(t)
-	corpus := filepath.Join(root, filepath.FromSlash(referenceCorpus))
 	sources := referenceTextSources(t, files)
 	eligibility := func(sources []PanelSource) (dumpIngest, referenceExact) {
 		ingest := testcheck.Must(ingestReferenceSources(corpus, sources))(t)

@@ -1,17 +1,12 @@
 package curation
 
 import (
-	"bytes"
 	"cmp"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"maps"
 	"math/big"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -47,12 +42,7 @@ const referenceSpecFile = "testdata/combine_sharegpt_spec.md.gz"
 // readReferenceSpec is the pinned specification's text, held to the pin's spec digest.
 func readReferenceSpec(t *testing.T) string {
 	t.Helper()
-	pin := loadReferencePin(t)
-	data := testcheck.Must(io.ReadAll(testcheck.Must(gzip.NewReader(bytes.NewReader(testcheck.Must(os.ReadFile(referenceSpecFile))(t))))(t)))(t)
-	if digest := sha256.Sum256(data); hex.EncodeToString(digest[:]) != pin.Spec.SHA256 {
-		t.Fatalf("%s unpacks to bytes digesting to %x; the pin names %q for %s", referenceSpecFile, digest, pin.Spec.SHA256, pin.Spec.Path)
-	}
-	return string(data)
+	return pinnedText(t, referenceSpecFile, loadReferencePin(t).Spec.SHA256)
 }
 
 // readLexicalSettings reads BM25's k1 and b from SPEC §16 and the lexical source's query_terms, neighbours and
@@ -218,10 +208,9 @@ func unitChanges(before, after []lexicalUnit) lexicalPass {
 // that difference can reach.
 func TestIncrementalLexicalScoresMatchTheM2Rebuild(t *testing.T) {
 	t.Parallel()
-	root, files := readReferenceIntake(t)
+	corpus, files := readReferenceIntake(t)
 	registry := referenceRegistry(t, files)
 	references := readEvalReference(t)
-	corpus := filepath.Join(root, filepath.FromSlash(referenceCorpus))
 	sources := referenceTextSources(t, files)
 	parquet := parquetLexicalUnits(t, files, registry)
 	settings := readLexicalSettings(t)

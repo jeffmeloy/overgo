@@ -22,21 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "evidence-storage",
-      "title": "Make retained evidence reproducible before retiring any lead scratch. Keep the original files until the replacement has been verified and deletion is separately approved.",
-      "steps": [
-        {
-          "id": "inventory",
-          "title": "Verify recoverable copies of unmerged branches, staged, unstaged and untracked work. Recheck live dependencies, running jobs and worktree ownership. Only then reopen retire-lead-scratch for a fresh decision on the exact paths and bytes.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestLeftoversDeletesOnlyWhatItsTableMarksFinished$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoTrackedFileCitesUnversionedScratch$'",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Inventory overgo_lead, attention scratch, overgo-preset including its linked census and store worktrees, overgo-servev, overgo-pace and inactive worktrees. Keep overgo-bookstudio. Compare clean restores to sources. Retain anything active, ambiguous or unverified. File the owner decision with restore locations, verified sizes and shared extents. No deletion here. Only after explicit approval recheck changes and reclaim once, using loop -leftovers only for eligible finished worktrees."
-        }
-      ]
-    },
-    {
       "id": "dataset-release",
       "title": "Qualify native Qwen3-VL retrieval, then prove both consumers from one frozen mixed release. Reuse the offline M1 to M6 controls.",
       "steps": [
@@ -914,6 +899,19 @@
           ]
         }
       ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "retire-lead-scratch",
+      "question": "After rechecking use, contents and restore inputs, retire the five paths listed in data-root references/retirement-a3c763c09/sizes.txt and the two clean trees in worktrees.txt? The project siblings are overgo_lead (88552677440 bytes), overgo-preset (942755384), overgo-servev (486795409) and overgo-pace (480438514). The checkout's tmp entry attention holds 10732084190. The restoration trees hold 457270709 and 435082997. Shared extents prevent a free-space guarantee. That same reference folder holds the verified archives and Git inventory. Keep overgo-bookstudio, all changing or active paths and the recovery inputs.",
+      "options": [
+        "Keep the originals",
+        "Retire only those seven paths after rechecking each one"
+      ],
+      "recommendation": "Keep the originals",
+      "asked": "2026-12-17",
+      "owners_act": "delete-data"
     }
   ],
   "replacements": [

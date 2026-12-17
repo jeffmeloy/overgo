@@ -27,9 +27,10 @@ type datasetEntry struct {
 }
 
 type browseDatasetsResponse struct {
-	Catalog  string         `json:"catalog"`
-	Count    int            `json:"count"`
-	Datasets []datasetEntry `json:"datasets"`
+	Catalog  string           `json:"catalog"`
+	Count    int              `json:"count"`
+	Datasets []datasetEntry   `json:"datasets"`
+	Handoff  *dataset.Handoff `json:"composition,omitempty"`
 }
 
 type datasetPreviewAPI interface {
@@ -103,9 +104,18 @@ func (h *Handler) browseDatasets(response http.ResponseWriter, request *http.Req
 		writeError(response, http.StatusInternalServerError, "overgodb_error", err.Error())
 		return
 	}
-	if coverage.Catalog == nil {
+	handoff, err := dataset.CurrentHandoff(request.Context(), store)
+	if err != nil {
+		writeError(response, http.StatusInternalServerError, "overgodb_error", err.Error())
+		return
+	}
+	if coverage.Catalog == nil && handoff == nil {
 		writeError(response, http.StatusNotFound, "not_found", "dataset catalog is unavailable")
 		return
+	}
+	var catalog string
+	if coverage.Catalog != nil {
+		catalog = coverage.Catalog.String()
 	}
 	entries := make([]datasetEntry, len(coverage.Entries))
 	for index, row := range coverage.Entries {
@@ -118,6 +128,6 @@ func (h *Handler) browseDatasets(response http.ResponseWriter, request *http.Req
 		}
 	}
 	writeJSON(response, http.StatusOK, browseDatasetsResponse{
-		Catalog: coverage.Catalog.String(), Count: len(entries), Datasets: entries,
+		Catalog: catalog, Count: len(entries), Datasets: entries, Handoff: handoff,
 	})
 }

@@ -48,6 +48,12 @@ func TestCandidateReleaseSealsMembershipAndRoleViews(t *testing.T) {
 	if _, err := first.View(SliceViewFit, first.Views[SliceViewDevelopment].Membership); err == nil {
 		t.Fatal("cross-wired membership")
 	}
+	original := first.Views[SliceViewDevelopment]
+	first.Views[SliceViewDevelopment] = first.Views[SliceViewAudit]
+	if _, err := first.View(SliceViewDevelopment, original.Membership); err == nil {
+		t.Fatal("opened a role after its declared membership was replaced")
+	}
+	first.Views[SliceViewDevelopment] = original
 	for _, row := range testcheck.Must(GroupRelated(rows))(t) {
 		view := testcheck.Must(FamilyView(row.Group))(t)
 		_, err := SealCandidate(source, rows, held, []string{row.ID})

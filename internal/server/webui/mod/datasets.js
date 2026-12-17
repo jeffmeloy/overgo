@@ -45,8 +45,17 @@
         registry.replaceChildren(
           el("div", { class: "lens-summary" },
             el("span", { class: "note", text: data.count + " datasets" }),
-            el("span", { class: "note mono", title: data.catalog, text: overgo.fmt.shortID(data.catalog) })),
+            el("span", { class: "note mono", title: data.catalog, text: data.catalog ? overgo.fmt.shortID(data.catalog) : "" })),
           demoRow((data.datasets || []).map((d) => d.name)), search, host, preview);
+        if (data.composition) {
+          const proof = data.composition;
+          const ids = [["Release", proof.release], ["Receipt", proof.receipt], ["Retrieval", proof.retrieval_run],
+            ["Continuation", proof.continuation_run], ["Greedy", proof.greedy_run], ["MOSS", proof.moss_run]];
+          search.before(el("details", {},
+            el("summary", { text: "Composition release and evaluation runs" }),
+            ...ids.map(([label, id]) => el("div", { class: "row" },
+              el("span", { class: "note", text: label }), el("code", { class: "mono", text: id })))));
+        }
 
         // previewText: a record in the OpenAI messages form reads as its conversation, any other text as written.
         function previewText(text) {

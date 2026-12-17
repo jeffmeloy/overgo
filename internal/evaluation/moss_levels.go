@@ -112,21 +112,10 @@ var mossReceiptContract = artifact.DocumentContract{Kind: artifact.KindEvidence,
 
 // RecordMOSSDevelopment publishes only a complete replayable native reading. No alias moves.
 func RecordMOSSDevelopment(ctx context.Context, store *overgodb.Store, panel MOSSDevelopment, receipt MOSSReceipt) (artifact.ID, MOSSDifficulty, error) {
-	edges, err := store.Children(ctx, receipt.Evaluation)
+	var err error
+	receipt.Evidence, err = recordEvidence(ctx, store, receipt.Evaluation, receipt.Evidence)
 	if err != nil {
 		return artifact.ID{}, MOSSDifficulty{}, err
-	}
-	for _, edge := range edges {
-		entry, found, err := store.Artifact(ctx, edge.Child)
-		if err != nil {
-			return artifact.ID{}, MOSSDifficulty{}, err
-		}
-		if found && entry.Schema == EvaluationEvidenceSchema {
-			if receipt.Evidence.Valid() && receipt.Evidence != edge.Child {
-				return artifact.ID{}, MOSSDifficulty{}, errors.New("evaluation: ambiguous native evaluation evidence")
-			}
-			receipt.Evidence = edge.Child
-		}
 	}
 	difficulty, err := receipt.confirm(ctx, store, panel)
 	if err != nil {
@@ -278,4 +267,28 @@ func (p MOSSDevelopment) freeze(ctx context.Context, store *overgodb.Store) (Con
 	}
 	frozen, err := FreezeControlSlice(in)
 	return frozen, result, err
+}
+
+func recordEvidence(ctx context.Context, store artifact.Reader, record, evidence artifact.ID) (artifact.ID, error) {
+	edges, err := store.Children(ctx, record)
+	if err != nil {
+		return artifact.ID{}, err
+	}
+	for _, edge := range edges {
+		entry, found, err := store.Artifact(ctx, edge.Child)
+		if err != nil {
+			return artifact.ID{}, err
+		}
+		if found && entry.Schema == EvaluationEvidenceSchema {
+			if evidence.Valid() && evidence != edge.Child {
+				return artifact.ID{}, errors.New("evaluation: ambiguous evaluation evidence")
+			}
+			evidence = edge.Child
+		}
+	}
+
+	if !evidence.Valid() {
+		return artifact.ID{}, errors.New("evaluation: missing evaluation evidence")
+	}
+	return evidence, nil
 }

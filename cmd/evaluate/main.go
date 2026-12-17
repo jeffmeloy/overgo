@@ -173,6 +173,8 @@ func run() error {
 	controlMembership := flag.String("context-membership", "", "with -seal-panel, write the matched lookup questions of this exact development membership to -suite-out")
 	contextMeasure := flag.String("context-measure", "", "with -context-membership, write the continuation, greedy or retrieval cases for the same development questions")
 	releaseRetrieval := flag.Bool("release-retrieval", false, "with -seal-panel and -context-membership, measure native text and image retrieval against the exact judged development inputs without activation")
+	qualifyRelease := flag.String("qualify-release", "", "check a mixed release request against its stored native and text runs, printing immutable proof IDs")
+	publishRelease := flag.Bool("publish-release", false, "with -qualify-release, atomically publish both qualified composition aliases")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
@@ -186,6 +188,12 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
+	if *qualifyRelease != "" || *publishRelease {
+		if *qualifyRelease == "" || flag.NArg() != 0 || (!*publishRelease && flag.NFlag() != 1) || (*publishRelease && flag.NFlag() != 2) {
+			return errors.New("usage: evaluate -qualify-release <request.json> [-publish-release]")
+		}
+		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, *publishRelease)
+	}
 	if *releaseRetrieval {
 		if *sealPath == "" || *controlMembership == "" || flag.NFlag() != 3 || flag.NArg() != 0 {
 			return errors.New("usage: evaluate -release-retrieval -seal-panel <sources.json> -context-membership <development id>")

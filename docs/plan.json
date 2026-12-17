@@ -26,20 +26,6 @@
       "title": "Qualify native Qwen3-VL retrieval, then prove both consumers from one frozen mixed release. Reuse the offline M1 to M6 controls.",
       "steps": [
         {
-          "id": "live-qualification",
-          "title": "Qualify one mixed release on the actual models. Prove its text and MOSS receipts and sealed role views before publishing either alias.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestQualifiedMixedSliceBindsNativeRecipesAndProtectedViews$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestCandidateReleaseSealsMembershipAndRoleViews$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/dataset",
-            "internal/curation",
-            "cmd/evaluate",
-            "internal/server"
-          ],
-          "rationale": "Replay case-number/v1 from b9b35f577, both continuation and greedy. Use exact native MOSS and clean Qwen3-VL retrieval receipts. Bind sources, families, membership, plan, scorer, decode, recipes, kernels and exclusions. Resolve cases by ID. Show release and run IDs in GUI. Deny audit, near-duplicate and explored-family leakage. Check full and selective replay with changed bindings. Reject stale vectors. Require both proofs before atomic alias publication and any fit. Retry idempotently."
-        },
-        {
           "id": "bind",
           "title": "Freeze the MOSS baseline and check both candidate routes against that exact protocol before any qualification fit.",
           "verify": "go test ./internal/composition -count=1 -run '^TestPilotsBindQualifiedHandoffAndNativeMOSSBaseline$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestCandidateAdmissionRejectsIncompatibleSeamsAndEditSites$'",
@@ -47,10 +33,7 @@
             "internal/composition",
             "internal/modelrecipe"
           ],
-          "rationale": "Bind handoff, splits, suites, final kernels, native MOSS and local teachers. Freeze prompts, seeds, budgets, protected families and fresh sealed sets. Reject stale evidence, changed policy, incompatible seams or edit sites through existing representation and publication checks. Require a normal serving entry and exact provenance for each candidate. Start with Qwen3.5-4B. Admit Qwen4 separately after encoder parity. Require a local target or scoped decline.",
-          "depends_on": [
-            "dataset-release/live-qualification"
-          ]
+          "rationale": "Bind handoff 160dfc54, release 857b8b7b, splits, suites, kernels, native MOSS and local teachers. Freeze prompts, seeds, budgets and protected sets. Use Qwen3.5-4B first. Keep the stale 9B profile out. Do not treat retrieval as spatial supervision. Require the right serving entry and exact provenance. Reject stale evidence, policy drift, incompatible seams or edit sites. Admit Qwen4 separately after parity. Require a local target or scoped decline."
         }
       ]
     },
@@ -207,10 +190,7 @@
             "internal/modelrecipe",
             "internal/evaluation"
           ],
-          "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Compare native, shuffled keys, a parameter-matched adapter and retrieval including misses and cost. Score supplied facts separately as an oracle. Audit once on fresh families. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results.",
-          "depends_on": [
-            "dataset-release/live-qualification"
-          ]
+          "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Compare native, shuffled keys, a parameter-matched adapter and retrieval including misses and cost. Score supplied facts separately as an oracle. Audit once on fresh families. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results."
         },
         {
           "id": "memory-writes",

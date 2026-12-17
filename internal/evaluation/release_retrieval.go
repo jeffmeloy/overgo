@@ -282,6 +282,29 @@ type RetrievalCost struct {
 	ProjectionPeakBytes uint64        `json:"projection_peak_bytes"`
 }
 
+// replay recalculates all ranks from the bound stage receipts before the reading can be used.
+func (report RetrievalReading) replay(ctx context.Context, store artifact.Repository) ([]artifact.ID, error) {
+	reader := ReleaseRetriever{Store: store, Runtime: report.Runtime}
+	inputs := []artifact.ID{report.Runtime.Files, report.Runtime.Projection, report.Native}
+	for index, set := range [][]RetrievalResult{report.Text, report.Images} {
+		pairs := make([]RetrievalPair, len(set))
+		for i, entry := range set {
+			if entry.Pair.Image.Valid() != (index == 1) {
+				return nil, errors.New("evaluation: wrong retrieval modality")
+			}
+			pairs[i] = entry.Pair
+			inputs = append(inputs, entry.Query, entry.Document)
+		}
+		replayed, err := reader.Rank(ctx, pairs)
+		if err != nil || !slices.Equal(replayed, set) {
+			return nil, errors.Join(err, errors.New("evaluation: retrieval rank or stage differs from replay"))
+		}
+	}
+	return uniqueArtifactIDs(inputs), nil
+}
+
+var retrievalCostContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/release-retrieval-cost/v1"}
+
 var retrievalReadingContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/release-retrieval/v1"}
 
 // Record commits the resolved vector receipts, original cost and bound run together.
@@ -290,6 +313,10 @@ func (report RetrievalReading) Record(ctx context.Context, store artifact.Reposi
 	r := report.Runtime
 	if len(report.Text) < 2 || len(report.Images) < 2 || files.Descriptor.ID != r.Files || cost.Elapsed <= 0 {
 		return artifact.ID{}, errors.New("evaluation: incomplete release retrieval")
+	}
+	inputs, err := report.replay(ctx, store)
+	if err != nil {
+		return artifact.ID{}, err
 	}
 	reading, err := artifact.JSONContent(retrievalReadingContract, report)
 	if err != nil {
@@ -305,23 +332,16 @@ func (report RetrievalReading) Record(ctx context.Context, store artifact.Reposi
 			return artifact.ID{}, errors.New("evaluation: incompatible retrieval receipt")
 		}
 		saved, err := runrecord.RequireExactRun(ctx, store, previous.Outputs[0].Artifacts[0])
-		if err != nil || saved.Recipe != r.Recipe || saved.Environment != r.Environment || saved.CodeCommit != r.CodeCommit || saved.Outcome != runrecord.OutcomeSucceeded || !slices.Contains(saved.Outputs, id) {
+		if err != nil || saved.Recipe != r.Recipe || saved.Environment != r.Environment || saved.CodeCommit != r.CodeCommit || saved.Outcome != runrecord.OutcomeSucceeded || !slices.Contains(saved.Outputs, id) || !slices.Equal(inputs, saved.Inputs) {
 			return artifact.ID{}, errors.Join(err, errors.New("evaluation: incompatible retrieval run"))
 		}
 		return saved.ID, nil
 	}
-	measured, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/release-retrieval-cost/v1"), cost)
+	measured, err := artifact.JSONContent(retrievalCostContract, cost)
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	inputs := []artifact.ID{r.Files, r.Projection, report.Native}
-	for _, set := range [][]RetrievalResult{report.Text, report.Images} {
-		for _, pair := range set {
-			inputs = append(inputs, pair.Query, pair.Document)
-		}
-	}
-	slices.SortFunc(inputs, artifact.CompareID)
-	run, err := runrecord.NewBoundRun(r.Recipe, runrecord.OutcomeSucceeded, slices.Compact(inputs), []artifact.ID{id, measured.Descriptor.ID}, "", r.CodeCommit, r.Environment, uint64(cost.Elapsed), nil)
+	run, err := runrecord.NewBoundRun(r.Recipe, runrecord.OutcomeSucceeded, inputs, []artifact.ID{id, measured.Descriptor.ID}, "", r.CodeCommit, r.Environment, uint64(cost.Elapsed), nil)
 	if err != nil {
 		return artifact.ID{}, err
 	}

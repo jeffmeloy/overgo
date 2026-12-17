@@ -20,16 +20,30 @@ type CandidateSources struct {
 	ContextProtocol string            `json:"context_protocol,omitempty"`
 }
 
-// CandidatePanel reports an unpublished split and the number of open conversations with matched contexts.
+// CandidatePanel retains text for the two open roles and reports only identities and counts.
 type CandidatePanel struct {
 	dataset.CandidateRelease
 	Source    artifact.ID `json:"source"`
 	Contexts  int         `json:"contexts"`
 	ControlID artifact.ID `json:"context_controls,omitzero"`
 	controls  ContextPanel
+	text      map[string]dataset.Conversation
 }
 
-// Seal verifies each source before assigning roles. Only the identities survive this inspection.
+// Text returns the original cleaned messages of one admitted conversation, without synthetic controls.
+func (panel CandidatePanel) Text(role string, membership artifact.ID, id string) (dataset.Conversation, error) {
+	view, err := panel.View(role, membership)
+	if err != nil {
+		return dataset.Conversation{}, err
+	}
+	c, ok := panel.text[id]
+	if !ok || !slices.ContainsFunc(view.Records, func(row dataset.Record) bool { return row.ID == id }) {
+		return dataset.Conversation{}, fmt.Errorf("dataset: record outside %s", role)
+	}
+	return dataset.Conversation{Messages: slices.Clone(c.Messages)}, nil
+}
+
+// Seal verifies each source before assigning roles. Sealed payloads stay out of the result.
 func (c CandidateSources) Seal(root string) (CandidatePanel, error) {
 	if c.ContextProtocol != "" && c.ContextProtocol != caseNumberProtocol {
 		return CandidatePanel{}, fmt.Errorf("dataset: unknown context protocol %q", c.ContextProtocol)
@@ -124,7 +138,7 @@ func (c CandidateSources) Seal(root string) (CandidatePanel, error) {
 	if err != nil {
 		return CandidatePanel{}, err
 	}
-	panel := CandidatePanel{CandidateRelease: release, Source: source.ID}
+	panel := CandidatePanel{CandidateRelease: release, Source: source.ID, text: map[string]dataset.Conversation{}}
 	for _, role := range []string{dataset.SliceViewFit, dataset.SliceViewDevelopment} {
 		view, err := release.View(role, release.Views[role].Membership)
 		if err != nil {
@@ -133,6 +147,21 @@ func (c CandidateSources) Seal(root string) (CandidatePanel, error) {
 		for _, row := range view.Records {
 			if err := ingest.validatePanelRecord(all[row.ID]); err != nil {
 				return CandidatePanel{}, err
+			}
+			record := all[row.ID]
+			var messages []dataset.ChatMessage
+			if record.system != nil {
+				messages = append(messages, dataset.ChatMessage{Role: "system", Content: *record.system})
+			}
+			for _, turn := range record.cleaned {
+				if turn.Kind != dataset.TurnText {
+					messages = nil
+					break
+				}
+				messages = append(messages, dataset.ChatMessage{Role: turn.Role, Content: turn.Text})
+			}
+			if len(messages) > 0 {
+				panel.text[row.ID] = dataset.Conversation{Messages: messages}
 			}
 			occurrences := ingest.conversations[row.ID]
 			first := occurrences[0].record.System

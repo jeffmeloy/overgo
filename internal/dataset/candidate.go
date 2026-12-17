@@ -88,9 +88,55 @@ func SealCandidate(source artifact.ID, rows []RelatedRecord, evaluation, explore
 // View returns a private copy of a role with the expected membership.
 func (release CandidateRelease) View(role string, expected artifact.ID) (Membership, error) {
 	m, ok := release.open[role]
-	if !ok || m.ID != expected {
+	if !ok || m.ID != expected || release.Views[role].Membership != expected || m.Partition != role {
 		return Membership{}, errors.New("dataset: sealed or stale candidate membership")
 	}
 	m.Records = slices.Clone(m.Records)
 	return m, nil
+}
+
+// RestoreOpen reconstructs the split from its five membership commitments.
+// Only fit and development record identities may accompany those commitments.
+func (release CandidateRelease) RestoreOpen(source artifact.ID, records map[string][]Record) (CandidateRelease, error) {
+	roles := []string{SliceViewFit, SliceViewDevelopment, SliceViewComparison, SliceViewAudit, "eval"}
+	if len(records) != 2 || len(release.Views) != len(roles) {
+		return CandidateRelease{}, errors.New("dataset: wrong released roles")
+	}
+	var partitions []Partition
+	release.open = map[string]Membership{}
+	for _, role := range roles {
+		summary := release.Views[role]
+		view, err := NewView(source, &summary.Membership, nil)
+		if err != nil || summary.Membership.Kind() != artifact.KindDatasetShard || summary.Families < 1 || summary.Records < summary.Families {
+			return CandidateRelease{}, errors.New("dataset: invalid role commitment")
+		}
+		partitions = append(partitions, Partition{Name: role, View: view.ID})
+		if role != SliceViewFit && role != SliceViewDevelopment {
+			continue
+		}
+		m, err := NewMembership(source, 0, role, records[role])
+		if err != nil || summary.Membership != m.ID || len(m.Records) != summary.Records {
+			return CandidateRelease{}, errors.New("dataset: changed released membership")
+		}
+		groups := map[string]bool{}
+		for _, row := range m.Records {
+			actual, err := FamilyView(row.Group)
+			if err != nil || actual != role {
+				return CandidateRelease{}, errors.New("dataset: protected family in released view")
+			}
+			groups[row.Group] = true
+		}
+		if len(groups) != summary.Families {
+			return CandidateRelease{}, errors.New("dataset: released family count differs")
+		}
+		release.open[role] = m
+	}
+	split, err := NewSplit(source, partitions)
+	if err != nil || split.ID != release.Split {
+		return CandidateRelease{}, errors.New("dataset: changed released split")
+	}
+	if err := ValidateSplitIsolation([]Membership{release.open[SliceViewFit], release.open[SliceViewDevelopment]}); err != nil {
+		return CandidateRelease{}, err
+	}
+	return release, nil
 }

@@ -17,6 +17,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/curation"
 	"overgo/internal/dataroot"
+	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
@@ -58,7 +59,7 @@ func retrievalFiles(directory string) (artifact.Content, artifact.ID, error) {
 		return artifact.Content{}, artifact.ID{}, err
 	}
 	manifest, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo/retrieval-files/v1"), files)
-	if err != nil || manifest.Descriptor.ID.DigestHex() != "63ba1a120efcfdf0ae7373a1bb7ad50028e6f9bb44eb644bc334cb268a714de4" {
+	if err != nil || manifest.Descriptor.ID.DigestHex() != evaluation.RetrievalFilesDigest {
 		return artifact.Content{}, artifact.ID{}, errors.Join(err, errors.New("evaluate: embedding inputs differ from the qualified reference"))
 	}
 	tokenizer, err := artifact.ParseID("file:sha256:" + files["tokenizer.json"])
@@ -247,4 +248,30 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 		Attempt evaluation.RetrievalCost `json:"attempt"`
 		evaluation.RetrievalReading
 	}{run, cost, report})
+}
+
+func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path string, publish bool) (err error) {
+	var request evaluation.MixedReleaseRequest
+	if err := jsonfile.DecodeStrict(path, &request); err != nil {
+		return err
+	}
+	store, err := overgodb.OpenContext(ctx, roots.Store)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, store.Close()) }()
+	proof, err := evaluation.QualifyMixedRelease(ctx, store, roots, filepath.Dir(path), request, publish)
+	if err != nil {
+		return err
+	}
+	if publish {
+		current, err := dataset.CurrentHandoff(ctx, store)
+		if err != nil || current == nil || *current != proof {
+			return errors.Join(err, errors.New("evaluate: published handoff could not be resolved"))
+		}
+		if _, err := evaluation.ReleasedText(ctx, store, proof.Release, dataset.SliceViewDevelopment, request.Development); err != nil {
+			return err
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(proof)
 }

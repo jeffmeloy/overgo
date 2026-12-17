@@ -874,16 +874,22 @@ func status(repository, path string, task recipe.Task) error {
 	if err != nil {
 		return err
 	}
-	activation, active, err := modelrecipe.ActiveRecord(ctx, store, inventory.Manifest.ID, task)
+	activation, state, err := modelrecipe.ReadModelState(ctx, store, inventory.Manifest.ID, task)
 	if err != nil {
 		return err
 	}
-	if !active {
+	if state.Verification == modelrecipe.StateBroken {
+		return fmt.Errorf("recipe: %s: %s", state.Verification, state.Reason)
+	}
+	if state.Verification == modelrecipe.StateNotVerified {
 		fmt.Printf("%s\n  model  %s\n  active %s recipe: ABSENT\n", path, inventory.Manifest.ID, task)
 		return nil
 	}
 	fmt.Printf("%s\n  model  %s\n  recipe %s\n  tier   %s\n",
 		path, inventory.Manifest.ID, activation.Definition.ID, activation.Tier)
+	if state.Verification != modelrecipe.StateVerified {
+		fmt.Printf("  state  %s (%s)\n", state.Verification, state.Reason)
+	}
 	return nil
 }
 

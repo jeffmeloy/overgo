@@ -26,19 +26,21 @@
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
         {
-          "id": "judge",
-          "title": "Bind each development arm to the same independent TIFA judge and extract photo, relation and joint scores with their original costs.",
-          "verify": "go test ./cmd/evaluate -count=1 -run '^TestPilotJudgeChecksEveryProducer$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestPilotPanelChargesFailuresAndBindsJudgments$'",
+          "id": "search",
+          "title": "Replay the fixed pass and the combined objective from identical development attempts. Freeze selection, stopping, retention and whole-search charges before opening comparison families.",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestPilotSearchRequiresRecordedJudgments$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestPilotSearchFreezesOnePassAndChargesSharedAttempts$'",
           "files": [
             "cmd/evaluate",
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/composition"
           ],
-          "rationale": "Prepare the judging path while the fixed pass draws from projection d69c0bd0. Use the ten development cases in five disjoint swapped pairs and the same two questions per image. Accept only exact completed producers, charge failures including the failed parity run 7798bdfe and keep denominators. Reuse the native judge, answer and timing machinery. No sealed data or promotion."
+          "rationale": "One seed per family covers both directions. Never treat the difficulty seed as a second search half. Replay six arms on five development families. Exclude donor and shuffled controls from selection. Compare the full pass against the first eligible fit reaching its joint target with protected and swap retention. Count parity, preparation, failures and shared costs once per search. Keep native on a miss. Only fresh families can support a savings claim."
         },
         {
           "id": "compare",
           "title": "Compare the single combined objective against fixed order. Freeze both searches from development receipts including failures. Judge them once on fresh MOSS families and report both component scores alongside joint quality.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
+          "card_work": true,
           "files": [
             "internal/evaluation",
             "internal/composition",
@@ -47,7 +49,7 @@
           ],
           "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion.",
           "depends_on": [
-            "control-study/judge"
+            "control-study/search"
           ]
         }
       ]

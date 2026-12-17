@@ -225,6 +225,20 @@ func (campaign *Campaign) publishPlan(ctx context.Context, suite CompiledSuite) 
 	if _, found, err := campaign.repository.Artifact(ctx, suite.plan.Identity()); err != nil || found {
 		return err
 	}
+	// Before the first answer even the split may be absent. Its cases
+	// must use the compiled media references, not the original locators.
+	if suite.descriptor.Kind == GeneratedAnswerKind {
+		for _, content := range suite.plan.authorities {
+			if content.Descriptor.ID == suite.plan.body.CaseProfile {
+				bound, err := artifact.DecodeJSON[GeneratedAnswerSuite](caseProfileContract, content, suite.plan.body.CaseProfile)
+				if err != nil {
+					return err
+				}
+				return publishGeneratedPlan(ctx, campaign.repository, suite.plan, bound.Cases)
+			}
+		}
+		return errors.New("evaluation: missing generated answer profile")
+	}
 	return publishPlanAuthorities(ctx, campaign.repository, suite.plan, nil)
 }
 

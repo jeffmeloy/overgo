@@ -1,13 +1,19 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/evaluation"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
+	"overgo/internal/testutil"
 )
 
 // TestPilotSolveRequiresFrozenCaptures checks that a host replay cannot launch a new capture or publish a release.
@@ -60,5 +66,55 @@ func TestPilotDrawsRequireFrozenConditioning(t *testing.T) {
 		if err := runEvaluationCommand(append(args, other, "extra")...); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Fatalf("allowed a draw beside %s: %v", other, err)
 		}
+	}
+}
+
+// TestPilotJudgeChecksEveryProducer rejects incomplete draw receipts before loading any weights.
+func TestPilotJudgeChecksEveryProducer(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	dir := t.TempDir()
+	testcheck.WriteTextFile(t, dir, "draws.json", `{"draws":[{"arm":"native"}]}`)
+	args := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-pilot-donor", "donor", "-judge-pilots", filepath.Join(dir, "draws.json"), "-judge", "judge", "-projector", "projector"}
+	if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "draw receipts") {
+		t.Fatalf("incomplete producers reached the release: %v", err)
+	}
+	for _, other := range []string{"-capture-pilots", "-solve-pilots", "-condition-pilots", "-draw-pilots"} {
+		if err := runEvaluationCommand(append(args, other, "extra")...); err == nil || !strings.Contains(err.Error(), "usage:") {
+			t.Fatalf("allowed judging beside %s: %v", other, err)
+		}
+	}
+}
+
+type pilotImageReader struct {
+	artifact.Reader
+	image artifact.ID
+	raw   []byte
+}
+
+func (r *pilotImageReader) OpenContent(_ context.Context, id artifact.ID) (artifact.Descriptor, io.Reader, bool, error) {
+	return artifact.Descriptor{ID: r.image, MediaType: "image/png", Schema: "image", Size: uint64(len(r.raw))}, bytes.NewReader(r.raw), id == r.image, nil
+}
+
+// TestPilotMediaUsesTheBoundOutput checks the bytes consumed by the judge on every read.
+func TestPilotMediaUsesTheBoundOutput(t *testing.T) {
+	t.Parallel()
+	reader := &pilotImageReader{raw: []byte("one immutable payload")}
+	reader.image = testcheck.Must(artifact.IdentifyBytes(artifact.KindOutput, reader.raw))(t)
+	want := evaluation.MediaInput{Content: reader.image, Producer: testutil.ArtifactID(t, artifact.KindRun, "producer"), Request: testutil.ArtifactID(t, artifact.KindFile, "request"), Decode: evaluation.MediaDecode{Format: "image"}}
+	key := want.Producer.DigestHex()
+	j := judgedRuntime{store: reader}
+	j.mediaFiles = &mediaFiles{files: map[string]boundMedia{"run:" + key: {input: want}}}
+	input := testcheck.Must(j.ResolveMedia(t.Context(), evaluation.MediaImage, key))(t)
+	ref := testcheck.Must(input.Reference())(t)
+	if input != want || !bytes.Equal(testcheck.Must(j.mediaFiles.read(ref))(t), reader.raw) {
+		t.Fatal("lost producer or input")
+	}
+	reader.raw = []byte("a different picture")
+	if _, err := j.mediaFiles.read(ref); err == nil {
+		t.Fatal("accepted changed media")
+	}
+	if _, err := j.ResolveMedia(t.Context(), evaluation.MediaImage, "unknown"); err == nil {
+		t.Fatal("accepted an unbound name")
 	}
 }

@@ -20,8 +20,9 @@ type boundMedia struct {
 
 // mediaFiles resolves locators before evidence lookup and rechecks the consumed snapshot.
 type mediaFiles struct {
-	root  string
-	files map[string]boundMedia
+	root   string
+	files  map[string]boundMedia
+	stored func(artifact.ID) (artifact.Content, error)
 }
 
 func (files *mediaFiles) bind(path string, input evaluation.MediaInput) (evaluation.MediaInput, error) {
@@ -51,7 +52,15 @@ func (files *mediaFiles) read(reference string) ([]byte, error) {
 	if !found {
 		return nil, errors.New("evaluate: media input was not bound")
 	}
-	raw, err := os.ReadFile(bound.path)
+	var raw []byte
+	var err error
+	if bound.path == "" && files.stored != nil {
+		var content artifact.Content
+		content, err = files.stored(bound.input.Content)
+		raw = content.Data
+	} else {
+		raw, err = os.ReadFile(bound.path)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +128,18 @@ func videoDecode(path, configured string, fps float64, frames int) (evaluation.M
 
 // ResolveMedia retains a generated payload's exact request and original producing run.
 func (r judgedRuntime) ResolveMedia(ctx context.Context, kind evaluation.MediaKind, name string) (evaluation.MediaInput, error) {
+	// An in-store panel names each original producer before compilation
+	// substitutes the content reference shared by identical pictures.
+	if r.mediaFiles != nil && r.root == "" {
+		bound, ok := r.files["run:"+name]
+		input := bound.input
+		if !ok || kind != evaluation.MediaImage || input.Producer.Kind() != artifact.KindRun || input.Producer.DigestHex() != name ||
+			input.Content.Kind() != artifact.KindOutput || input.Request.Kind() != artifact.KindFile {
+			return evaluation.MediaInput{}, errors.New("evaluate: missing pilot image producer")
+		}
+		r.stored = func(id artifact.ID) (artifact.Content, error) { return artifact.RequireTypedContent(ctx, r.store, id) }
+		return r.bindMedia(ctx, kind, "", input)
+	}
 	held, err := verifyRendered(ctx, r.store, r.root, r.model, r.recipe, name)
 	if err != nil {
 		return evaluation.MediaInput{}, err

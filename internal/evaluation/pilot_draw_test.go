@@ -107,4 +107,17 @@ func TestPilotDrawsPairDevelopmentArmsAndResume(t *testing.T) {
 	if calls != 1+len(panel.branches) || !reflect.DeepEqual(again, result) {
 		t.Fatal("replay changed costs or repeated work", calls)
 	}
+	testcheck.NoError(t, panel.confirmDraws(ctx, store, requests, result))
+	again.Draws[0].Device++
+	if err := panel.confirmDraws(ctx, store, requests, again); err == nil {
+		t.Fatal("judge accepted a changed draw cost")
+	}
+	prior := testcheck.Must(panel.earlierFailures(ctx, store, result))(t)
+	if len(prior) != 0 {
+		t.Fatal("a failure inside the panel was counted twice")
+	}
+	earlier := testcheck.Must(panel.earlierFailures(ctx, store, partial))(t)
+	if len(earlier) != 1 || earlier[result.Draws[1].Run.String()].Failure != "fixture failed" {
+		t.Fatal("lost failure charge outside the current attempt", earlier)
+	}
 }

@@ -166,6 +166,14 @@ func bindGeneratedAnswer(compiled generatedAnswerPlan, authorities ExactAuthorit
 	return bindPlan(compiled.dataset, compiled.split, compiled.identity, compiled.suite, scorer, authorities)
 }
 
+func publishGeneratedPlan(ctx context.Context, repository artifact.Repository, plan Plan, cases []GeneratedAnswerCase) error {
+	contents, err := datasetContents(plan.body.Dataset, plan.body.Split, cases, generatedAnswerDatasetContract, generatedAnswerSplitContract)
+	if err != nil {
+		return err
+	}
+	return publishPlanAuthorities(ctx, repository, plan, contents)
+}
+
 func evaluateGeneratedAnswer(
 	ctx context.Context,
 	repository artifact.Repository,
@@ -188,14 +196,7 @@ func evaluateGeneratedAnswer(
 	} else if itself, named := generator.(Answerer); named {
 		answerer = itself.Answerer()
 	}
-	contents, err := datasetContents(
-		compiled.dataset, compiled.split, compiled.suite.Cases,
-		generatedAnswerDatasetContract, generatedAnswerSplitContract,
-	)
-	if err != nil {
-		return generatedAnswerReport{}, err
-	}
-	if err := publishPlanAuthorities(ctx, repository, plan, contents); err != nil {
+	if err := publishGeneratedPlan(ctx, repository, plan, compiled.suite.Cases); err != nil {
 		return generatedAnswerReport{}, err
 	}
 	report := generatedAnswerReport{

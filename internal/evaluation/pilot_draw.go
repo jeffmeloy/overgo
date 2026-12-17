@@ -179,11 +179,13 @@ func (p drawPanel) render(ctx context.Context, store artifact.Repository, build 
 	if env.Backend == "cuda" && (env.Libraries.Partial() || env.Libraries.CuDNN == 0) {
 		return out, errors.New("evaluation: missing decoder environment")
 	}
-	if build == "" || env.ValidateIdentity() != nil || len(requests) != p.report.Development || len(requests) == 0 || draw == nil {
+	if build == "" || env.ValidateIdentity() != nil || len(requests) != p.report.Development || len(requests) == 0 {
 		return out, errors.New("evaluation: incomplete pilot rendering")
 	}
-	if err := env.Publish(ctx, store, drawNode); err != nil {
-		return out, err
+	if draw != nil {
+		if err := env.Publish(ctx, store, drawNode); err != nil {
+			return out, err
+		}
 	}
 	total := 1
 	for _, arm := range p.report.Arms {
@@ -286,6 +288,9 @@ func (d PilotDraw) attempt(ctx context.Context, store artifact.Repository, recip
 			return d, errors.Join(err, errors.New("evaluation: missing pilot PNG"))
 		}
 		return d, nil
+	}
+	if draw == nil {
+		return d, errors.New("evaluation: missing recorded draw")
 	}
 	stage = runrecord.StageReceipt{Recipe: recipe, Node: drawNode, Operation: id, State: runrecord.StageRunning, Attempt: 1}
 	if _, err := runrecord.PublishStageReceipt(ctx, store, stage, []artifact.Content{request, op}, nil); err != nil {

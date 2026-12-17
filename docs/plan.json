@@ -26,15 +26,15 @@
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
         {
-          "id": "capture",
-          "title": "Capture the qualified donor and native final hidden rows through evaluate. Match each side to the frozen requests before opening the device.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestPilotCaptureBindsRowsToFrozenRequests$' \u0026\u0026 go test ./internal/latentimage -count=1 -run '^TestConditioningRowsRequireCompleteSequences$'",
+          "id": "solve",
+          "title": "Replay the two clean capture stages. Fit the centered ridge bridge in the span of the 256 fit positions and score its residual by development family.",
+          "verify": "go test ./internal/composition -count=1 -run '^TestThinRidgeMatchesAffineMoments$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestPilotFitUsesOnlyAlignedFitContent$'",
           "files": [
+            "internal/composition",
             "internal/evaluation",
-            "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Reuse encodeEach for the 31 sequences at seven lengths per encoder. Check every token, width, final row and value. Keep development, template and negative positions out of the 256 fit pairs. Bind grouped results, device, kernels, code, costs and failures. A clean build is required for the local run before comparison."
+          "rationale": "Use the smaller row Gram for 256 by 2560 inputs and 4096 targets. Compare with the existing supported-span solution including dependent rows. Bind fit settings, both stage IDs, masks, usable counts and errors. Keep raw hidden residuals diagnostic. Prove row geometry and replay before spending image draws. No gradient updates or activation."
         },
         {
           "id": "compare",
@@ -48,7 +48,7 @@
           ],
           "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion.",
           "depends_on": [
-            "control-study/capture"
+            "control-study/solve"
           ]
         }
       ]

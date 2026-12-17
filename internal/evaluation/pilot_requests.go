@@ -41,7 +41,7 @@ func (encode pilotEncoder) read(prompt string) (string, pilotSequence, error) {
 	if len(ids) == 0 || len(ids) != len(ends) || ends[len(ends)-1] != len(text) || slices.Min(ids) < 0 {
 		return "", pilotSequence{}, errors.New("evaluation: missing or truncated conditioning rows")
 	}
-	return text, pilotSequence{ids, ends}, nil
+	return text, pilotSequence{slices.Clone(ids), slices.Clone(ends)}, nil
 }
 
 // requests walks only the two open views. The empty negative prompt is a control,
@@ -113,8 +113,11 @@ func (slice ControlSlice) requests(baseline artifact.ID, native, donor pilotEnco
 	return result, nil
 }
 
+var requestContract = artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/conditioning-requests/v1"}
+
 // RecordPilotRequests binds both processors to the just-replayed baseline before capture.
-func (q QualifiedRelease) RecordPilotRequests(ctx context.Context, store artifact.Repository, local recipe.Definition, native, donor pilotEncoder) (artifact.ID, error) {
+func (q *QualifiedRelease) RecordPilotRequests(ctx context.Context, store artifact.Repository, local recipe.Definition, native, donor pilotEncoder) (artifact.ID, error) {
+	q.requests = artifact.ID{}
 	d := q.slice.Declaration
 	baseline := q.baseline
 	definition, found := local.PrimaryDependency(recipe.DependencyDefinition)
@@ -125,11 +128,14 @@ func (q QualifiedRelease) RecordPilotRequests(ctx context.Context, store artifac
 	if err != nil {
 		return artifact.ID{}, err
 	}
-	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/conditioning-requests/v1"), requests)
+	content, err := artifact.JSONContent(requestContract, requests)
 	if err != nil {
 		return artifact.ID{}, err
 	}
 	id := content.Descriptor.ID
 	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/conditioning-requests/" + id.String(), Contents: []artifact.Content{content}, Lineage: artifact.DependencyLineage(id, baseline, d.ID, definition)})
+	if err == nil {
+		q.requests = id
+	}
 	return id, err
 }

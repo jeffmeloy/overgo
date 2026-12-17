@@ -254,7 +254,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-type pilotOptions struct{ bind, model, baseline, donor string }
+type pilotOptions struct{ bind, model, baseline, donor, capture string }
 
 func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path string, publish bool, pilot pilotOptions) (err error) {
 	var request evaluation.MixedReleaseRequest
@@ -341,6 +341,7 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		return err
 	}
 	var requests artifact.ID
+	var captures []evaluation.PilotCapture
 	if o.donor != "" {
 		// Prove the local file against the frozen hybrid recipe without
 		// starting a serving session or claiming the card for tokenization.
@@ -348,17 +349,39 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		if err != nil {
 			return err
 		}
-		native, err := profile.ConditioningTokenizer(filepath.Join(model, "tokenizer"), filepath.Join(model, "text_encoder"), site.Inputs)
+		native, err := profile.OpenConditioningEncoder(filepath.Join(model, "tokenizer"), filepath.Join(model, "text_encoder"), site.Inputs)
 		if err != nil {
 			return err
 		}
-		donor, err := profile.ConditioningTokenizer(o.donor, o.donor, uint64(candidate.Resolved.Spec.EmbeddingLength))
+		defer func() { err = errors.Join(err, native.Close()) }()
+		donor, err := profile.OpenConditioningEncoder(o.donor, o.donor, uint64(candidate.Resolved.Spec.EmbeddingLength))
 		if err != nil {
 			return err
 		}
-		requests, err = qualified.RecordPilotRequests(ctx, store, candidate.Definition, native, donor)
+		defer func() { err = errors.Join(err, donor.Close()) }()
+		requests, err = qualified.RecordPilotRequests(ctx, store, candidate.Definition, native.Tokenize, donor.Tokenize)
 		if err != nil {
 			return err
+		}
+		if o.capture != "" {
+			if requests.String() != o.capture {
+				return errors.New("evaluate: capture requests differ from the frozen profile")
+			}
+			build, err := runrecord.ExecutableCodeCommit(".")
+			if err != nil {
+				return err
+			}
+			env, err := processReading().onCard(0)
+			if err != nil {
+				return err
+			}
+			if err := env.Publish(ctx, store, "conditioning-capture"); err != nil {
+				return err
+			}
+			captures, err = qualified.CapturePilots(ctx, store, build, env, donor.Capture, native.Capture)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
@@ -366,5 +389,6 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		Handoff  dataset.Handoff              `json:"handoff"`
 		Site     modelrecipe.ConditioningSite `json:"site"`
 		Requests artifact.ID                  `json:"requests,omitzero"`
-	}{frozen, qualified.Handoff, site, requests})
+		Captures []evaluation.PilotCapture    `json:"captures,omitempty"`
+	}{frozen, qualified.Handoff, site, requests, captures})
 }

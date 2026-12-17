@@ -240,6 +240,9 @@ func (c *modelConditioner) encodeHolding(ctx context.Context, session *graphrunt
 
 // unpadded refuses a prompt the encoder cannot read: it attends every token.
 func unpadded(text textInput) error {
+	if len(text.IDs) == 0 || slices.Min(text.IDs) < 0 {
+		return errors.New("model conditioning requires a nonempty sequence of token ids")
+	}
 	if len(text.Mask) != len(text.IDs) {
 		return fmt.Errorf("model conditioning requires one mask value per token")
 	}

@@ -1,21 +1,30 @@
 package latentimage
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
+	"overgo/internal/graphruntime"
 	"overgo/internal/hfbpe"
 	"overgo/internal/hfgguf"
 	"overgo/internal/hfrepo"
 	"overgo/internal/tensor"
 )
 
-// ConditioningTokenizer applies the native prompting policy with the specified
-// encoder's tokenizer. Each side renders its own template and reads back the
-// bytes of its own tokens before any pair is admitted for capture.
-func (p Profile) ConditioningTokenizer(directory, encoder string, width uint64) (func(string) (string, []int, []int, error), error) {
+// ConditioningEncoder keeps one catalog and the exact unpadded requests it rendered.
+type ConditioningEncoder struct {
+	model   modelConditioner
+	checked map[int]bool
+	inputs  []textInput
+}
+
+// OpenConditioningEncoder checks the admitted text tower before any device load.
+func (p Profile) OpenConditioningEncoder(directory, encoder string, width uint64) (_ *ConditioningEncoder, err error) {
 	if err := p.validateIdentity(); err != nil {
 		return nil, err
 	}
@@ -23,18 +32,18 @@ func (p Profile) ConditioningTokenizer(directory, encoder string, width uint64) 
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, source.Close())
+		}
+	}()
 	catalog, err := hfgguf.InspectLanguageModel(source, hfgguf.LanguageHidden)
-	if err = errors.Join(err, source.Close()); err != nil {
+	if err != nil {
 		return nil, err
 	}
 	if uint64(catalog.Spec.EmbeddingLength) != width {
 		return nil, errors.New("latent image: conditioning width differs from admission")
 	}
-	plan, err := planModelEncoder(catalog)
-	if err != nil {
-		return nil, err
-	}
-	checked := map[int]bool{}
 	tok, err := hfbpe.Load(directory)
 	if err != nil {
 		return nil, err
@@ -48,38 +57,75 @@ func (p Profile) ConditioningTokenizer(directory, encoder string, width uint64) 
 	if policy.ChatTemplate == "" || p.Rotary == nil {
 		return nil, errors.New("latent image: missing rotary chat template")
 	}
-	return func(prompt string) (string, []int, []int, error) {
-		input, err := renderTextInput(tok, prompt, policy)
-		if err != nil {
-			return "", nil, nil, err
-		}
-		if input.Truncated || input.Weights != nil || input.PromptRows != len(input.IDs) {
-			return "", nil, nil, errors.New("latent image: capture requires complete unweighted prompt rows")
-		}
-		// Build the same per-block graph as encodeEach, once per actual length.
-		// The graph uses only tensor metadata and includes the final normalization.
-		if rows := len(input.IDs); !checked[rows] {
-			for block := range plan.LayerCount() {
-				program, err := compileModelEncoderFrom(plan, catalog, rows, block, block+1)
-				if err != nil {
-					return "", nil, nil, err
-				}
-				if !program.output.Shape.Equal(tensor.MustShape(width, uint64(rows))) {
-					return "", nil, nil, errors.New("latent image: conditioning graph changed row geometry")
-				}
+	return &ConditioningEncoder{model: modelConditioner{source: source, catalog: catalog, root: encoder, tokenizer: tok, template: policy}, checked: map[int]bool{}}, nil
+}
+
+// Close releases the source of the encoder's weights.
+func (c *ConditioningEncoder) Close() error { return c.model.close() }
+
+// Tokenize renders one prompt and checks each block at its actual length once.
+func (c *ConditioningEncoder) Tokenize(prompt string) (string, []int, []int, error) {
+	m := &c.model
+	input, err := renderTextInput(m.tokenizer, prompt, m.template)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if input.Truncated || input.Weights != nil || input.PromptRows != len(input.IDs) {
+		return "", nil, nil, errors.New("latent image: capture requires complete unweighted prompt rows")
+	}
+	if err := unpadded(input); err != nil {
+		return "", nil, nil, err
+	}
+	if rows := len(input.IDs); !c.checked[rows] {
+		spec := m.catalog.Spec
+		for block := range int(spec.BlockCount) {
+			program, err := m.program(rows, block, block+1)
+			if err != nil {
+				return "", nil, nil, err
 			}
-			checked[rows] = true
+			if !program.output.Shape.Equal(tensor.MustShape(uint64(spec.EmbeddingLength), uint64(rows))) {
+				return "", nil, nil, errors.New("latent image: conditioning graph changed row geometry")
+			}
 		}
-		pieces, err := tok.TokenBytes(input.IDs)
+		c.checked[rows] = true
+	}
+	pieces, err := m.tokenizer.TokenBytes(input.IDs)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	var text strings.Builder
+	ends := make([]int, len(pieces))
+	for i, piece := range pieces {
+		text.Write(piece)
+		ends[i] = text.Len()
+	}
+	c.inputs = append(c.inputs, input)
+	return text.String(), input.IDs, ends, nil
+}
+
+// Capture runs one block at a time over every checked sequence, including the negative control.
+// The device charge spans placement through readback and release, excluding the wait for the card.
+func (c *ConditioningEncoder) Capture(ctx context.Context, sequences [][]int) (rows [][]float32, peak uint64, charge time.Duration, err error) {
+	if len(sequences) == 0 || len(sequences) != len(c.inputs) {
+		return nil, 0, 0, errors.New("latent image: incomplete capture batch")
+	}
+	embeddings := make([][]float32, len(sequences))
+	for i, input := range c.inputs {
+		if !slices.Equal(input.IDs, sequences[i]) {
+			return nil, 0, 0, errors.New("latent image: capture token sequence changed")
+		}
+		embeddings[i], err = c.model.embedding(input)
 		if err != nil {
-			return "", nil, nil, err
+			return nil, 0, 0, err
 		}
-		var text strings.Builder
-		ends := make([]int, len(pieces))
-		for i, piece := range pieces {
-			text.Write(piece)
-			ends[i] = text.Len()
-		}
-		return text.String(), input.IDs, ends, nil
-	}, nil
+	}
+	session, err := graphruntime.NewResidentSession(tensor.FirstOffset)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	start := time.Now()
+	rows, err = c.model.encodeEach(ctx, session, c.inputs, embeddings)
+	stats, readErr := session.Stats()
+	err = errors.Join(err, readErr, session.Close(ctx))
+	return rows, stats.Device.PeakBytes, time.Since(start), err
 }

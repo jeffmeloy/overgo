@@ -15,17 +15,19 @@ import (
 
 // QualifiedRelease retains the exact declaration checked by both consumers without reopening any cases.
 type QualifiedRelease struct {
-	Handoff  dataset.Handoff
-	slice    ControlSlice
-	donor    artifact.ID
-	native   MOSSReceipt
-	baseline artifact.ID
+	Handoff                 dataset.Handoff
+	slice                   ControlSlice
+	donor                   artifact.ID
+	native                  MOSSReceipt
+	baseline                artifact.ID
+	requests                artifact.ID
+	donorWidth, nativeWidth int
 }
 
 // BindPilots freezes the local text donor and generator against the verified release.
 // Neither the binding nor a successful replay permits training or activation.
 func (q *QualifiedRelease) BindPilots(ctx context.Context, store *overgodb.Store, local recipe.Definition, site modelrecipe.ConditioningSite, tokens uint64, prior artifact.ID) (artifact.ID, error) {
-	q.baseline = artifact.ID{}
+	q.baseline, q.requests = artifact.ID{}, artifact.ID{}
 	d := q.slice.Declaration
 	slice, err := controlSliceCodec().Content(d)
 	if err != nil {
@@ -107,6 +109,7 @@ func (q *QualifiedRelease) BindPilots(ctx context.Context, store *overgodb.Store
 	_, err = artifact.Publish(ctx, store, batch)
 	if err == nil {
 		q.baseline = id
+		q.donorWidth, q.nativeWidth = int(resolved.Spec.EmbeddingLength), int(site.Inputs)
 	}
 	return id, err
 }

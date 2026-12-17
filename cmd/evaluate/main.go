@@ -178,6 +178,7 @@ func run() error {
 	bindPilots := flag.String("bind-pilots", "", "with -qualify-release and -model-path, freeze the current handoff ID and local generator for composition")
 	pilotBaseline := flag.String("pilot-baseline", "", "with -bind-pilots, require the exact previously frozen profile ID")
 	pilotDonor := flag.String("pilot-donor", "", "with -pilot-baseline, pair open prompts with the local donor's token sequences")
+	capturePilots := flag.String("capture-pilots", "", "with -pilot-donor, capture both encoders for the exact frozen request profile ID")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
@@ -191,18 +192,21 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
-	if *bindPilots != "" || *pilotBaseline != "" || *pilotDonor != "" {
+	if *bindPilots != "" || *pilotBaseline != "" || *pilotDonor != "" || *capturePilots != "" {
 		count := 3
 		if *pilotBaseline != "" {
 			count++
 			if *pilotDonor != "" {
 				count++
+				if *capturePilots != "" {
+					count++
+				}
 			}
 		}
 		if *qualifyRelease == "" || *modelPath == "" || *bindPilots == "" || flag.NArg() != 0 || flag.NFlag() != count {
-			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory>]]")
+			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-capture-pilots <request profile id>]]]")
 		}
-		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{*bindPilots, *modelPath, *pilotBaseline, *pilotDonor})
+		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{*bindPilots, *modelPath, *pilotBaseline, *pilotDonor, *capturePilots})
 	}
 	if *qualifyRelease != "" || *publishRelease {
 		if *qualifyRelease == "" || flag.NArg() != 0 || (!*publishRelease && flag.NFlag() != 1) || (*publishRelease && flag.NFlag() != 2) {

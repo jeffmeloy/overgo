@@ -11,8 +11,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"overgo/internal/gosource"
 	"overgo/internal/testcheck"
 )
 
@@ -47,5 +49,20 @@ func TestManifestChangesOnlyWithTheInterface(t *testing.T) {
 	published := testcheck.Must(os.ReadFile(filepath.Join(root, filepath.FromSlash(manifestJSONPath))))(t)
 	if !bytes.Equal(bytes.TrimSpace(published), bytes.TrimSpace(content.Data)) {
 		t.Fatalf("%s is not what the source compiles to; regenerate with go run ./cmd/api-manifest -update", manifestJSONPath)
+	}
+}
+
+// TestManifestGenerationExcludesRuntimeBuilds keeps edits in the server and evaluation off the generator's link path.
+func TestManifestGenerationExcludesRuntimeBuilds(t *testing.T) {
+	t.Parallel()
+	build := testcheck.Must(gosource.HostBuildClosure(testcheck.RepoRoot(t), "./cmd/api-manifest"))(t)
+	deps := build.Dependencies["overgo/cmd/api-manifest"]
+	if !slices.Contains(deps, "overgo/internal/compatibility") {
+		t.Fatal("the generator must share compatibility validation with cmd/validate")
+	}
+	for _, name := range []string{"server", "evaluation", "inference"} {
+		if slices.Contains(deps, "overgo/internal/"+name) {
+			t.Errorf("generating the manifest and matrices links %s", name)
+		}
 	}
 }

@@ -3,32 +3,53 @@ package landing
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	"overgo/internal/testcheck"
 )
 
-// TestTheFixStageRunsNoClaimTest holds the fix stage's generators to commands that run no test, in the environment the
-// landing has (single-source/claim-record): the claims generator ran validate -claims -run, which ran again the test
-// of every claim whose source moved under the card's switch and the store acceptance, and 4 of the 21 landings refused
-// on 2026-11-14 were refused there, none for wrong product behaviour. A claim's test runs where any test runs, and its
-// last pass is kept; the generator writes the matrices alone, and compatibility.json is no file a generator writes.
-func TestTheFixStageRunsNoClaimTest(t *testing.T) {
+// TestDerivationRunsNoClaimTest checks the command and the candidate visible to verification.
+// A generator used to run claim tests, changing the environment and rewriting compatibility.json.
+func TestDerivationRunsNoClaimTest(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	for _, command := range []string{"api-manifest", "validate"} {
-		testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "cmd", command), 0o755))
+	const generator = `package main
+
+import (
+	"os"
+	"strings"
+)
+
+func main() {
+	if strings.Join(os.Args[1:], " ") != "-update -claims" { panic(os.Args) }
+	for _, path := range []string{"docs/api_manifest.json", "docs/COMPATIBILITY.md", "docs/TRAINING_COMPATIBILITY.md"} {
+		if err := os.WriteFile(path, []byte("generated"), 0o644); err != nil { panic(err) }
 	}
-	generators := testcheck.Must((&landing{Options: Options{Repo: root}}).generators())(t)
-	claims := slices.IndexFunc(generators, func(held generator) bool { return slices.Contains(held.writes, "docs/COMPATIBILITY.md") })
-	if claims < 0 {
-		t.Fatal("the repository's claims generator is not among the fix stage's")
-	}
-	for _, held := range generators {
-		if slices.Contains(held.arguments, "-run") || held.environment != nil || slices.Contains(held.writes, "compatibility.json") {
-			t.Errorf("the fix stage runs %v in %d variables of its own, writing %v; want no test run, the landing's environment, and compatibility.json left to the hand that declares it",
-				held.arguments, len(held.environment), held.writes)
+}
+`
+	f := newRowFixture(t, map[string]string{"cmd/api-manifest/main.go": generator, "compatibility.json": "original", "notes.txt": "base"})
+	f.write("notes.txt", "changed")
+	l := f.candidate()
+	fixAndDerive(t, l)
+	for path, want := range map[string]string{"docs/api_manifest.json": "generated", "docs/COMPATIBILITY.md": "generated", "docs/TRAINING_COMPATIBILITY.md": "generated", "compatibility.json": "original"} {
+		if got := string(testcheck.Must(os.ReadFile(filepath.Join(l.tree, path)))(t)); got != want || f.git("show", l.candidate+":"+path) != want {
+			t.Fatalf("candidate %s holds %q, want %q in the tree and the commit", path, got, want)
 		}
 	}
+}
+
+func fixAndDerive(t *testing.T, l *landing) {
+	t.Helper()
+	testcheck.NoError(t, l.fix(t.Context()))
+	if len(l.derived) != 0 {
+		t.Fatal("fix already ran generators before rules, form and vet")
+	}
+	for _, stage := range l.checks() {
+		if stage.name == "derive" {
+			testcheck.NoError(t, l.checkOut(t.Context()))
+			testcheck.NoError(t, stage.run(t.Context()))
+			testcheck.NoError(t, l.checkOut(t.Context()))
+			return
+		}
+	}
+	t.Fatal("missing derivation stage")
 }

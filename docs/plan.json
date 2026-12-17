@@ -22,43 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Keep background GPU checks running during host work and avoid rebuilding unrelated generators.",
-      "steps": [
-        {
-          "id": "derive",
-          "title": "Run derivation after cheap refusals and decouple the route and compatibility generators from unrelated evaluation builds.",
-          "verify": "go test -count=1 ./internal/landing -run '^(TestPreflightRunsTheCheapStagesOnly|TestGeneratorsAreThoseTheRepositoryHas|TestADerivedFileEntersACommitOnlyFromDerive|TestLandingRecordsItsWaitsByCause)$' \u0026\u0026 go test -count=1 ./cmd/api-manifest ./cmd/validate -run '^Test.*Claim|^Test.*Manifest'",
-          "files": [
-            "internal/landing",
-            "cmd/api-manifest",
-            "cmd/validate",
-            "internal/server"
-          ],
-          "rationale": "SQA-893. Reproduce generator costs and measure before and after on a matched edit. Preserve exact generation, CLI behavior, preflight, refusal and stale-output checks."
-        }
-      ]
-    },
-    {
-      "id": "control-study",
-      "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
-      "steps": [
-        {
-          "id": "compare",
-          "title": "Compare the single combined objective against fixed order. Freeze both searches from development receipts including failures. Judge them once on fresh MOSS families and report both component scores alongside joint quality.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/composition",
-            "internal/latentimage",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion."
-        }
-      ]
-    },
-    {
       "id": "forward-fit",
       "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
       "steps": [
@@ -106,6 +69,25 @@
             "internal/evaluation"
           ],
           "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights."
+        }
+      ]
+    },
+    {
+      "id": "control-study",
+      "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
+      "steps": [
+        {
+          "id": "compare",
+          "title": "Compare the single combined objective against fixed order. Freeze both searches from development receipts including failures. Judge them once on fresh MOSS families and report both component scores alongside joint quality.",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation",
+            "internal/composition",
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion."
         }
       ]
     },

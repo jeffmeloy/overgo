@@ -114,39 +114,38 @@ func (l *landing) bindRoots() error {
 // derive runs the generators over the candidate, strictly in the candidate worktree l.tree, and retains any outputs
 // that differ from the base commit in l.derived so capture stages them directly into the candidate without touching
 // the live checkout before commit (SQA-563).
-func (l *landing) derive(ctx context.Context, generators []generator) error {
-	if err := l.shipSet(ctx); err != nil {
+func (l *landing) derive(ctx context.Context) error {
+	outputs, err := l.generated()
+	if err != nil || len(outputs) == 0 {
 		return err
 	}
-	if err := l.checkOut(ctx); err != nil {
+	if _, err := l.runIn(ctx, l.tree, nil, "go", "run", "./cmd/api-manifest", "-update", "-claims"); err != nil {
 		return err
 	}
-	for _, generator := range generators {
-		if _, err := l.runIn(ctx, l.tree, generator.environment, "go", generator.arguments...); err != nil {
+	for _, name := range outputs {
+		derived, err := os.ReadFile(filepath.Join(l.tree, filepath.FromSlash(name)))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
 			return err
 		}
-		for _, name := range generator.writes {
-			derived, err := os.ReadFile(filepath.Join(l.tree, filepath.FromSlash(name)))
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			// A file the change derives as the commit it builds on holds it is no part of the change.
-			base, held, err := gitauthority.Blob(ctx, l.Repo, l.builtOn()+":"+name)
-			if err != nil {
-				return err
-			}
-			if held && bytes.Equal(base, derived) {
-				delete(l.derived, name)
-				continue
-			}
-			if l.derived == nil {
-				l.derived = map[string][]byte{}
-			}
-			l.derived[name] = derived
+		// A file the change derives as the commit it builds on holds it is no part of the change.
+		base, held, err := gitauthority.Blob(ctx, l.Repo, l.builtOn()+":"+name)
+		if err != nil {
+			return err
 		}
+		if held && bytes.Equal(base, derived) {
+			delete(l.derived, name)
+			continue
+		}
+		if l.derived == nil {
+			l.derived = map[string][]byte{}
+		}
+		l.derived[name] = derived
+	}
+	if len(l.derived) != 0 {
+		return l.shipSet(ctx)
 	}
 	return nil
 }

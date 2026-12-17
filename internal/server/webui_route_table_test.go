@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/apimanifest"
+
 	"overgo/internal/testcheck"
 )
 
@@ -44,8 +46,8 @@ func TestWebUIRouteTable(t *testing.T) {
 	}
 	var table workspaceRoutesResponse
 	testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &table))
-	if len(table.Routes) != len(APIManifestRoutes()) {
-		t.Errorf("explorer table carries %d routes, manifest projection %d", len(table.Routes), len(APIManifestRoutes()))
+	if len(table.Routes) != len(apimanifest.Routes()) {
+		t.Errorf("explorer table carries %d routes, manifest projection %d", len(table.Routes), len(apimanifest.Routes()))
 	}
 	if len(table.Schemas) != len(workspaceRouteSchemas) {
 		t.Errorf("explorer binds %d schemas, declared %d", len(table.Schemas), len(workspaceRouteSchemas))

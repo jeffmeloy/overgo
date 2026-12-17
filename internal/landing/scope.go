@@ -14,6 +14,7 @@ import (
 	"overgo/internal/finding"
 	"overgo/internal/gitauthority"
 	"overgo/internal/overgodb"
+	"overgo/internal/pathidentity"
 	"overgo/internal/plan"
 	"overgo/internal/repoanalysis"
 )
@@ -114,12 +115,12 @@ func inside(scope []string, entries []repoanalysis.DirtyPath) (held []repoanalys
 }
 
 // generated are the files the repository's generators write, which a landing takes only as derive wrote them.
-func (l *landing) generated() (written []string, err error) {
-	generators, err := l.generators()
-	for _, generator := range generators {
-		written = append(written, generator.writes...)
+func (l *landing) generated() ([]string, error) {
+	_, present, err := pathidentity.Present(filepath.Join(l.Repo, "cmd", "api-manifest"))
+	if err != nil || !present {
+		return nil, err
 	}
-	return written, err
+	return []string{"docs/api_manifest.json", "docs/COMPATIBILITY.md", "docs/TRAINING_COMPATIBILITY.md"}, nil
 }
 
 // widen takes into a worktree's scope every path its change writes that the scope does not list, both sides of a

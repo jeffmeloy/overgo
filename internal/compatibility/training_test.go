@@ -1,7 +1,8 @@
-package main
+package compatibility
 
 import (
 	"encoding/json"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,11 +16,11 @@ import (
 func TestTrainingVerificationSpecs(t *testing.T) {
 	t.Parallel()
 	root := trainingFixture(t)
-	if _, _, err := loadTrainingVerifications(root); err != nil {
+	if _, _, err := LoadTrainingVerifications(root); err != nil {
 		t.Fatal(err)
 	}
 	testcheck.WriteTextFile(t, root, "docs/verification/base-training-run.txt", "changed evidence\n")
-	if _, _, err := loadTrainingVerifications(root); err == nil || !strings.Contains(err.Error(), "unclaimed") {
+	if _, _, err := LoadTrainingVerifications(root); err == nil || !strings.Contains(err.Error(), "unclaimed") {
 		t.Fatalf("changed evidence error = %v", err)
 	}
 }
@@ -45,10 +46,8 @@ func TestTrainingVerificationMatrix(t *testing.T) {
 func trainingFixture(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	git := func(args ...string) string { return runTestGit(t, root, args...) }
+	git := func(args ...string) string { return fixtureGit(t, root, args...) }
 	git("init")
-	git("config", "user.name", "Overgo Test")
-	git("config", "user.email", "overgo@example.invalid")
 	testcheck.WriteTextFile(t, root, "marker", "fixture\n")
 	git("add", "marker")
 	git("commit", "-m", "fixture")
@@ -64,7 +63,7 @@ func trainingFixture(t *testing.T) string {
 	fullEvidence := testutil.ArtifactID(t, artifact.KindEvidence, string(fullEvidenceData))
 	testcheck.WriteTextFile(t, root, "docs/verification/base-training-run.txt", string(baseEvidenceData))
 	testcheck.WriteTextFile(t, root, "docs/verification/full-training-run.txt", string(fullEvidenceData))
-	specification := verificationSpecification{
+	specification := Specification{
 		Model: model, Name: "fixture-model", Scope: "rank two at a small size",
 		EvidenceFiles: []string{
 			"docs/verification/base-training-run.txt",
@@ -87,4 +86,20 @@ func trainingFixture(t *testing.T) string {
 	data := testcheck.Must(json.MarshalIndent(specification, "", " "))(t)
 	testcheck.WriteTextFile(t, root, filepath.FromSlash("docs/verification/fixture-training.json"), string(data)+"\n")
 	return root
+}
+
+func TestClaimMatricesRejectStalePublications(t *testing.T) {
+	t.Parallel()
+	root := trainingFixture(t)
+	source := writeEvidence(t, root, "feature.go", "package feature\nfunc Feature() {}\n", "func Feature(", roleSource)
+	proof := writeEvidence(t, root, "feature_test.go", "package feature\nfunc TestFeature() {}\n", "func TestFeature(", roleArtifact)
+	writeTestManifest(t, root, []claim{{ID: "feature", Summary: "Feature works.", EvidenceTier: tierContract, Evidence: []evidence{source, proof}}}, testModels())
+	for _, path := range []string{matrixPath, trainingMatrixPath} {
+		testcheck.NoError(t, Matrices(io.Discard, root, true))
+		testcheck.NoError(t, Matrices(io.Discard, root, false))
+		testcheck.WriteTextFile(t, root, path, "stale")
+		if err := Matrices(io.Discard, root, false); err == nil || !strings.Contains(err.Error(), path+" is stale") {
+			t.Fatalf("stale %s: %v", path, err)
+		}
+	}
 }

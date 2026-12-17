@@ -5,11 +5,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"overgo/internal/apimanifest"
 )
 
 func TestRouteManifestMatchesRuntimeMux(t *testing.T) {
 	t.Parallel()
-	manifest := APIManifestRoutes()
+	manifest := apimanifest.Routes()
 	expected := 0
 	for _, route := range routeCatalog() {
 		expected += len(route.Methods)
@@ -17,7 +19,7 @@ func TestRouteManifestMatchesRuntimeMux(t *testing.T) {
 	if len(manifest) != expected {
 		t.Fatalf("manifest routes = %d, runtime method routes = %d", len(manifest), expected)
 	}
-	remaining := make(map[string]routeAuthentication, expected)
+	remaining := make(map[string]string, expected)
 	for _, route := range routeCatalog() {
 		for _, method := range route.Methods {
 			remaining[method+" "+route.Path] = route.Authentication
@@ -26,7 +28,7 @@ func TestRouteManifestMatchesRuntimeMux(t *testing.T) {
 	for _, route := range manifest {
 		key := route.Method + " " + route.Path
 		authentication, ok := remaining[key]
-		if !ok || route.Authentication != string(authentication) {
+		if !ok || route.Authentication != authentication {
 			t.Fatalf("manifest route %q authentication = %q", key, route.Authentication)
 		}
 		delete(remaining, key)

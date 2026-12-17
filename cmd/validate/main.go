@@ -30,6 +30,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/compatibility"
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
@@ -325,10 +326,10 @@ func runArgs(ctx context.Context, args []string, resolveRoots func() (dataroot.R
 		return setAsideSiblings(ctx, output, roots.Store, *siblings)
 	}
 	if *claims {
-		if err := publishedClaims(output, *root, *writeMatrices); err != nil || *writeMatrices {
+		if err := compatibility.Matrices(output, *root, *writeMatrices); err != nil || *writeMatrices {
 			return err
 		}
-		return claimStandings(ctx, output, *root)
+		return compatibility.Standings(ctx, output, *root)
 	}
 	if *media != "" && *media != "markdown" && *media != "json" || *mediaScope != "all" && !*exportSamples {
 		return errors.New("-media renders markdown or json, and -media-scope narrows -export-samples alone; the media report always renders every media task")

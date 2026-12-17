@@ -1,4 +1,4 @@
-package main
+package compatibility
 
 import (
 	"bytes"
@@ -27,10 +27,8 @@ const (
 	trainingSpecificationPattern = "docs/verification/*training.json"
 )
 
-// verificationSpecification is one typed model-verification specification
-// under docs/verification: a model's claims, and the committed files that
-// ground their evidence, their datasets and the model itself.
-type verificationSpecification struct {
+// Specification binds a model's claims to its artifact, datasets and evidence.
+type Specification struct {
 	Model         artifact.ID                 `json:"model"`
 	Name          string                      `json:"name"`
 	Scope         string                      `json:"scope,omitzero"`
@@ -42,7 +40,7 @@ type verificationSpecification struct {
 }
 
 func generateTraining(root string) ([]byte, error) {
-	records, scopes, err := loadTrainingVerifications(root)
+	records, scopes, err := LoadTrainingVerifications(root)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +48,7 @@ func generateTraining(root string) ([]byte, error) {
 	claims := 0
 	for _, row := range rows {
 		for _, claim := range row.Capabilities {
-			if trainingCapability(claim.Capability) {
+			if TrainingCapability(claim.Capability) {
 				claims++
 			}
 		}
@@ -63,7 +61,7 @@ func generateTraining(root string) ([]byte, error) {
 	output.WriteString("| --- | --- | --- | ---: | ---: | ---: | --- |\n")
 	for _, row := range rows {
 		for _, claim := range row.Capabilities {
-			if !trainingCapability(claim.Capability) {
+			if !TrainingCapability(claim.Capability) {
 				continue
 			}
 			span := fmt.Sprintf("%d steps", claim.SpanSteps)
@@ -92,11 +90,8 @@ func generateTraining(root string) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-// loadTrainingVerifications reads every training specification and holds
-// each to its grounding: training claims with an observed span at a commit
-// the repository holds, each backed by a committed evidence file. It also
-// returns, by model name, the scope a specification states in words.
-func loadTrainingVerifications(root string) ([]runrecord.ModelVerification, map[string]string, error) {
+// LoadTrainingVerifications checks the committed evidence and measured scope for each training claim.
+func LoadTrainingVerifications(root string) ([]runrecord.ModelVerification, map[string]string, error) {
 	paths, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(trainingSpecificationPattern)))
 	if err != nil {
 		return nil, nil, err
@@ -108,7 +103,7 @@ func loadTrainingVerifications(root string) ([]runrecord.ModelVerification, map[
 	records := make([]runrecord.ModelVerification, len(paths))
 	scopes := map[string]string{}
 	for index, path := range paths {
-		var specification verificationSpecification
+		var specification Specification
 		if err := jsonfile.Decode(path, &specification); err != nil {
 			return nil, nil, fmt.Errorf("training compatibility: %s: %w", filepath.ToSlash(path), err)
 		}
@@ -129,11 +124,11 @@ func loadTrainingVerifications(root string) ([]runrecord.ModelVerification, map[
 	return records, scopes, nil
 }
 
-func validateTrainingSpecification(root string, specification verificationSpecification, record runrecord.ModelVerification) error {
+func validateTrainingSpecification(root string, specification Specification, record runrecord.ModelVerification) error {
 	claimedEvidence := make(map[artifact.ID]bool)
 	claimedDatasets := make(map[artifact.ID]bool)
 	for _, claim := range record.Claims {
-		if !trainingCapability(claim.Capability) {
+		if !TrainingCapability(claim.Capability) {
 			return fmt.Errorf("capability %q is not a training claim", claim.Capability)
 		}
 		if claim.SpanSteps == 0 && claim.SpanTokens == 0 {
@@ -224,6 +219,7 @@ func repositoryFile(root, path string) (string, error) {
 	return full, nil
 }
 
-func trainingCapability(capability string) bool {
+// TrainingCapability reports whether a claim describes training.
+func TrainingCapability(capability string) bool {
 	return capability == "training" || strings.HasSuffix(capability, "-training")
 }

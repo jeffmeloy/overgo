@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"overgo/internal/compatibility"
 	"overgo/internal/overgodb"
 	"overgo/internal/pathidentity"
 	"overgo/internal/recipe"
@@ -140,7 +141,7 @@ var tierWords = []struct {
 
 // trainingLine is the README's line on training (trainingWords), from the training specifications beneath root.
 func trainingLine(root string, newest scorecard.Record) (string, error) {
-	verifications, _, err := loadTrainingVerifications(root)
+	verifications, _, err := compatibility.LoadTrainingVerifications(root)
 	if err != nil {
 		return "", err
 	}
@@ -154,7 +155,7 @@ func trainingWords(verifications []runrecord.ModelVerification, newest scorecard
 	strongest := map[string]runrecord.CapabilityClaim{}
 	for _, row := range runrecord.VerificationMatrix(verifications) {
 		for _, claim := range row.Capabilities {
-			if current, seen := strongest[row.Name]; trainingCapability(claim.Capability) && (!seen || claim.Tier.StrongerThan(current.Tier)) {
+			if current, seen := strongest[row.Name]; compatibility.TrainingCapability(claim.Capability) && (!seen || claim.Tier.StrongerThan(current.Tier)) {
 				strongest[row.Name] = claim
 			}
 		}

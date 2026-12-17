@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/compatibility"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
@@ -67,10 +68,10 @@ func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixt
 	t.Helper()
 	root := testcheck.RepoRoot(t)
 	path := filepath.Join(root, "docs/verification", fixture.Specification)
-	var spec verificationSpecification
+	var spec compatibility.Specification
 	testcheck.NoError(t, jsonfile.DecodeStrict(path, &spec))
 	// Canonical identity freezes the complete reviewed claim set, not JSON layout.
-	check := func(spec verificationSpecification) (runrecord.ModelVerification, error) {
+	check := func(spec compatibility.Specification) (runrecord.ModelVerification, error) {
 		record, err := runrecord.NewModelVerificationCorrection(spec.Model, spec.Name, spec.Claims, spec.Supersedes)
 		if err == nil && record.ID != fixture.Record {
 			err = errors.New("publication changed the reviewed model, source, protocol claims or evidence")
@@ -78,14 +79,16 @@ func checkRetainedModelPublication(t *testing.T, fixture retainedPublicationFixt
 		return record, err
 	}
 	record := testcheck.Must(check(spec))(t)
-	for _, mutate := range []func(*verificationSpecification){
-		func(s *verificationSpecification) { s.Claims = s.Claims[1:] },
-		func(s *verificationSpecification) { s.Claims = append(s.Claims, s.Claims[0]) },
-		func(s *verificationSpecification) {
+	for _, mutate := range []func(*compatibility.Specification){
+		func(s *compatibility.Specification) { s.Claims = s.Claims[1:] },
+		func(s *compatibility.Specification) { s.Claims = append(s.Claims, s.Claims[0]) },
+		func(s *compatibility.Specification) {
 			s.Model = testutil.ArtifactID(t, artifact.KindModel, "foreign model")
 		},
-		func(s *verificationSpecification) { s.Claims[0].Commit = strings.Repeat("b", len(s.Claims[0].Commit)) },
-		func(s *verificationSpecification) {
+		func(s *compatibility.Specification) {
+			s.Claims[0].Commit = strings.Repeat("b", len(s.Claims[0].Commit))
+		},
+		func(s *compatibility.Specification) {
 			s.Claims[0].Evidence = []artifact.ID{testutil.ArtifactID(t, artifact.KindEvidence, "foreign evidence")}
 		},
 	} {

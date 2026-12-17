@@ -4,7 +4,7 @@
 // hundred sources across the module, so go test would key this package's suite on each of them: built apart, it runs
 // in the landing's invariants stage (SQA-721).
 
-package main
+package compatibility
 
 import (
 	"encoding/json"

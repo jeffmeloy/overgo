@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/compatibility"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
@@ -23,7 +24,7 @@ import (
 // registers by descriptor and location -- both verified against the named
 // identities, never invented.
 func runRecordVerification(specPath, recordStore string, output io.Writer) error {
-	var specification verificationSpecification
+	var specification compatibility.Specification
 	if err := jsonfile.Decode(specPath, &specification); err != nil {
 		return err
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/compatibility"
 	"overgo/internal/jsonfile"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
@@ -31,7 +32,7 @@ func TestRetainedProjectionPublications(t *testing.T) {
 				t.Fatal("model publication absent")
 			}
 			checkRetainedModelPublication(t, fixtures[index])
-			var spec verificationSpecification
+			var spec compatibility.Specification
 			testcheck.NoError(t, jsonfile.DecodeStrict(filepath.Join(root, "docs/verification", fixtures[index].Specification), &spec))
 			if !slices.ContainsFunc(spec.Claims, func(c runrecord.CapabilityClaim) bool {
 				return c.Capability == "projection-grounded-colors-positions" && c.Tier == runrecord.TierExactGolden && c.WallNS > 0 && slices.Contains(c.Evidence, projection.Evidence)

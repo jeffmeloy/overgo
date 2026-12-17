@@ -506,3 +506,19 @@ func TestATrainedModelIsMeasuredOnce(t *testing.T) {
 		t.Fatal("OnlyValidations(nonexistent) succeeded, want error")
 	}
 }
+
+// commitFixture commits the fixture repository's tree and returns the commit.
+func commitFixture(t *testing.T, root, message string) string {
+	t.Helper()
+	var head string
+	for _, arguments := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", message}, {"rev-parse", "HEAD"}} {
+		command := exec.Command("git", append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, arguments...)...)
+		command.Dir = root
+		output, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", arguments, err, output)
+		}
+		head = strings.TrimSpace(string(output))
+	}
+	return head
+}

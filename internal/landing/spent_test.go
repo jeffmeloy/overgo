@@ -49,12 +49,12 @@ func TestLandingRecordsItsWaitsByCause(t *testing.T) {
 		preflight          bool
 		stages             []string
 	}{
-		{"row/do", outcomePreflight, true, []string{"format", "fix", "rules", "form", "vet", "invariants", "verify"}},
+		{"row/do", outcomePreflight, true, []string{"format", "fix", "rules", "form", "vet", "derive", "invariants", "verify"}},
 		// A dry run whose step's check fails goes on to the stages after it (dry-run-all/do), and is recorded as ended
 		// in the check.
-		{"row/refused", "verify", true, []string{"format", "fix", "rules", "form", "vet", "verify", "invariants"}},
-		{"row/moved", outcomeConflict, false, []string{"format", "fix", "rules", "form", "vet", "invariants", "test", "lanes", "verify"}},
-		{"row/do", outcomeLanded, false, []string{"format", "fix", "rules", "form", "vet", "invariants", "test", "lanes", "verify"}},
+		{"row/refused", "verify", true, []string{"format", "fix", "rules", "form", "vet", "derive", "verify", "invariants"}},
+		{"row/moved", outcomeConflict, false, []string{"format", "fix", "rules", "form", "vet", "derive", "invariants", "test", "lanes", "verify"}},
+		{"row/do", outcomeLanded, false, []string{"format", "fix", "rules", "form", "vet", "derive", "invariants", "test", "lanes", "verify"}},
 	} {
 		fixture.write("a.txt", "changed for "+run.outcome+"\n")
 		before := len(recorded())

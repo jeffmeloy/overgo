@@ -74,7 +74,7 @@ func TestALandingCommitsOnlyItsStepsFiles(t *testing.T) {
 }
 
 // TestALandingDeletesAFileAtEveryStage holds a scoped landing to a change that deletes a tracked file: on 2026-11-09
-// loop-proof/greedy-admission deleted a test, the format stage's capture staged it as gone, and the fix stage's capture,
+// loop-proof/greedy-admission deleted a test, the format stage's capture staged it as gone, and the derive stage's capture,
 // naming it again, matched nothing ("pathspec did not match any files"). Every capture, as each stage takes one, stages
 // the deletion, and the candidate holds the file no more.
 func TestALandingDeletesAFileAtEveryStage(t *testing.T) {
@@ -100,7 +100,7 @@ func TestALandingDeletesAFileAtEveryStage(t *testing.T) {
 // TestALandingTakesWhatItsGeneratorsDerive holds the scope to the change's own work: on 2026-11-08
 // media-user-size/preset-record added exported names, the landing regenerated docs/api_manifest.json from them, and
 // the scope refused the manifest the landing had written itself. A file a generator of the repository derives is taken
-// beside the step's files as the fix stage derives it from the candidate, never as the checkout held it
+// beside the step's files as the derive stage derives it from the candidate, never as the checkout held it
 // (derive-always/do); the same file in a repository with no such generator is no part of the step, and stays outside
 // the commit.
 func TestALandingTakesWhatItsGeneratorsDerive(t *testing.T) {
@@ -122,10 +122,10 @@ func TestALandingTakesWhatItsGeneratorsDerive(t *testing.T) {
 		if held := fixture.git("show", l.candidate+":docs/api_manifest.json"); held != "{}" {
 			t.Errorf("with the manifest's generator %t, the candidate took the checkout's manifest %q before anything was derived", generated, held)
 		}
-		testcheck.NoError(t, l.fix(t.Context()))
+		fixAndDerive(t, l)
 		want := map[bool]string{true: "{\"derived\": true}", false: "{}"}[generated]
 		if held := fixture.git("show", l.candidate+":docs/api_manifest.json"); held != want {
-			t.Errorf("with the manifest's generator %t, the candidate after the fix stage holds the manifest %q, want %q", generated, held, want)
+			t.Errorf("with the manifest's generator %t, the candidate after the derive stage holds the manifest %q, want %q", generated, held, want)
 		}
 	}
 }

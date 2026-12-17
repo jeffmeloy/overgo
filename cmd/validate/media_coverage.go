@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/compatibility"
 	"overgo/internal/discovery"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
@@ -571,7 +572,7 @@ func collectModalityProtocols(ctx context.Context, reader artifact.Reader, data 
 			values = append(values, value)
 		}
 	} else {
-		var spec verificationSpecification
+		var spec compatibility.Specification
 		if err := json.Unmarshal(data, &spec); err != nil {
 			return err
 		}

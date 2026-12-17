@@ -443,6 +443,10 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	var failures []error
 	failed := ""
 	for index, check := range checks {
+		// A refused preflight continues its independent checks, without rebuilding the generators.
+		if failed != "" && check.name == "derive" {
+			continue
+		}
 		if readsCandidate(check.name) {
 			if err := l.checkOut(ctx); err != nil {
 				return "", fmt.Errorf("%scandidate worktree: %w", stagePrefix, err)
@@ -591,6 +595,7 @@ func (l *landing) checks() []check {
 	early := []check{
 		{name: "format", run: l.format, cheap: true}, {name: "fix", run: l.fix, cheap: true},
 		{name: "rules", run: l.rules, cheap: true}, {name: "form", run: l.form, cheap: true}, {name: "vet", run: l.vet, cheap: true},
+		{name: "derive", run: l.derive, cheap: true},
 	}
 	onCard := slices.ContainsFunc(l.verifiers, plan.OnTheCard)
 	verify, invariants := check{name: "verify", run: l.verify, cheap: !onCard}, check{name: "invariants", run: l.invariants, cheap: true, tests: true}
@@ -1105,49 +1110,7 @@ func (l *landing) fix(ctx context.Context) error {
 			return err
 		}
 	}
-	// What the source derives is regenerated from the candidate (derive), whatever the change holds, as go fix is
-	// applied, not refused for a landing again after: a generator's file enters the commit only as derive wrote it.
-	generators, err := l.generators()
-	if err != nil {
-		return err
-	}
-	if len(generators) != 0 {
-		if err := l.derive(ctx, generators); err != nil {
-			return err
-		}
-	}
 	return l.shipSet(ctx)
-}
-
-// generator is a command that rewrites the files the source derives, which writes names.
-type generator struct {
-	arguments, environment, writes []string
-}
-
-// generators are the derived-file commands the repository has, in the order
-// they run: the API manifest, regenerated from the source, and the
-// compatibility matrices, written from the claims. A repository without the
-// command has nothing to derive with it. None runs a test: a claim's test runs
-// where any test runs, and its last pass is kept (single-source/claim-record).
-// A command's folder that cannot be read is an error.
-func (l *landing) generators() ([]generator, error) {
-	var held []generator
-	for _, candidate := range []struct {
-		command string
-		generator
-	}{
-		{"api-manifest", generator{arguments: []string{"run", "./cmd/api-manifest", "-update"}, writes: []string{"docs/api_manifest.json"}}},
-		{"validate", generator{arguments: []string{"run", "./cmd/validate", "-claims", "-write"}, writes: []string{"docs/COMPATIBILITY.md", "docs/TRAINING_COMPATIBILITY.md"}}},
-	} {
-		_, present, err := pathidentity.Present(filepath.Join(l.Repo, "cmd", candidate.command))
-		if err != nil {
-			return nil, err
-		}
-		if present {
-			held = append(held, candidate.generator)
-		}
-	}
-	return held, nil
 }
 
 // vet reads the candidate with every tag, untrimmed, so its cgo check parses the candidate's own files (untrimmedBuilds).

@@ -966,7 +966,7 @@ func (h *Handler) ServeHTTP(response http.ResponseWriter, request *http.Request)
 			return
 		}
 	}
-	if routed && len(route.Methods) != 0 && !route.accepts(request.Method) {
+	if routed && len(route.Methods) != 0 && !slices.Contains(route.Methods, request.Method) {
 		response.Header().Set("Allow", strings.Join(route.Methods, ", "))
 		writeError(response, http.StatusMethodNotAllowed, "method_not_allowed", strings.Join(route.Methods, " or ")+" required")
 		return

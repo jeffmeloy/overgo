@@ -41,7 +41,7 @@ func TestADryRunSaysEveryFailureItFinds(t *testing.T) {
 	}
 
 	// A commit attempt of the same change ends at the check, with no stage after it run.
-	if said, err := run(both, false); err == nil || !strings.Contains(err.Error(), "verify: ") || strings.Contains(said, "goes on") || strings.Contains(said, "stage 8") {
+	if said, err := run(both, false); err == nil || !strings.Contains(err.Error(), "verify: ") || strings.Contains(said, "goes on") || strings.Contains(said, ": test\n") {
 		t.Fatalf("a commit attempt of that change ended with %v, want it ended at the check; it said\n%s", err, said)
 	}
 
@@ -50,5 +50,29 @@ func TestADryRunSaysEveryFailureItFinds(t *testing.T) {
 	unbuilt.write("internal/p/p.go", "package p\n\nfunc A() string { return shipped }\n")
 	if said, err := run(unbuilt, true); err == nil || strings.Contains(err.Error(), "verify: ") || strings.Contains(err.Error(), "invariants: ") || strings.Contains(said, "goes on") {
 		t.Fatalf("a preflight of a change that does not build ended with %v, want it ended at the stage that found that; it said\n%s", err, said)
+	}
+}
+
+// TestCheapRefusalsSkipDerivation exercises the multi-error preflight and the ordinary gate.
+func TestCheapRefusalsSkipDerivation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ stage, change, check string }{
+		{"rules", "func Undocumented() {}\n", "true"},
+		{"form", "func local() {}\n", "go test ./internal/p -run '^TestMissing$' -count=1"},
+		{"vet", "import \"fmt\"\n\nfunc local() { fmt.Printf(\"%s\", 3) }\n", "true"},
+	} {
+		fixture := newCheckedFixture(t, map[string]string{
+			"internal/p/p.go":          emptyPackage,
+			"cmd/api-manifest/main.go": "package main\n\nfunc main() { panic(\"unexpected generator\") }\n",
+		}, tc.check)
+		fixture.write("internal/p/p.go", emptyPackage+"\n"+tc.change)
+		for _, dry := range []bool{true, false} {
+			var log bytes.Buffer
+			_, err := Run(t.Context(), Options{Repo: fixture.repo, Ref: "row/do", Log: &log, Preflight: dry,
+				Message: []byte("Change the fixture\n\nCause: check stage order.\nPredicted effect: first-output holds.\n")})
+			if err == nil || !strings.Contains(err.Error(), "land: "+tc.stage+":") || strings.Contains(log.String(), ": derive\n") || strings.Contains(err.Error(), "unexpected generator") {
+				t.Errorf("%s refusal, dry %t: %v\n%s", tc.stage, dry, err, log.String())
+			}
+		}
 	}
 }

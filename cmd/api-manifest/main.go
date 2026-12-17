@@ -19,9 +19,9 @@ import (
 	"overgo/internal/apimanifest"
 	"overgo/internal/clioptions"
 	"overgo/internal/commanddoc"
+	"overgo/internal/compatibility"
 	"overgo/internal/gosource"
 	"overgo/internal/gosyntax"
-	"overgo/internal/server"
 )
 
 const manifestJSONPath = "docs/api_manifest.json"
@@ -40,6 +40,7 @@ func main() {
 func run() error {
 	update := flag.Bool("update", false, "write docs/api_manifest.json")
 	check := flag.Bool("check", false, "verify the written manifest matches the source")
+	claims := flag.Bool("claims", false, "also check or write the compatibility matrices")
 	flag.Parse()
 	if *update == *check {
 		return fmt.Errorf("api-manifest: exactly one of -update or -check")
@@ -51,6 +52,11 @@ func run() error {
 	content, err := manifest.Content()
 	if err != nil {
 		return err
+	}
+	if *claims {
+		if err := compatibility.Matrices(os.Stdout, ".", *update); err != nil {
+			return err
+		}
 	}
 	manifestPath := filepath.FromSlash(manifestJSONPath)
 	if *check {
@@ -143,7 +149,7 @@ func compile(root string) (apimanifest.Manifest, error) {
 	return apimanifest.New(apimanifest.Manifest{
 		Version:       1,
 		BuildContexts: slices.Clone(supportedContexts), Binaries: binaries,
-		Routes: server.APIManifestRoutes(), Documents: documents,
+		Routes: apimanifest.Routes(), Documents: documents,
 		Protocols: protocols, Authorities: authorities,
 	})
 }

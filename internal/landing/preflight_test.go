@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"overgo/internal/plan"
@@ -26,7 +25,7 @@ func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 			long = append(long, check.name)
 		}
 	}
-	if want := []string{"format", "fix", "rules", "form", "vet", "verify", "invariants"}; !slices.Equal(cheap, want) {
+	if want := []string{"format", "fix", "rules", "form", "vet", "derive", "verify", "invariants"}; !slices.Equal(cheap, want) {
 		t.Errorf("the preflight runs %v, want %v", cheap, want)
 	}
 	if want := []string{"test", "lanes"}; !slices.Equal(long, want) {
@@ -41,7 +40,7 @@ func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 			cardLong = append(cardLong, check.name)
 		}
 	}
-	if want := []string{"format", "fix", "rules", "form", "vet", "invariants"}; !slices.Equal(cardCheap, want) {
+	if want := []string{"format", "fix", "rules", "form", "vet", "derive", "invariants"}; !slices.Equal(cardCheap, want) {
 		t.Errorf("card-bound preflight runs %v, want %v", cardCheap, want)
 	}
 	if want := []string{"test", "verify", "lanes"}; !slices.Equal(cardLong, want) {
@@ -102,30 +101,17 @@ func TestALandingRunsEachSuiteOnce(t *testing.T) {
 	}
 }
 
-// TestGeneratorsAreThoseTheRepositoryHas holds the derived-file stage to the
-// commands a repository has: the API manifest and the compatibility claims are
-// regenerated and rebound when their commands exist, and a tree without them,
-// a fixture's, has nothing to derive.
+// TestGeneratorsAreThoseTheRepositoryHas checks the outputs owned by the candidate's generator.
 func TestGeneratorsAreThoseTheRepositoryHas(t *testing.T) {
 	t.Parallel()
-	for _, test := range []struct {
-		commands []string
-		want     []string
-	}{
-		{nil, nil},
-		{[]string{"api-manifest"}, []string{"./cmd/api-manifest -update"}},
-		{[]string{"api-manifest", "validate"}, []string{"./cmd/api-manifest -update", "./cmd/validate -claims -write"}},
-	} {
-		root := t.TempDir()
-		for _, command := range test.commands {
-			testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "cmd", command), 0o755))
-		}
-		var got []string
-		for _, generator := range testcheck.Must((&landing{Options: Options{Repo: root}}).generators())(t) {
-			got = append(got, strings.Join(generator.arguments[1:], " "))
-		}
-		if !slices.Equal(got, test.want) {
-			t.Errorf("commands %v derive with %v, want %v", test.commands, got, test.want)
-		}
+	root := t.TempDir()
+	l := &landing{Options: Options{Repo: root}}
+	if got := testcheck.Must(l.generated())(t); len(got) != 0 {
+		t.Fatalf("no generator, got %v", got)
+	}
+	testcheck.NoError(t, os.MkdirAll(filepath.Join(root, "cmd", "api-manifest"), 0o755))
+	want := []string{"docs/api_manifest.json", "docs/COMPATIBILITY.md", "docs/TRAINING_COMPATIBILITY.md"}
+	if got := testcheck.Must(l.generated())(t); !slices.Equal(got, want) {
+		t.Fatalf("generator owns %v, want %v", got, want)
 	}
 }

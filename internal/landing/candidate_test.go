@@ -48,7 +48,7 @@ func TestTheChecksReadTheCommitNotTheFolder(t *testing.T) {
 	}
 }
 
-// TestTheGeneratorsDeriveFromTheCommit holds what the fix stage regenerates to the commit's source: on 2026-11-08 the
+// TestTheGeneratorsDeriveFromTheCommit holds what the derive stage regenerates to the commit's source: on 2026-11-08 the
 // API manifest regenerated from the folder carried the identity of a file the commit left out, and the commit's own
 // test refused it. The repository's manifest command derives the manifest from a file outside the step's files that the
 // folder holds changed; the manifest the commit takes, and the checkout keeps, is derived from that file as the commit
@@ -72,7 +72,7 @@ func TestTheGeneratorsDeriveFromTheCommit(t *testing.T) {
 	fixture.write("cmd/x/x.go", "package main\n\nfunc main() { println() }\n")
 	fixture.write("internal/y/y.go", "package y\n\nfunc y() {}\n")
 	l := fixture.candidate()
-	testcheck.NoError(t, l.fix(t.Context()))
+	fixAndDerive(t, l)
 	if derived := fixture.git("show", l.candidate+":docs/api_manifest.json"); derived != "package y" || fixture.read("docs/api_manifest.json") != "package y\n" {
 		t.Fatalf("the commit takes the manifest %q and the checkout keeps %q, want both derived from the commit's internal/y/y.go", derived, fixture.read("docs/api_manifest.json"))
 	}

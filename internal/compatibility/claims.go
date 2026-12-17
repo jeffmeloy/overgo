@@ -1,4 +1,5 @@
-package main
+// Package compatibility checks feature claims and generates the published verification matrices.
+package compatibility
 
 import (
 	"bytes"
@@ -26,7 +27,7 @@ import (
 // compatibility.json holds the feature claims, each naming the sources it
 // binds and the test that establishes it, and the model prototypes;
 // docs/COMPATIBILITY.md is published from it, and a claim's standing is where
-// its test last passed, as the trunk's record keeps it (claimStandings).
+// its test last passed, as the trunk's record keeps it (Standings).
 const (
 	manifestPath = "compatibility.json"
 	matrixPath   = "docs/COMPATIBILITY.md"
@@ -109,12 +110,8 @@ type modelClaim struct {
 	VideoValidatedFixture      string   `json:"video_validated_fixture"`
 }
 
-// publishedClaims checks the published matrices against the claims they are
-// generated from, or with write writes them again. It runs no claim's test:
-// a claim's standing is its test's last pass, wherever that ran
-// (claimStandings), where a claim whose source moved had been run again in a
-// landing's fix stage, under an environment of its own, to rebind it.
-func publishedClaims(output io.Writer, root string, write bool) error {
+// Matrices checks or writes both published matrices without running any claim tests.
+func Matrices(output io.Writer, root string, write bool) error {
 	for path, generator := range map[string]func(string) ([]byte, error){matrixPath: generate, trainingMatrixPath: generateTraining} {
 		data, err := generator(root)
 		if err != nil {
@@ -128,11 +125,8 @@ func publishedClaims(output io.Writer, root string, write bool) error {
 	return nil
 }
 
-// claimStandings says of each claim where its test last passed, as the trunk
-// checkout's record keeps it (plan.ReadTestResults), and which file the claim
-// names moved since; a claim whose test has no pass kept says that. A claim
-// refuses nothing: its standing is read when a session asks for it.
-func claimStandings(ctx context.Context, output io.Writer, root string) error {
+// Standings reports each claim's last test pass and any evidence changed since.
+func Standings(ctx context.Context, output io.Writer, root string) error {
 	document, err := loadManifest(root)
 	if err != nil {
 		return err

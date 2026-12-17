@@ -5,13 +5,12 @@ import (
 	"testing"
 
 	"overgo/internal/plan"
-	"overgo/internal/testcheck"
 )
 
 // TestADerivedFileEntersACommitOnlyFromDerive holds a generator's file to the copy derive writes from the candidate,
 // whatever the change holds (derive-always/do): a checkout whose API manifest was regenerated for other, uncommitted
 // code lands a change to the plan alone as one, the manifest left as the checkout holds it and the candidate holding
-// the base's; and a change to a file that is no Go has its manifest derived in the fix stage, where only a change to
+// the base's; and a change to a file that is no Go has its manifest derived in the derive stage, where only a change to
 // Go was derived. On 2026-11-14 such a manifest entered a change to the plan alone, which then ran every stage as a
 // change to code, derived nothing, and was refused twice by the manifest's own test.
 func TestADerivedFileEntersACommitOnlyFromDerive(t *testing.T) {
@@ -34,7 +33,7 @@ func TestADerivedFileEntersACommitOnlyFromDerive(t *testing.T) {
 	notes.write("docs/api_manifest.json", "stale\n")
 	notes.write("notes.txt", "changed\n")
 	l = notes.candidate()
-	testcheck.NoError(t, l.fix(t.Context()))
+	fixAndDerive(t, l)
 	if manifest := notes.git("cat-file", "blob", l.candidate+":docs/api_manifest.json"); manifest != "regenerated" {
 		t.Fatalf("a change to no Go beside a stale manifest is taken with manifest %q; want the one derive writes from the candidate", manifest)
 	}

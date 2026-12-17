@@ -193,12 +193,12 @@ func TestAChangedCheckOrCountIsWrittenInTheCommit(t *testing.T) {
 	}
 }
 
-// TestLandingFixRegeneratesTheAPIManifest holds the fix stage to the
+// TestLandingRegeneratesTheAPIManifest holds the derive stage to the
 // derived API manifest: a Go change regenerates it strictly inside the
 // candidate worktree so the live checkout is untouched before commit, while
 // the regenerated file joins the candidate and ship set and reaches the live
 // checkout once committed (SQA-563).
-func TestLandingFixRegeneratesTheAPIManifest(t *testing.T) {
+func TestLandingRegeneratesTheAPIManifest(t *testing.T) {
 	t.Parallel()
 	fixture := newRowFixture(t, map[string]string{
 		"cmd/api-manifest/main.go": "package main\n\nimport \"os\"\n\nfunc main() { os.WriteFile(\"docs/api_manifest.json\", []byte(\"regenerated\\n\"), 0o644) }\n",
@@ -206,15 +206,15 @@ func TestLandingFixRegeneratesTheAPIManifest(t *testing.T) {
 	})
 	fixture.write("internal/p/p.go", "// Package p is the fixture.\npackage p\n")
 	l := fixture.candidate()
-	testcheck.NoError(t, l.fix(t.Context()))
+	fixAndDerive(t, l)
 	if _, err := os.Stat(filepath.Join(fixture.repo, "docs", "api_manifest.json")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("the live checkout gained docs/api_manifest.json before commit (%v)", err)
 	}
 	if !slices.Contains(l.paths, "docs/api_manifest.json") {
-		t.Fatalf("the ship set after the fix stage = %q, want the regenerated manifest in it", l.paths)
+		t.Fatalf("the ship set after the derive stage = %q, want the regenerated manifest in it", l.paths)
 	}
 	if manifest := fixture.git("cat-file", "blob", l.candidate+":docs/api_manifest.json"); manifest != "regenerated" {
-		t.Fatalf("the candidate after the fix stage holds manifest %q, want the regenerated one", manifest)
+		t.Fatalf("the candidate after the derive stage holds manifest %q, want the regenerated one", manifest)
 	}
 	commit := testcheck.Must(l.commit(t.Context()))(t)
 	if committed := fixture.git("cat-file", "blob", commit+":docs/api_manifest.json"); committed != "regenerated" {

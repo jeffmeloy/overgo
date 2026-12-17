@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"overgo/internal/compatibility"
 	"overgo/internal/testcheck"
 )
 
@@ -17,5 +18,5 @@ import (
 // re-runs its verify.
 func TestPublishedMatricesAreCurrent(t *testing.T) {
 	t.Parallel()
-	testcheck.NoError(t, publishedClaims(io.Discard, filepath.Join("..", ".."), false))
+	testcheck.NoError(t, compatibility.Matrices(io.Discard, filepath.Join("..", ".."), false))
 }

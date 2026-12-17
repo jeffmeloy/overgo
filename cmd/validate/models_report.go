@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/compatibility"
 	"overgo/internal/gguf"
 	"overgo/internal/hfconvert"
 	"overgo/internal/jsonfile"
@@ -105,7 +106,7 @@ func generateModelsReport(root string, store *overgodb.Store) ([]byte, error) {
 				SpanTokens: claim.SpanTokens, WallNS: claim.WallNS,
 				PeakDeviceBytes: claim.PeakDeviceBytes,
 			}
-			if trainingCapability(claim.Capability) {
+			if compatibility.TrainingCapability(claim.Capability) {
 				record.Training = append(record.Training, summary)
 			} else {
 				record.Inference = append(record.Inference, summary)
@@ -179,7 +180,7 @@ func loadVerificationInventory(root string) (verificationInventory, error) {
 		if len(probe.Claims) == 0 || !bytes.HasPrefix(bytes.TrimSpace(probe.Model), []byte(`"`)) {
 			continue
 		}
-		var specification verificationSpecification
+		var specification compatibility.Specification
 		if err := jsonfile.Decode(path, &specification); err != nil {
 			return verificationInventory{}, fmt.Errorf("model report: %s: %w", filepath.ToSlash(path), err)
 		}

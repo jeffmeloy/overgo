@@ -1,10 +1,6 @@
 package landing
 
-import (
-	"testing"
-
-	"overgo/internal/testcheck"
-)
+import "testing"
 
 // TestDeriveLeavesAnEditItDoesNotMake holds derive to the files the change derives anew (cycle-lanes/derive-keeps): a
 // change to a file that is no Go, whose candidate derives the manifest as the base holds it, leaves the checkout's own
@@ -18,7 +14,7 @@ func TestDeriveLeavesAnEditItDoesNotMake(t *testing.T) {
 	fixture.write("docs/api_manifest.json", "declared\n")
 	fixture.write("notes.txt", "changed\n")
 	l := fixture.candidate()
-	testcheck.NoError(t, l.fix(t.Context()))
+	fixAndDerive(t, l)
 	if held := fixture.read("docs/api_manifest.json"); held != "declared\n" {
 		t.Fatalf("the checkout's manifest is %q after a change that derives it as the base holds it; want the edit left as it stood", held)
 	}

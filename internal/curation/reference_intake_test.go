@@ -570,34 +570,7 @@ func freezeSlice(t *testing.T, declaration qualificationSlice, corpus string, fi
 
 	conversations := testcheck.Must(ingest.cleanedConversations(referenceRegistry(t, files)))(t)
 	exact := exactEligibility(conversations, readEvalReference(t))
-	evalRelated := map[string]bool{}
-	var related []dataset.RelatedRecord
-	for _, id := range slices.Sorted(maps.Keys(conversations)) {
-		keys := []string{id}
-		for _, target := range []string{exact.dupOf[id], exact.prefixOf[id]} {
-			if target != "" {
-				keys = append(keys, target)
-			}
-		}
-		for _, flag := range exact.flags[id] {
-			switch flag.flag {
-			case flagOverlapsEval:
-				evalRelated[id] = true
-				if _, held, found := strings.Cut(flag.detail, "#"); found {
-					keys = append(keys, held)
-				} else {
-					keys = append(keys, flag.detail)
-				}
-			case flagContainsEval:
-				evalRelated[id] = true
-				keys = append(keys, strings.Split(flag.detail, ",")...)
-			}
-		}
-		if conversations[id].evalHeld() {
-			evalRelated[id] = true
-		}
-		related = append(related, dataset.RelatedRecord{ID: id, Keys: keys})
-	}
+	related, evalRelated := exact.relations()
 	frozen.families = map[string][]string{}
 	for _, record := range testcheck.Must(dataset.GroupRelated(related))(t) {
 		frozen.families[record.Group] = append(frozen.families[record.Group], record.ID)
@@ -605,7 +578,7 @@ func freezeSlice(t *testing.T, declaration qualificationSlice, corpus string, fi
 	views := map[string][]string{}
 	for _, family := range slices.Sorted(maps.Keys(frozen.families)) {
 		view := testcheck.Must(dataset.FamilyView(family))(t)
-		if slices.ContainsFunc(frozen.families[family], func(id string) bool { return evalRelated[id] }) {
+		if slices.ContainsFunc(frozen.families[family], func(id string) bool { return slices.Contains(evalRelated, id) }) {
 			view = sliceViewEval
 		}
 		views[view] = append(views[view], family)
@@ -837,7 +810,7 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 	// Pass the actual partition assignment through the production split
 	// checks. The digest selects the partition directly, with no random seed.
 	source := testcheck.Must(artifact.JSONID(artifact.KindDataset, declaration))(t)
-	release := func(slice frozenSlice) artifact.ID {
+	release := func(source artifact.ID, slice frozenSlice) artifact.ID {
 		t.Helper()
 		var parts []dataset.PartitionRecords
 		total := 0
@@ -861,7 +834,26 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 		testcheck.Must(plan.PublicationBatch("fixture/qualification", nil))(t)
 		return plan.Split.ID
 	}
-	split := release(frozen)
+	split := release(source, frozen)
+	// Compare the candidate's complete split digest to the independent
+	// manifest, including the memberships which no model may read.
+	request := CandidateSources{References: map[string]string{}}
+	for _, src := range declaration.Sources {
+		if src.Terms != "" {
+			row := table[src.Path]
+			row.SHA256 = src.SHA256
+			request.Sources = append(request.Sources, row)
+		}
+	}
+	for _, ref := range declaration.References {
+		request.References[ref.Path] = ref.SHA256
+		testcheck.NoError(t, os.WriteFile(filepath.Join(corpus, ref.Path), readEvalReference(t)[0].data, 0600))
+	}
+	candidate := testcheck.Must(request.Seal(corpus))(t)
+	if candidate.Split != release(candidate.Source, frozen) || candidate.Contexts != 0 {
+		t.Fatalf("candidate disagrees with pinned memberships or reports contexts missing from the source: %+v", candidate)
+	}
+	t.Logf("source %s, sealed split %s, matched contexts %d", candidate.Source, candidate.Split, candidate.Contexts)
 
 	// The MOSS panel is the control slice the evaluation package records.
 	moss := testcheck.Must(os.ReadFile(mossControlSliceFile))(t)
@@ -934,7 +926,7 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 
 	// Read again in the opposite order: the same records, digests, order and views.
 	again := freezeSlice(t, declaration, corpus, files, parquetPath, true)
-	if release(again) != split || !reflect.DeepEqual(again.views, frozen.views) || !reflect.DeepEqual(again.families, frozen.families) || !reflect.DeepEqual(again.parquet.rows, frozen.parquet.rows) {
+	if release(source, again) != split || !reflect.DeepEqual(again.views, frozen.views) || !reflect.DeepEqual(again.families, frozen.families) || !reflect.DeepEqual(again.parquet.rows, frozen.parquet.rows) {
 		t.Error("reading the sources and rows in the opposite order gives other families, views or parquet rows")
 	}
 	for id, occurrences := range frozen.admitted {

@@ -26,17 +26,6 @@
       "title": "Qualify native Qwen3-VL retrieval, then prove both consumers from one frozen mixed release. Reuse the offline M1 to M6 controls.",
       "steps": [
         {
-          "id": "seal",
-          "title": "Seal the candidate text source, family and role views before any model calls. Exercise the pinned mixed slice through evaluate.",
-          "verify": "go test ./cmd/evaluate -count=1 -run '^TestCandidatePanelRejectsLeakageBeforeModelCalls$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestCandidateReleaseSealsMembershipAndRoleViews$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies$'",
-          "files": [
-            "internal/dataset",
-            "internal/curation",
-            "cmd/evaluate"
-          ],
-          "rationale": "Host work during CUDA validation. Derive family membership and held-out exclusions from source bytes and eval references, preserve matched contexts, prevent exploratory reuse and expose only the allowed views. Bind the result into both live receipts. Preserve the negative baseline."
-        },
-        {
           "id": "live-qualification",
           "title": "Qualify one mixed release on the actual models. Prove its text and MOSS receipts and sealed role views before publishing either alias.",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestQualifiedMixedSliceBindsNativeRecipesAndProtectedViews$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestCandidateReleaseSealsMembershipAndRoleViews$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads$'",
@@ -50,7 +39,6 @@
           ],
           "rationale": "Bind source, family, membership, plan, text, image, scorer, decode, Qwen3-VL and final kernel identities. Carry release and run IDs to the GUI and both receipts. Reject stale vectors, audit reads, related families, near duplicates and exploratory leakage. Resolve composition cases by ID. Compare selective requalification to a full run after one binding changes. Reuse only identical evidence. Keep aliases on failure or interruption. Retry idempotently. Require both receipts before qualification fits.",
           "depends_on": [
-            "dataset-release/seal",
             "control-study/levels"
           ]
         },
@@ -74,16 +62,30 @@
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
         {
+          "id": "panel",
+          "title": "Freeze the native MOSS development panel and bind its rendering path before collecting results from a clean build.",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestMOSSDevelopmentRejectsUnboundInputsBeforeRendering$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestMOSSDevelopmentPairsHoldBothDirectionsAndFreshViews$'",
+          "files": [
+            "internal/evaluation",
+            "internal/curation/testdata/qualification_slice.json",
+            "cmd/evaluate"
+          ],
+          "rationale": "ExecutableCodeCommit refuses live renders from modified source. Check pinned TIFA terms, model, recipe and current kernels. Remove seen families. Match opposite source captions with equal seeds and common choices. Keep audit cases out, reserve independent seeds for search, expose exact development IDs only and use the existing renderer and judge."
+        },
+        {
           "id": "levels",
           "title": "Verify pinned TIFA v1.0 terms before admitting prompts. Confirm native MOSS difficulty on development families and reserve matched independent seeds for recipe comparisons inside the one-pass cap.",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestTheMOSSControlSliceFreezesWithConfirmedLevels$'",
           "card_work": true,
           "files": [
-            "internal/evaluation/moss_control_slice.json",
-            "internal/evaluation/control_slice.go",
-            "internal/evaluation/control_slice_test.go"
+            "internal/evaluation",
+            "cmd/evaluate",
+            "internal/curation/testdata/qualification_slice.json"
           ],
-          "rationale": "Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget.\n\nNote: Bind TIFA at Yushi-Hu/tifa 8e37050f and the final kernels."
+          "rationale": "Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget.\n\nNote: Bind TIFA at Yushi-Hu/tifa 8e37050f and the final kernels.",
+          "depends_on": [
+            "control-study/panel"
+          ]
         },
         {
           "id": "compare",

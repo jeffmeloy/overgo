@@ -168,6 +168,7 @@ func run() error {
 	exportPath := flag.String("replay-exports", "", "print offline counts and token boundaries for a request naming four pinned M6 manifests, a template and a tokenizer, without training")
 	bridgePath := flag.String("replay-bridges", "", "replay paired development scores and charged attempts on a frozen control slice, writing the offline report to -suite-out")
 	fitOut := flag.String("fit-out", "", "with -build-panel: write one private generation of the verified fit membership below this directory and bind it in the panel report")
+	sealPath := flag.String("seal-panel", "", "derive an unpublished candidate split from the pinned text sources and exclusions in this JSON file, writing identities and counts to -suite-out")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
@@ -181,8 +182,8 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
-	if *panelPath != "" || *bridgePath != "" || *fitOut != "" {
-		return writeDevelopmentReport(ctx, repository, *panelPath, *bridgePath, *suiteOut, *fitOut)
+	if *sealPath != "" || *panelPath != "" || *bridgePath != "" || *fitOut != "" {
+		return writeDevelopmentReport(ctx, repository, *sealPath, *panelPath, *bridgePath, *suiteOut, *fitOut)
 	}
 	arm := renderArm{preset: strings.TrimSpace(*renderPreset), negative: strings.TrimSpace(*renderNegative)}
 	asked, err := evaluation.PromptingNamed(*protocol)
@@ -559,23 +560,57 @@ func replayExports(ctx context.Context, exportPath string) error {
 	return clioptions.WriteJSON(os.Stdout, report)
 }
 
-func writeDevelopmentReport(ctx context.Context, repository, panelPath, bridgePath, suiteOut, fitOut string) error {
+func protectPanelSource(root, path, suiteOut string) error {
+	same, err := pathidentity.Same(filepath.Join(root, path), suiteOut)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if same {
+		return errors.New("evaluate: output would overwrite a panel source")
+	}
+	return nil
+}
+
+func writeDevelopmentReport(ctx context.Context, repository, sealPath, panelPath, bridgePath, suiteOut, fitOut string) error {
 	required := 2
 	if fitOut != "" {
-		if panelPath == "" || bridgePath != "" {
+		if panelPath == "" || bridgePath != "" || sealPath != "" {
 			return errors.New("evaluate: -fit-out requires -build-panel alone")
 		}
 		required++
 	}
 	if flag.NArg() != 0 || flag.NFlag() != required || suiteOut == "" {
-		return errors.New("usage: evaluate -build-panel or -replay-bridges <request.json> -suite-out <report.json>")
+		return errors.New("usage: evaluate -seal-panel, -build-panel or -replay-bridges <request.json> -suite-out <report.json>")
 	}
-	same, err := pathidentity.Same(cmp.Or(panelPath, bridgePath), suiteOut)
+	same, err := pathidentity.Same(cmp.Or(sealPath, panelPath, bridgePath), suiteOut)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	if same {
 		return errors.New("evaluate: report would replace its input")
+	}
+
+	if sealPath != "" {
+		var request curation.CandidateSources
+		if err := jsonfile.DecodeStrict(sealPath, &request); err != nil {
+			return err
+		}
+		root := filepath.Dir(sealPath)
+		for path := range request.References {
+			if err := protectPanelSource(root, path, suiteOut); err != nil {
+				return err
+			}
+		}
+		for _, source := range request.Sources {
+			if err := protectPanelSource(root, source.Path, suiteOut); err != nil {
+				return err
+			}
+		}
+		panel, err := request.Seal(root)
+		if err != nil {
+			return err
+		}
+		return jsonfile.Write(suiteOut, panel, 0600)
 	}
 	if bridgePath != "" {
 		var request evaluation.BridgeStudy
@@ -619,12 +654,8 @@ func writeDevelopmentReport(ctx context.Context, repository, panelPath, bridgePa
 			}
 		}
 		for _, src := range request.Curation.Sources {
-			same, err := pathidentity.Same(filepath.Join(root, src.Path), suiteOut)
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := protectPanelSource(root, src.Path, suiteOut); err != nil {
 				return err
-			}
-			if same {
-				return errors.New("evaluate: output would overwrite a panel source")
 			}
 		}
 	}

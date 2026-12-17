@@ -60,6 +60,53 @@ type panelAdmission struct {
 	media       *MediaEvidence
 }
 
+// readPanelSources verifies and cleans the entire population before any selection.
+func readPanelSources(root string, sources []PanelSource) (referenceIngest, map[string]referenceConversation, error) {
+	seen := map[string]bool{}
+	for _, source := range sources {
+		if !fs.ValidPath(source.Path) || source.Path == "." || !dataset.ValidName(source.Path) || seen[source.Path] ||
+			!artifact.ValidHexDigest(source.SHA256) || !dataset.ValidName(source.Terms) || source.Use != "train" && source.Use != sourceUseEval {
+			return referenceIngest{}, nil, fmt.Errorf("dataset: invalid or repeated source %q", source.Path)
+		}
+		seen[source.Path] = true
+	}
+	ingest, err := readSources(root, "", sources, nil)
+	if err != nil {
+		return referenceIngest{}, nil, err
+	}
+	// A dropped evaluation row could let its training copy through.
+	if ingest.quarantined != 0 {
+		return referenceIngest{}, nil, fmt.Errorf("dataset: %d quarantined source records", ingest.quarantined)
+	}
+	registry, err := parseCleanRegistry(cleanRules, referenceCleanPasses)
+	if err != nil {
+		return referenceIngest{}, nil, err
+	}
+	all, err := ingest.cleanedConversations(registry)
+	if err != nil {
+		return referenceIngest{}, nil, err
+	}
+
+	return ingest, all, nil
+}
+
+// validatePanelRecord rejects unclean turns and tools without a matching declaration.
+func (ingest referenceIngest) validatePanelRecord(conversation referenceConversation) error {
+	id := conversation.id
+	if slices.ContainsFunc(conversation.cleanFlags, func(flag cleanFlag) bool { return flag.flag == "rejected" || flag.flag == "clean-not-converged" }) {
+		return fmt.Errorf("dataset: cleaning refused %s", id)
+	}
+	if tools := ingest.primaryTools(id); tools != nil || slices.ContainsFunc(conversation.cleaned, func(turn dataset.ReferenceTurn) bool {
+		return turn.Kind == dataset.TurnToolCall || turn.Kind == dataset.TurnToolResult
+	}) {
+		if flags := validateReferenceTools(conversation.cleaned, tools); len(flags) > 0 {
+			return fmt.Errorf("dataset: %s has tool flag %s", id, flags[0].flag)
+		}
+	}
+
+	return nil
+}
+
 func (c PanelCuration) admitted(ctx context.Context, root string, view dataset.Membership, space embedding.VectorSpace) (*panelAdmission, error) {
 	if c.Memory != nil && c.FitMembership == nil {
 		return nil, errors.New("dataset: memory requires a confirmed fit membership")
@@ -85,27 +132,7 @@ func (c PanelCuration) admitted(ctx context.Context, root string, view dataset.M
 	if c.Images != nil && c.FamilyJudge == "" {
 		return nil, errors.New("dataset: images require full family replay")
 	}
-	seen := map[string]bool{}
-	for _, source := range c.Sources {
-		if !fs.ValidPath(source.Path) || source.Path == "." || !dataset.ValidName(source.Path) || seen[source.Path] ||
-			!artifact.ValidHexDigest(source.SHA256) || !dataset.ValidName(source.Terms) || source.Use != "train" && source.Use != sourceUseEval {
-			return nil, fmt.Errorf("dataset: invalid or repeated source %q", source.Path)
-		}
-		seen[source.Path] = true
-	}
-	ingest, err := readSources(root, "", c.Sources, nil)
-	if err != nil {
-		return nil, err
-	}
-	// A dropped evaluation row could let its training copy through.
-	if ingest.quarantined != 0 {
-		return nil, fmt.Errorf("dataset: %d quarantined source records", ingest.quarantined)
-	}
-	registry, err := parseCleanRegistry(cleanRules, referenceCleanPasses)
-	if err != nil {
-		return nil, err
-	}
-	all, err := ingest.cleanedConversations(registry)
+	ingest, all, err := readPanelSources(root, c.Sources)
 	if err != nil {
 		return nil, err
 	}
@@ -133,15 +160,8 @@ func (c PanelCuration) admitted(ctx context.Context, root string, view dataset.M
 			return nil, fmt.Errorf("dataset: %s is outside the development membership", id)
 		}
 		conversation := all[id]
-		if slices.ContainsFunc(conversation.cleanFlags, func(flag cleanFlag) bool { return flag.flag == "rejected" || flag.flag == "clean-not-converged" }) {
-			return nil, fmt.Errorf("dataset: cleaning refused %s", id)
-		}
-		if tools := ingest.primaryTools(id); tools != nil || slices.ContainsFunc(conversation.cleaned, func(turn dataset.ReferenceTurn) bool {
-			return turn.Kind == dataset.TurnToolCall || turn.Kind == dataset.TurnToolResult
-		}) {
-			if flags := validateReferenceTools(conversation.cleaned, tools); len(flags) > 0 {
-				return nil, fmt.Errorf("dataset: %s has tool flag %s", id, flags[0].flag)
-			}
+		if err := ingest.validatePanelRecord(conversation); err != nil {
+			return nil, err
 		}
 		selected[id] = conversation
 	}

@@ -150,6 +150,9 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 		var delivered []tokenizer.TokenID
 		opts.OnDraftSpan = func(int, int) { t.Error("unexpected draft during ordinary generation") }
 		opts.OnToken = func(event modelapi.TokenEvent) error {
+			if len(event.Logits) != 0 {
+				t.Fatal("ordinary device selection returned a diagnostic logit row")
+			}
 			if len(delivered) == 0 {
 				first = time.Now()
 			}
@@ -180,15 +183,23 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 		t.Logf("prompt %+v, first-output %s, %d subsequent tokens in %s", evaluation, first.Sub(start), len(delivered)-1, time.Since(first))
 		return ids, msg, evaluation
 	}
-	opts := modelapi.GenerateOptions{MaxNewTokens: 64, ParseSpecial: true, DeviceGreedy: true, PlainDecode: true}
+	plain := modelapi.GenerateOptions{MaxNewTokens: 64, ParseSpecial: true, DeviceGreedy: true, PlainDecode: true}
+	ordinary := func(question string, opts modelapi.GenerateOptions) (qwen4Reply, string) {
+		t.Helper()
+		text := prompt(question, nil)
+		ids, answer, read := generate(text, opts, nil, 0)
+		if read.Cached != 0 {
+			t.Fatalf("unexpected cached prefix for %q: %+v", question, read)
+		}
+		return qwen4Reply{text, ids, read.Tokens}, strings.TrimSpace(answer.Content)
+	}
 	// Qwen/Qwen4-35B-A3B at c93e56b8, tokenizer-compat chat template with thinking off.
-	arithmetic := prompt("What is 2 + 2? Reply with the number only.", nil)
-	tokens, answer, read := generate(arithmetic, opts, nil, 0)
-	want := []tokenizer.TokenID{248045, 8678, 198, 24342, 286, 4879, 369, 716, 310, 974, 13, 248046, 198, 248045, 846, 198, 3710, 369, 220, 17, 478, 220, 17, 30, 17308, 440, 279, 1324, 1132, 13, 248046, 198, 248045, 74455, 198, 248068, 248069}
-	if read.Tokens != len(want) || !slices.Equal(tokens[:read.Tokens], want) || strings.TrimSpace(answer.Content) != "4" {
-		t.Fatalf("arithmetic %q from %v", answer.Content, tokens)
+	arithmetic, answer := ordinary("What is 2 + 2? Reply with the number only.", plain)
+	if answer != "4" {
+		t.Fatalf("arithmetic %q from %v", answer, arithmetic.ids)
 	}
 
+	opts := plain
 	opts.CachePrompt = true
 	text := prompt("Return a JSON object with key x and number 42.", nil)
 	reference, whole, _ := generate(text, opts, nil, 0)
@@ -200,10 +211,9 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 		t.Fatalf("replay %+v gave %q after %q", read, again.Content, whole.Content)
 	}
 	generate(prompt("Count from 1 to 10.", nil), opts, nil, 2)
-	capital := prompt("Respond with just the capital of France.", nil)
-	_, fresh, _ := generate(capital, opts, nil, 0)
-	if strings.TrimSpace(fresh.Content) != "Paris" {
-		t.Fatalf("post-cancellation response %q", fresh.Content)
+	france, fresh := ordinary("Respond with just the capital of France.", opts)
+	if fresh != "Paris" {
+		t.Fatalf("post-cancellation response %q", fresh)
 	}
 
 	tools := []modelapi.ChatTool{testcheck.Must(modelapi.FunctionTool("get_weather", "Look up current weather.", []byte(`{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}`)))(t)}
@@ -235,10 +245,9 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 		}
 	}
 	t.Logf("runner peak-device-memory %d bytes", testcheck.Must(r.DeviceMemoryStats())(t).PeakBytes)
-	checkQwen4Rows(t, r, dir, paths[:len(paths)-1], []string{arithmetic, capital,
-		prompt("What is 3 + 3? Reply with the number only.", nil),
-		prompt("Respond with just the capital of Germany.", nil),
-	})
+	addition, _ := ordinary("What is 3 + 3? Reply with the number only.", plain)
+	germany, _ := ordinary("Respond with just the capital of Germany.", plain)
+	checkQwen4Rows(t, r, dir, paths[:len(paths)-1], []qwen4Reply{arithmetic, france, addition, germany})
 
 	// The presence of an answer is a smoke check only. Compare the same
 	// generation with the independent parent before reporting the panel.
@@ -359,7 +368,13 @@ func qwen4ForcedPicks(t *testing.T, r *Runner, prompt, original, generated []tok
 	return nil
 }
 
-// checkQwen4Rows compares both selectors on identical inputs, then compares
+type qwen4Reply struct {
+	prompt string
+	ids    []tokenizer.TokenID
+	tokens int
+}
+
+// checkQwen4Rows compares ordinary and instrumented selection, then compares
 // the full vocabulary at the prompt and after the first generated token to
 // an independent causal forward of prompt + answer, without a cache.
 //
@@ -374,7 +389,7 @@ func qwen4ForcedPicks(t *testing.T, r *Runner, prompt, original, generated []tok
 // A common offset changes neither probabilities nor the greedy decision.
 // Keep the raw diagnostic separate. In the France discovery case 5 prompt
 // and 2 decode logits missed the absolute half-lead with unrounded scores.
-func checkQwen4Rows(t *testing.T, r *Runner, dir string, paths, prompts []string) {
+func checkQwen4Rows(t *testing.T, r *Runner, dir string, paths []string, replies []qwen4Reply) {
 	t.Helper()
 	var ref struct {
 		Revision string
@@ -400,8 +415,19 @@ func checkQwen4Rows(t *testing.T, r *Runner, dir string, paths, prompts []string
 			t.Fatalf("reference uses a different shard for %s", name)
 		}
 	}
-	if len(ref.Cases) != len(prompts) {
-		t.Fatalf("got %d reference cases for %d requests", len(ref.Cases), len(prompts))
+	if len(ref.Cases) != len(replies) {
+		t.Fatalf("got %d reference cases for %d requests", len(ref.Cases), len(replies))
+	}
+	// Retaining logits disables the Q8 argmax fusion. Check the complete
+	// prompt, answer and natural stop before enabling row capture.
+	for i, c := range ref.Cases {
+		if len(c.Rows) != 2 {
+			t.Fatalf("case %d needs prompt and decode rows", i)
+		}
+		want := append(slices.Clone(c.Prompt), c.Rows[0].Winner, c.Rows[1].Winner)
+		if replies[i].tokens != len(c.Prompt) || !slices.Equal(replies[i].ids, want) {
+			t.Fatalf("case %d ordinary IDs %v after %d prompt tokens, want %v after %d", i, replies[i].ids, replies[i].tokens, want, len(c.Prompt))
+		}
 	}
 	native := testcheck.Must(r.Projections())(t)
 	if native.Products != NativeProducts {
@@ -417,15 +443,11 @@ func checkQwen4Rows(t *testing.T, r *Runner, dir string, paths, prompts []string
 			testcheck.NoError(t, r.ServeProjections(t.Context(), ProjectionPath{Products: products, Cache: native.Cache}))
 		}
 		for i, c := range ref.Cases {
-			if len(c.Rows) != 2 {
-				t.Fatalf("case %d needs prompt and decode rows", i)
-			}
-
 			var host [][]float32
 			for _, card := range []bool{false, true} {
 				r.strataTestGreedyRows = card
 				index := 0
-				ids, _, err := r.Generate(t.Context(), prompts[i], modelapi.GenerateOptions{
+				ids, _, err := r.Generate(t.Context(), replies[i].prompt, modelapi.GenerateOptions{
 					MaxNewTokens: len(c.Rows), DeviceGreedy: card, PlainDecode: true, ParseSpecial: true,
 					OnToken: func(event modelapi.TokenEvent) error {
 						if index >= len(c.Rows) {

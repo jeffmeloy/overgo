@@ -21,8 +21,35 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "retest",
+      "title": "Find failures early and finish coverage on one runner. Share proven repeat loads. Split shared code only where measured invalidations justify it.",
+      "steps": [
+        {
+          "id": "dispatch",
+          "title": "Run nearby fast checks after a landing. After a yield, finish an oldest-owed sweep at the next pinned revision, then take the newest due work.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestBackgroundRetestFindsDirectRiskBeforeDistantDebt$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestAYieldPinsTheNextSweepAndKeepsNewerWork$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^(TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst|TestNewChecksInAMixedLaneRunBeforeOlderPasses|TestALaneStopsAtItsFirstFailingTest|TestAnUnrelatedCommitKeepsTheLaneRunning)$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestAnInterruptedLanesRunRemainsDue|TestLanesYieldToAnExclusiveRestorationTurn)$'",
+          "files": [
+            "cmd/validate",
+            "cmd/loop"
+          ],
+          "rationale": "Keep failed and unrun checks first. Use direct changes, imports and observed wall time for early feedback. Preserve lane fairness, fail-fast, cancellation, machine and card turns, exact carried evidence and checkpoint ancestry. A milestone must finish even as code lands. Keep one lock, no timers or extra queue. Leave all later changes due. Never publish automatically. Replay repeated supersession and verify the actual runner path."
+        },
+        {
+          "id": "shared-loads",
+          "title": "Check Flash Next cold readiness on the first of the two existing placement opens. Preserve the second open, long prompt and every distinct assertion.",
+          "verify": "go test -tags=modeltest -count=1 ./internal/inference -run '^TestFlashNextHomesEveryExpert$'",
+          "files": [
+            "internal/inference/flash_next_homes_model_test.go",
+            "internal/inference/strata_round_ready_model_test.go",
+            "internal/inference/flash_next_installed_test.go"
+          ],
+          "rationale": "Rank matching per-test function coverage, input reads and walls within one revision and machine. Inspect actual options and lifecycle. A subset is only a lead. Keep different hold settings, reference oracles, failures and cold-start semantics separate. Count opens and elapsed time. Preserve cancellation and close on failure. Keep further merges only with measured net savings including wider invalidation."
+        }
+      ]
+    },
+    {
       "id": "qwen4",
-      "title": "Keep native Q8_0 and all bounds. The first disputed expert agrees with the independent parent. Isolate later routing on both Germany misses while protecting 31 full matches, 629 of 653 fixed picks, vision and Flash Next. Hold token IDs and projector payloads fixed across releases. Separate the AtomicChat template, start token, lexical convolution precision and draft.",
+      "title": "Keep native Q8_0. Target accumulated expert routing drift with model-derived evidence. Forced Q8 choices from layer 8 clear both Germany bounds, changing the first disputes alone fails. No forced routes or prompt-specific dispatch. Preserve 31 full parent matches, 629 of 653 fixed picks, vision and Flash Next. Separate AtomicChat template, BOS, lexical convolution precision and draft at fixed tokens and projector payloads.",
       "steps": [
         {
           "id": "inference",

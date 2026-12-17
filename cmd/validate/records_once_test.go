@@ -22,7 +22,7 @@ func TestTheReTestWritesItsRecordsOncePerPackage(t *testing.T) {
 	commitFixture(t, root, "the module")
 	kept := t.TempDir()
 	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)
-	keep, flush, err := resultKeeper(t.Context(), io.Discard, root, trunk, []string{"cuda"})
+	keep, flush, err := resultKeeper(t.Context(), io.Discard, root, trunk, []string{"cuda"}, &laneProgress{})
 	testcheck.NoError(t, err)
 	reaches := testcheck.Must(reachKeeper(t.Context(), io.Discard, root, trunk, true))(t)
 	keep(plan.TestResult{Lane: "cuda", Wall: time.Second}, testKey("./internal/card", "TestOne"), testKey("./internal/card", "TestTwo"))
@@ -56,7 +56,7 @@ func TestAClearedFailureIsKeptAtOnce(t *testing.T) {
 	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)
 	failing, passing := testKey("./internal/card", "TestOne"), testKey("./internal/card", "TestTwo")
 	testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{failing: {Lane: "cuda", Failed: true, Ended: time.Now()}}))
-	keep, _, err := resultKeeper(t.Context(), io.Discard, root, trunk, []string{"cuda"})
+	keep, _, err := resultKeeper(t.Context(), io.Discard, root, trunk, []string{"cuda"}, &laneProgress{})
 	testcheck.NoError(t, err)
 	keep(plan.TestResult{Lane: "cuda"}, passing)
 	if results := testcheck.Must(plan.ReadTestResults(trunk))(t); results[passing].Lane != "" {
@@ -88,14 +88,17 @@ func TestAFinishedLaneIsOnDiskAtOnce(t *testing.T) {
 	kept := t.TempDir()
 	trunk := testcheck.Must(processlock.TrunkOf(t.Context(), kept))(t)
 	var before []map[string]plan.TestResult
+	var progress []plan.LaneOwed
 	lanes := Plan{LanesKept: trunk, Suites: []landing.CycleLane{
 		{Name: "first", Command: []string{"test", "-count=1", "-p=1"}, Packages: []string{"./alpha"}},
 		{Name: "second", Command: []string{"test", "-count=1", "-p=1"}, Packages: []string{"./beta"}},
 	}, SharesMachine: func(_ string, work func() error) error {
 		before = append(before, testcheck.Must(plan.ReadTestResults(trunk))(t))
+		progress = append(progress, testcheck.Must(plan.ReadLanesOwed(trunk))(t)["second"])
 		return work()
 	}}
 	commitFixture(t, root, "the fixture's packages")
+	lanes.Standing = testcheck.Must(reachedStanding(t.Context(), root, trunk))(t)
 	testcheck.NoError(t, executeRun(t.Context(), io.Discard, root, "C:/stores/selected", nil, lanes, scopeLanes))
 	if len(before) != 4 {
 		t.Fatalf("the run took the machine %d times; want once before each of its 4 tests", len(before))
@@ -105,6 +108,9 @@ func TestAFinishedLaneIsOnDiskAtOnce(t *testing.T) {
 	}
 	if _, written := before[2]["lanefixture/beta TestFirstSleeps"]; !written {
 		t.Fatalf("a test of a second's wall was not written before the next test of its package: %v", before[2])
+	}
+	if start, during := progress[1], progress[2]; start.Owed != 3 || during.Owed != 2 || during.Tests != 3 || !during.Read.After(start.Read) || during.Commit != start.Commit {
+		t.Errorf("the test's flush should advance the active lane from three owed to two, got %+v then %+v", start, during)
 	}
 	if _, written := before[3]["lanefixture/beta TestSecondIsQuick"]; written {
 		t.Fatalf("a test of no measurable wall was written before its package ended, unbatched: %v", before[3])

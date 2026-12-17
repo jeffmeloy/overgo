@@ -26,7 +26,7 @@ func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 			long = append(long, check.name)
 		}
 	}
-	if want := []string{"format", "fix", "vet", "rules", "form", "verify", "invariants"}; !slices.Equal(cheap, want) {
+	if want := []string{"format", "fix", "rules", "form", "vet", "verify", "invariants"}; !slices.Equal(cheap, want) {
 		t.Errorf("the preflight runs %v, want %v", cheap, want)
 	}
 	if want := []string{"test", "lanes"}; !slices.Equal(long, want) {
@@ -41,7 +41,7 @@ func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 			cardLong = append(cardLong, check.name)
 		}
 	}
-	if want := []string{"format", "fix", "vet", "rules", "form", "invariants"}; !slices.Equal(cardCheap, want) {
+	if want := []string{"format", "fix", "rules", "form", "vet", "invariants"}; !slices.Equal(cardCheap, want) {
 		t.Errorf("card-bound preflight runs %v, want %v", cardCheap, want)
 	}
 	if want := []string{"test", "verify", "lanes"}; !slices.Equal(cardLong, want) {

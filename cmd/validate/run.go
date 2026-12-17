@@ -359,23 +359,22 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	for _, suite := range suites {
 		running = append(running, suite.Name)
 	}
-	keep, flushResults, err := resultKeeper(ctx, output, root, selected.LanesKept, running)
+	var progress laneProgress
+	keep, flushResults, err := resultKeeper(ctx, output, root, selected.LanesKept, running, &progress)
 	if err != nil {
 		return err
 	}
-	// A re-test, which reads the one rule (Plan.Standing), keeps what each lane owes as it read it, every lane's as it
-	// begins and each lane's as it ends, which status says (owedKeeper, SQA-763).
-	owe, owedBefore := func(map[string]plan.LaneOwed) {}, map[string]plan.TestResult(nil)
+	// Only a re-test reads standing. Publish all lanes once, then update the active one with its results.
+	var owedBefore map[string]plan.TestResult
 	if retest {
-		if owe, owedBefore, err = owedKeeper(ctx, output, root, selected.LanesKept, running); err != nil {
-			return err
-		}
-		owed := map[string]plan.LaneOwed{}
+		owedBefore = progress.before
+		progress.owed = map[string]plan.LaneOwed{}
 		for _, lane := range lanes {
-			owed[lane.suite.Name] = lane.owes(owedBefore, lane.steps, nil, nil)
+			progress.owed[lane.suite.Name] = lane.owes(owedBefore, lane.steps, nil, nil)
 		}
-		owe(owed)
+		flushResults()
 	}
+	progress.before = nil
 	reaches, err := reachKeeper(ctx, output, root, selected.LanesKept, len(suites) > 0)
 	reach.keep(reaches.known)
 	// flush writes what the run's tests kept so far, results and reaches, each record once, as a package, a lane or the
@@ -539,6 +538,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// answered are the steps whose test's outcome the run kept: a pass or a declared inapplicability pays what the
 		// lane owes for it, and a failure stands in its place.
 		answered := make([]bool, len(steps))
+		if retest {
+			progress.active = func() {
+				progress.owed[suite.Name] = lane.owes(owedBefore, steps, answered, verdicts)
+			}
+		}
 		upcoming := 0
 		for index, step := range steps {
 			verdicts[index] = errNotRun(step)
@@ -647,9 +651,6 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 			runErr = runSteps(outer, runs)
 		}
 		err := judged(ctx, runErr)
-		if retest {
-			owe(map[string]plan.LaneOwed{suite.Name: lane.owes(owedBefore, steps, answered, verdicts)})
-		}
 		// A failure to take a turn stands with the packages' failures, never beside an inapplicable verdict that would hide it.
 		verdict := laneVerdict(steps, verdicts, left, failing)
 		switch {
@@ -687,6 +688,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// model-journey lane, which passed at 08:59, waited in memory until the next lane's first package ended at
 		// 10:20, unseen by status and lost to a kill (SQA-748).
 		flush()
+		progress.active = nil
 	}
 	if len(failed)+len(inapplicable)+len(incomplete) > 0 && len(cells) > 0 {
 		fmt.Fprintln(output, "validate -run: a cycle lane did not finish cleanly, so no cell is measured")
@@ -1651,12 +1653,19 @@ func displayName(cell ModelValidation) string {
 	return cell.Model.String()
 }
 
-// resultKeeper keeps a run's lane tests' results as each ends (plan.RecordEachTestResult), at the commit root holds, which
+// laneProgress shares the starting results and the active lane's current debt with the result writer.
+type laneProgress struct {
+	before map[string]plan.TestResult
+	owed   map[string]plan.LaneOwed
+	active func()
+}
+
+// resultKeeper keeps a run's lane tests' results as each ends (plan.RecordResults), at the commit root holds, which
 // may be a worktree of the trunk's, in the state of the checkout kept, so a run cut short or yielded keeps what it ran
 // (lanes-record); it keeps nothing where none is kept, no lane runs (lanes, the names of those the run runs), or the
 // checkout holds uncommitted changes, whose results are no commit's (gitauthority.CleanHead). A lane kept whole that is
 // neither one the re-test runs nor one this run runs is retired, and the record drops it (SQA-749).
-func resultKeeper(ctx context.Context, output io.Writer, root string, kept processlock.Trunk, lanes []string) (keep func(outcome plan.TestResult, tests ...string), flush func(), err error) {
+func resultKeeper(ctx context.Context, output io.Writer, root string, kept processlock.Trunk, lanes []string, progress *laneProgress) (keep func(outcome plan.TestResult, tests ...string), flush func(), err error) {
 	none := func(plan.TestResult, ...string) {}
 	if kept.Checkout() == "" || len(lanes) == 0 {
 		return none, func() {}, nil
@@ -1679,6 +1688,7 @@ func resultKeeper(ctx context.Context, output io.Writer, root string, kept proce
 	if err != nil {
 		return nil, nil, err
 	}
+	progress.before = before
 	failed := map[string]bool{}
 	for test, result := range before {
 		failed[test] = result.Failed
@@ -1687,9 +1697,17 @@ func resultKeeper(ctx context.Context, output io.Writer, root string, kept proce
 	// kept outgrow the writing (recordCadence).
 	pending := map[string]plan.TestResult{}
 	flush = func() {
-		if err := plan.RecordEachTestResult(kept, pending, live...); err != nil {
-			fmt.Fprintf(output, "validate -run: the results of %d tests are not kept: %v\n", len(pending), err)
+		if len(pending) != 0 && progress.active != nil {
+			progress.active()
 		}
+		for name, debt := range progress.owed {
+			debt.Commit, debt.Read = commit, time.Now()
+			progress.owed[name] = debt
+		}
+		if err := plan.RecordResults(kept, pending, progress.owed, live...); err != nil {
+			fmt.Fprintf(output, "validate -run: the results of %d tests and progress of %d lanes are not kept: %v\n", len(pending), len(progress.owed), err)
+		}
+		clear(progress.owed)
 		clear(pending)
 	}
 	keep = func(outcome plan.TestResult, tests ...string) {
@@ -1713,36 +1731,6 @@ func resultKeeper(ctx context.Context, output io.Writer, root string, kept proce
 		}
 	}
 	return keep, flush, nil
-}
-
-// owedKeeper keeps what each lane owes as a re-test reads it (plan.LaneOwed), at the commit root holds, in the state of
-// the checkout kept, beside the results (plan.RecordResults), each as it is read: as the run begins, for every lane, and
-// as each lane ends, for what it still owes. It keeps nothing where none is kept, no lane runs (lanes, the names of those
-// the run runs), or the checkout holds uncommitted changes, as resultKeeper keeps no result then. Status says what it
-// keeps, and reads no rule itself (SQA-763).
-func owedKeeper(ctx context.Context, output io.Writer, root string, kept processlock.Trunk, lanes []string) (owe func(owed map[string]plan.LaneOwed), before map[string]plan.TestResult, err error) {
-	none := func(map[string]plan.LaneOwed) {}
-	if kept.Checkout() == "" || len(lanes) == 0 {
-		return none, nil, nil
-	}
-	commit, clean, err := gitauthority.CleanHead(ctx, root)
-	if err != nil || !clean {
-		return none, nil, err
-	}
-	// The results as the run begins name the last pass of each test a lane owes (dueLane.owes).
-	if before, err = plan.ReadTestResults(kept); err != nil {
-		return none, nil, err
-	}
-	live := slices.Concat(landing.RetestLaneNames(ctx), lanes)
-	return func(owed map[string]plan.LaneOwed) {
-		for lane, owes := range owed {
-			owes.Commit, owes.Read = commit, time.Now()
-			owed[lane] = owes
-		}
-		if err := plan.RecordResults(kept, nil, owed, live...); err != nil {
-			fmt.Fprintf(output, "validate -run: what %d lanes owe is not kept: %v\n", len(owed), err)
-		}
-	}, before, nil
 }
 
 // recordCadence says when a run writes what its tests kept, its results and reaches (write): at each flush, as a

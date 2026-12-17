@@ -80,14 +80,39 @@ func fieldsOf(fields *ast.FieldList) []*ast.Field {
 	return fields.List
 }
 
-// methodSetChanges are, by package directory, the methods whose presence or signature differs between the Go files
-// before and after hold (methodSets), as receiver type and name. A move within a package changes nothing.
-func methodSetChanges(before, after map[string]map[string]string) map[string][]string {
+// methodSetChanges finds methods that changed on types an earlier execution could hold.
+// A new defined type reaches its constructors and embedders by name. An alias may
+// name an old type, and a declaration can move between files or vary by build.
+func methodSetChanges(base, tree treeAt, before, after map[string]map[string]string, named map[string][]string) (map[string][]string, error) {
 	changed := map[string][]string{}
 	for directory, now := range after {
 		old := before[directory]
+		var fresh map[string]bool
 		for name, signature := range now {
-			if old[name] != signature {
+			if old[name] == signature {
+				continue
+			}
+			receiver, _, _ := strings.Cut(name, ".")
+			if fresh == nil && slices.Contains(named[directory], receiver) {
+				fresh = map[string]bool{}
+				current, err := tree.packageTypes(directory)
+				if err != nil {
+					return nil, err
+				}
+				for _, spec := range current {
+					alias := spec.Assign.IsValid()
+					defined, seen := fresh[spec.Name.Name]
+					fresh[spec.Name.Name] = !alias && (!seen || defined)
+				}
+				prior, err := base.packageTypes(directory)
+				if err != nil {
+					return nil, err
+				}
+				for _, spec := range prior {
+					delete(fresh, spec.Name.Name)
+				}
+			}
+			if !fresh[receiver] {
 				changed[directory] = append(changed[directory], name)
 			}
 		}
@@ -97,7 +122,7 @@ func methodSetChanges(before, after map[string]map[string]string) map[string][]s
 			}
 		}
 	}
-	return changed
+	return changed, nil
 }
 
 // methodSetUsers marks in c what a change to the method sets of changed (methodSetChanges) reaches, in the module at
@@ -364,22 +389,21 @@ func declaringInterfaces(tree treeAt, module string, asked map[string]bool, word
 	return declaring, nil
 }
 
-// promotes says the type receiver of the package in directory takes part in embedding at tree, so a change to its
-// method set reaches selectors through promotion: it embeds a field, or is defined over a type that may (any but a
-// struct of named fields or a type of the language), or is not found; or the module embeds it or aliases it under another possible embedding name.
-func promotes(tree treeAt, module, directory, receiver string) (bool, error) {
+// packageTypes lists production type declarations across all builds of a package.
+func (tree treeAt) packageTypes(directory string) ([]*ast.TypeSpec, error) {
 	files, err := tree.goFiles(directory)
 	if err != nil {
-		return true, err
+		return nil, err
 	}
-	declared := false
+	files = slices.DeleteFunc(slices.Clone(files), func(file string) bool { return strings.HasSuffix(file, "_test.go") })
+	if err := tree.prefetch(files); err != nil {
+		return nil, err
+	}
+	var specs []*ast.TypeSpec
 	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
-			continue
-		}
 		parsed, err := tree.syntax(file)
 		if err != nil {
-			return true, err
+			return nil, err
 		}
 		for _, declaration := range parsed.Decls {
 			general, isGeneral := declaration.(*ast.GenDecl)
@@ -387,21 +411,34 @@ func promotes(tree treeAt, module, directory, receiver string) (bool, error) {
 				continue
 			}
 			for _, spec := range general.Specs {
-				typed := spec.(*ast.TypeSpec)
-				if typed.Name.Name != receiver {
-					continue
-				}
-				declared = true
-				switch underlying := typed.Type.(type) {
-				case *ast.StructType:
-					if slices.ContainsFunc(fieldsOf(underlying.Fields), func(field *ast.Field) bool { return len(field.Names) == 0 }) {
-						return true, nil
-					}
-				case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.ParenExpr:
-					if identifier, isIdentifier := underlying.(*ast.Ident); !isIdentifier || !universeType(identifier.Name) {
-						return true, nil
-					}
-				}
+				specs = append(specs, spec.(*ast.TypeSpec))
+			}
+		}
+	}
+	return specs, nil
+}
+
+// promotes says whether the receiver embeds a field, has a possibly embedded
+// underlying type, is missing, or is itself embedded or aliased in the module.
+func promotes(tree treeAt, module, directory, receiver string) (bool, error) {
+	specs, err := tree.packageTypes(directory)
+	if err != nil {
+		return true, err
+	}
+	declared := false
+	for _, typed := range specs {
+		if typed.Name.Name != receiver {
+			continue
+		}
+		declared = true
+		switch underlying := typed.Type.(type) {
+		case *ast.StructType:
+			if slices.ContainsFunc(fieldsOf(underlying.Fields), func(field *ast.Field) bool { return len(field.Names) == 0 }) {
+				return true, nil
+			}
+		case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.IndexListExpr, *ast.ParenExpr:
+			if identifier, isIdentifier := underlying.(*ast.Ident); !isIdentifier || !universeType(identifier.Name) {
+				return true, nil
 			}
 		}
 	}

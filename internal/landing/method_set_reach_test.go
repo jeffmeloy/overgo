@@ -20,6 +20,7 @@ const (
 		"// Inner quacks within.\ntype Inner struct{}\n\n// Quack quacks within.\nfunc (Inner) Quack() {}\n\n// Outer embeds Inner.\ntype Outer struct{ Inner }\n%s\n" +
 		"// V hops.\ntype V struct{}\n%s\n// asksHum asks for its package's hum.\nfunc asksHum(v any) bool {\n\t_, ok := v.(interface{ hum() })\n\treturn ok\n}\n"
 	methodSetB = "package b\n\nimport (\n\t\"fmt\"\n\t\"reflect\"\n\n\t\"fixture/a\"\n)\n\n" +
+		"func Closes(v any) bool { _, ok := v.(interface{ Close() error }); return ok }\n\n" +
 		// A type assertion to an interface literal, to a named interface, and to one that embeds it.
 		"func Literal(v any) bool {\n\t_, ok := v.(interface{ Quack() })\n\treturn ok\n}\n\n" +
 		"func Named(v any) bool {\n\t_, ok := v.(a.Quacker)\n\treturn ok\n}\n\n" +
@@ -69,8 +70,16 @@ func TestAMethodSetChangeOwesTheTestsThatAskForIt(t *testing.T) {
 	askers := []string{"b/b.go Literal", "b/b.go Named", "b/b.go Embedded", "b/b.go Switch", "b/b.go Generic", "b/b.go Reflective"}
 	for _, row := range []struct {
 		name, body, methods, outer, hops string
+		moved                            bool
 		owed                             []string
 	}{
+		{name: "a new embedded receiver cannot change earlier calls", body: "t.n",
+			methods: "\ntype Fresh struct{}\ntype Container struct{ Fresh }\nfunc (*Fresh) Close() error { return nil }\nfunc (Fresh) Quack() {}\nfunc Make() any { return Container{} }\n",
+			owed:    []string{"a/a.go Fresh.Close", "a/a.go Fresh.Quack", "a/a.go Make"}},
+		{name: "a new alias names an existing receiver", body: "t.n", methods: "\ntype Alias = T\nfunc (Alias) Quack() {}\n",
+			owed: slices.Concat([]string{"a/a.go Alias.Quack", "b/b.go Bound", "b/b.go Calls", "b/b.go Expression"}, askers)},
+		{name: "a method added to a moved receiver", moved: true, body: "t.n", methods: "\ntype Moved struct{}\nfunc (*Moved) Close() error { return nil }\n",
+			owed: []string{"a/a.go Moved.Close", "b/b.go Closes"}},
 		{name: "a method an interface the module asks for declares", body: "t.n", methods: "\n// Quack quacks.\nfunc (T) Quack() {}\n",
 			owed: slices.Concat([]string{"a/a.go T.Quack"}, askers)},
 		{name: "a method no interface declares", body: "t.n", methods: "\n// whisper is quiet.\nfunc (T) whisper() {}\n", owed: []string{"a/a.go T.whisper"}},
@@ -85,8 +94,16 @@ func TestAMethodSetChangeOwesTheTestsThatAskForIt(t *testing.T) {
 		{name: "a method's body", body: "t.n + 1", owed: []string{"a/a.go T.N"}},
 	} {
 		git("checkout", "-q", "-B", "case", base)
+		from := base
+		if row.moved {
+			writeModule(t, root, map[string]string{"a/moved.go": "package a\n type Moved struct{}\n"})
+			git("add", "-A")
+			git("commit", "-q", "-m", "declare receiver elsewhere")
+			from = git("rev-parse", "HEAD")
+			git("rm", "-q", "a/moved.go")
+		}
 		at := write(row.body, row.methods, row.outer, row.hops)
-		changes := testcheck.Must(changesSince(newTreeAt(t.Context(), root, at), base))(t)
+		changes := testcheck.Must(changesSince(newTreeAt(t.Context(), root, at), from))(t)
 		if got := slices.Sorted(maps.Keys(changes.functions)); !slices.Equal(got, slices.Sorted(slices.Values(row.owed))) {
 			t.Errorf("%s: owes %q; want %q", row.name, got, slices.Sorted(slices.Values(row.owed)))
 		}

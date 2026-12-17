@@ -371,7 +371,10 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		return codeChanges{}, err
 	}
 	changes.elsewhere, changes.packageLevel = append(changes.elsewhere, elsewhere...), append(changes.packageLevel, packageLevel...)
-	changedMethods := methodSetChanges(methods[0], methods[1])
+	changedMethods, err := methodSetChanges(baseTree, tree, methods[0], methods[1], named)
+	if err != nil {
+		return codeChanges{}, err
+	}
 	changes.methodSetChanged = len(changedMethods) > 0
 	if changes.methodSetChanged {
 		packageLevel, err := changes.methodSetUsers(tree, gomodule.Declared(root), changedMethods, named, packages)

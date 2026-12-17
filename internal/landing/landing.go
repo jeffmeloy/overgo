@@ -567,8 +567,8 @@ type check struct {
 // rule violations before building the separate whole-tree tests.
 func (l *landing) checks() []check {
 	early := []check{
-		{name: "format", run: l.format, cheap: true}, {name: "fix", run: l.fix, cheap: true}, {name: "vet", run: l.vet, cheap: true},
-		{name: "rules", run: l.rules, cheap: true}, {name: "form", run: l.form, cheap: true},
+		{name: "format", run: l.format, cheap: true}, {name: "fix", run: l.fix, cheap: true},
+		{name: "rules", run: l.rules, cheap: true}, {name: "form", run: l.form, cheap: true}, {name: "vet", run: l.vet, cheap: true},
 	}
 	onCard := slices.ContainsFunc(l.verifiers, plan.OnTheCard)
 	verify, invariants := check{name: "verify", run: l.verify, cheap: !onCard}, check{name: "invariants", run: l.invariants, cheap: true, tests: true}

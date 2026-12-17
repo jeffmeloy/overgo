@@ -22,6 +22,61 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "forward-fit",
+      "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
+      "steps": [
+        {
+          "id": "tensor-interventions",
+          "title": "Expose direct, request-scoped tensor observation and steering on the executed graph",
+          "verify": "go test -tags=modeltest ./internal/representation -count=1 -run '^TestScopedMOSSInterventionsReadBackBothExecutedSites$'",
+          "card_work": true,
+          "files": [
+            "internal/representation",
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "An experiment can select either real MOSS projection by identity, read its weight and activations, independently intervene on the activation or effective weight, and complete generation. Changed-site readback and the executed program identity accompany the output."
+        },
+        {
+          "id": "probe-sweep",
+          "title": "Reuse one development failure and matched control for the two-site MOSS probe.",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestTwoSiteMOSSProbesLinkLocalChangesToServedImages$'",
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Hold recipe, prompt and seed fixed. Compare native, matched and shuffled conditioning at one site or stage at a time. Remove it and check baseline recovery. Link dataset ID, executed site, local effect, finished image and protected losses in the existing receipt. Reuse recorded results first. Keep helpful, harmful and null outcomes. Use an admitted development case if the early study declined. Keep comparison and audit families sealed.",
+          "depends_on": [
+            "forward-fit/tensor-interventions"
+          ]
+        },
+        {
+          "id": "media-latent-inspection",
+          "title": "Inspect one image or clip and replay a localized change to its latent trajectory",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestLocalizedMOSSAndWanReplayPreservesPairedTraceIdentity$'",
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Reopen paired image and clip traces through the ordinary experiment entry. Reuse the matched and swapped control design for one region-scoped MOSS edit and one time-scoped Wan edit. Measure the intended change and preservation elsewhere, including motion and order, on complete outputs. Keep a scoped null result. Require separate evidence for each modality.",
+          "depends_on": [
+            "forward-fit/probe-sweep"
+          ]
+        },
+        {
+          "id": "response-attribution",
+          "title": "Identify activations that change the quality of a response",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestResponseAttributionUsesMatchedPrefixesAndProtectedControls$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights.",
+          "depends_on": [
+            "forward-fit/tensor-interventions"
+          ]
+        }
+      ]
+    },
+    {
       "id": "control-study",
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
@@ -303,73 +358,6 @@
             "docs/plan.json"
           ],
           "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01\n\nNote: Approved once for this exact budget, in one GPU turn after attention. Use a fresh output directory. Record failure or inconclusive quality as observed. No retry, activation or publication is authorized."
-        }
-      ]
-    },
-    {
-      "id": "forward-fit",
-      "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
-      "steps": [
-        {
-          "id": "projection-sites",
-          "title": "Bind request-local reads and perturbations to the input projection and first attention output in the existing MOSS text graph.",
-          "verify": "go test ./internal/latentimage -count=1 -run '^TestRotaryProjectionSitesIsolateObservationsAndEdits$'",
-          "files": [
-            "internal/latentimage",
-            "internal/representation",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use host time during the fixed pass. Compare the compiled graph on reference tensors with and without one edit. Check dimensions, identities, effective weights, input and output activations and restoration. Reuse the existing rotary graph and keep the default path unchanged. Require actual generated-image readback in tensor-interventions."
-        },
-        {
-          "id": "tensor-interventions",
-          "title": "Expose direct, request-scoped tensor observation and steering on the executed graph",
-          "verify": "go test -tags=modeltest ./internal/representation -count=1 -run '^TestScopedMOSSInterventionsReadBackBothExecutedSites$'",
-          "card_work": true,
-          "files": [
-            "internal/representation"
-          ],
-          "rationale": "An experiment can select either real MOSS projection by identity, read its weight and activations, independently intervene on the activation or effective weight, and complete generation. Changed-site readback and the executed program identity accompany the output.",
-          "depends_on": [
-            "forward-fit/projection-sites"
-          ]
-        },
-        {
-          "id": "probe-sweep",
-          "title": "Reuse one development failure and matched control for the two-site MOSS probe.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestTwoSiteMOSSProbesLinkLocalChangesToServedImages$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Hold recipe, prompt and seed fixed. Compare native, matched and shuffled conditioning at one site or stage at a time. Remove it and check baseline recovery. Link dataset ID, executed site, local effect, finished image and protected losses in the existing receipt. Reuse recorded results first. Keep helpful, harmful and null outcomes. Use an admitted development case if the early study declined. Keep comparison and audit families sealed.",
-          "depends_on": [
-            "forward-fit/tensor-interventions"
-          ]
-        },
-        {
-          "id": "media-latent-inspection",
-          "title": "Inspect one image or clip and replay a localized change to its latent trajectory",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestLocalizedMOSSAndWanReplayPreservesPairedTraceIdentity$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Reopen paired image and clip traces through the ordinary experiment entry. Reuse the matched and swapped control design for one region-scoped MOSS edit and one time-scoped Wan edit. Measure the intended change and preservation elsewhere, including motion and order, on complete outputs. Keep a scoped null result. Require separate evidence for each modality.",
-          "depends_on": [
-            "forward-fit/probe-sweep"
-          ]
-        },
-        {
-          "id": "response-attribution",
-          "title": "Identify activations that change the quality of a response",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestResponseAttributionUsesMatchedPrefixesAndProtectedControls$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights.",
-          "depends_on": [
-            "forward-fit/tensor-interventions"
-          ]
         }
       ]
     },

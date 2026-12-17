@@ -670,7 +670,7 @@ func (g *Generator) integrate(ctx context.Context, session *Generator) (*Generat
 		return nil, errors.New("latent image: integration session is unavailable")
 	}
 	if g.rotary != nil {
-		return g.integrateRotary(ctx)
+		return g.integrateRotary(ctx, nil)
 	}
 	// The device runs each Euler update itself, so it is given the walk's knot and delta.
 	sampler, err := g.schedule.sampler()

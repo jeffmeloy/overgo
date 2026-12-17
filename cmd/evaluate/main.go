@@ -187,11 +187,18 @@ func run() error {
 	comparePilots := flag.String("compare-pilots", "", "with -pilot-donor, bind fresh paired comparison inputs to a frozen search receipt")
 	drawComparison := flag.String("draw-comparison", "", "with -pilot-donor, draw the frozen comparison profile once")
 	judgeComparison := flag.String("judge-comparison", "", "with -pilot-donor, -judge and -projector, judge the recorded comparison draws")
+	probeProjection := flag.String("probe-projection", "", "with -model-path, read a positive text projection for one JSON request and optional edit, printing its tensors and completed PNG")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
 	readingsPath := flag.String("readings", "", "run the preset-readings campaign this file declares (guidance-ops/preset-readings): each model's reference and each preset drawn at a person's size, judged once, and each preset read against the reference, every step a process of this build; its records, verdicts and logs go to the campaign's out directory, from which a run again resumes")
 	flag.Parse()
+	if *probeProjection != "" {
+		if *modelPath == "" || flag.NFlag() != 2 || flag.NArg() != 0 {
+			return errors.New("evaluate: use -probe-projection with -model-path alone")
+		}
+		return drawProjectionProbe(ctx, *modelPath, *probeProjection)
+	}
 	if *exportPath != "" {
 		return replayExports(ctx, *exportPath)
 	}

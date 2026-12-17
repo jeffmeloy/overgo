@@ -12,6 +12,7 @@ import (
 	"overgo/internal/graphruntime"
 	"overgo/internal/media"
 	"overgo/internal/processmeasure"
+	"overgo/internal/representation"
 	"overgo/internal/sampling"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
@@ -359,7 +360,34 @@ func (g *Generator) prepareRotary(ctx context.Context, request Request, supplied
 	return g, nil
 }
 
-func (g *Generator) integrateRotary(ctx context.Context) (*Generator, error) {
+// DrawProbed reads or changes one positive-prompt projection for this draw.
+func (g *Generator) DrawProbed(ctx context.Context, edit representation.ProjectionEdit) (EncodedImage, representation.ProjectionReading, error) {
+	var image EncodedImage
+	var reading representation.ProjectionReading
+	if g == nil || g.rotary == nil || !samplingRefinesOnce || len(g.rotary.adapters) != 0 {
+		return image, reading, errors.New("latent image: projection requires the native rotary text program")
+	}
+	var options rotaryOptions
+	if err := options.inspectProjection(edit.Site, edit.Offset, edit.Activation, edit.Weight); err != nil {
+		return image, reading, err
+	}
+	if err := ctx.Err(); err != nil {
+		return image, reading, err
+	}
+	if _, err := g.prepareRotary(ctx, g.request, nil); err != nil {
+		return image, reading, err
+	}
+	done := processmeasure.Stage(ctx, "picture denoised")
+	session, err := g.integrateRotary(ctx, options.probe)
+	done()
+	if err != nil || !options.probe.reading.Program.Valid() {
+		return image, reading, errors.Join(err, errors.New("latent image: projection draw did not finish"))
+	}
+	image, err = g.decode(ctx, session)
+	return image, options.probe.reading, err
+}
+
+func (g *Generator) integrateRotary(ctx context.Context, probe *projectionProbe) (*Generator, error) {
 	count, ok := checked.ProductInt(g.shape.ZDim, g.shape.Height, g.shape.Width)
 	if !ok {
 		return nil, errors.New("rotary image: latent extent overflows")
@@ -373,6 +401,7 @@ func (g *Generator) integrateRotary(ctx context.Context) (*Generator, error) {
 		return nil, err
 	}
 	settings := g.rotarySettings(g.request, g.schedule, g.rotary.guidance)
+	settings.probe = probe
 	settings.weights, settings.negativeWeights = g.rotary.weights, g.rotary.negativeWeights
 	if control := g.request.Control; control != nil {
 		if settings.control, err = g.sections().controlLatent(ctx, *control); err != nil {

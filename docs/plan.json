@@ -26,15 +26,14 @@
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
         {
-          "id": "render",
-          "title": "Connect the frozen development matrices to the native image workflow. Isolate the prompt cache and resume matched draws by exact request and arm.",
-          "verify": "go test ./cmd/evaluate -count=1 -run '^TestPilotDrawsRequireFrozenConditioning$' \u0026\u0026 go test ./internal/latentimage -count=1 -run '^TestRotaryProjectionBypassesPromptCache$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestPilotDrawsPairDevelopmentArmsAndResume$'",
+          "id": "judge",
+          "title": "Bind each development arm to the same independent TIFA judge and extract photo, relation and joint scores with their original costs.",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestPilotJudgeChecksEveryProducer$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestPilotPanelChargesFailuresAndBindsJudgments$'",
           "files": [
             "cmd/evaluate",
-            "internal/evaluation",
-            "internal/latentimage"
+            "internal/evaluation"
           ],
-          "rationale": "Host integration while the card is held. Pool cf687dc9 has five successful maps. Match both native prompt branches against their serving tokens. Use independent development seeds and the native request settings. Bind measured PNGs and failures to each attempt. Verify the native arm against a prior draw before the full device pass. Keep comparison and audit sealed."
+          "rationale": "Prepare the judging path while the fixed pass draws from projection d69c0bd0. Use the ten development cases in five disjoint swapped pairs and the same two questions per image. Accept only exact completed producers, charge failures and keep denominators. Reuse the native judge, answer and timing machinery. No sealed data or promotion."
         },
         {
           "id": "compare",
@@ -48,7 +47,7 @@
           ],
           "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion.",
           "depends_on": [
-            "control-study/render"
+            "control-study/judge"
           ]
         }
       ]

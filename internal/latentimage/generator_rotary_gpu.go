@@ -228,7 +228,33 @@ func (g *Generator) resetRotary(ctx context.Context, request Request) error {
 // negativeBranch is the place of the negative prompt among a request's prompts.
 const negativeBranch = 1
 
-func (g *Generator) prepareRotary(ctx context.Context, request Request) (_ *Generator, err error) {
+// ProjectionRows binds one complete hidden matrix to the tokens that produced it.
+type ProjectionRows struct {
+	IDs    []int
+	Hidden []float32
+}
+
+// DrawProjected runs the configured rotary request using two experimental matrices.
+// They live for this draw alone and never enter the ordinary prompt cache.
+func (g *Generator) DrawProjected(ctx context.Context, positive, negative ProjectionRows) (EncodedImage, error) {
+	if g == nil || g.rotary == nil || g.profile.Rotary == nil {
+		return EncodedImage{}, errors.New("latent image: projection requires a rotary generator")
+	}
+	if err := ctx.Err(); err != nil {
+		return EncodedImage{}, err
+	}
+	session, err := g.prepareRotary(ctx, g.request, []ProjectionRows{positive, negative})
+	if err != nil {
+		return EncodedImage{}, err
+	}
+	session, err = g.integrate(ctx, session)
+	if err != nil {
+		return EncodedImage{}, err
+	}
+	return g.decode(ctx, session)
+}
+
+func (g *Generator) prepareRotary(ctx context.Context, request Request, supplied []ProjectionRows) (_ *Generator, err error) {
 	if g.prepared || g.rotary.runtime == nil {
 		return nil, errors.New("rotary image: preparation session is unavailable")
 	}
@@ -271,6 +297,9 @@ func (g *Generator) prepareRotary(ctx context.Context, request Request) (_ *Gene
 	if g.rotary.guidance != tensor.UnitScale {
 		prompts = append(prompts, request.NegativePrompt)
 	}
+	if supplied != nil && len(supplied) != len(prompts) {
+		return nil, errors.New("rotary image: wrong number of conditioning branches")
+	}
 	hidden, weights := make([][]float32, len(prompts)), make([][]float32, len(prompts))
 	var texts []textInput
 	var embeddings [][]float32
@@ -281,6 +310,14 @@ func (g *Generator) prepareRotary(ctx context.Context, request Request) (_ *Gene
 			return nil, err
 		}
 		weights[index] = text.Weights
+		if supplied != nil {
+			rows := supplied[index]
+			if err := text.checkRows(rows.IDs, rows.Hidden, g.rotary.transformer.TextHidden); err != nil {
+				return nil, err
+			}
+			hidden[index] = rows.Hidden
+			continue
+		}
 		if cached, ok := g.rotary.conditioned.Lookup("", prompt); ok && g.observe == nil {
 			hidden[index] = cached
 			continue

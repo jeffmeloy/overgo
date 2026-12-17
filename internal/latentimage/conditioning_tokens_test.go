@@ -2,8 +2,10 @@ package latentimage
 
 import (
 	"math"
+	"slices"
 	"testing"
 
+	"overgo/internal/graphruntime"
 	"overgo/internal/testcheck"
 )
 
@@ -40,5 +42,39 @@ func TestRotaryConditioningRejectsChangedInputs(t *testing.T) {
 	encoder.inputs[0].Mask[1] = false
 	if err := encoder.CheckRows(0, ids, values); err == nil {
 		t.Fatal("accepted masked hidden rows")
+	}
+}
+
+// TestRotaryProjectionBypassesPromptCache checks both branches using the native tokenizer.
+func TestRotaryProjectionBypassesPromptCache(t *testing.T) {
+	root, _ := compactGeneratorFixture(t)
+	p := testcheck.Must(ResolveProfile(root))(t)
+	c := testcheck.Must(loadModelConditioner(root, p.Prompt))(t)
+	defer c.close()
+	spec := testcheck.Must(ReadRotaryTransformer(root))(t)
+	r := &rotaryGeneration{conditioner: c, transformer: spec, guidance: p.Rotary.Guidance, runtime: &graphruntime.ResidentSession{}}
+	g := Generator{profile: p, rotary: r, request: Request{Prompt: "blue cube", Steps: p.Sampling.DefaultSteps, NumTrainTimesteps: p.Sampling.TrainTimesteps}}
+	var rows []ProjectionRows
+	for i, prompt := range []string{g.request.Prompt, ""} {
+		text := testcheck.Must(renderTextInput(c.tokenizer, prompt, c.template))(t)
+		row := ProjectionRows{IDs: text.IDs, Hidden: make([]float32, len(text.IDs)*spec.TextHidden)}
+		row.Hidden[0] = float32(i + 1)
+		rows = append(rows, row)
+		r.conditioned.Kept = append(r.conditioned.Kept, prompt)
+		r.conditioned.Store("", prompt, []float32{-float32(i + 1)})
+	}
+	for _, invalid := range [][]ProjectionRows{rows[:1], {rows[1], rows[0]}, {rows[0], {IDs: rows[1].IDs}}} {
+		if _, err := g.prepareRotary(t.Context(), g.request, invalid); err == nil || g.prepared {
+			t.Fatal("a stale branch reached the denoiser")
+		}
+	}
+	testcheck.Must(g.prepareRotary(t.Context(), g.request, rows))(t)
+	if !slices.Equal(r.positive, rows[0].Hidden) || !slices.Equal(r.negative, rows[1].Hidden) {
+		t.Fatal("ordinary cache replaced a supplied branch")
+	}
+	g.prepared = false
+	testcheck.Must(g.prepareRotary(t.Context(), g.request, nil))(t)
+	if !slices.Equal(r.positive, []float32{-1}) || !slices.Equal(r.negative, []float32{-2}) {
+		t.Fatal("experimental rows changed ordinary serving")
 	}
 }

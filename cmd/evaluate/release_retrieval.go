@@ -254,7 +254,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition string }
+type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw string }
 
 type pilotReceipt struct {
 	Baseline artifact.ID                  `json:"baseline"`
@@ -266,11 +266,15 @@ type pilotReceipt struct {
 
 func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path string, publish bool, pilot pilotOptions) (err error) {
 	var pair pilotReceipt
-	var pool artifact.ID
-	if pilot.condition != "" {
-		pool, err = artifact.ParseID(pilot.condition)
-		if err != nil || pool.Kind() != artifact.KindEvidence {
-			return errors.New("evaluate: expected a frozen pool input ID")
+	var operation artifact.ID
+	if pilot.condition != "" || pilot.draw != "" {
+		id, kind := pilot.condition, "pool"
+		if pilot.draw != "" {
+			id, kind = pilot.draw, "projection"
+		}
+		operation, err = artifact.ParseID(id)
+		if err != nil || operation.Kind() != artifact.KindEvidence {
+			return fmt.Errorf("evaluate: expected a frozen %s input ID", kind)
 		}
 	}
 	if pilot.solve != "" {
@@ -297,7 +301,7 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 	}
 	proof := qualified.Handoff
 	if pilot.bind != "" {
-		return pilot.bindLocalPilots(ctx, store, qualified, pair, pool)
+		return pilot.bindLocalPilots(ctx, store, qualified, pair, operation)
 	}
 	if publish {
 		current, err := dataset.CurrentHandoff(ctx, store)
@@ -312,7 +316,7 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 }
 
 // bindLocalPilots checks the same generator and weight shapes that a native request uses.
-func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store, qualified evaluation.QualifiedRelease, pair pilotReceipt, pool artifact.ID) (err error) {
+func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store, qualified evaluation.QualifiedRelease, pair pilotReceipt, operation artifact.ID) (err error) {
 	model := o.model
 	if qualified.Handoff.Receipt.String() != o.bind {
 		return errors.New("evaluate: requested handoff differs from the qualified release")
@@ -388,12 +392,15 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		if err != nil {
 			return err
 		}
-		if pool.Valid() {
+		if operation.Valid() {
 			build, err := runrecord.ExecutableCodeCommit(".")
 			if err != nil {
 				return err
 			}
-			rows, err := qualified.ConditionPilots(ctx, store, build, pool, native.CheckRows)
+			if o.draw != "" {
+				return drawPilotImages(ctx, store, qualified, model, profile, build, operation, native)
+			}
+			rows, err := qualified.ConditionPilots(ctx, store, build, operation, native.CheckRows)
 			if err != nil {
 				return err
 			}

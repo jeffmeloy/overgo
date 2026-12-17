@@ -47,3 +47,18 @@ func TestPilotConditioningRequiresAStoredPool(t *testing.T) {
 		}
 	}
 }
+
+// TestPilotDrawsRequireFrozenConditioning checks that no bare or ambiguous draw reaches the models.
+func TestPilotDrawsRequireFrozenConditioning(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	args := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-pilot-donor", "donor", "-draw-pilots", "unrecorded"}
+	if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "projection input") {
+		t.Fatalf("an unbound draw reached the release: %v", err)
+	}
+	for _, other := range []string{"-capture-pilots", "-solve-pilots", "-condition-pilots"} {
+		if err := runEvaluationCommand(append(args, other, "extra")...); err == nil || !strings.Contains(err.Error(), "usage:") {
+			t.Fatalf("allowed a draw beside %s: %v", other, err)
+		}
+	}
+}

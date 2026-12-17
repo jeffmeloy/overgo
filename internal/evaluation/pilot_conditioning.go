@@ -138,79 +138,44 @@ func (q QualifiedRelease) ConditionPilots(ctx context.Context, store artifact.Re
 	if err := env.Publish(ctx, store, projectionNode); err != nil {
 		return result, err
 	}
-	input, err := artifact.JSONContent(projectionInput, projectionSource{data.stage, build, env.ID})
+	binding := projectionSource{data.stage, build, env.ID}
+	input, err := artifact.JSONContent(projectionInput, binding)
 	if err != nil {
 		return result, err
 	}
-	result = PilotConditioning{Input: input.Descriptor.ID, Pool: pool, Requests: q.requests, Width: q.nativeWidth, Development: len(data.requests.Development)}
-	result.Positions = len(data.requests.Negative.Native.IDs)
-	for _, pair := range data.requests.Development {
-		result.Positions += len(pair.Native.IDs)
-	}
-	stage := runrecord.StageReceipt{Recipe: q.slice.Declaration.Native.Recipe, Node: projectionNode, Operation: result.Input, Attempt: 1, State: runrecord.StageCompleted,
-		Inputs: []runrecord.StageBinding{{Port: "pool", Artifacts: []artifact.ID{data.stage, q.requests, env.ID}}}}
-	prior, found, err := runrecord.ResolveStageReceipt(ctx, store, result.Input, projectionNode)
+	prior, found, err := runrecord.ResolveStageReceipt(ctx, store, input.Descriptor.ID, projectionNode)
 	if err != nil {
 		return result, err
 	}
-	var ids []artifact.ID
+
 	if found {
-		if prior.State != stage.State || prior.Node != stage.Node || prior.Recipe != stage.Recipe || prior.Operation != stage.Operation ||
-			len(prior.Inputs) != 1 || prior.Inputs[0].Port != "pool" || !slices.Equal(prior.Inputs[0].Artifacts, stage.Inputs[0].Artifacts) ||
-			len(prior.Outputs) != 1 || prior.Outputs[0].Port != "matrices" || len(prior.Outputs[0].Artifacts) == 0 {
-			return result, errors.New("evaluation: incompatible projection stage")
-		}
-		saved, err := artifact.RequireJSON[PilotConditioning](ctx, store, projectionReport, prior.Outputs[0].Artifacts[0])
-		if err != nil || saved.Input != result.Input || saved.Pool != pool || saved.Requests != q.requests || saved.Width != result.Width ||
-			saved.Development != result.Development || saved.Positions != result.Positions || len(saved.Arms) != len(data.report.Pool) || saved.Wall <= 0 || saved.CPU < 0 {
-			return result, errors.Join(err, errors.New("evaluation: stale projection report"))
-		}
-		result = saved
+		return q.replayProjection(ctx, store, data, binding, input.Descriptor.ID, prior, check)
 	}
+	result, stage := q.projection(data, input.Descriptor.ID, binding)
+	var ids []artifact.ID
 	for i, arm := range data.report.Pool {
 		row := projectionArm{Name: arm.Name, Failure: arm.Failure}
 		if arm.Failure == "" {
-			var matrices [][]byte
-			var content artifact.Content
-			if found {
-				row.Rows = result.Arms[i].Rows
-				matrices, err = artifact.RequireJSON[[][]byte](ctx, store, projectionOutput, row.Rows)
-			} else {
-				matrices, err = data.project(ctx, store, arm)
-			}
+			matrices, err := data.project(ctx, store, arm)
 			if err != nil {
 				return result, err
 			}
 			if err := data.checkMatrices(i == 0, matrices, check); err != nil {
 				return result, err
 			}
-			if !found {
-				content, err = artifact.JSONContent(projectionOutput, matrices)
-				if err != nil {
-					return result, err
-				}
-				row.Rows = content.Descriptor.ID
+			content, err := artifact.JSONContent(projectionOutput, matrices)
+			if err != nil {
+				return result, err
 			}
+			row.Rows = content.Descriptor.ID
 			if !slices.Contains(ids, row.Rows) {
-				if !found {
-					if _, err := artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/pilot-rows/" + row.Rows.String(), Contents: []artifact.Content{content}}); err != nil {
-						return result, err
-					}
+				if _, err := artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/pilot-rows/" + row.Rows.String(), Contents: []artifact.Content{content}}); err != nil {
+					return result, err
 				}
 				ids = append(ids, row.Rows)
 			}
 		}
-		if !found {
-			result.Arms = append(result.Arms, row)
-		} else if row != result.Arms[i] {
-			return result, errors.New("evaluation: changed projection arm")
-		}
-	}
-	if found {
-		if !slices.Equal(ids, prior.Outputs[0].Artifacts[1:]) {
-			return result, errors.New("evaluation: missing or reordered projection outputs")
-		}
-		return result, nil
+		result.Arms = append(result.Arms, row)
 	}
 	after, measured, err := processmeasure.ReadUse()
 	if err != nil || !measured {
@@ -224,4 +189,56 @@ func (q QualifiedRelease) ConditionPilots(ctx context.Context, store artifact.Re
 	stage.Outputs = []runrecord.StageBinding{{Port: "matrices", Artifacts: append([]artifact.ID{report.Descriptor.ID}, ids...)}}
 	_, err = runrecord.PublishStageReceipt(ctx, store, stage, []artifact.Content{input, report}, nil)
 	return result, err
+}
+
+func (q QualifiedRelease) projection(data pilotData, id artifact.ID, source projectionSource) (PilotConditioning, runrecord.StageReceipt) {
+	result := PilotConditioning{Input: id, Pool: data.report.Input, Requests: q.requests, Width: q.nativeWidth, Development: len(data.requests.Development)}
+	result.Positions = len(data.requests.Negative.Native.IDs)
+	for _, pair := range data.requests.Development {
+		result.Positions += len(pair.Native.IDs)
+	}
+	stage := runrecord.StageReceipt{Recipe: q.slice.Declaration.Native.Recipe, Node: projectionNode, Operation: result.Input, Attempt: 1, State: runrecord.StageCompleted,
+		Inputs: []runrecord.StageBinding{{Port: "pool", Artifacts: []artifact.ID{data.stage, q.requests, source.Environment}}}}
+
+	return result, stage
+}
+
+func (q QualifiedRelease) replayProjection(ctx context.Context, store artifact.Reader, data pilotData, source projectionSource, id artifact.ID, prior runrecord.StageReceipt, check projectionCheck) (PilotConditioning, error) {
+	result, stage := q.projection(data, id, source)
+
+	if prior.State != stage.State || prior.Node != stage.Node || prior.Recipe != stage.Recipe || prior.Operation != stage.Operation ||
+		len(prior.Inputs) != 1 || prior.Inputs[0].Port != "pool" || !slices.Equal(prior.Inputs[0].Artifacts, stage.Inputs[0].Artifacts) ||
+		len(prior.Outputs) != 1 || prior.Outputs[0].Port != "matrices" || len(prior.Outputs[0].Artifacts) == 0 {
+		return result, errors.New("evaluation: incompatible projection stage")
+	}
+	saved, err := artifact.RequireJSON[PilotConditioning](ctx, store, projectionReport, prior.Outputs[0].Artifacts[0])
+	if err != nil || saved.Input != result.Input || saved.Pool != result.Pool || saved.Requests != q.requests || saved.Width != result.Width ||
+		saved.Development != result.Development || saved.Positions != result.Positions || len(saved.Arms) != len(data.report.Pool) || saved.Wall <= 0 || saved.CPU < 0 {
+		return result, errors.Join(err, errors.New("evaluation: stale projection report"))
+	}
+	result = saved
+	var ids []artifact.ID
+	for i, arm := range data.report.Pool {
+		row := result.Arms[i]
+		if row.Name != arm.Name || row.Failure != arm.Failure || row.Rows.Valid() != (arm.Failure == "") {
+			return result, errors.New("evaluation: changed projection arm")
+		}
+		if arm.Failure != "" {
+			continue
+		}
+		matrices, err := artifact.RequireJSON[[][]byte](ctx, store, projectionOutput, row.Rows)
+		if err != nil {
+			return result, err
+		}
+		if err := data.checkMatrices(i == 0, matrices, check); err != nil {
+			return result, err
+		}
+		if !slices.Contains(ids, row.Rows) {
+			ids = append(ids, row.Rows)
+		}
+	}
+	if !slices.Equal(ids, prior.Outputs[0].Artifacts[1:]) {
+		return result, errors.New("evaluation: missing or reordered projection outputs")
+	}
+	return result, nil
 }

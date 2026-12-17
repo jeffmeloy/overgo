@@ -181,6 +181,7 @@ func run() error {
 	capturePilots := flag.String("capture-pilots", "", "with -pilot-donor, capture both encoders for the exact frozen request profile ID")
 	solvePilots := flag.String("solve-pilots", "", "with -pilot-donor, freeze the control pool on the host from the JSON written by -capture-pilots")
 	conditionPilots := flag.String("condition-pilots", "", "with -pilot-donor, prepare complete development matrices from the frozen pool input ID")
+	drawPilots := flag.String("draw-pilots", "", "with -pilot-donor, reproduce native PNG and draw the development arms from a projection input ID")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
@@ -194,21 +195,21 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
-	if *bindPilots != "" || *pilotBaseline != "" || *pilotDonor != "" || *capturePilots != "" || *solvePilots != "" || *conditionPilots != "" {
+	if *bindPilots != "" || *pilotBaseline != "" || *pilotDonor != "" || *capturePilots != "" || *solvePilots != "" || *conditionPilots != "" || *drawPilots != "" {
 		count := 3
 		if *pilotBaseline != "" {
 			count++
 			if *pilotDonor != "" {
 				count++
-				if *capturePilots != "" || *solvePilots != "" || *conditionPilots != "" {
+				if *capturePilots != "" || *solvePilots != "" || *conditionPilots != "" || *drawPilots != "" {
 					count++
 				}
 			}
 		}
 		if *qualifyRelease == "" || *modelPath == "" || *bindPilots == "" || flag.NArg() != 0 || flag.NFlag() != count {
-			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-capture-pilots <request profile id> | -solve-pilots <capture.json> | -condition-pilots <pool input id>]]]")
+			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-capture-pilots <request profile id> | -solve-pilots <capture.json> | -condition-pilots <pool input id> | -draw-pilots <projection input id>]]]")
 		}
-		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{*bindPilots, *modelPath, *pilotBaseline, *pilotDonor, *capturePilots, *solvePilots, *conditionPilots})
+		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{*bindPilots, *modelPath, *pilotBaseline, *pilotDonor, *capturePilots, *solvePilots, *conditionPilots, *drawPilots})
 	}
 	if *qualifyRelease != "" || *publishRelease {
 		if *qualifyRelease == "" || flag.NArg() != 0 || (!*publishRelease && flag.NFlag() != 1) || (*publishRelease && flag.NFlag() != 2) {

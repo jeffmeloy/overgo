@@ -621,7 +621,7 @@ func (g *Generator) prepare(ctx context.Context, request Request) (*Generator, e
 		return nil, err
 	}
 	if g.rotary != nil {
-		return g.prepareRotary(ctx, request)
+		return g.prepareRotary(ctx, request, nil)
 	}
 	if g == nil || g.pipeline == nil || request.withPolicy(g.profile.Sampling, g.pipeline.Denoiser.GH*g.pipeline.Denoiser.GW, g.spec.Distilled) != g.request || g.prepared {
 		return nil, errors.New("latent image: generation session is unavailable")

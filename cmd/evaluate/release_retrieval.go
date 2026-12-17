@@ -28,6 +28,7 @@ import (
 	"overgo/internal/media"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelapi"
+	"overgo/internal/modelcli"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -367,7 +368,11 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		var result artifact.Content
 		switch {
 		case pilot.memoryControls:
-			suite, err := qualified.MemoryControls(ctx, store, build)
+			model, target, err := modelcli.ResolveModel(ctx, store, pilot.model)
+			if err != nil {
+				return err
+			}
+			suite, err := qualified.MemoryControls(ctx, store, build, model, target.Identity.Recipe)
 			if err != nil {
 				return err
 			}

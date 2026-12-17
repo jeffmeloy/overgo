@@ -35,14 +35,15 @@
           "rationale": "After green lanes, resume interrupted phases. Measure changed inputs and reuse only exact matches. Require a publication covering the current surface and compare to the Linux baseline and each prior cell. Reconcile every selected model and task with held-out evidence or an explicit open gap. File new regressions and unscored tasks once. Report failures, exclusions and missing coverage separately. Record the pilot verdict alongside the scorecard. Neither authorizes activation."
         },
         {
-          "id": "memory-pair",
-          "title": "Bind the smaller verified model and the donor before collecting either set of Engram control answers.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^(TestMemoryControlsFreezeBothModelsBeforeScoring|TestMemoryControlsReplayRetrievedDocumentsAndSeparateTheOracle|TestMemoryControlScoringChecksRawAnswersAndChargesSharedPromptsOnce)$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^(TestMemoryControlsRequireAQualifiedRelease|TestMemoryResultsReadOnlyRecordedEvaluations)$'",
+          "id": "weight-span",
+          "title": "Measure the frozen BF16 patch against the entire teacher projection before the depth audit.",
+          "verify": "go test -count=1 ./internal/composition -run '^(TestAdapterErrorIncludesUnobservedDirections|TestCompiledResidualPreservesBaseAndVerifiesExport)$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestPilotExportReloadsBF16AtTheOriginalSite$'",
           "files": [
+            "internal/composition",
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "The development profile binds all 25 unique requests but a scorer currently chooses the smaller recipe after generation. Freeze Qwen2.5-0.5B with the released Qwen3.5-4B and the shared protocol on the host. Reuse the current control suite, verification and evaluation paths. Reject changed identities before credit. Do not read the audit or load weights."
+          "rationale": "The 48 positions in fit 14743b66 come from one family. Compare the reloaded rank 48 and teacher rank 64 linear maps by relative Frobenius error. Record it separately from fit error in the package. Verify against dense products. Keep the patch and fit fixed. This diagnostic uses no audit inputs and earns no task credit."
         },
         {
           "id": "memory-baseline",
@@ -52,10 +53,7 @@
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "Compare Qwen2.5-0.5B and Qwen3.5-4B on the released case numbers. Report free answers, shuffled distractors, actual retrieval, the supplied original, corrections and irrelevant edits separately. Bind each answer and model to the same questions, budgets and scoring. Reuse exact matches. Report failures and charge the complete gallery once, separately from inference. These synthetic development questions have unknown prior exposure. No audit or transfer credit.",
-          "depends_on": [
-            "pilots/memory-pair"
-          ]
+          "rationale": "Compare Qwen2.5-0.5B and Qwen3.5-4B on the released case numbers. Report free answers, shuffled distractors, actual retrieval, the supplied original, corrections and irrelevant edits separately. Bind each answer and model to the same questions, budgets and scoring. Reuse exact matches. Report failures and charge the complete gallery once, separately from inference. These synthetic development questions have unknown prior exposure. No audit or transfer credit."
         },
         {
           "id": "qwen4",

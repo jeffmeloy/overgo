@@ -10,9 +10,106 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/curation"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/recipe"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
+
+func memoryPanel(t *testing.T) curation.ContextPanel {
+	t.Helper()
+	id := func(kind artifact.Kind, label string) artifact.ID { return planID(t, kind, label) }
+	panel := curation.ContextPanel{Source: id(artifact.KindDataset, "source"), Split: id(artifact.KindDataset, "split"), Membership: id(artifact.KindDatasetShard, "development"), Protocol: "case-number/v1"}
+	for i, family := range []string{"a", "b", "c"} {
+		n := []string{"11", "22", "33"}[i]
+		panel.Cases = append(panel.Cases, curation.ContextCase{Family: family, Question: "ask " + family,
+			Original:   curation.ContextVariant{Context: family, Answer: n},
+			Relevant:   curation.ContextVariant{Context: "corrected " + family, Answer: "44"},
+			Irrelevant: curation.ContextVariant{Context: "page " + family, Answer: n}})
+	}
+	panel.ID = testcheck.Must(artifact.JSONID(artifact.KindProfile, panel))(t)
+	return panel
+}
+
+// TestMemoryControlsFreezeBothModelsBeforeScoring changes one authority at a
+// time without changing the prompts, targets or lookup outcomes.
+func TestMemoryControlsFreezeBothModelsBeforeScoring(t *testing.T) {
+	t.Parallel()
+	panel := memoryPanel(t)
+	q, target := memoryPairFixture(t)
+	freeze := func(q QualifiedRelease, target recipe.Definition) (GeneratedAnswerSuite, error) {
+		b := memoryBuilderFor(t, q)
+		suite, profile, err := b.memoryControls(panel, []int{0, 1, 2}, RetrievalCost{Calls: 6, Elapsed: 123}, planTestCommit, target)
+		if err == nil && suite.Source != profile.Descriptor.ID.String() {
+			t.Fatal("unbound profile")
+		}
+		return suite, err
+	}
+	base := testcheck.Must(freeze(q, target))(t)
+	if again := testcheck.Must(freeze(q, target))(t); !reflect.DeepEqual(base, again) {
+		t.Fatal("unstable pair")
+	}
+	for _, edit := range []func(*QualifiedRelease, *recipe.Definition){
+		func(_ *QualifiedRelease, r *recipe.Definition) {
+			r.Model = planID(t, artifact.KindModel, "another model")
+		},
+		func(_ *QualifiedRelease, r *recipe.Definition) {
+			r.Dependencies = slices.Clone(r.Dependencies)
+			r.Dependencies[0].Artifact = planID(t, artifact.KindModelDefinition, "another definition")
+		},
+		func(_ *QualifiedRelease, r *recipe.Definition) {
+			r.ID = planID(t, artifact.KindRecipe, "another target")
+		},
+		func(q *QualifiedRelease, _ *recipe.Definition) {
+			q.slice.Declaration.Control.Recipe = planID(t, artifact.KindRecipe, "another donor")
+		},
+		func(q *QualifiedRelease, _ *recipe.Definition) {
+			q.donor = planID(t, artifact.KindModelDefinition, "changed donor")
+		},
+		func(q *QualifiedRelease, _ *recipe.Definition) {
+			q.gallery.environment = planID(t, artifact.KindEvidence, "another environment")
+		},
+	} {
+		changed, r := q, target
+		edit(&changed, &r)
+		suite := testcheck.Must(freeze(changed, r))(t)
+		if suite.Source == base.Source || !reflect.DeepEqual(suite.Cases, base.Cases) {
+			t.Fatal("identity change did not isolate identical controls", suite.Source)
+		}
+	}
+	if _, err := freeze(q, recipe.Definition{}); err == nil {
+		t.Fatal("missing target")
+	}
+	target.Model = q.slice.Declaration.Control.Model
+	if _, err := freeze(q, target); err == nil {
+		t.Fatal("donor served as its own target")
+	}
+}
+
+func memoryPairFixture(t *testing.T) (QualifiedRelease, recipe.Definition) {
+	t.Helper()
+	id := func(kind artifact.Kind, label string) artifact.ID { return planID(t, kind, label) }
+	var q QualifiedRelease
+	q.Handoff.Receipt = id(artifact.KindEvidence, "handoff")
+	q.Handoff.Retrieval = id(artifact.KindRun, "retrieval")
+	q.slice.Declaration.Control = SliceModel{Model: id(artifact.KindModel, "donor"), Recipe: id(artifact.KindRecipe, "donor")}
+	q.donor = id(artifact.KindModelDefinition, "donor")
+	q.gallery.environment = id(artifact.KindEvidence, "environment")
+	target := recipe.Definition{ID: id(artifact.KindRecipe, "target"), Model: id(artifact.KindModel, "target"), Task: recipe.TaskInference, Dependencies: []recipe.Dependency{{Role: recipe.DependencyDefinition, Artifact: id(artifact.KindModelDefinition, "target")}}}
+	return q, target
+}
+
+type memoryBuilder interface {
+	memoryControls(curation.ContextPanel, []int, RetrievalCost, string, recipe.Definition) (GeneratedAnswerSuite, artifact.Content, error)
+}
+
+func memoryBuilderFor(t *testing.T, q QualifiedRelease) memoryBuilder {
+	t.Helper()
+	b, ok := any(q).(memoryBuilder)
+	if !ok {
+		t.Fatal("the control profile is built before either model is specified")
+	}
+	return b
+}
 
 // TestMemoryControlsReplayRetrievedDocumentsAndSeparateTheOracle exercises
 // a unique hit, an incorrect document and a tie on an unmodified gallery.
@@ -25,15 +122,7 @@ func TestMemoryControlsReplayRetrievedDocumentsAndSeparateTheOracle(t *testing.T
 		testutil.PublishArtifact(t, store, i)
 		return i
 	}
-	panel := curation.ContextPanel{Source: id(artifact.KindDataset, "source"), Split: id(artifact.KindDataset, "split"), Membership: id(artifact.KindDatasetShard, "development"), Protocol: "case-number/v1"}
-	for i, family := range []string{"a", "b", "c"} {
-		n := []string{"11", "22", "33"}[i]
-		panel.Cases = append(panel.Cases, curation.ContextCase{Family: family, Question: "ask " + family,
-			Original:   curation.ContextVariant{Context: family, Answer: n},
-			Relevant:   curation.ContextVariant{Context: "corrected " + family, Answer: "44"},
-			Irrelevant: curation.ContextVariant{Context: "page " + family, Answer: n}})
-	}
-	panel.ID = testcheck.Must(artifact.JSONID(artifact.KindProfile, panel))(t)
+	panel := memoryPanel(t)
 	pairs := testcheck.Must(ContextSuite(panel, "retrieval"))(t).([]RetrievalPair)
 	vectors := map[string][]float32{"a": {1, 0}, "b": {0, 1}, "c": {0, -1}, "ask a": {1, 0}, "ask b": {1, 0}, "ask c": {-1, 0}}
 	reader := &ReleaseRetriever{Store: store, Runtime: RetrievalRuntime{Recipe: id(artifact.KindRecipe, "reader"), Model: id(artifact.KindModel, "embedding"), Projection: id(artifact.KindRecipe, "projector"), Processor: id(artifact.KindProfile, "processor"), Tokenizer: id(artifact.KindFile, "tokenizer"), Files: id(artifact.KindFile, "files"), Policy: id(artifact.KindProfile, "policy"), Kernels: id(artifact.KindFile, "kernels"), Environment: id(artifact.KindEvidence, "env"), CodeCommit: planTestCommit, Width: 2},
@@ -53,18 +142,10 @@ func TestMemoryControlsReplayRetrievedDocumentsAndSeparateTheOracle(t *testing.T
 		t.Fatal("changed ranking, tie or repeated embedding", rows, top, reader)
 	}
 
-	q := QualifiedRelease{}
-	q.Handoff.Receipt = id(artifact.KindEvidence, "handoff")
-	q.Handoff.Retrieval = id(artifact.KindRun, "retrieval")
-	type builder interface {
-		memoryControls(curation.ContextPanel, []int, RetrievalCost, string) (GeneratedAnswerSuite, artifact.Content, error)
-	}
-	b, ok := any(q).(builder)
-	if !ok {
-		t.Fatal("missing memory comparison")
-	}
+	q, target := memoryPairFixture(t)
+	b := memoryBuilderFor(t, q)
 	cost := RetrievalCost{Calls: 6, Elapsed: 123}
-	suite, proof, err := b.memoryControls(panel, top, cost, planTestCommit)
+	suite, proof, err := b.memoryControls(panel, top, cost, planTestCommit, target)
 	testcheck.NoError(t, err)
 	var binding struct {
 		Handoff, Retrieval, Controls artifact.ID
@@ -94,15 +175,15 @@ func TestMemoryControlsReplayRetrievedDocumentsAndSeparateTheOracle(t *testing.T
 		t.Fatal("supplied an oracle on a miss, leaked an answer or lost an edit", suite)
 	}
 	for _, bad := range [][]int{{0, 1}, {0, 1, 3}, {-2, 1, 2}} {
-		if _, _, err := b.memoryControls(panel, bad, cost, planTestCommit); err == nil {
+		if _, _, err := b.memoryControls(panel, bad, cost, planTestCommit, target); err == nil {
 			t.Fatal("invalid gallery", bad)
 		}
 	}
-	if _, _, err := b.memoryControls(panel, top, RetrievalCost{}, planTestCommit); err == nil {
+	if _, _, err := b.memoryControls(panel, top, RetrievalCost{}, planTestCommit, target); err == nil {
 		t.Fatal("free retrieval")
 	}
 	panel.Cases[0].Question = "changed"
-	if _, _, err := b.memoryControls(panel, top, cost, planTestCommit); err == nil {
+	if _, _, err := b.memoryControls(panel, top, cost, planTestCommit, target); err == nil {
 		t.Fatal("stale questions")
 	}
 }

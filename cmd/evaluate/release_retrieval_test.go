@@ -124,7 +124,7 @@ func TestReleaseRetrievalRejectsStaleVectorsAndReplaysSelectively(t *testing.T) 
 func TestMemoryControlsRequireAQualifiedRelease(t *testing.T) {
 	roots, _ := overgodbtest.DataRoot(t)
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
-	for _, args := range [][]string{{}, {"-qualify-release", "request", "-publish-release"}, {"-qualify-release", "request", "-release-retrieval"}, {"-seal-panel", "panel", "-context-membership", "development"}} {
+	for _, args := range [][]string{{}, {"-qualify-release", "request"}, {"-qualify-release", "request", "-publish-release"}, {"-qualify-release", "request", "-release-retrieval"}, {"-seal-panel", "panel", "-context-membership", "development"}, {"-qualify-release", "request", "-model-path", "target", "-publish-release"}} {
 		err := runEvaluationCommand(append(args, "-context-measure", "memory")...)
 		if err == nil || !strings.Contains(err.Error(), "-qualify-release <request.json> -context-measure memory") {
 			t.Fatalf("allowed %v or reached release work: %v", args, err)

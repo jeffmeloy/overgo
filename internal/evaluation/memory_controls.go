@@ -14,16 +14,23 @@ import (
 	"overgo/internal/runrecord"
 )
 
-var memoryProfileContract = artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/memory-controls/v1"}
+var memoryProfileContract = artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/memory-controls/v2"}
 
 type memoryProfile struct {
-	Handoff   artifact.ID       `json:"handoff"`
-	Retrieval artifact.ID       `json:"retrieval"`
-	Controls  artifact.ID       `json:"controls"`
-	Build     string            `json:"build"`
-	Gallery   RetrievalCost     `json:"gallery"`
-	Selected  []int             `json:"selected"`
-	Cases     map[string]string `json:"cases"`
+	TargetModel      artifact.ID       `json:"target_model"`
+	TargetRecipe     artifact.ID       `json:"target_recipe"`
+	DonorRecipe      artifact.ID       `json:"donor_recipe"`
+	TargetDefinition artifact.ID       `json:"target_definition"`
+	DonorDefinition  artifact.ID       `json:"donor_definition"`
+	Environment      artifact.ID       `json:"environment"`
+	Execution        ExecutionPolicy   `json:"execution"`
+	Handoff          artifact.ID       `json:"handoff"`
+	Retrieval        artifact.ID       `json:"retrieval"`
+	Controls         artifact.ID       `json:"controls"`
+	Build            string            `json:"build"`
+	Gallery          RetrievalCost     `json:"gallery"`
+	Selected         []int             `json:"selected"`
+	Cases            map[string]string `json:"cases"`
 }
 
 type qualifiedRetrieval struct {
@@ -37,8 +44,15 @@ type qualifiedRetrieval struct {
 // memoryControls shares an answer only within a family and only for an
 // identical request and target. Rotate documents by one in membership
 // order for the unrelated control. A tie supplies no document.
-func (q QualifiedRelease) memoryControls(panel curation.ContextPanel, selected []int, cost RetrievalCost, build string) (GeneratedAnswerSuite, artifact.Content, error) {
+func (q QualifiedRelease) memoryControls(panel curation.ContextPanel, selected []int, cost RetrievalCost, build string, target recipe.Definition) (GeneratedAnswerSuite, artifact.Content, error) {
 	var empty GeneratedAnswerSuite
+	donor := q.slice.Declaration.Control
+	definition, ok := target.PrimaryDependency(recipe.DependencyDefinition)
+	if !ok || definition.Kind() != artifact.KindModelDefinition || target.Task != recipe.TaskInference || target.Model.Kind() != artifact.KindModel ||
+		donor.Model.Kind() != artifact.KindModel || target.Model == donor.Model || target.ID.Kind() != artifact.KindRecipe || donor.Recipe.Kind() != artifact.KindRecipe || target.ID == donor.Recipe ||
+		q.donor.Kind() != artifact.KindModelDefinition || q.donor == definition || q.gallery.environment.Kind() != artifact.KindEvidence {
+		return empty, artifact.Content{}, errors.New("evaluation: incomplete or identical memory models")
+	}
 	if build == "" || cost.Elapsed <= 0 || cost.Calls < 0 || cost.Reused < 0 || len(selected) != len(panel.Cases) || len(selected) < 2 ||
 		q.Handoff.Receipt.Kind() != artifact.KindEvidence || q.Handoff.Retrieval.Kind() != artifact.KindRun {
 		return empty, artifact.Content{}, errors.New("evaluation: incomplete memory controls")
@@ -81,7 +95,11 @@ func (q QualifiedRelease) memoryControls(panel curation.ContextPanel, selected [
 	}
 	// Gallery covers the whole text and image run. It cannot be divided
 	// into per-question latency or charged again when a request is shared.
-	profile, err := artifact.JSONContent(memoryProfileContract, memoryProfile{q.Handoff.Receipt, q.Handoff.Retrieval, panel.ID, build, cost, selected, cases})
+	profile, err := artifact.JSONContent(memoryProfileContract, memoryProfile{
+		TargetModel: target.Model, TargetRecipe: target.ID, DonorRecipe: donor.Recipe, TargetDefinition: definition, DonorDefinition: q.donor,
+		Environment: q.gallery.environment, Execution: releasedTextPolicy(),
+		Handoff: q.Handoff.Receipt, Retrieval: q.Handoff.Retrieval, Controls: panel.ID, Build: build, Gallery: cost, Selected: selected, Cases: cases,
+	})
 	if err != nil {
 		return empty, artifact.Content{}, err
 	}
@@ -91,20 +109,30 @@ func (q QualifiedRelease) memoryControls(panel curation.ContextPanel, selected [
 	return suite, profile, err
 }
 
-// MemoryControls freezes the released development requests and their
-// condition-to-answer mapping from the verified gallery, without model calls.
-func (q QualifiedRelease) MemoryControls(ctx context.Context, store artifact.Repository, build string) (GeneratedAnswerSuite, error) {
+// prepareMemoryControls reconstructs the same two verified producers before
+// generation and scoring. QualifyMixedRelease has already checked the donor.
+func (q QualifiedRelease) prepareMemoryControls(ctx context.Context, store artifact.Reader, build string, targetModel, targetRecipe artifact.ID) (GeneratedAnswerSuite, artifact.Content, error) {
 	current, err := dataset.CurrentHandoff(ctx, store)
 	g := q.gallery
 	if err != nil || current == nil || *current != q.Handoff || current.Retrieval != g.run {
-		return GeneratedAnswerSuite{}, errors.Join(err, errors.New("evaluation: memory controls require the current retrieval run"))
+		return GeneratedAnswerSuite{}, artifact.Content{}, errors.Join(err, errors.New("evaluation: memory controls require the current retrieval run"))
 	}
-	suite, profile, err := q.memoryControls(g.controls, g.selected, g.cost, build)
+	active, state, err := modelrecipe.ReadModelState(ctx, store, targetModel, recipe.TaskInference)
+	if err != nil || state.Verification != modelrecipe.StateVerified || active.Definition.ID != targetRecipe || active.Definition.Model != targetModel {
+		return GeneratedAnswerSuite{}, artifact.Content{}, errors.Join(err, errors.New("evaluation: target is not the verified recipe"))
+	}
+	return q.memoryControls(g.controls, g.selected, g.cost, build, active.Definition)
+}
+
+// MemoryControls freezes both recipes and the released development requests
+// against the verified gallery without running either model.
+func (q QualifiedRelease) MemoryControls(ctx context.Context, store artifact.Repository, build string, targetModel, targetRecipe artifact.ID) (GeneratedAnswerSuite, error) {
+	suite, profile, err := q.prepareMemoryControls(ctx, store, build, targetModel, targetRecipe)
 	if err != nil {
 		return GeneratedAnswerSuite{}, err
 	}
 	id := profile.Descriptor.ID
-	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/memory-controls/" + id.String(), Contents: []artifact.Content{profile}, Lineage: artifact.DependencyLineage(id, current.Receipt, current.Retrieval)})
+	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/memory-controls/" + id.String(), Contents: []artifact.Content{profile}, Lineage: artifact.DependencyLineage(id, q.Handoff.Receipt, q.Handoff.Retrieval, targetRecipe, q.slice.Declaration.Control.Recipe, q.gallery.environment)})
 	return suite, err
 }
 
@@ -152,13 +180,11 @@ func (suite GeneratedAnswerSuite) memoryScores(report generatedAnswerReport, nam
 	return scores, prompt, generated, nil
 }
 
-// MemoryEvaluations names the frozen questions, smaller model recipe and
-// both independent evaluations. The handoff already identifies the donor.
+// MemoryEvaluations pairs independent records with the predeclared trial.
 type MemoryEvaluations struct {
-	Profile      artifact.ID `json:"profile"`
-	TargetRecipe artifact.ID `json:"target_recipe"`
-	Target       artifact.ID `json:"target"`
-	Donor        artifact.ID `json:"donor"`
+	Profile artifact.ID `json:"profile"`
+	Target  artifact.ID `json:"target"`
+	Donor   artifact.ID `json:"donor"`
 }
 
 type memoryReading struct {
@@ -178,29 +204,17 @@ func (q QualifiedRelease) ScoreMemoryControls(ctx context.Context, store *overgo
 	if err != nil {
 		return zero, err
 	}
-	current, err := dataset.CurrentHandoff(ctx, store)
-	g := q.gallery
-	if err != nil || current == nil || *current != q.Handoff || current.Retrieval != g.run || build == "" {
-		return zero, errors.Join(err, errors.New("evaluation: missing current memory release or scoring build"))
-	}
-	suite, profile, err := q.memoryControls(g.controls, g.selected, g.cost, p.Build)
-	if err != nil || profile.Descriptor.ID != in.Profile {
-		return zero, errors.Join(err, errors.New("evaluation: memory controls changed"))
+	suite, profile, err := q.prepareMemoryControls(ctx, store, p.Build, p.TargetModel, p.TargetRecipe)
+	if err != nil || profile.Descriptor.ID != in.Profile || build == "" {
+		return zero, errors.Join(err, errors.New("evaluation: memory controls changed or missing scoring build"))
 	}
 	donor := q.slice.Declaration.Control
-	target, err := recipe.RequireDefinition(ctx, store, in.TargetRecipe)
-	if err != nil || target.Model == donor.Model || target.Task != recipe.TaskInference {
-		return zero, errors.Join(err, errors.New("evaluation: expected a distinct target text model"))
-	}
-	active, state, err := modelrecipe.ReadModelState(ctx, store, target.Model, recipe.TaskInference)
-	if err != nil || state.Verification != modelrecipe.StateVerified || active.Definition.ID != target.ID {
-		return zero, errors.Join(err, errors.New("evaluation: target is not the verified recipe"))
-	}
+	g := q.gallery
 	var readings [2]memoryReading
-	for i, model := range []SliceModel{{Model: target.Model, Recipe: target.ID}, donor} {
+	for i, model := range []SliceModel{{Model: p.TargetModel, Recipe: p.TargetRecipe}, donor} {
 		record := [2]artifact.ID{in.Target, in.Donor}[i]
 		ev, err := textSuiteProof(ctx, store, suite, model, "memory", record)
-		if err != nil || ev.CodeCommit != p.Build || ev.Environment != g.environment || i == 1 && ev.ModelDefinition != q.donor {
+		if err != nil || ev.CodeCommit != p.Build || ev.Environment != p.Environment || ev.ModelDefinition != [2]artifact.ID{p.TargetDefinition, p.DonorDefinition}[i] {
 			return zero, errors.Join(err, errors.New("evaluation: incompatible memory producer"))
 		}
 		report, err := artifact.RequireJSON[generatedAnswerReport](ctx, store, generatedAnswerReportContract, ev.Report)
@@ -217,7 +231,7 @@ func (q QualifiedRelease) ScoreMemoryControls(ctx context.Context, store *overgo
 		}
 		readings[i] = memoryReading{ev.Recipe, ev.ID, scores, prompt, generated, run.MeasuredNS}
 	}
-	result, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/memory-baseline/v1"), struct {
+	result, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/memory-baseline/v2"), struct {
 		Inputs   MemoryEvaluations `json:"inputs"`
 		Build    string            `json:"build"`
 		Families int               `json:"families"`

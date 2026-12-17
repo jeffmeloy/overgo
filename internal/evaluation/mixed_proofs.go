@@ -14,6 +14,10 @@ import (
 	"overgo/internal/runrecord"
 )
 
+func releasedTextPolicy() ExecutionPolicy {
+	return ExecutionPolicy{Lifecycle: LifecycleIsolated, Prompting: PromptingChatTemplate}
+}
+
 // mixedTextProof binds a consumer to the same ordered cases, scorer and chat protocol as the sealed questions.
 func mixedTextProof(ctx context.Context, store *overgodb.Store, controls curation.ContextPanel, control SliceModel, measure string, record artifact.ID) (EvaluationEvidence, error) {
 	suite, err := ContextSuite(controls, measure)
@@ -43,7 +47,7 @@ func textSuiteProof(ctx context.Context, store *overgodb.Store, suite any, contr
 	if err != nil {
 		return EvaluationEvidence{}, err
 	}
-	authority := ExactAuthorities{ModelDefinition: evidence.ModelDefinition, RuntimeRecipe: control.Recipe, CodeCommit: evidence.CodeCommit, Environment: env, Execution: ExecutionPolicy{Lifecycle: LifecycleIsolated, Prompting: PromptingChatTemplate}}
+	authority := ExactAuthorities{ModelDefinition: evidence.ModelDefinition, RuntimeRecipe: control.Recipe, CodeCommit: evidence.CodeCommit, Environment: env, Execution: releasedTextPolicy()}
 	var expected Plan
 	switch s := suite.(type) {
 	case probabilityMassSuite:

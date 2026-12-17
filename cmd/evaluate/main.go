@@ -171,11 +171,11 @@ func run() error {
 	fitOut := flag.String("fit-out", "", "with -build-panel: write one private generation of the verified fit membership below this directory and bind it in the panel report")
 	sealPath := flag.String("seal-panel", "", "derive an unpublished candidate split from the pinned text sources and exclusions in this JSON file, writing identities and counts to -suite-out")
 	controlMembership := flag.String("context-membership", "", "with -seal-panel, write the matched lookup questions of this exact development membership to -suite-out")
-	contextMeasure := flag.String("context-measure", "", "with -context-membership, write the continuation, greedy or retrieval cases for the same development questions. With -qualify-release, memory emits the frozen development controls")
+	contextMeasure := flag.String("context-measure", "", "with -context-membership, write the continuation, greedy or retrieval cases for the same development questions. With -qualify-release, memory freezes the target at -model-path with the released donor")
 	releaseRetrieval := flag.Bool("release-retrieval", false, "with -seal-panel and -context-membership, measure native text and image retrieval against the exact judged development inputs without activation")
 	qualifyRelease := flag.String("qualify-release", "", "check a mixed release request against its stored native and text runs, printing immutable proof IDs")
 	memoryLayout := flag.String("memory-layout", "", "with -qualify-release, measure shared memory addresses on the current fit and development views using this layout JSON")
-	memoryResults := flag.String("memory-results", "", "with -qualify-release, score the development profile, target recipe and two evaluation IDs in this JSON file")
+	memoryResults := flag.String("memory-results", "", "with -qualify-release, score the frozen memory profile and two evaluation IDs in this JSON file")
 	publishRelease := flag.Bool("publish-release", false, "with -qualify-release, atomically publish both qualified composition aliases")
 	bindPilots := flag.String("bind-pilots", "", "with -qualify-release and -model-path, freeze the current handoff ID and local generator for composition")
 	pilotBaseline := flag.String("pilot-baseline", "", "with -bind-pilots, require the exact previously frozen profile ID")
@@ -251,10 +251,10 @@ func run() error {
 		})
 	}
 	if *contextMeasure == "memory" {
-		if *qualifyRelease == "" || flag.NArg() != 0 || flag.NFlag() != 2 {
-			return errors.New("usage: evaluate -qualify-release <request.json> -context-measure memory")
+		if *qualifyRelease == "" || *modelPath == "" || flag.NArg() != 0 || flag.NFlag() != 3 {
+			return errors.New("usage: evaluate -qualify-release <request.json> -context-measure memory -model-path <target>")
 		}
-		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{memoryControls: true})
+		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{memoryControls: true, model: *modelPath})
 	}
 	if *memoryLayout != "" || *memoryResults != "" {
 		if *qualifyRelease == "" || flag.NArg() != 0 || flag.NFlag() != 2 {

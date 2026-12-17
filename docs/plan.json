@@ -22,7 +22,7 @@
   "items": [
     {
       "id": "qwen4",
-      "title": "Keep native Q8_0. Partial-tile staging lost five complete parent matches in 40 paired prompts. Isolate activation rounding at the first divergent product. Preserve all native bounds, full continuations, BF16 vision, Flash Next and paired cost checks.",
+      "title": "Keep native Q8_0. Both partial-tile staging and exact mixer expansion lost five complete parent matches. Trace the first changed expert choice before tuning. Reuse the 653 fixed positions, verified vision rows and held Flash Next replay. Bind the comparison inputs during GPU waits.",
       "steps": [
         {
           "id": "inference",
@@ -87,10 +87,7 @@
             "internal/gguf",
             "internal/projector"
           ],
-          "rationale": "Pin https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF at dbc6fe05b1d4f517c2a7f166f092b7ff91c844fd. Bind both root Qwen4-35B-A3B-Uncensored-Q8_0 shards and mmproj-Qwen4-35B-A3B-BF16.gguf. Verify hashes, tokenizer, template, processor, expert layout and MTP inventory. Reuse the Unsloth Engram bytes only after digest and split checks. Compare tensor payloads separately from metadata. Reject undeclared mixtures and isolate caches by recipe.",
-          "depends_on": [
-            "qwen4/inference"
-          ]
+          "rationale": "Pin https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF at dbc6fe05b1d4f517c2a7f166f092b7ff91c844fd. Bind both root Qwen4-35B-A3B-Uncensored-Q8_0 shards and mmproj-Qwen4-35B-A3B-BF16.gguf. Verify hashes, tokenizer, template, processor, expert layout and MTP inventory. Reuse the Unsloth Engram bytes only after digest and split checks. Compare tensor payloads separately from metadata. Reject undeclared mixtures and isolate caches by recipe."
         },
         {
           "id": "comparison",
@@ -114,7 +111,7 @@
     },
     {
       "id": "dataset-release",
-      "title": "Derive diagnostic membership from pinned stage inputs. Compare every M6 partition, source exclusion and changed or resumed run. Qualify live text and vision separately and prove the fit and sealed views before training.",
+      "title": "Use the offline M1 to M6 parity checks as the control. Qualify native text and image retrieval before measuring a mixed release. Prove the fit and sealed views before training.",
       "steps": [
         {
           "id": "qwen3-vl-serving",
@@ -123,9 +120,12 @@
           "files": [
             "internal/server",
             "internal/projector",
-            "internal/inference"
+            "internal/inference",
+            "internal/hfgguf",
+            "internal/modelrecipe",
+            "compatibility.json"
           ],
-          "rationale": "The ordinary HTTP route serves the reference text and image requests under one pinned recipe. Prepared inputs, reference vectors, text retrieval and a discriminating caption-to-image search pass the predeclared criteria. The compatibility record names the exact scope. Recheck embeddings on final kernels in dataset-release/live-qualification before release."
+          "rationale": "Pin Qwen/Qwen3-VL-Embedding-2B at 9f2f7e710d6d81056aa5c0a4f04764fec6bb7bda. Use the shared HTTP projection path. Freeze independent vectors and retrieval bounds before testing. Compare exact tokens, pixels, positions and deepstack rows, last-token L2 embeddings, text ranks and discriminating caption-to-image search including swapped images. Record exact compatibility scope. Recheck final kernels before release."
         },
         {
           "id": "live-qualification",

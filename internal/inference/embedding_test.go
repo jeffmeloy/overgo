@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,6 +43,31 @@ func TestEmbedTokensRejectsEmptyAndOutOfRangeInput(t *testing.T) {
 	if _, _, err := runner.EmbedTokens(nil, []tokenizer.TokenID{1}); err == nil ||
 		!strings.Contains(err.Error(), "out-of-range") {
 		t.Fatalf("out-of-range error = %v", err)
+	}
+}
+
+func TestEmbeddingPoolsProjectedRows(t *testing.T) {
+	r := openPromptCacheHostRunner(t)
+	ctx := t.Context()
+	ids := []tokenizer.TokenID{1, 4, 5}
+	row := make([]float32, r.spec.EmbeddingLength)
+	row[0] = 1
+	inputs := modelapi.ProjectedInputs{EmbeddingOverrides: []modelapi.EmbeddingOverride{{TokenIndex: 1, Embedding: row}}}
+	hidden, _, err := forwardProjected(t, r, ids, inputs)
+	testcheck.NoError(t, err)
+	for _, mode := range []modelapi.EmbeddingPooling{modelapi.EmbeddingPoolingMean, modelapi.EmbeddingPoolingLast, modelapi.EmbeddingPoolingNone} {
+		options := modelapi.EmbeddingOptions{Pooling: mode, Normalize: 2}
+		plain := testcheck.Must(r.EmbedTokensAdvanced(ctx, ids, options))(t)
+		want := testcheck.Must(poolEmbeddings(hidden, options))(t)
+		got := testcheck.Must(r.EmbedTokensWithProjectedInputs(ctx, ids, &inputs, options))(t)
+		if got.Tokens != len(ids) || !slices.EqualFunc(got.Vectors, want, slices.Equal[[]float32]) ||
+			slices.EqualFunc(got.Vectors, plain.Vectors, slices.Equal[[]float32]) {
+			t.Fatalf("%s pooled %+v, want %v distinct from text %v", mode, got, want, plain.Vectors)
+		}
+	}
+	inputs.EmbeddingOverrides[0].Embedding = row[:1]
+	if _, err := r.EmbedTokensWithProjectedInputs(ctx, ids, &inputs, historicalEmbedding); err == nil || !strings.Contains(err.Error(), "width") {
+		t.Fatalf("invalid projection error = %v", err)
 	}
 }
 

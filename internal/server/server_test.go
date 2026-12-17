@@ -1802,6 +1802,58 @@ func TestNativeCompletionProjectedInputs(t *testing.T) {
 	}
 }
 
+type projectedEmbeddingGenerator struct {
+	*fakeGenerator
+	options modelapi.EmbeddingOptions
+}
+
+func (f *projectedEmbeddingGenerator) EmbedTokensWithProjectedInputs(ctx context.Context, ids []tokenizer.TokenID, inputs *modelapi.ProjectedInputs, options modelapi.EmbeddingOptions) (modelapi.EmbeddingResult, error) {
+	f.projectedInputs, f.options = inputs, options
+	return f.EmbedTokensAdvanced(ctx, ids, options)
+}
+
+func TestEmbeddingRoutesKeepProjectedMedia(t *testing.T) {
+	t.Parallel()
+	var encoded bytes.Buffer
+	testcheck.NoError(t, png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 2, 2))))
+	input := map[string]any{
+		"prompt_string":   "left<__media__>right",
+		"multimodal_data": []string{base64.StdEncoding.EncodeToString(encoded.Bytes())},
+	}
+	for _, path := range []string{"/v1/embeddings", "/embedding", "/embeddings"} {
+		t.Run(path, func(t *testing.T) {
+			vision := &fakeQwen3VLProjector{}
+			config := Config{ModelID: testModelID, MaxTokens: testMaxTokens, ImageProjector: vision}
+			body := map[string]any{"input": input}
+			want := modelapi.EmbeddingOptions{Pooling: modelapi.EmbeddingPoolingMean, Normalize: 2}
+			if path != "/v1/embeddings" {
+				want.Pooling, want.Normalize = modelapi.EmbeddingPoolingLast, -1
+				body["pooling"], body["embd_normalize"] = want.Pooling, want.Normalize
+			}
+			raw := string(testcheck.Must(json.Marshal(body))(t))
+			textOnly := testcheck.Must(New(config, &fakeGenerator{}))(t)
+			if got := serveTestRequest(textOnly, http.MethodPost, path, raw); got.Code != http.StatusNotImplemented {
+				t.Errorf("without projected embeddings got %d %s", got.Code, got.Body.String())
+			}
+			g := &projectedEmbeddingGenerator{fakeGenerator: &fakeGenerator{}}
+			handler := testcheck.Must(New(config, g))(t)
+			response := serveTestRequest(handler, http.MethodPost, path, raw)
+			if response.Code != http.StatusOK || vision.before != "left" || vision.after != "right" || g.options != want ||
+				!slices.Equal(g.promptIDs, []tokenizer.TokenID{1, 2, 2, 3}) || g.projectedInputs == nil ||
+				len(g.projectedInputs.EmbeddingOverrides) != 2 || g.projectedInputs.MultiAxisPositions == nil {
+				t.Fatalf("response %d %s, options %+v, ids %v, projection %t", response.Code, response.Body.String(), g.options, g.promptIDs, g.projectedInputs != nil)
+			}
+			if path == "/v1/embeddings" {
+				var result embeddingResponse
+				testcheck.NoError(t, json.Unmarshal(response.Body.Bytes(), &result))
+				if result.Usage.TotalTokens != len(g.promptIDs) {
+					t.Fatalf("wrong projected token count %+v", result.Usage)
+				}
+			}
+		})
+	}
+}
+
 func TestNativeCompletionImageProjectorMultimodalPrompt(t *testing.T) {
 	t.Parallel()
 	generator := &fakeGenerator{}

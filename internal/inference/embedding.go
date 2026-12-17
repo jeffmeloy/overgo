@@ -63,6 +63,16 @@ func (r *Runner) EmbedTokensAdvanced(
 	input []tokenizer.TokenID,
 	options modelapi.EmbeddingOptions,
 ) (modelapi.EmbeddingResult, error) {
+	return r.EmbedTokensWithProjectedInputs(ctx, input, nil, options)
+}
+
+// EmbedTokensWithProjectedInputs pools the hidden rows of an exact prompt including its projected media.
+func (r *Runner) EmbedTokensWithProjectedInputs(
+	ctx context.Context,
+	input []tokenizer.TokenID,
+	inputs *modelapi.ProjectedInputs,
+	options modelapi.EmbeddingOptions,
+) (modelapi.EmbeddingResult, error) {
 	if r == nil || r.vocab == nil {
 		return modelapi.EmbeddingResult{}, errRunnerNil
 	}
@@ -84,16 +94,17 @@ func (r *Runner) EmbedTokensAdvanced(
 		return modelapi.EmbeddingResult{}, err
 	}
 	defer r.mu.Unlock()
-	return held.embedTokensAdvancedHeld(ctx, ids, options)
-}
-
-// embedTokensAdvancedHeld is EmbedTokensAdvanced with the runner held.
-func (r heldRunner) embedTokensAdvancedHeld(
-	ctx context.Context,
-	ids []tokenizer.TokenID,
-	options modelapi.EmbeddingOptions,
-) (modelapi.EmbeddingResult, error) {
-	hidden, err := r.forwardLocked(ctx, ids)
+	var hidden reference.Value
+	if inputs == nil {
+		hidden, err = held.forwardLocked(ctx, ids)
+	} else {
+		// Pooling requires all rows. A segmented visual-expert forward
+		// returns only its final chunk, and cannot supply that matrix.
+		if held.forwardProgram().Operation != model.ForwardOperationCached || len(inputs.VisualExpertBlocks) != 0 {
+			return modelapi.EmbeddingResult{}, errors.New("inference: projected embedding requires a single cached forward")
+		}
+		hidden, _, err = held.forwardCachedProjectedChunkLocked(ctx, ids, nil, *inputs)
+	}
 	if err != nil {
 		return modelapi.EmbeddingResult{}, err
 	}
@@ -103,7 +114,7 @@ func (r heldRunner) embedTokensAdvancedHeld(
 	if err != nil {
 		return modelapi.EmbeddingResult{}, err
 	}
-	vectors, err = r.projectEmbeddingVectors(ctx, vectors)
+	vectors, err = held.projectEmbeddingVectors(ctx, vectors)
 	if err != nil {
 		return modelapi.EmbeddingResult{}, err
 	}

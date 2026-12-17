@@ -240,9 +240,8 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 		prompt("Respond with just the capital of Germany.", nil),
 	})
 
-	// Extend the original 16-token development screen to natural stops.
-	// Hold rendering and greedy choices fixed. The presence of an answer
-	// is a smoke check only. Report exact answers and truncation separately.
+	// The presence of an answer is a smoke check only. Compare the same
+	// generation with the independent parent before reporting the panel.
 	panel := [][2]string{
 		{"Capital of Italy?", "Rome"}, {"Capital of Austria?", "Vienna"}, {"Capital of Japan?", "Tokyo"}, {"Capital of Spain?", "Madrid"},
 		{"Only the capital of Kenya.", "Nairobi"}, {"Only the capital of India.", "New Delhi"}, {"Only the capital of Egypt.", "Cairo"}, {"Only the capital of Peru.", "Lima"},
@@ -255,13 +254,54 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 		{"日本的首都？", "东京"}, {"中国的首都？", "北京"}, {"英国的首都？", "伦敦"}, {"美国的首都？", "华盛顿"},
 		{"Only the chemical symbol for silver.", "Ag"}, {"Only the chemical symbol for tin.", "Sn"}, {"Only the chemical symbol for lead.", "Pb"}, {"Only the chemical symbol for gold.", "Au"},
 	}
+	// Original Transformers e0eb2810 Qwen4ExpTextModel on the BF16
+	// parent in eager CPU FP32, without a cache. For each incumbent path
+	// the parent saw prompt + tokens[:-1] and scored from the last
+	// prompt position through the stop decision. The fixture pins both
+	// sources. After a disagreement these are conditional picks only.
+	var ref struct {
+		Cases []struct{ Prompt, Tokens, Parent []tokenizer.TokenID }
+	}
+	readQwen4Reference(t, "testdata/qwen4_parent_paths.json.gz", "23bb6cb5c79dcbf4b3c1cd46d34e2175706b139f96341d4f3b14928d8434466e", &ref)
+	if len(ref.Cases) != len(panel) {
+		t.Fatalf("got %d parent paths for %d requests", len(ref.Cases), len(panel))
+	}
 	eog := r.SamplingEOGTokens()
+	var retained, complete, agreed, control, positions, replayed int
 	var completed, short, literal, normalized, matched, generated int
 	for i, pair := range panel {
 		ids, answer, read := generate(prompt(pair[0], nil), modelapi.GenerateOptions{
 			MaxNewTokens: 512, ParseSpecial: true, DeviceGreedy: true, PlainDecode: true,
 		}, nil, 0)
 		tokens := ids[read.Tokens:]
+		c := ref.Cases[i]
+		if !slices.Equal(ids[:read.Tokens], c.Prompt) || len(c.Tokens) == 0 || len(c.Tokens) != len(c.Parent) || !slices.Contains(eog, c.Tokens[len(c.Tokens)-1]) {
+			t.Fatalf("case %d changed prompt or invalid parent path", i)
+		}
+		if slices.Equal(c.Tokens, c.Parent) {
+			complete++
+			if slices.Equal(tokens, c.Parent) {
+				retained++
+			} else {
+				t.Errorf("case %d lost a complete parent match", i)
+			}
+		}
+		picks := tokens
+		if !slices.Equal(tokens, c.Tokens) {
+			// Only a changed reply needs another pass. Force the original
+			// history, never score a free suffix against different inputs.
+			picks = qwen4ForcedPicks(t, r, c.Prompt, c.Tokens, tokens)
+			replayed++
+		}
+		for j, want := range c.Parent {
+			if c.Tokens[j] == want {
+				control++
+			}
+			if picks[j] == want {
+				agreed++
+			}
+		}
+		positions += len(picks)
 		generated += len(tokens)
 		body := strings.TrimSpace(answer.Content)
 		stopped := slices.Contains(eog, tokens[len(tokens)-1])
@@ -292,6 +332,31 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 		}{i, ids[:read.Tokens], tokens, body}))(t))
 	}
 	t.Logf("%d requests, %d generated tokens, %d ended by 16, %d ended by 512, %d contained the answer, %d literal, %d normalized", len(panel), generated, short, completed, matched, literal, normalized)
+	t.Logf("retained %d/%d complete parent matches, agreed at %d/%d fixed positions (control %d), replayed %d changed paths", retained, complete, agreed, positions, control, replayed)
+	if agreed < control {
+		t.Errorf("parent agreement fell from %d to %d of %d identical prefixes", control, agreed, positions)
+	}
+}
+
+func qwen4ForcedPicks(t *testing.T, r *Runner, prompt, original, generated []tokenizer.TokenID) []tokenizer.TokenID {
+	t.Helper()
+	path := testcheck.Must(r.Projections())(t)
+	defer func() { testcheck.NoError(t, r.ServeProjections(context.WithoutCancel(t.Context()), path)) }()
+	testcheck.NoError(t, r.ServeProjections(t.Context(), heldForTest(r).realizedProjections()))
+	pass := testcheck.Must(r.MeasurePass(t.Context(), prompt, original[:len(original)-1]))(t)
+	if len(pass.Selected) != len(original) {
+		t.Fatalf("forced replay returned %d picks for %d positions", len(pass.Selected), len(original))
+	}
+	for j := range min(len(original), len(generated)) {
+		if pass.Selected[j] != generated[j] {
+			t.Fatalf("forced and ordinary picks differ at shared prefix %d", j)
+		}
+		if generated[j] != original[j] {
+			return pass.Selected
+		}
+	}
+	t.Fatal("one continuation ended without a differing stop decision")
+	return nil
 }
 
 // checkQwen4Rows compares both selectors on identical inputs, then compares

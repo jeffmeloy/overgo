@@ -11,6 +11,7 @@ import (
 
 	"overgo/internal/binaryschema"
 	"overgo/internal/modelapi"
+	"overgo/internal/tokenizer"
 )
 
 type embeddingRequest struct {
@@ -178,15 +179,8 @@ func (h *Handler) embeddings(response http.ResponseWriter, request *http.Request
 		writeInvalidRequestMessage(response, "encoding_format must be float or base64")
 		return
 	}
-	inputs, err := h.parseNativePrompts(request.Context(), body.Input)
-	if err != nil {
-		writeInvalidRequestMessage(response, "embedding input: "+err.Error())
-		return
-	}
-	if len(inputs) > h.config.MaxEmbeddingInputs {
-		writeInvalidRequestMessage(
-			response, fmt.Sprintf("embedding input count exceeds %d", h.config.MaxEmbeddingInputs),
-		)
+	inputs := h.embedInputs(response, request, embedder, body.Input, nil)
+	if inputs == nil {
 		return
 	}
 	result := embeddingResponse{
@@ -195,11 +189,11 @@ func (h *Handler) embeddings(response http.ResponseWriter, request *http.Request
 		Model:  h.config.ModelID,
 	}
 	for index, input := range inputs {
-		vector, tokens, embedErr := h.embedPrompt(request.Context(), embedder, input)
-		if embedErr != nil {
-			writeGenerationError(response, embedErr)
+		if len(input.Vectors) != 1 {
+			writeGenerationError(response, errors.New("server: expected one pooled embedding per input"))
 			return
 		}
+		vector := input.Vectors[0]
 		var encoded any = vector
 		format := ""
 		if body.EncodingFormat == "base64" {
@@ -212,8 +206,8 @@ func (h *Handler) embeddings(response http.ResponseWriter, request *http.Request
 			Index:          index,
 			EncodingFormat: format,
 		}
-		result.Usage.PromptTokens += tokens
-		result.Usage.TotalTokens += tokens
+		result.Usage.PromptTokens += input.Tokens
+		result.Usage.TotalTokens += input.Tokens
 	}
 	writeJSON(response, http.StatusOK, result)
 }
@@ -272,35 +266,67 @@ func (h *Handler) nativeEmbeddings(response http.ResponseWriter, request *http.R
 	if len(raw) == 0 {
 		raw = body.Content
 	}
-	inputs, err := h.parseNativePrompts(request.Context(), raw)
+	inputs := h.embedInputs(response, request, embedder, raw, &modelapi.EmbeddingOptions{Pooling: pooling, Normalize: normalize})
+	if inputs == nil {
+		return
+	}
+	result := make([]nativeEmbeddingItem, len(inputs))
+	for index, input := range inputs {
+		result[index] = nativeEmbeddingItem{Index: index, Embedding: input.Vectors}
+	}
+	writeJSON(response, http.StatusOK, result)
+}
+
+type projectedEmbedder interface {
+	EmbedTokensWithProjectedInputs(context.Context, []tokenizer.TokenID, *modelapi.ProjectedInputs, modelapi.EmbeddingOptions) (modelapi.EmbeddingResult, error)
+}
+
+// embedInputs uses the generation projector for media and keeps the original text and exact-token APIs for plain inputs.
+func (h *Handler) embedInputs(response http.ResponseWriter, request *http.Request, embedder Embedder, raw json.RawMessage, options *modelapi.EmbeddingOptions) []modelapi.EmbeddingResult {
+	ctx := request.Context()
+	inputs, err := h.parseNativePrompts(ctx, raw)
 	if err != nil {
 		writeInvalidRequestMessage(response, "embedding input: "+err.Error())
-		return
+		return nil
 	}
 	if len(inputs) > h.config.MaxEmbeddingInputs {
 		writeInvalidRequestMessage(
 			response, fmt.Sprintf("embedding input count exceeds %d", h.config.MaxEmbeddingInputs),
 		)
-		return
+		return nil
 	}
-	result := make([]nativeEmbeddingItem, len(inputs))
+	result := make([]modelapi.EmbeddingResult, len(inputs))
 	for index, input := range inputs {
-		embedded, embedErr := h.embedPromptAdvanced(
-			request.Context(),
-			embedder,
-			input,
-			modelapi.EmbeddingOptions{Pooling: pooling, Normalize: normalize},
-		)
-		if embedErr != nil {
-			writeGenerationError(response, embedErr)
-			return
+		switch {
+		case nativePromptHasMedia(input):
+			projected, ok := embedder.(projectedEmbedder)
+			if !ok {
+				writeError(response, http.StatusNotImplemented, errorCodeUnsupportedOperation, "projected embeddings are unavailable")
+				return nil
+			}
+			prompt, projectionErr := h.preparePrompt(ctx, input, false)
+			if projectionErr != nil {
+				writeInvalidRequestMessage(response, "embedding input: "+projectionErr.Error())
+				return nil
+			}
+			pooling := modelapi.EmbeddingOptions{Pooling: modelapi.EmbeddingPoolingMean, Normalize: 2}
+			if options != nil {
+				pooling = *options
+			}
+			result[index], err = projected.EmbedTokensWithProjectedInputs(ctx, prompt.TokenIDs, prompt.ProjectedInputs, pooling)
+		case options != nil:
+			result[index], err = h.embedPromptAdvanced(ctx, embedder, input, *options)
+		default:
+			var vector []float32
+			vector, result[index].Tokens, err = h.embedPrompt(ctx, embedder, input)
+			result[index].Vectors = [][]float32{vector}
 		}
-		result[index] = nativeEmbeddingItem{
-			Index:     index,
-			Embedding: embedded.Vectors,
+		if err != nil {
+			writeGenerationError(response, err)
+			return nil
 		}
 	}
-	writeJSON(response, http.StatusOK, result)
+	return result
 }
 
 func (h *Handler) embedPromptAdvanced(

@@ -22,25 +22,21 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "dataset-release",
-      "title": "Qualify native Qwen3-VL retrieval, then prove both consumers from one frozen mixed release. Reuse the offline M1 to M6 controls.",
-      "steps": [
-        {
-          "id": "bind",
-          "title": "Freeze the MOSS baseline and check both candidate routes against that exact protocol before any qualification fit.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestPilotsBindQualifiedHandoffAndNativeMOSSBaseline$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestCandidateAdmissionRejectsIncompatibleSeamsAndEditSites$'",
-          "files": [
-            "internal/composition",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Bind handoff 160dfc54, release 857b8b7b, splits, suites, kernels, native MOSS and local teachers. Freeze prompts, seeds, budgets and protected sets. Use Qwen3.5-4B first. Keep the stale 9B profile out. Do not treat retrieval as spatial supervision. Require the right serving entry and exact provenance. Reject stale evidence, policy drift, incompatible seams or edit sites. Admit Qwen4 separately after parity. Require a local target or scoped decline."
-        }
-      ]
-    },
-    {
       "id": "control-study",
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
+        {
+          "id": "requests",
+          "title": "Replay baseline bf377c33 from the current handoff. Bind the actual donor and native token sequences for the 20 fit and 10 development prompts before any GPU capture.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestPilotRequestsRespectFrozenRolesAndTokenBoundaries$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$'",
+          "files": [
+            "internal/evaluation",
+            "internal/composition",
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "Host work while the card is in use. Reuse native prompting and the Qwen3.5-4B processor. Bind both sides by byte span and role, including exclusions. Check the negative prompt. Neither comparison nor audit supplies a fit row. Stop before captures on incompatible boundaries or stale profiles."
+        },
         {
           "id": "compare",
           "title": "Compare the single combined objective against fixed order. Freeze both searches from development receipts including failures. Judge them once on fresh MOSS families and report both component scores alongside joint quality.",
@@ -50,9 +46,9 @@
             "internal/composition",
             "cmd/evaluate"
           ],
-          "rationale": "One confirmed level precludes a curriculum claim. Reuse identical attempts. Match prompts, options, seeds, cache and stops under the approved protocol. Replay grouped captures through evaluate. Charge each capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Reject missing attempts. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.",
+          "rationale": "Use one joint objective. No curriculum claim. Replay grouped captures through evaluate. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Reject missing attempts. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.",
           "depends_on": [
-            "dataset-release/bind"
+            "control-study/requests"
           ]
         }
       ]
@@ -96,7 +92,6 @@
           ],
           "rationale": "Re-run selection on qualified development views with the frozen protocol, admitted recipes and final kernels. Recompute mismatched captures and fits. Check the actual packaged candidate against its explicit form, then freeze representation, request fallback and resource limit before a single sealed audit. An early result cannot qualify a bridge. Record a scoped terminal outcome if none qualifies.",
           "depends_on": [
-            "dataset-release/bind",
             "control-study/compare"
           ]
         },
@@ -334,10 +329,7 @@
           "files": [
             "internal/representation"
           ],
-          "rationale": "An experiment can select either real MOSS projection by identity, read its weight and activations, independently intervene on the activation or effective weight, and complete generation. Changed-site readback and the executed program identity accompany the output.",
-          "depends_on": [
-            "dataset-release/bind"
-          ]
+          "rationale": "An experiment can select either real MOSS projection by identity, read its weight and activations, independently intervene on the activation or effective weight, and complete generation. Changed-site readback and the executed program identity accompany the output."
         },
         {
           "id": "probe-sweep",
@@ -625,8 +617,7 @@
           ],
           "rationale": "Reuse 391bfc239 for hash, collision, chunk and rollback checks. For memory pressure compare quantized and intact rows. For a repeatable gap try an exact-span residual bound to the admitted dataset, tokenizer and parent. Use development data only. Compare off, matched, shuffled and removed. Reject stale bindings and audit leakage. Require independent rare-token or domain transfer or lower cost after reload with protected quality, latency and memory. Revert on failure.",
           "depends_on": [
-            "qwen4-serving/encoder",
-            "dataset-release/bind"
+            "qwen4-serving/encoder"
           ]
         },
         {
@@ -637,10 +628,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Require a supported low-bit export with a plausible serving benefit and its exact higher-precision parent. Profile the unchanged pair first. On a repeatable loss try published factors or one legal bounded scale search. Separate preparation drift from quantization loss. If needed compare a small residual with extra precision at the implicated site. Judge each against its own uncorrected export. Keep the simplest variant meeting task, context retention and served cost bounds.",
-          "depends_on": [
-            "dataset-release/bind"
-          ]
+          "rationale": "Require a supported low-bit export with a plausible serving benefit and its exact higher-precision parent. Profile the unchanged pair first. On a repeatable loss try published factors or one legal bounded scale search. Separate preparation drift from quantization loss. If needed compare a small residual with extra precision at the implicated site. Judge each against its own uncorrected export. Keep the simplest variant meeting task, context retention and served cost bounds."
         },
         {
           "id": "pruned-block",
@@ -650,10 +638,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "A measured small model has an eligible residual block whose removal is likely to reduce serving cost. Begin with one declared contiguous cut. Keep a structurally valid pruned candidate only when it improves served cost and meets its held-out quality and contextual retention margins. Select the plain cut if it already qualifies.",
-          "depends_on": [
-            "dataset-release/bind"
-          ]
+          "rationale": "A measured small model has an eligible residual block whose removal is likely to reduce serving cost. Begin with one declared contiguous cut. Keep a structurally valid pruned candidate only when it improves served cost and meets its held-out quality and contextual retention margins. Select the plain cut if it already qualifies."
         },
         {
           "id": "improve-compressed",

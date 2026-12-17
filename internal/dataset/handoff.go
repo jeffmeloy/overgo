@@ -3,6 +3,7 @@ package dataset
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"overgo/internal/artifact"
 )
@@ -28,12 +29,13 @@ var handoffContract = artifact.DocumentContract{Kind: artifact.KindEvidence, Med
 
 // Content encodes a complete proof and never includes its own identity.
 func (h Handoff) Content() (artifact.Content, error) {
-	if h.Release.Kind() != artifact.KindDataset || h.Continuation == h.Greedy {
+	if h.Release.Kind() != artifact.KindDataset {
 		return artifact.Content{}, errors.New("dataset: incomplete handoff")
 	}
-	for _, run := range []artifact.ID{h.Retrieval, h.Continuation, h.Greedy, h.MOSS} {
-		if run.Kind() != artifact.KindRun {
-			return artifact.Content{}, errors.New("dataset: missing consumer run")
+	runs := [...]artifact.ID{h.Retrieval, h.Continuation, h.Greedy, h.MOSS}
+	for i, run := range runs {
+		if run.Kind() != artifact.KindRun || slices.Contains(runs[:i], run) {
+			return artifact.Content{}, errors.New("dataset: missing or repeated consumer run")
 		}
 	}
 	h.Receipt = artifact.ID{}

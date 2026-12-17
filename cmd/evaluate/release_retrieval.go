@@ -18,11 +18,14 @@ import (
 	"overgo/internal/curation"
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
+	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/jsonfile"
+	"overgo/internal/latentimage"
 	"overgo/internal/media"
+	"overgo/internal/mediacapability"
 	"overgo/internal/modelapi"
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
@@ -30,6 +33,7 @@ import (
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
+	"overgo/internal/safetensors"
 	"overgo/internal/server"
 )
 
@@ -250,7 +254,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path string, publish bool) (err error) {
+func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path string, publish bool, bind, model, baseline string) (err error) {
 	var request evaluation.MixedReleaseRequest
 	if err := jsonfile.DecodeStrict(path, &request); err != nil {
 		return err
@@ -260,9 +264,13 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		return err
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
-	proof, err := evaluation.QualifyMixedRelease(ctx, store, roots, filepath.Dir(path), request, publish)
+	qualified, err := evaluation.QualifyMixedRelease(ctx, store, roots, filepath.Dir(path), request, publish)
 	if err != nil {
 		return err
+	}
+	proof := qualified.Handoff
+	if bind != "" {
+		return bindLocalPilots(ctx, store, qualified, bind, model, baseline)
 	}
 	if publish {
 		current, err := dataset.CurrentHandoff(ctx, store)
@@ -274,4 +282,64 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		}
 	}
 	return json.NewEncoder(os.Stdout).Encode(proof)
+}
+
+// bindLocalPilots checks the same generator and weight shapes that a native request uses.
+func bindLocalPilots(ctx context.Context, store *overgodb.Store, qualified evaluation.QualifiedRelease, bind, model, baseline string) (err error) {
+	if qualified.Handoff.Receipt.String() != bind {
+		return errors.New("evaluate: requested handoff differs from the qualified release")
+	}
+	var prior artifact.ID
+	if baseline != "" {
+		prior, err = artifact.ParseID(baseline)
+		if err != nil || prior.Kind() != artifact.KindProfile {
+			return errors.New("evaluate: expected a frozen pilot profile")
+		}
+	}
+	source, err := discovery.Identified(ctx, store, model, mediacapability.Catalog()[recipe.TaskImageGen].Resolve)
+	if err != nil {
+		return err
+	}
+	def, _, err := source.Define(source.Inventory.Manifest.ID)
+	if err != nil {
+		return err
+	}
+	id, found := def.PrimaryDependency(recipe.DependencyProfile)
+	if !found {
+		return errors.New("evaluate: missing generator profile")
+	}
+	profile, err := latentimage.ReadProfile(ctx, store, id)
+	if err != nil || profile.Rotary == nil {
+		return errors.Join(err, errors.New("evaluate: generator lacks rotary text conditioning"))
+	}
+	spec, err := latentimage.ReadRotaryTransformer(model)
+	if err != nil {
+		return err
+	}
+	shapes, err := latentimage.RotaryWeightShapes(spec)
+	if err != nil {
+		return err
+	}
+	const name = latentimage.RotaryTextProjection + ".weight"
+	shape := shapes[name]
+	if len(shape) != 2 || shape[1] != uint64(spec.TextHidden) {
+		return errors.New("evaluate: no native text projection in the serving graph")
+	}
+	weights, err := safetensors.OpenSource(filepath.Join(model, "transformer"))
+	if err != nil {
+		return err
+	}
+	site, err := (modelrecipe.ConditioningSite{Name: name, Inputs: shape[1], Outputs: shape[0]}).Checkpoint(weights.Tensors[name])
+	if err = errors.Join(err, weights.Close()); err != nil {
+		return err
+	}
+	frozen, err := qualified.BindPilots(ctx, store, def, site, uint64(profile.Prompt.MaxTokens), prior)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(struct {
+		Baseline artifact.ID                  `json:"baseline"`
+		Handoff  dataset.Handoff              `json:"handoff"`
+		Site     modelrecipe.ConditioningSite `json:"site"`
+	}{frozen, qualified.Handoff, site})
 }

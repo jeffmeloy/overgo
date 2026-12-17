@@ -78,56 +78,56 @@ func (s mixedShard) open() (dataset.CandidateRelease, error) {
 
 // QualifyMixedRelease rebuilds both consumers before emitting the first release alias.
 // A dry run does every read and compiles the identical batch without committing it.
-func QualifyMixedRelease(ctx context.Context, store *overgodb.Store, roots dataroot.Roots, root string, request MixedReleaseRequest, publish bool) (dataset.Handoff, error) {
+func QualifyMixedRelease(ctx context.Context, store *overgodb.Store, roots dataroot.Roots, root string, request MixedReleaseRequest, publish bool) (QualifiedRelease, error) {
 	panel, err := request.Sources.Seal(root)
 	if err != nil {
-		return dataset.Handoff{}, err
+		return QualifiedRelease{}, err
 	}
 	controls, err := panel.DevelopmentControls(request.Development)
 	if err != nil {
-		return dataset.Handoff{}, err
+		return QualifiedRelease{}, err
 	}
 	frozen, text, images, err := ReleaseGalleries(ctx, store, roots, controls)
 	if err != nil {
-		return dataset.Handoff{}, err
+		return QualifiedRelease{}, err
 	}
 	d := frozen.Declaration
 	control := d.Control
 	native, err := artifact.RequireJSON[MOSSReceipt](ctx, store, mossReceiptContract, d.Protocol.NativeReceipt)
 	if err != nil {
-		return dataset.Handoff{}, err
+		return QualifiedRelease{}, err
 	}
 	moss, err := runrecord.RequireEvaluation(ctx, store, native.Evaluation)
 	if err != nil {
-		return dataset.Handoff{}, err
+		return QualifiedRelease{}, err
 	}
 	rewriter, err := recipe.RequireDefinition(ctx, store, request.Rewriter)
 	if err != nil || rewriter.Task != recipe.TaskInference || rewriter.Model == native.Judge.Model {
-		return dataset.Handoff{}, errors.Join(err, errors.New("evaluation: an independent rewriter is required"))
+		return QualifiedRelease{}, errors.Join(err, errors.New("evaluation: an independent rewriter is required"))
 	}
 	for _, role := range []struct{ model, recipe artifact.ID }{{control.Model, control.Recipe}, {rewriter.Model, rewriter.ID}} {
 		selected, state, err := modelrecipe.ReadModelState(ctx, store, role.model, recipe.TaskInference)
 		if err != nil || state.Verification != modelrecipe.StateVerified || selected.Definition.ID != role.recipe {
-			return dataset.Handoff{}, errors.Join(err, fmt.Errorf("evaluation: text role %s has active recipe %s, %s (%s)", role.recipe, selected.Definition.ID, state.Verification, state.Reason))
+			return QualifiedRelease{}, errors.Join(err, fmt.Errorf("evaluation: text role %s has active recipe %s, %s (%s)", role.recipe, selected.Definition.ID, state.Verification, state.Reason))
 		}
 	}
 	scored, err := mixedTextProof(ctx, store, controls, control, "continuation", request.Continuation)
 	if err != nil {
-		return dataset.Handoff{}, err
+		return QualifiedRelease{}, err
 	}
 	generated, err := mixedTextProof(ctx, store, controls, control, "greedy", request.Greedy)
 	if err != nil {
-		return dataset.Handoff{}, err
+		return QualifiedRelease{}, err
 	}
 	if scored.CodeCommit != generated.CodeCommit || scored.Environment != generated.Environment || scored.ModelDefinition != generated.ModelDefinition {
-		return dataset.Handoff{}, errors.New("evaluation: incompatible text consumers")
+		return QualifiedRelease{}, errors.New("evaluation: incompatible text consumers")
 	}
 	report, err := releasedRetrieval(ctx, store, request.Retrieval, controls, d, text, images)
 	if err != nil {
-		return dataset.Handoff{}, err
+		return QualifiedRelease{}, err
 	}
 	if report.Runtime.Environment != scored.Environment {
-		return dataset.Handoff{}, errors.New("evaluation: retrieval environment differs from text")
+		return QualifiedRelease{}, errors.New("evaluation: retrieval environment differs from text")
 	}
 	shard := mixedShard{
 		Sources: request.Sources, Text: panel.CandidateRelease, Controls: controls, Slice: d.ID, Native: d.Protocol.NativeReceipt,
@@ -138,19 +138,23 @@ func QualifyMixedRelease(ctx context.Context, store *overgodb.Store, roots datar
 	for _, role := range []string{dataset.SliceViewFit, dataset.SliceViewDevelopment} {
 		m, err := panel.View(role, panel.Views[role].Membership)
 		if err != nil {
-			return dataset.Handoff{}, err
+			return QualifiedRelease{}, err
 		}
 		shard.Records[role] = m.Records
 		for _, row := range m.Records {
 			conversation, err := panel.Text(role, m.ID, row.ID)
 			if err != nil {
-				return dataset.Handoff{}, err
+				return QualifiedRelease{}, err
 			}
 			shard.Conversations[row.ID] = conversation
 		}
 	}
 	proof := dataset.Handoff{Continuation: scored.Run, Greedy: generated.Run, MOSS: moss.Run, Retrieval: request.Retrieval}
-	return shard.publish(ctx, store, proof, request.Previous, publish)
+	proof, err = shard.publish(ctx, store, proof, request.Previous, publish)
+	if err != nil {
+		return QualifiedRelease{}, err
+	}
+	return QualifiedRelease{Handoff: proof, slice: d, donor: scored.ModelDefinition, native: native}, nil
 }
 
 func (s mixedShard) publish(ctx context.Context, store artifact.Repository, proof dataset.Handoff, previous artifact.ID, publish bool) (dataset.Handoff, error) {

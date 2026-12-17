@@ -1,11 +1,14 @@
 package modelrecipe
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/recipe"
+	"overgo/internal/representation"
+	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -64,5 +67,48 @@ func TestComponentSessionPlanRepresentationBridge(t *testing.T) {
 	roundTrip := testcheck.Must(recipe.ParseDefinition(content.Data))(t)
 	if roundTrip.ID != definition.ID {
 		t.Fatalf("recipe identity changed: got %s want %s", roundTrip.ID, definition.ID)
+	}
+}
+
+// TestCandidateAdmissionRejectsIncompatibleSeamsAndEditSites checks both stored matrix order and graph order.
+func TestCandidateAdmissionRejectsIncompatibleSeamsAndEditSites(t *testing.T) {
+	t.Parallel()
+	id := func(k artifact.Kind, name string) artifact.ID { return testutil.ArtifactID(t, k, name) }
+	donorID := id(artifact.KindModelDefinition, "donor")
+	donor := testcheck.Must(InferenceWithModelDefinition(id(artifact.KindModel, "text"), id(artifact.KindProfile, "text"), donorID, recipe.PlacementDevice, DecodeSessionCapacity, recipe.ResidencyDeviceNative))(t)
+	generator := testcheck.Must(GenerationDefinition(ModuleLatentImagePrepare, id(artifact.KindModel, "image"), id(artifact.KindProfile, "image")))(t)
+	nativeID := testcheck.Must(TaskModelDefinitionID(generator))(t)
+	source := testcheck.Must(ConditioningContract(donor, donorID, 2, 8))(t)
+	target := testcheck.Must(ConditioningContract(generator, nativeID, 3, 8))(t)
+	data := make([]byte, 24)
+	weight := testcheck.Must(safetensors.NewTensor("in.weight", "BF16", []uint64{4, 3}, bytes.NewReader(data), 0, 24))(t)
+	site := testcheck.Must((ConditioningSite{Name: weight.Name, Inputs: 3, Outputs: 4}).Checkpoint(weight))(t)
+	testcheck.NoError(t, site.Admit(donor, generator, source, target))
+	wrongTap := source
+	wrongTap.Producer.Tap = representation.TapEmbeddingOutput
+	wrongTap.ID = artifact.ID{}
+	wrongTap = testcheck.Must(representation.NewContract(wrongTap))(t)
+	for _, c := range []representation.Contract{wrongTap, target, testcheck.Must(ConditioningContract(donor, nativeID, 2, 8))(t), testcheck.Must(ConditioningContract(donor, donorID, 2, 9))(t)} {
+		if site.Admit(donor, generator, c, target) == nil {
+			t.Fatalf("admitted changed source %s", c.ID)
+		}
+	}
+	wide := testcheck.Must(ConditioningContract(generator, nativeID, 4, 8))(t)
+	if site.Admit(donor, generator, source, wide) == nil || site.Admit(generator, donor, source, target) == nil {
+		t.Fatal("admitted mismatched width or serving roles")
+	}
+	for _, w := range []safetensors.Tensor{
+		testcheck.Must(safetensors.NewTensor("other.weight", "BF16", weight.Shape, bytes.NewReader(data), 0, 24))(t),
+		testcheck.Must(safetensors.NewTensor(weight.Name, "BF16", []uint64{3, 4}, bytes.NewReader(data), 0, 24))(t),
+		testcheck.Must(safetensors.NewTensor(weight.Name, "F16", weight.Shape, bytes.NewReader(data), 0, 24))(t),
+		testcheck.Must(safetensors.NewTensor(weight.Name, "BF16", weight.Shape, bytes.NewReader(data[:18]), 0, 24))(t),
+	} {
+		if _, err := site.Checkpoint(w); err == nil {
+			t.Fatalf("admitted incompatible checkpoint %s %s %v", w.Name, w.DType, w.Shape)
+		}
+	}
+	data[0]++
+	if _, err := site.Checkpoint(weight); err == nil {
+		t.Fatal("admitted a changed matrix")
 	}
 }

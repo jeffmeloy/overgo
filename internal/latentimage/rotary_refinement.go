@@ -394,9 +394,12 @@ func compileRotaryTextProgram(t TransformerSpec, epsilon float32, height, width,
 	return p, nil
 }
 
+// RotaryTextProjection names the first linear map after the frozen text encoder.
+const RotaryTextProjection = "text_embedder.proj"
+
 func (g *rotaryGraph) refine(t TransformerSpec, input *tensor.Tensor) (*tensor.Tensor, []*tensor.Tensor) {
 	b := g.b
-	hidden := g.linear("text_embedder.proj", g.round(input), uint64(t.TextHidden), g.width, true)
+	hidden := g.linear(RotaryTextProjection, g.round(input), uint64(t.TextHidden), g.width, true)
 	var outputs []*tensor.Tensor
 	for index := range t.RefinerTextBlocks {
 		prefix := fmt.Sprintf("text_embedder.blocks.%d.", index)

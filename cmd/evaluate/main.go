@@ -175,6 +175,8 @@ func run() error {
 	releaseRetrieval := flag.Bool("release-retrieval", false, "with -seal-panel and -context-membership, measure native text and image retrieval against the exact judged development inputs without activation")
 	qualifyRelease := flag.String("qualify-release", "", "check a mixed release request against its stored native and text runs, printing immutable proof IDs")
 	publishRelease := flag.Bool("publish-release", false, "with -qualify-release, atomically publish both qualified composition aliases")
+	bindPilots := flag.String("bind-pilots", "", "with -qualify-release and -model-path, freeze the current handoff ID and local generator for composition")
+	pilotBaseline := flag.String("pilot-baseline", "", "with -bind-pilots, require the exact previously frozen profile ID")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
@@ -188,11 +190,17 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
+	if *bindPilots != "" || *pilotBaseline != "" {
+		if *qualifyRelease == "" || *modelPath == "" || *bindPilots == "" || flag.NArg() != 0 || (*pilotBaseline == "" && flag.NFlag() != 3) || (*pilotBaseline != "" && flag.NFlag() != 4) {
+			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id>]")
+		}
+		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, *bindPilots, *modelPath, *pilotBaseline)
+	}
 	if *qualifyRelease != "" || *publishRelease {
 		if *qualifyRelease == "" || flag.NArg() != 0 || (!*publishRelease && flag.NFlag() != 1) || (*publishRelease && flag.NFlag() != 2) {
 			return errors.New("usage: evaluate -qualify-release <request.json> [-publish-release]")
 		}
-		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, *publishRelease)
+		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, *publishRelease, "", "", "")
 	}
 	if *releaseRetrieval {
 		if *sealPath == "" || *controlMembership == "" || flag.NFlag() != 3 || flag.NArg() != 0 {

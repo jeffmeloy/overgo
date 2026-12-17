@@ -300,6 +300,22 @@ func TestPilotConditioningReplaysEveryPosition(t *testing.T) {
 			}
 		}
 	}
+	data := testcheck.Must(q.completedPool(ctx, store, pool.Input))(t)
+	verify, ok := any(data).(interface {
+		checkProjections(context.Context, artifact.Reader, PilotConditioning) ([]string, error)
+	})
+	if !ok {
+		t.Fatal("cannot reproduce packaged pilot inputs")
+	}
+	if matched := testcheck.Must(verify.checkProjections(ctx, store, result))(t); !slices.Equal(matched, q.slice.Declaration.Protocol.Pool) {
+		t.Fatal("calibration missed an arm", matched)
+	}
+	swapped := result
+	swapped.Arms = slices.Clone(result.Arms)
+	swapped.Arms[1].Rows = swapped.Arms[0].Rows
+	if _, err := verify.checkProjections(ctx, store, swapped); err == nil {
+		t.Fatal("calibration accepted native rows in place of the donor")
+	}
 	first := seen
 	seen = nil
 	again := testcheck.Must(q.ConditionPilots(ctx, storeFault, planTestCommit, pool.Input, check))(t)

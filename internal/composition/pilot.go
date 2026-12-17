@@ -2,6 +2,7 @@ package composition
 
 import (
 	"errors"
+	"time"
 
 	"overgo/internal/artifact"
 	"overgo/internal/modelrecipe"
@@ -42,4 +43,35 @@ func (p PilotBaseline) Freeze(current artifact.ID, prior artifact.ID) (artifact.
 		return artifact.Content{}, errors.Join(err, errors.New("composition: pilot baseline changed"))
 	}
 	return content, nil
+}
+
+// SealFallback fixes every request to the native recipe when no bridge
+// survived a complete development pass. A fit still needs packaging and
+// calibration before an audit and cannot be closed as a decline.
+func (p PilotBaseline) SealFallback(current, baseline, search, pass artifact.ID, limit, used time.Duration, fitness []CompositeFitnessVerdict) (artifact.Content, error) {
+	if _, err := p.Freeze(current, baseline); err != nil {
+		return artifact.Content{}, err
+	}
+	if !baseline.Valid() || search.Kind() != artifact.KindEvidence || pass.Kind() != artifact.KindEvidence || search == pass ||
+		limit <= 0 || used != limit || len(fitness) == 0 {
+		return artifact.Content{}, errors.New("composition: incomplete or over-budget development search")
+	}
+	seen := map[artifact.ID]bool{}
+	for _, v := range fitness {
+		if v.Evaluation != pass || v.Composite.Kind() != artifact.KindModel || seen[v.Composite] || v.Fit ||
+			len(v.Improved) > 0 && len(v.Regressed) == 0 {
+			return artifact.Content{}, errors.New("composition: changed evidence or eligible bridge requires calibration")
+		}
+		seen[v.Composite] = true
+	}
+	return artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/pilot-native-fallback/v1"), struct {
+		Baseline       artifact.ID               `json:"baseline"`
+		Search         artifact.ID               `json:"search"`
+		Pass           artifact.ID               `json:"pass"`
+		Representation string                    `json:"representation"`
+		Fallback       artifact.ID               `json:"fallback"`
+		Limit          time.Duration             `json:"limit_ns"`
+		Used           time.Duration             `json:"used_ns"`
+		Fitness        []CompositeFitnessVerdict `json:"fitness"`
+	}{baseline, search, pass, "native", p.Generator, limit, used, fitness})
 }

@@ -19,6 +19,7 @@ type QualifiedRelease struct {
 	slice                   ControlSlice
 	donor                   artifact.ID
 	native                  MOSSReceipt
+	binding                 composition.PilotBaseline
 	baseline                artifact.ID
 	requests                artifact.ID
 	donorWidth, nativeWidth int
@@ -108,7 +109,7 @@ func (q *QualifiedRelease) BindPilots(ctx context.Context, store *overgodb.Store
 	batch.Lineage = append(batch.Lineage, artifact.DependencyLineage(id, p.Handoff, p.Slice, p.Source, p.Target)...)
 	_, err = artifact.Publish(ctx, store, batch)
 	if err == nil {
-		q.baseline = id
+		q.baseline, q.binding = id, p
 		q.donorWidth, q.nativeWidth = int(resolved.Spec.EmbeddingLength), int(site.Inputs)
 	}
 	return id, err

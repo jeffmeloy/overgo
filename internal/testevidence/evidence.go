@@ -291,8 +291,8 @@ func readGoTestJSON(reader io.Reader, short, allowAuxiliary bool, diagnosticByte
 	if scanErr := scanner.Err(); scanErr != nil {
 		return report, errors.Join(err, fmt.Errorf("read go test events: %w", scanErr), updates.invalidate())
 	}
-	if !seen {
-		return report, errors.Join(err, ErrNoEvents)
+	if !seen && err == nil {
+		return report, ErrNoEvents
 	}
 	return report, err
 }
@@ -358,14 +358,44 @@ const FailedTests = "failed tests/packages: "
 // (its digest is report.StreamDigest) as the evidence of record. A stream no
 // go test wrote has none (ErrNoEvents); one whose events do not read says why.
 func FailureSummary(out string) (string, error) {
+	report, err := failureReport(out)
+	return Failures(report), err
+}
+
+func failureReport(out string) (GoTestReport, error) {
 	report, err := readGoTestJSON(strings.NewReader(out), false, true, clioptions.DiagnosticTailBytes, nil, nil)
-	if errors.Is(err, ErrNoEvents) {
-		return "", nil
+	if err != nil && !errors.Is(err, ErrNoEvents) {
+		return GoTestReport{}, err
 	}
+	return report, nil
+}
+
+const unfinished = " (did not finish)"
+
+// VerifierFailure returns the failure diagnostics and whether a named test
+// failed. Only commands without structured failures need their summary read.
+func VerifierFailure(out string) (string, bool, error) {
+	report, err := failureReport(out)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	return Failures(report), nil
+	if summary := Failures(report); summary != "" {
+		return summary, slices.ContainsFunc(report.Failed, func(name string) bool { return strings.Contains(name, ": ") }), nil
+	}
+	for line := range strings.Lines(out) {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), FailedTests)
+		summary := strings.TrimSpace(rest)
+		if !ok || summary == "" {
+			continue
+		}
+		for name := range strings.SplitSeq(summary, ", ") {
+			if strings.Contains(name, ": ") && !strings.HasSuffix(name, unfinished) {
+				return summary, true, nil
+			}
+		}
+		return summary, false, nil
+	}
+	return "", false, nil
 }
 
 // Failures is report's failed tests and packages and the tests that started and never ended, each name's retained tail
@@ -383,7 +413,7 @@ func Failures(report GoTestReport) string {
 	}
 	for _, name := range report.Unfinished {
 		failed[name] = true
-		heads = append(heads, name+" (did not finish)")
+		heads = append(heads, name+unfinished)
 	}
 	summary := []string{strings.Join(heads, ", ")}
 	for _, diagnostic := range report.Diagnostics {

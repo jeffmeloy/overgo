@@ -22,22 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Share repeated host analysis and require a real failed assertion for undo evidence.",
-      "steps": [
-        {
-          "id": "unfinished",
-          "title": "Keep interrupted tests in diagnostics without granting them assertion credit.",
-          "verify": "go test -count=1 ./internal/planverify -run '^TestExecuteClassifiesReportedTestFailuresAsAssertions$' \u0026\u0026 go test -count=1 ./internal/testevidence -run '^TestFailureSummary$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestVerifyFailureSummary$'",
-          "files": [
-            "internal/planverify",
-            "internal/testevidence"
-          ],
-          "rationale": "The first verification/types run panicked in a test-only package. The verifier cited four unfinished tests as assertions. Require a named test failure in structured events and wrapper summaries. Preserve interrupted siblings, package failures and their diagnostic tails."
-        }
-      ]
-    },
-    {
       "id": "pilots",
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [

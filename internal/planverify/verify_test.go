@@ -87,6 +87,15 @@ func TestExecuteClassifiesReportedTestFailuresAsAssertions(t *testing.T) {
 		wantAssertion bool
 	}{
 		{"browser assertion", "failed tests/packages: overgo/internal/server: TestBrowserPage, overgo/internal/server", true},
+		{"interrupted command", "failed tests/packages: probe, probe: TestRead (did not finish)", false},
+		{"failed beside interrupted", "failed tests/packages: probe: TestWrite, probe, probe: TestRead (did not finish)", true},
+		{"interrupted stream", `{"Action":"run","Package":"probe","Test":"TestRead"}
+{"Action":"output","Package":"probe","Test":"TestRead","Output":"probe: TestOther\n"}
+{"Action":"fail","Package":"probe"}`, false},
+		{"failed beside interrupted stream", `{"Action":"run","Package":"probe","Test":"TestRead"}
+{"Action":"fail","Package":"probe","Test":"TestWrite"}
+{"Action":"fail","Package":"probe"}`, true},
+		{"unread events before command summary", "{malformed event\nfailed tests/packages: probe: TestRead", false},
 		{"package build failure", "failed tests/packages: overgo/internal/server", false},
 		{"discovery build failure", "webui-lane: browser test discovery exited 1", false},
 	} {

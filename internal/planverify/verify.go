@@ -129,22 +129,12 @@ func (v Verifier) Execute(ctx context.Context, directory, command string, overri
 	first, err := executeShell(ctx, shell, directory, executable, environment, v.Shown, v.Began)
 	if err != nil {
 		detail, failed := clioptions.Tail(first, clioptions.DiagnosticTailBytes), ErrFailed
-		failures, unread := testevidence.FailureSummary(first)
+		failures, assertion, unread := testevidence.VerifierFailure(first)
 		if unread != nil {
-			// The raw output stays the detail, with why its go test events do not read.
 			detail += "\nits go test events are unread: " + unread.Error()
 		} else if failures != "" {
-			// The structured summary names the failed tests and their assertion
-			// tails; it replaces the raw output wall, and the exit cause above
-			// stays the authority. A failed test is named "package: test", a
-			// package that failed before any test by its path alone.
 			detail = testevidence.FailedTests + failures
-			if named, _, _ := strings.Cut(failures, "\n"); strings.Contains(named, ": ") {
-				failed = ErrAssertion
-			}
-		} else if named := reportedFailedTests(first); named != "" {
-			detail = testevidence.FailedTests + named
-			if strings.Contains(named, ": ") {
+			if assertion {
 				failed = ErrAssertion
 			}
 		}
@@ -227,20 +217,6 @@ func (progress *progressLines) show(line []byte) {
 	if len(bytes.TrimSpace(line)) > 0 {
 		fmt.Fprintf(progress.shown, "verify: %s\n", line)
 	}
-}
-
-// reportedFailedTests returns the summary line a test-running command
-// prints after testevidence.FailedTests, or empty when none was
-// printed (for example a discovery or build failure before any test ran).
-func reportedFailedTests(output string) string {
-	for line := range strings.Lines(output) {
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), testevidence.FailedTests); ok {
-			if trimmed := strings.TrimSpace(rest); trimmed != "" {
-				return trimmed
-			}
-		}
-	}
-	return ""
 }
 
 // handsAShellAString says a segment runs a shell on a command string (sh -c, bash -c): what the string runs, a go

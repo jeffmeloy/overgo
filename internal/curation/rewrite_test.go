@@ -59,7 +59,12 @@ func pinnedRewriteUnits(t *testing.T, run *nearRun) (*phraseTable, *rewriteWork)
 	return &table, work
 }
 
-func pinnedReplay(t *testing.T) (*nearRun, *phraseTable, *rewriteWork, []entryRow, []entryRow) {
+type rewriteRecording struct {
+	validity, attempts []entryRow
+	related            relatedResult
+}
+
+func pinnedReplay(t *testing.T) (*nearRun, *phraseTable, *rewriteWork, rewriteRecording) {
 	t.Helper()
 	// Stage 021 reuses calls made during 020. Supply only model_call
 	// rows. The comparison reads a separate hash of the final M4 dump.
@@ -71,8 +76,8 @@ func pinnedReplay(t *testing.T) (*nearRun, *phraseTable, *rewriteWork, []entryRo
 	// stage population. Its override changes the accepted set only.
 	near, expected := stageNearRun(t)
 	cfg, thresholds := nearSpecSettings(t)
-	clusters := runNearStages(t, near, expected, thresholds, cfg, referenceRelatedSettings).clustering.representative
-	fit := testcheck.Must(run.phraseTable(t.Context(), run.keptIDs(), clusters, run.conversationVectors()))(t)
+	stages := runNearStages(t, near, expected, thresholds, cfg, referenceRelatedSettings)
+	fit := testcheck.Must(run.phraseTable(t.Context(), run.keptIDs(), stages.clustering.representative, run.conversationVectors()))(t)
 	table.topics, table.Threshold, table.Reference = fit.topics, fit.Threshold, fit.Reference
 	table.RewriteDigest = testcheck.Must(work.units.digest())(t)
 	for text, entry := range fit.entries {
@@ -81,11 +86,12 @@ func pinnedReplay(t *testing.T) (*nearRun, *phraseTable, *rewriteWork, []entryRo
 		}
 	}
 	run.rewriter, run.scorer = "stub-rewriter", "stub-scorer"
-	return run, table, work, validity, attempts
+	return run, table, work, rewriteRecording{validity, attempts, stages.related}
 }
 
 func TestRewriteAttemptsMatchPinnedM4(t *testing.T) {
-	run, table, work, validity, attempts := pinnedReplay(t)
+	run, table, work, recording := pinnedReplay(t)
+	validity, attempts := recording.validity, recording.attempts
 	got := testcheck.Must(run.replayRewrites(t.Context(), table, work, run.keptIDs(), rewriteRoundLimit))(t)
 	files := loadReferencePin(t).Inventory.Files
 	cal := got.Calibration
@@ -146,7 +152,7 @@ func TestRewriteAttemptsMatchPinnedM4(t *testing.T) {
 // tests/deslop/test_audit_staleness.py. The pinned recording itself rejects
 // the proposal. Supply explicit empty replies only to newly bound requests.
 func TestRewriteReplayMatchesM4AttemptsVariantsAndStops(t *testing.T) {
-	run, table, work, _, _ := pinnedReplay(t)
+	run, table, work, _ := pinnedReplay(t)
 	ids := run.keptIDs()
 	table.topics.nearest = make([][]int, len(table.topics.clusters))
 	clear(table.topics.nulls)

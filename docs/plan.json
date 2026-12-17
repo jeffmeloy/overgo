@@ -25,17 +25,6 @@
       "title": "Derive diagnostic membership from pinned stage inputs. Compare every M6 partition, source exclusion and changed or resumed run. Qualify live text and vision separately and prove the fit and sealed views before training.",
       "steps": [
         {
-          "id": "parity-run",
-          "title": "Prove offline parity over the pinned fixture release",
-          "verify": "go test -count=1 ./internal/runrecord -run '^TestDatasetParityRequiresEveryDeclaredCapabilityAndRecording$' \u0026\u0026 go test -count=1 ./internal/curation \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestCurationDerivesFamiliesBeforeSampling$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestPanelEstimatesBindEverySelectedOutcome$'",
-          "files": [
-            "internal/runrecord",
-            "internal/curation",
-            "cmd/evaluate"
-          ],
-          "rationale": "bd05b7445 binds M1 parity to the pinned export. Attribute raw ranking, dedup and overlap to the reference dump. Match M1 through M6 stage evidence and the 42-family census, 32-family sample, distinct screening panel and scoring verdicts. Compare clean, unchanged, edited and resumed outputs including removals, exclusions and budgets by source. Report the first divergent stage, record and field and work avoided. Missing or stale evidence cannot qualify. Record scope limits separately from verified capability."
-        },
-        {
           "id": "qwen3-vl-serving",
           "title": "Serve Qwen3-VL-Embedding-2B natively in Overgo",
           "verify": "go test -tags=modeltest ./internal/server -count=1 -run '^TestNativeQwen3VLTextAndImageRetrievalQualifiesThroughHTTP$'",
@@ -56,7 +45,6 @@
           ],
           "rationale": "Pin actual text, image, scoring and kernel identities. Check reachable decode paths and native Qwen3-VL embeddings before freezing views. Reject stale vectors, related audit families and exploratory data in protected views. Change one binding and compare selective requalification with a full run. Reuse identical evidence only. Carry release and run IDs into the GUI and both handoff receipts.",
           "depends_on": [
-            "dataset-release/parity-run",
             "dataset-release/qwen3-vl-serving"
           ]
         },

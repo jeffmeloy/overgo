@@ -142,14 +142,16 @@ func reusedOutputs(ctx context.Context, reader artifact.Reader, operation artifa
 	if err != nil || !found || receipt.State != StageCompleted || !slices.EqualFunc(receipt.Inputs, inputs, sameStageBinding) {
 		return receipt, false, err
 	}
-	for _, binding := range receipt.Outputs {
-		for _, id := range binding.Artifacts {
-			if _, held, err := reader.Artifact(ctx, id); err != nil || !held {
-				return receipt, false, err
-			}
-		}
+	port, kind := recordsPort, artifact.KindEvidence
+	if node == publicationNode {
+		port, kind = datasetPort, artifact.KindDataset
 	}
-	return receipt, true, nil
+	if len(receipt.Outputs) != 1 || receipt.Outputs[0].Port != port || len(receipt.Outputs[0].Artifacts) != 1 {
+		return receipt, false, nil
+	}
+	id := receipt.Outputs[0].Artifacts[0]
+	_, held, err := reader.Artifact(ctx, id)
+	return receipt, held && id.Kind() == kind, err
 }
 
 func sameStageBinding(left, right StageBinding) bool {
@@ -322,17 +324,17 @@ func (run *conformanceRun) execute(ctx context.Context, sources []conformanceSou
 	return result, nil
 }
 
-// TestInterruptedIngestAndRebuildProduceTheSameReceipts proves the stage receipt's replay and reuse on the first
+// TestDatasetParityRequiresEveryDeclaredCapabilityAndRecording proves the stage receipt's replay and reuse on the first
 // reader. Three sources -- ShareGPT with a quarantined record, a repeated record and an inline tool call; OpenAI
 // messages whose turns interleave two images; an alpaca JSON array -- are ingested one unit per source and published
 // as one membership. An ingest interrupted at each record of each source, and a publication interrupted at each
 // member, resume to the outputs, exclusions and counts a clean rebuild in another store gives, recomputing only the
 // unit interrupted and those not yet run; units completed in reverse order publish the same membership. Retrying the unchanged run reads no source, writes no member and commits nothing. Changing one
-// source, one source's template (its inline marker set) or the code revision at a time recomputes exactly the units
+// source, its template, byte limit or the code revision at a time recomputes exactly the units
 // that read it, reuses every other unit's receipt as it stands, and gives the publication another receipt and
-// version, each equal to a clean rebuild of the changed inputs. A completed receipt that does not say what it read
-// (the earlier contract's, binding no inputs) is not reused: the unit recomputes as its next attempt.
-func TestInterruptedIngestAndRebuildProduceTheSameReceipts(t *testing.T) {
+// version, each equal to a clean rebuild of the changed inputs. Removing a source reuses the rest.
+// An incomplete receipt or one for a different output cannot substitute for the recorded rows.
+func TestDatasetParityRequiresEveryDeclaredCapabilityAndRecording(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	image := func(fill byte) string {
@@ -465,6 +467,17 @@ func TestInterruptedIngestAndRebuildProduceTheSameReceipts(t *testing.T) {
 		t.Fatalf("the unchanged run again: %+v (receipts %v), read %v, wrote %d members, head %s then %s", again, again.unitReceipts, referenceRun.reads, referenceRun.written, head, after)
 	}
 
+	// Removing a source invalidates the publication alone. Reusing the
+	// remaining units must remove exactly the two unique Alpaca records.
+	kept := sources[:2]
+	removed := testcheck.Must(referenceRun.execute(ctx, kept, forward[:len(kept)]))(t)
+	rebuilt, _ := clean(kept, code, forward[:len(kept)])
+	if !sameResult(removed, rebuilt) || removed.publication != rebuilt.publication ||
+		removed.dataset == reference.dataset || len(referenceRun.reads) != 0 || referenceRun.written != 3 ||
+		!slices.Equal(removed.unitReceipts, reference.unitReceipts[:len(kept)]) {
+		t.Fatalf("removed %s: reads %v, wrote %d members, got %v, clean %v", sources[2].name, referenceRun.reads, referenceRun.written, removed, rebuilt)
+	}
+
 	// One input changed at a time: the units that read it recompute, every other unit's receipt is reused as it stands,
 	// and the publication's receipt and version change, each as a clean rebuild of the changed inputs gives them.
 	changes := []struct {
@@ -480,6 +493,10 @@ func TestInterruptedIngestAndRebuildProduceTheSameReceipts(t *testing.T) {
 			source.data = []byte(`[{"instruction":"Name a sea","output":"North"},{"instruction":"Add","input":"2 and 3","output":"5"}]`)
 		}), code, []string{"alpaca"}, true},
 		{"a source's template", with(sources, 0, func(source *conformanceSource) { source.configuration.Inline = "" }), code, []string{"sharegpt"}, true},
+		{"a source's byte budget", with(sources, 0, func(source *conformanceSource) {
+			first, _, _ := bytes.Cut(source.data, []byte("\n"))
+			source.configuration.Limits.MaxRecordBytes = int64(len(first))
+		}), code, []string{"sharegpt"}, true},
 		{"the code revision", sources, testcheck.Must(NewCodeRevision(strings.Repeat("b", 40)))(t), []string{"sharegpt", "openai", "alpaca"}, false},
 	}
 	for _, change := range changes {
@@ -490,6 +507,19 @@ func TestInterruptedIngestAndRebuildProduceTheSameReceipts(t *testing.T) {
 			changed.publication == reference.publication || run.written == 0 || (changed.dataset != reference.dataset) != change.output {
 			t.Fatalf("after %s: %+v, a clean rebuild %+v; want its outputs and receipts, a new publication receipt, and a new version exactly when the records change",
 				change.name, changed, rebuilt)
+		}
+		t.Logf("%s: read %v, reused %d of %d source receipts, published %d members", change.name, run.reads, len(sources)-len(run.reads), len(sources), run.written)
+		if change.sources[0].configuration.Limits != limits {
+			content, found, err := artifact.ReadContent(ctx, run.store, changed.units[0])
+			if err != nil || !found {
+				t.Fatalf("budgeted source missing: %v", err)
+			}
+			var unit ingestedUnit
+			testcheck.NoError(t, json.Unmarshal(content.Data, &unit))
+			if len(unit.Accepted) != 2 || len(unit.Excluded) != 2 || unit.Excluded[0] != units[0].Excluded[0] ||
+				unit.Excluded[1] != (ingestExclusion{Position: 2, Digest: units[0].Accepted[1].Digest, Reason: dataset.RecordOversized}) || run.written != 4 {
+				t.Fatalf("changed budget: exclusions %+v, wrote %d members", unit.Excluded, run.written)
+			}
 		}
 		for index, source := range change.sources {
 			recomputed, reads := slices.Contains(change.read, source.name), 0
@@ -522,16 +552,23 @@ func TestInterruptedIngestAndRebuildProduceTheSameReceipts(t *testing.T) {
 	}
 	unheld := testcheck.Must(unitContract.Identify([]byte(`{"accepted":[],"excluded":[]}`)))(t)
 	for _, held := range []struct {
-		name   string
-		inputs []StageBinding
-		output artifact.ID
-	}{{"binding no inputs", nil, reference.units[1]}, {"whose output the store does not hold", inputs, unheld}} {
+		name    string
+		inputs  []StageBinding
+		outputs []StageBinding
+	}{
+		{"binding no inputs", nil, []StageBinding{{Port: recordsPort, Artifacts: []artifact.ID{reference.units[1]}}}},
+		{"whose output the store does not hold", inputs, []StageBinding{{Port: recordsPort, Artifacts: []artifact.ID{unheld}}}},
+		{"with another output port", inputs, []StageBinding{{Port: datasetPort, Artifacts: []artifact.ID{reference.units[1]}}}},
+		{"without a recording", inputs, nil},
+		{"with only the configuration", inputs, []StageBinding{{Port: recordsPort, Artifacts: []artifact.ID{recipeContent.Descriptor.ID}}}},
+		{"without recorded rows", inputs, []StageBinding{{Port: recordsPort}}},
+	} {
 		roots, store := overgodbtest.DataRoot(t)
 		if _, err := store.Commit(ctx, artifact.Batch{Key: "test/held-receipt", Contents: []artifact.Content{recipeContent, unitContent}, Artifacts: []artifact.Descriptor{{ID: operation}}}); err != nil {
 			t.Fatal(err)
 		}
 		earlier := earlierStageReceipt(t, store, StageReceipt{Version: artifact.InitialDocumentVersion, Recipe: recipeContent.Descriptor.ID, Node: ingestNode, Operation: operation,
-			Attempt: 1, State: StageCompleted, Inputs: held.inputs, Outputs: []StageBinding{{Port: recordsPort, Artifacts: []artifact.ID{held.output}}}})
+			Attempt: 1, State: StageCompleted, Inputs: held.inputs, Outputs: held.outputs})
 		run := &conformanceRun{store: store, root: roots.Datasets, code: code, interrupt: never}
 		result := testcheck.Must(run.execute(ctx, sources, forward))(t)
 		recomputed, found, err := ResolveStageReceipt(ctx, store, operation, ingestNode)

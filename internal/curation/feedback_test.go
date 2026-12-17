@@ -20,84 +20,221 @@ import (
 	"overgo/internal/testutil"
 )
 
-// pinnedFeedback takes only the admitted
-// IDs and groups from the reference. It tests projection, not eligibility.
-// Every eligible turn in the reference has a labelled original response.
-func pinnedFeedback(t *testing.T) (*nearRun, *phraseTable, map[string]string) {
+// pinnedFeedback derives the diagnostic population before reading a single
+// export row. The golden stages supply cleaned, exact-deduplicated turns.
+// The port rebuilds the near links and families from the recorded calls.
+func pinnedFeedback(t *testing.T) (*nearRun, *phraseTable, map[string]int) {
 	t.Helper()
-	archive := testcheck.Must(zip.OpenReader(filepath.Join(testcheck.RepoRoot(t), "internal/trainingworkflow/testdata/reference_exports/m6.zip")))(t)
-	defer archive.Close()
-	pins := loadReferencePin(t).Inventory.Files
-	families := map[string]string{}
-	want := map[string]string{}
-	for _, kind := range []string{"pairs", "unpaired", "rollouts", "sft"} {
-		var rows []string
-		for _, part := range []string{"train", "validation", "test"} {
-			name := "export-" + kind + "/" + kind + "/" + part + ".jsonl"
-			if kind == "sft" {
-				name = "export-sft/openai_messages/" + part + ".jsonl"
-			}
-			body := testcheck.Must(fs.ReadFile(&archive.Reader, name))(t)
-			if artifact.SHA256Hex(body) != pins["fixtures/golden/m6/"+name] {
-				t.Fatal("changed reference", name)
-			}
-			for line := range bytes.Lines(body) {
-				rows = append(rows, string(bytes.TrimSuffix(line, []byte("\n"))))
-				if kind == "unpaired" {
-					var record struct{ ID, Group string }
-					testcheck.NoError(t, json.Unmarshal(line, &record))
-					id, _, _ := strings.Cut(record.ID, ":")
-					families[id] = record.Group
-				}
+	run, table, work, recording := pinnedReplay(t)
+	related := recording.related
+	ingest := nearEntryRows(t, referenceStageVectorsAndEntries(t)[referenceStageEntries+"000-ingest.jsonl.gz"])
+	eval := map[string]bool{}
+	for _, row := range tableRows(t, ingest, "source") {
+		var source PanelSource
+		testcheck.NoError(t, json.Unmarshal([]byte(row), &source))
+		eval[source.Path] = source.Use == "eval"
+	}
+	exact := referenceExact{conversations: map[string]referenceConversation{}, flags: map[string][]stageFlag{}}
+	for id, c := range run.conversations {
+		conv := referenceConversation{id: id}
+		for _, turn := range c.turns {
+			conv.cleaned = append(conv.cleaned, dataset.ReferenceTurn{Role: turn.role, Kind: turn.kind, Text: turn.text})
+		}
+		exact.conversations[id] = conv
+	}
+	held := map[string]bool{}
+	for _, row := range tableRows(t, ingest, "occurrence") {
+		var occurrence dumpOccurrence
+		testcheck.NoError(t, json.Unmarshal([]byte(row), &occurrence))
+		id := occurrence.ConvID
+		if c, ok := exact.conversations[id]; ok && eval[occurrence.Source] {
+			c.evalSources = append(c.evalSources, occurrence.Source)
+			exact.conversations[id] = c
+			held[related.family[id]] = true
+		}
+	}
+	exact.overlap(readEvalReference(t))
+	linked := map[string]bool{}
+	for _, pair := range related.edges {
+		for i, id := range pair {
+			if exact.conversations[id].evalHeld() {
+				linked[pair[1-i]] = true
 			}
 		}
-		want[kind] = dumpDigest(rows)
 	}
-	run, table, work, _, _ := pinnedReplay(t)
-	for _, id := range slices.Sorted(maps.Keys(families)) {
-		run.fitRecords = append(run.fitRecords, dataset.Record{ID: id, Group: families[id]})
+	excluded := map[string]int{}
+	for _, id := range run.keptIDs() {
+		group := related.family[id]
+		reason := ""
+		switch {
+		case group == "":
+			t.Fatalf("M2: missing family for %s", id)
+		case exact.conversations[id].evalHeld():
+			reason = "eval-source"
+		case len(exact.flags[id]) != 0:
+			reason = exact.flags[id][0].flag
+		case held[group] || linked[id]:
+			reason = "related-to-eval"
+		case related.withheld[id]:
+			reason = "withheld-bridging"
+		default:
+			run.fitRecords = append(run.fitRecords, dataset.Record{ID: id, Group: group})
+			continue
+		}
+		excluded[run.conversations[id].source+" "+reason]++
 	}
+	t.Logf("M6: %d conversations, %d admitted before SFT filters, excluded %v", len(run.conversations), len(run.fitRecords), excluded)
 	run.feedback = &FeedbackPolicy{ImprovedPromptFraction: "0.5", Low: 0, High: 20, MeaningPenalty: 10}
 	run.systemVariant = "deslop"
 	table.Rewrites = testcheck.Must(run.replayRewrites(t.Context(), table, work, run.keptIDs(), rewriteRoundLimit))(t)
-	return run, table, want
+	return run, table, excluded
+}
+
+func diagnosticPartitions() []artifact.HashPartition {
+	return []artifact.HashPartition{{Name: "train", Weight: 8}, {Name: "test", Weight: 1}, {Name: "validation", Weight: 1}}
+}
+
+func feedbackReference(t *testing.T) func(string) []byte {
+	t.Helper()
+	archive := testcheck.Must(zip.OpenReader(filepath.Join(testcheck.RepoRoot(t), "internal/trainingworkflow/testdata/reference_exports/m6.zip")))(t)
+	t.Cleanup(func() { testcheck.NoError(t, archive.Close()) })
+	files := loadReferencePin(t).Inventory.Files
+	return func(path string) []byte {
+		t.Helper()
+		body := testcheck.Must(fs.ReadFile(&archive.Reader, path))(t)
+		if artifact.SHA256Hex(body) != files["fixtures/golden/m6/"+path] {
+			t.Fatal("changed reference", path)
+		}
+		return body
+	}
+}
+
+// checkFeedbackPartitions compares canonical rows inside each family split.
+// SFT carries the family in its companion file instead of the messages.
+func checkFeedbackPartitions(t *testing.T, got *FeedbackEvidence, kind string, reference func(string) []byte) {
+	t.Helper()
+	data := got.files[kind]
+	if artifact.SHA256Hex(data) != got.Digests[kind] {
+		t.Fatal("wrong digest for", kind)
+	}
+	index := data
+	dir := kind
+	if kind == "sft" {
+		index, dir = got.files["sft-records"], "openai_messages"
+	}
+	records := bytes.Split(bytes.TrimSuffix(index, []byte("\n")), []byte("\n"))
+	rows := bytes.Split(bytes.TrimSuffix(data, []byte("\n")), []byte("\n"))
+	if len(rows) != len(records) {
+		t.Fatalf("%s: %d rows and %d record identities", kind, len(rows), len(records))
+	}
+	parts := diagnosticPartitions()
+	split := map[string][]string{}
+	for i, raw := range records {
+		var r struct{ ID, Group, SHA256 string }
+		testcheck.NoError(t, json.Unmarshal(raw, &r))
+		if r.ID == "" || r.Group == "" || kind == "sft" && artifact.SHA256Hex(rows[i]) != r.SHA256 {
+			t.Fatalf("M6 %s row %d has invalid record binding %+v", kind, i, r)
+		}
+		part := testcheck.Must(artifact.SelectHashPartition(0, r.Group, parts))(t)
+		split[part] = append(split[part], string(rows[i]))
+	}
+	for _, part := range parts {
+		name := "export-" + kind + "/" + dir + "/" + part.Name + ".jsonl"
+		body := reference(name)
+		want := strings.Split(strings.TrimSuffix(string(body), "\n"), "\n")
+		actual := split[part.Name]
+		slices.Sort(want)
+		slices.Sort(actual)
+		if len(actual) != len(want) {
+			t.Fatalf("M6 %s: %d rows, expected %d", name, len(actual), len(want))
+		}
+		for i, line := range want {
+			if line == actual[i] {
+				continue
+			}
+			var left, right map[string]json.RawMessage
+			testcheck.NoError(t, json.Unmarshal([]byte(line), &left))
+			testcheck.NoError(t, json.Unmarshal([]byte(actual[i]), &right))
+			for _, field := range slices.Sorted(maps.Keys(left)) {
+				if !bytes.Equal(left[field], right[field]) {
+					t.Fatalf("M6 %s row %d field %s: got %.150s, expected %.150s", name, i, field, right[field], left[field])
+				}
+			}
+			t.Fatalf("M6 %s row %d: extra field or changed serialization", name, i)
+		}
+	}
+}
+
+func checkFeedbackExclusions(t *testing.T, run *nearRun, table *phraseTable, fully map[string]bool, excluded map[string]int, data []byte) {
+	t.Helper()
+	var manifest referenceManifest
+	testcheck.NoError(t, json.Unmarshal(data, &manifest))
+	want := map[string]int{}
+	for _, item := range manifest.Excluded {
+		want[item.Source+" "+item.Reason] += item.Count
+	}
+	accepted := map[string]bool{}
+	for raw := range bytes.Lines(table.Feedback.files["sft-records"]) {
+		var row struct{ ID string }
+		testcheck.NoError(t, json.Unmarshal(raw, &row))
+		accepted[row.ID] = true
+	}
+	for _, record := range run.fitRecords {
+		id := record.ID
+		if accepted[id] {
+			continue
+		}
+		conv := run.conversations[id]
+		switch {
+		case fully[id]:
+			excluded[conv.source+" fully-rewritten"]++
+		case table.topics.representatives[id] != "" && table.topics.representatives[id] != id:
+			excluded[conv.source+" near-duplicate"]++
+		case slices.ContainsFunc(conv.turns, func(turn nearTurn) bool { return turn.kind != dataset.TurnText }):
+			excluded[conv.source+" unsupported-kind"]++
+		default:
+			t.Fatalf("M6: no exclusion for %s from %s", id, conv.source)
+		}
+	}
+	if len(run.conversations) != manifest.Counts.In || len(accepted) != manifest.Counts.Exported || sumValues(excluded) != manifest.Counts.Excluded || !maps.Equal(excluded, want) {
+		t.Fatalf("M6 SFT from %d inputs, %d exported, excluded %v, want %+v", len(run.conversations), len(accepted), excluded, manifest)
+	}
 }
 
 func TestFeedbackMatchesEveryM6RecordOnItsMembership(t *testing.T) {
-	run, table, want := pinnedFeedback(t)
+	run, table, _ := pinnedFeedback(t)
 	got := table.Feedback
 	if got == nil || got.Turns != 502 || got.Pairs != 81 || got.Groups != 464 || got.Rollouts != 2769 || got.Desirable != 116 || got.Undesirable != 467 || got.Between != 0 {
 		t.Fatalf("on %d records got unexpected counts", len(run.fitRecords))
 	}
+	reference := feedbackReference(t)
 	for _, kind := range []string{"pairs", "unpaired", "rollouts"} {
-		sum := want[kind]
-		data := got.files[kind]
-		rows := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
-		if dumpDigest(rows) != sum || artifact.SHA256Hex(data) != got.Digests[kind] {
-			t.Fatalf("%s rows differ", kind)
-		}
+		checkFeedbackPartitions(t, got, kind, reference)
 	}
 }
 
 // TestM6PublicationResumesFromOneMembership checks SFT with the deslop
 // turns M6 selects for M5 (rewrite/system_prompt.py). Only the reference train partition uses improved prompts.
 func TestM6PublicationResumesFromOneMembership(t *testing.T) {
-	run, table, want := pinnedFeedback(t)
+	run, table, excluded := pinnedFeedback(t)
 	prompts := stageRun(t, referenceStageVectorsAndEntries(t), pinnedPromptStages(t))
 	prompts.systemVariant, prompts.rewriter = "deslop", run.rewriter
 	roles := []string{"audio_embedder=stub-audio", "embedder=stub-model", "fluency_scorer=stub-scorer", "judge=stub-judge", "rewriter=stub-rewriter", "tokenizer=stub-tokenizer"}
 	table.SystemPrompts = testcheck.Must(prompts.systemPrompts(t.Context(), table, run.keptIDs(), roles))(t)
-	parts := []artifact.HashPartition{{Name: "train", Weight: 8}, {Name: "test", Weight: 1}, {Name: "validation", Weight: 1}}
+	parts := diagnosticPartitions()
 	got := table.Feedback
 	for _, r := range run.fitRecords {
 		if testcheck.Must(artifact.SelectHashPartition(0, r.Group, parts))(t) != "train" {
 			delete(got.improved, r.ID)
 		}
 	}
+	fully := got.fully
 	testcheck.NoError(t, run.sftRows(t.Context(), table))
-	lines := strings.Split(strings.TrimSuffix(string(got.files["sft"]), "\n"), "\n")
-	if !maps.Equal(got.Excluded, map[string]int{"fully-rewritten": 17, "near-duplicate": 27, "unsupported-kind": 16}) || got.Conversations != 237 || got.Prompts != 90 || dumpDigest(lines) != want["sft"] {
-		t.Fatalf("M6 got %d conversations, %d improved, %d inputs, excluded %v, digest %s want %s", got.Conversations, got.Prompts, len(run.fitRecords), got.Excluded, dumpDigest(lines), want["sft"])
+	reference := feedbackReference(t)
+	checkFeedbackPartitions(t, got, "sft", reference)
+	checkFeedbackExclusions(t, run, table, fully, excluded, reference("export-sft/manifest.json"))
+	if !maps.Equal(got.Excluded, map[string]int{"fully-rewritten": 17, "near-duplicate": 27, "unsupported-kind": 16}) || got.Conversations != 237 || got.Prompts != 90 {
+		t.Fatalf("M6 got %d conversations, %d improved, %d inputs, excluded %v", got.Conversations, got.Prompts, len(run.fitRecords), got.Excluded)
 	}
 
 	// Never publish the diagnostic population. Build a separate projection

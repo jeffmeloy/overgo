@@ -31,7 +31,7 @@ func TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts(t *testing.T) {
 		t.Fatal("changed M5 calls")
 	}
 	extra := nearEntryRows(t, data)
-	fit, table, work, _, _ := pinnedReplay(t)
+	fit, table, work, _ := pinnedReplay(t)
 	fit.systemVariant = "deslop"
 	ids := fit.keptIDs()
 	replay := testcheck.Must(fit.replayRewrites(t.Context(), table, work, ids, rewriteRoundLimit))(t)

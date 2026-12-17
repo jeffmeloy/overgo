@@ -98,35 +98,60 @@ func Rebuild(ctx context.Context, source *Store, destination string, strip func(
 		source.mu.RUnlock()
 		return RebuildReport{}, err
 	}
-	if err := admitStoreLocalAliases("rebuild", source.state.aliasViews(""), admit); err != nil {
+	aliases := source.state.aliasViews("")
+	if err := admitStoreLocalAliases("rebuild", aliases, admit); err != nil {
 		source.mu.RUnlock()
 		return RebuildReport{}, err
 	}
+	var leave omission
+	if withoutRetired {
+		leave = leaveOutRetired(&source.state)
+	}
+	// A content read may refresh the source after a seal. Take all metadata
+	// at the admitted head, including aliases and edges. Only immutable bytes
+	// are looked up again, one at a time, with the source unlocked between reads.
+	type selection struct {
+		descriptor           artifact.Descriptor
+		locations            []artifact.Location
+		hasContent, released bool
+	}
+	order := make([]selection, 0, len(source.state.artifacts.bySequence))
+	var manifests []artifact.Manifest
+	var lineage []artifact.Lineage
+	for _, id := range source.state.artifacts.bySequence {
+		if leave.artifacts[id] {
+			continue
+		}
+		record, found := source.state.artifacts.record(id)
+		if !found {
+			source.mu.RUnlock()
+			return RebuildReport{}, fmt.Errorf("overgodb: missing rebuild descriptor for %s", id)
+		}
+		locator, held := source.state.contents.locator(id)
+		order = append(order, selection{record.descriptor, slices.Clone(source.state.locations.of(id)), held, locator.released != 0})
+		if record.hasManifest {
+			manifests = append(manifests, record.manifest)
+		}
+		for _, edge := range source.state.lineage.parentsOf(id) {
+			lineage = append(lineage, artifact.Lineage{Child: edge.child, Parent: edge.parent, Relation: edge.relation})
+		}
+	}
+
+	causalLinks := make([]artifact.CausalLink, 0, len(source.state.causality.records))
+	for _, link := range source.state.causality.records {
+		causalLinks = append(causalLinks, link.Clone())
+	}
 	source.mu.RUnlock()
+	sort.Slice(causalLinks, func(i, j int) bool {
+		return artifact.CompareID(causalLinks[i].Execution, causalLinks[j].Execution) < 0
+	})
 	target, err := Create(destination)
 	if err != nil {
 		return RebuildReport{}, err
 	}
 	defer target.Close()
-
-	source.mu.RLock()
-	var leave omission
-	if withoutRetired {
-		leave = leaveOutRetired(&source.state)
-	}
-	order := append([]artifact.ID(nil), source.state.artifacts.bySequence...)
-	causalLinks := make([]artifact.CausalLink, 0, len(source.state.causality.records))
-	for _, link := range source.state.causality.records {
-		causalLinks = append(causalLinks, link.Clone())
-	}
-	sort.Slice(causalLinks, func(i, j int) bool {
-		return artifact.CompareID(causalLinks[i].Execution, causalLinks[j].Execution) < 0
-	})
-	source.mu.RUnlock()
-
 	report := RebuildReport{retired: leave.counts}
-	var manifests []artifact.Manifest
-	var edges []relationKey
+
 	// commit commits one batch of the rebuild under the next batch's key. Every batch is as large as a frame admits
 	// (commitWithinFrames): no chunk size is chosen.
 	commit := func(batch artifact.Batch) error {
@@ -150,24 +175,9 @@ func Rebuild(ctx context.Context, source *Store, destination string, strip func(
 	// previous is the identity of the artifact a batch took last.
 	var previous string
 
-	for _, id := range order {
-		if leave.artifacts[id] {
-			continue
-		}
-		source.mu.RLock()
-		record, ok := source.state.artifacts.record(id)
-		if !ok {
-			source.mu.RUnlock()
-			continue
-		}
-		descriptor := record.descriptor
-		hasManifest := record.manifest.ID.Valid()
-		manifest := record.manifest
-		parents := append([]relationKey(nil), source.state.lineage.parentsOf(id)...)
-		locations := append([]artifact.Location(nil), source.state.locations.of(id)...)
-		locator, hasContent := source.state.contents.locator(id)
-		source.mu.RUnlock()
-
+	for _, selected := range order {
+		descriptor := selected.descriptor
+		id := descriptor.ID
 		// A commit registers its artifacts in the order of their identities,
 		// so a batch that takes one out of that order loses the order the
 		// source registered them in, which a read of the newest record goes
@@ -181,18 +191,16 @@ func Rebuild(ctx context.Context, source *Store, destination string, strip func(
 		previous = name
 		report.Artifacts++
 		entry := rebuildEntry{descriptor: descriptor}
-		if hasContent {
+		if selected.hasContent {
 			// Released bytes are already gone; the rebuild carries the
 			// identity as it does for a stripped one.
-			if locator.released != 0 || strip(descriptor) {
+			if selected.released || strip(descriptor) {
 				report.ContentsDropped++
 				report.BytesDropped += descriptor.Size
 			} else {
 				// strip ran unlocked, so the bytes are read from the locator
 				// current now, not the one looked up before it.
-				source.mu.RLock()
-				read, _, err := source.contentLocked(id)
-				source.mu.RUnlock()
+				read, err := source.selectedContent(ctx, id)
 				var data []byte
 				if err == nil {
 					data, err = read.bytes()
@@ -212,11 +220,7 @@ func Rebuild(ctx context.Context, source *Store, destination string, strip func(
 				report.BytesKept += descriptor.Size
 			}
 		}
-		if hasManifest {
-			manifests = append(manifests, manifest)
-		}
-		edges = append(edges, parents...)
-		for _, location := range locations {
+		for _, location := range selected.locations {
 			entry.locations = append(entry.locations, artifact.LocationEvent{
 				Location: location, Action: artifact.LocationAdd,
 			})
@@ -232,10 +236,6 @@ func Rebuild(ctx context.Context, source *Store, destination string, strip func(
 	if err := commitRecords(manifests, commit, func(chunk []artifact.Manifest) artifact.Batch { return artifact.Batch{Manifests: chunk} }, &report.Manifests); err != nil {
 		return report, err
 	}
-	lineage := make([]artifact.Lineage, len(edges))
-	for index, edge := range edges {
-		lineage[index] = artifact.Lineage{Child: edge.child, Parent: edge.parent, Relation: edge.relation}
-	}
 	if err := commitRecords(lineage, commit, func(chunk []artifact.Lineage) artifact.Batch { return artifact.Batch{Lineage: chunk} }, &report.LineageEdges); err != nil {
 		return report, err
 	}
@@ -243,20 +243,13 @@ func Rebuild(ctx context.Context, source *Store, destination string, strip func(
 		return report, err
 	}
 
-	source.mu.RLock()
-	names := make([]string, 0, source.state.aliases.count())
-	source.state.aliases.each(func(name string, _ artifact.ID) {
-		if !leave.aliases[name] {
-			names = append(names, name)
+	bindings := make([]artifact.AliasBinding, 0, len(aliases))
+	for _, alias := range aliases {
+		if !leave.aliases[alias.Name] {
+			bindings = append(bindings, artifact.AliasBinding{Name: alias.Name, Target: alias.Target})
 		}
-	})
-	slices.Sort(names)
-	bindings := make([]artifact.AliasBinding, 0, len(names))
-	for _, name := range names {
-		target, _ := source.state.aliases.resolve(name)
-		bindings = append(bindings, artifact.AliasBinding{Name: name, Target: target})
 	}
-	source.mu.RUnlock()
+
 	if err := commitRecords(bindings, commit, func(chunk []artifact.AliasBinding) artifact.Batch { return artifact.Batch{Aliases: chunk} }, &report.Aliases); err != nil {
 		return report, err
 	}

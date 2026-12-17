@@ -213,24 +213,8 @@ func (r *HeadRead) Manifest(ctx context.Context, id artifact.ID) (manifest artif
 
 // OpenContent returns the descriptor and a payload reader for id's content
 // when it was committed and held at the head, as Store.OpenContent does.
-func (r *HeadRead) OpenContent(ctx context.Context, id artifact.ID) (descriptor artifact.Descriptor, payload io.Reader, found bool, err error) {
-	err = r.at(ctx, false, func(state *catalogState) error {
-		record, visible := r.visible(state, id)
-		locator, held := state.contents.locator(id)
-		if !visible || !held || locator.sequence > r.sequence {
-			return nil
-		}
-		read, present, err := r.store.contentLocked(id)
-		if !present || errors.Is(err, ErrContentReleased) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		descriptor, payload, found = record.descriptor, read.reader(), true
-		return nil
-	})
-	return descriptor, payload, found, err
+func (r *HeadRead) OpenContent(ctx context.Context, id artifact.ID) (artifact.Descriptor, io.Reader, bool, error) {
+	return r.store.openContent(ctx, id, r)
 }
 
 // ResolveAlias returns the artifact name was bound to at the head.
@@ -389,12 +373,7 @@ func (r *HeadRead) VisitDocuments(ctx context.Context, query DocumentQuery, visi
 	for _, entry := range entries {
 		// The page was chosen under an earlier lock; a seal since may have
 		// moved its inline bytes, so each is read from the locator current now.
-		var read contentRead
-		err := r.at(ctx, false, func(*catalogState) error {
-			var err error
-			read, _, err = r.store.contentLocked(entry.descriptor.ID)
-			return err
-		})
+		read, err := r.store.selectedContent(ctx, entry.descriptor.ID)
 		if err != nil {
 			return DocumentPage{}, err
 		}

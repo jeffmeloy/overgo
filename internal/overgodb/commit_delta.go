@@ -60,14 +60,12 @@ func (s *Store) CommitAt(ctx context.Context, sequence uint64) (CommitView, bool
 // serving drops payload bytes anyway — skip the load entirely instead of
 // copying content they discard.
 func (s *Store) commitDeltaAt(ctx context.Context, sequence uint64, materialize bool) (CommitDelta, bool, error) {
-	if err := contextError(ctx); err != nil {
-		return CommitDelta{}, false, err
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if err := s.ready(false); err != nil {
-		return CommitDelta{}, false, err
-	}
+	return journalRead(ctx, s, func() (CommitDelta, bool, error) {
+		return s.commitDeltaLocked(ctx, sequence, materialize)
+	})
+}
+
+func (s *Store) commitDeltaLocked(ctx context.Context, sequence uint64, materialize bool) (CommitDelta, bool, error) {
 	if sequence == 0 || sequence > uint64(s.state.commits.count()) {
 		return CommitDelta{}, false, nil
 	}
@@ -115,6 +113,12 @@ func (s *Store) commitDeltaAt(ctx context.Context, sequence uint64, materialize 
 			return CommitDelta{}, false, errors.New("overgodb: exact commit content introduction differs")
 		}
 		if !materialize {
+			delta.Contents[index].Data = nil
+			continue
+		}
+		// decodeRecord has already checked the inline bytes of this exact
+		// frame. A second read could race a seal between the two reads.
+		if !locator.blob && locator.released == 0 {
 			continue
 		}
 		read, _, err := s.contentLocked(id)

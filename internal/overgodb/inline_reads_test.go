@@ -295,17 +295,97 @@ func TestInlineReadsSurviveSealRefreshAndClose(t *testing.T) {
 // whose running receipt moved between admission and terminal publication.
 func TestWriterResolvesAStageAfterAnotherHandleSeals(t *testing.T) {
 	t.Parallel()
-	f := newInlineReuse(t)
-	first := testcheck.Must(Create(f.root))(t)
-	defer first.Close()
-	f.commit(t, first, "inline/0", f.first)
-	second := testcheck.Must(Open(f.root))(t)
-	defer second.Close()
-	f.sealAndReuse(t, second)
-	for _, want := range f.first {
-		got, found, err := artifact.ReadContent(t.Context(), first, want.Descriptor.ID)
-		if err != nil || !found || !bytes.Equal(got.Data, want.Data) {
-			t.Fatalf("writer lost the original receipt after seal and offset reuse: found %v, error %v", found, err)
-		}
+	for _, path := range []string{"open", "batch", "documents", "head-content", "head-documents", "delta", "metadata", "short-frame", "rebuild"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			f := newInlineReuse(t)
+			first := testcheck.Must(Create(f.root))(t)
+			defer first.Close()
+			f.commit(t, first, "inline/0", f.first)
+			head := first.ReadAtHead()
+			before, seq := head.Head()
+			second := testcheck.Must(Open(f.root))(t)
+			defer second.Close()
+			if path == "short-frame" {
+				_, err := second.Snapshot(ctx)
+				testcheck.NoError(t, err)
+			} else {
+				f.sealAndReuse(t, second)
+			}
+			seen := map[artifact.ID]bool{}
+			accept := func(content artifact.Content) error {
+				id := content.Descriptor.ID
+				if seen[id] || !slices.ContainsFunc(f.first, func(want artifact.Content) bool {
+					return want.Descriptor == content.Descriptor && bytes.Equal(want.Data, content.Data)
+				}) {
+					return fmt.Errorf("repeated or changed content %s", id)
+				}
+				seen[id] = true
+				return nil
+			}
+			switch path {
+			case "batch":
+				ids := []artifact.ID{f.first[0].Descriptor.ID, f.first[1].Descriptor.ID}
+				testcheck.NoError(t, first.VisitContents(ctx, ids, func(d artifact.Descriptor, stream io.Reader) error {
+					return accept(artifact.Content{Descriptor: d, Data: readAll(t, stream)})
+				}))
+			case "documents", "head-documents":
+				var reader DocumentReader = first
+				if path == "head-documents" {
+					reader = head
+				}
+				page, err := reader.VisitDocuments(ctx, DocumentQuery{Contracts: []artifact.DocumentContract{f.contract}, Order: DocumentOldestFirst}, func(view DocumentView) error { return accept(view.Content) })
+				testcheck.NoError(t, err)
+				if page.Head != before || page.Sequence != seq {
+					t.Fatal("advanced the selected page", page)
+				}
+			case "delta", "metadata", "short-frame":
+				materialize := path != "metadata"
+				got, found, err := first.commitDeltaAt(ctx, seq, materialize)
+				if err != nil || !found || got.Commit.ID != before || len(got.Delta.Contents) != len(f.first) {
+					t.Fatal("lost commit", found, err)
+				}
+				for _, c := range got.Delta.Contents {
+					if !materialize {
+						if len(c.Data) != 0 {
+							t.Fatal("read a payload for metadata")
+						}
+						continue
+					}
+					testcheck.NoError(t, accept(c))
+				}
+			default:
+				var reader artifact.Reader = first
+				switch path {
+				case "head-content":
+					reader = head
+				case "rebuild":
+					_, err := second.Commit(ctx, artifact.Batch{Key: "inline/later", Aliases: []artifact.AliasBinding{{Name: "inline/later", Target: f.second[0].Descriptor.ID}}})
+					testcheck.NoError(t, err)
+					destination := filepath.Join(t.TempDir(), "rebuilt")
+					report, err := Rebuild(ctx, first, destination, nil, func(string, artifact.ID) error { return nil }, false)
+					if err != nil || report.ContentsKept != len(f.first) || report.Aliases != 0 {
+						t.Fatal("rebuild changed original selection", report, err)
+					}
+					rebuilt := testcheck.Must(OpenReadOnly(destination))(t)
+					defer rebuilt.Close()
+					reader = rebuilt
+				}
+				for _, want := range f.first {
+					got, found, err := artifact.ReadContent(ctx, reader, want.Descriptor.ID)
+					if err != nil || !found {
+						t.Fatalf("writer lost the original receipt after seal and offset reuse: found %v, error %v", found, err)
+					}
+					testcheck.NoError(t, accept(got))
+				}
+			}
+			if path != "metadata" && len(seen) != len(f.first) {
+				t.Fatal("missed original documents", seen)
+			}
+			if _, _, found, err := head.OpenContent(ctx, f.second[0].Descriptor.ID); err != nil || found {
+				t.Fatal("pinned read leaked a later commit", found, err)
+			}
+		})
 	}
 }

@@ -81,7 +81,7 @@
             "internal/modelrecipe",
             "internal/evaluation"
           ],
-          "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Compare native, shuffled keys, a parameter-matched adapter and retrieval including misses and cost. Score supplied facts separately as an oracle. Audit once on fresh families. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results.",
+          "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Include exact lookup with abstentions (c52ec03a), native, shuffled keys, parameter-matched adapter and costed retrieval. Score supplied facts separately. Audit fresh families once. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results.",
           "depends_on": [
             "pilots/memory-baseline"
           ]
@@ -109,15 +109,6 @@
       "id": "verification",
       "title": "Keep evidence readable across writers and reject source errors before expensive verification.",
       "steps": [
-        {
-          "id": "seal-reads",
-          "title": "SQA-894. Recover writable readers after another handle seals and reuses the journal. Preserve pinned snapshots and avoid replaying callbacks.",
-          "verify": "go test -count=1 ./internal/overgodb -run '^(TestWriterResolvesAStageAfterAnotherHandleSeals|TestInlineReadsSurviveSealRefreshAndClose)$'",
-          "files": [
-            "internal/overgodb"
-          ],
-          "rationale": "Reproduce on separate writer handles across single and batch content, documents, head reads, commit deltas and rebuild. Share the recovery path. Keep read-only refresh explicit. Preserve real corruption errors, identity and snapshot semantics."
-        },
         {
           "id": "early-rules",
           "title": "SQA-895. Run the five late source checks on changed packages at the existing rules stage.",

@@ -782,40 +782,81 @@ func (s *Store) Manifest(ctx context.Context, id artifact.ID) (artifact.Manifest
 // took under the lock -- verified inline bytes, or an open blob file -- so no
 // later seal, refresh or close of any handle changes what it yields.
 func (s *Store) OpenContent(ctx context.Context, id artifact.ID) (artifact.Descriptor, io.Reader, bool, error) {
-	if err := contextError(ctx); err != nil {
-		return artifact.Descriptor{}, nil, false, err
-	}
-	d, reader, found, err := s.openContent(id)
-	if s.readOnly || !errors.Is(err, ErrStaleContent) {
-		return d, reader, found, err
-	}
-	// A writer may outlive a seal by another writer between admission and
-	// completion. Re-resolve the same immutable ID once, outside the read
-	// lock. Read-only views advance only on an explicit Refresh.
-	if err := s.Refresh(ctx); err != nil {
-		return artifact.Descriptor{}, nil, false, err
-	}
-	return s.openContent(id)
+	return s.openContent(ctx, id, nil)
 }
 
-func (s *Store) openContent(id artifact.ID) (artifact.Descriptor, io.Reader, bool, error) {
+// journalRead retries a failed read once if another writer published a new
+// segment. Only this locked read is repeated. Selection and user callbacks
+// stay outside it. A read-only store advances only on explicit Refresh.
+func journalRead[T any](ctx context.Context, s *Store, read func() (T, bool, error)) (T, bool, error) {
+	var zero T
+	if err := contextError(ctx); err != nil {
+		return zero, false, err
+	}
+	attempt := func() (T, bool, error) {
+		if err := s.ready(false); err != nil {
+			return zero, false, err
+		}
+		return read()
+	}
+	s.mu.RLock()
+	value, found, err := attempt()
+	if err == nil || s.readOnly || s.closed || s.log == nil || s.fault != nil || errors.Is(err, ErrContentReleased) {
+		s.mu.RUnlock()
+		return value, found, err
+	}
+	// A short or reused frame can fail before decoding its identity. Check
+	// the seal itself before refreshing, preserving errors on an unchanged log.
+	paths, listErr := sealedSegmentPaths(s.root)
+	moved := len(paths) > len(s.log.sealed) && slices.Equal(paths[:len(s.log.sealed)], s.log.sealed)
+	s.mu.RUnlock()
+	if listErr != nil {
+		return zero, false, errors.Join(err, listErr)
+	}
+	if !moved {
+		return zero, false, err
+	}
+	if refreshErr := s.Refresh(ctx); refreshErr != nil {
+		return zero, false, errors.Join(err, refreshErr)
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if err := s.ready(false); err != nil {
-		return artifact.Descriptor{}, nil, false, err
-	}
-	record, ok := s.state.artifacts.record(id)
-	if !ok {
+	return attempt()
+}
+
+func (s *Store) openContent(ctx context.Context, id artifact.ID, head *HeadRead) (artifact.Descriptor, io.Reader, bool, error) {
+	read, found, err := journalRead(ctx, s, func() (contentRead, bool, error) {
+		record, ok := s.state.artifacts.record(id)
+		if !ok {
+			return contentRead{}, false, nil
+		}
+		if head != nil {
+			locator, held := s.state.contents.locator(id)
+			if !held || locator.sequence > head.sequence || record.sequence > head.sequence {
+				return contentRead{}, false, nil
+			}
+		}
+		read, found, err := s.contentLocked(id)
+		read.descriptor = record.descriptor
+		return read, found, err
+	})
+	if errors.Is(err, ErrContentReleased) {
 		return artifact.Descriptor{}, nil, false, nil
 	}
-	read, found, err := s.contentLocked(id)
-	if !found || errors.Is(err, ErrContentReleased) {
-		return artifact.Descriptor{}, nil, false, nil
-	}
-	if err != nil {
+	if err != nil || !found {
 		return artifact.Descriptor{}, nil, false, err
 	}
-	return record.descriptor, read.reader(), true, nil
+	return read.descriptor, read.reader(), true, nil
+}
+
+// selectedContent reads one already selected identity without selecting a
+// new page or advancing the head that supplied its descriptor.
+func (s *Store) selectedContent(ctx context.Context, id artifact.ID) (contentRead, error) {
+	read, found, err := journalRead(ctx, s, func() (contentRead, bool, error) { return s.contentLocked(id) })
+	if err == nil && !found {
+		return contentRead{}, fmt.Errorf("overgodb: selected content is absent: %s", id)
+	}
+	return read, err
 }
 
 // PresentContents reports, in caller order, the subset of ids whose
@@ -879,12 +920,7 @@ func (s *Store) VisitContents(ctx context.Context, ids []artifact.ID, visit func
 	s.mu.RUnlock()
 	sort.Slice(entries, func(i, j int) bool { return entries[i].offset < entries[j].offset })
 	for _, entry := range entries {
-		if err := contextError(ctx); err != nil {
-			return err
-		}
-		s.mu.RLock()
-		read, _, err := s.contentLocked(entry.descriptor.ID)
-		s.mu.RUnlock()
+		read, err := s.selectedContent(ctx, entry.descriptor.ID)
 		if err != nil {
 			return err
 		}
@@ -907,9 +943,10 @@ var ErrStaleContent = errors.New("overgodb: inline content is not at its locator
 // file of its blob, which no seal, refresh, close or release can take away.
 // Its holder reads it after unlocking.
 type contentRead struct {
-	inline []byte
-	blob   io.ReadCloser
-	size   int64
+	descriptor artifact.Descriptor
+	inline     []byte
+	blob       io.ReadCloser
+	size       int64
 }
 
 // contentLocked is the store's one content read: it resolves id's current
@@ -919,9 +956,6 @@ type contentRead struct {
 // seal by any handle that moved or rewrote them is ErrStaleContent, never
 // other bytes; a blob comes back open and is read unlocked.
 func (s *Store) contentLocked(id artifact.ID) (contentRead, bool, error) {
-	if err := s.ready(false); err != nil {
-		return contentRead{}, false, err
-	}
 	locator, found := s.state.contents.locator(id)
 	if !found {
 		return contentRead{}, false, nil

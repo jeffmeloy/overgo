@@ -96,3 +96,67 @@ func TestCompiledResidualPreservesBaseAndVerifiesExport(t *testing.T) {
 		t.Fatal("full-rank capture reported a reduction")
 	}
 }
+
+// TestAdapterErrorIncludesUnobservedDirections compares the full products
+// even when the fit reconstructs every observed teacher output exactly.
+func TestAdapterErrorIncludesUnobservedDirections(t *testing.T) {
+	t.Parallel()
+	f, base, teacher, p := weightFixture(t)
+	p.Rows, p.Input = 1, []float32{1, 0, 0}
+	capture := testcheck.Must(f.CaptureResidual(base, teacher, []representation.ProjectionReading{p}))(t)
+	g := testcheck.Must(f.CompileResidual(capture))(t)
+	if e := testcheck.Must(g.ResidualError(capture))(t); e != 0 {
+		t.Fatal("nonzero error on the only observed direction", e)
+	}
+	measure := func(candidate, reference ThinMap) (float64, error) {
+		m, ok := any(candidate).(interface {
+			AdapterError(ThinMap) (float64, error)
+		})
+		if !ok {
+			t.Fatal("the capture hides an omitted teacher direction")
+		}
+		return m.AdapterError(reference)
+	}
+	check := func(candidate ThinMap) {
+		t.Helper()
+		got := product(transpose(candidate.Left), candidate.Right)
+		want := product(transpose(f.Left), f.Right)
+		var loss, energy float64
+		for i, row := range want {
+			for j, v := range row {
+				d := got[i][j] - v
+				loss += d * d
+				energy += v * v
+			}
+		}
+		if e := testcheck.Must(measure(candidate, f))(t); e != math.Sqrt(loss/energy) {
+			t.Fatal("wrong full projection error", e, loss, energy)
+		}
+	}
+	check(g)
+	check(f)
+	near, _, _, _ := weightFixture(t)
+	near.Right[0][0] = math.Nextafter(near.Right[0][0], math.Inf(1))
+	check(near)
+	for _, change := range []func(*ThinMap){
+		func(m *ThinMap) { m.SourceCenter[0] = 1 },
+		func(m *ThinMap) { m.Left[0] = m.Left[0][1:] },
+		func(m *ThinMap) { m.Right[0][0] = math.Inf(1) },
+		func(m *ThinMap) { m.Left[0][0] = math.NaN() },
+		func(m *ThinMap) { m.TargetCenter, m.Right = []float64{0}, [][]float64{{1}, {2}} },
+	} {
+		bad, _, _, _ := weightFixture(t)
+		change(&bad)
+		if _, err := measure(g, bad); err == nil {
+			t.Fatal("accepted malformed teacher")
+		}
+		if _, err := measure(bad, g); err == nil {
+			t.Fatal("accepted malformed candidate")
+		}
+	}
+	zero, _, _, _ := weightFixture(t)
+	zero.Left[1], zero.Right[1] = zero.Left[0], []float64{-3, -1}
+	if _, err := measure(g, zero); err == nil {
+		t.Fatal("normalized by a zero teacher product")
+	}
+}

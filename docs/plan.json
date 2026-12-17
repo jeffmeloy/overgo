@@ -35,19 +35,8 @@
           "rationale": "After green lanes, resume interrupted phases. Measure changed inputs and reuse only exact matches. Require a publication covering the current surface and compare to the Linux baseline and each prior cell. Reconcile every selected model and task with held-out evidence or an explicit open gap. File new regressions and unscored tasks once. Report failures, exclusions and missing coverage separately. Record the pilot verdict alongside the scorecard. Neither authorizes activation."
         },
         {
-          "id": "weight-span",
-          "title": "Measure the frozen BF16 patch against the entire teacher projection before the depth audit.",
-          "verify": "go test -count=1 ./internal/composition -run '^(TestAdapterErrorIncludesUnobservedDirections|TestCompiledResidualPreservesBaseAndVerifiesExport)$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestPilotExportReloadsBF16AtTheOriginalSite$'",
-          "files": [
-            "internal/composition",
-            "internal/evaluation",
-            "cmd/evaluate"
-          ],
-          "rationale": "The 48 positions in fit 14743b66 come from one family. Compare the reloaded rank 48 and teacher rank 64 linear maps by relative Frobenius error. Record it separately from fit error in the package. Verify against dense products. Keep the patch and fit fixed. This diagnostic uses no audit inputs and earns no task credit."
-        },
-        {
           "id": "memory-baseline",
-          "title": "Measure the two frozen text models on the deduplicated memory controls before judging a transfer.",
+          "title": "Run profile 8cc9da3b with build 43cac0dba on both frozen models before judging a memory transfer.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestReleasedMemoryControlsBindBothModelsAndEveryAnswer$'",
           "files": [
             "internal/evaluation",
@@ -172,6 +161,16 @@
       "title": "Close all selected held-out-quality gaps. Recount on each publication, starting with 21 proposed model-task readings across 12 tasks. Share fixtures and keep checks, failures and denominators separate. Give training its own approved turn.",
       "steps": [
         {
+          "id": "image-families",
+          "title": "Keep TIFA control families and their reversals out of held-out image sampling before rendering.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^(TestTIFASamplingExcludesRelatedControlFamilies|TestTIFAQuestionsAskAboutThePictureOfEachCaption|TestMOSSDevelopmentPairsHoldBothDirectionsAndFreshViews)$'",
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate"
+          ],
+          "rationale": "The scorecard renderer samples by caption ID. Exclude pilot and previously exposed families, including normalized duplicates and reversed object pairs. Reuse the pinned source and licence checks. Prove deterministic membership and fail on too few families. Report coverage on the host before spending a GPU turn. Leave the sealed audit and scorecard verdict untouched."
+        },
+        {
           "id": "unscored-image-gen-20261210t062902z",
           "title": "Measure image-gen held-out-quality. Verify TIFA terms and hold back whole prompt families. Use the frozen local judge, keep failed renders and report each model separately.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-image-gen",
@@ -181,7 +180,10 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Score Krea-2-Turbo, MOSS-Image-SFT-797fa8e678b4f and SenseNova-U1-8B-MoT-Infographic-V3 separately on TIFA v1.0 with a frozen local vision-language judge. Reuse the verified protocol and exclude all development, comparison and pilot families. Record questions, answers, denominators and render failures by model."
+          "rationale": "Score Krea-2-Turbo, MOSS-Image-SFT-797fa8e678b4f and SenseNova-U1-8B-MoT-Infographic-V3 separately on TIFA v1.0 with a frozen local vision-language judge. Reuse the verified protocol and exclude all development, comparison and pilot families. Record questions, answers, denominators and render failures by model.",
+          "depends_on": [
+            "heldout-intake/image-families"
+          ]
         },
         {
           "id": "captions",

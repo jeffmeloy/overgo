@@ -136,20 +136,59 @@ func (f ThinMap) ResidualError(capture artifact.Content) (float64, error) {
 	if len(c.Input) != len(c.Residual) {
 		return 0, errors.New("composition: incomplete residual")
 	}
-	var loss, energy float64
+	var residual residualEnergy
 	for i, x := range c.Input {
 		got, err := f.Predict(x, 0)
 		if err != nil || len(got) != len(c.Residual[i]) {
 			return 0, errors.New("composition: incompatible residual export")
 		}
-		for j, want := range c.Residual[i] {
-			diff := got[j] - want
-			loss += diff * diff
-			energy += want * want
+		residual.add(got, c.Residual[i])
+	}
+	return residual.relative()
+}
+
+// AdapterError measures the relative Frobenius error of the complete
+// additive map. Stream the responses to coordinate vectors and subtract
+// before squaring so nearly equal maps do not cancel in a Gram difference.
+func (f ThinMap) AdapterError(teacher ThinMap) (float64, error) {
+	if err := errors.Join(f.adapterShape(), teacher.adapterShape()); err != nil {
+		return 0, err
+	}
+	if len(f.SourceCenter) != len(teacher.SourceCenter) || len(f.TargetCenter) != len(teacher.TargetCenter) {
+		return 0, errors.New("composition: incompatible adapter dimensions")
+	}
+	column := func(m ThinMap, i int, dst []float64) {
+		clear(dst)
+		for k, row := range m.Right {
+			w := m.Left[k][i]
+			for j, v := range row {
+				dst[j] += w * v
+			}
 		}
 	}
-	if !checked.PositiveFinite64(energy) || !checked.NonNegativeFinite64(loss/energy) {
+	got, want := make([]float64, len(f.TargetCenter)), make([]float64, len(f.TargetCenter))
+	var residual residualEnergy
+	for i := range f.SourceCenter {
+		column(f, i, got)
+		column(teacher, i, want)
+		residual.add(got, want)
+	}
+	return residual.relative()
+}
+
+type residualEnergy struct{ loss, reference float64 }
+
+func (r *residualEnergy) add(got, want []float64) {
+	for j, v := range want {
+		diff := got[j] - v
+		r.loss += diff * diff
+		r.reference += v * v
+	}
+}
+
+func (r residualEnergy) relative() (float64, error) {
+	if !checked.PositiveFinite64(r.reference) || !checked.NonNegativeFinite64(r.loss/r.reference) {
 		return 0, errors.New("composition: no finite residual reference")
 	}
-	return math.Sqrt(loss / energy), nil
+	return math.Sqrt(r.loss / r.reference), nil
 }

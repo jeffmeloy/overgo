@@ -254,7 +254,7 @@ func (q QualifiedRelease) CompilePilotWeight(ctx context.Context, store artifact
 			return v, errors.Join(err, errors.New("evaluation: missing exported bytes"))
 		}
 		if frozen.Valid() {
-			p, err := v.assemble(ctx, store, source, held, env.ID, packagingBuild)
+			p, err := v.assemble(ctx, store, source, loaded, held, env.ID, packagingBuild)
 			if err != nil {
 				return v, err
 			}
@@ -276,23 +276,28 @@ func (q QualifiedRelease) CompilePilotWeight(ctx context.Context, store artifact
 // WeightPackage identifies a reproducible full adapter without storing
 // another copy of the untouched teacher weights.
 type WeightPackage struct {
-	Receipt     artifact.ID `json:"receipt,omitzero"`
-	Fit         artifact.ID `json:"fit"`
-	Adapter     artifact.ID `json:"adapter"`
-	Unchanged   int         `json:"unchanged_tensors"`
-	Graph       artifact.ID `json:"shared_graph"`
-	Channels    int         `json:"control_channels"`
-	Build       string      `json:"build"`
-	Environment artifact.ID `json:"environment"`
+	Receipt         artifact.ID `json:"receipt,omitzero"`
+	Fit             artifact.ID `json:"fit"`
+	Adapter         artifact.ID `json:"adapter"`
+	Unchanged       int         `json:"unchanged_tensors"`
+	Graph           artifact.ID `json:"shared_graph"`
+	Channels        int         `json:"control_channels"`
+	ProjectionError float64     `json:"bf16_projection_relative_frobenius"`
+	Build           string      `json:"build"`
+	Environment     artifact.ID `json:"environment"`
 }
 
-func (v PilotWeight) assemble(ctx context.Context, store artifact.Repository, source WeightTeacher, patch artifact.Content, env artifact.ID, build string) (WeightPackage, error) {
+func (v PilotWeight) assemble(ctx context.Context, store artifact.Repository, source WeightTeacher, loaded composition.ThinMap, patch artifact.Content, env artifact.ID, build string) (WeightPackage, error) {
 	p, err := source.Assemble(patch)
 	if err != nil || p.Receipt.Valid() || p.Adapter.Kind() != artifact.KindFile || p.Adapter == v.Teacher || p.Adapter == v.Patch || p.Unchanged <= 0 || p.Graph.Kind() != artifact.KindProfile || p.Channels <= 0 {
 		return p, errors.Join(err, errors.New("evaluation: incomplete control adapter"))
 	}
+	p.ProjectionError, err = loaded.AdapterError(source.Factors)
+	if err != nil {
+		return p, err
+	}
 	p.Fit, p.Build, p.Environment = v.Receipt, build, env
-	report, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/pilot-weight-package/v2"), p)
+	report, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/pilot-weight-package/v3"), p)
 	if err != nil {
 		return p, err
 	}

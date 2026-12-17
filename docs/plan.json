@@ -26,26 +26,25 @@
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
         {
-          "id": "audit",
-          "title": "Replay the full path from release ID to a generated image. Judge the frozen Qwen3.5-4B bridge once against native MOSS on fresh families.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestFrozenBridgeAuditUsesFreshFamiliesAndNativeControls$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Bind release, kernels, inputs, seeds, recipe and budget before unsealing. Compare paired served images at equal cost, both swap directions, retention, off-target changes, whole-image quality, failures, fallback, latency and peak memory. Replay an output from its receipt. Report scoped gain, decline or uncertainty under frozen bounds. Never tune on spent families. No vision or video credit for text. Activation stays separate.\n\nNote: No candidate means keep families sealed and record the unmet condition."
-        },
-        {
           "id": "scorecard",
-          "title": "Publish the first MOSS pilot's full scorecard as the pre-intake baseline. Use go run ./cmd/loop -improve when dispatched. Reassess downstream experiments from the audit before merging or pruning them.",
+          "title": "Publish the first MOSS pilot's full scorecard as the pre-intake baseline. Use go run ./cmd/loop -improve when dispatched. Report the native fallback and the development probe separately. Keep the audit sealed for a qualifying candidate.",
           "verify": "go run ./cmd/validate -scorecard",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "After green lanes, resume interrupted phases. Measure changed inputs and reuse only exact matches. Require a publication covering the current surface and compare to the Linux baseline and each prior cell. Reconcile every selected model and task with held-out evidence or an explicit open gap. File new regressions and unscored tasks once. Report failures, exclusions and missing coverage separately. Record the pilot verdict alongside the scorecard. Neither authorizes activation.",
-          "depends_on": [
-            "pilots/audit"
-          ]
+          "rationale": "After green lanes, resume interrupted phases. Measure changed inputs and reuse only exact matches. Require a publication covering the current surface and compare to the Linux baseline and each prior cell. Reconcile every selected model and task with held-out evidence or an explicit open gap. File new regressions and unscored tasks once. Report failures, exclusions and missing coverage separately. Record the pilot verdict alongside the scorecard. Neither authorizes activation."
+        },
+        {
+          "id": "compile",
+          "title": "Capture projection inputs and teacher residual once, then compile and verify a lower-rank export",
+          "verify": "go test ./internal/composition -count=1 -run '^(TestWeightFitBindsProjectionInputsAndTeacherResidual|TestCompiledResidualPreservesBaseAndVerifiesExport)$' \u0026\u0026 go test ./internal/latentimage -count=1 -run '^TestAdapterPairRoundTripPreservesProjection$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestDevelopmentProbeBindsItsPairSitesAndRecovery$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^(TestPilotExportReloadsBF16AtTheOriginalSite|TestPilotComparisonRequiresFrozenSearch|TestPilotComparisonSeparatesDrawingAndJudging)$'",
+          "files": [
+            "internal/composition",
+            "internal/evaluation",
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "Bind the exact projection inputs and teacher residual to the chosen site. Reuse that capture across fits. Verify the exported candidate against the unchanged base and record a scoped decline if necessary. Keep the teacher-task and retention audit independent of the fit and the donor bridge.\n\nNote: Check the pinned Apache-2.0 moss-control rank-64 attention output patch on verified native projection operands. Keep fit, teacher evaluation and all retention data disjoint."
         },
         {
           "id": "qwen4",
@@ -58,18 +57,8 @@
           ],
           "rationale": "Reuse the control protocol and implementation. Pair Qwen4 with native MOSS on matched fit prompts, record alignment exclusions and repeat selection and calibration on development data only. Freeze the recipe, fallback and resource bound. Compare with native and small controls once on fresh sealed families. Report quality, retention, latency, peak memory and a separate verdict or scoped decline. Never reuse audit feedback for fitting.",
           "depends_on": [
-            "qwen4-serving/encoder",
-            "pilots/audit"
+            "qwen4-serving/encoder"
           ]
-        },
-        {
-          "id": "compile",
-          "title": "Capture projection inputs and teacher residual once, then compile and verify a lower-rank export",
-          "verify": "go test ./internal/composition -count=1 -run '^(TestWeightFitBindsProjectionInputsAndTeacherResidual|TestCompiledResidualPreservesBaseAndVerifiesExport)$'",
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "Bind the exact projection inputs and teacher residual to the chosen site. Reuse that capture across fits. Verify the exported candidate against the unchanged base and record a scoped decline if necessary. Keep the teacher-task and retention audit independent of the fit and the donor bridge."
         },
         {
           "id": "weight-audit",
@@ -123,25 +112,13 @@
       "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
       "steps": [
         {
-          "id": "probe-sweep",
-          "title": "Reuse one development failure and matched control for the two-site MOSS probe.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestTwoSiteMOSSProbesLinkLocalChangesToServedImages$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Use search e122eab1 and its first discordant spatial pair. Hold recipe, prompt and seed fixed. Compare native, ridge and shuffled-match across both directions at each site, then require both original PNGs on recovery. Link dataset IDs, changed activations, completed images, both scores and protected losses in the receipt. Reuse matching attempts. Keep helpful, harmful, failed and null outcomes. Keep comparison and audit families sealed."
-        },
-        {
           "id": "media-latent-inspection",
           "title": "Inspect one image or clip and replay a localized change to its latent trajectory",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestLocalizedMOSSAndWanReplayPreservesPairedTraceIdentity$'",
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Reopen paired image and clip traces through the ordinary experiment entry. Reuse the matched and swapped control design for one region-scoped MOSS edit and one time-scoped Wan edit. Measure the intended change and preservation elsewhere, including motion and order, on complete outputs. Keep a scoped null result. Require separate evidence for each modality.",
-          "depends_on": [
-            "forward-fit/probe-sweep"
-          ]
+          "rationale": "Reopen paired image and clip traces through the ordinary experiment entry. Reuse the matched and swapped control design for one region-scoped MOSS edit and one time-scoped Wan edit. Measure the intended change and preservation elsewhere, including motion and order, on complete outputs. Keep a scoped null result. Require separate evidence for each modality."
         },
         {
           "id": "response-attribution",
@@ -363,7 +340,7 @@
           ],
           "rationale": "Use one compatible local target. Reuse pinned captures and the existing fit. Compare native MOSS, unchanged bridge and forward-only residual. Only with training approval compare Muon from scratch and analytical initialization at matched rank, data and total budget. Charge capture, solves, training and serving. Record recipe, data, fit, time to target, independent task gains and protected losses. Retain negative evidence. Stop on no transfer.",
           "depends_on": [
-            "pilots/audit"
+            "pilots/qwen4"
           ]
         }
       ]
@@ -382,7 +359,6 @@
           ],
           "rationale": "Use both verdicts. Bind predictions, control, intervention, retention, cost and stop. Separate seed noise, disagreements, shared failures and ties. Count qualified options by task. Reaudit any memory project, reader or generation change. Use only request features and inventory. Exclude labels, family IDs and later telemetry. Charge load, switch, fallback, first-output and memory. Keep fixed on doubt or one option. Report unavailable with none. Close unsupported invocation and audit with evidence.",
           "depends_on": [
-            "pilots/audit",
             "pilots/weight-audit"
           ]
         },
@@ -428,7 +404,7 @@
           ],
           "rationale": "Require an admitted seam in the pilot receipt. Otherwise record the unmet condition and skip execution. Compare additive transfer with matched norm and native controls. Record which attributes changed and which were preserved. Feed only development evidence to the next choice.",
           "depends_on": [
-            "pilots/audit"
+            "pilots/qwen4"
           ]
         },
         {
@@ -441,7 +417,7 @@
           ],
           "rationale": "Run the factorial comparison only when both frozen pilot verdicts qualify compatible MOSS candidates. Otherwise record the unmet prerequisite. Compare both single changes and their combination to the same native control. Keep the best simpler eligible option on a tie. Record interaction costs and effects separately. No audit examples or scores enter fitting.",
           "depends_on": [
-            "pilots/audit",
+            "pilots/qwen4",
             "pilots/weight-audit"
           ]
         },
@@ -455,7 +431,6 @@
           ],
           "rationale": "Use a reproduced failure from either pilot or their compatible combination. Reuse one matched probe. Bind the failing recipe, reference and error to an executed site. Retain original gains and check recovery on fresh families. If neither pilot fails, inspect the combination verdict when available before judging whether repair is needed. No repair based on audit feedback may reuse the exposed families for qualification.",
           "depends_on": [
-            "forward-fit/probe-sweep",
             "composition-follow-ons/combined-recipe"
           ]
         }
@@ -476,8 +451,6 @@
           ],
           "rationale": "Start with one read-only lookup and a labelled panel on an admitted text recipe. Bind the residual tap, hypothesis and matched controls. Check ordinary policy or renderer fixes first. Compare deterministic and model-proposed edits under one budget. Record provenance, withdrawals, costs and the baseline. Require a separate readout for formatting. Leave the frozen candidates and fresh turns to served-effect.",
           "depends_on": [
-            "forward-fit/probe-sweep",
-            "pilots/audit",
             "pilots/weight-audit"
           ]
         },
@@ -504,7 +477,6 @@
           ],
           "rationale": "After the initial pilots, an installed reasoning model repeatedly reaches its output cap on graded tasks. Select an independent panel and an admitted edit site for this objective. Credit higher task accuracy at matched output budget only when long-context retention also clears its margin. Report a reduction in cap hits separately from a quality gain.",
           "depends_on": [
-            "pilots/audit",
             "pilots/weight-audit"
           ]
         }
@@ -560,7 +532,6 @@
           ],
           "rationale": "Use an eligible smaller parent from either single-change study and its compression-only control. A recorded decline settles that study without supplying a parent. If neither has a serving benefit and task headroom, record why neither supports the edit. Otherwise compare one localized correction against the intact and compressed recipes on fresh cases.",
           "depends_on": [
-            "forward-fit/probe-sweep",
             "compression-repair/quantized-projection",
             "compression-repair/pruned-block"
           ]
@@ -608,7 +579,6 @@
           ],
           "rationale": "After the MOSS image pilot has a verdict, an admitted Wan recipe has a reproducible quantization or compositing loss, a compatible intact reference and a complete clip evaluator. Credit video recovery only from the served clips and their protected attributes. Table 12's text-to-visual-understanding result motivates this transfer experiment.",
           "depends_on": [
-            "pilots/audit",
             "forward-fit/media-latent-inspection"
           ]
         },
@@ -633,10 +603,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "With scope approval replay control-study/compare against fixed order on fresh matched families independently of routing. Freeze policies and difficulty first. Count failures, withdrawals, resumptions, preparation, GPU, CPU and human work once. Require repeated savings at matched quality or higher yield at equal budget with retention. Keep fixed on uncertainty. At campaign close reconcile ../overgo_plans/future_plan.json for an independent repair retrieval pilot.",
-          "depends_on": [
-            "pilots/audit"
-          ]
+          "rationale": "With scope approval replay control-study/compare against fixed order on fresh matched families independently of routing. Freeze policies and difficulty first. Count failures, withdrawals, resumptions, preparation, GPU, CPU and human work once. Require repeated savings at matched quality or higher yield at equal budget with retention. Keep fixed on uncertainty. At campaign close reconcile ../overgo_plans/future_plan.json for an independent repair retrieval pilot."
         }
       ]
     },

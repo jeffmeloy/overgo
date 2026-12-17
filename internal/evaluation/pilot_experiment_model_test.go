@@ -109,3 +109,107 @@ func TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies(t *testing.T)
 		t.Fatal("changed comparison result or credit for duplicate attempts", out.Receipt, out.Comparison, out.Decision)
 	}
 }
+
+// TestQualifiedMOSSFallbackKeepsTheAuditSealed binds the terminal decline to
+// the complete search and the original native recipe with no family release.
+func TestQualifiedMOSSFallbackKeepsTheAuditSealed(t *testing.T) {
+	t.Parallel()
+	decision := studyReading[PilotCalibration](t, "calibration", "calibration-replay")
+	search := studyReading[PilotSearch](t, "search", "search-replay")
+	panel := studyReading[MOSSDevelopment](t, "panel")
+	projection := studyReading[PilotConditioning](t, "conditioning")
+	receipt := decision.Receipt
+	decision.Receipt = artifact.ID{}
+	if receipt.DigestHex() != "d14c32677af2b2cdfc7a0b02f06e43451db6b53c16cc4dabf9e85ce7e75b711d" ||
+		testcheck.Must(artifact.JSONID(artifact.KindEvidence, decision))(t) != receipt ||
+		decision.Fallback != panel.Native.Recipe || decision.Search != search.Receipt || decision.Requests != projection.Requests ||
+		decision.Projection != projection.Input || decision.Rows != projection.Positions || len(decision.Matched) != len(projection.Arms) ||
+		search.Combined != search.Fixed || search.Fixed.Arm != "native" || len(search.Fitness) != 3 {
+		t.Fatal("changed development disposition", decision)
+	}
+	for i, arm := range projection.Arms {
+		if arm.Name != decision.Matched[i] || arm.Failure != "" {
+			t.Fatal("unverified calibration inputs", arm)
+		}
+	}
+	for _, v := range search.Fitness {
+		if v.Fit || !slices.Contains(v.Regressed, "spatial") {
+			t.Fatal("changed basis for keeping native", v)
+		}
+	}
+}
+
+// TestTwoSiteMOSSProbesLinkLocalChangesToServedImages verifies the two complete
+// development directions, including exact recovery, after an independent judgment.
+func TestTwoSiteMOSSProbesLinkLocalChangesToServedImages(t *testing.T) {
+	t.Parallel()
+	drawn := studyReading[PilotDraws](t, "probe-draws", "probe-draws-replay")
+	report := studyReading[ProbeResult](t, "probe-result", "probe-replay")
+	if !reflect.DeepEqual(report.Draws, drawn) || len(drawn.Draws) != 10 || len(report.Judged.Arms) != 4 {
+		t.Fatal("incomplete paired edits, recovery images or judgment")
+	}
+
+	pass := studyReading[PilotDraws](t, "draws-pilot")
+	answers := studyReading[PilotJudgments](t, "judgments", "judgments-replay")
+	search := studyReading[PilotSearch](t, "search", "search-replay")
+	panel := studyReading[MOSSDevelopment](t, "panel")
+	if report.Items != [2]string{"paintskill_267", "paintskill_409"} || report.Panel != panel.ID || report.Search != search.Receipt || drawn.Projection != report.Search ||
+		report.Judged.Projection != report.Search || report.Judged.Judge != answers.Judge || pass.Witness != drawn.Witness ||
+		!slices.Equal(pass.Draws[4:6], report.Native) || !slices.Equal(answers.Arms[0].Cases[4:6], report.Controls) ||
+		!report.Controls[0].Spatial || report.Controls[1].Spatial || report.Controls[0].Photo || report.Controls[1].Photo {
+		t.Fatal("changed spatial miss, reverse, seeds or original judge")
+	}
+	// Both shuffles trade the correct reverse for a corrected miss.
+	// Only ridge at the initial projection preserves the reverse and fixes the miss.
+	spatial := [...]bool{true, true, false, true, true, false, false, true}
+	photo := [...]bool{false, false, false, false, false, false, true, true}
+	changes := [...]int{40448, 40443, 42959, 42960, 42949, 42942, 42956, 42955}
+	seen := map[artifact.ID]bool{}
+	var total pilotCost
+	for i, draw := range drawn.Draws {
+		n := report.Native[i%2]
+		if draw.Case != n.Case || draw.Request != n.Request || draw.Seed != n.Seed || n.Seed != 2127146614 || draw.Run == n.Run || seen[draw.Run] ||
+			draw.Run.Kind() != artifact.KindRun || draw.Image.Kind() != artifact.KindOutput || draw.Failure != "" || draw.Device <= 0 || draw.Peak == 0 {
+			t.Fatal("changed case, request or attempt", draw)
+		}
+		seen[draw.Run] = true
+		testcheck.NoError(t, total.add(draw.pilotExpense))
+		if i >= 8 {
+			if draw.Arm != "recovery" || draw.Image != n.Image || draw.Reading.Valid() || draw.Selected != 0 || draw.Changed != 0 {
+				t.Fatal("native output did not recover", draw)
+			}
+			continue
+		}
+		site := []string{"text_embedder.proj", "text_embedder.blocks.0.proj"}[i/4]
+		source := []string{"ridge", "shuffled-match"}[i/2%2]
+		arm := report.Judged.Arms[i/2]
+		if draw.Arm != site+"/"+source || arm.Arm != draw.Arm || len(arm.Cases) != 2 || arm.Failure != "" || arm.Failed != 0 ||
+			draw.Reading.Kind() != artifact.KindEvidence || seen[draw.Reading] || draw.Selected != 14 || draw.Changed != changes[i] || draw.Image == n.Image {
+			t.Fatal("missing or repeated probe reading", draw)
+		}
+		seen[draw.Reading] = true
+		v := arm.Cases[i%2]
+		if v.Run != draw.Run || v.Case != draw.Case || v.Family != report.Controls[i%2].Family || v.Failure != "" {
+			t.Fatal("judge answered about a different image", v)
+		}
+		if v.Spatial != spatial[i] || v.Photo != photo[i] {
+			t.Fatal("changed correction or protected result", draw.Arm, v)
+		}
+		if i%2 == 0 {
+			counted := PilotReading{Cases: arm.Cases}
+			counted.countAnswers()
+			if counted.Photo != arm.Photo || counted.Spatial != arm.Spatial || counted.Joint != arm.Joint || arm.Report.Kind() != artifact.KindEvaluation {
+				t.Fatal("unsubstantiated arm totals", arm)
+			}
+			testcheck.NoError(t, total.add(pilotExpense{Wall: arm.Wall, CPU: arm.CPU, Device: arm.Device, Peak: arm.Peak}))
+		}
+	}
+	id := report.Receipt
+	report.Receipt = artifact.ID{}
+	if total != (pilotCost{Device: 573_919_003_548, Wall: 1_840_162_798_387, CPU: 595_323_333_000, Peak: 24_531_150_464}) ||
+		id.DigestHex() != "955a125b3f27470d2b807c7f6bdb9cd91bf3ec55d13cad69609465af3b7dc279" ||
+		id != testcheck.Must(artifact.JSONID(artifact.KindEvidence, report))(t) {
+		t.Fatal("altered probe receipt", id)
+	}
+	t.Logf("eight edits and two recoveries plus four independent judgments cost %+v", total)
+}

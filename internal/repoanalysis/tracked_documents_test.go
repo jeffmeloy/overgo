@@ -167,6 +167,7 @@ func TestWalk(t *testing.T) {
 		"internal/walk/embed_test.go":    []byte("package walk\nimport \"embed\"\n//go:embed testdata/embedded\nvar embedded embed.FS\n"),
 		"internal/listed/listed.go":      []byte("package listed\nfunc List() { os.ReadDir(\".\") }\n"),
 		"internal/listed/listed_test.go": []byte("package listed\nfunc TestList(t *testing.T) { open(\"testdata/known.json\") }\n"),
+		"internal/globs/globs_test.go":   []byte("package globs\nfunc TestFiles(t *testing.T) { filepath.Glob(\"testdata/*.jinja\") }\n"),
 	}))(t)
 	documents := []string{
 		"docs/REPORT.md", "docs/baseline.json", "docs/golden.json", "docs/imported.json",
@@ -174,7 +175,7 @@ func TestWalk(t *testing.T) {
 		"docs/tested.json", "docs/generated.json", "docs/verification/exact-pins.json", "fixtures/blocks/resblock.json", "fixtures/blocks/unused.json", "fixtures/orphan.json",
 		"internal/listed/testdata/known.json", "internal/policy/rules.json", "internal/walk/formatted/e.json", "internal/walk/golden/d.bin",
 		"internal/walk/golden/d.json", "internal/walk/named.json", "internal/walk/testdata/embedded/g.json", "internal/walk/testdata/listed/a.json",
-		"internal/walk/testdata/rows/b.json", "report.json",
+		"internal/walk/testdata/rows/b.json", "report.json", "internal/globs/testdata/a.jinja", "internal/globs/testdata/nested/b.jinja",
 	}
 	census := testcheck.Must(TrackedDocumentCensus(snapshot, documents))(t)
 	var measured []string
@@ -217,6 +218,8 @@ func TestWalk(t *testing.T) {
 		"internal/walk/testdata/listed/a.json W= R= U=internal/walk",
 		"internal/walk/testdata/rows/b.json W= R= U=internal/walk",
 		"report.json W= R=",
+		"internal/globs/testdata/a.jinja W= R=internal/globs T=internal/globs",
+		"internal/globs/testdata/nested/b.jinja W= R=",
 	}
 	if !slices.Equal(measured, want) {
 		t.Fatalf("census:\n%s\nwant:\n%s", strings.Join(measured, "\n"), strings.Join(want, "\n"))

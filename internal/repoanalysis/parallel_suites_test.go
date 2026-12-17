@@ -34,12 +34,11 @@ import (
 func TestSuitesRunInParallel(t *testing.T) {
 	t.Parallel()
 	for _, suite := range ParallelSuites {
-		t.Run(suite.Directory, func(t *testing.T) {
+		t.Run(path.Dir(suite.Pattern), func(t *testing.T) {
 			t.Parallel()
-			directory := filepath.Join("..", "..", filepath.FromSlash(suite.Directory))
-			files, err := filepath.Glob(filepath.Join(directory, "*_test.go"))
+			files, err := filepath.Glob(filepath.Join("..", "..", filepath.FromSlash(suite.Pattern)))
 			if err != nil || len(files) == 0 {
-				t.Fatalf("no test files in %s: %v", directory, err)
+				t.Fatalf("no test files matching %s: %v", suite.Pattern, err)
 			}
 			for _, file := range files {
 				if slices.Contains(suite.Bound, filepath.Base(file)) {
@@ -72,7 +71,7 @@ func TestSuitesRunInParallel(t *testing.T) {
 			t.Fatalf("the checkout holds no browser test (%s)", clioptions.BrowserTestPrefix)
 		}
 		for _, directory := range slices.Sorted(maps.Keys(holding)) {
-			if !slices.ContainsFunc(ParallelSuites, func(suite ParallelSuite) bool { return suite.Directory == directory }) {
+			if !slices.ContainsFunc(ParallelSuites, func(suite ParallelSuite) bool { return path.Dir(suite.Pattern) == directory }) {
 				t.Errorf("%s holds browser tests, which the webui lane runs side by side, and is no parallel suite (ParallelSuites)", directory)
 			}
 		}

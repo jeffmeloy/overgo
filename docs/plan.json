@@ -21,24 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "lane-coverage",
-      "title": "Keep host-only checks off the card and preserve real fixture readers. Use recorded execution and actual replay to judge each proposed change.",
-      "steps": [
-        {
-          "id": "readers",
-          "title": "Trace fixture reach through source directory names to actual invalidated passes. Eliminate confirmed false reads while preserving directory traversal and transitive manifest coverage.",
-          "verify": "go test -tags=wholetree -count=1 ./internal/landing -run '^TestReachInvariants$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestTrackedDocumentCensusFollowsTheName$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestATestdataChangeReachesOnlyTheTestsThatReadIt$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/landing",
-            "cmd/speech-capture",
-            "internal/inferencesurface"
-          ],
-          "rationale": "SQA-884. Check actual executed functions and package fallback for testdata changes before changing selection. Require positive and negative mutations for package literals, dynamic reads, full walks, embeds and deleted files. Keep broad selection for unknown reads. No blanket testdata exemption."
-        }
-      ]
-    },
-    {
       "id": "qwen4",
       "title": "Keep native Q8_0. The first expert disagreement with the Q8 reference agrees with the independent parent. Isolate later routing effects on both Germany bounds. Protect 31 complete matches, 629 of 653 fixed picks, vision and Flash Next.",
       "steps": [

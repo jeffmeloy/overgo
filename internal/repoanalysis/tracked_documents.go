@@ -956,10 +956,13 @@ func (index documentIndex) named(pkg, name string, into map[int]bool) {
 	}
 	index.carried(name, into)
 	if strings.ContainsRune(name, '*') {
-		for document, at := range index.at {
-			// A pattern that does not read names no document.
-			if matched, err := path.Match(name, document); matched && !errors.Is(err, path.ErrBadPattern) {
-				into[at] = true
+		// Like exact names, globs can be relative to the package running
+		// the test or to the checkout. A star never crosses a slash.
+		for _, pattern := range []string{name, path.Join(pkg, name)} {
+			for document, at := range index.at {
+				if matched, err := path.Match(pattern, document); matched && !errors.Is(err, path.ErrBadPattern) {
+					into[at] = true
+				}
 			}
 		}
 	}

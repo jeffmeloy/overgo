@@ -14,7 +14,7 @@ import (
 
 // referenceRoots are the top-level directories a repository path in prose
 // starts with.
-var referenceRoots = []string{"cmd/", "internal/", "docs/", "fixtures/", "scripts/"}
+var referenceRoots = []string{"cmd", "internal", "docs", "fixtures", "scripts"}
 
 // testDeclaration opens a test function in a test file.
 const testDeclaration = "func Test"
@@ -127,10 +127,10 @@ func reference(word string) (string, bool) {
 	if strings.HasPrefix(name, "Test") && len(name) > len("Test") && unicode.IsUpper(rune(name[len("Test")])) && !strings.ContainsAny(name, "/.-") {
 		return name, true
 	}
-	if !slices.ContainsFunc(referenceRoots, func(root string) bool { return strings.HasPrefix(name, root) }) {
+	root, rest, _ := strings.Cut(name, "/")
+	if !slices.Contains(referenceRoots, root) {
 		return "", false
 	}
-	_, rest, _ := strings.Cut(name, "/")
 	last := name[strings.LastIndex(name, "/")+1:]
 	if rest == "" || unicode.IsDigit(rune(rest[0])) || len(last) < shortestName {
 		return "", false

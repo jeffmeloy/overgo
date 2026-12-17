@@ -2,6 +2,7 @@ package sampling
 
 import (
 	"math/rand/v2"
+	"os"
 	"strings"
 	"testing"
 
@@ -16,6 +17,28 @@ func newGBNFGrammar(source, root string, tokenPieces [][]byte, eosTokens []int) 
 		return nil, err
 	}
 	return vocabulary.Compile(source, root, GBNFLazyOptions{})
+}
+
+func TestGBNFFileExamples(t *testing.T) {
+	t.Parallel()
+	for _, example := range []struct{ path, accepted, refused string }{
+		{"testdata/boolean-object.gbnf", `{"ok": false}`, `{"ok": null}`},
+		{"testdata/exact-there.gbnf", " there", "there"},
+		{"testdata/im-start-token.gbnf", "<|im_start|>", "<|im_end|>"},
+		{"testdata/lazy-hello.gbnf", ", I am", ", I was"},
+	} {
+		source := testcheck.Must(os.ReadFile(example.path))(t)
+		pieces := bytePieces(example.accepted, example.refused, "")
+		var names map[string]int
+		if example.accepted == "<|im_start|>" {
+			names = map[string]int{example.accepted: 0}
+		}
+		vocab := testcheck.Must(NewGBNFVocabulary(pieces, []int{2}, names))(t)
+		grammar := testcheck.Must(vocab.Compile(string(source), "", GBNFLazyOptions{}))(t)
+		if !gbnfAcceptsTokens(t, grammar, []int{0, 2}) || gbnfAcceptsTokens(t, grammar, []int{1, 2}) {
+			t.Errorf("%s must admit %q and refuse %q", example.path, example.accepted, example.refused)
+		}
+	}
 }
 
 func TestGBNFLiteralsClassesGroupsAndRepetition(t *testing.T) {

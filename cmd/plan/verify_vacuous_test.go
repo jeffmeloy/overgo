@@ -71,7 +71,7 @@ func TestRunVerifyRejectsSkippedGoTest(t *testing.T) {
 	item := plan.Item{ID: "gate"}
 	step := plan.Step{
 		ID:     "skip",
-		Verify: "go test ../../internal/testevidence/testdata/skipfixture -count=1 -v",
+		Verify: "go test ../../internal/testevidence/testdata/skipfixture/skip_test.go -count=1 -v",
 	}
 	err := runVerify(item, step)
 	if err == nil {
@@ -88,7 +88,7 @@ func TestRunVerifyRejectsSkippedBatchMemberBeforeParent(t *testing.T) {
 	step := plan.Step{
 		ID: "dataset", Verify: "true",
 		VerificationBatch: &plan.VerificationBatch{Checkpoints: []plan.VerificationCheckpoint{{
-			ID: "source", Verify: "go test ../../internal/testevidence/testdata/skipfixture -run . -count=1 -v",
+			ID: "source", Verify: "go test ../../internal/testevidence/testdata/skipfixture/skip_test.go -run . -count=1 -v",
 		}}},
 	}
 	if err := runVerify(item, step); err == nil || !strings.Contains(err.Error(), "checkpoint source") || !strings.Contains(err.Error(), "VACUOUS") {

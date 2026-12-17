@@ -123,8 +123,8 @@ func isNamed(expression ast.Expr, name string) bool {
 // ParallelSuite is a directory whose tests run in parallel: Go runs a suite's parallel tests only after every serial
 // one, so each serial test adds its whole time to the suite's wall (TestSuitesRunInParallel).
 type ParallelSuite struct {
-	// Directory is the suite's, from the repository's root.
-	Directory string
+	// Pattern selects the suite's Go tests, excluding nested fixtures.
+	Pattern string
 	// Markers, where any are given, are what a test's body holds for the suite to hold it; a suite with none holds
 	// every test.
 	Markers []string
@@ -134,19 +134,19 @@ type ParallelSuite struct {
 
 // ParallelSuites are the suites every control-plane commit pays for.
 var ParallelSuites = []ParallelSuite{
-	{Directory: "internal/plan"},
-	{Directory: "cmd/plan"},
-	{Directory: "internal/evaluation"},
-	{Directory: "internal/overgodb"},
-	{Directory: "internal/repoanalysis"},
-	{Directory: "internal/server"},
-	{Directory: "cmd/validate", Bound: []string{"verification_workflow_test.go"}},
+	{Pattern: "internal/plan/*_test.go"},
+	{Pattern: "cmd/plan/*_test.go"},
+	{Pattern: "internal/evaluation/*_test.go"},
+	{Pattern: "internal/overgodb/*_test.go"},
+	{Pattern: "internal/repoanalysis/*_test.go"},
+	{Pattern: "internal/server/*_test.go"},
+	{Pattern: "cmd/validate/*_test.go", Bound: []string{"verification_workflow_test.go"}},
 	// The slowest host suites of the gate's test stage, serial until SQA-709: trainingworkflow 133-187 s.
-	{Directory: "internal/trainingworkflow"},
-	{Directory: "internal/loratrain"},
+	{Pattern: "internal/trainingworkflow/*_test.go"},
+	{Pattern: "internal/loratrain/*_test.go"},
 	// The browser tests of the page's own transport, which the webui lane runs side by side with internal/server's
 	// (SQA-760).
-	{Directory: "internal/webuilane"},
+	{Pattern: "internal/webuilane/*_test.go"},
 }
 
 // processGlobal marks a test body that changes state the whole test process shares, which Go allows only in a serial

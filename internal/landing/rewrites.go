@@ -60,7 +60,7 @@ func (l *landing) rewriteTests() error {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 		}
-		if suite := slices.IndexFunc(repoanalysis.ParallelSuites, func(suite repoanalysis.ParallelSuite) bool { return suite.Directory == path.Dir(name) }); suite >= 0 {
+		if suite := slices.IndexFunc(repoanalysis.ParallelSuites, func(suite repoanalysis.ParallelSuite) bool { return path.Dir(suite.Pattern) == path.Dir(name) }); suite >= 0 {
 			if held := repoanalysis.ParallelSuites[suite]; !slices.Contains(held.Bound, path.Base(name)) {
 				if written, err = parallelFirst(written, held.Markers...); err != nil {
 					return fmt.Errorf("%s: %w", name, err)

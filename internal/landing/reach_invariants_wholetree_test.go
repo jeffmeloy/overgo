@@ -128,9 +128,15 @@ func TestReachInvariants(t *testing.T) {
 	// through inferencesurface.Execution on every new text reference.
 	for _, name := range []string{"internal/inference/testdata/qwen4_rows.json.gz", "internal/inference/testdata/qwen4_parent_paths.json.gz"} {
 		reach, known := readers.known(name)
-		if !known || !slices.Contains(reach.Tests, "internal/inference") || slices.Contains(reach.Production, "internal/inferencesurface") {
+		if !known || !slices.Contains(reach.Tests, "internal/inference") || slices.Contains(reach.Production, "internal/inferencesurface") || slices.Contains(reach.Production, "internal/repoanalysis") {
 			t.Errorf("%s must reach its inference test without invalidating execution identities, got production %v, tests %v", name, reach.Production, reach.Tests)
 		}
+	}
+	// The speech recorder compares its entire source tree against Git.
+	// A suite selector and the roots recognized in prose read no such tree.
+	dataset, known := readers.known("internal/dataset/testdata/ami_source_decode_expectations.json")
+	if !known || !slices.Contains(dataset.Production, "cmd/speech-capture") || slices.Contains(dataset.Production, "internal/repoanalysis") {
+		t.Errorf("unexpected dataset fixture readers: %v", dataset.Production)
 	}
 	provenReadersComplete(t, repo, readers)
 	gateReaches := testcheck.Must(discover(repo, readers, gates...))(t)

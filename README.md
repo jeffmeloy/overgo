@@ -574,5 +574,7 @@ are the page acceptances its webui lane runs under go test with
 - Media report — `go run ./cmd/validate -media markdown` (`-media json` for the typed projection)
 - [Training compatibility](docs/TRAINING_COMPATIBILITY.md) — training evidence and scope
 - [Compatibility matrix](docs/COMPATIBILITY.md) — features and verification references
+- [Unicode normalization](internal/unicodenorm/NFC.md) — tokenizer behavior and table provenance
+- [OLMoE reference fixtures](internal/parity/testdata/README.md) — how the structural and generation checks differ
 - [Development plan](docs/plan.json) — current work and completion checks
 - [License](LICENSE) and [software bill of materials](SBOM.cdx.json)

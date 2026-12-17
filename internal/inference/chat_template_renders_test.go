@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -57,8 +56,7 @@ type chatTemplateRenders struct {
 // its goldens were that library's output, nine refusals among them; the
 // models' own renderings refuse none of these conversations.
 func TestChatTemplatesRenderAsTransformersDoes(t *testing.T) {
-	directory := filepath.Join("testdata", "chat_templates")
-	raw := testcheck.Must(os.ReadFile(filepath.Join(directory, "conversations.json")))(t)
+	raw := testcheck.Must(os.ReadFile("testdata/chat_templates/conversations.json"))(t)
 	var battery chatTemplateBattery
 	if err := json.Unmarshal(raw, &battery); err != nil || len(battery.Conversations) == 0 {
 		t.Fatalf("the battery holds no conversation: %v", err)
@@ -67,16 +65,16 @@ func TestChatTemplatesRenderAsTransformersDoes(t *testing.T) {
 	if bos, eos := vocabularyTokenText(runner.vocab, runner.vocab.BOS), vocabularyTokenText(runner.vocab, runner.vocab.EOS); bos != battery.BOS || eos != battery.EOS {
 		t.Fatalf("the test's vocabulary opens and closes with %q and %q, the battery with %q and %q", bos, eos, battery.BOS, battery.EOS)
 	}
-	templates, err := filepath.Glob(filepath.Join(directory, "*.jinja"))
-	if err != nil || len(templates) == 0 {
-		t.Fatalf("no template is on file: %v", err)
+	templates := testcheck.Must(filepath.Glob("testdata/chat_templates/*.jinja"))(t)
+	goldens := testcheck.Must(filepath.Glob("testdata/chat_templates/golden/*.json"))(t)
+	if len(templates) == 0 || len(templates) != len(goldens) {
+		t.Fatalf("found %d templates and %d render captures, want one capture per template", len(templates), len(goldens))
 	}
-	slices.Sort(templates)
 	for _, path := range templates {
 		base := strings.TrimSuffix(filepath.Base(path), ".jinja")
 		t.Run(base, func(t *testing.T) {
 			source := testcheck.Must(os.ReadFile(path))(t)
-			raw, err := os.ReadFile(filepath.Join(directory, "golden", base+".json"))
+			raw, err := os.ReadFile(filepath.Join(filepath.Dir(path), "golden", base+".json"))
 			if err != nil {
 				t.Fatalf("%v; write the goldens with %s", err, chatTemplateRendersScript)
 			}

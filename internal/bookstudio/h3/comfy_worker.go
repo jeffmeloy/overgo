@@ -688,9 +688,9 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 			"inputs": map[string]any{
 				"model":                  []any{"46", 0},
 				"selection":              "sla",
-				"selection.keep_percent": 35.0,
+				"selection.keep_percent": 20.0,
 				"start_percent":          0.2,
-				"end_percent":            0.9,
+				"end_percent":            1.0,
 				"dense_blocks":           "",
 				"min_tokens":             12288,
 				"extra_tokens":           256,
@@ -1007,7 +1007,7 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 		refH := snap32(spec.RefineHeight, 864)
 		refSteps := spec.RefineSteps
 		if refSteps <= 0 {
-			refSteps = 6
+			refSteps = 4
 		}
 		refDenoise := spec.RefineDenoise
 		if refDenoise <= 0 || refDenoise >= 1.0 {

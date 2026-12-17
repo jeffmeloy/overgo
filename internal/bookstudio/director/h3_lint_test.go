@@ -85,8 +85,11 @@ func TestRepairPromptStructuredBeatsAndTwoPanelCard(t *testing.T) {
 		},
 	}
 	sec, rep := RepairPrompt("", req, defaultSceneAnalysis(req))
-	if !strings.Contains(sec.SubjectDefinitions, "close-up portrait on the left and full-body standing pose on the right of <Picture 1>") {
-		t.Fatalf("expected 2-panel character card callout in subject_definitions, got:\n%s", sec.SubjectDefinitions)
+	if !strings.Contains(sec.SubjectDefinitions, "<Subject 1> is Mr. White from <Picture 1>") {
+		t.Fatalf("expected clean <Picture 1> citation in subject_definitions, got:\n%s", sec.SubjectDefinitions)
+	}
+	if strings.Contains(sec.SubjectDefinitions, "portrait on the left") {
+		t.Fatalf("subject_definitions must not include spatial layout text that causes duplicate characters, got:\n%s", sec.SubjectDefinitions)
 	}
 	if !strings.Contains(sec.SubjectDefinitions, "<Audio 1> is the voice-timbre reference for <Subject 1> (S1)") {
 		t.Fatalf("expected dedicated <Audio 1> line in subject_definitions, got:\n%s", sec.SubjectDefinitions)

@@ -51,7 +51,7 @@ func main() {
 	screenplayReviewID := flag.String("screenplay-review", "", "Print/write a human-readable screenplay & timing review sheet for a project ID and exit")
 	screenplayReviewOut := flag.String("screenplay-review-out", "", "Optional Markdown file path for -screenplay-review or -import-master")
 	importMasterPath := flag.String("import-master", "", "Import an explicit-attribute Master Screenplay JSON into the BookStudio store, validate continuity, and exit")
-	useMotionContext := flag.Bool("motion-context", true, "Enable zero-VAE ComfyUI-H3-Motion-Context (22f overlap) when importing/compiling a master screenplay")
+	useMotionContext := flag.Bool("motion-context", false, "Enable single-pass zero-VAE ComfyUI-H3-Motion-Context (opt-in; 2-pass 1344x768 cinema defaults to 50% pinned overlap)")
 	mcpMode := flag.Bool("mcp", false, "Run BookStudio as a stdio MCP JSON-RPC 2.0 server for coding agents")
 	flag.Parse()
 

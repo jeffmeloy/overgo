@@ -551,7 +551,8 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 	}
 
 	// Rebuild canonical subject_definitions & retention_analysis following bookstudio_skill.md:
-	// - <Subject N> cites <Picture N> cleanly (noting 2-panel portrait+full-body layout on character sheets).
+	// - <Subject N> cites <Picture N> cleanly without spatial layout instructions (e.g. "portrait on the left"),
+	//   which CFG-distilled H3 checkpoints like PRISM_DMAD_PDMD can misinterpret as scene composition (causing duplicate characters/ghost faces).
 	// - <Audio K> gets its own line binding to <Subject N> (Sx).
 	// - retention_analysis uses <Subject N> (appears in [Shot 1]): fully_preserved/partially_preserved
 	//   and <Audio K>: reference - ... (with zero (Sx) speaker IDs).
@@ -563,9 +564,6 @@ func RepairPrompt(prompt string, req DirectRequest, analysis SceneAnalysis) (Pro
 		if b.Subject > 0 {
 			desc := strings.TrimSpace(b.IdentityPrompt)
 			picCite := fmt.Sprintf("<Picture %d>", b.Picture)
-			if b.Role == RoleCharacter && strings.Contains(strings.ToLower(b.ImagePath), "_card.") {
-				picCite = fmt.Sprintf("the close-up portrait on the left and full-body standing pose on the right of <Picture %d>", b.Picture)
-			}
 			if desc != "" {
 				defLines = append(defLines, fmt.Sprintf("<Subject %d> is %s from %s, %s.", b.Subject, b.Label, picCite, strings.TrimSuffix(desc, ".")))
 			} else {

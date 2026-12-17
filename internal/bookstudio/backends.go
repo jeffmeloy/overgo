@@ -1951,10 +1951,12 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		}
 	}
 
-	// True seamless continuity: for continuous_latent shots, prefer anchoring the ENTIRE last half
-	// of the previous clip (TailClipPath, 17*k+5 frames + stereo audio) at frame_idx=0 inside
-	// MiniMax H3's Video+Audio VAE latent space via LoadVideo -> GetVideoComponents -> MiniMaxH3AddGuide!
-	// Falls back cleanly to legacy 5-frame PNGs + WAV or closing frame when older tails exist.
+	// True seamless continuity:
+	// - When 2-Pass Latent Upscale (960x544 -> 1344x768) is active, ALWAYS use the 50% last-half MP4
+	//   overlap (LoadVideo -> GetVideoComponents -> MiniMaxH3AddGuide pinned in BOTH Pass 1 and Pass 2)
+	//   because LatentUpscale drops MotionContext's noise_mask and unmasked Pass 2 shifts seams.
+	// - Zero-VAE ComfyUI-H3-Motion-Context is used only for single-pass renders (LatentUpscale == false).
+	useMotionCtx := p.Config.UseMotionContext && !p.Config.LatentUpscale
 	var startGuideVideoAbs string
 	var startGuideAbs string
 	var startGuideFramesAbs []string
@@ -1964,7 +1966,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	mcLastClip := !nextShotContinuesInScene(p, shot.ID)
 	mcSaveAbs := ""
 	mcSaveRel := ""
-	if p.Config.UseMotionContext {
+	if useMotionCtx {
 		mcRel := fmt.Sprintf("video/%s/%s_mc_latent.safetensors", shot.ID, attemptID)
 		if absPath, cleanRel, aErr := b.store.ArtifactPath(p.ID, mcRel); aErr == nil {
 			mcSaveAbs = absPath
@@ -1972,7 +1974,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		}
 	}
 	if shot.Mode == "continue" && (shot.TransitionIn == "" || shot.TransitionIn == "continuous_latent") {
-		if p.Config.UseMotionContext && parentMCLatentRel != "" {
+		if useMotionCtx && parentMCLatentRel != "" {
 			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentMCLatentRel))
 			if _, err := os.Stat(cand); err == nil {
 				parentMCLatentAbs = cand
@@ -2030,7 +2032,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 			}
 		}
 	}
-	if p.Config.UseMotionContext && !mcLastClip {
+	if useMotionCtx && !mcLastClip {
 		// Reserve 17 frames for Geiru drop so the trimmed delivered clip retains full target duration.
 		guideOverlapFrames += 17
 	}
@@ -2096,11 +2098,10 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		customUNet = vm
 		lowVM := strings.ToLower(vm)
 		// Baked-in 8-step PRISM-DMAD-PDMD / 10Eros-Max merges need no external Turbo LoRA and use euler/beta, 12/3 shift.
-		// Running slightly above the 8-step floor (default 12 steps, allowing up to 16) sharpens faces, hands, and lip-sync.
 		if strings.Contains(lowVM, "prism") || strings.Contains(lowVM, "10eros") {
 			useSpeedLoRA = false
 			if steps <= 0 || steps > 16 {
-				steps = 12
+				steps = 8
 			}
 			samplerName = "euler"
 			schedulerName = "beta"
@@ -2138,13 +2139,13 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		RefineWidth:                   refW,
 		RefineHeight:                  refH,
 		UseSparseAttention:            p.Config.UseSparseAttention,
-		UseMotionContext:              p.Config.UseMotionContext,
+		UseMotionContext:              useMotionCtx,
 		MotionContextParentLatentPath: parentMCLatentAbs,
 		MotionContextSavePath:         mcSaveAbs,
 		MotionContextSavePrefix:       "bookstudio_mc/" + shot.ID + "_" + attemptID,
 		MotionContextLength:           22,
 		MotionContextAudioLength:      120,
-		MotionContextGeiruDrop:        p.Config.UseMotionContext,
+		MotionContextGeiruDrop:        useMotionCtx,
 		MotionContextSoundRelease:     12,
 		MotionContextLastClip:         mcLastClip,
 		SilentShot:                    strings.TrimSpace(shot.DialogText) == "" && !director.PromptHasDialogue(prompt),
@@ -2228,7 +2229,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	// and Geiru-dropped tail inside ComfyUI before writing the MP4, so the compositor must NOT
 	// trim GuideOverlapFrames a second time!
 	reportedOverlap := guideOverlapFrames
-	if p.Config.UseMotionContext {
+	if useMotionCtx {
 		reportedOverlap = 0
 	}
 	return VideoResult{
@@ -2239,7 +2240,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		GuideOverlapFrames: reportedOverlap,
 		Segments:           maxInt(1, int(math.Ceil((dur*float64(fps))/float64(maxSeg)))),
 		QAScore:            0.92,
-		QANotes:            fmt.Sprintf("Rendered via MiniMax H3 worker (%s, %df total, motion_ctx=%v, %d LoRAs)", graph, frames, p.Config.UseMotionContext, len(loraNodes)),
+		QANotes:            fmt.Sprintf("Rendered via MiniMax H3 worker (%s, %df total, motion_ctx=%v, %d LoRAs)", graph, frames, useMotionCtx, len(loraNodes)),
 	}, nil
 }
 

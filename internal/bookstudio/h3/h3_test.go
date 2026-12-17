@@ -337,8 +337,9 @@ func TestBuildWorkflowGraphMotionContextAndSparseHold(t *testing.T) {
 	if !ok || shNode["class_type"] != "MiniMaxH3SparseHold" {
 		t.Fatalf("expected MiniMaxH3SparseHold at node 47b, got %+v", g["47b"])
 	}
-	if g["47"].(map[string]any)["inputs"].(map[string]any)["end_percent"] != 0.9 {
-		t.Fatalf("expected BlockSparseAttention end_percent=0.9, got %+v", g["47"])
+	if g["47"].(map[string]any)["inputs"].(map[string]any)["end_percent"] != 1.0 ||
+		g["47"].(map[string]any)["inputs"].(map[string]any)["selection.keep_percent"] != 20.0 {
+		t.Fatalf("expected BlockSparseAttention keep_percent=20.0 end_percent=1.0, got %+v", g["47"])
 	}
 	trimNode, ok := g["67"].(map[string]any)
 	if !ok || trimNode["class_type"] != "MiniMaxH3MotionContextTrim" {

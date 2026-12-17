@@ -22,12 +22,12 @@
   "items": [
     {
       "id": "dataset-release",
-      "title": "Use the M3 through M5 checks for M6 export. Run all four training readers on one offline release. Keep curation outside serving. Verify production paths and interrupted replay before live qualification.",
+      "title": "Produce all four M6 views from one membership. External train includes audit families. Require explicit fit membership before any update, and original contexts for evaluation. Reuse offline readers for recovery and parity. Keep curation outside serving.",
       "steps": [
         {
           "id": "export",
           "title": "Reuse M4 attempts, assembly and the first audit. Check validity, variant changes, stale attempts and stopping across rounds. Share recorded calls with M5 and keep the independent M3 check. Read one export as SFT, preferences, labelled completions and rollouts.",
-          "verify": "go test ./internal/curation -count=1 -run '^TestPhraseStatisticsAndVersionMatchM3$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
+          "verify": "go test ./internal/curation -count=1 -run '^TestPhraseStatisticsAndVersionMatchM3$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestM6PublicationResumesFromOneMembership$'",
           "files": [
             "internal/curation",
             "internal/dataset",

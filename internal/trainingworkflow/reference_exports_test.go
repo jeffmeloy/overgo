@@ -110,7 +110,7 @@ func TestExportReadersPreserveAllFourWireAndTokenBoundaries(t *testing.T) {
 
 	// Preference pairs: the rendered prompt and full texts are the reference's byte for byte, and the reader learns
 	// each response from the first token after the declared prompt's, not after the responses' shared opening.
-	projected := testcheck.Must(projectPairs(pairs, referenceTemplate, encode))(t)
+	projected := testcheck.Must(projectPairs(pairs, rendered, referenceTemplate, encode))(t)
 	if projected.read != 2 || len(projected.declined) != 0 {
 		t.Fatalf("pairs: read %d, declined %v, want both pinned pairs kept", projected.read, projected.declined)
 	}
@@ -173,7 +173,7 @@ func TestExportReadersPreserveAllFourWireAndTokenBoundaries(t *testing.T) {
 		{"responses that collapse to the same tokens", referenceTemplate, variant(func(record map[string]any) { record["rejected"] = chosen }), declineCollapsed},
 	}
 	for _, scenario := range cases {
-		got := testcheck.Must(projectPairs(scenario.record, scenario.template, encode))(t)
+		got := testcheck.Must(projectPairs(scenario.record, nil, scenario.template, encode))(t)
 		if got.read != 1 || got.declined[scenario.want] != 1 || len(got.lines) != 0 {
 			t.Errorf("%s: read %d, declined %v, kept %q: want it declined as %s", scenario.name, got.read, got.declined, got.lines, scenario.want)
 		}
@@ -187,7 +187,7 @@ func TestExportReadersPreserveAllFourWireAndTokenBoundaries(t *testing.T) {
 		}
 	}
 	mixed := append(slices.Clone(pairs), cases[0].record...)
-	if got := testcheck.Must(projectPairs(mixed, referenceTemplate, encode))(t); got.read != 3 || got.read != bytes.Count(got.lines, []byte("\n"))+got.declined[declinePromptBoundary] {
+	if got := testcheck.Must(projectPairs(mixed, nil, referenceTemplate, encode))(t); got.read != 3 || got.read != bytes.Count(got.lines, []byte("\n"))+got.declined[declinePromptBoundary] {
 		t.Errorf("pairs: read %d, kept %d, declined %v: every record is kept or declined", got.read, bytes.Count(got.lines, []byte("\n")), got.declined)
 	}
 

@@ -90,6 +90,19 @@ func (r *PilotReading) score(cases []GeneratedAnswerCase, observations []generat
 		}
 		c.Photo, c.Spatial = observations[at].Accepted, observations[at+1].Accepted
 		r.Cases[i] = c
+		at += 2
+	}
+	r.countAnswers()
+	return nil
+}
+
+func (r *PilotReading) countAnswers() {
+	r.Photo, r.Spatial, r.Joint, r.Failed = 0, 0, 0, 0
+	for _, c := range r.Cases {
+		if c.Failure != "" {
+			r.Failed++
+			continue
+		}
 		if c.Photo {
 			r.Photo++
 		}
@@ -99,9 +112,7 @@ func (r *PilotReading) score(cases []GeneratedAnswerCase, observations []generat
 		if c.Photo && c.Spatial {
 			r.Joint++
 		}
-		at += 2
 	}
-	return nil
 }
 
 // PilotJudgments binds independent readings to the exact original draw panel.

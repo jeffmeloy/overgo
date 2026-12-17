@@ -22,20 +22,38 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "control-study",
+      "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
+      "steps": [
+        {
+          "id": "compare",
+          "title": "Compare the single combined objective against fixed order. Freeze both searches from development receipts including failures. Judge them once on fresh MOSS families and report both component scores alongside joint quality.",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation",
+            "internal/composition",
+            "internal/latentimage",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion."
+        }
+      ]
+    },
+    {
       "id": "forward-fit",
       "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
       "steps": [
         {
-          "id": "tensor-interventions",
-          "title": "Expose direct, request-scoped tensor observation and steering on the executed graph",
-          "verify": "go test -tags=modeltest ./internal/representation -count=1 -run '^TestScopedMOSSInterventionsReadBackBothExecutedSites$'",
-          "card_work": true,
+          "id": "executed-sites",
+          "title": "Verify scoped MOSS tensor observation and steering at both executed projections against unmodified generation and recovery.",
+          "verify": "go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestScopedMOSSInterventionsReadBackBothExecutedSites$'",
           "files": [
-            "internal/representation",
             "internal/latentimage",
+            "internal/representation",
             "cmd/evaluate"
           ],
-          "rationale": "An experiment can select either real MOSS projection by identity, read its weight and activations, independently intervene on the activation or effective weight, and complete generation. Changed-site readback and the executed program identity accompany the output."
+          "rationale": "Use the exact planned model test at the layer that can run the native generator. Select either projection by identity, read its weight, inputs and outputs, change the activation or the effective weight independently and complete generation. Check program identities, emitted PNGs, request isolation and restoration on the same resident model. No quality credit."
         },
         {
           "id": "probe-sweep",
@@ -46,7 +64,7 @@
           ],
           "rationale": "Hold recipe, prompt and seed fixed. Compare native, matched and shuffled conditioning at one site or stage at a time. Remove it and check baseline recovery. Link dataset ID, executed site, local effect, finished image and protected losses in the existing receipt. Reuse recorded results first. Keep helpful, harmful and null outcomes. Use an admitted development case if the early study declined. Keep comparison and audit families sealed.",
           "depends_on": [
-            "forward-fit/tensor-interventions"
+            "forward-fit/executed-sites"
           ]
         },
         {
@@ -71,27 +89,8 @@
           ],
           "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights.",
           "depends_on": [
-            "forward-fit/tensor-interventions"
+            "forward-fit/executed-sites"
           ]
-        }
-      ]
-    },
-    {
-      "id": "control-study",
-      "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
-      "steps": [
-        {
-          "id": "compare",
-          "title": "Compare the single combined objective against fixed order. Freeze both searches from development receipts including failures. Judge them once on fresh MOSS families and report both component scores alongside joint quality.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/composition",
-            "internal/latentimage",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion."
         }
       ]
     },
@@ -187,7 +186,7 @@
           ],
           "rationale": "Record which ranks preserved native behavior and which Qwen recovered, with an explicit diagnostic candidate or a scoped decline. The ordinary conditioning bridge can qualify independently.",
           "depends_on": [
-            "forward-fit/tensor-interventions"
+            "forward-fit/executed-sites"
           ]
         },
         {
@@ -199,7 +198,7 @@
           ],
           "rationale": "Bind the exact projection inputs and teacher residual to the chosen site. Reuse that capture across fits. Verify the exported candidate against the unchanged base and record a scoped decline if necessary. Keep the teacher-task and retention audit independent of the fit and the donor bridge.",
           "depends_on": [
-            "forward-fit/tensor-interventions"
+            "forward-fit/executed-sites"
           ]
         },
         {

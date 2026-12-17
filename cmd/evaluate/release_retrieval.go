@@ -254,7 +254,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare, drawComparison, judgeComparison string }
+type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare, drawComparison, judgeComparison, replayComparison string }
 
 type pilotReceipt struct {
 	Baseline artifact.ID                  `json:"baseline"`
@@ -269,6 +269,12 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 	var operation artifact.ID
 	var drawn evaluation.PilotDraws
 	var judged evaluation.PilotJudgments
+	if pilot.replayComparison != "" {
+		operation, err = artifact.ParseID(pilot.replayComparison)
+		if err != nil || operation.Kind() != artifact.KindEvidence {
+			return errors.New("evaluate: expected a frozen comparison receipt")
+		}
+	}
 	if pilot.drawComparison != "" {
 		operation, err = artifact.ParseID(pilot.drawComparison)
 		if err != nil || operation.Kind() != artifact.KindProfile {
@@ -428,15 +434,22 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 			return err
 		}
 		if operation.Valid() {
+			prepare := func(draws evaluation.PilotDraws, judge evaluation.MediaRuntime) evaluation.Runtime {
+				return replayPilotImages(store, draws, judge)
+			}
+			if o.replayComparison != "" {
+				result, err := qualified.ReplayComparison(ctx, store, roots, operation, prepare, native.CheckRows, native.NextBatch(), donor.NextBatch())
+				if err != nil {
+					return err
+				}
+				return json.NewEncoder(os.Stdout).Encode(result)
+			}
 			build, err := runrecord.ExecutableCodeCommit(".")
 			if err != nil {
 				return err
 			}
 			var comparison *evaluation.PilotComparison
 			if o.compare != "" || o.drawComparison != "" || o.judgeComparison != "" {
-				prepare := func(draws evaluation.PilotDraws, judge evaluation.MediaRuntime) evaluation.Runtime {
-					return replayPilotImages(store, draws, judge)
-				}
 				comparison, err = qualified.PreparePilotComparison(ctx, store, roots, build, operation, prepare, native.CheckRows, native.NextBatch(), donor.NextBatch())
 				if err != nil {
 					return err

@@ -9,6 +9,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/composition"
+	"overgo/internal/dataroot"
 	"overgo/internal/processmeasure"
 	"overgo/internal/runrecord"
 )
@@ -177,6 +178,40 @@ type ComparisonResult struct {
 
 var comparisonResultContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-comparison-result/v1"}
 
+// ReplayComparison rebuilds the choices, panel, questions and charges behind
+// a stored verdict. Neither a missing answer nor a missing draw may run here.
+func (q QualifiedRelease) ReplayComparison(ctx context.Context, store artifact.Repository, roots dataroot.Roots, receipt artifact.ID, replay pilotReplay, check projectionCheck, native, donor pilotEncoder) (ComparisonResult, error) {
+	var zero ComparisonResult
+	claim, err := artifact.RequireJSON[ComparisonResult](ctx, store, comparisonResultContract, receipt)
+	if err != nil || claim.Receipt.Valid() || claim.Draws.Projection.Kind() != artifact.KindProfile || len(claim.Draws.Draws) == 0 || claim.Judged.Judge != q.native.Judge {
+		return zero, errors.Join(err, errors.New("evaluation: invalid comparison receipt"))
+	}
+	panel, err := q.PreparePilotComparison(ctx, store, roots, "", claim.Draws.Projection, replay, check, native, donor)
+	if err != nil {
+		return zero, err
+	}
+	// The native plan fixes the judge's model and environment even if
+	// all comparison draws failed. The comparison's own build made both
+	// the fresh draws and their answer plans, in separate processes.
+	evidence, err := RequireEvaluationEvidence(ctx, store, q.native.Evidence)
+	if err != nil {
+		return zero, err
+	}
+	run, err := runrecord.RequireExactRun(ctx, store, claim.Draws.Draws[0].Run)
+	if err != nil {
+		return zero, err
+	}
+	campaign, err := replayCampaign(ctx, store, replay(claim.Draws, q.native.Judge), q.native.Judge, evidence.Plan, run.CodeCommit)
+	if err != nil {
+		return zero, err
+	}
+	result, err := panel.Judge(ctx, campaign, claim.Draws, check, nil)
+	if err != nil || result.Receipt != receipt {
+		return zero, errors.Join(err, errors.New("evaluation: comparison replay differs from stored result"))
+	}
+	return result, nil
+}
+
 // Judge rechecks the exact comparison before taking a judge turn. An
 // already spent comparison can only replay that same instrument and build.
 func (c *PilotComparison) Judge(ctx context.Context, campaign *Campaign, drawn PilotDraws, check projectionCheck, meter judgeMeter) (ComparisonResult, error) {
@@ -222,6 +257,9 @@ func (c *PilotComparison) Judge(ctx context.Context, campaign *Campaign, drawn P
 		return result, err
 	}
 	result.Receipt = content.Descriptor.ID
+	if meter == nil {
+		return result, nil
+	}
 	parents := []artifact.ID{c.Input, c.Search, p.stage}
 	for _, d := range drawn.Draws {
 		parents = append(parents, d.Run)
@@ -237,25 +275,23 @@ func (c *PilotComparison) Judge(ctx context.Context, campaign *Campaign, drawn P
 
 func (c *PilotComparison) result(drawn PilotDraws, judged PilotJudgments, cost pilotCost) (ComparisonResult, error) {
 	out := ComparisonResult{Search: c.search, Draws: drawn, Judged: judged, Decision: "keep fixed"}
-	seen := map[artifact.ID]bool{}
-	for _, d := range drawn.Draws {
-		if !seen[d.Run] {
-			if err := cost.add(d.pilotExpense); err != nil {
-				return out, err
-			}
-			seen[d.Run] = true
-		}
-	}
+	paid := pilotCharges{}
 	cases := c.release.slice.Cases(composition.ComparisonView)
-	for _, r := range judged.Arms {
-		if r.Failure != "" || len(r.Cases) != len(cases) {
-			return out, errors.New("evaluation: incomplete comparison answers")
+	rows := drawn.Draws
+	if drawn.Projection != c.Input || judged.Projection != c.Input || len(judged.Arms) != len(c.input.Arms) || len(rows) != len(judged.Arms)*len(cases) || len(c.input.Draws) != len(cases) {
+		return out, errors.New("evaluation: mismatched comparison panels")
+	}
+	for i, r := range judged.Arms {
+		if r.Arm != c.input.Arms[i] {
+			return out, errors.New("evaluation: changed comparison order")
 		}
-		if r.Plan.Valid() && !seen[r.Plan] {
-			if err := cost.add(pilotExpense{Wall: r.Wall, CPU: r.CPU, Device: r.Device, Peak: r.Peak}); err != nil {
-				return out, err
+		if err := paid.panel(&cost, cases, &rows, r); err != nil {
+			return out, err
+		}
+		for j, v := range r.Cases {
+			if v.Family != c.input.Draws[j].Family {
+				return out, errors.New("evaluation: changed comparison family")
 			}
-			seen[r.Plan] = true
 		}
 		if r.Arm == c.search.Fixed.Arm {
 			out.Fixed = r

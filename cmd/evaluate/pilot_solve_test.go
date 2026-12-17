@@ -159,6 +159,12 @@ func TestPilotComparisonSeparatesDrawingAndJudging(t *testing.T) {
 	if err := runEvaluationCommand(append(flags, "-draw-comparison", "ridge")...); err == nil || !strings.Contains(err.Error(), "comparison profile") {
 		t.Fatalf("drawing needs a bound comparison profile: %v", err)
 	}
+	if err := runEvaluationCommand(append(flags, "-replay-comparison", "ridge")...); err == nil || !strings.Contains(err.Error(), "comparison receipt") {
+		t.Fatalf("replaying needs a comparison receipt: %v", err)
+	}
+	if err := runEvaluationCommand(append(flags, "-replay-comparison", "receipt", "-judge", "judge", "-projector", "projector")...); err == nil || !strings.Contains(err.Error(), "usage:") {
+		t.Fatalf("allowed a live judge during replay: %v", err)
+	}
 	for _, more := range [][]string{{"-judge-comparison", "draws"}, {"-draw-comparison", "profile", "-judge", "judge", "-projector", "projector"}, {"-judge-comparison", "draws", "-judge", "judge", "-projector", "projector", "-search-pilots", "ratings"}} {
 		if err := runEvaluationCommand(append(flags, more...)...); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Fatalf("ambiguous comparison accepted %v: %v", more, err)

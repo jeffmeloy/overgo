@@ -94,6 +94,11 @@ func TestPilotSearchFreezesOnePassAndChargesSharedAttempts(t *testing.T) {
 		t.Fatal("changed control order accepted")
 	}
 	judged.Arms[1].Arm = names[1]
+	judged.Arms[1].Joint++
+	if _, err := run(); err == nil {
+		t.Fatal("search accepted totals its case answers do not support")
+	}
+	judged.Arms[1].Joint--
 	draws.Draws[0].Seed++
 	if _, err := run(); err == nil {
 		t.Fatal("accepted substituted search seed")

@@ -98,9 +98,11 @@ func (q QualifiedRelease) PreparePilotComparison(ctx context.Context, store arti
 	if expected.Valid() && expected != id {
 		return nil, errors.New("evaluation: comparison profile changed")
 	}
-	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/pilot-comparison/" + id.String(), Contents: []artifact.Content{content}, Lineage: artifact.DependencyLineage(id, receipt, q.baseline, q.requests, input.Template)})
-	if err != nil {
-		return out, err
+	if !expected.Valid() {
+		_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/pilot-comparison/" + id.String(), Contents: []artifact.Content{content}, Lineage: artifact.DependencyLineage(id, receipt, q.baseline, q.requests, input.Template)})
+		if err != nil {
+			return out, err
+		}
 	}
 	out = &PilotComparison{ComparisonInputs: ComparisonInputs{id, receipt, input.Arms, len(input.Draws) / 2, len(input.Draws)}, release: q, input: input, search: search, witness: pass.Draws.Witness}
 	out.pool.Input = p.pool.Input

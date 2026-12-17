@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -86,9 +87,9 @@ func TestMOSSComparisonReplaysDistinctChoicesAndCountsFailures(t *testing.T) {
 	if overhead.Device != 2*time.Nanosecond || overhead.Wall <= 0 {
 		t.Fatal("failed to separate fit and comparison costs", overhead)
 	}
-	var judged PilotJudgments
+	judged := PilotJudgments{Projection: out.Projection}
 	for i, arm := range in.Arms {
-		reading := PilotReading{Arm: arm, Plan: planID(t, artifact.KindProfile, arm), Device: time.Nanosecond, Wall: time.Second}
+		reading := PilotReading{Arm: arm, Plan: planID(t, artifact.KindProfile, arm), Report: planID(t, artifact.KindEvaluation, arm), Device: time.Nanosecond, Wall: time.Second}
 		for _, d := range out.Draws[i*2 : i*2+2] {
 			reading.Cases = append(reading.Cases, PilotVerdict{Run: d.Run, Case: d.Case, Family: "pair", Failure: d.Failure})
 			if d.Failure != "" {
@@ -100,5 +101,21 @@ func TestMOSSComparisonReplaysDistinctChoicesAndCountsFailures(t *testing.T) {
 	result := testcheck.Must(comp.result(out, judged, overhead))(t)
 	if result.Comparison.Device != 8*time.Nanosecond || result.Comparison.Failures != 1 || result.Decision != "keep fixed" || result.Saved != 5 || result.Joint.Media != 1 {
 		t.Fatal("hidden failure, unsupported gain or duplicate cost", result)
+	}
+	for name, change := range map[string]func(*PilotReading){
+		"total":                 func(r *PilotReading) { r.Joint++ },
+		"producer":              func(r *PilotReading) { r.Cases[0].Run = out.Draws[0].Run },
+		"failure":               func(r *PilotReading) { r.Cases[0].Failure = "" },
+		"arm":                   func(r *PilotReading) { r.Arm = "native" },
+		"missing plan":          func(r *PilotReading) { r.Plan = artifact.ID{} },
+		"changed shared charge": func(r *PilotReading) { r.Plan = judged.Arms[0].Plan; r.CPU++ },
+	} {
+		before := judged.Arms[1]
+		judged.Arms[1].Cases = slices.Clone(before.Cases)
+		change(&judged.Arms[1])
+		if _, err := comp.result(out, judged, overhead); err == nil {
+			t.Errorf("comparison accepted changed %s", name)
+		}
+		judged.Arms[1] = before
 	}
 }

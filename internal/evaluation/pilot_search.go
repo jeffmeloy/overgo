@@ -1,6 +1,7 @@
 package evaluation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
@@ -91,24 +92,11 @@ func (q QualifiedRelease) frozenSearch(ctx context.Context, store artifact.Repos
 	if build == "" || len(claimed.Arms) == 0 || claimed.Judge != q.native.Judge || drawn.Projection != claimed.Projection {
 		return out, errors.New("evaluation: changed pilot judge or projection")
 	}
-	plan, err := loadEvidencePlan(ctx, store, claimed.Arms[0].Plan)
+	campaign, err := replayCampaign(ctx, store, replay, claimed.Judge, claimed.Arms[0].Plan, "")
 	if err != nil {
 		return out, err
 	}
-	judge := claimed.Judge
-	if err := modelrecipe.RequireModelDefinitionBinding(ctx, store, plan.body.ModelDefinition, judge.Model, judge.Recipe); err != nil {
-		return out, err
-	}
-	env, err := runrecord.RequireEnvironment(ctx, store, plan.body.Environment)
-	if err != nil {
-		return out, err
-	}
-	identity := modelrecipe.ProgramIdentity{Model: judge.Model, Definition: plan.body.ModelDefinition, Recipe: judge.Projection}
-	campaign, err := NewIsolatedCampaign(store, replay, identity, env, plan.body.CodeCommit)
-	if err != nil {
-		return out, err
-	}
-	judged, err := q.judgePanel(ctx, roots, campaign.WithPrompting(PromptingChatTemplate), drawn, p, nil)
+	judged, err := q.judgePanel(ctx, roots, campaign, drawn, p, nil)
 	if err != nil || !reflect.DeepEqual(judged, claimed) {
 		return out, errors.Join(err, errors.New("evaluation: recorded pilot judgments changed"))
 	}
@@ -156,6 +144,27 @@ func (q QualifiedRelease) frozenSearch(ctx context.Context, store artifact.Repos
 	edges = append(edges, artifact.DependencyLineage(out.Receipt, out.Pass, out.Slice)...)
 	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/pilot-search/" + out.Receipt.String(), Contents: []artifact.Content{pass, frozen}, Lineage: edges})
 	return out, err
+}
+
+// replayCampaign reconstructs the isolated judge under the original evidence plan.
+func replayCampaign(ctx context.Context, store artifact.Repository, replay Runtime, judge MediaRuntime, planID artifact.ID, build string) (*Campaign, error) {
+	plan, err := loadEvidencePlan(ctx, store, planID)
+	if err != nil {
+		return nil, err
+	}
+	if err := modelrecipe.RequireModelDefinitionBinding(ctx, store, plan.body.ModelDefinition, judge.Model, judge.Recipe); err != nil {
+		return nil, err
+	}
+	env, err := runrecord.RequireEnvironment(ctx, store, plan.body.Environment)
+	if err != nil {
+		return nil, err
+	}
+	identity := modelrecipe.ProgramIdentity{Model: judge.Model, Definition: plan.body.ModelDefinition, Recipe: judge.Projection}
+	campaign, err := NewIsolatedCampaign(store, replay, identity, env, cmp.Or(build, plan.body.CodeCommit))
+	if err != nil {
+		return nil, err
+	}
+	return campaign.WithPrompting(PromptingChatTemplate), nil
 }
 
 // preparation follows both capture chains. Only the last attempt supplies
@@ -245,6 +254,52 @@ func pairedPilotVerdict(cases []SliceCase, native, arm PilotReading, metric stri
 	return presetVerdict(arm.Arm, wins, losses, ties, nets), nil
 }
 
+type pilotCharges map[artifact.ID]pilotExpense
+
+func (paid pilotCharges) charge(cost *pilotCost, id artifact.ID, e pilotExpense) error {
+	if was, ok := paid[id]; ok {
+		if was != e {
+			return errors.New("evaluation: shared attempt changed charge")
+		}
+		return nil
+	}
+	paid[id] = e
+	return cost.add(e)
+}
+
+// panel consumes one complete arm. Both searches and the comparison count
+// from the ordered answers, including failed draws, before using any totals.
+func (paid pilotCharges) panel(cost *pilotCost, cases []SliceCase, rows *[]PilotDraw, r PilotReading) error {
+	if len(cases) == 0 || len(*rows) < len(cases) || len(r.Cases) != len(cases) || r.Failure != "" {
+		return errors.New("evaluation: incomplete pilot panel")
+	}
+	for i, c := range cases {
+		d, v := (*rows)[i], r.Cases[i]
+		id, err := artifact.JSONID(artifact.KindEvidence, c)
+		if err != nil || d.Case != id || v.Case != id || d.Arm != r.Arm || d.Seed != c.Seed || d.Run.Kind() != artifact.KindRun || d.Run != v.Run || d.Failure != v.Failure ||
+			v.Family == "" || v.Failure != "" && (v.Photo || v.Spatial) {
+			return errors.Join(err, errors.New("evaluation: different pilot case, seed, run or failure"))
+		}
+		if err := paid.charge(cost, d.Run, d.pilotExpense); err != nil {
+			return err
+		}
+	}
+	counted := PilotReading{Cases: r.Cases}
+	counted.countAnswers()
+	if counted.Photo != r.Photo || counted.Spatial != r.Spatial || counted.Joint != r.Joint || counted.Failed != r.Failed {
+		return errors.New("evaluation: pilot totals differ from the recorded answers")
+	}
+	*rows = (*rows)[len(cases):]
+	e := pilotExpense{Wall: r.Wall, CPU: r.CPU, Device: r.Device, Peak: r.Peak}
+	if r.Failed == len(cases) && !r.Plan.Valid() && !r.Report.Valid() && e == (pilotExpense{}) {
+		return nil
+	}
+	if r.Plan.Kind() != artifact.KindProfile || r.Report.Kind() != artifact.KindEvaluation || r.Failed == len(cases) {
+		return errors.New("evaluation: missing or unexpected pilot answers")
+	}
+	return paid.charge(cost, r.Plan, e)
+}
+
 // choosePilots walks the whole ordered pass once. A prefix pays for every
 // preceding control and failure, and each shared draw and judge plan once.
 func (slice ControlSlice) choosePilots(pass artifact.ID, setup pilotCost, pool []PilotArm, drawn PilotDraws, judged PilotJudgments) (PilotSearch, error) {
@@ -255,21 +310,11 @@ func (slice ControlSlice) choosePilots(pass artifact.ID, setup pilotCost, pool [
 		return out, errors.New("evaluation: incomplete single-level pilot pass")
 	}
 	cost := pilotCost{Failures: setup.Failures}
-	paid := map[artifact.ID]pilotExpense{}
-	charge := func(id artifact.ID, e pilotExpense) error {
-		if was, ok := paid[id]; ok {
-			if was != e {
-				return errors.New("evaluation: shared attempt changed charge")
-			}
-			return nil
-		}
-		paid[id] = e
-		return cost.add(e)
-	}
+	paid := pilotCharges{}
 	if err := cost.add(pilotExpense{Wall: setup.Wall, CPU: setup.CPU, Device: setup.Device, Peak: setup.Peak}); err != nil {
 		return out, err
 	}
-	if err := charge(drawn.Witness.Run, drawn.Witness.pilotExpense); err != nil {
+	if err := paid.charge(&cost, drawn.Witness.Run, drawn.Witness.pilotExpense); err != nil {
 		return out, err
 	}
 	for key, e := range judged.PriorFailures {
@@ -277,7 +322,7 @@ func (slice ControlSlice) choosePilots(pass artifact.ID, setup pilotCost, pool [
 		if err != nil || id.Kind() != artifact.KindRun || e.Failure == "" {
 			return out, errors.New("evaluation: invalid failed attempt")
 		}
-		if err := charge(id, e); err != nil {
+		if err := paid.charge(&cost, id, e); err != nil {
 			return out, err
 		}
 	}
@@ -294,26 +339,8 @@ func (slice ControlSlice) choosePilots(pass artifact.ID, setup pilotCost, pool [
 			cost.Failures++
 			continue
 		}
-		if len(rows) < len(cases) || len(r.Cases) != len(cases) {
-			return out, errors.New("evaluation: incomplete pilot pass")
-		}
-		for j, c := range cases {
-			d := rows[j]
-			id, err := artifact.JSONID(artifact.KindEvidence, c)
-			if err != nil || d.Case != id || r.Cases[j].Case != id || d.Arm != fit.Name || d.Seed != c.Seed || d.Run != r.Cases[j].Run || d.Failure != r.Cases[j].Failure {
-				return out, errors.Join(err, errors.New("evaluation: different pilot case, seed, run or failure"))
-			}
-			if err := charge(d.Run, d.pilotExpense); err != nil {
-				return out, err
-			}
-		}
-		rows = rows[len(cases):]
-		if r.Plan.Valid() {
-			if err := charge(r.Plan, pilotExpense{Wall: r.Wall, CPU: r.CPU, Device: r.Device, Peak: r.Peak}); err != nil {
-				return out, err
-			}
-		} else if r.Failed != len(cases) {
-			return out, errors.New("evaluation: missing pilot answers")
+		if err := paid.panel(&cost, cases, &rows, r); err != nil {
+			return out, err
 		}
 		if i == 0 || !fit.Eligible || composition.BridgeControl(fit.Name) {
 			continue

@@ -26,27 +26,13 @@
       "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
       "steps": [
         {
-          "id": "probe-panel",
-          "title": "Bind a development miss and its reverse control to the two-site renderer and existing attempt receipts.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^TestDevelopmentProbeBindsItsPairSitesAndRecovery$'",
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/latentimage"
-          ],
-          "rationale": "Select the first frozen development family with one spatial miss and a correct reverse. Use both directions and all content positions. Reuse ridge, shuffled-match, native negative and baseline images from e122eab1. Bind site, rows, prior attempt, edited PNG and operands to existing pilot receipts. Check native recovery. Keep the generator resident between turns where possible. Refuse changed or non-development inputs. Keep both scores. Diagnostic only."
-        },
-        {
           "id": "probe-sweep",
           "title": "Reuse one development failure and matched control for the two-site MOSS probe.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestTwoSiteMOSSProbesLinkLocalChangesToServedImages$'",
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Hold recipe, prompt and seed fixed. Compare native, matched and shuffled conditioning at one site or stage at a time. Remove it and check baseline recovery. Link dataset ID, executed site, local effect, finished image and protected losses in the existing receipt. Reuse recorded results first. Keep helpful, harmful and null outcomes. Use an admitted development case if the early study declined. Keep comparison and audit families sealed.",
-          "depends_on": [
-            "forward-fit/probe-panel"
-          ]
+          "rationale": "Use search e122eab1 and its first discordant spatial pair. Hold recipe, prompt and seed fixed. Compare native, ridge and shuffled-match across both directions at each site, then require both original PNGs on recovery. Link dataset IDs, changed activations, completed images, both scores and protected losses in the receipt. Reuse matching attempts. Keep helpful, harmful, failed and null outcomes. Keep comparison and audit families sealed."
         },
         {
           "id": "media-latent-inspection",

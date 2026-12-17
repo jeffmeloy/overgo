@@ -195,6 +195,18 @@ func (q QualifiedRelease) JudgePilots(ctx context.Context, roots dataroot.Roots,
 	return q.judgePanel(ctx, roots, campaign, claimed, p, meter)
 }
 
+func (q QualifiedRelease) nativeJudgePlan(ctx context.Context, store artifact.Reader) (Plan, error) {
+	evidence, err := RequireEvaluationEvidence(ctx, store, q.native.Evidence)
+	if err != nil || evidence.Evaluation != q.native.Evaluation {
+		return Plan{}, errors.Join(err, errors.New("evaluation: missing native judgment evidence"))
+	}
+	baseline, err := loadEvidencePlan(ctx, store, evidence.Plan)
+	if err != nil || baseline.body.Media == nil {
+		return Plan{}, errors.Join(err, errors.New("evaluation: missing native judgment plan"))
+	}
+	return baseline, nil
+}
+
 func (q QualifiedRelease) judgePanel(ctx context.Context, roots dataroot.Roots, campaign *Campaign, claimed PilotDraws, p drawPanel, meter judgeMeter) (PilotJudgments, error) {
 	out := PilotJudgments{Projection: claimed.Projection, Judge: q.native.Judge}
 	store := campaign.repository
@@ -202,13 +214,9 @@ func (q QualifiedRelease) judgePanel(ctx context.Context, roots dataroot.Roots, 
 	if err != nil || panel.ID != q.native.Panel || len(panel.Draws) != p.report.Development {
 		return out, errors.Join(err, errors.New("evaluation: native panel changed"))
 	}
-	evidence, err := RequireEvaluationEvidence(ctx, store, q.native.Evidence)
-	if err != nil || evidence.Evaluation != q.native.Evaluation {
-		return out, errors.Join(err, errors.New("evaluation: missing native judgment evidence"))
-	}
-	baseline, err := loadEvidencePlan(ctx, store, evidence.Plan)
-	if err != nil || baseline.body.Media == nil {
-		return out, errors.Join(err, errors.New("evaluation: missing native judgment plan"))
+	baseline, err := q.nativeJudgePlan(ctx, store)
+	if err != nil {
+		return out, err
 	}
 	requests, err := p.requestsForDraws(ctx, store, q.slice.Cases(composition.DevelopmentView), baseline.body.Media.Inputs)
 	if err != nil {

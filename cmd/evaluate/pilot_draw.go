@@ -12,11 +12,13 @@ import (
 	"overgo/internal/cuda/cudnn"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/dataroot"
 	"overgo/internal/devicelibraries"
 	"overgo/internal/evaluation"
 	"overgo/internal/latentimage"
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
+	"overgo/internal/representation"
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 )
@@ -35,9 +37,11 @@ func (reading deviceReading) forDraw(ordinal int, decoder func() (int, error)) (
 	return env.On(devicelibraries.Libraries{CuDNN: build})
 }
 
+var probeSites = [2]string{latentimage.RotaryTextProjection, latentimage.RotaryAttentionProjection}
+
 // drawPilotImages keeps the native generator across compatible draws, giving
 // it back at picture boundaries when another process needs the device.
-func drawPilotImages(ctx context.Context, store *overgodb.Store, q evaluation.QualifiedRelease, model string, profile latentimage.Profile, build string, id artifact.ID, native, donor *latentimage.ConditioningEncoder, comparison *evaluation.PilotComparison) (err error) {
+func (o pilotOptions) drawPilotImages(ctx context.Context, store *overgodb.Store, roots dataroot.Roots, q evaluation.QualifiedRelease, profile latentimage.Profile, build string, id artifact.ID, native, donor *latentimage.ConditioningEncoder, comparison *evaluation.PilotComparison) (err error) {
 	ordinal := device.DefaultOrdinal()
 	env, err := processReading().forDraw(ordinal, cudnn.Version)
 	if err != nil {
@@ -89,14 +93,21 @@ func drawPilotImages(ctx context.Context, store *overgodb.Store, q evaluation.Qu
 			fmt.Fprintf(os.Stderr, "pilot image %d/%d, device %s, peak %d bytes, error %v\n", inputs.Index, inputs.Total, charge, peak, err)
 		}()
 		if g == nil {
-			g, err = latentimage.LoadGenerator(ctx, model, profile, request)
+			g, err = latentimage.LoadGenerator(ctx, o.model, profile, request)
 		} else {
 			err = g.Reset(ctx, request)
 		}
 		if err != nil {
 			return image, peak, charge, err
 		}
-		picture, err := g.DrawProjected(ctx, latentimage.ProjectionRows(inputs.Positive), latentimage.ProjectionRows(inputs.Negative))
+		positive, negative := latentimage.ProjectionRows(inputs.Positive), latentimage.ProjectionRows(inputs.Negative)
+		var picture latentimage.EncodedImage
+		if site, positions, source, reading := inputs.Intervention(); reading != nil {
+			transfer := latentimage.ProjectionTransfer{Native: positive, Negative: negative, Donor: latentimage.ProjectionRows(source), Positions: positions}
+			picture, *reading, err = g.DrawProbed(ctx, representation.ProjectionEdit{Site: site}, &transfer)
+		} else {
+			picture, err = g.DrawProjected(ctx, positive, negative)
+		}
 		if err != nil {
 			return image, peak, charge, err
 		}
@@ -104,7 +115,9 @@ func drawPilotImages(ctx context.Context, store *overgodb.Store, q evaluation.Qu
 		return image, peak, charge, err
 	}
 	var out evaluation.PilotDraws
-	if comparison != nil {
+	if o.probe != "" {
+		out, err = q.DrawProbes(ctx, store, roots, build, env, id, probeSites, pilotReplayer(store), native.CheckRows, draw)
+	} else if comparison != nil {
 		out, err = comparison.Draw(ctx, store, build, env, native.CheckRows, donor.Capture, native.Capture, draw)
 	} else {
 		out, err = q.DrawPilots(ctx, store, build, env, id, native.CheckRows, draw)

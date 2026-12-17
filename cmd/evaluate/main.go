@@ -183,6 +183,8 @@ func run() error {
 	recoverPilot := flag.String("recover-pilot-draw", "", "with -pilot-donor, close the first interrupted development draw as failed from its original terminal log")
 	valuePilots := flag.String("pilot-values", "", "with -pilot-donor, measure native and donor value reconstruction on the host from a frozen pool input ID")
 	conditionPilots := flag.String("condition-pilots", "", "with -pilot-donor, prepare complete development matrices from the frozen pool input ID")
+	probePilots := flag.String("probe-pilots", "", "with -pilot-donor, draw the paired development interventions for a frozen search receipt")
+	judgeProbes := flag.String("judge-probes", "", "with -pilot-donor, -judge and -projector, judge the recorded development interventions")
 	drawPilots := flag.String("draw-pilots", "", "with -pilot-donor, reproduce native PNG and draw the development arms from a projection input ID")
 	judgePilots := flag.String("judge-pilots", "", "with -pilot-donor, -judge and -projector, judge the development receipts from -draw-pilots")
 	searchPilots := flag.String("search-pilots", "", "with -judge-pilots, replay the recorded judgments on the host and freeze both search choices")
@@ -210,7 +212,7 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
-	operation := *capturePilots != "" || *solvePilots != "" || *recoverPilot != "" || *valuePilots != "" || *conditionPilots != "" || *drawPilots != "" || *judgePilots != "" || *comparePilots != "" || *drawComparison != "" || *judgeComparison != "" || *replayComparison != ""
+	operation := *probePilots != "" || *judgeProbes != "" || *capturePilots != "" || *solvePilots != "" || *recoverPilot != "" || *valuePilots != "" || *conditionPilots != "" || *drawPilots != "" || *judgePilots != "" || *comparePilots != "" || *drawComparison != "" || *judgeComparison != "" || *replayComparison != ""
 	if *bindPilots != "" || *pilotBaseline != "" || *pilotDonor != "" || operation || *searchPilots != "" {
 		count := 3
 		if *pilotBaseline != "" {
@@ -227,15 +229,15 @@ func run() error {
 				return errors.New("usage: -search-pilots requires -judge-pilots without a live judge or projector")
 			}
 			count++
-		} else if (*judgePilots != "" || *judgeComparison != "") && *speechJudge != "" && *judgeProjector != "" {
+		} else if (*judgePilots != "" || *judgeComparison != "" || *judgeProbes != "") && *speechJudge != "" && *judgeProjector != "" {
 			count += 2
-		} else if *judgePilots != "" || *judgeComparison != "" {
+		} else if *judgePilots != "" || *judgeComparison != "" || *judgeProbes != "" {
 			return errors.New("usage: judging pilots or comparisons requires -judge and -projector")
 		}
 		if *qualifyRelease == "" || *modelPath == "" || *bindPilots == "" || flag.NArg() != 0 || flag.NFlag() != count {
-			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-capture-pilots <request profile id> | -solve-pilots <capture.json> | -recover-pilot-draw <terminal log> | -pilot-values <pool input id> | -condition-pilots <pool input id> | -draw-pilots <projection input id> | -judge-pilots <draws.json> (-judge <model> -projector <file> | -search-pilots <judgments.json>) | -compare-pilots <search receipt> | -draw-comparison <comparison profile> | -judge-comparison <draws.json> -judge <model> -projector <file> | -replay-comparison <comparison receipt>]]]")
+			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-capture-pilots <request profile id> | -solve-pilots <capture.json> | -recover-pilot-draw <terminal log> | -pilot-values <pool input id> | -condition-pilots <pool input id> | -probe-pilots <search receipt> | -judge-probes <draws.json> -judge <model> -projector <file> | -draw-pilots <projection input id> | -judge-pilots <draws.json> (-judge <model> -projector <file> | -search-pilots <judgments.json>) | -compare-pilots <search receipt> | -draw-comparison <comparison profile> | -judge-comparison <draws.json> -judge <model> -projector <file> | -replay-comparison <comparison receipt>]]]")
 		}
-		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{*bindPilots, *modelPath, *pilotBaseline, *pilotDonor, *capturePilots, *solvePilots, *conditionPilots, *drawPilots, *judgePilots, *speechJudge, *judgeProjector, *searchPilots, *comparePilots, *drawComparison, *judgeComparison, *replayComparison, *valuePilots, *recoverPilot})
+		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{*bindPilots, *modelPath, *pilotBaseline, *pilotDonor, *capturePilots, *solvePilots, *conditionPilots, *drawPilots, *judgePilots, *speechJudge, *judgeProjector, *searchPilots, *comparePilots, *drawComparison, *judgeComparison, *replayComparison, *valuePilots, *recoverPilot, *probePilots, *judgeProbes})
 	}
 	if *qualifyRelease != "" || *publishRelease {
 		if *qualifyRelease == "" || flag.NArg() != 0 || (!*publishRelease && flag.NFlag() != 1) || (*publishRelease && flag.NFlag() != 2) {

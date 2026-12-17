@@ -100,5 +100,5 @@ func (p pendingDraw) closeLost(ctx context.Context, store artifact.Repository, s
 	d := pending.draw
 	d.pilotExpense = p.draw.pilotExpense
 	inputs := uniqueArtifactIDs([]artifact.ID{stage.Operation, source.Projection, source.Rows, source.Request})
-	return d.finish(ctx, store, stage, source, inputs, artifact.Content{}, errors.New(d.Failure))
+	return d.finish(ctx, store, stage, source, inputs, artifact.Content{}, artifact.Content{}, errors.New(d.Failure))
 }

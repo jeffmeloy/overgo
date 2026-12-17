@@ -47,6 +47,25 @@ type PilotComparison struct {
 
 type pilotReplay func(PilotDraws, MediaRuntime) Runtime
 
+// openSearch reconstructs development only, without accessing any comparison or audit family.
+func (q QualifiedRelease) openSearch(ctx context.Context, store artifact.Repository, roots dataroot.Roots, receipt artifact.ID, replay pilotReplay, check projectionCheck) (drawPanel, pilotPass, PilotSearch, error) {
+	frozen, err := artifact.RequireJSON[PilotSearch](ctx, store, searchContract, receipt)
+	if err != nil || frozen.Slice != q.slice.Declaration.ID || frozen.Receipt.Valid() {
+		return drawPanel{}, pilotPass{}, PilotSearch{}, errors.Join(err, errors.New("evaluation: wrong comparison search"))
+	}
+	pass, err := artifact.RequireJSON[pilotPass](ctx, store, passContract, frozen.Pass)
+	if err != nil {
+		return drawPanel{}, pilotPass{}, PilotSearch{}, err
+	}
+	judge := replay(pass.Draws, pass.Judged.Judge)
+	p, err := q.openDraws(ctx, store, pass.Draws.Projection, check)
+	if err != nil {
+		return drawPanel{}, pilotPass{}, PilotSearch{}, err
+	}
+	search, err := q.frozenSearch(ctx, store, roots, frozen.Build, judge, pass.Draws, pass.Judged, p, receipt)
+	return p, pass, search, err
+}
+
 // PreparePilotComparison rebuilds the search from its original development
 // receipts before asking either tokenizer for a fresh prompt.
 func (q QualifiedRelease) PreparePilotComparison(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, receipt artifact.ID, replay pilotReplay, check projectionCheck, native, donor pilotEncoder) (*PilotComparison, error) {
@@ -60,22 +79,12 @@ func (q QualifiedRelease) PreparePilotComparison(ctx context.Context, store arti
 		}
 		receipt, build = prior.Search, prior.Build
 	}
-	frozen, err := artifact.RequireJSON[PilotSearch](ctx, store, searchContract, receipt)
-	if err != nil || build == "" || frozen.Slice != q.slice.Declaration.ID || frozen.Receipt.Valid() {
-		return out, errors.Join(err, errors.New("evaluation: wrong comparison search"))
+	if build == "" {
+		return nil, errors.New("evaluation: missing comparison build")
 	}
-	pass, err := artifact.RequireJSON[pilotPass](ctx, store, passContract, frozen.Pass)
-	if err != nil {
-		return out, err
-	}
-	judge := replay(pass.Draws, pass.Judged.Judge)
-	p, err := q.openDraws(ctx, store, pass.Draws.Projection, check)
+	p, pass, search, err := q.openSearch(ctx, store, roots, receipt, replay, check)
 	if err != nil {
 		return nil, err
-	}
-	search, err := q.frozenSearch(ctx, store, roots, frozen.Build, judge, pass.Draws, pass.Judged, p, receipt)
-	if err != nil {
-		return out, err
 	}
 	panel, err := nativeDevelopment(roots)
 	if err != nil || panel.ID != q.native.Panel {

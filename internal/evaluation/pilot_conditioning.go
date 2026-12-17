@@ -29,6 +29,7 @@ type projectionSource struct {
 }
 
 type projectionArm struct {
+	probe   *probeBinding
 	Name    string      `json:"name"`
 	Failure string      `json:"failure,omitempty"`
 	Rows    artifact.ID `json:"rows,omitzero"`

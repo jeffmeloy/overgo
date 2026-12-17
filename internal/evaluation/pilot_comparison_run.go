@@ -232,11 +232,7 @@ func (c *PilotComparison) Judge(ctx context.Context, campaign *Campaign, drawn P
 	if err := p.confirmDraws(ctx, store, requests, drawn); err != nil {
 		return result, err
 	}
-	evidence, err := RequireEvaluationEvidence(ctx, store, q.native.Evidence)
-	if err != nil || evidence.Evaluation != q.native.Evaluation {
-		return result, errors.Join(err, errors.New("evaluation: stale native judgment"))
-	}
-	baseline, err := loadEvidencePlan(ctx, store, evidence.Plan)
+	baseline, err := q.nativeJudgePlan(ctx, store)
 	if err != nil {
 		return result, err
 	}
@@ -260,7 +256,12 @@ func (c *PilotComparison) Judge(ctx context.Context, campaign *Campaign, drawn P
 	if meter == nil {
 		return result, nil
 	}
-	parents := []artifact.ID{c.Input, c.Search, p.stage}
+	err = publishPanelResult(ctx, store, "pilot-comparison-result", content, drawn, judged, c.Input, c.Search, p.stage)
+	return result, err
+}
+
+func publishPanelResult(ctx context.Context, store artifact.Repository, name string, content artifact.Content, drawn PilotDraws, judged PilotJudgments, parents ...artifact.ID) error {
+	id := content.Descriptor.ID
 	for _, d := range drawn.Draws {
 		parents = append(parents, d.Run)
 	}
@@ -269,8 +270,8 @@ func (c *PilotComparison) Judge(ctx context.Context, campaign *Campaign, drawn P
 			parents = append(parents, r.Plan, r.Report)
 		}
 	}
-	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/pilot-comparison-result/" + result.Receipt.String(), Contents: []artifact.Content{content}, Lineage: artifact.DependencyLineage(result.Receipt, uniqueArtifactIDs(parents)...)})
-	return result, err
+	_, err := artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/" + name + "/" + id.String(), Contents: []artifact.Content{content}, Lineage: artifact.DependencyLineage(id, uniqueArtifactIDs(parents)...)})
+	return err
 }
 
 func (c *PilotComparison) result(drawn PilotDraws, judged PilotJudgments, cost pilotCost) (ComparisonResult, error) {

@@ -12,6 +12,7 @@ import (
 	"overgo/internal/composition"
 	"overgo/internal/media"
 	"overgo/internal/processmeasure"
+	"overgo/internal/representation"
 	"overgo/internal/runrecord"
 )
 
@@ -26,6 +27,7 @@ type PilotPicture struct {
 	Request            []byte
 	Positive, Negative PilotPrompt
 	Index, Total       int
+	probe              *pilotIntervention
 }
 
 type pilotRenderer func(context.Context, PilotPicture) (artifact.Content, uint64, time.Duration, error)
@@ -94,12 +96,15 @@ func (q QualifiedRelease) loadPanel(ctx context.Context, store artifact.Reader, 
 
 // PilotDraw records one attempt, including a failed rendering or parity check.
 type PilotDraw struct {
-	Arm     string      `json:"arm"`
-	Case    artifact.ID `json:"case"`
-	Seed    uint64      `json:"seed"`
-	Request artifact.ID `json:"request"`
-	Run     artifact.ID `json:"run"`
-	Image   artifact.ID `json:"image,omitzero"`
+	Arm      string      `json:"arm"`
+	Case     artifact.ID `json:"case"`
+	Seed     uint64      `json:"seed"`
+	Request  artifact.ID `json:"request"`
+	Run      artifact.ID `json:"run"`
+	Image    artifact.ID `json:"image,omitzero"`
+	Reading  artifact.ID `json:"reading,omitzero"`
+	Selected int         `json:"selected_rows,omitempty"`
+	Changed  int         `json:"changed_activations,omitempty"`
 	pilotExpense
 }
 
@@ -213,9 +218,19 @@ func (p drawPanel) render(ctx context.Context, store artifact.Repository, build 
 			request, seed, index = r.original, r.seed, 1
 		}
 		branches := p.branches[arm.Rows]
-		picture := PilotPicture{request.Data, branches[i+1], branches[0], index, total}
+		picture := PilotPicture{Request: request.Data, Positive: branches[i+1], Negative: branches[0], Index: index, Total: total}
 		result := PilotDraw{Arm: arm.Name, Case: p.requests.Development[i].Case, Seed: seed, Request: request.Descriptor.ID}
 		source := drawSource{p.stage, arm.Rows, result.Case, result.Request, build, env.ID}
+		if b := arm.probe; b != nil {
+			// Probe costs belong to this binding. Attaching runs to the development
+			// stage would change its prior-failure count on later search replay.
+			source.Projection = b.id
+			base := p.branches[b.Native]
+			picture.Positive, picture.Negative = base[i+1], base[0]
+			if b.Site != "" {
+				picture.probe = &pilotIntervention{site: b.Site, positions: b.Positions[i], donor: branches[i+1]}
+			}
+		}
 		return result.attempt(ctx, store, p.recipe, source, request, picture, env, draw)
 	}
 	if witnessCount != 0 {
@@ -235,6 +250,9 @@ func (p drawPanel) render(ctx context.Context, store artifact.Repository, build 
 				return out, err
 			}
 			out.Draws = append(out.Draws, result)
+			if arm.probe != nil && arm.probe.Site == "" && (result.Failure != "" || result.Image != requests[i].witness) {
+				return out, errors.New("evaluation: native image did not recover after probe")
+			}
 		}
 	}
 	return out, nil
@@ -289,12 +307,30 @@ func (d PilotDraw) attempt(ctx context.Context, store artifact.Repository, recip
 		if stage.State == runrecord.StageFailed && run.Outcome == runrecord.OutcomeFailed && len(run.Outputs) == 1 && d.Failure != "" {
 			return d, nil
 		}
-		if stage.State != runrecord.StageCompleted || run.Outcome != runrecord.OutcomeSucceeded || len(run.Outputs) != 2 || d.Device <= 0 || d.Peak == 0 {
+		want := 2
+		if picture.probe != nil {
+			want++
+		}
+		if stage.State != runrecord.StageCompleted || run.Outcome != runrecord.OutcomeSucceeded || len(run.Outputs) != want || d.Device <= 0 || d.Peak == 0 {
 			return d, errors.New("evaluation: no measured pilot output")
 		}
 		for _, output := range run.Outputs {
-			if output != refs[1] {
+			if output == refs[1] {
+				continue
+			}
+			if output.Kind() == artifact.KindEvidence && picture.probe != nil {
+				d.Reading = output
+			} else {
 				d.Image = output
+			}
+		}
+		if picture.probe != nil {
+			r, err := artifact.RequireJSON[representation.ProjectionReading](ctx, store, probeReading, d.Reading)
+			if err != nil {
+				return d, err
+			}
+			if err = d.checkProjection(picture.probe, r); err != nil {
+				return d, err
 			}
 		}
 		image, err := artifact.RequireTypedContent(ctx, store, d.Image)
@@ -331,10 +367,16 @@ func (d PilotDraw) attempt(ctx context.Context, store artifact.Repository, recip
 			err = errors.Join(err, errors.New("evaluation: unmeasured or invalid image"))
 		}
 	}
-	return d.finish(ctx, store, stage, source, inputs, image, err)
+	var trace artifact.Content
+	if v := picture.probe; v != nil && err == nil {
+		if err = d.checkProjection(v, v.reading); err == nil {
+			trace, err = artifact.JSONContent(probeReading, v.reading)
+		}
+	}
+	return d.finish(ctx, store, stage, source, inputs, image, trace, err)
 }
 
-func (d PilotDraw) finish(ctx context.Context, store artifact.Repository, stage runrecord.StageReceipt, source drawSource, inputs []artifact.ID, image artifact.Content, err error) (PilotDraw, error) {
+func (d PilotDraw) finish(ctx context.Context, store artifact.Repository, stage runrecord.StageReceipt, source drawSource, inputs []artifact.ID, image, trace artifact.Content, err error) (PilotDraw, error) {
 	var contents []artifact.Content
 	var outputs []artifact.ID
 	outcome, code := runrecord.OutcomeSucceeded, ""
@@ -347,6 +389,11 @@ func (d PilotDraw) finish(ctx context.Context, store artifact.Repository, stage 
 		d.Image = image.Descriptor.ID
 		contents = append(contents, image)
 		outputs = append(outputs, d.Image)
+		if trace.Descriptor.ID.Valid() {
+			d.Reading = trace.Descriptor.ID
+			contents = append(contents, trace)
+			outputs = append(outputs, d.Reading)
+		}
 	}
 	charge, err := artifact.JSONContent(drawExpense, d.pilotExpense)
 	if err != nil {

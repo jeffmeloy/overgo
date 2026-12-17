@@ -469,13 +469,17 @@ func caseInputs(cases []SliceCase, categories map[string][]string) []string {
 	return missing
 }
 
+func promptKey(prompt string) string {
+	return "words:" + strings.Join(strings.Fields(englishnorm.Text(prompt)), " ")
+}
+
 // groupCases groups related cases and duplicates into families before any split: cases of one source item, cases
 // whose prompts write the same words (englishnorm), and the two cases of a relation swap.
 func groupCases(cases []SliceCase) (map[string][]SliceCase, error) {
 	related := make([]dataset.RelatedRecord, len(cases))
 	byName := make(map[string]SliceCase, len(cases))
 	for at, item := range cases {
-		keys := []string{"words:" + strings.Join(strings.Fields(englishnorm.Text(item.Prompt)), " ")}
+		keys := []string{promptKey(item.Prompt)}
 		if item.Item != "" {
 			keys = append(keys, "item:"+item.Source+"\x00"+item.Item)
 		}

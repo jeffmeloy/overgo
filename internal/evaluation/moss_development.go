@@ -49,20 +49,28 @@ func PrepareMOSSDevelopment(path, references string) (MOSSDevelopment, error) {
 
 // loadMOSSDevelopment reconstructs the private input for a freeze from its approved source.
 func loadMOSSDevelopment(path, references string) (MOSSDevelopment, error) {
-	var in ControlSliceInputs
-	if err := strictjson.DecodeBytes(mossControlSliceJSON, &in); err != nil {
+	in, rows, err := approvedTIFA(path, references)
+	if err != nil {
 		return MOSSDevelopment{}, err
 	}
+	return pairMOSSDevelopment(in, rows)
+}
+
+func approvedTIFA(path, references string) (ControlSliceInputs, []tifaRow, error) {
+	var in ControlSliceInputs
+	if err := strictjson.DecodeBytes(mossControlSliceJSON, &in); err != nil {
+		return in, nil, err
+	}
 	if len(in.Sources) != 1 || in.Sources[0].Name != tifaSource {
-		return MOSSDevelopment{}, errors.New("evaluation: missing TIFA source")
+		return in, nil, errors.New("evaluation: missing TIFA source")
 	}
 	src := in.Sources[0]
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return MOSSDevelopment{}, err
+		return in, nil, err
 	}
 	if src.Content.Kind() != artifact.KindFile || src.Content.DigestHex() != artifact.SHA256Hex(data) {
-		return MOSSDevelopment{}, errors.New("evaluation: TIFA content differs from approved source")
+		return in, nil, errors.New("evaluation: TIFA content differs from approved source")
 	}
 	for _, file := range []struct {
 		path string
@@ -73,14 +81,14 @@ func loadMOSSDevelopment(path, references string) (MOSSDevelopment, error) {
 	} {
 		id, err := artifact.IdentifyFile(artifact.KindFile, file.path)
 		if err != nil || id != file.want {
-			return MOSSDevelopment{}, errors.Join(fmt.Errorf("evaluation: changed control input %s", file.path), err)
+			return in, nil, errors.Join(fmt.Errorf("evaluation: changed control input %s", file.path), err)
 		}
 	}
 	var rows []tifaRow
 	if err := json.Unmarshal(data, &rows); err != nil {
-		return MOSSDevelopment{}, err
+		return in, nil, err
 	}
-	return pairMOSSDevelopment(in, rows)
+	return in, rows, nil
 }
 
 // oppositeTIFA keeps only source-written reversals of a single relation with
@@ -98,6 +106,15 @@ func oppositeTIFA(a, b tifaRow) (bool, bool) {
 	return false, false
 }
 
+func paintSkillPair(id, caption string) string {
+	objects, _, ok := strings.Cut(caption, ";")
+	first, second, pair := strings.Cut(strings.TrimPrefix(objects, "a photo of "), " and ")
+	if !ok || !pair || !strings.HasPrefix(id, "paintskill_") {
+		return ""
+	}
+	return min(first, second) + " and " + max(first, second)
+}
+
 // pairMOSSDevelopment selects one opposite pair per object combination before
 // splitting. Vertical reversals are protected because fewer of the pinned
 // PaintSkill captions specify above or below than left or right.
@@ -111,12 +128,10 @@ func pairMOSSDevelopment(in ControlSliceInputs, rows []tifaRow) (MOSSDevelopment
 	spatial := map[string][]tifaRow{}
 	used := map[string]bool{}
 	for _, row := range rows {
-		objects, _, ok := strings.Cut(row.Caption, ";")
-		first, second, pair := strings.Cut(strings.TrimPrefix(objects, "a photo of "), " and ")
-		if !ok || !pair || !strings.HasPrefix(row.ID, "paintskill_") {
+		objects := paintSkillPair(row.ID, row.Caption)
+		if objects == "" {
 			continue
 		}
-		objects = min(first, second) + " and " + max(first, second)
 		if excluded[row.ID] {
 			used[objects] = true
 		}

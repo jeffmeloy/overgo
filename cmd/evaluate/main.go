@@ -119,6 +119,7 @@ func run() error {
 	speechParquet := flag.String("build-speech-round-trip", "", "write the speech round-trip suite of this LibriSpeech parquet file's transcripts to -suite-out: -cases of them, read aloud and judged by the recognizer -judge names")
 	speechJudge := flag.String("judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
 	tifaQuestions := flag.String("render-tifa", "", "draw a picture of each of -cases TIFA captions with the image model -model-path names, and write the suite that asks the judge about them to -suite-out, the pictures to -media-out: the argument is TIFA's question-answer file")
+	heldoutTIFA := flag.String("heldout-tifa", "", "with -render-tifa, prepare prints the disjoint sample identity and coverage without rendering. Pass the resulting selection ID to draw only these source families")
 	development := flag.String("moss-development", "", "check the pinned TIFA file and write the native development panel to -suite-out. With -model-path, -media-out and -judge, draw the matched pairs and write their question suite instead. With -model-path, -reference-render and -reference-evaluation, verify the answers against the draws and publish the native receipt")
 	vidgenCaptions := flag.String("render-vidgen", "", "draw a clip of each of -cases VidGen captions with the video model -model-path names, and write the suite that asks the judge which of four captions each shows to -suite-out, the clips to -media-out: the argument is VidGen's caption file")
 	editClips := flag.String("render-edits", "", "change each of -cases captioned clips of this directory with the video editor -model-path names, by an instruction from a fixed list, and write the suite that asks the judge one question about each edited clip, whether it shows what it showed with the change made, to -suite-out, the edited clips to -media-out; -captions names the caption file")
@@ -203,6 +204,30 @@ func run() error {
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
 	readingsPath := flag.String("readings", "", "run the preset-readings campaign this file declares (guidance-ops/preset-readings): each model's reference and each preset drawn at a person's size, judged once, and each preset read against the reference, every step a process of this build; its records, verdicts and logs go to the campaign's out directory, from which a run again resumes")
 	flag.Parse()
+	var heldout, renderArgs, unrelated bool
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "heldout-tifa":
+			heldout = true
+		case "render-tifa", "cases", "seed":
+		case "model-path", "media-out", "judge", "suite-out":
+			renderArgs = true
+		default:
+			unrelated = true
+		}
+	})
+	if heldout {
+		prepare := *heldoutTIFA == "prepare"
+		draw := *modelPath != "" && *mediaOut != "" && *speechJudge != "" && *suiteOut != ""
+		if *heldoutTIFA == "" || *tifaQuestions == "" || flag.NArg() != 0 || unrelated || prepare && renderArgs || !prepare && !draw {
+			return errors.New("usage: evaluate -render-tifa <questions> [-cases N] [-seed N] -heldout-tifa prepare | -heldout-tifa <selection ID> -model-path <generator> -judge <model> -media-out <directory> -suite-out <suite>")
+		}
+		roots, err := dataroot.Resolve()
+		if err != nil {
+			return err
+		}
+		return heldoutImages(ctx, roots, *tifaQuestions, *heldoutTIFA, *captionCases, *captionSeed, *modelPath, *speechJudge, *mediaOut, *suiteOut)
+	}
 	if *probeProjection != "" {
 		if *modelPath == "" || flag.NFlag() != 2 || flag.NArg() != 0 {
 			return errors.New("evaluate: use -probe-projection with -model-path alone")

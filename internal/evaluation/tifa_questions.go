@@ -61,6 +61,10 @@ func PickTIFA(path string, count int, seed uint64) ([]TIFAItem, error) {
 	if err := json.Unmarshal(data, &rows); err != nil {
 		return nil, fmt.Errorf("evaluation: read %s: %w", path, err)
 	}
+	return pickTIFA(usableTIFA(rows), path, count, seed)
+}
+
+func usableTIFA(rows []tifaRow) []TIFAItem {
 	var items []TIFAItem
 	index := map[string]int{}
 	for _, row := range rows {
@@ -76,6 +80,10 @@ func PickTIFA(path string, count int, seed uint64) ([]TIFAItem, error) {
 		}
 		items[at].Questions = append(items[at].Questions, TIFAQuestion{Question: row.Question, Choices: row.Choices, Answer: row.Answer})
 	}
+	return items
+}
+
+func pickTIFA(items []TIFAItem, path string, count int, seed uint64) ([]TIFAItem, error) {
 	if len(items) < count {
 		return nil, fmt.Errorf("evaluation: %d usable captions in %s, fewer than the %d asked", len(items), path, count)
 	}

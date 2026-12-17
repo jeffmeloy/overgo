@@ -59,6 +59,16 @@
           ]
         },
         {
+          "id": "weight-panel",
+          "title": "Freeze disjoint depth and retention families against the compiled adapter and the unchanged teacher.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^(TestWeightPanelReservesFreshFamiliesBeforeDrawing|TestTIFASamplingExcludesRelatedControlFamilies)$'",
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate"
+          ],
+          "rationale": "Package 1c4c6dda differs by 11.64 percent across the projection and 0.167 percent on captured outputs. Keep the rank and fit fixed. Reuse the admitted TIFA family split, excluding scorecard sample 5842ea86 as well. Bind the family assignments, ordered requests, seeds, parent, compiled adapter and graph before the paired GPU turn. Keep the prior audit sealed. No task credit on the host."
+        },
+        {
           "id": "weight-audit",
           "title": "Evaluate the compiled candidate on its teacher task and retained behavior",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestWeightAuditReportsTeacherRetentionRankAndServedCost$'",
@@ -66,7 +76,10 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Freeze fit 14743b66 and adapter 6fce3f4d at rank 48, keeping 524 tensors. Require the matching SFT graph and a predeclared gain with protected bounds. Use disjoint independent depth and retention families. Exclude the chair and table family, prior comparisons and reserved audit families. Compare to the unchanged parent. Charge capture, fit, load and serving. Keep misses and inconclusive results. Never select rank or refit on audit outcomes."
+          "rationale": "Freeze fit 14743b66 and adapter 6fce3f4d at rank 48, keeping 524 tensors. Require the matching SFT graph and a predeclared gain with protected bounds. Use disjoint independent depth and retention families. Exclude the chair and table family, prior comparisons and reserved audit families. Compare to the unchanged parent. Charge capture, fit, load and serving. Keep misses and inconclusive results. Never select rank or refit on audit outcomes.",
+          "depends_on": [
+            "pilots/weight-panel"
+          ]
         },
         {
           "id": "frozen-memory",
@@ -161,18 +174,8 @@
       "title": "Close all selected held-out-quality gaps. Recount on each publication, starting with 21 proposed model-task readings across 12 tasks. Share fixtures and keep checks, failures and denominators separate. Give training its own approved turn.",
       "steps": [
         {
-          "id": "image-families",
-          "title": "Keep TIFA control families and their reversals out of held-out image sampling before rendering.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^(TestTIFASamplingExcludesRelatedControlFamilies|TestTIFAQuestionsAskAboutThePictureOfEachCaption|TestMOSSDevelopmentPairsHoldBothDirectionsAndFreshViews)$'",
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate"
-          ],
-          "rationale": "The scorecard renderer samples by caption ID. Exclude pilot and previously exposed families, including normalized duplicates and reversed object pairs. Reuse the pinned source and licence checks. Prove deterministic membership and fail on too few families. Report coverage on the host before spending a GPU turn. Leave the sealed audit and scorecard verdict untouched."
-        },
-        {
           "id": "unscored-image-gen-20261210t062902z",
-          "title": "Measure image-gen held-out-quality. Verify TIFA terms and hold back whole prompt families. Use the frozen local judge, keep failed renders and report each model separately.",
+          "title": "Measure image-gen held-out-quality on TIFA selection 5842ea86 with -heldout-tifa. Use the frozen local judge, keep failed renders and report each model separately.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-image-gen",
           "card_work": true,
           "files": [
@@ -180,10 +183,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Score Krea-2-Turbo, MOSS-Image-SFT-797fa8e678b4f and SenseNova-U1-8B-MoT-Infographic-V3 separately on TIFA v1.0 with a frozen local vision-language judge. Reuse the verified protocol and exclude all development, comparison and pilot families. Record questions, answers, denominators and render failures by model.",
-          "depends_on": [
-            "heldout-intake/image-families"
-          ]
+          "rationale": "Score Krea-2-Turbo, MOSS-Image-SFT-797fa8e678b4f and SenseNova-U1-8B-MoT-Infographic-V3 separately on TIFA v1.0 with a frozen local vision-language judge. Reuse the verified protocol and exclude all development, comparison and pilot families. Record questions, answers, denominators and render failures by model."
         },
         {
           "id": "captions",

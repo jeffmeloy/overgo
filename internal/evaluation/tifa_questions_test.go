@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,6 +33,52 @@ func tifaFile(t *testing.T, captions int) string {
 	path := filepath.Join(t.TempDir(), "questions.json")
 	testcheck.NoError(t, os.WriteFile(path, data, 0o600))
 	return path
+}
+
+// TestTIFASamplingExcludesRelatedControlFamilies keeps reserved object pairs,
+// duplicate captions and previous renders out even through another source ID.
+func TestTIFASamplingExcludesRelatedControlFamilies(t *testing.T) {
+	t.Parallel()
+	in, rows := mossFixtureRows(t)
+	panel := testcheck.Must(pairMOSSDevelopment(in, rows))(t)
+	question := TIFAQuestion{Question: "photo?", Choices: []string{"yes", "no"}, Answer: "yes"}
+	caption := func(id, prompt string) TIFAItem {
+		return TIFAItem{ID: id, Caption: prompt, Questions: []TIFAQuestion{question}}
+	}
+	items := []TIFAItem{
+		caption("paintskill_extra", "a photo of box0 and cup; box0 is behind cup"),
+		caption("coco_link", "A PHOTO OF BOX0 AND CUP; BOX0 IS BEHIND CUP"),
+		caption("coco_old", "the old caption"),
+		caption("coco_copy", "The  old caption"),
+		caption("coco_new", "one new caption"),
+		caption("coco_again", "ONE NEW CAPTION"),
+		caption("drawbench_new", "a different caption"),
+	}
+	for _, c := range panel.inputs.Cases {
+		items = append(items, caption(c.Item, c.Prompt))
+	}
+	type sampler interface {
+		heldoutFamilies([]TIFAItem, []string) ([]TIFAItem, error)
+	}
+	s, ok := any(panel).(sampler)
+	if !ok {
+		t.Fatal("caption sampling has no exclusion for the pilot families or their reversals")
+	}
+	previous := []string{"coco_old"}
+	got := testcheck.Must(s.heldoutFamilies(items, previous))(t)
+	if len(got) != 2 || got[0].ID != "coco_again" || got[1].ID != "drawbench_new" || !reflect.DeepEqual(got[1].Questions, []TIFAQuestion{question}) {
+		t.Fatal("expected one representative of each fresh family", got)
+	}
+	slices.Reverse(items)
+	if again := testcheck.Must(s.heldoutFamilies(items, previous))(t); !reflect.DeepEqual(again, got) {
+		t.Fatal("source order changed the panel")
+	}
+	if _, err := s.heldoutFamilies(items, []string{"missing"}); err == nil {
+		t.Fatal("missing prior exposure was ignored")
+	}
+	if _, err := s.heldoutFamilies(items[1:], previous); err == nil {
+		t.Fatal("absent control case was ignored")
+	}
 }
 
 // TestTIFAQuestionsAskAboutThePictureOfEachCaption holds the suite to its

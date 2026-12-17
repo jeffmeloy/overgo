@@ -479,10 +479,6 @@ const composedShare = 4
 // writeTIFAImages draws the pictures of -cases TIFA captions and writes the suite
 // that asks the judge about them.
 func writeTIFAImages(ctx context.Context, questions, model, repository, judge, directory, out, settings string, arm renderArm, cases int, seed uint64) error {
-	commit, err := runrecord.ExecutableCodeCommit(".")
-	if err != nil {
-		return err
-	}
 	changes, err := parseSettings(settings)
 	if err != nil {
 		return err
@@ -495,7 +491,28 @@ func writeTIFAImages(ctx context.Context, questions, model, repository, judge, d
 	if err != nil {
 		return err
 	}
-	items = append(items, composed...)
+	return renderTIFA(ctx, append(items, composed...), model, repository, judge, directory, out, changes, arm)
+}
+
+func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection string, count int, seed uint64, model, judge, directory, out string) error {
+	sample, err := evaluation.HeldoutTIFA(path, roots.References(), count, seed)
+	if err != nil {
+		return err
+	}
+	if selection == "prepare" {
+		return json.NewEncoder(os.Stdout).Encode(sample)
+	}
+	if sample.Selection.String() != selection {
+		return errors.New("evaluate: held-out TIFA selection differs from the prepared families")
+	}
+	return renderTIFA(ctx, sample.Items, model, roots.Store, judge, directory, out, nil, renderArm{})
+}
+
+func renderTIFA(ctx context.Context, items []evaluation.TIFAItem, model, repository, judge, directory, out string, changes map[string]float64, arm renderArm) error {
+	commit, err := runrecord.ExecutableCodeCommit(".")
+	if err != nil {
+		return err
+	}
 	prompts := make([]renderPrompt, len(items))
 	for index, item := range items {
 		prompts[index] = renderPrompt{ID: item.ID, Prompt: item.Caption}

@@ -258,3 +258,20 @@ func TestAJudgedRuntimeAnswersOnlyAboutAVerifiedPicture(t *testing.T) {
 		t.Error("a picture another recipe drew was answered about")
 	}
 }
+
+// TestHeldoutTIFARequiresAnIsolatedSelection rejects a mixed operation
+// before opening a source file or the generator.
+func TestHeldoutTIFARequiresAnIsolatedSelection(t *testing.T) {
+	for _, args := range [][]string{
+		{"-heldout-tifa", "prepare"},
+		{"-heldout-tifa=", "-render-tifa", "file"},
+		{"-heldout-tifa", "prepare", "-render-tifa", "file", "-model-path", "model"},
+		{"-heldout-tifa", "prepare", "-render-tifa", "file", "-render-vidgen", "clips"},
+		{"-heldout-tifa", "selection", "-render-tifa", "file", "-cases", "2", "-seed", "1"},
+		{"-heldout-tifa", "selection", "-render-tifa", "file", "-model-path", "model", "-media-out", "images", "-suite-out", "suite", "-judge", "judge", "-render-preset", "alternate"},
+	} {
+		if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "-heldout-tifa prepare") {
+			t.Fatalf("unexpected outcome for %v: %v", args, err)
+		}
+	}
+}

@@ -348,11 +348,11 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		if err != nil {
 			return err
 		}
-		native, err := profile.ConditioningTokenizer(filepath.Join(model, "tokenizer"))
+		native, err := profile.ConditioningTokenizer(filepath.Join(model, "tokenizer"), filepath.Join(model, "text_encoder"), site.Inputs)
 		if err != nil {
 			return err
 		}
-		donor, err := profile.ConditioningTokenizer(o.donor)
+		donor, err := profile.ConditioningTokenizer(o.donor, o.donor, uint64(candidate.Resolved.Spec.EmbeddingLength))
 		if err != nil {
 			return err
 		}

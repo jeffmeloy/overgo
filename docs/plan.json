@@ -26,15 +26,15 @@
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
         {
-          "id": "encoder",
-          "title": "Compile the Qwen3.5-4B hidden output through the same BF16 encoder as native MOSS. Check both catalogs before capture.",
-          "verify": "go test ./internal/hfgguf -count=1 -run '^(TestConditionalHiddenOutputRequiresNativeTextWeights|TestALanguageCatalogConditionsAsComfyUIDoes)$'",
+          "id": "capture",
+          "title": "Capture the qualified donor and native final hidden rows through evaluate. Match each side to the frozen requests before opening the device.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestPilotCaptureBindsRowsToFrozenRequests$' \u0026\u0026 go test ./internal/latentimage -count=1 -run '^TestConditioningRowsRequireCompleteSequences$'",
           "files": [
-            "internal/hfgguf",
+            "internal/evaluation",
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "The conditional checkpoint declares BF16 inside text_config. Its hidden catalog lacks the arithmetic required by planModelEncoder. Check actual storage, normalized weights and output topology. Keep token generation and ComfyUI unchanged. Use the pilot request command for local preflight."
+          "rationale": "Reuse encodeEach for the 31 sequences at seven lengths per encoder. Check every token, width, final row and value. Keep development, template and negative positions out of the 256 fit pairs. Bind grouped results, device, kernels, code, costs and failures. A clean build is required for the local run before comparison."
         },
         {
           "id": "compare",
@@ -48,7 +48,7 @@
           ],
           "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion.",
           "depends_on": [
-            "control-study/encoder"
+            "control-study/capture"
           ]
         }
       ]

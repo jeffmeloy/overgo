@@ -202,31 +202,50 @@ func qwen35MappingsForOutput(repository *hfrepo.Repository, blocks uint32, outpu
 }
 
 func qwen35NativeConditioning(repository *hfrepo.Repository, output LanguageOutput) (bool, error) {
-	if !output.hidden() || !qwen35BaseModel(repository) {
+	if !output.hidden() {
+		return false, nil
+	}
+	conditional := !qwen35BaseModel(repository)
+	if conditional && (output != LanguageHidden || !slices.Contains(repository.Identity.Architectures, "Qwen3_5ForConditionalGeneration")) {
 		return false, nil
 	}
 	storage, present, err := optional[string](repository.Config, "dtype")
-	if err != nil {
+	if err != nil || !conditional && storage != "bfloat16" {
 		return false, err
-	}
-	if !present || storage != "bfloat16" {
-		return false, nil
 	}
 	text, err := qwen35TextConfig(repository.Config)
 	if err != nil {
 		return false, err
 	}
 	textStorage, declared, err := optional[string](text, "dtype")
-	if err != nil {
+	if err != nil || conditional && !declared {
 		return false, err
 	}
+	prefix := "language_model."
+	if conditional {
+		// The conditional checkpoint declares the precision of its text tower
+		// independently. Its vision and draft weights do not feed this graph.
+		prefix = "model." + prefix
+		if !present {
+			storage = textStorage
+		}
+	}
 	if declared && textStorage != storage {
-		return false, fmt.Errorf("HF/GGUF adapter: text dtype %q differs from native BF16 storage %q", textStorage, storage)
+		return false, fmt.Errorf("HF/GGUF adapter: text dtype %q differs from model storage %q", textStorage, storage)
+	}
+	if storage != "bfloat16" {
+		return false, nil
 	}
 	for name, tensor := range repository.Tensors.Tensors {
-		if strings.HasPrefix(name, "language_model.") && tensor.DType != "BF16" {
-			return false, fmt.Errorf("HF/GGUF adapter: native BF16 tensor %q declares %s storage", name, tensor.DType)
+		if !strings.HasPrefix(name, prefix) || tensor.DType == "BF16" {
+			continue
 		}
+		// Transformers keeps recurrent log decay and group norm scales in
+		// float32 on the conditional model. Both are consumed without transforms.
+		if conditional && tensor.DType == "F32" && (strings.HasSuffix(name, ".linear_attn.A_log") || strings.HasSuffix(name, ".linear_attn.norm.weight")) {
+			continue
+		}
+		return false, fmt.Errorf("HF/GGUF adapter: native BF16 tensor %q declares %s storage", name, tensor.DType)
 	}
 	return true, nil
 }

@@ -46,6 +46,7 @@ type textTemplate struct {
 
 // textInput: rendered conditioner rows and mask.
 type textInput struct {
+	Truncated  bool
 	IDs        []int
 	Mask       []bool
 	PromptRows int
@@ -89,7 +90,7 @@ func renderTextInput(tok *hfbpe.Tokenizer, prompt string, tmpl textTemplate) (te
 		if tokens.weights != nil {
 			weights = tokens.weights[:len(ids)]
 		}
-		return textInput{IDs: ids, Mask: mask, PromptRows: len(ids), Weights: weights}, nil
+		return textInput{Truncated: len(ids) != len(tokens.ids), IDs: ids, Mask: mask, PromptRows: len(ids), Weights: weights}, nil
 	}
 	if !checked.NonzeroAll(tmpl.Prefix, tmpl.Suffix) {
 		return out, fmt.Errorf("image text template prefix/suffix is empty")

@@ -26,16 +26,15 @@
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
         {
-          "id": "requests",
-          "title": "Replay baseline bf377c33 from the current handoff. Bind the actual donor and native token sequences for the 20 fit and 10 development prompts before any GPU capture.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestPilotRequestsRespectFrozenRolesAndTokenBoundaries$' \u0026\u0026 go test ./internal/composition -count=1 -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$'",
+          "id": "encoder",
+          "title": "Compile the Qwen3.5-4B hidden output through the same BF16 encoder as native MOSS. Check both catalogs before capture.",
+          "verify": "go test ./internal/hfgguf -count=1 -run '^(TestConditionalHiddenOutputRequiresNativeTextWeights|TestALanguageCatalogConditionsAsComfyUIDoes)$'",
           "files": [
-            "internal/evaluation",
-            "internal/composition",
+            "internal/hfgguf",
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Host work while the card is in use. Reuse native prompting and the Qwen3.5-4B processor. Bind both sides by byte span and role, including exclusions. Check the negative prompt. Neither comparison nor audit supplies a fit row. Stop before captures on incompatible boundaries or stale profiles."
+          "rationale": "The conditional checkpoint declares BF16 inside text_config. Its hidden catalog lacks the arithmetic required by planModelEncoder. Check actual storage, normalized weights and output topology. Keep token generation and ComfyUI unchanged. Use the pilot request command for local preflight."
         },
         {
           "id": "compare",
@@ -44,11 +43,12 @@
           "files": [
             "internal/evaluation",
             "internal/composition",
+            "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Use one joint objective. No curriculum claim. Replay grouped captures through evaluate. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Reject missing attempts. Require supported GPU savings at matched quality with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No automatic promotion.",
+          "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion.",
           "depends_on": [
-            "control-study/requests"
+            "control-study/encoder"
           ]
         }
       ]

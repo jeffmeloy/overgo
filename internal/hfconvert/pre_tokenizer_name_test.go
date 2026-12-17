@@ -11,6 +11,12 @@ import (
 	"overgo/internal/tokenizer"
 )
 
+// Keep the published split declarations independent of the scanner and the converter.
+const (
+	declared2  = `(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`
+	declared35 = `(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`
+)
+
 // TestConverterNamesASplittingRuleByTheFileThatHoldsIt holds the name the
 // converter writes for a tokenizer's splitting rule to the tokenizer file the
 // runtime's rule of that name is held to. Each fixture of
@@ -96,13 +102,13 @@ func TestConverterRefusesADeclarationItsRuleDoesNotCut(t *testing.T) {
 	if name, err := preTokenizerName(reference.PreTokenizer); err != nil || name != "deepseek-v3" {
 		t.Fatalf("the held declaration is named %q, so a change to it proves nothing: %v", name, err)
 	}
-	unsaidInvert := keptSplit(qwen2SplitRegex)
+	unsaidInvert := keptSplit(declared2)
 	delete(unsaidInvert, "invert")
 	// Each of these two writes every option of the step the rule has in its
 	// place and is of another kind, so it is the kind alone that refuses it.
 	otherLast := byteLevelStep(false)
 	otherLast["type"] = "Metaspace"
-	otherFirst := keptSplit(qwen2SplitRegex)
+	otherFirst := keptSplit(declared2)
 	otherFirst["type"] = "Punctuation"
 	// These declare no split expression, or leave the shape every rule has:
 	// kept splits, then one byte level.
@@ -114,10 +120,10 @@ func TestConverterRefusesADeclarationItsRuleDoesNotCut(t *testing.T) {
 		{"a white space step alone", `{"type":"Whitespace"}`},
 		{"a sequence of nothing", `{"type":"Sequence","pretokenizers":[]}`},
 		{"a declaration of no type", `{}`},
-		{"a known split with no byte level after it", string(declaration(t, keptSplit(qwen2SplitRegex)))},
+		{"a known split with no byte level after it", string(declaration(t, keptSplit(declared2)))},
 		{"a byte level that is not the last step", string(declaration(t, byteLevelStep(true), byteLevelStep(false)))},
 		{"a known split that does not say whether it inverts", string(declaration(t, unsaidInvert, byteLevelStep(false)))},
-		{"a known split then a last step of another kind that adds no space", string(declaration(t, keptSplit(qwen2SplitRegex), otherLast))},
+		{"a known split then a last step of another kind that adds no space", string(declaration(t, keptSplit(declared2), otherLast))},
 		{"a first step of another kind that keeps what a known expression matches", string(declaration(t, otherFirst, byteLevelStep(false)))},
 	}
 	// Each of these is the held declaration with one thing about it changed.
@@ -168,8 +174,8 @@ func TestConverterKeepsTheRuleOfADeclarationItKnows(t *testing.T) {
 		{"a null declaration", json.RawMessage("null"), "gpt-2"},
 		{"a byte level alone that splits", declaration(t, byteLevelStep(true)), "gpt-2"},
 		{"a byte level alone that leaves splitting to the default", declaration(t, unsaidRegex), "gpt-2"},
-		{"the Qwen2 split", declaration(t, keptSplit(qwen2SplitRegex), untrimmed), "qwen2"},
-		{"the Qwen 3.5 split", declaration(t, keptSplit(qwen35SplitRegex), untrimmed), "qwen35"},
+		{"the Qwen2 split", declaration(t, keptSplit(declared2), untrimmed), "qwen2"},
+		{"the Qwen 3.5 split", declaration(t, keptSplit(declared35), untrimmed), "qwen35"},
 		{"digit runs then the Llama 3 split", declaration(t, keptSplit(digitSplitRegex), keptSplit(llama3SplitRegex), byteLevelStep(false)), "llama-bpe"},
 		{"the Kimi split", declaration(t, keptSplit(tokenizer.BPEPatternKimi), byteLevelStep(false)), "kimi"},
 	} {

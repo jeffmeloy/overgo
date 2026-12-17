@@ -377,8 +377,6 @@ const (
 // split with the main regex — composition equals llama.cpp's llama-bpe.
 // A ByteLevel that splits by its own expression counts as one more Split.
 const (
-	qwen2SplitRegex  = `(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`
-	qwen35SplitRegex = `(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`
 	digitSplitRegex  = `\p{N}{1,3}`
 	llama3SplitRegex = `(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}+| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`
 	// DeepSeek-V3's second and third splits, as Unlimited-OCR's tokenizer
@@ -390,8 +388,8 @@ const (
 
 var splitRegexPre = map[string]string{
 	tokenizer.BPEPatternGPT2:                  "gpt-2",
-	qwen2SplitRegex:                           "qwen2",
-	qwen35SplitRegex:                          "qwen35",
+	tokenizer.BPEPatternQwen2:                 "qwen2",
+	tokenizer.BPEPatternQwen35:                "qwen35",
 	tokenizer.BPEPatternKimi:                  "kimi",
 	digitSplitRegex + "\n" + llama3SplitRegex: "llama-bpe",
 	digitSplitRegex + "\n" + deepSeekV3ScriptRegex + "\n" + deepSeekV3WordRegex: "deepseek-v3",

@@ -584,34 +584,6 @@ func byteEnds(tok *hfbpe.Tokenizer, ids []int) ([]int, error) {
 	return ends, nil
 }
 
-// promptSpan is where text holds the prompt: the one way to take a stretch out of text that leaves witness, the text
-// the same template renders for an empty prompt, and leaves exactly the prompt as the template renders it, its
-// surrounding whitespace trimmed (MOSS's template trims a message's content). A text that leaves witness more than one
-// way with a stretch that is not empty places the prompt ambiguously.
-func promptSpan(text, witness, prompt string) (int, int, error) {
-	if len(text) < len(witness) {
-		return 0, 0, errors.New("the request is shorter than its template's empty rendering")
-	}
-	cut := len(text) - len(witness)
-	var starts []int
-	for start := 0; start+cut <= len(text); start++ {
-		if text[:start] == witness[:start] && text[start+cut:] == witness[start:] {
-			starts = append(starts, start)
-		}
-	}
-	switch {
-	case len(starts) == 0:
-		return 0, 0, errors.New("the request is not its template's empty rendering with the prompt in it")
-	case cut == 0:
-		return starts[0], starts[0], nil
-	case len(starts) > 1:
-		return 0, 0, fmt.Errorf("the prompt fits the template at %d places", len(starts))
-	case text[starts[0]:starts[0]+cut] != strings.TrimSpace(prompt):
-		return 0, 0, fmt.Errorf("the template rendered the prompt as %q", text[starts[0]:starts[0]+cut])
-	}
-	return starts[0], starts[0] + cut, nil
-}
-
 // bindMOSSRequest binds one prompt's native and donor requests. Each side's byte ends must be its tokens' own bytes
 // read back, rising strictly from its first token's (a token of no bytes would end where another does, and which of
 // them pairs is ambiguous) to the end of its text, short of it only where the token limit cut the request; both sides
@@ -621,20 +593,15 @@ func bindMOSSRequest(policy mossPolicy, prompt string, native, donor mossSide, n
 	if native.Text != donor.Text {
 		return requestBinding{}, nil, errors.New("the donor renders another text than the native request")
 	}
-	start, end, err := promptSpan(native.Text, nativeProcessor.witness, prompt)
+	if donorProcessor.witness != nativeProcessor.witness {
+		return requestBinding{}, nil, errors.New("different empty renderings")
+	}
+	alignment, err := composition.AlignTokens(prompt, native.Text, nativeProcessor.witness, donor.ByteEnds, native.ByteEnds)
 	if err != nil {
 		return requestBinding{}, nil, err
 	}
-	if donorStart, donorEnd, err := promptSpan(donor.Text, donorProcessor.witness, prompt); err != nil || donorStart != start || donorEnd != end {
-		return requestBinding{}, nil, fmt.Errorf("the donor places the prompt otherwise: %v", err)
-	}
 	truncated := false
 	bind := func(name string, side mossSide, processor mossProcessor) (sideBinding, error) {
-		for index, at := range side.ByteEnds {
-			if index > 0 && at <= side.ByteEnds[index-1] || at <= 0 {
-				return sideBinding{}, fmt.Errorf("two %s tokens end at byte %d: which pairs is ambiguous", name, at)
-			}
-		}
 		ends, err := byteEnds(processor.readBack, side.IDs)
 		if err != nil {
 			return sideBinding{}, err
@@ -664,35 +631,8 @@ func bindMOSSRequest(policy mossPolicy, prompt string, native, donor mossSide, n
 		return requestBinding{}, nil, err
 	}
 	binding.Truncated = truncated
-	var excluded []string
-	paired := map[string][]int{}
-	for d, n := 0, 0; d < len(donor.ByteEnds) || n < len(native.ByteEnds); {
-		switch {
-		case n == len(native.ByteEnds) || d < len(donor.ByteEnds) && donor.ByteEnds[d] < native.ByteEnds[n]:
-			paired["donor"] = append(paired["donor"], d)
-			d++
-		case d == len(donor.ByteEnds) || native.ByteEnds[n] < donor.ByteEnds[d]:
-			paired["native"] = append(paired["native"], n)
-			n++
-		default:
-			began := 0
-			if n > 0 {
-				began = max(native.ByteEnds[n-1], 0)
-			}
-			if d > 0 {
-				began = min(began, donor.ByteEnds[d-1])
-			}
-			binding.Pairs = append(binding.Pairs, [2]int{d, n})
-			binding.Content = append(binding.Content, began >= start && native.ByteEnds[n] <= end)
-			d, n = d+1, n+1
-		}
-	}
-	for _, side := range []string{"donor", "native"} {
-		if len(paired[side]) > 0 {
-			excluded = append(excluded, fmt.Sprintf("%s positions %v pair with nothing", side, paired[side]))
-		}
-	}
-	return binding, excluded, nil
+	binding.Pairs, binding.Content = alignment.Pairs, alignment.Content
+	return binding, alignment.Excluded, nil
 }
 
 // mossFixture reads a repository fixture under fixtures/ and holds it to its recorded digest.

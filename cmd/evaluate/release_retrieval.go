@@ -254,7 +254,9 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path string, publish bool, bind, model, baseline string) (err error) {
+type pilotOptions struct{ bind, model, baseline, donor string }
+
+func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path string, publish bool, pilot pilotOptions) (err error) {
 	var request evaluation.MixedReleaseRequest
 	if err := jsonfile.DecodeStrict(path, &request); err != nil {
 		return err
@@ -269,8 +271,8 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		return err
 	}
 	proof := qualified.Handoff
-	if bind != "" {
-		return bindLocalPilots(ctx, store, qualified, bind, model, baseline)
+	if pilot.bind != "" {
+		return pilot.bindLocalPilots(ctx, store, qualified)
 	}
 	if publish {
 		current, err := dataset.CurrentHandoff(ctx, store)
@@ -285,13 +287,14 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 }
 
 // bindLocalPilots checks the same generator and weight shapes that a native request uses.
-func bindLocalPilots(ctx context.Context, store *overgodb.Store, qualified evaluation.QualifiedRelease, bind, model, baseline string) (err error) {
-	if qualified.Handoff.Receipt.String() != bind {
+func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store, qualified evaluation.QualifiedRelease) (err error) {
+	model := o.model
+	if qualified.Handoff.Receipt.String() != o.bind {
 		return errors.New("evaluate: requested handoff differs from the qualified release")
 	}
 	var prior artifact.ID
-	if baseline != "" {
-		prior, err = artifact.ParseID(baseline)
+	if o.baseline != "" {
+		prior, err = artifact.ParseID(o.baseline)
 		if err != nil || prior.Kind() != artifact.KindProfile {
 			return errors.New("evaluate: expected a frozen pilot profile")
 		}
@@ -337,9 +340,31 @@ func bindLocalPilots(ctx context.Context, store *overgodb.Store, qualified evalu
 	if err != nil {
 		return err
 	}
+	var requests artifact.ID
+	if o.donor != "" {
+		// Prove the local file against the frozen hybrid recipe without
+		// starting a serving session or claiming the card for tokenization.
+		candidate, err := modelintake.PrepareInferenceCandidate(ctx, store, o.donor, modelintake.SessionOverride{}, recipe.ResidencyHybridNative)
+		if err != nil {
+			return err
+		}
+		native, err := profile.ConditioningTokenizer(filepath.Join(model, "tokenizer"))
+		if err != nil {
+			return err
+		}
+		donor, err := profile.ConditioningTokenizer(o.donor)
+		if err != nil {
+			return err
+		}
+		requests, err = qualified.RecordPilotRequests(ctx, store, candidate.Definition, native, donor)
+		if err != nil {
+			return err
+		}
+	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
 		Baseline artifact.ID                  `json:"baseline"`
 		Handoff  dataset.Handoff              `json:"handoff"`
 		Site     modelrecipe.ConditioningSite `json:"site"`
-	}{frozen, qualified.Handoff, site})
+		Requests artifact.ID                  `json:"requests,omitzero"`
+	}{frozen, qualified.Handoff, site, requests})
 }

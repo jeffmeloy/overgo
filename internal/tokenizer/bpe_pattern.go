@@ -11,8 +11,11 @@ import (
 // CompileBPESplit recognizes artifact syntax, not model names.
 const (
 	// BPEPatternGPT2 is the default byte-level split expression declared by HF.
-	BPEPatternGPT2   = `'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+`
-	bpePatternQwen2  = `(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`
+	BPEPatternGPT2 = `'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+`
+	// BPEPatternQwen2 splits digits individually and groups adjacent letters.
+	BPEPatternQwen2 = `(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`
+	// BPEPatternQwen35 includes combining marks in the letter run.
+	BPEPatternQwen35 = `(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`
 	bpePatternLlama3 = `(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`
 	// bpePatternNumberRuns is bpePatternLlama3 with number runs of any length.
 	bpePatternNumberRuns = `(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}+| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`
@@ -31,7 +34,9 @@ func CompileBPESplit(pattern string) (func(string) []string, bool, error) {
 	switch pattern {
 	case BPEPatternGPT2:
 		return preTokenizeGPT2, true, nil
-	case bpePatternQwen2:
+	case BPEPatternQwen35:
+		return preTokenizeQwen35, true, nil
+	case BPEPatternQwen2:
 		return preTokenizeQwen2, true, nil
 	case bpePatternLlama3:
 		return preTokenizeLlama3, true, nil

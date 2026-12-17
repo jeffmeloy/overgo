@@ -89,6 +89,8 @@ type SlicePermit struct {
 // CaseSource is a source of cases: its name, the digest of its content, the question categories its content records,
 // the terms the store records for it, and the owner's permit of this use of it.
 type CaseSource struct {
+	Revision   string      `json:"revision,omitempty"`
+	Excluded   []string    `json:"excluded,omitempty"`
 	Name       string      `json:"name"`
 	Content    artifact.ID `json:"content,omitzero"`
 	Categories []string    `json:"categories,omitempty"`
@@ -236,13 +238,8 @@ func FreezeMOSSControlSlice(rule UncertaintyRule) (ControlSlice, error) {
 	return FreezeControlSlice(inputs)
 }
 
-// FreezeControlSlice freezes a slice: every source and both models must carry recorded terms and the owner's permit
-// of local unpublished evaluation, a licence recorded on another model must reach a model through its digest lineage,
-// the protocol must state the owner's endpoints and cap rule, every input must be bound, related cases and duplicates
-// group into families first (dataset.GroupRelated), and each whole family goes to the view its digest indexes. A slice
-// whose views hold too few families for the uncertainty rule, or lack a protected or relation-swap family where
-// retention is judged, declines.
-func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
+// checkControlInputs verifies the predeclared study before a native draw or final freeze.
+func checkControlInputs(inputs ControlSliceInputs, requireResults bool) *ControlSliceDecline {
 	decline := &ControlSliceDecline{}
 	for _, model := range []struct {
 		role  string
@@ -287,10 +284,22 @@ func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 		decline.Inputs = append(decline.Inputs, "the endpoints, the one-pass cap and the advancement rule as the owner decided them")
 	}
 	decline.Inputs = append(decline.Inputs, progressionInputs(protocol.Progression, slices.Concat(slices.Collect(maps.Values(categories))...))...)
-	if protocol.NativeDevelopment.Kind() != artifact.KindEvaluation {
+	if requireResults && protocol.NativeDevelopment.Kind() != artifact.KindEvaluation {
 		decline.Inputs = append(decline.Inputs, "native MOSS's judged development results by level, which confirm each level is harder than the one before and merge levels they cannot tell apart")
 	}
 	decline.Inputs = append(decline.Inputs, caseInputs(inputs.Cases, categories)...)
+	return decline
+}
+
+// FreezeControlSlice freezes a slice: every source and both models must carry recorded terms and the owner's permit
+// of local unpublished evaluation, a licence recorded on another model must reach a model through its digest lineage,
+// the protocol must state the owner's endpoints and cap rule, every input must be bound, related cases and duplicates
+// group into families first (dataset.GroupRelated), and each whole family goes to the view its digest indexes. A slice
+// whose views hold too few families for the uncertainty rule, or lack a protected or relation-swap family where
+// retention is judged, declines.
+func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
+	decline := checkControlInputs(inputs, true)
+	protocol := inputs.Protocol
 	if decline.declined() {
 		return ControlSlice{}, decline
 	}
@@ -303,7 +312,7 @@ func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 		Task: inputs.Task, Native: inputs.Native, Control: inputs.Control, Kernels: inputs.Kernels,
 		Sources: slices.Clone(inputs.Sources), Protocol: protocol, AuditReader: AuditReaderRefused,
 	}
-	type viewCount struct{ families, protected, swapped int }
+
 	counts := map[composition.SliceView]*viewCount{}
 	for _, view := range composition.SliceViews() {
 		counts[view] = &viewCount{}
@@ -338,8 +347,21 @@ func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 		}
 		declaration.Families = append(declaration.Families, family)
 	}
+	decline.checkCounts(counts, protocol.Uncertainty)
+	if decline.declined() {
+		return ControlSlice{}, decline
+	}
+	if slice.Declaration, err = controlSliceCodec().NewInitial(declaration); err != nil {
+		return ControlSlice{}, err
+	}
+	return slice, nil
+}
+
+type viewCount struct{ families, protected, swapped int }
+
+func (decline *ControlSliceDecline) checkCounts(counts map[composition.SliceView]*viewCount, rule UncertaintyRule) {
 	for _, view := range composition.SliceViews() {
-		count, fewest := counts[view], protocol.Uncertainty.FewestFamilies
+		count, fewest := counts[view], rule.FewestFamilies
 		search, _ := view.Search()
 		if search == composition.FitView {
 			fewest = composition.MinimumSeamFolds
@@ -351,13 +373,6 @@ func FreezeControlSlice(inputs ControlSliceInputs) (ControlSlice, error) {
 			decline.Splits = append(decline.Splits, fmt.Sprintf("the %s view holds %d protected and %d relation-swap families, and retention is judged on both", view, count.protected, count.swapped))
 		}
 	}
-	if decline.declined() {
-		return ControlSlice{}, decline
-	}
-	if slice.Declaration, err = controlSliceCodec().NewInitial(declaration); err != nil {
-		return ControlSlice{}, err
-	}
-	return slice, nil
 }
 
 // Cases returns the cases of one view a search may read, in family then case order. No value of

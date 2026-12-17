@@ -28,7 +28,7 @@
       "use": "local unpublished evaluation in the control study"
     }
   },
-  "kernels": "file:sha256:30b0b7fdd869cde66d83b46298801879ae66cece967ed328f65d2c600d1b2413",
+  "kernels": "file:sha256:1178266e5833dba9d605bc76bf099fac926de8bcbe167aa5fe3b969a94a31e68",
   "sources": [
     {
       "name": "tifa-v1.0/image-questions",
@@ -51,7 +51,18 @@
         "decision": "control-slice-permits",
         "commit": "b8e6d3057a4f297a28747c8f4b6f6f285db2bcd9",
         "use": "local unpublished evaluation in the control study"
-      }
+      },
+      "licence": "file:sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "revision": "8e37050f44ab4ee681e4251f3c8a9d4cc86e901e",
+      "excluded": [
+        "paintskill_100",
+        "paintskill_144",
+        "paintskill_330",
+        "paintskill_338",
+        "paintskill_371",
+        "paintskill_381",
+        "paintskill_69"
+      ]
     }
   ],
   "cases": [],

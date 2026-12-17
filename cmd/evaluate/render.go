@@ -19,6 +19,7 @@ import (
 	"overgo/internal/atomicfile"
 	"overgo/internal/capabilityruntime"
 	"overgo/internal/cuda/device"
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
@@ -52,11 +53,12 @@ var drawnExtensions = map[string]string{media.PNGMediaType: ".png", media.GIFMed
 
 // renderManifest binds full requests to their producing runs and content-addressed files.
 type renderManifest struct {
-	Model      artifact.ID        `json:"model"`
-	Recipe     artifact.ID        `json:"recipe"`
-	Task       recipe.Task        `json:"task"`
-	CodeCommit string             `json:"code_commit"`
-	Settings   map[string]float64 `json:"settings,omitempty"`
+	Development artifact.ID        `json:"development,omitzero"`
+	Model       artifact.ID        `json:"model"`
+	Recipe      artifact.ID        `json:"recipe"`
+	Task        recipe.Task        `json:"task"`
+	CodeCommit  string             `json:"code_commit"`
+	Settings    map[string]float64 `json:"settings,omitempty"`
 	// Preset is the preset of its model the media were drawn with, none for its reference, the authors' recipe
 	// (judge-calibration/user-size): a preset's arm and its reference's are drawn into directories of their own.
 	Preset string `json:"preset,omitempty"`
@@ -118,6 +120,9 @@ func alreadyDrawn(directory string, want renderManifest) (renderManifest, error)
 		return renderManifest{}, fmt.Errorf("evaluate: %s holds media drawn with preset %q and negative prompt %q, and this render draws with %q and %q: draw into another directory",
 			directory, held.Preset, held.Negative, want.Preset, want.Negative)
 	}
+	if held.Development != want.Development || want.Development.Valid() && held.CodeCommit != want.CodeCommit {
+		return renderManifest{}, errors.New("evaluate: native development panel or build changed")
+	}
 	if held.clipFormat() != want.clipFormat() {
 		return renderManifest{}, fmt.Errorf("evaluate: %s holds clips written as %s, and this render writes %s: draw into another directory", directory, held.clipFormat(), want.clipFormat())
 	}
@@ -132,12 +137,14 @@ func alreadyDrawn(directory string, want renderManifest) (renderManifest, error)
 // (-render-negative).
 type renderArm struct {
 	preset, negative string
+	development      *evaluation.MOSSDevelopment
 }
 
 // renderPrompt is one caption to draw and the identity the suite refers to it by.
 type renderPrompt struct {
 	ID     string
 	Prompt string
+	Seed   *uint64
 	// Source is the clip an editor is given to change; a generator draws from the prompt alone.
 	Source artifact.ID
 }
@@ -152,7 +159,9 @@ func renderRequest(template map[string]any, settings map[string]float64, item re
 	if item.Source.Valid() {
 		request["source_artifact"] = item.Source
 	}
-	if seed, seeded := request["seed"].(float64); seeded {
+	if item.Seed != nil {
+		request["seed"] = *item.Seed
+	} else if seed, seeded := request["seed"].(float64); seeded {
 		request["seed"] = seed + float64(index)
 	}
 	encoded, err := json.Marshal(request)
@@ -265,6 +274,9 @@ func renderMedia(ctx context.Context, repository, path string, task recipe.Task,
 	if err != nil {
 		return nil, err
 	}
+	if p := arm.development; p != nil && (modelID != p.Native.Model || selected.Activation.Definition.ID != p.Native.Recipe || task != recipe.TaskImageGen || arm.preset != "" || arm.negative != "" || len(settings) != 0) {
+		return nil, errors.New("evaluate: development requires the pinned native model, recipe and request")
+	}
 	template, err := verifiedTemplate(ctx, store, selected.Activation)
 	if err != nil {
 		return nil, err
@@ -291,6 +303,9 @@ func renderMedia(ctx context.Context, repository, path string, task recipe.Task,
 	want := renderManifest{
 		Model: modelID, Recipe: selected.Activation.Definition.ID, Task: task, CodeCommit: commit, Settings: settings,
 		Preset: arm.preset, Negative: arm.negative, Draws: map[string]renderedMedia{},
+	}
+	if arm.development != nil {
+		want.Development = arm.development.ID
 	}
 	if format, named := template["format"].(string); named && task == recipe.TaskVideoGen {
 		want.Format = format
@@ -730,4 +745,37 @@ func verifyRendered(ctx context.Context, store artifact.Reader, directory string
 		return renderedMedia{}, errors.New("evaluate: complete producing request differs")
 	}
 	return held, nil
+}
+
+// writeMOSSDevelopment derives both the inspection report and native draws from the same pinned questions.
+func writeMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, out, model, directory, judge string) error {
+	panel, err := evaluation.PrepareMOSSDevelopment(path, roots.References())
+	if err != nil {
+		return err
+	}
+	if err := protectPanelSource(filepath.Dir(path), filepath.Base(path), out); err != nil {
+		return err
+	}
+	if model == "" {
+		return jsonfile.Write(out, panel, renderFileMode)
+	}
+	commit, err := runrecord.ExecutableCodeCommit(".")
+	if err != nil {
+		return err
+	}
+	prompts := make([]renderPrompt, len(panel.Draws))
+	items := make([]evaluation.TIFAItem, len(prompts))
+	for i, d := range panel.Draws {
+		prompts[i] = renderPrompt{ID: d.Item.ID, Prompt: d.Item.Caption, Seed: &d.Seed}
+		items[i] = d.Item
+	}
+	names, err := renderMedia(ctx, roots.Store, model, recipe.TaskImageGen, directory, prompts, nil, renderArm{development: &panel}, commit)
+	if err != nil {
+		return err
+	}
+	suite, err := evaluation.BuildTIFAQuestions(items, names, filepath.Base(judge))
+	if err != nil {
+		return err
+	}
+	return writeSuite(out, suite, len(suite.Cases), "MOSS native development")
 }

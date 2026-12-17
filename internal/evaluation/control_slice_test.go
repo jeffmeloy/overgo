@@ -178,10 +178,14 @@ func TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint(t *testing.T) {
 			t.Errorf("a missing %s froze %v with %v", decline.name, frozen.Declaration.ID, err)
 		}
 	}
-	real, err := FreezeMOSSControlSlice(UncertaintyRule{Statistic: "fixture", FewestFamilies: 1})
+	var missing ControlSliceInputs
+	testcheck.NoError(t, strictjson.DecodeBytes(mossControlSliceJSON, &missing))
+	missing.Sources[0].Licence = artifact.ID{}
+	missing.Protocol.Uncertainty = UncertaintyRule{Statistic: "fixture", FewestFamilies: 1}
+	real, err := FreezeControlSlice(missing)
 	var declined *ControlSliceDecline
 	if !errors.As(err, &declined) || len(declined.Permissions) == 0 || len(declined.Inputs) == 0 || real.Declaration.ID.Valid() {
-		t.Errorf("the MOSS slice froze %v with %v, and no source records a permit", real.Declaration.ID, err)
+		t.Errorf("the MOSS slice froze %v with %v despite missing terms", real.Declaration.ID, err)
 	}
 }
 
@@ -189,7 +193,7 @@ func TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint(t *testing.T) {
 // (control-study/bind):
 //   - the real slice binds native MOSS-Image-SFT and the serving Qwen3.5-4B (731de849) by model and recipe digest,
 //     each with its licence and the owner's permit, the kernels and TIFA v1.0 by content digest, and the protocol as
-//     decided; it declines only for TIFA's missing terms and the cases that wait on them
+//     decided. It still declines until the development draws have been judged
 //   - a permit for another use, without its decision or without a full plan commit permits nothing
 //   - a licence recorded on another model reaches a model only through a digest lineage: its holder another model, an
 //     architecture file and weight files; a lineage without them, or held by the model itself, carries none
@@ -206,16 +210,16 @@ func TestControlSliceBindsApprovedLocalInputsAndSearchLimits(t *testing.T) {
 	_, err := FreezeMOSSControlSlice(GroupedGainRule())
 	var declined *ControlSliceDecline
 	if !errors.As(err, &declined) {
-		t.Fatalf("the MOSS slice gave %v, want a decline naming TIFA's missing terms", err)
+		t.Fatalf("the MOSS slice gave %v, want a decline pending native results", err)
 	}
-	if want := []string{"source tifa-v1.0/image-questions: no terms recorded"}; !slices.Equal(declined.Permissions, want) {
-		t.Errorf("the MOSS slice lacks permissions %q, want only %q: both models carry terms and the owner's permit", declined.Permissions, want)
+	if len(declined.Permissions) != 0 {
+		t.Errorf("the MOSS slice lacks permissions %q despite the three bound licences and permits", declined.Permissions)
 	}
 	if want := []string{
 		"native MOSS's judged development results by level, which confirm each level is harder than the one before and merge levels they cannot tell apart",
 		"cases from an approved source", "protected rare cases", "relation swaps (reversed spatial relations)",
 	}; !slices.Equal(declined.Inputs, want) {
-		t.Errorf("the MOSS slice lacks inputs %q, want only the native development results and the cases TIFA's terms hold back, %q", declined.Inputs, want)
+		t.Errorf("the MOSS slice lacks inputs %q, want only the native development results and cases %q", declined.Inputs, want)
 	}
 	var real ControlSliceInputs
 	if err := strictjson.DecodeBytes(mossControlSliceJSON, &real); err != nil {
@@ -230,6 +234,7 @@ func TestControlSliceBindsApprovedLocalInputsAndSearchLimits(t *testing.T) {
 		{"control model", real.Control.Model, testcheck.Must(artifact.ParseID("model:sha256:731de849206bdc40565de1b8f596c0a4f581e92f2e6711eb542dbe97e8336256"))(t)},
 		{"control recipe", real.Control.Recipe, testcheck.Must(artifact.ParseID("recipe:sha256:c082e9148297ef469c688850984fe15cdc1bcb69c3c8199c1124d4f7295848fd"))(t)},
 		{"TIFA content", real.Sources[0].Content, testcheck.Must(artifact.ParseID("file:sha256:b793c5193552dd5690c991ce8c2aaedd144799afca757a777261e242a86dfde0"))(t)},
+		{"TIFA terms", real.Sources[0].Licence, testcheck.Must(artifact.ParseID("file:sha256:c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"))(t)},
 	} {
 		if bound.got != bound.want {
 			t.Errorf("the MOSS slice binds the %s %s, want %s", bound.name, bound.got, bound.want)

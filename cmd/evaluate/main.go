@@ -119,6 +119,7 @@ func run() error {
 	speechParquet := flag.String("build-speech-round-trip", "", "write the speech round-trip suite of this LibriSpeech parquet file's transcripts to -suite-out: -cases of them, read aloud and judged by the recognizer -judge names")
 	speechJudge := flag.String("judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
 	tifaQuestions := flag.String("render-tifa", "", "draw a picture of each of -cases TIFA captions with the image model -model-path names, and write the suite that asks the judge about them to -suite-out, the pictures to -media-out: the argument is TIFA's question-answer file")
+	development := flag.String("moss-development", "", "check the pinned TIFA file and write the native development panel to -suite-out. With -model-path, -media-out and -judge, draw the matched pairs and write their question suite instead")
 	vidgenCaptions := flag.String("render-vidgen", "", "draw a clip of each of -cases VidGen captions with the video model -model-path names, and write the suite that asks the judge which of four captions each shows to -suite-out, the clips to -media-out: the argument is VidGen's caption file")
 	editClips := flag.String("render-edits", "", "change each of -cases captioned clips of this directory with the video editor -model-path names, by an instruction from a fixed list, and write the suite that asks the judge one question about each edited clip, whether it shows what it showed with the change made, to -suite-out, the edited clips to -media-out; -captions names the caption file")
 	editOneThing := flag.Bool("one-thing", false, "with -render-edits: tell the editor to change the colour of one worn thing each clip's caption names, and nothing else, where the fixed list changes the whole clip; a clip whose caption names no such thing is passed over")
@@ -182,6 +183,13 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
+	if *development != "" {
+		draw := *modelPath != "" && *mediaOut != "" && *speechJudge != ""
+		if *suiteOut == "" || flag.NArg() != 0 || draw && flag.NFlag() != 5 || !draw && flag.NFlag() != 2 {
+			return errors.New("usage: evaluate -moss-development <TIFA questions> -suite-out <output> [-model-path <native> -media-out <directory> -judge <model>]")
+		}
+		return writeMOSSDevelopment(ctx, roots, *development, *suiteOut, *modelPath, *mediaOut, *speechJudge)
+	}
 	if *sealPath != "" || *panelPath != "" || *bridgePath != "" || *fitOut != "" {
 		return writeDevelopmentReport(ctx, repository, *sealPath, *panelPath, *bridgePath, *suiteOut, *fitOut)
 	}

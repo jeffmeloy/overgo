@@ -1,0 +1,216 @@
+package evaluation
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"overgo/internal/artifact"
+	"overgo/internal/composition"
+	"overgo/internal/dataset"
+	"overgo/internal/strictjson"
+)
+
+// MOSSDevelopment binds the population before the native baseline has been judged.
+// Only development questions can be rendered. The other roles contribute digests.
+type MOSSDevelopment struct {
+	ID       artifact.ID       `json:"id"`
+	Native   SliceModel        `json:"native"`
+	Kernels  artifact.ID       `json:"kernels"`
+	Families map[string]int    `json:"families"`
+	Draws    []DevelopmentDraw `json:"draws"`
+}
+
+// DevelopmentDraw uses the same noise on opposite relations and separate noise from either search.
+type DevelopmentDraw struct {
+	Family string   `json:"family"`
+	Seed   uint64   `json:"seed"`
+	Item   TIFAItem `json:"item"`
+}
+
+// PrepareMOSSDevelopment checks the exact local TIFA v1.0 source before reading any caption.
+// Yushi-Hu/tifa's benchmark instructions and root Apache-2.0 licence at the
+// pinned revision cover this local benchmark. No original pictures are used.
+func PrepareMOSSDevelopment(path, references string) (MOSSDevelopment, error) {
+	var in ControlSliceInputs
+	if err := strictjson.DecodeBytes(mossControlSliceJSON, &in); err != nil {
+		return MOSSDevelopment{}, err
+	}
+	if len(in.Sources) != 1 || in.Sources[0].Name != tifaSource {
+		return MOSSDevelopment{}, errors.New("evaluation: missing TIFA source")
+	}
+	src := in.Sources[0]
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return MOSSDevelopment{}, err
+	}
+	if src.Content.Kind() != artifact.KindFile || src.Content.DigestHex() != artifact.SHA256Hex(data) {
+		return MOSSDevelopment{}, errors.New("evaluation: TIFA content differs from approved source")
+	}
+	for _, file := range []struct {
+		path string
+		want artifact.ID
+	}{
+		{filepath.Join(references, "tifa", src.Revision, "LICENSE"), src.Licence},
+		{"kernels/manifest.json", in.Kernels},
+	} {
+		id, err := artifact.IdentifyFile(artifact.KindFile, file.path)
+		if err != nil || id != file.want {
+			return MOSSDevelopment{}, errors.Join(fmt.Errorf("evaluation: changed control input %s", file.path), err)
+		}
+	}
+	var rows []tifaRow
+	if err := json.Unmarshal(data, &rows); err != nil {
+		return MOSSDevelopment{}, err
+	}
+	return pairMOSSDevelopment(in, rows)
+}
+
+// oppositeTIFA keeps only source-written reversals of a single relation with
+// the same alternatives. A constant answer letter cannot solve both halves.
+func oppositeTIFA(a, b tifaRow) (bool, bool) {
+	if a.Answer == b.Answer || !slices.Equal(slices.Sorted(slices.Values(a.Choices)), slices.Sorted(slices.Values(b.Choices))) {
+		return false, false
+	}
+	for _, axis := range [][2]string{{"left", "right"}, {"above", "below"}} {
+		if strings.TrimSuffix(a.Answer, " to") == axis[0] && strings.TrimSuffix(b.Answer, " to") == axis[1] &&
+			strings.Contains(a.Caption, " "+axis[0]+" ") && strings.Replace(a.Caption, " "+axis[0]+" ", " "+axis[1]+" ", 1) == b.Caption {
+			return true, axis[0] == "above"
+		}
+	}
+	return false, false
+}
+
+// pairMOSSDevelopment selects one opposite pair per object combination before
+// splitting. Vertical reversals are protected because fewer of the pinned
+// PaintSkill captions specify above or below than left or right.
+func pairMOSSDevelopment(in ControlSliceInputs, rows []tifaRow) (MOSSDevelopment, error) {
+	source := in.Sources[0]
+	excluded := map[string]bool{}
+	for _, id := range source.Excluded {
+		excluded[id] = true
+	}
+	photo := map[string]tifaRow{}
+	spatial := map[string][]tifaRow{}
+	used := map[string]bool{}
+	for _, row := range rows {
+		objects, _, ok := strings.Cut(row.Caption, ";")
+		first, second, pair := strings.Cut(strings.TrimPrefix(objects, "a photo of "), " and ")
+		if !ok || !pair || !strings.HasPrefix(row.ID, "paintskill_") {
+			continue
+		}
+		objects = min(first, second) + " and " + max(first, second)
+		if excluded[row.ID] {
+			used[objects] = true
+		}
+		if row.Question == "" || !slices.Contains(row.Choices, row.Answer) || len(row.Choices) < tifaMinimumChoices || len(row.Choices) > len(tifaLetters) {
+			continue
+		}
+		switch row.Category {
+		case "attribute":
+			if row.Question == "is this a photo?" && row.Answer == "yes" && slices.Contains(row.Choices, "no") {
+				photo[row.ID] = row
+			}
+		case "spatial":
+			if len(row.Choices) > tifaMinimumChoices {
+				spatial[objects] = append(spatial[objects], row)
+			}
+		}
+	}
+	questions := map[string]TIFAItem{}
+objects:
+	for _, key := range slices.Sorted(maps.Keys(spatial)) {
+		if used[key] {
+			continue
+		}
+		candidates := spatial[key]
+		slices.SortFunc(candidates, func(a, b tifaRow) int { return strings.Compare(a.ID, b.ID) })
+		for _, a := range candidates {
+			for _, b := range candidates {
+				match, protected := oppositeTIFA(a, b)
+				if !match || photo[a.ID].Caption != a.Caption || photo[b.ID].Caption != b.Caption {
+					continue
+				}
+				// TIFA usually puts the correct direction first even in the
+				// question itself. Ask both images the same source question.
+				b.Question = a.Question
+				for _, r := range []tifaRow{a, b} {
+					partner := b.ID
+					if r.ID == b.ID {
+						partner = a.ID
+					}
+					item := TIFAItem{ID: r.ID, Caption: r.Caption}
+					for _, q := range []tifaRow{photo[r.ID], r} {
+						choices := slices.SortedFunc(slices.Values(q.Choices), func(x, y string) int { return cmp.Compare(artifact.HashUniform(key, x), artifact.HashUniform(key, y)) })
+						item.Questions = append(item.Questions, TIFAQuestion{Question: q.Question, Choices: choices, Answer: q.Answer})
+					}
+					questions[r.ID] = item
+					in.Cases = append(in.Cases, SliceCase{Name: r.ID, Source: source.Name, Item: r.ID, Prompt: r.Caption, Swaps: partner, Protected: protected, Categories: []string{"attribute", "spatial"}, Seed: uint64(uint32(artifact.HashUniform("search", key)))})
+				}
+				continue objects
+			}
+		}
+	}
+	in.Protocol.Uncertainty = GroupedGainRule()
+	// All non-result requirements must hold before spending a draw. A draft cannot authorize a fit.
+	decline := checkControlInputs(in, false)
+	if decline.declined() {
+		return MOSSDevelopment{}, decline
+	}
+	groups, err := groupCases(in.Cases)
+	if err != nil {
+		return MOSSDevelopment{}, err
+	}
+	panel := MOSSDevelopment{Native: in.Native, Kernels: in.Kernels, Families: map[string]int{}}
+	counts := map[composition.SliceView]*viewCount{}
+	for _, role := range composition.SliceViews() {
+		counts[role] = &viewCount{}
+	}
+	seeds := map[uint64]string{}
+	for _, family := range slices.Sorted(maps.Keys(groups)) {
+		cases := groups[family]
+		role, err := dataset.FamilyView(family)
+		if err != nil {
+			return MOSSDevelopment{}, err
+		}
+		if len(cases) != 2 || cases[0].Swaps != cases[1].Name || cases[0].Seed != cases[1].Seed {
+			return MOSSDevelopment{}, errors.New("evaluation: ambiguous relation pair")
+		}
+		panel.Families[role]++
+		count := counts[composition.SliceView(role)]
+		count.families++
+		count.swapped++
+		if cases[0].Protected {
+			count.protected++
+		}
+		// Both arms keep unsigned seeds exact through the JSON number round trip.
+		seed := uint64(uint32(artifact.HashUniform("native development", family)))
+		for _, s := range []uint64{seed, cases[0].Seed} {
+			if seeds[s] != "" {
+				return MOSSDevelopment{}, errors.New("evaluation: reused control seed")
+			}
+			seeds[s] = family
+		}
+		if role == dataset.SliceViewDevelopment {
+			for _, c := range cases {
+				panel.Draws = append(panel.Draws, DevelopmentDraw{family, seed, questions[c.Name]})
+			}
+		}
+	}
+	decline.checkCounts(counts, in.Protocol.Uncertainty)
+	if decline.declined() {
+		return MOSSDevelopment{}, decline
+	}
+	panel.ID, err = artifact.JSONID(artifact.KindProfile, struct {
+		Inputs    ControlSliceInputs
+		Questions map[string]TIFAItem
+		Draws     []DevelopmentDraw
+	}{in, questions, panel.Draws})
+	return panel, err
+}

@@ -92,7 +92,7 @@
   "moss": {
     "declaration": {
       "path": "internal/evaluation/moss_control_slice.json",
-      "sha256": "c96e8de0fad997784aaa359e1243ad355ea57701ef16b81bab33dfe698b3e0ce"
+      "sha256": "01dbf62a4fb82f0d825828e31aa407858b460cc7f71ec679fdbc25ed2cc4c36c"
     },
     "source": "file:sha256:b793c5193552dd5690c991ce8c2aaedd144799afca757a777261e242a86dfde0",
     "categories": 12,

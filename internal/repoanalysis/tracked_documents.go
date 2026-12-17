@@ -970,9 +970,13 @@ func (index documentIndex) named(pkg, name string, into map[int]bool) {
 	}
 	index.carried(name, into)
 	if strings.ContainsRune(name, '*') {
-		// Like exact names, globs can be relative to the package running
-		// the test or to the checkout. A star never crosses a slash.
-		for _, pattern := range []string{name, path.Join(pkg, name)} {
+		// A bare glob names files in the package. Only a qualified
+		// path can also name files relative to the checkout.
+		patterns := []string{path.Join(pkg, name)}
+		if strings.ContainsRune(name, '/') && name != patterns[0] {
+			patterns = append(patterns, name)
+		}
+		for _, pattern := range patterns {
 			for document, at := range index.at {
 				if matched, err := path.Match(pattern, document); matched && !errors.Is(err, path.ErrBadPattern) {
 					into[at] = true

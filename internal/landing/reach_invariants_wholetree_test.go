@@ -95,6 +95,10 @@ func TestReachInvariants(t *testing.T) {
 	for _, candidate := range gates {
 		gateLanes = append(gateLanes, candidate.name)
 	}
+	allLanes := slices.Clone(gateLanes)
+	for _, candidate := range cycles {
+		allLanes = append(allLanes, candidate.name)
+	}
 	rows := []struct {
 		path         string
 		mustNotReach []string
@@ -102,6 +106,8 @@ func TestReachInvariants(t *testing.T) {
 		cycle        string
 		reason       string
 	}{
+		{"SBOM.cdx.json", allLanes, false, "", "a package glob over training data never reads the checkout's software bill of materials"},
+		{"compatibility.json", slices.Concat(servingLanes, kernelLanes), false, "models", "model checks read compatibility claims, but dataset globs never involve the browser, CUDA kernels or served journeys"},
 		{"skill.md", gateLanes, false, "", "skill.md is read only by governance and landing checks; editing it runs no device, browser, CUDA or model lane"},
 		{"internal/plan/plan.go", kernelLanes, true, "", "the plan is the loop's work list; editing it runs no kernel or synthetic CUDA lane"},
 		{"internal/landing/landing.go", kernelLanes, true, "", "the gate chooses the lanes; no kernel or synthetic CUDA lane runs the gate"},

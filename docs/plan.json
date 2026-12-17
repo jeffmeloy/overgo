@@ -62,17 +62,6 @@
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
         {
-          "id": "panel",
-          "title": "Freeze the native MOSS development panel and bind its rendering path before collecting results from a clean build.",
-          "verify": "go test ./cmd/evaluate -count=1 -run '^TestMOSSDevelopmentRejectsUnboundInputsBeforeRendering$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestMOSSDevelopmentPairsHoldBothDirectionsAndFreshViews$'",
-          "files": [
-            "internal/evaluation",
-            "internal/curation/testdata/qualification_slice.json",
-            "cmd/evaluate"
-          ],
-          "rationale": "ExecutableCodeCommit refuses live renders from modified source. Check pinned TIFA terms, model, recipe and current kernels. Remove seen families. Match opposite source captions with equal seeds and common choices. Keep audit cases out, reserve independent seeds for search, expose exact development IDs only and use the existing renderer and judge."
-        },
-        {
           "id": "levels",
           "title": "Verify pinned TIFA v1.0 terms before admitting prompts. Confirm native MOSS difficulty on development families and reserve matched independent seeds for recipe comparisons inside the one-pass cap.",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestTheMOSSControlSliceFreezesWithConfirmedLevels$'",
@@ -82,10 +71,7 @@
             "cmd/evaluate",
             "internal/curation/testdata/qualification_slice.json"
           ],
-          "rationale": "Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget.\n\nNote: Bind TIFA at Yushi-Hu/tifa 8e37050f and the final kernels.",
-          "depends_on": [
-            "control-study/panel"
-          ]
+          "rationale": "Local unpublished use only. Verify b793c519 TIFA terms first. Freeze disjoint families, paired seed splits, metrics, denominators, budgets, retention and stop rules before trials. Reuse native development runs to merge indistinguishable levels before scoring candidates. Keep sealed cases and recipe telemetry out of selection. Too few independent families or repeats means inconclusive specialization. Keep fixed order within budget.\n\nNote: Bind TIFA at Yushi-Hu/tifa 8e37050f and the final kernels."
         },
         {
           "id": "compare",

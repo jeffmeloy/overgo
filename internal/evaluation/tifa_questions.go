@@ -38,6 +38,7 @@ type TIFAItem struct {
 
 // tifaRow is one row of the TIFA question-answer file.
 type tifaRow struct {
+	Category string   `json:"element_type"`
 	ID       string   `json:"id"`
 	Caption  string   `json:"caption"`
 	Question string   `json:"question"`

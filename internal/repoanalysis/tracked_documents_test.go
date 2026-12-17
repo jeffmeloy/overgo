@@ -431,6 +431,12 @@ func TestNoTrackedDocumentIsUnread(t *testing.T) {
 func TestDocumentNamesAreScopedToTheirPath(t *testing.T) {
 	t.Parallel()
 	snapshot := testcheck.Must(gosyntax.Snapshot{}.Overlay(map[string][]byte{
+		"internal/samples/load.go": []byte(`package samples
+var _ = "*.json"
+var _ = "*.md"
+var _ = "fixtures/labels/*.json"
+var _ = "local/*.json"
+`),
 		"internal/webuilane/page_test.go": []byte(`package webuilane
 var _ = "README.md"
 `),
@@ -444,10 +450,17 @@ var _ = "corpus.json"
 	}))(t)
 	census := testcheck.Must(TrackedDocumentCensus(snapshot, []string{
 		"README.md", "skill.md", "kernels/README.md", "internal/guard/testdata/corpus.json",
+		"root.json", "internal/samples/example.json", "internal/samples/local/item.json", "fixtures/labels/item.json",
 	}))(t)
 	byPath := map[string]TrackedDocument{}
 	for _, doc := range census {
 		byPath[doc.Path] = doc
+	}
+	for _, name := range []string{"README.md", "root.json", "internal/guard/testdata/corpus.json", "internal/samples/example.json", "internal/samples/local/item.json", "fixtures/labels/item.json"} {
+		want := strings.HasPrefix(name, "internal/samples/") || strings.HasPrefix(name, "fixtures/labels/")
+		if doc, ok := byPath[name]; !ok || slices.Contains(doc.Readers, "internal/samples") != want {
+			t.Errorf("package glob reached %s through %v, want samples reader %t", name, doc.Readers, want)
+		}
 	}
 	if got := byPath["kernels/README.md"].Readers; len(got) != 0 {
 		t.Errorf("kernels/README.md wrongly matched bare README.md in another package: %v", got)

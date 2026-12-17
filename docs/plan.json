@@ -22,62 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "forward-fit",
-      "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
-      "steps": [
-        {
-          "id": "probe-sweep",
-          "title": "Reuse one development failure and matched control for the two-site MOSS probe.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestTwoSiteMOSSProbesLinkLocalChangesToServedImages$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Use search e122eab1 and its first discordant spatial pair. Hold recipe, prompt and seed fixed. Compare native, ridge and shuffled-match across both directions at each site, then require both original PNGs on recovery. Link dataset IDs, changed activations, completed images, both scores and protected losses in the receipt. Reuse matching attempts. Keep helpful, harmful, failed and null outcomes. Keep comparison and audit families sealed."
-        },
-        {
-          "id": "media-latent-inspection",
-          "title": "Inspect one image or clip and replay a localized change to its latent trajectory",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestLocalizedMOSSAndWanReplayPreservesPairedTraceIdentity$'",
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Reopen paired image and clip traces through the ordinary experiment entry. Reuse the matched and swapped control design for one region-scoped MOSS edit and one time-scoped Wan edit. Measure the intended change and preservation elsewhere, including motion and order, on complete outputs. Keep a scoped null result. Require separate evidence for each modality.",
-          "depends_on": [
-            "forward-fit/probe-sweep"
-          ]
-        },
-        {
-          "id": "response-attribution",
-          "title": "Identify activations that change the quality of a response",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestResponseAttributionUsesMatchedPrefixesAndProtectedControls$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights."
-        }
-      ]
-    },
-    {
-      "id": "control-study",
-      "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
-      "steps": [
-        {
-          "id": "compare",
-          "title": "Compare the single combined objective against fixed order. Freeze both searches from development receipts including failures. Judge them once on fresh MOSS families and report both component scores alongside joint quality.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/composition",
-            "internal/latentimage",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion.\n\nNote: Check raw photo answers."
-        }
-      ]
-    },
-    {
       "id": "pilots",
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
@@ -87,12 +31,11 @@
           "verify": "go test ./internal/composition -count=1 -run '^TestFoldedBridgeSealsRepresentationFallbackAndCost$'",
           "card_work": true,
           "files": [
-            "internal/composition"
+            "internal/composition",
+            "internal/evaluation",
+            "cmd/evaluate"
           ],
-          "rationale": "Re-run selection on qualified development views with the frozen protocol, admitted recipes and final kernels. Recompute mismatched captures and fits. Check the actual packaged candidate against its explicit form, then freeze representation, request fallback and resource limit before a single sealed audit. An early result cannot qualify a bridge. Record a scoped terminal outcome if none qualifies.",
-          "depends_on": [
-            "control-study/compare"
-          ]
+          "rationale": "Re-run selection for the current handoff, qualified development families, admitted recipes and final kernels. Check bf377c33 and e122eab1 for exact input matches. Recompute mismatched captures and fits. Keep fresh comparison answers out of selection. Check the actual packaged candidate against its explicit form, then freeze representation, request fallback and resource limit before a single sealed audit. An early result cannot qualify a bridge. Record a scoped terminal outcome if none qualifies."
         },
         {
           "id": "audit",
@@ -187,6 +130,43 @@
           "depends_on": [
             "pilots/frozen-memory"
           ]
+        }
+      ]
+    },
+    {
+      "id": "forward-fit",
+      "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
+      "steps": [
+        {
+          "id": "probe-sweep",
+          "title": "Reuse one development failure and matched control for the two-site MOSS probe.",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestTwoSiteMOSSProbesLinkLocalChangesToServedImages$'",
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Use search e122eab1 and its first discordant spatial pair. Hold recipe, prompt and seed fixed. Compare native, ridge and shuffled-match across both directions at each site, then require both original PNGs on recovery. Link dataset IDs, changed activations, completed images, both scores and protected losses in the receipt. Reuse matching attempts. Keep helpful, harmful, failed and null outcomes. Keep comparison and audit families sealed."
+        },
+        {
+          "id": "media-latent-inspection",
+          "title": "Inspect one image or clip and replay a localized change to its latent trajectory",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestLocalizedMOSSAndWanReplayPreservesPairedTraceIdentity$'",
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Reopen paired image and clip traces through the ordinary experiment entry. Reuse the matched and swapped control design for one region-scoped MOSS edit and one time-scoped Wan edit. Measure the intended change and preservation elsewhere, including motion and order, on complete outputs. Keep a scoped null result. Require separate evidence for each modality.",
+          "depends_on": [
+            "forward-fit/probe-sweep"
+          ]
+        },
+        {
+          "id": "response-attribution",
+          "title": "Identify activations that change the quality of a response",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestResponseAttributionUsesMatchedPrefixesAndProtectedControls$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights."
         }
       ]
     },

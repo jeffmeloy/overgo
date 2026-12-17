@@ -190,18 +190,13 @@ func (q QualifiedRelease) ReplayComparison(ctx context.Context, store artifact.R
 	if err != nil {
 		return zero, err
 	}
-	// The native plan fixes the judge's model and environment even if
-	// all comparison draws failed. The comparison's own build made both
-	// the fresh draws and their answer plans, in separate processes.
-	evidence, err := RequireEvaluationEvidence(ctx, store, q.native.Evidence)
-	if err != nil {
-		return zero, err
-	}
+	// The original development judge supplies the answerer's definition.
+	// Only the comparison build replaces the development build.
 	run, err := runrecord.RequireExactRun(ctx, store, claim.Draws.Draws[0].Run)
 	if err != nil {
 		return zero, err
 	}
-	campaign, err := replayCampaign(ctx, store, replay(claim.Draws, q.native.Judge), q.native.Judge, evidence.Plan, run.CodeCommit)
+	campaign, err := panel.development.replayCampaign(ctx, store, replay(claim.Draws, q.native.Judge), q.native.Judge, run.CodeCommit)
 	if err != nil {
 		return zero, err
 	}

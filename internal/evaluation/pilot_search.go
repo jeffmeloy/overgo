@@ -89,10 +89,10 @@ func (q QualifiedRelease) SearchPilots(ctx context.Context, store artifact.Repos
 
 func (q QualifiedRelease) frozenSearch(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, replay Runtime, drawn PilotDraws, claimed PilotJudgments, p drawPanel, expected artifact.ID) (PilotSearch, error) {
 	var out PilotSearch
-	if build == "" || len(claimed.Arms) == 0 || claimed.Judge != q.native.Judge || drawn.Projection != claimed.Projection {
+	if build == "" || drawn.Projection != claimed.Projection {
 		return out, errors.New("evaluation: changed pilot judge or projection")
 	}
-	campaign, err := replayCampaign(ctx, store, replay, claimed.Judge, claimed.Arms[0].Plan, "")
+	campaign, err := claimed.replayCampaign(ctx, store, replay, q.native.Judge, "")
 	if err != nil {
 		return out, err
 	}
@@ -146,11 +146,23 @@ func (q QualifiedRelease) frozenSearch(ctx context.Context, store artifact.Repos
 	return out, err
 }
 
-// replayCampaign reconstructs the isolated judge under the original evidence plan.
-func replayCampaign(ctx context.Context, store artifact.Repository, replay Runtime, judge MediaRuntime, planID artifact.ID, build string) (*Campaign, error) {
-	plan, err := loadEvidencePlan(ctx, store, planID)
+// replayPlan uses the independent judge's native arm even when every fresh
+// image failed. The original MOSS evidence plan identifies the generator.
+func (j PilotJudgments) replayPlan(judge MediaRuntime) (artifact.ID, error) {
+	if j.Judge != judge || len(j.Arms) == 0 || j.Arms[0].Arm != "native" || j.Arms[0].Plan.Kind() != artifact.KindProfile || j.Arms[0].Report.Kind() != artifact.KindEvaluation {
+		return artifact.ID{}, errors.New("evaluation: missing or changed native pilot judge")
+	}
+	return j.Arms[0].Plan, nil
+}
+
+func (j PilotJudgments) replayCampaign(ctx context.Context, store artifact.Repository, replay Runtime, judge MediaRuntime, build string) (*Campaign, error) {
+	planID, err := j.replayPlan(judge)
 	if err != nil {
 		return nil, err
+	}
+	plan, err := loadEvidencePlan(ctx, store, planID)
+	if err != nil || plan.body.RuntimeRecipe != judge.Projection {
+		return nil, errors.Join(err, errors.New("evaluation: changed pilot judge projection"))
 	}
 	if err := modelrecipe.RequireModelDefinitionBinding(ctx, store, plan.body.ModelDefinition, judge.Model, judge.Recipe); err != nil {
 		return nil, err

@@ -38,11 +38,12 @@ var comparisonContract = artifact.DocumentContract{Kind: artifact.KindProfile, M
 // PilotComparison holds only the admitted choices and their frozen input contract.
 type PilotComparison struct {
 	ComparisonInputs
-	release QualifiedRelease
-	input   pilotComparison
-	search  PilotSearch
-	pool    PilotSolve
-	witness PilotDraw
+	release     QualifiedRelease
+	input       pilotComparison
+	search      PilotSearch
+	pool        PilotSolve
+	witness     PilotDraw
+	development PilotJudgments
 }
 
 type pilotReplay func(PilotDraws, MediaRuntime) Runtime
@@ -113,7 +114,7 @@ func (q QualifiedRelease) PreparePilotComparison(ctx context.Context, store arti
 			return out, err
 		}
 	}
-	out = &PilotComparison{ComparisonInputs: ComparisonInputs{id, receipt, input.Arms, len(input.Draws) / 2, len(input.Draws)}, release: q, input: input, search: search, witness: pass.Draws.Witness}
+	out = &PilotComparison{ComparisonInputs: ComparisonInputs{id, receipt, input.Arms, len(input.Draws) / 2, len(input.Draws)}, release: q, input: input, search: search, witness: pass.Draws.Witness, development: pass.Judged}
 	out.pool.Input = p.pool.Input
 	for _, name := range input.Arms {
 		i := slices.IndexFunc(p.pool.Pool, func(a PilotArm) bool { return a.Name == name })

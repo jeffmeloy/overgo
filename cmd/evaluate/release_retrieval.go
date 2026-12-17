@@ -255,7 +255,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare, drawComparison, judgeComparison, replayComparison, values, recoverDraw, probe, judgeProbes, calibrate string }
+type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare, drawComparison, judgeComparison, replayComparison, values, recoverDraw, probe, judgeProbes, calibrate, compile string }
 
 type pilotReceipt struct {
 	Baseline artifact.ID                  `json:"baseline"`
@@ -282,9 +282,12 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 			return errors.New("evaluate: expected a frozen comparison profile")
 		}
 	}
-	if id := cmp.Or(pilot.compare, pilot.probe, pilot.calibrate); id != "" {
+	if id := cmp.Or(pilot.compare, pilot.probe, pilot.calibrate, pilot.compile); id != "" {
 		operation, err = artifact.ParseID(id)
 		if err != nil || operation.Kind() != artifact.KindEvidence {
+			if pilot.compile != "" {
+				return errors.New("evaluate: expected a frozen probe receipt")
+			}
 			return errors.New("evaluate: expected a frozen search receipt")
 		}
 	}
@@ -463,6 +466,13 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 			build, err := runrecord.ExecutableCodeCommit(".")
 			if err != nil {
 				return err
+			}
+			if o.compile != "" {
+				result, err := qualified.CompilePilotWeight(ctx, store, roots, build, operation, probeSites, prepare, native.CheckRows, pilotTeacher)
+				if err != nil {
+					return err
+				}
+				return json.NewEncoder(os.Stdout).Encode(result)
 			}
 			if o.calibrate != "" {
 				result, err := qualified.CalibratePilots(ctx, store, roots, build, operation, prepare, native.CheckRows)

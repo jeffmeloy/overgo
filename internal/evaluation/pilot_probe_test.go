@@ -101,6 +101,17 @@ func TestDevelopmentProbeBindsItsPairSitesAndRecovery(t *testing.T) {
 			t.Fatal("probe lost its operands or polluted the original search", i, d)
 		}
 	}
+	probe := ProbeResult{Draws: drawn, Native: pass.Draws.Draws[start : start+2]}
+	operands := testcheck.Must(probe.nativeOperands(ctx, store, sites[1]))(t)
+	if len(operands) != 2 || !slices.Equal(operands[0].Input, []float32{-1, 3, -2}) || !slices.Equal(operands[1].Input, []float32{-1, 4, -2}) ||
+		operands[0].Output != nil || operands[0].DonorInput != nil || operands[0].DonorOutput != nil || operands[0].NativeOutput != nil {
+		t.Fatal("weight fit mixed in donor data or repeated a native input")
+	}
+	probe.Draws.Draws = slices.Clone(drawn.Draws)
+	probe.Draws.Draws[6].Reading = drawn.Draws[7].Reading
+	if _, err := probe.nativeOperands(ctx, store, sites[1]); err == nil {
+		t.Fatal("accepted different native operands from the shuffled control")
+	}
 	requests[1].witness = planID(t, artifact.KindOutput, "other native image")
 	if _, err := panel.render(ctx, store, planTestCommit, env, requests, nil); err == nil {
 		t.Fatal("accepted a different recovery PNG")

@@ -35,16 +35,14 @@
           "rationale": "After green lanes, resume interrupted phases. Measure changed inputs and reuse only exact matches. Require a publication covering the current surface and compare to the Linux baseline and each prior cell. Reconcile every selected model and task with held-out evidence or an explicit open gap. File new regressions and unscored tasks once. Report failures, exclusions and missing coverage separately. Record the pilot verdict alongside the scorecard. Neither authorizes activation."
         },
         {
-          "id": "compile",
-          "title": "Capture projection inputs and teacher residual once, then compile and verify a lower-rank export",
-          "verify": "go test ./internal/composition -count=1 -run '^(TestWeightFitBindsProjectionInputsAndTeacherResidual|TestCompiledResidualPreservesBaseAndVerifiesExport)$' \u0026\u0026 go test ./internal/latentimage -count=1 -run '^TestAdapterPairRoundTripPreservesProjection$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestDevelopmentProbeBindsItsPairSitesAndRecovery$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^(TestPilotExportReloadsBF16AtTheOriginalSite|TestPilotComparisonRequiresFrozenSearch|TestPilotComparisonSeparatesDrawingAndJudging)$'",
+          "id": "released-addresses",
+          "title": "Recheck Engram addresses on the qualified release and bind the two open views to the current handoff.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestReleasedMemoryBindsOnlyTheCurrentOpenViews$'",
           "files": [
-            "internal/composition",
             "internal/evaluation",
-            "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Bind the exact projection inputs and teacher residual to the chosen site. Reuse that capture across fits. Verify the exported candidate against the unchanged base and record a scoped decline if necessary. Keep the teacher-task and retention audit independent of the fit and the donor bridge.\n\nNote: Check the pinned Apache-2.0 moss-control rank-64 attention output patch on verified native projection operands. Keep fit, teacher evaluation and all retention data disjoint."
+          "rationale": "The original memory-address study measured a larger offline fixture. Repeat at the same layout on the released fit and development memberships before transfer. Reuse the shared tokenizer and table accounting. Bind the actual handoff, frozen source, layout, views and aggregate counts. Keep text, raw keys, comparison and audit examples private. Reject substitutions and replay the receipt. A collision count earns no transfer credit."
         },
         {
           "id": "qwen4",
@@ -68,10 +66,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Reuse the frozen audit rules on independent teacher and retention families. Compare the reloaded recipe with its unchanged parent. Require the predeclared task gain within protected bounds. Charge capture, fitting, rank, loading and serving costs. Keep misses and inconclusive outcomes. Never use audit outcomes to choose rank or refit.",
-          "depends_on": [
-            "pilots/compile"
-          ]
+          "rationale": "Reuse the frozen audit rules on independent teacher and retention families. Compare the reloaded recipe with its unchanged parent. Require the predeclared task gain within protected bounds. Charge capture, fitting, rank, loading and serving costs. Keep misses and inconclusive outcomes. Never use audit outcomes to choose rank or refit."
         },
         {
           "id": "frozen-memory",
@@ -86,7 +81,10 @@
             "internal/modelrecipe",
             "internal/evaluation"
           ],
-          "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Compare native, shuffled keys, a parameter-matched adapter and retrieval including misses and cost. Score supplied facts separately as an oracle. Audit once on fresh families. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results."
+          "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Compare native, shuffled keys, a parameter-matched adapter and retrieval including misses and cost. Score supplied facts separately as an oracle. Audit once on fresh families. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results.",
+          "depends_on": [
+            "pilots/released-addresses"
+          ]
         },
         {
           "id": "memory-writes",

@@ -275,3 +275,15 @@ func (q QualifiedRelease) readPilot(ctx context.Context, store artifact.Reader, 
 
 	return data, nil
 }
+
+func (q QualifiedRelease) completedPool(ctx context.Context, store artifact.Reader, pool artifact.ID) (pilotData, error) {
+	source, err := artifact.RequireJSON[pilotFitInput](ctx, store, poolInput, pool)
+	if err != nil {
+		return pilotData{}, err
+	}
+	data, err := q.readPilot(ctx, store, pool, source)
+	if err != nil || !data.stage.Valid() {
+		return data, errors.Join(err, errors.New("evaluation: need a completed pool"))
+	}
+	return data, nil
+}

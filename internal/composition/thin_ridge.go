@@ -234,3 +234,36 @@ func (f ThinMap) RobustRidge(source, target [][]float64) (ThinMap, error) {
 	}
 	return FitThinRidge(source, target, weights)
 }
+
+// ValueErrors measures squared distance to native after projecting a
+// prediction onto each prefix of the fit's source principal directions.
+// Rank zero is the fit mean. Passing native twice isolates representation
+// loss. Accumulate the residual directly to retain small off-span errors.
+func (f ThinMap) ValueErrors(native, prediction []float64) ([]float64, error) {
+	width := len(f.SourceCenter)
+	if width == 0 || len(native) != width || len(prediction) != width || len(f.Left) == 0 || len(f.Left) != len(f.Values) {
+		return nil, errors.New("composition: incomplete value basis or pair")
+	}
+	rows := centered([][]float64{native, prediction}, f.SourceCenter)
+	residual, input := rows[0], rows[1]
+	squared := make([]float64, 1+len(f.Left))
+	squared[0] = dot(residual, residual)
+	if !checked.Finite64(squared[0]) {
+		return nil, errors.New("composition: nonfinite native value")
+	}
+	for i, axis := range f.Left {
+		// UᵀX has squared row norms equal to the eigenvalues of XXᵀ.
+		if len(axis) != width || !checked.PositiveFinite64(f.Values[i]) {
+			return nil, errors.New("composition: invalid principal direction")
+		}
+		weight := dot(input, axis) / f.Values[i]
+		for j, v := range axis {
+			residual[j] -= weight * v
+			squared[i+1] += residual[j] * residual[j]
+		}
+		if !checked.Finite64(squared[i+1]) {
+			return nil, errors.New("composition: nonfinite value reconstruction")
+		}
+	}
+	return squared, nil
+}

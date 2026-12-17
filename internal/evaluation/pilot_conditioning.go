@@ -64,15 +64,23 @@ func (r pilotRequests) projections(visit func(int, pilotPair) error) error {
 	return nil
 }
 
+func (data pilotData) factors(ctx context.Context, store artifact.Reader, arm PilotArm) (composition.ThinMap, error) {
+	f, err := artifact.RequireJSON[composition.ThinMap](ctx, store, poolFactors, arm.Factors)
+	if err != nil || len(f.SourceCenter) != data.donor.Cost.Width || len(f.TargetCenter) != data.native.Cost.Width || len(f.Values) != arm.Rank || f.Scale != arm.Scale {
+		return f, errors.Join(err, errors.New("evaluation: incompatible projection factors"))
+	}
+	return f, nil
+}
+
 func (data pilotData) project(ctx context.Context, store artifact.Reader, arm PilotArm) ([][]byte, error) {
 	var f composition.ThinMap
 	var penalty float64
 	x, y := data.donor.Cost.Width, data.native.Cost.Width
 	if arm.Name != "native" {
 		var err error
-		f, err = artifact.RequireJSON[composition.ThinMap](ctx, store, poolFactors, arm.Factors)
-		if err != nil || len(f.SourceCenter) != x || len(f.TargetCenter) != y || len(f.Values) != arm.Rank || f.Scale != arm.Scale {
-			return nil, errors.Join(err, errors.New("evaluation: incompatible projection factors"))
+		f, err = data.factors(ctx, store, arm)
+		if err != nil {
+			return nil, err
 		}
 		penalty = arm.Trials[arm.Best].Penalty
 	}
@@ -123,13 +131,9 @@ func (q QualifiedRelease) ConditionPilots(ctx context.Context, store artifact.Re
 	if err != nil || !measured || build == "" || check == nil {
 		return result, errors.Join(err, errors.New("evaluation: incomplete projection binding or CPU cost"))
 	}
-	source, err := artifact.RequireJSON[pilotFitInput](ctx, store, poolInput, pool)
+	data, err := q.completedPool(ctx, store, pool)
 	if err != nil {
 		return result, err
-	}
-	data, err := q.readPilot(ctx, store, pool, source)
-	if err != nil || !data.stage.Valid() {
-		return result, errors.Join(err, errors.New("evaluation: need a completed pool"))
 	}
 	env, err := runrecord.CurrentEnvironment("cpu", "go-host")
 	if err != nil {

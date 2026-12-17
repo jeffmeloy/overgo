@@ -315,3 +315,37 @@ func TestPilotConditioningReplaysEveryPosition(t *testing.T) {
 		t.Fatal("replayed under a new baseline")
 	}
 }
+
+// TestPilotValuesReplayFitOnlyRanks checks the original pool, exact costs,
+// rank limits and the veto of a single family on an aggregate success.
+func TestPilotValuesReplayFitOnlyRanks(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	q, requests := pilotFixture(t)
+	store, env := pilotStore(t, &q, requests)
+	captures := testcheck.Must(q.CapturePilots(ctx, store, planTestCommit, env, pilotOffset(0), pilotOffset(10)))(t)
+	pool := testcheck.Must(q.SolvePilot(ctx, store, planTestCommit, captures))(t)
+	v := testcheck.Must(q.MeasurePilotValues(ctx, store, planTestCommit, pool.Input))(t)
+	again := testcheck.Must(q.MeasurePilotValues(ctx, store, planTestCommit, pool.Input))(t)
+	if !reflect.DeepEqual(v, again) || !v.Receipt.Valid() || v.Wall <= 0 || v.Pool != pool.Input || v.Fit != 2 || v.Rank != 1 ||
+		v.Overall.Rows != 1 || !reflect.DeepEqual(v.Overall, *v.Families["c"]) || len(v.Families) != 1 {
+		t.Fatalf("changed diagnostic or denominators %+v", v)
+	}
+	c := v.Overall
+	if len(c.Native) != 2 || c.Native[0] != 1 || c.Native[1] > roundoff.F64Epsilon || c.Matched[1] != c.Full || c.Shuffled[1] <= 1 ||
+		!slices.Equal(v.Retained, []int{1}) || !slices.Equal(v.Recovered, []int{1}) || v.Candidate != 0 || v.Decline == "" {
+		t.Fatalf("unexpected full-rank result %+v", v)
+	}
+	q.baseline = testutil.ArtifactID(t, artifact.KindProfile, "different")
+	if _, err := q.MeasurePilotValues(ctx, store, planTestCommit, pool.Input); err == nil {
+		t.Fatal("replayed on a different baseline")
+	}
+	overall := valueCurve{Full: .5, Native: []float64{1, .4, .2}, Matched: []float64{1, .5, .4}, Shuffled: []float64{1, .6, .6}}
+	worse := overall
+	worse.Matched = []float64{1, .6, .4}
+	v = PilotValues{Rank: 3, Overall: overall, Families: map[string]*valueCurve{"worse": &worse}}
+	v.selectRanks()
+	if !slices.Equal(v.Retained, []int{1, 2}) || !slices.Equal(v.Recovered, []int{2}) || v.Candidate != 2 || v.Decline != "" {
+		t.Fatal("lost protected family or accepted equal shuffle", v)
+	}
+}

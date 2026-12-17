@@ -180,6 +180,7 @@ func run() error {
 	pilotDonor := flag.String("pilot-donor", "", "with -pilot-baseline, pair open prompts with the local donor's token sequences")
 	capturePilots := flag.String("capture-pilots", "", "with -pilot-donor, capture both encoders for the exact frozen request profile ID")
 	solvePilots := flag.String("solve-pilots", "", "with -pilot-donor, freeze the control pool on the host from the JSON written by -capture-pilots")
+	valuePilots := flag.String("pilot-values", "", "with -pilot-donor, measure native and donor value reconstruction on the host from a frozen pool input ID")
 	conditionPilots := flag.String("condition-pilots", "", "with -pilot-donor, prepare complete development matrices from the frozen pool input ID")
 	drawPilots := flag.String("draw-pilots", "", "with -pilot-donor, reproduce native PNG and draw the development arms from a projection input ID")
 	judgePilots := flag.String("judge-pilots", "", "with -pilot-donor, -judge and -projector, judge the development receipts from -draw-pilots")
@@ -208,7 +209,7 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
-	operation := *capturePilots != "" || *solvePilots != "" || *conditionPilots != "" || *drawPilots != "" || *judgePilots != "" || *comparePilots != "" || *drawComparison != "" || *judgeComparison != "" || *replayComparison != ""
+	operation := *capturePilots != "" || *solvePilots != "" || *valuePilots != "" || *conditionPilots != "" || *drawPilots != "" || *judgePilots != "" || *comparePilots != "" || *drawComparison != "" || *judgeComparison != "" || *replayComparison != ""
 	if *bindPilots != "" || *pilotBaseline != "" || *pilotDonor != "" || operation || *searchPilots != "" {
 		count := 3
 		if *pilotBaseline != "" {
@@ -231,9 +232,9 @@ func run() error {
 			return errors.New("usage: judging pilots or comparisons requires -judge and -projector")
 		}
 		if *qualifyRelease == "" || *modelPath == "" || *bindPilots == "" || flag.NArg() != 0 || flag.NFlag() != count {
-			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-capture-pilots <request profile id> | -solve-pilots <capture.json> | -condition-pilots <pool input id> | -draw-pilots <projection input id> | -judge-pilots <draws.json> (-judge <model> -projector <file> | -search-pilots <judgments.json>) | -compare-pilots <search receipt> | -draw-comparison <comparison profile> | -judge-comparison <draws.json> -judge <model> -projector <file> | -replay-comparison <comparison receipt>]]]")
+			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-capture-pilots <request profile id> | -solve-pilots <capture.json> | -pilot-values <pool input id> | -condition-pilots <pool input id> | -draw-pilots <projection input id> | -judge-pilots <draws.json> (-judge <model> -projector <file> | -search-pilots <judgments.json>) | -compare-pilots <search receipt> | -draw-comparison <comparison profile> | -judge-comparison <draws.json> -judge <model> -projector <file> | -replay-comparison <comparison receipt>]]]")
 		}
-		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{*bindPilots, *modelPath, *pilotBaseline, *pilotDonor, *capturePilots, *solvePilots, *conditionPilots, *drawPilots, *judgePilots, *speechJudge, *judgeProjector, *searchPilots, *comparePilots, *drawComparison, *judgeComparison, *replayComparison})
+		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{*bindPilots, *modelPath, *pilotBaseline, *pilotDonor, *capturePilots, *solvePilots, *conditionPilots, *drawPilots, *judgePilots, *speechJudge, *judgeProjector, *searchPilots, *comparePilots, *drawComparison, *judgeComparison, *replayComparison, *valuePilots})
 	}
 	if *qualifyRelease != "" || *publishRelease {
 		if *qualifyRelease == "" || flag.NArg() != 0 || (!*publishRelease && flag.NFlag() != 1) || (*publishRelease && flag.NFlag() != 2) {

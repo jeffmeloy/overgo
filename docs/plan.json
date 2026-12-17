@@ -22,6 +22,119 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "pilots",
+      "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
+      "steps": [
+        {
+          "id": "fold-and-calibrate",
+          "title": "Fit the Qwen3.5-4B bridge on qualified development families, compare its packaged and explicit forms and freeze request fallback.",
+          "verify": "go test ./internal/composition -count=1 -run '^TestFoldedBridgeSealsRepresentationFallbackAndCost$'",
+          "card_work": true,
+          "files": [
+            "internal/composition"
+          ],
+          "rationale": "Re-run selection on qualified development views with the frozen protocol, admitted recipes and final kernels. Recompute mismatched captures and fits. Check the actual packaged candidate against its explicit form, then freeze representation, request fallback and resource limit before a single sealed audit. An early result cannot qualify a bridge. Record a scoped terminal outcome if none qualifies.",
+          "depends_on": [
+            "control-study/compare"
+          ]
+        },
+        {
+          "id": "audit",
+          "title": "Replay the full path from release ID to a generated image. Judge the frozen Qwen3.5-4B bridge once against native MOSS on fresh families.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestFrozenBridgeAuditUsesFreshFamiliesAndNativeControls$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Bind release, kernels, inputs, seeds, recipe and budget before unsealing. Compare paired served images at equal cost, both swap directions, retention, off-target changes, whole-image quality, failures, fallback, latency and peak memory. Replay an output from its receipt. Report scoped gain, decline or uncertainty under frozen bounds. Never tune on spent families. No vision or video credit for text. Activation stays separate.",
+          "depends_on": [
+            "pilots/fold-and-calibrate"
+          ]
+        },
+        {
+          "id": "scorecard",
+          "title": "Publish the first MOSS pilot's full scorecard as the pre-intake baseline. Use go run ./cmd/loop -improve when dispatched. Reassess downstream experiments from the audit before merging or pruning them.",
+          "verify": "go run ./cmd/validate -scorecard",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "After green lanes, resume interrupted phases. Measure changed inputs and reuse only exact matches. Require a publication covering the current surface and compare to the Linux baseline and each prior cell. Reconcile every selected model and task with held-out evidence or an explicit open gap. File new regressions and unscored tasks once. Report failures, exclusions and missing coverage separately. Record the pilot verdict alongside the scorecard. Neither authorizes activation.",
+          "depends_on": [
+            "pilots/audit"
+          ]
+        },
+        {
+          "id": "qwen4",
+          "title": "Replay the frozen pilot for the independently qualified Qwen4 encoder",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$'",
+          "card_work": true,
+          "files": [
+            "internal/composition",
+            "internal/evaluation"
+          ],
+          "rationale": "Reuse the control protocol and implementation. Pair Qwen4 with native MOSS on matched fit prompts, record alignment exclusions and repeat selection and calibration on development data only. Freeze the recipe, fallback and resource bound. Compare with native and small controls once on fresh sealed families. Report quality, retention, latency, peak memory and a separate verdict or scoped decline. Never reuse audit feedback for fitting.",
+          "depends_on": [
+            "qwen4-serving/encoder",
+            "pilots/audit"
+          ]
+        },
+        {
+          "id": "compile",
+          "title": "Capture projection inputs and teacher residual once, then compile and verify a lower-rank export",
+          "verify": "go test ./internal/composition -count=1 -run '^(TestWeightFitBindsProjectionInputsAndTeacherResidual|TestCompiledResidualPreservesBaseAndVerifiesExport)$'",
+          "files": [
+            "internal/composition"
+          ],
+          "rationale": "Bind the exact projection inputs and teacher residual to the chosen site. Reuse that capture across fits. Verify the exported candidate against the unchanged base and record a scoped decline if necessary. Keep the teacher-task and retention audit independent of the fit and the donor bridge."
+        },
+        {
+          "id": "weight-audit",
+          "title": "Evaluate the compiled candidate on its teacher task and retained behavior",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestWeightAuditReportsTeacherRetentionRankAndServedCost$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Reuse the frozen audit rules on independent teacher and retention families. Compare the reloaded recipe with its unchanged parent. Require the predeclared task gain within protected bounds. Charge capture, fitting, rank, loading and serving costs. Keep misses and inconclusive outcomes. Never use audit outcomes to choose rank or refit.",
+          "depends_on": [
+            "pilots/compile"
+          ]
+        },
+        {
+          "id": "frozen-memory",
+          "title": "Test XMemTransfer (arXiv 2608.17050v6) from Qwen3.5-4B to Qwen2.5-0.5B. Freeze both backbones. Obtain an admitted source table and freeze it. Try a compatible reader before fitting a gated target reader. Require approval and cmd/train for any fit. Select sites and size on development data.",
+          "verify": "go test ./internal/composition -count=1 -run '^TestRepresentationBridgePromotion$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestFrozenMemoryTransferRequiresCostedRetrievalAndFreshFamilies$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestMemoryWritesRequireAuditedGainRecurringStaleFactsAndApproval$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestMemoryChangesInvalidatePrefixKVAndRecurrentState$'",
+          "card_work": true,
+          "files": [
+            "internal/representation",
+            "internal/composition",
+            "internal/bridgetrain",
+            "internal/inference",
+            "internal/modelrecipe",
+            "internal/evaluation"
+          ],
+          "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Compare native, shuffled keys, a parameter-matched adapter and retrieval including misses and cost. Score supplied facts separately as an oracle. Audit once on fresh families. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results."
+        },
+        {
+          "id": "memory-writes",
+          "title": "Test SharedEngramMemorySite writes only if frozen transfer wins, stale facts recur in development and training has separate approval and budget. Otherwise keep exact lookup. Freeze models and readers. Use cmd/train on approved revisions. Measure write time and require sustained gains on the smaller model after repeated writes.",
+          "verify": "go test ./internal/bridgetrain -count=1 -run '^TestBridgeOnlyTrainingPreservesFrozenModels$' \u0026\u0026 go test ./internal/bridgetrain -count=1 -run '^TestSharedMemoryUpdatesPreserveUntouchedRowsAndOptimizerState$' \u0026\u0026 go test ./internal/overgodb -count=1 -run '^TestMemoryDeltasRecoverAndRollBackByGeneration$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestSharedMemoryWritesRequireTransferRetentionAndIsolation$'",
+          "card_work": true,
+          "files": [
+            "internal/bridgetrain",
+            "internal/overgodb",
+            "internal/evaluation",
+            "internal/modelrecipe",
+            "cmd/train"
+          ],
+          "rationale": "Reject prompt and audit writes. Mask gradients and optimizer state by row. Verify untouched bytes. Bind OvergoDB row deltas to parent, source, project and readers. Test interruption and rollback. Compare updates with frozen memory and retrieval at equal cost including KL replay. Audit the non-writer once on fresh free and reverse recall, corrections, collisions and retention. On admitted Book Studio fixtures test aliases, prop transfers, edits and book isolation. Exact records govern chronology.",
+          "depends_on": [
+            "pilots/frozen-memory"
+          ]
+        }
+      ]
+    },
+    {
       "id": "forward-fit",
       "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
       "steps": [
@@ -100,128 +213,6 @@
             "docs/verification"
           ],
           "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Share one load for grouped, single and resumed replay. Add the joint serving check here. Compare DeltaNet, indexed attention, residuals, both expert paths, logits and decode. MTP off. Retain exact diagnostics, tools, images, cancellation, isolation and Flash Next arithmetic and placement. Separate normal host gaps from instrumentation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory."
-        }
-      ]
-    },
-    {
-      "id": "pilots",
-      "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
-      "steps": [
-        {
-          "id": "fold-and-calibrate",
-          "title": "Fit the Qwen3.5-4B bridge on qualified development families, compare its packaged and explicit forms and freeze request fallback.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestFoldedBridgeSealsRepresentationFallbackAndCost$'",
-          "card_work": true,
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "Re-run selection on qualified development views with the frozen protocol, admitted recipes and final kernels. Recompute mismatched captures and fits. Check the actual packaged candidate against its explicit form, then freeze representation, request fallback and resource limit before a single sealed audit. An early result cannot qualify a bridge. Record a scoped terminal outcome if none qualifies.",
-          "depends_on": [
-            "control-study/compare"
-          ]
-        },
-        {
-          "id": "audit",
-          "title": "Replay the full path from release ID to a generated image. Judge the frozen Qwen3.5-4B bridge once against native MOSS on fresh families.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestFrozenBridgeAuditUsesFreshFamiliesAndNativeControls$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Bind release, kernels, inputs, seeds, recipe and budget before unsealing. Compare paired served images at equal cost, both swap directions, retention, off-target changes, whole-image quality, failures, fallback, latency and peak memory. Replay an output from its receipt. Report scoped gain, decline or uncertainty under frozen bounds. Never tune on spent families. No vision or video credit for text. Activation stays separate.",
-          "depends_on": [
-            "pilots/fold-and-calibrate"
-          ]
-        },
-        {
-          "id": "scorecard",
-          "title": "Publish the first MOSS pilot's full scorecard as the pre-intake baseline. Use go run ./cmd/loop -improve when dispatched. Reassess downstream experiments from the audit before merging or pruning them.",
-          "verify": "go run ./cmd/validate -scorecard",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "After green lanes, resume interrupted phases. Measure changed inputs and reuse only exact matches. Require a publication covering the current surface and compare to the Linux baseline and each prior cell. Reconcile every selected model and task with held-out evidence or an explicit open gap. File new regressions and unscored tasks once. Report failures, exclusions and missing coverage separately. Record the pilot verdict alongside the scorecard. Neither authorizes activation.",
-          "depends_on": [
-            "pilots/audit"
-          ]
-        },
-        {
-          "id": "qwen4",
-          "title": "Replay the frozen pilot for the independently qualified Qwen4 encoder",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$'",
-          "card_work": true,
-          "files": [
-            "internal/composition",
-            "internal/evaluation"
-          ],
-          "rationale": "Reuse the control protocol and implementation. Pair Qwen4 with native MOSS on matched fit prompts, record alignment exclusions and repeat selection and calibration on development data only. Freeze the recipe, fallback and resource bound. Compare with native and small controls once on fresh sealed families. Report quality, retention, latency, peak memory and a separate verdict or scoped decline. Never reuse audit feedback for fitting.",
-          "depends_on": [
-            "qwen4-serving/encoder",
-            "pilots/audit"
-          ]
-        },
-        {
-          "id": "value-basis",
-          "title": "Find a compact native value space and test whether Qwen can predict it",
-          "verify": "go test ./internal/composition -count=1 -run '^TestValueBasisSeparatesNativeRetentionFromDonorRecovery$'",
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "Record which ranks preserved native behavior and which Qwen recovered, with an explicit diagnostic candidate or a scoped decline. The ordinary conditioning bridge can qualify independently."
-        },
-        {
-          "id": "compile",
-          "title": "Capture projection inputs and teacher residual once, then compile and verify a lower-rank export",
-          "verify": "go test ./internal/composition -count=1 -run '^(TestWeightFitBindsProjectionInputsAndTeacherResidual|TestCompiledResidualPreservesBaseAndVerifiesExport)$'",
-          "files": [
-            "internal/composition"
-          ],
-          "rationale": "Bind the exact projection inputs and teacher residual to the chosen site. Reuse that capture across fits. Verify the exported candidate against the unchanged base and record a scoped decline if necessary. Keep the teacher-task and retention audit independent of the fit and the donor bridge."
-        },
-        {
-          "id": "weight-audit",
-          "title": "Evaluate the compiled candidate on its teacher task and retained behavior",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestWeightAuditReportsTeacherRetentionRankAndServedCost$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Reuse the frozen audit rules on independent teacher and retention families. Compare the reloaded recipe with its unchanged parent. Require the predeclared task gain within protected bounds. Charge capture, fitting, rank, loading and serving costs. Keep misses and inconclusive outcomes. Never use audit outcomes to choose rank or refit.",
-          "depends_on": [
-            "pilots/compile"
-          ]
-        },
-        {
-          "id": "frozen-memory",
-          "title": "Test XMemTransfer (arXiv 2608.17050v6) from Qwen3.5-4B to Qwen2.5-0.5B. Freeze both backbones. Obtain an admitted source table and freeze it. Try a compatible reader before fitting a gated target reader. Require approval and cmd/train for any fit. Select sites and size on development data.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestRepresentationBridgePromotion$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestFrozenMemoryTransferRequiresCostedRetrievalAndFreshFamilies$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestMemoryWritesRequireAuditedGainRecurringStaleFactsAndApproval$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestMemoryChangesInvalidatePrefixKVAndRecurrentState$'",
-          "card_work": true,
-          "files": [
-            "internal/representation",
-            "internal/composition",
-            "internal/bridgetrain",
-            "internal/inference",
-            "internal/modelrecipe",
-            "internal/evaluation"
-          ],
-          "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Compare native, shuffled keys, a parameter-matched adapter and retrieval including misses and cost. Score supplied facts separately as an oracle. Audit once on fresh families. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results."
-        },
-        {
-          "id": "memory-writes",
-          "title": "Test SharedEngramMemorySite writes only if frozen transfer wins, stale facts recur in development and training has separate approval and budget. Otherwise keep exact lookup. Freeze models and readers. Use cmd/train on approved revisions. Measure write time and require sustained gains on the smaller model after repeated writes.",
-          "verify": "go test ./internal/bridgetrain -count=1 -run '^TestBridgeOnlyTrainingPreservesFrozenModels$' \u0026\u0026 go test ./internal/bridgetrain -count=1 -run '^TestSharedMemoryUpdatesPreserveUntouchedRowsAndOptimizerState$' \u0026\u0026 go test ./internal/overgodb -count=1 -run '^TestMemoryDeltasRecoverAndRollBackByGeneration$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestSharedMemoryWritesRequireTransferRetentionAndIsolation$'",
-          "card_work": true,
-          "files": [
-            "internal/bridgetrain",
-            "internal/overgodb",
-            "internal/evaluation",
-            "internal/modelrecipe",
-            "cmd/train"
-          ],
-          "rationale": "Reject prompt and audit writes. Mask gradients and optimizer state by row. Verify untouched bytes. Bind OvergoDB row deltas to parent, source, project and readers. Test interruption and rollback. Compare updates with frozen memory and retrieval at equal cost including KL replay. Audit the non-writer once on fresh free and reverse recall, corrections, collisions and retention. On admitted Book Studio fixtures test aliases, prop transfers, edits and book isolation. Exact records govern chronology.",
-          "depends_on": [
-            "pilots/frozen-memory"
-          ]
         }
       ]
     },
@@ -405,10 +396,7 @@
           "files": [
             "internal/latentimage"
           ],
-          "rationale": "A value bridge met the development margins and a cheaper representation is plausible on the admitted backend. Reuse the attention campaign's measured width and layout support. Report a compact serving gain only for a reloaded recipe that retains quality and improves a declared resource metric over its explicit form. Report its total cost against native and full-width donor serving. A useful value representation can stand even when the compact form has no serving advantage.",
-          "depends_on": [
-            "pilots/value-basis"
-          ]
+          "rationale": "A value bridge met the development margins and a cheaper representation is plausible on the admitted backend. Reuse the attention campaign's measured width and layout support. Report a compact serving gain only for a reloaded recipe that retains quality and improves a declared resource metric over its explicit form. Report its total cost against native and full-width donor serving. A useful value representation can stand even when the compact form has no serving advantage."
         },
         {
           "id": "dataset-guided-fit",

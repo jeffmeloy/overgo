@@ -254,7 +254,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare, drawComparison, judgeComparison, replayComparison string }
+type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare, drawComparison, judgeComparison, replayComparison, values string }
 
 type pilotReceipt struct {
 	Baseline artifact.ID                  `json:"baseline"`
@@ -308,8 +308,11 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		}
 		operation = drawn.Projection
 	}
-	if pilot.condition != "" || pilot.draw != "" {
+	if pilot.condition != "" || pilot.draw != "" || pilot.values != "" {
 		id, kind := pilot.condition, "pool"
+		if pilot.values != "" {
+			id = pilot.values
+		}
 		if pilot.draw != "" {
 			id, kind = pilot.draw, "projection"
 		}
@@ -447,6 +450,13 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 			build, err := runrecord.ExecutableCodeCommit(".")
 			if err != nil {
 				return err
+			}
+			if o.values != "" {
+				values, err := qualified.MeasurePilotValues(ctx, store, build, operation)
+				if err != nil {
+					return err
+				}
+				return json.NewEncoder(os.Stdout).Encode(values)
 			}
 			var comparison *evaluation.PilotComparison
 			if o.compare != "" || o.drawComparison != "" || o.judgeComparison != "" {

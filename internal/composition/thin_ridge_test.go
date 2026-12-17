@@ -98,3 +98,37 @@ func TestThinControlsMatchWeightedAndOrthogonalReferences(t *testing.T) {
 		t.Fatal("invented a rotation at zero covariance")
 	}
 }
+
+// TestValueBasisSeparatesNativeRetentionFromDonorRecovery checks both
+// projections against a translated orthogonal plane and an unseen axis.
+func TestValueBasisSeparatesNativeRetentionFromDonorRecovery(t *testing.T) {
+	t.Parallel()
+	fit := [][]float64{{10, 1, 2}, {4, -7, 2}, {5, -1.5, 2}, {9, -4.5, 2}}
+	basis := testcheck.Must(FitThinRidge(fit, fit, nil))(t)
+	project, ok := any(basis).(interface {
+		ValueErrors(native, prediction []float64) ([]float64, error)
+	})
+	if !ok {
+		t.Fatal("the native fit cannot measure reconstruction independently of donor prediction")
+	}
+	// The native displacement is (3,4,0) + (-4,3,0) + (0,0,2).
+	// Perfect prediction of supported axes cannot recover the last one.
+	target := []float64{6, 4, 4}
+	for _, tc := range []struct{ prediction, squared []float64 }{
+		{target, []float64{54, 29, 4}},
+		{[]float64{8, 2.5, -50}, []float64{54, 29, 10.25}},
+		{[]float64{4, -7, 2}, []float64{54, 129, 129}},
+		{basis.SourceCenter, []float64{54, 54, 54}},
+	} {
+		got := testcheck.Must(project.ValueErrors(target, tc.prediction))(t)
+		closeMatrix(t, "prefix error", [][]float64{got}, [][]float64{tc.squared}, solveTolerance(4, len(fit), len(target)))
+	}
+	for _, bad := range [][]float64{nil, {0, 0}, {0, math.NaN(), 0}} {
+		if _, err := project.ValueErrors(target, bad); err == nil {
+			t.Fatal("accepted invalid prediction")
+		}
+		if _, err := project.ValueErrors(bad, target); err == nil {
+			t.Fatal("accepted invalid native value")
+		}
+	}
+}

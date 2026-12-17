@@ -57,11 +57,7 @@ func (q QualifiedRelease) openDraws(ctx context.Context, store artifact.Reader, 
 	if err != nil || pool.ID != source.Pool {
 		return panel, errors.Join(err, errors.New("evaluation: missing pilot pool stage"))
 	}
-	input, err := artifact.RequireJSON[pilotFitInput](ctx, store, poolInput, pool.Operation)
-	if err != nil {
-		return panel, err
-	}
-	data, err := q.readPilot(ctx, store, pool.Operation, input)
+	data, err := q.completedPool(ctx, store, pool.Operation)
 	if err != nil || data.stage != source.Pool {
 		return panel, errors.Join(err, errors.New("evaluation: stale projection pool"))
 	}

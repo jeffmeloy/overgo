@@ -22,12 +22,12 @@
   "items": [
     {
       "id": "dataset-release",
-      "title": "Compare clean, edited and resumed releases against the pinned stages and readers. Keep the reference split diagnostic. Use only verified fit families for private output, then qualify the live text and vision handoff before any fit.",
+      "title": "Derive diagnostic membership from pinned stage inputs. Compare every M6 partition, source exclusion and changed or resumed run. Qualify live text and vision separately and prove the fit and sealed views before training.",
       "steps": [
         {
           "id": "parity-run",
           "title": "Prove offline parity over the pinned fixture release",
-          "verify": "go test ./internal/runrecord -count=1 -run '^TestDatasetParityRequiresEveryDeclaredCapabilityAndRecording$'",
+          "verify": "go test -count=1 ./internal/runrecord -run '^TestDatasetParityRequiresEveryDeclaredCapabilityAndRecording$' \u0026\u0026 go test -count=1 ./internal/curation \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestCurationDerivesFamiliesBeforeSampling$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^TestPanelEstimatesBindEverySelectedOutcome$'",
           "files": [
             "internal/runrecord",
             "internal/curation",

@@ -26,15 +26,15 @@
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
         {
-          "id": "solve",
-          "title": "Replay the two clean capture stages. Fit the centered ridge bridge in the span of the 256 fit positions and score its residual by development family.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestThinRidgeMatchesAffineMoments$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestPilotFitUsesOnlyAlignedFitContent$'",
+          "id": "controls",
+          "title": "Use the same captured rows and fit-only masks for the donor, shuffled, scaled Procrustes and robust controls. Freeze the candidates before any image draws.",
+          "verify": "go test ./internal/composition -count=1 -run '^(TestThinControlsMatchWeightedAndOrthogonalReferences|TestProcrustesFitRespectsSupportedSpanAndScale)$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestPilotPoolKeepsFamiliesAndCostsSeparate$'",
           "files": [
             "internal/composition",
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "Use the smaller row Gram for 256 by 2560 inputs and 4096 targets. Compare with the existing supported-span solution including dependent rows. Bind fit settings, both stage IDs, masks, usable counts and errors. Keep raw hidden residuals diagnostic. Prove row geometry and replay before spending image draws. No gradient updates or activation."
+          "rationale": "Capture stages 99895202 and 8ad62ec4 each have 688 positions and 256 fit rows. Keep the original charges even on reuse. Derive controls without comparison feedback, keep controls ineligible and verify that no shuffled match stays in its family. Use supported directions only. Report per-family development residuals and failed candidates. Preserve native and the full frozen pool for paired draws."
         },
         {
           "id": "compare",
@@ -48,7 +48,7 @@
           ],
           "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion.",
           "depends_on": [
-            "control-study/solve"
+            "control-study/controls"
           ]
         }
       ]

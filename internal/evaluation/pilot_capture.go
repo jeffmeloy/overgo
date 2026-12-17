@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"overgo/internal/artifact"
@@ -95,38 +96,49 @@ func (r captureRows) check(op artifact.ID, ids [][]int, expected PilotCapture) e
 	return nil
 }
 
+func (s captureSource) expected(ids [][]int, fit int, attempt uint32) PilotCapture {
+	cost := PilotCapture{Width: s.Width, FitPositions: fit, Attempts: attempt}
+	for _, seq := range ids {
+		cost.Positions += len(seq)
+	}
+	return cost
+}
+
+const conditioningNode = "conditioning"
+
+func (s captureSource) completed(ctx context.Context, store artifact.Reader, previous runrecord.StageReceipt, op artifact.ID, ids [][]int, fit int) (captureRows, error) {
+	if previous.State != runrecord.StageCompleted || previous.Operation != op || previous.Node != conditioningNode || previous.Recipe != s.Recipe ||
+		len(previous.Inputs) != 1 || previous.Inputs[0].Port != "source" || !slices.Equal(previous.Inputs[0].Artifacts, []artifact.ID{s.Requests, s.Kernels, s.Environment}) ||
+		len(previous.Outputs) != 1 || previous.Outputs[0].Port != "rows" || len(previous.Outputs[0].Artifacts) != 1 {
+		return captureRows{}, errors.New("evaluation: incompatible conditioning stage")
+	}
+	saved, err := artifact.RequireJSON[captureSource](ctx, store, captureInput, op)
+	if err != nil || saved != s {
+		return captureRows{}, errors.Join(err, errors.New("evaluation: changed capture source"))
+	}
+	result, err := artifact.RequireJSON[captureRows](ctx, store, captureOutput, previous.Outputs[0].Artifacts[0])
+	if err != nil {
+		return captureRows{}, err
+	}
+	return result, result.check(op, ids, s.expected(ids, fit, previous.Attempt))
+}
+
 // capture reuses only a complete matching tower. The stage chain retains a failed
 // attempt's charge even when a later attempt succeeds.
 func (s captureSource) capture(ctx context.Context, store artifact.Repository, env runrecord.Environment, ids [][]int, fit int, encode captureEncoder) (PilotCapture, error) {
-	const node = "conditioning"
 	var cost PilotCapture
 	input, err := artifact.JSONContent(captureInput, s)
 	if err != nil {
 		return cost, err
 	}
 	op := input.Descriptor.ID
-	previous, found, err := runrecord.ResolveStageReceipt(ctx, store, op, node)
+	previous, found, err := runrecord.ResolveStageReceipt(ctx, store, op, conditioningNode)
 	if err != nil {
 		return cost, err
 	}
-	cost.Width, cost.FitPositions, cost.Attempts = s.Width, fit, previous.Attempt
-	for _, seq := range ids {
-		cost.Positions += len(seq)
-	}
 	if found && previous.State == runrecord.StageCompleted {
-		if previous.Operation != op || previous.Node != node || previous.Recipe != s.Recipe ||
-			len(previous.Outputs) != 1 || previous.Outputs[0].Port != "rows" || len(previous.Outputs[0].Artifacts) != 1 {
-			return cost, errors.New("evaluation: incompatible conditioning stage")
-		}
-		saved, err := artifact.RequireJSON[captureSource](ctx, store, captureInput, op)
-		if err != nil || saved != s {
-			return cost, errors.Join(err, errors.New("evaluation: changed capture source"))
-		}
-		result, err := artifact.RequireJSON[captureRows](ctx, store, captureOutput, previous.Outputs[0].Artifacts[0])
+		result, err := s.completed(ctx, store, previous, op, ids, fit)
 		if err != nil {
-			return cost, err
-		}
-		if err := result.check(op, ids, cost); err != nil {
 			return cost, err
 		}
 		cost = result.Cost
@@ -136,8 +148,8 @@ func (s captureSource) capture(ctx context.Context, store artifact.Repository, e
 	if encode == nil {
 		return cost, errors.New("evaluation: missing captured conditioning")
 	}
-	cost.Attempts++
-	stage := runrecord.StageReceipt{Operation: op, Recipe: s.Recipe, Node: node, State: runrecord.StageAdmitted, Attempt: cost.Attempts,
+	cost = s.expected(ids, fit, previous.Attempt+1)
+	stage := runrecord.StageReceipt{Operation: op, Recipe: s.Recipe, Node: conditioningNode, State: runrecord.StageAdmitted, Attempt: cost.Attempts,
 		Inputs: []runrecord.StageBinding{{Port: "source", Artifacts: []artifact.ID{s.Requests, s.Kernels, s.Environment}}}}
 	// The kernel manifest is a checkout file verified by loadMOSSDevelopment.
 	// Its digest, unlike the stored requests, may be new to this store.

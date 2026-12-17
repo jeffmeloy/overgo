@@ -254,7 +254,15 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-type pilotOptions struct{ bind, model, baseline, donor, capture string }
+type pilotOptions struct{ bind, model, baseline, donor, capture, solve string }
+
+type pilotReceipt struct {
+	Baseline artifact.ID                  `json:"baseline"`
+	Handoff  dataset.Handoff              `json:"handoff"`
+	Site     modelrecipe.ConditioningSite `json:"site"`
+	Requests artifact.ID                  `json:"requests,omitzero"`
+	Captures []evaluation.PilotCapture    `json:"captures,omitempty"`
+}
 
 func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path string, publish bool, pilot pilotOptions) (err error) {
 	var request evaluation.MixedReleaseRequest
@@ -384,11 +392,23 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 			}
 		}
 	}
-	return json.NewEncoder(os.Stdout).Encode(struct {
-		Baseline artifact.ID                  `json:"baseline"`
-		Handoff  dataset.Handoff              `json:"handoff"`
-		Site     modelrecipe.ConditioningSite `json:"site"`
-		Requests artifact.ID                  `json:"requests,omitzero"`
-		Captures []evaluation.PilotCapture    `json:"captures,omitempty"`
-	}{frozen, qualified.Handoff, site, requests, captures})
+	if o.solve != "" {
+		var prior pilotReceipt
+		if err := jsonfile.DecodeStrict(o.solve, &prior); err != nil {
+			return err
+		}
+		if prior.Baseline != frozen || prior.Handoff != qualified.Handoff || prior.Site != site || prior.Requests != requests || len(prior.Captures) != 2 {
+			return errors.New("evaluate: capture report differs from the qualified pilot")
+		}
+		build, err := runrecord.ExecutableCodeCommit(".")
+		if err != nil {
+			return err
+		}
+		fit, err := qualified.SolvePilot(ctx, store, build, prior.Captures[0].Stage, prior.Captures[1].Stage)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(fit)
+	}
+	return json.NewEncoder(os.Stdout).Encode(pilotReceipt{frozen, qualified.Handoff, site, requests, captures})
 }

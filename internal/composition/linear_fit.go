@@ -178,11 +178,15 @@ func eigen(symmetric [][]float64) ([]float64, [][]float64, error) {
 // supportedSpan is the eigendecomposition of a Gram cut to the directions above the rounding floor of the given scale,
 // largest first.
 func supportedSpan(gram [][]float64, scale float64) ([]float64, [][]float64, error) {
+	return spanAbove(gram, roundingFloor(scale, len(gram)))
+}
+
+// spanAbove uses the source channel rounding floor for either orientation of the Gram.
+func spanAbove(gram [][]float64, floor float64) ([]float64, [][]float64, error) {
 	values, vectors, err := eigen(gram)
 	if err != nil {
 		return nil, nil, err
 	}
-	floor := roundingFloor(scale, len(gram))
 	supported := 0
 	for supported < len(values) && values[supported] > floor {
 		supported++

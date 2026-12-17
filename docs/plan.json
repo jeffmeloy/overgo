@@ -26,34 +26,13 @@
       "title": "Make retained evidence reproducible before retiring any lead scratch. Keep the original files until the replacement has been verified and deletion is separately approved.",
       "steps": [
         {
-          "id": "recorders",
-          "title": "Pin record_moss_donor_requests.py, record_qwen4_ngram.py, record_m2.py, record_split_families.py and pack.py as non-executable SHA-256 fixtures. Relink tests, metadata, origins and cited evidence in one pass.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRecorderSourcesMatchTheirDigests$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestPythonLivesOnlyInItsIgnoredPlace$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestEveryFixtureHasAReader$' \u0026\u0026 go test -count=1 ./internal/composition -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestQwen4NGramRowsAndHistoryMatchReference$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoTrackedFileCitesUnversionedScratch$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestRetainedEvidenceIndexResolvesCitations$'",
-          "files": [
-            "internal/composition/grouped_capture_test.go",
-            "internal/composition/testdata",
-            "internal/inference/qwen4_ngram_test.go",
-            "internal/inference/testdata",
-            "internal/repoanalysis",
-            "docs/verification/test-data-origins.json",
-            "skill.md",
-            "cmd/evaluate/testdata/precision_evidence.json",
-            "cmd/benchmark/testdata/packed_tf32_paired.json",
-            "docs/verification/gemma-native-precision.json"
-          ],
-          "rationale": "Verify exact producing bytes, upstream commits and original outputs. Report unknowns. Limit the Euler exception to these readers. Never execute Python. Copy only cited precision_evidence, packed_tf32_paired and landing evidence including pathcmp and zzcensus/zzfixture to a flat read-only data-root directory. Check a plain SHA-256 index before relinking. Reject missing, changed or ambiguous inputs and new scratch, tmp or non-input home citations. Allow runtime paths and negative examples."
-        },
-        {
           "id": "inventory",
           "title": "Verify recoverable copies of unmerged branches, staged, unstaged and untracked work. Recheck live dependencies, running jobs and worktree ownership. Only then reopen retire-lead-scratch for a fresh decision on the exact paths and bytes.",
           "verify": "go test -count=1 ./cmd/loop -run '^TestLeftoversDeletesOnlyWhatItsTableMarksFinished$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoTrackedFileCitesUnversionedScratch$'",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Inventory overgo_lead, overgo-preset, overgo-servev, overgo-pace and inactive worktrees. Keep overgo-bookstudio. Restore exports into a clean location and compare against each source. Keep anything still used, ambiguous or unverified. File the owner decision with restore locations and verified sizes. No deletion under this step. Only after explicit approval recheck changes and reclaim once, using loop -leftovers only for eligible finished worktrees.\n\nNote: Include attention scratch and shared extents.",
-          "depends_on": [
-            "evidence-storage/recorders"
-          ]
+          "rationale": "Inventory overgo_lead, attention scratch, overgo-preset including its linked census and store worktrees, overgo-servev, overgo-pace and inactive worktrees. Keep overgo-bookstudio. Compare clean restores to sources. Retain anything active, ambiguous or unverified. File the owner decision with restore locations, verified sizes and shared extents. No deletion here. Only after explicit approval recheck changes and reclaim once, using loop -leftovers only for eligible finished worktrees."
         }
       ]
     },

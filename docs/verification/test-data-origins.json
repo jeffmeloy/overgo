@@ -320,8 +320,16 @@
       "path": "internal/curation/testdata/combine_sharegpt_near_recorded.tar.gz",
       "obtained": [
         "Recorded the stub model calls, vectors, caches and near-stage entries omitted from the golden M2 dump of combine_sharegpt at 476a6f08fce7fc7ff4070a0f8f5f0ebf95bc6149 with record_m2.py. The recorder compared the resulting dump with the pinned M2 tables.",
-        "At the same revision record_split_families.py replayed the chain from tests/near/test_split_families.py under the merged and withheld settings. Both recordings share the same input entries and vectors. The archive stores those once and both related-groups entries. The recorders and pack.py are in overgo_lead/recorders. The archive uses sorted USTAR members with zero timestamps and gzip without names or timestamps."
+        "At the same revision record_split_families.py replayed the chain from tests/near/test_split_families.py under the merged and withheld settings. Both recordings share the same input entries and vectors. The archive stores those once and both related-groups entries. The archive uses sorted USTAR members with zero timestamps and gzip without names or timestamps.",
+        "All twelve members matched the retained outputs. The archive did not identify its producer by digest. Recovered sources are internal/curation/testdata/record_m2.py (sha256 fe83093cd56266f00468a3ff857d414b63e814d6e44156c42f51c313a2b8681f), internal/curation/testdata/record_split_families.py (sha256 091bafc4d5e30942667c15635eaf67413fc2bba55ef9500ece5d59f71815bcaa) and internal/curation/testdata/pack.py (sha256 6657a2bde7c35fc41af99ff5a4688400f5ab7cdc01177c37d8f209854dba7eb0)."
       ]
+    },
+    {
+      "path": "internal/inference/testdata/qwen4_ngram.json",
+      "obtained": [
+        "huggingface/transformers at e0eb2810ac1b2caf6d082f247d8d37162ecf67a0 with Qwen/Qwen4-35B-A3B config at c93e56b8 and gguf-py Q8_0 dequantization of the recorded second shard. The capture binds source, configuration and config digests."
+      ],
+      "recorded": "Recovered internal/inference/testdata/record_qwen4_ngram.py (sha256 ae41b66049f0a8e3692c6162fc95cd91e44ab26e2c46b17a5214a48f3554f318). The original capture at 391bfc239 named the script without its digest. Its historical producer identity remains unverified."
     },
     {
       "path": "fixtures/e4b_protocol/cases.json",
@@ -350,7 +358,7 @@
         "https://www.modelscope.cn/openmoss/MOSS-Image-SFT.git at 797fa8e678b4f0a766271bf5103e6cd7a2faa999: its tokenizer files, the processor fixtures/moss/tokenizer.safetensors names, and text_encoder/config.json",
         "Qwen3.5-4B's tokenizer files, the processor fixtures/chat_modes/Qwen3.5-4B.json names, and its config.json"
       ],
-      "recorded": "overgo_lead/recorders/record_moss_donor_requests.py (sha256 2f7a4feaeb9a241d914e3d9311f5a6325c3e541dd0fe65ccd7169493d683cb3d) on the host with the ComfyUI interpreter (Python 3.13.18, transformers 5.24.1, tokenizers 0.23.3, torch 2.14.1+cu130), reading the data root read-only: each processor's files held to the repository fixture that already names them, the native ids held to fixtures/moss/tokenizer.safetensors and the environment to fixtures/chat_modes/Qwen3.5-4B.json's thinking-on ids before anything is written; the reference's byte ends, alignments, preset text, template prefix and suffix, layer choice and streaming statistics computed by the pinned reference itself, the statistics over fixtures/moss/model-small-v3-cuda.safetensors"
+      "recorded": "internal/composition/testdata/record_moss_donor_requests.py (sha256 2f7a4feaeb9a241d914e3d9311f5a6325c3e541dd0fe65ccd7169493d683cb3d) on the host with the ComfyUI interpreter (Python 3.13.18, transformers 5.24.1, tokenizers 0.23.3, torch 2.14.1+cu130), reading the data root read-only: each processor's files held to the repository fixture that already names them, the native ids held to fixtures/moss/tokenizer.safetensors and the environment to fixtures/chat_modes/Qwen3.5-4B.json's thinking-on ids before anything is written; the reference's byte ends, alignments, preset text, template prefix and suffix, layer choice and streaming statistics computed by the pinned reference itself, the statistics over fixtures/moss/model-small-v3-cuda.safetensors"
     },
     {
       "path": "internal/curation/testdata/combine_sharegpt_images.parquet",

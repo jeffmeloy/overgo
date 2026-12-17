@@ -471,7 +471,7 @@ type mossPolicy struct {
 }
 
 // mossDonorRequests is testdata/moss_donor_requests.json, recorded on the host by
-// overgo_lead/recorders/record_moss_donor_requests.py from the pinned processors and the pinned ComfyUI-PlatoKeys.
+// internal/composition/testdata/record_moss_donor_requests.py from the pinned processors and the pinned ComfyUI-PlatoKeys.
 type mossDonorRequests struct {
 	Reference struct {
 		Repository string            `json:"repository"`
@@ -734,7 +734,7 @@ func mossTokenizer(t *testing.T, processor map[string]string) *hfbpe.Tokenizer {
 
 // TestDonorAndNativeCapturesBindTheSameMOSSRequests binds the Qwen3.5-4B donor's requests to native MOSS-Image-SFT's
 // for MOSS's text conditioning, offline, from fixtures the repository holds and one recorded for this test
-// (testdata/moss_donor_requests.json, recorded on the host by overgo_lead/recorders/record_moss_donor_requests.py from
+// (testdata/moss_donor_requests.json, recorded on the host by internal/composition/testdata/record_moss_donor_requests.py from
 // the pinned processors and ComfyUI-PlatoKeys at 0749065b, studied and not ported).
 //
 // The recording is the repository's: its native processor is fixtures/moss/tokenizer.safetensors's, its native texts,
@@ -765,6 +765,10 @@ func mossTokenizer(t *testing.T, processor map[string]string) *hfbpe.Tokenizer {
 func TestDonorAndNativeCapturesBindTheSameMOSSRequests(t *testing.T) {
 	var recorded mossDonorRequests
 	testcheck.NoError(t, strictjson.DecodeBytes(testcheck.Must(os.ReadFile(filepath.Join("testdata", "moss_donor_requests.json")))(t), &recorded))
+	if recorded.Recorder.Path != "internal/composition/testdata/record_moss_donor_requests.py" {
+		t.Fatalf("unexpected MOSS recorder %q", recorded.Recorder.Path)
+	}
+	mossFixture(t, recorded.Recorder.Path, recorded.Recorder.SHA256)
 	if recorded.Reference.Repository != "https://github.com/Nynxz/ComfyUI-PlatoKeys" || recorded.Reference.Commit != "0749065bca41213d0a3c54b3ce8b887e346cf029" {
 		t.Fatalf("the recording's reference is %s at %s, not ComfyUI-PlatoKeys at 0749065b", recorded.Reference.Repository, recorded.Reference.Commit)
 	}

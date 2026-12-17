@@ -32,6 +32,27 @@ func TestAGoldenOriginIsItsDataProducer(t *testing.T) {
 		digests[golden.Name] = golden.SHA256
 	}
 	references := testcheck.Must(dataroot.Resolve())(t).References()
+	dir := filepath.Join(references, "retained-evidence")
+	index, cited := readRetainedIndex(t), retainedCitations(t)
+	for name, digest := range index {
+		testcheck.NoError(t, checkRetainedFile(filepath.Join(dir, name), digest))
+	}
+	// Resolve only the replacement basenames. The historical absolute paths
+	// in the archived overlay must never be opened.
+	var overlay struct{ Replace map[string]string }
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Join(dir, "gemma-packed-tf32-cost.json")))(t), &overlay))
+	replacements := map[string]bool{}
+	for _, original := range overlay.Replace {
+		name := "gemma-packed-tf32-" + filepath.Base(original)
+		if replacements[name] || index[name] == "" {
+			t.Errorf("ambiguous or missing overlay input %s", name)
+		}
+		replacements[name] = true
+		cited[name] = true
+	}
+	if len(cited) != len(index) {
+		t.Errorf("retained evidence has %d sources for %d citations", len(index), len(cited))
+	}
 	for _, record := range origins.Records {
 		ids := artifactIDs(testcheck.Must(os.ReadFile(filepath.Join(repo, filepath.FromSlash(record.Path))))(t))
 		var producers []string

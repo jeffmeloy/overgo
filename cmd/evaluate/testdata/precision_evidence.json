@@ -97,14 +97,14 @@
    "note": "rounding-sensitive",
    "shift": 0.2094,
    "bf16_margin": 0.3125,
-   "source": "/home/ai/Projects/overgo_lead/pathcmp: perturb_tf_f32.out, a perturbation of 0.001 of layer 24's row at position 170 moved token 4 (108) from -0.3821 to -0.1727; layers_tf_bf16.out, transformers in bfloat16 keeps 108 at -0.5595 over 45518 at -0.872"
+   "source": "references/retained-evidence/pathcmp-perturb_tf_f32.out, a perturbation of 0.001 of layer 24's row at position 170 moved token 4 (108) from -0.3821 to -0.1727; references/retained-evidence/pathcmp-layers_tf_bf16.out, transformers in bfloat16 keeps 108 at -0.5595 over 45518 at -0.872"
   },
   {
    "case": "mmlu-pro/default/test/2406",
    "token": 1,
    "note": "int8 keys and values flip it",
    "margin": 0.7126,
-   "source": "/home/ai/Projects/overgo_lead/pathcmp/case2406_stability.out: sdpa and eager both hold 236811 over 236777 by 0.7126"
+   "source": "references/retained-evidence/pathcmp-case2406_stability.out: sdpa and eager both hold 236811 over 236777 by 0.7126"
   }
  ],
  "arms": [
@@ -120,7 +120,7 @@
     "prompt attention reads": "stored"
    },
    "same": 19,
-   "source": "the unmodified runner at aa109b1a8 (overgo_lead/pathcmp/card_fail_2026-12-12.txt; 4a5cebea1's message: 19/24, case 2406 at a 0.713 margin and 0.1179 a token)",
+   "source": "the unmodified runner at aa109b1a8 (references/retained-evidence/pathcmp-card_fail_2026-12-12.txt; 4a5cebea1's message: 19/24, case 2406 at a 0.713 margin and 0.1179 a token)",
    "cases": [
     {
      "name": "mmlu-pro/default/test/481",
@@ -159,7 +159,7 @@
     "prompt attention reads": "stored"
    },
    "same": 22,
-   "source": "the attention cells off, OpenOptions.F32Cache (overgo_lead/pathcmp/card_f32cache_2026-12-12.txt; 4a5cebea1's message: F32 cache alone missed case 0 at a 1.211 margin and 0.1855 a token)",
+   "source": "the attention cells off, OpenOptions.F32Cache (references/retained-evidence/pathcmp-card_f32cache_2026-12-12.txt; 4a5cebea1's message: F32 cache alone missed case 0 at a 1.211 margin and 0.1855 a token)",
    "cases": [
     {
      "name": "mmlu-pro/default/test/0",
@@ -201,7 +201,7 @@
     "prompt attention reads": "stored"
    },
    "same": 18,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/exact-int8.details: exact projections over the int8 cells (overlay runner_lifecycle.go, OVERGO_GEMMA_SCREEN=exact-int8)",
+   "source": "references/retained-evidence/gemma-exact-int8.details: exact projections over the int8 cells (overlay references/retained-evidence/gemma-runner_lifecycle.go, OVERGO_GEMMA_SCREEN=exact-int8)",
    "cases": [
     {
      "name": "mmlu-pro/default/test/0",
@@ -245,7 +245,7 @@
     "prompt attention reads": "stored"
    },
    "same": 22,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/native-ffn.details: feed-forward products native, attention products exact, F32 cache (overlay builder_linear.go)",
+   "source": "references/retained-evidence/gemma-native-ffn.details: feed-forward products native, attention products exact, F32 cache (overlay references/retained-evidence/gemma-builder_linear.go)",
    "cases": [
     {
      "name": "mmlu-pro/default/test/0",
@@ -272,7 +272,7 @@
     "prompt attention reads": "stored"
    },
    "same": 23,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/native-attention.details: attention products native, feed-forward products exact, F32 cache",
+   "source": "references/retained-evidence/gemma-native-attention.details: attention products native, feed-forward products exact, F32 cache",
    "cases": [
     {
      "name": "mmlu-pro/default/test/10588",
@@ -292,7 +292,7 @@
     "prompt attention reads": "stored"
    },
    "same": 24,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/compensated.details: every half-precision product compensated (a BF16 high part and its F32 remainder through the same weights), F32 cache",
+   "source": "references/retained-evidence/gemma-compensated.details: every half-precision product compensated (a BF16 high part and its F32 remainder through the same weights), F32 cache",
    "cases": []
   },
   {
@@ -307,7 +307,7 @@
     "prompt attention reads": "stored"
    },
    "same": 21,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/compensated-sliding-cells.details: compensated products, int8 cells on the sliding layers alone",
+   "source": "references/retained-evidence/gemma-compensated-sliding-cells.details: compensated products, int8 cells on the sliding layers alone",
    "cases": [
     {
      "name": "mmlu-pro/default/test/481",
@@ -338,7 +338,7 @@
     "prompt attention reads": "stored"
    },
    "same": 23,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/compensated-global-cells.details: compensated products, int8 cells on the global layers alone",
+   "source": "references/retained-evidence/gemma-compensated-global-cells.details: compensated products, int8 cells on the global layers alone",
    "cases": [
     {
      "name": "mmlu-pro/default/test/10588",
@@ -358,7 +358,7 @@
     "prompt attention reads": "stored"
    },
    "same": 22,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/search.details (compensated-gate): the gate products compensated, the rest native, F32 cache",
+   "source": "references/retained-evidence/gemma-search.details (compensated-gate): the gate products compensated, the rest native, F32 cache",
    "cases": [
     {
      "name": "mmlu-pro/default/test/0",
@@ -385,7 +385,7 @@
     "prompt attention reads": "stored"
    },
    "same": 22,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/search.details (compensated-up): the up products compensated, the rest native, F32 cache",
+   "source": "references/retained-evidence/gemma-search.details (compensated-up): the up products compensated, the rest native, F32 cache",
    "cases": [
     {
      "name": "mmlu-pro/default/test/0",
@@ -412,7 +412,7 @@
     "prompt attention reads": "stored"
    },
    "same": 23,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/search.details (compensated-down): the down products compensated, the rest native, F32 cache",
+   "source": "references/retained-evidence/gemma-search.details (compensated-down): the down products compensated, the rest native, F32 cache",
    "cases": [
     {
      "name": "mmlu-pro/default/test/10588",
@@ -432,7 +432,7 @@
     "prompt attention reads": "stored"
    },
    "same": 24,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/search.details (compensated-bf16): compensated products, BF16 cache",
+   "source": "references/retained-evidence/gemma-search.details (compensated-bf16): compensated products, BF16 cache",
    "cases": []
   },
   {
@@ -447,7 +447,7 @@
     "prompt attention reads": "stored"
    },
    "same": 24,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/search.details (compensated-ffn-bf16): the feed-forward products compensated, attention products native, BF16 cache",
+   "source": "references/retained-evidence/gemma-search.details (compensated-ffn-bf16): the feed-forward products compensated, attention products native, BF16 cache",
    "cases": []
   },
   {
@@ -462,7 +462,7 @@
     "prompt attention reads": "stored"
    },
    "same": 22,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/down-bf16.resumed.details: the down products compensated, int8 cells on the global layers, BF16 on the sliding",
+   "source": "references/retained-evidence/gemma-down-bf16.resumed.details: the down products compensated, int8 cells on the global layers, BF16 on the sliding",
    "cases": [
     {
      "name": "mmlu-pro/default/test/0",
@@ -489,7 +489,7 @@
     "prompt attention reads": "fresh"
    },
    "same": 22,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/direct/quality.details (direct-native): native products over int8 cells, the prompt's attention over the keys and values it computed rather than their cells (direct/launch_cell_attention.go)",
+   "source": "references/retained-evidence/gemma-direct-quality.details (direct-native): native products over int8 cells, the prompt's attention over the keys and values it computed rather than their cells (references/retained-evidence/gemma-direct-launch_cell_attention.go)",
    "cases": [
     {
      "name": "mmlu-pro/default/test/0",
@@ -516,7 +516,7 @@
     "prompt attention reads": "fresh"
    },
    "same": 22,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/direct/quality.details (direct-down): the down products compensated as two graph products (BF16Round and its remainder), int8 cells, the prompt's attention over its own keys and values",
+   "source": "references/retained-evidence/gemma-direct-quality.details (direct-down): the down products compensated as two graph products (BF16Round and its remainder), int8 cells, the prompt's attention over its own keys and values",
    "cases": [
     {
      "name": "mmlu-pro/default/test/0",
@@ -543,7 +543,7 @@
     "prompt attention reads": "fresh"
    },
    "same": 22,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/packed/quality.details: the down products compensated as one product over the packed high and low parts, int8 cells, the prompt's attention over its own keys and values",
+   "source": "references/retained-evidence/gemma-packed-quality.details: the down products compensated as one product over the packed high and low parts, int8 cells, the prompt's attention over its own keys and values",
    "cases": [
     {
      "name": "mmlu-pro/default/test/3368",
@@ -567,7 +567,7 @@
     "prompt attention reads": "fresh"
    },
    "same": 23,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/packed-tf32/quality.details: as packed, the global prompt attention's products in TF32 (packed-tf32/launch_cell_attention.go)",
+   "source": "references/retained-evidence/gemma-packed-tf32-quality.details: as packed, the global prompt attention's products in TF32 (references/retained-evidence/gemma-packed-tf32-launch_cell_attention.go)",
    "cases": [
     {
      "name": "mmlu-pro/default/test/3368",
@@ -587,7 +587,7 @@
     "prompt attention reads": "fresh"
    },
    "same": 21,
-   "source": "/home/ai/Projects/overgo_lead/gemma/codex_probe/_probe/half-exact/quality.details: the down products in FP16 over weights exact in FP16 by a shift a layer (40 layers; the other 8 compensated), int8 cells, the prompt's attention over its own keys and values",
+   "source": "references/retained-evidence/gemma-half-exact-quality.details: the down products in FP16 over weights exact in FP16 by a shift a layer (40 layers; the other 8 compensated), int8 cells, the prompt's attention over its own keys and values",
    "cases": [
     {
      "name": "mmlu-pro/default/test/0",

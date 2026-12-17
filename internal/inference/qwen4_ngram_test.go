@@ -24,11 +24,16 @@ import (
 
 // qwen4NGramReference is the recorded Qwen4-35B-A3B n-gram reference (testdata/qwen4_ngram.json): the hashing of
 // huggingface/transformers' modeling_qwen4_exp.py at e0eb2810 run on the model's config.json, and the rows it selects
-// read from the second Q8_0 shard and dequantized by gguf-py (overgo_lead/rows/record_qwen4_ngram.py). It holds what
+// read from the second Q8_0 shard and dequantized by gguf-py (internal/inference/testdata/record_qwen4_ngram.py). It holds what
 // the upstream code derives from the config, the GGUF's own n-gram metadata, the table's shard header and place, two
 // colliding contexts, the shard's edge rows, every row read with its bytes, and the cases, each a step's past history,
 // tokens, per-head rows, next history and the SHA-256 of its rows' float32 values.
 type qwen4NGramReference struct {
+	Provenance struct {
+		Recorder        string `json:"recorder"`
+		RecoveredSHA256 string `json:"recovered_recorder_sha256"`
+		Revision        string `json:"revision"`
+	} `json:"provenance"`
 	Upstream struct {
 		LayerIndex  uint32   `json:"layer_index"`
 		Multipliers []uint64 `json:"multipliers"`
@@ -106,6 +111,13 @@ type qwen4NGramReference struct {
 func TestQwen4NGramRowsAndHistoryMatchReference(t *testing.T) {
 	var ref qwen4NGramReference
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile("testdata/qwen4_ngram.json"))(t), &ref))
+	if ref.Provenance.Recorder != "internal/inference/testdata/record_qwen4_ngram.py" || ref.Provenance.Revision != "e0eb2810ac1b2caf6d082f247d8d37162ecf67a0" {
+		t.Fatalf("unexpected Qwen4 provenance %+v", ref.Provenance)
+	}
+	source := testcheck.Must(os.ReadFile(filepath.Join("../..", ref.Provenance.Recorder)))(t)
+	if fmt.Sprintf("%x", sha256.Sum256(source)) != ref.Provenance.RecoveredSHA256 {
+		t.Fatal("the recovered Qwen4 recorder differs from its cited bytes")
+	}
 	up, meta := ref.Upstream, ref.Metadata
 	if !slices.Equal(up.Multipliers, meta.Multipliers) || !slices.Equal(up.Offsets, meta.Offsets) || !slices.Equal(up.VocabSizes, meta.VocabSizes) ||
 		len(meta.Layers) != 1 || up.LayerIndex != meta.Layers[0] || up.PaddedRows != ref.Table.Rows || up.RowWidth != uint64(meta.RowWidth) || up.RowWidth != ref.Table.Width {

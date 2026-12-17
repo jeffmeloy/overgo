@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"time"
 
 	"overgo/internal/artifact"
@@ -28,14 +29,17 @@ type ridgeTrial struct {
 	RidgeScore
 }
 
-// PilotRidge records selection on development rows and the exact factors used to make predictions.
-type PilotRidge struct {
-	Factors  artifact.ID           `json:"factors"`
-	Rank     int                   `json:"rank"`
-	FitRows  int                   `json:"fit_rows"`
-	Trials   []ridgeTrial          `json:"trials"`
+// PilotArm binds one named member of the frozen pool, including failures.
+type PilotArm struct {
+	Name     string                `json:"name"`
+	Eligible bool                  `json:"eligible"`
+	Failure  string                `json:"failure,omitempty"`
+	Factors  artifact.ID           `json:"factors,omitzero"`
+	Rank     int                   `json:"rank,omitempty"`
+	Scale    float64               `json:"scale,omitempty"`
+	Trials   []ridgeTrial          `json:"trials,omitempty"`
 	Best     int                   `json:"best"`
-	Families map[string]RidgeScore `json:"families"`
+	Families map[string]RidgeScore `json:"families,omitempty"`
 }
 
 type ridgeTotals struct {
@@ -57,27 +61,29 @@ func (a ridgeTotals) score() (RidgeScore, error) {
 	return RidgeScore{a.count, a.cosine / float64(a.count), math.Sqrt(a.squared / a.energy)}, nil
 }
 
-// selectRidge applies ComfyUI-PlatoKeys 0749065bca41213d0a3c54b3ce8b887e346cf029,
+// measure applies ComfyUI-PlatoKeys 0749065bca41213d0a3c54b3ce8b887e346cf029,
 // plato_keys/math.py fit_ridge. The reference grid scales the penalty by
 // the mean over all source channels, including null directions. Its 0.1
 // loss weight penalizes relative squared error alongside centered cosine,
 // with 1e-12 as the reference norm floor. Ties keep the earlier penalty.
-func (dev pilotInputs) selectRidge(f composition.ThinRidge) (PilotRidge, error) {
+// Fixed maps have one zero-penalty trial. Compare all arms about the
+// same native fit mean, including the map with reweighted centers.
+func (rows pilotInputs) measure(f composition.ThinMap, origin, alphas []float64) (PilotArm, error) {
 	const floor = 1e-12
-	var report PilotRidge
-	for _, alpha := range []float64{1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1, 3e-1, 1, 3} {
+	var report PilotArm
+	for _, alpha := range alphas {
 		penalty := alpha * max(f.Mean, floor)
 		var total ridgeTotals
 		families := map[string]ridgeTotals{}
-		for i, x := range dev.source {
+		for i, x := range rows.source {
 			pred, err := f.Predict(x, penalty)
 			if err != nil {
 				return report, err
 			}
 			var inner, norm float64
 			row := ridgeTotals{count: 1}
-			for j, center := range f.TargetCenter {
-				p, y := pred[j]-center, dev.target[i][j]-center
+			for j, center := range origin {
+				p, y := pred[j]-center, rows.target[i][j]-center
 				inner += p * y
 				norm += p * p
 				row.energy += y * y
@@ -85,7 +91,7 @@ func (dev pilotInputs) selectRidge(f composition.ThinRidge) (PilotRidge, error) 
 			}
 			row.cosine = inner / (max(math.Sqrt(norm), floor) * max(math.Sqrt(row.energy), floor))
 			total.add(row)
-			name := dev.families[i]
+			name := rows.families[i]
 			group := families[name]
 			group.add(row)
 			families[name] = group
@@ -111,7 +117,7 @@ func (dev pilotInputs) selectRidge(f composition.ThinRidge) (PilotRidge, error) 
 	return report, nil
 }
 
-type ridgeInput struct {
+type pilotFitInput struct {
 	Requests    artifact.ID `json:"requests"`
 	Donor       artifact.ID `json:"donor_stage"`
 	Native      artifact.ID `json:"native_stage"`
@@ -119,35 +125,42 @@ type ridgeInput struct {
 	Environment artifact.ID `json:"environment"`
 }
 
-// PilotSolve reports the original cost and selection for the two captured towers.
+// PilotSolve records the two original capture charges once and the ordered development results.
 type PilotSolve struct {
-	Input artifact.ID   `json:"input"`
-	Wall  time.Duration `json:"wall_ns"`
-	CPU   time.Duration `json:"cpu_ns"`
-	PilotRidge
+	Input    artifact.ID    `json:"input"`
+	Wall     time.Duration  `json:"wall_ns"`
+	CPU      time.Duration  `json:"cpu_ns"`
+	Captures []PilotCapture `json:"captures"`
+	FitRows  int            `json:"fit_rows"`
+	Shuffle  []int          `json:"shuffled_targets"`
+	Pool     []PilotArm     `json:"pool"`
 }
 
-var ridgeReport = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-ridge/v1"}
+var (
+	poolReport  = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-pool/v1"}
+	poolFactors = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/conditioning-factors/v1"}
+)
 
 // SolvePilot evaluates the stored final rows without calling a model or opening sealed cases.
-func (q QualifiedRelease) SolvePilot(ctx context.Context, store artifact.Repository, build string, donor, native artifact.ID) (PilotSolve, error) {
+func (q QualifiedRelease) SolvePilot(ctx context.Context, store artifact.Repository, build string, captures []PilotCapture) (PilotSolve, error) {
 	var result PilotSolve
 	started := time.Now()
 	before, measured, err := processmeasure.ReadUse()
 	if err != nil || !measured {
 		return result, errors.Join(err, errors.New("evaluation: missing CPU cost"))
 	}
-	if build == "" || donor == native || !q.requests.Valid() {
+	if build == "" || len(captures) != 2 || captures[0].Stage == captures[1].Stage || !q.requests.Valid() {
 		return result, errors.New("evaluation: incomplete solve binding")
 	}
+	donor, native := captures[0].Stage, captures[1].Stage
 	env, err := runrecord.CurrentEnvironment("cpu", "go-host")
 	if err != nil {
 		return result, err
 	}
-	if err := env.Publish(ctx, store, "pilot-ridge"); err != nil {
+	if err := env.Publish(ctx, store, "pilot-pool"); err != nil {
 		return result, err
 	}
-	input, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/pilot-ridge-input/v1"), ridgeInput{q.requests, donor, native, build, env.ID})
+	input, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/pilot-pool-input/v1"), pilotFitInput{q.requests, donor, native, build, env.ID})
 	if err != nil {
 		return result, err
 	}
@@ -169,58 +182,58 @@ func (q QualifiedRelease) SolvePilot(ctx context.Context, store artifact.Reposit
 	if err != nil {
 		return result, err
 	}
+	result.Captures = []PilotCapture{x.Cost, y.Cost}
+	for i, claim := range captures {
+		result.Captures[i].Stage = claim.Stage
+		claim.Reused = false
+		if result.Captures[i] != claim {
+			return result, errors.New("evaluation: capture cost differs from stored rows")
+		}
+	}
 	fit, dev, err := q.splitRows(r, x, y)
 	if err != nil {
 		return result, err
 	}
-	const node = "ridge"
+	result.FitRows = len(fit.source)
+	const node = "pilot-pool"
+	inputs := []artifact.ID{donor, native, q.requests, env.ID}
 	prior, found, err := runrecord.ResolveStageReceipt(ctx, store, result.Input, node)
 	if err != nil {
 		return result, err
 	}
 	if found {
 		if prior.Recipe != s.Recipe || prior.Operation != result.Input || prior.Node != node || prior.State != runrecord.StageCompleted ||
-			len(prior.Outputs) != 1 || prior.Outputs[0].Port != "fit" || len(prior.Outputs[0].Artifacts) != 2 {
-			return result, errors.New("evaluation: invalid ridge stage")
+			len(prior.Inputs) != 1 || prior.Inputs[0].Port != "captures" || !slices.Equal(prior.Inputs[0].Artifacts, inputs) ||
+			len(prior.Outputs) != 1 || prior.Outputs[0].Port != "fit" || len(prior.Outputs[0].Artifacts) == 0 {
+			return result, errors.New("evaluation: invalid pool stage")
 		}
 		ids := prior.Outputs[0].Artifacts
-		saved, err := artifact.RequireJSON[PilotSolve](ctx, store, ridgeReport, ids[0])
-		if err != nil || saved.Input != result.Input || saved.Factors != ids[1] || saved.FitRows != len(fit.source) || saved.Best < 0 || saved.Best >= len(saved.Trials) {
-			return result, errors.Join(err, errors.New("evaluation: stale ridge report"))
+		saved, err := artifact.RequireJSON[PilotSolve](ctx, store, poolReport, ids[0])
+		if err != nil || saved.Input != result.Input || !slices.Equal(saved.Captures, result.Captures) || saved.FitRows != result.FitRows {
+			return result, errors.Join(err, errors.New("evaluation: stale pool report"))
 		}
-		factors, err := artifact.RequireTypedContent(ctx, store, saved.Factors)
-		if err != nil {
-			return result, err
-		}
-		return saved, ridgeFactors.ValidateContent(factors, saved.Factors)
+		return saved, saved.checkPool(ctx, store, d.Protocol.Pool, fit, dev, ids[1:])
 	}
-	f, err := composition.FitThinRidge(fit.source, fit.target)
+	factors, err := result.fitPool(d.Protocol.Pool, fit, dev)
 	if err != nil {
 		return result, err
 	}
-	result.PilotRidge, err = dev.selectRidge(f)
-	if err != nil {
-		return result, err
-	}
-	factors, err := artifact.JSONContent(ridgeFactors, f)
-	if err != nil {
-		return result, err
-	}
-	result.Factors, result.Rank, result.FitRows = factors.Descriptor.ID, len(f.Values), len(fit.source)
 	after, measured, err := processmeasure.ReadUse()
 	if err != nil || !measured {
 		return result, errors.Join(err, errors.New("evaluation: missing final CPU cost"))
 	}
 	result.CPU, result.Wall = after.CPU-before.CPU, time.Since(started)
-	report, err := artifact.JSONContent(ridgeReport, result)
+	report, err := artifact.JSONContent(poolReport, result)
 	if err != nil {
 		return result, err
 	}
+	outputs := []artifact.ID{report.Descriptor.ID}
+	for _, factor := range factors {
+		outputs = append(outputs, factor.Descriptor.ID)
+	}
 	stage := runrecord.StageReceipt{Recipe: s.Recipe, Node: node, Operation: result.Input, Attempt: 1, State: runrecord.StageCompleted,
-		Inputs:  []runrecord.StageBinding{{Port: "captures", Artifacts: []artifact.ID{donor, native, q.requests, env.ID}}},
-		Outputs: []runrecord.StageBinding{{Port: "fit", Artifacts: []artifact.ID{report.Descriptor.ID, result.Factors}}}}
-	_, err = runrecord.PublishStageReceipt(ctx, store, stage, []artifact.Content{input, report, factors}, nil)
+		Inputs:  []runrecord.StageBinding{{Port: "captures", Artifacts: inputs}},
+		Outputs: []runrecord.StageBinding{{Port: "fit", Artifacts: outputs}}}
+	_, err = runrecord.PublishStageReceipt(ctx, store, stage, append(factors, input, report), nil)
 	return result, err
 }
-
-var ridgeFactors = artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: artifact.JSONMediaType, Schema: "overgo/row-gram-ridge/v1"}

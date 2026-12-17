@@ -179,7 +179,7 @@ func run() error {
 	pilotBaseline := flag.String("pilot-baseline", "", "with -bind-pilots, require the exact previously frozen profile ID")
 	pilotDonor := flag.String("pilot-donor", "", "with -pilot-baseline, pair open prompts with the local donor's token sequences")
 	capturePilots := flag.String("capture-pilots", "", "with -pilot-donor, capture both encoders for the exact frozen request profile ID")
-	solvePilots := flag.String("solve-pilots", "", "with -pilot-donor, read the JSON from -capture-pilots and fit centered ridge on the host")
+	solvePilots := flag.String("solve-pilots", "", "with -pilot-donor, freeze the control pool on the host from the JSON written by -capture-pilots")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")

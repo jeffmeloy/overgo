@@ -26,15 +26,16 @@
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
         {
-          "id": "controls",
-          "title": "Use the same captured rows and fit-only masks for the donor, shuffled, scaled Procrustes and robust controls. Freeze the candidates before any image draws.",
-          "verify": "go test ./internal/composition -count=1 -run '^(TestThinControlsMatchWeightedAndOrthogonalReferences|TestProcrustesFitRespectsSupportedSpanAndScale)$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestPilotPoolKeepsFamiliesAndCostsSeparate$'",
+          "id": "conditioning",
+          "title": "Replay the frozen factors on every development token and the negative prompt. Bind the exact inputs to the MOSS text projection before drawing.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^(TestPilotConditioningReplaysEveryPosition|TestPilotPoolKeepsFamiliesAndCostsSeparate)$' \u0026\u0026 go test ./internal/latentimage -count=1 -run '^TestRotaryConditioningRejectsChangedInputs$'",
           "files": [
-            "internal/composition",
             "internal/evaluation",
+            "internal/composition",
+            "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Capture stages 99895202 and 8ad62ec4 each have 688 positions and 256 fit rows. Keep the original charges even on reuse. Derive controls without comparison feedback, keep controls ineligible and verify that no shuffled match stays in its family. Use supported directions only. Report per-family development residuals and failed candidates. Preserve native and the full frozen pool for paired draws."
+          "rationale": "The 256 aligned fit positions exclude template and negative tokens. Verify the actual complete sequences, including the native control, at their serving widths. Reuse the recorded captures and pool with prior costs, reject stale or partial records before device work, keep comparison and audit sealed and prevent ordinary prompt cache entries from crossing arms."
         },
         {
           "id": "compare",
@@ -48,7 +49,7 @@
           ],
           "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion.",
           "depends_on": [
-            "control-study/controls"
+            "control-study/conditioning"
           ]
         }
       ]

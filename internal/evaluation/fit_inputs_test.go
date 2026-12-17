@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"overgo/internal/composition"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/roundoff"
+	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 )
@@ -52,6 +54,9 @@ func TestPilotFitUsesOnlyAlignedFitContent(t *testing.T) {
 	env := planEnvironment(t, "cpu")
 	testcheck.NoError(t, env.Publish(ctx, store, "pilot"))
 	d := &q.slice.Declaration
+	var declaration ControlSliceInputs
+	testcheck.NoError(t, strictjson.DecodeBytes(mossControlSliceJSON, &declaration))
+	d.Protocol = declaration.Protocol
 	d.Native.Recipe = testutil.ArtifactID(t, artifact.KindRecipe, "native")
 	d.Control.Recipe = testutil.ArtifactID(t, artifact.KindRecipe, "control")
 	d.Kernels = testutil.ArtifactID(t, artifact.KindFile, "kernels")
@@ -68,12 +73,12 @@ func TestPilotFitUsesOnlyAlignedFitContent(t *testing.T) {
 		}
 	}
 	captured := testcheck.Must(q.CapturePilots(ctx, store, planTestCommit, env, encode(0), encode(10)))(t)
-	donor, native := captured[0].Stage, captured[1].Stage
-	if _, err := q.SolvePilot(ctx, store, planTestCommit, native, donor); err == nil {
+	if _, err := q.SolvePilot(ctx, store, planTestCommit, []PilotCapture{captured[1], captured[0]}); err == nil {
 		t.Fatal("admitted swapped stages")
 	}
-	report := testcheck.Must(q.SolvePilot(ctx, store, planTestCommit, donor, native))(t)
-	if report.Rank != 1 || report.FitRows != 2 || len(report.Trials) != 12 || report.Best != 0 || report.Families["c"].Rows != 1 {
+	pool := testcheck.Must(q.SolvePilot(ctx, store, planTestCommit, captured))(t)
+	report := pool.Pool[slices.Index(d.Protocol.Pool, "ridge")]
+	if report.Rank != 1 || pool.FitRows != 2 || len(report.Trials) != 12 || report.Best != 0 || report.Families["c"].Rows != 1 {
 		t.Fatalf("bad ridge sweep %+v", report)
 	}
 	for _, trial := range report.Trials {
@@ -89,12 +94,81 @@ func TestPilotFitUsesOnlyAlignedFitContent(t *testing.T) {
 			t.Fatalf("wrong development error %+v", trial)
 		}
 	}
-	again := testcheck.Must(q.SolvePilot(ctx, store, planTestCommit, donor, native))(t)
-	if !reflect.DeepEqual(report, again) {
+	captured[0].Reused = true
+	again := testcheck.Must(q.SolvePilot(ctx, store, planTestCommit, captured))(t)
+	if !reflect.DeepEqual(pool, again) || len(pool.Captures) != 2 || pool.Captures[0].Device != time.Nanosecond || pool.Captures[1].Device != time.Nanosecond {
 		t.Fatal("replay lost fit or cost")
 	}
+	claim := slices.Clone(captured)
+	claim[1].Device = 0
+	if _, err := q.SolvePilot(ctx, store, planTestCommit, claim); err == nil {
+		t.Fatal("replay discarded capture expense")
+	}
 	other := testcheck.Must(q.CapturePilots(ctx, store, "1123456789abcdef0123456789abcdef01234567", env, encode(0), encode(10)))(t)
-	if _, err := q.SolvePilot(ctx, store, planTestCommit, donor, other[1].Stage); err == nil {
+	if _, err := q.SolvePilot(ctx, store, planTestCommit, []PilotCapture{captured[0], other[1]}); err == nil {
 		t.Fatal("mixed builds")
+	}
+}
+
+// TestPilotPoolKeepsFamiliesAndCostsSeparate checks the frozen pool against a
+// family derangement, includes a zero-covariance failure and replays every ID.
+func TestPilotPoolKeepsFamiliesAndCostsSeparate(t *testing.T) {
+	t.Parallel()
+	var input ControlSliceInputs
+	testcheck.NoError(t, strictjson.DecodeBytes(mossControlSliceJSON, &input))
+	names := input.Protocol.Pool
+	fit := pilotInputs{source: [][]float64{{-1}, {1}, {-1}, {1}}, target: [][]float64{{1}, {1}, {-1}, {-1}}, families: []string{"a", "b", "a", "c"}}
+	dev := pilotInputs{source: [][]float64{{1}, {2}, {-1}}, target: [][]float64{{1}, {1}, {-1}}, families: []string{"d", "e", "d"}}
+	p := PilotSolve{FitRows: len(fit.source), Wall: time.Second}
+	contents := testcheck.Must(p.fitPool(names, fit, dev))(t)
+	if len(p.Pool) != len(names) || len(contents) >= len(names)-2 {
+		t.Fatalf("lost native or failed arm: %+v", p.Pool)
+	}
+	seen := map[int]bool{}
+	for i, j := range p.Shuffle {
+		if seen[j] || fit.families[i] == fit.families[j] {
+			t.Fatal("not a family derangement", p.Shuffle)
+		}
+		seen[j] = true
+	}
+	for i, arm := range p.Pool {
+		if arm.Name != names[i] || arm.Eligible != (arm.Name == "ridge" || arm.Name == "robust") {
+			t.Fatal("wrong order or eligible control", arm)
+		}
+		switch arm.Name {
+		case "native":
+			if arm.Factors.Valid() {
+				t.Fatal("replaced native")
+			}
+		case "scaled-procrustes":
+			if arm.Failure == "" || arm.Factors.Valid() {
+				t.Fatal("lost unsupported fit", arm)
+			}
+		default:
+			if arm.Families["d"].Rows != 2 || arm.Families["e"].Rows != 1 || arm.Trials[arm.Best].Rows != 3 {
+				t.Fatal("wrong denominators", arm)
+			}
+		}
+	}
+	store := overgodbtest.Open(t, t.TempDir())
+	var ids []artifact.ID
+	for _, c := range contents {
+		ids = append(ids, c.Descriptor.ID)
+	}
+	testcheck.Must(artifact.Publish(t.Context(), store, artifact.Batch{Key: "pool", Contents: contents}))(t)
+	check := func() error { return p.checkPool(t.Context(), store, names, fit, dev, ids) }
+	testcheck.NoError(t, check())
+	p.Pool[1].Eligible = true
+	if check() == nil {
+		t.Fatal("admitted donor")
+	}
+	p.Pool[1].Eligible = false
+	p.Shuffle[0] = 0
+	if check() == nil {
+		t.Fatal("admitted a changed shuffle")
+	}
+	fit.families[1] = "a"
+	if _, err := fit.unrelatedTargets(); err == nil {
+		t.Fatal("an impossible derangement passed")
 	}
 }

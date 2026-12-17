@@ -356,6 +356,11 @@ type BridgeReport struct {
 	Next      studyTurn     `json:"next"`
 }
 
+// BridgeControl identifies diagnostic arms excluded from both selection and progression.
+func BridgeControl(name string) bool {
+	return name == "donor-control" || name == "shuffled-match"
+}
+
 // Replay compares both seed directions and charges every attempt to
 // the measured fixed-order pass. Only the frozen view supplies families.
 func (b BridgeReplay) Replay(development map[artifact.ID]string, names []string, native, donor artifact.ID, levels int, cap time.Duration) (BridgeReport, error) {
@@ -378,7 +383,7 @@ func (b BridgeReplay) Replay(development map[artifact.ID]string, names []string,
 		if a.Name != names[i] || a.Name == "donor-control" && a.Model != donor {
 			return report, errors.New("composition: changed study pool or donor")
 		}
-		control := a.Name == "donor-control" || a.Name == "shuffled-match"
+		control := BridgeControl(a.Name)
 		if i != 0 && !control {
 			p.Pool = append(p.Pool, a.Model)
 		}

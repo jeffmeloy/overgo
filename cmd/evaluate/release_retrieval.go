@@ -265,6 +265,16 @@ type pilotReceipt struct {
 }
 
 func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path string, publish bool, pilot pilotOptions) (err error) {
+	var pair pilotReceipt
+	if pilot.solve != "" {
+		if err := jsonfile.DecodeStrict(pilot.solve, &pair); err != nil {
+			return err
+		}
+		if len(pair.Captures) != 2 || pair.Captures[0].Stage == pair.Captures[1].Stage ||
+			pair.Baseline.String() != pilot.baseline || pair.Handoff.Receipt.String() != pilot.bind {
+			return errors.New("evaluate: incomplete or foreign capture pair")
+		}
+	}
 	var request evaluation.MixedReleaseRequest
 	if err := jsonfile.DecodeStrict(path, &request); err != nil {
 		return err
@@ -280,7 +290,7 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 	}
 	proof := qualified.Handoff
 	if pilot.bind != "" {
-		return pilot.bindLocalPilots(ctx, store, qualified)
+		return pilot.bindLocalPilots(ctx, store, qualified, pair)
 	}
 	if publish {
 		current, err := dataset.CurrentHandoff(ctx, store)
@@ -295,7 +305,7 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 }
 
 // bindLocalPilots checks the same generator and weight shapes that a native request uses.
-func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store, qualified evaluation.QualifiedRelease) (err error) {
+func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store, qualified evaluation.QualifiedRelease, pair pilotReceipt) (err error) {
 	model := o.model
 	if qualified.Handoff.Receipt.String() != o.bind {
 		return errors.New("evaluate: requested handoff differs from the qualified release")
@@ -393,18 +403,14 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		}
 	}
 	if o.solve != "" {
-		var prior pilotReceipt
-		if err := jsonfile.DecodeStrict(o.solve, &prior); err != nil {
-			return err
-		}
-		if prior.Baseline != frozen || prior.Handoff != qualified.Handoff || prior.Site != site || prior.Requests != requests || len(prior.Captures) != 2 {
+		if pair.Baseline != frozen || pair.Handoff != qualified.Handoff || pair.Site != site || pair.Requests != requests {
 			return errors.New("evaluate: capture report differs from the qualified pilot")
 		}
 		build, err := runrecord.ExecutableCodeCommit(".")
 		if err != nil {
 			return err
 		}
-		fit, err := qualified.SolvePilot(ctx, store, build, prior.Captures[0].Stage, prior.Captures[1].Stage)
+		fit, err := qualified.SolvePilot(ctx, store, build, pair.Captures)
 		if err != nil {
 			return err
 		}

@@ -18,20 +18,21 @@ import (
 // PhraseEvidence is the fit partition's summary. A development panel never
 // publishes the training records, phrases, or individual hit locations.
 type PhraseEvidence struct {
-	Version       string               `json:"version"`
-	Reference     string               `json:"reference"`
-	Clusters      int                  `json:"clusters"`
-	Documents     int                  `json:"reference_documents"`
-	Candidates    int                  `json:"candidates"`
-	Threshold     string               `json:"threshold"`
-	Largest       string               `json:"largest_null_maximum"`
-	Halves        [2]int               `json:"halves"`
-	Overlap       string               `json:"overlap"`
-	Low           bool                 `json:"low_overlap"`
-	Sets          map[string]PhraseSet `json:"sets"`
-	RewriteUnits  int                  `json:"rewrite_units"`
-	RewriteDigest string               `json:"rewrite_digest"`
-	Rewrites      *RewriteEvidence     `json:"rewrites,omitempty"`
+	SystemPrompts *SystemPromptEvidence `json:"system_prompts,omitempty"`
+	Version       string                `json:"version"`
+	Reference     string                `json:"reference"`
+	Clusters      int                   `json:"clusters"`
+	Documents     int                   `json:"reference_documents"`
+	Candidates    int                   `json:"candidates"`
+	Threshold     string                `json:"threshold"`
+	Largest       string                `json:"largest_null_maximum"`
+	Halves        [2]int                `json:"halves"`
+	Overlap       string                `json:"overlap"`
+	Low           bool                  `json:"low_overlap"`
+	Sets          map[string]PhraseSet  `json:"sets"`
+	RewriteUnits  int                   `json:"rewrite_units"`
+	RewriteDigest string                `json:"rewrite_digest"`
+	Rewrites      *RewriteEvidence      `json:"rewrites,omitempty"`
 }
 
 // PhraseSet counts accepted phrases and their measured density in one split.
@@ -45,7 +46,8 @@ type PhraseSet struct {
 }
 
 type phraseTable struct {
-	topics phraseTopics
+	changes map[string]map[int]string
+	topics  phraseTopics
 	PhraseEvidence
 	entries  map[string]*phraseEntry
 	accepted [][2]string

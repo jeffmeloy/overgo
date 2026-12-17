@@ -669,15 +669,9 @@ type judgeVerdict struct {
 func (run *nearRun) askJudge(rubric, a, b string) (judgeVerdict, error) {
 	var answers []string
 	for _, order := range [][2]string{{a, b}, {b, a}} {
-		content := strings.ReplaceAll(strings.ReplaceAll(rubric, "{a}", order[0]), "{b}", order[1])
-		request := map[string]any{"messages": []any{map[string]any{"role": dataset.RoleUser, "content": content}}, "max_tokens": 3, "temperature": 0}
-		response, err := run.calls.post(run.judge, completionsPath, request)
+		answer, ok, err := run.judgePair(rubric, order[0], order[1])
 		if err != nil {
 			return judgeVerdict{}, err
-		}
-		answer, ok, err := judgeAnswer(response)
-		if err != nil {
-			return judgeVerdict{}, fmt.Errorf("decode recorded judge answer: %w", err)
 		}
 		if !ok {
 			return judgeVerdict{failed: true}, nil
@@ -688,6 +682,21 @@ func (run *nearRun) askJudge(rubric, a, b string) (judgeVerdict, error) {
 		return judgeVerdict{inconsistent: true}, nil
 	}
 	return judgeVerdict{label: answers[0]}, nil
+}
+
+// judgePair asks one ordered question. Only symmetric rubrics swap the inputs.
+func (run *nearRun) judgePair(rubric, a, b string) (string, bool, error) {
+	content := strings.ReplaceAll(strings.ReplaceAll(rubric, "{a}", a), "{b}", b)
+	request := map[string]any{"messages": []any{map[string]any{"role": dataset.RoleUser, "content": content}}, "max_tokens": 3, "temperature": 0}
+	response, err := run.calls.post(run.judge, completionsPath, request)
+	if err != nil {
+		return "", false, err
+	}
+	answer, ok, err := judgeAnswer(response)
+	if err != nil {
+		return "", false, fmt.Errorf("decode recorded judge answer: %w", err)
+	}
+	return answer, ok, nil
 }
 
 // judgeAnswer is a completion's answer, trimmed of spaces and of . and !, lower case, when it is yes or no

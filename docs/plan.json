@@ -22,18 +22,8 @@
   "items": [
     {
       "id": "dataset-release",
-      "title": "Replay M5 on the final M4 edits. Use the same fit and evidence for all four M6 readers, then prove parity and live qualification.",
+      "title": "Use the M3 through M5 checks for M6 export. Run all four training readers on one offline release. Keep curation outside serving. Verify production paths and interrupted replay before live qualification.",
       "steps": [
-        {
-          "id": "system-prompts",
-          "title": "Replay M5 on the final M4 turns. Calibrate leakage and check system prompts, exclusions, request identities and protected contexts in one pass.",
-          "verify": "go test -count=1 ./cmd/evaluate -run '^TestCurationDerivesFamiliesBeforeSampling$' \u0026\u0026 go test -count=1 ./internal/curation -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$' \u0026\u0026 go test -count=1 ./internal/curation -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$'",
-          "files": [
-            "internal/curation",
-            "cmd/evaluate/panel_test.go"
-          ],
-          "rationale": "Keep original system prompts intact. Use the final fit edits for eligible text exchanges only. Preserve tool and evaluation contexts. Reuse first calls across leakage calibration and attempts, the existing judge, word frequencies and threshold rule. Compare pinned attempt, prompt, flag and refusal records and reject missing calls."
-        },
         {
           "id": "export",
           "title": "Reuse M4 attempts, assembly and the first audit. Check validity, variant changes, stale attempts and stopping across rounds. Share recorded calls with M5 and keep the independent M3 check. Read one export as SFT, preferences, labelled completions and rollouts.",
@@ -127,7 +117,7 @@
     },
     {
       "id": "qwen4",
-      "title": "Keep native serving until the partial Q8 tile clears independent parent, full continuation, BF16 vision and matched cost checks. Preserve split replay, Flash Next and exact controls.",
+      "title": "Require independent parent, full continuation, BF16 vision and matched cost checks before changing native serving. Use paired benchmark records for token and launch comparisons. Preserve split replay, Flash Next and exact controls.",
       "steps": [
         {
           "id": "inference",

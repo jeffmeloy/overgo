@@ -439,12 +439,12 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "system-leakage", Kind: CrosswalkReduceStage, Section: "§22", Reference: "combine_sharegpt.rewrite.leakage.SystemLeakage",
-			Owner:       toMake(curationPackage, "the leakage bound calibrated on judged style-only and copied prompts"),
+			Owner:       bound(curationPackage, "(*nearRun).calibrateLeakage", (*nearRun).calibrateLeakage, "Fit leakage on ordered style, copy and first-attempt judgements."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/025-system-leakage.jsonl.gz", SHA256: "98d95e147eb7410345a23e5a9473d4288138f34d3e8f584c5438566480972919"}), exact(FixtureRef{Path: "fixtures/golden/m5/dump/threshold.jsonl", SHA256: "d83e43b64b08301366a953f3cf8554ec4239d315908a73b99dff58b07501a96c"})},
 		},
 		{
 			Name: "system-prompt", Kind: CrosswalkMapStage, Section: "§22", Reference: "combine_sharegpt.rewrite.system_prompt.SystemPrompt",
-			Owner:       toMake(curationPackage, "exchange selection, recorded rewrite attempts and their checks, improved prompts beside the original"),
+			Owner:       bound(curationPackage, "(*nearRun).systemPrompts", (*nearRun).systemPrompts, "Select exchanges and replay prompt attempts and flags without changing their original contexts."),
 			Comparisons: []Comparison{entryRows(FixtureRef{Path: "fixtures/golden/stages/entries/026-system-prompt.jsonl.gz", SHA256: "523af82c2cee447fb40b3c3cc3f5dacfa94ba5073820bbfa2fc1fe67943d3621"}), exact(FixtureRef{Path: "fixtures/golden/m5/dump/system_prompt.jsonl", SHA256: "3773be5fb6876782452110497c49472af80d345cdab22b4b55b49164fe0c4602"}, FixtureRef{Path: "fixtures/golden/m5/dump/system_attempt.jsonl", SHA256: "654bd60dca5a55be09a24f55570422639b97a97b4a082c6cb983041e3d0952d2"}, FixtureRef{Path: "fixtures/golden/m5/dump/conversation_flag.jsonl", SHA256: "8bca9a24b1ab0b40e2b79c949d9402b0c1f227f4832ad5aa541f77d0af5f4671"}, FixtureRef{Path: "fixtures/golden/m5/dump/meta.jsonl", SHA256: "a5f5e2c5b3a622cc81d657fd201fd2ee6b9939ac84ac18116126e55845eede90"})},
 		},
 		{

@@ -34,6 +34,7 @@ const (
 // (clean/stage.py prefixes), and the eval-use sources holding any occurrence of it.
 type referenceConversation struct {
 	id, cleanHash, primarySource string
+	system                       *string
 	priority                     int64
 	cleaned                      []dataset.ReferenceTurn
 	prefixes                     []string
@@ -68,6 +69,7 @@ func (ingest referenceIngest) cleanedConversations(registry cleanRegistry) (map[
 		if err != nil {
 			return nil, err
 		}
+		conversation.system = primary.record.System
 		conversation.cleanFlags = flags
 		for _, occurrence := range occurrences {
 			if occurrence.source.Use == sourceUseEval {
@@ -296,21 +298,26 @@ func proseTokens(text string) []string {
 		if segment.kind != segmentProse {
 			continue
 		}
-		normalized := []rune(normalizedProse(string(characters[segment.start:segment.end])))
-		var current []rune
-		for index, character := range normalized {
-			switch {
-			case unicode.In(character, unicode.L, unicode.M, unicode.Nd):
-				current = append(current, character)
-			case character == '\'' && len(current) > 0 && index+1 < len(normalized) && unicode.In(normalized[index+1], unicode.L, unicode.M, unicode.Nd):
-				current = append(current, character)
-			case len(current) > 0:
-				tokens, current = append(tokens, string(current)), nil
-			}
+		tokens = appendWords(tokens, string(characters[segment.start:segment.end]))
+	}
+	return tokens
+}
+
+func appendWords(tokens []string, text string) []string {
+	normalized := []rune(normalizedProse(text))
+	var current []rune
+	for index, character := range normalized {
+		switch {
+		case unicode.In(character, unicode.L, unicode.M, unicode.Nd):
+			current = append(current, character)
+		case character == '\'' && len(current) > 0 && index+1 < len(normalized) && unicode.In(normalized[index+1], unicode.L, unicode.M, unicode.Nd):
+			current = append(current, character)
+		case len(current) > 0:
+			tokens, current = append(tokens, string(current)), nil
 		}
-		if len(current) > 0 {
-			tokens = append(tokens, string(current))
-		}
+	}
+	if len(current) > 0 {
+		tokens = append(tokens, string(current))
 	}
 	return tokens
 }

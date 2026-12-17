@@ -393,6 +393,10 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 					Version       string
 					Clusters      int
 					Sets          map[string]struct{ Words int }
+					SystemPrompts *struct {
+						Eligible, Attempts, Accepted int
+						Variant, Refusal             string
+					} `json:"system_prompts"`
 					RewriteUnits  int    `json:"rewrite_units"`
 					RewriteDigest string `json:"rewrite_digest"`
 					Rewrites      *struct {
@@ -420,7 +424,15 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		}
 		phrases := panel.Families.Phrases
 		if phrases == nil || phrases.Clusters != 1 || !artifact.ValidHexDigest(phrases.Version) || phrases.Sets["reward"].Words != 4 || phrases.Sets["held-out"].Words != 4 {
-			t.Fatalf("fit partition must contain only the two answers of record 0: %+v", phrases)
+			t.Fatalf("fit partition must contain only the two answers of record 8: %+v", phrases)
+		}
+		if cur["system_prompt_variant"] != nil {
+			got := phrases.SystemPrompts
+			if got == nil || got.Eligible != 1 || got.Attempts != 1 || got.Accepted != 1 || got.Variant != "deslop" || got.Refusal == "" {
+				t.Fatalf("expected one fit prompt and an explicit leakage fallback: %+v", got)
+			}
+		} else if phrases.SystemPrompts != nil {
+			t.Fatal("unexpected system prompt replay")
 		}
 		if phrases.RewriteUnits != 0 || phrases.RewriteDigest != artifact.SHA256Hex(nil) {
 			t.Fatalf("a fit without reward hits needs an explicit empty rewrite set: %+v", phrases)
@@ -445,6 +457,43 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		}
 	}
 	check(good, true)
+	cur["system_prompt_variant"] = "deslop"
+	check(good, false)
+	// Only label 8 is in the fit. A call on either development record
+	// or on label 0 would have no matching request.
+	const prompt = `Write a new system prompt for the conversation below: a short description, in the first person, of who answers as "My Response" and how they answer, so that it would guide those answers.
+Keep the role, rules and context of the current system prompt. Do not mention a user, an assistant or an AI. Do not use these phrases: (none).
+Reply with the new system prompt only.
+
+Current system prompt: (none)
+User Prompt: question 8
+My Response: answer 8
+User Prompt: more 8
+My Response: next 8
+
+New system prompt:
+`
+	const style = "I am a calm and careful writer. I answer in short, plain sentences and I keep my facts straight."
+	const replyText = "I give short, precise answers and explain what I know in simple language."
+	var added []string
+	record := func(model, text, reply string, request map[string]any) {
+		request["messages"] = []any{map[string]any{"role": "user", "content": text}}
+		encoded := testcheck.Must(artifact.EncodeRecordJSON(map[string]any{"model": model, "path": "/v1/chat/completions", "request": request}))(t)
+		key := artifact.SHA256Hex(encoded.Bytes())
+		calls[key] = `{"choices":[{"message":{"content":"` + reply + `"}}]}`
+		added = append(added, key)
+	}
+	record("writer", prompt, replyText, map[string]any{"temperature": json.Number("0.7"), "max_tokens": 400, "seed": artifact.HashUniform("system-seed", ids[3]+":0") % (1 << 31)})
+	for _, text := range []string{style, style + " answer 8", replyText} {
+		record("judge", "Prompt:\n"+text+"\n\nAnswer:\nanswer 8\nnext 8\n\nDoes the Prompt state any fact that appears in the Answer? Answer with exactly one word: yes or no.", "no", map[string]any{"temperature": 0, "max_tokens": 3})
+	}
+	check(good, true)
+	cur["system_prompt_variant"] = "unknown"
+	check(good, false)
+	delete(cur, "system_prompt_variant")
+	for _, key := range added {
+		delete(calls, key)
+	}
 	cur["fit_phrases"] = false
 	check(good, false)
 	cur["fit_phrases"] = true

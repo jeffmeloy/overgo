@@ -25,6 +25,7 @@ type nearTurn struct {
 
 // nearConversation is a kept conversation: its id, its primary source's priority and its cleaned turns in order.
 type nearConversation struct {
+	system   *string
 	source   string
 	id       string
 	priority int64
@@ -63,6 +64,7 @@ func canonicalDigest(value any) (string, error) {
 // nearRun is one run's state when its near stages start: the kept conversations, their stored turn vectors, the lexical
 // index term-df built over them, the recorded model calls, and the models and identity of its roles.
 type nearRun struct {
+	systemVariant    string
 	phraseVectors    *conversationVectors
 	imageGroups      map[string]string
 	conversations    map[string]nearConversation

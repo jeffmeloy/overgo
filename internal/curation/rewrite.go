@@ -272,7 +272,10 @@ func (run *nearRun) replayRewrites(ctx context.Context, table *phraseTable, work
 		return nil, err
 	}
 	report.Attempts, report.Exhausted, report.Digest = len(rows), len(outcomes)-report.Accepted, dumpDigest(rows)
-	if err := work.assemble(ctx, current.Version, outcomes, report); err != nil {
+	if run.systemVariant == "deslop" {
+		current.changes = map[string]map[int]string{}
+	}
+	if err := work.assemble(ctx, current.Version, outcomes, report, current.changes); err != nil {
 		return nil, err
 	}
 	*table = current
@@ -420,7 +423,7 @@ func (turn rewriteTurn) assemble(version string, outcomes map[rewriteUnit]rewrit
 	return string(append(dst, src[cursor:]...)), edits, exhausted, nil
 }
 
-func (w *rewriteWork) assemble(ctx context.Context, version string, outcomes map[rewriteUnit]rewriteOutcome, report *RewriteEvidence) error {
+func (w *rewriteWork) assemble(ctx context.Context, version string, outcomes map[rewriteUnit]rewriteOutcome, report *RewriteEvidence, changed map[string]map[int]string) error {
 	var messages, edits, flags []string
 	flag := func(id string, index int, name, detail string) {
 		flags = append(flags, dumpRow(map[string]any{
@@ -450,6 +453,12 @@ func (w *rewriteWork) assemble(ctx context.Context, version string, outcomes map
 		messages = append(messages, dumpRow(map[string]any{
 			"conv_id": turn.id, "turn_idx": turn.index, "value": value, "text_hash": hash,
 		}))
+		if changed != nil {
+			if changed[turn.id] == nil {
+				changed[turn.id] = map[int]string{}
+			}
+			changed[turn.id][turn.index] = value
+		}
 		edited[turn.id] += len(changes)
 		edits = append(edits, changes...)
 	}

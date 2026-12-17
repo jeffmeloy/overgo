@@ -34,6 +34,8 @@ type PanelCuration struct {
 	// a FluencyScorer the reference records fluency as unmeasured.
 	Rewriter      string `json:"rewriter,omitempty"`
 	FluencyScorer string `json:"fluency_scorer,omitempty"`
+	// SystemVariant requests M5 on original or deslop turns after a settled M4 replay.
+	SystemVariant string `json:"system_prompt_variant,omitempty"`
 	// FamilyJudge names the recorded judge for whole-population replay.
 	// Without it, Sources must be the already released development slice.
 	FamilyJudge string            `json:"family_judge,omitempty"`
@@ -53,6 +55,9 @@ type panelAdmission struct {
 }
 
 func (c PanelCuration) admitted(ctx context.Context, root string, view dataset.Membership, space embedding.VectorSpace) (*panelAdmission, error) {
+	if c.SystemVariant != "" && (c.Rewriter == "" || c.SystemVariant != "original" && c.SystemVariant != "deslop") {
+		return nil, errors.New("dataset: system prompt replay needs a rewriter and original or deslop turns")
+	}
 	if c.Rewriter != "" && (!c.FitPhrases || !dataset.ValidName(c.Rewriter)) ||
 		c.FluencyScorer != "" && (c.Rewriter == "" || !dataset.ValidName(c.FluencyScorer)) {
 		return nil, errors.New("dataset: rewrite replay requires fitted phrases and valid model roles")
@@ -144,7 +149,7 @@ func (c PanelCuration) replay(ctx context.Context, root string, view dataset.Mem
 	var hashes, texts []string
 	for _, id := range slices.Sorted(maps.Keys(admitted)) {
 		src := admitted[id]
-		conv := nearConversation{id: src.id, priority: src.priority, source: src.primarySource}
+		conv := nearConversation{id: src.id, system: src.system, priority: src.priority, source: src.primarySource}
 		for _, turn := range src.cleaned {
 			row := nearTurn{kind: turn.Kind, role: turn.Role, text: turn.Text, toolName: turn.ToolName}
 			if payload := turn.Payload.Bytes(); payload != nil {
@@ -192,7 +197,7 @@ func (c PanelCuration) replay(ctx context.Context, root string, view dataset.Mem
 		}
 		if c.FitPhrases {
 			run.phraseVectors = &vectors
-			run.rewriter, run.scorer = c.Rewriter, c.FluencyScorer
+			run.rewriter, run.scorer, run.systemVariant = c.Rewriter, c.FluencyScorer, c.SystemVariant
 		}
 		families, representatives, err = run.developmentFamilies(ctx, view)
 		if err != nil {
@@ -318,6 +323,20 @@ func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Member
 		table, err := run.phraseTable(ctx, train, clusters.representative, *run.phraseVectors)
 		if err != nil {
 			return nil, nil, err
+		}
+		if run.systemVariant != "" {
+			if !table.Rewrites.Settled {
+				return nil, nil, errors.New("dataset: system prompts require a settled rewrite audit")
+			}
+			roles := []string{"embedder=" + run.embedder, "judge=" + run.judge, "rewriter=" + run.rewriter}
+			if run.scorer != "" {
+				roles = append(roles, "fluency_scorer="+run.scorer)
+			}
+			table.SystemPrompts, err = run.systemPrompts(ctx, table, train, roles)
+			if err != nil {
+				return nil, nil, err
+			}
+			summary.Binding = digestOf([]string{summary.Binding, digestOf(table.SystemPrompts)})
 		}
 		// Keep just the aggregate in the panel, freeing the trie and entries.
 		stats := table.PhraseEvidence

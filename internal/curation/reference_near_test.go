@@ -156,6 +156,7 @@ type nearTables struct {
 
 // nearConversationRow is a conversation row's columns the near stages read.
 type nearConversationRow struct {
+	System        *string
 	ID            string  `json:"id"`
 	PrimarySource string  `json:"primary_source"`
 	CleanHash     string  `json:"clean_hash"`
@@ -253,7 +254,7 @@ func newNearRun(t *testing.T, tables *nearTables, setup nearRunSetup) *nearRun {
 		if row.DupOf != nil || row.PrefixOf != nil {
 			continue
 		}
-		conversation := nearConversation{id: id, source: row.PrimarySource, priority: tables.priorities[row.PrimarySource]}
+		conversation := nearConversation{id: id, system: row.System, source: row.PrimarySource, priority: tables.priorities[row.PrimarySource]}
 		var cleaned []dataset.ReferenceTurn
 		for _, index := range slices.Sorted(maps.Keys(tables.messages[id])) {
 			message := tables.messages[id][index]

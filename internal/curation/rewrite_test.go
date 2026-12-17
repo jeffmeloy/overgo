@@ -47,6 +47,7 @@ func pinnedRewriteUnits(t *testing.T, run *nearRun) (*phraseTable, *rewriteWork)
 		} else if row.Accepted == 1 {
 			table.entries[row.Phrase] = &phraseEntry{split: row.Split}
 			table.matcher.add(row.Phrase)
+			table.accepted = append(table.accepted, [2]string{row.Phrase, row.Split})
 		}
 	}
 	work := newRewriteWork(true)
@@ -303,7 +304,7 @@ func TestRewriteAssemblyKeepsUnicodeGapsAndOffsets(t *testing.T) {
 		}
 	}
 	report := RewriteEvidence{Settings: referenceRewrite}
-	testcheck.NoError(t, work.assemble(t.Context(), "table", outcomes, &report))
+	testcheck.NoError(t, work.assemble(t.Context(), "table", outcomes, &report, nil))
 	if report.FullyRewritten != 0 || report.Edits != 2 || report.Messages != 1 || report.ExhaustedTurns != 1 {
 		t.Fatalf("exactly half the sentences changed %+v", report)
 	}

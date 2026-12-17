@@ -10,9 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 
 	"overgo/internal/gomodule"
@@ -23,7 +23,7 @@ import (
 // inference code surface: the runner, the CUDA executor, and the recipe
 // resolution that binds a model to them. Every source the closure
 // compiles is part of the surface.
-var surfaceRoots = []string{"./internal/inference", "./internal/cuda/executor", "./internal/modelrecipe"}
+var surfaceRoots = []string{textRunner, "./internal/cuda/executor", "./internal/modelrecipe"}
 
 // surfaceKernels are the kernel sources the closure does not import
 // but the executor runs: the manifest that names them and the CUDA
@@ -156,7 +156,7 @@ func closure(ctx context.Context, root string) ([]Package, []string, error) {
 	}
 	var roots []string
 	for _, root := range surfaceRoots {
-		roots = append(roots, module+strings.TrimPrefix(root, "."))
+		roots = append(roots, path.Join(module, root))
 	}
 	packages, modules := reach(listed, module, roots...)
 	if len(packages) == 0 {

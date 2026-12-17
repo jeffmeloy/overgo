@@ -122,6 +122,16 @@ func TestReachInvariants(t *testing.T) {
 	if !slices.Contains(pins.Production, "internal/mediatest") {
 		t.Errorf("the exact pin recorder is missing from production readers %v", pins.Production)
 	}
+	// A Go package selected for identity calculation contributes its compiled
+	// and embedded files. Its model tests alone load these reference traces.
+	// Counting the directory as a production read also expires Wan's pass
+	// through inferencesurface.Execution on every new text reference.
+	for _, name := range []string{"internal/inference/testdata/qwen4_rows.json.gz", "internal/inference/testdata/qwen4_parent_paths.json.gz"} {
+		reach, known := readers.known(name)
+		if !known || !slices.Contains(reach.Tests, "internal/inference") || slices.Contains(reach.Production, "internal/inferencesurface") {
+			t.Errorf("%s must reach its inference test without invalidating execution identities, got production %v, tests %v", name, reach.Production, reach.Tests)
+		}
+	}
 	provenReadersComplete(t, repo, readers)
 	gateReaches := testcheck.Must(discover(repo, readers, gates...))(t)
 	cycleReaches := testcheck.Must(discover(repo, readers, cycles...))(t)

@@ -185,7 +185,7 @@ func TestEvaluationIdentityIsItsModelsWithTheSourcesThatAskIt(t *testing.T) {
 	write("kernels/manifest.json", "{}")
 	write("kernels/cuda/ops.cu", "")
 	ctx := t.Context()
-	const runner, speech = "fixture/" + textRunner, "fixture/internal/speech"
+	const runner, speech = "fixture/internal/inference", "fixture/internal/speech"
 	count := func() map[string]string {
 		t.Helper()
 		counted, refused, err := identities(ctx, root)
@@ -206,6 +206,7 @@ func TestEvaluationIdentityIsItsModelsWithTheSourcesThatAskIt(t *testing.T) {
 		{"the package that asks each case", "internal/evaluation/ask.go", "package evaluation\n\nimport (\n\t_ \"fixture/internal/inference\"\n\t_ \"fixture/internal/scoring\"\n\t_ \"fixture/internal/speech\"\n) // changed\n", []string{evaluationCount}},
 		{"the opener of a text model", "internal/modelcli/open.go", "package modelcli\n\nimport _ \"fixture/internal/inference\" // changed\n", []string{evaluationCount}},
 		{"a source a binder reaches that is no model's", "internal/scoring/scoring.go", "package scoring // changed\n", nil},
+		{"an unembedded runner fixture", "internal/inference/testdata/reference.json", "{}", nil},
 		{"a source of the runner", "internal/inference/runner.go", "package inference // changed\n", []string{runner}},
 		{"a source of another model", "internal/speech/speech.go", "package speech // changed\n", []string{speech}},
 	} {
@@ -309,7 +310,7 @@ func TestAssemblyChangesExecutionIdentity(t *testing.T) {
 	write("internal/hostkernel/rows.s", kernel("RET"))
 	write("kernels/manifest.json", "{}")
 	write("kernels/cuda/ops.cu", "")
-	const picture, speech, runner = "fixture/internal/picture", "fixture/internal/speech", "fixture/" + textRunner
+	const picture, speech, runner = "fixture/internal/picture", "fixture/internal/speech", "fixture/internal/inference"
 	count := func() (map[string]string, string) {
 		t.Helper()
 		counted, _, err := identities(t.Context(), root)

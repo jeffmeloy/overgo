@@ -11,6 +11,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -34,12 +35,15 @@ import (
 // so it is not descended into: a change to one of its own files moves every
 // identity, and a change beneath it moves the identities that reach it.
 const (
-	capabilityCatalog  = "internal/mediacapability"
-	capabilityExecutor = "internal/capabilityruntime"
+	// Use the local package patterns passed to go list. A bare directory
+	// also names every document under it to the checkout census, including
+	// fixtures outside the compiled and embedded set returned by packageFiles.
+	capabilityCatalog  = "./internal/mediacapability"
+	capabilityExecutor = "./internal/capabilityruntime"
 	// textRunner is the package of the runner a text model is evaluated
 	// through. No capability of the catalog is a type of it, so it is counted
 	// beside the catalog's imports where a tree holds it.
-	textRunner = "internal/inference"
+	textRunner = "./internal/inference"
 	// evaluationCount names, in a count, the sources that put an evaluation's
 	// cases to a model (evaluationBinders).
 	evaluationCount = "evaluation"
@@ -58,7 +62,7 @@ const (
 // descended into: what they reach beneath them is the answering model's
 // closure, which its own identity holds, or another model's, or code that
 // scores and records an answer and gives none.
-var evaluationBinders = []string{"cmd/evaluate", "internal/evaluation", "internal/modelcli"}
+var evaluationBinders = []string{"./cmd/evaluate", "./internal/evaluation", "./internal/modelcli"}
 
 // stamp is what the build counted: import/path=identity for each package,
 // separated by commas. The linker sets it from the flag LinkFlag returns. A
@@ -221,21 +225,21 @@ func identities(ctx context.Context, root string) (counted map[string]string, re
 	}
 	// A tree holds the text runner and an evaluation's binders or it does not,
 	// and one without them counts nothing for them.
-	roots := []string{"./" + capabilityCatalog, "./" + capabilityExecutor}
+	roots := []string{capabilityCatalog, capabilityExecutor}
 	for _, held := range append([]string{textRunner}, evaluationBinders...) {
 		_, present, err := pathidentity.Present(filepath.Join(root, held))
 		if err != nil {
 			return nil, nil, err
 		}
 		if present {
-			roots = append(roots, "./"+held)
+			roots = append(roots, held)
 		}
 	}
 	listed, module, err := list(ctx, root, roots...)
 	if err != nil {
 		return nil, nil, err
 	}
-	catalog, found := listed[module+"/"+capabilityCatalog]
+	catalog, found := listed[path.Join(module, capabilityCatalog)]
 	if !found {
 		return nil, nil, errors.New("inference surface: the tree holds no capability catalog")
 	}
@@ -249,11 +253,11 @@ func identities(ctx context.Context, root string) (counted map[string]string, re
 	binding := packageFiles(catalog)
 	read := sources{}
 	counted, refused = map[string]string{}, map[string][]string{}
-	for _, entry := range append(slices.Clone(catalog.Imports), catalog.ImportPath, module+"/"+textRunner) {
+	for _, entry := range append(slices.Clone(catalog.Imports), catalog.ImportPath, path.Join(module, textRunner)) {
 		if pkg, found := listed[entry]; !found || pkg.Module.Path != module {
 			continue
 		}
-		packages, modules := reach(listed, module, entry, module+"/"+capabilityExecutor)
+		packages, modules := reach(listed, module, entry, path.Join(module, capabilityExecutor))
 		files := slices.Clone(binding)
 		for _, pkg := range packages {
 			files = append(files, packageFiles(pkg)...)
@@ -279,7 +283,7 @@ func identities(ctx context.Context, root string) (counted map[string]string, re
 	}
 	var binders []string
 	for _, binder := range evaluationBinders {
-		pkg, found := listed[module+"/"+binder]
+		pkg, found := listed[path.Join(module, binder)]
 		if !found {
 			return counted, refused, nil
 		}

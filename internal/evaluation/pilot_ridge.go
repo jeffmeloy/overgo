@@ -214,7 +214,7 @@ func (q QualifiedRelease) SolvePilot(ctx context.Context, store artifact.Reposit
 		}
 		return saved, saved.checkPool(ctx, store, d.Protocol.Pool, fit, dev, ids[1:])
 	}
-	factors, err := result.fitPool(d.Protocol.Pool, fit, dev)
+	factors, err := result.fitPool(ctx, store, d.Protocol.Pool, fit, dev)
 	if err != nil {
 		return result, err
 	}
@@ -227,13 +227,10 @@ func (q QualifiedRelease) SolvePilot(ctx context.Context, store artifact.Reposit
 	if err != nil {
 		return result, err
 	}
-	outputs := []artifact.ID{report.Descriptor.ID}
-	for _, factor := range factors {
-		outputs = append(outputs, factor.Descriptor.ID)
-	}
+	outputs := append([]artifact.ID{report.Descriptor.ID}, factors...)
 	stage := runrecord.StageReceipt{Recipe: s.Recipe, Node: node, Operation: result.Input, Attempt: 1, State: runrecord.StageCompleted,
 		Inputs:  []runrecord.StageBinding{{Port: "captures", Artifacts: inputs}},
 		Outputs: []runrecord.StageBinding{{Port: "fit", Artifacts: outputs}}}
-	_, err = runrecord.PublishStageReceipt(ctx, store, stage, append(factors, input, report), nil)
+	_, err = runrecord.PublishStageReceipt(ctx, store, stage, []artifact.Content{input, report}, nil)
 	return result, err
 }

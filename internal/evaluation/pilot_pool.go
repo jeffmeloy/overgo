@@ -25,7 +25,7 @@ func (rows pilotInputs) unrelatedTargets() ([]int, error) {
 
 // fitPool uses the fixed order already in the sealed protocol. A failed
 // candidate keeps its place. None of the draws can affect the transforms.
-func (p *PilotSolve) fitPool(names []string, fit, dev pilotInputs) ([]artifact.Content, error) {
+func (p *PilotSolve) fitPool(ctx context.Context, store artifact.Repository, names []string, fit, dev pilotInputs) ([]artifact.ID, error) {
 	if len(names) == 0 || len(p.Pool) != 0 {
 		return nil, errors.New("evaluation: absent or already fitted pilot pool")
 	}
@@ -44,7 +44,7 @@ func (p *PilotSolve) fitPool(names []string, fit, dev pilotInputs) ([]artifact.C
 	if err != nil {
 		return nil, err
 	}
-	var contents []artifact.Content
+	var ids []artifact.ID
 	seen := map[string]bool{}
 	for i, name := range names {
 		if seen[name] || (i == 0) != (name == "native") {
@@ -97,13 +97,17 @@ func (p *PilotSolve) fitPool(names []string, fit, dev pilotInputs) ([]artifact.C
 		arm.Name, arm.Eligible = name, !composition.BridgeControl(name)
 		arm.Factors, arm.Rank, arm.Scale = content.Descriptor.ID, len(f.Values), f.Scale
 		p.Pool = append(p.Pool, arm)
-		// Different methods may coincide on a small or symmetric capture.
-		// Keep each arm, but publish the shared content once.
-		if !slices.ContainsFunc(contents, func(c artifact.Content) bool { return c.Descriptor.ID == arm.Factors }) {
-			contents = append(contents, content)
+		// The five real maps together exceed a store frame. Stage each
+		// distinct payload under its own digest. Only the final receipt
+		// publishes a pool, so an interruption exposes no partial result.
+		if !slices.Contains(ids, arm.Factors) {
+			if _, err := artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/pilot-map/" + arm.Factors.String(), Contents: []artifact.Content{content}}); err != nil {
+				return nil, err
+			}
+			ids = append(ids, arm.Factors)
 		}
 	}
-	return contents, nil
+	return ids, nil
 }
 
 // checkPool binds replay to the complete ordered pool, its targets, every

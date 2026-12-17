@@ -2,9 +2,11 @@ package evaluation
 
 import (
 	"context"
+	"errors"
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"overgo/internal/composition"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/roundoff"
+	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -50,19 +53,8 @@ func TestPilotFitUsesOnlyAlignedFitContent(t *testing.T) {
 	}
 	r.Fit[0], r.Development[0] = r.Development[0], r.Fit[0]
 	ctx := t.Context()
-	store := overgodbtest.Open(t, t.TempDir())
-	env := planEnvironment(t, "cpu")
-	testcheck.NoError(t, env.Publish(ctx, store, "pilot"))
+	store, env := pilotStore(t, &q, r)
 	d := &q.slice.Declaration
-	var declaration ControlSliceInputs
-	testcheck.NoError(t, strictjson.DecodeBytes(mossControlSliceJSON, &declaration))
-	d.Protocol = declaration.Protocol
-	d.Native.Recipe = testutil.ArtifactID(t, artifact.KindRecipe, "native")
-	d.Control.Recipe = testutil.ArtifactID(t, artifact.KindRecipe, "control")
-	d.Kernels = testutil.ArtifactID(t, artifact.KindFile, "kernels")
-	input := testcheck.Must(artifact.JSONContent(requestContract, r))(t)
-	q.requests = input.Descriptor.ID
-	testcheck.Must(artifact.Publish(ctx, store, artifact.Batch{Key: "pilot", Contents: []artifact.Content{input}, Artifacts: []artifact.Descriptor{{ID: d.Native.Recipe}, {ID: d.Control.Recipe}}}))(t)
 	encode := func(offset float32) captureEncoder {
 		return func(_ context.Context, ids [][]int) ([][]float32, uint64, time.Duration, error) {
 			var values [][]float32
@@ -110,18 +102,94 @@ func TestPilotFitUsesOnlyAlignedFitContent(t *testing.T) {
 	}
 }
 
+func pilotStore(t *testing.T, q *QualifiedRelease, r pilotRequests) (artifact.Repository, runrecord.Environment) {
+	t.Helper()
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	env := planEnvironment(t, "cpu")
+	testcheck.NoError(t, env.Publish(ctx, store, "pilot"))
+	d := &q.slice.Declaration
+	var declaration ControlSliceInputs
+	testcheck.NoError(t, strictjson.DecodeBytes(mossControlSliceJSON, &declaration))
+	d.Protocol = declaration.Protocol
+	d.Native.Recipe = testutil.ArtifactID(t, artifact.KindRecipe, "native")
+	d.Control.Recipe = testutil.ArtifactID(t, artifact.KindRecipe, "control")
+	d.Kernels = testutil.ArtifactID(t, artifact.KindFile, "kernels")
+	input := testcheck.Must(artifact.JSONContent(requestContract, r))(t)
+	q.requests = input.Descriptor.ID
+	testcheck.Must(artifact.Publish(ctx, store, artifact.Batch{Key: "pilot", Contents: []artifact.Content{input}, Artifacts: []artifact.Descriptor{{ID: d.Native.Recipe}, {ID: d.Control.Recipe}}}))(t)
+
+	return store, env
+}
+
+type pilotWriteFixture struct {
+	artifact.Repository
+	written int
+}
+
+func (f *pilotWriteFixture) Commit(ctx context.Context, b artifact.Batch) (artifact.CommitID, error) {
+	for _, c := range b.Contents {
+		if c.Descriptor.Schema != poolFactors.Schema {
+			continue
+		}
+		if len(b.Contents) != 1 || len(b.Aliases) != 0 {
+			return artifact.CommitID{}, errors.New("factor maps share a frame or move an alias")
+		}
+		if f.written != 0 {
+			return artifact.CommitID{}, errPublicationFixture
+		}
+		f.written++
+	}
+	return f.Repository.Commit(ctx, b)
+}
+
 // TestPilotPoolKeepsFamiliesAndCostsSeparate checks the frozen pool against a
 // family derangement, includes a zero-covariance failure and replays every ID.
 func TestPilotPoolKeepsFamiliesAndCostsSeparate(t *testing.T) {
 	t.Parallel()
-	var input ControlSliceInputs
-	testcheck.NoError(t, strictjson.DecodeBytes(mossControlSliceJSON, &input))
-	names := input.Protocol.Pool
 	fit := pilotInputs{source: [][]float64{{-1}, {1}, {-1}, {1}}, target: [][]float64{{1}, {1}, {-1}, {-1}}, families: []string{"a", "b", "a", "c"}}
 	dev := pilotInputs{source: [][]float64{{1}, {2}, {-1}}, target: [][]float64{{1}, {1}, {-1}}, families: []string{"d", "e", "d"}}
-	p := PilotSolve{FitRows: len(fit.source), Wall: time.Second}
-	contents := testcheck.Must(p.fitPool(names, fit, dev))(t)
-	if len(p.Pool) != len(names) || len(contents) >= len(names)-2 {
+	q := QualifiedRelease{donorWidth: 1, nativeWidth: 1, baseline: testutil.ArtifactID(t, artifact.KindProfile, "baseline")}
+	token := pilotSequence{IDs: []int{1}}
+	r := pilotRequests{Baseline: q.baseline, Negative: pilotPair{Native: token, Donor: token, TokenAlignment: composition.TokenAlignment{Pairs: [][2]int{{0, 0}}, Content: []bool{false}}}}
+	x, y := [][]float32{{0}}, [][]float32{{0}}
+	for _, part := range []struct {
+		rows  pilotInputs
+		view  composition.SearchView
+		pairs *[]pilotPair
+	}{{fit, composition.FitView, &r.Fit}, {dev, composition.DevelopmentView, &r.Development}} {
+		for i, name := range part.rows.families {
+			id := testutil.ArtifactID(t, artifact.KindEvidence, name+strconv.Itoa(i))
+			q.slice.Declaration.Families = append(q.slice.Declaration.Families, SliceFamily{Family: name, View: part.view.View(), Cases: []artifact.ID{id}})
+			*part.pairs = append(*part.pairs, pilotPair{Case: id, Donor: token, Native: token, TokenAlignment: composition.TokenAlignment{Pairs: [][2]int{{0, 0}}, Content: []bool{true}}})
+			x = append(x, []float32{float32(part.rows.source[i][0])})
+			y = append(y, []float32{float32(part.rows.target[i][0])})
+		}
+	}
+	ctx := t.Context()
+	store, env := pilotStore(t, &q, r)
+	names := q.slice.Declaration.Protocol.Pool
+	encoder := func(rows [][]float32) captureEncoder {
+		return func(context.Context, [][]int) ([][]float32, uint64, time.Duration, error) {
+			return rows, 1, time.Nanosecond, nil
+		}
+	}
+	captured := testcheck.Must(q.CapturePilots(ctx, store, planTestCommit, env, encoder(x), encoder(y)))(t)
+	fault := &pilotWriteFixture{Repository: store}
+	partial, err := q.SolvePilot(ctx, fault, planTestCommit, captured)
+	if !errors.Is(err, errPublicationFixture) || fault.written != 1 || !partial.Input.Valid() {
+		t.Fatalf("want interruption after one map without a pool: %v, written %d", err, fault.written)
+	}
+	if _, found, err := runrecord.ResolveStageReceipt(ctx, store, partial.Input, "pilot-pool"); err != nil || found {
+		t.Fatalf("interrupted maps published a stage: %t %v", found, err)
+	}
+	p := testcheck.Must(q.SolvePilot(ctx, store, planTestCommit, captured))(t)
+	stage, found, err := runrecord.ResolveStageReceipt(ctx, store, p.Input, "pilot-pool")
+	if err != nil || !found || p.Input != partial.Input {
+		t.Fatalf("missing recovered pool: %v", err)
+	}
+	ids := stage.Outputs[0].Artifacts[1:]
+	if len(p.Pool) != len(names) || len(ids) >= len(names)-2 {
 		t.Fatalf("lost native or failed arm: %+v", p.Pool)
 	}
 	seen := map[int]bool{}
@@ -150,12 +218,6 @@ func TestPilotPoolKeepsFamiliesAndCostsSeparate(t *testing.T) {
 			}
 		}
 	}
-	store := overgodbtest.Open(t, t.TempDir())
-	var ids []artifact.ID
-	for _, c := range contents {
-		ids = append(ids, c.Descriptor.ID)
-	}
-	testcheck.Must(artifact.Publish(t.Context(), store, artifact.Batch{Key: "pool", Contents: contents}))(t)
 	check := func() error { return p.checkPool(t.Context(), store, names, fit, dev, ids) }
 	testcheck.NoError(t, check())
 	p.Pool[1].Eligible = true

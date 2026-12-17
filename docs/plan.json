@@ -59,16 +59,6 @@
           ]
         },
         {
-          "id": "weight-panel",
-          "title": "Freeze disjoint depth and retention families against the compiled adapter and the unchanged teacher.",
-          "verify": "go test -count=1 ./internal/evaluation -run '^(TestWeightPanelReservesFreshFamiliesBeforeDrawing|TestTIFASamplingExcludesRelatedControlFamilies)$'",
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate"
-          ],
-          "rationale": "Package 1c4c6dda differs by 11.64 percent across the projection and 0.167 percent on captured outputs. Keep the rank and fit fixed. Reuse the admitted TIFA family split, excluding scorecard sample 5842ea86 as well. Bind the family assignments, ordered requests, seeds, parent, compiled adapter and graph before the paired GPU turn. Keep the prior audit sealed. No task credit on the host."
-        },
-        {
           "id": "weight-audit",
           "title": "Evaluate the compiled candidate on its teacher task and retained behavior",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestWeightAuditReportsTeacherRetentionRankAndServedCost$'",
@@ -76,10 +66,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Freeze fit 14743b66 and adapter 6fce3f4d at rank 48, keeping 524 tensors. Require the matching SFT graph and a predeclared gain with protected bounds. Use disjoint independent depth and retention families. Exclude the chair and table family, prior comparisons and reserved audit families. Compare to the unchanged parent. Charge capture, fit, load and serving. Keep misses and inconclusive results. Never select rank or refit on audit outcomes.",
-          "depends_on": [
-            "pilots/weight-panel"
-          ]
+          "rationale": "Require package 1c4c6dda and its frozen five depth and five retention families outside selection 5842ea86. Keep rank 48, all 524 untouched tensors and the matching SFT graph. Require a predeclared depth gain and protected bounds. Generate each depth source once from its separate native seed. Compare to the unchanged parent. Charge capture, fit, load and serving. Keep misses and inconclusive results. Never select rank or refit on audit outcomes."
         },
         {
           "id": "frozen-memory",
@@ -642,17 +629,17 @@
       "steps": [
         {
           "id": "errors",
-          "title": "Reconcile overgo-preset/blank-errors (fe947527e, 08b8729d0) and overgo-servev/or-conditions (b10d0afff) in one package pass. Keep concurrent serving changes. Reuse or-on-blank edits only where their base agrees.",
+          "title": "Reconcile archived overgo-preset/blank-errors (fe947527e, 08b8729d0) and overgo-servev/or-conditions (b10d0afff) in one package pass. Keep concurrent serving changes. Reuse or-on-blank edits only where their base agrees.",
           "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoBlankDiscardsAnError$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestNoErrorIsJoinedToAnotherReasonAndDropped$'",
           "files": [
             "internal",
             "cmd"
           ],
-          "rationale": "Recount the 532 discarded errors in 99 packages on master. Propagate errors at the call or report at the boundary. Separate err != nil from ordinary fallback in compound conditions, including landing reach and validation. Share branches only when they handle the error. Test both outcomes. Exempt documented infallible writes by type including strings.Builder, bytes.Buffer, hash.Hash and fmt.Fprint to them. Track tests and deferred cleanup separately."
+          "rationale": "Read references/retirement-a3c763c09/checkouts.tar.zst. Recount 532 dropped errors in 99 packages. Propagate errors at the call or report at the boundary. Separate err != nil from ordinary fallback in compound conditions, including landing reach and validation. Share branches only when they handle the error. Test both outcomes. Exempt documented infallible writes by type including strings.Builder, bytes.Buffer, hash.Hash and fmt.Fprint to them. Track tests and deferred cleanup separately."
         },
         {
           "id": "boundaries",
-          "title": "Reconcile overgo-preset/nmn (abc7c6485) and overgo-pace (9d59605f2). Share the ComfyUI boundary and derive machine capacity, wait and cancellation behavior from their sources.",
+          "title": "Reconcile archived overgo-preset/nmn (abc7c6485) and overgo-pace (9d59605f2). Share the ComfyUI boundary and derive machine capacity, wait and cancellation behavior from their sources.",
           "verify": "go test ./internal/sampling -count=1 -run '^TestADenoiseAtComfysBoundaryCutsTheSchedule$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestSamplingNumbersAreBoundOrDerived$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestMachineNumbersAreDerived$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestWaitNumbersAreEventsOrDeclaredLimits$'",
           "files": [
             "internal/sampling",

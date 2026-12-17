@@ -2,6 +2,7 @@ package evaluation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -287,6 +288,8 @@ type WeightPackage struct {
 	Environment     artifact.ID `json:"environment"`
 }
 
+var weightPackageContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-weight-package/v3"}
+
 func (v PilotWeight) assemble(ctx context.Context, store artifact.Repository, source WeightTeacher, loaded composition.ThinMap, patch artifact.Content, env artifact.ID, build string) (WeightPackage, error) {
 	p, err := source.Assemble(patch)
 	if err != nil || p.Receipt.Valid() || p.Adapter.Kind() != artifact.KindFile || p.Adapter == v.Teacher || p.Adapter == v.Patch || p.Unchanged <= 0 || p.Graph.Kind() != artifact.KindProfile || p.Channels <= 0 {
@@ -297,11 +300,116 @@ func (v PilotWeight) assemble(ctx context.Context, store artifact.Repository, so
 		return p, err
 	}
 	p.Fit, p.Build, p.Environment = v.Receipt, build, env
-	report, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/pilot-weight-package/v3"), p)
+	report, err := artifact.JSONContent(weightPackageContract, p)
 	if err != nil {
 		return p, err
 	}
 	p.Receipt = report.Descriptor.ID
 	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/pilot-weight-package/" + p.Receipt.String(), Contents: []artifact.Content{report}, Lineage: artifact.DependencyLineage(p.Receipt, v.Receipt, v.Teacher, v.Patch, env)})
 	return p, err
+}
+
+// weightDraws assigns the next two blocks of the original shuffle without
+// resampling. Each block has the minimum independent families for a grouped
+// gain to be detectable. A source seed is never an arm's generation seed.
+func (s TIFASample) weightDraws(fresh []TIFAItem) (depth, retained []DevelopmentDraw, sources []uint64, err error) {
+	n := GroupedGainRule().FewestFamilies
+	if s.Cases == 0 || len(s.Items) != s.Cases || len(fresh) < 2*n || s.Eligible != len(fresh)+s.Cases {
+		return nil, nil, nil, errors.New("evaluation: insufficient independent weight families")
+	}
+	seen := map[string]bool{}
+	for _, item := range slices.Concat(s.Items, fresh[:2*n]) {
+		if item.ID == "" || item.Caption == "" || len(item.Questions) == 0 {
+			return nil, nil, nil, errors.New("evaluation: missing weight question")
+		}
+		for _, key := range append(item.familyKeys(), "id:"+item.ID) {
+			if seen[key] {
+				return nil, nil, nil, errors.New("evaluation: overlapping weight families")
+			}
+			seen[key] = true
+		}
+	}
+	seeds := map[uint64]bool{}
+	seed := func(role, id string) uint64 {
+		// The request JSON round trip preserves the same uint32 range as
+		// the original MOSS draws.
+		v := uint64(uint32(artifact.HashUniform(role, id)))
+		if seeds[v] {
+			err = errors.New("evaluation: repeated weight draw seed")
+		}
+		seeds[v] = true
+		return v
+	}
+	for i, item := range fresh[:2*n] {
+		draw := DevelopmentDraw{Family: item.ID, Seed: seed("paired weight draw", item.ID), Item: item}
+		if i < n {
+			depth = append(depth, draw)
+			sources = append(sources, seed("native depth source", item.ID))
+		} else {
+			retained = append(retained, draw)
+		}
+	}
+	return depth, retained, sources, err
+}
+
+// weightPanel uses the unchanged native request for both arms, with only
+// the prompt and seed replaced. For depth, first draw each prompt natively
+// at SourceSeeds and give both arms the same resulting control picture.
+type weightPanel struct {
+	Package     artifact.ID       `json:"package"`
+	Scorecard   artifact.ID       `json:"scorecard"`
+	Control     artifact.ID       `json:"control"`
+	Base        artifact.ID       `json:"base"`
+	Teacher     artifact.ID       `json:"teacher"`
+	Adapter     artifact.ID       `json:"adapter"`
+	Graph       artifact.ID       `json:"graph"`
+	Template    artifact.ID       `json:"template"`
+	Judge       MediaRuntime      `json:"judge"`
+	Build       string            `json:"build"`
+	Depth       []DevelopmentDraw `json:"depth"`
+	Retention   []DevelopmentDraw `json:"retention"`
+	SourceSeeds []uint64          `json:"source_seeds"`
+}
+
+// FreezeWeightPanel binds a previously assembled package to the native
+// generator and judge of its probe without rendering or opening an audit.
+func (s TIFASample) FreezeWeightPanel(ctx context.Context, store artifact.Repository, id artifact.ID, build string) (artifact.ID, error) {
+	var zero artifact.ID
+	selected, err := s.identity()
+	if err != nil || selected != s.Selection || s.native.Kind() != artifact.KindRecipe {
+		return zero, errors.Join(err, errors.New("evaluation: changed scorecard sample"))
+	}
+	p, err := artifact.RequireJSON[WeightPackage](ctx, store, weightPackageContract, id)
+	if err != nil || p.Receipt.Valid() || p.Graph.Kind() != artifact.KindProfile || p.Adapter.Kind() != artifact.KindFile || p.Unchanged <= 0 || p.Channels <= 0 || build == "" {
+		return zero, errors.Join(err, errors.New("evaluation: missing assembled package"))
+	}
+	fit, err := artifact.RequireJSON[PilotWeight](ctx, store, pilotWeightContract, p.Fit)
+	if err != nil || fit.Receipt.Valid() || fit.Package != nil || fit.Base != s.native || fit.Teacher.Kind() != artifact.KindFile || fit.Teacher == p.Adapter || fit.Patch == p.Adapter || fit.Rank <= 0 || fit.Rank >= fit.TeacherRank {
+		return zero, errors.Join(err, errors.New("evaluation: incompatible weight fit"))
+	}
+	probe, err := artifact.RequireJSON[ProbeResult](ctx, store, probeResultContract, fit.Probe)
+	if err != nil || probe.Panel != s.Control || probe.Receipt.Valid() || probe.Draws.Witness.Arm != "native" || probe.Draws.Witness.Failure != "" ||
+		probe.Judged.Judge.Model.Kind() != artifact.KindModel || probe.Judged.Judge.Recipe.Kind() != artifact.KindRecipe || probe.Judged.Judge.Projection.Kind() != artifact.KindRecipe {
+		return zero, errors.Join(err, errors.New("evaluation: changed weight control panel"))
+	}
+	template, err := artifact.RequireTypedContent(ctx, store, probe.Draws.Witness.Request)
+	if err != nil {
+		return zero, err
+	}
+	var settings map[string]json.RawMessage
+	if json.Unmarshal(template.Data, &settings) != nil || settings["prompt"] == nil || settings["seed"] == nil || settings["control"] != nil || settings["adapter"] != nil || settings["adapters"] != nil {
+		return zero, errors.New("evaluation: expected unedited native weight template")
+	}
+	v := weightPanel{Package: id, Scorecard: s.Selection, Control: s.Control, Base: fit.Base, Teacher: fit.Teacher, Adapter: p.Adapter, Graph: p.Graph, Template: template.Descriptor.ID, Judge: probe.Judged.Judge, Build: build}
+	v.Depth, v.Retention, v.SourceSeeds, err = s.weightDraws(s.remaining)
+	if err != nil {
+		return zero, err
+	}
+	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/pilot-weight-panel/v1"), v)
+	if err != nil {
+		return zero, err
+	}
+	key := content.Descriptor.ID
+	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/pilot-weight-panel/" + key.String(), Contents: []artifact.Content{content}, Lineage: artifact.DependencyLineage(key, id, p.Fit, fit.Probe, v.Template)})
+	return key, err
 }

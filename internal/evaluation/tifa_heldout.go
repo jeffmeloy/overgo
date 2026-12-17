@@ -21,6 +21,8 @@ type TIFASample struct {
 	Questions  int         `json:"questions"`
 	Selection  artifact.ID `json:"selection"`
 	Items      []TIFAItem  `json:"-"`
+	remaining  []TIFAItem
+	native     artifact.ID
 }
 
 // HeldoutTIFA reconstructs the historical sample and the control exclusions
@@ -63,16 +65,29 @@ func HeldoutTIFA(path, references string, count int, seed uint64) (TIFASample, e
 	if err != nil {
 		return v, err
 	}
-	v = TIFASample{Source: in.Sources[0].Content, Control: panel.ID, Population: len(items), Eligible: len(fresh), Seed: seed, Cases: len(selected), Items: selected}
+	v = TIFASample{Source: in.Sources[0].Content, Control: panel.ID, Population: len(items), Eligible: len(fresh), Seed: seed, Cases: len(selected)}
+	v.Items, v.remaining, v.native = slices.Clip(selected), fresh[count:], panel.Native.Recipe
 	for _, item := range selected {
 		v.Questions += len(item.Questions)
 	}
-	v.Selection, err = artifact.JSONID(artifact.KindProfile, struct {
+	v.Selection, err = v.identity()
+	return v, err
+}
+
+func (s TIFASample) identity() (artifact.ID, error) {
+	return artifact.JSONID(artifact.KindProfile, struct {
 		Control artifact.ID
 		Seed    uint64
 		Items   []TIFAItem
-	}{panel.ID, seed, selected})
-	return v, err
+	}{s.Control, s.Seed, s.Items})
+}
+
+func (item TIFAItem) familyKeys() []string {
+	keys := []string{promptKey(item.Caption)}
+	if objects := paintSkillPair(item.ID, item.Caption); objects != "" {
+		keys = append(keys, "objects:"+objects)
+	}
+	return keys
 }
 
 // heldoutFamilies excludes entire connected components before sampling.
@@ -83,11 +98,7 @@ func (p MOSSDevelopment) heldoutFamilies(items []TIFAItem, previous []string) ([
 	related := make([]dataset.RelatedRecord, len(items))
 	for i, item := range items {
 		byID[item.ID] = item
-		keys := []string{promptKey(item.Caption)}
-		if objects := paintSkillPair(item.ID, item.Caption); objects != "" {
-			keys = append(keys, "objects:"+objects)
-		}
-		related[i] = dataset.RelatedRecord{ID: item.ID, Keys: keys}
+		related[i] = dataset.RelatedRecord{ID: item.ID, Keys: item.familyKeys()}
 	}
 	groups, err := dataset.GroupRelated(related)
 	if err != nil {

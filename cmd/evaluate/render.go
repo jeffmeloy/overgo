@@ -494,7 +494,7 @@ func writeTIFAImages(ctx context.Context, questions, model, repository, judge, d
 	return renderTIFA(ctx, append(items, composed...), model, repository, judge, directory, out, changes, arm)
 }
 
-func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection string, count int, seed uint64, model, judge, directory, out string) error {
+func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection string, count int, seed uint64, model, judge, directory, out, weight string) error {
 	sample, err := evaluation.HeldoutTIFA(path, roots.References(), count, seed)
 	if err != nil {
 		return err
@@ -504,6 +504,25 @@ func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection st
 	}
 	if sample.Selection.String() != selection {
 		return errors.New("evaluate: held-out TIFA selection differs from the prepared families")
+	}
+	if weight != "" {
+		id, err := artifact.ParseID(weight)
+		if err != nil || id.Kind() != artifact.KindEvidence {
+			return errors.Join(err, errors.New("evaluate: expected a weight package receipt"))
+		}
+		build, err := runrecord.ExecutableCodeCommit(".")
+		if err != nil {
+			return err
+		}
+		store, err := overgodb.OpenContext(ctx, roots.Store)
+		if err != nil {
+			return err
+		}
+		panel, err := sample.FreezeWeightPanel(ctx, store, id, build)
+		if err = errors.Join(err, store.Close()); err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(panel)
 	}
 	return renderTIFA(ctx, sample.Items, model, roots.Store, judge, directory, out, nil, renderArm{})
 }

@@ -264,6 +264,9 @@ func TestAJudgedRuntimeAnswersOnlyAboutAVerifiedPicture(t *testing.T) {
 func TestHeldoutTIFARequiresAnIsolatedSelection(t *testing.T) {
 	for _, args := range [][]string{
 		{"-heldout-tifa", "prepare"},
+		{"-weight-panel", "pack", "-render-tifa", "file"},
+		{"-heldout-tifa", "prepare", "-render-tifa", "file", "-weight-panel", "pack"},
+		{"-heldout-tifa", "selection", "-render-tifa", "file", "-weight-panel", "pack", "-model-path", "model"},
 		{"-heldout-tifa=", "-render-tifa", "file"},
 		{"-heldout-tifa", "prepare", "-render-tifa", "file", "-model-path", "model"},
 		{"-heldout-tifa", "prepare", "-render-tifa", "file", "-render-vidgen", "clips"},

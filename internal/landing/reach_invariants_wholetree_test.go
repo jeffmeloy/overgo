@@ -371,3 +371,29 @@ func replayReach(t *testing.T, repo string, readers census, lanes []lane) {
 			runsBefore, runsAfter, wallBefore, wallAfter)
 	}
 }
+
+// TestOfflinePanelEditsPreserveSpeechPasses replays edits against the entry
+// point the four speech acceptances execute in their evaluate child. Keep
+// option parsing and audio changes visible at the same function granularity.
+func TestOfflinePanelEditsPreserveSpeechPasses(t *testing.T) {
+	t.Parallel()
+	const file = "cmd/evaluate/main.go"
+	source := string(testcheck.Must(os.ReadFile(filepath.Join("..", "..", file)))(t))
+	for _, change := range []struct {
+		call   string
+		speech bool
+	}{
+		{"curation.BuildPanel", false},
+		{"trainingworkflow.ExportReplay", false},
+		{"request.ReplayDevelopment", false},
+		{"flag.Parse", true},
+		{"evaluateAlignmentManifest", true},
+	} {
+		edited := strings.Replace(source, change.call, change.call+"Changed", 1)
+		functions, names, imports, packageLevel, err := changedDeclarations(file, []byte(source), []byte(edited))
+		testcheck.NoError(t, err)
+		if len(functions) != 1 || len(names)+len(imports) != 0 || packageLevel || (functions[0] == file+" run") != change.speech {
+			t.Errorf("edit of %s changes %v, want one function with speech reach %t", change.call, functions, change.speech)
+		}
+	}
+}

@@ -174,18 +174,7 @@ func run() error {
 	readingsPath := flag.String("readings", "", "run the preset-readings campaign this file declares (guidance-ops/preset-readings): each model's reference and each preset drawn at a person's size, judged once, and each preset read against the reference, every step a process of this build; its records, verdicts and logs go to the campaign's out directory, from which a run again resumes")
 	flag.Parse()
 	if *exportPath != "" {
-		if flag.NArg() != 0 || flag.NFlag() != 1 {
-			return errors.New("usage: evaluate -replay-exports <request.json>")
-		}
-		var request trainingworkflow.ExportReplay
-		if err := jsonfile.DecodeStrict(*exportPath, &request); err != nil {
-			return err
-		}
-		report, err := request.Read(ctx, filepath.Dir(*exportPath))
-		if err != nil {
-			return err
-		}
-		return clioptions.WriteJSON(os.Stdout, report)
+		return replayExports(ctx, *exportPath)
 	}
 	roots, err := dataroot.Resolve()
 	if err != nil {
@@ -193,91 +182,7 @@ func run() error {
 	}
 	repository := roots.Store
 	if *panelPath != "" || *bridgePath != "" || *fitOut != "" {
-		required := 2
-		if *fitOut != "" {
-			if *panelPath == "" || *bridgePath != "" {
-				return errors.New("evaluate: -fit-out requires -build-panel alone")
-			}
-			required++
-		}
-		if flag.NArg() != 0 || flag.NFlag() != required || *suiteOut == "" {
-			return errors.New("usage: evaluate -build-panel or -replay-bridges <request.json> -suite-out <report.json>")
-		}
-		same, err := pathidentity.Same(cmp.Or(*panelPath, *bridgePath), *suiteOut)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if same {
-			return errors.New("evaluate: report would replace its input")
-		}
-		if *bridgePath != "" {
-			var request evaluation.BridgeStudy
-			if err := jsonfile.DecodeStrict(*bridgePath, &request); err != nil {
-				return err
-			}
-			report, err := request.ReplayDevelopment()
-			if err != nil {
-				return err
-			}
-			return jsonfile.Write(*suiteOut, report, 0600)
-		}
-		var request curation.PanelRequest
-		if err := jsonfile.DecodeStrict(*panelPath, &request); err != nil {
-			return err
-		}
-		store, err := overgodb.OpenReadOnly(repository)
-		if err != nil {
-			return err
-		}
-		defer store.Close()
-		view, found, err := dataset.LoadMembership(ctx, store, request.Membership)
-		if err != nil {
-			return err
-		}
-		if !found {
-			return fmt.Errorf("evaluate: unknown membership %s", request.Membership)
-		}
-		root := filepath.Dir(*panelPath)
-		if request.Curation != nil {
-			if id := request.Curation.FitMembership; id != nil {
-				fit, found, err := dataset.LoadMembership(ctx, store, *id)
-				if err != nil {
-					return err
-				}
-				if !found || fit.Partition != dataset.SliceViewFit || len(fit.Records) == 0 {
-					return fmt.Errorf("evaluate: expected a nonempty fit membership at %s", *id)
-				}
-				if err := dataset.ValidateSplitIsolation([]dataset.Membership{view, fit}); err != nil {
-					return err
-				}
-			}
-			for _, src := range request.Curation.Sources {
-				same, err := pathidentity.Same(filepath.Join(root, src.Path), *suiteOut)
-				if err != nil && !errors.Is(err, os.ErrNotExist) {
-					return err
-				}
-				if same {
-					return errors.New("evaluate: output would overwrite a panel source")
-				}
-			}
-		}
-		if *fitOut != "" {
-			if err := os.MkdirAll(*fitOut, 0700); err != nil {
-				return err
-			}
-			inside, err := pathidentity.Contains(*fitOut, *suiteOut)
-			if err != nil {
-				return err
-			}
-			if inside {
-				return errors.New("evaluate: keep the panel report outside the fit generation root")
-			}
-		}
-		panel, err := curation.BuildPanel(ctx, view, request, root, *fitOut)
-		if err != nil {
-			return err
-		}
-		return jsonfile.Write(*suiteOut, panel, 0600)
+		return writeDevelopmentReport(ctx, repository, *panelPath, *bridgePath, *suiteOut, *fitOut)
 	}
 	arm := renderArm{preset: strings.TrimSpace(*renderPreset), negative: strings.TrimSpace(*renderNegative)}
 	asked, err := evaluation.PromptingNamed(*protocol)
@@ -637,6 +542,109 @@ func run() error {
 		}
 		return nil
 	})
+}
+
+func replayExports(ctx context.Context, exportPath string) error {
+	if flag.NArg() != 0 || flag.NFlag() != 1 {
+		return errors.New("usage: evaluate -replay-exports <request.json>")
+	}
+	var request trainingworkflow.ExportReplay
+	if err := jsonfile.DecodeStrict(exportPath, &request); err != nil {
+		return err
+	}
+	report, err := request.Read(ctx, filepath.Dir(exportPath))
+	if err != nil {
+		return err
+	}
+	return clioptions.WriteJSON(os.Stdout, report)
+}
+
+func writeDevelopmentReport(ctx context.Context, repository, panelPath, bridgePath, suiteOut, fitOut string) error {
+	required := 2
+	if fitOut != "" {
+		if panelPath == "" || bridgePath != "" {
+			return errors.New("evaluate: -fit-out requires -build-panel alone")
+		}
+		required++
+	}
+	if flag.NArg() != 0 || flag.NFlag() != required || suiteOut == "" {
+		return errors.New("usage: evaluate -build-panel or -replay-bridges <request.json> -suite-out <report.json>")
+	}
+	same, err := pathidentity.Same(cmp.Or(panelPath, bridgePath), suiteOut)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if same {
+		return errors.New("evaluate: report would replace its input")
+	}
+	if bridgePath != "" {
+		var request evaluation.BridgeStudy
+		if err := jsonfile.DecodeStrict(bridgePath, &request); err != nil {
+			return err
+		}
+		report, err := request.ReplayDevelopment()
+		if err != nil {
+			return err
+		}
+		return jsonfile.Write(suiteOut, report, 0600)
+	}
+	var request curation.PanelRequest
+	if err := jsonfile.DecodeStrict(panelPath, &request); err != nil {
+		return err
+	}
+	store, err := overgodb.OpenReadOnly(repository)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	view, found, err := dataset.LoadMembership(ctx, store, request.Membership)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("evaluate: unknown membership %s", request.Membership)
+	}
+	root := filepath.Dir(panelPath)
+	if request.Curation != nil {
+		if id := request.Curation.FitMembership; id != nil {
+			fit, found, err := dataset.LoadMembership(ctx, store, *id)
+			if err != nil {
+				return err
+			}
+			if !found || fit.Partition != dataset.SliceViewFit || len(fit.Records) == 0 {
+				return fmt.Errorf("evaluate: expected a nonempty fit membership at %s", *id)
+			}
+			if err := dataset.ValidateSplitIsolation([]dataset.Membership{view, fit}); err != nil {
+				return err
+			}
+		}
+		for _, src := range request.Curation.Sources {
+			same, err := pathidentity.Same(filepath.Join(root, src.Path), suiteOut)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if same {
+				return errors.New("evaluate: output would overwrite a panel source")
+			}
+		}
+	}
+	if fitOut != "" {
+		if err := os.MkdirAll(fitOut, 0700); err != nil {
+			return err
+		}
+		inside, err := pathidentity.Contains(fitOut, suiteOut)
+		if err != nil {
+			return err
+		}
+		if inside {
+			return errors.New("evaluate: keep the panel report outside the fit generation root")
+		}
+	}
+	panel, err := curation.BuildPanel(ctx, view, request, root, fitOut)
+	if err != nil {
+		return err
+	}
+	return jsonfile.Write(suiteOut, panel, 0600)
 }
 
 // requireProducer refuses a manifest that names a commit other than the one

@@ -22,19 +22,8 @@
   "items": [
     {
       "id": "retest",
-      "title": "Keep independent model tests current through offline work. Compare the actual changed ranges, retained passes, repeat wall time and time to a verdict. Keep Qwen4 first on the card.",
+      "title": "Reduce time to a verdict without repeating passed checks. Measure retry savings across both clean and refused changes. Keep Qwen4 first on the card.",
       "steps": [
-        {
-          "id": "evaluate",
-          "title": "Isolate offline panel and export work from speech evaluation. Share the panel command fixture and remove duplicate curation setup while preserving M1 through M6 replay.",
-          "verify": "go test -tags=wholetree -count=1 ./internal/landing -run '^TestOfflinePanelEditsPreserveSpeechPasses$' \u0026\u0026 go test -count=1 ./cmd/evaluate -run '^(TestPanelEstimatesBindEverySelectedOutcome|TestBuildPanelUsesOnlyTheBoundDevelopmentMembership|TestCuration.*|TestBridgeReplayRequiresTheFrozenDevelopmentPanel)$' \u0026\u0026 go test -count=1 ./internal/curation \u0026\u0026 go test -count=1 ./internal/trainingworkflow -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$' \u0026\u0026 go test -count=1 ./internal/runrecord -run '^TestDatasetParityRequiresEveryDeclaredCapabilityAndRecording$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/curation",
-            "internal/landing"
-          ],
-          "rationale": "Four audio acceptances execute evaluate.run. Keep shared flag semantics and dispatch in reach. Move mode-specific work behind the selected branch. Prove a panel-only edit preserves speech passes and an audio or shared edit expires them. Keep independent fixture expectations, stale-input refusals, isolation, and the complete offline parity checks. Consolidate by shared behavior, not file count."
-        },
         {
           "id": "early-checks",
           "title": "Catch recurring repoanalysis refusals earlier without running a check twice. Compare time to refusal and passing gate time before changing the default.",

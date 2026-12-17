@@ -20,6 +20,45 @@ import (
 	"overgo/internal/testutil"
 )
 
+func runEvaluationCommand(arguments ...string) error {
+	flags, args := flag.CommandLine, os.Args
+	defer func() { flag.CommandLine, os.Args = flags, args }()
+	flag.CommandLine = flag.NewFlagSet("evaluate", flag.ContinueOnError)
+	flag.CommandLine.SetOutput(io.Discard)
+	os.Args = append([]string{"evaluate"}, arguments...)
+	return run()
+}
+
+func panelGraph() map[string]any {
+	return map[string]any{"max_levels": 5, "gain_epsilon": 1e-12, "min_size": 4, "min_weight": "0.1", "outlier_ratio": "2", "neighbours": 2, "subsamples": 2, "resolutions": []string{"1"}}
+}
+
+func checkPanel(t *testing.T, spec map[string]any, input, output, fitOut string, valid bool) []byte {
+	t.Helper()
+	testcheck.NoError(t, jsonfile.Write(input, spec, 0600))
+	args := []string{"-build-panel", input, "-suite-out", output}
+	if fitOut != "" {
+		args = append(args, "-fit-out", fitOut)
+	}
+	err := runEvaluationCommand(args...)
+	if !valid {
+		if err == nil {
+			t.Fatal("invalid panel admitted")
+		}
+		if _, statErr := os.Stat(output); !os.IsNotExist(statErr) {
+			t.Fatalf("unexpected output after refusal %v: %v", err, statErr)
+		}
+		return nil
+	}
+	testcheck.NoError(t, err)
+	data := testcheck.Must(os.ReadFile(output))(t)
+	testcheck.NoError(t, os.Remove(output))
+	if len(data) == 0 {
+		t.Fatal("empty panel output")
+	}
+	return data
+}
+
 func questionRow(q []float32) any { return map[string]any{"question": q} }
 
 func panelFixture(t *testing.T) (map[string]any, map[string]artifact.ID, func(int) []byte) {
@@ -48,36 +87,23 @@ func panelFixture(t *testing.T) (map[string]any, map[string]artifact.ID, func(in
 	}
 	testcheck.NoError(t, store.Close())
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
-	flags, args := flag.CommandLine, os.Args
-	t.Cleanup(func() { flag.CommandLine, os.Args = flags, args })
 	input, output := filepath.Join(roots.Datasets, "panel.json"), filepath.Join(t.TempDir(), "result.json")
 	rows := map[string]any{"a": questionRow([]float32{1, 0}), "b": questionRow([]float32{1, 0}), "c": questionRow([]float32{0, 1})}
-	graph := map[string]any{"max_levels": 5, "gain_epsilon": 1e-12, "min_size": 4, "min_weight": "0.1", "outlier_ratio": "2", "neighbours": 2, "subsamples": 2, "resolutions": []string{"1"}}
+	graph := panelGraph()
 	spec := map[string]any{"membership": views["small"], "rows": rows, "graph": graph, "design": "estimate", "half_width": 0.25, "z": 1.96, "seed": 3,
 		"space": map[string]any{"model": "frozen", "processor": "pinned", "modality": "text", "dimensions": 2, "numerics": "unit f32"}}
 	build := func(want int) []byte {
 		t.Helper()
-		testcheck.NoError(t, jsonfile.Write(input, spec, 0600))
-		flag.CommandLine = flag.NewFlagSet("evaluate", flag.ContinueOnError)
-		flag.CommandLine.SetOutput(io.Discard)
-		os.Args = []string{"evaluate", "-build-panel", input, "-suite-out", output}
-		err := run()
-		if want == 0 {
-			if err == nil {
-				t.Fatal("invalid panel admitted")
-			}
-			if _, statErr := os.Stat(output); !os.IsNotExist(statErr) {
-				t.Fatalf("bad panel wrote an output: %v", statErr)
-			}
+		data := checkPanel(t, spec, input, output, "", want != 0)
+		if data == nil {
 			return nil
 		}
-		testcheck.NoError(t, err)
 		var result struct {
 			Membership artifact.ID
 			Items      []struct{ Area, Conversation, Family string }
 			Stability  *float64
 		}
-		testcheck.NoError(t, jsonfile.Decode(output, &result))
+		testcheck.NoError(t, json.Unmarshal(data, &result))
 		if result.Membership != spec["membership"] || len(result.Items) != want || result.Stability != nil {
 			t.Fatalf("unexpected panel %+v", result)
 		}
@@ -93,8 +119,6 @@ func panelFixture(t *testing.T) (map[string]any, map[string]artifact.ID, func(in
 			}
 			seen[item.Family] = true
 		}
-		data := testcheck.Must(os.ReadFile(output))(t)
-		testcheck.NoError(t, os.Remove(output))
 		return data
 	}
 	return spec, views, build
@@ -203,8 +227,6 @@ func TestCurationBuildsPanelsFromSourceRows(t *testing.T) {
 	testcheck.NoError(t, err)
 	dir := t.TempDir()
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
-	flags, args := flag.CommandLine, os.Args
-	t.Cleanup(func() { flag.CommandLine, os.Args = flags, args })
 	input, output := filepath.Join(dir, "panel.json"), filepath.Join(dir, "out.json")
 	write := func(name, text string) string {
 		t.Helper()
@@ -228,7 +250,7 @@ func TestCurationBuildsPanelsFromSourceRows(t *testing.T) {
 	answer := add("Yellow", "[1,0]")
 	query := add("fish", "[1,0]")
 	cur := map[string]any{"sources": []any{train, eval}, "responses": calls, "batch_size": 1, "query": "fish", "k1": 1.2, "b": 0.75}
-	spec := map[string]any{"curation": cur, "graph": map[string]any{"max_levels": 5, "gain_epsilon": 1e-12, "min_size": 4, "min_weight": "0.1", "outlier_ratio": "2", "neighbours": 2, "subsamples": 2, "resolutions": []string{"1"}},
+	spec := map[string]any{"curation": cur, "graph": panelGraph(),
 		"space": map[string]any{"model": "frozen", "processor": "pinned", "modality": "text", "dimensions": 2, "numerics": "unit f32"}, "design": "estimate", "half_width": 0.25, "z": 1.96}
 	var records []dataset.Record
 	var views []artifact.ID
@@ -245,32 +267,19 @@ func TestCurationBuildsPanelsFromSourceRows(t *testing.T) {
 	spec["membership"] = views[0]
 	build := func(n int) []byte {
 		t.Helper()
-		testcheck.NoError(t, jsonfile.Write(input, spec, 0600))
-		flag.CommandLine = flag.NewFlagSet("evaluate", flag.ContinueOnError)
-		flag.CommandLine.SetOutput(io.Discard)
-		os.Args = []string{"evaluate", "-build-panel", input, "-suite-out", output}
-		err := run()
-		if n == 0 {
-			if err == nil {
-				t.Fatal("accepted unbound input")
-			}
-			if _, err := os.Stat(output); !os.IsNotExist(err) {
-				t.Fatalf("unexpected output: %v", err)
-			}
+		data := checkPanel(t, spec, input, output, "", n != 0)
+		if data == nil {
 			return nil
 		}
-		testcheck.NoError(t, err)
 		var result struct {
 			Items     []struct{ Conversation string }
 			Retrieval map[string]map[string]float64
 		}
-		testcheck.NoError(t, jsonfile.Decode(output, &result))
+		testcheck.NoError(t, json.Unmarshal(data, &result))
 		words, meaning := result.Retrieval["words"], result.Retrieval["meaning"]
 		if len(result.Items) != n || len(words) != 1 || len(meaning) != n || words[records[0].ID] <= 0 || meaning[records[0].ID] != 1 {
 			t.Fatalf("bad development result %+v", result)
 		}
-		data := testcheck.Must(os.ReadFile(output))(t)
-		testcheck.NoError(t, os.Remove(output))
 		return data
 	}
 	baseline := build(1)
@@ -324,8 +333,6 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 	_, err := store.Commit(t.Context(), artifact.Batch{Key: "source", Artifacts: []artifact.Descriptor{{ID: source}}})
 	testcheck.NoError(t, err)
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
-	flags, args := flag.CommandLine, os.Args
-	t.Cleanup(func() { flag.CommandLine, os.Args = flags, args })
 	dir := t.TempDir()
 	calls := map[string]string{}
 	add := func(text, vector string) string {
@@ -350,7 +357,7 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 	testcheck.NoError(t, os.WriteFile(filepath.Join(dir, "input.jsonl"), raw.Bytes(), 0600))
 	train := map[string]any{"path": "input.jsonl", "convention": "openai_messages", "use": "train", "terms": "local", "sha256": artifact.SHA256Hex(raw.Bytes())}
 	cur := map[string]any{"fit_phrases": true, "sources": []any{train}, "responses": calls, "batch_size": 1, "query": "question 1", "k1": 1.2, "b": 0.75, "family_judge": "judge", "rewriter": "writer"}
-	spec := map[string]any{"curation": cur, "graph": map[string]any{"max_levels": 5, "gain_epsilon": 1e-12, "min_size": 4, "min_weight": "0.1", "outlier_ratio": "2", "neighbours": 2, "subsamples": 2, "resolutions": []string{"1"}},
+	spec := map[string]any{"curation": cur, "graph": panelGraph(),
 		"space": map[string]any{"model": "frozen", "processor": "pinned", "modality": "text", "dimensions": 2, "numerics": "unit f32"}, "design": "estimate", "half_width": 0.25, "z": 1.96}
 	put := func(seed uint64, partition string, records ...dataset.Record) artifact.ID {
 		t.Helper()
@@ -379,24 +386,10 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 	check := func(view artifact.ID, valid bool) {
 		t.Helper()
 		spec["membership"] = view
-		testcheck.NoError(t, jsonfile.Write(input, spec, 0600))
-		flag.CommandLine = flag.NewFlagSet("evaluate", flag.ContinueOnError)
-		flag.CommandLine.SetOutput(io.Discard)
-		os.Args = []string{"evaluate", "-build-panel", input, "-suite-out", output}
-		if fitOut != "" {
-			os.Args = append(os.Args, "-fit-out", fitOut)
-		}
-		err := run()
-		if !valid {
-			if err == nil {
-				t.Fatal("admitted incorrect family or incomplete replay")
-			}
-			if _, err := os.Stat(output); !os.IsNotExist(err) {
-				t.Fatalf("unexpected output: %v", err)
-			}
+		report := checkPanel(t, spec, input, output, fitOut, valid)
+		if report == nil {
 			return
 		}
-		testcheck.NoError(t, err)
 		var panel struct {
 			Generation string `json:"fit_generation"`
 			Items      []struct{ Family string }
@@ -436,9 +429,7 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 				Binding    string
 			}
 		}
-		testcheck.NoError(t, jsonfile.Decode(output, &panel))
-		report := testcheck.Must(os.ReadFile(output))(t)
-		testcheck.NoError(t, os.Remove(output))
+		testcheck.NoError(t, json.Unmarshal(report, &panel))
 		generation = panel.Generation
 		if (fitOut == "") != (generation == "") {
 			t.Fatalf("unexpected fit generation %q", generation)
@@ -621,8 +612,6 @@ func TestCurationBindsMediaBeforeSelection(t *testing.T) {
 	source := testutil.ArtifactID(t, artifact.KindDataset, "captions")
 	dir := t.TempDir()
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
-	flags, args := flag.CommandLine, os.Args
-	t.Cleanup(func() { flag.CommandLine, os.Args = flags, args })
 	var raw bytes.Buffer
 	var records []dataset.Record
 	calls := map[string]string{}
@@ -657,27 +646,16 @@ func TestCurationBindsMediaBeforeSelection(t *testing.T) {
 	media := map[string]any{"space": space, "vectors": images, "max_pixels": 25}
 	src := map[string]any{"path": "input.jsonl", "convention": "image_caption", "use": "train", "terms": "local", "sha256": artifact.SHA256Hex(raw.Bytes())}
 	cur := map[string]any{"sources": []any{src}, "responses": calls, "batch_size": 1, "family_judge": "judge", "images": media}
-	spec := map[string]any{"curation": cur, "graph": map[string]any{"max_levels": 5, "gain_epsilon": 1e-12, "min_size": 4, "min_weight": "0.1", "outlier_ratio": "2", "neighbours": 2, "subsamples": 2, "resolutions": []string{"1"}},
+	spec := map[string]any{"curation": cur, "graph": panelGraph(),
 		"space": map[string]any{"model": "frozen", "processor": "text", "modality": "text", "dimensions": 2, "numerics": "unit f32"}, "design": "estimate", "half_width": 0.25, "z": 1.96}
 	input, output := filepath.Join(dir, "in.json"), filepath.Join(dir, "out.json")
 	check := func(view artifact.ID, valid bool) {
 		t.Helper()
 		spec["membership"] = view
-		testcheck.NoError(t, jsonfile.Write(input, spec, 0600))
-		flag.CommandLine = flag.NewFlagSet("evaluate", flag.ContinueOnError)
-		flag.CommandLine.SetOutput(io.Discard)
-		os.Args = []string{"evaluate", "-build-panel", input, "-suite-out", output}
-		err := run()
-		if !valid {
-			if err == nil {
-				t.Fatal("admitted inconsistent media evidence")
-			}
-			if _, err := os.Stat(output); !os.IsNotExist(err) {
-				t.Fatalf("unexpected output: %v", err)
-			}
+		data := checkPanel(t, spec, input, output, "", valid)
+		if data == nil {
 			return
 		}
-		testcheck.NoError(t, err)
 		var result struct {
 			Items    []struct{ Family string }
 			Families struct {
@@ -687,8 +665,7 @@ func TestCurationBindsMediaBeforeSelection(t *testing.T) {
 				}
 			}
 		}
-		testcheck.NoError(t, jsonfile.Decode(output, &result))
-		testcheck.NoError(t, os.Remove(output))
+		testcheck.NoError(t, json.Unmarshal(data, &result))
 		m := result.Families.Media
 		if view == second.ID {
 			if len(result.Items) != 1 || result.Items[0].Family != records[1].ID || m == nil || m.Verified != 0 || m.Captions != 1 || m.Moved != 0 {

@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"flag"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -25,8 +23,6 @@ func TestBridgeReplayRequiresTheFrozenDevelopmentPanel(t *testing.T) {
 	dir := t.TempDir()
 	roots, _ := overgodbtest.DataRoot(t)
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
-	flags, args := flag.CommandLine, os.Args
-	t.Cleanup(func() { flag.CommandLine, os.Args = flags, args })
 	var inputs evaluation.ControlSliceInputs
 	testcheck.NoError(t, jsonfile.DecodeStrict("../../internal/evaluation/testdata/control_slice.json", &inputs))
 	slice := testcheck.Must(evaluation.FreezeControlSlice(inputs))(t)
@@ -62,10 +58,7 @@ func TestBridgeReplayRequiresTheFrozenDevelopmentPanel(t *testing.T) {
 	check := func(valid bool) []byte {
 		t.Helper()
 		testcheck.NoError(t, jsonfile.Write(path, spec, 0600))
-		flag.CommandLine = flag.NewFlagSet("evaluate", flag.ContinueOnError)
-		flag.CommandLine.SetOutput(io.Discard)
-		os.Args = []string{"evaluate", "-replay-bridges", path, "-suite-out", out}
-		err := run()
+		err := runEvaluationCommand("-replay-bridges", path, "-suite-out", out)
 		if !valid {
 			if err == nil {
 				t.Fatal("accepted changed study")

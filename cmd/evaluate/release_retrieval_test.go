@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/runrecord"
@@ -113,5 +116,18 @@ func TestReleaseRetrievalRejectsStaleVectorsAndReplaysSelectively(t *testing.T) 
 	}
 	if _, err := r.Rank(ctx, pairs); err == nil {
 		t.Fatal("accepted a valid vector computed for another input")
+	}
+}
+
+// TestMemoryControlsRequireAQualifiedRelease rejects mixing controls with
+// publishing, recomputing embeddings or opening the raw candidate panel.
+func TestMemoryControlsRequireAQualifiedRelease(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	for _, args := range [][]string{{}, {"-qualify-release", "request", "-publish-release"}, {"-qualify-release", "request", "-release-retrieval"}, {"-seal-panel", "panel", "-context-membership", "development"}} {
+		err := runEvaluationCommand(append(args, "-context-measure", "memory")...)
+		if err == nil || !strings.Contains(err.Error(), "-qualify-release <request.json> -context-measure memory") {
+			t.Fatalf("allowed %v or reached release work: %v", args, err)
+		}
 	}
 }

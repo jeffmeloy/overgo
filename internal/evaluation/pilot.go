@@ -15,6 +15,7 @@ import (
 
 // QualifiedRelease retains the exact declaration checked by both consumers without reopening any cases.
 type QualifiedRelease struct {
+	gallery                 qualifiedRetrieval
 	Handoff                 dataset.Handoff
 	slice                   ControlSlice
 	donor                   artifact.ID

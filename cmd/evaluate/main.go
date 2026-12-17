@@ -171,7 +171,7 @@ func run() error {
 	fitOut := flag.String("fit-out", "", "with -build-panel: write one private generation of the verified fit membership below this directory and bind it in the panel report")
 	sealPath := flag.String("seal-panel", "", "derive an unpublished candidate split from the pinned text sources and exclusions in this JSON file, writing identities and counts to -suite-out")
 	controlMembership := flag.String("context-membership", "", "with -seal-panel, write the matched lookup questions of this exact development membership to -suite-out")
-	contextMeasure := flag.String("context-measure", "", "with -context-membership, write the continuation, greedy or retrieval cases for the same development questions")
+	contextMeasure := flag.String("context-measure", "", "with -context-membership, write the continuation, greedy or retrieval cases for the same development questions. With -qualify-release, memory emits the frozen development controls")
 	releaseRetrieval := flag.Bool("release-retrieval", false, "with -seal-panel and -context-membership, measure native text and image retrieval against the exact judged development inputs without activation")
 	qualifyRelease := flag.String("qualify-release", "", "check a mixed release request against its stored native and text runs, printing immutable proof IDs")
 	memoryLayout := flag.String("memory-layout", "", "with -qualify-release, measure shared memory addresses on the current fit and development views using this layout JSON")
@@ -247,6 +247,12 @@ func run() error {
 			drawComparison: *drawComparison, judgeComparison: *judgeComparison, replayComparison: *replayComparison,
 			values: *valuePilots, recoverDraw: *recoverPilot, probe: *probePilots, judgeProbes: *judgeProbes, calibrate: *calibratePilots, compile: *compilePilots,
 		})
+	}
+	if *contextMeasure == "memory" {
+		if *qualifyRelease == "" || flag.NArg() != 0 || flag.NFlag() != 2 {
+			return errors.New("usage: evaluate -qualify-release <request.json> -context-measure memory")
+		}
+		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{memoryControls: true})
 	}
 	if *memoryLayout != "" {
 		if *qualifyRelease == "" || flag.NArg() != 0 || flag.NFlag() != 2 {

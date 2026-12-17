@@ -255,7 +255,13 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare, drawComparison, judgeComparison, replayComparison, values, recoverDraw, probe, judgeProbes, calibrate, compile, memory string }
+type pilotOptions struct {
+	bind, model, baseline, donor, capture, solve, condition, draw string
+	panel, judge, projector, search, compare, drawComparison      string
+	judgeComparison, replayComparison, values, recoverDraw        string
+	probe, judgeProbes, calibrate, compile, memory                string
+	memoryControls                                                bool
+}
 
 type pilotReceipt struct {
 	Baseline artifact.ID                  `json:"baseline"`
@@ -349,6 +355,17 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 	qualified, err := evaluation.QualifyMixedRelease(ctx, store, roots, filepath.Dir(path), request, publish)
 	if err != nil {
 		return err
+	}
+	if pilot.memoryControls {
+		build, err := runrecord.ExecutableCodeCommit(".")
+		if err != nil {
+			return err
+		}
+		suite, err := qualified.MemoryControls(ctx, store, build)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(suite)
 	}
 	if pilot.memory != "" {
 		var layout dataset.MemoryLayout

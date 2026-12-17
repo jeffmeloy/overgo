@@ -126,7 +126,7 @@ func QualifyMixedRelease(ctx context.Context, store *overgodb.Store, roots datar
 	if err != nil {
 		return QualifiedRelease{}, err
 	}
-	if report.Runtime.Environment != scored.Environment {
+	if report.environment != scored.Environment {
 		return QualifiedRelease{}, errors.New("evaluation: retrieval environment differs from text")
 	}
 	shard := mixedShard{
@@ -154,7 +154,7 @@ func QualifyMixedRelease(ctx context.Context, store *overgodb.Store, roots datar
 	if err != nil {
 		return QualifiedRelease{}, err
 	}
-	return QualifiedRelease{Handoff: proof, slice: frozen, donor: scored.ModelDefinition, native: native}, nil
+	return QualifiedRelease{Handoff: proof, slice: frozen, donor: scored.ModelDefinition, native: native, gallery: report}, nil
 }
 
 func (s mixedShard) publish(ctx context.Context, store artifact.Repository, proof dataset.Handoff, previous artifact.ID, publish bool) (dataset.Handoff, error) {

@@ -212,23 +212,30 @@ func (b galleryBatch) EmbedBatch(ctx context.Context, keys []string) ([][]float3
 
 // Rank compares every query to every document in its own view, never fitting on protected inputs.
 func (r *ReleaseRetriever) Rank(ctx context.Context, pairs []RetrievalPair) ([]RetrievalResult, error) {
+	results, _, err := r.rank(ctx, pairs)
+	return results, err
+}
+
+// rank also returns the unique top document for each query. Abstain on
+// ties, consistent with counting equal scores against the matched pair.
+func (r *ReleaseRetriever) rank(ctx context.Context, pairs []RetrievalPair) ([]RetrievalResult, []int, error) {
 	if len(pairs) < 2 {
-		return nil, errors.New("evaluation: empty retrieval gallery or no distractors")
+		return nil, nil, errors.New("evaluation: empty retrieval gallery or no distractors")
 	}
 	space, err := artifact.JSONID(artifact.KindProfile, r.Runtime)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	b := galleryBatch{space: embedding.VectorSpace{Model: space.String(), Modality: "text-image", Numerics: "last/l2/float32", Dimensions: r.Runtime.Width}, inputs: map[string]RetrievalInput{}, stages: map[string]artifact.ID{}, retriever: r}
 	var keys []string
 	for _, p := range pairs {
 		if p.Family == "" || p.Query == "" || p.Image.Valid() != pairs[0].Image.Valid() {
-			return nil, errors.New("evaluation: mixed or missing retrieval cases")
+			return nil, nil, errors.New("evaluation: mixed or missing retrieval cases")
 		}
 		for _, in := range []RetrievalInput{{Text: p.Query}, {Text: p.Text, Image: p.Image}} {
 			key, err := artifact.JSONID(artifact.KindProfile, in)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			b.inputs[key.String()] = in
 			keys = append(keys, key.String())
@@ -236,31 +243,37 @@ func (r *ReleaseRetriever) Rank(ctx context.Context, pairs []RetrievalPair) ([]R
 	}
 	index, err := embedding.NewEmbeddingIndex(b.space, len(keys)-1)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := index.Admit(ctx, b, keys); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var results []RetrievalResult
+	top := make([]int, len(pairs))
 	for i, p := range pairs {
 		nearest, err := index.Nearest(2 * i)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		nearest = slices.DeleteFunc(nearest, func(n embedding.Neighbour) bool { return n.Position%2 == 0 })
 		matched := slices.IndexFunc(nearest, func(n embedding.Neighbour) bool { return n.Position == 2*i+1 })
-		if matched < 0 {
-			return nil, errors.New("evaluation: missing matched gallery entry")
+		if matched < 0 || len(nearest) != len(pairs) {
+			return nil, nil, errors.New("evaluation: missing matched gallery entry")
+		}
+		top[i] = nearest[0].Position / 2
+		if nearest[0].Score == nearest[1].Score {
+			top[i] = -1
 		}
 		score := nearest[matched].Score
 		rank := 1
 		for _, n := range nearest {
-			if n.Position%2 == 1 && n.Position != 2*i+1 && n.Score >= score {
+			if n.Position != 2*i+1 && n.Score >= score {
 				rank++
 			}
 		}
 		results = append(results, RetrievalResult{p, b.stages[keys[2*i]], b.stages[keys[2*i+1]], rank, score})
 	}
-	return results, nil
+	return results, top, nil
 }
 
 // RetrievalReading binds both rankings to the exact text controls, native receipt and producer.
@@ -283,24 +296,28 @@ type RetrievalCost struct {
 }
 
 // replay recalculates all ranks from the bound stage receipts before the reading can be used.
-func (report RetrievalReading) replay(ctx context.Context, store artifact.Repository) ([]artifact.ID, error) {
+func (report RetrievalReading) replay(ctx context.Context, store artifact.Repository) ([]artifact.ID, []int, error) {
+	var top []int
 	reader := ReleaseRetriever{Store: store, Runtime: report.Runtime}
 	inputs := []artifact.ID{report.Runtime.Files, report.Runtime.Projection, report.Native}
 	for index, set := range [][]RetrievalResult{report.Text, report.Images} {
 		pairs := make([]RetrievalPair, len(set))
 		for i, entry := range set {
 			if entry.Pair.Image.Valid() != (index == 1) {
-				return nil, errors.New("evaluation: wrong retrieval modality")
+				return nil, nil, errors.New("evaluation: wrong retrieval modality")
 			}
 			pairs[i] = entry.Pair
 			inputs = append(inputs, entry.Query, entry.Document)
 		}
-		replayed, err := reader.Rank(ctx, pairs)
+		replayed, selected, err := reader.rank(ctx, pairs)
+		if index == 0 {
+			top = selected
+		}
 		if err != nil || !slices.Equal(replayed, set) {
-			return nil, errors.Join(err, errors.New("evaluation: retrieval rank or stage differs from replay"))
+			return nil, nil, errors.Join(err, errors.New("evaluation: retrieval rank or stage differs from replay"))
 		}
 	}
-	return uniqueArtifactIDs(inputs), nil
+	return uniqueArtifactIDs(inputs), top, nil
 }
 
 var retrievalCostContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/release-retrieval-cost/v1"}
@@ -314,7 +331,7 @@ func (report RetrievalReading) Record(ctx context.Context, store artifact.Reposi
 	if len(report.Text) < 2 || len(report.Images) < 2 || files.Descriptor.ID != r.Files || cost.Elapsed <= 0 {
 		return artifact.ID{}, errors.New("evaluation: incomplete release retrieval")
 	}
-	inputs, err := report.replay(ctx, store)
+	inputs, _, err := report.replay(ctx, store)
 	if err != nil {
 		return artifact.ID{}, err
 	}

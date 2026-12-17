@@ -33,6 +33,7 @@ type pilotRenderer func(context.Context, PilotPicture) (artifact.Content, uint64
 type drawPanel struct {
 	stage, recipe artifact.ID
 	report        PilotConditioning
+	pool          PilotSolve
 	requests      pilotRequests
 	branches      map[artifact.ID][]PilotPrompt
 }
@@ -78,7 +79,7 @@ func (q QualifiedRelease) openDraws(ctx context.Context, store artifact.Reader, 
 	if err != nil {
 		return panel, err
 	}
-	panel = drawPanel{stage.ID, stage.Recipe, report, data.requests, map[artifact.ID][]PilotPrompt{}}
+	panel = drawPanel{stage.ID, stage.Recipe, report, data.report, data.requests, map[artifact.ID][]PilotPrompt{}}
 	for _, arm := range report.Arms {
 		if arm.Failure == "" {
 			n := report.Development + 1

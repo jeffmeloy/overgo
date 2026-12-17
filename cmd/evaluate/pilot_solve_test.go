@@ -118,3 +118,20 @@ func TestPilotMediaUsesTheBoundOutput(t *testing.T) {
 		t.Fatal("accepted an unbound name")
 	}
 }
+
+// TestPilotSearchRequiresRecordedJudgments keeps offline replay separate from a live judge.
+func TestPilotSearchRequiresRecordedJudgments(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	dir := t.TempDir()
+	testcheck.WriteTextFile(t, dir, "judgments.json", `{"arms":[{"arm":"native"}]}`)
+	args := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-pilot-donor", "donor", "-search-pilots", filepath.Join(dir, "judgments.json")}
+	for _, extra := range [][]string{nil, {"-judge-pilots", "draws", "-judge", "model"}, {"-draw-pilots", "projection"}, {"-judge-pilots", "draws", "-projector", "file"}} {
+		if err := runEvaluationCommand(append(args, extra...)...); err == nil || !strings.Contains(err.Error(), "usage:") {
+			t.Fatalf("incomplete or live search request reached release: %v", err)
+		}
+	}
+	if err := runEvaluationCommand(append(args, "-judge-pilots", "draws")...); err == nil || !strings.Contains(err.Error(), "recorded judgments") {
+		t.Fatalf("search accepted an incomplete judgment panel: %v", err)
+	}
+}

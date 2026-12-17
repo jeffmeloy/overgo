@@ -138,7 +138,7 @@ func (p drawPanel) earlierFailures(ctx context.Context, store artifact.Reader, d
 	if err != nil {
 		return nil, err
 	}
-	prior := map[string]pilotExpense{}
+	var prior map[string]pilotExpense
 	for _, edge := range edges {
 		if edge.Child.Kind() != artifact.KindRun || edge.Relation != artifact.RelationDependsOn || charged[edge.Child] {
 			continue
@@ -157,6 +157,9 @@ func (p drawPanel) earlierFailures(ctx context.Context, store artifact.Reader, d
 		if err != nil || cost.Failure == "" || cost.Wall <= 0 || cost.CPU < 0 || cost.Device < 0 || cost.Device > cost.Wall || uint64(cost.Wall) != run.MeasuredNS {
 			return nil, errors.Join(err, errors.New("evaluation: invalid prior failure charge"))
 		}
+		if prior == nil {
+			prior = map[string]pilotExpense{}
+		}
 		prior[run.ID.String()] = cost
 	}
 	return prior, nil
@@ -167,12 +170,16 @@ type judgeMeter func(context.Context, func() error) (time.Duration, uint64, erro
 // JudgePilots replays the stored draws without a renderer and uses the pinned
 // questions, judge and scorer. The reports are development observations only.
 func (q QualifiedRelease) JudgePilots(ctx context.Context, roots dataroot.Roots, campaign *Campaign, claimed PilotDraws, check projectionCheck, meter judgeMeter) (PilotJudgments, error) {
+	p, err := q.openDraws(ctx, campaign.repository, claimed.Projection, check)
+	if err != nil {
+		return PilotJudgments{}, err
+	}
+	return q.judgePanel(ctx, roots, campaign, claimed, p, meter)
+}
+
+func (q QualifiedRelease) judgePanel(ctx context.Context, roots dataroot.Roots, campaign *Campaign, claimed PilotDraws, p drawPanel, meter judgeMeter) (PilotJudgments, error) {
 	out := PilotJudgments{Projection: claimed.Projection, Judge: q.native.Judge}
 	store := campaign.repository
-	p, err := q.openDraws(ctx, store, claimed.Projection, check)
-	if err != nil {
-		return out, err
-	}
 	panel, err := nativeDevelopment(roots)
 	if err != nil || panel.ID != q.native.Panel || len(panel.Draws) != p.report.Development {
 		return out, errors.Join(err, errors.New("evaluation: native panel changed"))
@@ -292,6 +299,9 @@ func (r *PilotReading) judge(ctx context.Context, c *Campaign, suite GeneratedAn
 			return errors.Join(err, errors.New("evaluation: changed judgment failure"))
 		}
 	} else {
+		if meter == nil {
+			return errors.New("evaluation: no recorded pilot judgment")
+		}
 		if err := c.publishPlan(ctx, compiled); err != nil {
 			return err
 		}

@@ -17,7 +17,21 @@ import (
 	"overgo/internal/processcontrol"
 )
 
-func (o pilotOptions) judgePilotImages(ctx context.Context, store *overgodb.Store, roots dataroot.Roots, q evaluation.QualifiedRelease, build string, drawn evaluation.PilotDraws, native *latentimage.ConditioningEncoder) (err error) {
+func (o pilotOptions) judgePilotImages(ctx context.Context, store *overgodb.Store, roots dataroot.Roots, q evaluation.QualifiedRelease, build string, drawn evaluation.PilotDraws, judged evaluation.PilotJudgments, native *latentimage.ConditioningEncoder) (err error) {
+	files := make(map[string]boundMedia, len(drawn.Draws))
+	for _, d := range drawn.Draws {
+		if d.Failure == "" {
+			files["run:"+d.Run.DigestHex()] = boundMedia{input: evaluation.MediaInput{Content: d.Image, Producer: d.Run, Request: d.Request}}
+		}
+	}
+	if o.search != "" {
+		replay := judgedRuntime{projectionRuntime: projectionRuntime{identity: judged.Judge, mediaFiles: &mediaFiles{files: files}}, store: store}
+		search, err := q.SearchPilots(ctx, store, roots, build, replay, drawn, judged, native.CheckRows)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(search)
+	}
 	read, err := readAnswerer(ctx, store, o.judge)
 	if err != nil {
 		return err
@@ -27,12 +41,7 @@ func (o pilotOptions) judgePilotImages(ctx context.Context, store *overgodb.Stor
 	runtime := lazyProjection(ctx, store, value.Repository, o.judge, o.projector, "", ordinal, read)
 	defer func() { err = errors.Join(err, runtime.projected.Close()) }()
 	judge := judgedRuntime{projectionRuntime: runtime, store: store}
-	judge.files = make(map[string]boundMedia, len(drawn.Draws))
-	for _, d := range drawn.Draws {
-		if d.Failure == "" {
-			judge.files["run:"+d.Run.DigestHex()] = boundMedia{input: evaluation.MediaInput{Content: d.Image, Producer: d.Run, Request: d.Request}}
-		}
-	}
+	judge.files = files
 	session, err := judgeSession(store, store, value, read, runtime, processReading())
 	if err != nil {
 		return err

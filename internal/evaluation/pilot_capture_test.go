@@ -61,6 +61,15 @@ func TestPilotCaptureResumesTheMissingTower(t *testing.T) {
 	if !reflect.DeepEqual(replay, got) {
 		t.Fatalf("changed on replay: %+v %+v", got, replay)
 	}
+	p := drawPanel{pool: PilotSolve{Captures: replay, Wall: time.Second}, report: PilotConditioning{Wall: time.Second}}
+	total := testcheck.Must(p.preparation(ctx, store))(t)
+	if total.Failures != 3 || total.Device != 5*time.Nanosecond || total.Wall <= 2*time.Second || total.Peak != 1 {
+		t.Fatal("lost a failed capture charge", total)
+	}
+	p.pool.Captures[1].Attempts--
+	if _, err := p.preparation(ctx, store); err == nil {
+		t.Fatal("accepted a truncated attempt count")
+	}
 	if _, err := q.CapturePilots(ctx, store, "1123456789abcdef0123456789abcdef01234567", env, nil, nil); err == nil {
 		t.Fatal("reused captures under another build")
 	}

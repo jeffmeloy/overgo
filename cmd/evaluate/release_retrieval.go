@@ -254,7 +254,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector string }
+type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search string }
 
 type pilotReceipt struct {
 	Baseline artifact.ID                  `json:"baseline"`
@@ -268,6 +268,15 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 	var pair pilotReceipt
 	var operation artifact.ID
 	var drawn evaluation.PilotDraws
+	var judged evaluation.PilotJudgments
+	if pilot.search != "" {
+		if err := jsonfile.DecodeStrict(pilot.search, &judged); err != nil {
+			return err
+		}
+		if judged.Projection.Kind() != artifact.KindEvidence || len(judged.Arms) == 0 || judged.Arms[0].Plan.Kind() != artifact.KindProfile {
+			return errors.New("evaluate: expected recorded judgments including the native plan")
+		}
+	}
 	if pilot.panel != "" {
 		if err := jsonfile.DecodeStrict(pilot.panel, &drawn); err != nil {
 			return err
@@ -311,7 +320,7 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 	}
 	proof := qualified.Handoff
 	if pilot.bind != "" {
-		return pilot.bindLocalPilots(ctx, store, qualified, pair, operation, roots, drawn)
+		return pilot.bindLocalPilots(ctx, store, qualified, pair, operation, roots, drawn, judged)
 	}
 	if publish {
 		current, err := dataset.CurrentHandoff(ctx, store)
@@ -326,7 +335,7 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 }
 
 // bindLocalPilots checks the same generator and weight shapes that a native request uses.
-func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store, qualified evaluation.QualifiedRelease, pair pilotReceipt, operation artifact.ID, roots dataroot.Roots, drawn evaluation.PilotDraws) (err error) {
+func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store, qualified evaluation.QualifiedRelease, pair pilotReceipt, operation artifact.ID, roots dataroot.Roots, drawn evaluation.PilotDraws, judged evaluation.PilotJudgments) (err error) {
 	model := o.model
 	if qualified.Handoff.Receipt.String() != o.bind {
 		return errors.New("evaluate: requested handoff differs from the qualified release")
@@ -408,7 +417,7 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 				return err
 			}
 			if o.panel != "" {
-				return o.judgePilotImages(ctx, store, roots, qualified, build, drawn, native)
+				return o.judgePilotImages(ctx, store, roots, qualified, build, drawn, judged, native)
 			}
 			if o.draw != "" {
 				return drawPilotImages(ctx, store, qualified, model, profile, build, operation, native)

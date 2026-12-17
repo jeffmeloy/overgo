@@ -26,15 +26,14 @@
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
         {
-          "id": "search",
-          "title": "Replay the fixed pass and the combined objective from identical development attempts. Freeze selection, stopping, retention and whole-search charges before opening comparison families.",
-          "verify": "go test ./cmd/evaluate -count=1 -run '^TestPilotSearchRequiresRecordedJudgments$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestPilotSearchFreezesOnePassAndChargesSharedAttempts$'",
+          "id": "comparison-inputs",
+          "title": "Bind fresh MOSS prompts, questions and seeds to the frozen search. Prepare only native and the distinct chosen maps for a single comparison.",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestPilotComparisonRequiresFrozenSearch$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestMOSSComparisonBindsFreshFamiliesAndFrozenArms$'",
           "files": [
-            "cmd/evaluate",
             "internal/evaluation",
-            "internal/composition"
+            "cmd/evaluate"
           ],
-          "rationale": "One seed per family covers both directions. Never treat the difficulty seed as a second search half. Replay six arms on five development families. Exclude donor and shuffled controls from selection. Compare the full pass against the first eligible fit reaching its joint target with protected and swap retention. Count parity, preparation, failures and shared costs once per search. Keep native on a miss. Only fresh families can support a savings claim."
+          "rationale": "Host integration during the development render. Reconstruct both choices and every original cost from the stored pass before releasing comparison inputs. Reuse the approved TIFA pair builder, both tokenizers and the original request settings. Preserve all six comparison families and keep audit sealed. Deduplicate identical choices. No refit or outcome feedback."
         },
         {
           "id": "compare",
@@ -49,7 +48,7 @@
           ],
           "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion.",
           "depends_on": [
-            "control-study/search"
+            "control-study/comparison-inputs"
           ]
         }
       ]

@@ -94,6 +94,9 @@ func TestPilotPanelChargesFailuresAndBindsJudgments(t *testing.T) {
 		}
 	}
 	suite.Cases[0].Name += "-failure"
+	if err := reading.judge(ctx, campaign, suite, draws, judge, baseline, nil); err == nil || !strings.Contains(err.Error(), "no recorded") {
+		t.Fatal("offline search attempted to ask an unseen question", err)
+	}
 	meter = func(context.Context, func() error) (time.Duration, uint64, error) {
 		metered++
 		return time.Nanosecond, 123, errors.New("projector failed")

@@ -562,9 +562,9 @@ type check struct {
 // the files' form, the style and growth rules, the form of each step's check
 // whatever it runs on (cheap-first/form), the step's own check, its undo evidence
 // included, and the invariant tests the repository holds itself to
-// (invariants). The step's check runs before every suite, the cheapest refusal:
-// after the invariant suites it had waited minutes behind them, 215 s before a
-// 9.7 s failure on a refused journey-attach/do (SQA-516).
+// (invariants). Run a host check first, and leave a device check until
+// both host suites pass. The ordinary suite catches recurring source
+// rule violations before building the separate whole-tree tests.
 func (l *landing) checks() []check {
 	early := []check{
 		{name: "format", run: l.format, cheap: true}, {name: "fix", run: l.fix, cheap: true}, {name: "vet", run: l.vet, cheap: true},
@@ -574,9 +574,9 @@ func (l *landing) checks() []check {
 	verify, invariants := check{name: "verify", run: l.verify, cheap: !onCard}, check{name: "invariants", run: l.invariants, cheap: true, tests: true}
 	test, lanes := check{name: "test", run: l.test, tests: true}, check{name: "lanes", run: l.lanes, tests: true}
 	if onCard {
-		return slices.Concat(early, []check{invariants, test, verify, lanes})
+		return slices.Concat(early, []check{test, invariants, verify, lanes})
 	}
-	return slices.Concat(early, []check{verify, invariants, test, lanes})
+	return slices.Concat(early, []check{verify, test, invariants, lanes})
 }
 
 // onCard says a stage uses the card: a step's check that runs on it, and no other. A landing runs no lane on the card

@@ -21,18 +21,17 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "retest",
-      "title": "Reduce time to a verdict without repeating passed checks. Measure retry savings across both clean and refused changes. Keep Qwen4 first on the card.",
+      "id": "media-requests",
+      "title": "Admit supported images before qualifying live retrieval. Keep non-media requests bounded.",
       "steps": [
         {
-          "id": "early-checks",
-          "title": "Catch recurring repoanalysis refusals earlier without running a check twice. Compare time to refusal and passing gate time before changing the default.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestStaticChecksRunOnceBeforeExpensiveStages$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestPreflightRunsTheCheapStagesOnly$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^(TestEveryDecidingNumberSaysWhereItComesFrom|TestNoErrorConditionDropsTheError|TestNoErrorFallsBackToABuiltInValue)$'",
+          "id": "body-limit",
+          "title": "Use the bounded multimodal decoder on the three embedding routes and completions. Exercise an actual image larger than the text request budget and reject oversized inputs.",
+          "verify": "go test -count=1 ./internal/server -run '^TestEmbeddingRoutesKeepProjectedMedia$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestEveryJSONRouteRefusesABodyPastItsLimit$' \u0026\u0026 go test -count=1 ./internal/server -run '^TestCompletionAndEmbeddingBodyLimits$'",
           "files": [
-            "internal/landing",
-            "internal/repoanalysis"
+            "internal/server"
           ],
-          "rationale": "Style already runs early. Replay representative provenance, error and duplication refusals and clean changes. Count total cost across attempts, including waits. Keep the current schedule unless measured retry savings outweigh passing overhead. Preserve ordinary and wholetree tests, cache keys, coverage, undo proof and clean preflight. Avoid a second full scan or mandatory manual preflight."
+          "rationale": "SQA-883. Reuse existing limits and marker validation. Require projected input on success. Preserve the text budget for plain requests, the media cap and unsupported-projection refusals. Exercise all aliases and chunked bodies."
         }
       ]
     },
@@ -122,6 +121,36 @@
             "qwen4/atomicchat",
             "qwen4/serving"
           ]
+        }
+      ]
+    },
+    {
+      "id": "lane-coverage",
+      "title": "Keep host-only checks off the card and preserve real fixture readers. Use recorded execution and actual replay to judge each proposed change.",
+      "steps": [
+        {
+          "id": "host",
+          "title": "Move independently reproducible synthetic checks to ordinary tests. Keep model and data dependent siblings in their existing lanes.",
+          "verify": "go test -count=1 ./cmd/validate -run '^TestEveryScorecardCellHasABoundCommandOrIsRetired$' \u0026\u0026 go test -count=1 ./internal/audioparity -run '^(TestCaptureTensorsAreWrittenAsTheAcceptancesReadThem|TestACaptureNamesOneMaker|TestARemadeEncoderCaptureIsRecordedWhereTheAcceptanceReadsIt|TestTheEncoderPathKeepsEveryBoundaryTheAcceptanceReads|TestTheTransducerPathKeepsEveryBoundaryTheAcceptancesRead)$' \u0026\u0026 go test -count=1 ./internal/adaptiveparity -run '^TestUnlimitedOCRLayoutMetrics$' \u0026\u0026 go test -count=1 ./internal/evaluation -run '^TestServingGoldenEvidenceCatalog$'",
+          "files": [
+            "cmd/validate",
+            "internal/audioparity",
+            "internal/adaptiveparity",
+            "internal/evaluation"
+          ],
+          "rationale": "SQA-885. Confirm the eight candidates against an empty root, child processes and GPU access. Count all eight by name. Share existing test helpers. Check coverage under both build modes and keep a conservative fallback on unobserved calls."
+        },
+        {
+          "id": "readers",
+          "title": "Trace fixture reach through source directory names to actual invalidated passes. Eliminate confirmed false reads while preserving directory traversal and transitive manifest coverage.",
+          "verify": "go test -tags=wholetree -count=1 ./internal/landing -run '^TestReachInvariants$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestTrackedDocumentCensusFollowsTheName$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestATestdataChangeReachesOnlyTheTestsThatReadIt$'",
+          "files": [
+            "internal/repoanalysis",
+            "internal/landing",
+            "cmd/speech-capture",
+            "internal/inferencesurface"
+          ],
+          "rationale": "SQA-884. Check actual executed functions and package fallback for testdata changes before changing selection. Require positive and negative mutations for package literals, dynamic reads, full walks, embeds and deleted files. Keep broad selection for unknown reads. No blanket testdata exemption."
         }
       ]
     },

@@ -49,6 +49,23 @@ func TestPreflightRunsTheCheapStagesOnly(t *testing.T) {
 	}
 }
 
+// TestStaticChecksRunOnceBeforeExpensiveStages keeps the ordinary suite,
+// including repoanalysis, ahead of the whole-tree build in both orders.
+func TestStaticChecksRunOnceBeforeExpensiveStages(t *testing.T) {
+	t.Parallel()
+	for _, verify := range []string{"go test ./internal/plan", "go test -tags modeltest ./internal/inference"} {
+		var suites []string
+		for _, stage := range (&landing{verifiers: []string{verify}}).checks() {
+			if stage.tests {
+				suites = append(suites, stage.name)
+			}
+		}
+		if !slices.Equal(suites, []string{"test", "invariants", "lanes"}) {
+			t.Errorf("%q runs suites %v, want ordinary tests once before whole-tree tests and lanes", verify, suites)
+		}
+	}
+}
+
 // TestALandingRunsEachSuiteOnce holds a landing to running each package's suite in one stage, the step's check before
 // any (SQA-516): its invariants stage runs the whole-tree tests alone and its test stage every package's suite, the
 // invariant packages' among them, where both stages had run those, internal/landing 252 s and then 292 s at ff47d11d6.

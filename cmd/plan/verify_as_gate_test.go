@@ -1,5 +1,3 @@
-//go:build modeltest
-
 package main
 
 import (
@@ -8,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/plan"
 	"overgo/internal/testcheck"
 )
@@ -18,7 +17,9 @@ import (
 // production Go restored, -verify fails saying the attempt would refuse it; over one whose test catches the change, it
 // passes, the undo run said.
 func TestCheckingAStepJudgesItsCheckAsTheAttemptDoes(t *testing.T) {
-	t.Parallel()
+	base := t.TempDir()
+	testcheck.NoError(t, os.Mkdir(dataroot.ForBase(base).Store, 0o700))
+	t.Setenv(dataroot.Env, base)
 	const (
 		value = "// Package p is a fixture.\npackage p\n\n// Value is the fixture's value.\nfunc Value() int { return 1 }\n"
 		check = "go test ./p -run '^TestValue$' -count=1"

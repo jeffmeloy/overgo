@@ -4,8 +4,36 @@ import (
 	"errors"
 	"testing"
 
+	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
 )
+
+// TestHeldPrefixReservesBranchAndDecode checks the simultaneous leases and graph charge before the first read.
+func TestHeldPrefixReservesBranchAndDecode(t *testing.T) {
+	t.Parallel()
+	const bucket = 128 << 20
+	var reserved uint64
+	refused := &MemoryCapacityError{Required: bucket, Available: 0}
+	pool := deviceBufferPool{
+		free: map[uint64][]driver.DevicePtr{2 * bucket: {1}, bucket / 2: {2, 3}},
+		reserve: func(_ *device.State, bytes uint64) error {
+			reserved = bytes
+			return refused
+		},
+	}
+	for n, want := range []uint64{2*bucket + graphReserveBytes, bucket + graphReserveBytes, graphReserveBytes, graphReserveBytes} {
+		reserved = 0
+		err := pool.reserveBranch(nil, bucket)
+		if err != refused || reserved != want || len(pool.free[bucket]) != n {
+			t.Fatalf("%d reusable leases: reserved %d, want %d, refusal %v", n, reserved, want, err)
+		}
+		pool.free[bucket] = append(pool.free[bucket], driver.DevicePtr(n+4))
+	}
+	reserved = 0
+	if err := pool.reserveBranch(nil, 1<<63); err == nil || reserved != 0 {
+		t.Fatal("overflowing branch reached the reservation")
+	}
+}
 
 // TestDeviceBufferClass: the exact range keeps alignment, the classed
 // range rounds up by an eighth of its octave and never below the request.

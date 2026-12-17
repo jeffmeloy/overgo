@@ -1188,6 +1188,7 @@ func (r heldRunner) forwardDeviceCachedBranchedBatchLocked(
 	if err != nil {
 		return nil, err
 	}
+	targets.HeldPrefix = r.card.holdExperts && first == 0 && len(appends) == 1 && plan.promptExperts
 	// A prompt read writes its draft streams into the prompt's buffer, not beside the outputs the read's cache keeps.
 	var streams executor.DeviceValue
 	if plan.streams {

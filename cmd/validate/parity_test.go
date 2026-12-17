@@ -1,5 +1,3 @@
-//go:build modeltest
-
 package main
 
 import (
@@ -11,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"overgo/internal/dataroot"
+	"overgo/internal/testcheck"
 )
 
 // formerParityCommands are the commands each parity replaced.
@@ -24,13 +25,15 @@ var formerParityCommands = map[string]string{
 // flags on a set named for it, without running a comparison. An unknown or
 // missing name is refused with the parities listed.
 func TestParitySubcommandsReplaceTheirCommands(t *testing.T) {
-	t.Parallel()
+	base := t.TempDir()
+	testcheck.NoError(t, os.Mkdir(dataroot.ForBase(base).Store, 0o700))
+	t.Setenv(dataroot.Env, base)
 	for name := range paritySubcommands {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			former, known := formerParityCommands[name]
-			if _, err := os.Stat(filepath.Join("..", former)); known && !os.IsNotExist(err) {
-				t.Errorf("cmd/%s still exists beside validate -parity %s (%v)", former, name, err)
+			if former, known := formerParityCommands[name]; known {
+				if _, err := os.Stat(filepath.Join("..", former)); !os.IsNotExist(err) {
+					t.Errorf("cmd/%s still exists beside validate -parity %s (%v)", former, name, err)
+				}
 			}
 			var usage bytes.Buffer
 			if err := runArgs(t.Context(), []string{"-parity", name, "-h"}, nil, &usage); !errors.Is(err, flag.ErrHelp) ||

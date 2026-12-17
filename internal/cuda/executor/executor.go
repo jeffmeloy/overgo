@@ -513,6 +513,9 @@ func hostResult(result *executionResult, err error) (map[*tensor.Tensor]referenc
 type RetainedTargets struct {
 	compiled *CompiledGraph
 	values   []DeviceValue
+	// HeldPrefix asks a fresh prompt to make room for a branch and its
+	// next decode before any routed products depend on expert placement.
+	HeldPrefix bool
 }
 
 // InputSlot: compiled input ordinal.
@@ -2724,6 +2727,11 @@ func execute(
 		pointers.values[nodeIndex] = arena + driver.DevicePtr(offset)
 	}
 
+	if retainedTargets != nil && retainedTargets.HeldPrefix && len(run.retained) != 0 && experts != nil && experts.HeldHostExperts() {
+		if err := buffers.reserveBranch(state, run.retained[0].size); err != nil {
+			return nil, err
+		}
+	}
 	// A retained run's read-back outputs take their pinned places before the run is launched.
 	var readBack []readBackCopy
 	if retainOutputs && len(compiled.readBack) != 0 {

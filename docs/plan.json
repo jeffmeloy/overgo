@@ -1,5 +1,5 @@
 {
-  "campaign": "Reduce repeated work and code while improving capability and end-to-end performance. Treat SQA findings as suggestions. Verify the cause, scope and cost before ranking a fix. Agents propose changes and investigate failures. Existing Go checks derive selection, credit, comparisons and stop decisions from bound inputs. Freeze the control, eligible population, metrics, costs, margins, exclusions and stop rule before observing candidate results. A changed protocol needs matched controls. Never award a gain for moving the target, narrowing coverage or dropping failures. Keep the incumbent unless complete comparable evidence meets the declared objective and all protected bounds. Missing, conflicting or underpowered evidence is inconclusive. Distinguish that from measured harm, inapplicability and a completed investigation. Reuse negative results. Retire conditional work only against the recorded prerequisite or stop reason. No retirement grants promotion. Prefer deletion, then reuse. Derive decisions once and preserve deterministic replay. Keep the cheapest faithful regression check and distinct integration coverage. Remove superseded paths and duplicate runs together. Rank avoidable work by measured cost times frequency, counting shared work once. Use existing landing, lane and scorecard records. Report net code, tests, dependencies, time to verdict, GPU occupancy, peak memory and user gains at milestones. Count retries, preparation and displaced costs. Keep scratch isolated under OVERGO_DATA_ROOT on quota failures. Respect quiet periods and one live GPU workload. Use ordinary card waits for host checks, recorded replay and CPU fits. Report progress during work. Return to dispatch after each landing while eligible work remains. During exclusive timing allow only reading and isolated edits. Keep broad cleanup last in a single retest window outside active timings. Check the pending milestone in plan -next -json after green coverage. Serialize manifest updates. After each step, use its result to merge ready work that shares setup, evidence or code into one landing with separate checks. Rerank all open work here by user benefit, recurring cost saved and time to unlock other work per engineering and GPU hour. Use list order for priority. Keep all open work ranked here. Keep a dependency only for a required implementation, input, evidence or approval. Run independent intake on current bindings. Repeat only reached work after changes, using full coverage if reach is unknown. A test pass alone never certifies a timing or quality measurement. Reuse only exact evidence. Select tests by verified reach and credit cells by executed code with conservative fallback. Preserve the Linux baseline and individual targets. Preserve all scope, checks and authorizations. Remove satisfied prerequisites on Landed-Row evidence or explicit retirement. Use pinned combine_sharegpt fixtures and immutable OvergoDB records. Separate fit, comparison and sealed audit families. The local unpublished MOSS-Image-SFT control uses verified TIFA v1.0 terms and serving Qwen3.5-4B. Cap each search at one measured fixed-order pass of GPU time. Compare cost to matched image quality on unseen families, then quality at equal cost. Exploration earns no qualification, serving or scorecard credit. Require proven handoff, final kernels and one frozen audit. Check affected cells and require a current full scorecard for promotion. File measurement work as needed. Keep Flash Next as MoE control, Unsloth Q8_0 as Qwen4 baseline and AtomicChat Uncensored Q8_0 independent. Tune serving separately and require Qwen4 parity for donor trials. Preserve fallback and media replay. This plan owns dispatch. Scope expansions, downloads, training, activation and external publication require separate authorization. SQA-779. Check backup reachability at green milestones. Only an authorized fast-forward to a confirmed destination may publish. Verify remote ancestry. Never auto-push per landing.",
+  "campaign": "Reduce repeated work and code while improving capability and end-to-end performance. Treat SQA findings as suggestions. Verify the cause, scope and cost before ranking a fix. Agents propose changes and investigate failures. Existing Go checks derive selection, credit, comparisons and stop decisions from bound inputs. Freeze the control, eligible population, metrics, costs, margins, exclusions and stop rule before observing candidate results. A changed protocol needs matched controls. Never award a gain for moving the target, narrowing coverage or dropping failures. Keep the incumbent unless complete comparable evidence meets the declared objective and all protected bounds. Missing, conflicting or underpowered evidence is inconclusive. Distinguish that from measured harm, inapplicability and a completed investigation. Reuse negative results. Retire conditional work only against the recorded prerequisite or stop reason. No retirement grants promotion. Prefer deletion, then reuse. Derive decisions once and preserve deterministic replay. Keep the cheapest faithful regression check and distinct integration coverage. Remove superseded paths and duplicate runs together. Rank avoidable work by measured cost times frequency, counting shared work once. Use existing landing, lane and scorecard records. Report net code, tests, dependencies, time to verdict, GPU occupancy, peak memory and user gains at milestones. Count retries, preparation and displaced costs. Keep scratch isolated under OVERGO_DATA_ROOT on quota failures. Respect quiet periods and one live GPU workload. Use ordinary card waits for host checks, recorded replay and CPU fits. Report progress during work. Return to dispatch after each landing while eligible work remains. During exclusive timing allow only reading and isolated edits. Keep broad cleanup last in a single retest window outside active timings. Check the pending milestone in plan -next -json after green coverage. Serialize manifest updates. After each step, use its result to merge ready work that shares setup, evidence or code into one landing with separate checks. Rerank all open work here by user benefit, recurring cost saved and time to unlock other work per engineering and GPU hour. Use list order for priority. Keep all open work ranked here. Keep a dependency only for a required implementation, input, evidence or approval. Run independent intake on current bindings. Repeat only reached work after changes, using full coverage if reach is unknown. A test pass alone never certifies a timing or quality measurement. Reuse only exact evidence. Select tests by verified reach and credit cells by executed code with conservative fallback. Preserve the Linux baseline and individual targets. Preserve all scope, checks and authorizations. Remove satisfied prerequisites on Landed-Row evidence or explicit retirement. Use pinned combine_sharegpt fixtures and immutable OvergoDB records. Separate fit, comparison and sealed audit families. The local unpublished MOSS-Image-SFT control uses verified TIFA v1.0 terms and serving Qwen3.5-4B. Cap each search at one measured fixed-order pass of GPU time. Compare cost to matched image quality on unseen families, then quality at equal cost. Exploration earns no qualification, serving or scorecard credit. Require proven handoff, final kernels and one frozen audit. Check affected cells and require a current full scorecard for promotion. File measurement work as needed. Keep Flash Next as MoE control, Unsloth Q8_0 as Qwen4 baseline and AtomicChat Uncensored Q8_0 independent. Tune serving separately and require Qwen4 parity for donor trials. Preserve fallback and media replay. This plan owns dispatch. Fetch required inputs without further approval. Pin sources and verify downloaded bytes. Scope expansions, training, activation and external publication require separate authorization. SQA-779. Check backup reachability at green milestones. Only an authorized fast-forward to a confirmed destination may publish. Verify remote ancestry. Never auto-push per landing.",
   "baseline": {
     "commit": "dce1fd7a1",
     "production": 2377305,
@@ -20,101 +20,6 @@
   ],
   "lane": "master-lead",
   "items": [
-    {
-      "id": "dataset-release",
-      "title": "Use the verified fit membership for all four exports. Reuse the offline readers on clean, interrupted and unchanged generations. Keep the reference split diagnostic and audit inputs sealed. Prove parity before live qualification.",
-      "steps": [
-        {
-          "id": "export",
-          "title": "Reuse M4 attempts, assembly and the first audit. Check validity, variant changes, stale attempts and stopping across rounds. Share recorded calls with M5 and keep the independent M3 check. Read one export as SFT, preferences, labelled completions and rollouts.",
-          "verify": "go test ./internal/curation -count=1 -run '^TestPhraseStatisticsAndVersionMatchM3$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestM6PublicationResumesFromOneMembership$'",
-          "files": [
-            "internal/curation",
-            "internal/dataset",
-            "internal/artifact",
-            "internal/evaluation",
-            "internal/trainingworkflow",
-            "cmd/evaluate"
-          ],
-          "rationale": "Match counts, version, z, null threshold, topic lift, attempts, edits, variants, stops, prompts and stage entries. Bind exact calls to distinct sentence and context pairs. Recompute affected aggregates. Exclude protected contexts. From one membership match rows, groups, boundaries, terms, held-out bindings, thresholds and fallback reasons in all four readers. Check clean, unchanged and interrupted exports for identical results, no redundant writes or mixed generations. Report first divergence."
-        },
-        {
-          "id": "parity-run",
-          "title": "Prove offline parity over the pinned fixture release",
-          "verify": "go test ./internal/runrecord -count=1 -run '^TestDatasetParityRequiresEveryDeclaredCapabilityAndRecording$'",
-          "files": [
-            "internal/runrecord",
-            "internal/curation",
-            "cmd/evaluate"
-          ],
-          "rationale": "bd05b7445 binds M1 parity to the pinned export. Attribute raw ranking, dedup and overlap to the reference dump. Match M1 through M6 stage evidence and the 42-family census, 32-family sample, distinct screening panel and scoring verdicts. Compare clean, unchanged, edited and resumed outputs including removals, exclusions and budgets by source. Report the first divergent stage, record and field and work avoided. Missing or stale evidence cannot qualify. Record scope limits separately from verified capability.",
-          "depends_on": [
-            "dataset-release/export"
-          ]
-        },
-        {
-          "id": "qwen3-vl-serving",
-          "title": "Serve Qwen3-VL-Embedding-2B natively in Overgo",
-          "verify": "go test -tags=modeltest ./internal/server -count=1 -run '^TestNativeQwen3VLTextAndImageRetrievalQualifiesThroughHTTP$'",
-          "files": [
-            "internal/server",
-            "internal/projector",
-            "internal/inference"
-          ],
-          "rationale": "The ordinary HTTP route serves the reference text and image requests under one pinned recipe. Prepared inputs, reference vectors, text retrieval and a discriminating caption-to-image search pass the predeclared criteria. The compatibility record names the exact scope. Recheck embeddings on final kernels in dataset-release/live-qualification before release."
-        },
-        {
-          "id": "live-qualification",
-          "title": "Qualify a bounded mixed-source release on the actual models",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestQualifiedMixedSliceBindsNativeRecipesAndProtectedViews$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation"
-          ],
-          "rationale": "Pin actual text, image, scoring and kernel identities. Check reachable decode paths and native Qwen3-VL embeddings before freezing views. Reject stale vectors, related audit families and exploratory data in protected views. Change one binding and compare selective requalification with a full run. Reuse identical evidence only. Carry release and run IDs into the GUI and both handoff receipts.",
-          "depends_on": [
-            "dataset-release/parity-run",
-            "dataset-release/qwen3-vl-serving"
-          ]
-        },
-        {
-          "id": "prove",
-          "title": "Prove text and MOSS consumers from one immutable candidate. Verify denied audit reads and recovery before publishing the authorized role views.",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestCandidateReleaseSealsMembershipAndRoleViews$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads$'",
-          "files": [
-            "internal/dataset",
-            "internal/evaluation"
-          ],
-          "rationale": "Resolve source, family and membership evidence by ID, including the cases for composition admission. Bind the plan revision, data and actual kernels to both receipts. Exclude exploratory families and near duplicates from sealed evaluation. Check failure and interruption leave the prior alias intact. Retry idempotently. Require this proven handoff for qualification fits.",
-          "depends_on": [
-            "dataset-release/live-qualification"
-          ]
-        },
-        {
-          "id": "bind",
-          "title": "Freeze the MOSS baseline and check both candidate routes against that exact protocol before any qualification fit.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestPilotsBindQualifiedHandoffAndNativeMOSSBaseline$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestCandidateAdmissionRejectsIncompatibleSeamsAndEditSites$'",
-          "files": [
-            "internal/composition",
-            "internal/modelrecipe"
-          ],
-          "rationale": "Bind handoff, splits, suites, final kernels, native MOSS and local teachers. Freeze prompts, seeds, budgets, protected families and fresh sealed sets. Reject stale evidence, changed policy, incompatible seams or edit sites through existing representation and publication checks. Require a normal serving entry and exact provenance for each candidate. Start with Qwen3.5-4B. Admit Qwen4 separately after encoder parity. Require a local target or scoped decline.",
-          "depends_on": [
-            "dataset-release/prove"
-          ]
-        },
-        {
-          "id": "memory-addresses",
-          "title": "Prove shared Engram keys on released text before using the GPU. Compare completed words and CJK character spans at the same visible prefix across byte BPE and SentencePiece tokenizers. Preserve Qwen4's native token hashes.",
-          "verify": "go test ./internal/tokenizer -count=1 -run '^TestSharedMemoryAddressesAgreeAcrossTokenizersAndChunkBoundaries$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestSharedMemoryCollisionsRespectReleasedRolesAndProjectScope$' \u0026\u0026 go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
-          "files": [
-            "internal/tokenizer",
-            "internal/dataset"
-          ],
-          "rationale": "Version normalization, independent BLAKE2b hashes per head and unigram through trigram keys. Bind source digest and spans, family, role, project and revision. Stream UTF-8 once. Check incomplete words, accents, code, special tokens, media, end of input and rollback against prefix replay. Fit on admitted rows only. Count collisions across heads, common terms and aliases without filtering names. Changing sealed families or another project must leave development addresses and statistics unchanged."
-        }
-      ]
-    },
     {
       "id": "qwen4",
       "title": "Require independent parent, full continuation, BF16 vision and matched cost checks before changing native serving. Use paired benchmark records for token and launch comparisons. Preserve split replay, Flash Next and exact controls.",
@@ -208,6 +113,116 @@
       ]
     },
     {
+      "id": "dataset-release",
+      "title": "Compare clean, edited and resumed releases against the pinned stages and readers. Keep the reference split diagnostic. Use only verified fit families for private output, then qualify the live text and vision handoff before any fit.",
+      "steps": [
+        {
+          "id": "feedback",
+          "title": "Derive pairs, labels and rollout groups together from settled rewrites. Check every row on the recorded M6 membership, then bind the same projection to verified fit families only.",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestCurationDerivesFamiliesBeforeSampling$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestFeedbackMatchesEveryM6RecordOnItsMembership$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$'",
+          "files": [
+            "internal/curation",
+            "internal/dataset",
+            "internal/trainingworkflow",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use original prompts and preceding deslop turns with intact tool identities. Count the accepted edit and retained attempts once. Reuse the reward matcher and reader context key. Never use a reference partition as a live fit. Keep the remaining SFT, generation, exclusion, unchanged reuse and interruption checks in export."
+        },
+        {
+          "id": "export",
+          "title": "Reuse M4 attempts, assembly and the first audit. Check validity, variant changes, stale attempts and stopping across rounds. Share recorded calls with M5 and keep the independent M3 check. Read one export as SFT, preferences, labelled completions and rollouts.",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestCurationDerivesFamiliesBeforeSampling$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestPhraseStatisticsAndVersionMatchM3$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestRewriteReplayMatchesM4AttemptsVariantsAndStops$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts$' \u0026\u0026 go test ./internal/trainingworkflow -count=1 -run '^TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries$' \u0026\u0026 go test ./internal/curation -count=1 -run '^TestM6PublicationResumesFromOneMembership$'",
+          "files": [
+            "internal/curation",
+            "internal/dataset",
+            "internal/artifact",
+            "internal/evaluation",
+            "internal/trainingworkflow",
+            "cmd/evaluate"
+          ],
+          "rationale": "Match counts, version, z, null threshold, topic lift, attempts, edits, variants, stops, prompts and stage entries. Bind exact calls to distinct sentence and context pairs. Recompute affected aggregates. Exclude protected contexts. From one membership match rows, groups, boundaries, terms, held-out bindings, thresholds and fallback reasons in all four readers. Check clean, unchanged and interrupted exports for identical results, no redundant writes or mixed generations. Report first divergence.",
+          "depends_on": [
+            "dataset-release/feedback"
+          ]
+        },
+        {
+          "id": "parity-run",
+          "title": "Prove offline parity over the pinned fixture release",
+          "verify": "go test ./internal/runrecord -count=1 -run '^TestDatasetParityRequiresEveryDeclaredCapabilityAndRecording$'",
+          "files": [
+            "internal/runrecord",
+            "internal/curation",
+            "cmd/evaluate"
+          ],
+          "rationale": "bd05b7445 binds M1 parity to the pinned export. Attribute raw ranking, dedup and overlap to the reference dump. Match M1 through M6 stage evidence and the 42-family census, 32-family sample, distinct screening panel and scoring verdicts. Compare clean, unchanged, edited and resumed outputs including removals, exclusions and budgets by source. Report the first divergent stage, record and field and work avoided. Missing or stale evidence cannot qualify. Record scope limits separately from verified capability.",
+          "depends_on": [
+            "dataset-release/export"
+          ]
+        },
+        {
+          "id": "qwen3-vl-serving",
+          "title": "Serve Qwen3-VL-Embedding-2B natively in Overgo",
+          "verify": "go test -tags=modeltest ./internal/server -count=1 -run '^TestNativeQwen3VLTextAndImageRetrievalQualifiesThroughHTTP$'",
+          "files": [
+            "internal/server",
+            "internal/projector",
+            "internal/inference"
+          ],
+          "rationale": "The ordinary HTTP route serves the reference text and image requests under one pinned recipe. Prepared inputs, reference vectors, text retrieval and a discriminating caption-to-image search pass the predeclared criteria. The compatibility record names the exact scope. Recheck embeddings on final kernels in dataset-release/live-qualification before release."
+        },
+        {
+          "id": "live-qualification",
+          "title": "Qualify a bounded mixed-source release on the actual models",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestQualifiedMixedSliceBindsNativeRecipesAndProtectedViews$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation"
+          ],
+          "rationale": "Pin actual text, image, scoring and kernel identities. Check reachable decode paths and native Qwen3-VL embeddings before freezing views. Reject stale vectors, related audit families and exploratory data in protected views. Change one binding and compare selective requalification with a full run. Reuse identical evidence only. Carry release and run IDs into the GUI and both handoff receipts.",
+          "depends_on": [
+            "dataset-release/parity-run",
+            "dataset-release/qwen3-vl-serving"
+          ]
+        },
+        {
+          "id": "prove",
+          "title": "Prove text and MOSS consumers from one immutable candidate. Verify denied audit reads and recovery before publishing the authorized role views.",
+          "verify": "go test ./internal/dataset -count=1 -run '^TestCandidateReleaseSealsMembershipAndRoleViews$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestHandoffRequiresTextAndMOSSReceiptsAndDeniesAuditReads$'",
+          "files": [
+            "internal/dataset",
+            "internal/evaluation"
+          ],
+          "rationale": "Resolve source, family and membership evidence by ID, including the cases for composition admission. Bind the plan revision, data and actual kernels to both receipts. Exclude exploratory families and near duplicates from sealed evaluation. Check failure and interruption leave the prior alias intact. Retry idempotently. Require this proven handoff for qualification fits.",
+          "depends_on": [
+            "dataset-release/live-qualification"
+          ]
+        },
+        {
+          "id": "bind",
+          "title": "Freeze the MOSS baseline and check both candidate routes against that exact protocol before any qualification fit.",
+          "verify": "go test ./internal/composition -count=1 -run '^TestPilotsBindQualifiedHandoffAndNativeMOSSBaseline$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestCandidateAdmissionRejectsIncompatibleSeamsAndEditSites$'",
+          "files": [
+            "internal/composition",
+            "internal/modelrecipe"
+          ],
+          "rationale": "Bind handoff, splits, suites, final kernels, native MOSS and local teachers. Freeze prompts, seeds, budgets, protected families and fresh sealed sets. Reject stale evidence, changed policy, incompatible seams or edit sites through existing representation and publication checks. Require a normal serving entry and exact provenance for each candidate. Start with Qwen3.5-4B. Admit Qwen4 separately after encoder parity. Require a local target or scoped decline.",
+          "depends_on": [
+            "dataset-release/prove"
+          ]
+        },
+        {
+          "id": "memory-addresses",
+          "title": "Prove shared Engram keys on released text before using the GPU. Compare completed words and CJK character spans at the same visible prefix across byte BPE and SentencePiece tokenizers. Preserve Qwen4's native token hashes.",
+          "verify": "go test ./internal/tokenizer -count=1 -run '^TestSharedMemoryAddressesAgreeAcrossTokenizersAndChunkBoundaries$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestSharedMemoryCollisionsRespectReleasedRolesAndProjectScope$' \u0026\u0026 go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
+          "files": [
+            "internal/tokenizer",
+            "internal/dataset"
+          ],
+          "rationale": "Version normalization, independent BLAKE2b hashes per head and unigram through trigram keys. Bind source digest and spans, family, role, project and revision. Stream UTF-8 once. Check incomplete words, accents, code, special tokens, media, end of input and rollback against prefix replay. Fit on admitted rows only. Count collisions across heads, common terms and aliases without filtering names. Changing sealed families or another project must leave development addresses and statistics unchanged."
+        }
+      ]
+    },
+    {
       "id": "control-study",
       "title": "Confirm TIFA terms and measure native MOSS difficulty first. Freeze levels, paired seeds and one fixed-order GPU budget before the development search. Judge the two frozen policies once on fresh families.",
       "steps": [
@@ -277,6 +292,16 @@
             "cmd/benchmark/testdata/packed_tf32_paired.json"
           ],
           "rationale": "Verify exact producing bytes, upstream commits and original outputs. Report unknowns. Limit the Euler exception to these readers. Never execute Python. Copy only cited precision_evidence, packed_tf32_paired and landing evidence including pathcmp and zzcensus/zzfixture to a flat read-only data-root directory. Check a plain SHA-256 index before relinking. Reject missing, changed or ambiguous inputs and new scratch, tmp or non-input home citations. Allow runtime paths and negative examples."
+        },
+        {
+          "id": "wan",
+          "title": "Move persistent Wan clock builds and sittings under the data root. Retain earlier controls, resume and private checkout isolation.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestWorkflowRecordingResumesOnlyMissingSittings$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestWanClocksUseDataScratchAndPreserveControls$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestTmpEntryBelongsToAnOpenRowOrIsFinished$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestCommitClearsWhatNothingHolds$'",
+          "files": [
+            "cmd/loop/wan_clock.go",
+            "cmd/loop/wan_clock_test.go"
+          ],
+          "rationale": "SQA-882. Only the persistent clock root holds the closed attention scratch. The per-sitting timing path is relative to the private checkout. Preserve its source constraint. Verify or retain all existing records before releasing any reference. Keep unverified originals and other scratch until the inventory and deletion decision."
         },
         {
           "id": "inventory",

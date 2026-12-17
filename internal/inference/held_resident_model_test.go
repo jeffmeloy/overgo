@@ -98,7 +98,8 @@ func replayResidentBranches(t *testing.T, r *Runner, compareStream bool) {
 			next := testcheck.Must(h.forwardDeviceCachedBatchLocked(ctx, []deviceBatchAppend{{Tokens: tokens, Past: past}}, plan))(t)[0]
 			elapsed := time.Since(start)
 			memory := testcheck.Must(h.worker.MemoryStats())(t)
-			t.Logf("turn %d stream %t rows %d time to logits %s peak-device-memory %d", turn, stream, len(tokens), elapsed, memory.PeakBytes)
+			metrics := testcheck.Must(h.cuda.Metrics(ctx))(t)
+			t.Logf("turn %d stream %t rows %d time to logits %s peak-device-memory %d live %d experts %d pool %d idle %d graphs %d", turn, stream, len(tokens), elapsed, memory.PeakBytes, memory.CurrentBytes, memory.ExpertBytes, metrics.PoolTotalBytes, metrics.PoolRetainedBytes, metrics.GraphCaptures)
 			if past != nil && past.storage != next.storage {
 				t.Errorf("copied the live prefix at turn %d read %d", turn, len(logits)+1)
 			}

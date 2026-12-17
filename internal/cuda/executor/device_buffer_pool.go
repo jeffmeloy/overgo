@@ -9,6 +9,7 @@ import (
 	"overgo/internal/checked"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/extent"
 )
 
 type deviceBufferLease struct {
@@ -309,6 +310,21 @@ func (p *deviceBufferPool) takeBack(state *device.State, pointer driver.DevicePt
 // graphReserveBytes is the card memory a graph's instantiation is given room for before its capture: up to 16 MiB of
 // Flash-Next's card (its 2,673-launch span graphs 12 to 16 MiB).
 const graphReserveBytes = 32 << 20
+
+// reserveBranch budgets a retained suffix and its decode beside the live
+// prefix. Use the prefix's output class for each, credit only idle buffers
+// of that class and include the graph the decode can capture. This runs
+// with the prefix inputs still live, before placement affects its logits.
+func (p *deviceBufferPool) reserveBranch(state *device.State, bucket uint64) error {
+	need := uint64(graphReserveBytes)
+	for i := len(p.free[bucket]); i < extent.PairedExtent; i++ {
+		var err error
+		if need, err = addMemoryBytes(need, bucket); err != nil {
+			return err
+		}
+	}
+	return p.reserve(state, need)
+}
 
 // reserveGraph makes room through the reservation for a graph about to be captured, whose instantiation allocates
 // outside the pool: the expert residency leaves the card's memory nearly full, a reservation freeing about what it

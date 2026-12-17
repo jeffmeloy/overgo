@@ -9,13 +9,57 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/cuda/executor"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
 )
+
+// prefixPressure supplies just the memory owner to the small fixture whose banks are already on the device.
+type prefixPressure struct {
+	executor.ExpertBanks
+	refuse error
+}
+
+func (*prefixPressure) IsExpertBank(string) bool                                  { return false }
+func (*prefixPressure) HeldHostExperts() bool                                     { return true }
+func (*prefixPressure) ExpertMemory(*device.State) (uint64, error)                { return 0, nil }
+func (*prefixPressure) AdvanceExperts(context.Context, *device.State, bool) error { return nil }
+func (*prefixPressure) StartExpertCopies(context.Context, *device.State) error    { return nil }
+func (p *prefixPressure) ReserveExpertMemory(_ *device.State, _ uint64) error     { return p.refuse }
+
+// TestHeldPrefixRefusesBeforeReading warms every prompt allocation, then refuses the room for the continuation alone.
+func TestHeldPrefixRefusesBeforeReading(t *testing.T) {
+	r := testcheck.Must(openNativeFixtureRunner(t, writeHermeticFlashNextGGUF(t), OpenOptions{}))(t)
+	defer r.Close()
+	h := heldForTest(r)
+	ctx := t.Context()
+	owner := &prefixPressure{}
+	testcheck.NoError(t, h.cuda.SetExpertBanks(owner))
+	defer func() { testcheck.NoError(t, h.cuda.SetExpertBanks(nil)) }()
+	plan := testcheck.Must(compileDeviceOutputPlan(deviceOutputLogits, 0, r.spec.VocabularySize))(t)
+	plan.promptExperts = true
+	read := func() error {
+		rows, err := h.forwardDeviceCachedBranchedBatchLocked(ctx, []deviceBatchAppend{{Tokens: []tokenizer.TokenID{4, 9, 17}}}, plan)
+		if err != nil {
+			return err
+		}
+		return rows[0].Release(ctx)
+	}
+	testcheck.NoError(t, read())
+	owner.refuse = errors.New("no room beside the prefix")
+	testcheck.NoError(t, read())
+	r.card.holdExperts = true
+	if err := read(); !errors.Is(err, owner.refuse) {
+		t.Fatalf("read a held prefix without room to resume it: %v", err)
+	}
+	owner.refuse = nil
+	testcheck.NoError(t, read())
+}
 
 func TestDeviceBoundedPrefill(t *testing.T) {
 	for _, fixture := range []struct {

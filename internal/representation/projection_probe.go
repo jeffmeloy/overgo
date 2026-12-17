@@ -22,4 +22,8 @@ type ProjectionReading struct {
 	Input      []float32   `json:"input"`
 	WeightBF16 []byte      `json:"weight_bf16"`
 	Output     []float32   `json:"output"`
+	// Transfer readings retain the two pre-edit projections alongside the executed output.
+	NativeOutput []float32 `json:"native_output,omitempty"`
+	DonorInput   []float32 `json:"donor_input,omitempty"`
+	DonorOutput  []float32 `json:"donor_output,omitempty"`
 }

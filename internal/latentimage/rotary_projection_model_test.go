@@ -43,7 +43,7 @@ func TestScopedMOSSInterventionsReadBackBothExecutedSites(t *testing.T) {
 		t.Helper()
 		testcheck.NoError(t, g.Reset(ctx, request))
 		before := testcheck.Must(g.rotary.runtime.Stats())(t).Execution
-		picture, r, err := g.DrawProbed(ctx, edit)
+		picture, r, err := g.DrawProbed(ctx, edit, nil)
 		testcheck.NoError(t, err)
 		after := testcheck.Must(g.rotary.runtime.Stats())(t).Execution
 		png := testcheck.Must(PNGContent(picture))(t).Descriptor.ID

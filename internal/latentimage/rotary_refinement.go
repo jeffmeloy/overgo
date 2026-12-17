@@ -230,7 +230,10 @@ func (g *rotaryGraph) linear(name string, x *tensor.Tensor, in, out uint64, bias
 	}
 	y = g.round(y)
 	if p := g.probe; p != nil && name == p.Site {
-		if len(p.Activation) != 0 && y != nil {
+		if p.donorOutput != nil && y != nil {
+			p.nativeOutput = y
+			y = g.b.GetRows(g.b.Concat(y, p.donorOutput, 1), p.gather)
+		} else if len(p.Activation) != 0 && y != nil {
 			p.delta = g.b.Input(name+".delta", dtype.F32, y.Shape)
 			y = g.round(g.b.Add(y, p.delta))
 		}
@@ -243,6 +246,9 @@ func (g *rotaryGraph) linear(name string, x *tensor.Tensor, in, out uint64, bias
 // the model's own storage, since it stands in the model's weight's place, else the model's. At most one adapter
 // replaces a weight (replacedTwice).
 func (g *rotaryGraph) weight(name string, dimensions ...uint64) *tensor.Tensor {
+	if g.probe != nil && g.probe.donorOutput != nil {
+		return g.bind.Bindings.Node(name)
+	}
 	for _, applied := range g.adapters {
 		if replaced, held := applied.adapter.replaced[name]; held {
 			stored := replaced.tensor + applied.place
@@ -405,6 +411,11 @@ func compileRotaryTextProgram(t TransformerSpec, epsilon float32, height, width,
 	p.strengths = g.use(options, p.adapterInputs)
 	p.context = g.b.Input("context", dtype.F32, tensor.MustShape(uint64(t.TextHidden), uint64(text)))
 	p.rope = g.rotaryInput("rotary")
+	if p.probe != nil && len(p.probe.positions) > 0 {
+		if err := p.probe.transferSource(g, t, p.context.Shape, image, text); err != nil {
+			return nil, err
+		}
+	}
 	p.output = g.textRows(t, p.context, uint64(image), uint64(text))
 	p.merged = *g.merged
 	if err := g.b.Err(); err != nil {

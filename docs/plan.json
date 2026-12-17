@@ -26,15 +26,15 @@
       "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
       "steps": [
         {
-          "id": "transfer",
-          "title": "Transfer selected positive token activations from matched or shuffled conditioning into one native MOSS projection and verify the executed replacement.",
-          "verify": "go test ./internal/latentimage -count=1 -run '^TestProjectionTransferPreservesTheOtherRowsAndNativeResidual$'",
+          "id": "probe-panel",
+          "title": "Bind a development miss and its reverse control to the two-site renderer and existing attempt receipts.",
+          "verify": "go test -count=1 ./internal/evaluation -run '^TestDevelopmentProbeBindsItsPairSitesAndRecovery$'",
           "files": [
-            "internal/latentimage",
-            "internal/representation",
-            "cmd/evaluate"
+            "internal/evaluation",
+            "cmd/evaluate",
+            "internal/latentimage"
           ],
-          "rationale": "Reuse one resident text graph for native, donor and intervention. Read each source before the edit. Hold native residual, negative branch and every unselected position fixed. Only the edited branch needs image sampling. Keep exact operands and the completed PNG for the subsequent paired sweep."
+          "rationale": "Select the first frozen development family with one spatial miss and a correct reverse. Use both directions and all content positions. Reuse ridge, shuffled-match, native negative and baseline images from e122eab1. Bind site, rows, prior attempt, edited PNG and operands to existing pilot receipts. Check native recovery. Keep the generator resident between turns where possible. Refuse changed or non-development inputs. Keep both scores. Diagnostic only."
         },
         {
           "id": "probe-sweep",
@@ -45,7 +45,7 @@
           ],
           "rationale": "Hold recipe, prompt and seed fixed. Compare native, matched and shuffled conditioning at one site or stage at a time. Remove it and check baseline recovery. Link dataset ID, executed site, local effect, finished image and protected losses in the existing receipt. Reuse recorded results first. Keep helpful, harmful and null outcomes. Use an admitted development case if the early study declined. Keep comparison and audit families sealed.",
           "depends_on": [
-            "forward-fit/transfer"
+            "forward-fit/probe-panel"
           ]
         },
         {
@@ -87,7 +87,7 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion."
+          "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion.\n\nNote: Check raw photo answers."
         }
       ]
     },

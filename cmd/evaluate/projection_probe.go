@@ -23,8 +23,9 @@ import (
 // drawProjectionProbe emits one diagnostic, with no evaluation or scorecard credit.
 func drawProjectionProbe(ctx context.Context, model, path string) (err error) {
 	var input struct {
-		Request latentimage.Request           `json:"request"`
-		Edit    representation.ProjectionEdit `json:"edit"`
+		Request  latentimage.Request             `json:"request"`
+		Edit     representation.ProjectionEdit   `json:"edit"`
+		Transfer *latentimage.ProjectionTransfer `json:"transfer,omitempty"`
 	}
 	if err := jsonfile.DecodeStrict(path, &input); err != nil {
 		return err
@@ -60,7 +61,7 @@ func drawProjectionProbe(ctx context.Context, model, path string) (err error) {
 	if err != nil {
 		return err
 	}
-	picture, reading, err := g.DrawProbed(ctx, input.Edit)
+	picture, reading, err := g.DrawProbed(ctx, input.Edit, input.Transfer)
 	if err = errors.Join(err, g.Close(context.WithoutCancel(ctx))); err != nil {
 		return err
 	}
@@ -75,8 +76,9 @@ func drawProjectionProbe(ctx context.Context, model, path string) (err error) {
 		Environment runrecord.Environment            `json:"environment"`
 		Request     latentimage.Request              `json:"request"`
 		Edit        representation.ProjectionEdit    `json:"edit"`
+		Transfer    *latentimage.ProjectionTransfer  `json:"transfer,omitempty"`
 		Reading     representation.ProjectionReading `json:"reading"`
 		Image       artifact.ID                      `json:"image"`
 		PNG         []byte                           `json:"png"`
-	}{source.Inventory.Manifest.ID, profile.ID, build, env, input.Request, input.Edit, reading, image.Descriptor.ID, image.Data})
+	}{source.Inventory.Manifest.ID, profile.ID, build, env, input.Request, input.Edit, input.Transfer, reading, image.Descriptor.ID, image.Data})
 }

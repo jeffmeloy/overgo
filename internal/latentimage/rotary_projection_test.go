@@ -8,6 +8,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/cuda/executor"
+	"overgo/internal/representation"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/tensor/reference"
@@ -150,5 +151,113 @@ func TestRotaryProjectionSitesIsolateObservationsAndEdits(t *testing.T) {
 		if _, err := compile(bad.site, bad.offset, bad.a, bad.w); err == nil {
 			t.Fatalf("accepted invalid projection %+v", bad)
 		}
+	}
+}
+
+// TestProjectionTransferPreservesTheOtherRowsAndNativeResidual compares the
+// paired graph with two independent projections and the original residual path.
+func TestProjectionTransferPreservesTheOtherRowsAndNativeResidual(t *testing.T) {
+	const rows = 4
+	spec := denoiserSpec()
+	plan := testcheck.Must(compileRotaryDenoiserProgram(spec, mossRefinementEpsilon, 2, 3, rows, nil, dtype.BF16, rotaryOptions{}))(t)
+	feeds := denoiserFeeds(t, plan, 0, dtype.BF16)
+	native := feeds[plan.context].Data
+	donor := denoiserFeeds(t, plan, 1, dtype.BF16)[plan.context].Data
+	positive := ProjectionRows{IDs: []int{1, 2, 3, 4}, Hidden: native}
+	negative := ProjectionRows{IDs: []int{5}, Hidden: native[:spec.TextHidden]}
+	type transfer interface {
+		transferProjection(representation.ProjectionEdit, []int, ProjectionRows, ProjectionRows, ProjectionRows) ([]ProjectionRows, error)
+	}
+	compile := func(site string, selected []int, source, delta []float32) (*rotaryTextProgram, error) {
+		var options rotaryOptions
+		if source != nil || selected != nil {
+			probe, ok := any(&options).(transfer)
+			if !ok {
+				t.Fatal("the refiner cannot transfer a projection between conditioning matrices")
+			}
+			branches, err := probe.transferProjection(representation.ProjectionEdit{Site: site, Activation: delta}, selected, positive, negative, ProjectionRows{IDs: positive.IDs, Hidden: source})
+			if err != nil {
+				return nil, err
+			}
+			if len(branches) != 2 || !slices.Equal(branches[0].Hidden, native) || !slices.Equal(branches[0].IDs, positive.IDs) || !slices.Equal(branches[1].Hidden, negative.Hidden) || !slices.Equal(branches[1].IDs, negative.IDs) {
+				t.Fatal("transfer changed the native conditioning branches")
+			}
+		} else if err := options.inspectProjection(site, 0, delta, nil); err != nil {
+			return nil, err
+		}
+		return compileRotaryTextProgram(spec, mossRefinementEpsilon, 2, 3, rows, dtype.BF16, options)
+	}
+	run := func(p *rotaryTextProgram, context []float32) [][]float32 {
+		t.Helper()
+		inputs := map[*tensor.Tensor]reference.Value{p.context: {Shape: p.context.Shape, Data: context}, p.rope: feeds[plan.rope]}
+		p.projectionFeeds(inputs)
+		nodes := p.projectionOutputs()
+		indexed := testcheck.Must(executor.CompileIndexed(nodes...))(t)
+		seen := map[string]bool{}
+		for _, w := range p.weightInputs {
+			if _, ok := indexed.Graph.InputSlot(w); !ok || seen[w.Name] {
+				t.Fatalf("missing or duplicate resident weight %s", w.Name)
+			}
+			seen[w.Name] = true
+			inputs[w] = feeds[plan.weightInputs.Node(w.Name)]
+			w.Type = dtype.F32
+		}
+		result := testcheck.Must(reference.Execute(nodes, inputs))(t)
+		var out [][]float32
+		for _, n := range nodes {
+			out = append(out, result[n].Data)
+		}
+		return out
+	}
+	for _, site := range []string{RotaryTextProjection, RotaryAttentionProjection} {
+		base := run(testcheck.Must(compile(site, nil, nil, nil))(t), native)
+		from := run(testcheck.Must(compile(site, nil, nil, nil))(t), donor)
+		selected := []int{0, 2}
+		source := slices.Clone(donor)
+		paired := testcheck.Must(compile(site, selected, source, nil))(t)
+		id := testcheck.Must(paired.projectionID())(t)
+		selected[0], source[0] = 1, 999
+		actual := run(paired, native)
+		if len(actual) != 6 || !slices.Equal(actual[1], base[1]) || !slices.Equal(actual[3], base[2]) ||
+			!slices.Equal(actual[4], from[1]) || !slices.Equal(actual[5], from[2]) {
+			t.Fatalf("%s lost one of the two independent projection operands", site)
+		}
+		want := slices.Clone(base[2])
+		delta := make([]float32, len(want))
+		for i := range want {
+			if row := i / spec.Hidden; row == 0 || row == 2 {
+				want[i] = from[2][i]
+				delta[i] = want[i] - base[2][i]
+			}
+		}
+		control := run(testcheck.Must(compile(site, nil, nil, delta))(t), native)
+		if !slices.Equal(actual[2], want) || !slices.Equal(actual[0], control[0]) || slices.Equal(actual[0], base[0]) || slices.Equal(actual[0], from[0]) {
+			t.Fatalf("%s transferred the wrong values or changed the native residual", site)
+		}
+		other := testcheck.Must(compile(site, []int{1, 2}, donor, nil))(t)
+		if !id.Valid() || id == testcheck.Must(other.projectionID())(t) {
+			t.Fatal("program identity omits the row selection")
+		}
+	}
+	invalid := slices.Clone(donor)
+	invalid[0] = float32(math.NaN())
+	for _, bad := range []struct {
+		positions []int
+		source    []float32
+	}{
+		{nil, donor}, {[]int{-1}, donor}, {[]int{rows}, donor}, {[]int{0, 0}, donor},
+		{[]int{1, 0}, donor}, {[]int{0}, donor[1:]}, {[]int{0}, invalid}, {[]int{0}, nil},
+	} {
+		if _, err := compile(RotaryTextProjection, bad.positions, bad.source, nil); err == nil {
+			t.Errorf("accepted transfer at %v from %d elements", bad.positions, len(bad.source))
+		}
+	}
+
+	if _, err := compile(RotaryTextProjection, []int{0}, donor, []float32{1}); err == nil {
+		t.Fatal("accepted a second edit")
+	}
+	var opts rotaryOptions
+	if _, err := any(&opts).(transfer).transferProjection(representation.ProjectionEdit{Site: RotaryTextProjection}, []int{0}, positive, negative, ProjectionRows{IDs: []int{1, 2, 4, 3}, Hidden: donor}); err == nil {
+		t.Fatal("accepted changed donor token order")
 	}
 }

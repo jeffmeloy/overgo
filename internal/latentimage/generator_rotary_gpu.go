@@ -360,21 +360,36 @@ func (g *Generator) prepareRotary(ctx context.Context, request Request, supplied
 	return g, nil
 }
 
+// ProjectionTransfer supplies two aligned positive matrices and one fixed native negative branch.
+type ProjectionTransfer struct {
+	Native    ProjectionRows `json:"native"`
+	Negative  ProjectionRows `json:"negative"`
+	Donor     ProjectionRows `json:"donor"`
+	Positions []int          `json:"positions"`
+}
+
 // DrawProbed reads or changes one positive-prompt projection for this draw.
-func (g *Generator) DrawProbed(ctx context.Context, edit representation.ProjectionEdit) (EncodedImage, representation.ProjectionReading, error) {
+func (g *Generator) DrawProbed(ctx context.Context, edit representation.ProjectionEdit, transfer *ProjectionTransfer) (EncodedImage, representation.ProjectionReading, error) {
 	var image EncodedImage
 	var reading representation.ProjectionReading
 	if g == nil || g.rotary == nil || !samplingRefinesOnce || len(g.rotary.adapters) != 0 {
 		return image, reading, errors.New("latent image: projection requires the native rotary text program")
 	}
 	var options rotaryOptions
-	if err := options.inspectProjection(edit.Site, edit.Offset, edit.Activation, edit.Weight); err != nil {
+	var supplied []ProjectionRows
+	var err error
+	if transfer == nil {
+		err = options.inspectProjection(edit.Site, edit.Offset, edit.Activation, edit.Weight)
+	} else {
+		supplied, err = options.transferProjection(edit, transfer.Positions, transfer.Native, transfer.Negative, transfer.Donor)
+	}
+	if err != nil {
 		return image, reading, err
 	}
 	if err := ctx.Err(); err != nil {
 		return image, reading, err
 	}
-	if _, err := g.prepareRotary(ctx, g.request, nil); err != nil {
+	if _, err := g.prepareRotary(ctx, g.request, supplied); err != nil {
 		return image, reading, err
 	}
 	done := processmeasure.Stage(ctx, "picture denoised")

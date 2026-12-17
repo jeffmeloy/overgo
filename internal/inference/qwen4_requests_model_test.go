@@ -21,14 +21,107 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/binaryschema"
+	"overgo/internal/dataset"
 	"overgo/internal/hfrepo"
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
 	"overgo/internal/projector"
+	"overgo/internal/tensor"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
+
+// TestQwen4ProjectorMatchesParent checks the installed projector on the
+// two request colors and an asymmetric image with structure inside patches.
+// Qwen/Qwen4-35B-A3B c93e56b8, original Transformers e0eb2810 eager CPU,
+// Qwen2VLImageProcessor on the parent preprocessing config. Each bound is
+// the L2 distance of that parent's BF16 row to its FP32 row on the same
+// pixels. The model, processor and receipt hashes are in the fixture.
+func TestQwen4ProjectorMatchesParent(t *testing.T) {
+	const name = "Qwen4-35B-A3B"
+	pin := testcheck.Must(model.OpenPinnedRecipe(name, modeltest.Directory(t, name)))(t)
+	paths := pin.Paths()
+	path := paths[len(paths)-1]
+	if testcheck.Must(dataset.HashFile(path))(t) != "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e" {
+		t.Fatal("installed projector differs from the pinned BF16 release")
+	}
+	var ref struct {
+		Cases []struct {
+			Name, Pixels  string
+			Width, Height int
+			Grid          [3]int
+			Reference     []byte
+			Bounds        []float64
+		}
+	}
+	readQwen4Reference(t, "testdata/qwen4_parent_vision.json.gz", "ad857431c6fa66c751d53e5cec840e168b2c2c130027f5c7250604655b83401c", &ref)
+	_, _, profile, err := projector.InspectProjection(t.Context(), path, nil)
+	testcheck.NoError(t, err)
+	vision := testcheck.Must(projector.OpenAs[*projector.Qwen3VLRunner](t.Context(), path, projector.OpenOptions{CUDA: true, MediaPreprocess: profile}))(t)
+	defer func() { testcheck.NoError(t, vision.Close()) }()
+	for _, c := range ref.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			im := image.NewRGBA(image.Rect(0, 0, c.Width, c.Height))
+			switch c.Name {
+			case "red", "blue":
+				fill := color.RGBA{R: 255, A: 255}
+				if c.Name == "blue" {
+					fill = color.RGBA{B: 255, A: 255}
+				}
+				draw.Draw(im, im.Bounds(), image.NewUniform(fill), image.Point{}, draw.Src)
+			case "pattern":
+				for y := range c.Height {
+					for x := range c.Width {
+						im.SetRGBA(x, y, color.RGBA{R: uint8(x / 13 % 2 * 255), G: uint8(y / 19 % 2 * 255), B: uint8((x + y) / 31 % 2 * 255), A: 255})
+					}
+				}
+			default:
+				t.Fatal("unexpected image", c.Name)
+			}
+			in := testcheck.Must(projector.PreprocessQwen3VLFrames([]image.Image{im}, vision.Spec(), profile.Image))(t)
+			grid := [3]int{in.GridT, in.GridH, in.GridW}
+			if pixels := artifact.SHA256Hex(binaryschema.LittleEndian.Float32s(in.PixelValues)); pixels != c.Pixels || grid != c.Grid {
+				t.Fatalf("processed grid %v pixels %s, expected %v %s", grid, pixels, c.Grid, c.Pixels)
+			}
+			got := testcheck.Must(vision.EncodeImage(t.Context(), im, profile.Image))(t)
+			width := vision.Spec().OutputHidden
+			if len(got.DeepstackEmbeddings) != 0 || got.Embeddings.Shape != tensor.MustShape(uint64(width), uint64(len(c.Bounds))) ||
+				len(c.Reference) != len(got.Embeddings.Data)*binaryschema.Uint32Bytes {
+				t.Fatalf("wrong projection %v, expected %d rows", got.Embeddings.Shape, len(c.Bounds))
+			}
+			var worst float64
+			for i, bound := range c.Bounds {
+				var sum float64
+				for j := range width {
+					idx := i*width + j
+					delta := float64(got.Embeddings.Data[idx]) - float64(binaryschema.LittleEndian.Float32(c.Reference[idx*binaryschema.Uint32Bytes:]))
+					sum += delta * delta
+				}
+				distance := math.Sqrt(sum)
+				if !(distance <= bound) {
+					t.Errorf("row %d L2 %g, parent BF16 %g", i, distance, bound)
+				}
+				if bound > 0 {
+					worst = max(worst, distance/bound)
+				}
+			}
+			t.Logf("%d rows, largest distance relative to parent BF16 %g", len(c.Bounds), worst)
+		})
+	}
+}
+
+func readQwen4Reference(t *testing.T, path, digest string, out any) {
+	t.Helper()
+	data := testcheck.Must(os.ReadFile(path))(t)
+	if artifact.SHA256Hex(data) != digest {
+		t.Fatal("changed Qwen4 reference", path)
+	}
+	reader := testcheck.Must(gzip.NewReader(bytes.NewReader(data)))(t)
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(io.ReadAll(reader))(t), out))
+	testcheck.NoError(t, reader.Close())
+}
 
 // TestQwen4OrdinaryRequests checks the installed Q8_0 model and its BF16 projector in one session.
 // These are development prompts. Parent logit comparisons and held-out scores need independent evidence.
@@ -218,11 +311,6 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 // and 2 decode logits missed the absolute half-lead with unrounded scores.
 func checkQwen4Rows(t *testing.T, r *Runner, dir string, paths, prompts []string) {
 	t.Helper()
-	data := testcheck.Must(os.ReadFile("testdata/qwen4_rows.json.gz"))(t)
-	if artifact.SHA256Hex(data) != "8fe4a3d0bd589dcf9ceb7c8fa24ada00b9ddec139cb0e35714e0fb621c5918ef" {
-		t.Fatal("Q8_0 reference changed")
-	}
-	reader := testcheck.Must(gzip.NewReader(bytes.NewReader(data)))(t)
 	var ref struct {
 		Revision string
 		Shards   []string
@@ -235,8 +323,7 @@ func checkQwen4Rows(t *testing.T, r *Runner, dir string, paths, prompts []string
 			}
 		}
 	}
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(io.ReadAll(reader))(t), &ref))
-	testcheck.NoError(t, reader.Close())
+	readQwen4Reference(t, "testdata/qwen4_rows.json.gz", "8fe4a3d0bd589dcf9ceb7c8fa24ada00b9ddec139cb0e35714e0fb621c5918ef", &ref)
 	var receipt hfrepo.SourceReceipt
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Clean(dir)+".source.json"))(t), &receipt))
 	if receipt.Revision != ref.Revision || len(paths) != len(ref.Shards) {

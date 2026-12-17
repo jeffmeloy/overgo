@@ -873,7 +873,11 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 					"dense_after": 24,
 				},
 			}
+			sameRefineModel := len(modelRefRefine) == 2 && len(modelRef) == 2 && modelRefRefine[0] == modelRef[0]
 			modelRef = []any{"47b", 0}
+			if sameRefineModel {
+				modelRefRefine = modelRef
+			}
 		}
 	} else {
 		if strings.TrimSpace(uploadedGuideVideo) != "" {
@@ -1158,10 +1162,13 @@ func BuildWorkflowGraphWithGuides(spec RenderSpec, uploadedRefs []string, upload
 		if mcPrefix == "" {
 			mcPrefix = "bookstudio_mc/clip"
 		}
+		// Always save Pass-1's AV latent (audioSourceAV = node "60") so when 2-Pass 3D-Conv
+		// Latent Upscale (e.g. 960x544 -> 1344x768) is active, the next clip's Pass-1
+		// MiniMaxH3MotionContext receives the exact Pass-1 spatial dimensions + untouched audio.
 		graph["95"] = map[string]any{
 			"class_type": "MiniMaxH3MotionContextSaveLatent",
 			"inputs": map[string]any{
-				"latent":          finalAVLatent,
+				"latent":          audioSourceAV,
 				"filename_prefix": mcPrefix,
 				"clip_index":      1,
 				"pin_frames":      []any{"52", 1},

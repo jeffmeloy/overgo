@@ -349,3 +349,52 @@ func TestBuildWorkflowGraphMotionContextAndSparseHold(t *testing.T) {
 		t.Fatalf("expected MiniMaxH3MotionContextSaveLatent at node 95, got %+v", g["95"])
 	}
 }
+
+func TestBuildWorkflowGraphMotionContextWith2PassLatentUpscale(t *testing.T) {
+	spec := RenderSpec{
+		Graph:                     "ref2va",
+		UNETFile:                  "PRISM_DMAD_PDMD_int8.safetensors",
+		Prompt:                    "Continuation clip inside parlour",
+		Width:                     960,
+		Height:                    544,
+		Frames:                    345,
+		FPS:                       24,
+		Steps:                     8,
+		Seed:                      7777,
+		SamplerName:               "euler",
+		SchedulerName:             "beta",
+		ShiftVideo:                12.0,
+		ShiftAudio:                3.0,
+		UseSparseAttention:        true,
+		UseMotionContext:          true,
+		UploadedMotionLatent:      "parent_mc_latent.safetensors",
+		MotionContextSavePrefix:   "bookstudio_mc/ch1-sc1-sh02",
+		MotionContextLength:       22,
+		MotionContextAudioLength:  120,
+		MotionContextGeiruDrop:    true,
+		MotionContextSoundRelease: 12,
+		LatentUpscaleModel:        "minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors",
+		RefineWidth:               1344,
+		RefineHeight:              768,
+		RefineSteps:               6,
+		RefineDenoise:             0.45,
+	}
+	g := BuildWorkflowGraphWithGuides(spec, []string{"char1.png"}, "", nil, "")
+	// Pass-2 upscale must refine to 1344x768 while SaveLatent saves Pass-1 (node "60") for next clip's Pass-1!
+	saveNode := g["95"].(map[string]any)
+	saveLatentRef := saveNode["inputs"].(map[string]any)["latent"].([]any)
+	if saveLatentRef[0] != "60" {
+		t.Fatalf("MotionContextSaveLatent must save Pass-1 node 60 (960x544), got %+v", saveLatentRef)
+	}
+	// Pass-2 guider must also carry MiniMaxH3SparseHold (node 47b) so join stays dense during refine.
+	refineGuider := g["85"].(map[string]any)["inputs"].(map[string]any)["model"].([]any)
+	if refineGuider[0] != "47b" {
+		t.Fatalf("Pass-2 refine guider should inherit MiniMaxH3SparseHold 47b, got %+v", refineGuider)
+	}
+	// Final video decode separates Pass-2 (node 87) while audio separates Pass-1 (node 60).
+	vidSep := g["62"].(map[string]any)["inputs"].(map[string]any)["av_latent"].([]any)
+	audSep := g["63"].(map[string]any)["inputs"].(map[string]any)["av_latent"].([]any)
+	if vidSep[0] != "87" || audSep[0] != "60" {
+		t.Fatalf("expected video from 87 and audio from 60, got vid=%+v aud=%+v", vidSep, audSep)
+	}
+}

@@ -21,6 +21,9 @@ mkdir -p "$COMFY_DIR/custom_nodes"
 if [ ! -d "$COMFY_DIR/custom_nodes/ComfyUI-MiniMaxH3-LowVRAM/.git" ]; then
   git clone --depth 1 https://github.com/lericogit/ComfyUI-MiniMaxH3-LowVRAM.git "$COMFY_DIR/custom_nodes/ComfyUI-MiniMaxH3-LowVRAM"
 fi
+if [ ! -d "$COMFY_DIR/custom_nodes/ComfyUI-H3-Motion-Context/.git" ]; then
+  git clone --depth 1 https://github.com/NikoDemon80/ComfyUI-H3-Motion-Context.git "$COMFY_DIR/custom_nodes/ComfyUI-H3-Motion-Context"
+fi
 
 echo "=== 2. Install ComfyUI Python dependencies (using Colab CUDA 13 torch) ==="
 pip install -q -r "$COMFY_DIR/requirements.txt"
@@ -41,38 +44,42 @@ fetch() {
   fi
 }
 
-command -v aria2c >/dev/null 2>&1 || (apt-get -qq update && apt-get -qq install -y aria2)
+command -v aria2c >/dev/null 2>&1 && command -v ffmpeg >/dev/null 2>&1 || (apt-get -qq update && apt-get -qq install -y aria2 ffmpeg)
 
 # Remove older lower-precision fp8_scaled if present to save 21 GB NVMe
 rm -f "$MODELS_DIR/diffusion_models/minimax_h3_ref2va_pruned_fp8_scaled.safetensors"
 
-# Shared H3-Encoder (15.7 GB NVFP4 AWQ — shared by BOTH MiniMax-H3-Image and MiniMax-H3-Ref2VA!)
+# Shared H3-Encoder (15.7 GB NVFP4 AWQ — shared by MiniMax-H3-Image and MiniMax-H3-Ref2VA)
 fetch "$MODELS_DIR/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors" \
   "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"
 
-# H3-VisualVAE (5.2 GB) + H3-AudioVAE (0.6 GB, 32kHz stereo) + H3-ImageVAE (1.2 GB)
+# H3-VisualVAE (5.2 GB) + H3-AudioVAE (0.6 GB, 32kHz stereo)
 fetch "$MODELS_DIR/vae/minimax_h3_video_vae_fp16.safetensors" \
   "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors"
 fetch "$MODELS_DIR/vae/minimax_h3_audio_vae_fp32.safetensors" \
   "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors"
-fetch "$MODELS_DIR/vae/minimax_h3_image_vae_fp16.safetensors" \
-  "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors"
 
-# H3-Ref2VA Pruned INT8 ConvRot (21.0 GB — Comfy-Org #1 recommended quant for PyTorch cu130!)
-fetch "$MODELS_DIR/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors" \
-  "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors"
-
-# Dedicated MiniMax-H3-Image Pruned INT8 ConvRot (21.0 GB — crisp 1344x768 studio portraits/rooms/props!)
-fetch "$MODELS_DIR/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors" \
-  "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors"
-
-# LightX2V Turbo-8 v1.1 768p LoRA (1.96 GB — crisp er_sde + beta 8-step sampling!)
-fetch "$MODELS_DIR/loras/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors" \
-  "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors"
-
-# Stage-2 Learned 3D-Conv Latent Upscaler (691 MB — crisp 960x544 -> 1600x896/1920x1088 latent refinement!)
+# Stage-2 Learned 3D-Conv Latent Upscaler (691 MB — crisp 960x544 -> 1344x768 latent refinement)
 fetch "$MODELS_DIR/latent_upscale_models/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors" \
   "https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler/resolve/main/minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_fp16.safetensors"
+
+STACK_MODE="${STACK_MODE:-v5-prism}"
+if [ "$STACK_MODE" = "v5-prism" ] || [ "${DOWNLOAD_PRISM:-0}" = "1" ]; then
+  # Recommended v5 CFG-distilled 8-step checkpoint (~18.9 GiB, BasicGuider + euler/beta + 12/3 shift)
+  fetch "$MODELS_DIR/diffusion_models/PRISM_DMAD_PDMD_int8.safetensors" \
+    "https://huggingface.co/OliviaRossi/Minimax-h3_Singularity-x-10Eros-Max_PRISM/resolve/main/PRISM_DMAD_PDMD_int8.safetensors"
+fi
+
+if [ "$STACK_MODE" != "v5-prism" ]; then
+  fetch "$MODELS_DIR/vae/minimax_h3_image_vae_fp16.safetensors" \
+    "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors"
+  fetch "$MODELS_DIR/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors" \
+    "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors"
+  fetch "$MODELS_DIR/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors" \
+    "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors"
+  fetch "$MODELS_DIR/loras/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors" \
+    "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_ref2v_turbo_8step_v1.1_768p_comfyui_bf16.safetensors"
+fi
 
 echo "=== 4. Launch ComfyUI H3 LowVRAM worker on 127.0.0.1:${PORT} ==="
 pkill -f "ComfyUI/main.py" 2>/dev/null || true

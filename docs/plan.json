@@ -22,7 +22,7 @@
   "items": [
     {
       "id": "dataset-release",
-      "title": "Produce all four M6 views from one membership. External train includes audit families. Require explicit fit membership before any update, and original contexts for evaluation. Reuse offline readers for recovery and parity. Keep curation outside serving.",
+      "title": "Use the verified fit membership for all four exports. Reuse the offline readers on clean, interrupted and unchanged generations. Keep the reference split diagnostic and audit inputs sealed. Prove parity before live qualification.",
       "steps": [
         {
           "id": "export",

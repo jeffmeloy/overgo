@@ -180,9 +180,23 @@ func TestReleasedSelectionsKeepOneItemPerFamily(t *testing.T) {
 	for _, id := range eligible {
 		view.Records = append(view.Records, dataset.Record{ID: id, Group: family[id]})
 	}
-	evidence, reps, err := run.developmentFamilies(t.Context(), view)
+	source := testcheck.Must(artifact.IdentifyBytes(artifact.KindDataset, data))(t)
+	view = testcheck.Must(dataset.NewMembership(source, 0, dataset.SliceViewDevelopment, view.Records))(t)
+	var records []dataset.Record
+	for _, id := range train {
+		records = append(records, dataset.Record{ID: id, Group: family[id]})
+	}
+	fit := testcheck.Must(dataset.NewMembership(source, view.Seed, dataset.SliceViewFit, records))(t)
+	evidence, reps, err := run.developmentFamilies(t.Context(), view, &fit.ID)
 	testcheck.NoError(t, err)
-	if evidence.Refusal != "" || evidence.Candidates != len(expected.candidates) || evidence.Withheld != len(withheld) || !maps.Equal(evidence.Excluded, excluded) || evidence.Duplicates == 0 {
+	// A stale selection must be refused before even the first phrase fit.
+	stale := testcheck.Must(dataset.NewMembership(source, view.Seed, dataset.SliceViewFit, records[1:]))(t)
+	run.phraseVectors = &conversationVectors{}
+	if _, _, err := run.developmentFamilies(t.Context(), view, &stale.ID); err == nil || !strings.Contains(err.Error(), "differ from fit membership") {
+		t.Fatalf("stale fit reached phrase fitting: %v", err)
+	}
+	run.phraseVectors = nil
+	if evidence.FitMembership != fit.ID || evidence.Refusal != "" || evidence.Candidates != len(expected.candidates) || evidence.Withheld != len(withheld) || !maps.Equal(evidence.Excluded, excluded) || evidence.Duplicates == 0 {
 		t.Fatalf("derived development split disagrees with recorded stages: %+v", evidence)
 	}
 	for _, entry := range expected.related {

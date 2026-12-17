@@ -231,6 +231,18 @@ func run() error {
 		}
 		root := filepath.Dir(*panelPath)
 		if request.Curation != nil {
+			if id := request.Curation.FitMembership; id != nil {
+				fit, found, err := dataset.LoadMembership(ctx, store, *id)
+				if err != nil {
+					return err
+				}
+				if !found || fit.Partition != dataset.SliceViewFit || len(fit.Records) == 0 {
+					return fmt.Errorf("evaluate: expected a nonempty fit membership at %s", *id)
+				}
+				if err := dataset.ValidateSplitIsolation([]dataset.Membership{view, fit}); err != nil {
+					return err
+				}
+			}
 			for _, src := range request.Curation.Sources {
 				same, err := pathidentity.Same(filepath.Join(root, src.Path), *suiteOut)
 				if err != nil && !errors.Is(err, os.ErrNotExist) {

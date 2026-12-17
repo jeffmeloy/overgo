@@ -352,20 +352,29 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 	cur := map[string]any{"fit_phrases": true, "sources": []any{train}, "responses": calls, "batch_size": 1, "query": "question 1", "k1": 1.2, "b": 0.75, "family_judge": "judge", "rewriter": "writer"}
 	spec := map[string]any{"curation": cur, "graph": map[string]any{"max_levels": 5, "gain_epsilon": 1e-12, "min_size": 4, "min_weight": "0.1", "outlier_ratio": "2", "neighbours": 2, "subsamples": 2, "resolutions": []string{"1"}},
 		"space": map[string]any{"model": "frozen", "processor": "pinned", "modality": "text", "dimensions": 2, "numerics": "unit f32"}, "design": "estimate", "half_width": 0.25, "z": 1.96}
-	publish := func(records ...dataset.Record) artifact.ID {
+	put := func(seed uint64, partition string, records ...dataset.Record) artifact.ID {
 		t.Helper()
-		view := testcheck.Must(dataset.NewMembership(source, 0, "development", records))(t)
+		view := testcheck.Must(dataset.NewMembership(source, seed, partition, records))(t)
 		content := testcheck.Must(view.Content())(t)
 		_, err := store.Commit(t.Context(), artifact.Batch{Key: view.ID.String(), Artifacts: []artifact.Descriptor{content.Descriptor}, Contents: []artifact.Content{content}})
 		testcheck.NoError(t, err)
 		return view.ID
 	}
+	publish := func(records ...dataset.Record) artifact.ID { return put(0, "development", records...) }
+	fitRecord := dataset.Record{ID: ids[3], Group: ids[3]}
+	fit := put(0, "fit", fitRecord)
 	a, b := dataset.Record{ID: ids[0], Group: ids[0]}, dataset.Record{ID: ids[1], Group: ids[0]}
 	good := publish(a, b)
 	wrong := publish(a, dataset.Record{ID: ids[1], Group: ids[1]})
 	short := publish(a)
 	extra := publish(a, b, dataset.Record{ID: ids[2], Group: ids[2]})
+	wrongFits := []artifact.ID{
+		good, put(1, "fit", fitRecord), put(0, "fit"), put(0, "fit", fitRecord, a), put(0, "fit", dataset.Record{ID: ids[2], Group: ids[2]}),
+		put(0, "fit", dataset.Record{ID: ids[3], Group: ids[2]}),
+		testutil.ArtifactID(t, artifact.KindDatasetShard, "unknown"),
+	}
 	testcheck.NoError(t, store.Close())
+	var binding string
 	input, output := filepath.Join(dir, "request.json"), filepath.Join(dir, "selection.json")
 	check := func(view artifact.ID, valid bool) {
 		t.Helper()
@@ -389,6 +398,7 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 			Items     []struct{ Family string }
 			Retrieval map[string]map[string]float64
 			Families  *struct {
+				Fit     artifact.ID `json:"fit_membership"`
 				Phrases *struct {
 					Version       string
 					Clusters      int
@@ -422,6 +432,10 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		if len(panel.Items) != 1 || panel.Items[0].Family != a.Group || panel.Families == nil || panel.Families.Candidates < 1 || panel.Families.Refusal == "" || !artifact.ValidHexDigest(panel.Families.Binding) {
 			t.Fatalf("expected one family with an explicit calibration fallback, got %+v", panel)
 		}
+		if panel.Families.Fit != fit {
+			t.Fatalf("fit membership %s, want %s for record 8 alone", panel.Families.Fit, fit)
+		}
+		binding = panel.Families.Binding
 		phrases := panel.Families.Phrases
 		if phrases == nil || phrases.Clusters != 1 || !artifact.ValidHexDigest(phrases.Version) || phrases.Sets["reward"].Words != 4 || phrases.Sets["held-out"].Words != 4 {
 			t.Fatalf("fit partition must contain only the two answers of record 8: %+v", phrases)
@@ -457,6 +471,22 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		}
 	}
 	check(good, true)
+	discovered := binding
+	for _, id := range wrongFits {
+		cur["fit_membership"] = id
+		check(good, false)
+	}
+	cur["fit_membership"] = fit
+	check(good, true)
+	if discovered != binding {
+		t.Fatalf("confirming the same fit changed the derived evidence")
+	}
+	train["terms"] = "internal only"
+	check(good, true)
+	if discovered == binding {
+		t.Fatal("source terms did not change the release binding")
+	}
+	train["terms"] = "local"
 	cur["system_prompt_variant"] = "deslop"
 	check(good, false)
 	// Only label 8 is in the fit. A call on either development record
@@ -488,6 +518,9 @@ New system prompt:
 		record("judge", "Prompt:\n"+text+"\n\nAnswer:\nanswer 8\nnext 8\n\nDoes the Prompt state any fact that appears in the Answer? Answer with exactly one word: yes or no.", "no", map[string]any{"temperature": 0, "max_tokens": 3})
 	}
 	check(good, true)
+	if discovered == binding {
+		t.Fatal("system threshold and prompt evidence omitted from binding")
+	}
 	cur["system_prompt_variant"] = "unknown"
 	check(good, false)
 	delete(cur, "system_prompt_variant")

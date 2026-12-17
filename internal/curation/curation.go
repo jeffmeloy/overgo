@@ -28,6 +28,9 @@ var cleanRules []byte
 // Embed each distinct cleaned text once in conversation ID and turn order.
 // A separate optional query uses the same space and the membership's BM25 fit.
 type PanelCuration struct {
+	// FitMembership pins the derived fit selection before any phrase, rewrite or prompt replay.
+	// Omit it for read-only discovery of the selection.
+	FitMembership *artifact.ID `json:"fit_membership,omitempty"`
 	// FitPhrases scores only the fit families of a full source replay.
 	FitPhrases bool `json:"fit_phrases,omitempty"`
 	// Rewriter requests the recorded M4 replay on the fit slice. Without
@@ -62,8 +65,8 @@ func (c PanelCuration) admitted(ctx context.Context, root string, view dataset.M
 		c.FluencyScorer != "" && (c.Rewriter == "" || !dataset.ValidName(c.FluencyScorer)) {
 		return nil, errors.New("dataset: rewrite replay requires fitted phrases and valid model roles")
 	}
-	if c.FitPhrases && c.FamilyJudge == "" {
-		return nil, errors.New("dataset: phrase fitting needs full family replay")
+	if (c.FitPhrases || c.FitMembership != nil) && c.FamilyJudge == "" {
+		return nil, errors.New("dataset: fit membership needs full family replay")
 	}
 	if c.Images != nil && c.FamilyJudge == "" {
 		return nil, errors.New("dataset: images require full family replay")
@@ -199,7 +202,7 @@ func (c PanelCuration) replay(ctx context.Context, root string, view dataset.Mem
 			run.phraseVectors = &vectors
 			run.rewriter, run.scorer, run.systemVariant = c.Rewriter, c.FluencyScorer, c.SystemVariant
 		}
-		families, representatives, err = run.developmentFamilies(ctx, view)
+		families, representatives, err = run.developmentFamilies(ctx, view, c.FitMembership)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -208,8 +211,10 @@ func (c PanelCuration) replay(ctx context.Context, root string, view dataset.Mem
 				return nil, nil, nil, err
 			}
 			families.Media = admission.media
-			families.Binding = digestOf([]string{families.Binding, admission.media.Binding})
 		}
+		// Source digests, roles and terms remain part of the evidence even
+		// where the records and their selected families are unchanged.
+		families.Binding = digestOf([]any{view.ID, families, c.Sources, artifact.SHA256Hex(cleanRules), space, c.FamilyJudge, c.Rewriter, c.FluencyScorer})
 	}
 	rows := make(map[string]PanelVector, len(view.Records))
 	for _, record := range view.Records {
@@ -239,19 +244,20 @@ func (c PanelCuration) replay(ctx context.Context, root string, view dataset.Mem
 // development membership. Counts summarize exclusions without returning
 // the conversations or vectors of other partitions.
 type FamilyEvidence struct {
-	Phrases    *PhraseEvidence `json:"phrases,omitempty"`
-	Media      *MediaEvidence  `json:"media,omitempty"`
-	Binding    string          `json:"binding"`
-	Candidates int             `json:"candidates"`
-	Verified   int             `json:"verified"`
-	Duplicates int             `json:"duplicates"`
-	Flagged    int             `json:"flagged"`
-	Withheld   int             `json:"withheld"`
-	Excluded   map[string]int  `json:"excluded,omitempty"`
-	Refusal    string          `json:"refusal,omitempty"`
-	Question   string          `json:"min_question"`
-	Answer     string          `json:"min_answer"`
-	Related    string          `json:"related_threshold"`
+	FitMembership artifact.ID     `json:"fit_membership"`
+	Phrases       *PhraseEvidence `json:"phrases,omitempty"`
+	Media         *MediaEvidence  `json:"media,omitempty"`
+	Binding       string          `json:"binding"`
+	Candidates    int             `json:"candidates"`
+	Verified      int             `json:"verified"`
+	Duplicates    int             `json:"duplicates"`
+	Flagged       int             `json:"flagged"`
+	Withheld      int             `json:"withheld"`
+	Excluded      map[string]int  `json:"excluded,omitempty"`
+	Refusal       string          `json:"refusal,omitempty"`
+	Question      string          `json:"min_question"`
+	Answer        string          `json:"min_answer"`
+	Related       string          `json:"related_threshold"`
 }
 
 // These are the recording's settings in combine_sharegpt 6dfb8ff6, SPEC
@@ -261,7 +267,7 @@ var (
 	referenceLimits     = nearLimits{minJaccard: "0.6", minQuestion: "0.9", minAnswer: "0.9"}
 )
 
-func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Membership) (*FamilyEvidence, map[string]string, error) {
+func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Membership, expectedFit *artifact.ID) (*FamilyEvidence, map[string]string, error) {
 	candidates, err := run.candidates(ctx, referenceCandidates)
 	if err != nil {
 		return nil, nil, err
@@ -305,8 +311,19 @@ func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Member
 			return nil, nil, errors.New("dataset: derived families differ from development membership")
 		}
 	}
+	records := make([]dataset.Record, len(train))
+	for index, id := range train {
+		records[index] = dataset.Record{ID: id, Group: related.family[id]}
+	}
+	fit, err := dataset.NewMembership(view.Source, view.Seed, dataset.SliceViewFit, records)
+	if err != nil {
+		return nil, nil, err
+	}
+	if expectedFit != nil && fit.ID != *expectedFit {
+		return nil, nil, errors.New("dataset: derived families differ from fit membership")
+	}
 	clusters := run.cluster(verdicts, limits)
-	summary := &FamilyEvidence{Flagged: len(clusters.flags), Candidates: len(candidates), Withheld: len(related.withheld), Excluded: excluded, Refusal: cal.refused,
+	summary := &FamilyEvidence{FitMembership: fit.ID, Flagged: len(clusters.flags), Candidates: len(candidates), Withheld: len(related.withheld), Excluded: excluded, Refusal: cal.refused,
 		Question: limits.minQuestion, Answer: limits.minAnswer, Related: related.threshold,
 		Binding: digestOf(append(slices.Clone(cal.rows), related.thresholdRow))}
 	for id, leader := range clusters.representative {
@@ -336,15 +353,10 @@ func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Member
 			if err != nil {
 				return nil, nil, err
 			}
-			summary.Binding = digestOf([]string{summary.Binding, digestOf(table.SystemPrompts)})
 		}
 		// Keep just the aggregate in the panel, freeing the trie and entries.
 		stats := table.PhraseEvidence
 		summary.Phrases = &stats
-		summary.Binding = digestOf([]string{summary.Binding, table.Version, table.RewriteDigest})
-		if table.Rewrites != nil {
-			summary.Binding = digestOf([]string{summary.Binding, run.rewriter, run.scorer, digestOf(table.Rewrites)})
-		}
 	}
 	return summary, related.representative, nil
 }

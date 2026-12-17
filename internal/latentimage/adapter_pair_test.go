@@ -111,3 +111,74 @@ func TestAdapterReplacementPreservesEveryOtherTensorAndScale(t *testing.T) {
 		t.Fatal("wrote the original")
 	}
 }
+
+// TestWeightTrialRequiresTheSameControlGraphAndEveryPair checks that a depth
+// comparison uses the full control stack with only the chosen rank changed.
+func TestWeightTrialRequiresTheSameControlGraphAndEveryPair(t *testing.T) {
+	t.Parallel()
+	spec := denoiserSpec()
+	base := &safetensors.Source{Tensors: map[string]safetensors.Tensor{}}
+	for name, shape := range testcheck.Must(RotaryWeightShapes(spec))(t) {
+		base.Tensors[name] = safetensors.Tensor{Name: name, DType: "BF16", Shape: shape}
+	}
+	const site = "text_embedder.blocks.0.proj"
+	makeAdapter := func(rank, other, channels, bias int, extra string) *mediaAdapter {
+		shapes := map[string][]int{
+			"video_embedder.weight": {spec.Hidden, channels}, "video_embedder.bias": {bias},
+			site + adapterAKey: {rank, spec.Hidden}, site + adapterBKey: {spec.Hidden, rank},
+			"layers.0.proj.q" + adapterAKey: {other, spec.Hidden}, "layers.0.proj.q" + adapterBKey: {spec.Hidden, other},
+		}
+		if extra != "" {
+			shapes[extra+adapterAKey] = []int{1, spec.InChannels}
+			shapes[extra+adapterBKey] = []int{spec.Hidden, 1}
+		}
+		values := map[string][]float32{}
+		for name, shape := range shapes {
+			n := 1
+			for _, d := range shape {
+				n *= d
+			}
+			values[name] = make([]float32, n)
+		}
+		return testcheck.Must(readMediaAdapter(writeAdapter(t, "control", values, shapes)))(t)
+	}
+	type trial interface {
+		depthGraph(TransformerSpec, *safetensors.Source, string) (artifact.ID, int, error)
+	}
+	width := 3 * spec.InChannels
+	parent, ok := any(makeAdapter(2, 2, width, spec.Hidden, "")).(trial)
+	if !ok {
+		t.Fatal("a readable adapter can contain unused control weights or a wrong depth width")
+	}
+	id, channels, err := parent.depthGraph(spec, base, site)
+	testcheck.NoError(t, err)
+	if id.Kind() != artifact.KindProfile || channels != 2*spec.InChannels {
+		t.Fatal("wrong control graph", id, channels)
+	}
+	for _, other := range []int{2, 1} {
+		next := any(makeAdapter(1, other, width, spec.Hidden, "")).(trial)
+		got, n, err := next.depthGraph(spec, base, site)
+		testcheck.NoError(t, err)
+		if (id == got) != (other == 2) || n != channels {
+			t.Fatal("ignored a different projection or compared the chosen rank", other, id, got, n)
+		}
+	}
+	for _, bad := range []*mediaAdapter{
+		makeAdapter(1, 2, spec.InChannels, spec.Hidden, ""),
+		makeAdapter(1, 2, width-1, spec.Hidden, ""),
+		makeAdapter(1, 2, width, spec.Hidden-1, ""),
+		makeAdapter(1, 2, width, spec.Hidden, "unbound"),
+		makeAdapter(1, 2, width, spec.Hidden, "video_embedder"),
+	} {
+		if _, _, err := any(bad).(trial).depthGraph(spec, base, site); err == nil {
+			t.Fatal("admitted a missing or malformed control binding", bad)
+		}
+	}
+	if _, _, err := parent.depthGraph(spec, base, "missing"); err == nil {
+		t.Fatal("absent target")
+	}
+	delete(base.Tensors, site+".weight")
+	if _, _, err := parent.depthGraph(spec, base, site); err == nil {
+		t.Fatal("accepted an incomplete generator")
+	}
+}

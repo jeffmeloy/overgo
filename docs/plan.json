@@ -59,15 +59,15 @@
           ]
         },
         {
-          "id": "weight-graph",
-          "title": "Check the teacher and the compiled adapter on the frozen generator's depth graph before opening any audit family.",
-          "verify": "go test ./internal/latentimage -count=1 -run '^TestWeightTrialRequiresTheSameControlGraphAndEveryPair$'",
+          "id": "memory-support",
+          "title": "Measure whether matched Engram keys carry useful next-word evidence before allocating a reader.",
+          "verify": "go test ./internal/dataset -count=1 -run '^TestMemorySupportUsesOnlyPastWordsAndFrozenFitContinuations$'",
           "files": [
-            "internal/latentimage",
+            "internal/dataset",
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "The teacher comes from the MOSS Ultra import. Fit 14743b66 used MOSS Image SFT, whose generator must stay fixed. Use the serving compiler on the host. Require the same control width, full tensor coverage and matching input and output dimensions, allowing only the frozen change in rank. Refuse ignored sites or an incompatible base. Record the two graph checks before any GPU draws."
+          "rationale": "Of 339 distinct development keys, 93 occurred in fit. Address overlap alone says nothing about the following word. Reuse the released prefix scan. For each order report eligible positions, misses, ambiguous keys, correct unique continuations and conflicts versus shuffled keys with equal support. Freeze counts on fit only. Keep turn and family boundaries. Separate exact lookup from transfer, synthetic case numbers and any training. Never read audit text."
         },
         {
           "id": "weight-audit",
@@ -77,10 +77,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Reuse the frozen audit rules on independent teacher and retention families. Compare the reloaded recipe with its unchanged parent. Require the predeclared task gain within protected bounds. Charge capture, fitting, rank, loading and serving costs. Keep misses and inconclusive outcomes. Never use audit outcomes to choose rank or refit.\n\nNote: Freeze 14743b66 at rank 48. Preserve all other teacher tensors including the widened embedder. Exclude the chair and table family.",
-          "depends_on": [
-            "pilots/weight-graph"
-          ]
+          "rationale": "Freeze fit 14743b66 and adapter 6fce3f4d at rank 48, keeping 524 tensors. Require the matching SFT graph and a predeclared gain with protected bounds. Use disjoint independent depth and retention families. Exclude the chair and table family, prior comparisons and reserved audit families. Compare to the unchanged parent. Charge capture, fit, load and serving. Keep misses and inconclusive results. Never select rank or refit on audit outcomes."
         },
         {
           "id": "frozen-memory",

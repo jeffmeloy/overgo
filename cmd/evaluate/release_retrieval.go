@@ -515,7 +515,8 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 				if o.pack != "" {
 					probe, frozen = frozen, probe
 				}
-				result, err := qualified.CompilePilotWeight(ctx, store, roots, build, probe, frozen, probeSites, prepare, native.CheckRows, pilotTeacher)
+				load := func(site string) (evaluation.WeightTeacher, error) { return pilotTeacher(roots, site, model) }
+				result, err := qualified.CompilePilotWeight(ctx, store, roots, build, probe, frozen, probeSites, prepare, native.CheckRows, load)
 				if err != nil {
 					return err
 				}

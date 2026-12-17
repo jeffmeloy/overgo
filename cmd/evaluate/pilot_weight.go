@@ -28,7 +28,7 @@ func readPair(path, site string) (artifact.ID, composition.ThinMap, error) {
 
 // pilotTeacher admits only the pinned local control adapter. The native
 // generator and the teacher are separate imports.
-func pilotTeacher(roots dataroot.Roots, site string) (evaluation.WeightTeacher, error) {
+func pilotTeacher(roots dataroot.Roots, site, model string) (evaluation.WeightTeacher, error) {
 	declaration, err := modelartifact.ReadLocalImport(filepath.Join("internal", "modelrecipe", "moss_ultra_import.json"))
 	if err != nil {
 		return evaluation.WeightTeacher{}, err
@@ -50,17 +50,21 @@ func pilotTeacher(roots dataroot.Roots, site string) (evaluation.WeightTeacher, 
 			}
 			return data, loaded, err
 		}
-		assemble := func(patch artifact.Content) (out artifact.ID, kept int, err error) {
+		assemble := func(patch artifact.Content) (out evaluation.WeightPackage, err error) {
 			dir, err := os.MkdirTemp(roots.Scratch(), "pilot-package-")
 			if err != nil {
-				return out, 0, err
+				return out, err
 			}
 			defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 			file := filepath.Join(dir, "projection.safetensors")
 			if err := os.WriteFile(file, patch.Data, 0o600); err != nil {
-				return out, 0, err
+				return out, err
 			}
-			return latentimage.ReplaceAdapterPair(path, file, site, filepath.Join(dir, "adapters"), id, patch.Descriptor.ID)
+			assembled, err := latentimage.ReplaceAdapterPair(model, path, file, site, filepath.Join(dir, "adapters"), id, patch.Descriptor.ID)
+			if err != nil {
+				return out, err
+			}
+			return evaluation.WeightPackage{Adapter: assembled.ID, Unchanged: assembled.Unchanged, Graph: assembled.Graph, Channels: assembled.Channels}, nil
 		}
 		return evaluation.WeightTeacher{ID: id, Factors: m, Export: write, Assemble: assemble}, nil
 	}

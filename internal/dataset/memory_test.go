@@ -1,7 +1,9 @@
 package dataset
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -89,5 +91,81 @@ func TestSharedMemoryCollisionsRespectReleasedRolesAndProjectScope(t *testing.T)
 	delete(records, "b")
 	if report, err := layout.Measure(t.Context(), fit, dev, read); err == nil || report != nil {
 		t.Fatal("missing record published a partial projection")
+	}
+}
+
+// TestMemorySupportUsesOnlyPastWordsAndFrozenFitContinuations forces every
+// key of an order into the same address. Only identical text can earn credit.
+func TestMemorySupportUsesOnlyPastWordsAndFrozenFitContinuations(t *testing.T) {
+	t.Parallel()
+	source := testutil.ArtifactID(t, artifact.KindDataset, "support")
+	view := func(role, id string, family int) Membership {
+		return testcheck.Must(NewMembership(source, 0, role, []Record{{ID: id, Group: fmt.Sprintf("%016x%048x", family, 0)}}))(t)
+	}
+	fit, dev := view(SliceViewFit, "f", 0), view(SliceViewDevelopment, "d", 1)
+	layout := MemoryLayout{Project: "project", Revision: "one", Rows: 1}
+	type measurer interface {
+		MeasureSupport(context.Context, Membership, Membership, func(string) []ReferenceTurn) (*MemoryReport, error)
+	}
+	probe, ok := any(layout).(measurer)
+	if !ok {
+		t.Fatal("an address hit alone cannot say whether the next word was available in fit")
+	}
+	type counts struct {
+		Eligible, Missing, Ambiguous, Correct, Conflicts, Compared int
+		Shuffled                                                   int `json:"shuffled_correct"`
+	}
+	run := func(train, eval []string) []counts {
+		t.Helper()
+		read := func(id string) []ReferenceTurn {
+			var words []string
+			switch id {
+			case "f":
+				words = train
+			case "d":
+				words = eval
+			default:
+				t.Fatalf("read sealed record %q", id)
+			}
+			turns := []ReferenceTurn{{Role: RoleSystem, Kind: TurnText, Text: "z amber"}, {Role: RoleUser, Kind: "image", Text: "z amber"}}
+			for i, s := range words {
+				turns = append(turns, ReferenceTurn{Role: []string{RoleUser, RoleAssistant}[i%2], Kind: TurnText, Text: s})
+			}
+			return turns
+		}
+		old := testcheck.Must(layout.Measure(t.Context(), fit, dev, read))(t)
+		got := testcheck.Must(probe.MeasureSupport(t.Context(), fit, dev, read))(t)
+		if old.Fit != got.Fit || old.Development != got.Development || old.Version != got.Version || old.Layout != got.Layout {
+			t.Fatal("changed projection")
+		}
+		raw := testcheck.Must(json.Marshal(got))(t)
+		if bytes.Contains(raw, []byte("amber")) {
+			t.Fatal("published raw terms")
+		}
+		var evidence struct {
+			Support []counts `json:"support"`
+		}
+		testcheck.NoError(t, json.Unmarshal(raw, &evidence))
+		if len(evidence.Support) != 3 {
+			t.Fatal("missing order", evidence)
+		}
+		return evidence.Support
+	}
+	a := run([]string{"A red", "b blue", "c red", "C blue", "a RED"}, []string{"a red", "a blue", "B blue", "c red", "z amber", "z amber", "red a", "a"})
+	if a[0] != (counts{7, 3, 1, 2, 1, 3, 1}) || a[1] != (counts{}) || a[2] != (counts{}) {
+		t.Fatal("fit changed, crossed turns or counted collisions", a)
+	}
+	b := run([]string{"one two three red", "four five six blue"}, []string{"one two three red", "one two three blue", "unknown two three red"})
+	for i, c := range b {
+		if c.Eligible != 9-3*i || c.Missing != 1 || c.Ambiguous != 0 || c.Correct != 7-3*i || c.Conflicts != 1 || c.Compared != c.Correct+c.Conflicts {
+			t.Fatal("wrong prefix or coverage", i, c)
+		}
+	}
+	if b[2].Shuffled != 1 {
+		t.Fatal("shuffled the answer instead of the previous key", b)
+	}
+	c := run([]string{"one two three red"}, []string{"one two three red"})
+	if c[2].Correct != 1 || c[2].Compared != 0 || c[2].Shuffled != 0 {
+		t.Fatal("compared a singleton to itself", c)
 	}
 }

@@ -20,8 +20,9 @@ const MemoryVersion = "word-nfc-lower-" + unicode.Version + "-blake2b256-v1"
 const (
 	// MemoryHeads counts the independent tables per order, from unigrams through trigrams.
 	// Use the layout of SharedEngramMemorySite 7c8df4e183c700354147fd5f5e41081cd60fe160.
-	MemoryHeads  = 4
-	memoryOrders = 3
+	MemoryHeads = 4
+	// MemoryOrders counts the lengths emitted at a completed word.
+	MemoryOrders = 3
 )
 
 // MemoryKey names a completed n-gram and its half-open byte span in visible text.
@@ -55,7 +56,7 @@ func (k MemoryKey) Hashes(namespace [32]byte) [MemoryHeads]uint64 {
 // Its zero value starts a new stream.
 type MemoryPrefix struct {
 	offset, start int
-	history       [memoryOrders - 1]MemoryKey
+	history       [MemoryOrders - 1]MemoryKey
 }
 
 // Scan consumes the new bytes of visible, retaining an unfinished word and
@@ -106,7 +107,7 @@ func (p *MemoryPrefix) Scan(visible string, boundary bool, emit func(MemoryKey))
 	}
 	if boundary {
 		closeWord()
-		p.history = [memoryOrders - 1]MemoryKey{}
+		p.history = [MemoryOrders - 1]MemoryKey{}
 	}
 	return nil
 }

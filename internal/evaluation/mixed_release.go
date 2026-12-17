@@ -267,7 +267,7 @@ func (q QualifiedRelease) MeasureReleasedMemory(ctx context.Context, store artif
 	if err != nil {
 		return artifact.Content{}, err
 	}
-	report, err := layout.Measure(ctx, fit, dev, func(id string) []dataset.ReferenceTurn {
+	report, err := layout.MeasureSupport(ctx, fit, dev, func(id string) []dataset.ReferenceTurn {
 		var turns []dataset.ReferenceTurn
 		for _, msg := range s.Conversations[id].Messages {
 			turns = append(turns, dataset.ReferenceTurn{Role: msg.Role, Kind: dataset.TurnText, Text: msg.Content})
@@ -277,7 +277,7 @@ func (q QualifiedRelease) MeasureReleasedMemory(ctx context.Context, store artif
 	if err != nil {
 		return artifact.Content{}, err
 	}
-	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/released-memory/v1"), struct {
+	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/released-memory/v2"), struct {
 		Handoff     artifact.ID           `json:"handoff"`
 		Release     artifact.ID           `json:"release"`
 		Source      artifact.ID           `json:"source"`

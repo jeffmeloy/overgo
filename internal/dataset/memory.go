@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"overgo/internal/artifact"
 	"overgo/internal/tokenizer"
@@ -22,10 +23,79 @@ type MemoryLayout struct {
 
 // MemoryReport binds both projections without publishing text or individual addresses.
 type MemoryReport struct {
-	Layout      MemoryLayout `json:"layout"`
-	Version     string       `json:"version"`
-	Fit         MemoryCounts `json:"fit"`
-	Development MemoryCounts `json:"development"`
+	Layout      MemoryLayout                          `json:"layout"`
+	Version     string                                `json:"version"`
+	Fit         MemoryCounts                          `json:"fit"`
+	Development MemoryCounts                          `json:"development"`
+	Support     [tokenizer.MemoryOrders]MemorySupport `json:"support,omitzero"`
+}
+
+// MemorySupport counts development positions following a prefix of one
+// order. Exact text lookup bounds what collision-free addresses could do.
+type MemorySupport struct {
+	Order           int `json:"order"`
+	Eligible        int `json:"eligible"`
+	Missing         int `json:"missing"`
+	Ambiguous       int `json:"ambiguous"`
+	Correct         int `json:"correct"`
+	Conflicts       int `json:"conflicts"`
+	Compared        int `json:"compared"`
+	ShuffledCorrect int `json:"shuffled_correct"`
+}
+
+type memoryFollowers struct {
+	next     map[string]string
+	shuffled map[string]string
+}
+
+// freeze rotates the unambiguous fit keys by one in canonical text order.
+// Both lookups answer on the same positions. A lone key has no control.
+func (f *memoryFollowers) freeze() {
+	var keys []string
+	for key, word := range f.next {
+		if word != "" {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) < 2 {
+		return
+	}
+	slices.Sort(keys)
+	f.shuffled = make(map[string]string, len(keys))
+	for i, key := range keys {
+		f.shuffled[key] = f.next[keys[(i+1)%len(keys)]]
+	}
+}
+
+func (f memoryFollowers) observe(key, word string, fit bool, counts *MemorySupport) {
+	next, found := f.next[key]
+	if fit {
+		// The empty string cannot be a word. Once conflicting continuations
+		// have appeared no further example can resolve the ambiguity.
+		if !found {
+			f.next[key] = word
+		} else if next != word {
+			f.next[key] = ""
+		}
+		return
+	}
+	counts.Eligible++
+	switch {
+	case !found:
+		counts.Missing++
+	case next == "":
+		counts.Ambiguous++
+	case next == word:
+		counts.Correct++
+	default:
+		counts.Conflicts++
+	}
+	if control, ok := f.shuffled[key]; ok {
+		counts.Compared++
+		if control == word {
+			counts.ShuffledCorrect++
+		}
+	}
 }
 
 // MemoryCounts distinguishes repeated terms and variant spellings from address collisions.
@@ -58,6 +128,16 @@ type memoryTable struct {
 // Measure addresses only text from the two verified memberships, in their
 // recorded order. Resolve each conversation after checking its family role.
 func (m MemoryLayout) Measure(ctx context.Context, fit, development Membership, read func(string) []ReferenceTurn) (*MemoryReport, error) {
+	return m.measure(ctx, fit, development, read, false)
+}
+
+// MeasureSupport adds exact continuation counts to the same prefix scan
+// while leaving the original address-only curation records unchanged.
+func (m MemoryLayout) MeasureSupport(ctx context.Context, fit, development Membership, read func(string) []ReferenceTurn) (*MemoryReport, error) {
+	return m.measure(ctx, fit, development, read, true)
+}
+
+func (m MemoryLayout) measure(ctx context.Context, fit, development Membership, read func(string) []ReferenceTurn, support bool) (*MemoryReport, error) {
 	if !ValidName(m.Project) || !ValidName(m.Revision) || m.Rows == 0 || fit.Partition != SliceViewFit || development.Partition != SliceViewDevelopment {
 		return nil, errors.New("dataset: memory needs project, revision, rows and the fit and development views")
 	}
@@ -83,7 +163,18 @@ func (m MemoryLayout) Measure(ctx context.Context, fit, development Membership, 
 	}
 	namespace := sha256.Sum256(scope)
 	table := memoryTable{terms: map[string]memoryAddress{}, addresses: map[memoryAddress]bool{}, heads: map[[3]uint32]bool{}}
+	var followers [tokenizer.MemoryOrders]memoryFollowers
 	for i, counts := range []*MemoryCounts{&report.Fit, &report.Development} {
+		if support {
+			for j := range followers {
+				if i == 0 {
+					report.Support[j].Order = j + 1
+					followers[j].next = map[string]string{}
+				} else {
+					followers[j].freeze()
+				}
+			}
+		}
 		view := views[i]
 		digest := sha256.New()
 		encoder := json.NewEncoder(digest)
@@ -112,7 +203,21 @@ func (m MemoryLayout) Measure(ctx context.Context, fit, development Membership, 
 					return nil, err
 				}
 				var stream tokenizer.MemoryPrefix
+				var previous [tokenizer.MemoryOrders]string
 				err := stream.Scan(turn.Text, true, func(k tokenizer.MemoryKey) {
+					if support {
+						// Scan emits the unigram first. Read the old suffixes
+						// before this word joins any of the new prefixes.
+						if k.Order == 1 {
+							for j, key := range previous {
+								if key == "" {
+									break
+								}
+								followers[j].observe(key, k.Text, i == 0, &report.Support[j])
+							}
+						}
+						previous[k.Order-1] = k.Text
+					}
 					counts.Keys++
 					frequency[k.Text]++
 					if frequency[k.Text] == 2 {

@@ -59,17 +59,6 @@
           ]
         },
         {
-          "id": "memory-support",
-          "title": "Measure whether matched Engram keys carry useful next-word evidence before allocating a reader.",
-          "verify": "go test ./internal/dataset -count=1 -run '^TestMemorySupportUsesOnlyPastWordsAndFrozenFitContinuations$'",
-          "files": [
-            "internal/dataset",
-            "internal/evaluation",
-            "cmd/evaluate"
-          ],
-          "rationale": "Of 339 distinct development keys, 93 occurred in fit. Address overlap alone says nothing about the following word. Reuse the released prefix scan. For each order report eligible positions, misses, ambiguous keys, correct unique continuations and conflicts versus shuffled keys with equal support. Freeze counts on fit only. Keep turn and family boundaries. Separate exact lookup from transfer, synthetic case numbers and any training. Never read audit text."
-        },
-        {
           "id": "weight-audit",
           "title": "Evaluate the compiled candidate on its teacher task and retained behavior",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestWeightAuditReportsTeacherRetentionRankAndServedCost$'",
@@ -113,6 +102,31 @@
           "depends_on": [
             "pilots/frozen-memory"
           ]
+        }
+      ]
+    },
+    {
+      "id": "verification",
+      "title": "Keep evidence readable across writers and reject source errors before expensive verification.",
+      "steps": [
+        {
+          "id": "seal-reads",
+          "title": "SQA-894. Recover writable readers after another handle seals and reuses the journal. Preserve pinned snapshots and avoid replaying callbacks.",
+          "verify": "go test -count=1 ./internal/overgodb -run '^(TestWriterResolvesAStageAfterAnotherHandleSeals|TestInlineReadsSurviveSealRefreshAndClose)$'",
+          "files": [
+            "internal/overgodb"
+          ],
+          "rationale": "Reproduce on separate writer handles across single and batch content, documents, head reads, commit deltas and rebuild. Share the recovery path. Keep read-only refresh explicit. Preserve real corruption errors, identity and snapshot semantics."
+        },
+        {
+          "id": "early-rules",
+          "title": "SQA-895. Run the five late source checks on changed packages at the existing rules stage.",
+          "verify": "go test -count=1 ./internal/landing -run '^(TestChangedSourcesFailBeforeTheExpensiveGate|TestEveryRuleRefusalFixesOrPrintsItsEdit|TestPreflightRunsTheCheapStagesOnly)$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^(TestNoErrorFallsBackToABuiltInValue|TestATestFailsOnTheErrorItAnswers|TestEveryDecidingNumberSaysWhereItComesFrom|TestEveryToleranceSaysWhereItComesFrom)$'",
+          "files": [
+            "internal/landing",
+            "internal/repoanalysis"
+          ],
+          "rationale": "The review attributes 31 of 90 late refusals to package state, error branches and unsupported numbers. Reproduce each class. Reuse the whole-tree predicates against the changed sources and necessary imports. Keep global enforcement, compare matched timings and print the clearing edit."
         }
       ]
     },

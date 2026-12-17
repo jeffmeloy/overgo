@@ -21,23 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "retest",
-      "title": "Remove confirmed false test invalidations while preserving reads whose source is uncertain.",
-      "steps": [
-        {
-          "id": "external-paths",
-          "title": "Keep external model inventories separate from checkout files of the same name. Replay the README change that interrupted Wan and preserve real repository, relative, computed and manifest reads.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestDocumentNamesAreScopedToTheirPath$' \u0026\u0026 go test -tags=wholetree -count=1 ./internal/landing -run '^TestReachInvariants$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestATestOnlyDocumentInvalidatesOnlyItsReaders$'",
-          "files": [
-            "internal/repoanalysis",
-            "internal/landing",
-            "fixtures/wan/g0_config.json"
-          ],
-          "rationale": "The README edit at d8977732e reached all latentvideo tests via a model directory listing in fixtures/wan/g0_config.json. Check audio, MOSS and video alongside actual consumers. Scope by evidence, with conservative fallback. Avoid changing pinned capture semantics or exempting docs by extension."
-        }
-      ]
-    },
-    {
       "id": "qwen4",
       "title": "Keep native Q8_0. The first expert disagreement with the Q8 reference agrees with the independent parent. Isolate later routing effects on both Germany bounds. Protect 31 complete matches, 629 of 653 fixed picks, vision and Flash Next.",
       "steps": [
@@ -96,7 +79,7 @@
         {
           "id": "atomicchat",
           "title": "Bind the verified AtomicChat Q8_0 shards, BF16 projector and draft through the Qwen4 loader. Check equal projector payloads and isolate the differing trunk and draft.",
-          "verify": "go test ./internal/modelrecipe -count=1 -run '^TestQwen4ComparisonBindsEachComponentAndSharesIdenticalShards$'",
+          "verify": "go test ./internal/modelrecipe -count=1 -run '^TestQwen4ComparisonBindsEachComponentAndSharesIdenticalShards$' \u0026\u0026 go test -count=1 ./internal/model -run '^TestQwen4RecipeMatchesPinnedReference$'",
           "files": [
             "internal/modelrecipe",
             "internal/modelartifact",

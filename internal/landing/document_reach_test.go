@@ -51,7 +51,9 @@ func TestATestOnlyDocumentInvalidatesOnlyItsReaders(t *testing.T) {
 	git("init", "-q")
 	writeModule(t, root, map[string]string{
 		"go.mod": "module fixture\n\ngo 1.26\n", "fixtures/e4b/audio.wav": "RIFF audio\n", "fixtures/e4b/voice.wav": "RIFF voice\n",
-		"fixtures/e4b/manifest.json": "{\"voice\": \"voice.wav\"}\n", "fixtures/e4b/clip.wav": "RIFF clip\n", "fixtures/walked/tone.wav": "RIFF tone\n",
+		"README.md":                  "checkout\n",
+		"fixtures/e4b/manifest.json": `{"voice":"voice.wav","model_dir":"models/speech","model_files":[{"name":"README.md","bytes":17}]}`,
+		"fixtures/e4b/clip.wav":      "RIFF clip\n", "fixtures/walked/tone.wav": "RIFF tone\n",
 		"internal/walk/walk_test.go": documentWalkTest,
 		"internal/server/server.go":  documentServer, "internal/server/browser_test.go": documentBrowser,
 		"internal/server/resource_model_test.go": documentResourceTest,
@@ -81,6 +83,7 @@ func TestATestOnlyDocumentInvalidatesOnlyItsReaders(t *testing.T) {
 		owed    []string
 	}{
 		{name: "nothing"},
+		{name: "checkout file with the name of an external model file", edits: map[string]string{"README.md": "amended checkout\n"}},
 		{name: "audio.wav", edits: map[string]string{"fixtures/e4b/audio.wav": "RIFF audio again\n"}, owed: []string{"TestResource"}},
 		{name: "voice.wav, through the manifest", edits: map[string]string{"fixtures/e4b/voice.wav": "RIFF voice again\n"}, owed: []string{"TestVoice"}},
 		{name: "the manifest", edits: map[string]string{"fixtures/e4b/manifest.json": "{\"voice\": \"voice.wav\", \"rate\": 16000}\n"}, owed: []string{"TestVoice"}},

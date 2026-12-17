@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -24,6 +25,7 @@ import (
 	"overgo/internal/gosyntax"
 	"overgo/internal/pathidentity"
 	"overgo/internal/processcontrol"
+	"overgo/internal/worklease"
 )
 
 // The tracked document census answers, for every document the repository
@@ -1035,6 +1037,70 @@ func DocumentReferences(census []TrackedDocument, read func(document string) ([]
 	return referencesOnto(referrers, census, read)
 }
 
+// externalModelFile recognizes a bare name only when every occurrence belongs
+// to a model inventory. Keep mixed, escaped and ambiguous references attached
+// to the checkout. The referrer's own relative paths are resolved separately.
+func externalModelFile(content []byte, name string) (bool, error) {
+	if strings.Contains(name, "/") || bytes.ContainsRune(content, '\\') {
+		return false, nil
+	}
+	pinned := func(source, revision, digest string) bool {
+		return strings.HasPrefix(source, "https://") && worklease.ValidCommit(revision) &&
+			len(digest) == hex.EncodedLen(sha256.Size) && strings.Trim(digest, hexDigits) == ""
+	}
+	mentions := bytes.Count(content, []byte(name))
+	if bytes.HasPrefix(bytes.TrimSpace(content), []byte("[")) {
+		var registry []struct {
+			Repository string `json:"source_repository"`
+			Commit     string `json:"source_commit"`
+			License    struct{ Path, Artifact string }
+		}
+		if err := json.Unmarshal(content, &registry); err != nil {
+			return false, err
+		}
+		for _, model := range registry {
+			if digest, file := strings.CutPrefix(model.License.Artifact, "file:sha256:"); file && model.License.Path == name && pinned(model.Repository, model.Commit, digest) {
+				mentions--
+			}
+		}
+		return mentions == 0, nil
+	}
+	if mentions != 1 {
+		return false, nil
+	}
+	var inventory struct {
+		Directory string `json:"model_dir"`
+		Members   []struct {
+			Name  string
+			Bytes *int64
+		} `json:"model_files"`
+		Source, Revision string
+		ModelSource      struct{ Repository, Commit string } `json:"model_source"`
+		Files            []struct{ Path, SHA256, Artifact string }
+	}
+	if err := json.Unmarshal(content, &inventory); err != nil {
+		return false, err
+	}
+	if dir := inventory.Directory; strings.HasPrefix(dir, "models/") && path.Clean(dir) == dir {
+		for _, member := range inventory.Members {
+			if member.Name == name && member.Bytes != nil && *member.Bytes >= 0 {
+				return true, nil
+			}
+		}
+	}
+	for _, file := range inventory.Files {
+		if file.Path != name {
+			continue
+		}
+		source, revision, digest := inventory.Source, inventory.Revision, file.SHA256
+		if id, recorded := strings.CutPrefix(file.Artifact, "file:sha256:"); recorded {
+			source, revision, digest = inventory.ModelSource.Repository, inventory.ModelSource.Commit, id
+		}
+		return pinned(source, revision, digest), nil
+	}
+	return false, nil
+}
+
 // referencesOnto records on each of targets the documents of referrers whose text names it (DocumentReferences).
 func referencesOnto(referrers []string, targets []TrackedDocument, read func(document string) ([]byte, error)) error {
 	documents := make([]string, len(targets))
@@ -1061,6 +1127,22 @@ func referencesOnto(referrers []string, targets []TrackedDocument, read func(doc
 			}
 		}
 		index.carried(text, paths)
+		if path.Ext(referrer) == ".json" && (strings.HasPrefix(referrer, fixturesRoot+"/") || Testdata(referrer)) {
+			for at := range paths {
+				external, err := externalModelFile(content, targets[at].Path)
+				if err != nil {
+					// A malformed example or a different schema is still searched as text.
+					_, syntax := errors.AsType[*json.SyntaxError](err)
+					_, otherShape := errors.AsType[*json.UnmarshalTypeError](err)
+					if !syntax && !otherShape {
+						return fmt.Errorf("document references: %s: %w", referrer, err)
+					}
+				}
+				if external {
+					delete(paths, at)
+				}
+			}
+		}
 		if directory != "./" {
 			for _, target := range index.paths[sort.SearchStrings(index.paths, directory):] {
 				relative, beneath := strings.CutPrefix(target, directory)

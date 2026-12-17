@@ -425,8 +425,47 @@ var _ = "corpus.json"
 	if got := byPath["skill.md"].Readers; len(got) != 0 {
 		t.Errorf("skill.md wrongly matched bare stem in another package: %v", got)
 	}
+	// The same inventory may also name a real checkout input. Keep local,
+	// mixed and indeterminate references, even when the names coincide.
+	license := `{"source_repository":"https://example.org/model","source_commit":"7e74c6438b7cfb5090cb6a131538f5e8515a7de3","license":{"path":"README.md","artifact":"file:sha256:4953938517b4d2e25313f1b6853f4f8cec6e64ac629beacba91008ef6f2fe280"}}`
+	for _, row := range []struct {
+		text string
+		root bool
+	}{
+		{`{"model_dir":"models/example","model_files":[{"name":"README.md","bytes":17}]}`, false},
+		{`{"model_dir":"models/example","model_files":[{"name":"README.md","bytes":17}],"input":"README.md"}`, true},
+		{`{"model_dir":"models/../local","model_files":[{"name":"README.md","bytes":17}]}`, true},
+		{`{"model_dir":"models/example","model_files":[{"name":"README.md"}]}`, true},
+		{`{"model_files":[{"name":"README.md","bytes":17}]}`, true},
+		{`{"source":"https://example.org/model","revision":"main","files":[{"path":"README.md","sha256":"pending"}]}`, true},
+		{`{"files":[{"path":"README.md"}]}`, true},
+		{`{"model_dir":"models/example","model_files":[{"name":"README.md"}]`, true},
+		{"[" + license + "," + license + "]", false},
+		{"[" + license + `,{"input":"README.md"}]`, true},
+		{"[" + strings.Replace(license, "file:sha256:", "unverified:", 1) + "]", true},
+	} {
+		targets := []TrackedDocument{{Path: "README.md"}, {Path: "fixtures/example/README.md"}}
+		testcheck.NoError(t, referencesOnto([]string{"fixtures/example/manifest.json"}, targets, func(string) ([]byte, error) {
+			return []byte(row.text), nil
+		}))
+		if (len(targets[0].ReferencedBy) != 0) != row.root || len(targets[1].ReferencedBy) == 0 {
+			t.Errorf("manifest %s reached root %v and sibling %v", row.text, targets[0].ReferencedBy, targets[1].ReferencedBy)
+		}
+	}
 	live := testcheck.Must(liveDocuments())(t)
 	readers := DocumentReaders(live)
+	for _, doc := range live {
+		if doc.Path == "README.md" && (slices.Contains(doc.ReferencedBy, "internal/audioparity/testdata/granite_speech_5_election.json") ||
+			slices.Contains(doc.ReferencedBy, "internal/audioparity/testdata/registered_models.json") ||
+			!slices.Contains(doc.ReferencedBy, "docs/assets/overgo_graphic.json")) {
+			t.Errorf("expected the graphic to cite the checkout README and the speech inventories to cite upstream licenses, got %v", doc.ReferencedBy)
+		}
+	}
+	for _, pkg := range []string{"internal/latentvideo", "internal/latentimage"} {
+		if slices.Contains(readers["README.md"], pkg) {
+			t.Errorf("the checkout README reaches %s through an external file inventory", pkg)
+		}
+	}
 	for _, reader := range readers["skill.md"] {
 		if reader == "internal/server" || reader == "internal/webuilane" || reader == "cmd/train" || reader == "internal/densecausal" || reader == "internal/trainingworkflow" {
 			t.Errorf("skill.md wrongly lists %s as a reader", reader)

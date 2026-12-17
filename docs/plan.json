@@ -66,7 +66,7 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Require package 1c4c6dda and its frozen five depth and five retention families outside selection 5842ea86. Keep rank 48, all 524 untouched tensors and the matching SFT graph. Require a predeclared depth gain and protected bounds. Generate each depth source once from its separate native seed. Compare to the unchanged parent. Charge capture, fit, load and serving. Keep misses and inconclusive results. Never select rank or refit on audit outcomes."
+          "rationale": "Use profile dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 and package 1c4c6dda. Keep five depth and five retention families outside 5842ea86. Keep rank 48, all 524 untouched tensors and the matching SFT graph. Require a predeclared depth gain and protected bounds. Generate each depth source once from its separate native seed. Compare to the unchanged parent. Charge capture, fit, load and serving. Keep misses and inconclusive results. Never select rank or refit on audit outcomes."
         },
         {
           "id": "frozen-memory",
@@ -635,7 +635,12 @@
             "internal",
             "cmd"
           ],
-          "rationale": "Read references/retirement-a3c763c09/checkouts.tar.zst. Recount 532 dropped errors in 99 packages. Propagate errors at the call or report at the boundary. Separate err != nil from ordinary fallback in compound conditions, including landing reach and validation. Share branches only when they handle the error. Test both outcomes. Exempt documented infallible writes by type including strings.Builder, bytes.Buffer, hash.Hash and fmt.Fprint to them. Track tests and deferred cleanup separately."
+          "rationale": "Read references/retirement-a3c763c09/checkouts.tar.zst. Recount 532 dropped errors in 99 packages. Propagate errors at the call or report at the boundary. Separate err != nil from ordinary fallback in compound conditions, including landing reach and validation. Share branches only when they handle the error. Test both outcomes. Exempt documented infallible writes by type including strings.Builder, bytes.Buffer, hash.Hash and fmt.Fprint to them. Track tests and deferred cleanup separately.",
+          "depends_on": [
+            "pilots/scorecard",
+            "pilots/memory-baseline",
+            "pilots/weight-audit"
+          ]
         },
         {
           "id": "boundaries",
@@ -652,7 +657,12 @@
             "cmd/swap",
             "internal/trainingworkflow"
           ],
-          "rationale": "Match comfy/samplers.py at and around 0.9999. Only above it takes the full schedule. Bind GBNF, greedy, regex, adaptive decay, tail, DRY, regularizedBeta and UniPC guards. Recheck load and checkpoint capacity on current master. Derive card units from measured capacity. Replace four polls with events. Bind swap ReadHeaderTimeout to an external limit and training expiry to delivery. Test cancellation and release."
+          "rationale": "Match comfy/samplers.py at and around 0.9999. Only above it takes the full schedule. Bind GBNF, greedy, regex, adaptive decay, tail, DRY, regularizedBeta and UniPC guards. Recheck load and checkpoint capacity on current master. Derive card units from measured capacity. Replace four polls with events. Bind swap ReadHeaderTimeout to an external limit and training expiry to delivery. Test cancellation and release.",
+          "depends_on": [
+            "pilots/scorecard",
+            "pilots/memory-baseline",
+            "pilots/weight-audit"
+          ]
         },
         {
           "id": "definitions",
@@ -677,7 +687,12 @@
             "cmd",
             "internal/discovery"
           ],
-          "rationale": "Use internal/decided. Match llama.cpp GROUP_MAX_EPS, Q3, QP and NVFP4, Slaney, Pillow, OpenCV, bicubic, WCAG, half, Snappy and Wan. Derive RevIN, SwiGLU and FastWeight from model or measurement. Bind discovery CatalogBound and SenseNova parity. Derive repeats and reportedTestWall from timings, WikiText, MOSS, repairs and Strata from suite records. Test changed and missing inputs. Revisit request limits when models declare them.\n\nNote: SQA-867. Require a reproduced defect or a measured reliability gain."
+          "rationale": "Use internal/decided. Match llama.cpp GROUP_MAX_EPS, Q3, QP and NVFP4, Slaney, Pillow, OpenCV, bicubic, WCAG, half, Snappy and Wan. Derive RevIN, SwiGLU and FastWeight from model or measurement. Bind discovery CatalogBound and SenseNova parity. Derive repeats and reportedTestWall from timings, WikiText, MOSS, repairs and Strata from suite records. Test changed and missing inputs. Revisit request limits when models declare them.\n\nSQA-867. Limit edits to reproduced defects or measured reliability gains.",
+          "depends_on": [
+            "pilots/scorecard",
+            "pilots/memory-baseline",
+            "pilots/weight-audit"
+          ]
         },
         {
           "id": "measured-numbers",
@@ -695,7 +710,12 @@
             "internal/mosstrain",
             "internal/cuda/executor"
           ],
-          "rationale": "Check staleRounds, both confident sites, strataDraftMinP and strataAdaptMinUses against recorded draft acceptance. Cover Guttman, host and card Newton-Schulz, LoRA scale, grid and GELU tolerances. Require unchanged outputs and fusion counts on the real workloads. A threshold with no derivation or measurement stays unresolved.\n\nNote: SQA-867. Require a reproduced defect or a measured reliability gain."
+          "rationale": "Check staleRounds, both confident sites, strataDraftMinP and strataAdaptMinUses against recorded draft acceptance. Cover Guttman, host and card Newton-Schulz, LoRA scale, grid and GELU tolerances. Require unchanged outputs and fusion counts on the real workloads. A threshold with no derivation or measurement stays unresolved.\n\nSQA-867. Limit edits to reproduced defects or measured reliability gains.",
+          "depends_on": [
+            "pilots/scorecard",
+            "pilots/memory-baseline",
+            "pilots/weight-audit"
+          ]
         },
         {
           "id": "derive-or-decide",
@@ -704,7 +724,7 @@
           "files": [
             "internal/repoanalysis"
           ],
-          "rationale": "Run the existing census once across the tree. Reject unexplained behavior constants, copied costs and renamed thresholds. Accept definitions, derived values, matching measurements and explicit owner decisions. File residual cases at their owning boundary with a focused verifier before closing this check. Check that oversized fixtures use the limits they must exceed.\n\nNote: SQA-867. Require a reproduced defect or a measured reliability gain.",
+          "rationale": "Run the existing census once across the tree. Reject unexplained behavior constants, copied costs and renamed thresholds. Accept definitions, derived values, matching measurements and explicit owner decisions. File residual cases at their owning boundary with a focused verifier before closing this check. Check that oversized fixtures use the limits they must exceed.\n\nSQA-867. Limit edits to reproduced defects or measured reliability gains.",
           "depends_on": [
             "cleanup/errors",
             "cleanup/boundaries",

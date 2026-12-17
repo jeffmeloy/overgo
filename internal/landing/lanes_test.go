@@ -489,3 +489,63 @@ func TestALandingResolvesItsLanesOnce(t *testing.T) {
 		t.Fatalf("the lanes stage resolved %d lanes (%v); want the first resolution", len(again), err)
 	}
 }
+
+// TestLandingFileChecksSkipUnrelatedReaders checks that classifying files for undo
+// and lane selection does not need a census of the checkout's document readers.
+func TestLandingFileChecksSkipUnrelatedReaders(t *testing.T) {
+	t.Parallel()
+	const source = "package p\n\nconst Value = 1\n"
+	f := newRowFixture(t, map[string]string{"p/p.go": source, "p/value.txt": "old", "p/p_test.go": laneFixtureTest})
+	f.write("p/p.go", source+"// Only a comment.\n")
+	f.write("p/p_test.go", laneFixtureTest+"// Only a comment.\n")
+	f.write("p/added.go", "package p\n\nconst Added = Value\n")
+	f.write("p/value.txt", "new")
+	l := f.candidate()
+	l.censusOnce.Do(func() {
+		l.documents = func() (*documentCensus, error) {
+			t.Error("classifying file edits consulted the document census")
+			return &documentCensus{}, nil
+		}
+	})
+	restored, _, _, err := l.undoable(t.Context())
+	testcheck.NoError(t, err)
+	if !slices.Equal(restored, []string{"p/added.go"}) {
+		t.Errorf("undo restores %v", restored)
+	}
+	paths := testcheck.Must(l.reachingPaths(t.Context()))(t)
+	if !slices.Equal(paths, []string{"p/added.go", "p/value.txt"}) {
+		t.Errorf("lanes see %v", paths)
+	}
+}
+
+// TestGateDiscoveryFindsOnlyCompetingOwners keeps a closer owner of an untagged
+// test even when it runs under other tags. A disjoint prefix cannot compete.
+func TestGateDiscoveryFindsOnlyCompetingOwners(t *testing.T) {
+	t.Parallel()
+	const pkg = "./internal/p"
+	f := newRowFixture(t, map[string]string{
+		"internal/p/p.go":         "package p\n\nconst Value = 1\n",
+		"internal/p/page_test.go": "package p\n\nimport \"testing\"\n\nfunc TestPage(t *testing.T) {}\nfunc TestPageLogin(t *testing.T) {}\nfunc TestPageProfile(t *testing.T) {}\n",
+	})
+	f.write("internal/p/p.go", "package p\n\nconst Value = 2\n")
+	var found []string
+	find := func(name string) func(string) ([]string, error) {
+		return func(string) ([]string, error) { found = append(found, name); return []string{pkg}, nil }
+	}
+	ctx := withLanes(t.Context(), []lane{
+		{name: "other", testPrefix: "TestOther", find: find("other")},
+		{name: "page", gateOnly: true, testPrefix: "TestPage", find: find("page")},
+		{name: "login", testPrefix: "TestPageLogin", find: find("login")},
+		{name: "profile", testPrefix: "TestPageProfile", tags: CycleTags, find: find("profile")},
+		{name: "later", testPrefix: "TestPage", find: find("later")},
+	})
+	resolved, _, err := f.candidate().resolveLanesNow(ctx)
+	testcheck.NoError(t, err)
+	if len(resolved) != 1 || !slices.Equal(resolved[0].pkgTests[pkg], []string{"TestPage"}) {
+		t.Errorf("gate resolved %v", resolved)
+	}
+	slices.Sort(found)
+	if !slices.Equal(found, []string{"login", "page", "profile"}) {
+		t.Errorf("looked up %v", found)
+	}
+}

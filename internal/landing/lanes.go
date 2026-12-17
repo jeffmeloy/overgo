@@ -96,6 +96,14 @@ var webuiLanePackages = []string{"./internal/server", "./internal/webuilane"}
 // reads: a test's fixture names its own lanes in its landing's context (laneTableKey), and fixtures' landings run at
 // once.
 func hostLanes() []lane {
+	// A fresh table serves one discovery in one checkout. Both model lanes
+	// read the same partition, and a gate-only discovery reads neither.
+	var partition sync.Once
+	var card, host []string
+	var modelErr error
+	models := func(repo string) {
+		partition.Do(func() { card, host, modelErr = modelsCardPartition(repo) })
+	}
 	return []lane{
 		{
 			// The page's assets, browser tests and page declarations. Its tests run by go test as every lane's do
@@ -130,12 +138,18 @@ func hostLanes() []lane {
 		{
 			// Host-only model and integration suites whose test closures import no
 			// CUDA package.
-			name: "models-host", tags: CycleTags, find: modelsHostLanePackages,
+			name: "models-host", tags: CycleTags, find: func(repo string) ([]string, error) {
+				models(repo)
+				return host, modelErr
+			},
 		},
 		{
 			// Card-using model and integration suites whose test closures import
 			// internal/cuda/....
-			name: "models", tags: CycleTags, find: modelsCardLanePackages,
+			name: "models", tags: CycleTags, find: func(repo string) ([]string, error) {
+				models(repo)
+				return card, modelErr
+			},
 			environment: []string{cudaTestEnvironment},
 		},
 		{
@@ -378,43 +392,46 @@ func modelsCardPartition(repo string) (card, host []string, err error) {
 	return card, host, nil
 }
 
-// modelsCardLanePackages returns CycleTags packages whose test closures import CUDA.
-func modelsCardLanePackages(repo string) ([]string, error) {
-	card, _, err := modelsCardPartition(repo)
-	return card, err
-}
-
-// modelsHostLanePackages returns CycleTags packages whose test closures import no CUDA.
-func modelsHostLanePackages(repo string) ([]string, error) {
-	_, host, err := modelsCardPartition(repo)
-	return host, err
-}
-
 // lanesOf are the lanes of the run under ctx (lanesIn) as the checkout at repo holds them, the gate's and the
 // re-test's, each with the packages it finds, a lane whose packages cannot be found failing them all, and each with the
 // lanes ahead of it for a test both would list: those whose prefix names their tests more closely, and of those whose
 // prefix names them alike, the ones before it in the table. A test so belongs to the first lane that would list it, and
 // to no other (laneTests, SQA-768).
 func lanesOf(ctx context.Context, repo string) ([]lane, error) {
-	found := lanesIn(ctx)
-	for index, candidate := range found {
+	table := lanesIn(ctx)
+	if err := findLanePackages(repo, table); err != nil {
+		return nil, err
+	}
+	return table, nil
+}
+
+// precedes reports whether lane i can take a test from lane j. Prefixes
+// must overlap, but different tags can still build the same test file.
+func precedes(table []lane, i, j int) bool {
+	first, second := table[i].testPrefix, table[j].testPrefix
+	return strings.HasPrefix(first, second) && (first != second || i < j)
+}
+
+// findLanePackages resolves each lane once before assigning shared tests.
+func findLanePackages(repo string, table []lane) error {
+	for i, candidate := range table {
 		if candidate.find == nil {
 			continue
 		}
 		packages, err := candidate.find(repo)
 		if err != nil {
-			return nil, fmt.Errorf("the %s lane's packages cannot be found: %w", candidate.name, err)
+			return fmt.Errorf("the %s lane's packages cannot be found: %w", candidate.name, err)
 		}
-		found[index].packages = packages
+		table[i].packages = packages
 	}
-	for index, candidate := range found {
-		for other, sibling := range found {
-			if closer := len(sibling.testPrefix) - len(candidate.testPrefix); closer > 0 || closer == 0 && other < index {
-				found[index].ahead = append(found[index].ahead, CycleLane{Name: sibling.name, Tags: sibling.tags, TestPrefix: sibling.testPrefix, Packages: sibling.packages})
+	for i := range table {
+		for j, sibling := range table {
+			if precedes(table, j, i) {
+				table[i].ahead = append(table[i].ahead, CycleLane{Name: sibling.name, Tags: sibling.tags, TestPrefix: sibling.testPrefix, Packages: sibling.packages})
 			}
 		}
 	}
-	return found, nil
+	return nil
 }
 
 // laneEnvironment is the environment a lane's command runs in: the gate's own stable test environment in gateTemp, what the lane
@@ -687,11 +704,21 @@ func (l *landing) census() census {
 
 // resolveLanesNow resolves the lanes the change reaches (resolveLanes).
 func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane, skipped []string, err error) {
-	all, err := lanesOf(ctx, l.stageRoot())
-	if err != nil {
+	// Keep non-gate lanes only where they can own one of the gate's tests.
+	table := lanesIn(ctx)
+	var candidates []lane
+	for i, candidate := range table {
+		for j, gate := range table {
+			if gate.gateOnly && (i == j || precedes(table, i, j)) {
+				candidates = append(candidates, candidate)
+				break
+			}
+		}
+	}
+	if err := findLanePackages(l.stageRoot(), candidates); err != nil {
 		return nil, nil, err
 	}
-	candidates := slices.DeleteFunc(all, func(candidate lane) bool { return !candidate.gateOnly })
+	candidates = slices.DeleteFunc(candidates, func(candidate lane) bool { return !candidate.gateOnly })
 	reaches, err := discover(l.stageRoot(), l.census(), candidates...)
 	if err != nil {
 		return nil, nil, err
@@ -748,12 +775,11 @@ func (l *landing) resolveLanesNow(ctx context.Context) (resolved []resolvedLane,
 // cannot be read so, every path.
 func (l *landing) reachingPaths(ctx context.Context) ([]string, error) {
 	tree := newTreeAt(ctx, l.stageRoot(), "")
-	tree.readers = l.census()
-	changed, err := changesSince(tree, l.builtOn())
+	changed, err := compareFiles(tree, l.builtOn(), false)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(slices.Clone(l.paths), changed.silent), nil
+	return slices.DeleteFunc(slices.Clone(l.paths), changed.code.silent), nil
 }
 
 // reachedTests are the tests of each of packages, by candidate's tags, that one rule over records says the landing runs

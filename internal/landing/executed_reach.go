@@ -55,8 +55,6 @@ type codeChanges struct {
 	// file, an embedded one, an import that runs nothing as it initializes (SQA-740), and a changed constant, variable or
 	// type, whose users are found by name (nameUsers).
 	packageLevel []string
-	// embedded marks data read by a production embed in either revision, including a file that moved.
-	embedded map[string]bool
 }
 
 // wholePaths are the changed paths that reach every test of a package: all but a Go file whose edit is narrower
@@ -248,6 +246,61 @@ func testingLinksIn(root string) (map[string]bool, error) {
 
 // changesSince reads what changed in tree since base: up to its commit, or to its working tree.
 func changesSince(tree treeAt, base string) (codeChanges, error) {
+	edits, err := compareFiles(tree, base, true)
+	if err != nil {
+		return codeChanges{}, err
+	}
+	changes := edits.code
+	baseTree, named, packages, methods := edits.base, edits.named, edits.packages, edits.methods
+	if tree.reject != nil && tree.reject(base, changes) {
+		return codeChanges{}, errors.New("a required test is reached directly")
+	}
+	elsewhere, packageLevel, err := changes.dataChanges(baseTree, tree, edits.data, named, packages)
+	if err != nil {
+		return codeChanges{}, err
+	}
+	changes.elsewhere, changes.packageLevel = append(changes.elsewhere, elsewhere...), append(changes.packageLevel, packageLevel...)
+	changedMethods, err := methodSetChanges(baseTree, tree, methods[0], methods[1], named)
+	if err != nil {
+		return codeChanges{}, err
+	}
+	changes.methodSetChanged = len(changedMethods) > 0
+	if changes.methodSetChanged {
+		packageLevel, err := changes.methodSetUsers(tree, gomodule.Declared(tree.root), changedMethods, named, packages)
+		if err != nil {
+			return codeChanges{}, err
+		}
+		changes.packageLevel = append(changes.packageLevel, packageLevel...)
+	}
+	for directory, names := range named {
+		if len(names) == 0 {
+			delete(named, directory)
+		}
+	}
+	if len(named) > 0 {
+		packageLevel, err := changes.nameUsers(tree, gomodule.Declared(tree.root), named, packages)
+		if err != nil {
+			return codeChanges{}, err
+		}
+		changes.packageLevel = append(changes.packageLevel, packageLevel...)
+	}
+	return changes, nil
+}
+
+// fileChanges records direct edits before following their users. Signatures
+// are compared across the whole package so a move within it changes nothing.
+type fileChanges struct {
+	code     codeChanges
+	base     treeAt
+	data     []string
+	named    map[string][]string
+	packages map[string]string
+	methods  [2]map[string]map[string]string
+}
+
+// compareFiles classifies edits in both trees. Only the retest needs to follow
+// changed declarations and data to their users.
+func compareFiles(tree treeAt, base string, traceReaders bool) (fileChanges, error) {
 	arguments := []string{"diff", "--name-status", "--no-renames", base}
 	if tree.at != "" {
 		arguments = append(arguments, tree.at)
@@ -256,10 +309,10 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 	baseTree := newTreeAt(ctx, root, base)
 	listed, err := gitauthority.Query(ctx, root, arguments...)
 	if err != nil {
-		return codeChanges{}, err
+		return fileChanges{}, err
 	}
 	changes := codeChanges{functions: map[string]bool{}, packages: map[string]bool{}, testPackages: map[string]bool{},
-		testEntries: map[string]bool{}, narrow: map[string][]string{}, embedded: map[string]bool{}}
+		testEntries: map[string]bool{}, narrow: map[string][]string{}}
 	// The Go files the change touches are read from each commit in one process each, not one each (SQA-686).
 	var touched []string
 	for line := range strings.Lines(string(listed)) {
@@ -268,12 +321,11 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		}
 	}
 	if err := errors.Join(baseTree.prefetch(touched), tree.prefetch(touched)); err != nil {
-		return codeChanges{}, err
+		return fileChanges{}, err
 	}
 	// named are the package-level names changed in each package directory, packages each directory's package name, and
 	// data the changed files that are no Go (dataChanges).
 	named, packages := map[string][]string{}, map[string]string{}
-	// Collect signatures across all files before comparing them so a move within a package changes nothing.
 	methods := [2]map[string]map[string]string{{}, {}}
 	var data []string
 	for line := range strings.Lines(string(listed)) {
@@ -307,11 +359,11 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		case strings.HasSuffix(path, "_test.go") && read:
 			before, after, err := sides()
 			if err != nil {
-				return codeChanges{}, err
+				return fileChanges{}, err
 			}
-			tests, whole, err := changedTests(baseTree, tree, path, before, after)
+			tests, whole, err := changedTests(baseTree, tree, path, before, after, traceReaders)
 			if err != nil {
-				return codeChanges{}, err
+				return fileChanges{}, err
 			}
 			if whole {
 				changes.testPackages[directory] = true
@@ -326,13 +378,18 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 		case strings.HasSuffix(path, ".go") && read:
 			before, after, err := sides()
 			if err != nil {
-				return codeChanges{}, err
+				return fileChanges{}, err
 			}
 			edit, err := tree.edit(path, before, after)
 			if err != nil {
-				return codeChanges{}, err
+				return fileChanges{}, err
 			}
 			changed, names, imports, packageLevel := edit.functions, edit.names, edit.imports, edit.packageLevel
+			// For a file verdict a changed declaration already rules out a
+			// silent edit. Only test reach needs its import and method effects.
+			if !traceReaders && (len(changed) != 0 || len(names) != 0 || packageLevel) {
+				continue
+			}
 			for side, signatures := range edit.methods {
 				if methods[side][directory] == nil {
 					methods[side][directory] = map[string]string{}
@@ -342,7 +399,7 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 			packages[directory] = cmp.Or(packages[directory], edit.pkg)
 			if len(imports) > 0 && !packageLevel {
 				if packageLevel, err = startupChanged(baseTree, tree, path, imports); err != nil {
-					return codeChanges{}, err
+					return fileChanges{}, err
 				}
 			}
 			if len(changed) == 0 && len(names) == 0 && !packageLevel {
@@ -363,39 +420,7 @@ func changesSince(tree treeAt, base string) (codeChanges, error) {
 			data = append(data, path)
 		}
 	}
-	if tree.reject != nil && tree.reject(base, changes) {
-		return codeChanges{}, errors.New("a required test is reached directly")
-	}
-	elsewhere, packageLevel, err := changes.dataChanges(baseTree, tree, data, named, packages)
-	if err != nil {
-		return codeChanges{}, err
-	}
-	changes.elsewhere, changes.packageLevel = append(changes.elsewhere, elsewhere...), append(changes.packageLevel, packageLevel...)
-	changedMethods, err := methodSetChanges(baseTree, tree, methods[0], methods[1], named)
-	if err != nil {
-		return codeChanges{}, err
-	}
-	changes.methodSetChanged = len(changedMethods) > 0
-	if changes.methodSetChanged {
-		packageLevel, err := changes.methodSetUsers(tree, gomodule.Declared(root), changedMethods, named, packages)
-		if err != nil {
-			return codeChanges{}, err
-		}
-		changes.packageLevel = append(changes.packageLevel, packageLevel...)
-	}
-	for directory, names := range named {
-		if len(names) == 0 {
-			delete(named, directory)
-		}
-	}
-	if len(named) > 0 {
-		packageLevel, err := changes.nameUsers(tree, gomodule.Declared(root), named, packages)
-		if err != nil {
-			return codeChanges{}, err
-		}
-		changes.packageLevel = append(changes.packageLevel, packageLevel...)
-	}
-	return changes, nil
+	return fileChanges{code: changes, base: baseTree, data: data, named: named, packages: packages, methods: methods}, nil
 }
 
 // dataChanges marks in c what a change to each file of paths, none of them Go, reaches, and says the paths beneath no
@@ -497,7 +522,6 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 		for owner, filled := range embedding {
 			helpers.add(owner, filled.tests...)
 			if len(filled.names) > 0 {
-				c.embedded[name] = true
 				named[owner] = append(named[owner], filled.names...)
 				packages[owner] = cmp.Or(packages[owner], filled.pkg)
 			}
@@ -1234,16 +1258,11 @@ func cgoPreambles(imports *ast.GenDecl) []string {
 // change TestMain, an init or a variable computed as the package initializes names, a changed TestMain, a directive, or
 // an import that links or drops a package that runs code as it initializes (startupChanged) changes them all. A changed helper had owed every test of its package:
 // one added beside a fixture's tests ran 28 tagged model tests of cmd/validate that named nothing of it, 8m39s on the card.
-func changedTests(base, tree treeAt, file string, before, after []byte) (tests []string, whole bool, err error) {
+func changedTests(base, tree treeAt, file string, before, after []byte, traceReaders bool) (tests []string, whole bool, err error) {
 	edit, err := tree.edit(file, before, after)
 	functions, names, imports, packageLevel := edit.functions, edit.names, edit.imports, edit.packageLevel
 	if err != nil || packageLevel {
 		return nil, true, err
-	}
-	if len(imports) > 0 {
-		if changed, err := startupChanged(base, tree, file, imports); err != nil || changed {
-			return nil, true, err
-		}
 	}
 	changed := map[string]bool{}
 	for _, name := range names {
@@ -1254,7 +1273,17 @@ func changedTests(base, tree treeAt, file string, before, after []byte) (tests [
 		// A method changes its receiver's type, which whatever reaches the method names: its name alone, as Close,
 		// would name half the package.
 		receiver, _, _ := strings.Cut(name, ".")
+		// One changed test proves the file is not silent. Only full reach
+		// needs the other tests that name it and the effects of imports.
+		if !traceReaders && testFunction(receiver) {
+			return []string{receiver}, false, nil
+		}
 		changed[receiver] = true
+	}
+	if len(imports) > 0 {
+		if starts, err := startupChanged(base, tree, file, imports); err != nil || starts {
+			return nil, true, err
+		}
 	}
 	return testsNaming(tree, path.Dir(file), changed)
 }

@@ -134,17 +134,33 @@ func (l *landing) undo(ctx context.Context) error {
 // undoable is what the undo run restores, the production the change wrote, and the checks it runs, each the landed
 // steps' checks; or, where it runs none, what the message says instead.
 func (l *landing) undoable(ctx context.Context) (restored, checks []string, none string, err error) {
-	// The lanes already resolve production embeds in both trees. Listing only the candidate loses
+	// Resolve production embeds in both trees. Listing only the candidate loses
 	// the old file on a rename, so the restored directive fails to compile before a test can run.
 	tree := newTreeAt(ctx, l.Repo, l.candidate)
-	tree.readers = l.census()
-	changes, err := changesSince(tree, l.head)
+	changes, err := compareFiles(tree, l.head, false)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	restored = slices.DeleteFunc(slices.Clone(l.written), func(path string) bool {
-		return !compiledByName(path) && !changes.embedded[path]
-	})
+
+	for _, name := range l.written {
+		if compiledByName(name) {
+			restored = append(restored, name)
+			continue
+		}
+		if moduleFile(name) || !slices.Contains(changes.data, name) {
+			continue
+		}
+		filled, err := embedders(changes.base, tree, name)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		for _, owner := range filled {
+			if len(owner.names) > 0 {
+				restored = append(restored, name)
+				break
+			}
+		}
+	}
 	checks = slices.DeleteFunc(slices.Clone(l.verifiers), func(check string) bool { return strings.TrimSpace(check) == "" })
 	if len(restored) == 0 {
 		none = undoExempt + "the change touches no production Go"
@@ -153,7 +169,7 @@ func (l *landing) undoable(ctx context.Context) (restored, checks []string, none
 	// A production file whose edit is only comments and layout changes nothing a check can catch, as the declaration
 	// diff the lanes read says (codeChanges.silent), so it is not restored: a comment's fix could not land alone, no
 	// check able to fail without it (plan-tool-friction).
-	restored = slices.DeleteFunc(restored, changes.silent)
+	restored = slices.DeleteFunc(restored, changes.code.silent)
 	if len(restored) == 0 {
 		none = undoExempt + "the change's production Go changes only its comments and layout"
 	}

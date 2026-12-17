@@ -168,7 +168,10 @@ func TestPilotComparisonSeparatesDrawingAndJudging(t *testing.T) {
 	if err := runEvaluationCommand(append(flags, "-compile-pilots", "ridge")...); err == nil || !strings.Contains(err.Error(), "frozen probe receipt") {
 		t.Fatalf("fit accepted an arm name as a probe: %v", err)
 	}
-	for _, more := range [][]string{{"-compile-pilots", "probe", "-draw-pilots", "input"}, {"-compile-pilots", "probe", "-judge", "model", "-projector", "projection"}, {"-calibrate-pilots", "search", "-compare-pilots", "search"}, {"-calibrate-pilots", "search", "-judge", "model", "-projector", "projection"}, {"-judge-comparison", "draws"}, {"-draw-comparison", "profile", "-judge", "judge", "-projector", "projector"}, {"-judge-comparison", "draws", "-judge", "judge", "-projector", "projector", "-search-pilots", "ratings"}} {
+	if err := runEvaluationCommand(append(flags, "-package-pilots", "ridge")...); err == nil || !strings.Contains(err.Error(), "frozen weight fit receipt") {
+		t.Fatalf("package accepted an arm name as a frozen weight fit: %v", err)
+	}
+	for _, more := range [][]string{{"-package-pilots", "fit", "-compile-pilots", "probe"}, {"-package-pilots", "fit", "-draw-pilots", "input"}, {"-compile-pilots", "probe", "-draw-pilots", "input"}, {"-compile-pilots", "probe", "-judge", "model", "-projector", "projection"}, {"-calibrate-pilots", "search", "-compare-pilots", "search"}, {"-calibrate-pilots", "search", "-judge", "model", "-projector", "projection"}, {"-judge-comparison", "draws"}, {"-draw-comparison", "profile", "-judge", "judge", "-projector", "projector"}, {"-judge-comparison", "draws", "-judge", "judge", "-projector", "projector", "-search-pilots", "ratings"}} {
 		if err := runEvaluationCommand(append(flags, more...)...); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Fatalf("ambiguous comparison accepted %v: %v", more, err)
 		}

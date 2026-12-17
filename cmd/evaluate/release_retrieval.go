@@ -256,11 +256,11 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 }
 
 type pilotOptions struct {
-	bind, model, baseline, donor, capture, solve, condition, draw string
-	panel, judge, projector, search, compare, drawComparison      string
-	judgeComparison, replayComparison, values, recoverDraw        string
-	probe, judgeProbes, calibrate, compile, memory, memoryResults string
-	memoryControls                                                bool
+	bind, model, baseline, donor, capture, solve, condition, draw       string
+	panel, judge, projector, search, compare, drawComparison            string
+	judgeComparison, replayComparison, values, recoverDraw              string
+	probe, judgeProbes, calibrate, compile, pack, memory, memoryResults string
+	memoryControls                                                      bool
 }
 
 type pilotReceipt struct {
@@ -288,9 +288,12 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 			return errors.New("evaluate: expected a frozen comparison profile")
 		}
 	}
-	if id := cmp.Or(pilot.compare, pilot.probe, pilot.calibrate, pilot.compile); id != "" {
+	if id := cmp.Or(pilot.compare, pilot.probe, pilot.calibrate, pilot.compile, pilot.pack); id != "" {
 		operation, err = artifact.ParseID(id)
 		if err != nil || operation.Kind() != artifact.KindEvidence {
+			if pilot.pack != "" {
+				return errors.New("evaluate: expected a frozen weight fit receipt")
+			}
 			if pilot.compile != "" {
 				return errors.New("evaluate: expected a frozen probe receipt")
 			}
@@ -507,8 +510,12 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 			if err != nil {
 				return err
 			}
-			if o.compile != "" {
-				result, err := qualified.CompilePilotWeight(ctx, store, roots, build, operation, probeSites, prepare, native.CheckRows, pilotTeacher)
+			if o.compile != "" || o.pack != "" {
+				probe, frozen := operation, artifact.ID{}
+				if o.pack != "" {
+					probe, frozen = frozen, probe
+				}
+				result, err := qualified.CompilePilotWeight(ctx, store, roots, build, probe, frozen, probeSites, prepare, native.CheckRows, pilotTeacher)
 				if err != nil {
 					return err
 				}

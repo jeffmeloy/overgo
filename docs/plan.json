@@ -59,16 +59,15 @@
           ]
         },
         {
-          "id": "package-weight",
-          "title": "Assemble the frozen rank-48 control adapter for a depth audit. Replace only the compiled pair, verify the remaining tensor bytes and reload the complete adapter.",
-          "verify": "go test ./internal/latentimage -count=1 -run '^TestAdapterReplacementPreservesEveryOtherTensorAndScale$'",
+          "id": "weight-graph",
+          "title": "Check the teacher and the compiled adapter on the frozen generator's depth graph before opening any audit family.",
+          "verify": "go test ./internal/latentimage -count=1 -run '^TestWeightTrialRequiresTheSameControlGraphAndEveryPair$'",
           "files": [
             "internal/latentimage",
             "internal/evaluation",
-            "cmd/evaluate",
-            "internal/safetensors"
+            "cmd/evaluate"
           ],
-          "rationale": "Freeze candidate 14743b6639b2e9ba409b245ba7ca56825e7c9bd827209e8350a1b9c6dc3ac44c and single-site BF16 patch 6d57680f. Verify the original parent and every unchanged control tensor before a depth trial. The teacher needs the widened video embedder. Separate reconstruction on 48 fit positions from depth control and ordinary picture retention. Exclude the chair and table family, earlier comparisons and existing audit reservations. Keep the original rank and controls fixed."
+          "rationale": "The teacher comes from the MOSS Ultra import. Fit 14743b66 used MOSS Image SFT, whose generator must stay fixed. Use the serving compiler on the host. Require the same control width, full tensor coverage and matching input and output dimensions, allowing only the frozen change in rank. Refuse ignored sites or an incompatible base. Record the two graph checks before any GPU draws."
         },
         {
           "id": "weight-audit",
@@ -80,7 +79,7 @@
           ],
           "rationale": "Reuse the frozen audit rules on independent teacher and retention families. Compare the reloaded recipe with its unchanged parent. Require the predeclared task gain within protected bounds. Charge capture, fitting, rank, loading and serving costs. Keep misses and inconclusive outcomes. Never use audit outcomes to choose rank or refit.\n\nNote: Freeze 14743b66 at rank 48. Preserve all other teacher tensors including the widened embedder. Exclude the chair and table family.",
           "depends_on": [
-            "pilots/package-weight"
+            "pilots/weight-graph"
           ]
         },
         {

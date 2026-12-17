@@ -17,22 +17,23 @@ import (
 // PilotWeight records the single-site fit and both errors against the original
 // additive teacher signal. It gives no credit for a served task or retention.
 type PilotWeight struct {
-	Receipt     artifact.ID   `json:"receipt,omitzero"`
-	Input       artifact.ID   `json:"input"`
-	Base        artifact.ID   `json:"base"`
-	Probe       artifact.ID   `json:"probe"`
-	Teacher     artifact.ID   `json:"teacher"`
-	Site        string        `json:"site"`
-	Capture     artifact.ID   `json:"capture"`
-	Patch       artifact.ID   `json:"patch"`
-	Rows        int           `json:"positions"`
-	TeacherRank int           `json:"teacher_rank"`
-	Rank        int           `json:"rank"`
-	Bytes       int           `json:"patch_bytes"`
-	Explicit    float64       `json:"explicit_relative_l2"`
-	Reloaded    float64       `json:"bf16_relative_l2"`
-	Wall        time.Duration `json:"wall_ns"`
-	CPU         time.Duration `json:"cpu_ns"`
+	Package     *WeightPackage `json:"package,omitempty"`
+	Receipt     artifact.ID    `json:"receipt,omitzero"`
+	Input       artifact.ID    `json:"input"`
+	Base        artifact.ID    `json:"base"`
+	Probe       artifact.ID    `json:"probe"`
+	Teacher     artifact.ID    `json:"teacher"`
+	Site        string         `json:"site"`
+	Capture     artifact.ID    `json:"capture"`
+	Patch       artifact.ID    `json:"patch"`
+	Rows        int            `json:"positions"`
+	TeacherRank int            `json:"teacher_rank"`
+	Rank        int            `json:"rank"`
+	Bytes       int            `json:"patch_bytes"`
+	Explicit    float64        `json:"explicit_relative_l2"`
+	Reloaded    float64        `json:"bf16_relative_l2"`
+	Wall        time.Duration  `json:"wall_ns"`
+	CPU         time.Duration  `json:"cpu_ns"`
 }
 
 // replayProbe uses the original development judge identity with the build
@@ -98,18 +99,47 @@ func (p ProbeResult) nativeOperands(ctx context.Context, store artifact.Reader, 
 	return rows, nil
 }
 
+type weightInput struct {
+	Probe       artifact.ID `json:"probe"`
+	Base        artifact.ID `json:"base"`
+	Teacher     artifact.ID `json:"teacher"`
+	Factors     artifact.ID `json:"factors"`
+	Environment artifact.ID `json:"environment"`
+	Site        string      `json:"site"`
+	Build       string      `json:"build"`
+}
+
+var weightInputContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-weight-input/v1"}
+var pilotWeightContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-weight/v1"}
+var weightPatchContract = artifact.DocumentContract{Kind: artifact.KindFile, MediaType: "application/vnd.safetensors", Schema: "overgo/pilot-weight-patch/v1"}
+
 // WeightTeacher pairs a file's factors with a checked export at the same site.
 type WeightTeacher struct {
-	ID      artifact.ID
-	Factors composition.ThinMap
-	Export  func(composition.ThinMap) ([]byte, composition.ThinMap, error)
+	ID       artifact.ID
+	Factors  composition.ThinMap
+	Export   func(composition.ThinMap) ([]byte, composition.ThinMap, error)
+	Assemble func(artifact.Content) (artifact.ID, int, error)
 }
 
 // CompilePilotWeight compresses just the teacher's attention projection using
-// development inputs. The export is an unmerged candidate beside its base.
-func (q QualifiedRelease) CompilePilotWeight(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, probe artifact.ID, sites [2]string, replay pilotReplay, check projectionCheck, load func(dataroot.Roots, string) (WeightTeacher, error)) (PilotWeight, error) {
+// development inputs. With a frozen fit instead of a probe, it requires
+// exact replay of the prior stage before assembling the complete adapter.
+func (q QualifiedRelease) CompilePilotWeight(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, probe, frozen artifact.ID, sites [2]string, replay pilotReplay, check projectionCheck, load func(dataroot.Roots, string) (WeightTeacher, error)) (PilotWeight, error) {
 	const node = "pilot-weight"
 	v := PilotWeight{Base: q.binding.Generator, Probe: probe, Site: sites[1]}
+	packagingBuild := build
+	if frozen.Valid() {
+		fit, err := artifact.RequireJSON[PilotWeight](ctx, store, pilotWeightContract, frozen)
+		if err != nil || probe.Valid() || fit.Base != v.Base || fit.Site != v.Site || fit.Receipt.Valid() || fit.Package != nil || build == "" {
+			return v, errors.Join(err, errors.New("evaluation: incompatible frozen weight fit"))
+		}
+		in, err := artifact.RequireJSON[weightInput](ctx, store, weightInputContract, fit.Input)
+		if err != nil {
+			return v, err
+		}
+		v.Probe, probe, build = fit.Probe, fit.Probe, in.Build
+	}
+
 	started := time.Now()
 	before, ok, err := processmeasure.ReadUse()
 	if err != nil || !ok || build == "" || load == nil {
@@ -136,15 +166,7 @@ func (q QualifiedRelease) CompilePilotWeight(ctx context.Context, store artifact
 	if err != nil {
 		return v, err
 	}
-	input, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/pilot-weight-input/v1"), struct {
-		Probe       artifact.ID `json:"probe"`
-		Base        artifact.ID `json:"base"`
-		Teacher     artifact.ID `json:"teacher"`
-		Factors     artifact.ID `json:"factors"`
-		Environment artifact.ID `json:"environment"`
-		Site        string      `json:"site"`
-		Build       string      `json:"build"`
-	}{probe, v.Base, teacher, factors, env.ID, v.Site, build})
+	input, err := artifact.JSONContent(weightInputContract, weightInput{probe, v.Base, teacher, factors, env.ID, v.Site, build})
 	if err != nil {
 		return v, err
 	}
@@ -153,13 +175,16 @@ func (q QualifiedRelease) CompilePilotWeight(ctx context.Context, store artifact
 	if err != nil {
 		return v, err
 	}
-	contract := artifact.JSONContract(artifact.KindEvidence, "overgo/pilot-weight/v1")
+	if frozen.Valid() && (!found || source.Assemble == nil) {
+		return v, errors.New("evaluation: missing frozen teacher stage or assembler")
+	}
+
 	var capture artifact.Content
 	if found {
 		if len(prior.Outputs) != 1 || len(prior.Outputs[0].Artifacts) != 3 {
 			return v, errors.New("evaluation: incomplete weight export")
 		}
-		saved, err := artifact.RequireJSON[PilotWeight](ctx, store, contract, prior.Outputs[0].Artifacts[0])
+		saved, err := artifact.RequireJSON[PilotWeight](ctx, store, pilotWeightContract, prior.Outputs[0].Artifacts[0])
 		if err != nil || saved.Wall <= 0 || saved.CPU < 0 || saved.Rows <= 0 {
 			return v, errors.Join(err, errors.New("evaluation: missing weight fit charges"))
 		}
@@ -199,7 +224,7 @@ func (q QualifiedRelease) CompilePilotWeight(ctx context.Context, store artifact
 	if err != nil {
 		return v, err
 	}
-	patch, err := (artifact.DocumentContract{Kind: artifact.KindFile, MediaType: "application/vnd.safetensors", Schema: "overgo/pilot-weight-patch/v1"}).ContentBytes(data)
+	patch, err := weightPatchContract.ContentBytes(data)
 	if err != nil {
 		return v, err
 	}
@@ -211,7 +236,7 @@ func (q QualifiedRelease) CompilePilotWeight(ctx context.Context, store artifact
 		}
 		v.Wall, v.CPU = time.Since(started), after.CPU-before.CPU
 	}
-	report, err := artifact.JSONContent(contract, v)
+	report, err := artifact.JSONContent(pilotWeightContract, v)
 	if err != nil {
 		return v, err
 	}
@@ -221,12 +246,19 @@ func (q QualifiedRelease) CompilePilotWeight(ctx context.Context, store artifact
 		Outputs: []runrecord.StageBinding{{Port: "fit", Artifacts: []artifact.ID{v.Receipt, v.Capture, v.Patch}}}}
 	if found {
 		expected, err := runrecord.NewStageReceipt(stage)
-		if err != nil || expected.ID != prior.ID {
+		if err != nil || expected.ID != prior.ID || frozen.Valid() && frozen != v.Receipt {
 			return v, errors.Join(err, errors.New("evaluation: weight export changed"))
 		}
 		held, err := artifact.RequireTypedContent(ctx, store, v.Patch)
-		if err != nil || !slices.Equal(held.Data, data) {
+		if err != nil || weightPatchContract.ValidateContent(held, v.Patch) != nil || !slices.Equal(held.Data, data) {
 			return v, errors.Join(err, errors.New("evaluation: missing exported bytes"))
+		}
+		if frozen.Valid() {
+			p, err := v.assemble(ctx, store, source, held, env.ID, packagingBuild)
+			if err != nil {
+				return v, err
+			}
+			v.Package = &p
 		}
 		return v, nil
 	}
@@ -239,4 +271,31 @@ func (q QualifiedRelease) CompilePilotWeight(ctx context.Context, store artifact
 	batch.Lineage = append(batch.Lineage, artifact.DependencyLineage(v.Receipt, v.Input, v.Patch, v.Capture)...)
 	_, err = artifact.CommitBatch(ctx, store, batch)
 	return v, err
+}
+
+// WeightPackage identifies a reproducible full adapter without storing
+// another copy of the untouched teacher weights.
+type WeightPackage struct {
+	Receipt     artifact.ID `json:"receipt,omitzero"`
+	Fit         artifact.ID `json:"fit"`
+	Adapter     artifact.ID `json:"adapter"`
+	Unchanged   int         `json:"unchanged_tensors"`
+	Build       string      `json:"build"`
+	Environment artifact.ID `json:"environment"`
+}
+
+func (v PilotWeight) assemble(ctx context.Context, store artifact.Repository, source WeightTeacher, patch artifact.Content, env artifact.ID, build string) (WeightPackage, error) {
+	p := WeightPackage{Fit: v.Receipt, Build: build, Environment: env}
+	id, kept, err := source.Assemble(patch)
+	if err != nil || id.Kind() != artifact.KindFile || id == v.Teacher || id == v.Patch || kept <= 0 {
+		return p, errors.Join(err, errors.New("evaluation: incomplete control adapter"))
+	}
+	p.Adapter, p.Unchanged = id, kept
+	report, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/pilot-weight-package/v1"), p)
+	if err != nil {
+		return p, err
+	}
+	p.Receipt = report.Descriptor.ID
+	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/pilot-weight-package/" + p.Receipt.String(), Contents: []artifact.Content{report}, Lineage: artifact.DependencyLineage(p.Receipt, v.Receipt, v.Teacher, v.Patch, env)})
+	return p, err
 }

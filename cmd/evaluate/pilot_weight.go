@@ -50,7 +50,19 @@ func pilotTeacher(roots dataroot.Roots, site string) (evaluation.WeightTeacher, 
 			}
 			return data, loaded, err
 		}
-		return evaluation.WeightTeacher{ID: id, Factors: m, Export: write}, nil
+		assemble := func(patch artifact.Content) (out artifact.ID, kept int, err error) {
+			dir, err := os.MkdirTemp(roots.Scratch(), "pilot-package-")
+			if err != nil {
+				return out, 0, err
+			}
+			defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+			file := filepath.Join(dir, "projection.safetensors")
+			if err := os.WriteFile(file, patch.Data, 0o600); err != nil {
+				return out, 0, err
+			}
+			return latentimage.ReplaceAdapterPair(path, file, site, filepath.Join(dir, "adapters"), id, patch.Descriptor.ID)
+		}
+		return evaluation.WeightTeacher{ID: id, Factors: m, Export: write, Assemble: assemble}, nil
 	}
 	return evaluation.WeightTeacher{}, errors.New("evaluate: no declared control teacher")
 }

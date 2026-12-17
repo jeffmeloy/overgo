@@ -620,7 +620,7 @@ func (h *Handler) loraAdapters(response http.ResponseWriter, request *http.Reque
 		writeJSON(response, http.StatusOK, []any{})
 	case http.MethodPost:
 		var adapters []modelapi.LoRAScale
-		if !h.decodeJSONWithLimit(response, request, &adapters, maxRequestBytes) {
+		if !h.decodeBoundedJSON(response, request, &adapters) {
 			return
 		}
 		session, acquired := h.acquireRequestSession(request.Context(), response, -1)
@@ -808,7 +808,7 @@ func (h *Handler) decodeBoundedJSON(
 	request *http.Request,
 	target any,
 ) bool {
-	return h.decodeJSONWithLimit(response, request, target, maxRequestBytes)
+	return decodeJSONBounded(response, request, target, maxRequestBytes)
 }
 
 func (h *Handler) decodeMultimodalJSON(
@@ -816,11 +816,7 @@ func (h *Handler) decodeMultimodalJSON(
 	request *http.Request,
 	target any,
 ) bool {
-	return h.decodeJSONWithLimit(response, request, target, maxMultimodalRequestBytes)
-}
-
-func (h *Handler) decodeJSONWithLimit(response http.ResponseWriter, request *http.Request, target any, limit int64) bool {
-	return decodeJSONBounded(response, request, target, limit)
+	return decodeJSONBounded(response, request, target, maxMultimodalRequestBytes)
 }
 
 // metricUnread says, as an exposition comment a scraper passes over, which readings of the device the metrics hold
@@ -844,7 +840,18 @@ func decodeJSONBounded(response http.ResponseWriter, request *http.Request, targ
 		}
 	}
 	request.Body = http.MaxBytesReader(response, request.Body, limit)
-	if err := strictjson.Decode(request.Body, target); err != nil {
+	data, err := io.ReadAll(request.Body)
+	if err == nil {
+		err = strictjson.DecodeBytes(data, target)
+	}
+	// Only the object form of a native prompt carries media. Count the
+	// whole request, including chunked bodies and fields outside the prompt.
+	if err == nil && len(data) > maxRequestBytes {
+		if body, ok := target.(interface{ promptJSON() json.RawMessage }); ok && strictjson.Kind(body.promptJSON()) != strictjson.KindObject {
+			err = &http.MaxBytesError{Limit: maxRequestBytes}
+		}
+	}
+	if err != nil {
 		writeInvalidRequestMessage(response, "invalid JSON request: "+err.Error())
 		return false
 	}
@@ -865,7 +872,7 @@ func (h *Handler) applyTemplate(response http.ResponseWriter, request *http.Requ
 		return
 	}
 	var body applyTemplateRequest
-	if !h.decodeJSONWithLimit(response, request, &body, maxRequestBytes) {
+	if !h.decodeBoundedJSON(response, request, &body) {
 		return
 	}
 	selection, err := selectChatTools(chatCompletionRequest{

@@ -20,6 +20,8 @@ type embeddingRequest struct {
 	EncodingFormat string          `json:"encoding_format"`
 }
 
+func (body *embeddingRequest) promptJSON() json.RawMessage { return body.Input }
+
 type embeddingItem struct {
 	Object         string `json:"object"`
 	Embedding      any    `json:"embedding"`
@@ -167,7 +169,7 @@ func (h *Handler) embeddings(response http.ResponseWriter, request *http.Request
 		return
 	}
 	var body embeddingRequest
-	if !h.decodeJSONWithLimit(response, request, &body, maxRequestBytes) {
+	if !h.decodeMultimodalJSON(response, request, &body) {
 		return
 	}
 	if !h.requireModel(response, body.Model) {
@@ -221,6 +223,13 @@ type nativeEmbeddingRequest struct {
 	Pooling        string          `json:"pooling"`
 }
 
+func (body *nativeEmbeddingRequest) promptJSON() json.RawMessage {
+	if len(body.Input) == 0 {
+		return body.Content
+	}
+	return body.Input
+}
+
 type nativeEmbeddingItem struct {
 	Index     int         `json:"index"`
 	Embedding [][]float32 `json:"embedding"`
@@ -238,7 +247,7 @@ func (h *Handler) nativeEmbeddings(response http.ResponseWriter, request *http.R
 		return
 	}
 	var body nativeEmbeddingRequest
-	if !h.decodeBoundedJSON(response, request, &body) {
+	if !h.decodeMultimodalJSON(response, request, &body) {
 		return
 	}
 	if !h.requireModel(response, body.Model) {
@@ -262,11 +271,7 @@ func (h *Handler) nativeEmbeddings(response http.ResponseWriter, request *http.R
 	if body.EmbdNormalize != nil {
 		normalize = *body.EmbdNormalize
 	}
-	raw := body.Input
-	if len(raw) == 0 {
-		raw = body.Content
-	}
-	inputs := h.embedInputs(response, request, embedder, raw, &modelapi.EmbeddingOptions{Pooling: pooling, Normalize: normalize})
+	inputs := h.embedInputs(response, request, embedder, body.promptJSON(), &modelapi.EmbeddingOptions{Pooling: pooling, Normalize: normalize})
 	if inputs == nil {
 		return
 	}

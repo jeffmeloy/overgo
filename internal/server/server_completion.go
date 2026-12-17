@@ -172,9 +172,11 @@ type completionRequest struct {
 	Stream bool `json:"stream"`
 }
 
+func (body *completionRequest) promptJSON() json.RawMessage { return body.Prompt }
+
 func (h *Handler) completions(response http.ResponseWriter, request *http.Request) {
 	var body completionRequest
-	if !h.decodeJSONWithLimit(response, request, &body, maxRequestBytes) {
+	if !h.decodeMultimodalJSON(response, request, &body) {
 		return
 	}
 	prompts, err := h.parseNativePrompts(request.Context(), body.Prompt)

@@ -2524,3 +2524,59 @@ func TestNativeCompletionResponseFieldsBatchAndStream(t *testing.T) {
 		t.Fatalf("stream events = %#v", events)
 	}
 }
+
+// TestCompletionAndEmbeddingBodyLimits sends a real uncompressed image past
+// the text budget. A chunked request supplies no length for admission.
+func TestCompletionAndEmbeddingBodyLimits(t *testing.T) {
+	t.Parallel()
+	var encoded bytes.Buffer
+	encoder := png.Encoder{CompressionLevel: png.NoCompression}
+	testcheck.NoError(t, encoder.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 640, 480))))
+	media := map[string]any{
+		"prompt_string":   "left<__media__>right",
+		"multimodal_data": []string{base64.StdEncoding.EncodeToString(encoded.Bytes())},
+	}
+	for _, route := range []struct{ path, field string }{
+		{"/v1/embeddings", "input"}, {"/embedding", "content"}, {"/embeddings", "input"}, {"/v1/completions", "prompt"},
+	} {
+		t.Run(route.path, func(t *testing.T) {
+			vision := &fakeQwen3VLProjector{}
+			g := &projectedEmbeddingGenerator{fakeGenerator: &fakeGenerator{}}
+			h := testcheck.Must(New(Config{ModelID: testModelID, MaxTokens: testMaxTokens, ImageProjector: vision}, g))(t)
+			defer h.Close()
+			send := func(body map[string]any) *httptest.ResponseRecorder {
+				t.Helper()
+				if route.field == "prompt" {
+					body["max_tokens"] = 1
+				}
+				data := testcheck.Must(json.Marshal(body))(t)
+				if len(data) <= maxRequestBytes || len(data) > maxMultimodalRequestBytes {
+					t.Fatalf("expected a body between the two budgets, got %d bytes", len(data))
+				}
+				req := httptest.NewRequest(http.MethodPost, route.path, bytes.NewReader(data))
+				req.ContentLength = -1
+				req.TransferEncoding = []string{"chunked"}
+				response := httptest.NewRecorder()
+				h.ServeHTTP(response, req)
+				return response
+			}
+			if got := send(map[string]any{route.field: strings.Repeat("a", maxRequestBytes)}); got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), "too large") {
+				t.Errorf("oversized text returned %d: %.200s", got.Code, got.Body)
+			}
+			if route.field == "content" {
+				if got := send(map[string]any{"input": "text", "content": media}); got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), "too large") {
+					t.Errorf("ignored content raised the text budget: %d %.200s", got.Code, got.Body)
+				}
+			}
+			if got := send(map[string]any{route.field: media}); got.Code != http.StatusOK || g.projectedInputs == nil || len(g.projectedInputs.EmbeddingOverrides) != 2 || vision.before != "left" || vision.after != "right" {
+				t.Errorf("large media returned %d, projected=%t: %.200s", got.Code, g.projectedInputs != nil, got.Body)
+			}
+		})
+	}
+	payload := `{"input":{}}`
+	past := payload + strings.Repeat(" ", maxMultimodalRequestBytes+1-len(payload))
+	reply := serveTestRequest(newTestHandler(t, &fakeGenerator{}), http.MethodPost, "/v1/embeddings", past)
+	if reply.Code != http.StatusBadRequest || !strings.Contains(reply.Body.String(), "too large") {
+		t.Errorf("past the media budget: %d %.200s", reply.Code, reply.Body)
+	}
+}

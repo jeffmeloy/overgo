@@ -21,15 +21,14 @@ func (h *Handler) parseNativePrompts(ctx context.Context, raw json.RawMessage) (
 	if len(raw) == 0 {
 		return nil, errors.New("prompt is required")
 	}
-	trimmedRaw := bytes.TrimSpace(raw)
-	if len(trimmedRaw) > 0 && trimmedRaw[0] == '{' {
-		prompt, err := h.parseNativeMultimodalPrompt(ctx, trimmedRaw)
+	switch strictjson.Kind(raw) {
+	case strictjson.KindObject:
+		prompt, err := h.parseNativeMultimodalPrompt(ctx, raw)
 		if err != nil {
 			return nil, err
 		}
 		return []nativePrompt{prompt}, nil
-	}
-	if strictjson.Kind(raw) == strictjson.KindString {
+	case strictjson.KindString:
 		prompt, err := h.parseNativePrompt(raw)
 		if err != nil {
 			return nil, err

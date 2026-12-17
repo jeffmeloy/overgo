@@ -25,6 +25,7 @@ type MOSSDevelopment struct {
 	Kernels  artifact.ID       `json:"kernels"`
 	Families map[string]int    `json:"families"`
 	Draws    []DevelopmentDraw `json:"draws"`
+	inputs   ControlSliceInputs
 }
 
 // DevelopmentDraw uses the same noise on opposite relations and separate noise from either search.
@@ -38,6 +39,14 @@ type DevelopmentDraw struct {
 // Yushi-Hu/tifa's benchmark instructions and root Apache-2.0 licence at the
 // pinned revision cover this local benchmark. No original pictures are used.
 func PrepareMOSSDevelopment(path, references string) (MOSSDevelopment, error) {
+	panel, err := loadMOSSDevelopment(path, references)
+	// Neither a renderer nor its caller receives non-development cases.
+	panel.inputs.Cases = nil
+	return panel, err
+}
+
+// loadMOSSDevelopment reconstructs the private input for a freeze from its approved source.
+func loadMOSSDevelopment(path, references string) (MOSSDevelopment, error) {
 	var in ControlSliceInputs
 	if err := strictjson.DecodeBytes(mossControlSliceJSON, &in); err != nil {
 		return MOSSDevelopment{}, err
@@ -207,6 +216,10 @@ objects:
 	if decline.declined() {
 		return MOSSDevelopment{}, decline
 	}
+	// Results are downstream of the panel. Replaying them may not change
+	// the panel a previous build drew, or the seeds of either search.
+	panel.inputs = in
+	in.Protocol.NativeDevelopment, in.Protocol.NativeReceipt = artifact.ID{}, artifact.ID{}
 	panel.ID, err = artifact.JSONID(artifact.KindProfile, struct {
 		Inputs    ControlSliceInputs
 		Questions map[string]TIFAItem

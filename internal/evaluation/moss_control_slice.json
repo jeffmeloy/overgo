@@ -67,6 +67,8 @@
   ],
   "cases": [],
   "protocol": {
+    "native_development": "evaluation:sha256:028da7102e23617c0fc9c80b0324bd651f0babf0747eca4506f8452701e9dca8",
+    "native_receipt": "evidence:sha256:6e1b88ee1389a8f4306fa83b48fe2e16d38069cef4c0c943a2b18baf82054728",
     "pool": [
       "native",
       "donor-control",

@@ -246,6 +246,19 @@ func withDeclaredDefaults(selected modelrecipe.CapabilityEvidenceSelection, dire
 	}
 }
 
+// renderTemplate applies the same verified request and declared size at draw and replay.
+func renderTemplate(ctx context.Context, store artifact.Reader, selected modelrecipe.CapabilityEvidenceSelection, path string, settings map[string]float64) (map[string]any, error) {
+	template, err := verifiedTemplate(ctx, store, selected.Activation)
+	if err != nil {
+		return nil, err
+	}
+	if _, prompted := template["prompt"].(string); !prompted {
+		return nil, fmt.Errorf("evaluate: %s draws nothing from a caption: its verified request holds no prompt", path)
+	}
+	withDeclaredDefaults(selected, path, template)
+	return personSized(selected, path, template, settings)
+}
+
 // renderMedia draws a picture or clip from each prompt with the model at path under its
 // active recipe for task, on the request that recipe's verification ran with the prompt
 // and settings put in and the seed advanced for each, writes each to directory named by
@@ -277,15 +290,8 @@ func renderMedia(ctx context.Context, repository, path string, task recipe.Task,
 	if p := arm.development; p != nil && (modelID != p.Native.Model || selected.Activation.Definition.ID != p.Native.Recipe || task != recipe.TaskImageGen || arm.preset != "" || arm.negative != "" || len(settings) != 0) {
 		return nil, errors.New("evaluate: development requires the pinned native model, recipe and request")
 	}
-	template, err := verifiedTemplate(ctx, store, selected.Activation)
+	template, err := renderTemplate(ctx, store, selected, path, settings)
 	if err != nil {
-		return nil, err
-	}
-	if _, prompted := template["prompt"].(string); !prompted {
-		return nil, fmt.Errorf("evaluate: %s draws nothing from a caption: its verified request holds no prompt", path)
-	}
-	withDeclaredDefaults(selected, path, template)
-	if template, err = personSized(selected, path, template, settings); err != nil {
 		return nil, err
 	}
 	switch {
@@ -778,4 +784,78 @@ func writeMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, out, 
 		return err
 	}
 	return writeSuite(out, suite, len(suite.Cases), "MOSS native development")
+}
+
+// recordMOSSDevelopment verifies every stored picture against the pinned panel before binding its judged record.
+func recordMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, model, directory, record string) (err error) {
+	panel, err := evaluation.PrepareMOSSDevelopment(path, roots.References())
+	if err != nil {
+		return err
+	}
+	id, err := artifact.ParseID(record)
+	if err != nil || id.Kind() != artifact.KindEvaluation {
+		return errors.New("evaluate: expected a native evaluation identity")
+	}
+	manifest, err := readRender(directory)
+	if err != nil {
+		return err
+	}
+	if manifest.Model != panel.Native.Model || manifest.Recipe != panel.Native.Recipe || manifest.Task != recipe.TaskImageGen || manifest.Development != panel.ID || len(manifest.Draws) != len(panel.Draws) || len(manifest.Settings) != 0 || manifest.Preset != "" || manifest.Negative != "" {
+		return errors.New("evaluate: incomplete or incompatible native render")
+	}
+	store, err := overgodb.OpenContext(ctx, roots.Store)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, store.Close()) }()
+	source, err := discovery.Identified(ctx, store, model, mediacapability.Catalog()[manifest.Task].Resolve)
+	if err != nil {
+		return err
+	}
+	selected, err := modelrecipe.ResolveActiveExecution(ctx, store, source.Inventory.Manifest.ID, manifest.Task, modelrecipe.SessionWarm)
+	if err != nil {
+		return err
+	}
+	if selected.Activation.Definition.ID != manifest.Recipe || source.Inventory.Manifest.ID != manifest.Model {
+		return errors.New("evaluate: native generator changed")
+	}
+	template, err := renderTemplate(ctx, store, selected, model, nil)
+	if err != nil {
+		return err
+	}
+	inputs, scorer, err := evaluation.JudgedMedia(ctx, store, id)
+	if err != nil {
+		return err
+	}
+	var judge judging
+	if err := judgedRender(id, inputs, scorer, manifest, &judge); err != nil {
+		return err
+	}
+	receipt := evaluation.MOSSReceipt{Panel: panel.ID, Evaluation: id, Build: manifest.CodeCommit, Judge: judge.runtime}
+	for i, d := range panel.Draws {
+		_, key, err := renderRequest(template, nil, renderPrompt{ID: d.Item.ID, Prompt: d.Item.Caption, Seed: &d.Seed}, i)
+		if err != nil {
+			return err
+		}
+		media, err := verifyRendered(ctx, store, directory, manifest.Model, manifest.Recipe, key)
+		if err != nil {
+			return err
+		}
+		if i == 0 {
+			receipt.Environment = media.Environment
+		}
+		if media.Build != receipt.Build || media.Environment != receipt.Environment || !media.Environment.Valid() {
+			return errors.New("evaluate: native render mixes builds or environments")
+		}
+		receipt.Producers = append(receipt.Producers, media.Run)
+	}
+	saved, difficulty, err := evaluation.RecordMOSSDevelopment(ctx, store, panel, receipt)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(struct {
+		Receipt    artifact.ID               `json:"native_receipt"`
+		Evaluation artifact.ID               `json:"native_development"`
+		Difficulty evaluation.MOSSDifficulty `json:"difficulty"`
+	}{saved, id, difficulty})
 }

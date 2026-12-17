@@ -19,7 +19,6 @@ import (
 	"overgo/internal/englishnorm"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
-	"overgo/internal/strictjson"
 )
 
 // The control slice freezes, before any bridge search explores, which cases a search may fit on, develop on and be
@@ -139,6 +138,7 @@ type SliceProtocol struct {
 	Progression       []ProgressionLevel `json:"progression"`
 	Advancement       string             `json:"advancement"`
 	NativeDevelopment artifact.ID        `json:"native_development,omitzero"`
+	NativeReceipt     artifact.ID        `json:"native_receipt,omitzero"`
 	Uncertainty       UncertaintyRule    `json:"uncertainty"`
 	Retention         string             `json:"retention"`
 }
@@ -226,18 +226,6 @@ var controlSliceCodec = sync.OnceValue(func() artifact.DocumentCodec[ControlSlic
 //go:embed moss_control_slice.json
 var mossControlSliceJSON []byte
 
-// FreezeMOSSControlSlice freezes the slice of the one authorized local MOSS task from what the tree records, judged by
-// rule (the evaluation package's grouped gain rule). While a permit, a source's terms or an input is missing, it
-// declines and names each.
-func FreezeMOSSControlSlice(rule UncertaintyRule) (ControlSlice, error) {
-	var inputs ControlSliceInputs
-	if err := strictjson.DecodeBytes(mossControlSliceJSON, &inputs); err != nil {
-		return ControlSlice{}, fmt.Errorf("evaluation: moss control slice: %w", err)
-	}
-	inputs.Protocol.Uncertainty = rule
-	return FreezeControlSlice(inputs)
-}
-
 // checkControlInputs verifies the predeclared study before a native draw or final freeze.
 func checkControlInputs(inputs ControlSliceInputs, requireResults bool) *ControlSliceDecline {
 	decline := &ControlSliceDecline{}
@@ -286,6 +274,8 @@ func checkControlInputs(inputs ControlSliceInputs, requireResults bool) *Control
 	decline.Inputs = append(decline.Inputs, progressionInputs(protocol.Progression, slices.Concat(slices.Collect(maps.Values(categories))...))...)
 	if requireResults && protocol.NativeDevelopment.Kind() != artifact.KindEvaluation {
 		decline.Inputs = append(decline.Inputs, "native MOSS's judged development results by level, which confirm each level is harder than the one before and merge levels they cannot tell apart")
+	} else if requireResults && sources[tifaSource] && protocol.NativeReceipt.Kind() != artifact.KindEvidence {
+		decline.Inputs = append(decline.Inputs, "the native TIFA receipt binding the panel, judge and paired draws")
 	}
 	decline.Inputs = append(decline.Inputs, caseInputs(inputs.Cases, categories)...)
 	return decline

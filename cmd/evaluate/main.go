@@ -119,7 +119,7 @@ func run() error {
 	speechParquet := flag.String("build-speech-round-trip", "", "write the speech round-trip suite of this LibriSpeech parquet file's transcripts to -suite-out: -cases of them, read aloud and judged by the recognizer -judge names")
 	speechJudge := flag.String("judge", "", "with -build-speech-round-trip, -render-tifa or -render-vidgen: the model that judges, a speech recognizer directory that listens or a vision-language model file that looks")
 	tifaQuestions := flag.String("render-tifa", "", "draw a picture of each of -cases TIFA captions with the image model -model-path names, and write the suite that asks the judge about them to -suite-out, the pictures to -media-out: the argument is TIFA's question-answer file")
-	development := flag.String("moss-development", "", "check the pinned TIFA file and write the native development panel to -suite-out. With -model-path, -media-out and -judge, draw the matched pairs and write their question suite instead")
+	development := flag.String("moss-development", "", "check the pinned TIFA file and write the native development panel to -suite-out. With -model-path, -media-out and -judge, draw the matched pairs and write their question suite instead. With -model-path, -reference-render and -reference-evaluation, verify the answers against the draws and publish the native receipt")
 	vidgenCaptions := flag.String("render-vidgen", "", "draw a clip of each of -cases VidGen captions with the video model -model-path names, and write the suite that asks the judge which of four captions each shows to -suite-out, the clips to -media-out: the argument is VidGen's caption file")
 	editClips := flag.String("render-edits", "", "change each of -cases captioned clips of this directory with the video editor -model-path names, by an instruction from a fixed list, and write the suite that asks the judge one question about each edited clip, whether it shows what it showed with the change made, to -suite-out, the edited clips to -media-out; -captions names the caption file")
 	editOneThing := flag.Bool("one-thing", false, "with -render-edits: tell the editor to change the colour of one worn thing each clip's caption names, and nothing else, where the fixed list changes the whole clip; a clip whose caption names no such thing is passed over")
@@ -170,6 +170,8 @@ func run() error {
 	bridgePath := flag.String("replay-bridges", "", "replay paired development scores and charged attempts on a frozen control slice, writing the offline report to -suite-out")
 	fitOut := flag.String("fit-out", "", "with -build-panel: write one private generation of the verified fit membership below this directory and bind it in the panel report")
 	sealPath := flag.String("seal-panel", "", "derive an unpublished candidate split from the pinned text sources and exclusions in this JSON file, writing identities and counts to -suite-out")
+	controlMembership := flag.String("context-membership", "", "with -seal-panel, write the matched lookup questions of this exact development membership to -suite-out")
+	contextMeasure := flag.String("context-measure", "", "with -context-membership, write the continuation or greedy suite of the same matched questions")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
@@ -184,14 +186,17 @@ func run() error {
 	}
 	repository := roots.Store
 	if *development != "" {
+		if *referenceRender != "" && *referenceEvaluation != "" && *modelPath != "" && flag.NFlag() == 4 && flag.NArg() == 0 {
+			return recordMOSSDevelopment(ctx, roots, *development, *modelPath, *referenceRender, *referenceEvaluation)
+		}
 		draw := *modelPath != "" && *mediaOut != "" && *speechJudge != ""
 		if *suiteOut == "" || flag.NArg() != 0 || draw && flag.NFlag() != 5 || !draw && flag.NFlag() != 2 {
 			return errors.New("usage: evaluate -moss-development <TIFA questions> -suite-out <output> [-model-path <native> -media-out <directory> -judge <model>]")
 		}
 		return writeMOSSDevelopment(ctx, roots, *development, *suiteOut, *modelPath, *mediaOut, *speechJudge)
 	}
-	if *sealPath != "" || *panelPath != "" || *bridgePath != "" || *fitOut != "" {
-		return writeDevelopmentReport(ctx, repository, *sealPath, *panelPath, *bridgePath, *suiteOut, *fitOut)
+	if *sealPath != "" || *panelPath != "" || *bridgePath != "" || *fitOut != "" || *controlMembership != "" || *contextMeasure != "" {
+		return writeDevelopmentReport(ctx, repository, *sealPath, *panelPath, *bridgePath, *suiteOut, *fitOut, *controlMembership, *contextMeasure)
 	}
 	arm := renderArm{preset: strings.TrimSpace(*renderPreset), negative: strings.TrimSpace(*renderNegative)}
 	asked, err := evaluation.PromptingNamed(*protocol)
@@ -579,8 +584,20 @@ func protectPanelSource(root, path, suiteOut string) error {
 	return nil
 }
 
-func writeDevelopmentReport(ctx context.Context, repository, sealPath, panelPath, bridgePath, suiteOut, fitOut string) error {
+func writeDevelopmentReport(ctx context.Context, repository, sealPath, panelPath, bridgePath, suiteOut, fitOut, controlMembership, contextMeasure string) error {
 	required := 2
+	if contextMeasure != "" {
+		if controlMembership == "" {
+			return errors.New("evaluate: -context-measure requires -context-membership")
+		}
+		required++
+	}
+	if controlMembership != "" {
+		if sealPath == "" {
+			return errors.New("evaluate: -context-membership requires -seal-panel")
+		}
+		required++
+	}
 	if fitOut != "" {
 		if panelPath == "" || bridgePath != "" || sealPath != "" {
 			return errors.New("evaluate: -fit-out requires -build-panel alone")
@@ -617,6 +634,24 @@ func writeDevelopmentReport(ctx context.Context, repository, sealPath, panelPath
 		panel, err := request.Seal(root)
 		if err != nil {
 			return err
+		}
+		if controlMembership != "" {
+			membership, err := artifact.ParseID(controlMembership)
+			if err != nil {
+				return err
+			}
+			controls, err := panel.DevelopmentControls(membership)
+			if err != nil {
+				return err
+			}
+			if contextMeasure != "" {
+				suite, err := evaluation.ContextSuite(controls, contextMeasure)
+				if err != nil {
+					return err
+				}
+				return jsonfile.Write(suiteOut, suite, 0600)
+			}
+			return jsonfile.Write(suiteOut, controls, 0600)
 		}
 		return jsonfile.Write(suiteOut, panel, 0600)
 	}

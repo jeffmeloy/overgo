@@ -26,7 +26,7 @@ import (
 //   - no value of composition.SearchView yields an audit family's case, and the audit reader is the declared refusal
 //   - the digest is the same for the same inputs in any order, and changes with any bound identity, prompt, seed or
 //     family assignment
-//   - missing permissions, inputs or usable splits decline by name and freeze nothing, as the real MOSS slice does today
+//   - missing permissions, inputs or usable splits decline by name and freeze nothing
 func TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint(t *testing.T) {
 	t.Parallel()
 	var inputs ControlSliceInputs
@@ -207,7 +207,11 @@ func TestControlSliceKeepsSearchFamiliesAndSealedViewsDisjoint(t *testing.T) {
 // assertion, not by build.
 func TestControlSliceBindsApprovedLocalInputsAndSearchLimits(t *testing.T) {
 	t.Parallel()
-	_, err := FreezeMOSSControlSlice(GroupedGainRule())
+	var real ControlSliceInputs
+	testcheck.NoError(t, strictjson.DecodeBytes(mossControlSliceJSON, &real))
+	real.Protocol.Uncertainty = GroupedGainRule()
+	real.Protocol.NativeDevelopment = artifact.ID{}
+	_, err := FreezeControlSlice(real)
 	var declined *ControlSliceDecline
 	if !errors.As(err, &declined) {
 		t.Fatalf("the MOSS slice gave %v, want a decline pending native results", err)
@@ -220,10 +224,6 @@ func TestControlSliceBindsApprovedLocalInputsAndSearchLimits(t *testing.T) {
 		"cases from an approved source", "protected rare cases", "relation swaps (reversed spatial relations)",
 	}; !slices.Equal(declined.Inputs, want) {
 		t.Errorf("the MOSS slice lacks inputs %q, want only the native development results and cases %q", declined.Inputs, want)
-	}
-	var real ControlSliceInputs
-	if err := strictjson.DecodeBytes(mossControlSliceJSON, &real); err != nil {
-		t.Fatalf("the MOSS slice does not decode: %v", err)
 	}
 	for _, bound := range []struct {
 		name      string

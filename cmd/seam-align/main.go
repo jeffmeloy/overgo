@@ -349,11 +349,25 @@ func selectComposites(scoresPath string) error {
 // digest and each search view's case count, and with a measured fixed-order pass at passPath the GPU time each search
 // may spend; a declined slice returns its decline, and a pass that sets no cap returns why.
 func printControlSlice(out io.Writer, passPath string) error {
-	slice, err := evaluation.FreezeMOSSControlSlice(evaluation.GroupedGainRule())
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	store, err := overgodb.OpenReadOnly(roots.Store)
+	if err != nil {
+		return err
+	}
+	slice, levels, err := evaluation.FreezeMOSSControlSlice(context.Background(), store, roots)
+	err = errors.Join(err, store.Close())
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "control slice %s\n", slice.Declaration.ID)
+	fmt.Fprintf(out, "native development %s over %d pairs, %d draws, photo %d, spatial %d, both %d, grouped tails %g and %g\n",
+		slice.Declaration.Protocol.NativeDevelopment, levels.Families, levels.Draws, levels.Photo, levels.Spatial, levels.Both, levels.PhotoToSpatial, levels.SpatialToBoth)
+	for _, level := range slice.Declaration.Protocol.Progression {
+		fmt.Fprintf(out, "confirmed objective: %s\n", level.Name)
+	}
 	for _, view := range []composition.SearchView{composition.FitView, composition.DevelopmentView, composition.ComparisonView} {
 		fmt.Fprintf(out, "%s: %d cases\n", view.View(), len(slice.Cases(view)))
 	}

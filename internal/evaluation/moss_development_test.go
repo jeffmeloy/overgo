@@ -1,16 +1,66 @@
 package evaluation
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/composition"
 	"overgo/internal/dataset"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
 )
+
+// TestTheMOSSControlSliceFreezesWithConfirmedLevels requires a judged native evaluation before any progression.
+func TestTheMOSSControlSliceFreezesWithConfirmedLevels(t *testing.T) {
+	t.Parallel()
+	var in ControlSliceInputs
+	testcheck.NoError(t, strictjson.DecodeBytes(mossControlSliceJSON, &in))
+	if in.Protocol.NativeDevelopment.Kind() != artifact.KindEvaluation || len(in.Cases) != 0 {
+		t.Fatal("control slice has no native development evaluation")
+	}
+	// Only the local source supplies actual prompts. Use opposite fixture
+	// captions to exercise the declared protocol without opening the store.
+	in.Protocol.Uncertainty = GroupedGainRule()
+	for i := range 100 {
+		for _, direction := range [][2]string{{"above", "below"}, {"below", "above"}} {
+			name := fmt.Sprintf("fixture_%d_", i)
+			in.Cases = append(in.Cases, SliceCase{Name: name + direction[0], Source: in.Sources[0].Name, Item: name + direction[0], Prompt: fmt.Sprintf("cup %s box %d", direction[0], i), Seed: uint64(i + 1), Swaps: name + direction[1], Categories: []string{"attribute", "spatial"}, Protected: i%2 == 0})
+		}
+	}
+	frozen := testcheck.Must(FreezeControlSlice(in))(t)
+	if frozen.Declaration.Protocol.NativeDevelopment != in.Protocol.NativeDevelopment || frozen.Declaration.AuditReader != AuditReaderRefused || len(frozen.Declaration.Families) != len(in.Cases)/2 {
+		t.Fatal("native evidence or paired family lost")
+	}
+	seen := map[uint64]composition.SearchView{}
+	for _, view := range []composition.SearchView{composition.FitView, composition.DevelopmentView, composition.ComparisonView} {
+		cases := frozen.Cases(view)
+		if len(cases)%2 != 0 || len(cases) < 2*in.Protocol.Uncertainty.FewestFamilies {
+			t.Fatalf("unusable view %v", view)
+		}
+		for i := 0; i < len(cases); i += 2 {
+			a, b := cases[i], cases[i+1]
+			if _, held := seen[a.Seed]; held || a.Seed != b.Seed || a.Swaps != b.Name {
+				t.Fatalf("mismatched or reused seed %d", a.Seed)
+			}
+			seen[a.Seed] = view
+		}
+	}
+	var wire map[string]json.RawMessage
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(in.Protocol))(t), &wire))
+	if len(wire["native_receipt"]) == 0 {
+		t.Fatal("native panel has no bound receipt")
+	}
+	delete(wire, "native_receipt")
+	in.Protocol = SliceProtocol{}
+	testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(wire))(t), &in.Protocol))
+	if other, err := FreezeControlSlice(in); err == nil || other.Declaration.ID.Valid() {
+		t.Fatal("native evaluation without its matching receipt froze a slice")
+	}
+}
 
 // TestMOSSDevelopmentPairsHoldBothDirectionsAndFreshViews checks that text and answer position cannot distinguish opposite pictures.
 func TestMOSSDevelopmentPairsHoldBothDirectionsAndFreshViews(t *testing.T) {

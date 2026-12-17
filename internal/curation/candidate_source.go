@@ -14,20 +14,26 @@ import (
 
 // CandidateSources binds the declared text files and evaluation exclusions before any model call.
 type CandidateSources struct {
-	Sources    []PanelSource     `json:"sources"`
-	References map[string]string `json:"eval_references"`
-	Explored   []string          `json:"explored,omitempty"`
+	Sources         []PanelSource     `json:"sources"`
+	References      map[string]string `json:"eval_references"`
+	Explored        []string          `json:"explored,omitempty"`
+	ContextProtocol string            `json:"context_protocol,omitempty"`
 }
 
 // CandidatePanel reports an unpublished split and the number of open conversations with matched contexts.
 type CandidatePanel struct {
 	dataset.CandidateRelease
-	Source   artifact.ID `json:"source"`
-	Contexts int         `json:"contexts"`
+	Source    artifact.ID `json:"source"`
+	Contexts  int         `json:"contexts"`
+	ControlID artifact.ID `json:"context_controls,omitzero"`
+	controls  ContextPanel
 }
 
 // Seal verifies each source before assigning roles. Only the identities survive this inspection.
 func (c CandidateSources) Seal(root string) (CandidatePanel, error) {
+	if c.ContextProtocol != "" && c.ContextProtocol != caseNumberProtocol {
+		return CandidatePanel{}, fmt.Errorf("dataset: unknown context protocol %q", c.ContextProtocol)
+	}
 	for _, src := range c.Sources {
 		if strings.Contains(src.Path, "#") {
 			return CandidatePanel{}, fmt.Errorf("dataset: ambiguous evaluation source %q", src.Path)
@@ -135,6 +141,16 @@ func (c CandidateSources) Seal(root string) (CandidatePanel, error) {
 				return (first == nil) != (next == nil) || first != nil && *first != *next
 			}) {
 				panel.Contexts++
+			}
+		}
+		if c.ContextProtocol != "" && role == dataset.SliceViewDevelopment {
+			panel.controls, err = caseNumberControls(view, all, panel.Source, panel.Split)
+			if err != nil {
+				return CandidatePanel{}, err
+			}
+			panel.ControlID, err = artifact.JSONID(artifact.KindProfile, panel.controls)
+			if err != nil {
+				return CandidatePanel{}, err
 			}
 		}
 	}

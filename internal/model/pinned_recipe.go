@@ -29,14 +29,15 @@ var pinnedRecipeCatalog []byte
 // and size are what the download's receipt must name (hfrepo.SourceReceipt), and its tensor table's digest is what
 // its header must hold, so a file of another release, quantization or model is refused from its header alone.
 type pinnedRecipe struct {
-	Name        string          `json:"name"`
-	Source      string          `json:"source"`
-	Revision    string          `json:"revision"`
-	FileType    uint32          `json:"file_type"`
-	DraftLayers uint32          `json:"draft_layers"`
-	Shards      []pinnedFile    `json:"shards"`
-	Projector   pinnedFile      `json:"projector"`
-	Reference   pinnedReference `json:"reference"`
+	Name        string            `json:"name"`
+	Source      string            `json:"source"`
+	Revision    string            `json:"revision"`
+	FileType    uint32            `json:"file_type"`
+	DraftLayers uint32            `json:"draft_layers"`
+	Shards      []pinnedFile      `json:"shards"`
+	Projector   pinnedFile        `json:"projector"`
+	Roles       map[string]string `json:"roles"`
+	Reference   pinnedReference   `json:"-"`
 }
 
 // pinnedFile is one file of a pinned recipe: its path in the model's folder, SHA-256 and size as the receipt names
@@ -49,26 +50,40 @@ type pinnedFile struct {
 	Table   string `json:"table"`
 }
 
-// pinnedReference is the upstream release a recipe's tokenizer is held to: every added token's id as its tokenizer
-// declares it, and for each GGUF metadata key that names a token id, the upstream token it must name.
+// pinnedReference is the upstream vocabulary shared by releases of the same model.
+// Each GGUF release declares its own token roles.
 type pinnedReference struct {
 	Source   string            `json:"source"`
 	Revision string            `json:"revision"`
 	Tokens   map[string]uint32 `json:"tokens"`
-	Roles    map[string]string `json:"roles"`
 }
 
 // lookupPinnedRecipe returns the pinned recipe of that name.
 func lookupPinnedRecipe(name string) (pinnedRecipe, error) {
-	var recipes []pinnedRecipe
-	if err := strictjson.DecodeBytes(pinnedRecipeCatalog, &recipes); err != nil {
+	var families []struct {
+		Reference pinnedReference `json:"reference"`
+		Releases  []pinnedRecipe  `json:"releases"`
+	}
+	if err := strictjson.DecodeBytes(pinnedRecipeCatalog, &families); err != nil {
 		return pinnedRecipe{}, fmt.Errorf("model: decode pinned recipes: %w", err)
 	}
-	index := slices.IndexFunc(recipes, func(recipe pinnedRecipe) bool { return recipe.Name == name })
-	if index < 0 {
+	var selected pinnedRecipe
+	for _, family := range families {
+		for _, pin := range family.Releases {
+			if pin.Name != name {
+				continue
+			}
+			if selected.Name != "" || len(pin.Shards) == 0 || len(pin.Roles) == 0 || len(family.Reference.Tokens) == 0 {
+				return pinnedRecipe{}, fmt.Errorf("model: ambiguous or incomplete pinned recipe %q", name)
+			}
+			pin.Reference = family.Reference
+			selected = pin
+		}
+	}
+	if selected.Name == "" {
 		return pinnedRecipe{}, fmt.Errorf("model: no pinned recipe %q", name)
 	}
-	return recipes[index], nil
+	return selected, nil
 }
 
 // receipt is the download receipt the recipe's files must be covered by, in hfrepo's form.
@@ -243,7 +258,7 @@ func bindPinnedRecipe(pin pinnedRecipe, trunk, projector *gguf.File) (Recipe, er
 	if value, ok := projector.MetadataValue("clip.vision.projection_dim"); !ok || value.Data != spec.EmbeddingLength {
 		return fail("projector projects to width %v, the trunk is %d wide", value.Data, spec.EmbeddingLength)
 	}
-	if err := matchReferenceTokens(trunk, pin.Reference); err != nil {
+	if err := matchReferenceTokens(trunk, pin); err != nil {
 		return fail("%w", err)
 	}
 	return recipe, nil
@@ -305,7 +320,8 @@ func pinnedTensorTable(file *gguf.File, shard uint16) (int, string) {
 
 // matchReferenceTokens holds the trunk's vocabulary to the upstream reference: each upstream token's text at its
 // id, and each token-id metadata key naming the upstream token its role gives.
-func matchReferenceTokens(trunk *gguf.File, reference pinnedReference) error {
+func matchReferenceTokens(trunk *gguf.File, pin pinnedRecipe) error {
+	reference := pin.Reference
 	value, ok := trunk.MetadataValue("tokenizer.ggml.tokens")
 	vocabulary, valid := value.Data.([]string)
 	if !ok || !valid {
@@ -317,8 +333,8 @@ func matchReferenceTokens(trunk *gguf.File, reference pinnedReference) error {
 			return fmt.Errorf("upstream token %q is %d, the trunk's vocabulary does not hold it there", text, id)
 		}
 	}
-	for _, key := range slices.Sorted(maps.Keys(reference.Roles)) {
-		text := reference.Roles[key]
+	for _, key := range slices.Sorted(maps.Keys(pin.Roles)) {
+		text := pin.Roles[key]
 		want, ok := reference.Tokens[text]
 		if !ok {
 			return fmt.Errorf("role %s names %q, which the reference does not declare", key, text)

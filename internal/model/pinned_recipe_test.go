@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/gguftest"
 	"overgo/internal/testcheck"
 )
 
@@ -171,6 +172,7 @@ func TestQwen4RecipeMatchesPinnedReference(t *testing.T) {
 	if paths := recipe.Paths(); len(paths) != 3 || filepath.Base(paths[2]) != "mmproj-BF16.gguf" {
 		t.Fatalf("paths %v", paths)
 	}
+	t.Run("AtomicChat", func(t *testing.T) { checkAtomicChatHeaders(t, recipe, files) })
 
 	trunk, table, projector := 0, 1, len(files)-1
 	refused := []struct {
@@ -244,6 +246,72 @@ func TestQwen4RecipeMatchesPinnedReference(t *testing.T) {
 				t.Fatalf("got %v, want a refusal naming %q", err, test.want)
 			}
 		})
+	}
+}
+
+// checkAtomicChatHeaders replays the header differences at dbc6fe05b1d4f517c2a7f166f092b7ff91c844fd.
+// The two captures differ at one tensor type. As in the control, the template
+// stands in by its byte length and only the file digest proves the payloads.
+func checkAtomicChatHeaders(t *testing.T, base Recipe, control []headerFile) {
+	t.Helper()
+	pin := testcheck.Must(lookupPinnedRecipe("AtomicChat-Qwen4-35B-A3B-Uncensored"))(t)
+	files := slices.Clone(control)
+	for i, file := range pin.receipt().Files {
+		files[i] = files[i].clone()
+		files[i].path = file.Path
+		if i == int(base.TableShard()) {
+			continue
+		}
+		files[i].metadata = slices.DeleteFunc(files[i].metadata, func(m gguf.Metadata) bool {
+			return m.Key == "general.quantized_by" || m.Key == "general.repo_url"
+		})
+		setMetadata(t, &files[i], "general.tags", []string{"image-text-to-text"})
+	}
+	trunk := &files[0]
+	setMetadata(t, trunk, "general.name", "Qwen4-35B-A3B-Uncensored")
+	setMetadata(t, trunk, "tokenizer.chat_template", strings.Repeat("x", 11670))
+	const bos = "tokenizer.ggml.bos_token_id"
+	trunk.metadata = append(trunk.metadata,
+		gguftest.Metadata(bos, gguf.ValueTypeUint32, uint32(248044)),
+		gguftest.Metadata("quantize.imatrix.file", gguf.ValueTypeString, "imatrix.gguf"),
+		gguftest.Metadata("quantize.imatrix.dataset", gguf.ValueTypeString, "calib_train.txt"),
+		gguftest.Metadata("quantize.imatrix.entries_count", gguf.ValueTypeUint32, uint32(633)),
+		gguftest.Metadata("quantize.imatrix.chunks_count", gguf.ValueTypeUint32, uint32(9412)))
+	for i, tensor := range trunk.tensors {
+		if tensor.Name == "blk.1.ple_conv1d.weight" {
+			trunk.tensors[i].Type = gguf.DTypeBF16
+		}
+	}
+	root := t.TempDir()
+	dir := layOutRecipe(t, root, "base", pin, files, nil)
+	bound := testcheck.Must(OpenPinnedRecipe(pin.Name, dir))(t)
+	if !slices.Equal(bound.Layers(), base.Layers()) || bound.TableShard() != base.TableShard() || bound.DraftShard() != base.DraftShard() {
+		t.Fatal("changed execution order or shard ownership")
+	}
+	file := testcheck.Must(gguf.Open(bound.Paths()[0]))(t)
+	defer file.Close()
+	weights := testcheck.Must(ReadWeights(file, bound.Spec()))(t)
+	if conv := weights.Layers[1].NGramConv; conv == nil || conv.Type != gguf.DTypeBF16 {
+		t.Fatal("missing BF16 lexical convolution")
+	}
+	if _, err := OpenPinnedRecipe(base.pin.Name, dir); err == nil || !strings.Contains(err.Error(), "the receipt names") {
+		t.Fatalf("accepted another release under the original name: %v", err)
+	}
+	for i, other := range base.pin.receipt().Files {
+		mixed := pin.receipt()
+		mixed.Files[i].SHA256 = other.SHA256
+		testcheck.NoError(t, os.WriteFile(dir+".source.json", testcheck.Must(json.Marshal(mixed))(t), 0o600))
+		_, err := OpenPinnedRecipe(pin.Name, dir)
+		if i == int(bound.TableShard()) {
+			testcheck.NoError(t, err)
+		} else if err == nil || !strings.Contains(err.Error(), "pinned SHA-256") {
+			t.Fatalf("substituting component %d returned %v", i, err)
+		}
+	}
+	setMetadata(t, trunk, bos, uint32(248045))
+	wrong := layOutRecipe(t, root, "wrong-bos", pin, files, map[int]bool{0: true})
+	if _, err := OpenPinnedRecipe(pin.Name, wrong); err == nil || !strings.Contains(err.Error(), bos) {
+		t.Fatalf("wrong start token returned %v", err)
 	}
 }
 

@@ -22,7 +22,7 @@
   "items": [
     {
       "id": "qwen4",
-      "title": "Keep native Q8_0. The first expert disagreement with the Q8 reference agrees with the independent parent. Isolate later routing effects on both Germany bounds. Protect 31 complete matches, 629 of 653 fixed picks, vision and Flash Next.",
+      "title": "Keep native Q8_0 and all bounds. The first disputed expert agrees with the independent parent. Isolate later routing on both Germany misses while protecting 31 full matches, 629 of 653 fixed picks, vision and Flash Next. Hold token IDs and projector payloads fixed across releases. Separate the AtomicChat template, start token, lexical convolution precision and draft.",
       "steps": [
         {
           "id": "inference",
@@ -77,19 +77,6 @@
           ]
         },
         {
-          "id": "atomicchat",
-          "title": "Bind the verified AtomicChat Q8_0 shards, BF16 projector and draft through the Qwen4 loader. Check equal projector payloads and isolate the differing trunk and draft.",
-          "verify": "go test ./internal/modelrecipe -count=1 -run '^TestQwen4ComparisonBindsEachComponentAndSharesIdenticalShards$' \u0026\u0026 go test -count=1 ./internal/model -run '^TestQwen4RecipeMatchesPinnedReference$'",
-          "files": [
-            "internal/modelrecipe",
-            "internal/modelartifact",
-            "internal/model",
-            "internal/gguf",
-            "internal/projector"
-          ],
-          "rationale": "Pin https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF at dbc6fe05b1d4f517c2a7f166f092b7ff91c844fd. Bind both root Qwen4-35B-A3B-Uncensored-Q8_0 shards and mmproj-Qwen4-35B-A3B-BF16.gguf. Verify hashes, tokenizer, template, processor, expert layout and MTP inventory. Reuse the Unsloth Engram bytes only after digest and split checks. Compare tensor payloads separately from metadata. Reject undeclared mixtures and isolate caches by recipe."
-        },
-        {
           "id": "comparison",
           "title": "Run one paired text, reasoning, tool and image panel. Report release differences separately from single-component effects and refusal behavior. Compare each MTP head with its own ordinary decode.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4BehaviorPairsMatchInputsAndSeparateRefusalsFromQuality$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor$'",
@@ -103,7 +90,6 @@
           ],
           "rationale": "Hold rendered inputs, seeds, sampler, stops, budget and placement fixed. Separate native templates, task and tool accuracy, appropriate and false refusals, unsafe compliance and failures. Report uncertainty by family, output tokens, elapsed time, first-output, throughput and memory. Fix Engram and BF16 projector across trunks. Swap distinct compatible projectors only. Repair LoRA requires AtomicChat v6 with MTP off. Trace logits and routing, reject confounded pairs and name missing factors.",
           "depends_on": [
-            "qwen4/atomicchat",
             "qwen4/serving"
           ]
         }

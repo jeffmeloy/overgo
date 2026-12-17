@@ -36,9 +36,7 @@ func requireFlashNext(t testing.TB, paths ...string) {
 // TestAFlashNextCheckpointThatCannotOpenFailsItsCheck holds the Flash-Next checks' prerequisite to the files' presence
 // alone (flash-open-fails, SQA-453): a checkpoint that is not installed skips a check, naming it, while an installed one,
 // though its header cannot open, is no missing prerequisite, so the check opens it and fails with the open's cause.
-// TestFlashNextRoundIsReadyAtOpen and
-// TestFlashNextWindowRowsAreTheSingleTokenSteps had skipped on every error their open returned, so an installed
-// checkpoint that could not open wrote no line naming them and left a read of their verdicts pending.
+// The cold-start and single-token checks once skipped every open error, hiding failures of installed checkpoints.
 func TestAFlashNextCheckpointThatCannotOpenFailsItsCheck(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

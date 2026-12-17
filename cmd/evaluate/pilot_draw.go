@@ -9,20 +9,37 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/cuda/cudnn"
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/driver"
+	"overgo/internal/devicelibraries"
 	"overgo/internal/evaluation"
 	"overgo/internal/latentimage"
 	"overgo/internal/overgodb"
 	"overgo/internal/processcontrol"
+	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 )
+
+// forDraw includes the spatial decoder's library before looking up a PNG.
+// Text-only work on the same card needs no convolution library.
+func (reading deviceReading) forDraw(ordinal int, decoder func() (int, error)) (runrecord.Environment, error) {
+	env, err := reading.onCard(ordinal)
+	if err != nil {
+		return env, err
+	}
+	build, err := decoder()
+	if err != nil || build <= 0 || env.Libraries.CuDNN != 0 && env.Libraries.CuDNN != build {
+		return env, errors.Join(err, errors.New("evaluate: missing or inconsistent decoder library"))
+	}
+	return env.On(devicelibraries.Libraries{CuDNN: build})
+}
 
 // drawPilotImages keeps the native generator across compatible draws, giving
 // it back at picture boundaries when another process needs the device.
 func drawPilotImages(ctx context.Context, store *overgodb.Store, q evaluation.QualifiedRelease, model string, profile latentimage.Profile, build string, id artifact.ID, native *latentimage.ConditioningEncoder) (err error) {
 	ordinal := device.DefaultOrdinal()
-	env, err := processReading().onCard(ordinal)
+	env, err := processReading().forDraw(ordinal, cudnn.Version)
 	if err != nil {
 		return err
 	}

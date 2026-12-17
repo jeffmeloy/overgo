@@ -198,3 +198,34 @@ func TestEveryCUDACampaignNamesItsLibraries(t *testing.T) {
 		t.Errorf("a judge of fixed media is bound under libraries %+v; want %+v", libraries, card)
 	}
 }
+
+// TestPilotDrawNamesTheDecoderBuild verifies the identity before and after first convolution.
+func TestPilotDrawNamesTheDecoderBuild(t *testing.T) {
+	t.Parallel()
+	card := devicelibraries.Card{Driver: "fixture", CUDA: 13040, Major: 8, Minor: 9, Processors: 114}
+	before := card.Libraries(130800)
+	after := before
+	after.CuDNN = 91300
+	loaded := devicelibraries.Libraries{}
+	reading := deviceReading{
+		loaded: func() devicelibraries.Libraries { return loaded },
+		card:   func(int) (devicelibraries.Libraries, error) { return before, nil },
+	}
+	text := testcheck.Must(reading.onCard(0))(t)
+	draw := testcheck.Must(reading.forDraw(0, func() (int, error) { return after.CuDNN, nil }))(t)
+	if text.ID == draw.ID || !reflect.DeepEqual(draw.Libraries, after) || testcheck.Must(draw.On(after))(t).ID != draw.ID {
+		t.Fatal("first image changed the binding or text acquired a decoder dependency")
+	}
+	upgrade := testcheck.Must(reading.forDraw(0, func() (int, error) { return after.CuDNN + 1, nil }))(t)
+	if upgrade.ID == draw.ID {
+		t.Fatal("changed cuDNN reused a draw")
+	}
+	loaded = after
+	if _, err := reading.forDraw(0, func() (int, error) { return after.CuDNN + 1, nil }); err == nil {
+		t.Fatal("mixed two decoder builds")
+	}
+	refused := errors.New("library unavailable")
+	if _, err := reading.forDraw(0, func() (int, error) { return 0, refused }); !errors.Is(err, refused) {
+		t.Fatal("lost decoder failure", err)
+	}
+}

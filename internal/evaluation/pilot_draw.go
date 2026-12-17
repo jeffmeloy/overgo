@@ -176,6 +176,9 @@ func (q QualifiedRelease) DrawPilots(ctx context.Context, store artifact.Reposit
 
 func (p drawPanel) render(ctx context.Context, store artifact.Repository, build string, env runrecord.Environment, requests []drawRequest, draw pilotRenderer) (PilotDraws, error) {
 	out := PilotDraws{Projection: p.report.Input}
+	if env.Backend == "cuda" && (env.Libraries.Partial() || env.Libraries.CuDNN == 0) {
+		return out, errors.New("evaluation: missing decoder environment")
+	}
 	if build == "" || env.ValidateIdentity() != nil || len(requests) != p.report.Development || len(requests) == 0 || draw == nil {
 		return out, errors.New("evaluation: incomplete pilot rendering")
 	}

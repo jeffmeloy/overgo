@@ -73,6 +73,12 @@ func TestPilotDrawsPairDevelopmentArmsAndResume(t *testing.T) {
 		return image, 2, time.Nanosecond, nil
 	}
 	bad := slices.Clone(requests)
+	gpu := env
+	gpu.Backend = "cuda"
+	gpu = testcheck.Must(runrecord.NewEnvironment(gpu))(t)
+	if _, err := panel.render(ctx, store, planTestCommit, gpu, requests, draw); err == nil || calls != 0 {
+		t.Fatal("spent a draw without identifying the decoder library", calls, err)
+	}
 	bad[0].witness = testutil.ArtifactID(t, artifact.KindOutput, "wrong")
 	if _, err := panel.render(ctx, store, planTestCommit, env, bad, draw); err == nil || calls != 1 {
 		t.Fatal("spent search after a parity miss", calls, err)

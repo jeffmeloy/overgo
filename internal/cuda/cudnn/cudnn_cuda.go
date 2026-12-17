@@ -39,6 +39,16 @@ func load(bindings []cublas.Binding) (*dynlib.Library, error) {
 	return nil, failed
 }
 
+// Version reads the build used for convolution without creating a device context.
+func Version() (int, error) {
+	var version *dynlib.Proc
+	dll, err := load([]cublas.Binding{{Name: "cudnnGetVersion", Proc: &version}})
+	if err != nil {
+		return 0, err
+	}
+	return int(version.Call()), dll.Close()
+}
+
 // Library is the dynamically loaded cuDNN library and one context of it.
 type Library struct {
 	dll    *dynlib.Library

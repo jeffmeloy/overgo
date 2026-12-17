@@ -33,7 +33,7 @@
             "cmd/evaluate",
             "internal/evaluation"
           ],
-          "rationale": "Prepare the judging path while the fixed pass draws from projection d69c0bd0. Use the ten development cases in five disjoint swapped pairs and the same two questions per image. Accept only exact completed producers, charge failures and keep denominators. Reuse the native judge, answer and timing machinery. No sealed data or promotion."
+          "rationale": "Prepare the judging path while the fixed pass draws from projection d69c0bd0. Use the ten development cases in five disjoint swapped pairs and the same two questions per image. Accept only exact completed producers, charge failures including the failed parity run 7798bdfe and keep denominators. Reuse the native judge, answer and timing machinery. No sealed data or promotion."
         },
         {
           "id": "compare",

@@ -372,6 +372,24 @@ func failureReport(out string) (GoTestReport, error) {
 
 const unfinished = " (did not finish)"
 
+// SummaryTests separates failed and interrupted tests on a summary's
+// first line. Package names and diagnostic tails belong to neither list.
+func SummaryTests(summary string) (failed, interrupted []string) {
+	line, _, _ := strings.Cut(summary, "\n")
+	for item := range strings.SplitSeq(line, ", ") {
+		name := strings.TrimSpace(item)
+		if pkg, test, ok := strings.Cut(name, ": "); !ok || pkg == "" || test == "" {
+			continue
+		}
+		if test, stopped := strings.CutSuffix(name, unfinished); stopped {
+			interrupted = append(interrupted, test)
+		} else {
+			failed = append(failed, name)
+		}
+	}
+	return failed, interrupted
+}
+
 // VerifierFailure returns the failure diagnostics and whether a named test
 // failed. Only commands without structured failures need their summary read.
 func VerifierFailure(out string) (string, bool, error) {
@@ -388,12 +406,8 @@ func VerifierFailure(out string) (string, bool, error) {
 		if !ok || summary == "" {
 			continue
 		}
-		for name := range strings.SplitSeq(summary, ", ") {
-			if strings.Contains(name, ": ") && !strings.HasSuffix(name, unfinished) {
-				return summary, true, nil
-			}
-		}
-		return summary, false, nil
+		failed, _ := SummaryTests(summary)
+		return summary, len(failed) != 0, nil
 	}
 	return "", false, nil
 }

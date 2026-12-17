@@ -508,11 +508,10 @@ func (run *retestLogRun) read(line string) {
 		run.asserted = append(run.asserted, name)
 	case strings.Contains(line, testevidence.FailedTests):
 		_, listed, _ := strings.Cut(line, testevidence.FailedTests)
-		for name := range strings.SplitSeq(listed, ", ") {
-			if pkg, test, named := strings.Cut(strings.TrimSpace(name), testNamed); named {
-				key := pkg + " Test" + test
-				run.failed[key] = cmp.Or(run.failed[key], "?")
-			}
+		failed, _ := testevidence.SummaryTests(listed)
+		for _, name := range failed {
+			key := strings.Replace(name, ": ", " ", 1)
+			run.failed[key] = cmp.Or(run.failed[key], "?")
 		}
 	default:
 		if _, owed, found := strings.Cut(line, owesSaid); found {

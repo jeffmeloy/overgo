@@ -120,6 +120,19 @@ func gateRun(reference, outcome string, started time.Time, wall time.Duration, f
 // assertion, as its top-level test did (SQA-815). The time each refused run lost is counted once, under its cause.
 func TestCampaignHistorySeparatesUnknownsFromViolations(t *testing.T) {
 	t.Parallel()
+	t.Run("interrupted sibling", func(t *testing.T) {
+		var history History
+		run := retestLogRun{commit: "first", how: RetestFailed + "exit status 1", failed: map[string]string{}}
+		run.read("failed tests/packages: example: TestWrite/sub, example, example: TestRead (did not finish)")
+		run.read("--- FAIL: TestWrite/sub (0.01s)")
+		passed := retestLogRun{commit: "second", how: RetestPassed, running: map[string][]string{}}
+		passed.read("run\texample\tTestRead\tsince 00:00:00")
+		passed.read("pass\texample\t1s")
+		history.retests(time.Time{}, []retestLogRun{run, passed, {commit: "later", how: RetestPassed, reran: passed.passed}}, nil)
+		if !maps.Equal(run.failed, map[string]string{"example TestWrite/sub": "?"}) || len(history.Unasserted)+len(history.FailedAgain) != 0 {
+			t.Errorf("failed %v, unasserted %q, failed again %q", run.failed, history.Unasserted, history.FailedAgain)
+		}
+	})
 	t.Run("earlier failure", func(t *testing.T) {
 		var history History
 		run := retestLogRun{commit: "earlier", how: RetestFailed + "exit status 1", wall: time.Hour}

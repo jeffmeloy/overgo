@@ -150,10 +150,9 @@ func madeBy(refusal string) []string {
 			}
 		}
 		if _, failed, tests := strings.Cut(said, testevidence.FailedTests); tests {
-			for name := range strings.SplitSeq(strings.TrimSpace(failed), ", ") {
-				if strings.Contains(name, testNamed) {
-					add(name)
-				}
+			names, _ := testevidence.SummaryTests(failed)
+			for _, name := range names {
+				add(name)
 			}
 		}
 		if len(by) == named {
@@ -394,19 +393,27 @@ func Worklist(trunk processlock.Trunk) ([]WorkItem, error) {
 // else its stage; the failing tests of a package that failed more than one rolled up to the package (rolledUp), as a
 // record written before they were names them each.
 func refusedBy(refusal Refusal) []string {
+	_, summary, _ := strings.Cut(refusal.Cause, testevidence.FailedTests)
+	tests, interrupted := testevidence.SummaryTests(summary)
 	if len(refusal.By) > 0 {
-		return rolledUp(refusal.By)
-	}
-	if len(refusal.Rules) > 0 {
-		return refusal.Rules
-	}
-	_, failed, _ := strings.Cut(refusal.Cause, testevidence.FailedTests)
-	names := strings.Split(failed, ", ")
-	var tests []string
-	for _, name := range names {
-		if strings.Contains(name, testNamed) {
-			tests = append(tests, name)
+		if len(interrupted) == 0 {
+			return rolledUp(refusal.By)
 		}
+		// Old records counted unfinished siblings, sometimes rolling up
+		// the whole package. Recover its tests from the retained cause.
+		affected := map[string]bool{}
+		for _, name := range interrupted {
+			pkg, _, _ := strings.Cut(name, ": ")
+			affected[pkg] = true
+		}
+		for _, name := range refusal.By {
+			pkg, _, _ := strings.Cut(name, ": ")
+			if !affected[pkg] {
+				tests = append(tests, name)
+			}
+		}
+	} else if len(refusal.Rules) > 0 {
+		return refusal.Rules
 	}
 	if len(tests) == 0 {
 		return []string{refusal.Class}

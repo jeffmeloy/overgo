@@ -22,6 +22,22 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "verification",
+      "title": "Use the occupied card time for failure accounting and faster host checks before measuring the updated checkout.",
+      "steps": [
+        {
+          "id": "fixtures",
+          "title": "Reuse the measured cycle in publication tests and run independent landing fixtures concurrently.",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestFullPublicationBindsTheMeasuredCycle$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestVerificationRejectsPartialLaneCredit|TestChangedCheckPreservesAcceptedObligations)$'",
+          "files": [
+            "cmd/validate",
+            "internal/landing"
+          ],
+          "rationale": "SQA-903. Preserve the original path, reset all mutable fixture state and isolate machine locks. Compare matched package tests and the race detector. Keep environment inheritance checks serial unless isolation and a measured gain are demonstrated."
+        }
+      ]
+    },
+    {
       "id": "pilots",
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
@@ -32,7 +48,7 @@
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "After green lanes, resume interrupted phases. Measure changed inputs and reuse only exact matches. Require a publication covering the current surface and compare to the Linux baseline and each prior cell. Reconcile every selected model and task with held-out evidence or an explicit open gap. File new regressions and unscored tasks once. Report failures, exclusions and missing coverage separately. Record the pilot verdict alongside the scorecard. Neither authorizes activation."
+          "rationale": "Keep the measured sources stable through landing. After green lanes resume interrupted phases and reuse only exact matches. Require current coverage. Compare against the Linux baseline and each prior cell. Reconcile every chosen model and task with held-out evidence or an explicit gap. File each new regression and unscored task once. Report failures, exclusions, missing coverage and the pilot verdict separately. No activation."
         },
         {
           "id": "memory-baseline",
@@ -178,6 +194,53 @@
             "docs/verification"
           ],
           "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Share one load for grouped, single and resumed replay. Add the joint serving check here. Compare DeltaNet, indexed attention, residuals, both expert paths, logits and decode. MTP off. Retain exact diagnostics, tools, images, cancellation, isolation and Flash Next arithmetic and placement. Separate normal host gaps from instrumentation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory."
+        }
+      ]
+    },
+    {
+      "id": "flash-serving",
+      "title": "Restore Flash Next on the same loaded model. Keep every filed target and measure the shared requests once.",
+      "steps": [
+        {
+          "id": "peak",
+          "title": "Restore peak-device-memory for the request and both fresh prompts.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-206f3f994f77c003 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-417adf549a993830 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-555a40cbf23660d9 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6",
+          "card_work": true,
+          "files": [
+            "internal/inference",
+            "internal/modeldevice",
+            "internal/cuda/executor"
+          ],
+          "rationale": "All three readings rose by 261632 bytes. Trace the allocation before changing residency. Hold the general request and the 4096 and 16384 token prompts to their own filed targets. Retain the unchanged serving recipe, answers and timing controls."
+        },
+        {
+          "id": "decode",
+          "title": "Restore repeat-request throughput to the filed 160.547166 tok/s bound.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-a9a93a6040362289 -target 160.54716609391937 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6",
+          "card_work": true,
+          "files": [
+            "internal/inference",
+            "internal/modeldevice",
+            "internal/cuda/executor"
+          ],
+          "rationale": "The rolling median fell from 163.51 to 159.04 tok/s, beyond the measured spread. Reuse the peak investigation. Interleave fixed token IDs on one load and require the production scorecard to confirm recovery."
+        }
+      ]
+    },
+    {
+      "id": "wan-reference",
+      "title": "Close the four Wan timing gaps and the control memory gap against ComfyUI 0.46.0.",
+      "steps": [
+        {
+          "id": "matched",
+          "title": "Profile the four matched outputs together and keep each reference check.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-reference-c4f1fd8d622d53db \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-b0ddd9ea088b10d1 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-95a1458f33562efd \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-108d091433a50343 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-reference-5ad1d9790565248f",
+          "card_work": true,
+          "files": [
+            "internal/latentimage",
+            "internal/cuda/executor"
+          ],
+          "rationale": "The 81-frame, inpaint, control and camera requests took 241.6, 119.8, 198.1 and 111.9 seconds against 224.6, 109.8, 179.5 and 98.5. Control used 15.27 GiB against 14.39. Bind matched inputs, graphs and outputs. Share changes only where traces show a common cost and keep each independent target."
         }
       ]
     },

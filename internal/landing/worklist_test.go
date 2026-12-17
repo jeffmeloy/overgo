@@ -15,6 +15,25 @@ import (
 // test failed, with its subtest, keeps the test's name (SQA-743: one refusal's 556 failing tests had been 556 entries).
 func TestRefusalsAreListedByTheRuleThatRefusedThem(t *testing.T) {
 	t.Parallel()
+	const interrupted = "overgo/internal/p: TestWait (did not finish)"
+	const failed = "overgo/internal/p: TestRead"
+	for _, tc := range []struct {
+		summary, want string
+	}{
+		{"overgo/internal/p, " + interrupted, "test"},
+		{failed + ", overgo/internal/p, " + interrupted, failed},
+	} {
+		refusal := Classify("row/do", "gate: land: test: failed tests/packages: "+tc.summary)
+		if !slices.Equal(refusal.By, []string{tc.want}) {
+			t.Errorf("new refusal names %q, want %s", refusal.By, tc.want)
+		}
+		for _, by := range [][]string{nil, {"overgo/internal/p"}} {
+			refusal.By = by
+			if got := refusedBy(refusal); !slices.Equal(got, []string{tc.want}) {
+				t.Errorf("stored refusal with %q names %q, want %s", by, got, tc.want)
+			}
+		}
+	}
 	root := t.TempDir()
 	for _, refused := range []string{
 		"gate: land: invariants: failed tests/packages: overgo/internal/p: TestPHolds, overgo/internal/p",

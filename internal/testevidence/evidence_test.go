@@ -280,6 +280,11 @@ func TestFailureSummary(t *testing.T) {
 	if got := testcheck.Must(FailureSummary(hung))(t); !strings.HasPrefix(got, "y, y: TestWaits (did not finish)") || !strings.Contains(got, "goroutine 7 [select]: y.wait()") {
 		t.Fatalf("a hung test's summary = %q; want it named unfinished with what it said last", got)
 	}
+	summary := testcheck.Must(FailureSummary(evidence + hung))(t)
+	failed, interrupted := SummaryTests(summary)
+	if !slices.Equal(failed, []string{"x: TestBroken"}) || !slices.Equal(interrupted, []string{"y: TestWaits"}) {
+		t.Fatalf("failed %q, interrupted %q in %q", failed, interrupted, summary)
+	}
 	if got, err := FailureSummary("held-by-verifier\n"); err != nil || got != "" {
 		t.Fatalf("a stream no go test wrote summarizes as %q (%v), want none", got, err)
 	}

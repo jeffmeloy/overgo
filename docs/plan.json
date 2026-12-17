@@ -26,14 +26,14 @@
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
         {
-          "id": "comparison-inputs",
-          "title": "Bind fresh MOSS prompts, questions and seeds to the frozen search. Prepare only native and the distinct chosen maps for a single comparison.",
-          "verify": "go test ./cmd/evaluate -count=1 -run '^TestPilotComparisonRequiresFrozenSearch$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestMOSSComparisonBindsFreshFamiliesAndFrozenArms$'",
+          "id": "comparison-runner",
+          "title": "Execute the frozen comparison through the existing encoders, renderer and independent judge. Reuse the exact receipts on replay and report paired outcomes and search costs.",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestPilotComparisonSeparatesDrawingAndJudging$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^(TestMOSSComparisonReplaysDistinctChoicesAndCountsFailures|TestMOSSComparisonBindsFreshFamiliesAndFrozenArms|TestPilotDrawsPairDevelopmentArmsAndResume)$'",
           "files": [
-            "internal/evaluation",
-            "cmd/evaluate"
+            "cmd/evaluate",
+            "internal/evaluation"
           ],
-          "rationale": "Host integration during the development render. Reconstruct both choices and every original cost from the stored pass before releasing comparison inputs. Reuse the approved TIFA pair builder, both tokenizers and the original request settings. Preserve all six comparison families and keep audit sealed. Deduplicate identical choices. No refit or outcome feedback."
+          "rationale": "Host implementation while the committed 61-image pass and its queued judgments run. Reuse frozen factors, unmodified generation settings, and all 12 fresh prompts per distinct arm. A comparison cannot update selection. Report the cost of judging fresh families separately from development. Preserve the separate decoder and judge environments, all failures and audit isolation. Require the real comparison receipt before closing compare."
         },
         {
           "id": "compare",
@@ -48,7 +48,7 @@
           ],
           "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion.",
           "depends_on": [
-            "control-study/comparison-inputs"
+            "control-study/comparison-runner"
           ]
         }
       ]

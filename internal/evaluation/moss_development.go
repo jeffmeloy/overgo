@@ -20,12 +20,13 @@ import (
 // MOSSDevelopment binds the population before the native baseline has been judged.
 // Only development questions can be rendered. The other roles contribute digests.
 type MOSSDevelopment struct {
-	ID       artifact.ID       `json:"id"`
-	Native   SliceModel        `json:"native"`
-	Kernels  artifact.ID       `json:"kernels"`
-	Families map[string]int    `json:"families"`
-	Draws    []DevelopmentDraw `json:"draws"`
-	inputs   ControlSliceInputs
+	ID         artifact.ID       `json:"id"`
+	Native     SliceModel        `json:"native"`
+	Kernels    artifact.ID       `json:"kernels"`
+	Families   map[string]int    `json:"families"`
+	Draws      []DevelopmentDraw `json:"draws"`
+	inputs     ControlSliceInputs
+	comparison []DevelopmentDraw
 }
 
 // DevelopmentDraw uses the same noise on opposite relations and separate noise from either search.
@@ -42,6 +43,7 @@ func PrepareMOSSDevelopment(path, references string) (MOSSDevelopment, error) {
 	panel, err := loadMOSSDevelopment(path, references)
 	// Neither a renderer nor its caller receives non-development cases.
 	panel.inputs.Cases = nil
+	panel.comparison = nil
 	return panel, err
 }
 
@@ -209,6 +211,10 @@ objects:
 		if role == dataset.SliceViewDevelopment {
 			for _, c := range cases {
 				panel.Draws = append(panel.Draws, DevelopmentDraw{family, seed, questions[c.Name]})
+			}
+		} else if role == dataset.SliceViewComparison {
+			for _, c := range cases {
+				panel.comparison = append(panel.comparison, DevelopmentDraw{family, c.Seed, questions[c.Name]})
 			}
 		}
 	}

@@ -79,6 +79,10 @@ var (
 // SearchPilots recompiles the original judge plan in replay-only mode. A
 // missing stage refuses the search before any model can be loaded.
 func (q QualifiedRelease) SearchPilots(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, replay Runtime, drawn PilotDraws, claimed PilotJudgments, check projectionCheck) (PilotSearch, error) {
+	return q.frozenSearch(ctx, store, roots, build, replay, drawn, claimed, check, artifact.ID{})
+}
+
+func (q QualifiedRelease) frozenSearch(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, replay Runtime, drawn PilotDraws, claimed PilotJudgments, check projectionCheck, expected artifact.ID) (PilotSearch, error) {
 	var out PilotSearch
 	if build == "" || len(claimed.Arms) == 0 || claimed.Judge != q.native.Judge || drawn.Projection != claimed.Projection {
 		return out, errors.New("evaluation: changed pilot judge or projection")
@@ -126,6 +130,12 @@ func (q QualifiedRelease) SearchPilots(ctx context.Context, store artifact.Repos
 		return out, err
 	}
 	out.Receipt = frozen.Descriptor.ID
+	if expected.Valid() {
+		if expected != out.Receipt {
+			return PilotSearch{}, errors.New("evaluation: changed frozen search choices or charges")
+		}
+		return out, nil
+	}
 	parents := []artifact.ID{q.baseline, p.stage, drawn.Witness.Run}
 	for _, d := range drawn.Draws {
 		parents = append(parents, d.Run)

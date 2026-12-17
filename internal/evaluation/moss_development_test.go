@@ -62,9 +62,8 @@ func TestTheMOSSControlSliceFreezesWithConfirmedLevels(t *testing.T) {
 	}
 }
 
-// TestMOSSDevelopmentPairsHoldBothDirectionsAndFreshViews checks that text and answer position cannot distinguish opposite pictures.
-func TestMOSSDevelopmentPairsHoldBothDirectionsAndFreshViews(t *testing.T) {
-	t.Parallel()
+func mossFixtureRows(t *testing.T) (ControlSliceInputs, []tifaRow) {
+	t.Helper()
 	var in ControlSliceInputs
 	testcheck.NoError(t, strictjson.DecodeBytes(mossControlSliceJSON, &in))
 	var rows []tifaRow
@@ -80,6 +79,13 @@ func TestMOSSDevelopmentPairsHoldBothDirectionsAndFreshViews(t *testing.T) {
 				tifaRow{ID: id, Caption: text, Question: "is the cup " + d[0] + " or " + d[1] + "?", Category: "spatial", Answer: d[0], Choices: []string{d[0], d[1], "behind", "in front"}})
 		}
 	}
+	return in, rows
+}
+
+// TestMOSSDevelopmentPairsHoldBothDirectionsAndFreshViews checks that text and answer position cannot distinguish opposite pictures.
+func TestMOSSDevelopmentPairsHoldBothDirectionsAndFreshViews(t *testing.T) {
+	t.Parallel()
+	in, rows := mossFixtureRows(t)
 	panel := testcheck.Must(pairMOSSDevelopment(in, rows))(t)
 	if len(panel.Draws) != 2*panel.Families[dataset.SliceViewDevelopment] || len(panel.Draws) < 2*GroupedGainRule().FewestFamilies {
 		t.Fatalf("development %v", panel.Families)
@@ -114,5 +120,69 @@ func TestMOSSDevelopmentPairsHoldBothDirectionsAndFreshViews(t *testing.T) {
 	in.Sources[0].Licence = artifact.ID{}
 	if result, err := pairMOSSDevelopment(in, rows); err == nil || result.ID.Valid() || len(result.Draws) != 0 {
 		t.Fatal("unlicensed input exposed draws")
+	}
+}
+
+// TestMOSSComparisonBindsFreshFamiliesAndFrozenArms challenges the held
+// membership, paired questions, original settings and distinct choices.
+func TestMOSSComparisonBindsFreshFamiliesAndFrozenArms(t *testing.T) {
+	t.Parallel()
+	in, rows := mossFixtureRows(t)
+	panel := testcheck.Must(pairMOSSDevelopment(in, rows))(t)
+	slice := testcheck.Must(FreezeControlSlice(panel.inputs))(t)
+	cases := slice.Cases(composition.ComparisonView)
+	search := PilotSearch{Receipt: planID(t, artifact.KindEvidence, "search"), Slice: slice.Declaration.ID, Fixed: pilotChoice{Arm: "ridge"}, Combined: pilotChoice{Arm: "ridge"}}
+	native := pilotEncoder(func(prompt string) (string, []int, []int, error) {
+		rendered := "[" + prompt + "]"
+		var ids, ends []int
+		for i := range len(rendered) {
+			ids = append(ids, int(rendered[i]))
+			ends = append(ends, i+1)
+		}
+		return rendered, ids, ends, nil
+	})
+	template := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "draw"), map[string]any{"prompt": "earlier prompt", "seed": 123, "width": 512, "negative_prompt": ""}))(t)
+	makePanel := func() (pilotComparison, error) {
+		return slice.comparisonInputs(search, panel, template, native, native)
+	}
+	result := testcheck.Must(makePanel())(t)
+	if len(result.Draws) != len(cases) || len(result.Draws) != 2*panel.Families[dataset.SliceViewComparison] || !slices.Equal(result.Arms, []string{"native", "ridge"}) {
+		t.Fatal("wrong cases or duplicate arm", result.Arms, len(result.Draws))
+	}
+	for i, c := range cases {
+		d := result.Draws[i]
+		if d.Item.ID != c.Name || d.Seed != c.Seed || d.Item.Caption != c.Prompt || len(d.Item.Questions) != 2 ||
+			testcheck.Must(dataset.FamilyView(d.Family))(t) != dataset.SliceViewComparison || result.Pairs[i].Case != testcheck.Must(artifact.JSONID(artifact.KindEvidence, c))(t) {
+			t.Fatal("unsealed the wrong case", i)
+		}
+		var fields map[string]any
+		testcheck.NoError(t, json.Unmarshal(result.Requests[i], &fields))
+		if fields["prompt"] != c.Prompt || fields["seed"] != float64(c.Seed) || fields["width"] != float64(512) || fields["negative_prompt"] != "" {
+			t.Fatal("comparison changed request settings", fields)
+		}
+	}
+	search.Combined.Arm = "robust"
+	if fresh := testcheck.Must(makePanel())(t); !slices.Equal(fresh.Arms, []string{"native", "ridge", "robust"}) {
+		t.Fatal("lost second choice")
+	}
+	for _, name := range []string{"shuffled-match", "donor-control", "extra"} {
+		search.Combined.Arm = name
+		if _, err := makePanel(); err == nil {
+			t.Fatal("admitted diagnostic or foreign arm", name)
+		}
+	}
+	search.Combined.Arm = "native"
+	search.Fixed.Arm = "native"
+	if fresh := testcheck.Must(makePanel())(t); !slices.Equal(fresh.Arms, []string{"native"}) {
+		t.Fatal("duplicate retained native")
+	}
+	search.Receipt = artifact.ID{}
+	if _, err := makePanel(); err == nil {
+		t.Fatal("missing freeze accepted")
+	}
+	search.Receipt = planID(t, artifact.KindEvidence, "search")
+	slice.search[composition.ComparisonView][0] = slice.Cases(composition.DevelopmentView)[0]
+	if _, err := makePanel(); err == nil {
+		t.Fatal("spent development family admitted to comparison")
 	}
 }

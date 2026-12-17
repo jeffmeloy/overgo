@@ -254,7 +254,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search string }
+type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare string }
 
 type pilotReceipt struct {
 	Baseline artifact.ID                  `json:"baseline"`
@@ -269,6 +269,12 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 	var operation artifact.ID
 	var drawn evaluation.PilotDraws
 	var judged evaluation.PilotJudgments
+	if pilot.compare != "" {
+		operation, err = artifact.ParseID(pilot.compare)
+		if err != nil || operation.Kind() != artifact.KindEvidence {
+			return errors.New("evaluate: expected a frozen search receipt")
+		}
+	}
 	if pilot.search != "" {
 		if err := jsonfile.DecodeStrict(pilot.search, &judged); err != nil {
 			return err
@@ -418,6 +424,16 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 			}
 			if o.panel != "" {
 				return o.judgePilotImages(ctx, store, roots, qualified, build, drawn, judged, native)
+			}
+			if o.compare != "" {
+				prepare := func(draws evaluation.PilotDraws, judge evaluation.MediaRuntime) evaluation.Runtime {
+					return replayPilotImages(store, draws, judge)
+				}
+				out, err := qualified.PreparePilotComparison(ctx, store, roots, build, operation, prepare, native.CheckRows, native.Tokenize, donor.Tokenize)
+				if err != nil {
+					return err
+				}
+				return json.NewEncoder(os.Stdout).Encode(out)
 			}
 			if o.draw != "" {
 				return drawPilotImages(ctx, store, qualified, model, profile, build, operation, native)

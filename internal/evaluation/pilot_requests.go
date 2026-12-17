@@ -47,11 +47,26 @@ func (encode pilotEncoder) read(prompt string) (string, pilotSequence, error) {
 // requests walks only the two open views. The empty negative prompt is a control,
 // never another fit example. The linear bridge requires a row for every native position.
 func (slice ControlSlice) requests(baseline artifact.ID, native, donor pilotEncoder) (pilotRequests, error) {
-	if baseline.Kind() != artifact.KindProfile || native == nil || donor == nil {
+	if baseline.Kind() != artifact.KindProfile {
 		return pilotRequests{}, errors.New("evaluation: incomplete pilot inputs")
 	}
+	result := pilotRequests{Baseline: baseline}
+	var err error
+	result.Negative, err = slice.tokenize(native, donor, pilotRole{composition.FitView, &result.Fit}, pilotRole{composition.DevelopmentView, &result.Development})
+	return result, err
+}
+
+type pilotRole struct {
+	view composition.SearchView
+	out  *[]pilotPair
+}
+
+func (slice ControlSlice) tokenize(native, donor pilotEncoder, roles ...pilotRole) (pilotPair, error) {
+	if native == nil || donor == nil {
+		return pilotPair{}, errors.New("evaluation: missing pilot encoder")
+	}
 	if err := controlSliceCodec().ValidateIdentity(slice.Declaration); err != nil {
-		return pilotRequests{}, err
+		return pilotPair{}, err
 	}
 	var witness string
 	pair := func(prompt string) (pilotPair, error) {
@@ -80,13 +95,9 @@ func (slice ControlSlice) requests(baseline artifact.ID, native, donor pilotEnco
 	}
 	negative, err := pair("")
 	if err != nil {
-		return pilotRequests{}, err
+		return pilotPair{}, err
 	}
-	result := pilotRequests{Baseline: baseline, Negative: negative}
-	for _, role := range []struct {
-		view composition.SearchView
-		out  *[]pilotPair
-	}{{composition.FitView, &result.Fit}, {composition.DevelopmentView, &result.Development}} {
+	for _, role := range roles {
 		var expected []artifact.ID
 		for _, family := range slice.Declaration.Families {
 			if family.View == role.view.View() {
@@ -95,22 +106,22 @@ func (slice ControlSlice) requests(baseline artifact.ID, native, donor pilotEnco
 		}
 		cases := slice.Cases(role.view)
 		if len(cases) == 0 || len(cases) != len(expected) {
-			return pilotRequests{}, errors.New("evaluation: incomplete open role")
+			return pilotPair{}, errors.New("evaluation: incomplete open role")
 		}
 		for i, c := range cases {
 			digest, err := artifact.JSONID(artifact.KindEvidence, c)
 			if err != nil || digest != expected[i] || c.Prompt == "" {
-				return pilotRequests{}, errors.Join(err, errors.New("evaluation: prompt outside frozen role"))
+				return pilotPair{}, errors.Join(err, errors.New("evaluation: prompt outside frozen role"))
 			}
 			bound, err := pair(c.Prompt)
 			if err != nil {
-				return pilotRequests{}, fmt.Errorf("evaluation: %s case %s: %w", role.view.View(), digest, err)
+				return pilotPair{}, fmt.Errorf("evaluation: %s case %s: %w", role.view.View(), digest, err)
 			}
 			bound.Case = digest
 			*role.out = append(*role.out, bound)
 		}
 	}
-	return result, nil
+	return negative, nil
 }
 
 var requestContract = artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/conditioning-requests/v1"}

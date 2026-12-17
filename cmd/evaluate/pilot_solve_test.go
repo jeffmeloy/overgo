@@ -135,3 +135,18 @@ func TestPilotSearchRequiresRecordedJudgments(t *testing.T) {
 		t.Fatalf("search accepted an incomplete judgment panel: %v", err)
 	}
 }
+
+// TestPilotComparisonRequiresFrozenSearch rejects unfrozen choices without reading the release.
+func TestPilotComparisonRequiresFrozenSearch(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	args := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-pilot-donor", "donor", "-compare-pilots", "ridge"}
+	if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "frozen search receipt") {
+		t.Fatalf("comparison took a chosen name instead of a frozen pass: %v", err)
+	}
+	for _, key := range []string{"-draw-pilots", "-judge-pilots", "-search-pilots", "-solve-pilots", "-capture-pilots"} {
+		if err := runEvaluationCommand(append(args, key, "other")...); err == nil || !strings.Contains(err.Error(), "usage:") {
+			t.Fatalf("comparison also accepted %s: %v", key, err)
+		}
+	}
+}

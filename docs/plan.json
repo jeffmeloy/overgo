@@ -21,22 +21,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "retest",
-      "title": "Keep the verdict and coverage for every committed check through concurrent edits and test consolidation.",
-      "steps": [
-        {
-          "id": "records",
-          "title": "Keep committed failures, results and coverage during local test edits. Prune after the deletion lands.",
-          "verify": "go test -count=1 ./internal/landing -run '^TestUncommittedDeletionKeepsTheTrunkFailure$' \u0026\u0026 go test -count=1 ./internal/plan ./internal/landing -run '^TestADeletedTestLeavesTheRecords$'",
-          "files": [
-            "internal/plan/records_prune.go",
-            "internal/landing/red_settles_test.go"
-          ],
-          "rationale": "A background write dropped the Flash Next readiness record before the merge landed. Replaying with a failed test made trunk appear green even after restoring the file. Check edited, staged, restored and committed states. Reuse HeldTests. Avoid extra Git work for declarations still present. Keep unknown inputs conservative and preserve pruning in clean checkouts."
-        }
-      ]
-    },
-    {
       "id": "qwen4",
       "title": "Keep native Q8_0. Target accumulated expert routing drift with model-derived evidence. Forced Q8 choices from layer 8 clear both Germany bounds, changing the first disputes alone fails. No forced routes or prompt-specific dispatch. Preserve 31 full parent matches, 629 of 653 fixed picks, vision and Flash Next. Separate AtomicChat template, BOS, lexical convolution precision and draft at fixed tokens and projector payloads.",
       "steps": [

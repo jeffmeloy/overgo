@@ -140,6 +140,11 @@ func Await(ctx context.Context, name string, alone bool, waiting func()) (releas
 			return nil, 0, err
 		}
 	}
+	// The holder may release just as the waiter cancels, after AwaitResource
+	// checked the context but before the final claim succeeded.
+	if ended := context.Cause(ctx); ended != nil {
+		return nil, 0, errors.Join(ended, release())
+	}
 	if announced {
 		waited = time.Since(started)
 	}

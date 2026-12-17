@@ -175,3 +175,49 @@ func TestADeletedTestLeavesTheRecords(t *testing.T) {
 		t.Errorf("after a landing test_reach.json holds %s, deleted", deleted)
 	}
 }
+
+// TestUncommittedDeletionKeepsTheTrunkFailure checks the record a background lane writes while the lead edits a test.
+func TestUncommittedDeletionKeepsTheTrunkFailure(t *testing.T) {
+	t.Parallel()
+	const file = "internal/p/live_test.go"
+	const source = "//go:build modeltest\n\npackage p\nimport \"testing\"\nfunc TestLive(t *testing.T) { _ = a() }\n"
+	fixture := newCheckedFixture(t, map[string]string{
+		"go.mod":          "module overgo\n\ngo 1.26\n",
+		"internal/p/p.go": "package p\nfunc a() int { return 1 }\n",
+		file:              source,
+	}, shippedCheck)
+	root := fixture.repo
+	trunk := trunkAt(t, root)
+	ctx := withLanes(t.Context(), []lane{{name: "models", tags: CycleTags, command: []string{"test", "-json"}, packages: []string{"./internal/p"}}})
+	key := plan.PassedTest("overgo/internal/p", "TestLive")
+	result := plan.TestResult{Commit: fixture.git("rev-parse", "HEAD"), Lane: "models", Ended: time.Now(), Reads: map[string]string{}}
+	reach := plan.ExecutedReach{Commit: result.Commit, Machine: plan.MachineIdentity(), Functions: []string{"internal/p/p.go a"}}
+	result.Failed = true
+	testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{key: result}))
+	testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: reach}))
+	result.Failed = false
+	check := func(stage string, held bool) {
+		t.Helper()
+		// A different package finishes in the background, flushing both tables.
+		other := plan.PassedTest("fixture/elsewhere", "TestOther")
+		testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{other: result}))
+		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{other: reach}))
+		failed := testcheck.Must(FailingTests(ctx, trunk))(t)
+		record := testcheck.Must(plan.ReadTestResults(trunk))(t)[key]
+		_, covered := testcheck.Must(plan.ReadTestReach(trunk))(t)[key]
+		if slices.Contains(failed, key) != held || record.Failed != held || covered != held {
+			t.Errorf("%s: failing %q, recorded failure %t, coverage %t, want held %t", stage, failed, record.Failed, covered, held)
+		}
+	}
+	check("committed", true)
+	fixture.write(file, "package p\n// TestLive is being edited.\n")
+	check("editing", true)
+	testcheck.NoError(t, os.Remove(filepath.Join(root, file)))
+	fixture.git("add", "-u")
+	check("staged", true)
+	fixture.git("restore", "--source=HEAD", "--staged", "--worktree", file)
+	check("restored", true)
+	fixture.git("rm", "-q", file)
+	fixture.git("commit", "-qm", "remove the check")
+	check("removed", false)
+}

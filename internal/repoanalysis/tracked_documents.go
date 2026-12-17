@@ -130,7 +130,13 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	// A read by a name the census cannot follow is unbound in the package whose process makes it: one beneath the package's
 	// own directory, which production code makes in the directory of whichever test runs it, in every package whose
 	// test binary links that code (links); one from the checkout's root in the package that makes it.
-	unbound := map[string][]computedRead{}
+	unbound := map[string]map[computedRead]bool{}
+	record := func(pkg string, read computedRead) {
+		if unbound[pkg] == nil {
+			unbound[pkg] = map[computedRead]bool{}
+		}
+		unbound[pkg][read] = true
+	}
 	for _, file := range snapshot.Files {
 		syntax, err := file.Syntax()
 		if err != nil {
@@ -143,11 +149,12 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 		}
 		for _, read := range computedReads(pkg, syntax, file.Test, goPackages, finders) {
 			if !read.relative {
-				unbound[pkg] = append(unbound[pkg], computedRead{directory: read.directory, suffix: read.suffix, test: file.Test})
+				read.test = file.Test
+				record(pkg, read)
 				continue
 			}
 			for _, runner := range runners {
-				unbound[runner] = append(unbound[runner], computedRead{directory: path.Join(runner, read.directory), suffix: read.suffix, test: file.Test || runner != pkg})
+				record(runner, computedRead{directory: path.Join(runner, read.directory), suffix: read.suffix, test: file.Test || runner != pkg})
 			}
 		}
 		var embedded []string
@@ -233,30 +240,33 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	// A package that reads the whole checkout reads every document; where it reads one by a name the census follows too,
 	// it is in that one's reach already wherever its read runs: its tests run a read of its tests, and its importers' a
 	// read of its production code where it reads the document there too. Such a read leaves no reader unknown.
+	walked, production := make([]bool, len(census)), make([]bool, len(census))
+	var touched []int
 	for pkg, computed := range unbound {
-		walked, production := map[int]bool{}, map[int]bool{}
-		for _, read := range computed {
-			beneath := map[int]bool{}
-			if read.directory != wholeCheckout {
-				index.beneath(read.directory, beneath)
-			}
-			for at, document := range documents {
-				beneath[at] = beneath[at] || read.directory == wholeCheckout && contentDigest(document) == ""
-			}
-			for at, held := range beneath {
-				covered := !held || read.directory == wholeCheckout && slices.Contains(census[at].Readers, pkg) && (read.test || !slices.Contains(census[at].Tests, pkg))
-				reads := !covered && strings.HasSuffix(census[at].Path, read.suffix)
-				walked[at], production[at] = walked[at] || reads, production[at] || reads && !read.test
-			}
+		for read := range computed {
+			index.beneath(read.directory, func(at int) {
+				doc := &census[at]
+				if !strings.HasSuffix(doc.Path, read.suffix) || production[at] {
+					return
+				}
+				if read.directory == wholeCheckout && slices.Contains(doc.Readers, pkg) && (read.test || !slices.Contains(doc.Tests, pkg)) {
+					return
+				}
+				if !walked[at] {
+					walked[at] = true
+					touched = append(touched, at)
+				}
+				production[at] = !read.test
+			})
 		}
-		for at, read := range walked {
-			if read {
-				census[at].Unbound = append(census[at].Unbound, pkg)
-			}
-			if read && !production[at] {
+		for _, at := range touched {
+			census[at].Unbound = append(census[at].Unbound, pkg)
+			if !production[at] {
 				census[at].UnboundTests = append(census[at].UnboundTests, pkg)
 			}
+			walked[at], production[at] = false, false
 		}
+		touched = touched[:0]
 	}
 	for index := range census {
 		for _, packages := range []*[]string{&census[index].Writers, &census[index].Readers, &census[index].Tests, &census[index].Unbound, &census[index].UnboundTests} {
@@ -890,6 +900,7 @@ type documentIndex struct {
 	// documents are the documents by their place in the census, paths the same in order, and at each one's place.
 	documents, paths []string
 	at               map[string]int
+	addressed        []bool
 	// bases and digests are the documents by their file name and by the digest they are named by; segments those with
 	// a directory by their first segment, where a carried path starts; and plain those a segment cannot find, which
 	// every literal is searched for.
@@ -899,12 +910,13 @@ type documentIndex struct {
 
 // newDocumentIndex indexes documents, each by its place in the census.
 func newDocumentIndex(documents []string) documentIndex {
-	index := documentIndex{documents: documents, paths: slices.Sorted(slices.Values(documents)), at: map[string]int{},
+	index := documentIndex{documents: documents, paths: slices.Sorted(slices.Values(documents)), at: map[string]int{}, addressed: make([]bool, len(documents)),
 		bases: map[string][]int{}, digests: map[string][]int{}, segments: map[string][]int{}}
 	for at, document := range documents {
 		index.at[document] = at
 		index.bases[path.Base(document)] = append(index.bases[path.Base(document)], at)
 		if digest := contentDigest(document); digest != "" {
+			index.addressed[at] = true
 			index.digests[digest] = append(index.digests[digest], at)
 		}
 		segment, _, nested := strings.Cut(document, "/")
@@ -968,21 +980,23 @@ func (index documentIndex) named(pkg, name string, into map[int]bool) {
 			}
 		}
 	}
-	if directory := strings.TrimSuffix(name, "/"); directory != documentsRoot && directory != fixturesRoot {
-		index.beneath(directory, into)
+	if directory := strings.TrimSuffix(name, "/"); directory != wholeCheckout && directory != documentsRoot && directory != fixturesRoot {
+		index.beneath(directory, func(at int) { into[at] = true })
 	}
 }
 
-// beneath adds to into the places of the documents beneath directory, those named by their digest aside: such a file is
-// opened by a name a record carries, never by a walk of its directory (contentDigest).
-func (index documentIndex) beneath(directory string, into map[int]bool) {
-	prefix := directory + "/"
+// beneath visits only the indexed subtree. A walk never opens a digest-named file.
+func (index documentIndex) beneath(directory string, visit func(int)) {
+	prefix := directory
+	if directory != wholeCheckout {
+		prefix += "/"
+	}
 	for _, document := range index.paths[sort.SearchStrings(index.paths, prefix):] {
 		if !strings.HasPrefix(document, prefix) {
 			break
 		}
-		if contentDigest(document) == "" {
-			into[index.at[document]] = true
+		if at := index.at[document]; !index.addressed[at] {
+			visit(at)
 		}
 	}
 }
@@ -997,7 +1011,7 @@ const hexDigits = "0123456789abcdefABCDEF"
 // record stops naming is left unread, and refused.
 func contentDigest(document string) string {
 	name := strings.TrimSuffix(path.Base(document), path.Ext(document))
-	if _, err := hex.DecodeString(name); err != nil || len(name) != hex.EncodedLen(sha256.Size) {
+	if len(name) != hex.EncodedLen(sha256.Size) || strings.Trim(name, hexDigits) != "" {
 		return ""
 	}
 	return name
@@ -1159,7 +1173,7 @@ func referencesOnto(referrers []string, targets []TrackedDocument, read func(doc
 			if target == referrer {
 				continue
 			}
-			if digest := contentDigest(target); digest != "" && digests[at] || digest == "" && paths[at] {
+			if index.addressed[at] && digests[at] || !index.addressed[at] && paths[at] {
 				targets[at].ReferencedBy = append(targets[at].ReferencedBy, referrer)
 			}
 		}

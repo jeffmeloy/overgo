@@ -26,19 +26,9 @@
       "title": "Speed up the checks paid on every landing and reproduce the same verdict in CI, a working checkout and the landing runner.",
       "steps": [
         {
-          "id": "census",
-          "title": "Limit computed document reads to indexed subtrees. Extend TestTrackedDocumentCensusFollowsTheName to detect excess allocation as unrelated documents grow. Compare reach and cost on matched snapshots.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^(TestDocumentNamesAreScopedToTheirPath|TestEveryFixtureHasAReader|TestEveryTrackedFileHasAReader|TestTrackedDocumentCensusFollowsTheName|TestAComputedReadAcrossPackagesLeavesItsDocumentsUnproven)$' \u0026\u0026 go test -tags=wholetree -count=1 ./internal/landing -run '^TestReachInvariants$'",
-          "files": [
-            "internal/repoanalysis/tracked_documents.go",
-            "internal/repoanalysis/tracked_documents_test.go"
-          ],
-          "rationale": "SQA-887. Deduplicate equivalent reads, reuse marks and precompute digest status. Only whole-checkout reads scan all documents. Compare scoped and whole reads on the same fixture without wall-time thresholds. Cover AbsentReaches, suffixes, typed readers, unbound paths and test versus production reach. Require byte-identical CheckoutDocuments on matched inputs and repeat timings of the census and gate stages. Keep only a measured saving with identical coverage."
-        },
-        {
           "id": "runner-parity",
           "title": "Make dropped-load and cancellation checks deterministic under ordinary Go tests, CI and the landing runner.",
-          "verify": "go test -count=1 ./cmd/recipe -run '^TestAMeasuredLoadStartsFromDroppedFiles$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestARunLikeALandingRecordsWhatItRan$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestARunLikeALandingRecordsWhatItRan$'",
+          "verify": "go test -count=1 ./cmd/recipe -run '^TestAMeasuredLoadStartsFromDroppedFiles$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestARunLikeALandingRecordsWhatItRan$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestARunLikeALandingRecordsWhatItRan|TestRunTestsWaitsBeforeTakingTheCard)$'",
           "files": [
             "cmd/recipe/dropped_load_test.go",
             "internal/landing/run_like_landing_test.go",

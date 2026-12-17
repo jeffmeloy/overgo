@@ -119,7 +119,40 @@ func TestGolden(t *testing.T) { load("fixtures/model/latent.f32le"); open("fixtu
 // handed to a directory reader; a path of dots and slashes alone, and a
 // package's directory named as a package, read nothing.
 func TestTrackedDocumentCensusFollowsTheName(t *testing.T) {
-	t.Parallel()
+	// Serial: AllocsPerRun measures process-wide allocation counts.
+	// Growing an unrelated subtree must cost fewer allocations for scoped
+	// reads than for a single reader that really visits every new document.
+	var scoped strings.Builder
+	for i := range 64 {
+		fmt.Fprintf(&scoped, "open(filepath.Join(\"testdata/%d\", name))\n", i)
+	}
+	growth := func(body string, whole bool) float64 {
+		source := "package reader\nfunc TestRead(t *testing.T) { for name := range files() {\n" + body + "\n} }"
+		tree := testcheck.Must(gosyntax.Snapshot{}.Overlay(map[string][]byte{
+			"internal/reader/read_test.go": []byte(source),
+		}))(t)
+		docs := []string{"internal/reader/testdata/0/row.json"}
+		allocs := func() float64 {
+			var got []TrackedDocument
+			count := testing.AllocsPerRun(1, func() {
+				got = testcheck.Must(TrackedDocumentCensus(tree, docs))(t)
+			})
+			for i, doc := range got {
+				if slices.Contains(doc.UnboundTests, "internal/reader") != (i == 0 || whole) {
+					t.Fatalf("whole=%t: unexpected test reach for %s: %v", whole, doc.Path, doc.UnboundTests)
+				}
+			}
+			return count
+		}
+		before := allocs()
+		for i := range 128 {
+			docs = append(docs, fmt.Sprintf("fixtures/other/%d.json", i))
+		}
+		return allocs() - before
+	}
+	if local, all := growth(scoped.String(), false), growth(`open(filepath.Join("..", "..", name))`, true); local >= all {
+		t.Fatalf("unrelated files added %.0f allocations for scoped reads, want fewer than a whole checkout read (%.0f)", local, all)
+	}
 	snapshot := testcheck.Must(gosyntax.Snapshot{}.Overlay(map[string][]byte{
 		"cmd/report/paths.go":    []byte("package main\nconst reportPath = \"docs/REPORT.md\"\n"),
 		"internal/pins/paths.go": []byte("package pins\nconst pinsPath = \"docs/verification/exact-pins.json\"\n"),

@@ -24,6 +24,7 @@ type lanesRun struct {
 	Process int       `json:"process"`
 	Start   int64     `json:"process_start,omitempty"`
 	Began   time.Time `json:"began"`
+	Pinned  bool      `json:"pinned,omitempty"`
 	Ended   time.Time `json:"ended,omitzero"`
 	How     string    `json:"how,omitempty"`
 }
@@ -38,7 +39,14 @@ func beginLanesRun(trunk processlock.Trunk, commit, runner string, began time.Ti
 	if err != nil {
 		return nil, err
 	}
-	run := lanesRun{Commit: commit, Runner: runner, Process: os.Getpid(), Began: began}
+	last, _, err := lastLanesRun(trunk)
+	if err != nil {
+		return nil, err
+	}
+	// A superseded run gives the next due revision one uninterrupted sweep.
+	// A stopped sweep still owes its verdict when the runner restarts.
+	pinned := !last.Ended.IsZero() && strings.HasPrefix(last.How, landing.RetestYielded) || last.Pinned && !last.completed()
+	run := lanesRun{Commit: commit, Runner: runner, Process: os.Getpid(), Began: began, Pinned: pinned}
 	run.Start, _ = processcontrol.ProcessStart(run.Process)
 	if err := jsonfile.Write(path, run, clioptions.PrivateFileMode); err != nil {
 		return nil, err
@@ -92,7 +100,11 @@ func (run lanesRun) String() string {
 func (run lanesRun) said(now time.Time) string {
 	switch {
 	case run.running():
-		return fmt.Sprintf("re-test running at %.12s since %s (pid %d, %s)", run.Commit, run.Began.Format(time.DateTime), run.Process, now.Sub(run.Began).Round(time.Second))
+		mode := ""
+		if run.Pinned {
+			mode = "pinned "
+		}
+		return fmt.Sprintf("%sre-test running at %.12s since %s (pid %d, %s)", mode, run.Commit, run.Began.Format(time.DateTime), run.Process, now.Sub(run.Began).Round(time.Second))
 	case run.String() != "":
 		return "re-test run: " + run.String()
 	}

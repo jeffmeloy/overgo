@@ -315,6 +315,10 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// The module's imports are read once a run, so a package that imports an edited one runs near it (SQA-716); a module
 	// that cannot be listed orders by edits alone, and says so.
 	retest := selected.Standing != nil
+	// A yielding re-test checks direct edits and short tests first. Leave importers
+	// in age order so a recurring dependency edit cannot monopolize a lane (SQA-808).
+	// A pinned re-test advances the oldest debt within the lane as well as across lanes.
+	oldestFirst := retest && selected.Yields == nil
 	var imports map[string][]string
 	if !retest {
 		var importsErr error
@@ -440,7 +444,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 		// packages, each once over its steps (laneVerdict).
 		left, failing := lane.left, lane.failing
 		steps, orderErr := orderKept(lane.steps, selected.LanesKept, func(steps []laneStep, results map[string]plan.TestResult) []laneStep {
-			return orderStepsNearestFirst(root, imports, steps, results, retest)
+			return orderStepsNearestFirst(root, imports, steps, results, oldestFirst)
 		})
 		if orderErr != nil {
 			return orderErr

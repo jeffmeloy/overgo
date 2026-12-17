@@ -1,13 +1,58 @@
 package main
 
 import (
+	"bytes"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"overgo/internal/landing"
 	"overgo/internal/plan"
+	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
+
+// TestBackgroundRetestFindsDirectRiskBeforeDistantDebt checks both orders through the lane executor.
+func TestBackgroundRetestFindsDirectRiskBeforeDistantDebt(t *testing.T) {
+	t.Parallel()
+	root, _ := fixtureRepository(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "far/far_test.go", "package far\nimport \"testing\"\nfunc TestOld(t *testing.T) {}\n")
+	testcheck.WriteTextFile(t, root, "near/near_test.go", "package near\nimport \"testing\"\nfunc TestSlow(t *testing.T) {}\nfunc TestFast(t *testing.T) {}\n")
+	base := commitFixture(t, root, "both packages passed")
+	testcheck.WriteTextFile(t, root, "near/change.go", "package near\n")
+	commitFixture(t, root, "change near")
+	results := map[string]plan.TestResult{
+		testKey("./far", "TestOld"):   {Commit: base, Ended: time.Unix(1, 0), Wall: time.Second},
+		testKey("./near", "TestSlow"): {Commit: base, Ended: time.Unix(2, 0), Wall: time.Hour},
+		testKey("./near", "TestFast"): {Commit: base, Ended: time.Unix(3, 0), Wall: time.Second},
+	}
+	for _, pinned := range []bool{false, true} {
+		selected := Plan{
+			Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test"}, Packages: []string{"./far", "./near"}}},
+			LanesKept: testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t),
+			Standing:  func(_, _, _ string) landing.Standing { return landing.Standing{} },
+		}
+		testcheck.NoError(t, plan.RecordEachTestResult(selected.LanesKept, results))
+		want := []string{"TestOld", "TestSlow", "TestFast"}
+		if !pinned {
+			selected.Yields = func() (string, bool, error) { return "", false, nil }
+			want = []string{"TestFast", "TestSlow", "TestOld"}
+		}
+		var out bytes.Buffer
+		testcheck.NoError(t, executeRun(t.Context(), &out, root, "", nil, selected, scopeLanes))
+		var ran []string
+		for line := range strings.Lines(out.String()) {
+			if fields := strings.Fields(line); len(fields) >= 3 && fields[0] == "run" {
+				ran = append(ran, fields[2])
+			}
+		}
+		if !slices.Equal(ran, want) {
+			t.Errorf("pinned=%t ran %v, want %v\n%s", pinned, ran, want, out.String())
+		}
+	}
+}
 
 // TestTheReTestRunsAPackagesFastestTestFirst holds the re-test's order within a package to failed tests first, then
 // those never run, then the fastest its last run measured, and keeps the packages themselves oldest-run first so slow

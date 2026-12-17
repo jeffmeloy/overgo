@@ -153,10 +153,9 @@ func stepWall(report testevidence.GoTestReport, step laneStep) time.Duration {
 // then fastest (compareTestsInPackage). A package is as old as its oldest due test and as near as its nearest: read from
 // its first test after the fastest-first order, a fast test run since an edit had hidden the older tests beside it
 // (SQA-716). The re-test of 1168e7186 spent 4 h 42 min in unrelated packages before a 1.33 s failure in a direct caller
-// of the edited package (SQA-710). In a re-test, prioritize age within and across packages so a run that yields
-// advances the oldest test that put its lane first.
-func orderStepsNearestFirst(root string, imports map[string][]string, steps []laneStep, results map[string]plan.TestResult, retest ...bool) []laneStep {
-	oldestFirst := len(retest) != 0 && retest[0]
+// of the edited package (SQA-710). A pinned sweep uses age within and across packages.
+func orderStepsNearestFirst(root string, imports map[string][]string, steps []laneStep, results map[string]plan.TestResult, pinned ...bool) []laneStep {
+	oldestFirst := len(pinned) != 0 && pinned[0]
 	type pkgGroup struct {
 		steps  []laneStep
 		failed bool

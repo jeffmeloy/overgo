@@ -53,8 +53,7 @@ func (y runnerYield) yields() (string, bool, error) {
 	return named.Commit, true, nil
 }
 
-// lanesYield is the yield of the run a runner started, which names its due file in plan.LanesDueEnvironment
-// (yieldTo); a run no runner started runs to its end, given none.
+// lanesYield watches the due file during a landing's fast checks. Pinned sweeps and measurements omit it.
 func lanesYield(ctx context.Context, root string) func() (string, bool, error) {
 	due := os.Getenv(plan.LanesDueEnvironment)
 	if due == "" {

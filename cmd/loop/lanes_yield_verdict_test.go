@@ -10,12 +10,64 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/jsonfile"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
+
+// TestAYieldPinsTheNextSweepAndKeepsNewerWork follows a yield and two landings during its successor.
+func TestAYieldPinsTheNextSweepAndKeepsNewerWork(t *testing.T) {
+	t.Parallel()
+	root, commit := closingFixture(t, "")
+	trunk := trunkAt(t, root)
+	starts := 0
+	start := func() error { starts++; return nil }
+	land := func(name string) string {
+		t.Helper()
+		head := commit(name)
+		testcheck.Must(lanesAfterLanding(trunk, name+"/do", head, start))(t)
+		return head
+	}
+	first := land("first")
+	var pinned, latest string
+	var ran []string
+	check := func(expected string, sweep bool, during func() error) {
+		t.Helper()
+		testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(checkout string) error {
+			ran = append(ran, gitFixture(t, checkout, "rev-parse", "HEAD"))
+			current, found, err := lastLanesRun(trunk)
+			testcheck.NoError(t, err)
+			if !found || current.Commit != expected || strings.Contains(current.said(time.Now()), "pinned") != sweep {
+				t.Errorf("run %s, want %.12s pinned=%t", current.said(time.Now()), expected, sweep)
+			}
+			return during()
+		}, start))
+	}
+	check(first, false, func() error {
+		pinned = land("second")
+		return toolExit(processcontrol.IncompleteRunExitCode)
+	})
+	check(pinned, true, func() error {
+		land("third")
+		latest = land("fourth")
+		if starts != 2 {
+			t.Errorf("started %d runners before the sweep finished", starts)
+		}
+		return nil
+	})
+	due, completed, err := lanesRecords(trunk)
+	testcheck.NoError(t, err)
+	if due.Commit != latest || !completed.passed() || completed.Commit != pinned || starts != 3 {
+		t.Fatalf("due %s, completed %+v, starts %d", due.Commit, completed, starts)
+	}
+	check(latest, false, func() error { return nil })
+	if !slices.Equal(ran, []string{first, pinned, latest}) || starts != len(ran) {
+		t.Fatalf("ran %v with %d starts", ran, starts)
+	}
+}
 
 // TestAYieldedRunSaysItsFailures holds the runner to saying how a run ended (SQA-437, lanes-record): a run that failed a
 // test, before a yield or not, did not pass, its failure said; a run that only yielded, or passed, ended without a

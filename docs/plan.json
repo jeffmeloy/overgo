@@ -22,18 +22,8 @@
   "items": [
     {
       "id": "retest",
-      "title": "Find failures early and finish coverage on one runner. Share proven repeat loads. Split shared code only where measured invalidations justify it.",
+      "title": "Share the proven Flash Next cold load. Split shared Go or CUDA code only when observed invalidations justify it.",
       "steps": [
-        {
-          "id": "dispatch",
-          "title": "Run nearby fast checks after a landing. After a yield, finish an oldest-owed sweep at the next pinned revision, then take the newest due work.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestBackgroundRetestFindsDirectRiskBeforeDistantDebt$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^TestAYieldPinsTheNextSweepAndKeepsNewerWork$' \u0026\u0026 go test -count=1 ./cmd/validate -run '^(TestAMovedReTestRunsTheLaneThatHasWaitedLongestFirst|TestNewChecksInAMixedLaneRunBeforeOlderPasses|TestALaneStopsAtItsFirstFailingTest|TestAnUnrelatedCommitKeepsTheLaneRunning)$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestAnInterruptedLanesRunRemainsDue|TestLanesYieldToAnExclusiveRestorationTurn)$'",
-          "files": [
-            "cmd/validate",
-            "cmd/loop"
-          ],
-          "rationale": "Keep failed and unrun checks first. Use direct changes, imports and observed wall time for early feedback. Preserve lane fairness, fail-fast, cancellation, machine and card turns, exact carried evidence and checkpoint ancestry. A milestone must finish even as code lands. Keep one lock, no timers or extra queue. Leave all later changes due. Never publish automatically. Replay repeated supersession and verify the actual runner path."
-        },
         {
           "id": "shared-loads",
           "title": "Check Flash Next cold readiness on the first of the two existing placement opens. Preserve the second open, long prompt and every distinct assertion.",

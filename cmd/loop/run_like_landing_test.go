@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/dataroot"
 	"overgo/internal/landing"
@@ -64,20 +65,29 @@ func TestStopped(t *testing.T) {
 // admission. It must reach neither the card queue nor go test.
 func TestRunTestsWaitsBeforeTakingTheCard(t *testing.T) {
 	t.Setenv(quietmachine.HeldEnvironment, "")
+	t.Setenv(quietmachine.WorkflowRecord, "")
 	ctx, cancel := context.WithCancelCause(t.Context())
 	stop := errors.New("stopped before machine admission")
 	cancel(stop)
+	expired, release := context.WithDeadline(t.Context(), time.Now())
+	defer release()
 	turn := landing.CardTurn{
-		Take:    func(string, io.Writer) (func() error, error) { return nil, errors.New("entered the card queue") },
+		Take: func(string, io.Writer) (func() error, error) {
+			t.Error("entered the card queue before machine admission")
+			return nil, errors.New("entered the card queue")
+		},
 		Holders: func() ([]string, error) { return nil, nil },
 	}
-	for _, card := range []bool{false, true} {
-		var output bytes.Buffer
-		err := runTestsCommand(ctx, landing.RunLikeOptions{Repo: t.TempDir(), Card: card, Turn: turn, Log: io.Discard}, "./pkg", &output)
-		var report landing.RunLikeReport
-		testcheck.NoError(t, json.Unmarshal(output.Bytes(), &report))
-		if !errors.Is(err, stop) || report.TempDir != "" || report.Queued != 0 || report.Executed != 0 {
-			t.Fatalf("card=%t: got %v, %+v, want cancellation before test setup", card, err, report)
+	for _, request := range []context.Context{ctx, expired} {
+		for _, card := range []bool{false, true} {
+			var output bytes.Buffer
+			err := runTestsCommand(request, landing.RunLikeOptions{Repo: t.TempDir(), Card: card, Turn: turn, Log: io.Discard}, "./pkg", &output)
+			var report landing.RunLikeReport
+			testcheck.NoError(t, json.Unmarshal(output.Bytes(), &report))
+			if !errors.Is(err, context.Cause(request)) || !strings.Contains(err.Error(), "the quiet machine") ||
+				report.TempDir != "" || report.Queued != 0 || report.Executed != 0 || report.Recorded != 0 || report.Commit != "" {
+				t.Fatalf("card=%t: got %v, %+v, want %v before test setup", card, err, report, context.Cause(request))
+			}
 		}
 	}
 }

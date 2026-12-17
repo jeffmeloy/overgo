@@ -179,36 +179,30 @@ func TestSecondStillRunsAndPasses(t *testing.T) {
 	}
 	results := func() map[string]plan.TestResult { return testcheck.Must(plan.ReadTestResults(trunkAt(t, repo)))(t) }
 
-	// Cancelled while queued: nothing starts, nothing is kept, and the place, handed over later, is given straight back.
-	turn := newQueuedTurn()
-	ctx, cancel := context.WithCancel(t.Context())
-	cancelled := runLikeAsync(ctx, RunLikeOptions{Repo: repo, Packages: []string{"./p"}, Card: true, Turn: turn.CardTurn, Log: io.Discard})
-	turn.awaitAsked(t, cancelled)
-	cancel()
-	ran := <-cancelled
-	if !errors.Is(ran.err, context.Canceled) || ran.report.Commit != "" || len(ran.report.Passed)+len(ran.report.Failed) != 0 || started() || len(results()) != 0 {
-		t.Fatalf("a run cancelled while queued returned %+v, %v, started=%t, kept %v; want the cancellation, nothing started and nothing kept", ran.report, ran.err, started(), results())
+	// Signal both causes only after machine admission, while the run is behind the card holder.
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+		turn := newQueuedTurn()
+		ctx, cancel := context.WithCancelCause(t.Context())
+		run := runLikeAsync(ctx, RunLikeOptions{Repo: repo, Packages: []string{"./p"}, Card: true, Turn: turn.CardTurn, Log: io.Discard})
+		turn.awaitAsked(t, run)
+		cancel(cause)
+		ran := <-run
+		if !errors.Is(ran.err, cause) || !strings.Contains(ran.err.Error(), "still queued") ||
+			!strings.Contains(ran.err.Error(), turnHolderSaid) || !strings.Contains(ran.err.Error(), "never started") {
+			t.Errorf("got %v, want %v while queued behind %q and never started", ran.err, cause, turnHolderSaid)
+		}
+		if ran.report.Commit != "" || ran.report.Executed != 0 || ran.report.Recorded != 0 || len(ran.report.Passed)+len(ran.report.Failed) != 0 || started() || len(results()) != 0 {
+			t.Errorf("%v while queued returned %+v, started=%t, kept %v; want nothing started or kept", cause, ran.report, started(), results())
+		}
+		close(turn.let)
+		<-turn.gave
+		if turn.taken.Load() != 1 || turn.given.Load() != 1 || started() || len(results()) != 0 {
+			t.Fatalf("%v: took the turn %d times, gave it %d times, started=%t, kept %v; want once each and nothing started or kept", cause, turn.taken.Load(), turn.given.Load(), started(), results())
+		}
 	}
-	close(turn.let)
-	<-turn.gave
-	if turn.taken.Load() != 1 || started() {
-		t.Fatalf("a cancelled run took the turn %d times and started=%t; want its place given back once taken and no target", turn.taken.Load(), started())
-	}
-
-	// A deadline that passes while queued ends the run saying it was still queued, behind whom, never started.
-	turn = newQueuedTurn()
-	ctx, cancel = context.WithDeadline(t.Context(), time.Now())
-	defer cancel()
-	ran = <-runLikeAsync(ctx, RunLikeOptions{Repo: repo, Packages: []string{"./p"}, Card: true, Turn: turn.CardTurn, Log: io.Discard})
-	if !errors.Is(ran.err, context.DeadlineExceeded) || !strings.Contains(ran.err.Error(), "still queued") ||
-		!strings.Contains(ran.err.Error(), turnHolderSaid) || !strings.Contains(ran.err.Error(), "never started") || started() || len(results()) != 0 {
-		t.Fatalf("a run whose deadline passed while queued returned %v, started=%t; want it still queued behind %q and never started", ran.err, started(), turnHolderSaid)
-	}
-	close(turn.let)
-	<-turn.gave
 
 	// Queued, then let in: the target starts once, holding the turn, and what is timed as its execution began after.
-	turn = newQueuedTurn()
+	turn := newQueuedTurn()
 	var log bytes.Buffer
 	queuedRun := runLikeAsync(t.Context(), RunLikeOptions{Repo: repo, Packages: []string{"./p"}, Card: true, Turn: turn.CardTurn, Log: &log})
 	turn.awaitAsked(t, queuedRun)
@@ -219,7 +213,7 @@ func TestSecondStillRunsAndPasses(t *testing.T) {
 	waited := time.Since(queuing)
 	letIn := time.Now()
 	close(turn.let)
-	ran = <-queuedRun
+	ran := <-queuedRun
 	report, err := ran.report, ran.err
 	if turn.taken.Load() != 1 || turn.given.Load() != 1 || !started() {
 		t.Fatalf("the run took the turn %d times, gave it %d times, started=%t; want once each and the target started", turn.taken.Load(), turn.given.Load(), started())

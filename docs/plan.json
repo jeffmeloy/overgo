@@ -26,54 +26,17 @@
       "title": "Speed up the checks paid on every landing and reproduce the same verdict in CI, a working checkout and the landing runner.",
       "steps": [
         {
-          "id": "runner-parity",
-          "title": "Make dropped-load and cancellation checks deterministic under ordinary Go tests, CI and the landing runner.",
-          "verify": "go test -count=1 ./cmd/recipe -run '^TestAMeasuredLoadStartsFromDroppedFiles$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestARunLikeALandingRecordsWhatItRan$' \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestARunLikeALandingRecordsWhatItRan|TestRunTestsWaitsBeforeTakingTheCard)$'",
-          "files": [
-            "cmd/recipe/dropped_load_test.go",
-            "internal/landing/run_like_landing_test.go",
-            "cmd/loop/run_like_landing_test.go",
-            "internal/overgodbtest"
-          ],
-          "rationale": "With tmpfs TMPDIR, put actual weights on disk and prove full residency before eviction, zero at load and exact recorded bytes. Separate an expired machine request from a deadline triggered after the fake card turn signals entry. Assert the right wait reason, no execution or credit and exactly one release where acquired. Exercise both runners with disk and memory temporary storage. Keep the checks strict without sleeps, skips or weakening the locks."
-        },
-        {
           "id": "scratch",
           "title": "Exclude ignored probes from Go package discovery at the module boundary in the first full validation window. Preserve explicit probe execution.",
           "verify": "go test -count=1 ./cmd/plan -run '^TestScratchModuleWorkflow$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoRuntimePackageRunsAnInit$' \u0026\u0026 go run ./cmd/sbom -check \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestTmpEntryBelongsToAnOpenRowOrIsFinished|TestLeftoversDeletesOnlyWhatItsTableMarksFinished)$' \u0026\u0026 go test -tags=wholetree -count=1 ./internal/landing -run '^TestReachInvariants$'",
           "files": [
             "go.mod",
+            "internal/commanddoc/commanddoc.go",
             "cmd/plan/workflow_contract_test.go",
             "cmd/loop/leftovers.go",
-            "cmd/loop/leftovers_test.go",
-            "internal/repoanalysis/runtime_init_test.go"
+            "cmd/loop/leftovers_test.go"
           ],
-          "rationale": "SQA-886. Use ignore ./tmp and remove the tmp/go.mod and go.sum exceptions. Exercise mixed packages with no nested module, explicit internal imports from both roots and unchanged tracked packages. Sweep all ./... callers including SBOM, reach and lane discovery. Check CI with go run ./cmd/validate -tests ./..., go vet and go build in clean and scratch checkouts. Batch the module change outside an active sweep since it invalidates all lanes and cells. Avoid per-tool filters and keep probes intact."
-        }
-      ]
-    },
-    {
-      "id": "qwen4",
-      "title": "Qualify native Q8_0 without relaxing any bound. Test accumulated routing drift against the pinned parent. Changing only the first disputes failed. Forcing routes from layer 8 is diagnostic only. Never serve exact products, oracle routes or prompt-specific fixes.",
-      "steps": [
-        {
-          "id": "inference",
-          "title": "First make TestQwen4OrdinaryRequests assert the full pairwise bound on all eight native rows and reproduce both Germany misses. Fix the first divergence and replay full continuations. Keep at least 629 of 653 fixed picks, all 31 parent replies, natural stops, BF16 vision and Flash Next.",
-          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^(TestQwen4OrdinaryRequests|TestQwen4ProjectorMatchesParent|TestQwen4ServingMatchesReferenceAndPreservesFlashNext)$'",
-          "files": [
-            "internal/inference",
-            "internal/model",
-            "internal/modeldevice",
-            "internal/tensor",
-            "internal/cuda/executor",
-            "internal/projector",
-            "internal/vqaserve",
-            "internal/modelrecipe",
-            "internal/scorecard",
-            "cmd/validate",
-            "docs/verification"
-          ],
-          "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Share one load for grouped, single and resumed replay. Add the joint serving check here. Compare DeltaNet, indexed attention, residuals, both expert paths, logits and decode. MTP off. Retain exact diagnostics, tools, images, cancellation, isolation and Flash Next arithmetic and placement. Separate normal host gaps from instrumentation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory."
+          "rationale": "SQA-886. Batch with pilots/memory-addresses so one module change invalidates lanes and cells once, outside an active sweep. Use ignore ./tmp, update plan help and drop tmp/go.mod and go.sum exceptions. Keep mixed probes, explicit internal imports from both roots and unchanged tracked packages. Check all ./... callers including SBOM, reach and lane discovery. Run go run ./cmd/validate -tests ./..., go vet and go build in clean and scratch checkouts."
         }
       ]
     },
@@ -121,6 +84,31 @@
           "depends_on": [
             "dataset-release/live-qualification"
           ]
+        }
+      ]
+    },
+    {
+      "id": "qwen4",
+      "title": "Qualify native Q8_0 without relaxing any bound. Test accumulated routing drift against the pinned parent. Changing only the first disputes failed. Forcing routes from layer 8 is diagnostic only. Never serve exact products, oracle routes or prompt-specific fixes.",
+      "steps": [
+        {
+          "id": "inference",
+          "title": "First make TestQwen4OrdinaryRequests assert the full pairwise bound on all eight native rows and reproduce both Germany misses. Fix the first divergence and replay full continuations. Keep at least 629 of 653 fixed picks, all 31 parent replies, natural stops, BF16 vision and Flash Next.",
+          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^(TestQwen4OrdinaryRequests|TestQwen4ProjectorMatchesParent|TestQwen4ServingMatchesReferenceAndPreservesFlashNext)$'",
+          "files": [
+            "internal/inference",
+            "internal/model",
+            "internal/modeldevice",
+            "internal/tensor",
+            "internal/cuda/executor",
+            "internal/projector",
+            "internal/vqaserve",
+            "internal/modelrecipe",
+            "internal/scorecard",
+            "cmd/validate",
+            "docs/verification"
+          ],
+          "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Share one load for grouped, single and resumed replay. Add the joint serving check here. Compare DeltaNet, indexed attention, residuals, both expert paths, logits and decode. MTP off. Retain exact diagnostics, tools, images, cancellation, isolation and Flash Next arithmetic and placement. Separate normal host gaps from instrumentation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory."
         }
       ]
     },
@@ -254,12 +242,19 @@
         {
           "id": "memory-addresses",
           "title": "Check shared Engram keys on the offline fixtures while the GPU is busy. Compare completed words and CJK spans at identical visible prefixes across byte BPE and SentencePiece. Preserve Qwen4 token hashes. Verify the released text again before transfer.",
-          "verify": "go test ./internal/tokenizer -count=1 -run '^TestSharedMemoryAddressesAgreeAcrossTokenizersAndChunkBoundaries$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestSharedMemoryCollisionsRespectReleasedRolesAndProjectScope$' \u0026\u0026 go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
+          "verify": "go test ./cmd/evaluate -count=1 -run '^TestCurationDerivesFamiliesBeforeSampling$' \u0026\u0026 go test ./internal/tokenizer -count=1 -run '^TestSharedMemoryAddressesAgreeAcrossTokenizersAndChunkBoundaries$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestSharedMemoryCollisionsRespectReleasedRolesAndProjectScope$' \u0026\u0026 go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
           "files": [
             "internal/tokenizer",
-            "internal/dataset"
+            "internal/dataset",
+            "internal/curation",
+            "cmd/evaluate/panel_test.go",
+            "go.mod",
+            "go.sum",
+            "cmd/sbom/main.go",
+            "licenses",
+            "SBOM.cdx.json"
           ],
-          "rationale": "Version normalization, independent BLAKE2b hashes per head and unigram through trigram keys. Bind source digest and spans, family, role, project and revision. Stream UTF-8 once. Check incomplete words, accents, code, special tokens, media, end of input and rollback against prefix replay. Fit on admitted rows only. Count collisions across heads, common terms and aliases without filtering names. Changing sealed families or another project must leave development addresses and statistics unchanged."
+          "rationale": "Batch with verification/scratch. Pin Go BLAKE2b and notices. Version normalization, independent heads and unigram to trigram keys. Bind source digest, spans, family, role, project and revision. Stream UTF-8 once. Check incomplete words, accents, code, special tokens, media, end and rollback against prefix replay. Use admitted fit rows only. In the offline panel count collisions across heads, common terms and aliases. Keep names. Isolate development keys and counts from sealed rows and other projects."
         },
         {
           "id": "frozen-memory",

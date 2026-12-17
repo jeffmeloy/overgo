@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/gguf"
 	"overgo/internal/gguftest"
@@ -18,7 +19,6 @@ import (
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
-	"overgo/internal/overgodbtest"
 	"overgo/internal/processmeasure"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -40,7 +40,8 @@ func TestAMeasuredLoadStartsFromDroppedFiles(t *testing.T) {
 		// filesystem of the tree.
 		kept := testcheck.Must(os.MkdirTemp(".", ".dropped-load-"))(t)
 		t.Cleanup(func() { testcheck.NoError(t, os.RemoveAll(kept)) })
-		roots := overgodbtest.ScratchDataRootDir(t, testcheck.Must(filepath.Abs(kept))(t))
+		roots := dataroot.ForBase(testcheck.Must(filepath.Abs(kept))(t))
+		testcheck.NoError(t, os.MkdirAll(roots.Models, 0o700))
 		weights, inventory := residentModel(t, roots.Models)
 		activateMeasured(t, roots.Store, recipe.TaskSeq2Seq, inventory, measuredContent(t, "overgo.seq2seq-input.v1", `{"text":"source","max_tokens":1}`))
 		size := uint64(testcheck.Must(os.Stat(weights))(t).Size())

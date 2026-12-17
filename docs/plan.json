@@ -35,6 +35,16 @@
           "rationale": "After green lanes, resume interrupted phases. Measure changed inputs and reuse only exact matches. Require a publication covering the current surface and compare to the Linux baseline and each prior cell. Reconcile every selected model and task with held-out evidence or an explicit open gap. File new regressions and unscored tasks once. Report failures, exclusions and missing coverage separately. Record the pilot verdict alongside the scorecard. Neither authorizes activation."
         },
         {
+          "id": "memory-baseline",
+          "title": "Measure the two frozen text models on the deduplicated memory controls before judging a transfer.",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestReleasedMemoryControlsBindBothModelsAndEveryAnswer$'",
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate"
+          ],
+          "rationale": "Compare Qwen2.5-0.5B and Qwen3.5-4B on the released case numbers. Report free answers, shuffled distractors, actual retrieval, the supplied original, corrections and irrelevant edits separately. Bind each answer and model to the same questions, budgets and scoring. Reuse exact matches. Report failures and charge the complete gallery once, separately from inference. These synthetic development questions have unknown prior exposure. No audit or transfer credit."
+        },
+        {
           "id": "qwen4",
           "title": "Replay the frozen pilot for the independently qualified Qwen4 encoder",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$'",
@@ -49,6 +59,18 @@
           ]
         },
         {
+          "id": "package-weight",
+          "title": "Assemble the frozen rank-48 control adapter for a depth audit. Replace only the compiled pair, verify the remaining tensor bytes and reload the complete adapter.",
+          "verify": "go test ./internal/latentimage -count=1 -run '^TestAdapterReplacementPreservesEveryOtherTensorAndScale$'",
+          "files": [
+            "internal/latentimage",
+            "internal/evaluation",
+            "cmd/evaluate",
+            "internal/safetensors"
+          ],
+          "rationale": "Freeze candidate 14743b6639b2e9ba409b245ba7ca56825e7c9bd827209e8350a1b9c6dc3ac44c and single-site BF16 patch 6d57680f. Verify the original parent and every unchanged control tensor before a depth trial. The teacher needs the widened video embedder. Separate reconstruction on 48 fit positions from depth control and ordinary picture retention. Exclude the chair and table family, earlier comparisons and existing audit reservations. Keep the original rank and controls fixed."
+        },
+        {
           "id": "weight-audit",
           "title": "Evaluate the compiled candidate on its teacher task and retained behavior",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestWeightAuditReportsTeacherRetentionRankAndServedCost$'",
@@ -56,7 +78,10 @@
           "files": [
             "internal/evaluation"
           ],
-          "rationale": "Reuse the frozen audit rules on independent teacher and retention families. Compare the reloaded recipe with its unchanged parent. Require the predeclared task gain within protected bounds. Charge capture, fitting, rank, loading and serving costs. Keep misses and inconclusive outcomes. Never use audit outcomes to choose rank or refit.\n\nNote: Freeze 14743b66 at rank 48. Preserve all other teacher tensors including the widened embedder. Exclude the chair and table family."
+          "rationale": "Reuse the frozen audit rules on independent teacher and retention families. Compare the reloaded recipe with its unchanged parent. Require the predeclared task gain within protected bounds. Charge capture, fitting, rank, loading and serving costs. Keep misses and inconclusive outcomes. Never use audit outcomes to choose rank or refit.\n\nNote: Freeze 14743b66 at rank 48. Preserve all other teacher tensors including the widened embedder. Exclude the chair and table family.",
+          "depends_on": [
+            "pilots/package-weight"
+          ]
         },
         {
           "id": "frozen-memory",
@@ -71,7 +96,10 @@
             "internal/modelrecipe",
             "internal/evaluation"
           ],
-          "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Compare native, shuffled keys, a parameter-matched adapter and retrieval including misses and cost. Score supplied facts separately as an oracle. Audit once on fresh families. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results."
+          "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Compare native, shuffled keys, a parameter-matched adapter and retrieval including misses and cost. Score supplied facts separately as an oracle. Audit once on fresh families. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results.",
+          "depends_on": [
+            "pilots/memory-baseline"
+          ]
         },
         {
           "id": "memory-writes",

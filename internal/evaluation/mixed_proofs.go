@@ -16,6 +16,14 @@ import (
 
 // mixedTextProof binds a consumer to the same ordered cases, scorer and chat protocol as the sealed questions.
 func mixedTextProof(ctx context.Context, store *overgodb.Store, controls curation.ContextPanel, control SliceModel, measure string, record artifact.ID) (EvaluationEvidence, error) {
+	suite, err := ContextSuite(controls, measure)
+	if err != nil {
+		return EvaluationEvidence{}, err
+	}
+	return textSuiteProof(ctx, store, suite, control, measure, record)
+}
+
+func textSuiteProof(ctx context.Context, store *overgodb.Store, suite any, control SliceModel, measure string, record artifact.ID) (EvaluationEvidence, error) {
 	id, err := recordEvidence(ctx, store, record, artifact.ID{})
 	if err != nil {
 		return EvaluationEvidence{}, err
@@ -36,10 +44,6 @@ func mixedTextProof(ctx context.Context, store *overgodb.Store, controls curatio
 		return EvaluationEvidence{}, err
 	}
 	authority := ExactAuthorities{ModelDefinition: evidence.ModelDefinition, RuntimeRecipe: control.Recipe, CodeCommit: evidence.CodeCommit, Environment: env, Execution: ExecutionPolicy{Lifecycle: LifecycleIsolated, Prompting: PromptingChatTemplate}}
-	suite, err := ContextSuite(controls, measure)
-	if err != nil {
-		return EvaluationEvidence{}, err
-	}
 	var expected Plan
 	switch s := suite.(type) {
 	case probabilityMassSuite:

@@ -259,7 +259,7 @@ type pilotOptions struct {
 	bind, model, baseline, donor, capture, solve, condition, draw string
 	panel, judge, projector, search, compare, drawComparison      string
 	judgeComparison, replayComparison, values, recoverDraw        string
-	probe, judgeProbes, calibrate, compile, memory                string
+	probe, judgeProbes, calibrate, compile, memory, memoryResults string
 	memoryControls                                                bool
 }
 
@@ -356,27 +356,32 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 	if err != nil {
 		return err
 	}
-	if pilot.memoryControls {
+	if pilot.memoryControls || pilot.memory != "" || pilot.memoryResults != "" {
 		build, err := runrecord.ExecutableCodeCommit(".")
 		if err != nil {
 			return err
 		}
-		suite, err := qualified.MemoryControls(ctx, store, build)
-		if err != nil {
-			return err
+		var result artifact.Content
+		switch {
+		case pilot.memoryControls:
+			suite, err := qualified.MemoryControls(ctx, store, build)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(suite)
+		case pilot.memoryResults != "":
+			var records evaluation.MemoryEvaluations
+			if err := jsonfile.DecodeStrict(pilot.memoryResults, &records); err != nil {
+				return err
+			}
+			result, err = qualified.ScoreMemoryControls(ctx, store, records, build)
+		default:
+			var layout dataset.MemoryLayout
+			if err := jsonfile.DecodeStrict(pilot.memory, &layout); err != nil {
+				return err
+			}
+			result, err = qualified.MeasureReleasedMemory(ctx, store, build, layout)
 		}
-		return json.NewEncoder(os.Stdout).Encode(suite)
-	}
-	if pilot.memory != "" {
-		var layout dataset.MemoryLayout
-		if err := jsonfile.DecodeStrict(pilot.memory, &layout); err != nil {
-			return err
-		}
-		build, err := runrecord.ExecutableCodeCommit(".")
-		if err != nil {
-			return err
-		}
-		result, err := qualified.MeasureReleasedMemory(ctx, store, build, layout)
 		if err != nil {
 			return err
 		}

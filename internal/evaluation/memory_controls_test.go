@@ -106,3 +106,63 @@ func TestMemoryControlsReplayRetrievedDocumentsAndSeparateTheOracle(t *testing.T
 		t.Fatal("stale questions")
 	}
 }
+
+// TestMemoryControlScoringChecksRawAnswersAndChargesSharedPromptsOnce keeps
+// all six comparisons even when only five generations were necessary.
+func TestMemoryControlScoringChecksRawAnswersAndChargesSharedPromptsOnce(t *testing.T) {
+	t.Parallel()
+	suite := GeneratedAnswerSuite{Transforms: []string{TransformTrimSpace}}
+	report := generatedAnswerReport{Accuracy: 3.0 / 5}
+	names := map[string]string{"family/retrieved": "family/original"}
+	for _, role := range []string{"original", "relevant", "irrelevant", "native", "shuffled"} {
+		name := "family/" + role
+		names[name] = name
+		correct := role != "native" && role != "shuffled"
+		answer, got := "12", "12"
+		if role == "relevant" {
+			answer, got = "13", "13"
+		}
+		if !correct {
+			got = "99"
+		}
+		suite.Cases = append(suite.Cases, GeneratedAnswerCase{Name: name, Group: "family", Prompt: role, Answers: []string{answer}, MaxTokens: 3})
+		report.Observations = append(report.Observations, generatedAnswerObservation{Name: name, Raw: " " + got + " ", Scored: got, Accepted: correct, Prompt: 10, Generated: 3})
+	}
+	type scoring interface {
+		memoryScores(generatedAnswerReport, map[string]string) (map[string]int, int, int, error)
+	}
+	scorer, ok := any(suite).(scoring)
+	if !ok {
+		t.Fatal("memory conditions have only a pooled score")
+	}
+	scores, prompt, generated, err := scorer.memoryScores(report, names)
+	testcheck.NoError(t, err)
+	if !reflect.DeepEqual(scores, map[string]int{"native": 0, "shuffled": 0, "retrieved": 1, "original": 1, "relevant": 1, "irrelevant": 1}) || prompt != 50 || generated != 15 {
+		t.Fatal("wrong condition totals or double charged the retrieval hit", scores, prompt, generated)
+	}
+	for _, change := range []func(*generatedAnswerReport){
+		func(r *generatedAnswerReport) { r.Observations = r.Observations[1:] },
+		func(r *generatedAnswerReport) { r.Observations[0].Name = r.Observations[1].Name },
+		func(r *generatedAnswerReport) { r.Observations[0].Raw = "99" },
+		func(r *generatedAnswerReport) { r.Observations[0].Scored = "99" },
+		func(r *generatedAnswerReport) { r.Observations[0].Accepted = false },
+		func(r *generatedAnswerReport) { r.Observations[0].Generated++ },
+		func(r *generatedAnswerReport) { r.Observations[0].Prompt = 0 },
+		func(r *generatedAnswerReport) { r.Accuracy = 1 },
+	} {
+		bad := report
+		bad.Observations = slices.Clone(report.Observations)
+		change(&bad)
+		if _, _, _, err := scorer.memoryScores(bad, names); err == nil {
+			t.Fatal("changed answer or charge accepted", bad)
+		}
+	}
+	names["family/retrieved"] = "another/original"
+	if _, _, _, err := scorer.memoryScores(report, names); err == nil {
+		t.Fatal("borrowed another family's answer")
+	}
+	delete(names, "family/retrieved")
+	if _, _, _, err := scorer.memoryScores(report, names); err == nil {
+		t.Fatal("missing retrieval condition")
+	}
+}

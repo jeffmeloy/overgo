@@ -131,3 +131,16 @@ func TestMemoryControlsRequireAQualifiedRelease(t *testing.T) {
 		}
 	}
 }
+
+// TestMemoryResultsReadOnlyRecordedEvaluations prevents scoring from
+// starting a model, writing a release or rebuilding a different layout.
+func TestMemoryResultsReadOnlyRecordedEvaluations(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	for _, args := range [][]string{nil, {"-qualify-release", "request", "-publish-release"}, {"-qualify-release", "request", "-memory-layout", "layout"}, {"-qualify-release", "request", "-model-path", "target"}} {
+		err := runEvaluationCommand(append(args, "-memory-results", "records")...)
+		if err == nil || !strings.Contains(err.Error(), "-memory-results") {
+			t.Fatalf("allowed %v or reached release work: %v", args, err)
+		}
+	}
+}

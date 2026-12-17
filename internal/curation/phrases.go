@@ -18,6 +18,7 @@ import (
 // PhraseEvidence is the fit partition's summary. A development panel never
 // publishes the training records, phrases, or individual hit locations.
 type PhraseEvidence struct {
+	Feedback      *FeedbackEvidence     `json:"feedback,omitempty"`
 	SystemPrompts *SystemPromptEvidence `json:"system_prompts,omitempty"`
 	Version       string                `json:"version"`
 	Reference     string                `json:"reference"`

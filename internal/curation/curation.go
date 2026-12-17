@@ -28,6 +28,7 @@ var cleanRules []byte
 // Embed each distinct cleaned text once in conversation ID and turn order.
 // A separate optional query uses the same space and the membership's BM25 fit.
 type PanelCuration struct {
+	Feedback *FeedbackPolicy `json:"feedback,omitempty"`
 	// FitMembership pins the derived fit selection before any phrase, rewrite or prompt replay.
 	// Omit it for read-only discovery of the selection.
 	FitMembership *artifact.ID `json:"fit_membership,omitempty"`
@@ -58,6 +59,14 @@ type panelAdmission struct {
 }
 
 func (c PanelCuration) admitted(ctx context.Context, root string, view dataset.Membership, space embedding.VectorSpace) (*panelAdmission, error) {
+	if c.Feedback != nil && (c.FitMembership == nil || c.SystemVariant != "deslop" || c.FluencyScorer == "" || c.Feedback.Low >= c.Feedback.High) {
+		return nil, errors.New("dataset: feedback needs verified fit membership, deslop turns, fluency scoring and ordered density thresholds")
+	}
+	if c.Feedback != nil {
+		if _, err := c.Feedback.promptFraction(); err != nil {
+			return nil, err
+		}
+	}
 	if c.SystemVariant != "" && (c.Rewriter == "" || c.SystemVariant != "original" && c.SystemVariant != "deslop") {
 		return nil, errors.New("dataset: system prompt replay needs a rewriter and original or deslop turns")
 	}
@@ -154,7 +163,7 @@ func (c PanelCuration) replay(ctx context.Context, root string, view dataset.Mem
 		src := admitted[id]
 		conv := nearConversation{id: src.id, system: src.system, priority: src.priority, source: src.primarySource}
 		for _, turn := range src.cleaned {
-			row := nearTurn{kind: turn.Kind, role: turn.Role, text: turn.Text, toolName: turn.ToolName}
+			row := nearTurn{kind: turn.Kind, role: turn.Role, text: turn.Text, toolName: turn.ToolName, toolCallID: turn.ToolCallID}
 			if payload := turn.Payload.Bytes(); payload != nil {
 				value := string(payload)
 				row.payload = &value
@@ -200,6 +209,7 @@ func (c PanelCuration) replay(ctx context.Context, root string, view dataset.Mem
 		}
 		if c.FitPhrases {
 			run.phraseVectors = &vectors
+			run.feedback = c.Feedback
 			run.rewriter, run.scorer, run.systemVariant = c.Rewriter, c.FluencyScorer, c.SystemVariant
 		}
 		families, representatives, err = run.developmentFamilies(ctx, view, c.FitMembership)
@@ -337,6 +347,7 @@ func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Member
 		}
 	}
 	if run.phraseVectors != nil {
+		run.fitRecords = fit.Records
 		table, err := run.phraseTable(ctx, train, clusters.representative, *run.phraseVectors)
 		if err != nil {
 			return nil, nil, err
@@ -354,7 +365,13 @@ func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Member
 				return nil, nil, err
 			}
 		}
-		// Keep just the aggregate in the panel, freeing the trie and entries.
+		if table.Feedback != nil {
+			if err := run.sftRows(ctx, table); err != nil {
+				return nil, nil, err
+			}
+		}
+		// Keep the projection for explicit fit output. The trie and entries
+		// are unreachable once the panel is built.
 		stats := table.PhraseEvidence
 		summary.Phrases = &stats
 	}

@@ -406,6 +406,9 @@ func (run *nearRun) systemPrompts(ctx context.Context, table *phraseTable, ids, 
 			accepted := 0
 			if reply.failure == "" {
 				improved = reply.output
+				if table.Feedback != nil {
+					table.Feedback.improved[id] = reply.output
+				}
 				accepted = 1
 				report.Accepted++
 			} else {

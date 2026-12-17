@@ -162,6 +162,7 @@ type PanelAllocation struct {
 
 // Panel records selection, planned precision and any estimate from a complete sample.
 type Panel struct {
+	FitGeneration    string          `json:"fit_generation,omitempty"`
 	Families         *FamilyEvidence `json:"families,omitempty"`
 	PlannedHalfWidth *float64        `json:"planned_half_width,omitempty"`
 	Estimate         *PanelEstimate  `json:"estimate,omitempty"`
@@ -180,7 +181,7 @@ type Panel struct {
 
 // BuildPanel fits the graph only after matching the entire development membership.
 // Neither the partition nor the family of a record comes from the vector file.
-func BuildPanel(ctx context.Context, view dataset.Membership, request PanelRequest, root string) (Panel, error) {
+func BuildPanel(ctx context.Context, view dataset.Membership, request PanelRequest, root, fitOut string) (Panel, error) {
 	if err := view.ValidateIdentity(); err != nil {
 		return Panel{}, err
 	}
@@ -260,6 +261,17 @@ func BuildPanel(ctx context.Context, view dataset.Membership, request PanelReque
 	}
 	if err := panel.summarize(request.Z, scores); err != nil {
 		return Panel{}, err
+	}
+	if fitOut != "" {
+		if request.Curation == nil || request.Curation.FitMembership == nil || families == nil || *request.Curation.FitMembership != families.FitMembership {
+			return Panel{}, errors.New("dataset: fit output requires verified membership")
+		}
+		if err := panel.publishFit(ctx, fitOut, request.Curation.Sources); err != nil {
+			return Panel{}, err
+		}
+	}
+	if families != nil && families.Phrases != nil && families.Phrases.Feedback != nil {
+		families.Phrases.Feedback.files = nil
 	}
 	return panel, nil
 }

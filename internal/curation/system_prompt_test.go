@@ -14,10 +14,15 @@ import (
 
 // The stages use deslop turns. The independent M5 run uses the same
 // population with the original turns. Never pool their expected outputs.
-func TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts(t *testing.T) {
+func pinnedPromptStages(t *testing.T) []entryRow {
+	t.Helper()
 	leakage := pinnedStageEntry(t, "testdata/combine_sharegpt_025-system-leakage.jsonl.gz", "025-system-leakage.jsonl.gz")
 	prompts := pinnedStageEntry(t, "testdata/combine_sharegpt_026-system-prompt.jsonl.gz", "026-system-prompt.jsonl.gz")
-	stages := slices.Concat(leakage, prompts)
+	return slices.Concat(leakage, prompts)
+}
+
+func TestSystemPromptReplayMatchesM5AndExcludesProtectedContexts(t *testing.T) {
+	stages := pinnedPromptStages(t)
 	// combine_sharegpt 6dfb8ff6 tests/e2e/golden_m5.py run_m5.
 	// All six outputs matched the pin. Keep only model_call additions for
 	// system requests and their judges whose keys were absent in 025/026.

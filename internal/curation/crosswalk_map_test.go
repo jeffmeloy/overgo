@@ -459,8 +459,9 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "export-sft", Kind: CrosswalkReduceStage, Section: "§8", Reference: "combine_sharegpt.export.sft.ExportSft",
-			Owner: toMake(datasetPackage, "selection, exclusions, variants, contexts, token limits, prompt selection and partitioned rendering by the openai_messages and sharegpt specs, published as one generation"),
+			Owner: bound(curationPackage, "(*nearRun).sftRows", (*nearRun).sftRows, "Render eligible fit conversations and selected system prompts as OpenAI messages. Keep the diagnostic split and other import formats separate."),
 			Reuses: []GoOwner{
+				bound(curationPackage, "(*Panel).publishFit", (*Panel).publishFit, "Publish the four fit projections and their source bindings in one immutable generation."),
 				bound(datasetPackage, "ImportCommonFormat", importCommonFormatSymbol, "the importer whose messages contract the openai_messages export satisfies (SPEC §8): the export's reader"),
 				bound(datasetPackage, "SplitOf", splitOfSymbol, "memberships of the partitions"),
 				bound(datasetPackage, "PublicationBatch", publicationBatchSymbol, "the publication"),
@@ -479,19 +480,19 @@ func Crosswalk() []CrosswalkEntry {
 		},
 		{
 			Name: "export-pairs", Kind: CrosswalkReduceStage, Section: "§8", Reference: "combine_sharegpt.export.pairs.ExportPairs",
-			Owner:       toMake(curationPackage, "preference pair candidates, their exclusions, choice and partition, the rendered template file"),
+			Owner:       bound(curationPackage, "(*nearRun).feedbackRows", (*nearRun).feedbackRows, "Choose one accepted edit per fit conversation by the pinned hash. The training reader applies the template."),
 			Reuses:      []GoOwner{existing("internal/trainingdata", "CompilePreferenceBatch", "the pair reader training uses")},
 			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m6/export-pairs/manifest.json", SHA256: "15cdf4b9f91d05f0b510d7437a1b36c2b777816ce459ab4322a05000c2215a1c"}, FixtureRef{Path: "fixtures/golden/m6/export-pairs/pairs/train.jsonl", SHA256: "9b45d6533193cb5badece32401cc01e337ec220c4937bb499250e2920be93764"}, FixtureRef{Path: "fixtures/golden/m6/export-pairs/pairs/validation.jsonl", SHA256: "a363397f0f79318377e517c9ec85c95d1fa83f28d5b52e82fedac6bffcd758db"}, FixtureRef{Path: "fixtures/golden/m6/export-pairs/pairs/test.jsonl", SHA256: "eaf27d5dad8b65f56a3ef753b7073d22c348620137e823ee0ba58233497c3e67"}, FixtureRef{Path: "fixtures/golden/m6/export-pairs/pairs/train.rendered.jsonl", SHA256: "ba98dbe860cfcbe676525e4ae8d4279d04f04e4baa86b5b6e980a0f1b94d606b"}, FixtureRef{Path: "fixtures/golden/m6/export-pairs/pairs/validation.rendered.jsonl", SHA256: "664d78652b8740ee949667c687711b5240e7cdf179aef7080c7fb8ceea9851ee"}, FixtureRef{Path: "fixtures/golden/m6/export-pairs/pairs/test.rendered.jsonl", SHA256: "a878596709185efc49b8775142a975449ed70ea028b352ff5fc468c84a58c49a"})},
 		},
 		{
 			Name: "export-rollouts", Kind: CrosswalkReduceStage, Section: "§8", Reference: "combine_sharegpt.export.feedback.ExportRollouts",
-			Owner:       toMake(curationPackage, "rollout groups of a turn's cleaned, de-slopped and attempt completions with rewards and the evaluator identity"),
+			Owner:       bound(curationPackage, "(*FeedbackEvidence).completions", (*FeedbackEvidence).completions, "Group distinct originals, edits and attempts under one evaluator identity and score each once."),
 			Reuses:      []GoOwner{existing("internal/trainingdata", "NewRolloutGroup", "the rollout group reader training uses")},
 			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m6/export-rollouts/manifest.json", SHA256: "dde4abfa18cc1baf7ad088f068338907d1b81b89e56fa0276a8dcf912ba4132b"}, FixtureRef{Path: "fixtures/golden/m6/export-rollouts/rollouts/train.jsonl", SHA256: "1efe90ffc823e7d6b55fdb902667ec340c4753794324119cf4770dfffe5944a4"}, FixtureRef{Path: "fixtures/golden/m6/export-rollouts/rollouts/validation.jsonl", SHA256: "46b371d475a2b670bb21ea293e3b7b4b325f2be3680e3deec2ba5575b1f104cc"}, FixtureRef{Path: "fixtures/golden/m6/export-rollouts/rollouts/test.jsonl", SHA256: "dbc717d9d65aa05d23f401dd12b729fa559f19741e390bb586d7cb67dd8527a5"})},
 		},
 		{
 			Name: "export-unpaired", Kind: CrosswalkReduceStage, Section: "§8", Reference: "combine_sharegpt.export.feedback.ExportUnpaired",
-			Owner:       toMake(curationPackage, "labelled desirable and undesirable completions by density thresholds"),
+			Owner:       bound(curationPackage, "(*FeedbackEvidence).completions", (*FeedbackEvidence).completions, "Label originals and accepted edits by the two density thresholds. Leave intermediate densities unlabelled."),
 			Reuses:      []GoOwner{existing("internal/trainingdata", "CompileUnpairedBatch", "the unpaired completion reader training uses")},
 			Comparisons: []Comparison{exact(FixtureRef{Path: "fixtures/golden/m6/export-unpaired/manifest.json", SHA256: "12b1199acf69f9fa5132f2b2977d7b9f7e1a478392112a0489b34a629aab555a"}, FixtureRef{Path: "fixtures/golden/m6/export-unpaired/unpaired/train.jsonl", SHA256: "10f02f460819246142438a1763054c94d20c5b677d888448808a298eeaec24f9"}, FixtureRef{Path: "fixtures/golden/m6/export-unpaired/unpaired/validation.jsonl", SHA256: "2118f9f1fac491cafc6e4c64ee8fe12582c0d01ed6b647e6f40779368ecd30fe"}, FixtureRef{Path: "fixtures/golden/m6/export-unpaired/unpaired/test.jsonl", SHA256: "b0dc1f48f9812e76610cf589af813b0d2742067343ffe251f7cd640ea0549dcc"})},
 		},

@@ -166,14 +166,15 @@ type nearConversationRow struct {
 
 // nearMessageRow is a message or clean_message row's columns.
 type nearMessageRow struct {
-	ConvID   string  `json:"conv_id"`
-	TurnIdx  int     `json:"turn_idx"`
-	Role     string  `json:"role"`
-	Kind     string  `json:"kind"`
-	Value    string  `json:"value"`
-	TextHash *string `json:"text_hash"`
-	ToolName *string `json:"tool_name"`
-	Payload  *string `json:"payload"`
+	ConvID     string  `json:"conv_id"`
+	TurnIdx    int     `json:"turn_idx"`
+	Role       string  `json:"role"`
+	Kind       string  `json:"kind"`
+	Value      string  `json:"value"`
+	TextHash   *string `json:"text_hash"`
+	ToolName   *string `json:"tool_name"`
+	ToolCallID *string `json:"tool_call_id"`
+	Payload    *string `json:"payload"`
 }
 
 func newNearTables() *nearTables {
@@ -266,7 +267,7 @@ func newNearRun(t *testing.T, tables *nearTables, setup nearRunSetup) *nearRun {
 				turn.text, turn.textHash = clean.Value, *clean.TextHash
 			}
 			if message.Kind != dataset.TurnText {
-				turn.toolName, turn.payload = message.ToolName, message.Payload
+				turn.toolName, turn.toolCallID, turn.payload = message.ToolName, message.ToolCallID, message.Payload
 			}
 			conversation.turns = append(conversation.turns, turn)
 			cleaned = append(cleaned, dataset.ReferenceTurn{Role: turn.role, Kind: turn.kind, Text: turn.text})

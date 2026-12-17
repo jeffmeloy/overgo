@@ -118,7 +118,7 @@ func TestFourTrainingReadersMatchM6GroupsAndRoleBoundaries(t *testing.T) {
 				want.Records++
 				var row struct {
 					Messages                             []dataset.ChatMessage
-					Context                              exportContext
+					Context                              dataset.FeedbackContext
 					Label                                bool
 					Rollouts                             []exportRollout
 					Prompt, Chosen, Rejected, Completion string

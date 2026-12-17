@@ -19,8 +19,8 @@ const embeddingsPath = "/v1/embeddings"
 // nearTurn is a kept conversation's turn as the near stages read it (store.py cleaned_turns and kept_turn_hashes):
 // its role, kind, cleaned text and that text's hash, and a tool call's name and payload.
 type nearTurn struct {
-	role, kind, text, textHash string
-	toolName, payload          *string
+	role, kind, text, textHash    string
+	toolName, toolCallID, payload *string
 }
 
 // nearConversation is a kept conversation: its id, its primary source's priority and its cleaned turns in order.
@@ -64,6 +64,8 @@ func canonicalDigest(value any) (string, error) {
 // nearRun is one run's state when its near stages start: the kept conversations, their stored turn vectors, the lexical
 // index term-df built over them, the recorded model calls, and the models and identity of its roles.
 type nearRun struct {
+	feedback         *FeedbackPolicy
+	fitRecords       []dataset.Record
 	systemVariant    string
 	phraseVectors    *conversationVectors
 	imageGroups      map[string]string

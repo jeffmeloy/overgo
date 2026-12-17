@@ -167,6 +167,7 @@ func run() error {
 	promptCases := flag.String("read-prompts", "", "print, as JSON, each multiple-choice case of this file as the model file -model-path names is given it, read from that file's chat template and vocabulary without loading the model: under -protocol chat-template the question as one user turn with the answer opened, and the tokens a generation starts from; else the prompt's tokens and each candidate's continuation, as raw completion scores them; a case that is a bare sequence, as a sequence-scoring suite holds, is read whole after the prefix the vocabulary declares")
 	exportPath := flag.String("replay-exports", "", "print offline counts and token boundaries for a request naming four pinned M6 manifests, a template and a tokenizer, without training")
 	bridgePath := flag.String("replay-bridges", "", "replay paired development scores and charged attempts on a frozen control slice, writing the offline report to -suite-out")
+	fitOut := flag.String("fit-out", "", "with -build-panel: write one private generation of the verified fit membership below this directory and bind it in the panel report")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
@@ -191,8 +192,15 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
-	if *panelPath != "" || *bridgePath != "" {
-		if flag.NArg() != 0 || flag.NFlag() != 2 || *suiteOut == "" {
+	if *panelPath != "" || *bridgePath != "" || *fitOut != "" {
+		required := 2
+		if *fitOut != "" {
+			if *panelPath == "" || *bridgePath != "" {
+				return errors.New("evaluate: -fit-out requires -build-panel alone")
+			}
+			required++
+		}
+		if flag.NArg() != 0 || flag.NFlag() != required || *suiteOut == "" {
 			return errors.New("usage: evaluate -build-panel or -replay-bridges <request.json> -suite-out <report.json>")
 		}
 		same, err := pathidentity.Same(cmp.Or(*panelPath, *bridgePath), *suiteOut)
@@ -253,7 +261,19 @@ func run() error {
 				}
 			}
 		}
-		panel, err := curation.BuildPanel(ctx, view, request, root)
+		if *fitOut != "" {
+			if err := os.MkdirAll(*fitOut, 0700); err != nil {
+				return err
+			}
+			inside, err := pathidentity.Contains(*fitOut, *suiteOut)
+			if err != nil {
+				return err
+			}
+			if inside {
+				return errors.New("evaluate: keep the panel report outside the fit generation root")
+			}
+		}
+		panel, err := curation.BuildPanel(ctx, view, request, root, *fitOut)
 		if err != nil {
 			return err
 		}

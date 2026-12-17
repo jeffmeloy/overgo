@@ -38,7 +38,7 @@ func (template exportTemplate) render(role, content string) string {
 
 // prompt renders a context the way the reference's Template.prompt does: a system prompt that is absent or empty
 // writes nothing, and a message's kind and tool fields are not rendered, its role and content alone are.
-func (template exportTemplate) prompt(context exportContext) string {
+func (template exportTemplate) prompt(context dataset.FeedbackContext) string {
 	var text strings.Builder
 	if context.System != nil && *context.System != "" {
 		text.WriteString(template.render("system", *context.System))
@@ -70,31 +70,13 @@ func (template exportTemplate) renderer() ConversationRenderer {
 	}
 }
 
-// exportMessage is one context message of a feedback or pair export (export/context.py messages): role and content,
-// and for a tool turn its kind and tool fields, which the template does not render.
-type exportMessage struct {
-	Role        string  `json:"role"`
-	Content     string  `json:"content"`
-	Kind        string  `json:"kind,omitempty"`
-	ToolName    *string `json:"tool_name,omitempty"`
-	ToolCallID  *string `json:"tool_call_id,omitempty"`
-	PayloadJSON *string `json:"payload_json,omitempty"`
-}
-
-// exportContext is the context every completion of a turn shares: the original system prompt (null when there is
-// none) and the turns before it.
-type exportContext struct {
-	System   *string         `json:"system"`
-	Messages []exportMessage `json:"messages"`
-}
-
 // exportRecord is what every pair, unpaired and rollout record carries: its id, its split family and its context
 // with the context's key.
 type exportRecord struct {
-	ID         string        `json:"id"`
-	Group      string        `json:"group"`
-	Context    exportContext `json:"context"`
-	ContextKey string        `json:"context_key"`
+	ID         string                  `json:"id"`
+	Group      string                  `json:"group"`
+	Context    dataset.FeedbackContext `json:"context"`
+	ContextKey string                  `json:"context_key"`
 }
 
 // exportPair is one record of export-pairs' pairs/<partition>.jsonl.
@@ -198,26 +180,8 @@ func (record exportRecord) check() error {
 	if index != strconv.Itoa(len(record.Context.Messages)) {
 		return fmt.Errorf("training workflow: turn %q differs from context length", record.ID)
 	}
-	var system any
-	if record.Context.System != nil {
-		system = *record.Context.System
-	}
-	turns := make([]any, len(record.Context.Messages))
-	for i, m := range record.Context.Messages {
-		kind := m.Kind
-		if kind == "" {
-			kind = artifact.RecordTurnText
-		}
-		turn := map[string]any{"kind": kind, "role": m.Role, "text": m.Content}
-		for key, value := range map[string]*string{"tool_name": m.ToolName, "tool_call_id": m.ToolCallID, "payload_json": m.PayloadJSON} {
-			if value != nil {
-				turn[key] = *value
-			}
-		}
-		turns[i] = turn
-	}
-	canonical, err := artifact.EncodeRecordJSON(map[string]any{"system": system, "turns": turns})
-	if err != nil || artifact.SHA256Hex(canonical.Bytes()) != record.ContextKey {
+	key, err := record.Context.Key()
+	if err != nil || key != record.ContextKey {
 		return fmt.Errorf("training workflow: export record %q has a different context key", record.ID)
 	}
 	return nil
@@ -252,7 +216,7 @@ func decodeExport[Record interface{ identity() exportRecord }](export []byte, ea
 		if err := identity.check(); err != nil {
 			return exportProjection{}, fmt.Errorf("training workflow: export record %d: %w", projection.read+1, err)
 		}
-		identity.Context = exportContext{}
+		identity.Context = dataset.FeedbackContext{}
 		projection.records = append(projection.records, identity)
 		projection.read++
 		documents, err := each(record)
@@ -368,9 +332,6 @@ func projectRollouts(export []byte, template exportTemplate, encode func(string)
 	})
 }
 
-// rolloutReward is the reward the reference scores rollouts by (export/feedback.py REWARD_FORMULA).
-const rolloutReward = "reward = -(reward-set hits per 1000 prose words) - meaning_penalty * (attempt failed the meaning check)"
-
 // rewardDefinition is what an export-rollouts manifest declares its evaluator from (ExportRollouts.evaluator): the
 // reward's formula, meaning penalty and phrase set, and the phrase table version. Its fields are in the reference's
 // canonical key order.
@@ -390,7 +351,7 @@ type rewardDefinition struct {
 // differently than encoding/json, so the bytes here are the reference's by construction.
 func (definition rewardDefinition) evidence() (artifact.ID, string, error) {
 	reward := definition.Reward
-	if reward.Formula != rolloutReward || reward.PhraseSet != "reward" || !isExportDigest(definition.PhraseTableVersion) ||
+	if reward.Formula != dataset.RolloutReward || reward.PhraseSet != "reward" || !isExportDigest(definition.PhraseTableVersion) ||
 		!isExportFraction(reward.MeaningPenalty) {
 		return artifact.ID{}, "", errors.New("training workflow: the rollout reward definition is not the reference's")
 	}

@@ -374,7 +374,7 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		testutil.ArtifactID(t, artifact.KindDatasetShard, "unknown"),
 	}
 	testcheck.NoError(t, store.Close())
-	var binding string
+	var binding, fitOut, generation string
 	input, output := filepath.Join(dir, "request.json"), filepath.Join(dir, "selection.json")
 	check := func(view artifact.ID, valid bool) {
 		t.Helper()
@@ -383,6 +383,9 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		flag.CommandLine = flag.NewFlagSet("evaluate", flag.ContinueOnError)
 		flag.CommandLine.SetOutput(io.Discard)
 		os.Args = []string{"evaluate", "-build-panel", input, "-suite-out", output}
+		if fitOut != "" {
+			os.Args = append(os.Args, "-fit-out", fitOut)
+		}
 		err := run()
 		if !valid {
 			if err == nil {
@@ -395,11 +398,17 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		}
 		testcheck.NoError(t, err)
 		var panel struct {
-			Items     []struct{ Family string }
-			Retrieval map[string]map[string]float64
-			Families  *struct {
+			Generation string `json:"fit_generation"`
+			Items      []struct{ Family string }
+			Retrieval  map[string]map[string]float64
+			Families   *struct {
 				Fit     artifact.ID `json:"fit_membership"`
 				Phrases *struct {
+					Feedback *struct {
+						Turns, Pairs, Desirable, Undesirable, Groups int
+						Evaluator                                    string
+						Digests                                      map[string]string
+					}
 					Version       string
 					Clusters      int
 					Sets          map[string]struct{ Words int }
@@ -428,7 +437,12 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 			}
 		}
 		testcheck.NoError(t, jsonfile.Decode(output, &panel))
+		report := testcheck.Must(os.ReadFile(output))(t)
 		testcheck.NoError(t, os.Remove(output))
+		generation = panel.Generation
+		if (fitOut == "") != (generation == "") {
+			t.Fatalf("unexpected fit generation %q", generation)
+		}
 		if len(panel.Items) != 1 || panel.Items[0].Family != a.Group || panel.Families == nil || panel.Families.Candidates < 1 || panel.Families.Refusal == "" || !artifact.ValidHexDigest(panel.Families.Binding) {
 			t.Fatalf("expected one family with an explicit calibration fallback, got %+v", panel)
 		}
@@ -439,6 +453,18 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 		phrases := panel.Families.Phrases
 		if phrases == nil || phrases.Clusters != 1 || !artifact.ValidHexDigest(phrases.Version) || phrases.Sets["reward"].Words != 4 || phrases.Sets["held-out"].Words != 4 {
 			t.Fatalf("fit partition must contain only the two answers of record 8: %+v", phrases)
+		}
+		if cur["feedback"] != nil {
+			f := phrases.Feedback
+			if f == nil || f.Turns != 2 || f.Pairs != 0 || f.Desirable != 2 || f.Undesirable != 0 || f.Groups != 0 ||
+				!artifact.ValidHexDigest(f.Evaluator) || f.Digests["unpaired"] == artifact.SHA256Hex(nil) || f.Digests["pairs"] != artifact.SHA256Hex(nil) || f.Digests["rollouts"] != artifact.SHA256Hex(nil) {
+				t.Fatalf("only two originals from the verified fit are eligible: %+v", f)
+			}
+			if bytes.Contains(report, []byte("answer 8")) || bytes.Contains(report, []byte("next 8")) {
+				t.Fatal("panel disclosed a completion")
+			}
+		} else if phrases.Feedback != nil {
+			t.Fatal("implicit feedback")
 		}
 		if cur["system_prompt_variant"] != nil {
 			got := phrases.SystemPrompts
@@ -521,6 +547,48 @@ New system prompt:
 	if discovered == binding {
 		t.Fatal("system threshold and prompt evidence omitted from binding")
 	}
+	policy := map[string]int{"low": 0, "high": 20, "meaning_penalty": 10}
+	cur["feedback"] = policy
+	check(good, false)
+	cur["fluency_scorer"] = "scorer"
+	check(good, true)
+	prior := binding
+	fitOut = dir
+	check(good, false)
+	fitOut = filepath.Join(dir, "fit")
+	check(good, true)
+	if !artifact.ValidHexDigest(generation) || binding != prior {
+		t.Fatalf("generation %q changed selection", generation)
+	}
+	first := generation
+	read := func(name string) []byte {
+		t.Helper()
+		return testcheck.Must(os.ReadFile(filepath.Join(fitOut, generation, name)))(t)
+	}
+	if artifact.SHA256Hex(read("manifest.json")) != first || !bytes.Contains(read("sft-records.jsonl"), []byte(ids[3])) ||
+		bytes.Count(read("sft.jsonl"), []byte("\n")) != 1 || !bytes.Contains(read("sft.jsonl"), []byte("answer 8")) ||
+		bytes.Count(read("unpaired.jsonl"), []byte("\n")) != 2 || len(read("pairs.jsonl"))+len(read("rollouts.jsonl")) != 0 {
+		t.Fatal("unexpected fit records")
+	}
+	check(good, true)
+	if generation != first {
+		t.Fatal("lost report changed generation")
+	}
+	policy["meaning_penalty"] = 1
+	check(good, true)
+	if binding == prior || generation == first {
+		t.Fatal("reward change did not invalidate feedback")
+	}
+	policy["high"] = 0
+	check(good, false)
+	policy["high"] = 20
+	delete(cur, "fit_membership")
+	check(good, false)
+	cur["fit_membership"] = fit
+	delete(cur, "feedback")
+	check(good, false)
+	fitOut = ""
+	delete(cur, "fluency_scorer")
 	cur["system_prompt_variant"] = "unknown"
 	check(good, false)
 	delete(cur, "system_prompt_variant")

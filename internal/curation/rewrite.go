@@ -26,6 +26,7 @@ type rewriteUnits map[rewriteUnit]map[string]bool
 
 // Score-only runs need the unique keys but can discard occurrence locations.
 type rewriteWork struct {
+	fully  map[string]bool
 	units  rewriteUnits
 	turns  []rewriteTurn
 	totals map[string]int
@@ -278,6 +279,15 @@ func (run *nearRun) replayRewrites(ctx context.Context, table *phraseTable, work
 	if err := work.assemble(ctx, current.Version, outcomes, report, current.changes); err != nil {
 		return nil, err
 	}
+	if run.feedback != nil {
+		if !report.Settled || current.changes == nil || len(run.fitRecords) == 0 {
+			return nil, errors.New("dataset: feedback requires a settled fit membership")
+		}
+		current.Feedback, err = run.feedbackRows(ctx, &current, work, outcomes)
+		if err != nil {
+			return nil, err
+		}
+	}
 	*table = current
 	return report, nil
 }
@@ -361,6 +371,9 @@ func (run *nearRun) retryRewrites(ctx context.Context, table *phraseTable, work 
 				accepted = 1
 				result.attempt, result.output = attempt, output
 			}
+			if run.feedback != nil {
+				result.alternatives = append(result.alternatives, output)
+			}
 			result.rows = append(result.rows, dumpRow(map[string]any{
 				"sentence_hash": sentence, "context_hash": previous, "attempt": attempt, "call_key": reply.key,
 				"model": run.rewriter, "template_version": version, "parameters": reply.parameters,
@@ -377,6 +390,7 @@ func (run *nearRun) retryRewrites(ctx context.Context, table *phraseTable, work 
 }
 
 type rewriteOutcome struct {
+	alternatives       []string
 	avoid              map[string]bool
 	rows, failed       []string
 	sentence, previous string
@@ -468,6 +482,10 @@ func (w *rewriteWork) assemble(ctx context.Context, version string, outcomes map
 		share := new(big.Rat).SetFrac64(int64(count), int64(w.totals[id]))
 		if share.Cmp(limit) > 0 {
 			report.FullyRewritten++
+			if w.fully == nil {
+				w.fully = map[string]bool{}
+			}
+			w.fully[id] = true
 			value, _ := share.Float64()
 			flag(id, -1, "deslop-fully-rewritten", decimals(value))
 		}

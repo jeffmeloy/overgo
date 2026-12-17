@@ -187,12 +187,24 @@ func TestReleasedSelectionsKeepOneItemPerFamily(t *testing.T) {
 		records = append(records, dataset.Record{ID: id, Group: family[id]})
 	}
 	fit := testcheck.Must(dataset.NewMembership(source, view.Seed, dataset.SliceViewFit, records))(t)
-	evidence, reps, err := run.developmentFamilies(t.Context(), view, &fit.ID)
+	memory := dataset.MemoryLayout{Project: "combine_sharegpt", Revision: "6dfb8ff6", Rows: 65536}
+	evidence, reps, err := run.developmentFamilies(t.Context(), view, &fit.ID, &memory)
 	testcheck.NoError(t, err)
+	// Freeze both address transcripts and denominators on the offline fixture.
+	// Individual heads collide, but no novel key hits every head in its order.
+	if got := evidence.Memory; got == nil || got.Fit != (dataset.MemoryCounts{
+		Binding: "5a745ec6522ddb817e61707b363e97e031a31721f4c30c80c2370e58f31ce36c",
+		Keys:    10983, Distinct: 3015, Common: 1248, Aliases: 33, HeadCollisions: [4]int{25, 41, 30, 36},
+	}) || got.Development != (dataset.MemoryCounts{
+		Binding: "7871921d1c6c271eb3ace98d8994197ffb646e087e4ac1c9dd812b6fb3e147b9",
+		Keys:    6872, Distinct: 2302, Common: 799, Aliases: 29, InFit: 924, HeadCollisions: [4]int{24, 34, 18, 29},
+	}) {
+		t.Fatalf("memory on %d fit and %d development conversations: %+v", len(train), len(eligible), got)
+	}
 	// A stale selection must be refused before even the first phrase fit.
 	stale := testcheck.Must(dataset.NewMembership(source, view.Seed, dataset.SliceViewFit, records[1:]))(t)
 	run.phraseVectors = &conversationVectors{}
-	if _, _, err := run.developmentFamilies(t.Context(), view, &stale.ID); err == nil || !strings.Contains(err.Error(), "differ from fit membership") {
+	if _, _, err := run.developmentFamilies(t.Context(), view, &stale.ID, &memory); err == nil || !strings.Contains(err.Error(), "differ from fit membership") {
 		t.Fatalf("stale fit reached phrase fitting: %v", err)
 	}
 	run.phraseVectors = nil

@@ -156,7 +156,7 @@ var leftoverPlaces = []place{
 	{"session-scratch", "sessions:", "the harness's scratch folder of each session of this checkout", "its session's end is recorded, and it holds no worktree, no location the store registers, no folder named for an open row and no name a committed line carries", actionDelete, sessionFolders, removeEntry},
 	{"temporary-build", "temporary:go-build", "the folders a go command builds in", "no go command and no test binary runs, and it does not hold this command's own executable", actionDelete, temporaryBuilds, removeEntry},
 	{"bin", "checkout:bin/", "built executables", "no tracked file names it", actionReport, executables, nil},
-	{scratchPlace, "checkout:tmp/", "short-lived probes, each in the folder named for the plan row that made it", "no row of its name is in the working plan or in the plan of the trunk's commit, and no committed line and no store registration names it; the scratch module's own two files are kept", actionDelete, scratchEntries, removeEntry},
+	{scratchPlace, "checkout:tmp/", "short-lived probes, each in the folder named for the plan row that made it", "no row of its name is in the working plan or in the plan of the trunk's commit, and no committed line and no store registration names it", actionDelete, scratchEntries, removeEntry},
 	{"build", "checkout:build/", "generated build inputs", "none here: go run ./cmd/buildscrub decides", actionReport, wholeDirectory, nil},
 	{"release", "checkout:dist/", "release bundles", "none: the release command's output", actionReport, wholeDirectory, nil},
 	{"python-place", "checkout:scripts/python_golden_references/", "the scripts that produce golden references", "none: the one place for Python", actionNever, wholeDirectory, nil},
@@ -737,8 +737,7 @@ func (f *facts) trunkPlan() (committed plan.Plan, err error) {
 }
 
 // scratchEntries lists the children of the checkout's scratch folder, where
-// nothing accumulates: an entry is finished unless something holds it. The
-// scratch module's own two files are kept. An entry is held while the working
+// nothing accumulates. An entry is held while the working
 // plan holds a row of its name, while a committed line names it, while the
 // store registers a location in it, and while the plan of the trunk's commit
 // holds a row of its name; a plan holds a row in any letter case, since two
@@ -764,8 +763,6 @@ func scratchEntries(f *facts, line place) []leftover {
 			return slices.ContainsFunc(document.Items, func(row plan.Item) bool { return strings.EqualFold(row.ID, name) })
 		}
 		switch {
-		case name == "go.mod" || name == "go.sum":
-			return stateKept, "the scratch module's own file"
 		case workingErr != nil:
 			return stateUnknown, workingErr.Error()
 		case holds(working):

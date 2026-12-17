@@ -498,6 +498,28 @@ func TestCurationDerivesFamiliesBeforeSampling(t *testing.T) {
 	if discovered != binding {
 		t.Fatalf("confirming the same fit changed the derived evidence")
 	}
+	// The address study uses only the verified fit and development turns. The
+	// withheld conversation must contribute neither words nor counts.
+	cur["memory"] = map[string]any{"project": "fixture", "revision": "first", "rows": 65536}
+	delete(cur, "fit_membership")
+	check(good, false)
+	cur["fit_membership"] = fit
+	report := checkPanel(t, spec, input, output, "", true)
+	var study struct {
+		Families struct {
+			Binding string
+			Memory  struct {
+				Fit, Development struct{ Keys int }
+			}
+		}
+	}
+	testcheck.NoError(t, json.Unmarshal(report, &study))
+	// Each two-word turn closes two unigrams and a bigram.
+	memory := study.Families.Memory
+	if memory.Fit.Keys != 12 || memory.Development.Keys != 24 || study.Families.Binding == discovered || bytes.Contains(report, []byte("answer 8")) {
+		t.Fatalf("want a bound, text-free report on one fit and two development conversations, got %+v", study)
+	}
+	delete(cur, "memory")
 	train["terms"] = "internal only"
 	check(good, true)
 	if discovered == binding {

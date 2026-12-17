@@ -16,22 +16,17 @@ import (
 	"overgo/internal/worklease"
 )
 
-// TestScratchModuleWorkflow proves the supported scratch-module developer
-// workflow on an isolated fixture with the same parent/nested-module contract as
-// tmp: a nested module that replaces the parent lets a scratch file in a row's
-// folder import the parent's internal package and run without an overlay from
-// either the parent root or the nested directory, and the scratch package stays
-// outside the parent's production ./... package set. No probe executable,
-// overlay wrapper, or second module mechanism is introduced.
+// TestScratchModuleWorkflow checks the real module's package selection with conflicting probes (SQA-886).
 func TestScratchModuleWorkflow(t *testing.T) {
 	t.Parallel()
 	parent := t.TempDir()
 	write := func(name, content string) { testcheck.WriteTextFile(t, parent, name, content) }
 	const marker = "scratch-linked-internal"
-	write("go.mod", "module fixtureparent\n\ngo 1.26\n")
+	write("go.mod", string(testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), "go.mod")))(t)))
 	write("internal/probe/probe.go", "package probe\n\n// Marker proves the scratch file linked the parent's internal package.\nconst Marker = \""+marker+"\"\n")
-	write("tmp/go.mod", "module fixtureparent/tmp\n\ngo 1.26\n\nrequire fixtureparent v0.0.0\n\nreplace fixtureparent => ..\n")
-	write("tmp/work/scratch.go", "package main\n\nimport (\n\t\"fmt\"\n\n\t\"fixtureparent/internal/probe\"\n)\n\nfunc main() { fmt.Print(probe.Marker) }\n")
+	write("tmp/work/scratch.go", "package main\n\nimport (\n\t\"fmt\"\n\n\t\"overgo/internal/probe\"\n)\n\nfunc main() { fmt.Print(probe.Marker) }\n")
+	write("tmp/work/other.go", "package other\n")
+	write("tmp/alone/probe.go", "package alone\n")
 
 	for _, invocation := range []struct{ dir, file string }{
 		{parent, "./tmp/work/scratch.go"},
@@ -47,8 +42,8 @@ func TestScratchModuleWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list ./...: %v\n%s", err, listed)
 	}
-	if strings.Contains(string(listed), "fixtureparent/tmp") {
-		t.Fatalf("scratch module leaked into the production package set:\n%s", listed)
+	if strings.TrimSpace(string(listed)) != "overgo/internal/probe" {
+		t.Fatalf("want only the tracked package in ./..., got:\n%s", listed)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
 	"overgo/internal/inferencesurface"
 	"overgo/internal/jsonfile"
@@ -53,7 +54,7 @@ func TestACellKeepsItsCreditWhenCodeItNeverRanChanges(t *testing.T) {
 	git := func(args ...string) string {
 		return runTestGit(t, root, append([]string{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, args...)...)
 	}
-	for name, text := range map[string]string{"go.mod": "module " + creditModule + "\n\ngo 1.26\n", "go.work": "go 1.26\n\nuse (\n\t.\n\t" + checkout + "\n)\n",
+	for name, text := range map[string]string{"go.mod": "module " + creditModule + "\n\ngo 1.26\n", "go.work": "go " + gomodule.GoVersion(checkout) + "\n\nuse (\n\t.\n\t" + checkout + "\n)\n",
 		creditWork: creditCode, "cmd/recipe/main.go": creditCommand, ".gitignore": "go.work.sum\n"} {
 		testcheck.WriteTextFile(t, root, name, text)
 	}

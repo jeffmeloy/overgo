@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"overgo/internal/gomodule"
 	"overgo/internal/testcheck"
 )
 
@@ -51,7 +52,7 @@ func TestABuiltChildsExecutedCodeOwesItsTest(t *testing.T) {
 	root := t.TempDir()
 	git := fixtureGit(t, root)
 	git("init", "-q")
-	writeModule(t, root, map[string]string{"go.mod": "module " + builtModule + "\n\ngo 1.26\n", "go.work": "go 1.26\n\nuse (\n\t.\n\t" + checkout + "\n)\n",
+	writeModule(t, root, map[string]string{"go.mod": "module " + builtModule + "\n\ngo 1.26\n", "go.work": "go " + gomodule.GoVersion(checkout) + "\n\nuse (\n\t.\n\t" + checkout + "\n)\n",
 		builtWork: builtCode, "cmd/served/main.go": builtServed, "cmd/ran/main.go": builtRan, "internal/work/work_cuda_test.go": builtTests})
 	git("add", "-A")
 	git("commit", "-q", "-m", "base")

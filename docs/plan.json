@@ -22,21 +22,38 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Speed up the checks paid on every landing and reproduce the same verdict in CI, a working checkout and the landing runner.",
+      "id": "evidence-storage",
+      "title": "Make retained evidence reproducible before retiring any lead scratch. Keep the original files until the replacement has been verified and deletion is separately approved.",
       "steps": [
         {
-          "id": "scratch",
-          "title": "Exclude ignored probes from Go package discovery at the module boundary in the first full validation window. Preserve explicit probe execution.",
-          "verify": "go test -count=1 ./cmd/plan -run '^TestScratchModuleWorkflow$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoRuntimePackageRunsAnInit$' \u0026\u0026 go run ./cmd/sbom -check \u0026\u0026 go test -count=1 ./cmd/loop -run '^(TestTmpEntryBelongsToAnOpenRowOrIsFinished|TestLeftoversDeletesOnlyWhatItsTableMarksFinished)$' \u0026\u0026 go test -tags=wholetree -count=1 ./internal/landing -run '^TestReachInvariants$'",
+          "id": "recorders",
+          "title": "Pin record_moss_donor_requests.py, record_qwen4_ngram.py, record_m2.py, record_split_families.py and pack.py as non-executable SHA-256 fixtures. Relink tests, metadata, origins and cited evidence in one pass.",
+          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRecorderSourcesMatchTheirDigests$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestPythonLivesOnlyInItsIgnoredPlace$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestEveryFixtureHasAReader$' \u0026\u0026 go test -count=1 ./internal/composition -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestQwen4NGramRowsAndHistoryMatchReference$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoTrackedFileCitesUnversionedScratch$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestRetainedEvidenceIndexResolvesCitations$'",
           "files": [
-            "go.mod",
-            "internal/commanddoc/commanddoc.go",
-            "cmd/plan/workflow_contract_test.go",
-            "cmd/loop/leftovers.go",
-            "cmd/loop/leftovers_test.go"
+            "internal/composition/grouped_capture_test.go",
+            "internal/composition/testdata",
+            "internal/inference/qwen4_ngram_test.go",
+            "internal/inference/testdata",
+            "internal/repoanalysis",
+            "docs/verification/test-data-origins.json",
+            "skill.md",
+            "cmd/evaluate/testdata/precision_evidence.json",
+            "cmd/benchmark/testdata/packed_tf32_paired.json",
+            "docs/verification/gemma-native-precision.json"
           ],
-          "rationale": "SQA-886. Batch with pilots/memory-addresses so one module change invalidates lanes and cells once, outside an active sweep. Use ignore ./tmp, update plan help and drop tmp/go.mod and go.sum exceptions. Keep mixed probes, explicit internal imports from both roots and unchanged tracked packages. Check all ./... callers including SBOM, reach and lane discovery. Run go run ./cmd/validate -tests ./..., go vet and go build in clean and scratch checkouts."
+          "rationale": "Verify exact producing bytes, upstream commits and original outputs. Report unknowns. Limit the Euler exception to these readers. Never execute Python. Copy only cited precision_evidence, packed_tf32_paired and landing evidence including pathcmp and zzcensus/zzfixture to a flat read-only data-root directory. Check a plain SHA-256 index before relinking. Reject missing, changed or ambiguous inputs and new scratch, tmp or non-input home citations. Allow runtime paths and negative examples."
+        },
+        {
+          "id": "inventory",
+          "title": "Verify recoverable copies of unmerged branches, staged, unstaged and untracked work. Recheck live dependencies, running jobs and worktree ownership. Only then reopen retire-lead-scratch for a fresh decision on the exact paths and bytes.",
+          "verify": "go test -count=1 ./cmd/loop -run '^TestLeftoversDeletesOnlyWhatItsTableMarksFinished$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoTrackedFileCitesUnversionedScratch$'",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "Inventory overgo_lead, overgo-preset, overgo-servev, overgo-pace and inactive worktrees. Keep overgo-bookstudio. Restore exports into a clean location and compare against each source. Keep anything still used, ambiguous or unverified. File the owner decision with restore locations and verified sizes. No deletion under this step. Only after explicit approval recheck changes and reclaim once, using loop -leftovers only for eligible finished worktrees.\n\nNote: Include attention scratch and shared extents.",
+          "depends_on": [
+            "evidence-storage/recorders"
+          ]
         }
       ]
     },
@@ -177,7 +194,7 @@
         },
         {
           "id": "scorecard",
-          "title": "Publish a current full scorecard for the first research milestone. Use go run ./cmd/loop -improve when this step is dispatched.",
+          "title": "Publish the first MOSS pilot's full scorecard as the pre-intake baseline. Use go run ./cmd/loop -improve when dispatched. Reassess downstream experiments from the audit before merging or pruning them.",
           "verify": "go run ./cmd/validate -scorecard",
           "files": [
             "docs/plan.json"
@@ -240,23 +257,6 @@
           ]
         },
         {
-          "id": "memory-addresses",
-          "title": "Check shared Engram keys on the offline fixtures while the GPU is busy. Compare completed words and CJK spans at identical visible prefixes across byte BPE and SentencePiece. Preserve Qwen4 token hashes. Verify the released text again before transfer.",
-          "verify": "go test ./cmd/evaluate -count=1 -run '^TestCurationDerivesFamiliesBeforeSampling$' \u0026\u0026 go test ./internal/tokenizer -count=1 -run '^TestSharedMemoryAddressesAgreeAcrossTokenizersAndChunkBoundaries$' \u0026\u0026 go test ./internal/dataset -count=1 -run '^TestSharedMemoryCollisionsRespectReleasedRolesAndProjectScope$' \u0026\u0026 go test ./internal/inference -count=1 -run '^TestQwen4NGramRowsAndHistoryMatchReference$'",
-          "files": [
-            "internal/tokenizer",
-            "internal/dataset",
-            "internal/curation",
-            "cmd/evaluate/panel_test.go",
-            "go.mod",
-            "go.sum",
-            "cmd/sbom/main.go",
-            "licenses",
-            "SBOM.cdx.json"
-          ],
-          "rationale": "Batch with verification/scratch. Pin Go BLAKE2b and notices. Version normalization, independent heads and unigram to trigram keys. Bind source digest, spans, family, role, project and revision. Stream UTF-8 once. Check incomplete words, accents, code, special tokens, media, end and rollback against prefix replay. Use admitted fit rows only. In the offline panel count collisions across heads, common terms and aliases. Keep names. Isolate development keys and counts from sealed rows and other projects."
-        },
-        {
           "id": "frozen-memory",
           "title": "Test XMemTransfer (arXiv 2608.17050v6) from Qwen3.5-4B to Qwen2.5-0.5B. Freeze both backbones. Obtain an admitted source table and freeze it. Try a compatible reader before fitting a gated target reader. Require approval and cmd/train for any fit. Select sites and size on development data.",
           "verify": "go test ./internal/composition -count=1 -run '^TestRepresentationBridgePromotion$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestFrozenMemoryTransferRequiresCostedRetrievalAndFreshFamilies$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestMemoryWritesRequireAuditedGainRecurringStaleFactsAndApproval$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestMemoryChangesInvalidatePrefixKVAndRecurrentState$'",
@@ -271,7 +271,6 @@
           ],
           "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Compare native, shuffled keys, a parameter-matched adapter and retrieval including misses and cost. Score supplied facts separately as an oracle. Audit once on fresh families. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results.",
           "depends_on": [
-            "pilots/memory-addresses",
             "dataset-release/live-qualification"
           ]
         },
@@ -843,41 +842,6 @@
             "internal/cuda/executor"
           ],
           "rationale": "Rank Q8_0, Q4_K, Q6_K and BF16/FP16 conversion by measured load cost. Use feature detection and retain the scalar fallback. Review StreamSynchronize in prefill and MoE, starting with executor.go, int8_convrot_merge.go, moe_host.go and moe_matrix.go. Replace measured waits with events or deferred frees only where lifetime and cancellation remain correct. Verify load-time, throughput and peak-device-memory."
-        }
-      ]
-    },
-    {
-      "id": "evidence-storage",
-      "title": "Make retained evidence reproducible before retiring any lead scratch. Keep the original files until the replacement has been verified and deletion is separately approved.",
-      "steps": [
-        {
-          "id": "recorders",
-          "title": "Pin record_moss_donor_requests.py, record_qwen4_ngram.py, record_m2.py, record_split_families.py and pack.py as non-executable SHA-256 fixtures. Relink tests, metadata, origins and cited evidence in one pass.",
-          "verify": "go test -count=1 ./internal/repoanalysis -run '^TestRecorderSourcesMatchTheirDigests$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestPythonLivesOnlyInItsIgnoredPlace$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestEveryFixtureHasAReader$' \u0026\u0026 go test -count=1 ./internal/composition -run '^TestDonorAndNativeCapturesBindTheSameMOSSRequests$' \u0026\u0026 go test -count=1 ./internal/inference -run '^TestQwen4NGramRowsAndHistoryMatchReference$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoTrackedFileCitesUnversionedScratch$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestRetainedEvidenceIndexResolvesCitations$'",
-          "files": [
-            "internal/composition/grouped_capture_test.go",
-            "internal/composition/testdata",
-            "internal/inference/qwen4_ngram_test.go",
-            "internal/inference/testdata",
-            "internal/repoanalysis",
-            "docs/verification/test-data-origins.json",
-            "skill.md",
-            "cmd/evaluate/testdata/precision_evidence.json",
-            "cmd/benchmark/testdata/packed_tf32_paired.json"
-          ],
-          "rationale": "Verify exact producing bytes, upstream commits and original outputs. Report unknowns. Limit the Euler exception to these readers. Never execute Python. Copy only cited precision_evidence, packed_tf32_paired and landing evidence including pathcmp and zzcensus/zzfixture to a flat read-only data-root directory. Check a plain SHA-256 index before relinking. Reject missing, changed or ambiguous inputs and new scratch, tmp or non-input home citations. Allow runtime paths and negative examples."
-        },
-        {
-          "id": "inventory",
-          "title": "Verify recoverable copies of unmerged branches, staged, unstaged and untracked work. Recheck live dependencies, running jobs and worktree ownership. Only then reopen retire-lead-scratch for a fresh decision on the exact paths and bytes.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestLeftoversDeletesOnlyWhatItsTableMarksFinished$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestNoTrackedFileCitesUnversionedScratch$'",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "Inventory overgo_lead, overgo-preset, overgo-servev, overgo-pace and inactive worktrees. Keep overgo-bookstudio. Restore exports into a clean location and compare against each source. Keep anything still used, ambiguous or unverified. File the owner decision with restore locations and verified sizes. No deletion under this step. Only after explicit approval recheck changes and reclaim once, using loop -leftovers only for eligible finished worktrees.\n\nNote: Include attention scratch and shared extents.",
-          "depends_on": [
-            "evidence-storage/recorders"
-          ]
         }
       ]
     },

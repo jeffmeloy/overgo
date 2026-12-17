@@ -16,13 +16,22 @@ import (
 // Declared is the module the go.mod in root declares, empty where root holds no go.mod or its go.mod declares none.
 // A go.mod that cannot be read declares nothing that can be named: its bytes read as none.
 func Declared(root string) string {
+	return directive(root, "module")
+}
+
+// GoVersion reads the go directive, including the patch level required by a workspace.
+func GoVersion(root string) string {
+	return directive(root, "go")
+}
+
+func directive(root, name string) string {
 	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return ""
 	}
 	for line := range strings.Lines(string(data)) {
-		if module, found := strings.CutPrefix(strings.TrimSpace(line), "module "); found {
-			return strings.Trim(strings.TrimSpace(module), `"`)
+		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == name {
+			return strings.Trim(fields[1], `"`)
 		}
 	}
 	return ""

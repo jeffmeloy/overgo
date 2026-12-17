@@ -18,14 +18,13 @@ import (
 	"sync"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
 )
 
 const (
 	projectVersion = "0.1.0"
 	sbomPath       = "SBOM.cdx.json"
-	// goVersion is the language version go.mod declares, the standard library the build compiles in.
-	goVersion = "1.26"
 )
 
 // moduleLicenses are the licences of the third-party modules the build compiles in, as each module's own licence file
@@ -37,6 +36,8 @@ var moduleLicenses = map[string]string{
 	"github.com/mewkiz/flac":        "Unlicense",
 	"github.com/mewkiz/pkg":         "Unlicense",
 	"github.com/mewpkg/term":        "Unlicense",
+	"golang.org/x/crypto":           "BSD-3-Clause",
+	"golang.org/x/sys":              "BSD-3-Clause",
 }
 
 // moduleNotices are the notices in licenses/ of the third-party modules the build compiles in, which go with its
@@ -47,6 +48,8 @@ var moduleNotices = map[string]string{
 	"github.com/mewkiz/flac":        "Unlicense.txt",
 	"github.com/mewkiz/pkg":         "Unlicense.txt",
 	"github.com/mewpkg/term":        "Unlicense.txt",
+	"golang.org/x/crypto":           "Go-BSD-3-Clause.txt",
+	"golang.org/x/sys":              "Go-BSD-3-Clause.txt",
 }
 
 // requirement is a library the machine provides and the binaries load: none ships with overgo.
@@ -108,6 +111,10 @@ func generate(root string, licenses map[string]string) ([]byte, error) {
 	modules, err := compiledModules(root)
 	if err != nil {
 		return nil, err
+	}
+	goVersion := gomodule.GoVersion(root)
+	if goVersion == "" {
+		return nil, errors.New("sbom: missing go version in go.mod")
 	}
 	standard := "pkg:golang/stdlib@" + goVersion
 	components := []map[string]any{component("framework", "Go standard library", goVersion, "BSD-3-Clause", standard)}

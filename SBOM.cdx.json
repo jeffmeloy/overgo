@@ -174,7 +174,47 @@
       "version": "v0.0.0-20241026122259-37a80af23985"
     },
     {
-      "bom-ref": "pkg:golang/stdlib@1.26",
+      "bom-ref": "pkg:golang/golang.org/x/crypto@v0.62.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD-3-Clause"
+          }
+        }
+      ],
+      "name": "golang.org/x/crypto",
+      "properties": [
+        {
+          "name": "overgo:notice",
+          "value": "licenses/Go-BSD-3-Clause.txt"
+        }
+      ],
+      "purl": "pkg:golang/golang.org/x/crypto@v0.62.0",
+      "type": "library",
+      "version": "v0.62.0"
+    },
+    {
+      "bom-ref": "pkg:golang/golang.org/x/sys@v0.51.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD-3-Clause"
+          }
+        }
+      ],
+      "name": "golang.org/x/sys",
+      "properties": [
+        {
+          "name": "overgo:notice",
+          "value": "licenses/Go-BSD-3-Clause.txt"
+        }
+      ],
+      "purl": "pkg:golang/golang.org/x/sys@v0.51.0",
+      "type": "library",
+      "version": "v0.51.0"
+    },
+    {
+      "bom-ref": "pkg:golang/stdlib@1.26.0",
       "licenses": [
         {
           "license": {
@@ -183,9 +223,9 @@
         }
       ],
       "name": "Go standard library",
-      "purl": "pkg:golang/stdlib@1.26",
+      "purl": "pkg:golang/stdlib@1.26.0",
       "type": "framework",
-      "version": "1.26"
+      "version": "1.26.0"
     }
   ],
   "dependencies": [
@@ -199,7 +239,9 @@
         "pkg:golang/github.com/mewkiz/flac@v1.0.14",
         "pkg:golang/github.com/mewkiz/pkg@v0.0.0-20250417130911-3f050ff8c56d",
         "pkg:golang/github.com/mewpkg/term@v0.0.0-20241026122259-37a80af23985",
-        "pkg:golang/stdlib@1.26"
+        "pkg:golang/golang.org/x/crypto@v0.62.0",
+        "pkg:golang/golang.org/x/sys@v0.51.0",
+        "pkg:golang/stdlib@1.26.0"
       ],
       "ref": "pkg:golang/overgo"
     }

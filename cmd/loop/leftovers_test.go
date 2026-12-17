@@ -655,13 +655,13 @@ func fixtureLink(target, name string) bool {
 
 // TestTmpEntryBelongsToAnOpenRowOrIsFinished builds, under a temporary directory, a repository whose
 // scratch folder holds one entry of each kind; the real scratch folder is never read. Nothing
-// accumulates there. An entry is kept only as one of the scratch module's own two files, and held
+// accumulates there. An entry is held
 // only while a plan holds a row of its name, the working plan or the plan of the trunk's commit, in
 // any letter case, or while a committed line or a store registration names it. Every other entry
 // is finished, whatever it is: a loose file, an executable, a Python file, a folder no row was ever
 // named for, and the folder of a row that has left both plans, for which no landing is asked. What
 // cannot be established is unknown and kept, since a failed read never reads as finished: every
-// entry but the module's two files when the working plan cannot be read; every entry that neither
+// entry when the working plan cannot be read; every entry that neither
 // the working plan nor a committed line holds when the main worktree is on no branch; every entry
 // that nothing else holds when the store's registrations cannot be read; an entry whose name the
 // search of the committed lines could not have found; and a finished entry that holds a link.
@@ -693,7 +693,7 @@ func TestTmpEntryBelongsToAnOpenRowOrIsFinished(t *testing.T) {
 	write("repo/.gitignore", "/tmp/\n")
 	write("repo/docs/verification/scratch-record.note", "overlay: tmp/cited-row/overlay.data\n")
 	// The second name has no boundary on its left, so it names nothing in the scratch folder.
-	write("repo/internal/x/x.go", "// Package x reads tmp/cited-file.go and mytmp/loose.go, and its probes build under tmp/go.mod.\npackage x\n")
+	write("repo/internal/x/x.go", "// Package x reads tmp/cited-file.go and mytmp/loose.go.\npackage x\n")
 	savePlan(repo, "open-row", "Case-Row", "tip-row")
 	gitFixture(t, repo, "add", "-A")
 	gitFixture(t, repo, "commit", "-q", "-m", "base")
@@ -707,8 +707,8 @@ func TestTmpEntryBelongsToAnOpenRowOrIsFinished(t *testing.T) {
 	write("repo/tmp/open-row/probe.go", "package probe\n")
 	write("repo/tmp/prep/old.py", "print('old')\n")
 	write("repo/tmp/landed-row/probe.go", "package probe\n")
-	files := []string{"loose.go", "cited-file.go", "weights.bin", "tool.exe", "script.py", "two words.txt", "notes.txt"}
-	for _, name := range append([]string{"go.mod", "go.sum"}, files...) {
+	files := []string{"go.mod", "go.sum", "loose.go", "cited-file.go", "weights.bin", "tool.exe", "script.py", "two words.txt", "notes.txt"}
+	for _, name := range files {
 		write("repo/tmp/"+name, "notes")
 	}
 	write("outside/large.bin", "bytes behind a link")
@@ -765,11 +765,11 @@ func TestTmpEntryBelongsToAnOpenRowOrIsFinished(t *testing.T) {
 		slices.Sort(states)
 		return entries, states
 	}
-	finished := []string{"landed-row", "left-row", "prep", "folder.exe", "loose.go", "notes.txt", "tool.exe", "script.py"}
+	finished := []string{"go.mod", "go.sum", "landed-row", "left-row", "prep", "folder.exe", "loose.go", "notes.txt", "tool.exe", "script.py"}
 	base := map[string]string{
 		"open-row": "held", "case-row": "held", "tip-row": "held", "filed-row": "held",
 		"cited-row": "held", "registered-row": "held", "outputs": "held", "cited-file.go": "held", "weights.bin": "held",
-		"two words.txt": "unknown", "go.mod": "kept", "go.sum": "kept",
+		"two words.txt": "unknown",
 	}
 	for _, name := range finished {
 		base[name] = "finished"
@@ -853,7 +853,6 @@ func TestTmpEntryBelongsToAnOpenRowOrIsFinished(t *testing.T) {
 			{"registered-row", "held", locations[0]},
 			{"outputs", "held", locations[1]},
 			{"weights.bin", "held", locations[2]},
-			{"go.mod", "kept", "the scratch module's own file"},
 			{"two words.txt", "unknown", "no line that names it could be found"},
 		} {
 			named(t, entries, entry.name, entry.state, entry.text)
@@ -893,7 +892,7 @@ func TestTmpEntryBelongsToAnOpenRowOrIsFinished(t *testing.T) {
 		unchanged(t)
 	})
 
-	t.Run("with the working plan unreadable every entry but the module's own two files is unknown", func(t *testing.T) {
+	t.Run("with the working plan unreadable every entry is unknown", func(t *testing.T) {
 		working := filepath.Join(repo, filepath.FromSlash(plan.Path))
 		saved := testcheck.Must(os.ReadFile(working))(t)
 		testcheck.NoError(t, os.WriteFile(working, []byte("no plan\n"), 0o644))
@@ -1618,8 +1617,8 @@ func (w *clearingWorld) Cleared(reference string) string {
 // one sentence how many went.
 //
 // What stays is the folder of a row the working plan holds, of one only the plan of the trunk's
-// commit holds, and of one a plan names in another letter case. The scratch module's two files
-// stay, and so does an entry a committed line names and one the store registers a location in,
+// commit holds, and of one a plan names in another letter case. So does an entry a committed
+// line names and one the store registers a location in,
 // in the scratch folder or among an experiment's outputs. A helper copy git holds locked stays,
 // one with uncommitted work, and the checkout the commit ran in. The build folder this command
 // runs from stays, and every build folder while a go command runs. Every entry of a place that
@@ -1674,8 +1673,8 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 	for _, name := range append([]string{"never-a-row", "landed-row"}, held...) {
 		s.write("repo/tmp/"+name+"/probe.go", "package probe\n")
 	}
-	loose := []string{"loose.go", "tool.exe", "script.py"}
-	for _, name := range append([]string{"go.mod", "go.sum", "cited.go"}, loose...) {
+	loose := []string{"go.mod", "go.sum", "loose.go", "tool.exe", "script.py"}
+	for _, name := range append([]string{"cited.go"}, loose...) {
 		s.write("repo/tmp/"+name, "a file of the fixture\n")
 	}
 	// The other places: an experiment's output that is finished and one the store registers a
@@ -1884,7 +1883,7 @@ func TestCommitClearsWhatNothingHolds(t *testing.T) {
 		if _, err := os.Stat(s.at("data/experiments/done/registered/step.bin")); err != nil {
 			t.Errorf("the experiment's output the store registers a location in did not outlive the commits: %v", err)
 		}
-		for _, name := range append([]string{"go.mod", "go.sum", "cited.go"}, held...) {
+		for _, name := range append([]string{"cited.go"}, held...) {
 			if _, err := os.Stat(s.at("repo/tmp/" + name)); err != nil {
 				t.Errorf("the scratch entry %s did not outlive the commits: %v", name, err)
 			}

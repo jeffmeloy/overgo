@@ -29,6 +29,8 @@ var cleanRules []byte
 // A separate optional query uses the same space and the membership's BM25 fit.
 type PanelCuration struct {
 	Feedback *FeedbackPolicy `json:"feedback,omitempty"`
+	// Memory requests a read-only address study on the confirmed fit and development text.
+	Memory *dataset.MemoryLayout `json:"memory,omitempty"`
 	// FitMembership pins the derived fit selection before any phrase, rewrite or prompt replay.
 	// Omit it for read-only discovery of the selection.
 	FitMembership *artifact.ID `json:"fit_membership,omitempty"`
@@ -59,6 +61,9 @@ type panelAdmission struct {
 }
 
 func (c PanelCuration) admitted(ctx context.Context, root string, view dataset.Membership, space embedding.VectorSpace) (*panelAdmission, error) {
+	if c.Memory != nil && c.FitMembership == nil {
+		return nil, errors.New("dataset: memory requires a confirmed fit membership")
+	}
 	if c.Feedback != nil && (c.FitMembership == nil || c.SystemVariant != "deslop" || c.FluencyScorer == "" || c.Feedback.Low >= c.Feedback.High) {
 		return nil, errors.New("dataset: feedback needs verified fit membership, deslop turns, fluency scoring and ordered density thresholds")
 	}
@@ -212,7 +217,7 @@ func (c PanelCuration) replay(ctx context.Context, root string, view dataset.Mem
 			run.feedback = c.Feedback
 			run.rewriter, run.scorer, run.systemVariant = c.Rewriter, c.FluencyScorer, c.SystemVariant
 		}
-		families, representatives, err = run.developmentFamilies(ctx, view, c.FitMembership)
+		families, representatives, err = run.developmentFamilies(ctx, view, c.FitMembership, c.Memory)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -254,20 +259,21 @@ func (c PanelCuration) replay(ctx context.Context, root string, view dataset.Mem
 // development membership. Counts summarize exclusions without returning
 // the conversations or vectors of other partitions.
 type FamilyEvidence struct {
-	FitMembership artifact.ID     `json:"fit_membership"`
-	Phrases       *PhraseEvidence `json:"phrases,omitempty"`
-	Media         *MediaEvidence  `json:"media,omitempty"`
-	Binding       string          `json:"binding"`
-	Candidates    int             `json:"candidates"`
-	Verified      int             `json:"verified"`
-	Duplicates    int             `json:"duplicates"`
-	Flagged       int             `json:"flagged"`
-	Withheld      int             `json:"withheld"`
-	Excluded      map[string]int  `json:"excluded,omitempty"`
-	Refusal       string          `json:"refusal,omitempty"`
-	Question      string          `json:"min_question"`
-	Answer        string          `json:"min_answer"`
-	Related       string          `json:"related_threshold"`
+	Memory        *dataset.MemoryReport `json:"memory,omitempty"`
+	FitMembership artifact.ID           `json:"fit_membership"`
+	Phrases       *PhraseEvidence       `json:"phrases,omitempty"`
+	Media         *MediaEvidence        `json:"media,omitempty"`
+	Binding       string                `json:"binding"`
+	Candidates    int                   `json:"candidates"`
+	Verified      int                   `json:"verified"`
+	Duplicates    int                   `json:"duplicates"`
+	Flagged       int                   `json:"flagged"`
+	Withheld      int                   `json:"withheld"`
+	Excluded      map[string]int        `json:"excluded,omitempty"`
+	Refusal       string                `json:"refusal,omitempty"`
+	Question      string                `json:"min_question"`
+	Answer        string                `json:"min_answer"`
+	Related       string                `json:"related_threshold"`
 }
 
 // These are the recording's settings in combine_sharegpt 6dfb8ff6, SPEC
@@ -277,7 +283,7 @@ var (
 	referenceLimits     = nearLimits{minJaccard: "0.6", minQuestion: "0.9", minAnswer: "0.9"}
 )
 
-func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Membership, expectedFit *artifact.ID) (*FamilyEvidence, map[string]string, error) {
+func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Membership, expectedFit *artifact.ID, memory *dataset.MemoryLayout) (*FamilyEvidence, map[string]string, error) {
 	candidates, err := run.candidates(ctx, referenceCandidates)
 	if err != nil {
 		return nil, nil, err
@@ -336,6 +342,18 @@ func (run *nearRun) developmentFamilies(ctx context.Context, view dataset.Member
 	summary := &FamilyEvidence{FitMembership: fit.ID, Flagged: len(clusters.flags), Candidates: len(candidates), Withheld: len(related.withheld), Excluded: excluded, Refusal: cal.refused,
 		Question: limits.minQuestion, Answer: limits.minAnswer, Related: related.threshold,
 		Binding: digestOf(append(slices.Clone(cal.rows), related.thresholdRow))}
+	if memory != nil {
+		summary.Memory, err = memory.Measure(ctx, fit, view, func(id string) []dataset.ReferenceTurn {
+			var turns []dataset.ReferenceTurn
+			for _, turn := range run.conversations[id].turns {
+				turns = append(turns, dataset.ReferenceTurn{Role: turn.role, Kind: turn.kind, Text: turn.text})
+			}
+			return turns
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	for id, leader := range clusters.representative {
 		if id != leader {
 			summary.Duplicates++

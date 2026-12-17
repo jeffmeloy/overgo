@@ -25,18 +25,6 @@
       "title": "Keep host-only checks off the card and preserve real fixture readers. Use recorded execution and actual replay to judge each proposed change.",
       "steps": [
         {
-          "id": "host",
-          "title": "Move independently reproducible synthetic checks to ordinary tests. Keep model and data dependent siblings in their existing lanes.",
-          "verify": "go test -count=1 ./cmd/validate -run '^TestEveryScorecardCellHasABoundCommandOrIsRetired$' \u0026\u0026 go test -count=1 ./internal/audioparity -run '^(TestCaptureTensorsAreWrittenAsTheAcceptancesReadThem|TestACaptureNamesOneMaker|TestARemadeEncoderCaptureIsRecordedWhereTheAcceptanceReadsIt|TestTheEncoderPathKeepsEveryBoundaryTheAcceptanceReads|TestTheTransducerPathKeepsEveryBoundaryTheAcceptancesRead)$' \u0026\u0026 go test -count=1 ./internal/adaptiveparity -run '^TestUnlimitedOCRLayoutMetrics$' \u0026\u0026 go test -count=1 ./internal/evaluation -run '^TestServingGoldenEvidenceCatalog$'",
-          "files": [
-            "cmd/validate",
-            "internal/audioparity",
-            "internal/adaptiveparity",
-            "internal/evaluation"
-          ],
-          "rationale": "SQA-885. Confirm the eight candidates against an empty root, child processes and GPU access. Count all eight by name. Share existing test helpers. Check coverage under both build modes and keep a conservative fallback on unobserved calls."
-        },
-        {
           "id": "readers",
           "title": "Trace fixture reach through source directory names to actual invalidated passes. Eliminate confirmed false reads while preserving directory traversal and transitive manifest coverage.",
           "verify": "go test -tags=wholetree -count=1 ./internal/landing -run '^TestReachInvariants$' \u0026\u0026 go test -count=1 ./internal/repoanalysis -run '^TestTrackedDocumentCensusFollowsTheName$' \u0026\u0026 go test -count=1 ./internal/landing -run '^TestATestdataChangeReachesOnlyTheTestsThatReadIt$'",

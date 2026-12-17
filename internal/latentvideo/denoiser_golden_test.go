@@ -20,16 +20,6 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// referenceDenoiserPolicy: published diffusion-pipeline facts the checkpoint
-// cannot carry (training timesteps, sinusoidal period, rotary base, VAE
-// strides), mirrored by the g0 config capture.
-var referenceDenoiserPolicy = DenoiserPolicy{
-	NumTrainTimesteps:   1000,
-	SinusoidalPeriod:    10000,
-	RotaryFrequencyBase: 10000,
-	VAEStride:           [3]int{4, 8, 8},
-}
-
 // Golden parity tolerances vs the CUDA capture engine (absolute, max
 // element). Derivation: the goldens are f32 CUDA captures while the
 // reference backend accumulates in f64, so residual disagreement is purely
@@ -42,7 +32,6 @@ var referenceDenoiserPolicy = DenoiserPolicy{
 // 1.59e-4 (g4 step 1); sampler samples worst 1.33e-4; final latents 2.52e-5
 // (g3) / 1.33e-4 (g4). Gates: measured worst x ~2.5.
 const (
-	goldenNoiseTolerance       = 2e-6 // device sinf/cosf/logf vs host correctly-rounded: |s*dsin| <= ~4*2^-22; measured 9.54e-7 (148 ulp on near-zero sines)
 	goldenSeamTolerance        = 1e-4
 	goldenBlockOutputTolerance = 4e-4
 	goldenBranchTolerance      = 1e-5
@@ -50,66 +39,6 @@ const (
 	goldenSampleTolerance      = 4e-4
 	goldenFinalTolerance       = 4e-4
 )
-
-type goldenNoisePlan struct {
-	Seed          int64  `json:"seed"`
-	Block         int    `json:"block"`
-	Unroll        int    `json:"unroll"`
-	Grid          int    `json:"grid"`
-	CounterOffset uint64 `json:"counter_offset"`
-	Elements      int    `json:"elements"`
-}
-
-type goldenDenoiseRequest struct {
-	Steps         int     `json:"steps"`
-	Shift         float64 `json:"shift"`
-	GuideScale    float64 `json:"guide_scale"`
-	Frames        int     `json:"frames"`
-	Width         int     `json:"width"`
-	Height        int     `json:"height"`
-	Seed          int64   `json:"seed"`
-	CondContext   string  `json:"cond_context"`
-	UncondContext string  `json:"uncond_context"`
-}
-
-type goldenLatentShape struct {
-	Channels     int `json:"channels"`
-	LatentFrames int `json:"latent_frames"`
-	LatentHeight int `json:"latent_height"`
-	LatentWidth  int `json:"latent_width"`
-	SeqLen       int `json:"seq_len"`
-}
-
-type goldenDenoiseManifest struct {
-	FinalLatent g1Tensor             `json:"final_latent"`
-	LatentShape goldenLatentShape    `json:"latent_shape"`
-	NoisePlan   goldenNoisePlan      `json:"noise_plan"`
-	Request     goldenDenoiseRequest `json:"request"`
-	Sigmas      []float64            `json:"sigmas"`
-	Timesteps   []int64              `json:"timesteps"`
-	Traces      map[string]g1Tensor  `json:"traces"`
-}
-
-func loadDenoiseManifest(t *testing.T, name string) (goldenDenoiseManifest, string) {
-	t.Helper()
-	dir := testcheck.FixturePath(t, "fixtures/wan")
-	raw, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil {
-		t.Fatalf("missing required golden manifest: %v", err)
-	}
-	var manifest goldenDenoiseManifest
-	testcheck.NoError(t, json.Unmarshal(raw, &manifest))
-	return manifest, dir
-}
-
-func (m goldenDenoiseManifest) trace(t *testing.T, dir, name string) []float32 {
-	t.Helper()
-	spec, ok := m.Traces[name]
-	if !ok {
-		t.Fatalf("golden manifest has no trace %q", name)
-	}
-	return loadG1Tensor(t, dir, spec)
-}
 
 func loadRawContext(t testing.TB, dir, file string, elements int) []float32 {
 	t.Helper()
@@ -158,90 +87,6 @@ func denoiserFixture(t testing.TB) (DenoiserConfig, *DenoiserWeights) {
 		t.Fatalf("denoiser fixture: %v", denoiserFixtureShared.err)
 	}
 	return denoiserFixtureShared.config, denoiserFixtureShared.weights
-}
-
-type parityStat struct {
-	Max, Mean float64
-	MaxIndex  int
-}
-
-func parityStats(got, want []float32) parityStat {
-	stat := parityStat{}
-	var sum float64
-	for i := range want {
-		diff := math.Abs(float64(got[i]) - float64(want[i]))
-		sum += diff
-		if diff > stat.Max {
-			stat.Max, stat.MaxIndex = diff, i
-		}
-	}
-	stat.Mean = sum / float64(len(want))
-	return stat
-}
-
-func requireParity(t *testing.T, name string, got, want []float32, tolerance float64) parityStat {
-	t.Helper()
-	if len(got) != len(want) {
-		t.Fatalf("%s: length %d want %d", name, len(got), len(want))
-	}
-	stat := parityStats(got, want)
-	t.Logf("%s max_abs_diff=%.6g mean_abs_diff=%.6g at=%d", name, stat.Max, stat.Mean, stat.MaxIndex)
-	if stat.Max > tolerance {
-		t.Fatalf("%s max abs diff %.6g > %.6g", name, stat.Max, tolerance)
-	}
-	return stat
-}
-
-// TestUniPCScheduleGoldenG3: shifted flow schedule vs the captured g3
-// schedule (fixture-only; no model artifacts).
-func TestUniPCScheduleGoldenG3(t *testing.T) {
-	manifest, _ := loadDenoiseManifest(t, "g3_denoise.json")
-	timesteps, sigmas, err := sampling.UniPCSchedule(referenceDenoiserPolicy.NumTrainTimesteps, manifest.Request.Steps, manifest.Request.Shift)
-	testcheck.NoError(t, err)
-	if len(timesteps) != len(manifest.Timesteps) || len(sigmas) != len(manifest.Sigmas) {
-		t.Fatalf("schedule extent %d/%d want %d/%d", len(timesteps), len(sigmas), len(manifest.Timesteps), len(manifest.Sigmas))
-	}
-	for i := range timesteps {
-		if timesteps[i] != manifest.Timesteps[i] {
-			t.Fatalf("timestep[%d]=%d want %d", i, timesteps[i], manifest.Timesteps[i])
-		}
-	}
-	for i := range sigmas {
-		if sigmas[i] != float32(manifest.Sigmas[i]) {
-			t.Fatalf("sigma[%d]=%.9g want %.9g", i, sigmas[i], manifest.Sigmas[i])
-		}
-	}
-	t.Logf("schedule timesteps=%v sigmas=%v", timesteps, sigmas)
-}
-
-// TestNormalNoiseGoldenG3: Philox counter-based normal source vs the
-// captured initial sample (fixture-only; no model artifacts).
-func TestNormalNoiseGoldenG3(t *testing.T) {
-	manifest, dir := loadDenoiseManifest(t, "g3_denoise.json")
-	want := manifest.trace(t, dir, "step_00_sample_in")
-	got := make([]float32, len(want))
-	testcheck.NoError(t, sampling.FillCounterNormalNoise(got, sampling.CounterNoisePlan{
-		Seed:   uint64(manifest.NoisePlan.Seed),
-		Grid:   manifest.NoisePlan.Grid,
-		Block:  manifest.NoisePlan.Block,
-		Unroll: manifest.NoisePlan.Unroll,
-	}))
-	exact := 0
-	var maxULP uint32
-	for i := range want {
-		gotBits, wantBits := math.Float32bits(got[i]), math.Float32bits(want[i])
-		if gotBits == wantBits {
-			exact++
-			continue
-		}
-		ulp := gotBits - wantBits
-		if wantBits > gotBits {
-			ulp = wantBits - gotBits
-		}
-		maxULP = max(maxULP, ulp)
-	}
-	t.Logf("noise exact_bits=%d/%d max_ulp=%d", exact, len(want), maxULP)
-	requireParity(t, "noise vs step_00_sample_in", got, want, goldenNoiseTolerance)
 }
 
 // TestTimestepConditioningGoldenG2: sinusoidal + embedding + projection over

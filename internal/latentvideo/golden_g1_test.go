@@ -3,11 +3,7 @@
 package latentvideo
 
 import (
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
-	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,15 +13,6 @@ import (
 
 // The g1 text-conditioning golden and the gates an engine is held to against it, which the host's golden test and the
 // card's (TestUMT5EncodesOnTheCardAsTheHostDoes) share.
-
-type g1Tensor struct {
-	File     string  `json:"file"`
-	Shape    []int   `json:"shape"`
-	Elements int     `json:"elements"`
-	SHA256   string  `json:"sha256"`
-	Min      float64 `json:"min"`
-	Max      float64 `json:"max"`
-}
 
 type g1Branch struct {
 	Stats struct {
@@ -55,26 +42,6 @@ func loadG1(t *testing.T) (g1Golden, string) {
 	var g g1Golden
 	testcheck.NoError(t, json.Unmarshal(raw, &g))
 	return g, dir
-}
-
-func loadG1Tensor(t *testing.T, dir string, spec g1Tensor) []float32 {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(spec.File)))
-	if err != nil {
-		t.Fatalf("missing required golden tensor: %v", err)
-	}
-	sum := sha256.Sum256(raw)
-	if got := hex.EncodeToString(sum[:]); got != spec.SHA256 {
-		t.Fatalf("golden tensor %s sha256=%s want %s", spec.File, got, spec.SHA256)
-	}
-	if len(raw) != spec.Elements*4 {
-		t.Fatalf("golden tensor %s bytes=%d want %d", spec.File, len(raw), spec.Elements*4)
-	}
-	out := make([]float32, spec.Elements)
-	for i := range out {
-		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
-	}
-	return out
 }
 
 // Cross-engine gates: the golden context was captured on the CUDA BF16

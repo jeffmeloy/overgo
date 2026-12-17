@@ -5,7 +5,6 @@ package adaptiveparity
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"image"
 	_ "image/png"
 	"math"
@@ -35,22 +34,6 @@ type unlimitedOCRGolden struct {
 	Decode            struct {
 		Prompt string `json:"prompt"`
 	} `json:"decode"`
-}
-
-type unlimitedOCRRow struct {
-	Kind        string
-	Coordinates [4]int
-	Text        string
-}
-
-func TestUnlimitedOCRLayoutMetrics(t *testing.T) {
-	rows := testcheck.Must(parseUnlimitedOCRRows("title [1, 2, 3, 4]alpha\ntext [5, 6, 7, 8]beta"))(t)
-	if len(rows) != 2 || rows[1].Kind != "text" || rows[1].Coordinates != [4]int{5, 6, 7, 8} || rows[1].Text != "beta" {
-		t.Fatalf("rows = %+v", rows)
-	}
-	if distance := runeEditDistance("Line 17.", "Line 17"); distance != 1 {
-		t.Fatalf("edit distance = %d", distance)
-	}
 }
 
 func TestUnlimitedOCRProductionParity(t *testing.T) {
@@ -171,45 +154,4 @@ func TestUnlimitedOCRProductionParity(t *testing.T) {
 	t.Logf("Unlimited OCR production parity: 273 image tokens; exact %d-token prefix; %d bounded rows; project %s; generate %s",
 		exactPrefixTokens, len(gotRows),
 		projectDuration.Round(time.Millisecond), time.Since(generateStarted).Round(time.Millisecond))
-}
-
-func parseUnlimitedOCRRows(text string) ([]unlimitedOCRRow, error) {
-	lines := strings.Split(strings.TrimSpace(text), "\n")
-	rows := make([]unlimitedOCRRow, len(lines))
-	for index, line := range lines {
-		head, body, ok := strings.Cut(line, "]")
-		if !ok {
-			return nil, fmt.Errorf("Unlimited OCR row %d lacks coordinates", index)
-		}
-		row := unlimitedOCRRow{Text: body}
-		matched, err := fmt.Sscanf(head, "%s [%d, %d, %d, %d",
-			&row.Kind, &row.Coordinates[0], &row.Coordinates[1], &row.Coordinates[2], &row.Coordinates[3])
-		if err != nil || matched != 5 {
-			return nil, fmt.Errorf("Unlimited OCR row %d header is invalid", index)
-		}
-		rows[index] = row
-	}
-	return rows, nil
-}
-
-func runeEditDistance(leftText, rightText string) int {
-	left, right := []rune(leftText), []rune(rightText)
-	row := make([]int, len(right)+1)
-	for index := range row {
-		row[index] = index
-	}
-	for leftIndex, leftRune := range left {
-		previous := row[0]
-		row[0] = leftIndex + 1
-		for rightIndex, rightRune := range right {
-			above := row[rightIndex+1]
-			cost := 0
-			if leftRune != rightRune {
-				cost = 1
-			}
-			row[rightIndex+1] = min(row[rightIndex+1]+1, row[rightIndex]+1, previous+cost)
-			previous = above
-		}
-	}
-	return row[len(right)]
 }

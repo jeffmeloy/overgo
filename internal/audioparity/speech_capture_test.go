@@ -1,8 +1,7 @@
-//go:build modeltest
-
 package audioparity
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +13,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/audiodsp"
+	"overgo/internal/checked"
 	"overgo/internal/hfbpe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
@@ -373,4 +373,48 @@ func TestTheTransducerPathKeepsEveryBoundaryTheAcceptancesRead(t *testing.T) {
 	if len(source.Tensors) != count {
 		t.Errorf("the capture keeps %d tensors; want the %d the acceptances read", len(source.Tensors), count)
 	}
+}
+
+func captureF32(t *testing.T, source *safetensors.Source, name string, shape ...int) []float32 {
+	t.Helper()
+	tensor, ok := source.Tensors[name]
+	if !ok || tensor.DType != "F32" || len(shape) != len(tensor.Shape) {
+		t.Fatalf("missing or non-F32 tensor %q", name)
+	}
+	for i, n := range shape {
+		if uint64(n) != tensor.Shape[i] {
+			t.Fatalf("shape differs for %q", name)
+		}
+	}
+	values := testcheck.Must(safetensors.ReadF32(tensor))(t)
+	return values
+}
+
+func captureIDs(t *testing.T, source *safetensors.Source, name string, shape ...int) []int {
+	t.Helper()
+	tensor, ok := source.Tensors[name]
+	wantShape := make([]uint64, len(shape))
+	for i, n := range shape {
+		if n <= 0 {
+			t.Fatal("invalid expected ID shape")
+		}
+		wantShape[i] = uint64(n)
+	}
+	if !ok || tensor.DType != "I64" || !slices.Equal(tensor.Shape, wantShape) {
+		t.Fatalf("missing or wrong ID tensor %q", name)
+	}
+	count, valid := checked.Int(tensor.Elements())
+	if !valid {
+		t.Fatal("captured ID extent overflows")
+	}
+	data := testcheck.Must(io.ReadAll(tensor.Reader()))(t)
+	values := make([]int, count)
+	for i := range values {
+		value := binary.LittleEndian.Uint64(data[i*8:])
+		values[i] = int(value)
+		if values[i] < 0 || uint64(values[i]) != value {
+			t.Fatal("invalid captured ID")
+		}
+	}
+	return values
 }

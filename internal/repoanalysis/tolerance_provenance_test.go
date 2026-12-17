@@ -60,7 +60,7 @@ var toleranceAllowance = map[string]int{
 	"internal/inference":        23,
 	"internal/landing":          4,
 	"internal/latentimage":      76,
-	"internal/latentvideo":      78,
+	"internal/latentvideo":      77,
 	"internal/loop":             2,
 	"internal/loratrain":        2,
 	"internal/media":            9,

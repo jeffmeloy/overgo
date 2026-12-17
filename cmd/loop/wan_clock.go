@@ -137,15 +137,9 @@ func wanCommand(ctx context.Context, mode, names, commit, base string) error {
 	return runTestsCommand(ctx, opts, wanPackage, os.Stdout)
 }
 
-const wanClocks = "tmp/attention/wan-clock"
-
 // wanInputs uses the same input fingerprints as cell credit, limited to
 // the model and reference trees these benchmarks actually read.
-func wanInputs() (string, error) {
-	roots, err := dataroot.Resolve()
-	if err != nil {
-		return "", err
-	}
+func wanInputs(roots dataroot.Roots) (string, error) {
 	var hashes []string
 	for _, dir := range []string{filepath.Join(roots.Models, "wan-official"), filepath.Join(roots.References(), "comfy", "wan-official")} {
 		if _, err := os.Stat(dir); err != nil {
@@ -212,7 +206,14 @@ func recordWan(ctx context.Context, repo string, env []string, commit, base stri
 	if _, err := wanHead(ctx, repo, commit); err != nil {
 		return err
 	}
-	root := filepath.Join(repo, wanClocks, commit)
+	roots, err := dataroot.Resolve()
+	if err != nil {
+		return err
+	}
+	// Builds and completed sittings follow the data across checkouts.
+	// The private source and its timing file last only for this turn.
+	clocksDir := filepath.Join(roots.Scratch(), "wan-clock")
+	root := filepath.Join(clocksDir, commit)
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return err
 	}
@@ -229,7 +230,7 @@ func recordWan(ctx context.Context, repo string, env []string, commit, base stri
 	if err != nil {
 		return err
 	}
-	inputs, err := wanInputs()
+	inputs, err := wanInputs(roots)
 	if err != nil {
 		return err
 	}
@@ -238,7 +239,7 @@ func recordWan(ctx context.Context, repo string, env []string, commit, base stri
 		return err
 	}
 	if base != "" {
-		clocks = record.WanReached(ctx, repo, filepath.Join(repo, wanClocks, base), build, clocks, log)
+		clocks = record.WanReached(ctx, repo, filepath.Join(clocksDir, base), build, clocks, log)
 	}
 	path := filepath.Join(root, "build", "wan-clock.test")
 	return resumeWan(ctx, root, build, clocks, log, func(clock record.WanClock, dir string) error {
@@ -247,7 +248,7 @@ func recordWan(ctx context.Context, repo string, env []string, commit, base stri
 			if err != nil {
 				return err
 			}
-			now, err := wanInputs()
+			now, err := wanInputs(roots)
 			if err != nil {
 				return err
 			}

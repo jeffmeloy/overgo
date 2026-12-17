@@ -120,16 +120,43 @@ func TestWorkflowRecordingResumesOnlyMissingSittings(t *testing.T) {
 	}
 }
 
-// TestWorkflowRecordingRefusesAnUnpinnedBuild exercises the real Go build,
-// benchmark selector, publication and turn lifetimes on a private fixture.
-func TestWorkflowRecordingRefusesAnUnpinnedBuild(t *testing.T) {
+func wanFixtureRoots(t *testing.T) (string, string) {
+	t.Helper()
 	repo, data := t.TempDir(), t.TempDir()
 	t.Setenv(dataroot.Env, data)
-	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("wan-clock"))
-	t.Setenv(quietmachine.HeldEnvironment, "")
 	for _, dir := range []string{"overgodb-store", "models/wan-official", "references/comfy/wan-official"} {
 		testcheck.NoError(t, os.MkdirAll(filepath.Join(data, dir), 0o700))
 	}
+	return repo, data
+}
+
+// TestWanClocksUseDataScratchAndPreserveControls checks the same saved pin
+// from two checkouts. A corrupt pin must stop both before either builds.
+func TestWanClocksUseDataScratchAndPreserveControls(t *testing.T) {
+	repo, data := wanFixtureRoots(t)
+	gitFixture(t, repo, "init", "-q")
+	testcheck.WriteTextFile(t, repo, "tmp", "the checkout cannot hold scratch")
+	gitFixture(t, repo, "add", "tmp")
+	gitFixture(t, repo, "commit", "-q", "-m", "clock source")
+	head := gitFixture(t, repo, "rev-parse", "HEAD")
+	other := t.TempDir()
+	gitFixture(t, repo, "clone", "-q", repo, other)
+	root := filepath.Join(data, "scratch", "wan-clock", head)
+	testcheck.WriteTextFile(t, root, "build/pin.json", "{}")
+	for _, checkout := range []string{repo, other} {
+		err := recordWan(t.Context(), checkout, os.Environ(), head, "", nil, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "wrong source commit") {
+			t.Fatalf("ignored existing pin in %s: %v", root, err)
+		}
+	}
+}
+
+// TestWorkflowRecordingRefusesAnUnpinnedBuild exercises the real Go build,
+// benchmark selector, publication and turn lifetimes on a private fixture.
+func TestWorkflowRecordingRefusesAnUnpinnedBuild(t *testing.T) {
+	repo, data := wanFixtureRoots(t)
+	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("wan-clock"))
+	t.Setenv(quietmachine.HeldEnvironment, "")
 	testcheck.WriteTextFile(t, repo, "docs/sqa_findings.json", "pinned")
 	testcheck.WriteTextFile(t, repo, "docs/plan.json", "pinned")
 	testcheck.WriteTextFile(t, repo, "go.mod", "module overgo\n\ngo 1.26\n")
@@ -165,7 +192,7 @@ func BenchmarkTheOfficialWanT2VWorkflow(b *testing.B){
 	}
 	gitFixture(t, repo, "init", "-q")
 	head := change("before")
-	root := filepath.Join(repo, wanClocks, head)
+	root := filepath.Join(data, "scratch", "wan-clock", head)
 	machine := record.Machine(testcheck.Must(runrecord.ThisMachine())(t))
 	batch := wanBatch(t)
 	clocks := testcheck.Must(wanSelection("wall", "t2v-81f/workflow-precision,t2v-81f/eight-bit-attention"))(t)

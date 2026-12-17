@@ -116,3 +116,24 @@ func TestATestOnlyDocumentInvalidatesOnlyItsReaders(t *testing.T) {
 		})
 	}
 }
+
+// TestReaderCensusKeepsItsSource checks that a later lookup of a removed
+// document sees the same code that established the original reader set.
+func TestReaderCensusKeepsItsSource(t *testing.T) {
+	t.Parallel()
+	const file = "internal/p/p.go"
+	f := newRepoFixture(t, map[string]string{file: documentServer, "cmd/tool/main.go": "package main\nfunc main() {}\n"})
+	readers := checkoutCensus(f.repo)
+	taken := testcheck.Must(readers())(t)
+	f.write(file, "package server\n")
+	snapshot := testcheck.Must(taken.source())(t)
+	for _, source := range snapshot.Files {
+		if source.Path == file {
+			if string(source.Data) != documentServer {
+				t.Error("a census lookup reloaded the edited file")
+			}
+			return
+		}
+	}
+	t.Fatal("the reader was absent from the census")
+}

@@ -79,14 +79,13 @@ func changeKinds(name string) []string {
 // lane tests have a complete record and why each other falls back; the ten tests the rule as it stands reran most with
 // the path that pulled each in most; and, from the runners' log, every result that changed between two runs of a test,
 // with whether executed reach would have selected it: one it would have left current is a miss.
-func replaySelection(t *testing.T, repo string, readers census, lanes []lane) {
+func replaySelection(t *testing.T, repo string, readers census, lanes []lane, discovered func(lane, []string) reach) {
 	t.Helper()
 	ctx := t.Context()
 	records := cmp.Or(*reachRecords, repo)
 	results := testcheck.Must(plan.ReadTestResults(trunkAt(t, records)))(t)
 	reaches := testcheck.Must(plan.ReadTestReach(trunkAt(t, records)))(t)
 	module := gomodule.Declared(repo)
-	discovered := testcheck.Must(discover(repo, readers, lanes...))(t)
 	// reachedAlone caches the reach of one path, by lane, which attributes a test to the paths that pulled it in.
 	reachedAlone := map[[2]string]reach{}
 	alone := func(candidate lane, name string) reach {

@@ -25,7 +25,6 @@ import (
 	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
 	"overgo/internal/plan"
-	"overgo/internal/repoanalysis"
 	"overgo/internal/testcheck"
 )
 
@@ -145,26 +144,22 @@ func TestReachInvariants(t *testing.T) {
 		t.Errorf("unexpected dataset fixture readers: %v", dataset.Production)
 	}
 	provenReadersComplete(t, repo, readers)
-	gateReaches := testcheck.Must(discover(repo, readers, gates...))(t)
-	cycleReaches := testcheck.Must(discover(repo, readers, cycles...))(t)
-	reaches := func(candidate lane, paths []string) bool {
-		if slices.ContainsFunc(gates, func(gate lane) bool { return gate.name == candidate.name }) {
-			return gateReaches(candidate, paths).by != ""
-		}
-		return cycleReaches(candidate, paths).by != ""
-	}
+	lookup := testcheck.Must(discoverBuilds(repo, everyLane...))(t)
+	reaches := func(candidate lane, paths []string) reach { return lookup(readers, candidate, paths) }
+	// The -test listing includes dependencies imported only by test files.
+	// An independent production build keeps that distinction observable.
 	productions := map[string]gosource.BuildSelection{}
 	for _, row := range rows {
 		if _, err := os.Stat(filepath.Join(repo, filepath.FromSlash(row.path))); err != nil {
 			t.Errorf("row %s holds nothing; point it at a path that still carries the boundary: %v", row.path, err)
 			continue
 		}
-		if moved := slices.IndexFunc(cycles, func(candidate lane) bool { return candidate.name == row.cycle }); row.cycle != "" && (moved < 0 || cycleReaches(cycles[moved], []string{row.path}).by == "") {
+		if moved := slices.IndexFunc(cycles, func(candidate lane) bool { return candidate.name == row.cycle }); row.cycle != "" && (moved < 0 || reaches(cycles[moved], []string{row.path}).by == "") {
 			t.Errorf("an edit to %s reaches no cycle lane %s, so the cycle never runs what the gate gave up: %s", row.path, row.cycle, row.reason)
 		}
 		for _, candidate := range everyLane {
 			switch {
-			case !reaches(candidate, []string{row.path}):
+			case reaches(candidate, []string{row.path}).by == "":
 			case slices.Contains(row.mustNotReach, candidate.name):
 				t.Errorf("an edit to %s reaches lane %s: %s", row.path, candidate.name, row.reason)
 			case row.production:
@@ -179,9 +174,9 @@ func TestReachInvariants(t *testing.T) {
 			}
 		}
 	}
-	replayReach(t, repo, readers, everyLane)
+	replayReach(t, repo, readers, everyLane, lookup)
 	if *selectionReplay > 0 {
-		replaySelection(t, repo, readers, everyLane)
+		replaySelection(t, repo, readers, everyLane, reaches)
 	}
 }
 
@@ -214,7 +209,7 @@ func provenReadersComplete(t *testing.T, repo string, readers census) {
 	for _, document := range taken.documents {
 		byBase[path.Base(document.Path)] = append(byBase[path.Base(document.Path)], document.Path)
 	}
-	snapshot := testcheck.Must(repoanalysis.CensusSource(repo))(t)
+	snapshot := testcheck.Must(taken.source())(t)
 	for _, file := range snapshot.Files {
 		syntax := testcheck.Must(file.Syntax())(t)
 		pkg := path.Dir(file.Path)
@@ -258,7 +253,7 @@ func provenReadersComplete(t *testing.T, repo string, readers census) {
 // replayed change (replayedChanges) must reach fewer tests than it did; asked for (reachReplay), the last trunk commits
 // that changed a file other than Go beneath internal/ or cmd/ are replayed too, and the tests, packages and walls
 // reached each way are logged, each distinct test once however many changes reach it, and summed over the changes.
-func replayReach(t *testing.T, repo string, readers census, lanes []lane) {
+func replayReach(t *testing.T, repo string, readers census, lanes []lane, lookup func(census, lane, []string) reach) {
 	t.Helper()
 	var commits []string
 	for _, commit := range replayedChanges {
@@ -285,8 +280,6 @@ func replayReach(t *testing.T, repo string, readers census, lanes []lane) {
 	// entered the package it lies beneath, and one beneath no package no reader the census names (an unproven reader
 	// set no longer stands for it: census.known enters what may read such a file).
 	before := census(func() (*documentCensus, error) { return &documentCensus{root: repo}, nil })
-	after := testcheck.Must(discover(repo, readers, lanes...))(t)
-	prior := testcheck.Must(discover(repo, before, lanes...))(t)
 	tests := map[[2]string][]string{}
 	laneTests := func(candidate lane, pkg string) []string {
 		at := [2]string{candidate.name, pkg}
@@ -296,10 +289,11 @@ func replayReach(t *testing.T, repo string, readers census, lanes []lane) {
 		return tests[at]
 	}
 	// reached are the tests, as lane, package and name, the reach of paths runs in every lane.
-	reached := func(reaches func(lane, []string) reach, paths []string) map[[3]string]bool {
+	// A positive limit asks only for a lower bound on the old count.
+	reached := func(policy census, paths []string, limit int) map[[3]string]bool {
 		found := map[[3]string]bool{}
 		for _, candidate := range lanes {
-			got := reaches(candidate, paths)
+			got := lookup(policy, candidate, paths)
 			if got.by == "" {
 				continue
 			}
@@ -310,10 +304,25 @@ func replayReach(t *testing.T, repo string, readers census, lanes []lane) {
 			for _, pkg := range packages {
 				for _, test := range laneTests(candidate, pkg) {
 					found[[3]string{candidate.name, pkg, test}] = true
+					if limit > 0 && len(found) >= limit {
+						return found
+					}
 				}
 			}
 		}
 		return found
+	}
+	// Count every selected test. One more distinct test under the old rule
+	// proves strict reduction without assuming any package is nonempty.
+	if *reachReplay == 0 {
+		for _, commit := range replayed {
+			is := len(reached(readers, changed[commit], 0))
+			was := len(reached(before, changed[commit], is+1))
+			if was <= is {
+				t.Errorf("replay %s reaches %d tests, and the rule before reached %d", commit, is, was)
+			}
+		}
+		return
 	}
 	records := cmp.Or(*reachRecords, repo)
 	results := testcheck.Must(plan.ReadTestResults(trunkAt(t, records)))(t)
@@ -355,13 +364,13 @@ func replayReach(t *testing.T, repo string, readers census, lanes []lane) {
 	var runsBefore, runsAfter int
 	var wallBefore, wallAfter time.Duration
 	for _, commit := range slices.Sorted(maps.Keys(changed)) {
-		was, is := reached(prior, changed[commit]), reached(after, changed[commit])
+		was, is := reached(before, changed[commit], 0), reached(readers, changed[commit], 0)
 		maps.Copy(allBefore, was)
 		maps.Copy(allAfter, is)
 		_, _, wasWall := measure(was)
 		_, _, isWall := measure(is)
 		runsBefore, runsAfter, wallBefore, wallAfter = runsBefore+len(was), runsAfter+len(is), wallBefore+wasWall, wallAfter+isWall
-		if *reachReplay > 0 && len(was) != len(is) {
+		if len(was) != len(is) {
 			t.Logf("history %.9s: %d -> %d tests (%s -> %s); by lane %s", commit, len(was), len(is), wasWall, isWall, byLane(was, is))
 		}
 		if !slices.Contains(replayed, commit) {
@@ -375,13 +384,11 @@ func replayReach(t *testing.T, repo string, readers census, lanes []lane) {
 			t.Errorf("replay %s reaches %d tests, and the rule before reached %d: a change to a proven fixture saves nothing", commit, len(is), len(was))
 		}
 	}
-	if *reachReplay > 0 {
-		wasPackages, wasKept, wasWall := measure(allBefore)
-		isPackages, isKept, isWall := measure(allAfter)
-		t.Logf("history %d commits, %d changing data: distinct before %d tests in %d packages, %d kept passes (%s); after %d tests in %d packages, %d kept passes (%s); by lane %s; summed over changes %d -> %d test runs (%s -> %s)",
-			*reachReplay, len(changed), len(allBefore), wasPackages, wasKept, wasWall, len(allAfter), isPackages, isKept, isWall, byLane(allBefore, allAfter),
-			runsBefore, runsAfter, wallBefore, wallAfter)
-	}
+	wasPackages, wasKept, wasWall := measure(allBefore)
+	isPackages, isKept, isWall := measure(allAfter)
+	t.Logf("history %d commits, %d changing data: distinct before %d tests in %d packages, %d kept passes (%s); after %d tests in %d packages, %d kept passes (%s); by lane %s; summed over changes %d -> %d test runs (%s -> %s)",
+		*reachReplay, len(changed), len(allBefore), wasPackages, wasKept, wasWall, len(allAfter), isPackages, isKept, isWall, byLane(allBefore, allAfter),
+		runsBefore, runsAfter, wallBefore, wallAfter)
 }
 
 // TestOfflinePanelEditsPreserveSpeechPasses replays edits against the entry

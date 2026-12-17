@@ -1001,6 +1001,18 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 	if readers == nil {
 		readers = checkoutCensus(repo)
 	}
+	lookup, err := discoverBuilds(repo, candidates...)
+	if err != nil {
+		return nil, err
+	}
+	return func(candidate lane, paths []string) reach {
+		return lookup(readers, candidate, paths)
+	}, nil
+}
+
+// discoverBuilds resolves the lane packages once. Replaying a different
+// document policy changes the readers, never the build or test ownership.
+func discoverBuilds(repo string, candidates ...lane) (func(census, lane, []string) reach, error) {
 	patterns := map[string][]string{}
 	for _, candidate := range candidates {
 		for _, pattern := range candidate.packages {
@@ -1099,7 +1111,7 @@ func discover(repo string, readers census, candidates ...lane) (func(lane, []str
 		builds[key] = made
 		return made
 	}
-	return func(candidate lane, paths []string) reach {
+	return func(readers census, candidate lane, paths []string) reach {
 		selection, built := selections[candidate.tags], build(candidate)
 		closure, owners := built.closure, built.owners
 		// enters is what a changed path reaches the lane by, with the closure
@@ -1250,7 +1262,11 @@ func checkoutCensus(repo string) census {
 		if _, err := os.Stat(filepath.Join(repo, ".git")); errors.Is(err, fs.ErrNotExist) {
 			return taken, nil
 		}
-		documents, err := repoanalysis.CheckoutDocuments(context.Background(), repo)
+		snapshot, err := taken.source()
+		if err != nil {
+			return nil, err
+		}
+		documents, err := repoanalysis.DocumentsFromSource(context.Background(), repo, snapshot)
 		if err != nil {
 			return nil, err
 		}

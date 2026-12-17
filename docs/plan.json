@@ -106,6 +106,31 @@
       ]
     },
     {
+      "id": "experiment-scope",
+      "title": "Separate study code from the evaluation identity before expanding the experiments.",
+      "steps": [
+        {
+          "id": "isolate",
+          "title": "Move research-only code to a leaf package reached by evaluation commands. Keep answer producers and shared scoring in the execution identity.",
+          "verify": "go test ./internal/inferencesurface -count=1 -run '^TestPilotEditsPreserveEvaluationExecution$' \u0026\u0026 go test -count=1 ./internal/evaluation ./internal/pilot ./cmd/evaluate ./cmd/seam-align",
+          "files": [
+            "internal/evaluation",
+            "internal/pilot",
+            "internal/inferencesurface",
+            "internal/repoanalysis",
+            "cmd/evaluate",
+            "cmd/seam-align"
+          ],
+          "rationale": "SQA-898. Trace real importers before moving files. Compare paired vet and test wall times and package reach for a pilot edit. Verify a research-only edit keeps the evaluation identity and a producer edit changes it. Check both model controls and the MOSS receipts on their original builds. Require no training, serving, validation or loop import of the leaf. Update dependent checks and package lists together.",
+          "depends_on": [
+            "pilots/scorecard",
+            "pilots/memory-baseline",
+            "pilots/weight-audit"
+          ]
+        }
+      ]
+    },
+    {
       "id": "forward-fit",
       "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
       "steps": [

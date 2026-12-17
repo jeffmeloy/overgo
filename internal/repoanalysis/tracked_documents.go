@@ -1359,8 +1359,16 @@ func LiveDocuments(census []TrackedDocument) map[string]bool {
 // what the checkout holds read the same measure through it.
 func CheckoutDocuments(ctx context.Context, root string) ([]TrackedDocument, error) {
 	snapshot, err := CensusSource(root)
-	documents, listErr := TrackedDocuments(ctx, root)
-	if err = errors.Join(err, listErr); err != nil {
+	if err != nil {
+		return nil, err
+	}
+	return DocumentsFromSource(ctx, root, snapshot)
+}
+
+// DocumentsFromSource measures the checkout's document readers in an existing Go snapshot.
+func DocumentsFromSource(ctx context.Context, root string, snapshot gosyntax.Snapshot) ([]TrackedDocument, error) {
+	documents, err := TrackedDocuments(ctx, root)
+	if err != nil {
 		return nil, err
 	}
 	census, err := TrackedDocumentCensus(snapshot, documents)

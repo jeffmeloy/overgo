@@ -11,8 +11,11 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/gitauthority"
+	"overgo/internal/jsonfile"
 	"overgo/internal/processcontrol"
+	"overgo/internal/processlock"
 )
 
 // repositoryKey names the repository the checkout at dir belongs to by its git directory, the same from every worktree
@@ -41,4 +44,18 @@ func AttemptTurnsOf(dir string) string {
 // starts nothing new while any is held.
 func HoldAttemptTurn(dir, reference string, log io.Writer) (func() error, error) {
 	return processcontrol.TakeTurn(AttemptTurnsOf(dir)+strconv.Itoa(os.Getpid()), "the commit attempt of "+reference, log)
+}
+
+// LanesDue identifies the newest code commit for the background runner.
+type LanesDue struct {
+	Commit string `json:"commit"`
+}
+
+// NameLanesDue publishes the next commit while the gate still holds priority.
+func NameLanesDue(trunk processlock.Trunk, commit string) error {
+	path, err := processlock.LanesDue.Place(trunk)
+	if err != nil {
+		return err
+	}
+	return jsonfile.Write(path, LanesDue{Commit: commit}, clioptions.PrivateFileMode)
 }

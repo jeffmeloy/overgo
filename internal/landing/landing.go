@@ -266,15 +266,6 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	}
 	defer os.RemoveAll(scratch)
 	l := &landing{Options: options, home: home, scratch: scratch, details: map[string]string{}}
-	// A non-preflight attempt holds a turn of its own for its life, by which work no one waits on (the lanes run a
-	// landing starts) finds it and starts nothing new until it ends (turn-priority).
-	if !options.Preflight {
-		attempt, err := HoldAttemptTurn(options.Repo, options.Ref, options.Log)
-		if err != nil {
-			return "", err
-		}
-		defer func() { err = errors.Join(err, attempt()) }()
-	}
 	// The worktree the stages read the candidate in is kept for the next landing, and given back.
 	defer func() {
 		if l.treeHeld != nil {
@@ -398,6 +389,16 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		}
 		return "", refused(err)
 	}
+	// Only a device verifier reserves priority over background card work
+	// during the checks. Decide from the integrated candidate (SQA-892).
+	deviceCheck := l.spent.ModelVerify
+	if !options.Preflight && deviceCheck {
+		attempt, err := HoldAttemptTurn(options.Repo, options.Ref, options.Log)
+		if err != nil {
+			return "", err
+		}
+		defer func() { err = errors.Join(err, attempt()) }()
+	}
 	// A preflight runs the cheap stages, and a landing every stage.
 	checks := l.checks()
 	if options.Preflight {
@@ -490,7 +491,7 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 	}
 	// Every stage passed: a refusal from here is the commit's.
 	l.spent.Outcome = outcomeConflict
-	if landed, err = l.commit(ctx); landed != "" {
+	if landed, err = l.publish(ctx, deviceCheck); landed != "" {
 		l.spent.Outcome = outcomeLanded
 		l.spent.Commit = landed
 		l.fileLeftOut(ctx, landed)
@@ -502,6 +503,27 @@ func Run(ctx context.Context, options Options) (landed string, err error) {
 		if kept := l.recordReaches(landed); kept != nil {
 			fmt.Fprintf(options.Log, "land: what %s's lane tests executed is not kept: %v\n", l.Ref, kept)
 		}
+	}
+	return landed, err
+}
+
+// publish keeps background workers from starting a test on the old
+// commit between advancing the trunk and naming its successor (SQA-658).
+// A host landing reserves priority for just this interval.
+func (l *landing) publish(ctx context.Context, priority bool) (landed string, err error) {
+	if l.planOnly() {
+		return l.commit(ctx)
+	}
+	if !priority {
+		release, err := HoldAttemptTurn(l.Repo, l.Ref, l.Log)
+		if err != nil {
+			return "", err
+		}
+		defer func() { err = errors.Join(err, release()) }()
+	}
+	landed, err = l.commit(ctx)
+	if landed != "" {
+		err = errors.Join(err, NameLanesDue(l.home, landed))
 	}
 	return landed, err
 }

@@ -10,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/envsetting"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
+	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/testcheck"
 )
@@ -28,9 +30,29 @@ func trunkAt(t *testing.T, root string) processlock.Trunk {
 // only after the landing's clearing): the turn is taken before the gate and given back after the runner's start
 // and before clearing, the due record naming the commit as it goes; a refused landing gives the turn back and names nothing.
 func TestTheCommitDueIsNamedBeforeTheTurnGoes(t *testing.T) {
-	t.Parallel()
 	root, commitPlan := closingFixture(t, "")
 	commitPlan("kept", "closing")
+	t.Chdir(root)
+	// Observe the launcher's real reservation, including a mixed batch.
+	// The fixture below separately checks a reserved turn's handover.
+	w := &execRowWorld{ctx: t.Context(), trunk: trunkAt(t, root)}
+	check := func(ref string, want bool) {
+		t.Helper()
+		release := testcheck.Must(w.Attempt(ref))(t)
+		held := envsetting.UncachedNeutral(envsetting.TurnEnvironment, "observe only the fixture's inherited commit attempt")
+		testcheck.NoError(t, release())
+		if strings.Contains(held, landing.AttemptTurnsOf(root)) != want {
+			t.Errorf("launcher held %q for %s, want priority %t", held, ref, want)
+		}
+	}
+	check("closing/do", false)
+	check(landing.PlanOnlyRef, false)
+	path := filepath.Join(root, plan.Path)
+	document := testcheck.Must(plan.Load(path))(t)
+	document.Items[1].Steps[0].Verify = "go test -tags=modeltest ./closing -run '^TestDevice$'"
+	testcheck.NoError(t, plan.Save(path, document))
+	check("kept/do,closing/do", true)
+	check("kept/do", false)
 	closed := commitPlan("kept")
 	state := filepath.Join(root, processlock.StateDirectory)
 	const startCall = "start"

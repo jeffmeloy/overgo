@@ -72,8 +72,7 @@ type landOutcome struct {
 // reason as text; an error is the step being unable to run at all. Cleared
 // removes what nothing holds and says what it did: it has no failure to give.
 type rowWorld interface {
-	// Attempt holds a commit-attempt turn of the repository from before the gate takes its own until the function it
-	// returns is called (landing.HoldAttemptTurn).
+	// Attempt reserves priority for a device check until the runner can proceed.
 	Attempt(reference string) (func() error, error)
 	// Gate answers a refusal, or what failed after the gate published its commit (landOutcome.After).
 	Gate(reference, messageFile string) (failure, after string, err error)
@@ -272,9 +271,22 @@ func (w *execRowWorld) runGate(log io.Writer, reference string, arguments ...str
 	return refusal, ""
 }
 
-// Attempt holds the checkout's commit-attempt turn for this process (landing.HoldAttemptTurn).
+// Attempt reserves priority while building a gate for a known device check.
+// The gate itself checks the integrated candidate, including steps from another ref.
 func (w *execRowWorld) Attempt(reference string) (func() error, error) {
-	return landing.HoldAttemptTurn(loopWorktree, reference, os.Stderr)
+	if w.from == "" && !landing.IsPlanOnlyRef(reference) {
+		document, err := plan.Load(filepath.Join(loopWorktree, plan.Path))
+		if err != nil {
+			return nil, err
+		}
+		for ref := range strings.SplitSeq(reference, ",") {
+			item, step, _ := strings.Cut(strings.TrimSpace(ref), "/")
+			if row, ok := plan.ExactStep(document, item, step); ok && plan.OnTheCard(row.Verify) {
+				return landing.HoldAttemptTurn(loopWorktree, reference, os.Stderr)
+			}
+		}
+	}
+	return func() error { return nil }, nil
 }
 
 // Landed confirms from git that the commit the gate reported is the landing
@@ -364,12 +376,9 @@ func landCommand(ctx context.Context, trunk processlock.Trunk, reference, from, 
 	return err
 }
 
-// landNamingDue runs the row sequence through world and names a commit it confirms due to the re-test
-// (lanesAfterLanding) before it gives back the commit-attempt turn it took before the gate took its own, so no run
-// waiting on the turns starts a test against the commit before (SQA-658: the gate gave its turn back as it exited, and
-// the commit was named due only after the landing's clearing). The commit landed whatever the lanes do: a runner that
-// does not start is said, and fails the command. Only a confirmed landing clears, under the separate removal lock
-// after the runner can proceed, even when starting it failed.
+// landNamingDue confirms the gate's publication and starts the re-test
+// before releasing any device priority and clearing finished work. The
+// gate has already named its commit due under the publication turn.
 func landNamingDue(trunk processlock.Trunk, world rowWorld, reference, messageFile string, start func() error) (outcome landOutcome, err error) {
 	attempt, err := world.Attempt(reference)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -87,7 +88,11 @@ func TestCommitsOfTwoWorktreesTakeTurns(t *testing.T) {
 	message := []byte("Change the fixture\n\nCause: the fixture needs a change.\nPredicted effect: first-output holds.\n")
 	// When the commit's first stage reports, the turn is taken: no one else has it.
 	during := false
+	priority := AttemptTurnsOf(fixture.repo)
 	reported := firstWrite{sync.OnceFunc(func() {
+		if strings.Contains(uncachedHeldTurns(), priority) {
+			t.Error("host checks put a background card test on hold")
+		}
 		taken, err := processlock.Acquire(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingTurnLock.Name()), clioptions.PrivateFileMode)
 		if during = errors.Is(err, processlock.ErrBusy); err == nil {
 			_ = taken.Close()
@@ -96,6 +101,11 @@ func TestCommitsOfTwoWorktreesTakeTurns(t *testing.T) {
 	landed, err := Run(ctx, Options{Repo: linked.repo, Ref: "row/do", Message: message, Log: reported})
 	if err != nil || landed == "" || linked.git("rev-parse", "HEAD") != landed || !during {
 		t.Fatalf("a commit in the linked worktree = %q (%v), the turn held while its stages ran %t; want it landed there under the turn", landed, err, during)
+	}
+	var due struct{ Commit string }
+	testcheck.NoError(t, jsonfile.Decode(processlock.LanesDue.Path(first.home), &due))
+	if due.Commit != landed || strings.Contains(uncachedHeldTurns(), priority) {
+		t.Fatalf("gate gave up publication with %q due for %q, remaining turns %q", due.Commit, landed, uncachedHeldTurns())
 	}
 	var runs []spent
 	if err := jsonfile.Decode(filepath.Join(fixture.repo, processlock.StateDirectory, processlock.LandingWaits.Name()), &runs); err != nil || len(runs) != 1 || runs[0].Outcome != outcomeLanded || runs[0].Queue != 0 {

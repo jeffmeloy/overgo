@@ -22,6 +22,24 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "verification",
+      "title": "Keep background GPU checks running during host work and avoid rebuilding unrelated generators.",
+      "steps": [
+        {
+          "id": "derive",
+          "title": "Run derivation after cheap refusals and decouple the route and compatibility generators from unrelated evaluation builds.",
+          "verify": "go test -count=1 ./internal/landing -run '^(TestPreflightRunsTheCheapStagesOnly|TestGeneratorsAreThoseTheRepositoryHas|TestADerivedFileEntersACommitOnlyFromDerive|TestLandingRecordsItsWaitsByCause)$' \u0026\u0026 go test -count=1 ./cmd/api-manifest ./cmd/validate -run '^Test.*Claim|^Test.*Manifest'",
+          "files": [
+            "internal/landing",
+            "cmd/api-manifest",
+            "cmd/validate",
+            "internal/server"
+          ],
+          "rationale": "SQA-893. Reproduce generator costs and measure before and after on a matched edit. Preserve exact generation, CLI behavior, preflight, refusal and stale-output checks."
+        }
+      ]
+    },
+    {
       "id": "control-study",
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
@@ -37,35 +55,6 @@
             "cmd/evaluate"
           ],
           "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion."
-        }
-      ]
-    },
-    {
-      "id": "verification",
-      "title": "Keep background GPU checks running during host work and avoid rebuilding unrelated generators.",
-      "steps": [
-        {
-          "id": "turns",
-          "title": "Hold priority through device checks and across commit publication, leaving host checks concurrent with card retests.",
-          "verify": "go test -count=1 ./cmd/loop -run '^TestTheCommitDueIsNamedBeforeTheTurnGoes$' \u0026\u0026 go test -count=1 ./internal/landing -run '^Test.*Turn|^TestLanding'",
-          "files": [
-            "cmd/loop",
-            "internal/landing",
-            "internal/processcontrol"
-          ],
-          "rationale": "SQA-892. A host-only landing at 36835b712 held the active model lane for 96.759 seconds. Preserve the no-gap handover to lanes_due on both paths, including worktrees. Use actual checks and test overlapping work."
-        },
-        {
-          "id": "derive",
-          "title": "Run derivation after cheap refusals and decouple the route and compatibility generators from unrelated evaluation builds.",
-          "verify": "go test -count=1 ./internal/landing -run '^(TestPreflightRunsTheCheapStagesOnly|TestGeneratorsAreThoseTheRepositoryHas|TestADerivedFileEntersACommitOnlyFromDerive|TestLandingRecordsItsWaitsByCause)$' \u0026\u0026 go test -count=1 ./cmd/api-manifest ./cmd/validate -run '^Test.*Claim|^Test.*Manifest'",
-          "files": [
-            "internal/landing",
-            "cmd/api-manifest",
-            "cmd/validate",
-            "internal/server"
-          ],
-          "rationale": "SQA-893. Reproduce generator costs and measure before and after on a matched edit. Preserve exact generation, CLI behavior, preflight, refusal and stale-output checks."
         }
       ]
     },

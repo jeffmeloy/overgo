@@ -15,6 +15,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
 	"overgo/internal/processcontrol"
@@ -31,12 +32,7 @@ import (
 // nothing ran them while the plan held rows. A run runs only what the changes since each lane's last pass reach
 // (validate -reached): running every lane on every close held the card from 11:57 to 19:30 on 2026-11-18 (lanes-reach).
 
-// lanesDue is the newest commit that landed code, the re-test's lanes run at next: the commit alone, since every code
-// landing is due and the runner owes what the one rule finds not current there (the rows a commit closed had been read
-// from its plan for a log line).
-type lanesDue struct {
-	Commit string `json:"commit"`
-}
+type lanesDue = landing.LanesDue
 
 // lanesAfterLanding makes commit due to the post-commit re-test runner whenever it landed code, which runs at it what
 // the one rule finds not current (cmd/validate -reached): the tests the gate put off, those of a row it closed, and those
@@ -50,22 +46,17 @@ func lanesAfterLanding(trunk processlock.Trunk, reference, commit string, start 
 	if err != nil || planOnly {
 		return "", err
 	}
-	earlier, completed, err := lanesRecords(trunk)
+	label := reference + " landed code"
+	earlier, _, err := lanesRecords(trunk)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	label := reference + " landed code"
-	if earlier.Commit != "" && (earlier.Commit != completed.Commit || !completed.passed()) {
-		label += fmt.Sprintf(", moving the unfinished re-test at %.12s", earlier.Commit)
-	}
-	// The due record keeps the commit the lanes run at next; the run record (processlock.LanesRun) says the commit a
-	// runner last completed and how, so a run killed before reaching a verdict leaves the commit due.
-	due, err := processlock.LanesDue.Place(trunk)
-	if err != nil {
-		return "", err
-	}
-	if err := jsonfile.Write(due, lanesDue{Commit: commit}, clioptions.PrivateFileMode); err != nil {
-		return "", err
+	if earlier.Commit != commit {
+		detail, superseded, err := recoverLanesDue(trunk, commit)
+		if err != nil || superseded {
+			return label + detail, err
+		}
+		label += detail
 	}
 	said := fmt.Sprintf("%s: the cycle's lanes run at %.12s in %s", label, commit, processlock.Lanes.Path(trunk))
 	lock, err := processlock.Acquire(processlock.LanesLock.Path(trunk), clioptions.PrivateFileMode)
@@ -79,6 +70,42 @@ func lanesAfterLanding(trunk processlock.Trunk, reference, commit string, start 
 		return "", err
 	}
 	return said + ", said in " + processlock.LanesLog.Path(trunk), start()
+}
+
+// recoverLanesDue repairs a missed write, including when the checker was
+// built before the gate took ownership of publication. Recheck under the
+// existing commit lock so a newer worktree landing can never be lost.
+func recoverLanesDue(trunk processlock.Trunk, commit string) (detail string, superseded bool, err error) {
+	ctx := context.Background()
+	path, err := processlock.LandingTurnLock.Place(trunk)
+	if err != nil {
+		return "", false, err
+	}
+	lock, err := processlock.AcquireContext(ctx, path, clioptions.PrivateFileMode)
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
+	earlier, completed, err := lanesRecords(trunk)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", false, err
+	}
+	if earlier.Commit == commit {
+		return "", false, nil
+	}
+	if earlier.Commit != "" {
+		base, err := gitauthority.Query(ctx, trunk.Checkout(), "merge-base", earlier.Commit, commit)
+		if err != nil {
+			return "", false, err
+		}
+		if strings.TrimSpace(string(base)) == commit {
+			return fmt.Sprintf(", superseded by %.12s", earlier.Commit), true, nil
+		}
+		if earlier.Commit != completed.Commit || !completed.passed() {
+			detail = fmt.Sprintf(", moving the unfinished re-test at %.12s", earlier.Commit)
+		}
+	}
+	return detail, false, landing.NameLanesDue(trunk, commit)
 }
 
 // startLanesRunner starts the lanes runner (runLanesDue) as a process that outlives the landing

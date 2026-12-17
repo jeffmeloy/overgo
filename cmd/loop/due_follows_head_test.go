@@ -64,4 +64,10 @@ func TestEveryCodeLandingMakesItsCommitDue(t *testing.T) {
 	if said := testcheck.Must(lanesAfterLanding(trunkAt(t, root), "kept/do", third, start))(t); !strings.Contains(said, "kept/do landed code") || read().Commit != third {
 		t.Fatalf("after a passing re-test a landing of code said %q and left %.12s due; want %.12s due", said, read().Commit, third)
 	}
+	launched := starts
+	before = testcheck.Must(os.Stat(duePath))(t)
+	testcheck.Must(lanesAfterLanding(trunk, "kept/do", second, start))(t)
+	if read().Commit != third || starts != launched || !os.SameFile(before, testcheck.Must(os.Stat(duePath))(t)) {
+		t.Fatal("a delayed launcher displaced a newer landing")
+	}
 }

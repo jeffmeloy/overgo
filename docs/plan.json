@@ -26,16 +26,6 @@
       "title": "Freeze native MOSS difficulty and cost on disjoint TIFA families. Test search efficiency separately from the donor effect.",
       "steps": [
         {
-          "id": "comparison-runner",
-          "title": "Execute the frozen comparison through the existing encoders, renderer and independent judge. Reuse the exact receipts on replay and report paired outcomes and search costs.",
-          "verify": "go test ./cmd/evaluate -count=1 -run '^TestPilotComparisonSeparatesDrawingAndJudging$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^(TestMOSSComparisonReplaysDistinctChoicesAndCountsFailures|TestMOSSComparisonBindsFreshFamiliesAndFrozenArms|TestPilotDrawsPairDevelopmentArmsAndResume)$'",
-          "files": [
-            "cmd/evaluate",
-            "internal/evaluation"
-          ],
-          "rationale": "Host implementation while the committed 61-image pass and its queued judgments run. Reuse frozen factors, unmodified generation settings, and all 12 fresh prompts per distinct arm. A comparison cannot update selection. Report the cost of judging fresh families separately from development. Preserve the separate decoder and judge environments, all failures and audit isolation. Require the real comparison receipt before closing compare."
-        },
-        {
           "id": "compare",
           "title": "Compare the single combined objective against fixed order. Freeze both searches from development receipts including failures. Judge them once on fresh MOSS families and report both component scores alongside joint quality.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies$'",
@@ -46,10 +36,7 @@
             "internal/latentimage",
             "cmd/evaluate"
           ],
-          "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion.",
-          "depends_on": [
-            "control-study/comparison-runner"
-          ]
+          "rationale": "Use profile bf377c33 and requests f0d6abfa. Fit only on the 256 content positions. Bind grouped captures, failures and replays. Use one joint objective. Match prompts, seeds, options, cache and stops. Share identical attempts. Charge capture, fit, failure, retry and evaluation within one fixed-order GPU pass per search. Require supported GPU savings with retention. Report fixed-cost quality, CPU, wall, memory and human input. Keep fixed on loss or uncertainty. No promotion."
         }
       ]
     },
@@ -61,6 +48,7 @@
           "id": "inference",
           "title": "First make TestQwen4OrdinaryRequests assert the full pairwise bound on all eight native rows and reproduce both Germany misses. Fix the first divergence and replay full continuations. Keep at least 629 of 653 fixed picks, all 31 parent replies, natural stops, BF16 vision and Flash Next.",
           "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^(TestQwen4OrdinaryRequests|TestQwen4ProjectorMatchesParent|TestQwen4ServingMatchesReferenceAndPreservesFlashNext)$'",
+          "card_work": true,
           "files": [
             "internal/inference",
             "internal/model",
@@ -323,13 +311,28 @@
       "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
       "steps": [
         {
+          "id": "projection-sites",
+          "title": "Bind request-local reads and perturbations to the input projection and first attention output in the existing MOSS text graph.",
+          "verify": "go test ./internal/latentimage -count=1 -run '^TestRotaryProjectionSitesIsolateObservationsAndEdits$'",
+          "files": [
+            "internal/latentimage",
+            "internal/representation",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use host time during the fixed pass. Compare the compiled graph on reference tensors with and without one edit. Check dimensions, identities, effective weights, input and output activations and restoration. Reuse the existing rotary graph and keep the default path unchanged. Require actual generated-image readback in tensor-interventions."
+        },
+        {
           "id": "tensor-interventions",
           "title": "Expose direct, request-scoped tensor observation and steering on the executed graph",
           "verify": "go test -tags=modeltest ./internal/representation -count=1 -run '^TestScopedMOSSInterventionsReadBackBothExecutedSites$'",
+          "card_work": true,
           "files": [
             "internal/representation"
           ],
-          "rationale": "An experiment can select either real MOSS projection by identity, read its weight and activations, independently intervene on the activation or effective weight, and complete generation. Changed-site readback and the executed program identity accompany the output."
+          "rationale": "An experiment can select either real MOSS projection by identity, read its weight and activations, independently intervene on the activation or effective weight, and complete generation. Changed-site readback and the executed program identity accompany the output.",
+          "depends_on": [
+            "forward-fit/projection-sites"
+          ]
         },
         {
           "id": "probe-sweep",

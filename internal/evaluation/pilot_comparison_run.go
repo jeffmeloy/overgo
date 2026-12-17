@@ -1,0 +1,293 @@
+package evaluation
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/composition"
+	"overgo/internal/processmeasure"
+	"overgo/internal/runrecord"
+)
+
+const comparisonNode = "pilot-comparison"
+
+var comparisonBuild = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-comparison-build/v1"}
+
+// comparisonData binds the sole comparison to the original native receipt
+// before requesting a capture. A different search, build or device cannot
+// spend those same families again.
+func (c *PilotComparison) comparisonData(ctx context.Context, store artifact.Repository, build string, env runrecord.Environment, donor, native captureEncoder, write bool) (pilotData, error) {
+	var data pilotData
+	q := c.release
+	d := q.slice.Declaration
+	if !c.Input.Valid() || !c.witness.Run.Valid() || build == "" || env.ID != q.native.Environment || env.ValidateIdentity() != nil || len(c.input.Pairs) == 0 || len(c.pool.Pool) == 0 {
+		return data, errors.New("evaluation: incomplete comparison or changed renderer")
+	}
+	binding, err := artifact.JSONContent(comparisonBuild, struct {
+		Profile     artifact.ID `json:"profile"`
+		Build       string      `json:"build"`
+		Environment artifact.ID `json:"environment"`
+	}{c.Input, build, env.ID})
+	if err != nil {
+		return data, err
+	}
+	stage, found, err := runrecord.ResolveStageReceipt(ctx, store, d.Protocol.NativeReceipt, comparisonNode)
+	if err != nil {
+		return data, err
+	}
+	inputs := []runrecord.StageBinding{{Port: "comparison", Artifacts: []artifact.ID{c.Input, c.Search, binding.Descriptor.ID, env.ID}}}
+	if found {
+		if stage.Node != comparisonNode || stage.Operation != d.Protocol.NativeReceipt || stage.Recipe != d.Native.Recipe || !reflect.DeepEqual(stage.Inputs, inputs) || stage.State != runrecord.StageCompleted && stage.State != runrecord.StageRunning {
+			return data, errors.New("evaluation: comparison already bound to different inputs")
+		}
+	} else {
+		if !write {
+			return data, errors.New("evaluation: no comparison captures")
+		}
+		stage = runrecord.StageReceipt{Node: comparisonNode, Operation: d.Protocol.NativeReceipt, Recipe: d.Native.Recipe, Attempt: 1, State: runrecord.StageRunning, Inputs: inputs}
+		if _, err := runrecord.PublishStageReceipt(ctx, store, stage, []artifact.Content{binding}, nil); err != nil {
+			return data, err
+		}
+	}
+	if stage.State == runrecord.StageCompleted || !write {
+		donor, native = nil, nil
+	}
+	data.requests = pilotRequests{Baseline: q.baseline, Negative: c.input.Negative, Development: c.input.Pairs}
+	data.report = c.pool
+	var captured []artifact.ID
+	for _, side := range []struct {
+		recipe artifact.ID
+		width  int
+		encode captureEncoder
+		out    *captureRows
+	}{{d.Control.Recipe, q.donorWidth, donor, &data.donor}, {d.Native.Recipe, q.nativeWidth, native, &data.native}} {
+		isDonor := side.out == &data.donor
+		if isDonor && len(c.pool.Pool) == 1 {
+			continue
+		}
+		source := captureSource{Requests: c.Input, Recipe: side.recipe, Kernels: d.Kernels, Environment: env.ID, Build: build, Width: side.width, Comparison: true}
+		seq, fit := data.requests.sequences(isDonor)
+		cost, err := source.capture(ctx, store, env, seq, fit, side.encode)
+		if err != nil {
+			return data, err
+		}
+		_, rows, err := source.readStage(ctx, store, cost.Stage, seq, fit)
+		if err != nil {
+			return data, err
+		}
+		*side.out = rows
+		cost.Reused = false
+		data.report.Captures = append(data.report.Captures, cost)
+		captured = append(captured, cost.Stage)
+	}
+	if stage.State == runrecord.StageCompleted {
+		if len(stage.Outputs) != 1 || stage.Outputs[0].Port != "captures" || !slices.Equal(stage.Outputs[0].Artifacts, captured) {
+			return data, errors.New("evaluation: comparison captures changed")
+		}
+	} else {
+		if !write {
+			return data, errors.New("evaluation: incomplete comparison captures")
+		}
+		stage.State = runrecord.StageCompleted
+		stage.Outputs = []runrecord.StageBinding{{Port: "captures", Artifacts: captured}}
+		stage, err = runrecord.PublishStageReceipt(ctx, store, stage, nil, nil)
+		if err != nil {
+			return data, err
+		}
+	}
+	data.stage = stage.ID
+	return data, nil
+}
+
+func (c *PilotComparison) comparisonPanel(ctx context.Context, store artifact.Repository, build string, env runrecord.Environment, check projectionCheck, donor, native captureEncoder, write bool) (drawPanel, []drawRequest, error) {
+	var panel drawPanel
+	data, err := c.comparisonData(ctx, store, build, env, donor, native, write)
+	if err != nil {
+		return panel, nil, err
+	}
+	q := c.release
+	q.requests = c.Input
+	before, ok, err := processmeasure.ReadUse()
+	if err != nil || !ok {
+		return panel, nil, errors.Join(err, errors.New("evaluation: missing comparison CPU reading"))
+	}
+	start := time.Now()
+	// Bind preparation to the capture process, including its decoder libraries.
+	source := projectionSource{data.stage, build, env.ID}
+	input, err := artifact.JSONContent(projectionInput, source)
+	if err != nil {
+		return panel, nil, err
+	}
+	report, err := q.projectPanel(ctx, store, data, source, input, check, start, before, write)
+	if err != nil {
+		return panel, nil, err
+	}
+	stage, found, err := runrecord.ResolveStageReceipt(ctx, store, report.Input, projectionNode)
+	if err != nil || !found {
+		return panel, nil, errors.Join(err, errors.New("evaluation: missing comparison stage"))
+	}
+	panel, err = q.loadPanel(ctx, store, data, source, report.Input, stage, check)
+	if err != nil {
+		return panel, nil, err
+	}
+	panel.held = c.witness
+	template, err := artifact.RequireTypedContent(ctx, store, c.input.Template)
+	if err != nil {
+		return panel, nil, err
+	}
+	var requests []drawRequest
+	for i, raw := range c.input.Requests {
+		content, err := artifact.JSONContract(artifact.KindFile, template.Descriptor.Schema).ContentBytes(raw)
+		if err != nil {
+			return panel, nil, err
+		}
+		requests = append(requests, drawRequest{search: content, searchSeed: c.input.Draws[i].Seed})
+	}
+	return panel, requests, nil
+}
+
+// Draw renders the frozen choices once, reusing the verified parity witness.
+func (c *PilotComparison) Draw(ctx context.Context, store artifact.Repository, build string, env runrecord.Environment, check projectionCheck, donor, native captureEncoder, draw pilotRenderer) (PilotDraws, error) {
+	p, requests, err := c.comparisonPanel(ctx, store, build, env, check, donor, native, true)
+	if err != nil {
+		return PilotDraws{}, err
+	}
+	return p.render(ctx, store, build, env, requests, draw)
+}
+
+// ComparisonResult keeps the fresh panel separate from the one-pass search cap.
+type ComparisonResult struct {
+	Receipt    artifact.ID    `json:"receipt,omitzero"`
+	Search     PilotSearch    `json:"search"`
+	Draws      PilotDraws     `json:"draws"`
+	Judged     PilotJudgments `json:"judged"`
+	Comparison pilotCost      `json:"comparison_cost"`
+	Fixed      PilotReading   `json:"fixed"`
+	Combined   PilotReading   `json:"combined"`
+	Joint      PresetVerdict  `json:"combined_against_fixed"`
+	Protected  PresetVerdict  `json:"protected_joint"`
+	Swaps      PresetVerdict  `json:"swap_spatial"`
+	Saved      time.Duration  `json:"search_device_difference_ns"`
+	Decision   string         `json:"decision"`
+}
+
+var comparisonResultContract = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-comparison-result/v1"}
+
+// Judge rechecks the exact comparison before taking a judge turn. An
+// already spent comparison can only replay that same instrument and build.
+func (c *PilotComparison) Judge(ctx context.Context, campaign *Campaign, drawn PilotDraws, check projectionCheck, meter judgeMeter) (ComparisonResult, error) {
+	var result ComparisonResult
+	q := c.release
+	store := campaign.repository
+	if drawn.Projection != c.Input || len(drawn.Draws) == 0 || drawn.Witness != c.witness {
+		return result, errors.New("evaluation: wrong comparison panel")
+	}
+	env, err := runrecord.RequireEnvironment(ctx, store, q.native.Environment)
+	if err != nil {
+		return result, err
+	}
+	p, requests, err := c.comparisonPanel(ctx, store, campaign.commit, env, check, nil, nil, false)
+	if err != nil {
+		return result, err
+	}
+	if err := p.confirmDraws(ctx, store, requests, drawn); err != nil {
+		return result, err
+	}
+	evidence, err := RequireEvaluationEvidence(ctx, store, q.native.Evidence)
+	if err != nil || evidence.Evaluation != q.native.Evaluation {
+		return result, errors.Join(err, errors.New("evaluation: stale native judgment"))
+	}
+	baseline, err := loadEvidencePlan(ctx, store, evidence.Plan)
+	if err != nil {
+		return result, err
+	}
+	judged, err := p.judgeArms(ctx, campaign, drawn, MOSSDevelopment{Draws: c.input.Draws}, baseline.body, PilotJudgments{Projection: c.Input, Judge: q.native.Judge}, meter)
+	if err != nil {
+		return result, err
+	}
+	cost, err := p.preparation(ctx, store)
+	if err != nil {
+		return result, err
+	}
+	result, err = c.result(drawn, judged, cost)
+	if err != nil {
+		return result, err
+	}
+	content, err := artifact.JSONContent(comparisonResultContract, result)
+	if err != nil {
+		return result, err
+	}
+	result.Receipt = content.Descriptor.ID
+	parents := []artifact.ID{c.Input, c.Search, p.stage}
+	for _, d := range drawn.Draws {
+		parents = append(parents, d.Run)
+	}
+	for _, r := range judged.Arms {
+		if r.Report.Valid() {
+			parents = append(parents, r.Plan, r.Report)
+		}
+	}
+	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/pilot-comparison-result/" + result.Receipt.String(), Contents: []artifact.Content{content}, Lineage: artifact.DependencyLineage(result.Receipt, uniqueArtifactIDs(parents)...)})
+	return result, err
+}
+
+func (c *PilotComparison) result(drawn PilotDraws, judged PilotJudgments, cost pilotCost) (ComparisonResult, error) {
+	out := ComparisonResult{Search: c.search, Draws: drawn, Judged: judged, Decision: "keep fixed"}
+	seen := map[artifact.ID]bool{}
+	for _, d := range drawn.Draws {
+		if !seen[d.Run] {
+			if err := cost.add(d.pilotExpense); err != nil {
+				return out, err
+			}
+			seen[d.Run] = true
+		}
+	}
+	cases := c.release.slice.Cases(composition.ComparisonView)
+	for _, r := range judged.Arms {
+		if r.Failure != "" || len(r.Cases) != len(cases) {
+			return out, errors.New("evaluation: incomplete comparison answers")
+		}
+		if r.Plan.Valid() && !seen[r.Plan] {
+			if err := cost.add(pilotExpense{Wall: r.Wall, CPU: r.CPU, Device: r.Device, Peak: r.Peak}); err != nil {
+				return out, err
+			}
+			seen[r.Plan] = true
+		}
+		if r.Arm == c.search.Fixed.Arm {
+			out.Fixed = r
+		}
+		if r.Arm == c.search.Combined.Arm {
+			out.Combined = r
+		}
+	}
+	if out.Fixed.Arm == "" || out.Combined.Arm == "" || len(cases) == 0 || c.search.Combined.Device > c.search.Cap || c.search.Fixed.Device != c.search.Cap {
+		return out, errors.New("evaluation: missing comparison choice or invalid budget")
+	}
+	out.Comparison = cost
+	out.Saved = c.search.Fixed.Device - c.search.Combined.Device
+	var err error
+	a, b := out.Fixed, out.Combined
+	out.Joint, err = pairedPilotVerdict(cases, a, b, "joint")
+	if err != nil {
+		return out, err
+	}
+	out.Protected, err = pairedPilotVerdict(cases, a, b, "protected")
+	if err != nil {
+		return out, err
+	}
+	out.Swaps, err = pairedPilotVerdict(cases, a, b, "swaps")
+	if err != nil {
+		return out, err
+	}
+	// Exact reuse is equality. An inconclusive difference between
+	// distinct arms does not establish that the cheaper one matched.
+	if out.Saved > 0 && a.Failed == 0 && b.Failed == 0 && out.Protected.Admitted && out.Swaps.Admitted &&
+		b.Photo >= a.Photo && b.Spatial >= a.Spatial && (a.Arm == b.Arm || out.Joint.Gained()) {
+		out.Decision = "earlier stop matched or exceeded fixed quality on this panel"
+	}
+	return out, nil
+}

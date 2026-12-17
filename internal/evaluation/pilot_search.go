@@ -79,10 +79,14 @@ var (
 // SearchPilots recompiles the original judge plan in replay-only mode. A
 // missing stage refuses the search before any model can be loaded.
 func (q QualifiedRelease) SearchPilots(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, replay Runtime, drawn PilotDraws, claimed PilotJudgments, check projectionCheck) (PilotSearch, error) {
-	return q.frozenSearch(ctx, store, roots, build, replay, drawn, claimed, check, artifact.ID{})
+	p, err := q.openDraws(ctx, store, drawn.Projection, check)
+	if err != nil {
+		return PilotSearch{}, err
+	}
+	return q.frozenSearch(ctx, store, roots, build, replay, drawn, claimed, p, artifact.ID{})
 }
 
-func (q QualifiedRelease) frozenSearch(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, replay Runtime, drawn PilotDraws, claimed PilotJudgments, check projectionCheck, expected artifact.ID) (PilotSearch, error) {
+func (q QualifiedRelease) frozenSearch(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, replay Runtime, drawn PilotDraws, claimed PilotJudgments, p drawPanel, expected artifact.ID) (PilotSearch, error) {
 	var out PilotSearch
 	if build == "" || len(claimed.Arms) == 0 || claimed.Judge != q.native.Judge || drawn.Projection != claimed.Projection {
 		return out, errors.New("evaluation: changed pilot judge or projection")
@@ -101,10 +105,6 @@ func (q QualifiedRelease) frozenSearch(ctx context.Context, store artifact.Repos
 	}
 	identity := modelrecipe.ProgramIdentity{Model: judge.Model, Definition: plan.body.ModelDefinition, Recipe: judge.Projection}
 	campaign, err := NewIsolatedCampaign(store, replay, identity, env, plan.body.CodeCommit)
-	if err != nil {
-		return out, err
-	}
-	p, err := q.openDraws(ctx, store, drawn.Projection, check)
 	if err != nil {
 		return out, err
 	}
@@ -162,7 +162,11 @@ func (q QualifiedRelease) frozenSearch(ctx context.Context, store artifact.Repos
 // rows but all attempts consumed resources.
 func (p drawPanel) preparation(ctx context.Context, store artifact.Reader) (pilotCost, error) {
 	var sum pilotCost
-	for _, step := range []pilotExpense{{Wall: p.pool.Wall, CPU: p.pool.CPU}, {Wall: p.report.Wall, CPU: p.report.CPU}} {
+	steps := []pilotExpense{{Wall: p.report.Wall, CPU: p.report.CPU}}
+	if !p.held.Run.Valid() {
+		steps = append(steps, pilotExpense{Wall: p.pool.Wall, CPU: p.pool.CPU})
+	}
+	for _, step := range steps {
 		if err := sum.add(step); err != nil {
 			return pilotCost{}, err
 		}
@@ -207,7 +211,7 @@ func (p drawPanel) preparation(ctx context.Context, store artifact.Reader) (pilo
 // pairedPilotVerdict keeps the two opposite directions in one sign flip.
 // The protected subset tests both questions jointly, and all swaps test
 // the spatial question even if the judge did not consider the image a photo.
-func pairedPilotVerdict(cases []SliceCase, native, arm PilotReading, protected bool) (PresetVerdict, error) {
+func pairedPilotVerdict(cases []SliceCase, native, arm PilotReading, metric string) (PresetVerdict, error) {
 	var wins, losses, ties uint64
 	nets := map[string]int64{}
 	for i, c := range cases {
@@ -215,11 +219,11 @@ func pairedPilotVerdict(cases []SliceCase, native, arm PilotReading, protected b
 		if a.Family == "" || a.Family != b.Family || c.Swaps == "" || a.Case != b.Case {
 			return PresetVerdict{}, errors.New("evaluation: unpaired pilot verdict")
 		}
-		if protected && !c.Protected {
+		if metric == "protected" && !c.Protected {
 			continue
 		}
 		before, after := a.Spatial, b.Spatial
-		if protected {
+		if metric != "swaps" {
 			before, after = before && a.Photo, after && b.Photo
 		}
 		net := nets[a.Family]
@@ -314,11 +318,11 @@ func (slice ControlSlice) choosePilots(pass artifact.ID, setup pilotCost, pool [
 		if i == 0 || !fit.Eligible || composition.BridgeControl(fit.Name) {
 			continue
 		}
-		protected, err := pairedPilotVerdict(cases, base, r, true)
+		protected, err := pairedPilotVerdict(cases, base, r, "protected")
 		if err != nil {
 			return out, err
 		}
-		swaps, err := pairedPilotVerdict(cases, base, r, false)
+		swaps, err := pairedPilotVerdict(cases, base, r, "swaps")
 		if err != nil {
 			return out, err
 		}

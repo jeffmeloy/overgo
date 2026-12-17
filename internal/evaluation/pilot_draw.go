@@ -36,6 +36,7 @@ type drawPanel struct {
 	pool          PilotSolve
 	requests      pilotRequests
 	branches      map[artifact.ID][]PilotPrompt
+	held          PilotDraw
 }
 
 // openDraws checks the entire projection, including failed arms, before any GPU work.
@@ -68,6 +69,11 @@ func (q QualifiedRelease) openDraws(ctx context.Context, store artifact.Reader, 
 	if err != nil || !found {
 		return panel, errors.Join(err, errors.New("evaluation: missing projection stage"))
 	}
+	return q.loadPanel(ctx, store, data, source, id, stage, check)
+}
+
+func (q QualifiedRelease) loadPanel(ctx context.Context, store artifact.Reader, data pilotData, source projectionSource, id artifact.ID, stage runrecord.StageReceipt, check projectionCheck) (drawPanel, error) {
+	var panel drawPanel
 	var prompts []PilotPrompt
 	report, err := q.replayProjection(ctx, store, data, source, id, stage, func(index int, ids []int, hidden []float32) error {
 		if err := check(index, ids, hidden); err != nil {
@@ -79,7 +85,7 @@ func (q QualifiedRelease) openDraws(ctx context.Context, store artifact.Reader, 
 	if err != nil {
 		return panel, err
 	}
-	panel = drawPanel{stage.ID, stage.Recipe, report, data.report, data.requests, map[artifact.ID][]PilotPrompt{}}
+	panel = drawPanel{stage.ID, stage.Recipe, report, data.report, data.requests, map[artifact.ID][]PilotPrompt{}, PilotDraw{}}
 	for _, arm := range report.Arms {
 		if arm.Failure == "" {
 			n := report.Development + 1
@@ -188,7 +194,13 @@ func (p drawPanel) render(ctx context.Context, store artifact.Repository, build 
 			return out, err
 		}
 	}
-	total := 1
+	witnessCount := 1
+	if p.held.Run.Valid() {
+		witnessCount = 0
+		out.Witness = p.held
+		out.Projection = p.report.Requests
+	}
+	total := witnessCount
 	for _, arm := range p.report.Arms {
 		if arm.Failure == "" {
 			total += len(requests)
@@ -200,7 +212,7 @@ func (p drawPanel) render(ctx context.Context, store artifact.Repository, build 
 		}
 		r := requests[i]
 		request, seed := r.search, r.searchSeed
-		index := len(out.Draws) + 2
+		index := len(out.Draws) + 1 + witnessCount
 		if witness {
 			request, seed, index = r.original, r.seed, 1
 		}
@@ -210,10 +222,12 @@ func (p drawPanel) render(ctx context.Context, store artifact.Repository, build 
 		source := drawSource{p.stage, arm.Rows, result.Case, result.Request, build, env.ID}
 		return result.attempt(ctx, store, p.recipe, source, request, picture, env, draw)
 	}
-	var err error
-	out.Witness, err = one(0, p.report.Arms[0], true)
-	if err != nil || out.Witness.Image != requests[0].witness || out.Witness.Failure != "" {
-		return out, errors.Join(err, fmt.Errorf("evaluation: native witness %s differs from %s: %s", out.Witness.Image, requests[0].witness, out.Witness.Failure))
+	if witnessCount != 0 {
+		var err error
+		out.Witness, err = one(0, p.report.Arms[0], true)
+		if err != nil || out.Witness.Image != requests[0].witness || out.Witness.Failure != "" {
+			return out, errors.Join(err, fmt.Errorf("evaluation: native witness %s differs from %s: %s", out.Witness.Image, requests[0].witness, out.Witness.Failure))
+		}
 	}
 	for _, arm := range p.report.Arms {
 		if arm.Failure != "" {

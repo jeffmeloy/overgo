@@ -29,6 +29,7 @@ func TestRotaryConditioningRejectsChangedInputs(t *testing.T) {
 	encoder.model.catalog.Spec.EmbeddingLength = 2
 	values := []float32{1, 2, 3, 4}
 	ids := []int{1, 2}
+	fresh := encoder.NextBatch()
 	testcheck.NoError(t, encoder.CheckRows(0, ids, values))
 	for _, err := range []error{
 		encoder.CheckRows(-1, ids, values), encoder.CheckRows(1, ids, values),
@@ -42,6 +43,16 @@ func TestRotaryConditioningRejectsChangedInputs(t *testing.T) {
 	encoder.inputs[0].Mask[1] = false
 	if err := encoder.CheckRows(0, ids, values); err == nil {
 		t.Fatal("accepted masked hidden rows")
+	}
+
+	// The fixture has no tokenizer. Even an unsuccessful first prompt
+	// invalidates the former batch, and later prompts cannot reset it again.
+	if _, _, _, err := fresh(""); err == nil || len(encoder.inputs) != 0 || encoder.CheckRows(0, ids, values) == nil {
+		t.Fatal("the new panel retained the old inputs")
+	}
+	encoder.inputs = append(encoder.inputs, textInput{IDs: ids})
+	if _, _, _, err := fresh("second"); err == nil || len(encoder.inputs) != 1 {
+		t.Fatal("cleared the current panel twice")
 	}
 }
 

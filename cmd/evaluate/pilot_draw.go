@@ -37,7 +37,7 @@ func (reading deviceReading) forDraw(ordinal int, decoder func() (int, error)) (
 
 // drawPilotImages keeps the native generator across compatible draws, giving
 // it back at picture boundaries when another process needs the device.
-func drawPilotImages(ctx context.Context, store *overgodb.Store, q evaluation.QualifiedRelease, model string, profile latentimage.Profile, build string, id artifact.ID, native *latentimage.ConditioningEncoder) (err error) {
+func drawPilotImages(ctx context.Context, store *overgodb.Store, q evaluation.QualifiedRelease, model string, profile latentimage.Profile, build string, id artifact.ID, native, donor *latentimage.ConditioningEncoder, comparison *evaluation.PilotComparison) (err error) {
 	ordinal := device.DefaultOrdinal()
 	env, err := processReading().forDraw(ordinal, cudnn.Version)
 	if err != nil {
@@ -103,7 +103,12 @@ func drawPilotImages(ctx context.Context, store *overgodb.Store, q evaluation.Qu
 		image, err = latentimage.PNGContent(picture)
 		return image, peak, charge, err
 	}
-	out, err := q.DrawPilots(ctx, store, build, env, id, native.CheckRows, draw)
+	var out evaluation.PilotDraws
+	if comparison != nil {
+		out, err = comparison.Draw(ctx, store, build, env, native.CheckRows, donor.Capture, native.Capture, draw)
+	} else {
+		out, err = q.DrawPilots(ctx, store, build, env, id, native.CheckRows, draw)
+	}
 	if err != nil {
 		return err
 	}

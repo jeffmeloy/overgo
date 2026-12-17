@@ -143,6 +143,11 @@ func (q QualifiedRelease) ConditionPilots(ctx context.Context, store artifact.Re
 	if err != nil {
 		return result, err
 	}
+	return q.projectPanel(ctx, store, data, binding, input, check, started, before, true)
+}
+
+func (q QualifiedRelease) projectPanel(ctx context.Context, store artifact.Repository, data pilotData, binding projectionSource, input artifact.Content, check projectionCheck, started time.Time, before processmeasure.Use, write bool) (PilotConditioning, error) {
+	var result PilotConditioning
 	prior, found, err := runrecord.ResolveStageReceipt(ctx, store, input.Descriptor.ID, projectionNode)
 	if err != nil {
 		return result, err
@@ -150,6 +155,9 @@ func (q QualifiedRelease) ConditionPilots(ctx context.Context, store artifact.Re
 
 	if found {
 		return q.replayProjection(ctx, store, data, binding, input.Descriptor.ID, prior, check)
+	}
+	if !write {
+		return result, errors.New("evaluation: missing comparison projection")
 	}
 	result, stage := q.projection(data, input.Descriptor.ID, binding)
 	var ids []artifact.ID

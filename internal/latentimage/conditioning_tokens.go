@@ -64,6 +64,19 @@ func (p Profile) OpenConditioningEncoder(directory, encoder string, width uint64
 // Close releases the source of the encoder's weights.
 func (c *ConditioningEncoder) Close() error { return c.model.close() }
 
+// NextBatch preserves the current inputs for replay until the next panel
+// starts tokenizing. Both batches use the same catalog and graph checks.
+func (c *ConditioningEncoder) NextBatch() func(string) (string, []int, []int, error) {
+	first := true
+	return func(prompt string) (string, []int, []int, error) {
+		if first {
+			c.inputs = nil
+			first = false
+		}
+		return c.Tokenize(prompt)
+	}
+}
+
 // Tokenize renders one prompt and checks each block at its actual length once.
 func (c *ConditioningEncoder) Tokenize(prompt string) (string, []int, []int, error) {
 	m := &c.model

@@ -27,7 +27,7 @@ func replayPilotImages(store *overgodb.Store, drawn evaluation.PilotDraws, judge
 	return judgedRuntime{projectionRuntime: projectionRuntime{identity: judge, mediaFiles: &mediaFiles{files: files}}, store: store}
 }
 
-func (o pilotOptions) judgePilotImages(ctx context.Context, store *overgodb.Store, roots dataroot.Roots, q evaluation.QualifiedRelease, build string, drawn evaluation.PilotDraws, judged evaluation.PilotJudgments, native *latentimage.ConditioningEncoder) (err error) {
+func (o pilotOptions) judgePilotImages(ctx context.Context, store *overgodb.Store, roots dataroot.Roots, q evaluation.QualifiedRelease, build string, drawn evaluation.PilotDraws, judged evaluation.PilotJudgments, native *latentimage.ConditioningEncoder, comparison *evaluation.PilotComparison) (err error) {
 	replay := replayPilotImages(store, drawn, judged.Judge)
 	if o.search != "" {
 		search, err := q.SearchPilots(ctx, store, roots, build, replay, drawn, judged, native.CheckRows)
@@ -83,6 +83,13 @@ func (o pilotOptions) judgePilotImages(ctx context.Context, store *overgodb.Stor
 		elapsed := time.Since(began)
 		fmt.Fprintf(os.Stderr, "pilot judgment, device %s, error %v\n", elapsed, err)
 		return elapsed, peak, err
+	}
+	if comparison != nil {
+		report, err := comparison.Judge(ctx, session.campaign.On(judge), drawn, native.CheckRows, meter)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(report)
 	}
 	out, err := q.JudgePilots(ctx, roots, session.campaign.On(judge), drawn, native.CheckRows, meter)
 	if err != nil {

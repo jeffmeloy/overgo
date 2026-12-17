@@ -114,7 +114,14 @@ type PilotJudgments struct {
 }
 
 func (p drawPanel) confirmDraws(ctx context.Context, store artifact.Repository, requests []drawRequest, claimed PilotDraws) error {
-	witness, err := runrecord.RequireExactRun(ctx, store, claimed.Witness.Run)
+	run := claimed.Witness.Run
+	if p.held.Run.Valid() {
+		if len(claimed.Draws) == 0 || claimed.Witness != p.held {
+			return errors.New("evaluation: changed comparison witness")
+		}
+		run = claimed.Draws[0].Run
+	}
+	witness, err := runrecord.RequireExactRun(ctx, store, run)
 	if err != nil {
 		return err
 	}
@@ -203,6 +210,10 @@ func (q QualifiedRelease) judgePanel(ctx context.Context, roots dataroot.Roots, 
 	if err != nil {
 		return out, err
 	}
+	return p.judgeArms(ctx, campaign, claimed, panel, baseline.body, out, meter)
+}
+
+func (p drawPanel) judgeArms(ctx context.Context, campaign *Campaign, claimed PilotDraws, panel MOSSDevelopment, baseline planBody, out PilotJudgments, meter judgeMeter) (PilotJudgments, error) {
 	draws := claimed.Draws
 	for _, arm := range p.report.Arms {
 		if arm.Failure != "" {
@@ -216,7 +227,7 @@ func (q QualifiedRelease) judgePanel(ctx context.Context, roots dataroot.Roots, 
 			return out, err
 		}
 		if len(suite.Cases) > 0 {
-			if err := result.judge(ctx, campaign, suite, rows, out.Judge, baseline.body, meter); err != nil {
+			if err := result.judge(ctx, campaign, suite, rows, out.Judge, baseline, meter); err != nil {
 				out.Arms = append(out.Arms, result)
 				return out, fmt.Errorf("evaluation: arm %s: %w", arm.Name, err)
 			}

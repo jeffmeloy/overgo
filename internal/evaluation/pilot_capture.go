@@ -23,6 +23,7 @@ type captureSource struct {
 	Environment artifact.ID `json:"environment"`
 	Build       string      `json:"build"`
 	Width       int         `json:"width"`
+	Comparison  bool        `json:"comparison,omitempty"`
 }
 
 // PilotCapture reports the original cost even on replay. Stage binds the attempt and its predecessors.
@@ -75,10 +76,10 @@ func (r pilotRequests) sequences(donor bool) ([][]int, int) {
 	return sequences, positions
 }
 
-func (r captureRows) check(op artifact.ID, ids [][]int, expected PilotCapture) error {
+func (r captureRows) check(op artifact.ID, ids [][]int, expected PilotCapture, comparison bool) error {
 	c := r.Cost
 	if r.Operation != op || c.Attempts != expected.Attempts || c.Width != expected.Width || c.Width <= 0 ||
-		c.Positions != expected.Positions || c.FitPositions != expected.FitPositions || c.FitPositions <= 0 ||
+		c.Positions != expected.Positions || c.FitPositions != expected.FitPositions || c.FitPositions < 0 || (c.FitPositions == 0) != comparison ||
 		c.Peak == 0 || c.Device <= 0 || c.Device > c.Wall || c.CPU < 0 || len(r.Matrices) != len(ids) {
 		return errors.New("evaluation: stale or incomplete conditioning capture")
 	}
@@ -120,7 +121,7 @@ func (s captureSource) completed(ctx context.Context, store artifact.Reader, pre
 	if err != nil {
 		return captureRows{}, err
 	}
-	return result, result.check(op, ids, s.expected(ids, fit, previous.Attempt))
+	return result, result.check(op, ids, s.expected(ids, fit, previous.Attempt), s.Comparison)
 }
 
 // capture reuses only a complete matching tower. The stage chain retains a failed
@@ -181,7 +182,7 @@ func (s captureSource) capture(ctx context.Context, store artifact.Repository, e
 		for _, row := range matrices {
 			result.Matrices = append(result.Matrices, binaryschema.LittleEndian.Float32s(row))
 		}
-		err = result.check(op, ids, cost)
+		err = result.check(op, ids, cost, s.Comparison)
 	}
 	stage.State = runrecord.StageCompleted
 	if err != nil {

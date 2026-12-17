@@ -35,12 +35,31 @@ type ComparisonInputs struct {
 
 var comparisonContract = artifact.DocumentContract{Kind: artifact.KindProfile, MediaType: artifact.JSONMediaType, Schema: "overgo/pilot-comparison/v1"}
 
+// PilotComparison holds only the admitted choices and their frozen input contract.
+type PilotComparison struct {
+	ComparisonInputs
+	release QualifiedRelease
+	input   pilotComparison
+	search  PilotSearch
+	pool    PilotSolve
+	witness PilotDraw
+}
+
 type pilotReplay func(PilotDraws, MediaRuntime) Runtime
 
 // PreparePilotComparison rebuilds the search from its original development
 // receipts before asking either tokenizer for a fresh prompt.
-func (q QualifiedRelease) PreparePilotComparison(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, receipt artifact.ID, replay pilotReplay, check projectionCheck, native, donor pilotEncoder) (ComparisonInputs, error) {
-	var out ComparisonInputs
+func (q QualifiedRelease) PreparePilotComparison(ctx context.Context, store artifact.Repository, roots dataroot.Roots, build string, receipt artifact.ID, replay pilotReplay, check projectionCheck, native, donor pilotEncoder) (*PilotComparison, error) {
+	var out *PilotComparison
+	var expected artifact.ID
+	if receipt.Kind() == artifact.KindProfile {
+		expected = receipt
+		prior, err := artifact.RequireJSON[pilotComparison](ctx, store, comparisonContract, receipt)
+		if err != nil {
+			return nil, err
+		}
+		receipt, build = prior.Search, prior.Build
+	}
 	frozen, err := artifact.RequireJSON[PilotSearch](ctx, store, searchContract, receipt)
 	if err != nil || build == "" || frozen.Slice != q.slice.Declaration.ID || frozen.Receipt.Valid() {
 		return out, errors.Join(err, errors.New("evaluation: wrong comparison search"))
@@ -50,7 +69,11 @@ func (q QualifiedRelease) PreparePilotComparison(ctx context.Context, store arti
 		return out, err
 	}
 	judge := replay(pass.Draws, pass.Judged.Judge)
-	search, err := q.frozenSearch(ctx, store, roots, frozen.Build, judge, pass.Draws, pass.Judged, check, receipt)
+	p, err := q.openDraws(ctx, store, pass.Draws.Projection, check)
+	if err != nil {
+		return nil, err
+	}
+	search, err := q.frozenSearch(ctx, store, roots, frozen.Build, judge, pass.Draws, pass.Judged, p, receipt)
 	if err != nil {
 		return out, err
 	}
@@ -72,11 +95,23 @@ func (q QualifiedRelease) PreparePilotComparison(ctx context.Context, store arti
 		return out, err
 	}
 	id := content.Descriptor.ID
+	if expected.Valid() && expected != id {
+		return nil, errors.New("evaluation: comparison profile changed")
+	}
 	_, err = artifact.Publish(ctx, store, artifact.Batch{Key: "evaluation/pilot-comparison/" + id.String(), Contents: []artifact.Content{content}, Lineage: artifact.DependencyLineage(id, receipt, q.baseline, q.requests, input.Template)})
 	if err != nil {
 		return out, err
 	}
-	return ComparisonInputs{id, receipt, input.Arms, len(input.Draws) / 2, len(input.Draws)}, nil
+	out = &PilotComparison{ComparisonInputs: ComparisonInputs{id, receipt, input.Arms, len(input.Draws) / 2, len(input.Draws)}, release: q, input: input, search: search, witness: pass.Draws.Witness}
+	out.pool.Input = p.pool.Input
+	for _, name := range input.Arms {
+		i := slices.IndexFunc(p.pool.Pool, func(a PilotArm) bool { return a.Name == name })
+		if i < 0 || i != 0 && !p.pool.Pool[i].Eligible {
+			return nil, errors.New("evaluation: unselected comparison map")
+		}
+		out.pool.Pool = append(out.pool.Pool, p.pool.Pool[i])
+	}
+	return out, nil
 }
 
 func (slice ControlSlice) comparisonInputs(search PilotSearch, panel MOSSDevelopment, template artifact.Content, native, donor pilotEncoder) (pilotComparison, error) {

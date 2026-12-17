@@ -254,7 +254,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	}{run, cost, report})
 }
 
-type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare string }
+type pilotOptions struct{ bind, model, baseline, donor, capture, solve, condition, draw, panel, judge, projector, search, compare, drawComparison, judgeComparison string }
 
 type pilotReceipt struct {
 	Baseline artifact.ID                  `json:"baseline"`
@@ -269,6 +269,12 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 	var operation artifact.ID
 	var drawn evaluation.PilotDraws
 	var judged evaluation.PilotJudgments
+	if pilot.drawComparison != "" {
+		operation, err = artifact.ParseID(pilot.drawComparison)
+		if err != nil || operation.Kind() != artifact.KindProfile {
+			return errors.New("evaluate: expected a frozen comparison profile")
+		}
+	}
 	if pilot.compare != "" {
 		operation, err = artifact.ParseID(pilot.compare)
 		if err != nil || operation.Kind() != artifact.KindEvidence {
@@ -283,11 +289,15 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 			return errors.New("evaluate: expected recorded judgments including the native plan")
 		}
 	}
-	if pilot.panel != "" {
-		if err := jsonfile.DecodeStrict(pilot.panel, &drawn); err != nil {
+	if pilot.panel != "" || pilot.judgeComparison != "" {
+		path, kind := pilot.panel, artifact.KindEvidence
+		if pilot.judgeComparison != "" {
+			path, kind = pilot.judgeComparison, artifact.KindProfile
+		}
+		if err := jsonfile.DecodeStrict(path, &drawn); err != nil {
 			return err
 		}
-		if drawn.Projection.Kind() != artifact.KindEvidence || drawn.Witness.Run.Kind() != artifact.KindRun || len(drawn.Draws) == 0 {
+		if drawn.Projection.Kind() != kind || drawn.Witness.Run.Kind() != artifact.KindRun || len(drawn.Draws) == 0 {
 			return errors.New("evaluate: expected complete pilot draw receipts")
 		}
 		operation = drawn.Projection
@@ -422,21 +432,24 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 			if err != nil {
 				return err
 			}
-			if o.panel != "" {
-				return o.judgePilotImages(ctx, store, roots, qualified, build, drawn, judged, native)
-			}
-			if o.compare != "" {
+			var comparison *evaluation.PilotComparison
+			if o.compare != "" || o.drawComparison != "" || o.judgeComparison != "" {
 				prepare := func(draws evaluation.PilotDraws, judge evaluation.MediaRuntime) evaluation.Runtime {
 					return replayPilotImages(store, draws, judge)
 				}
-				out, err := qualified.PreparePilotComparison(ctx, store, roots, build, operation, prepare, native.CheckRows, native.Tokenize, donor.Tokenize)
+				comparison, err = qualified.PreparePilotComparison(ctx, store, roots, build, operation, prepare, native.CheckRows, native.NextBatch(), donor.NextBatch())
 				if err != nil {
 					return err
 				}
-				return json.NewEncoder(os.Stdout).Encode(out)
+				if o.compare != "" {
+					return json.NewEncoder(os.Stdout).Encode(comparison.ComparisonInputs)
+				}
 			}
-			if o.draw != "" {
-				return drawPilotImages(ctx, store, qualified, model, profile, build, operation, native)
+			if o.panel != "" || o.judgeComparison != "" {
+				return o.judgePilotImages(ctx, store, roots, qualified, build, drawn, judged, native, comparison)
+			}
+			if o.draw != "" || o.drawComparison != "" {
+				return drawPilotImages(ctx, store, qualified, model, profile, build, operation, native, donor, comparison)
 			}
 			rows, err := qualified.ConditionPilots(ctx, store, build, operation, native.CheckRows)
 			if err != nil {

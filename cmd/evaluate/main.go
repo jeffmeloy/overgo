@@ -185,6 +185,8 @@ func run() error {
 	judgePilots := flag.String("judge-pilots", "", "with -pilot-donor, -judge and -projector, judge the development receipts from -draw-pilots")
 	searchPilots := flag.String("search-pilots", "", "with -judge-pilots, replay the recorded judgments on the host and freeze both search choices")
 	comparePilots := flag.String("compare-pilots", "", "with -pilot-donor, bind fresh paired comparison inputs to a frozen search receipt")
+	drawComparison := flag.String("draw-comparison", "", "with -pilot-donor, draw the frozen comparison profile once")
+	judgeComparison := flag.String("judge-comparison", "", "with -pilot-donor, -judge and -projector, judge the recorded comparison draws")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
@@ -198,7 +200,7 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
-	operation := *capturePilots != "" || *solvePilots != "" || *conditionPilots != "" || *drawPilots != "" || *judgePilots != "" || *comparePilots != ""
+	operation := *capturePilots != "" || *solvePilots != "" || *conditionPilots != "" || *drawPilots != "" || *judgePilots != "" || *comparePilots != "" || *drawComparison != "" || *judgeComparison != ""
 	if *bindPilots != "" || *pilotBaseline != "" || *pilotDonor != "" || operation || *searchPilots != "" {
 		count := 3
 		if *pilotBaseline != "" {
@@ -215,15 +217,15 @@ func run() error {
 				return errors.New("usage: -search-pilots requires -judge-pilots without a live judge or projector")
 			}
 			count++
-		} else if *judgePilots != "" && *speechJudge != "" && *judgeProjector != "" {
+		} else if (*judgePilots != "" || *judgeComparison != "") && *speechJudge != "" && *judgeProjector != "" {
 			count += 2
-		} else if *judgePilots != "" {
-			return errors.New("usage: -judge-pilots requires -judge and -projector")
+		} else if *judgePilots != "" || *judgeComparison != "" {
+			return errors.New("usage: judging pilots or comparisons requires -judge and -projector")
 		}
 		if *qualifyRelease == "" || *modelPath == "" || *bindPilots == "" || flag.NArg() != 0 || flag.NFlag() != count {
-			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-capture-pilots <request profile id> | -solve-pilots <capture.json> | -condition-pilots <pool input id> | -draw-pilots <projection input id> | -judge-pilots <draws.json> (-judge <model> -projector <file> | -search-pilots <judgments.json>) | -compare-pilots <search receipt>]]]")
+			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-capture-pilots <request profile id> | -solve-pilots <capture.json> | -condition-pilots <pool input id> | -draw-pilots <projection input id> | -judge-pilots <draws.json> (-judge <model> -projector <file> | -search-pilots <judgments.json>) | -compare-pilots <search receipt> | -draw-comparison <comparison profile> | -judge-comparison <draws.json> -judge <model> -projector <file>]]]")
 		}
-		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{*bindPilots, *modelPath, *pilotBaseline, *pilotDonor, *capturePilots, *solvePilots, *conditionPilots, *drawPilots, *judgePilots, *speechJudge, *judgeProjector, *searchPilots, *comparePilots})
+		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{*bindPilots, *modelPath, *pilotBaseline, *pilotDonor, *capturePilots, *solvePilots, *conditionPilots, *drawPilots, *judgePilots, *speechJudge, *judgeProjector, *searchPilots, *comparePilots, *drawComparison, *judgeComparison})
 	}
 	if *qualifyRelease != "" || *publishRelease {
 		if *qualifyRelease == "" || flag.NArg() != 0 || (!*publishRelease && flag.NFlag() != 1) || (*publishRelease && flag.NFlag() != 2) {

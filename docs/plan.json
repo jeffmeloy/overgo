@@ -37,7 +37,7 @@
             "cmd/evaluate",
             "internal/server"
           ],
-          "rationale": "Use case-number/v1 on development and the native MOSS receipt. Bind source, family, membership, plan, text, image, scorer, decode, Qwen3-VL and final kernels. Show release and run IDs in GUI and receipts. Deny audit reads, related families, near duplicates and exploratory leakage. Resolve cases by ID. Compare selective and full replay after one binding change. Reject stale vectors. Retry idempotently. Keep aliases unchanged on failure. Require both receipts before fits."
+          "rationale": "Replay case-number/v1 from b9b35f577, both continuation and greedy. Use exact native MOSS and clean Qwen3-VL retrieval receipts. Bind sources, families, membership, plan, scorer, decode, recipes, kernels and exclusions. Resolve cases by ID. Show release and run IDs in GUI. Deny audit, near-duplicate and explored-family leakage. Check full and selective replay with changed bindings. Reject stale vectors. Require both proofs before atomic alias publication and any fit. Retry idempotently."
         },
         {
           "id": "bind",

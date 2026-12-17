@@ -1,0 +1,250 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"time"
+
+	"overgo/internal/artifact"
+	"overgo/internal/curation"
+	"overgo/internal/dataroot"
+	"overgo/internal/evaluation"
+	"overgo/internal/hfconvert"
+	"overgo/internal/inference"
+	"overgo/internal/jsonfile"
+	"overgo/internal/media"
+	"overgo/internal/modelapi"
+	"overgo/internal/modelintake"
+	"overgo/internal/modelrecipe"
+	"overgo/internal/overgodb"
+	"overgo/internal/projector"
+	"overgo/internal/recipe"
+	"overgo/internal/runrecord"
+	"overgo/internal/server"
+)
+
+// retrievalFiles checks every input of the pinned independent Transformers recording.
+// Qwen/Qwen3-VL-Embedding-2B at 9f2f7e710d6d81056aa5c0a4f04764fec6bb7bda,
+// SHA-256 of the canonical file name to digest map checked on all three public routes.
+func retrievalFiles(directory string) (artifact.Content, artifact.ID, error) {
+	files := map[string]string{}
+	err := filepath.WalkDir(directory, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		if !entry.Type().IsRegular() {
+			return fmt.Errorf("evaluate: unexpected retrieval input %s", path)
+		}
+		name, err := filepath.Rel(directory, path)
+		if err != nil {
+			return err
+		}
+		id, err := artifact.IdentifyFile(artifact.KindFile, path)
+		if err == nil {
+			files[filepath.ToSlash(name)] = id.DigestHex()
+		}
+		return err
+	})
+	if err != nil {
+		return artifact.Content{}, artifact.ID{}, err
+	}
+	manifest, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo/retrieval-files/v1"), files)
+	if err != nil || manifest.Descriptor.ID.DigestHex() != "63ba1a120efcfdf0ae7373a1bb7ad50028e6f9bb44eb644bc334cb268a714de4" {
+		return artifact.Content{}, artifact.ID{}, errors.Join(err, errors.New("evaluate: embedding inputs differ from the qualified reference"))
+	}
+	tokenizer, err := artifact.ParseID("file:sha256:" + files["tokenizer.json"])
+	return manifest, tokenizer, err
+}
+
+// releaseSession loads the candidate only on a cache miss, sharing it across both galleries.
+type releaseSession struct {
+	store      *overgodb.Store
+	loaded     *modelrecipe.LoadedProgram
+	projection modelintake.ProjectionCandidate
+	runner     *inference.Runner
+	images     modelapi.ProjectorSession
+	handler    *server.Handler
+}
+
+func (s *releaseSession) close() error {
+	var err error
+	if s.handler != nil {
+		err = s.handler.Close()
+	}
+	if s.images != nil {
+		err = errors.Join(err, s.images.Close())
+	}
+	if s.runner != nil {
+		err = errors.Join(err, s.runner.Close())
+	}
+	return errors.Join(err, s.loaded.Close())
+}
+
+func (s *releaseSession) embed(ctx context.Context, in evaluation.RetrievalInput) ([]float32, int, error) {
+	var input any = in.Text
+	if in.Image.Valid() {
+		content, ok, err := artifact.ReadContent(ctx, s.store, in.Image)
+		if err != nil || !ok || content.Descriptor.MediaType != media.PNGMediaType {
+			return nil, 0, errors.Join(err, errors.New("evaluate: missing judged PNG"))
+		}
+		input = map[string]any{"prompt_string": "<__media__>", "multimodal_data": []string{"data:image/png;base64," + base64.StdEncoding.EncodeToString(content.Data)}}
+	}
+	payload, err := json.Marshal(map[string]any{"input": input})
+	if err != nil {
+		return nil, 0, err
+	}
+	if s.handler == nil {
+		s.runner, err = inference.OpenWithProgram(ctx, s.loaded, inference.OpenOptions{})
+		if err != nil {
+			return nil, 0, err
+		}
+		s.images, err = projector.OpenSession(ctx, s.projection.ProjectorPath, projector.OpenOptions{CUDA: true, Directory: hfconvert.OpenProjectorDirectory, MediaPreprocess: s.projection.Processor})
+		if err != nil {
+			return nil, 0, err
+		}
+		s.handler, err = server.New(server.Config{ModelID: filepath.Base(s.projection.ProjectorPath), ImageProjector: s.images, Repository: s.store}, s.runner)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/embeddings", bytes.NewReader(payload))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	s.handler.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		return nil, 0, fmt.Errorf("evaluate: embedding request returned %d: %s", response.Code, response.Body)
+	}
+	var result struct {
+		Data []struct {
+			Embedding []float32 `json:"embedding"`
+		} `json:"data"`
+		Usage struct {
+			Tokens int `json:"total_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || len(result.Data) != 1 {
+		return nil, 0, errors.Join(err, errors.New("evaluate: incomplete embedding response"))
+	}
+	return result.Data[0].Embedding, result.Usage.Tokens, nil
+}
+
+// runReleaseRetrieval evaluates an inactive candidate under the validated processor and declared native placement.
+func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, membership string) (err error) {
+	start := time.Now()
+	var sources curation.CandidateSources
+	if err = jsonfile.DecodeStrict(path, &sources); err != nil {
+		return err
+	}
+	panel, err := sources.Seal(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	member, err := artifact.ParseID(membership)
+	if err != nil {
+		return err
+	}
+	controls, err := panel.DevelopmentControls(member)
+	if err != nil {
+		return err
+	}
+	build, err := runrecord.ExecutableCodeCommit(".")
+	if err != nil {
+		return err
+	}
+	store, err := overgodb.OpenContext(ctx, roots.Store)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, store.Close()) }()
+	frozen, text, pictures, err := evaluation.ReleaseGalleries(ctx, store, roots, controls)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(roots.References(), "Qwen3-VL-Embedding-2B")
+	files, tokenizer, err := retrievalFiles(dir)
+	if err != nil {
+		return err
+	}
+	candidate, err := modelintake.PrepareInferenceCandidate(ctx, store, dir, modelintake.SessionOverride{Set: true, Value: modelrecipe.DecodeSessionCapacity}, recipe.ResidencyDeviceNative)
+	if err != nil {
+		return err
+	}
+	projection, err := modelintake.PrepareProjectionCandidate(ctx, store, dir, dir)
+	if err != nil {
+		return err
+	}
+	if projection.Processor == nil || projection.Model.Manifest.ID != candidate.Definition.Model {
+		return errors.New("evaluate: unbound retrieval processor")
+	}
+	if err = modelintake.RegisterCandidate(ctx, store, candidate); err != nil {
+		return err
+	}
+	if err = modelintake.RegisterProjectionCandidate(ctx, store, projection); err != nil {
+		return err
+	}
+	loaded, err := modelrecipe.ResolveCandidateGGUF(ctx, store, dir, hfconvert.OpenDirectory, candidate.Definition, candidate.Resolved, candidate.Inventory.Claim)
+	if err != nil {
+		return err
+	}
+	session := releaseSession{store: store, loaded: &loaded, projection: projection}
+	defer func() { err = errors.Join(err, session.close()) }()
+	policy, err := loaded.RuntimePolicy()
+	if err != nil {
+		return err
+	}
+	env, err := processReading().onCard(0)
+	if err != nil {
+		return err
+	}
+	if err = env.Publish(ctx, store, "release-retrieval"); err != nil {
+		return err
+	}
+	runtime := evaluation.RetrievalRuntime{
+		Model: candidate.Definition.Model, Recipe: candidate.Definition.ID, Projection: projection.Definition.ID, Processor: projection.Processor.ID,
+		Tokenizer: tokenizer, Files: files.Descriptor.ID, Policy: policy.ID, Kernels: frozen.Declaration.Kernels,
+		CodeCommit: build, Environment: env.ID, Width: int(candidate.Resolved.Spec.EmbeddingLength),
+	}
+	reader := evaluation.ReleaseRetriever{Store: store, Runtime: runtime, Embed: session.embed}
+	report := evaluation.RetrievalReading{Runtime: runtime, Controls: controls.ID, Slice: frozen.Declaration.ID, Native: frozen.Declaration.Protocol.NativeReceipt}
+	if report.Text, err = reader.Rank(ctx, text); err != nil {
+		return err
+	}
+	if report.Images, err = reader.Rank(ctx, pictures); err != nil {
+		return err
+	}
+	ran, err := env.Ran()
+	if err != nil || ran.ID != env.ID {
+		return errors.Join(err, errors.New("evaluate: retrieval runtime libraries changed"))
+	}
+	cost := evaluation.RetrievalCost{Calls: reader.Calls, Reused: reader.Reused}
+	if session.runner != nil {
+		language, err := session.runner.DeviceMemoryStats()
+		if err != nil {
+			return err
+		}
+		tower, err := session.images.DeviceMemoryStats(false)
+		if err != nil {
+			return err
+		}
+		cost.LanguagePeakBytes, cost.ProjectionPeakBytes = language.PeakBytes, tower.PeakBytes
+	}
+	cost.Elapsed = time.Since(start)
+	run, err := report.Record(ctx, store, files, cost)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(struct {
+		Run     artifact.ID              `json:"run"`
+		Attempt evaluation.RetrievalCost `json:"attempt"`
+		evaluation.RetrievalReading
+	}{run, cost, report})
+}

@@ -248,11 +248,19 @@ func (r MOSSReceipt) confirm(ctx context.Context, store *overgodb.Store, p MOSSD
 
 // FreezeMOSSControlSlice replays the pinned native reading and seals every view before search.
 func FreezeMOSSControlSlice(ctx context.Context, store *overgodb.Store, roots dataroot.Roots) (ControlSlice, MOSSDifficulty, error) {
-	panel, err := loadMOSSDevelopment(filepath.Join(roots.Datasets, "tifa_v1.0", "tifa_v1.0_question_answers.json"), roots.References())
+	panel, err := nativeDevelopment(roots)
 	if err != nil {
 		return ControlSlice{}, MOSSDifficulty{}, err
 	}
-	in := panel.inputs
+	return panel.freeze(ctx, store)
+}
+
+func nativeDevelopment(roots dataroot.Roots) (MOSSDevelopment, error) {
+	return loadMOSSDevelopment(filepath.Join(roots.Datasets, "tifa_v1.0", "tifa_v1.0_question_answers.json"), roots.References())
+}
+
+func (p MOSSDevelopment) freeze(ctx context.Context, store *overgodb.Store) (ControlSlice, MOSSDifficulty, error) {
+	in := p.inputs
 	r, err := artifact.RequireJSON[MOSSReceipt](ctx, store, mossReceiptContract, in.Protocol.NativeReceipt)
 	if err != nil {
 		return ControlSlice{}, MOSSDifficulty{}, err
@@ -260,7 +268,7 @@ func FreezeMOSSControlSlice(ctx context.Context, store *overgodb.Store, roots da
 	if r.Evaluation != in.Protocol.NativeDevelopment {
 		return ControlSlice{}, MOSSDifficulty{}, errors.New("evaluation: wrong native evaluation")
 	}
-	result, err := r.confirm(ctx, store, panel)
+	result, err := r.confirm(ctx, store, p)
 	if err != nil {
 		return ControlSlice{}, MOSSDifficulty{}, err
 	}

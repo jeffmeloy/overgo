@@ -8,7 +8,7 @@ import (
 	"overgo/internal/sequencescore"
 )
 
-// ContextSuite builds either native consumer from the same source-bound development triples.
+// ContextSuite builds the native consumers from the same source-bound development triples.
 // The continuation metric compares two exact strings without showing a choice list.
 // Greedy generation sees the identical question. One token per decimal digit plus
 // one for a stop lets the model complete either number or reveal an extra digit.
@@ -18,6 +18,21 @@ func ContextSuite(panel curation.ContextPanel, measure string) (any, error) {
 	panel.ID = artifact.ID{}
 	if id, err := artifact.JSONID(artifact.KindProfile, panel); err != nil || id != source {
 		return nil, errors.New("evaluation: context controls changed")
+	}
+	if measure == "retrieval" {
+		if panel.Membership.Kind() != artifact.KindDatasetShard || len(panel.Cases) < 2 {
+			return nil, errors.New("evaluation: retrieval needs a development gallery with distractors")
+		}
+		seen := map[string]bool{}
+		var pairs []RetrievalPair
+		for _, c := range panel.Cases {
+			if c.Family == "" || seen[c.Family] || c.Question == "" || c.Original.Context == "" {
+				return nil, errors.New("evaluation: missing or repeated retrieval family")
+			}
+			seen[c.Family] = true
+			pairs = append(pairs, RetrievalPair{Family: c.Family, Query: c.Question, Text: c.Original.Context})
+		}
+		return pairs, nil
 	}
 	scored := probabilityMassSuite{Kind: probabilityMassKind, Schema: schema, Source: source.String(), Normalization: sequencescore.NormalizationSum}
 	greedy := GeneratedAnswerSuite{Kind: GeneratedAnswerKind, Schema: schema, Source: source.String(), Transforms: []string{TransformTrimSpace}}
@@ -41,6 +56,6 @@ func ContextSuite(panel curation.ContextPanel, measure string) (any, error) {
 		_, err := CompileGeneratedAnswer(greedy)
 		return greedy, err
 	default:
-		return nil, errors.New("evaluation: context measure must be continuation or greedy")
+		return nil, errors.New("evaluation: context measure must be continuation, greedy or retrieval")
 	}
 }

@@ -171,7 +171,8 @@ func run() error {
 	fitOut := flag.String("fit-out", "", "with -build-panel: write one private generation of the verified fit membership below this directory and bind it in the panel report")
 	sealPath := flag.String("seal-panel", "", "derive an unpublished candidate split from the pinned text sources and exclusions in this JSON file, writing identities and counts to -suite-out")
 	controlMembership := flag.String("context-membership", "", "with -seal-panel, write the matched lookup questions of this exact development membership to -suite-out")
-	contextMeasure := flag.String("context-measure", "", "with -context-membership, write the continuation or greedy suite of the same matched questions")
+	contextMeasure := flag.String("context-measure", "", "with -context-membership, write the continuation, greedy or retrieval cases for the same development questions")
+	releaseRetrieval := flag.Bool("release-retrieval", false, "with -seal-panel and -context-membership, measure native text and image retrieval against the exact judged development inputs without activation")
 	panelPath := flag.String("build-panel", "", "select a family sample or diversity panel from the development membership and frozen vectors or recorded source calls in a panel request JSON file, writing the selection to -suite-out")
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
@@ -185,6 +186,12 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
+	if *releaseRetrieval {
+		if *sealPath == "" || *controlMembership == "" || flag.NFlag() != 3 || flag.NArg() != 0 {
+			return errors.New("usage: evaluate -release-retrieval -seal-panel <sources.json> -context-membership <development id>")
+		}
+		return runReleaseRetrieval(ctx, roots, *sealPath, *controlMembership)
+	}
 	if *development != "" {
 		if *referenceRender != "" && *referenceEvaluation != "" && *modelPath != "" && flag.NFlag() == 4 && flag.NArg() == 0 {
 			return recordMOSSDevelopment(ctx, roots, *development, *modelPath, *referenceRender, *referenceEvaluation)

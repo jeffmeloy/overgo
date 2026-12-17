@@ -108,22 +108,15 @@ type typedReach struct {
 // typedWalk is the state of one walk of types from the commands.
 //   - declared maps each declared object of the module to the declarations that state it
 //   - named = the named types the walk reached, in the order it reached them, and stated = the interfaces a reached declaration calls through or states, each once
-//   - settled holds each named type and interface whose methods the walk has reached, and listed counts the named types whose methods an outside interface names it has reached
+//   - listed and compared mark the types and interfaces whose pairs the last pass settled
 type typedWalk struct {
-	declared map[types.Object][]typedDeclaration
-	reached  map[types.Object]bool
-	queue    []types.Object
-	named    []*types.Named
-	stated   []*types.Interface
-	met      map[*types.Interface]bool
-	settled  map[typePair]bool
-	listed   int
-}
-
-// typePair is a named type and an interface the walk settled.
-type typePair struct {
-	named  *types.Named
-	stated *types.Interface
+	declared         map[types.Object][]typedDeclaration
+	reached          map[types.Object]bool
+	queue            []types.Object
+	named            [][2]*types.MethodSet
+	stated           []*types.Interface
+	met              map[*types.Interface]bool
+	listed, compared int
 }
 
 // state keeps an interface the walk met, once.
@@ -149,7 +142,7 @@ func (w *typedWalk) reach(object types.Object) {
 		w.reached[object] = true
 		w.queue = append(w.queue, object)
 		if named, isNamed := object.Type().(*types.Named); isNamed && object == named.Obj() {
-			w.named = append(w.named, named)
+			w.named = append(w.named, [2]*types.MethodSet{types.NewMethodSet(named), types.NewMethodSet(types.NewPointer(named))})
 		}
 	}
 }
@@ -192,33 +185,33 @@ func (w *typedWalk) drain() {
 // each method of its pointer's method set that an interface outside the module names.
 func (w *typedWalk) owed(outside map[string]bool) []types.Object {
 	var owed []types.Object
-	for ; w.listed < len(w.named); w.listed++ {
-		for selection := range types.NewMethodSet(types.NewPointer(w.named[w.listed])).Methods() {
-			if outside[selection.Obj().Name()] {
-				owed = append(owed, selection.Obj())
+	for i, methods := range w.named {
+		start := w.compared
+		if i >= w.listed {
+			start = 0
+			for selection := range methods[1].Methods() {
+				if outside[selection.Obj().Name()] {
+					owed = append(owed, selection.Obj())
+				}
 			}
 		}
-	}
-	for _, named := range w.named {
-		for _, stated := range w.stated {
-			if pair := (typePair{named, stated}); !w.settled[pair] {
-				w.settled[pair] = true
-				owed = append(owed, implementation(named, stated)...)
-			}
+		for _, stated := range w.stated[start:] {
+			owed = append(owed, implementation(methods, stated)...)
 		}
 	}
+	w.listed, w.compared = len(w.named), len(w.stated)
 	return owed
 }
 
 // implementation returns the methods by which a named type, or its pointer, implements an interface, and none when neither does.
-func implementation(named *types.Named, stated *types.Interface) []types.Object {
+func implementation(sets [2]*types.MethodSet, stated *types.Interface) []types.Object {
 	if stated.NumMethods() == 0 {
 		return nil
 	}
 	first := stated.Method(0)
-	for _, receiver := range []types.Type{named, types.NewPointer(named)} {
-		methods := types.NewMethodSet(receiver)
-		if methods.Lookup(first.Pkg(), first.Name()) == nil || !types.Implements(receiver, stated) {
+	for _, methods := range sets {
+		selection := methods.Lookup(first.Pkg(), first.Name())
+		if selection == nil || !types.Implements(selection.Recv(), stated) {
 			continue
 		}
 		var held []types.Object
@@ -264,7 +257,7 @@ type moduleLoad struct {
 	exports map[string]string
 	module  map[string]*checkedPackage
 	parse   func(pkg *listedPackage, names []string) ([]*ast.File, error)
-	check   func(pkg *listedPackage, importPath string, files []*ast.File, tested *types.Package) (*types.Package, *types.Info, error)
+	check   func(pkg *listedPackage, importPath string, files []*ast.File, tested *types.Package, extra map[string]string) (*types.Package, *types.Info, error)
 	closure func(start string) map[string]bool
 }
 
@@ -275,6 +268,13 @@ func loadModule(ctx context.Context, root string) (*moduleLoad, error) {
 }
 
 func loadModuleEnv(ctx context.Context, root string, env []string) (*moduleLoad, error) {
+	if len(env) == 0 && filepath.Clean(root) == liveCheckout {
+		return liveModule()
+	}
+	return readModule(ctx, root, env)
+}
+
+func readModule(ctx context.Context, root string, env []string) (*moduleLoad, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -292,15 +292,22 @@ func loadModuleEnv(ctx context.Context, root string, env []string) (*moduleLoad,
 		}
 	}
 	fset := token.NewFileSet()
+	// The importer retains the type identity of a common dependency. During
+	// each import only that walk's extra test exports are visible.
 	var outsideGuard sync.Mutex
+	var testExports map[string]string
 	exported := importer.ForCompiler(fset, "gc", func(imported string) (io.ReadCloser, error) {
-		if exports[imported] == "" {
+		file := cmp.Or(exports[imported], testExports[imported])
+		if file == "" {
 			return nil, fmt.Errorf("no export data for %s", imported)
 		}
-		return os.Open(exports[imported])
+		return os.Open(file)
 	})
-	importFor := func(pkg *listedPackage) types.Importer {
+	importFor := func(pkg *listedPackage, tested *types.Package, extra map[string]string) types.Importer {
 		return importerFunc(func(imported string) (*types.Package, error) {
+			if tested != nil && imported == tested.Path() {
+				return tested, nil
+			}
 			if mapped, found := pkg.ImportMap[imported]; found {
 				imported = mapped
 			}
@@ -310,6 +317,8 @@ func loadModuleEnv(ctx context.Context, root string, env []string) (*moduleLoad,
 			}
 			outsideGuard.Lock()
 			defer outsideGuard.Unlock()
+			testExports = extra
+			defer func() { testExports = nil }()
 			return exported.Import(imported)
 		})
 	}
@@ -328,19 +337,10 @@ func loadModuleEnv(ctx context.Context, root string, env []string) (*moduleLoad,
 	// tests import the package as its test binary builds it (tested), and what else they import links the package as
 	// production builds it, which go test reconciles by building those again and the walk does not, so a check of tests
 	// records what they name and reports no error.
-	check := func(pkg *listedPackage, importPath string, files []*ast.File, tested *types.Package) (*types.Package, *types.Info, error) {
+	check := func(pkg *listedPackage, importPath string, files []*ast.File, tested *types.Package, extra map[string]string) (*types.Package, *types.Info, error) {
 		info := &types.Info{Uses: map[*ast.Ident]types.Object{}, Defs: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Types: map[ast.Expr]types.TypeAndValue{}}
-		imports := importFor(pkg)
-		if tested != nil {
-			imports = importerFunc(func(imported string) (*types.Package, error) {
-				if imported == tested.Path() {
-					return tested, nil
-				}
-				return importFor(pkg).Import(imported)
-			})
-		}
-		config := types.Config{Importer: imports, FakeImportC: true}
-		if strings.HasSuffix(fset.Position(files[len(files)-1].Pos()).Filename, "_test.go") {
+		config := types.Config{Importer: importFor(pkg, tested, extra), FakeImportC: true}
+		if len(files) > 0 && strings.HasSuffix(fset.Position(files[len(files)-1].Pos()).Filename, "_test.go") {
 			config.Error = func(error) {}
 			checked, _ := config.Check(importPath, fset, files, info)
 			return checked, info, nil
@@ -353,7 +353,7 @@ func loadModuleEnv(ctx context.Context, root string, env []string) (*moduleLoad,
 		group.Go(func() {
 			defer close(checked.done)
 			if checked.files, checked.err = parse(checked.listed, slices.Concat(checked.listed.GoFiles, checked.listed.CgoFiles)); checked.err == nil {
-				checked.pkg, checked.info, checked.err = check(checked.listed, importPath, checked.files, nil)
+				checked.pkg, checked.info, checked.err = check(checked.listed, importPath, checked.files, nil, nil)
 			}
 		})
 	}
@@ -439,6 +439,10 @@ func reachTypesEnv(ctx context.Context, root string, outside map[string]bool, ev
 			tested[importPath] = func(declared string) bool { return linkedByLane[declared] && slices.Contains(ran, declared) }
 		}
 	}
+	listings := make(map[string]*listedPackage, len(module))
+	for name, pkg := range module {
+		listings[name] = pkg.listed
+	}
 	if everyTest {
 		// A test behind a build tag, as a real model's or the cycle's are, is a test too.
 		tags, err := testTags(ctx, root, module)
@@ -450,9 +454,8 @@ func reachTypesEnv(ctx context.Context, root string, outside map[string]bool, ev
 			return typedReach{}, err
 		}
 		for _, pkg := range tagged {
-			if checked := module[pkg.ImportPath]; checked != nil {
-				checked.listed.TestGoFiles, checked.listed.XTestGoFiles = pkg.TestGoFiles, pkg.XTestGoFiles
-				checked.listed.TestImports, checked.listed.XTestImports = pkg.TestImports, pkg.XTestImports
+			if module[pkg.ImportPath] != nil {
+				listings[pkg.ImportPath] = &pkg
 			}
 		}
 		for importPath := range module {
@@ -462,12 +465,13 @@ func reachTypesEnv(ctx context.Context, root string, outside map[string]bool, ev
 	// What the tests import beyond the commands' builds, with the export data of each.
 	var testImports []string
 	for importPath := range tested {
-		for _, imported := range slices.Concat(module[importPath].listed.TestImports, module[importPath].listed.XTestImports) {
+		for _, imported := range slices.Concat(listings[importPath].TestImports, listings[importPath].XTestImports) {
 			if _, known := exports[imported]; !known && module[imported] == nil && !slices.Contains(testImports, imported) {
 				testImports = append(testImports, imported)
 			}
 		}
 	}
+	extra := map[string]string{}
 	if len(testImports) > 0 {
 		more, err := goListEnv(ctx, root, env, exportFlags, testImports...)
 		if err != nil {
@@ -475,12 +479,12 @@ func reachTypesEnv(ctx context.Context, root string, outside map[string]bool, ev
 		}
 		for _, pkg := range more {
 			if _, known := exports[pkg.ImportPath]; !known {
-				exports[pkg.ImportPath] = pkg.Export
+				extra[pkg.ImportPath] = pkg.Export
 			}
 		}
 	}
 
-	walk := typedWalk{declared: map[types.Object][]typedDeclaration{}, reached: map[types.Object]bool{}, met: map[*types.Interface]bool{}, settled: map[typePair]bool{}}
+	walk := typedWalk{declared: map[types.Object][]typedDeclaration{}, reached: map[types.Object]bool{}, met: map[*types.Interface]bool{}}
 	at := func(position token.Pos, name string) string {
 		place := fset.Position(position)
 		relative, _ := filepath.Rel(root, place.Filename)
@@ -550,8 +554,8 @@ func reachTypesEnv(ctx context.Context, root string, outside map[string]bool, ev
 	for importPath, reaches := range tested {
 		group.Go(func() {
 			checked := module[importPath]
-			testFiles, err := parse(checked.listed, checked.listed.TestGoFiles)
-			external, externalErr := parse(checked.listed, checked.listed.XTestGoFiles)
+			testFiles, err := parse(checked.listed, listings[importPath].TestGoFiles)
+			external, externalErr := parse(checked.listed, listings[importPath].XTestGoFiles)
 			var found []types.Object
 			testBinary := checked.pkg
 			for _, binary := range []struct {
@@ -565,7 +569,7 @@ func reachTypesEnv(ctx context.Context, root string, outside map[string]bool, ev
 				if binary.importPath != importPath {
 					tested = testBinary
 				}
-				built, info, checkErr := check(checked.listed, binary.importPath, binary.files, tested)
+				built, info, checkErr := check(checked.listed, binary.importPath, binary.files, tested, extra)
 				if binary.importPath == importPath {
 					testBinary = built
 				}
@@ -755,5 +759,26 @@ func TestTheReachWalkReadsTypes(t *testing.T) {
 				t.Errorf("unreached = %q, %v, want %q", keys, err, row.want)
 			}
 		})
+	}
+}
+
+// TestTypedReadsShareOnlyTheHostCheckout keeps fixture and alternate builds
+// independent while the concurrent checkout readers share one production graph.
+func TestTypedReadsShareOnlyTheHostCheckout(t *testing.T) {
+	t.Parallel()
+	shared := testcheck.Must(liveModule())(t)
+	if testcheck.Must(loadModule(t.Context(), checkoutRoot))(t) != shared {
+		t.Error("the host readers loaded separate production graphs")
+	}
+	fixture := fixtureModule(t, map[string]string{
+		"cmd/tool/main.go":             "package main\nfunc main() {}\n",
+		"internal/p/p.go":              "package p\nconst Value=1\n",
+		"internal/p/other.go":          "//go:build fixture_alt\n\npackage p\nconst Other=Value\n",
+		"internal/probe/probe_test.go": "package probe\nimport \"testing\"\nfunc TestProbe(t *testing.T) {}\n",
+	})
+	plain := testcheck.Must(loadModule(t.Context(), fixture))(t)
+	other := testcheck.Must(loadModuleEnv(t.Context(), fixture, []string{"GOFLAGS=-tags=fixture_alt"}))(t)
+	if plain == shared || plain == other || plain.module["overgo/internal/p"].pkg.Scope().Lookup("Other") != nil || other.module["overgo/internal/p"].pkg.Scope().Lookup("Other") == nil {
+		t.Fatal("fixture builds shared the wrong source selection")
 	}
 }

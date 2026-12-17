@@ -2,16 +2,15 @@ package repoanalysis
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"io/fs"
-	"path/filepath"
+	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 
+	"overgo/internal/gosyntax"
 	"overgo/internal/testcheck"
 )
 
@@ -74,50 +73,50 @@ func unnamedTestHelpers(t *testing.T, root string) []string {
 		return said
 	}
 	var unnamed []string
-	for _, tree := range []string{"cmd", "internal"} {
-		testcheck.NoError(t, filepath.WalkDir(filepath.Join(root, tree), func(directory string, entry fs.DirEntry, err error) error {
-			if err != nil || !entry.IsDir() {
-				return err
-			}
-			if entry.Name() == "testdata" {
-				return filepath.SkipDir
-			}
-			paths := testcheck.Must(filepath.Glob(filepath.Join(directory, "*.go")))(t)
-			helpers, says := map[string][]string{}, map[string][]string{}
-			var named []string
-			for _, path := range paths {
-				syntax, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
-				if err != nil {
-					return err
+	var snapshot gosyntax.Snapshot
+	if root == checkoutRoot {
+		snapshot = testcheck.Must(liveTreeCmdFirst())(t)
+	} else {
+		snapshot = testcheck.Must(gosyntax.DiscoverGo(root, "cmd", "internal"))(t)
+	}
+	byDir := map[string][]gosyntax.File{}
+	for _, file := range snapshot.Files {
+		if !Testdata(file.Path) {
+			dir := path.Dir(file.Path)
+			byDir[dir] = append(byDir[dir], file)
+		}
+	}
+	for _, files := range byDir {
+		helpers, says := map[string][]string{}, map[string][]string{}
+		var named []string
+		for _, file := range files {
+			syntax := testcheck.Must(file.Syntax())(t)
+			relative := file.Path
+			for _, declaration := range syntax.Decls {
+				function, isFunction := declaration.(*ast.FuncDecl)
+				if !isFunction || !file.Test || function.Name.Name == "init" || function.Name.Name == "TestMain" ||
+					testEntry.MatchString(function.Name.Name) || function.Recv != nil && ast.IsExported(function.Name.Name) {
+					named = append(named, names(declaration, nil)...)
+					continue
 				}
-				relative := filepath.ToSlash(testcheck.Must(filepath.Rel(root, path))(t))
-				for _, declaration := range syntax.Decls {
-					function, isFunction := declaration.(*ast.FuncDecl)
-					if !isFunction || !strings.HasSuffix(path, "_test.go") || function.Name.Name == "init" || function.Name.Name == "TestMain" ||
-						testEntry.MatchString(function.Name.Name) || function.Recv != nil && ast.IsExported(function.Name.Name) {
-						named = append(named, names(declaration, nil)...)
-						continue
-					}
-					helpers[function.Name.Name] = append(helpers[function.Name.Name], relative+" "+declarationName(function))
-					says[function.Name.Name] = append(says[function.Name.Name], names(declaration, function.Name)...)
-				}
+				helpers[function.Name.Name] = append(helpers[function.Name.Name], relative+" "+declarationName(function))
+				says[function.Name.Name] = append(says[function.Name.Name], names(declaration, function.Name)...)
 			}
-			reached := map[string]bool{}
-			for len(named) > 0 {
-				name := named[len(named)-1]
-				named = named[:len(named)-1]
-				if helpers[name] != nil && !reached[name] {
-					reached[name] = true
-					named = append(named, says[name]...)
-				}
+		}
+		reached := map[string]bool{}
+		for len(named) > 0 {
+			name := named[len(named)-1]
+			named = named[:len(named)-1]
+			if helpers[name] != nil && !reached[name] {
+				reached[name] = true
+				named = append(named, says[name]...)
 			}
-			for name, at := range helpers {
-				if !reached[name] {
-					unnamed = append(unnamed, at...)
-				}
+		}
+		for name, at := range helpers {
+			if !reached[name] {
+				unnamed = append(unnamed, at...)
 			}
-			return nil
-		}))
+		}
 	}
 	slices.Sort(unnamed)
 	return unnamed
@@ -151,8 +150,25 @@ func TestNoDeclarationIsReachedByNothing(t *testing.T) {
 		t.Errorf("a test file's helpers no file names = %q, want unnamed, the one only itself calls and probe.quiet, not the test, the named helper or the exported method", got)
 	}
 
-	outside := testcheck.Must(outsideMethods(t.Context(), checkoutRoot))(t)
+	outside := testcheck.Must(liveOutside())(t)
+	// The tagged walk shares its input with readers of the ordinary build.
+	host := testcheck.Must(liveModule())(t)
+	exports := maps.Clone(host.exports)
+	listings := map[string]listedPackage{}
+	for name, checked := range host.module {
+		listings[name] = *checked.listed
+	}
 	nothing := reachedByNothing(t, checkoutRoot, outside)
+	if !maps.Equal(exports, host.exports) {
+		t.Error("tagged test imports changed production export paths")
+	}
+	for name, before := range listings {
+		after := host.module[name].listed
+		if !slices.Equal(before.TestGoFiles, after.TestGoFiles) || !slices.Equal(before.XTestGoFiles, after.XTestGoFiles) ||
+			!slices.Equal(before.TestImports, after.TestImports) || !slices.Equal(before.XTestImports, after.XTestImports) {
+			t.Errorf("tagged tests changed the ordinary build of %s", name)
+		}
+	}
 	for _, key := range nothing {
 		t.Errorf("no command and no test reaches %s, so delete it", key)
 	}

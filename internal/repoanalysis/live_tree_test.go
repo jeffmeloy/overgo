@@ -20,6 +20,13 @@ var (
 	liveTreeCmdFirst = sync.OnceValues(func() (gosyntax.Snapshot, error) { return gosyntax.DiscoverGo(liveCheckout, "cmd", "internal") })
 )
 
+// The host's production graph and outside interface names are common to
+// all checkout checks. Fixtures and alternate builds have their own reads.
+var (
+	liveModule  = sync.OnceValues(func() (*moduleLoad, error) { return readModule(context.Background(), liveCheckout, nil) })
+	liveOutside = sync.OnceValues(func() (map[string]bool, error) { return outsideMethods(context.Background(), liveCheckout) })
+)
+
 // liveDocuments is the checkout's document census (CheckoutDocuments), measured once for every test that reads it.
 var liveDocuments = sync.OnceValues(func() ([]TrackedDocument, error) { return CheckoutDocuments(context.Background(), liveCheckout) })
 

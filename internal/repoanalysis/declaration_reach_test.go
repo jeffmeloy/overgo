@@ -429,9 +429,8 @@ const checkoutRoot = "../.."
 // checkoutSource returns the Go files of the checkout's commands and packages, and the interface methods declared outside the module.
 func checkoutSource(t *testing.T) (gosyntax.Snapshot, map[string]bool) {
 	t.Helper()
-	const root = checkoutRoot
 	snapshot := testcheck.Must(liveTreeCmdFirst())(t)
-	outside := testcheck.Must(outsideMethods(t.Context(), root))(t)
+	outside := testcheck.Must(liveOutside())(t)
 	return snapshot, outside
 }
 

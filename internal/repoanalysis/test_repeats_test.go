@@ -102,11 +102,11 @@ func testBodies(t *testing.T, load *moduleLoad) map[string][]bodySite {
 			built := checked.pkg
 			if len(testFiles) != 0 {
 				var info *types.Info
-				built, info, _ = load.check(checked.listed, importPath, append(slices.Clone(checked.files), testFiles...), nil)
+				built, info, _ = load.check(checked.listed, importPath, append(slices.Clone(checked.files), testFiles...), nil, nil)
 				read(testFiles, info)
 			}
 			if len(external) != 0 {
-				_, info, _ := load.check(checked.listed, importPath+"_test", external, built)
+				_, info, _ := load.check(checked.listed, importPath+"_test", external, built, nil)
 				read(external, info)
 			}
 		})

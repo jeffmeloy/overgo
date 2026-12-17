@@ -22,6 +22,22 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "verification",
+      "title": "Share repeated host analysis and require a real failed assertion for undo evidence.",
+      "steps": [
+        {
+          "id": "unfinished",
+          "title": "Keep interrupted tests in diagnostics without granting them assertion credit.",
+          "verify": "go test -count=1 ./internal/planverify -run '^TestExecuteClassifiesReportedTestFailuresAsAssertions$' \u0026\u0026 go test -count=1 ./internal/testevidence -run '^TestFailureSummary$' \u0026\u0026 go test -count=1 ./cmd/plan -run '^TestVerifyFailureSummary$'",
+          "files": [
+            "internal/planverify",
+            "internal/testevidence"
+          ],
+          "rationale": "The first verification/types run panicked in a test-only package. The verifier cited four unfinished tests as assertions. Require a named test failure in structured events and wrapper summaries. Preserve interrupted siblings, package failures and their diagnostic tails."
+        }
+      ]
+    },
+    {
       "id": "pilots",
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
@@ -650,7 +666,7 @@
     },
     {
       "id": "cleanup",
-      "title": "Batch broad changes by package in one retest window outside active comparisons. Use gate and coverage records to remove duplicate setup, preserve independent assertions and compare time to verdict, model reloads and net code before and after. Run the number census once.",
+      "title": "Batch demonstrated defects after the pilot measurements. Reuse fixtures and run each affected package once where possible. Keep coverage of new decisions and tolerances at the gate.",
       "steps": [
         {
           "id": "errors",
@@ -660,7 +676,7 @@
             "internal",
             "cmd"
           ],
-          "rationale": "Read references/retirement-a3c763c09/checkouts.tar.zst. Recount 532 dropped errors in 99 packages. Propagate errors at the call or report at the boundary. Separate err != nil from ordinary fallback in compound conditions, including landing reach and validation. Share branches only when they handle the error. Test both outcomes. Exempt documented infallible writes by type including strings.Builder, bytes.Buffer, hash.Hash and fmt.Fprint to them. Track tests and deferred cleanup separately.",
+          "rationale": "Rerun the two typed checks. Reconcile the archived 4e4e3b951 with current code. At a32236c87, 515 blank error discards in 95 packages and 320 compound drops in 77 packages were reproduced. Propagate failures or report them at the owning boundary. Preserve cancellation and atomic replacement. Require named failing assertions on undo. Avoid renaming unrelated constants.",
           "depends_on": [
             "pilots/scorecard",
             "pilots/memory-baseline",
@@ -668,21 +684,17 @@
           ]
         },
         {
-          "id": "boundaries",
-          "title": "Reconcile archived overgo-preset/nmn (abc7c6485) and overgo-pace (9d59605f2). Share the ComfyUI boundary and derive machine capacity, wait and cancellation behavior from their sources.",
-          "verify": "go test ./internal/sampling -count=1 -run '^TestADenoiseAtComfysBoundaryCutsTheSchedule$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestSamplingNumbersAreBoundOrDerived$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestMachineNumbersAreDerived$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestWaitNumbersAreEventsOrDeclaredLimits$'",
+          "id": "schedule",
+          "title": "Match the strict ComfyUI schedule cutoff and preserve cancellation while waiting for a recording.",
+          "verify": "go test ./internal/sampling -count=1 -run '^(TestADenoiseAtComfysBoundaryCutsTheSchedule|TestScheduleNumericsRejectUnrepresentableResults)$' \u0026\u0026 go test ./cmd/comfy-reference -count=1 -run '^TestAWaitOnComfyUIEndsWithItsCaller$'",
           "files": [
-            "internal/sampling",
+            "internal/sampling/schedules.go",
+            "internal/sampling/schedules_test.go",
+            "internal/sampling/ksampler",
             "internal/latentimage/runtime_cuda.go",
-            "internal/repoanalysis",
-            "internal/modeldevice",
-            "internal/overgodb",
-            "internal/processcontrol",
-            "cmd/comfy-reference",
-            "cmd/swap",
-            "internal/trainingworkflow"
+            "cmd/comfy-reference"
           ],
-          "rationale": "Match comfy/samplers.py at and around 0.9999. Only above it takes the full schedule. Bind GBNF, greedy, regex, adaptive decay, tail, DRY, regularizedBeta and UniPC guards. Recheck load and checkpoint capacity on current master. Derive card units from measured capacity. Replace four polls with events. Bind swap ReadHeaderTimeout to an external limit and training expiry to delivery. Test cancellation and release.",
+          "rationale": "SQA-901. Reproduce the boundary at 0.9999 and compare to pinned comfy/samplers.py on both sides. Verify a cancelled caller releases the wait and no clock ends a legitimate recording. Limit edits to affected paths.",
           "depends_on": [
             "pilots/scorecard",
             "pilots/memory-baseline",
@@ -690,29 +702,13 @@
           ]
         },
         {
-          "id": "definitions",
-          "title": "Bind decisions, reference formulas and all 36 command defaults at their source. Cover false-gain (0.05), media bytes (25,165,824) and image pixels (33,554,432) at the limit and one over. Retain preset and reading-room decisions.",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOwnerNumbersAreDecided$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestADecidedNumberIsTheAnswerItsCommitHolds$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^(TestFormulaNumbersAreDefinitions|TestQuantNumbersAreDefinitions)$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestNoNumericFlagDefaultIsTypedByHand$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^(TestValidateNumbersAreBoundOrDerived|TestSuiteSizesAreTheirRecords)$'",
+          "id": "quant",
+          "title": "Match pinned GGML encodings of tiny IQ2 and IQ3 groups, including skipped groups in reused buffers.",
+          "verify": "go test ./internal/quant -count=1 -run '^(TestSmallGroupsMatchPinnedGGML|TestSkippedGroupsAreIndependentOfEarlierBlocks)$'",
           "files": [
-            "internal/evaluation",
-            "internal/server",
-            "internal/decided",
-            "internal/repoanalysis",
-            "internal/audiodsp",
-            "internal/media",
-            "internal/vitencoder",
-            "internal/webuilane",
-            "internal/hostexpert",
-            "internal/dataset",
-            "internal/latentvideo",
-            "internal/seriesforecast",
-            "internal/hostmath",
-            "internal/thoughtbank",
-            "internal/quant",
-            "cmd",
-            "internal/discovery"
+            "internal/quant"
           ],
-          "rationale": "Use internal/decided. Match llama.cpp GROUP_MAX_EPS, Q3, QP and NVFP4, Slaney, Pillow, OpenCV, bicubic, WCAG, half, Snappy and Wan. Derive RevIN, SwiGLU and FastWeight from model or measurement. Bind discovery CatalogBound and SenseNova parity. Derive repeats and reportedTestWall from timings, WikiText, MOSS, repairs and Strata from suite records. Test changed and missing inputs. Revisit request limits when models declare them.\n\nSQA-867. Limit edits to reproduced defects or measured reliability gains.",
+          "rationale": "SQA-901. Six of nine exact encodings disagreed with llama.cpp 42fc2430 at the group cutoff. Check bytes below, at and above the cutoff and after nonzero blocks. Preserve independent dequantization checks. Keep unrelated formats unchanged.",
           "depends_on": [
             "pilots/scorecard",
             "pilots/memory-baseline",
@@ -720,41 +716,40 @@
           ]
         },
         {
-          "id": "measured-numbers",
-          "title": "Use measured draft acceptance for Strata policy and derive numerical floors from roundoff. Keep independent parity and real-model fusion counts.",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestStrataPolicyNumbersAreRead$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestNumericFloorsAreDerived$'",
+          "id": "parity",
+          "title": "Reject missing, masked and nonfinite parity errors per probe.",
+          "verify": "go test ./cmd/validate -count=1 -run '^(TestEveryProbeMeetsItsOwnLimit|TestWorstAbsoluteDifferenceRejectsMissingOrNonfinitePairs)$'",
+          "files": [
+            "cmd/validate/parity_bounds_test.go",
+            "cmd/validate/parity_sensenova.go",
+            "cmd/validate/parity_sensenova_device.go",
+            "cmd/validate/parity_vqa_device.go",
+            "cmd/validate/parity_vqa_evidence_policy.json",
+            "cmd/validate/parity_vqa_evidence_policy_test.go",
+            "cmd/validate/parity_vqa_fixtures.go"
+          ],
+          "rationale": "SQA-901. Reproduce false passes for empty, mismatched and nonfinite arrays and for a smaller error above its probe’s own limit. Bind each comparison to its independent reference. Preserve existing tolerances.",
+          "depends_on": [
+            "pilots/scorecard",
+            "pilots/memory-baseline",
+            "pilots/weight-audit"
+          ]
+        },
+        {
+          "id": "strata",
+          "title": "Replay draft policy on recorded Strata acceptance and charge every rejected token before tuning.",
+          "verify": "go test ./internal/strataspec -count=1 -run '^(TestDraftPolicy|TestDraftPolicyReplaysMeasuredAcceptance)$'",
           "card_work": true,
           "files": [
             "internal/strataspec",
-            "internal/inference",
-            "internal/repoanalysis",
-            "internal/server",
-            "internal/hostoptimizer",
-            "internal/optimizer",
-            "internal/hfconvert",
-            "internal/mosstrain",
-            "internal/cuda/executor"
+            "internal/inference/strata_round_generate.go",
+            "internal/inference/strata_round_tier.go"
           ],
-          "rationale": "Check staleRounds, both confident sites, strataDraftMinP and strataAdaptMinUses against recorded draft acceptance. Cover Guttman, host and card Newton-Schulz, LoRA scale, grid and GELU tolerances. Require unchanged outputs and fusion counts on the real workloads. A threshold with no derivation or measurement stays unresolved.\n\nSQA-867. Limit edits to reproduced defects or measured reliability gains.",
+          "rationale": "SQA-901. Compare observed accepted tokens and verification cost against the current policy. Retain negative results and leave policy unchanged absent a reproducible gain. Require exact real-model tokens and interleaved timings for a policy change. Exclude unrelated tolerances.",
           "depends_on": [
             "pilots/scorecard",
             "pilots/memory-baseline",
             "pilots/weight-audit"
-          ]
-        },
-        {
-          "id": "derive-or-decide",
-          "title": "Enforce the origin of every production decision after resolving each class",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoHandPickedNumberRemainsInCode$'",
-          "files": [
-            "internal/repoanalysis"
-          ],
-          "rationale": "Run the existing census once across the tree. Reject unexplained behavior constants, copied costs and renamed thresholds. Accept definitions, derived values, matching measurements and explicit owner decisions. File residual cases at their owning boundary with a focused verifier before closing this check. Check that oversized fixtures use the limits they must exceed.\n\nSQA-867. Limit edits to reproduced defects or measured reliability gains.",
-          "depends_on": [
-            "cleanup/errors",
-            "cleanup/boundaries",
-            "cleanup/definitions",
-            "cleanup/measured-numbers"
           ]
         }
       ]

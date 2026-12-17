@@ -1,7 +1,6 @@
 package repoanalysis
 
 import (
-	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -9,16 +8,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"overgo/internal/testcheck"
 	"overgo/internal/testevidence"
 )
-
-// liveModule is the checkout's module listed and type-checked once (loadModule) for every test of the package that
-// reads the tree by its types.
-var liveModule = sync.OnceValues(func() (*moduleLoad, error) { return loadModule(context.Background(), liveCheckout) })
 
 // errorConditionDrops are the lines of the if statements of a file whose condition drops an error of type error: one
 // compared with nil by == anywhere among conditions joined by && and ||, which the branch not taken loses, and one

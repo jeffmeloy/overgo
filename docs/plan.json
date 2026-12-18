@@ -67,9 +67,10 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestWeightAuditReportsTeacherRetentionRankAndServedCost$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "cmd/evaluate"
           ],
-          "rationale": "Use profile dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 and package 1c4c6dda. Keep five depth and five retention families outside 5842ea86. Keep rank 48, all 524 untouched tensors and the matching SFT graph. Require a predeclared depth gain and protected bounds. Generate each depth source once from its separate native seed. Compare to the unchanged parent. Charge capture, fit, load and serving. Keep misses and inconclusive results. Never select rank or refit on audit outcomes."
+          "rationale": "Use profile dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 and 1c4c6dda. The 5bc0d6c0 preflight verified 524 unchanged tensors, the SFT graph and estimator 715fade1 twice. Keep five depth and five retention families outside 5842ea86. Declare depth gain and protected bounds first. Generate each depth source once from its own seed. Pair rank 48 with parent 64. Charge capture, fit, load and serving. Keep misses and inconclusive results. No refit or rank selection."
         },
         {
           "id": "frozen-memory",
@@ -84,7 +85,7 @@
             "internal/modelrecipe",
             "internal/evaluation"
           ],
-          "rationale": "Bind cache reuse to keys, table generation, reader, recipe and project. Include exact lookup with abstentions (c52ec03a), native, shuffled keys, parameter-matched adapter and costed retrieval. Score supplied facts separately. Audit fresh families once. Require free recall gains over the best cheap control within reverse recall, truthfulness, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Record missing inputs and inconclusive results.",
+          "rationale": "The acdbf444 table and 3273bfd4 reader test 0.8B to 4B only. Bind cache to keys, version, reader, recipe and project. Compare exact lookup with abstentions, native, shuffled keys, parameter-matched adapter and costed retrieval. Separate supplied facts. Audit fresh families once. Require free recall gains over the best cheap control within reverse, truth, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Keep negative or missing evidence.",
           "depends_on": [
             "pilots/memory-baseline"
           ]

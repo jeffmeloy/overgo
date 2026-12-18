@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,7 +12,9 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/latentimage"
 	"overgo/internal/modelartifact"
+	"overgo/internal/strictjson"
 	"overgo/internal/tensor/dtype"
+	"overgo/internal/vitencoder"
 )
 
 func readPair(path, site string) (artifact.ID, composition.ThinMap, error) {
@@ -26,49 +29,163 @@ func readPair(path, site string) (artifact.ID, composition.ThinMap, error) {
 	return id, m, nil
 }
 
-// pilotTeacher admits only the pinned local control adapter. The native
-// generator and the teacher are separate imports.
-func pilotTeacher(roots dataroot.Roots, site, model string) (evaluation.WeightTeacher, error) {
+// pilotAdapter locates the declared control teacher shared by fitting and replay.
+func pilotAdapter(roots dataroot.Roots) (string, string, error) {
 	declaration, err := modelartifact.ReadLocalImport(filepath.Join("internal", "modelrecipe", "moss_ultra_import.json"))
 	if err != nil {
-		return evaluation.WeightTeacher{}, err
+		return "", "", err
 	}
 	for _, f := range declaration.Files {
 		if f.Path != "adapters/moss-control.safetensors" || f.Role != "adapter" || f.License != "Apache-2.0" {
 			continue
 		}
-		path := filepath.Join(roots.Models, declaration.Name, filepath.FromSlash(f.Path))
-		id, m, err := readPair(path, site)
-		if err != nil || id.DigestHex() != f.SHA256 {
-			return evaluation.WeightTeacher{}, errors.Join(err, errors.New("evaluate: changed teacher adapter"))
-		}
-		write := func(candidate composition.ThinMap) ([]byte, composition.ThinMap, error) {
-			data, loaded, err := exportPair(roots.Scratch(), site, candidate)
-			current, check := artifact.IdentifyFile(artifact.KindFile, path)
-			if check != nil || current != id {
-				return nil, loaded, errors.Join(check, errors.New("evaluate: changed teacher or site during export"))
-			}
-			return data, loaded, err
-		}
-		assemble := func(patch artifact.Content) (out evaluation.WeightPackage, err error) {
-			dir, err := os.MkdirTemp(roots.Scratch(), "pilot-package-")
-			if err != nil {
-				return out, err
-			}
-			defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-			file := filepath.Join(dir, "projection.safetensors")
-			if err := os.WriteFile(file, patch.Data, 0o600); err != nil {
-				return out, err
-			}
-			assembled, err := latentimage.ReplaceAdapterPair(model, path, file, site, filepath.Join(dir, "adapters"), id, patch.Descriptor.ID)
-			if err != nil {
-				return out, err
-			}
-			return evaluation.WeightPackage{Adapter: assembled.ID, Unchanged: assembled.Unchanged, Graph: assembled.Graph, Channels: assembled.Channels}, nil
-		}
-		return evaluation.WeightTeacher{ID: id, Factors: m, Export: write, Assemble: assemble}, nil
+		return filepath.Join(roots.Models, declaration.Name, filepath.FromSlash(f.Path)), f.SHA256, nil
 	}
-	return evaluation.WeightTeacher{}, errors.New("evaluate: no declared control teacher")
+	return "", "", errors.New("evaluate: no declared control teacher")
+}
+
+// pilotTeacher admits only the pinned local control adapter. The native
+// generator and the teacher are separate imports.
+func pilotTeacher(roots dataroot.Roots, site, model string) (evaluation.WeightTeacher, error) {
+	path, digest, err := pilotAdapter(roots)
+	if err != nil {
+		return evaluation.WeightTeacher{}, err
+	}
+	id, m, err := readPair(path, site)
+	if err != nil || id.DigestHex() != digest {
+		return evaluation.WeightTeacher{}, errors.Join(err, errors.New("evaluate: changed teacher adapter"))
+	}
+	write := func(candidate composition.ThinMap) ([]byte, composition.ThinMap, error) {
+		data, loaded, err := exportPair(roots.Scratch(), site, candidate)
+		current, check := artifact.IdentifyFile(artifact.KindFile, path)
+		if check != nil || current != id {
+			return nil, loaded, errors.Join(check, errors.New("evaluate: changed teacher or site during export"))
+		}
+		return data, loaded, err
+	}
+
+	assemble := func(patch artifact.Content) (out evaluation.WeightPackage, err error) {
+		dir, err := os.MkdirTemp(roots.Scratch(), "pilot-package-")
+		if err != nil {
+			return out, err
+		}
+		defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+		return assembleWeight(model, path, site, dir, id, patch)
+	}
+	return evaluation.WeightTeacher{ID: id, Factors: m, Export: write, Assemble: assemble}, nil
+}
+
+func assembleWeight(model, path, site, dir string, id artifact.ID, patch artifact.Content) (out evaluation.WeightPackage, err error) {
+	file := filepath.Join(dir, "projection.safetensors")
+	if err := os.WriteFile(file, patch.Data, 0o600); err != nil {
+		return out, err
+	}
+	assembled, err := latentimage.ReplaceAdapterPair(model, path, file, site, filepath.Join(dir, "adapters"), id, patch.Descriptor.ID)
+	if err != nil {
+		return out, err
+	}
+	return evaluation.WeightPackage{Adapter: assembled.ID, Unchanged: assembled.Unchanged, Graph: assembled.Graph, Channels: assembled.Channels}, nil
+}
+
+type weightInputs struct {
+	Model   artifact.ID            `json:"model"`
+	Weight  evaluation.PilotWeight `json:"weight"`
+	Depth   artifact.ID            `json:"depth"`
+	Witness artifact.ID            `json:"development_image"`
+}
+
+// linkInput links a declared file into a fresh private tree. Never replace
+// an existing component, even when it would contain identical bytes.
+func linkInput(source, destination string) error {
+	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
+		return err
+	}
+	return os.Link(source, destination)
+}
+
+// checkWeightInputs stages the native inventory without adding anything to
+// either import. Only the named adapter differs between the two requests.
+func checkWeightInputs(ctx context.Context, roots dataroot.Roots, model string, manifest artifact.Manifest, weight evaluation.PilotWeight, patch artifact.Content, raw []byte, image artifact.ID) (inputs weightInputs, err error) {
+	teacher, digest, err := pilotAdapter(roots)
+	p := weight.Package
+	if err != nil || p == nil || weight.Teacher.DigestHex() != digest || weight.Patch != patch.Descriptor.ID || weight.Site != latentimage.RotaryAttentionProjection {
+		return inputs, errors.Join(err, errors.New("evaluate: incompatible teacher or patch"))
+	}
+	var request latentimage.Request
+	if err := strictjson.DecodeBytes(raw, &request); err != nil || request.Control != nil || request.Adapter != "" || request.Adapters != nil || request.AdapterStrength != nil || request.Preset != "" || image.Kind() != artifact.KindOutput {
+		return inputs, errors.Join(err, errors.New("evaluate: expected unmodified native development request"))
+	}
+	dir, err := os.MkdirTemp(roots.Scratch(), "weight-inputs-")
+	if err != nil {
+		return inputs, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	root := filepath.Join(dir, "native")
+	for _, component := range manifest.Components {
+		name, err := filepath.Localize(component.Name)
+		if err != nil {
+			return inputs, err
+		}
+		if err := linkInput(filepath.Join(model, name), filepath.Join(root, name)); err != nil {
+			return inputs, err
+		}
+	}
+	staged, err := modelartifact.FromHFPathContext(ctx, root, nil)
+	if err != nil || staged.Manifest.ID != manifest.ID {
+		return inputs, errors.Join(err, errors.New("evaluate: private generator differs from the native model"))
+	}
+	actual, err := assembleWeight(root, teacher, weight.Site, dir, weight.Teacher, patch)
+	if err != nil || actual.Adapter != p.Adapter || actual.Graph != p.Graph || actual.Channels != p.Channels || actual.Unchanged != p.Unchanged {
+		return inputs, errors.Join(err, errors.New("evaluate: frozen control adapter did not replay"))
+	}
+	// depth-anything/Depth-Anything-V2-Small 03876f8651c73a60fe4c2c48294e09fcb6838fcf, Apache-2.0.
+	const depthDigest = "715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378"
+	catalog := latentimage.CatalogIn(root)
+	var estimator string
+	for _, arm := range []struct {
+		name, path string
+		id         artifact.ID
+		rank       int
+	}{
+		{"moss-control", teacher, weight.Teacher, weight.TeacherRank},
+		{"compiled", filepath.Join(dir, "adapters", filepath.Base(teacher)), p.Adapter, weight.Rank},
+	} {
+		request.Adapter, request.Control = arm.name, nil
+		if err := latentimage.Admit(request); err != nil {
+			return inputs, err
+		}
+		plain, err := request.Beside(root, catalog)
+		if err != nil || len(plain) != 1 {
+			return inputs, errors.Join(err, errors.New("evaluate: unexpected retention inputs"))
+		}
+		if err := linkInput(arm.path, plain[0]); err != nil {
+			return inputs, err
+		}
+		id, down, _, err := latentimage.ReadAdapterPair(plain[0], weight.Site)
+		if err != nil || id != arm.id || len(down) != arm.rank {
+			return inputs, errors.Join(err, errors.New("evaluate: unexpected adapter or rank"))
+		}
+		request.Control = &latentimage.DepthControl{Picture: image.String()}
+		if err := latentimage.Admit(request); err != nil {
+			return inputs, err
+		}
+		depth, err := request.Beside(root, catalog)
+		if err != nil || len(depth) != 2 || depth[0] != plain[0] || estimator != "" && estimator != depth[1] {
+			return inputs, errors.Join(err, errors.New("evaluate: different depth inputs"))
+		}
+		estimator = depth[1]
+	}
+	if err := linkInput(filepath.Join(roots.Models, "depth-anything-v2-small", filepath.Base(estimator)), estimator); err != nil {
+		return inputs, err
+	}
+	depth, err := artifact.IdentifyFile(artifact.KindFile, estimator)
+	if err != nil || depth.DigestHex() != depthDigest {
+		return inputs, errors.Join(err, errors.New("evaluate: changed depth estimator"))
+	}
+	if _, err := vitencoder.LoadDepthAnything(estimator); err != nil {
+		return inputs, err
+	}
+	return weightInputs{manifest.ID, weight, depth, image}, nil
 }
 
 // exportPair checks the exact BF16 factors through the serving adapter reader.

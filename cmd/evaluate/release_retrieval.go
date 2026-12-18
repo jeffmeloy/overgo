@@ -258,6 +258,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 
 type pilotOptions struct {
 	template, drawTemplate, judgeTemplate, replayTemplate               string
+	weightInputs                                                        string
 	bind, model, baseline, donor, capture, solve, condition, draw       string
 	panel, judge, projector, search, compare, drawComparison            string
 	judgeComparison, replayComparison, values, recoverDraw              string
@@ -290,9 +291,12 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 			return errors.New("evaluate: expected a frozen comparison profile")
 		}
 	}
-	if id := cmp.Or(pilot.template, pilot.replayTemplate, pilot.drawTemplate, pilot.compare, pilot.probe, pilot.calibrate, pilot.compile, pilot.pack); id != "" {
+	if id := cmp.Or(pilot.template, pilot.replayTemplate, pilot.drawTemplate, pilot.compare, pilot.probe, pilot.calibrate, pilot.compile, pilot.pack, pilot.weightInputs); id != "" {
 		operation, err = artifact.ParseID(id)
 		if err != nil || operation.Kind() != artifact.KindEvidence {
+			if pilot.weightInputs != "" {
+				return errors.New("evaluate: expected a frozen weight package")
+			}
 			if pilot.drawTemplate != "" || pilot.replayTemplate != "" {
 				return errors.New("evaluate: expected a calibration receipt")
 			}
@@ -471,6 +475,21 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 	frozen, err := qualified.BindPilots(ctx, store, def, site, uint64(profile.Prompt.MaxTokens), prior)
 	if err != nil {
 		return err
+	}
+	if o.weightInputs != "" {
+		weight, patch, witness, err := qualified.WeightInputs(ctx, store, operation)
+		if err != nil {
+			return err
+		}
+		request, err := artifact.RequireTypedContent(ctx, store, witness.Request)
+		if err != nil {
+			return err
+		}
+		inputs, err := checkWeightInputs(ctx, roots, model, source.Inventory.Manifest, weight, patch, request.Data, witness.Image)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(inputs)
 	}
 	var requests artifact.ID
 	var captures []evaluation.PilotCapture

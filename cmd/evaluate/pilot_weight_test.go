@@ -2,11 +2,31 @@ package main
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"overgo/internal/composition"
+	"overgo/internal/dataroot"
+	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
+
+// TestWeightInputsRequireFrozenPackage rejects an unfrozen choice or a
+// second operation before reading a model or opening a panel.
+func TestWeightInputsRequireFrozenPackage(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	args := []string{"-qualify-release", "missing", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "base", "-check-weight-inputs", "teacher"}
+	if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "frozen weight package") {
+		t.Fatalf("weight readiness needs a frozen package, got %v", err)
+	}
+	for _, flag := range []string{"-package-pilots", "-draw-pilots", "-weight-panel", "-judge", "-pilot-donor"} {
+		if err := runEvaluationCommand(append(args, flag, "extra")...); err == nil || !strings.Contains(err.Error(), "usage:") {
+			t.Fatalf("combined weight input check with %s: %v", flag, err)
+		}
+	}
+}
 
 // TestPilotExportReloadsBF16AtTheOriginalSite verifies rounding, input
 // preservation and deterministic output including the safetensors header.

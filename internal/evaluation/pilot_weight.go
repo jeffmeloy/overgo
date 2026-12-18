@@ -371,27 +371,53 @@ type weightPanel struct {
 	SourceSeeds []uint64          `json:"source_seeds"`
 }
 
+func readWeightPackage(ctx context.Context, store artifact.Reader, id, base, control artifact.ID) (PilotWeight, ProbeResult, error) {
+	p, err := artifact.RequireJSON[WeightPackage](ctx, store, weightPackageContract, id)
+	if err != nil || p.Receipt.Valid() || p.Graph.Kind() != artifact.KindProfile || p.Adapter.Kind() != artifact.KindFile || p.Unchanged <= 0 || p.Channels <= 0 || p.Build == "" || p.Environment.Kind() != artifact.KindEvidence {
+		return PilotWeight{}, ProbeResult{}, errors.Join(err, errors.New("evaluation: missing assembled package"))
+	}
+	fit, err := artifact.RequireJSON[PilotWeight](ctx, store, pilotWeightContract, p.Fit)
+	if err != nil || fit.Receipt.Valid() || fit.Package != nil || base.Kind() != artifact.KindRecipe || fit.Base != base || fit.Teacher.Kind() != artifact.KindFile ||
+		fit.Patch.Kind() != artifact.KindFile || fit.Teacher == fit.Patch || fit.Teacher == p.Adapter || fit.Patch == p.Adapter || fit.Rank <= 0 || fit.Rank >= fit.TeacherRank || fit.Site == "" {
+		return PilotWeight{}, ProbeResult{}, errors.Join(err, errors.New("evaluation: incompatible weight fit"))
+	}
+	probe, err := artifact.RequireJSON[ProbeResult](ctx, store, probeResultContract, fit.Probe)
+	w := probe.Draws.Witness
+	if err != nil || !control.Valid() || probe.Panel != control || probe.Receipt.Valid() || w.Arm != "native" || w.Failure != "" || w.Request.Kind() != artifact.KindFile || w.Image.Kind() != artifact.KindOutput ||
+		probe.Judged.Judge.Model.Kind() != artifact.KindModel || probe.Judged.Judge.Recipe.Kind() != artifact.KindRecipe || probe.Judged.Judge.Projection.Kind() != artifact.KindRecipe {
+		return PilotWeight{}, ProbeResult{}, errors.Join(err, errors.New("evaluation: changed weight control panel"))
+	}
+	fit.Receipt, p.Receipt, fit.Package = p.Fit, id, &p
+	return fit, probe, nil
+}
+
+// WeightInputs reopens the frozen patch and its native development witness
+// without reading the audit panel, solving again or publishing new weights.
+func (q QualifiedRelease) WeightInputs(ctx context.Context, store artifact.Reader, id artifact.ID) (PilotWeight, artifact.Content, PilotDraw, error) {
+	fit, probe, err := readWeightPackage(ctx, store, id, q.binding.Generator, q.native.Panel)
+	if err != nil || probe.Judged.Judge != q.native.Judge {
+		return PilotWeight{}, artifact.Content{}, PilotDraw{}, errors.Join(err, errors.New("evaluation: unbound weight development control"))
+	}
+	patch, err := artifact.RequireTypedContent(ctx, store, fit.Patch)
+	if err != nil || weightPatchContract.ValidateContent(patch, fit.Patch) != nil || len(patch.Data) != fit.Bytes {
+		return PilotWeight{}, artifact.Content{}, PilotDraw{}, errors.Join(err, errors.New("evaluation: changed weight patch"))
+	}
+	return fit, patch, probe.Draws.Witness, nil
+}
+
 // FreezeWeightPanel binds a previously assembled package to the native
 // generator and judge of its probe without rendering or opening an audit.
 func (s TIFASample) FreezeWeightPanel(ctx context.Context, store artifact.Repository, id artifact.ID, build string) (artifact.ID, error) {
 	var zero artifact.ID
 	selected, err := s.identity()
-	if err != nil || selected != s.Selection || s.native.Kind() != artifact.KindRecipe {
-		return zero, errors.Join(err, errors.New("evaluation: changed scorecard sample"))
+	if err != nil || selected != s.Selection || build == "" {
+		return zero, errors.Join(err, errors.New("evaluation: changed scorecard sample or missing build"))
 	}
-	p, err := artifact.RequireJSON[WeightPackage](ctx, store, weightPackageContract, id)
-	if err != nil || p.Receipt.Valid() || p.Graph.Kind() != artifact.KindProfile || p.Adapter.Kind() != artifact.KindFile || p.Unchanged <= 0 || p.Channels <= 0 || build == "" {
-		return zero, errors.Join(err, errors.New("evaluation: missing assembled package"))
+	fit, probe, err := readWeightPackage(ctx, store, id, s.native, s.Control)
+	if err != nil {
+		return zero, err
 	}
-	fit, err := artifact.RequireJSON[PilotWeight](ctx, store, pilotWeightContract, p.Fit)
-	if err != nil || fit.Receipt.Valid() || fit.Package != nil || fit.Base != s.native || fit.Teacher.Kind() != artifact.KindFile || fit.Teacher == p.Adapter || fit.Patch == p.Adapter || fit.Rank <= 0 || fit.Rank >= fit.TeacherRank {
-		return zero, errors.Join(err, errors.New("evaluation: incompatible weight fit"))
-	}
-	probe, err := artifact.RequireJSON[ProbeResult](ctx, store, probeResultContract, fit.Probe)
-	if err != nil || probe.Panel != s.Control || probe.Receipt.Valid() || probe.Draws.Witness.Arm != "native" || probe.Draws.Witness.Failure != "" ||
-		probe.Judged.Judge.Model.Kind() != artifact.KindModel || probe.Judged.Judge.Recipe.Kind() != artifact.KindRecipe || probe.Judged.Judge.Projection.Kind() != artifact.KindRecipe {
-		return zero, errors.Join(err, errors.New("evaluation: changed weight control panel"))
-	}
+	p := fit.Package
 	template, err := artifact.RequireTypedContent(ctx, store, probe.Draws.Witness.Request)
 	if err != nil {
 		return zero, err

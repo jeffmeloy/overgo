@@ -193,6 +193,7 @@ func run() error {
 	judgeTemplate := flag.String("judge-pilot-calibration", "", "with -pilot-donor, -judge and -projector, judge the recorded calibration draws")
 	calibratePilots := flag.String("calibrate-pilots", "", "with -pilot-donor, recheck all development matrices and freeze the native fallback if no bridge qualified")
 	packagePilots := flag.String("package-pilots", "", "with -pilot-donor, verify and assemble the complete control adapter from a frozen weight fit receipt")
+	weightInputs := flag.String("check-weight-inputs", "", "with -pilot-baseline, verify a frozen adapter package, its parent and depth estimator on the native layout without rendering")
 	compilePilots := flag.String("compile-pilots", "", "with -pilot-donor, compile the local control teacher's attention patch from a development probe receipt")
 	probePilots := flag.String("probe-pilots", "", "with -pilot-donor, draw the paired development interventions for a frozen search receipt")
 	judgeProbes := flag.String("judge-probes", "", "with -pilot-donor, -judge and -projector, judge the recorded development interventions")
@@ -256,6 +257,12 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
+	if *weightInputs != "" {
+		if *qualifyRelease == "" || *modelPath == "" || *bindPilots == "" || *pilotBaseline == "" || flag.NArg() != 0 || flag.NFlag() != 5 {
+			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> -pilot-baseline <profile id> -check-weight-inputs <package id>")
+		}
+		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{bind: *bindPilots, model: *modelPath, baseline: *pilotBaseline, weightInputs: *weightInputs})
+	}
 	operation := *replayTemplate != "" || *templatePilots != "" || *drawTemplate != "" || *judgeTemplate != "" || *packagePilots != "" || *compilePilots != "" || *calibratePilots != "" || *probePilots != "" || *judgeProbes != "" || *capturePilots != "" || *solvePilots != "" || *recoverPilot != "" || *valuePilots != "" || *conditionPilots != "" || *drawPilots != "" || *judgePilots != "" || *comparePilots != "" || *drawComparison != "" || *judgeComparison != "" || *replayComparison != ""
 	if *bindPilots != "" || *pilotBaseline != "" || *pilotDonor != "" || operation || *searchPilots != "" {
 		count := 3

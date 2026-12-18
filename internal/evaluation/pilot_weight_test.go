@@ -1,11 +1,74 @@
 package evaluation
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"slices"
 	"testing"
+
+	"overgo/internal/artifact"
+	"overgo/internal/overgodbtest"
+	"overgo/internal/testcheck"
 )
+
+// TestWeightInputsBindNativeTeacherAndPatch reopens a complete package
+// without a panel, a renderer or a solver. A valid ID alone is insufficient.
+func TestWeightInputsBindNativeTeacherAndPatch(t *testing.T) {
+	t.Parallel()
+	type reader interface {
+		WeightInputs(context.Context, artifact.Reader, artifact.ID) (PilotWeight, artifact.Content, PilotDraw, error)
+	}
+	ctx := t.Context()
+	store := overgodbtest.Open(t, t.TempDir())
+	q := QualifiedRelease{}
+	q.binding.Generator = planID(t, artifact.KindRecipe, "base")
+	q.native.Panel = planID(t, artifact.KindProfile, "open")
+	q.native.Judge = MediaRuntime{Model: planID(t, artifact.KindModel, "judge"), Recipe: planID(t, artifact.KindRecipe, "judge"), Projection: planID(t, artifact.KindRecipe, "vision")}
+	inputs, ok := any(q).(reader)
+	if !ok {
+		t.Fatal("no way to verify the adapter pair before opening an audit")
+	}
+	patch := testcheck.Must(weightPatchContract.ContentBytes([]byte("patch")))(t)
+	witness := PilotDraw{Arm: "native", Request: planID(t, artifact.KindFile, "request"), Image: planID(t, artifact.KindOutput, "source"),
+		Case: planID(t, artifact.KindEvidence, "case"), Run: planID(t, artifact.KindRun, "native")}
+	search := planID(t, artifact.KindEvidence, "search")
+	probe := testcheck.Must(artifact.JSONContent(probeResultContract, ProbeResult{Panel: q.native.Panel, Search: search,
+		Draws: PilotDraws{Projection: search, Witness: witness}, Judged: PilotJudgments{Projection: search, Judge: q.native.Judge}}))(t)
+	testcheck.Must(artifact.Publish(ctx, store, artifact.Batch{Key: "weight/input", Contents: []artifact.Content{patch, probe}}))(t)
+	fit := PilotWeight{Base: q.binding.Generator, Probe: probe.Descriptor.ID, Teacher: planID(t, artifact.KindFile, "teacher"), Site: "projection", TeacherRank: 2, Rank: 1, Patch: patch.Descriptor.ID, Bytes: len(patch.Data),
+		Input: planID(t, artifact.KindEvidence, "input"), Capture: planID(t, artifact.KindEvidence, "capture")}
+	pkg := WeightPackage{Adapter: planID(t, artifact.KindFile, "candidate"), Unchanged: 1, Graph: planID(t, artifact.KindProfile, "graph"), Channels: 2, Build: planTestCommit, Environment: planID(t, artifact.KindEvidence, "env")}
+	save := func(f PilotWeight, p WeightPackage) artifact.ID {
+		record := testcheck.Must(artifact.JSONContent(pilotWeightContract, f))(t)
+		p.Fit = record.Descriptor.ID
+		part := testcheck.Must(artifact.JSONContent(weightPackageContract, p))(t)
+		id := part.Descriptor.ID
+		testcheck.Must(artifact.Publish(ctx, store, artifact.Batch{Key: "weight/" + id.DigestHex(), Contents: []artifact.Content{record, part}}))(t)
+		return id
+	}
+	id := save(fit, pkg)
+	got, data, draw, err := inputs.WeightInputs(ctx, store, id)
+	if err != nil || got.Package == nil || got.Package.Receipt != id || got.Receipt != got.Package.Fit || got.Teacher != fit.Teacher || !slices.Equal(data.Data, patch.Data) || draw != witness {
+		t.Fatal("lost a bound weight input", got, draw, err)
+	}
+	for _, edit := range []func(*PilotWeight, *WeightPackage){
+		func(f *PilotWeight, p *WeightPackage) { f.Base = planID(t, artifact.KindRecipe, "other") },
+		func(f *PilotWeight, p *WeightPackage) { f.Rank = f.TeacherRank },
+		func(f *PilotWeight, p *WeightPackage) { f.Bytes++ },
+		func(f *PilotWeight, p *WeightPackage) { f.Patch = planID(t, artifact.KindFile, "missing") },
+		func(f *PilotWeight, p *WeightPackage) { p.Adapter = f.Teacher },
+		func(f *PilotWeight, p *WeightPackage) { p.Adapter = f.Patch },
+		func(f *PilotWeight, p *WeightPackage) { p.Graph = f.Patch },
+		func(f *PilotWeight, p *WeightPackage) { p.Unchanged = 0 },
+	} {
+		f, p := fit, pkg
+		edit(&f, &p)
+		if _, _, _, err := inputs.WeightInputs(ctx, store, save(f, p)); err == nil {
+			t.Fatal("accepted incompatible package", f, p)
+		}
+	}
+}
 
 // TestWeightPanelReservesFreshFamiliesBeforeDrawing checks the order of the
 // two panels, shared depth prompts and separate source noise.

@@ -15,6 +15,7 @@ type TensorTransform struct {
 }
 
 const (
+	transformRoundBF16   = "round-bf16-f32"
 	transformAddOne      = "add-one-f32"
 	transformAddOneBF16  = "add-one-bf16-f32"
 	transformNegateExp   = "negative-exp-f32"
@@ -24,6 +25,8 @@ const (
 
 func (t TensorTransform) apply(data []byte, elementSize uint64) error {
 	switch t.Operation {
+	case transformRoundBF16:
+		return roundBF16F32(data, elementSize)
 	case transformAddOneBF16:
 		return addOneBF16F32(data, elementSize)
 	case transformAddOne:

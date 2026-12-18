@@ -39,6 +39,8 @@ type drawPanel struct {
 	requests      pilotRequests
 	branches      map[artifact.ID][]PilotPrompt
 	held          PilotDraw
+	// budget limits additional device work after capture, including replayed attempts.
+	budget time.Duration
 }
 
 // openDraws checks the entire projection, including failed arms, before any GPU work.
@@ -70,20 +72,25 @@ func (q QualifiedRelease) openDraws(ctx context.Context, store artifact.Reader, 
 	return q.loadPanel(ctx, store, data, source, id, stage, check)
 }
 
-func (q QualifiedRelease) loadPanel(ctx context.Context, store artifact.Reader, data pilotData, source projectionSource, id artifact.ID, stage runrecord.StageReceipt, check projectionCheck) (drawPanel, error) {
-	var panel drawPanel
-	var prompts []PilotPrompt
-	report, err := q.replayProjection(ctx, store, data, source, id, stage, func(index int, ids []int, hidden []float32) error {
+// collect appends each prompt only after its token and state checks pass.
+func (check projectionCheck) collect(prompts *[]PilotPrompt) projectionCheck {
+	return func(index int, ids []int, hidden []float32) error {
 		if err := check(index, ids, hidden); err != nil {
 			return err
 		}
-		prompts = append(prompts, PilotPrompt{ids, hidden})
+		*prompts = append(*prompts, PilotPrompt{ids, hidden})
 		return nil
-	})
+	}
+}
+
+func (q QualifiedRelease) loadPanel(ctx context.Context, store artifact.Reader, data pilotData, source projectionSource, id artifact.ID, stage runrecord.StageReceipt, check projectionCheck) (drawPanel, error) {
+	var panel drawPanel
+	var prompts []PilotPrompt
+	report, err := q.replayProjection(ctx, store, data, source, id, stage, check.collect(&prompts))
 	if err != nil {
 		return panel, err
 	}
-	panel = drawPanel{stage.ID, stage.Recipe, report, data.report, data.requests, map[artifact.ID][]PilotPrompt{}, PilotDraw{}}
+	panel = drawPanel{stage: stage.ID, recipe: stage.Recipe, report: report, pool: data.report, requests: data.requests, branches: map[artifact.ID][]PilotPrompt{}}
 	for _, arm := range report.Arms {
 		if arm.Failure == "" {
 			n := report.Development + 1
@@ -183,6 +190,11 @@ func (q QualifiedRelease) DrawPilots(ctx context.Context, store artifact.Reposit
 }
 
 func (p drawPanel) render(ctx context.Context, store artifact.Repository, build string, env runrecord.Environment, requests []drawRequest, draw pilotRenderer) (PilotDraws, error) {
+	var cost pilotCost
+	var charges pilotCharges
+	if p.budget > 0 {
+		charges = pilotCharges{}
+	}
 	out := PilotDraws{Projection: p.report.Input}
 	if env.Backend == "cuda" && (env.Libraries.Partial() || env.Libraries.CuDNN == 0) {
 		return out, errors.New("evaluation: missing decoder environment")
@@ -245,9 +257,17 @@ func (p drawPanel) render(ctx context.Context, store artifact.Repository, build 
 			continue
 		}
 		for i := range requests {
+			if p.budget > 0 && cost.Device >= p.budget {
+				return out, errors.New("evaluation: calibration device budget exhausted")
+			}
 			result, err := one(i, arm, false)
 			if err != nil {
 				return out, err
+			}
+			if charges != nil {
+				if err := charges.charge(&cost, result.Run, result.pilotExpense); err != nil {
+					return out, err
+				}
 			}
 			out.Draws = append(out.Draws, result)
 			if arm.probe != nil && arm.probe.Site == "" && (result.Failure != "" || result.Image != requests[i].witness) {

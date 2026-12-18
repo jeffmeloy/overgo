@@ -400,9 +400,16 @@ func addOneBF16F32(data []byte, elementSize uint64) error {
 	if err := addOneF32(data, elementSize); err != nil {
 		return err
 	}
+	return roundBF16F32(data, elementSize)
+}
+
+func roundBF16F32(data []byte, elementSize uint64) error {
+	if elementSize != 4 {
+		return errors.New("BF16 rounding requires an F32 payload")
+	}
 	for index := 0; index+4 <= len(data); index += 4 {
 		value := math.Float32frombits(binary.LittleEndian.Uint32(data[index:]))
-		binary.LittleEndian.PutUint32(data[index:], math.Float32bits(dtype.BF16ToFloat32(dtype.Float32ToBF16(value))))
+		binary.LittleEndian.PutUint32(data[index:], math.Float32bits(dtype.RoundBF16(value)))
 	}
 	return nil
 }

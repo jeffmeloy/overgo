@@ -76,7 +76,6 @@ func (data pilotData) factors(ctx context.Context, store artifact.Reader, arm Pi
 func (data pilotData) project(ctx context.Context, store artifact.Reader, arm PilotArm) ([][]byte, error) {
 	var f composition.ThinMap
 	var penalty float64
-	x, y := data.donor.Cost.Width, data.native.Cost.Width
 	if arm.Name != "native" {
 		var err error
 		f, err = data.factors(ctx, store, arm)
@@ -85,9 +84,14 @@ func (data pilotData) project(ctx context.Context, store artifact.Reader, arm Pi
 		}
 		penalty = arm.Trials[arm.Best].Penalty
 	}
+	return data.applyMap(f, penalty, arm.Name == "native")
+}
+
+func (data pilotData) applyMap(f composition.ThinMap, penalty float64, native bool) ([][]byte, error) {
+	x, y := data.donor.Cost.Width, data.native.Cost.Width
 	var out [][]byte
 	err := data.requests.projections(func(index int, pair pilotPair) error {
-		if arm.Name == "native" {
+		if native {
 			out = append(out, data.native.Matrices[index])
 			return nil
 		}

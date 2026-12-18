@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"math"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -14,7 +15,7 @@ import (
 	"overgo/internal/testcheck"
 )
 
-// TestConditionalHiddenOutputRequiresNativeTextWeights checks the mixed-precision Qwen3.5-4B text tower.
+// TestConditionalHiddenOutputRequiresNativeTextWeights checks the BF16 load of a mixed-storage conditional tower.
 func TestConditionalHiddenOutputRequiresNativeTextWeights(t *testing.T) {
 	t.Parallel()
 	const prefix = "model.language_model."
@@ -43,12 +44,17 @@ func TestConditionalHiddenOutputRequiresNativeTextWeights(t *testing.T) {
 	if c.Spec.Arithmetic != model.ArithmeticTransformersBF16 || c.Weights.Output != nil || c.Spec.NextNPredictLayers != 0 {
 		t.Fatalf("conditional hidden output has arithmetic %q or prediction layers", c.Spec.Arithmetic)
 	}
+	// ComfyUI-PlatoKeys 0749065b calls AutoModel.from_pretrained(dtype=bfloat16).
+	// Transformers 5.14.1 loads the F32 scales and log decays as BF16.
+	// Use the checkpoint values and an independent eight-bit significand
+	// to check the cast before the first recurrent layer.
 	expected := map[string]float32{decay: 0.123456, group: 0.987654, norm: 1.5}
 	for _, binding := range c.Bindings() {
 		if !strings.HasPrefix(binding.Source, prefix) {
 			t.Fatal("non-language weight in hidden catalog", binding.Source)
 		}
 		if want, ok := expected[binding.Source]; ok {
+			want, _ = new(big.Float).SetPrec(8).SetMode(big.ToNearestEven).SetFloat64(float64(want)).Float32()
 			payload := testcheck.Must(c.Payload(binding.Target))(t)
 			data := testcheck.Must(io.ReadAll(payload.Data))(t)
 			if got := math.Float32frombits(binary.LittleEndian.Uint32(data)); got != want {

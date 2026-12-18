@@ -26,31 +26,6 @@
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
         {
-          "id": "reference-encoder",
-          "title": "Match the upstream BF16 load of Qwen3.5 recurrent weights and compare both encoders and published MOSS keys on identical inputs.",
-          "verify": "go test ./internal/hfgguf -count=1 -run '^TestConditionalHiddenOutputRequiresNativeTextWeights$' \u0026\u0026 go test -tags=modeltest ./internal/latentimage -count=1 -run '^(TestPublishedPlatoKeysMatchReferenceConditioning|TestPilotDonorMatchesReference)$'",
-          "card_work": true,
-          "files": [
-            "internal/hfgguf",
-            "internal/latentimage"
-          ],
-          "rationale": "ComfyUI-PlatoKeys 0749065b loads conditional text weights in BF16. Trace layer zero. Compare exact tokens and states against the same CUDA math on 232 positions from Qwen3.5-2B 15852e8c and 688 from the original 4B panel. Check both published 69c4f73d keys on the same states. Measure upstream default attention separately. Preserve the original captures and the 9B native path. No training or audit."
-        },
-        {
-          "id": "calibration-protocol",
-          "title": "Check corrected ridge against the pinned oracle on 232 positions. Add one native cache arm after the reference controls.",
-          "verify": "go test ./cmd/evaluate -count=1 -run '^TestPilotComparisonSeparatesDrawingAndJudging$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^(TestCalibrationReceiptRequiresBothCaptures|TestPilotSearchFreezesOnePassAndChargesSharedAttempts|TestPilotDrawsPairDevelopmentArmsAndResume|TestPilotPanelChargesFailuresAndBindsJudgments)$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSCalibrationMatchesUpstreamAndCachesOnlyFixedRows$'",
-          "files": [
-            "internal/evaluation",
-            "internal/representation",
-            "cmd/evaluate"
-          ],
-          "rationale": "Compare corrected content-only and all-template 4B at fixed alpha, then upstream weighting, all-token alpha search, FP16 export and published 2B. Freeze the final 4B cache after the host oracle found 3 leading template rows identical across 30 positives and 7 suffix rows varying in all 30. The empty prefix differs despite matching tokens. Cache 10 empty and 3 positive rows separately. Source positives from fit only. Require zero error there and unchanged caption and suffix. Never fit on the empty prompt.",
-          "depends_on": [
-            "pilots/reference-encoder"
-          ]
-        },
-        {
           "id": "calibration",
           "title": "Compare the original pilot, corrected 4B fits, published 2B ridge and finally the cached native rows on identical MOSS requests.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSCalibrationKeepsControlsAndRenderedRowsPaired$'",
@@ -59,10 +34,7 @@
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "Use the committed build and prior cap of 3376123682844 ns. Replay native and historical 4B controls. Recapture both donors. Keep pairs, seeds, sampler and judge fixed. Report caption, prefix, suffix and negative errors separately from paired image scores. Compare the cache with its exported key. Charge preparation, 208 KiB cache, draws, failures and judgments. Replay on host from receipts. Keep native. No selection on renders, audit or activation.",
-          "depends_on": [
-            "pilots/calibration-protocol"
-          ]
+          "rationale": "Use the committed build and 3376123682844 ns cap. Replay native and historical 4B. Recapture both donors. Freeze pairs, seeds, sampler and judge. The 208 KiB cache cut conditioning error from 25.09% to 21.27%, mostly from the empty rows. Check caption, prefix, suffix and negative errors separately. Contrast paired images against native and cache against the same export. Charge preparation, draws, failures and judgments. Replay from receipts. No selection, audit or activation."
         },
         {
           "id": "memory-baseline",

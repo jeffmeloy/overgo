@@ -81,3 +81,31 @@ func ProjectPaddedF32(context []float32, contextRows, capacity int, projection T
 	}
 	return output, nil
 }
+
+// CenteredProjection applies an affine map to unpadded rows about the two fitted means.
+type CenteredProjection struct {
+	Source, Target, Weight []float32
+}
+
+// Project matches ComfyUI-PlatoKeys 0749065b apply_tensor with its default contrast and no norm adjustment.
+func (p CenteredProjection) Project(values []float32) ([]float32, error) {
+	x, y := len(p.Source), len(p.Target)
+	rows, err := checked.Rows(values, x)
+	if err != nil || checked.Length(p.Weight, y, x) != nil {
+		return nil, errors.New("representation: invalid centered projection geometry")
+	}
+	n, ok := checked.MulInt(rows, y)
+	if !ok {
+		return nil, errors.New("representation: centered projection overflows")
+	}
+	centered := make([]float32, len(values))
+	for i, v := range values {
+		centered[i] = v - p.Source[i%x]
+	}
+	out := make([]float32, n)
+	hostmath.LinearBias(out, centered, p.Weight, p.Target, rows, x, y)
+	if !checked.AllFinite32(out) {
+		return nil, errors.New("representation: nonfinite centered projection")
+	}
+	return out, nil
+}

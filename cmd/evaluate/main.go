@@ -187,6 +187,10 @@ func run() error {
 	recoverPilot := flag.String("recover-pilot-draw", "", "with -pilot-donor, close the first interrupted development draw as failed from its original terminal log")
 	valuePilots := flag.String("pilot-values", "", "with -pilot-donor, measure native and donor value reconstruction on the host from a frozen pool input ID")
 	conditionPilots := flag.String("condition-pilots", "", "with -pilot-donor, prepare complete development matrices from the frozen pool input ID")
+	replayTemplate := flag.String("replay-pilot-calibration", "", "with -pilot-donor, replay a calibration result from its stored draws and answers without a live judge")
+	templatePilots := flag.String("prepare-pilot-calibration", "", "with -pilot-donor, capture the released 2B and corrected 4B controls and score all open calibration rows against a search receipt")
+	drawTemplate := flag.String("draw-pilot-calibration", "", "with -pilot-donor, draw a prepared calibration receipt on the original development requests")
+	judgeTemplate := flag.String("judge-pilot-calibration", "", "with -pilot-donor, -judge and -projector, judge the recorded calibration draws")
 	calibratePilots := flag.String("calibrate-pilots", "", "with -pilot-donor, recheck all development matrices and freeze the native fallback if no bridge qualified")
 	packagePilots := flag.String("package-pilots", "", "with -pilot-donor, verify and assemble the complete control adapter from a frozen weight fit receipt")
 	compilePilots := flag.String("compile-pilots", "", "with -pilot-donor, compile the local control teacher's attention patch from a development probe receipt")
@@ -252,7 +256,7 @@ func run() error {
 		return err
 	}
 	repository := roots.Store
-	operation := *packagePilots != "" || *compilePilots != "" || *calibratePilots != "" || *probePilots != "" || *judgeProbes != "" || *capturePilots != "" || *solvePilots != "" || *recoverPilot != "" || *valuePilots != "" || *conditionPilots != "" || *drawPilots != "" || *judgePilots != "" || *comparePilots != "" || *drawComparison != "" || *judgeComparison != "" || *replayComparison != ""
+	operation := *replayTemplate != "" || *templatePilots != "" || *drawTemplate != "" || *judgeTemplate != "" || *packagePilots != "" || *compilePilots != "" || *calibratePilots != "" || *probePilots != "" || *judgeProbes != "" || *capturePilots != "" || *solvePilots != "" || *recoverPilot != "" || *valuePilots != "" || *conditionPilots != "" || *drawPilots != "" || *judgePilots != "" || *comparePilots != "" || *drawComparison != "" || *judgeComparison != "" || *replayComparison != ""
 	if *bindPilots != "" || *pilotBaseline != "" || *pilotDonor != "" || operation || *searchPilots != "" {
 		count := 3
 		if *pilotBaseline != "" {
@@ -269,19 +273,20 @@ func run() error {
 				return errors.New("usage: -search-pilots requires -judge-pilots without a live judge or projector")
 			}
 			count++
-		} else if (*judgePilots != "" || *judgeComparison != "" || *judgeProbes != "") && *speechJudge != "" && *judgeProjector != "" {
+		} else if (*judgePilots != "" || *judgeComparison != "" || *judgeProbes != "" || *judgeTemplate != "") && *speechJudge != "" && *judgeProjector != "" {
 			count += 2
-		} else if *judgePilots != "" || *judgeComparison != "" || *judgeProbes != "" {
+		} else if *judgePilots != "" || *judgeComparison != "" || *judgeProbes != "" || *judgeTemplate != "" {
 			return errors.New("usage: judging pilots or comparisons requires -judge and -projector")
 		}
 		if *qualifyRelease == "" || *modelPath == "" || *bindPilots == "" || flag.NArg() != 0 || flag.NFlag() != count {
-			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-capture-pilots <request profile id> | -solve-pilots <capture.json> | -recover-pilot-draw <terminal log> | -pilot-values <pool input id> | -condition-pilots <pool input id> | -calibrate-pilots <search receipt> | -compile-pilots <probe receipt> | -package-pilots <fit receipt> | -probe-pilots <search receipt> | -judge-probes <draws.json> -judge <model> -projector <file> | -draw-pilots <projection input id> | -judge-pilots <draws.json> (-judge <model> -projector <file> | -search-pilots <judgments.json>) | -compare-pilots <search receipt> | -draw-comparison <comparison profile> | -judge-comparison <draws.json> -judge <model> -projector <file> | -replay-comparison <comparison receipt>]]]")
+			return errors.New("usage: evaluate -qualify-release <request.json> -bind-pilots <handoff id> -model-path <native> [-pilot-baseline <profile id> [-pilot-donor <directory> [-capture-pilots <request profile id> | -solve-pilots <capture.json> | -recover-pilot-draw <terminal log> | -pilot-values <pool input id> | -condition-pilots <pool input id> | -replay-pilot-calibration <result receipt> | -prepare-pilot-calibration <search receipt> | -draw-pilot-calibration <calibration receipt> | -judge-pilot-calibration <draws.json> -judge <model> -projector <file> | -calibrate-pilots <search receipt> | -compile-pilots <probe receipt> | -package-pilots <fit receipt> | -probe-pilots <search receipt> | -judge-probes <draws.json> -judge <model> -projector <file> | -draw-pilots <projection input id> | -judge-pilots <draws.json> (-judge <model> -projector <file> | -search-pilots <judgments.json>) | -compare-pilots <search receipt> | -draw-comparison <comparison profile> | -judge-comparison <draws.json> -judge <model> -projector <file> | -replay-comparison <comparison receipt>]]]")
 		}
 		return qualifyReleaseRequest(ctx, roots, *qualifyRelease, false, pilotOptions{
 			bind: *bindPilots, model: *modelPath, baseline: *pilotBaseline, donor: *pilotDonor,
 			capture: *capturePilots, solve: *solvePilots, condition: *conditionPilots, draw: *drawPilots, panel: *judgePilots,
 			judge: *speechJudge, projector: *judgeProjector, search: *searchPilots, compare: *comparePilots,
 			drawComparison: *drawComparison, judgeComparison: *judgeComparison, replayComparison: *replayComparison,
+			replayTemplate: *replayTemplate, template: *templatePilots, drawTemplate: *drawTemplate, judgeTemplate: *judgeTemplate,
 			values: *valuePilots, recoverDraw: *recoverPilot, probe: *probePilots, judgeProbes: *judgeProbes, calibrate: *calibratePilots, compile: *compilePilots, pack: *packagePilots,
 		})
 	}

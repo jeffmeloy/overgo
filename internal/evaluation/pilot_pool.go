@@ -23,6 +23,10 @@ func (rows pilotInputs) unrelatedTargets() ([]int, error) {
 	return composition.UnrelatedPairing(groups)
 }
 
+func pilotAlphas() []float64 {
+	return []float64{1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1, 3e-1, 1, 3}
+}
+
 // fitPool uses the fixed order already in the sealed protocol. A failed
 // candidate keeps its place. None of the draws can affect the transforms.
 func (p *PilotSolve) fitPool(ctx context.Context, store artifact.Repository, names []string, fit, dev pilotInputs) ([]artifact.ID, error) {
@@ -35,7 +39,7 @@ func (p *PilotSolve) fitPool(ctx context.Context, store artifact.Repository, nam
 	}
 	// Use the reference alpha grid for both ridge variants. The shuffled
 	// control gets exactly the matched penalty so only the pairing differs.
-	grid := []float64{1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 1e-1, 3e-1, 1, 3}
+	grid := pilotAlphas()
 	ridge, err := dev.measure(base, base.TargetCenter, grid)
 	if err != nil {
 		return nil, err

@@ -106,6 +106,12 @@ func TestPilotDrawsPairDevelopmentArmsAndResume(t *testing.T) {
 			t.Fatal("failure dropped", d)
 		}
 	}
+	limitedPanel := panel
+	limitedPanel.budget = time.Nanosecond
+	limited, err := limitedPanel.render(ctx, store, planTestCommit, env, requests, draw)
+	if err == nil || !strings.Contains(err.Error(), "budget") || len(limited.Draws) != 1 || limited.Draws[0] != result.Draws[0] {
+		t.Fatalf("cached first attempt did not consume the one-draw budget: %+v %v", limited, err)
+	}
 	again := testcheck.Must(panel.render(ctx, store, planTestCommit, env, requests, draw))(t)
 	if calls != 1+len(panel.branches) || !reflect.DeepEqual(again, result) {
 		t.Fatal("replay changed costs or repeated work", calls)

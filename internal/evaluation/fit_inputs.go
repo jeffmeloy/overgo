@@ -11,7 +11,7 @@ import (
 	"overgo/internal/runrecord"
 )
 
-// pilotInputs are the content rows of only the two open roles. Rows
+// pilotInputs are aligned rows of only the two open roles. Rows
 // stay in declaration order for reproducible means and family summaries.
 type pilotInputs struct {
 	source, target [][]float64
@@ -44,6 +44,10 @@ func (p pilotPair) complete() bool {
 }
 
 func (q QualifiedRelease) splitRows(r pilotRequests, donor, native captureRows) (fit, dev pilotInputs, err error) {
+	return q.alignedRows(r, donor, native, false)
+}
+
+func (q QualifiedRelease) alignedRows(r pilotRequests, donor, native captureRows, includeTemplate bool) (fit, dev pilotInputs, err error) {
 	if !r.Negative.complete() || r.Negative.Case.Valid() || slices.Contains(r.Negative.Content, true) {
 		return fit, dev, errors.New("evaluation: incomplete negative control")
 	}
@@ -68,7 +72,7 @@ func (q QualifiedRelease) splitRows(r pilotRequests, donor, native captureRows) 
 			}
 			delete(families, pair.Case)
 			for i, indices := range pair.Pairs {
-				if !pair.Content[i] {
+				if !includeTemplate && !pair.Content[i] {
 					continue
 				}
 				x, y := capturedValues[float64](donor.Matrices[at], q.donorWidth, indices[0]), capturedValues[float64](native.Matrices[at], q.nativeWidth, indices[1])

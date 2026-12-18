@@ -156,6 +156,11 @@ func TestPilotComparisonSeparatesDrawingAndJudging(t *testing.T) {
 	roots, _ := overgodbtest.DataRoot(t)
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	flags := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-pilot-donor", "donor"}
+	for key, want := range map[string]string{"-replay-pilot-calibration": "evaluate: expected a calibration receipt", "-prepare-pilot-calibration": "evaluate: expected a frozen search receipt", "-draw-pilot-calibration": "evaluate: expected a calibration receipt", "-judge-pilot-calibration": "usage: judging pilots or comparisons requires -judge and -projector"} {
+		if err := runEvaluationCommand(append(flags, key, "ridge")...); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s accepted an unbound name or gave the wrong refusal: %v", key, err)
+		}
+	}
 	if err := runEvaluationCommand(append(flags, "-draw-comparison", "ridge")...); err == nil || !strings.Contains(err.Error(), "comparison profile") {
 		t.Fatalf("drawing needs a bound comparison profile: %v", err)
 	}
@@ -171,7 +176,7 @@ func TestPilotComparisonSeparatesDrawingAndJudging(t *testing.T) {
 	if err := runEvaluationCommand(append(flags, "-package-pilots", "ridge")...); err == nil || !strings.Contains(err.Error(), "frozen weight fit receipt") {
 		t.Fatalf("package accepted an arm name as a frozen weight fit: %v", err)
 	}
-	for _, more := range [][]string{{"-package-pilots", "fit", "-compile-pilots", "probe"}, {"-package-pilots", "fit", "-draw-pilots", "input"}, {"-compile-pilots", "probe", "-draw-pilots", "input"}, {"-compile-pilots", "probe", "-judge", "model", "-projector", "projection"}, {"-calibrate-pilots", "search", "-compare-pilots", "search"}, {"-calibrate-pilots", "search", "-judge", "model", "-projector", "projection"}, {"-judge-comparison", "draws"}, {"-draw-comparison", "profile", "-judge", "judge", "-projector", "projector"}, {"-judge-comparison", "draws", "-judge", "judge", "-projector", "projector", "-search-pilots", "ratings"}} {
+	for _, more := range [][]string{{"-replay-pilot-calibration", "receipt", "-judge", "judge", "-projector", "projector"}, {"-prepare-pilot-calibration", "search", "-draw-pilot-calibration", "calibration"}, {"-draw-pilot-calibration", "calibration", "-judge", "judge", "-projector", "projector"}, {"-package-pilots", "fit", "-compile-pilots", "probe"}, {"-package-pilots", "fit", "-draw-pilots", "input"}, {"-compile-pilots", "probe", "-draw-pilots", "input"}, {"-compile-pilots", "probe", "-judge", "model", "-projector", "projection"}, {"-calibrate-pilots", "search", "-compare-pilots", "search"}, {"-calibrate-pilots", "search", "-judge", "model", "-projector", "projection"}, {"-judge-comparison", "draws"}, {"-draw-comparison", "profile", "-judge", "judge", "-projector", "projector"}, {"-judge-comparison", "draws", "-judge", "judge", "-projector", "projector", "-search-pilots", "ratings"}} {
 		if err := runEvaluationCommand(append(flags, more...)...); err == nil || !strings.Contains(err.Error(), "usage:") {
 			t.Fatalf("ambiguous comparison accepted %v: %v", more, err)
 		}

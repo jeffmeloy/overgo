@@ -90,6 +90,13 @@ func (o pilotOptions) judgePilotImages(ctx context.Context, store *overgodb.Stor
 		fmt.Fprintf(os.Stderr, "pilot judgment, device %s, error %v\n", elapsed, err)
 		return elapsed, peak, err
 	}
+	if o.judgeTemplate != "" {
+		report, err := q.JudgeTemplateCalibration(ctx, roots, session.campaign.On(judge), drawn, pilotReplayer(store), native.CheckRows, meter)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(report)
+	}
 	if o.judgeProbes != "" {
 		report, err := q.JudgeProbes(ctx, roots, session.campaign.On(judge), drawn, probeSites, pilotReplayer(store), native.CheckRows, meter)
 		if err != nil {

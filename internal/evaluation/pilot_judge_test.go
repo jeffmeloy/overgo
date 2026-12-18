@@ -63,6 +63,14 @@ func TestPilotPanelChargesFailuresAndBindsJudgments(t *testing.T) {
 		return time.Nanosecond, 456, run()
 	}
 	baseline := compiled.plan.body
+	budgetPanel := drawPanel{report: PilotConditioning{Development: len(draws), Arms: []projectionArm{{Name: "ridge"}}}, budget: 2 * time.Second}
+	charged := slices.Clone(draws)
+	for i := range charged {
+		charged[i].Wall = 2 * time.Second
+	}
+	if _, err := budgetPanel.judgeArms(ctx, campaign, PilotDraws{Draws: charged}, panel, baseline, PilotJudgments{Judge: judge}, meter); err == nil || !strings.Contains(err.Error(), "budget") || metered != 0 {
+		t.Fatal("judged after a failed and a successful draw had spent the allowance", err, metered)
+	}
 	ask := func(r *PilotReading, rows []PilotDraw) error {
 		return r.judge(ctx, campaign, suite, rows, judge, baseline, meter)
 	}

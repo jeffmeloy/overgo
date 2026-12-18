@@ -7,8 +7,77 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/composition"
+	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
+
+// TestCalibrationReceiptRequiresBothCaptures reopens the ordered host report
+// through the real stage reader and rejects a missing or changed binding.
+func TestCalibrationReceiptRequiresBothCaptures(t *testing.T) {
+	t.Parallel()
+	q, r := pilotFixture(t)
+	store, env := pilotStore(t, &q, r)
+	ctx := t.Context()
+	captures := testcheck.Must(q.CapturePilots(ctx, store, planTestCommit, env, pilotOffset(0), pilotOffset(10)))(t)
+	ids, fit := r.templateSequences(true)
+	if fit != 0 || len(ids) != 1+len(r.Development) {
+		t.Fatal("the released key saw fit rows")
+	}
+	ids, fit = r.templateSequences(false)
+	if fit == 0 || len(ids) != 1+len(r.Development)+len(r.Fit) {
+		t.Fatal("4B capture lost a role")
+	}
+	info := TemplateCalibration{CacheBytes: 212992, Search: planID(t, artifact.KindEvidence, "search"), Build: planTestCommit, Requests: q.requests, Environment: env.ID, Captures: captures, Wall: time.Second, Cap: time.Minute, PublishedKey: publishedRidgeDigest}
+	extra := []artifact.Descriptor{{ID: info.Search}}
+	for i, name := range templateOrder {
+		a := templateArm{Name: name}
+		if i != 2 && i != 3 {
+			a.Rows = planID(t, artifact.KindOutput, name)
+			extra = append(extra, artifact.Descriptor{ID: a.Rows})
+		}
+		info.Arms = append(info.Arms, a)
+	}
+	body := testcheck.Must(artifact.JSONContent(templateReport, info))(t)
+	info.Receipt = body.Descriptor.ID
+	rows := testcheck.Must(info.rows())(t)
+	if len(rows) != 5 {
+		t.Fatal("unexpected number of image arms", len(rows))
+	}
+	saved := testcheck.Must(runrecord.PublishStageReceipt(ctx, store, info.stage(q.slice.Declaration.Native.Recipe, rows), []artifact.Content{body}, extra))(t)
+	stage, ok, err := runrecord.ResolveStageReceipt(ctx, store, info.Search, templateNode)
+	if err != nil || !ok || stage.ID != saved.ID {
+		t.Fatal("missing calibration stage", err)
+	}
+	got := testcheck.Must(q.loadTemplate(ctx, store, stage, info.Search, info.Build, info.Cap))(t)
+	if got.Receipt != info.Receipt || got.Captures[0] != captures[0] || got.Captures[1] != captures[1] {
+		t.Fatal("changed captures")
+	}
+	if _, err := q.loadTemplate(ctx, store, stage, info.Search, info.Build, info.Cap+1); err == nil {
+		t.Fatal("changed cap")
+	}
+	wrong := testcheck.Must(runrecord.NewStageReceipt(info.stage(q.slice.Declaration.Control.Recipe, rows)))(t)
+	if _, err := q.loadTemplate(ctx, store, wrong, info.Search, info.Build, info.Cap); err == nil {
+		t.Fatal("resumed the native panel under the donor recipe")
+	}
+	stage.Outputs = nil
+	if _, err := q.loadTemplate(ctx, store, stage, info.Search, info.Build, info.Cap); err == nil {
+		t.Fatal("missing receipt")
+	}
+	changed := info
+	changed.CacheBytes = 0
+	if _, err := changed.rows(); err == nil {
+		t.Fatal("allowed a zero-cost native cache")
+	}
+	info.Arms[6].Errors.Negative.Relative = 0.04
+	if _, err := info.rows(); err == nil {
+		t.Fatal("nonzero residual on cached empty rows")
+	}
+	info.Arms[6].Errors.Negative.Relative = 0
+	info.Arms[5], info.Arms[6] = info.Arms[6], info.Arms[5]
+	if _, err := info.rows(); err == nil {
+		t.Fatal("allowed cache before published donor")
+	}
+}
 
 // TestPilotSearchFreezesOnePassAndChargesSharedAttempts exercises the one
 // paired seed per family, including a lost fit and an identical later arm.
@@ -69,6 +138,56 @@ func TestPilotSearchFreezesOnePassAndChargesSharedAttempts(t *testing.T) {
 		got.Fixed.Device != got.Cap || got.Combined.Device != got.Cap || got.Fixed.Peak != 8 || got.Fixed.Wall != 2*got.Cap || got.Fixed.CPU != got.Cap || got.Fixed.Failures != 2 {
 		t.Fatal("changed scope, double charge or control selection", got)
 	}
+	t.Run("template controls", func(t *testing.T) {
+		// Reuse the four case fixture, with the two original controls held as prior results.
+		q := QualifiedRelease{slice: slice}
+		prior := pilotPass{Judged: PilotJudgments{Arms: []PilotReading{judged.Arms[0], judged.Arms[1]}}}
+		prior.Judged.Arms[1].Arm = "ridge"
+		report := TemplateCalibration{Receipt: projection, Cap: got.Cap}
+		panel := drawPanel{}
+		fresh := PilotDraws{Projection: projection}
+		observed := PilotJudgments{Projection: projection}
+		for i, name := range []string{"content", "all", "published-format", "published-2b", "cached-native"} {
+			panel.report.Arms = append(panel.report.Arms, projectionArm{Name: name})
+			reading := judged.Arms[0]
+			reading.Arm, reading.Plan, reading.Report = name, id(artifact.KindProfile, name), id(artifact.KindEvaluation, name)
+			reading.Cases = append([]PilotVerdict(nil), reading.Cases...)
+			for j, c := range cases {
+				d := draws.Draws[j]
+				d.Run, d.Arm = id(artifact.KindRun, name+c.Name), name
+				reading.Cases[j].Run = d.Run
+				if i == 4 && j == 1 {
+					d.Failure = "injected"
+					reading.Cases[j].Failure = d.Failure
+					reading.Cases[j].Photo = false
+				}
+				fresh.Draws = append(fresh.Draws, d)
+			}
+			reading.countAnswers()
+			observed.Arms = append(observed.Arms, reading)
+		}
+		evaluate := func() (TemplateResult, error) {
+			return q.templateResult(panel, prior, report, fresh, observed, pilotCost{})
+		}
+		pair := testcheck.Must(evaluate())(t)
+		if pair.Cost.Failures != 1 || pair.Cost.Device != 25*time.Second || pair.CacheEffect.Arm != "cached-native" || len(pair.Paired) != 5 {
+			t.Fatal("incomplete fixed comparisons", pair.Cost)
+		}
+		report.Cap = pair.Cost.Device - time.Nanosecond
+		if over := testcheck.Must(evaluate())(t); over.Overrun != time.Nanosecond {
+			t.Fatal("lost final judgment overrun", over.Cost)
+		}
+		report.Cap = got.Cap
+		fresh.Draws[1].Seed++
+		if _, err := evaluate(); err == nil {
+			t.Fatal("changed calibration seed")
+		}
+		fresh.Draws[1].Seed--
+		observed.Arms[3], observed.Arms[4] = observed.Arms[4], observed.Arms[3]
+		if _, err := evaluate(); err == nil {
+			t.Fatal("accepted the cache ahead of a reference")
+		}
+	})
 	// A fresh later attempt costs another panel even when it scores the same.
 	for i := range cases {
 		last := &draws.Draws[len(draws.Draws)-len(cases)+i]

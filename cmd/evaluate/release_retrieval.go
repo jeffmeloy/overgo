@@ -257,6 +257,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 }
 
 type pilotOptions struct {
+	template, drawTemplate, judgeTemplate, replayTemplate               string
 	bind, model, baseline, donor, capture, solve, condition, draw       string
 	panel, judge, projector, search, compare, drawComparison            string
 	judgeComparison, replayComparison, values, recoverDraw              string
@@ -289,9 +290,12 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 			return errors.New("evaluate: expected a frozen comparison profile")
 		}
 	}
-	if id := cmp.Or(pilot.compare, pilot.probe, pilot.calibrate, pilot.compile, pilot.pack); id != "" {
+	if id := cmp.Or(pilot.template, pilot.replayTemplate, pilot.drawTemplate, pilot.compare, pilot.probe, pilot.calibrate, pilot.compile, pilot.pack); id != "" {
 		operation, err = artifact.ParseID(id)
 		if err != nil || operation.Kind() != artifact.KindEvidence {
+			if pilot.drawTemplate != "" || pilot.replayTemplate != "" {
+				return errors.New("evaluate: expected a calibration receipt")
+			}
 			if pilot.pack != "" {
 				return errors.New("evaluate: expected a frozen weight fit receipt")
 			}
@@ -309,8 +313,8 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 			return errors.New("evaluate: expected recorded judgments including the native plan")
 		}
 	}
-	if pilot.panel != "" || pilot.judgeComparison != "" || pilot.judgeProbes != "" {
-		path, kind := pilot.panel, artifact.KindEvidence
+	if pilot.judgeTemplate != "" || pilot.panel != "" || pilot.judgeComparison != "" || pilot.judgeProbes != "" {
+		path, kind := cmp.Or(pilot.panel, pilot.judgeTemplate), artifact.KindEvidence
 		if pilot.judgeProbes != "" {
 			path = pilot.judgeProbes
 		}
@@ -470,6 +474,7 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 	}
 	var requests artifact.ID
 	var captures []evaluation.PilotCapture
+	closeEncoder := func(c *latentimage.ConditioningEncoder) { err = errors.Join(err, c.Close()) }
 	if o.donor != "" {
 		// Prove the local file against the frozen hybrid recipe without
 		// starting a serving session or claiming the card for tokenization.
@@ -481,12 +486,12 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		if err != nil {
 			return err
 		}
-		defer func() { err = errors.Join(err, native.Close()) }()
+		defer closeEncoder(native)
 		donor, err := profile.OpenConditioningEncoder(o.donor, o.donor, uint64(candidate.Resolved.Spec.EmbeddingLength))
 		if err != nil {
 			return err
 		}
-		defer func() { err = errors.Join(err, donor.Close()) }()
+		defer closeEncoder(donor)
 		requests, err = qualified.RecordPilotRequests(ctx, store, candidate.Definition, native.Tokenize, donor.Tokenize)
 		if err != nil {
 			return err
@@ -504,6 +509,13 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		}
 		if operation.Valid() {
 			prepare := pilotReplayer(store)
+			if o.replayTemplate != "" {
+				result, err := qualified.ReplayTemplateCalibration(ctx, store, roots, operation, prepare, native.CheckRows)
+				if err != nil {
+					return err
+				}
+				return json.NewEncoder(os.Stdout).Encode(result)
+			}
 			if o.replayComparison != "" {
 				result, err := qualified.ReplayComparison(ctx, store, roots, operation, prepare, native.CheckRows, native.NextBatch(), donor.NextBatch())
 				if err != nil {
@@ -522,6 +534,33 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 				}
 				load := func(site string) (evaluation.WeightTeacher, error) { return pilotTeacher(roots, site, model) }
 				result, err := qualified.CompilePilotWeight(ctx, store, roots, build, probe, frozen, probeSites, prepare, native.CheckRows, load)
+				if err != nil {
+					return err
+				}
+				return json.NewEncoder(os.Stdout).Encode(result)
+			}
+			if o.template != "" {
+				dir := roots.References("Qwen3.5-2B-15852e8c")
+				small, err := modelintake.PrepareInferenceCandidate(ctx, store, dir, modelintake.SessionOverride{}, recipe.ResidencyHybridNative)
+				if err != nil {
+					return err
+				}
+				if small.Definition.ID.String() != evaluation.PublishedDonorRecipe {
+					return errors.New("evaluate: changed published donor recipe")
+				}
+				if err = modelintake.RegisterCandidate(ctx, store, small); err != nil {
+					return err
+				}
+				encoder, err := profile.OpenConditioningEncoder(dir, dir, uint64(small.Resolved.Spec.EmbeddingLength))
+				if err != nil {
+					return err
+				}
+				defer closeEncoder(encoder)
+				env, err := processReading().onCard(0)
+				if err != nil {
+					return err
+				}
+				result, err := qualified.PrepareTemplateCalibration(ctx, store, roots, build, env, operation, prepare, native.CheckRows, small.Definition.ID, encoder.Tokenize, encoder.Capture, donor.Capture)
 				if err != nil {
 					return err
 				}
@@ -551,10 +590,10 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 					return json.NewEncoder(os.Stdout).Encode(comparison.ComparisonInputs)
 				}
 			}
-			if o.panel != "" || o.judgeComparison != "" || o.judgeProbes != "" {
+			if o.judgeTemplate != "" || o.panel != "" || o.judgeComparison != "" || o.judgeProbes != "" {
 				return o.judgePilotImages(ctx, store, roots, qualified, build, drawn, judged, native, comparison)
 			}
-			if o.draw != "" || o.drawComparison != "" || o.probe != "" {
+			if o.drawTemplate != "" || o.draw != "" || o.drawComparison != "" || o.probe != "" {
 				return o.drawPilotImages(ctx, store, roots, qualified, profile, build, operation, native, donor, comparison)
 			}
 			rows, err := qualified.ConditionPilots(ctx, store, build, operation, native.CheckRows)

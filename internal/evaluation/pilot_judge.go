@@ -234,6 +234,21 @@ func (q QualifiedRelease) judgePanel(ctx context.Context, roots dataroot.Roots, 
 
 func (p drawPanel) judgeArms(ctx context.Context, campaign *Campaign, claimed PilotDraws, panel MOSSDevelopment, baseline planBody, out PilotJudgments, meter judgeMeter) (PilotJudgments, error) {
 	draws := claimed.Draws
+	var cost pilotCost
+	var paid pilotCharges
+	if p.budget > 0 {
+		paid = pilotCharges{}
+		for _, d := range draws {
+			if err := paid.charge(&cost, d.Run, d.pilotExpense); err != nil {
+				return out, err
+			}
+		}
+		for _, e := range out.PriorFailures {
+			if err := cost.add(e); err != nil {
+				return out, err
+			}
+		}
+	}
 	for _, arm := range p.report.Arms {
 		if arm.Failure != "" {
 			out.Arms = append(out.Arms, PilotReading{Arm: arm.Name, Failure: arm.Failure})
@@ -246,9 +261,17 @@ func (p drawPanel) judgeArms(ctx context.Context, campaign *Campaign, claimed Pi
 			return out, err
 		}
 		if len(suite.Cases) > 0 {
+			if paid != nil && cost.Device >= p.budget {
+				return out, errors.New("evaluation: calibration device budget exhausted before judgment")
+			}
 			if err := result.judge(ctx, campaign, suite, rows, out.Judge, baseline, meter); err != nil {
 				out.Arms = append(out.Arms, result)
 				return out, fmt.Errorf("evaluation: arm %s: %w", arm.Name, err)
+			}
+			if paid != nil {
+				if err := paid.charge(&cost, result.Plan, pilotExpense{Wall: result.Wall, CPU: result.CPU, Device: result.Device, Peak: result.Peak}); err != nil {
+					return out, err
+				}
 			}
 		}
 		out.Arms = append(out.Arms, result)

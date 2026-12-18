@@ -183,6 +183,16 @@ func qwen35MappingsForOutput(repository *hfrepo.Repository, blocks uint32, outpu
 	transforms := qwen35TensorTransforms(dims, native)
 	if output == LanguageHiddenComfyUI {
 		transforms = comfyUINormScales(transforms)
+	} else if native && !base {
+		// Transformers loads the floating-point parameters in the requested
+		// dtype before the gated norm or decay promotes its operands.
+		original := transforms
+		transforms = func(name string) []TensorTransform {
+			if repository.Tensors.Tensors[name].DType == "F32" {
+				return []TensorTransform{{Operation: transformRoundBF16}}
+			}
+			return original(name)
+		}
 	}
 	return collectTensorMappings(repository.Tensors, func(name string) (string, bool, error) {
 		if output.hidden() && (strings.HasPrefix(name, "mtp.") || name == "lm_head.weight") {
@@ -240,8 +250,8 @@ func qwen35NativeConditioning(repository *hfrepo.Repository, output LanguageOutp
 		if !strings.HasPrefix(name, prefix) || tensor.DType == "BF16" {
 			continue
 		}
-		// Transformers keeps recurrent log decay and group norm scales in
-		// float32 on the conditional model. Both are consumed without transforms.
+		// Conditional checkpoints store recurrent log decay and group norm
+		// scales in F32 even when the text tower runs in BF16.
 		if conditional && tensor.DType == "F32" && (strings.HasSuffix(name, ".linear_attn.A_log") || strings.HasSuffix(name, ".linear_attn.norm.weight")) {
 			continue
 		}

@@ -115,7 +115,9 @@ func (o pilotOptions) drawPilotImages(ctx context.Context, store *overgodb.Store
 		return image, peak, charge, err
 	}
 	var out evaluation.PilotDraws
-	if o.probe != "" {
+	if o.drawTemplate != "" {
+		out, err = q.DrawTemplateCalibration(ctx, store, roots, build, env, id, pilotReplayer(store), native.CheckRows, draw)
+	} else if o.probe != "" {
 		out, err = q.DrawProbes(ctx, store, roots, build, env, id, probeSites, pilotReplayer(store), native.CheckRows, draw)
 	} else if comparison != nil {
 		out, err = comparison.Draw(ctx, store, build, env, native.CheckRows, donor.Capture, native.Capture, draw)

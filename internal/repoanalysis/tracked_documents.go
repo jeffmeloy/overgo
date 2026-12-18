@@ -51,7 +51,7 @@ type TrackedDocument struct {
 	UnboundTests []string `json:"unbound_tests,omitempty"`
 	// ReferencedBy are the documents whose text names this one.
 	ReferencedBy []string `json:"referenced_by,omitempty"`
-	// TestDeclarations are, for each package of Tests whose every test literal naming it lies in a declaration, the
+	// TestDeclarations are, for each test reader whose literal and computed reads all lie in declarations, the
 	// names of those declarations: the code a change to it reaches, where a read outside any declaration, a //go:embed
 	// line, leaves the package's tests unattributed and absent here.
 	TestDeclarations map[string][]string `json:"test_declarations,omitempty"`
@@ -119,8 +119,26 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	// what it matches, relative to its package.
 	packages, literals, tested, goPackages := map[string][]*ast.File{}, map[string][]string{}, map[string][]testNames{}, map[string]bool{}
 	embeds := map[string][]string{}
+	constantsByPackage := map[string]pathConstants{}
 	for _, file := range snapshot.Files {
-		goPackages[path.Dir(file.Path)] = true
+		pkg := path.Dir(file.Path)
+		goPackages[pkg] = true
+		syntax, err := file.Syntax()
+		if err != nil {
+			return nil, err
+		}
+		owner := pkg + "." + syntax.Name.Name
+		if constantsByPackage[owner] == nil {
+			constantsByPackage[owner] = pathConstants{}
+		}
+		for name, object := range syntax.Scope.Objects {
+			if _, repeated := constantsByPackage[owner][name]; repeated {
+				// Build variants need not assign the same value.
+				constantsByPackage[owner][name] = nil
+			} else if object.Kind == ast.Con {
+				constantsByPackage[owner][name] = object
+			}
+		}
 	}
 	finders, err := rootFinders(snapshot)
 	links, linkErr := testLinks(snapshot)
@@ -130,32 +148,36 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	// A read by a name the census cannot follow is unbound in the package whose process makes it: one beneath the package's
 	// own directory, which production code makes in the directory of whichever test runs it, in every package whose
 	// test binary links that code (links); one from the checkout's root in the package that makes it.
-	unbound := map[string]map[computedRead]bool{}
-	record := func(pkg string, read computedRead) {
+	unbound := map[string]map[computedRead][]string{}
+	record := func(pkg string, read computedRead, declarations []string) {
 		if unbound[pkg] == nil {
-			unbound[pkg] = map[computedRead]bool{}
+			unbound[pkg] = map[computedRead][]string{}
 		}
-		unbound[pkg][read] = true
+		recordDeclarations(unbound[pkg], read, declarations)
 	}
 	for _, file := range snapshot.Files {
 		syntax, err := file.Syntax()
 		if err != nil {
 			return nil, err
 		}
-		pkg, names := path.Dir(file.Path), stringLiterals(syntax)
-		runners := []string{pkg}
-		if !file.Test {
-			runners = append(runners, links[pkg]...)
-		}
-		for _, read := range computedReads(pkg, syntax, file.Test, goPackages, finders) {
-			if !read.relative {
+		pkg := path.Dir(file.Path)
+		flow := nameFlow{pkg: pkg, imports: fileImports(syntax), finders: finders, constants: constantsByPackage[pkg+"."+syntax.Name.Name]}
+		collect := func(node ast.Node, declarations []string) []string {
+			for _, read := range flow.computedReads(node, file.Test, goPackages) {
 				read.test = file.Test
-				record(pkg, read)
-				continue
+				if read.relative {
+					if !file.Test {
+						for _, runner := range links[pkg] {
+							other := read
+							other.directory, other.test = path.Join(runner, read.directory), true
+							record(runner, other, nil)
+						}
+					}
+					read.directory = path.Join(pkg, read.directory)
+				}
+				record(pkg, read, declarations)
 			}
-			for _, runner := range runners {
-				record(runner, computedRead{directory: path.Join(runner, read.directory), suffix: read.suffix, test: file.Test || runner != pkg})
-			}
+			return flow.constants.stringLiterals(node)
 		}
 		var embedded []string
 		for _, group := range syntax.Comments {
@@ -171,10 +193,11 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 			// A test's literals are read by the declaration they lie in, so a change to what one names reaches the tests
 			// that run that declaration alone.
 			for _, declaration := range syntax.Decls {
-				if read := slices.DeleteFunc(stringLiterals(declaration), func(name string) bool {
+				declarations := declarationNames(declaration)
+				if read := slices.DeleteFunc(collect(declaration, declarations), func(name string) bool {
 					return path.Ext(name) == "" && !strings.ContainsRune(name, '*') && contentDigest(name) == ""
 				}); len(read) > 0 {
-					tested[pkg] = append(tested[pkg], testNames{names: read, declarations: declarationNames(declaration)})
+					tested[pkg] = append(tested[pkg], testNames{names: read, declarations: declarations})
 				}
 			}
 			tested[pkg] = append(tested[pkg], testNames{names: embedded})
@@ -182,7 +205,7 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 		}
 		embeds[pkg] = append(embeds[pkg], embedded...)
 		packages[pkg] = append(packages[pkg], syntax)
-		literals[pkg] = append(literals[pkg], names...)
+		literals[pkg] = append(literals[pkg], collect(syntax, nil)...)
 	}
 	constants, index := packageStrings(packages), newDocumentIndex(documents)
 	for pkg := range goPackages {
@@ -243,14 +266,23 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 	walked, production := make([]bool, len(census)), make([]bool, len(census))
 	var touched []int
 	for pkg, computed := range unbound {
-		for read := range computed {
+		declared := map[int][]string{}
+		for read, names := range computed {
 			index.beneath(read.directory, func(at int) {
 				doc := &census[at]
-				if !strings.HasSuffix(doc.Path, read.suffix) || production[at] {
+				if production[at] || !strings.HasSuffix(doc.Path, read.suffix) || read.direct && path.Dir(doc.Path) != read.directory {
 					return
 				}
 				if read.directory == wholeCheckout && slices.Contains(doc.Readers, pkg) && (read.test || !slices.Contains(doc.Tests, pkg)) {
+					// The package is already known, but a different declaration may
+					// read this file through the checkout walk.
+					if read.test && slices.Contains(doc.Tests, pkg) {
+						doc.addTestReads(pkg, names)
+					}
 					return
+				}
+				if read.test {
+					recordDeclarations(declared, at, names)
 				}
 				if !walked[at] {
 					walked[at] = true
@@ -260,9 +292,11 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 			})
 		}
 		for _, at := range touched {
-			census[at].Unbound = append(census[at].Unbound, pkg)
+			doc := &census[at]
+			doc.Unbound = append(doc.Unbound, pkg)
 			if !production[at] {
-				census[at].UnboundTests = append(census[at].UnboundTests, pkg)
+				doc.UnboundTests = append(doc.UnboundTests, pkg)
+				doc.addTestReads(pkg, declared[at])
 			}
 			walked[at], production[at] = false, false
 		}
@@ -274,6 +308,30 @@ func TrackedDocumentCensus(snapshot gosyntax.Snapshot, documents []string) ([]Tr
 		}
 	}
 	return census, nil
+}
+
+// recordDeclarations accumulates distinct paths to one reader. An
+// unattributed read dominates and one read may cover several documents.
+func recordDeclarations[K comparable](byKey map[K][]string, key K, names []string) {
+	if previous, held := byKey[key]; !held || len(names) == 0 {
+		byKey[key] = names
+	} else if len(previous) != 0 {
+		byKey[key] = slices.Concat(previous, names)
+	}
+}
+
+// addTestReads combines direct and computed reads. Missing attribution
+// on any path requires the reader's entire test package.
+func (doc *TrackedDocument) addTestReads(pkg string, names []string) {
+	existing := doc.TestDeclarations[pkg]
+	if len(names) == 0 || len(existing) == 0 && slices.Contains(doc.Tests, pkg) {
+		delete(doc.TestDeclarations, pkg)
+		return
+	}
+	if doc.TestDeclarations == nil {
+		doc.TestDeclarations = map[string][]string{}
+	}
+	doc.TestDeclarations[pkg] = slices.Compact(slices.Sorted(slices.Values(slices.Concat(existing, names))))
 }
 
 // declarationNames are the names a package-level declaration of a test file declares, as a change to what it names
@@ -313,10 +371,10 @@ func declarationNames(declaration ast.Decl) (names []string) {
 // computedRead is where a package reads documents by a name the census cannot follow: every document beneath
 // directory whose path ends in suffix (any, where it is empty), the directory a path from the reading package's own
 // where it is relative and from the checkout's root otherwise, wholeCheckout naming the root itself; test says a test
-// makes the read.
+// makes the read. A direct listing reaches only immediate children.
 type computedRead struct {
-	directory, suffix string
-	relative, test    bool
+	directory, suffix      string
+	relative, test, direct bool
 }
 
 // wholeCheckout is the directory of a read from the checkout's root by a wholly computed name: every document. No
@@ -443,17 +501,18 @@ func fileImports(syntax *ast.File) map[string]string {
 // directory, whose reader reads every document beneath it. A literal of dots and slashes alone is a check of a path,
 // and one that names a directory holding Go (goPackages) names its package, as an import path or a go test pattern does:
 // a read of either goes through a join or a directory reader.
-func computedReads(pkg string, syntax *ast.File, test bool, goPackages, finders map[string]bool) (reads []computedRead) {
+func (flow nameFlow) computedReads(node ast.Node, test bool, goPackages map[string]bool) (reads []computedRead) {
+	pkg := flow.pkg
 	add := func(name, suffix string, rooted bool) {
 		if name = strings.TrimSuffix(name, "/"); name == "" || name == "." {
 			return
 		}
 		reads = append(reads, computedRead{directory: path.Clean(name), suffix: suffix, relative: true})
-		if rooted || !test && strings.Contains(name, "/") {
+		root, _, _ := strings.Cut(path.Clean(name), "/")
+		if rooted || !test && strings.Contains(name, "/") || root == fixturesRoot || root == documentsRoot || root == assetsRoot {
 			reads = append(reads, computedRead{directory: path.Clean(name), suffix: suffix})
 		}
 	}
-	flow := nameFlow{pkg: pkg, imports: fileImports(syntax), finders: finders}
 	// computed is where a name made from the path-like literal it starts with and the one it ends with is read: beneath
 	// the first's directory, or where the name has an extension and no directory, beneath the package's own, which a
 	// test runs in and so reads such a name from, its package's code too.
@@ -465,7 +524,7 @@ func computedReads(pkg string, syntax *ast.File, test bool, goPackages, finders 
 		}
 	}
 	consumed, joined := map[ast.Expr]bool{}, map[ast.Expr]bool{}
-	ast.Inspect(syntax, func(node ast.Node) bool {
+	ast.Inspect(node, func(node ast.Node) bool {
 		switch typed := node.(type) {
 		case *ast.ImportSpec:
 			return false
@@ -474,13 +533,13 @@ func computedReads(pkg string, syntax *ast.File, test bool, goPackages, finders 
 				var runs [][]string
 				computes := []bool{}
 				for _, argument := range typed.Args {
-					value, isLiteral := stringLiteral(argument)
+					value, isLiteral := flow.constants.value(argument)
 					if isLiteral && len(computes) > 0 && !computes[len(computes)-1] {
 						runs[len(runs)-1] = append(runs[len(runs)-1], value)
 					} else {
 						runs, computes = append(runs, []string{value}), append(computes, !isLiteral)
 					}
-					consumed[argument], joined[argument] = true, !isLiteral
+					consumed[argument] = true
 					for _, part := range concatenated(argument) {
 						consumed[part] = true
 					}
@@ -490,13 +549,22 @@ func computedReads(pkg string, syntax *ast.File, test bool, goPackages, finders 
 				suffix := ""
 				if last := len(runs) - 1; last > 0 && !computes[last] {
 					suffix = "/" + path.Join(runs[last]...)
+				} else if last >= 0 && computes[last] {
+					parts := concatenated(typed.Args[len(typed.Args)-1])
+					for _, part := range slices.Backward(parts) {
+						value, literal := flow.constants.value(part)
+						if !literal {
+							break
+						}
+						suffix = value + suffix
+					}
 				}
 				for at, run := range runs {
 					switch {
 					case computes[at]:
 					case at < len(runs)-1:
 						add(path.Join(run...), suffix, at > 0)
-					case at > 0:
+					case at > 0 && !(strings.HasPrefix(run[0], "./") && goPackages[path.Join(run...)]):
 						add(path.Join(run...), "", true)
 					}
 				}
@@ -514,15 +582,15 @@ func computedReads(pkg string, syntax *ast.File, test bool, goPackages, finders 
 			}
 			if selector, isSelector := typed.Fun.(*ast.SelectorExpr); isSelector && slices.Contains(directoryReaders, selector.Sel.Name) {
 				for _, argument := range typed.Args {
-					if value, isLiteral := stringLiteral(argument); isLiteral && (value == "." || value == "./") {
+					if value, ok := flow.constants.value(argument); ok && (path.Clean(value) == "." || selector.Sel.Name == "ReadDir") {
 						consumed[argument] = true
-						reads = append(reads, computedRead{directory: ".", relative: true})
+						reads = append(reads, computedRead{directory: path.Clean(value), relative: true, direct: selector.Sel.Name == "ReadDir"})
 					}
 				}
 			}
 		case *ast.BinaryExpr:
 			parts := concatenated(typed)
-			if typed.Op != token.ADD || joined[typed] || !slices.ContainsFunc(parts, func(part ast.Expr) bool { _, isLiteral := stringLiteral(part); return !isLiteral }) {
+			if typed.Op != token.ADD || joined[typed] || !slices.ContainsFunc(parts, func(part ast.Expr) bool { _, isLiteral := flow.constants.value(part); return !isLiteral }) {
 				return true
 			}
 			// The chain's own links are read with it, not again as a chain of their own.
@@ -539,7 +607,7 @@ func computedReads(pkg string, syntax *ast.File, test bool, goPackages, finders 
 			}
 			prefix, suffix, computes, paths := "", "", false, true
 			for _, part := range parts {
-				value, isLiteral := stringLiteral(part)
+				value, isLiteral := flow.constants.value(part)
 				if !isLiteral {
 					computes, suffix = true, ""
 					continue
@@ -551,7 +619,7 @@ func computedReads(pkg string, syntax *ast.File, test bool, goPackages, finders 
 					suffix += value
 				}
 			}
-			if paths {
+			if paths && (!consumed[typed] || strings.Contains(prefix, "/")) {
 				computed(prefix, suffix)
 			}
 		case *ast.BasicLit:
@@ -578,9 +646,10 @@ func computedReads(pkg string, syntax *ast.File, test bool, goPackages, finders 
 // nameFlow follows where a name a file of pkg reads by comes from: imports are the file's, by the name it uses each by,
 // and finders the functions that return the checkout's root (rootFinders).
 type nameFlow struct {
-	pkg     string
-	imports map[string]string
-	finders map[string]bool
+	pkg       string
+	imports   map[string]string
+	finders   map[string]bool
+	constants pathConstants
 }
 
 // given is the expression a local name was declared with, and whether the name holds its first value: a call that
@@ -736,19 +805,49 @@ func concatenated(expression ast.Expr) []ast.Expr {
 	return []ast.Expr{expression}
 }
 
+// pathConstants holds the package's string constants for paths built across files.
+// A local declaration shadows the package name even when its value is unknown.
+type pathConstants map[string]*ast.Object
+
+func (constants pathConstants) value(expr ast.Expr) (string, bool) {
+	switch typed := ast.Unparen(expr).(type) {
+	case *ast.Ident:
+		id := *typed
+		if id.Obj == nil {
+			id.Obj = constants[id.Name]
+		}
+		if id.Obj != nil && id.Obj.Kind == ast.Con {
+			if value, _, found := given(&id); found {
+				return stringLiteral(value)
+			}
+		}
+	case *ast.BinaryExpr:
+		if typed.Op == token.ADD {
+			left, l := constants.value(typed.X)
+			right, r := constants.value(typed.Y)
+			return left + right, l && r
+		}
+	}
+	return stringLiteral(expr)
+}
+
 // stringLiterals returns the string literals beneath node that could name a
 // document: a path, a pattern or a file name, and the path a call of
 // filepath.Join or path.Join spells by the literals it ends with, as a test
 // that joins the checkout's root to "docs", "verification" and a file's name
 // reads that file. Import paths name packages.
-func stringLiterals(node ast.Node) (names []string) {
+func (constants pathConstants) stringLiterals(node ast.Node) (names []string) {
 	ast.Inspect(node, func(node ast.Node) bool {
 		switch typed := node.(type) {
 		case *ast.ImportSpec:
 			return false
 		case *ast.CallExpr:
-			if joined := joinedLiterals(typed); strings.Contains(joined, "/") {
+			if joined := constants.joinedLiterals(typed); strings.Contains(joined, "/") {
 				names = append(names, joined)
+			}
+		case *ast.BinaryExpr:
+			if value, ok := constants.value(typed); ok && strings.Contains(value, "/") {
+				names = append(names, value)
 			}
 		case *ast.BasicLit:
 			if typed.Kind == token.STRING {
@@ -764,17 +863,22 @@ func stringLiterals(node ast.Node) (names []string) {
 
 // joinedLiterals is the path a call of filepath.Join or path.Join spells by the string literals it ends with, joined
 // by slashes; nothing for any other call or one that ends in no literal.
-func joinedLiterals(call *ast.CallExpr) string {
+func (constants pathConstants) joinedLiterals(call *ast.CallExpr) string {
 	if !joins(call) {
 		return ""
 	}
 	var parts []string
 	for _, argument := range slices.Backward(call.Args) {
-		value, isLiteral := stringLiteral(argument)
+		value, isLiteral := constants.value(argument)
 		if !isLiteral {
 			break
 		}
 		parts = append([]string{value}, parts...)
+	}
+	// Keep a relative Go package pattern as written. Cleaning away
+	// its leading dot would turn a package import into a subtree read.
+	if len(parts) == 1 {
+		return parts[0]
 	}
 	return path.Join(parts...)
 }
@@ -794,7 +898,7 @@ func packageStrings(packages map[string][]*ast.File) map[string][]string {
 				for _, spec := range general.Specs {
 					value, isValue := spec.(*ast.ValueSpec)
 					for index := 0; isValue && index < min(len(value.Names), len(value.Values)); index++ {
-						constants[pkg+"."+value.Names[index].Name] = stringLiterals(value.Values[index])
+						constants[pkg+"."+value.Names[index].Name] = pathConstants(nil).stringLiterals(value.Values[index])
 					}
 				}
 			}
@@ -825,7 +929,7 @@ func documentArguments(pkg string, syntax *ast.File, constants map[string][]stri
 				}
 				return true
 			})
-			return append(names, stringLiterals(node)...)
+			return append(names, pathConstants(nil).stringLiterals(node)...)
 		}
 		ast.Inspect(declaration, func(node ast.Node) bool {
 			switch typed := node.(type) {
@@ -1199,7 +1303,7 @@ type DocumentReach struct {
 	// no document a package reads other than through a manifest names it (prose a tool may follow): a change to it
 	// reaches its readers alone, none where nothing reads it. Where it is false, what reads it is not known.
 	Proven bool
-	// TestDeclarations are, for each of Tests whose reads of it, and of every manifest it is read through, the census
+	// TestDeclarations are, for each test reader whose reads of it, and of every manifest it is read through, the census
 	// finds in its test files' declarations, the names of those declarations (TrackedDocument.TestDeclarations); a
 	// reader the census cannot attribute so is absent.
 	TestDeclarations map[string][]string
@@ -1239,6 +1343,8 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 				continue
 			}
 			tests[reader] = true
+		}
+		for _, reader := range slices.Concat(named.Tests, named.UnboundTests) {
 			declarations, attributed := named.TestDeclarations[reader]
 			declared[reader], unattributed[reader] = append(declared[reader], declarations...), unattributed[reader] || !attributed
 		}
@@ -1247,6 +1353,12 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 				continue
 			}
 			if !slices.Contains(manifestExtensions, path.Ext(referrer)) {
+				// A bare basename in prose, such as README.md naming the
+				// bill of materials, supplies no path to a checkout reader.
+				// Keep direct, computed and manifest reads of root files.
+				if path.Dir(document) == "." {
+					continue
+				}
 				prose := byPath[referrer]
 				proven = proven && len(prose.Readers)+len(prose.Unbound) == 0
 				for _, reader := range slices.Concat(prose.Readers, prose.Unbound) {
@@ -1262,8 +1374,8 @@ func reachOf(byPath map[string]TrackedDocument, document string) DocumentReach {
 		delete(tests, reader)
 	}
 	var testDeclarations map[string][]string
-	for reader := range tests {
-		if !unattributed[reader] {
+	for reader := range declared {
+		if !unattributed[reader] && !unboundProduction[reader] && !production[reader] {
 			if testDeclarations == nil {
 				testDeclarations = map[string][]string{}
 			}

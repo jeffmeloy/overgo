@@ -22,6 +22,49 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "verification",
+      "title": "Protect carried test and measurement results before changing model code. Narrow invalidation to readers with evidence and keep full coverage when attribution fails.",
+      "steps": [
+        {
+          "id": "indirect-models",
+          "title": "Bind indirectly loaded model, checkpoint and fixture inputs and both flag spellings to measured cells. Include sibling depth weights in the Wan control inventory.",
+          "verify": "go test ./cmd/validate -count=1 -run '^(TestCellCreditTracksIndirectManifestInputs|TestCellReadsBindWholeRootsAndRefuseBadNotes|TestACellsCreditOutlivesUnrelatedDataWrites)$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestCoveredChildrenKeepTheDataTheyRead$'",
+          "files": [
+            "cmd/validate",
+            "cmd/train",
+            "cmd/recipe",
+            "cmd/evaluate",
+            "internal/dataroot",
+            "internal/plan",
+            "internal/landing",
+            "internal/vitencoder",
+            "internal/rae",
+            "internal/latentvideo",
+            "internal/fixtureasset",
+            "internal/mediacapability",
+            "internal/latentimage",
+            "internal/model",
+            "internal/trainingworkflow"
+          ],
+          "rationale": "SQA-917. Exercise actual shared loaders and both absolute and relative paths. Preserve unrelated edits, refuse whole model trees and avoid redundant child hashes. Check cell identity and dropped-load inputs together."
+        },
+        {
+          "id": "runner-reach",
+          "title": "Separate the pinned verification runner from unrelated product subcommands. Derive its dependencies from the Go build and preserve yields on real runner changes.",
+          "verify": "go test ./cmd/validate -count=1 -run '^TestPinnedSweepYieldsForRunnerChangesOnly$'",
+          "files": [
+            "cmd/loop",
+            "cmd/validate",
+            "internal/landing",
+            "internal/plan",
+            "internal/runrecord",
+            "internal/loop"
+          ],
+          "rationale": "SQA-915. Reproduce a product import on a sibling command aborting the sweep. Measure the actual closure before and after. Preserve changes to scheduling, card turns, coverage and runner orchestration without hand-maintained exclusions."
+        }
+      ]
+    },
+    {
       "id": "qwen4",
       "title": "Qualify native Q8_0 without relaxing any bound. Test accumulated routing drift against the pinned parent. Changing only the first disputes failed. Forcing routes from layer 8 is diagnostic only. Never serve exact products, oracle routes or prompt-specific fixes.",
       "steps": [

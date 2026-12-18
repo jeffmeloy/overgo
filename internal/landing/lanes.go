@@ -1111,6 +1111,28 @@ func discoverBuilds(repo string, candidates ...lane) (func(census, lane, []strin
 		builds[key] = made
 		return made
 	}
+	// A package can hold native, device and browser tests. Use the same
+	// helper walk as carried results and the lane's own test list. A
+	// package-wide read or an unavailable list must still enter the lane.
+	tree := newTreeAt(context.Background(), repo, "")
+	var lists sync.Map
+	readsInLane := func(candidate lane, reader string, declarations []string) bool {
+		if len(declarations) == 0 || candidate.find == nil {
+			return true
+		}
+		helpers := testHelpers{}
+		helpers.add(reader, declarations...)
+		tests, whole, err := testsNaming(tree, reader, helpers[reader])
+		if err != nil || whole {
+			return true
+		}
+		key := [2]string{candidate.name, reader}
+		list, _ := lists.LoadOrStore(key, sync.OnceValues(func() ([]string, error) {
+			return candidate.cycle(nil).Tests(repo, "./"+reader)
+		}))
+		owned, err := list.(func() ([]string, error))()
+		return err != nil || slices.ContainsFunc(tests, func(test string) bool { return slices.Contains(owned, test) })
+	}
 	return func(readers census, candidate lane, paths []string) reach {
 		selection, built := selections[candidate.tags], build(candidate)
 		closure, owners := built.closure, built.owners
@@ -1143,7 +1165,7 @@ func discoverBuilds(repo string, candidates ...lane) (func(census, lane, []strin
 					}
 				}
 				for _, reader := range reach.Tests {
-					if candidate.owns(reader) {
+					if candidate.owns(reader) && readsInLane(candidate, reader, reach.TestDeclarations[reader]) {
 						by, own = cmp.Or(by, name+" read by "+reader), append(own, reader)
 					}
 				}
@@ -1193,7 +1215,7 @@ func discoverBuilds(repo string, candidates ...lane) (func(census, lane, []strin
 					if slices.Contains(repoanalysis.WorkRecords, name) {
 						return "", nil, nil
 					}
-					reading, err := readers.reach(name)
+					reading, _, err := readers.possible(name)
 					if err != nil {
 						return fmt.Sprintf("%s, whose readers are unknown (%v)", name, err), nil, nil
 					}
@@ -1345,13 +1367,18 @@ func (readers census) known(name string) (repoanalysis.DocumentReach, bool) {
 	if !censusData(name) {
 		return repoanalysis.DocumentReach{}, false
 	}
+	reach, measured, err := readers.possible(name)
+	return reach, err == nil && measured
+}
+
+func (readers census) possible(name string) (repoanalysis.DocumentReach, bool, error) {
 	reach, measured, err := readers.measure(name)
 	if err != nil || !measured || reach.Proven {
-		return reach, err == nil && measured
+		return reach, measured, err
 	}
 	production := slices.DeleteFunc(slices.Clone(reach.Unbound), func(reader string) bool { return slices.Contains(reach.UnboundTests, reader) })
 	return repoanalysis.DocumentReach{Production: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Production, production)))),
-		Tests: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Tests, reach.Unbound)))), Unbound: reach.Unbound, TestDeclarations: reach.TestDeclarations}, true
+		Tests: slices.Compact(slices.Sorted(slices.Values(slices.Concat(reach.Tests, reach.Unbound)))), Unbound: reach.Unbound, TestDeclarations: reach.TestDeclarations}, true, nil
 }
 
 // censusData says the census reads a change to the file name through its readers: neither a work record, whose changes
@@ -1365,8 +1392,8 @@ func censusData(name string) bool {
 // census.known): the packages that read it in production code at their level, as each function of theirs might; and of
 // those whose tests alone read it, the test declarations whose literals the census finds naming it or a manifest it is
 // read through (repoanalysis.DocumentReach.TestDeclarations), with the tests that name them in turn (testsNaming).
-// Every test of such a package is reached where the census cannot tell which read it: one that may read it unbound, by
-// a name the census cannot follow, and one that reads it outside any declaration, as a //go:embed line (SQA-822:
+// Every test of such a package is reached where the census cannot tell which read it: a helper in a linked package,
+// or a read outside any declaration, as a //go:embed line (SQA-822:
 // fixtures/e4b_protocol/audio.wav, which one modeltest file of internal/server read, owed all 165 of its browser tests).
 func (c codeChanges) readBy(tree treeAt, reach repoanalysis.DocumentReach) error {
 	for _, reader := range reach.Production {
@@ -1375,7 +1402,7 @@ func (c codeChanges) readBy(tree treeAt, reach repoanalysis.DocumentReach) error
 	helpers := testHelpers{}
 	for _, reader := range reach.Tests {
 		declarations, attributed := reach.TestDeclarations[reader]
-		if !attributed || slices.Contains(reach.Unbound, reader) {
+		if !attributed {
 			c.testPackages[reader] = true
 			continue
 		}

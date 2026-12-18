@@ -6,7 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -197,11 +197,10 @@ func TestNoCardStateIsReadOutsideTheRunnersLock(t *testing.T) {
 	files := token.NewFileSet()
 	var decls []*ast.FuncDecl
 	var runnerType *ast.StructType
-	entries, err := os.ReadDir(".")
+	entries, err := filepath.Glob("*.go")
 	testcheck.NoError(t, err)
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+	for _, name := range entries {
+		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
 		file := testcheck.Must(parser.ParseFile(files, name, nil, parser.SkipObjectResolution))(t)

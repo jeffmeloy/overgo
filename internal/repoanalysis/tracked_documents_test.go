@@ -3,6 +3,7 @@ package repoanalysis
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -120,6 +121,42 @@ func TestGolden(t *testing.T) { load("fixtures/model/latent.f32le"); open("fixtu
 // package's directory named as a package, read nothing.
 func TestTrackedDocumentCensusFollowsTheName(t *testing.T) {
 	// Serial: AllocsPerRun measures process-wide allocation counts.
+	t.Run("computed fixtures and directory listings", func(t *testing.T) {
+		tree := testcheck.Must(gosyntax.Snapshot{}.Overlay(map[string][]byte{
+			"internal/reader/paths.go": []byte("package reader\nconst bank = \"frozen-inputs\"\n"),
+			"internal/reader/read_test.go": []byte(`package reader
+func check(run, section string) { open(testcheck.FixturePath(t, filepath.Join("fixtures/records", run, section+".json"))) }
+func TestOne() { open(testcheck.FixturePath(t, "fixtures/records/" + part + ".json")) }
+func TestDocs() { open(filepath.Join("docs", "schemas", name)) }
+func TestNested() { open(filepath.Join(root, "docs/schemas/" + name)) }
+func TestAssets() { open("assets/images/" + name) }
+func TestHere() { os.ReadDir(".") }
+func TestList() { os.ReadDir("testdata") }
+func TestWalk() { filepath.WalkDir("testdata", visit) }
+func TestBank() { open(filepath.Join(testcheck.RepoRoot(t), "fixtures", bank, name)) }
+func TestShadow(bank string) { open(filepath.Join("fixtures", "other", bank)) }
+`),
+		}))(t)
+		want := map[string][]string{
+			"fixtures/records/seed/a.json": {"TestOne", "check"},
+			"fixtures/records/seed/a.bin":  nil,
+			"fixtures/other/a.bin":         {"TestShadow"},
+			"fixtures/frozen-inputs/a.bin": {"TestBank"},
+			"docs/schemas/a.json":          {"TestDocs", "TestNested"},
+			"assets/images/a.png":          {"TestAssets"},
+			"internal/reader/top.json":     {"TestHere"},
+			"internal/reader/testdata/a":   {"TestList", "TestWalk"},
+			"internal/reader/testdata/d/b": {"TestWalk"},
+		}
+		documents := slices.Sorted(maps.Keys(want))
+		reaches := DocumentReaches(testcheck.Must(TrackedDocumentCensus(tree, documents))(t))
+		for _, name := range documents {
+			reach := reaches[name]
+			if got := reach.TestDeclarations["internal/reader"]; !slices.Equal(got, want[name]) || slices.Contains(reach.UnboundTests, "internal/reader") != (len(want[name]) != 0) {
+				t.Errorf("%s: got %+v, want computed reads from %v", name, reach, want[name])
+			}
+		}
+	})
 	// Growing an unrelated subtree must cost fewer allocations for scoped
 	// reads than for a single reader that really visits every new document.
 	var scoped strings.Builder
@@ -241,7 +278,7 @@ func TestWalk(t *testing.T) {
 		"fixtures/blocks/resblock.json W= R=internal/fixtures T=internal/fixtures",
 		"fixtures/blocks/unused.json W= R=",
 		"fixtures/orphan.json W= R=",
-		"internal/listed/testdata/known.json W= R=internal/listed T=internal/listed U=internal/listed",
+		"internal/listed/testdata/known.json W= R=internal/listed T=internal/listed",
 		"internal/policy/rules.json W= R=internal/policy",
 		"internal/walk/formatted/e.json W= R= U=internal/walk",
 		"internal/walk/golden/d.bin W= R= U=internal/walk",
@@ -296,7 +333,7 @@ func TestDecode(t *testing.T) { golden.Load(t, "decoder"); open("testdata/named.
 			"fixtures/rae/decoder.json proven",
 			"fixtures/rae/encoder.json proven",
 			"internal/tensor/testdata/decoder.json U=internal/tensor",
-			"internal/tensor/testdata/named.bin U=internal/tensor",
+			"internal/tensor/testdata/named.bin proven",
 		}},
 		{"a helper completes a test's stem from the checkout's root", map[string]string{
 			"internal/golden/fixture.go": `package golden
@@ -308,7 +345,7 @@ func Fixture(t testing.TB, stem string) []byte { return read(filepath.Join(testc
 			"fixtures/rae/decoder.json U=internal/golden",
 			"fixtures/rae/encoder.json U=internal/golden",
 			"internal/tensor/testdata/decoder.json U=internal/golden,internal/tensor",
-			"internal/tensor/testdata/named.bin U=internal/tensor",
+			"internal/tensor/testdata/named.bin proven",
 		}},
 		{"a test reads the whole checkout from the root a finder returns", map[string]string{"internal/survey/survey_test.go": `package survey
 import "overgo/internal/testcheck"
@@ -321,7 +358,7 @@ func TestEveryDocument(t *testing.T) {
 			"fixtures/rae/decoder.json proven",
 			"fixtures/rae/encoder.json U=internal/survey",
 			"internal/tensor/testdata/decoder.json U=internal/survey,internal/tensor",
-			"internal/tensor/testdata/named.bin U=internal/survey,internal/tensor",
+			"internal/tensor/testdata/named.bin U=internal/survey",
 		}},
 		{"a test reads the whole checkout from a literal climbing to its root", map[string]string{"internal/sweep/sweep_test.go": `package sweep
 func TestEveryDocument(t *testing.T) {
@@ -331,7 +368,7 @@ func TestEveryDocument(t *testing.T) {
 			"fixtures/rae/decoder.json U=internal/sweep",
 			"fixtures/rae/encoder.json U=internal/sweep",
 			"internal/tensor/testdata/decoder.json U=internal/sweep,internal/tensor",
-			"internal/tensor/testdata/named.bin U=internal/sweep,internal/tensor",
+			"internal/tensor/testdata/named.bin U=internal/sweep",
 		}},
 	} {
 		files := map[string][]byte{}

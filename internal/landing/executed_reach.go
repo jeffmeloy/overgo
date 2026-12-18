@@ -459,64 +459,23 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 		if err != nil {
 			return nil, nil, err
 		}
-		// A file beneath a testdata directory that nothing embeds changes what the census says reads it (census.known), the
-		// rule the lanes' reach reads too: never what imports the package it lies beneath, nor that package's code, unless
-		// the census cannot be read at all, which leaves it to the lanes' reach (elsewhere).
-		if testdata && len(embedding) == 0 {
-			if reach, known := tree.readers.known(name); !known {
-				elsewhere = append(elsewhere, name)
-			} else if err := c.readBy(tree, reach); err != nil {
-				return nil, nil, err
-			}
-			continue
-		}
-		// A file no //go:embed fills whose readers the census proves changes them alone (census.proven): the packages that
-		// read it in production code at their level, as each function of theirs might, and the test code of those whose
-		// tests alone read it, as one rule with the lanes' reach.
+		// No package compiles testdata or files outside Go directories. Include
+		// computed readers even for fixtures outside the package tree.
 		if len(embedding) == 0 {
+			if testdata || !goDirectory {
+				if reach, known := tree.readers.known(name); !known {
+					elsewhere = append(elsewhere, name)
+				} else if err := c.readBy(tree, reach); err != nil {
+					return nil, nil, err
+				}
+				continue
+			}
 			if reach, proven := tree.readers.proven(name); proven {
 				if err := c.readBy(tree, reach); err != nil {
 					return nil, nil, err
 				}
 				continue
 			}
-		}
-		if !goDirectory && len(embedding) == 0 {
-			// One in a directory of no Go beneath a package, as testdata is, that the census measures changes what may
-			// read it (census.known), never what imports the package it lies beneath: the lanes' reach had owed every
-			// test whose binary links that package (e8eee2345 moved unicodenorm's NormalizationTest corpus, which its
-			// own tests and the census's checks read, and the cuda lane owed 444 of its 494 tests).
-			beneath, err := beneathPackage(base, tree, directory)
-			if err != nil {
-				return nil, nil, err
-			}
-			// One beneath no package is read by the readers the census names, as the lanes' reach reads them (lanesOf's
-			// readBy), never the packages that may read it unbound: judged by what its readers' tests spell, not by
-			// their packages' reach (SQA-822: fixtures/e4b_protocol/audio.wav, unproven, had owed internal/server's 165
-			// browser tests through the lanes' reach).
-			var reach repoanalysis.DocumentReach
-			measured := false
-			if beneath {
-				reach, measured = tree.readers.known(name)
-			} else {
-				read, held, err := tree.readers.measure(name)
-				if err != nil {
-					return nil, nil, err
-				}
-				if censusData(name) {
-					reach, measured = read, held
-				}
-			}
-			if measured {
-				if err := c.readBy(tree, reach); err != nil {
-					return nil, nil, err
-				}
-				continue
-			}
-			elsewhere = append(elsewhere, name)
-			continue
-		}
-		if len(embedding) == 0 {
 			c.packages[directory] = true
 		}
 		for owner, filled := range embedding {
@@ -533,18 +492,6 @@ func (c codeChanges) dataChanges(base, tree treeAt, paths []string, named map[st
 	}
 	read, err := c.literalReaders(tree, held, named, packages)
 	return elsewhere, append(packageLevel, read...), err
-}
-
-// beneathPackage says a directory above directory holds Go in either tree (holdsGo), whose package a file beneath it
-// lies in as the lanes' reach reads it.
-func beneathPackage(base, tree treeAt, directory string) (bool, error) {
-	for directory != "." {
-		directory = path.Dir(directory)
-		if held, err := holdsGo(base, tree, directory); err != nil || held {
-			return held, err
-		}
-	}
-	return false, nil
 }
 
 // holdsGo says either tree holds Go files in directory.

@@ -124,10 +124,10 @@ func TestANonGoFileOrPureImportReachesOnlyItsPackagesTests(t *testing.T) {
 		{name: "a fixture another package's test reads", edits: map[string]string{"internal/table/testdata/shared.json": "{\"rows\": 2}\n"},
 			owed: []string{"TestManifest"}, lane: []string{"./internal/server"}},
 		// One whose readers the census cannot prove, as a directory a test lists by a name it cannot follow, owes what may
-		// read it (census.known), table's tests, and not server's, which only links table; a test's read compiles into its
+		// read it (census.known), table's TestWalk alone. A test's read compiles into its
 		// own test binary alone, so the gate's lane takes in no package that imports table either (testdata-reach).
 		{name: "a fixture in a directory a test lists", edits: map[string]string{"internal/table/testdata/walked/a.json": "{\"rows\": 2}\n"},
-			owed: []string{"TestRows", "TestWalk"}, lane: []string{"./internal/table"}},
+			owed: []string{"TestWalk"}, lane: []string{"./internal/table"}},
 		{name: "a deleted fixture its reader still names", deleted: []string{"internal/table/testdata/rows.json"},
 			owed: []string{"TestRows"}, lane: []string{"./internal/table"}},
 		{name: "a fixture moved and its reader with it", edits: map[string]string{

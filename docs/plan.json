@@ -26,15 +26,15 @@
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
         {
-          "id": "memory-baseline",
-          "title": "Run profile 8cc9da3b with build 43cac0dba on both frozen models before judging a memory transfer.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestReleasedMemoryControlsBindBothModelsAndEveryAnswer$'",
-          "card_work": true,
+          "id": "batch-residency",
+          "title": "Keep foreground batches resident when only a background lane waits, while releasing idle sessions for either kind of waiter.",
+          "verify": "go test ./internal/processcontrol -count=1 -run '^TestWatchTurnWaitersNotifiesHolder$' \u0026\u0026 go test ./internal/processcontrol ./internal/capabilityruntime ./cmd/evaluate -count=1",
           "files": [
-            "internal/evaluation",
+            "internal/processcontrol",
+            "internal/capabilityruntime",
             "cmd/evaluate"
           ],
-          "rationale": "Replay the 25 unique stored answers per model from build 43cac0dba with the corrected scorer. Keep the scorer build separate. Report free answers, shuffled distractors, actual retrieval, supplied original, corrections and irrelevant edits separately. Bind token charges and score each unique request once. Charge the shared gallery once. Check the smaller model against reference inference on the same prompts before interpreting its failures. No audit or transfer credit."
+          "rationale": "SQA-912. Calibration spent 43 minutes on device and 105 wall drawing 50 pictures. Distinguish background waiters on turns and card shares. Verify active batches still yield to a foreground waiter after one item, idle servers yield to both and dead records are pruned. Check the draw, judgment and render paths. Count reloads on matched requests and report contention separately. No clock or weakened lock."
         },
         {
           "id": "qwen4",
@@ -59,7 +59,10 @@
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "Use profile dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 and package 1c4c6dda verified by 5bc0d6c0. Score all preview pixels by Kendall tau-b against the shared native source. Test paired signs over five depth families. Protect five distinct retention families, misses and serving costs. Declare limits first. Pair parent rank 64 with rank 48. Charge capture, fit, load and serving. Keep inconclusive results. No refit or rank selection."
+          "rationale": "Use profile dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 and package 1c4c6dda verified by 5bc0d6c0. Score all preview pixels by Kendall tau-b against the shared native source. Test paired signs over five depth families. Protect five distinct retention families, misses and serving costs. Declare limits first. Pair parent rank 64 with rank 48. Charge capture, fit, load and serving. Keep inconclusive results. No refit or rank selection.",
+          "depends_on": [
+            "experiment-scope/isolate"
+          ]
         },
         {
           "id": "frozen-memory",
@@ -74,9 +77,9 @@
             "internal/modelrecipe",
             "internal/evaluation"
           ],
-          "rationale": "The acdbf444 table and 3273bfd4 reader test 0.8B to 4B only. Bind cache to keys, version, reader, recipe and project. Compare exact lookup with abstentions, native, shuffled keys, parameter-matched adapter and costed retrieval. Separate supplied facts. Audit fresh families once. Require free recall gains over the best cheap control within reverse, truth, contradiction and serving bounds. Charge fit, setup, first-output, throughput, peak-device-memory and failures. Keep negative or missing evidence.",
+          "rationale": "d429f5b9. Neither model recalled any of five facts unaided. The 4B copied all distractors. The 0.5B missed even supplied facts, matching upstream FP16. Require a positive readout control and reject wrong keys before attributing recall. Keep free, supplied, corrections, retention and costed retrieval separate. The released table and reader serve 0.8B to 4B only. Require the requested direction, bound cache identity, independent fresh families and all costs before credit.",
           "depends_on": [
-            "pilots/memory-baseline"
+            "experiment-scope/isolate"
           ]
         },
         {
@@ -116,11 +119,7 @@
             "internal/curation/reference_intake_test.go",
             "docs/verification/test-data-origins.json"
           ],
-          "rationale": "SQA-898. The isolated package replays MOSS controls. A study edit reaches 2 commands instead of 12, with matched vet and tests down from 12.55 to 4.76 seconds. The real evaluation identity survives a pilot edit and changes with shared scoring. Replay frozen calibration, both memory models and weight records. Keep scoring and answer production in evaluation. Limit study imports to evaluate and seam-align. Move checks and package lists together.",
-          "depends_on": [
-            "pilots/memory-baseline",
-            "pilots/weight-audit"
-          ]
+          "rationale": "SQA-898. The isolated package replays calibration 0f26a417, memory d429f5b9 and the weight preflight 5bc0d6c0. Study edits reach 2 commands instead of 12, with matched vet and tests down from 12.55 to 4.76 seconds. Preserve answer production, shared scoring and isolated model verification in evaluation. Require identical receipts and unchanged evaluation identity on study edits. Move checks and package lists with the files."
         }
       ]
     },
@@ -719,7 +718,6 @@
           ],
           "rationale": "Rerun the two typed checks. Reconcile the archived 4e4e3b951 with current code. At a32236c87, 515 blank error discards in 95 packages and 320 compound drops in 77 packages were reproduced. Propagate failures or report them at the owning boundary. Preserve cancellation and atomic replacement. Require named failing assertions on undo. Avoid renaming unrelated constants.",
           "depends_on": [
-            "pilots/memory-baseline",
             "pilots/weight-audit"
           ]
         },
@@ -736,7 +734,6 @@
           ],
           "rationale": "SQA-901. Reproduce the boundary at 0.9999 and compare to pinned comfy/samplers.py on both sides. Verify a cancelled caller releases the wait and no clock ends a legitimate recording. Limit edits to affected paths.",
           "depends_on": [
-            "pilots/memory-baseline",
             "pilots/weight-audit"
           ]
         },
@@ -749,7 +746,6 @@
           ],
           "rationale": "SQA-901. Six of nine exact encodings disagreed with llama.cpp 42fc2430 at the group cutoff. Check bytes below, at and above the cutoff and after nonzero blocks. Preserve independent dequantization checks. Keep unrelated formats unchanged.",
           "depends_on": [
-            "pilots/memory-baseline",
             "pilots/weight-audit"
           ]
         },
@@ -765,7 +761,6 @@
           ],
           "rationale": "SQA-901. Compare observed accepted tokens and verification cost against the current policy. Retain negative results and leave policy unchanged absent a reproducible gain. Require exact real-model tokens and interleaved timings for a policy change. Exclude unrelated tolerances.",
           "depends_on": [
-            "pilots/memory-baseline",
             "pilots/weight-audit"
           ]
         }

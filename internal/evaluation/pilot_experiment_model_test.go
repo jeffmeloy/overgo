@@ -8,18 +8,25 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"overgo/internal/artifact"
 	"overgo/internal/composition"
 	"overgo/internal/dataroot"
+	"overgo/internal/hfbpe"
+	"overgo/internal/hfconvert"
+	"overgo/internal/inference"
+	"overgo/internal/modelapi"
+	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
+	"overgo/internal/tokenizer"
 )
 
-// studyReading opens only the exported experiment files. A separate command
+// studyBytes opens only the exported experiment files. A separate command
 // reconstructs the published receipt from the store without loading either model.
-func studyReading[T any](t *testing.T, name string, replays ...string) T {
+func studyBytes(t *testing.T, name string, replays ...string) []byte {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	read := func(name string) []byte {
@@ -31,6 +38,12 @@ func studyReading[T any](t *testing.T, name string, replays ...string) T {
 			t.Fatalf("%s differs from %s", name, replay)
 		}
 	}
+	return data
+}
+
+func studyReading[T any](t *testing.T, name string, replays ...string) T {
+	t.Helper()
+	data := studyBytes(t, name, replays...)
 	var out T
 	testcheck.NoError(t, strictjson.DecodeBytes(data, &out))
 	return out
@@ -317,5 +330,186 @@ func TestMOSSCalibrationKeepsControlsAndRenderedRowsPaired(t *testing.T) {
 			t.Fatal("changed development counts", a.Arm, a.Spatial, a.Photo, a.Joint, a.Failed)
 		}
 		t.Logf("%s of 10 spatial %d photo %d joint %d failed %d", a.Arm, a.Spatial, a.Photo, a.Joint, a.Failed)
+	}
+}
+
+// checkMemoryPrompts compares visible-word addresses before chat formatting.
+// The Hugging Face tokenizers disagree on the period followed by a newline.
+// The emitted keys and spans must match across both token streams.
+func checkMemoryPrompts(t *testing.T, suite GeneratedAnswerSuite) {
+	t.Helper()
+	type trace struct {
+		pieces [][]int
+		keys   [][]tokenizer.MemoryKey
+	}
+	var prior trace
+	for _, model := range []struct{ name, tokenizer, input string }{
+		{"Qwen2.5-0.5B", "47ec9be242d3ef39b9c97ac0a3f06c1752f061b234e295bc0a2842067a3fe4f9", "6d1069299dd3db8bf1d21dc689232b090231e6479be33e211e2d5d56a7e20d06"},
+		{"Qwen3.5-4B", "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42", "52e77e9588d506ebebe854644b2ab6c5f3382e167896aeaba4aa63e5613ea29c"},
+	} {
+		dir := filepath.Join(testcheck.Must(dataroot.Resolve())(t).Models, model.name)
+		if testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(dir, "tokenizer.json")))(t).DigestHex() != model.tokenizer {
+			t.Fatal("changed tokenizer", model.name)
+		}
+		tok := testcheck.Must(hfbpe.Load(dir))(t)
+		var current trace
+		var terms, split int
+		for i, c := range suite.Cases {
+			ids := testcheck.Must(tok.Encode(c.Prompt))(t)
+			current.pieces = append(current.pieces, ids)
+			var prefix tokenizer.MemoryPrefix
+			var keys []tokenizer.MemoryKey
+			var end int
+			for j, piece := range testcheck.Must(tok.TokenBytes(ids))(t) {
+				if !strings.HasPrefix(c.Prompt[end:], string(piece)) {
+					t.Fatal("changed prompt bytes", model.name, c.Name, j)
+				}
+				end += len(piece)
+				testcheck.NoError(t, prefix.Scan(c.Prompt[:end], j+1 == len(ids), func(k tokenizer.MemoryKey) { keys = append(keys, k) }))
+			}
+			if end != len(c.Prompt) || len(keys) == 0 {
+				t.Fatal("incomplete prompt", c.Name)
+			}
+			current.keys = append(current.keys, keys)
+			terms += len(keys)
+			if prior.keys != nil {
+				if !slices.Equal(keys, prior.keys[i]) {
+					t.Fatal("tokenization changed visible memory", c.Name)
+				}
+				if len(ids) != len(prior.pieces[i]) {
+					split++
+				}
+			}
+		}
+		// Reference IDs come from tokenizers.Tokenizer.encode on the same 25 strings.
+		if testcheck.Must(artifact.JSONID(artifact.KindFile, current.pieces))(t).DigestHex() != model.input || terms != 1425 || prior.keys != nil && split != 20 {
+			t.Fatal("changed tokenizer controls", model.name, terms, split)
+		}
+		prior = current
+	}
+}
+
+// checkMemoryTargetReference compares the exact chat IDs and completions
+// with Transformers 5.14.1 in FP16 on Qwen2.5-0.5B (weights 88c14255).
+// This base model missed even the five supplied originals in both engines.
+func checkMemoryTargetReference(t *testing.T, suite GeneratedAnswerSuite, report generatedAnswerReport) {
+	t.Helper()
+	root := testcheck.Must(dataroot.Resolve())(t)
+	raw := testcheck.Must(os.ReadFile(root.References("memory-qwen25-88c14255.json")))(t)
+	if artifact.SHA256Hex(raw) != "4098b5927d48ebdf53078d931164deed1828503d078a2714df112da2558239c7" {
+		t.Fatal("changed upstream memory answers")
+	}
+	var reference struct {
+		Transformers, Torch, Dtype, Weights, Tokenizer, Suite string
+		Cases                                                 []struct {
+			Tokens []tokenizer.TokenID
+			Raw    string
+		}
+	}
+	testcheck.NoError(t, strictjson.DecodeBytes(raw, &reference))
+	if len(reference.Cases) != len(suite.Cases) || reference.Suite != artifact.SHA256Hex(studyBytes(t, "text/memory-pair-43cac0dba175")) {
+		t.Fatal("reference used a different question set")
+	}
+	reader := testcheck.Must(inference.OpenPromptReader(root.ResolveModelPath("Qwen2.5-0.5B"), hfconvert.OpenDirectory))(t)
+	defer func() { testcheck.NoError(t, reader.Close()) }()
+	for i, c := range suite.Cases {
+		prompt := testcheck.Must(modelapi.FormatUserTurn(reader, c.Prompt, false))(t)
+		ids := testcheck.Must(reader.GenerationTokens(prompt, true))(t)
+		answer, want := report.Observations[i], reference.Cases[i]
+		if len(ids) != answer.Prompt || !slices.Equal(ids, want.Tokens) || answer.Raw != want.Raw {
+			t.Fatal("reference chat IDs or greedy answer differ", c.Name)
+		}
+	}
+}
+
+// TestReleasedMemoryControlsBindBothModelsAndEveryAnswer replays the
+// development panel from immutable records without generating new answers.
+func TestReleasedMemoryControlsBindBothModelsAndEveryAnswer(t *testing.T) {
+	t.Parallel()
+	const pair = "text/memory-pair-43cac0dba175"
+	suite := studyReading[GeneratedAnswerSuite](t, pair, pair+"-replay")
+	profile := studyReading[memoryProfile](t, pair+"-profile")
+	pinned := testcheck.Must(artifact.JSONID(artifact.KindProfile, profile))(t)
+	if pinned.DigestHex() != "8cc9da3bb2876ba9b4e5f0f4354cbba6928ac4dff62dd6c548c9af8f6b677bab" ||
+		suite.Source != pinned.String() || len(suite.Cases) != 25 || len(profile.Cases) != 30 || !slices.Equal(profile.Selected, []int{0, 1, 2, 3, 4}) {
+		t.Fatal("changed requests, families or retrieval selections", pinned)
+	}
+	checkMemoryPrompts(t, suite)
+	type baseline struct {
+		Inputs   MemoryEvaluations `json:"inputs"`
+		Build    string            `json:"build"`
+		Families int               `json:"families"`
+		Requests int               `json:"requests_per_model"`
+		Gallery  RetrievalCost     `json:"gallery"`
+		Target   memoryReading     `json:"target"`
+		Donor    memoryReading     `json:"donor"`
+	}
+	result := studyReading[struct {
+		Receipt artifact.ID `json:"receipt"`
+		Study   baseline    `json:"study"`
+	}](t, "text/memory-baseline", "text/memory-baseline-replay")
+	b := result.Study
+	if result.Receipt.DigestHex() != "d429f5b9657c1b7efafb8868881ecee80c1f28dc8f8cd57095ebae1b57068a44" ||
+		result.Receipt != testcheck.Must(artifact.JSONID(artifact.KindEvidence, b))(t) || b.Inputs.Profile != pinned ||
+		b.Build != "3fe91a11663cf020b58ba077b6fcf87eeb0628b7" || b.Requests != len(suite.Cases) || b.Families != len(profile.Selected) || b.Gallery != profile.Gallery ||
+		b.Inputs.Target == b.Inputs.Donor || b.Target.Evidence == b.Donor.Evidence {
+		t.Fatal("changed memory baseline, models or shared charges", result.Receipt)
+	}
+	env := testcheck.Must(runrecord.ParseEnvironment(studyBytes(t, "text/memory-environment")))(t)
+	if env.ID != profile.Environment {
+		t.Fatal("changed execution environment", env.ID)
+	}
+	compiled := testcheck.Must(CompileGeneratedAnswer(suite))(t)
+	for _, arm := range []struct {
+		name                         string
+		record, recipeID, definition artifact.ID
+		reading                      memoryReading
+	}{
+		{"target", b.Inputs.Target, profile.TargetRecipe, profile.TargetDefinition, b.Target},
+		{"donor", b.Inputs.Donor, profile.DonorRecipe, profile.DonorDefinition, b.Donor},
+	} {
+		prefix := "text/memory-" + arm.name + "-"
+		ev := testcheck.Must(ParseEvaluationEvidence(studyBytes(t, prefix+"evidence")))(t)
+		rec := testcheck.Must(runrecord.ParseEvaluation(studyBytes(t, prefix+"record")))(t)
+		run := testcheck.Must(runrecord.ParseRun(studyBytes(t, prefix+"run")))(t)
+		report := studyReading[generatedAnswerReport](t, prefix+"report")
+		reportID := testcheck.Must(artifact.JSONID(artifact.KindEvaluation, report))(t)
+		plan := testcheck.Must(bindGeneratedAnswer(compiled, ExactAuthorities{
+			ModelDefinition: arm.definition, RuntimeRecipe: arm.recipeID, CodeCommit: profile.Build, Environment: env, Execution: profile.Execution,
+		}))(t)
+		if ev.ID != arm.reading.Evidence || ev.ModelDefinition != arm.definition || ev.Recipe != arm.recipeID || arm.reading.Recipe != arm.recipeID ||
+			ev.Environment != env.ID || ev.CodeCommit != profile.Build || ev.Plan != plan.Identity() || ev.Dataset != plan.Dataset() ||
+			ev.Report != reportID || report.Plan != ev.Plan || report.Dataset != ev.Dataset ||
+			ev.Evaluation != arm.record || rec.ID != arm.record || rec.Recipe != ev.Recipe || rec.Dataset != ev.Dataset || rec.Verification != "verified" ||
+			len(rec.Metrics) != 1 || rec.Metrics[0].Name != "accuracy" || rec.Metrics[0].Value != report.Accuracy {
+			t.Fatal("changed model, cases, scorer or verification", arm.name)
+		}
+		if run.ID != ev.Run || rec.Run != run.ID || run.Recipe != ev.Recipe || run.Environment != env.ID || run.CodeCommit != profile.Build ||
+			run.Outcome != runrecord.OutcomeSucceeded || !slices.Contains(run.Inputs, ev.Plan) || !slices.Contains(run.Outputs, ev.Report) ||
+			run.MeasuredNS == 0 || run.MeasuredNS != arm.reading.Measured {
+			t.Fatal("changed execution or cost", arm.name)
+		}
+		scores, prompt, generated, err := suite.memoryScores(report, profile.Cases)
+		testcheck.NoError(t, err)
+		if arm.name == "target" {
+			checkMemoryTargetReference(t, suite, report)
+		}
+		// Retrieval selected the original document for each family. The
+		// donor followed every supplied number, including the distractors.
+		want := map[string]int{"native": 0, "shuffled": 0, "original": 0, "retrieved": 0, "relevant": 0, "irrelevant": 0}
+		if arm.name == "donor" {
+			for _, role := range []string{"original", "retrieved", "relevant", "irrelevant"} {
+				want[role] = b.Families
+			}
+		}
+		if !reflect.DeepEqual(scores, want) || ev.Resources == nil || ev.Resources.Scope.Attempt != run.ID {
+			t.Fatal("changed development counts or isolated measurement", arm.name, scores)
+		}
+		if wall, ok := ev.Resources.Measure(runrecord.ResourceWallNS); !ok || wall != run.MeasuredNS {
+			t.Fatal("wrong measured duration", arm.name, wall)
+		}
+		if !reflect.DeepEqual(scores, arm.reading.Correct) || prompt != arm.reading.Prompt || generated != arm.reading.Generated {
+			t.Fatal("wrong answers or charges", arm.name, scores, prompt, generated)
+		}
 	}
 }

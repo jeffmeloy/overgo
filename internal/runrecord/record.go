@@ -336,11 +336,24 @@ func RequireRun(ctx context.Context, reader artifact.Reader, id artifact.ID) (Ru
 // produced-by outputs derived from its immutable record. Other children may
 // legitimately depend on the run and do not alter its execution authority.
 func RequireExactRun(ctx context.Context, reader artifact.Reader, id artifact.ID) (Run, error) {
+	return requireExactRun(ctx, reader, id, Run.Lineage)
+}
+
+// RequireExactModelRun checks the additional model dependency published
+// by an evaluation campaign against its isolated resource observation.
+func RequireExactModelRun(ctx context.Context, reader artifact.Reader, id, model artifact.ID) (Run, error) {
+	if model.Kind() != artifact.KindModel {
+		return Run{}, errors.New("run record: missing campaign model")
+	}
+	return requireExactRun(ctx, reader, id, func(run Run) []artifact.Lineage { return run.ModelLineage(model) })
+}
+
+func requireExactRun(ctx context.Context, reader artifact.Reader, id artifact.ID, lineage func(Run) []artifact.Lineage) (Run, error) {
 	run, err := runCodec().Require(ctx, reader, id)
 	if err != nil {
 		return Run{}, err
 	}
-	expectedParents := slices.DeleteFunc(run.Lineage(), func(edge artifact.Lineage) bool {
+	expectedParents := slices.DeleteFunc(lineage(run), func(edge artifact.Lineage) bool {
 		return edge.Child != run.ID || edge.Relation != artifact.RelationDependsOn
 	})
 	parents, err := reader.Parents(ctx, run.ID)
@@ -409,6 +422,12 @@ func (r Run) Lineage() []artifact.Lineage {
 		})
 	}
 	return edges
+}
+
+// ModelLineage includes the model measured by the campaign alongside
+// the dependencies and products of the run itself.
+func (r Run) ModelLineage(model artifact.ID) []artifact.Lineage {
+	return append(r.Lineage(), artifact.Lineage{Child: r.ID, Parent: model, Relation: artifact.RelationDependsOn})
 }
 
 func (r Run) Batch(key string) (artifact.Batch, error) {

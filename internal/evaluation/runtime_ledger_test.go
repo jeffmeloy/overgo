@@ -47,6 +47,55 @@ func TestIsolatedModelPerformanceEvidence(t *testing.T) {
 	testCampaignPublication(t, LifecycleIsolated, false)
 }
 
+// changedRunEdges substitutes only the edges of the measured attempt.
+type changedRunEdges struct {
+	artifact.Reader
+	run               artifact.ID
+	parents, children []artifact.Lineage
+}
+
+func (r changedRunEdges) Parents(ctx context.Context, id artifact.ID) ([]artifact.Lineage, error) {
+	if id == r.run {
+		return slices.Clone(r.parents), nil
+	}
+	return r.Reader.Parents(ctx, id)
+}
+
+func (r changedRunEdges) Children(ctx context.Context, id artifact.ID) ([]artifact.Lineage, error) {
+	if id == r.run {
+		return slices.Clone(r.children), nil
+	}
+	return r.Reader.Children(ctx, id)
+}
+
+func checkCampaignEdges(t *testing.T, store artifact.Reader, evidence EvaluationEvidence, model artifact.ID) {
+	t.Helper()
+	ctx, id := t.Context(), evidence.Run
+	if _, err := runrecord.RequireExactRun(ctx, store, id); err == nil {
+		t.Fatal("a plain run admitted the campaign's extra model dependency")
+	}
+	parents := testcheck.Must(store.Parents(ctx, id))(t)
+	children := testcheck.Must(store.Children(ctx, id))(t)
+	other := artifact.Lineage{Child: id, Parent: planID(t, artifact.KindModel, "unrelated"), Relation: artifact.RelationDependsOn}
+	missing := slices.DeleteFunc(slices.Clone(parents), func(e artifact.Lineage) bool { return e.Parent == model })
+	if len(missing)+1 != len(parents) {
+		t.Fatal("expected a single model dependency", parents)
+	}
+	noReport := slices.DeleteFunc(slices.Clone(children), func(e artifact.Lineage) bool { return e.Child == evidence.Report })
+	extra := artifact.Lineage{Parent: id, Child: planID(t, artifact.KindEvaluation, "another report"), Relation: artifact.RelationProducedBy}
+	for name, r := range map[string]changedRunEdges{
+		"missing model":  {store, id, missing, children},
+		"another model":  {store, id, append(slices.Clip(missing), other), children},
+		"extra model":    {store, id, append(slices.Clip(parents), other), children},
+		"missing report": {store, id, parents, noReport},
+		"extra report":   {store, id, parents, append(slices.Clip(children), extra)},
+	} {
+		if _, err := RequireEvaluationEvidence(ctx, r, evidence.ID); err == nil {
+			t.Error("accepted changed campaign lineage", name)
+		}
+	}
+}
+
 func TestResidentCampaignPublication(t *testing.T) {
 	t.Parallel()
 	t.Run("success", func(t *testing.T) { testCampaignPublication(t, LifecycleResident, false) })
@@ -124,6 +173,7 @@ func testCampaignPublication(t *testing.T, lifecycle lifecycle, failPublication 
 		if evidence.Resources == nil || evidence.ResourceObservation.Kind() != artifact.KindEvidence {
 			t.Fatal("isolated resource proof absent")
 		}
+		checkCampaignEdges(t, store, evidence, identity.Model)
 	} else {
 		if evidence.Resources != nil || evidence.ResourceObservation.Valid() {
 			t.Fatal("resident evaluation claimed isolated resources")

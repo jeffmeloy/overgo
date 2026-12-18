@@ -225,11 +225,13 @@ func (q QualifiedRelease) ScoreMemoryControls(ctx context.Context, store *overgo
 		if err != nil {
 			return zero, err
 		}
-		run, err := runrecord.RequireExactRun(ctx, store, ev.Run)
-		if err != nil || run.MeasuredNS == 0 {
-			return zero, errors.Join(err, errors.New("evaluation: missing validation cost"))
+		// RequireEvaluationEvidence has checked the campaign's model edge
+		// and matched the isolated wall measurement to the run duration.
+		if ev.Resources == nil || ev.Resources.Scope.Model != model.Model {
+			return zero, errors.New("evaluation: missing or foreign memory measurement")
 		}
-		readings[i] = memoryReading{ev.Recipe, ev.ID, scores, prompt, generated, run.MeasuredNS}
+		measured, _ := ev.Resources.Measure(runrecord.ResourceWallNS)
+		readings[i] = memoryReading{ev.Recipe, ev.ID, scores, prompt, generated, measured}
 	}
 	result, err := artifact.JSONContent(artifact.JSONContract(artifact.KindEvidence, "overgo/memory-baseline/v2"), struct {
 		Inputs   MemoryEvaluations `json:"inputs"`

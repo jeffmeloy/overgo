@@ -34,7 +34,7 @@
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "Compare Qwen2.5-0.5B and Qwen3.5-4B on the released case numbers. Report free answers, shuffled distractors, actual retrieval, the supplied original, corrections and irrelevant edits separately. Bind each answer and model to the same questions, budgets and scoring. Reuse exact matches. Report failures and charge the complete gallery once, separately from inference. These synthetic development questions have unknown prior exposure. No audit or transfer credit."
+          "rationale": "Replay the 25 unique stored answers per model from build 43cac0dba with the corrected scorer. Keep the scorer build separate. Report free answers, shuffled distractors, actual retrieval, supplied original, corrections and irrelevant edits separately. Bind token charges and score each unique request once. Charge the shared gallery once. Check the smaller model against reference inference on the same prompts before interpreting its failures. No audit or transfer credit."
         },
         {
           "id": "qwen4",

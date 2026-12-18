@@ -349,11 +349,8 @@ func (campaign *Campaign) preparePublication(
 		return artifact.Batch{}, runrecord.ObservationChunkSummary{}, err
 	}
 	contents := []artifact.Content{environmentContent, runContent}
-	lineage := run.Lineage()
+	lineage := run.ModelLineage(campaign.identity.Model)
 	var aliases []artifact.AliasBinding
-	lineage = append(lineage, artifact.Lineage{
-		Child: run.ID, Parent: campaign.identity.Model, Relation: artifact.RelationDependsOn,
-	})
 	if record != nil {
 		recordContent, err := record.Content()
 		if err != nil {

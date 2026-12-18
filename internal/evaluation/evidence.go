@@ -130,7 +130,12 @@ func verifyEvaluationEvidence(ctx context.Context, reader artifact.Reader, value
 		!slices.Equal(evaluator.Metrics, policy.Metrics) {
 		return nil, nil, errors.Join(err, errors.New("evaluation: stored evaluator differs"))
 	}
-	run, err := runrecord.RequireRun(ctx, reader, value.Run)
+	var run runrecord.Run
+	if value.Resources != nil {
+		run, err = runrecord.RequireExactModelRun(ctx, reader, value.Run, value.Resources.Scope.Model)
+	} else {
+		run, err = runrecord.RequireRun(ctx, reader, value.Run)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

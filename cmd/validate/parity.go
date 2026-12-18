@@ -9,13 +9,12 @@ import (
 	"strings"
 )
 
-// paritySubcommands are the reference comparisons validate -parity runs by
-// name, each once its own command: the SenseNova and RxBrain VQA ladders
-// against their pinned fixtures and the MOSS transformer.
+// paritySubcommands lists the reference comparisons validate -parity runs by name.
 var paritySubcommands = map[string]func(flags *flag.FlagSet, args []string) error{
 	"sensenova":        senseNovaParity,
 	"vqa":              vqaParity,
 	"moss-transformer": mossTransformerParity,
+	"xmemtransfer":     xmemParity,
 }
 
 // runParity dispatches args (the parity name, then its flags) to the named

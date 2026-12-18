@@ -22,72 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "cleanup",
-      "title": "Fix demonstrated defects. Run independent validation checks during pilot renders and hold shared arithmetic changes until their paired measurements finish.",
-      "steps": [
-        {
-          "id": "errors",
-          "title": "Reconcile archived overgo-preset/blank-errors (fe947527e, 08b8729d0) and overgo-servev/or-conditions (b10d0afff) in one package pass. Keep concurrent serving changes. Reuse or-on-blank edits only where their base agrees.",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoBlankDiscardsAnError$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestNoErrorIsJoinedToAnotherReasonAndDropped$'",
-          "files": [
-            "internal",
-            "cmd"
-          ],
-          "rationale": "Rerun the two typed checks. Reconcile the archived 4e4e3b951 with current code. At a32236c87, 515 blank error discards in 95 packages and 320 compound drops in 77 packages were reproduced. Propagate failures or report them at the owning boundary. Preserve cancellation and atomic replacement. Require named failing assertions on undo. Avoid renaming unrelated constants.",
-          "depends_on": [
-            "pilots/memory-baseline",
-            "pilots/weight-audit"
-          ]
-        },
-        {
-          "id": "schedule",
-          "title": "Match the strict ComfyUI schedule cutoff and preserve cancellation while waiting for a recording.",
-          "verify": "go test ./internal/sampling -count=1 -run '^(TestADenoiseAtComfysBoundaryCutsTheSchedule|TestScheduleNumericsRejectUnrepresentableResults)$' \u0026\u0026 go test ./cmd/comfy-reference -count=1 -run '^TestAWaitOnComfyUIEndsWithItsCaller$'",
-          "files": [
-            "internal/sampling/schedules.go",
-            "internal/sampling/schedules_test.go",
-            "internal/sampling/ksampler",
-            "internal/latentimage/runtime_cuda.go",
-            "cmd/comfy-reference"
-          ],
-          "rationale": "SQA-901. Reproduce the boundary at 0.9999 and compare to pinned comfy/samplers.py on both sides. Verify a cancelled caller releases the wait and no clock ends a legitimate recording. Limit edits to affected paths.",
-          "depends_on": [
-            "pilots/memory-baseline",
-            "pilots/weight-audit"
-          ]
-        },
-        {
-          "id": "quant",
-          "title": "Match pinned GGML encodings of tiny IQ2 and IQ3 groups, including skipped groups in reused buffers.",
-          "verify": "go test ./internal/quant -count=1 -run '^(TestSmallGroupsMatchPinnedGGML|TestSkippedGroupsAreIndependentOfEarlierBlocks)$'",
-          "files": [
-            "internal/quant"
-          ],
-          "rationale": "SQA-901. Six of nine exact encodings disagreed with llama.cpp 42fc2430 at the group cutoff. Check bytes below, at and above the cutoff and after nonzero blocks. Preserve independent dequantization checks. Keep unrelated formats unchanged.",
-          "depends_on": [
-            "pilots/memory-baseline",
-            "pilots/weight-audit"
-          ]
-        },
-        {
-          "id": "strata",
-          "title": "Replay draft policy on recorded Strata acceptance and charge every rejected token before tuning.",
-          "verify": "go test ./internal/strataspec -count=1 -run '^(TestDraftPolicy|TestDraftPolicyReplaysMeasuredAcceptance)$'",
-          "card_work": true,
-          "files": [
-            "internal/strataspec",
-            "internal/inference/strata_round_generate.go",
-            "internal/inference/strata_round_tier.go"
-          ],
-          "rationale": "SQA-901. Compare observed accepted tokens and verification cost against the current policy. Retain negative results and leave policy unchanged absent a reproducible gain. Require exact real-model tokens and interleaved timings for a policy change. Exclude unrelated tolerances.",
-          "depends_on": [
-            "pilots/memory-baseline",
-            "pilots/weight-audit"
-          ]
-        }
-      ]
-    },
-    {
       "id": "pilots",
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
@@ -779,6 +713,72 @@
             "internal/cuda/executor"
           ],
           "rationale": "Rank Q8_0, Q4_K, Q6_K and BF16/FP16 conversion by measured load cost. Use feature detection and retain the scalar fallback. Review StreamSynchronize in prefill and MoE, starting with executor.go, int8_convrot_merge.go, moe_host.go and moe_matrix.go. Replace measured waits with events or deferred frees only where lifetime and cancellation remain correct. Verify load-time, throughput and peak-device-memory."
+        }
+      ]
+    },
+    {
+      "id": "cleanup",
+      "title": "Fix demonstrated defects in validation, shared arithmetic and serving after the paired pilot measurements.",
+      "steps": [
+        {
+          "id": "errors",
+          "title": "Reconcile archived overgo-preset/blank-errors (fe947527e, 08b8729d0) and overgo-servev/or-conditions (b10d0afff) in one package pass. Keep concurrent serving changes. Reuse or-on-blank edits only where their base agrees.",
+          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestNoBlankDiscardsAnError$' \u0026\u0026 go test ./internal/repoanalysis -count=1 -run '^TestNoErrorIsJoinedToAnotherReasonAndDropped$'",
+          "files": [
+            "internal",
+            "cmd"
+          ],
+          "rationale": "Rerun the two typed checks. Reconcile the archived 4e4e3b951 with current code. At a32236c87, 515 blank error discards in 95 packages and 320 compound drops in 77 packages were reproduced. Propagate failures or report them at the owning boundary. Preserve cancellation and atomic replacement. Require named failing assertions on undo. Avoid renaming unrelated constants.",
+          "depends_on": [
+            "pilots/memory-baseline",
+            "pilots/weight-audit"
+          ]
+        },
+        {
+          "id": "schedule",
+          "title": "Match the strict ComfyUI schedule cutoff and preserve cancellation while waiting for a recording.",
+          "verify": "go test ./internal/sampling -count=1 -run '^(TestADenoiseAtComfysBoundaryCutsTheSchedule|TestScheduleNumericsRejectUnrepresentableResults)$' \u0026\u0026 go test ./cmd/comfy-reference -count=1 -run '^TestAWaitOnComfyUIEndsWithItsCaller$'",
+          "files": [
+            "internal/sampling/schedules.go",
+            "internal/sampling/schedules_test.go",
+            "internal/sampling/ksampler",
+            "internal/latentimage/runtime_cuda.go",
+            "cmd/comfy-reference"
+          ],
+          "rationale": "SQA-901. Reproduce the boundary at 0.9999 and compare to pinned comfy/samplers.py on both sides. Verify a cancelled caller releases the wait and no clock ends a legitimate recording. Limit edits to affected paths.",
+          "depends_on": [
+            "pilots/memory-baseline",
+            "pilots/weight-audit"
+          ]
+        },
+        {
+          "id": "quant",
+          "title": "Match pinned GGML encodings of tiny IQ2 and IQ3 groups, including skipped groups in reused buffers.",
+          "verify": "go test ./internal/quant -count=1 -run '^(TestSmallGroupsMatchPinnedGGML|TestSkippedGroupsAreIndependentOfEarlierBlocks)$'",
+          "files": [
+            "internal/quant"
+          ],
+          "rationale": "SQA-901. Six of nine exact encodings disagreed with llama.cpp 42fc2430 at the group cutoff. Check bytes below, at and above the cutoff and after nonzero blocks. Preserve independent dequantization checks. Keep unrelated formats unchanged.",
+          "depends_on": [
+            "pilots/memory-baseline",
+            "pilots/weight-audit"
+          ]
+        },
+        {
+          "id": "strata",
+          "title": "Replay draft policy on recorded Strata acceptance and charge every rejected token before tuning.",
+          "verify": "go test ./internal/strataspec -count=1 -run '^(TestDraftPolicy|TestDraftPolicyReplaysMeasuredAcceptance)$'",
+          "card_work": true,
+          "files": [
+            "internal/strataspec",
+            "internal/inference/strata_round_generate.go",
+            "internal/inference/strata_round_tier.go"
+          ],
+          "rationale": "SQA-901. Compare observed accepted tokens and verification cost against the current policy. Retain negative results and leave policy unchanged absent a reproducible gain. Require exact real-model tokens and interleaved timings for a policy change. Exclude unrelated tolerances.",
+          "depends_on": [
+            "pilots/memory-baseline",
+            "pilots/weight-audit"
+          ]
         }
       ]
     }

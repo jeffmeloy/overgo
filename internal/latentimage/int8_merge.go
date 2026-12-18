@@ -85,17 +85,26 @@ func (patch lowRankPatch) onCard(adapter *mediaAdapter, place pairPlacer) (up, d
 	return up + driver.DevicePtr(bf16Bytes*patch.from*patch.rank), down, nil
 }
 
-// bf16Tensor is the adapter file's tensor of name in BF16, as a merge's pair reads it, the file opened once while the
-// sampling merges (release closes it).
-func (a *mediaAdapter) bf16Tensor(name string) ([]byte, error) {
+// samplingSource shares a verified handle across merges, branches and
+// refinement until release closes it at the end of sampling.
+func (a *mediaAdapter) samplingSource() (*safetensors.Source, error) {
 	if a.source == nil {
-		source, err := safetensors.OpenFile(a.path)
+		source, err := a.checkedSource()
 		if err != nil {
 			return nil, err
 		}
 		a.source = source
 	}
-	value, found := a.source.Tensors[name]
+	return a.source, nil
+}
+
+// bf16Tensor reads the adapter tensor as a BF16 merge input.
+func (a *mediaAdapter) bf16Tensor(name string) ([]byte, error) {
+	source, err := a.samplingSource()
+	if err != nil {
+		return nil, err
+	}
+	value, found := source.Tensors[name]
 	if !found {
 		return nil, fmt.Errorf("adapter %s holds no %s", a.path, name)
 	}

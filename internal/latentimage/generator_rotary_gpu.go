@@ -42,10 +42,10 @@ type rotaryGeneration struct {
 	weights, negativeWeights []float32
 	guidance                 float32
 	// adapters are the adapters the request applies (Request.applied), each read from its file when the request is
-	// configured, none where it names none, and contents the content each adapter file a request named was last read
-	// with, by its path, under which the session keeps its pairs (bindMerged).
+	// configured, none where it names none, and contents the verified catalog by adapter name.
+	// Its identity also keys the pairs kept on the card (bindMerged).
 	adapters []*mediaAdapter
-	contents map[string]string
+	contents map[string]*mediaAdapter
 }
 
 func loadRotaryGenerator(ctx context.Context, root string, profile Profile, request Request) (_ *Generator, err error) {
@@ -128,20 +128,21 @@ func (g *Generator) configureRotary(ctx context.Context, request Request) error 
 	}
 	g.rotary.adapters = nil
 	if g.rotary.contents == nil {
-		g.rotary.contents = map[string]string{}
+		g.rotary.contents = map[string]*mediaAdapter{}
 	}
 	for _, applied := range request.applied() {
-		adapter, err := modelAdapter(g.modelDir, applied.Name)
+		before := g.rotary.contents[applied.Name]
+		adapter, err := modelAdapter(g.modelDir, applied.Name, before)
 		if err != nil {
 			return err
 		}
 		// A file replaced under its name leaves the pairs the session keeps under its earlier content unasked for.
-		if before, read := g.rotary.contents[adapter.path]; read && before != adapter.content {
-			if err := g.rotary.runtime.Unkeep(ctx, before); err != nil {
+		if before != nil && before.content != adapter.content {
+			if err := g.rotary.runtime.Unkeep(ctx, before.content); err != nil {
 				return err
 			}
 		}
-		g.rotary.contents[adapter.path] = adapter.content
+		g.rotary.contents[applied.Name] = adapter
 		g.rotary.adapters = append(g.rotary.adapters, adapter)
 	}
 	if twice := replacedTwice(g.rotary.adapters); twice != "" {

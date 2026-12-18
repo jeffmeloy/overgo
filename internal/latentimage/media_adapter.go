@@ -88,7 +88,7 @@ type replacement struct {
 // third of a fused qkv), and its scale: the alpha the file holds for it over its rank in float64, as ComfyUI's
 // calculate_weight divides them, or 1 where the file holds no alpha.
 type lowRankPatch struct {
-	down, up         string
+	down, up, alpha  string
 	rank, rows, from uint64
 	in, out          uint64
 	split            bool
@@ -106,17 +106,48 @@ func (patch lowRankPatch) factor(strength float32) float32 {
 // the graph adds a difference to a norm's weight or a bias alone (rotaryGraph.patched), and a matrix's had been
 // accepted and left out of its projection, the request drawn as at strength 0 (SQA-440).
 func readMediaAdapter(path string) (*mediaAdapter, error) {
-	source, err := safetensors.OpenFile(path)
-	if err != nil {
-		return nil, err
-	}
-	defer source.Close()
+	return adapterCatalog(path, nil)
+}
+
+// adapterCatalog keeps the verified shapes and scales alongside the resident
+// weights. A cache hit must never read a new scale under the old identity.
+func adapterCatalog(path string, previous *mediaAdapter) (*mediaAdapter, error) {
 	content, err := fileContent(path)
 	if err != nil {
 		return nil, err
 	}
+	if previous != nil && previous.path == path && previous.content == content {
+		return previous, nil
+	}
+	adapter, err := openMediaAdapter(path, content)
+	if err != nil {
+		return nil, err
+	}
+	return adapter, adapter.release()
+}
+
+// openMediaAdapter reads the catalog and leaves the same checked handle
+// open for the caller to read factors and release.
+func openMediaAdapter(path, content string) (*mediaAdapter, error) {
 	adapter := &mediaAdapter{path: path, content: content, lowRank: map[string]lowRankPatch{}, diffs: map[string]string{}, replaced: map[string]replacement{}}
-	downs, ups, alphas := map[string]string{}, map[string]string{}, map[string]float32{}
+	source, err := adapter.samplingSource()
+	if err != nil {
+		return nil, err
+	}
+	if err := adapter.readPatches(source); err != nil {
+		return nil, errors.Join(err, adapter.release())
+	}
+	return adapter, nil
+}
+
+func (a *mediaAdapter) readPatches(source *safetensors.Source) error {
+	path := a.path
+	downs, ups := map[string]string{}, map[string]string{}
+	type scaleTensor struct {
+		name  string
+		value float32
+	}
+	alphas := map[string]scaleTensor{}
 	for name, value := range source.Tensors {
 		base := strings.TrimPrefix(name, adapterPrefix)
 		switch {
@@ -131,58 +162,59 @@ func readMediaAdapter(path string) (*mediaAdapter, error) {
 		case strings.HasSuffix(base, adapterAlpha):
 			values, err := safetensors.ReadF32(value)
 			if err != nil || len(values) != 1 {
-				return nil, fmt.Errorf("media adapter %s: alpha %s is no scalar", path, name)
+				return fmt.Errorf("media adapter %s: alpha %s is no scalar", path, name)
 			}
-			alphas[strings.TrimSuffix(base, adapterAlpha)] = values[0]
+			alphas[strings.TrimSuffix(base, adapterAlpha)] = scaleTensor{name, values[0]}
 		case strings.HasSuffix(base, adapterDiffB):
-			adapter.diffs[strings.TrimSuffix(base, adapterDiffB)+".bias"] = name
+			a.diffs[strings.TrimSuffix(base, adapterDiffB)+".bias"] = name
 		case strings.HasSuffix(base, adapterDiff):
 			if len(value.Shape) != 1 {
-				return nil, fmt.Errorf("media adapter %s: %s is a full difference of a %v matrix, which no projection applies", path, name, value.Shape)
+				return fmt.Errorf("media adapter %s: %s is a full difference of a %v matrix, which no projection applies", path, name, value.Shape)
 			}
-			adapter.diffs[strings.TrimSuffix(base, adapterDiff)+".weight"] = name
+			a.diffs[strings.TrimSuffix(base, adapterDiff)+".weight"] = name
 		case strings.HasSuffix(base, ".weight") || strings.HasSuffix(base, ".bias"):
-			adapter.replaced[base] = replacement{tensor: name, shape: slices.Clone(value.Shape)}
+			a.replaced[base] = replacement{tensor: name, shape: slices.Clone(value.Shape)}
 		default:
-			return nil, fmt.Errorf("media adapter %s: tensor %s is no patch this reader applies", path, name)
+			return fmt.Errorf("media adapter %s: tensor %s is no patch this reader applies", path, name)
 		}
 	}
 	for base, down := range downs {
 		up, paired := ups[base]
 		if !paired {
-			return nil, fmt.Errorf("media adapter %s: %s has a down half and no up half", path, base)
+			return fmt.Errorf("media adapter %s: %s has a down half and no up half", path, base)
 		}
 		downShape, upShape := source.Tensors[down].Shape, source.Tensors[up].Shape
 		if len(downShape) != 2 || len(upShape) != 2 || downShape[0] != upShape[1] || downShape[0] == 0 {
-			return nil, fmt.Errorf("media adapter %s: %s's halves %v and %v do not compose", path, base, downShape, upShape)
+			return fmt.Errorf("media adapter %s: %s's halves %v and %v do not compose", path, base, downShape, upShape)
 		}
 		patch := lowRankPatch{down: down, up: up, rank: downShape[0], in: downShape[1], out: upShape[0], rows: upShape[0], scale: 1}
 		if alpha, held := alphas[base]; held {
-			patch.scale = float64(alpha) / float64(patch.rank)
+			patch.alpha = alpha.name
+			patch.scale = float64(alpha.value) / float64(patch.rank)
 		}
 		if !fusedJointQKV(base) {
-			adapter.lowRank[base] = patch
+			a.lowRank[base] = patch
 			continue
 		}
 		if patch.out%tensor.TripleExtent != 0 {
-			return nil, fmt.Errorf("media adapter %s: fused %s's %d rows are no three thirds", path, base, patch.out)
+			return fmt.Errorf("media adapter %s: fused %s's %d rows are no three thirds", path, base, patch.out)
 		}
 		third := patch.out / tensor.TripleExtent
 		for index, projection := range []string{"q", "k", "v"} {
 			split := patch
 			split.rows, split.from, split.out, split.split = third, uint64(index)*third, third, true
-			adapter.lowRank[strings.TrimSuffix(base, "qkv")+projection] = split
+			a.lowRank[strings.TrimSuffix(base, "qkv")+projection] = split
 		}
 	}
 	for base := range ups {
 		if _, paired := downs[base]; !paired {
-			return nil, fmt.Errorf("media adapter %s: %s has an up half and no down half", path, base)
+			return fmt.Errorf("media adapter %s: %s has an up half and no down half", path, base)
 		}
 	}
-	if len(adapter.lowRank) == 0 && len(adapter.diffs) == 0 && len(adapter.replaced) == 0 {
-		return nil, fmt.Errorf("media adapter %s holds no patch", path)
+	if len(a.lowRank) == 0 && len(a.diffs) == 0 && len(a.replaced) == 0 {
+		return fmt.Errorf("media adapter %s holds no patch", path)
 	}
-	return adapter, nil
+	return nil
 }
 
 // fusedJointQKV says the pair is a joint block's fused qkv, which the graph reads as three projections.
@@ -198,34 +230,45 @@ func (patch lowRankPatch) upInputName() string {
 	return fmt.Sprintf("%s%s%d", patch.up, adapterThird, patch.from/patch.rows)
 }
 
-// adapterPayload is the F32 payload of an adapter's graph input: a file tensor whole, or rows of a fused up tensor. An
-// input of an adapter after the first carries its place (adapterPlace), which the file's name lacks.
-func adapterPayload(source *safetensors.Source, node *tensor.Tensor) (func() ([]byte, error), error) {
+// adapterBinding resolves the physical tensor and checks the graph's view
+// of a fused up matrix. A negative index means the whole tensor.
+func adapterBinding(source *safetensors.Source, node *tensor.Tensor) (safetensors.Tensor, int, error) {
 	stored, _, _ := strings.Cut(node.Name, adapterPlace)
 	name, third, split := strings.Cut(stored, adapterThird)
 	value, held := source.Tensors[name]
 	if !held {
-		return nil, fmt.Errorf("missing from the adapter %s", name)
+		return value, -1, fmt.Errorf("missing from the adapter %s", name)
 	}
 	if !split {
-		plain := *node
-		plain.Name = stored
-		return residentPayload(source, &plain)
+		return value, -1, nil
 	}
 	if len(value.Shape) != 2 || value.Shape[0]%tensor.TripleExtent != 0 {
-		return nil, errors.New("a fused up tensor is no three thirds")
+		return value, -1, errors.New("a fused up tensor is no three thirds")
 	}
-	rows, rank := value.Shape[0]/tensor.TripleExtent, value.Shape[1]
 	index := strings.Index("012", third)
-	if index < 0 || len(third) != 1 || node.Shape.Rank != 2 || node.Shape.Dims[0] != rank || node.Shape.Dims[1] != rows {
-		return nil, errors.New("a third differs from the graph")
+	if index < 0 || len(third) != 1 || !tensor.IsMatrix(node.Shape, value.Shape[1], value.Shape[0]/tensor.TripleExtent) {
+		return value, -1, errors.New("a third differs from the graph")
+	}
+	return value, index, nil
+}
+
+// adapterPayload reads an adapter's F32 graph input, whole or split.
+func adapterPayload(source *safetensors.Source, node *tensor.Tensor) (func() ([]byte, error), error) {
+	value, index, err := adapterBinding(source, node)
+	if err != nil {
+		return nil, err
+	}
+	if index < 0 {
+		plain := *node
+		plain.Name = value.Name
+		return residentPayload(source, &plain)
 	}
 	return func() ([]byte, error) {
 		reader, err := safetensors.F32Reader(value)
 		if err != nil {
 			return nil, err
 		}
-		width := rows * rank * 4
+		width := value.Elements() / tensor.TripleExtent * 4
 		if _, err := io.CopyN(io.Discard, reader, int64(uint64(index)*width)); err != nil {
 			return nil, err
 		}
@@ -263,7 +306,7 @@ func fileContent(path string) (string, error) {
 }
 
 // modelAdapter is the adapter a request names among its model's (adapterPath).
-func modelAdapter(modelRoot, name string) (*mediaAdapter, error) {
+func modelAdapter(modelRoot, name string, previous *mediaAdapter) (*mediaAdapter, error) {
 	path, err := adapterPath(modelRoot, name)
 	if err != nil {
 		return nil, err
@@ -271,5 +314,5 @@ func modelAdapter(modelRoot, name string) (*mediaAdapter, error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("latent image: the model holds no adapter %q: %w", name, err)
 	}
-	return readMediaAdapter(path)
+	return adapterCatalog(path, previous)
 }

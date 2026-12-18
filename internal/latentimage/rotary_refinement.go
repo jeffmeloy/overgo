@@ -138,15 +138,17 @@ func (a graphAdapter) input(name string, dimensions ...uint64) *tensor.Tensor {
 // whose difference cannot take its weight's shape (comfy/weight_adapter/lora.py calculate_weight logs the error and
 // keeps the weight): the SFT adapter's patch of the patch embedder reads the latent's 128 channels where moss-control,
 // before it in the depth Turbo section's stack, widened the embedder to 384 (moss-eight-step).
-func (g *rotaryGraph) lowRank(name string, x *tensor.Tensor, in uint64) *tensor.Tensor {
+func (g *rotaryGraph) lowRank(name string, x *tensor.Tensor, in, out uint64) *tensor.Tensor {
 	var sum *tensor.Tensor
 	for _, applied := range g.adapters {
 		patch, held := applied.adapter.lowRank[name]
 		if !held || patch.in != in && g.replacedWidth(name+".weight") == in {
 			continue
 		}
-		down := applied.input(patch.down, patch.in, patch.rank)
-		up := applied.input(patch.upInputName(), patch.rank, patch.rows)
+		// The projection owns both widths. Bind the stored factors against
+		// those dimensions before a malformed adapter can change the graph.
+		down := applied.input(patch.down, in, patch.rank)
+		up := applied.input(patch.upInputName(), patch.rank, out)
 		branch := g.b.MulMatWithCompute(up, g.b.MulMatWithCompute(down, x, tensor.MulMatComputeExact), tensor.MulMatComputeExact)
 		branch = g.b.Multiply(g.b.Scale(branch, float32(patch.scale)), applied.strength)
 		if sum == nil {
@@ -222,7 +224,7 @@ func (g *rotaryGraph) feedActivation(name string, fused *tensor.Tensor) *tensor.
 func (g *rotaryGraph) linear(name string, x *tensor.Tensor, in, out uint64, bias bool) *tensor.Tensor {
 	weight := g.weight(name+".weight", in, out)
 	y := g.b.MulMat(weight, x)
-	if branch := g.lowRank(name, x, in); branch != nil {
+	if branch := g.lowRank(name, x, in, out); branch != nil {
 		y = g.b.Add(y, branch)
 	}
 	if bias {

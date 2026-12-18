@@ -20,10 +20,15 @@ import (
 // ReadAdapterPair reads one unfused projection in rank-major order at unit
 // strength, incorporating the adapter's scale into its output factors.
 func ReadAdapterPair(path, site string) (id artifact.ID, down, up [][]float64, err error) {
-	a, err := readMediaAdapter(path)
+	content, err := fileContent(path)
 	if err != nil {
 		return id, nil, nil, err
 	}
+	a, err := openMediaAdapter(path, content)
+	if err != nil {
+		return id, nil, nil, err
+	}
+	defer func() { err = errors.Join(err, a.release()) }()
 	patch, ok := a.lowRank[site]
 	if !ok || patch.split || patch.in == 0 || patch.out == 0 {
 		return id, nil, nil, errors.New("media adapter: expected one whole projection")
@@ -32,11 +37,7 @@ func ReadAdapterPair(path, site string) (id artifact.ID, down, up [][]float64, e
 	if err != nil {
 		return id, nil, nil, err
 	}
-	src, err := safetensors.OpenFile(path)
-	if err != nil {
-		return id, nil, nil, err
-	}
-	defer func() { err = errors.Join(err, src.Close()) }()
+	src := a.source
 	x, err := safetensors.ReadF32(src.Tensors[patch.down])
 	if err != nil {
 		return id, nil, nil, err
@@ -134,7 +135,7 @@ func ReplaceAdapterPair(model, parent, patch, site, destination string, teacher,
 	return result, nil
 }
 
-// checkedSource binds the exact handles used for copying to the parsed adapter.
+// checkedSource binds the exact handles used for reading to the parsed adapter.
 func (a *mediaAdapter) checkedSource() (*safetensors.Source, error) {
 	id, err := artifact.ParseID(a.content)
 	if err != nil {
@@ -275,13 +276,22 @@ func (a *mediaAdapter) depthGraph(spec TransformerSpec, base *safetensors.Source
 	} {
 		var group []binding
 		for _, node := range part.nodes {
+			var t safetensors.Tensor
+			split := false
 			if part.source == src {
+				var third int
+				t, third, err = adapterBinding(src, node)
+				if err != nil {
+					return id, 0, fmt.Errorf("media adapter: %s: %w", node.Name, err)
+				}
+				split = third >= 0
 				used[node.Name] = true
+			} else {
+				t = base.Tensors[node.Name]
 			}
-			t, ok := part.source.Tensors[node.Name]
 			want := node.Shape.Slice()
 			slices.Reverse(want)
-			if !ok || !slices.Equal(want, t.Shape) || t.DType != "BF16" && t.DType != "F32" && t.DType != "F16" {
+			if !split && !slices.Equal(want, t.Shape) || t.DType != "BF16" && t.DType != "F32" && t.DType != "F16" {
 				return id, 0, fmt.Errorf("media adapter: missing or incompatible binding %s: %s %v, want %v", node.Name, t.DType, t.Shape, want)
 			}
 			shape := node.Shape
@@ -297,16 +307,19 @@ func (a *mediaAdapter) depthGraph(spec TransformerSpec, base *safetensors.Source
 		}
 		inputs = append(inputs, group)
 	}
+	// Each third must actually be wired before its physical up tensor
+	// and the alpha shared by the three projections can count as used.
+	for _, pair := range a.lowRank {
+		if !used[pair.down] || !used[pair.upInputName()] {
+			return id, 0, fmt.Errorf("media adapter: unused depth pair %s", pair.upInputName())
+		}
+		used[pair.up] = true
+		used[pair.alpha] = true
+	}
 	for name := range src.Tensors {
-		if used[name] {
-			continue
+		if !used[name] {
+			return id, 0, fmt.Errorf("media adapter: unused depth tensor %s", name)
 		}
-		if stem, alpha := strings.CutSuffix(strings.TrimPrefix(name, adapterPrefix), adapterAlpha); alpha {
-			if pair, ok := a.lowRank[stem]; ok && used[pair.down] && used[pair.up] {
-				continue
-			}
-		}
-		return id, 0, fmt.Errorf("media adapter: unused depth tensor %s", name)
 	}
 	id, err = artifact.JSONID(artifact.KindProfile, inputs)
 	return id, channels, err

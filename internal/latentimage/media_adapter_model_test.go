@@ -41,6 +41,7 @@ func TestAnUnmergedAdapterMatchesItsMergedWeight(t *testing.T) {
 	transformer := filepath.Join(moss, "transformer")
 	spec := testcheck.Must(ReadRotaryTransformer(moss))(t)
 	adapter := testcheck.Must(readMediaAdapter(filepath.Join(testutil.ModelArtifactDir(t, "moss-ultra"), "adapters", "8-steps-dmd2-lora.safetensors")))(t)
+	t.Cleanup(func() { testcheck.NoError(t, adapter.release()) })
 	const tokens, block = 64, 0
 	session := testcheck.Must(graphruntime.NewResidentSession(0))(t)
 	t.Cleanup(func() { testcheck.NoError(t, session.Close(ctx)) })
@@ -74,10 +75,21 @@ func TestAnUnmergedAdapterMatchesItsMergedWeight(t *testing.T) {
 	unmerged := testcheck.Must(compileRotaryJointProgram(spec, mossRefinementEpsilon, tokens, block, dtype.F32, rotaryOptions{adapters: []*mediaAdapter{adapter}}))(t)
 	program := testcheck.Must(compileResidentWeights(ctx, session, "unmerged", transformer, unmerged.weightInputs, nil, unmerged.output))(t)
 	testcheck.NoError(t, bindAdapterInputs(ctx, session, program, "unmerged", adapter, unmerged.adapterInputs[0]))
+	testcheck.NoError(t, adapter.release())
+	if again := testcheck.Must(adapterCatalog(adapter.path, adapter))(t); again != adapter {
+		t.Fatal("an unchanged adapter lost its verified catalog")
+	}
 	resident := session.StaticBytes()
 	again := testcheck.Must(compileRotaryJointProgram(spec, mossRefinementEpsilon, tokens, block, dtype.F32, rotaryOptions{adapters: []*mediaAdapter{adapter}}))(t)
 	second := testcheck.Must(compileResidentWeights(ctx, session, "unmerged again", transformer, again.weightInputs, nil, again.output))(t)
+	before := testcheck.Must(session.Stats())(t).Execution.HostToDeviceBytes
 	testcheck.NoError(t, bindAdapterInputs(ctx, session, second, "unmerged again", adapter, again.adapterInputs[0]))
+	if copied := testcheck.Must(session.Stats())(t).Execution.HostToDeviceBytes - before; copied != 0 {
+		t.Errorf("binding the resident adapter copied %d bytes to the device", copied)
+	}
+	if adapter.source != nil {
+		t.Fatal("a resident adapter was reopened")
+	}
 	if uploaded := session.StaticBytes() - resident; uploaded != 0 {
 		t.Errorf("a second program with the adapter uploaded %d bytes; its weights and the adapter's were resident", uploaded)
 	}
@@ -129,7 +141,7 @@ func TestAnUnmergedAdapterMatchesItsMergedWeight(t *testing.T) {
 // names open with prefix, by projection, each laid out as the weight's payload, a row per output.
 func adapterDeltas(t *testing.T, adapter *mediaAdapter, prefix string) map[string][]float32 {
 	t.Helper()
-	source := testcheck.Must(safetensors.OpenFile(adapter.path))(t)
+	source := testcheck.Must(adapter.checkedSource())(t)
 	defer source.Close()
 	deltas := map[string][]float32{}
 	for name, patch := range adapter.lowRank {

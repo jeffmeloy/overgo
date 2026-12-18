@@ -139,7 +139,7 @@ func TestAMOSSBlockIsHeldToComfyUIs(t *testing.T) {
 		var adapters []*mediaAdapter
 		var strengths []float32
 		for _, applied := range sections[slug].applied() {
-			adapters = append(adapters, testcheck.Must(modelAdapter(root, applied.Name))(t))
+			adapters = append(adapters, testcheck.Must(modelAdapter(root, applied.Name, nil))(t))
 			strengths = append(strengths, applied.strength())
 		}
 		t.Cleanup(func() {

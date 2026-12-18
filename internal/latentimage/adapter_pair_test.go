@@ -1,11 +1,13 @@
 package latentimage
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/heldfile"
 	"overgo/internal/safetensors"
 	"overgo/internal/testcheck"
 )
@@ -180,5 +182,104 @@ func TestWeightTrialRequiresTheSameControlGraphAndEveryPair(t *testing.T) {
 	delete(base.Tensors, site+".weight")
 	if _, _, err := parent.depthGraph(spec, base, site); err == nil {
 		t.Fatal("accepted an incomplete generator")
+	}
+}
+
+// TestAdapterReadsRejectChangedSource changes a factor without changing the
+// file identity observed by the session's stat check.
+func TestAdapterReadsRejectChangedSource(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, "source.safetensors")
+	testcheck.NoError(t, SaveAdapterPair(path, "p", [][]float64{{1, 2}}, [][]float64{{3, 4}}))
+	info := testcheck.Must(os.Stat(path))(t)
+	own := testcheck.Must(heldfile.Session.Own(root))(t)
+	defer func() { testcheck.NoError(t, own()) }()
+	a := testcheck.Must(readMediaAdapter(path))(t)
+	defer func() { testcheck.NoError(t, a.release()) }()
+	if heldfile.RefusesWriters {
+		testcheck.NoError(t, own())
+	}
+	f := testcheck.Must(os.OpenFile(path, os.O_WRONLY, 0))(t)
+	testcheck.Must(f.WriteAt([]byte{0, 0}, info.Size()-2))(t)
+	testcheck.NoError(t, f.Close())
+	testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
+	if a.content == testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t).String() {
+		t.Fatal("fixture did not modify the file")
+	}
+	if !heldfile.RefusesWriters {
+		if got := testcheck.Must(fileContent(path))(t); got != a.content {
+			t.Fatal("fixture did not retain the original identity")
+		}
+		if _, err := readMediaAdapter(path); err == nil {
+			t.Error("parsed a changed catalog under the original identity")
+		}
+		if id, _, _, err := ReadAdapterPair(path, "p"); err == nil {
+			t.Errorf("paired %s with modified factors", id)
+		}
+	}
+	if _, err := a.bf16Tensor(a.lowRank["p"].up); err == nil {
+		t.Error("merged factors from a changed source")
+	}
+}
+
+// TestDepthReplacementPreservesFusedQKV packages an unfused refiner patch
+// beside a scaled joint-block pair whose up tensor supplies three inputs.
+func TestDepthReplacementPreservesFusedQKV(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	testcheck.WriteTextFile(t, root, "transformer/config.json", `{"_class_name":"MOSSImageTransformer","num_layers":2,"dim":16,"ffn_dim":32,"num_heads":2,"text_dim":8,"latent_channels":4,"freq_dim":8,"rope_base":10000}`)
+	spec := testcheck.Must(ReadRotaryTransformer(root))(t)
+	shapes := map[string][]int{}
+	for name, shape := range testcheck.Must(RotaryWeightShapes(spec))(t) {
+		for _, d := range shape {
+			shapes[name] = append(shapes[name], int(d))
+		}
+	}
+	save := func(name string, shapes map[string][]int) string {
+		t.Helper()
+		values := map[string][]float32{}
+		for key, shape := range shapes {
+			n := 1
+			for _, d := range shape {
+				n *= d
+			}
+			values[key] = make([]float32, n)
+			values[key][0] = 5
+		}
+		path := filepath.Join(root, name+".safetensors")
+		testcheck.NoError(t, safetensors.Save(path, values, shapes, nil))
+		return path
+	}
+	save("transformer/model", shapes)
+	const site = "text_embedder.blocks.0.proj"
+	const fused = adapterPrefix + "layers.0.proj.qkv"
+	h := spec.Hidden
+	shapes = map[string][]int{
+		"video_embedder.weight": {h, 3 * spec.InChannels}, "video_embedder.bias": {h},
+		site + adapterAKey: {2, h}, site + adapterBKey: {h, 2},
+		fused + adapterDownKey: {2, h}, fused + adapterUpKey: {3 * h, 2}, fused + adapterAlpha: {1},
+	}
+	patch := filepath.Join(root, "patch.safetensors")
+	testcheck.NoError(t, SaveAdapterPair(patch, site, [][]float64{make([]float64, h)}, [][]float64{make([]float64, h)}))
+	export := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, patch))(t)
+	replace := func() (DepthAdapter, error) {
+		t.Helper()
+		parent := save("parent", shapes)
+		teacher := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, parent))(t)
+		return ReplaceAdapterPair(root, parent, patch, site, filepath.Join(t.TempDir(), "package"), teacher, export)
+	}
+	got := testcheck.Must(replace())(t)
+	if got.Unchanged != 5 || got.Channels != 2*spec.InChannels || !got.Graph.Valid() {
+		t.Fatalf("incomplete fused replacement %+v", got)
+	}
+	shapes["unused"+adapterAlpha] = []int{1}
+	if _, err := replace(); err == nil {
+		t.Fatal("accepted orphan alpha")
+	}
+	delete(shapes, "unused"+adapterAlpha)
+	shapes[fused+adapterUpKey] = []int{3 * (h - 1), 2}
+	if _, err := replace(); err == nil {
+		t.Fatal("accepted a fused third of the wrong shape")
 	}
 }

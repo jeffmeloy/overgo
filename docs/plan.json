@@ -22,21 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Keep dispatch fast, preserve failure causes and verify adapter inputs before further model comparisons.",
-      "steps": [
-        {
-          "id": "adapter-bindings",
-          "title": "Verify adapter bytes before reading factors and resolve fused QKV depth bindings as sampling does.",
-          "verify": "go test ./internal/latentimage -count=1 -run '^(TestAdapterReadsRejectChangedSource|TestDepthReplacementPreservesFusedQKV|TestWeightTrialRequiresTheSameControlGraphAndEveryPair|TestAMediaAdapterReadsItsThreeFormats)$' \u0026\u0026 go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestAnUnmergedAdapterMatchesItsMergedWeight$'",
-          "files": [
-            "internal/latentimage"
-          ],
-          "rationale": "SQA-906. Reproduce stale bytes. Replace a whole pair beside a fused QKV pair and its alpha. Validate dimensions against the graph. Reject unused tensors. Share the verified file for sampling, key resident weights by content and check a second program on the real adapter for exact reuse. Compare merged and unmerged outputs."
-        }
-      ]
-    },
-    {
       "id": "pilots",
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [

@@ -103,12 +103,22 @@ func bindMerged(ctx context.Context, session *graphruntime.ResidentSession, prog
 // once for every program that reads it.
 func bindAdapterInputs(ctx context.Context, session *graphruntime.ResidentSession, program *graphruntime.ResidentProgram, label string,
 	adapter *mediaAdapter, inputs tensor.WeightBindings) error {
-	source, err := safetensors.OpenFile(adapter.path)
-	if err != nil {
-		return fmt.Errorf("%s: open adapter: %w", label, err)
-	}
-	defer source.Close()
-	return bindResident(ctx, session, program, label, adapter.path, source, inputs, adapterPayload)
+	// A resident hit needs no file access. On a miss, verify the handle
+	// once for all programs in this sampling before reading any factors.
+	return bindResident(ctx, session, program, label, adapter.content, nil, inputs,
+		func(_ *safetensors.Source, node *tensor.Tensor) (func() ([]byte, error), error) {
+			return func() ([]byte, error) {
+				source, err := adapter.samplingSource()
+				if err != nil {
+					return nil, err
+				}
+				payload, err := adapterPayload(source, node)
+				if err != nil {
+					return nil, err
+				}
+				return payload()
+			}, nil
+		})
 }
 
 // bindResident binds each input the program reads from source by payload, keyed by the source's path and the input's

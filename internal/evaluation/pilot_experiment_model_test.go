@@ -38,6 +38,7 @@ func studyReading[T any](t *testing.T, name string, replays ...string) T {
 
 // TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies replays the six-arm pass and the six fresh families.
 func TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies(t *testing.T) {
+	// Serial: recordedDevelopment changes directory to read the kernel manifest.
 	judged := studyReading[PilotJudgments](t, "judgments", "judgments-replay")
 	comparison := studyReading[ComparisonResult](t, "comparison-result", "comparison-replay", "comparison-host")
 	type recordedJudge interface {
@@ -57,15 +58,7 @@ func TestMOSSFollowUpSearchReplaysAgainstFixedOrderOnFreshFamilies(t *testing.T)
 		t.Fatal("accepted the projector as the answerer")
 	}
 
-	t.Chdir(testcheck.RepoRoot(t))
-	dev := testcheck.Must(nativeDevelopment(testcheck.Must(dataroot.Resolve())(t)))(t)
-	// The prior native assessment retained only the joint objective.
-	in := dev.inputs
-	in.Protocol.Progression = in.Protocol.Progression[2:]
-	slice := testcheck.Must(FreezeControlSlice(in))(t)
-	if len(slice.Cases(composition.FitView)) != 20 || len(dev.Draws) != 10 || len(dev.comparison) != 12 || slice.Declaration.AuditReader != AuditReaderRefused {
-		t.Fatal("changed study split or audit access")
-	}
+	dev, slice := recordedDevelopment(t)
 	pool := studyReading[PilotSolve](t, "full-pool")
 	proj := studyReading[PilotConditioning](t, "conditioning")
 	drawn := studyReading[PilotDraws](t, "draws-pilot")
@@ -212,4 +205,117 @@ func TestTwoSiteMOSSProbesLinkLocalChangesToServedImages(t *testing.T) {
 		t.Fatal("altered probe receipt", id)
 	}
 	t.Logf("eight edits and two recoveries plus four independent judgments cost %+v", total)
+}
+
+// recordedDevelopment reconstructs the original open cases and their paired families.
+func recordedDevelopment(t *testing.T) (MOSSDevelopment, ControlSlice) {
+	t.Helper()
+	t.Chdir(testcheck.RepoRoot(t))
+	dev := testcheck.Must(nativeDevelopment(testcheck.Must(dataroot.Resolve())(t)))(t)
+	// The prior native assessment retained only the joint objective.
+	in := dev.inputs
+	in.Protocol.Progression = in.Protocol.Progression[2:]
+	slice := testcheck.Must(FreezeControlSlice(in))(t)
+	if len(slice.Cases(composition.FitView)) != 20 || len(dev.Draws) != 10 || len(dev.comparison) != 12 || slice.Declaration.AuditReader != AuditReaderRefused {
+		t.Fatal("changed study split or audit access")
+	}
+	return dev, slice
+}
+
+// TestMOSSCalibrationKeepsControlsAndRenderedRowsPaired recomputes the
+// comparisons and charges from the frozen search and every development
+// answer, including failures. The audit stays sealed.
+func TestMOSSCalibrationKeepsControlsAndRenderedRowsPaired(t *testing.T) {
+	// Serial: recordedDevelopment changes directory to read the kernel manifest.
+	_, slice := recordedDevelopment(t)
+	search := studyReading[PilotSearch](t, "search", "search-replay")
+	const prefix = "platokeys-0749065b/"
+	prep := studyReading[TemplateCalibration](t, prefix+"prepared", prefix+"prepared-replay")
+	id := prep.Receipt
+	prep.Receipt = artifact.ID{}
+	if id.DigestHex() != "f8ef0ece8aef6e38b3adff06ef1731e9cea87973ef26d17e55bce29a517d3e35" ||
+		id != testcheck.Must(artifact.JSONID(artifact.KindEvidence, prep))(t) || prep.Build != "93687a43937fe794bdce1db39bce10ecc90d95c9" ||
+		prep.Search != search.Receipt || search.Slice != slice.Declaration.ID || prep.Cap != search.Cap || prep.PublishedKey != publishedRidgeDigest ||
+		prep.Requests.DigestHex() != "f0d6abfac7777852fdc2002f54f1e500b1469586158cbb242f498d02d1b5f7e1" {
+		t.Fatal("changed preparation or search", id)
+	}
+	prep.Receipt = id
+	fit := prep.Fit
+	if fit.Content != 256 || fit.All != 456 || fit.Prefix != 6 || len(fit.Trials) != 12 || fit.Best < 0 || fit.Best >= 12 || fit.Trials[fit.Best].Alpha != 0.3 {
+		t.Fatal("changed fit", fit)
+	}
+	rows := testcheck.Must(prep.rows())(t)
+	names := []string{"content", "all", "published-format", "published-2b", "cached-native"}
+	var p drawPanel
+	seen := map[artifact.ID]bool{}
+	for i, r := range rows {
+		if seen[r] || i >= len(names) {
+			t.Fatal("unexpected projection", i, r)
+		}
+		seen[r] = true
+		p.report.Arms = append(p.report.Arms, projectionArm{Name: names[i], Rows: r})
+	}
+	if len(rows) != len(names) || len(prep.Captures) != 2 {
+		t.Fatal("missing projection or capture", rows)
+	}
+	base, cache := prep.Arms[4].Errors, prep.Arms[6].Errors
+	if prep.CacheBytes != 212992 || base.Negative.Rows != 10 || base.Prefix.Rows != 30 || base.Content.Rows != 122 || base.Suffix.Rows != 70 || base.All.Rows != 232 ||
+		cache.Content != base.Content || cache.Suffix != base.Suffix || cache.Negative.Relative != 0 || cache.Prefix.Relative != 0 || cache.All.Relative >= base.All.Relative {
+		t.Fatal("changed cache or denominators", base, cache)
+	}
+	setup := pilotCost{Wall: prep.Wall, CPU: prep.CPU}
+	for i, c := range prep.Captures {
+		if c.Width != []int{2048, 2560}[i] || c.Positions != []int{232, 688}[i] || c.FitPositions != []int{0, 256}[i] ||
+			c.Stage.Kind() != artifact.KindEvidence || c.Attempts != 1 || c.Reused || c.Device <= 0 || c.Peak == 0 {
+			t.Fatal("missing capture or unaccounted attempt", c)
+		}
+		testcheck.NoError(t, setup.add(pilotExpense{Wall: c.Wall, CPU: c.CPU, Device: c.Device, Peak: c.Peak}))
+	}
+	historical := studyReading[PilotDraws](t, "draws-pilot")
+	controls := studyReading[PilotJudgments](t, "judgments", "judgments-replay")
+	drawn := studyReading[PilotDraws](t, prefix+"draws", prefix+"draws-replay")
+	if drawn.Witness != historical.Witness || len(drawn.Draws) != 50 || len(historical.Draws) != 60 || len(controls.Arms) != 6 {
+		t.Fatal("changed render population or controls")
+	}
+	exports := map[artifact.ID]artifact.ID{}
+	for i, d := range drawn.Draws {
+		n := historical.Draws[i%10]
+		if n.Arm != "native" || d.Arm != names[i/10] || d.Seed != n.Seed || d.Case != n.Case || d.Request != n.Request ||
+			d.Run.Kind() != artifact.KindRun || d.Run == n.Run || seen[d.Run] || (d.Failure == "") != (d.Image.Kind() == artifact.KindOutput) {
+			t.Fatal("unpaired draw or failure", i)
+		}
+		switch d.Arm {
+		case "published-format":
+			exports[d.Case] = d.Image
+		case "cached-native":
+			if exported, ok := exports[d.Case]; !ok || exported == d.Image {
+				t.Fatal("missing matched export or unchanged cache output", i)
+			}
+		}
+		seen[d.Run] = true
+	}
+	report := studyReading[TemplateResult](t, prefix+"result", prefix+"result-replay")
+	q := QualifiedRelease{slice: slice}
+	replayed := testcheck.Must(q.templateResult(p, pilotPass{Draws: historical, Judged: controls}, prep, drawn, report.Judged, setup))(t)
+	replayed.Receipt = testcheck.Must(artifact.JSONID(artifact.KindEvidence, replayed))(t)
+	if !reflect.DeepEqual(replayed, report) {
+		t.Fatal("changed paired verdict, charge or receipt", replayed.Receipt, report.Receipt)
+	}
+	if report.Receipt.DigestHex() != "0f26a417f1a4255189d16215c3565a07c44d02aa35f0487d60cc6e3a0df75db8" {
+		t.Fatal("changed calibration result", report.Receipt)
+	}
+	// Spatial, photo, joint and failed counts on the same ten requests.
+	for i, want := range [][4]int{
+		{6, 0, 0, 0}, // content
+		{7, 0, 0, 0}, // all
+		{7, 0, 0, 0}, // published-format
+		{4, 5, 1, 0}, // published-2b
+		{8, 0, 0, 0}, // cached-native
+	} {
+		a := report.Judged.Arms[i]
+		if [4]int{a.Spatial, a.Photo, a.Joint, a.Failed} != want {
+			t.Fatal("changed development counts", a.Arm, a.Spatial, a.Photo, a.Joint, a.Failed)
+		}
+		t.Logf("%s of 10 spatial %d photo %d joint %d failed %d", a.Arm, a.Spatial, a.Photo, a.Joint, a.Failed)
+	}
 }

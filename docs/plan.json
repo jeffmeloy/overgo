@@ -26,17 +26,6 @@
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
         {
-          "id": "calibration",
-          "title": "Compare the original pilot, corrected 4B fits, published 2B ridge and finally the cached native rows on identical MOSS requests.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestMOSSCalibrationKeepsControlsAndRenderedRowsPaired$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use the committed build and 3376123682844 ns cap. Replay native and historical 4B. Recapture both donors. Freeze pairs, seeds, sampler and judge. The 208 KiB cache cut conditioning error from 25.09% to 21.27%, mostly from the empty rows. Check caption, prefix, suffix and negative errors separately. Contrast paired images against native and cache against the same export. Charge preparation, draws, failures and judgments. Replay from receipts. No selection, audit or activation."
-        },
-        {
           "id": "memory-baseline",
           "title": "Run profile 8cc9da3b with build 43cac0dba on both frozen models before judging a memory transfer.",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestReleasedMemoryControlsBindBothModelsAndEveryAnswer$'",
@@ -448,9 +437,8 @@
             "internal/modelrecipe",
             "internal/composition"
           ],
-          "rationale": "Use both verdicts. Bind predictions, control, intervention, retention, cost and stop. Separate seed noise, disagreements, shared failures and ties. Count qualified options by task. Reaudit any memory project, reader or generation change. Use only request features and inventory. Exclude labels, family IDs and later telemetry. Charge load, switch, fallback, first-output and memory. Keep fixed on doubt or one option. Report unavailable with none. Close unsupported invocation and audit with evidence.",
+          "rationale": "Calibration 0f26a417 found one spatial win, nine ties and no joint gain for the cache over the same export. Published 2B traded spatial for photo. Neither qualifies on ten development cases. Use weight evidence separately. Bind controls, costs and stops. Separate seed noise and shared failures. Count options per task. Reaudit changed memory. Exclude labels and later telemetry. Charge switching and fallback. Keep fixed on doubt. Close unsupported routing with evidence.",
           "depends_on": [
-            "pilots/calibration",
             "pilots/weight-audit"
           ]
         },

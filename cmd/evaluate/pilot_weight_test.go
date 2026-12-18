@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"overgo/internal/composition"
 	"overgo/internal/dataroot"
+	"overgo/internal/latentimage"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 )
@@ -44,5 +46,31 @@ func TestPilotExportReloadsBF16AtTheOriginalSite(t *testing.T) {
 	got := testcheck.Must(loaded.Predict([]float64{2, 1}, 0))(t)
 	if got[0] != -6 || got[1] != 9 {
 		t.Fatal("unexpected reloaded BF16 product", got)
+	}
+}
+
+// TestWeightDrawsUseCheckedControlInputs refuses an unbound trial before
+// touching the model, and checks the ordinary prompt path is available.
+func TestWeightDrawsUseCheckedControlInputs(t *testing.T) {
+	roots, _ := overgodbtest.DataRoot(t)
+	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
+	args := []string{"-qualify-release", "missing", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "base", "-check-weight-inputs", "evidence:sha256:" + strings.Repeat("a", 64), "-draw-weights", "bad"}
+	if err := runEvaluationCommand(args...); err == nil || !strings.Contains(err.Error(), "frozen weight panel") {
+		t.Fatalf("weight draw requires a frozen panel, got %v", err)
+	}
+	for _, extra := range []string{"-draw-pilots", "-pilot-donor", "-judge", "-weight-panel"} {
+		if err := runEvaluationCommand(append(args, extra, "extra")...); err == nil || !strings.Contains(err.Error(), "usage:") {
+			t.Fatalf("combined render with %s: %v", extra, err)
+		}
+	}
+	type native interface {
+		DrawNative(context.Context) (latentimage.EncodedImage, error)
+	}
+	g, ok := any(&latentimage.Generator{}).(native)
+	if !ok {
+		t.Fatal("no native prompt entry for the loaded generator")
+	}
+	if _, err := g.DrawNative(t.Context()); err == nil {
+		t.Fatal("accepted a generator without weights")
 	}
 }

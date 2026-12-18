@@ -239,13 +239,23 @@ type ProjectionRows struct {
 // DrawProjected runs the configured rotary request using two experimental matrices.
 // They live for this draw alone and never enter the ordinary prompt cache.
 func (g *Generator) DrawProjected(ctx context.Context, positive, negative ProjectionRows) (EncodedImage, error) {
+	return g.drawRotary(ctx, []ProjectionRows{positive, negative})
+}
+
+// DrawNative renders the configured rotary request with the model's own
+// text encoder and the adapters selected at load or reset.
+func (g *Generator) DrawNative(ctx context.Context) (EncodedImage, error) {
+	return g.drawRotary(ctx, nil)
+}
+
+func (g *Generator) drawRotary(ctx context.Context, rows []ProjectionRows) (EncodedImage, error) {
 	if g == nil || g.rotary == nil || g.profile.Rotary == nil {
-		return EncodedImage{}, errors.New("latent image: projection requires a rotary generator")
+		return EncodedImage{}, errors.New("latent image: draw requires a rotary generator")
 	}
 	if err := ctx.Err(); err != nil {
 		return EncodedImage{}, err
 	}
-	session, err := g.prepareRotary(ctx, g.request, []ProjectionRows{positive, negative})
+	session, err := g.prepareRotary(ctx, g.request, rows)
 	if err != nil {
 		return EncodedImage{}, err
 	}

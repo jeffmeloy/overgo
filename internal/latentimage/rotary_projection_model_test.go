@@ -114,7 +114,8 @@ func TestScopedMOSSInterventionsReadBackBothExecutedSites(t *testing.T) {
 		}
 	}
 	testcheck.NoError(t, g.Reset(ctx, request))
-	if plain() != baseline {
+	native := testcheck.Must(g.DrawNative(ctx))(t)
+	if testcheck.Must(PNGContent(native))(t).Descriptor.ID != baseline {
 		t.Fatal("ordinary generation did not recover")
 	}
 }

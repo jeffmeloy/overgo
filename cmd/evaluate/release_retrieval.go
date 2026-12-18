@@ -257,6 +257,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 }
 
 type pilotOptions struct {
+	weightPanel, depth                                                  artifact.ID
 	template, drawTemplate, judgeTemplate, replayTemplate               string
 	weightInputs                                                        string
 	bind, model, baseline, donor, capture, solve, condition, draw       string
@@ -485,11 +486,17 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		if err != nil {
 			return err
 		}
-		inputs, err := checkWeightInputs(ctx, roots, model, source.Inventory.Manifest, weight, patch, request.Data, witness.Image)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(os.Stdout).Encode(inputs)
+		return withWeightInputs(ctx, roots, model, source.Inventory.Manifest, weight, patch, request.Data, witness.Image, func(root string, inputs weightInputs) error {
+			if !o.weightPanel.Valid() {
+				return json.NewEncoder(os.Stdout).Encode(inputs)
+			}
+			build, err := runrecord.ExecutableCodeCommit(".")
+			if err != nil {
+				return err
+			}
+			o.model, o.depth = root, inputs.Depth
+			return o.drawPilotImages(ctx, store, roots, qualified, profile, build, operation, nil, nil, nil)
+		})
 	}
 	var requests artifact.ID
 	var captures []pilot.PilotCapture

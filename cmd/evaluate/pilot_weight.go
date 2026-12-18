@@ -103,40 +103,40 @@ func linkInput(source, destination string) error {
 	return os.Link(source, destination)
 }
 
-// checkWeightInputs stages the native inventory without adding anything to
+// withWeightInputs stages the native inventory without adding anything to
 // either import. Only the named adapter differs between the two requests.
-func checkWeightInputs(ctx context.Context, roots dataroot.Roots, model string, manifest artifact.Manifest, weight pilot.PilotWeight, patch artifact.Content, raw []byte, image artifact.ID) (inputs weightInputs, err error) {
+func withWeightInputs(ctx context.Context, roots dataroot.Roots, model string, manifest artifact.Manifest, weight pilot.PilotWeight, patch artifact.Content, raw []byte, image artifact.ID, use func(string, weightInputs) error) (err error) {
 	teacher, digest, err := pilotAdapter(roots)
 	p := weight.Package
 	if err != nil || p == nil || weight.Teacher.DigestHex() != digest || weight.Patch != patch.Descriptor.ID || weight.Site != latentimage.RotaryAttentionProjection {
-		return inputs, errors.Join(err, errors.New("evaluate: incompatible teacher or patch"))
+		return errors.Join(err, errors.New("evaluate: incompatible teacher or patch"))
 	}
 	var request latentimage.Request
 	if err := strictjson.DecodeBytes(raw, &request); err != nil || request.Control != nil || request.Adapter != "" || request.Adapters != nil || request.AdapterStrength != nil || request.Preset != "" || image.Kind() != artifact.KindOutput {
-		return inputs, errors.Join(err, errors.New("evaluate: expected unmodified native development request"))
+		return errors.Join(err, errors.New("evaluate: expected unmodified native development request"))
 	}
 	dir, err := os.MkdirTemp(roots.Scratch(), "weight-inputs-")
 	if err != nil {
-		return inputs, err
+		return err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	root := filepath.Join(dir, "native")
 	for _, component := range manifest.Components {
 		name, err := filepath.Localize(component.Name)
 		if err != nil {
-			return inputs, err
+			return err
 		}
 		if err := linkInput(filepath.Join(model, name), filepath.Join(root, name)); err != nil {
-			return inputs, err
+			return err
 		}
 	}
 	staged, err := modelartifact.FromHFPathContext(ctx, root, nil)
 	if err != nil || staged.Manifest.ID != manifest.ID {
-		return inputs, errors.Join(err, errors.New("evaluate: private generator differs from the native model"))
+		return errors.Join(err, errors.New("evaluate: private generator differs from the native model"))
 	}
 	actual, err := assembleWeight(root, teacher, weight.Site, dir, weight.Teacher, patch)
 	if err != nil || actual.Adapter != p.Adapter || actual.Graph != p.Graph || actual.Channels != p.Channels || actual.Unchanged != p.Unchanged {
-		return inputs, errors.Join(err, errors.New("evaluate: frozen control adapter did not replay"))
+		return errors.Join(err, errors.New("evaluate: frozen control adapter did not replay"))
 	}
 	// depth-anything/Depth-Anything-V2-Small 03876f8651c73a60fe4c2c48294e09fcb6838fcf, Apache-2.0.
 	const depthDigest = "715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378"
@@ -152,40 +152,40 @@ func checkWeightInputs(ctx context.Context, roots dataroot.Roots, model string, 
 	} {
 		request.Adapter, request.Control = arm.name, nil
 		if err := latentimage.Admit(request); err != nil {
-			return inputs, err
+			return err
 		}
 		plain, err := request.Beside(root, catalog)
 		if err != nil || len(plain) != 1 {
-			return inputs, errors.Join(err, errors.New("evaluate: unexpected retention inputs"))
+			return errors.Join(err, errors.New("evaluate: unexpected retention inputs"))
 		}
 		if err := linkInput(arm.path, plain[0]); err != nil {
-			return inputs, err
+			return err
 		}
 		id, down, _, err := latentimage.ReadAdapterPair(plain[0], weight.Site)
 		if err != nil || id != arm.id || len(down) != arm.rank {
-			return inputs, errors.Join(err, errors.New("evaluate: unexpected adapter or rank"))
+			return errors.Join(err, errors.New("evaluate: unexpected adapter or rank"))
 		}
 		request.Control = &latentimage.DepthControl{Picture: image.String()}
 		if err := latentimage.Admit(request); err != nil {
-			return inputs, err
+			return err
 		}
 		depth, err := request.Beside(root, catalog)
 		if err != nil || len(depth) != 2 || depth[0] != plain[0] || estimator != "" && estimator != depth[1] {
-			return inputs, errors.Join(err, errors.New("evaluate: different depth inputs"))
+			return errors.Join(err, errors.New("evaluate: different depth inputs"))
 		}
 		estimator = depth[1]
 	}
 	if err := linkInput(filepath.Join(roots.Models, "depth-anything-v2-small", filepath.Base(estimator)), estimator); err != nil {
-		return inputs, err
+		return err
 	}
 	depth, err := artifact.IdentifyFile(artifact.KindFile, estimator)
 	if err != nil || depth.DigestHex() != depthDigest {
-		return inputs, errors.Join(err, errors.New("evaluate: changed depth estimator"))
+		return errors.Join(err, errors.New("evaluate: changed depth estimator"))
 	}
 	if _, err := vitencoder.LoadDepthAnything(estimator); err != nil {
-		return inputs, err
+		return err
 	}
-	return weightInputs{manifest.ID, weight, depth, image}, nil
+	return use(root, weightInputs{manifest.ID, weight, depth, image})
 }
 
 // exportPair checks the exact BF16 factors through the serving adapter reader.

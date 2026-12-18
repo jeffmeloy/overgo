@@ -318,8 +318,13 @@ func (s TIFASample) weightDraws(fresh []evaluation.TIFAItem) (depth, retained []
 	if s.Cases == 0 || len(s.Items) != s.Cases || len(fresh) < 2*n || s.Eligible != len(fresh)+s.Cases {
 		return nil, nil, nil, errors.New("evaluation: insufficient independent weight families")
 	}
+	return weightFamilies(s.Items, fresh[:2*n])
+}
+
+func weightFamilies(prior, items []evaluation.TIFAItem) (depth, retained []DevelopmentDraw, sources []uint64, err error) {
+	n := evaluation.GroupedGainRule().FewestFamilies
 	seen := map[string]bool{}
-	for _, item := range slices.Concat(s.Items, fresh[:2*n]) {
+	for _, item := range slices.Concat(prior, items) {
 		if item.ID == "" || item.Caption == "" || len(item.Questions) == 0 {
 			return nil, nil, nil, errors.New("evaluation: missing weight question")
 		}
@@ -341,7 +346,7 @@ func (s TIFASample) weightDraws(fresh []evaluation.TIFAItem) (depth, retained []
 		seeds[v] = true
 		return v
 	}
-	for i, item := range fresh[:2*n] {
+	for i, item := range items {
 		draw := DevelopmentDraw{Family: item.ID, Seed: seed("paired weight draw", item.ID), Item: item}
 		if i < n {
 			depth = append(depth, draw)
@@ -406,6 +411,15 @@ func (q QualifiedRelease) WeightInputs(ctx context.Context, store artifact.Reade
 	return fit, patch, probe.Draws.Witness, nil
 }
 
+func weightTemplate(template artifact.Content) (map[string]json.RawMessage, error) {
+	var settings map[string]json.RawMessage
+	if json.Unmarshal(template.Data, &settings) != nil || settings["prompt"] == nil || settings["seed"] == nil ||
+		settings["control"] != nil || settings["adapter"] != nil || settings["adapters"] != nil {
+		return nil, errors.New("evaluation: expected unedited native weight template")
+	}
+	return settings, nil
+}
+
 // FreezeWeightPanel binds a previously assembled package to the native
 // generator and judge of its probe without rendering or opening an audit.
 func (s TIFASample) FreezeWeightPanel(ctx context.Context, store artifact.Repository, id artifact.ID, build string) (artifact.ID, error) {
@@ -423,16 +437,15 @@ func (s TIFASample) FreezeWeightPanel(ctx context.Context, store artifact.Reposi
 	if err != nil {
 		return zero, err
 	}
-	var settings map[string]json.RawMessage
-	if json.Unmarshal(template.Data, &settings) != nil || settings["prompt"] == nil || settings["seed"] == nil || settings["control"] != nil || settings["adapter"] != nil || settings["adapters"] != nil {
-		return zero, errors.New("evaluation: expected unedited native weight template")
+	if _, err = weightTemplate(template); err != nil {
+		return zero, err
 	}
 	v := weightPanel{Package: id, Scorecard: s.Selection, Control: s.Control, Base: fit.Base, Teacher: fit.Teacher, Adapter: p.Adapter, Graph: p.Graph, Template: template.Descriptor.ID, Judge: probe.Judged.Judge, Build: build}
 	v.Depth, v.Retention, v.SourceSeeds, err = s.weightDraws(s.remaining)
 	if err != nil {
 		return zero, err
 	}
-	content, err := artifact.JSONContent(artifact.JSONContract(artifact.KindProfile, "overgo/pilot-weight-panel/v1"), v)
+	content, err := artifact.JSONContent(weightPanelContract, v)
 	if err != nil {
 		return zero, err
 	}

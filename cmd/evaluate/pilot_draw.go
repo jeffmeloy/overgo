@@ -69,6 +69,12 @@ func (o pilotOptions) drawPilotImages(ctx context.Context, store *overgodb.Store
 		if err = latentimage.Admit(request); err != nil {
 			return image, peak, charge, err
 		}
+		if o.weightPanel.Valid() {
+			request, err = request.ReadPictures(ctx, store)
+			if err != nil {
+				return image, peak, charge, err
+			}
+		}
 		// Take the same turn as the CUDA context, so waiting contributes
 		// to wall time but only actual placement and execution cost GPU time.
 		give, err := processcontrol.TakeCard(name, 0, processcontrol.CommandPurpose(), os.Stderr)
@@ -102,7 +108,9 @@ func (o pilotOptions) drawPilotImages(ctx context.Context, store *overgodb.Store
 		}
 		positive, negative := latentimage.ProjectionRows(inputs.Positive), latentimage.ProjectionRows(inputs.Negative)
 		var picture latentimage.EncodedImage
-		if site, positions, source, reading := inputs.Intervention(); reading != nil {
+		if o.weightPanel.Valid() {
+			picture, err = g.DrawNative(ctx)
+		} else if site, positions, source, reading := inputs.Intervention(); reading != nil {
 			transfer := latentimage.ProjectionTransfer{Native: positive, Negative: negative, Donor: latentimage.ProjectionRows(source), Positions: positions}
 			picture, *reading, err = g.DrawProbed(ctx, representation.ProjectionEdit{Site: site}, &transfer)
 		} else {
@@ -115,7 +123,9 @@ func (o pilotOptions) drawPilotImages(ctx context.Context, store *overgodb.Store
 		return image, peak, charge, err
 	}
 	var out pilot.PilotDraws
-	if o.drawTemplate != "" {
+	if o.weightPanel.Valid() {
+		out, err = q.DrawWeights(ctx, store, build, env, o.weightPanel, id, o.depth, draw)
+	} else if o.drawTemplate != "" {
 		out, err = q.DrawTemplateCalibration(ctx, store, roots, build, env, id, pilotReplayer(store), native.CheckRows, draw)
 	} else if o.probe != "" {
 		out, err = q.DrawProbes(ctx, store, roots, build, env, id, probeSites, pilotReplayer(store), native.CheckRows, draw)

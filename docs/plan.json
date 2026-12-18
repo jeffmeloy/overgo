@@ -26,15 +26,15 @@
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
         {
-          "id": "weight-draws",
-          "title": "Render the frozen rank pair once with shared depth sources and separate retention pictures. Reuse the pilot recorder and recover by exact identity.",
-          "verify": "go test ./internal/pilot -count=1 -run '^TestWeightDrawsBindPairSourceBudgetAndReplay$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^TestWeightDrawsUseCheckedControlInputs$'",
+          "id": "weight-judge",
+          "title": "Run the clean producer on the frozen pair. Prepare independent scoring of every depth comparison and retention question while it renders.",
+          "verify": "go test ./internal/pilot -count=1 -run '^TestWeightJudgmentBindsAllPairsAndCosts$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^TestWeightPreviewReadsTheServedDepthMap$'",
+          "card_work": true,
           "files": [
             "internal/pilot",
-            "cmd/evaluate",
-            "internal/latentimage"
+            "cmd/evaluate"
           ],
-          "rationale": "Freeze before opening dc33b99f. Use package 1c4c6dda, depth 715fade1, the original search device cap 3376123682844 ns including judges and all attempts. Run five native sources, ten depth and ten retention pictures. No resampling. Require grouped gain on depth signs, no family loss on retention, no failed requests or cost regression for credit. Compare all pixels and all retention questions. Report raw pairs, misses, costs and exact tails even without a gain."
+          "rationale": "dc33b99f. Never change a draw. Use all preview pixels for tau-b and one sign per depth family. Require grouped gain on five valid signs. Protect each of five separate families by correct TIFA count, every miss, and total device time and peak bytes for the ten interleaved requests per arm. Count ties exactly. No gain on a missing answer, constant map, excess cost or device cap overrun. Stop before new work at 3376123682844 device ns including judging. No resampling."
         },
         {
           "id": "weight-audit",
@@ -46,9 +46,9 @@
             "cmd/evaluate",
             "internal/pilot"
           ],
-          "rationale": "Use profile dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 and package 1c4c6dda verified by 5bc0d6c0. Score all preview pixels by Kendall tau-b against the shared native source. Test paired signs over five depth families. Protect five distinct retention families, misses and serving costs. Declare limits first. Pair parent rank 64 with rank 48. Charge capture, fit, load and serving. Keep inconclusive results. No refit or rank selection.",
+          "rationale": "Replay panel dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 for package 1c4c6dda and preflight 5bc0d6c0. Count all draws, excluded pairs, ties, charges, fit and capture. Keep the rank 64 parent unless every predeclared test holds. No refit, selection or deployment. Require byte-identical host replay of the independent judgment. Report harmed, inconclusive and missed cases.",
           "depends_on": [
-            "pilots/weight-draws"
+            "pilots/weight-judge"
           ]
         },
         {

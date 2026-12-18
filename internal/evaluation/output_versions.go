@@ -155,7 +155,7 @@ func (v OutputVersions) Metrics(cases []GeneratedAnswerCase, accepted []bool) []
 				same++
 			}
 		}
-		read := presetVerdict(version, higher, lower, same, nets)
+		read := GroupedPresetVerdict(version, higher, lower, same, nets)
 		metrics = append(metrics,
 			runrecord.Metric{Name: versionLowerMetric + version, Value: float64(read.Losses), Direction: runrecord.DirectionMaximize},
 			runrecord.Metric{Name: versionHigherMetric + version, Value: float64(read.Wins), Direction: runrecord.DirectionMinimize},

@@ -410,7 +410,7 @@ func publishTranscriptionReport(ctx context.Context, repository artifact.Reposit
 			parents = append(parents, observation.Output)
 		}
 	}
-	parents = uniqueArtifactIDs(parents)
+	parents = UniqueArtifactIDs(parents)
 	alias := campaignAlias(report.Plan)
 	return publishTranscriptionReportContent(ctx, repository, alias, content, parents)
 }

@@ -18,10 +18,10 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/composition"
 	"overgo/internal/dataroot"
-	"overgo/internal/evaluation"
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
+	"overgo/internal/pilot"
 	"overgo/internal/runrecord"
 	"overgo/internal/trainingworkflow"
 )
@@ -357,7 +357,7 @@ func printControlSlice(out io.Writer, passPath string) error {
 	if err != nil {
 		return err
 	}
-	slice, levels, err := evaluation.FreezeMOSSControlSlice(context.Background(), store, roots)
+	slice, levels, err := pilot.FreezeMOSSControlSlice(context.Background(), store, roots)
 	err = errors.Join(err, store.Close())
 	if err != nil {
 		return err

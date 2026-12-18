@@ -210,7 +210,7 @@ func (campaign *Campaign) finishEvaluation(ctx context.Context, suite CompiledSu
 			terminalCtx = context.WithoutCancel(ctx)
 			outcome, failure = runrecord.OutcomeCancelled, ""
 		}
-		if err := campaign.publishPlan(terminalCtx, suite); err != nil {
+		if err := campaign.PublishPlan(terminalCtx, suite); err != nil {
 			return CampaignResult{}, errors.Join(evaluateErr, err)
 		}
 		run, resources, publishErr := campaign.publishTerminal(terminalCtx, suite.plan, outcome, failure, measured)
@@ -219,9 +219,9 @@ func (campaign *Campaign) finishEvaluation(ctx context.Context, suite CompiledSu
 	return campaign.publishSuccess(ctx, suite, result, measured)
 }
 
-// publishPlan retains a plan before a terminal run references it.
+// PublishPlan retains a plan before a terminal run references it.
 // A completed execution already published its authority batch with its dataset.
-func (campaign *Campaign) publishPlan(ctx context.Context, suite CompiledSuite) error {
+func (campaign *Campaign) PublishPlan(ctx context.Context, suite CompiledSuite) error {
 	if _, found, err := campaign.repository.Artifact(ctx, suite.plan.Identity()); err != nil || found {
 		return err
 	}
@@ -250,7 +250,7 @@ func (campaign *Campaign) publishSuccess(
 ) (CampaignResult, error) {
 	plan := suite.plan
 	retained := CampaignResult{Report: result.Report, Metrics: result.Metrics}
-	report, err := requireContent(ctx, campaign.repository, result.Report)
+	report, err := RequireContent(ctx, campaign.repository, result.Report)
 	if err != nil {
 		return CampaignResult{}, err
 	}
@@ -378,4 +378,20 @@ func (campaign *Campaign) preparePublication(
 		return artifact.Batch{}, runrecord.ObservationChunkSummary{}, err
 	}
 	return batch, observation, nil
+}
+
+// Repository returns the store used by this campaign.
+func (campaign *Campaign) Repository() artifact.Repository { return campaign.repository }
+
+// Model returns the model bound to the campaign.
+func (campaign *Campaign) Model() artifact.ID { return campaign.identity.Model }
+
+// JudgeMedia answers resolved media questions without filing a serving evaluation.
+func (campaign *Campaign) JudgeMedia(ctx context.Context, suite CompiledSuite) (artifact.ID, error) {
+	b := suite.plan.body
+	if campaign.runtime == nil || b.Media == nil || suite.descriptor.Kind != GeneratedAnswerKind || b.ModelDefinition != campaign.identity.Definition || b.RuntimeRecipe != campaign.identity.Recipe || b.Environment != campaign.environment.ID || b.CodeCommit != campaign.commit {
+		return artifact.ID{}, errors.New("evaluation: unbound media judgment")
+	}
+	result, err := executeSuite(ctx, campaign.repository, campaign.runtime, suite)
+	return result.Report, err
 }

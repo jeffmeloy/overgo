@@ -137,6 +137,7 @@ var ParallelSuites = []ParallelSuite{
 	{Pattern: "internal/plan/*_test.go"},
 	{Pattern: "cmd/plan/*_test.go"},
 	{Pattern: "internal/evaluation/*_test.go"},
+	{Pattern: "internal/pilot/*_test.go"},
 	{Pattern: "internal/overgodb/*_test.go"},
 	{Pattern: "internal/repoanalysis/*_test.go"},
 	{Pattern: "internal/server/*_test.go"},

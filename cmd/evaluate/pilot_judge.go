@@ -14,10 +14,11 @@ import (
 	"overgo/internal/evaluation"
 	"overgo/internal/latentimage"
 	"overgo/internal/overgodb"
+	"overgo/internal/pilot"
 	"overgo/internal/processcontrol"
 )
 
-func replayPilotImages(store *overgodb.Store, drawn evaluation.PilotDraws, judge evaluation.MediaRuntime) judgedRuntime {
+func replayPilotImages(store *overgodb.Store, drawn pilot.PilotDraws, judge evaluation.MediaRuntime) judgedRuntime {
 	files := make(map[string]boundMedia, len(drawn.Draws))
 	for _, d := range drawn.Draws {
 		if d.Failure == "" {
@@ -27,13 +28,13 @@ func replayPilotImages(store *overgodb.Store, drawn evaluation.PilotDraws, judge
 	return judgedRuntime{projectionRuntime: projectionRuntime{identity: judge, mediaFiles: &mediaFiles{files: files}}, store: store}
 }
 
-func pilotReplayer(store *overgodb.Store) func(evaluation.PilotDraws, evaluation.MediaRuntime) evaluation.Runtime {
-	return func(draws evaluation.PilotDraws, judge evaluation.MediaRuntime) evaluation.Runtime {
+func pilotReplayer(store *overgodb.Store) func(pilot.PilotDraws, evaluation.MediaRuntime) evaluation.Runtime {
+	return func(draws pilot.PilotDraws, judge evaluation.MediaRuntime) evaluation.Runtime {
 		return replayPilotImages(store, draws, judge)
 	}
 }
 
-func (o pilotOptions) judgePilotImages(ctx context.Context, store *overgodb.Store, roots dataroot.Roots, q evaluation.QualifiedRelease, build string, drawn evaluation.PilotDraws, judged evaluation.PilotJudgments, native *latentimage.ConditioningEncoder, comparison *evaluation.PilotComparison) (err error) {
+func (o pilotOptions) judgePilotImages(ctx context.Context, store *overgodb.Store, roots dataroot.Roots, q pilot.QualifiedRelease, build string, drawn pilot.PilotDraws, judged pilot.PilotJudgments, native *latentimage.ConditioningEncoder, comparison *pilot.PilotComparison) (err error) {
 	replay := replayPilotImages(store, drawn, judged.Judge)
 	if o.search != "" {
 		search, err := q.SearchPilots(ctx, store, roots, build, replay, drawn, judged, native.CheckRows)

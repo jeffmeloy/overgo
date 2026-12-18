@@ -34,7 +34,7 @@ func (suite GeneratedAnswerSuite) choices() bool {
 // generatedAnswerMetrics are a generated-answer suite's metrics, read from its report (none before it is answered): its
 // accuracy, a suite of choices' soft share, its clips' motion, its pictures' readings and each compared version's
 // reading.
-func generatedAnswerMetrics(suite GeneratedAnswerSuite, report generatedAnswerReport) []runrecord.Metric {
+func generatedAnswerMetrics(suite GeneratedAnswerSuite, report GeneratedAnswerReport) []runrecord.Metric {
 	metrics := accuracyMetrics(report.Accuracy, nil)
 	if suite.choices() {
 		metrics = append(metrics, runrecord.Metric{Name: SoftMetric, Value: report.Soft, Direction: runrecord.DirectionMaximize})
@@ -61,7 +61,7 @@ func rightChoice(testCase GeneratedAnswerCase, transforms []string) int {
 	right := -1
 	for index, choice := range testCase.Choices {
 		if slices.ContainsFunc(testCase.Answers, func(answer string) bool {
-			return normalizeAnswer(answer, transforms) == normalizeAnswer(choice, transforms)
+			return NormalizeAnswer(answer, transforms) == NormalizeAnswer(choice, transforms)
 		}) {
 			if right >= 0 {
 				return -1

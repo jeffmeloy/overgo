@@ -26,20 +26,6 @@
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
         {
-          "id": "qwen4",
-          "title": "Replay the frozen pilot for the independently qualified Qwen4 encoder",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$'",
-          "card_work": true,
-          "files": [
-            "internal/composition",
-            "internal/evaluation"
-          ],
-          "rationale": "Reuse the control protocol and implementation. Pair Qwen4 with native MOSS on matched fit prompts, record alignment exclusions and repeat selection and calibration on development data only. Freeze the recipe, fallback and resource bound. Compare with native and small controls once on fresh sealed families. Report quality, retention, latency, peak memory and a separate verdict or scoped decline. Never reuse audit feedback for fitting.",
-          "depends_on": [
-            "qwen4-serving/encoder"
-          ]
-        },
-        {
           "id": "memory-readout",
           "title": "Test whether the smaller model can distinguish supplied case numbers when it need not generate the reply format.",
           "verify": "go test -tags=modeltest ./internal/pilot -count=1 -run '^TestMemoryReadoutPairsCorrectionWithIrrelevantEdits$'",
@@ -48,10 +34,7 @@
             "internal/pilot",
             "internal/evaluation"
           ],
-          "rationale": "d429f5b9. The smaller model generated no correct answers, matching Transformers FP16. Use the existing continuation suite 440f6821 and build b9b35f57. Reuse the 4B control. Score the 0.5B once. Compare the two numbers by summed log probability. Report the five original preferences, flips on correction and stability on page edits. Check all 15 against the independent reference. This tests reading a supplied fact only. No transfer credit or audit.",
-          "depends_on": [
-            "experiment-scope/isolate"
-          ]
+          "rationale": "d429f5b9. The smaller model generated no correct answers, matching Transformers FP16. Use the existing continuation suite 440f6821 and build b9b35f57. Reuse the 4B control. Score the 0.5B once. Compare the two numbers by summed log probability. Report the five original preferences, flips on correction and stability on page edits. Check all 15 against the independent reference. This tests reading a supplied fact only. No transfer credit or audit."
         },
         {
           "id": "weight-audit",
@@ -60,11 +43,24 @@
           "card_work": true,
           "files": [
             "internal/evaluation",
-            "cmd/evaluate"
+            "cmd/evaluate",
+            "internal/pilot"
           ],
-          "rationale": "Use profile dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 and package 1c4c6dda verified by 5bc0d6c0. Score all preview pixels by Kendall tau-b against the shared native source. Test paired signs over five depth families. Protect five distinct retention families, misses and serving costs. Declare limits first. Pair parent rank 64 with rank 48. Charge capture, fit, load and serving. Keep inconclusive results. No refit or rank selection.",
+          "rationale": "Use profile dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 and package 1c4c6dda verified by 5bc0d6c0. Score all preview pixels by Kendall tau-b against the shared native source. Test paired signs over five depth families. Protect five distinct retention families, misses and serving costs. Declare limits first. Pair parent rank 64 with rank 48. Charge capture, fit, load and serving. Keep inconclusive results. No refit or rank selection."
+        },
+        {
+          "id": "qwen4",
+          "title": "Replay the frozen pilot for the independently qualified Qwen4 encoder",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$'",
+          "card_work": true,
+          "files": [
+            "internal/composition",
+            "internal/evaluation",
+            "internal/pilot"
+          ],
+          "rationale": "Reuse the control protocol and implementation. Pair Qwen4 with native MOSS on matched fit prompts, record alignment exclusions and repeat selection and calibration on development data only. Freeze the recipe, fallback and resource bound. Compare with native and small controls once on fresh sealed families. Report quality, retention, latency, peak memory and a separate verdict or scoped decline. Never reuse audit feedback for fitting.",
           "depends_on": [
-            "experiment-scope/isolate"
+            "qwen4-serving/encoder"
           ]
         },
         {
@@ -78,7 +74,8 @@
             "internal/bridgetrain",
             "internal/inference",
             "internal/modelrecipe",
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "d429f5b9. Neither model recalled any of five facts unaided. The 4B copied all distractors. The 0.5B missed even supplied facts, matching upstream FP16. Require a positive readout control and reject wrong keys before attributing recall. Keep free, supplied, corrections, retention and costed retrieval separate. The released table and reader serve 0.8B to 4B only. Require the requested direction, bound cache identity, independent fresh families and all costs before credit.",
           "depends_on": [
@@ -95,34 +92,13 @@
             "internal/overgodb",
             "internal/evaluation",
             "internal/modelrecipe",
-            "cmd/train"
+            "cmd/train",
+            "internal/pilot"
           ],
           "rationale": "Reject prompt and audit writes. Mask gradients and optimizer state by row. Verify untouched bytes. Bind OvergoDB row deltas to parent, source, project and readers. Test interruption and rollback. Compare updates with frozen memory and retrieval at equal cost including KL replay. Audit the non-writer once on fresh free and reverse recall, corrections, collisions and retention. On admitted Book Studio fixtures test aliases, prop transfers, edits and book isolation. Exact records govern chronology.",
           "depends_on": [
             "pilots/frozen-memory"
           ]
-        }
-      ]
-    },
-    {
-      "id": "experiment-scope",
-      "title": "Separate study code from the evaluation identity before expanding the experiments.",
-      "steps": [
-        {
-          "id": "isolate",
-          "title": "Move research-only code to a leaf package reached by evaluation commands. Keep answer producers and shared scoring in the execution identity.",
-          "verify": "go test ./internal/repoanalysis -count=1 -run '^TestOnlyStudyCommandsReachPilots$' \u0026\u0026 go test ./internal/inferencesurface -count=1 -run '^TestPilotEditsPreserveEvaluationExecution$' \u0026\u0026 go test -count=1 ./internal/evaluation ./internal/pilot ./cmd/evaluate ./cmd/seam-align",
-          "files": [
-            "internal/evaluation",
-            "internal/pilot",
-            "internal/inferencesurface",
-            "internal/repoanalysis",
-            "cmd/evaluate",
-            "cmd/seam-align",
-            "internal/curation/reference_intake_test.go",
-            "docs/verification/test-data-origins.json"
-          ],
-          "rationale": "SQA-898. Six real replays pass in the isolated package including 0f26a417, d429f5b9 and upstream numerical parity. Preserve the weight preflight 5bc0d6c0. Study edits reach 2 commands instead of 12, with matched vet and tests down from 12.55 to 4.76 seconds. Keep answer production, scoring and isolated model checks in evaluation. Guard imports and real execution identity. Move affected checks and files together."
         }
       ]
     },
@@ -136,7 +112,8 @@
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestLocalizedMOSSAndWanReplayPreservesPairedTraceIdentity$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "Reopen paired image and clip traces through the ordinary experiment entry. Reuse the matched and swapped control design for one region-scoped MOSS edit and one time-scoped Wan edit. Measure the intended change and preservation elsewhere, including motion and order, on complete outputs. Keep a scoped null result. Require separate evidence for each modality."
         },
@@ -146,7 +123,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestResponseAttributionUsesMatchedPrefixesAndProtectedControls$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights."
         }
@@ -462,7 +440,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestServedRouteAuditComparesFallbackAndBestFixedRecipe$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "On fresh paired requests compare the frozen route with fixed and category policies. Require two qualified options, the two-site MOSS probe, image and Wan replay, and component-loss fallback. Reopen the exact decisions, served recipes and costs by run ID. Charge cold loads, switching, parking, failures and fallback. Require gain within quality, throughput, first-output and peak-device-memory limits. Keep fixed on doubt. No finer routing before held-out benefit.",
           "depends_on": [
@@ -482,7 +461,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestConceptTransferUsesMatchedNormAndNativeControls$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "Require an admitted seam in the pilot receipt. Otherwise record the unmet condition and skip execution. Compare additive transfer with matched norm and native controls. Record which attributes changed and which were preserved. Feed only development evidence to the next choice.",
           "depends_on": [
@@ -495,7 +475,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestCombinedRecipeRequiresCompatiblePilotsAndPairedControls$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "Run the factorial comparison only when both frozen pilot verdicts qualify compatible MOSS candidates. Otherwise record the unmet prerequisite. Compare both single changes and their combination to the same native control. Keep the best simpler eligible option on a tie. Record interaction costs and effects separately. No audit examples or scores enter fitting.",
           "depends_on": [
@@ -509,7 +490,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestLocalizedRepairRetainsTheOriginalMeasuredBenefit$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "Use a reproduced failure from either pilot or their compatible combination. Reuse one matched probe. Bind the failing recipe, reference and error to an executed site. Retain original gains and check recovery on fresh families. If neither pilot fails, inspect the combination verdict when available before judging whether repair is needed. No repair based on audit feedback may reuse the exposed families for qualification.",
           "depends_on": [
@@ -529,7 +511,8 @@
           "card_work": true,
           "files": [
             "internal/inference",
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "Start with one read-only lookup and a labelled panel on an admitted text recipe. Bind the residual tap, hypothesis and matched controls. Check ordinary policy or renderer fixes first. Compare deterministic and model-proposed edits under one budget. Record provenance, withdrawals, costs and the baseline. Require a separate readout for formatting. Leave the frozen candidates and fresh turns to served-effect.",
           "depends_on": [
@@ -542,7 +525,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestServedSteeringUsesCompleteTurnsAndProtectedModeMargins$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "Require a frozen candidate that improved the target behavior in behavior-steering/direction. Qualify the frozen recipe when it improves the declared behavior over the best applicable baseline by the predeclared margin, within per-mode retention and whole-request resource limits. Otherwise keep the best qualified baseline. Quantized deployment gets a separate verdict on the exported artifact.",
           "depends_on": [
@@ -555,7 +539,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestCompletionGainRequiresLongContextRetention$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "After the initial pilots, an installed reasoning model repeatedly reaches its output cap on graded tasks. Select an independent panel and an admitted edit site for this objective. Credit higher task accuracy at matched output budget only when long-context retention also clears its margin. Report a reduction in cap hits separately from a quality gain.",
           "depends_on": [
@@ -577,7 +562,8 @@
             "internal/evaluation",
             "internal/model",
             "internal/inference",
-            "internal/modelrecipe"
+            "internal/modelrecipe",
+            "internal/pilot"
           ],
           "rationale": "Reuse 391bfc239 for hash, collision, chunk and rollback checks. For memory pressure compare quantized and intact rows. For a repeatable gap try an exact-span residual bound to the admitted dataset, tokenizer and parent. Use development data only. Compare off, matched, shuffled and removed. Reject stale bindings and audit leakage. Require independent rare-token or domain transfer or lower cost after reload with protected quality, latency and memory. Revert on failure.",
           "depends_on": [
@@ -590,7 +576,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestProjectionRepairComparesItsOwnExportAndHigherPrecision$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestExportPreparationSeparatesParentDriftFromQuantization$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "Require a supported low-bit export with a plausible serving benefit and its exact higher-precision parent. Profile the unchanged pair first. On a repeatable loss try published factors or one legal bounded scale search. Separate preparation drift from quantization loss. If needed compare a small residual with extra precision at the implicated site. Judge each against its own uncorrected export. Keep the simplest variant meeting task, context retention and served cost bounds."
         },
@@ -600,7 +587,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestPrunedBlockQualifiesOnlyWithRetentionAndLowerServedCost$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "A measured small model has an eligible residual block whose removal is likely to reduce serving cost. Begin with one declared contiguous cut. Keep a structurally valid pruned candidate only when it improves served cost and meets its held-out quality and contextual retention margins. Select the plain cut if it already qualifies."
         },
@@ -610,7 +598,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestSmallerParentEditPreservesTheCompressionOnlyControl$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "Use an eligible smaller parent from either single-change study and its compression-only control. A recorded decline settles that study without supplying a parent. If neither has a serving benefit and task headroom, record why neither supports the edit. Otherwise compare one localized correction against the intact and compressed recipes on fresh cases.",
           "depends_on": [
@@ -624,7 +613,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestJointCompressionSeparatesPruningAndQuantizationEffects$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "The single-change studies identify compatible candidates and a useful reason to combine them. Record the net gain or interaction cost and prefer the best measured recipe for the declared deployment goal.",
           "depends_on": [
@@ -638,7 +628,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestLowBitSteeringNeedsPerModeServedEvidence$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "A fixed steering candidate qualifies at higher precision, and the same model has an admitted low-bit deployment target. One immutable served artifact has an attributable steering effect, per-mode retention and resource evidence for its exact export. If only the side path qualifies, its actual cost determines whether it ships. A failed export leaves the earlier qualified recipe available.",
           "depends_on": [
@@ -657,7 +648,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestWanRepairUsesCompleteClipsAndProtectedAttributes$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "After the MOSS image pilot has a verdict, an admitted Wan recipe has a reproducible quantization or compositing loss, a compatible intact reference and a complete clip evaluator. Credit video recovery only from the served clips and their protected attributes. Table 12's text-to-visual-understanding result motivates this transfer experiment.",
           "depends_on": [
@@ -670,7 +662,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestAdaptiveRouteRequiresNewPolicyAndMeasuredImprovement$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "Use served evidence of switching cost, excess residency or a missed task to try one additional qualified route. For Qwen4, compare a shared encoder with task-specific conditioning on matched requests. Admit a video bridge only with independent complete-clip motion, order and reference-swap tests. Measure switching cost, component loss, fallback and retention against the best fixed recipe. Bind any adoption to new policy and recipe identities.",
           "depends_on": [
@@ -683,7 +676,8 @@
           "verify": "go test ./internal/evaluation -count=1 -run '^TestSearchReuseReportsCostAndYieldOnUnseenFamilies$'",
           "card_work": true,
           "files": [
-            "internal/evaluation"
+            "internal/evaluation",
+            "internal/pilot"
           ],
           "rationale": "With scope approval replay control-study/compare against fixed order on fresh matched families independently of routing. Freeze policies and difficulty first. Count failures, withdrawals, resumptions, preparation, GPU, CPU and human work once. Require repeated savings at matched quality or higher yield at equal budget with retention. Keep fixed on uncertainty. At campaign close reconcile ../overgo_plans/future_plan.json for an independent repair retrieval pilot."
         }

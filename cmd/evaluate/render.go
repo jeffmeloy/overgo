@@ -28,6 +28,7 @@ import (
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/pilot"
 	"overgo/internal/processcontrol"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -137,7 +138,7 @@ func alreadyDrawn(directory string, want renderManifest) (renderManifest, error)
 // (-render-negative).
 type renderArm struct {
 	preset, negative string
-	development      *evaluation.MOSSDevelopment
+	development      *pilot.MOSSDevelopment
 }
 
 // renderPrompt is one caption to draw and the identity the suite refers to it by.
@@ -495,7 +496,7 @@ func writeTIFAImages(ctx context.Context, questions, model, repository, judge, d
 }
 
 func heldoutImages(ctx context.Context, roots dataroot.Roots, path, selection string, count int, seed uint64, model, judge, directory, out, weight string) error {
-	sample, err := evaluation.HeldoutTIFA(path, roots, count, seed)
+	sample, err := pilot.HeldoutTIFA(path, roots, count, seed)
 	if err != nil {
 		return err
 	}
@@ -791,7 +792,7 @@ func verifyRendered(ctx context.Context, store artifact.Reader, directory string
 
 // writeMOSSDevelopment derives both the inspection report and native draws from the same pinned questions.
 func writeMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, out, model, directory, judge string) error {
-	panel, err := evaluation.PrepareMOSSDevelopment(path, roots)
+	panel, err := pilot.PrepareMOSSDevelopment(path, roots)
 	if err != nil {
 		return err
 	}
@@ -824,7 +825,7 @@ func writeMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, out, 
 
 // recordMOSSDevelopment verifies every stored picture against the pinned panel before binding its judged record.
 func recordMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, model, directory, record string) (err error) {
-	panel, err := evaluation.PrepareMOSSDevelopment(path, roots)
+	panel, err := pilot.PrepareMOSSDevelopment(path, roots)
 	if err != nil {
 		return err
 	}
@@ -867,7 +868,7 @@ func recordMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, mode
 	if err := judgedRender(id, inputs, scorer, manifest, &judge); err != nil {
 		return err
 	}
-	receipt := evaluation.MOSSReceipt{Panel: panel.ID, Evaluation: id, Build: manifest.CodeCommit, Judge: judge.runtime}
+	receipt := pilot.MOSSReceipt{Panel: panel.ID, Evaluation: id, Build: manifest.CodeCommit, Judge: judge.runtime}
 	for i, d := range panel.Draws {
 		_, key, err := renderRequest(template, nil, renderPrompt{ID: d.Item.ID, Prompt: d.Item.Caption, Seed: &d.Seed}, i)
 		if err != nil {
@@ -885,13 +886,13 @@ func recordMOSSDevelopment(ctx context.Context, roots dataroot.Roots, path, mode
 		}
 		receipt.Producers = append(receipt.Producers, media.Run)
 	}
-	saved, difficulty, err := evaluation.RecordMOSSDevelopment(ctx, store, panel, receipt)
+	saved, difficulty, err := pilot.RecordMOSSDevelopment(ctx, store, panel, receipt)
 	if err != nil {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
-		Receipt    artifact.ID               `json:"native_receipt"`
-		Evaluation artifact.ID               `json:"native_development"`
-		Difficulty evaluation.MOSSDifficulty `json:"difficulty"`
+		Receipt    artifact.ID          `json:"native_receipt"`
+		Evaluation artifact.ID          `json:"native_development"`
+		Difficulty pilot.MOSSDifficulty `json:"difficulty"`
 	}{saved, id, difficulty})
 }

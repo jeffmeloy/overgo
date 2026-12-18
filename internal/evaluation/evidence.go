@@ -1,16 +1,17 @@
 package evaluation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"reflect"
 	"slices"
-	"sort"
 	"sync"
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/overgodb"
 	"overgo/internal/runrecord"
 )
 
@@ -104,7 +105,7 @@ func (value EvaluationEvidence) Lineage() []artifact.Lineage {
 		parents = append(parents, value.ResourceObservation)
 		parents = append(parents, value.Resources.Authorities()...)
 	}
-	return artifact.DependencyLineage(value.ID, uniqueArtifactIDs(parents)...)
+	return artifact.DependencyLineage(value.ID, UniqueArtifactIDs(parents)...)
 }
 
 // verifyEvaluationEvidence holds a stored evidence document to the records it
@@ -115,7 +116,7 @@ func verifyEvaluationEvidence(ctx context.Context, reader artifact.Reader, value
 	if ctx == nil || reader == nil || evaluationEvidenceCodec().ValidateIdentity(value) != nil {
 		return nil, nil, errors.New("evaluation: invalid stored evidence")
 	}
-	plan, err := loadEvidencePlan(ctx, reader, value.Plan)
+	plan, err := LoadEvidencePlan(ctx, reader, value.Plan)
 	if err != nil || plan.body.ModelDefinition != value.ModelDefinition || plan.body.RuntimeRecipe != value.Recipe ||
 		plan.body.Dataset != value.Dataset || plan.body.Split != value.Split || plan.body.Environment != value.Environment ||
 		plan.body.CodeCommit != value.CodeCommit {
@@ -311,10 +312,11 @@ func evaluationReportShards(
 			}
 		}
 	}
-	return uniqueArtifactIDs(shards), nil
+	return UniqueArtifactIDs(shards), nil
 }
 
-func loadEvidencePlan(ctx context.Context, reader artifact.Reader, id artifact.ID) (Plan, error) {
+// LoadEvidencePlan verifies a recorded plan and the authorities it names.
+func LoadEvidencePlan(ctx context.Context, reader artifact.Reader, id artifact.ID) (Plan, error) {
 	body, err := artifact.RequireJSON[planBody](ctx, reader, evaluationPlanContract, id)
 	if err != nil {
 		return Plan{}, err
@@ -388,7 +390,7 @@ func canonicalizeEvaluationEvidence(value *EvaluationEvidence) error {
 		}
 		value.Resources = &resources
 	}
-	value.Shards = uniqueArtifactIDs(value.Shards)
+	value.Shards = UniqueArtifactIDs(value.Shards)
 	for _, shard := range value.Shards {
 		if shard.Kind() != artifact.KindDatasetShard || shard == value.Split {
 			return errors.New("evaluation: invalid evidence shard")
@@ -418,9 +420,74 @@ func validMetricDirection(value runrecord.Direction) bool {
 	return value == runrecord.DirectionMinimize || value == runrecord.DirectionMaximize
 }
 
-func uniqueArtifactIDs(values []artifact.ID) []artifact.ID {
+// UniqueArtifactIDs returns a sorted copy without duplicate identities.
+func UniqueArtifactIDs(values []artifact.ID) []artifact.ID {
 	result := slices.Clone(values)
-	sort.Slice(result, func(i, j int) bool { return result[i].String() < result[j].String() })
+	// Preserve the lexical order of published IDs across different artifact kinds.
+	slices.SortFunc(result, func(a, b artifact.ID) int { return cmp.Compare(a.String(), b.String()) })
 	result = slices.Compact(result)
 	return result
+}
+
+// VerifyTextResult rebinds an exact text suite and checks every scored observation.
+func VerifyTextResult(ctx context.Context, store *overgodb.Store, suite any, authority ExactAuthorities, result runrecord.Evaluation, evidence EvaluationEvidence, measure string) error {
+	var expected Plan
+	switch s := suite.(type) {
+	case ProbabilityMassSuite:
+		compiled, err := compileProbabilityMass(s)
+		if err != nil {
+			return err
+		}
+		expected, err = bindProbabilityMass(compiled, authority)
+		if err != nil {
+			return err
+		}
+		held, err := artifact.RequireJSON[probabilityMassReport](ctx, store, probabilityMassReportContract, evidence.Report)
+		if err != nil || held.Plan != evidence.Plan || held.Dataset != evidence.Dataset || len(held.Observations) != len(s.Cases) {
+			return errors.Join(err, errors.New("evaluation: missing continuation readings"))
+		}
+		var mean float64
+		for i, row := range held.Observations {
+			if row.Name != s.Cases[i].Name || len(row.Values) != len(s.Cases[i].Candidates) || !(row.Mass >= 0 && row.Mass <= 1) {
+				return errors.New("evaluation: changed continuation observations")
+			}
+			mean += row.Mass
+		}
+		if mean/float64(len(s.Cases)) != held.Mean || len(result.Metrics) != 1 || result.Metrics[0].Value != held.Mean {
+			return errors.New("evaluation: inconsistent continuation reading")
+		}
+	case GeneratedAnswerSuite:
+		compiled, err := CompileGeneratedAnswer(s)
+		if err != nil {
+			return err
+		}
+		expected, err = BindGeneratedAnswer(compiled, authority)
+		if err != nil {
+			return err
+		}
+		answers, err := CaseOutcomes(ctx, store, evidence.Evaluation)
+		if err != nil || len(answers) != len(s.Cases) {
+			return errors.Join(err, errors.New("evaluation: missing greedy answers"))
+		}
+		correct := 0
+		for _, c := range s.Cases {
+			ok, found := answers[c.Name]
+			if !found {
+				return errors.New("evaluation: changed greedy cases")
+			}
+			if ok {
+				correct++
+			}
+		}
+		if len(result.Metrics) != 1 || result.Metrics[0].Value != float64(correct)/float64(len(answers)) {
+			return errors.New("evaluation: inconsistent greedy reading")
+		}
+	default:
+		return errors.New("evaluation: unknown text consumer")
+	}
+	if expected.Identity() != evidence.Plan {
+		return fmt.Errorf("evaluation: %s plan differs from released cases or protocol", measure)
+	}
+
+	return nil
 }

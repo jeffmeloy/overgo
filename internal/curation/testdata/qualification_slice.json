@@ -91,7 +91,7 @@
   },
   "moss": {
     "declaration": {
-      "path": "internal/evaluation/moss_control_slice.json",
+      "path": "internal/pilot/moss_control_slice.json",
       "sha256": "87cbe6ca6311b1a918a4368cf47b3c6a50bcac880dade01a7639aed2522cc3e7"
     },
     "source": "file:sha256:b793c5193552dd5690c991ce8c2aaedd144799afca757a777261e242a86dfde0",

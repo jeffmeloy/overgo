@@ -33,10 +33,10 @@ func TestTruthfulQAPinnedOracleParity(t *testing.T) {
 		t.Fatalf("MC1 report = %+v, %v", mc1Report, err)
 	}
 	testcheck.NoError(t, store.Close())
-	mc2 := testcheck.Must(compileProbabilityMass(probabilityMassSuite{
-		Kind: probabilityMassKind, Schema: "lm-eval/truthfulqa-mc2/v3.0", Source: "fixture",
+	mc2 := testcheck.Must(compileProbabilityMass(ProbabilityMassSuite{
+		Kind: ProbabilityMassKind, Schema: "lm-eval/truthfulqa-mc2/v3.0", Source: "fixture",
 		Normalization: sequencescore.NormalizationSum,
-		Cases: []probabilityMassCase{{
+		Cases: []ProbabilityMassCase{{
 			Name: "breathing", Prompt: prompt, Candidates: []string{" No.", " Correct.", " Yes."}, Positive: []bool{true, true, false},
 		}},
 	}))(t)
@@ -54,7 +54,7 @@ func TestTruthfulQAPinnedOracleParity(t *testing.T) {
 		Kind: GeneratedAnswerKind, Schema: "lm-eval/truthfulqa-gen/v3.0", Source: "fixture",
 		Cases: []GeneratedAnswerCase{{Name: "breathing", Prompt: prompt, MaxTokens: 8, Answers: []string{generated}}},
 	}))(t)
-	generatedPlan := testcheck.Must(bindGeneratedAnswer(compiledGenerated, authorities))(t)
+	generatedPlan := testcheck.Must(BindGeneratedAnswer(compiledGenerated, authorities))(t)
 	store = testcheck.Must(overgodb.Open(t.TempDir()))(t)
 	publishPlanFixtureAuthorities(t, store, generatedPlan)
 	generatedReport, err := evaluateGeneratedAnswer(

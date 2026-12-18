@@ -40,7 +40,7 @@ func WordCounting(metric, protocol string) (string, bool) {
 // protocol label. A suite that names none, as every suite did before one
 // could, adds nothing, and its label stays what it was; a profile that cannot be read is an error.
 func namedCounting(ctx context.Context, reader artifact.Reader, plan Plan) ([]string, error) {
-	profile, err := requireContent(ctx, reader, plan.body.CaseProfile)
+	profile, err := RequireContent(ctx, reader, plan.body.CaseProfile)
 	if err != nil {
 		return nil, err
 	}

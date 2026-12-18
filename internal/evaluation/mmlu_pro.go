@@ -42,7 +42,7 @@ func HeadsItsMeasure(protocol string) bool {
 // mmluProPrefix reads a plan's case profile as MMLU-Pro's: the demonstrations
 // every question follows, and whether the profile is MMLU-Pro's at all.
 func mmluProPrefix(ctx context.Context, reader artifact.Reader, plan Plan) (prefix string, mmluPro bool, err error) {
-	profile, err := requireContent(ctx, reader, plan.body.CaseProfile)
+	profile, err := RequireContent(ctx, reader, plan.body.CaseProfile)
 	if err != nil {
 		return "", false, err
 	}
@@ -69,7 +69,7 @@ func scoredGlued(ctx context.Context, reader artifact.Reader, plan Plan) (bool, 
 	if _, mmluPro, err := mmluProPrefix(ctx, reader, plan); err != nil || !mmluPro {
 		return false, err
 	}
-	scorer, err := requireContent(ctx, reader, plan.body.Scorer)
+	scorer, err := RequireContent(ctx, reader, plan.body.Scorer)
 	if err != nil {
 		return false, err
 	}

@@ -20,7 +20,6 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/discovery"
-	"overgo/internal/evaluation"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/jsonfile"
@@ -32,6 +31,7 @@ import (
 	"overgo/internal/modelintake"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
+	"overgo/internal/pilot"
 	"overgo/internal/projector"
 	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
@@ -65,7 +65,7 @@ func retrievalFiles(directory string) (artifact.Content, artifact.ID, error) {
 		return artifact.Content{}, artifact.ID{}, err
 	}
 	manifest, err := artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo/retrieval-files/v1"), files)
-	if err != nil || manifest.Descriptor.ID.DigestHex() != evaluation.RetrievalFilesDigest {
+	if err != nil || manifest.Descriptor.ID.DigestHex() != pilot.RetrievalFilesDigest {
 		return artifact.Content{}, artifact.ID{}, errors.Join(err, errors.New("evaluate: embedding inputs differ from the qualified reference"))
 	}
 	tokenizer, err := artifact.ParseID("file:sha256:" + files["tokenizer.json"])
@@ -96,7 +96,7 @@ func (s *releaseSession) close() error {
 	return errors.Join(err, s.loaded.Close())
 }
 
-func (s *releaseSession) embed(ctx context.Context, in evaluation.RetrievalInput) ([]float32, int, error) {
+func (s *releaseSession) embed(ctx context.Context, in pilot.RetrievalInput) ([]float32, int, error) {
 	var input any = in.Text
 	if in.Image.Valid() {
 		content, ok, err := artifact.ReadContent(ctx, s.store, in.Image)
@@ -172,7 +172,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 		return err
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
-	frozen, text, pictures, err := evaluation.ReleaseGalleries(ctx, store, roots, controls)
+	frozen, text, pictures, err := pilot.ReleaseGalleries(ctx, store, roots, controls)
 	if err != nil {
 		return err
 	}
@@ -215,13 +215,13 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	if err = env.Publish(ctx, store, "release-retrieval"); err != nil {
 		return err
 	}
-	runtime := evaluation.RetrievalRuntime{
+	runtime := pilot.RetrievalRuntime{
 		Model: candidate.Definition.Model, Recipe: candidate.Definition.ID, Projection: projection.Definition.ID, Processor: projection.Processor.ID,
 		Tokenizer: tokenizer, Files: files.Descriptor.ID, Policy: policy.ID, Kernels: frozen.Declaration.Kernels,
 		CodeCommit: build, Environment: env.ID, Width: int(candidate.Resolved.Spec.EmbeddingLength),
 	}
-	reader := evaluation.ReleaseRetriever{Store: store, Runtime: runtime, Embed: session.embed}
-	report := evaluation.RetrievalReading{Runtime: runtime, Controls: controls.ID, Slice: frozen.Declaration.ID, Native: frozen.Declaration.Protocol.NativeReceipt}
+	reader := pilot.ReleaseRetriever{Store: store, Runtime: runtime, Embed: session.embed}
+	report := pilot.RetrievalReading{Runtime: runtime, Controls: controls.ID, Slice: frozen.Declaration.ID, Native: frozen.Declaration.Protocol.NativeReceipt}
 	if report.Text, err = reader.Rank(ctx, text); err != nil {
 		return err
 	}
@@ -232,7 +232,7 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 	if err != nil || ran.ID != env.ID {
 		return errors.Join(err, errors.New("evaluate: retrieval runtime libraries changed"))
 	}
-	cost := evaluation.RetrievalCost{Calls: reader.Calls, Reused: reader.Reused}
+	cost := pilot.RetrievalCost{Calls: reader.Calls, Reused: reader.Reused}
 	if session.runner != nil {
 		language, err := session.runner.DeviceMemoryStats()
 		if err != nil {
@@ -250,9 +250,9 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
-		Run     artifact.ID              `json:"run"`
-		Attempt evaluation.RetrievalCost `json:"attempt"`
-		evaluation.RetrievalReading
+		Run     artifact.ID         `json:"run"`
+		Attempt pilot.RetrievalCost `json:"attempt"`
+		pilot.RetrievalReading
 	}{run, cost, report})
 }
 
@@ -271,59 +271,59 @@ type pilotReceipt struct {
 	Handoff  dataset.Handoff              `json:"handoff"`
 	Site     modelrecipe.ConditioningSite `json:"site"`
 	Requests artifact.ID                  `json:"requests,omitzero"`
-	Captures []evaluation.PilotCapture    `json:"captures,omitempty"`
+	Captures []pilot.PilotCapture         `json:"captures,omitempty"`
 }
 
-func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path string, publish bool, pilot pilotOptions) (err error) {
+func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path string, publish bool, options pilotOptions) (err error) {
 	var pair pilotReceipt
 	var operation artifact.ID
-	var drawn evaluation.PilotDraws
-	var judged evaluation.PilotJudgments
-	if pilot.replayComparison != "" {
-		operation, err = artifact.ParseID(pilot.replayComparison)
+	var drawn pilot.PilotDraws
+	var judged pilot.PilotJudgments
+	if options.replayComparison != "" {
+		operation, err = artifact.ParseID(options.replayComparison)
 		if err != nil || operation.Kind() != artifact.KindEvidence {
 			return errors.New("evaluate: expected a frozen comparison receipt")
 		}
 	}
-	if pilot.drawComparison != "" {
-		operation, err = artifact.ParseID(pilot.drawComparison)
+	if options.drawComparison != "" {
+		operation, err = artifact.ParseID(options.drawComparison)
 		if err != nil || operation.Kind() != artifact.KindProfile {
 			return errors.New("evaluate: expected a frozen comparison profile")
 		}
 	}
-	if id := cmp.Or(pilot.template, pilot.replayTemplate, pilot.drawTemplate, pilot.compare, pilot.probe, pilot.calibrate, pilot.compile, pilot.pack, pilot.weightInputs); id != "" {
+	if id := cmp.Or(options.template, options.replayTemplate, options.drawTemplate, options.compare, options.probe, options.calibrate, options.compile, options.pack, options.weightInputs); id != "" {
 		operation, err = artifact.ParseID(id)
 		if err != nil || operation.Kind() != artifact.KindEvidence {
-			if pilot.weightInputs != "" {
+			if options.weightInputs != "" {
 				return errors.New("evaluate: expected a frozen weight package")
 			}
-			if pilot.drawTemplate != "" || pilot.replayTemplate != "" {
+			if options.drawTemplate != "" || options.replayTemplate != "" {
 				return errors.New("evaluate: expected a calibration receipt")
 			}
-			if pilot.pack != "" {
+			if options.pack != "" {
 				return errors.New("evaluate: expected a frozen weight fit receipt")
 			}
-			if pilot.compile != "" {
+			if options.compile != "" {
 				return errors.New("evaluate: expected a frozen probe receipt")
 			}
 			return errors.New("evaluate: expected a frozen search receipt")
 		}
 	}
-	if pilot.search != "" {
-		if err := jsonfile.DecodeStrict(pilot.search, &judged); err != nil {
+	if options.search != "" {
+		if err := jsonfile.DecodeStrict(options.search, &judged); err != nil {
 			return err
 		}
 		if judged.Projection.Kind() != artifact.KindEvidence || len(judged.Arms) == 0 || judged.Arms[0].Plan.Kind() != artifact.KindProfile {
 			return errors.New("evaluate: expected recorded judgments including the native plan")
 		}
 	}
-	if pilot.judgeTemplate != "" || pilot.panel != "" || pilot.judgeComparison != "" || pilot.judgeProbes != "" {
-		path, kind := cmp.Or(pilot.panel, pilot.judgeTemplate), artifact.KindEvidence
-		if pilot.judgeProbes != "" {
-			path = pilot.judgeProbes
+	if options.judgeTemplate != "" || options.panel != "" || options.judgeComparison != "" || options.judgeProbes != "" {
+		path, kind := cmp.Or(options.panel, options.judgeTemplate), artifact.KindEvidence
+		if options.judgeProbes != "" {
+			path = options.judgeProbes
 		}
-		if pilot.judgeComparison != "" {
-			path, kind = pilot.judgeComparison, artifact.KindProfile
+		if options.judgeComparison != "" {
+			path, kind = options.judgeComparison, artifact.KindProfile
 		}
 		if err := jsonfile.DecodeStrict(path, &drawn); err != nil {
 			return err
@@ -333,29 +333,29 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		}
 		operation = drawn.Projection
 	}
-	if pilot.condition != "" || pilot.draw != "" || pilot.values != "" {
-		id, kind := pilot.condition, "pool"
-		if pilot.values != "" {
-			id = pilot.values
+	if options.condition != "" || options.draw != "" || options.values != "" {
+		id, kind := options.condition, "pool"
+		if options.values != "" {
+			id = options.values
 		}
-		if pilot.draw != "" {
-			id, kind = pilot.draw, "projection"
+		if options.draw != "" {
+			id, kind = options.draw, "projection"
 		}
 		operation, err = artifact.ParseID(id)
 		if err != nil || operation.Kind() != artifact.KindEvidence {
 			return fmt.Errorf("evaluate: expected a frozen %s input ID", kind)
 		}
 	}
-	if pilot.solve != "" {
-		if err := jsonfile.DecodeStrict(pilot.solve, &pair); err != nil {
+	if options.solve != "" {
+		if err := jsonfile.DecodeStrict(options.solve, &pair); err != nil {
 			return err
 		}
 		if len(pair.Captures) != 2 || pair.Captures[0].Stage == pair.Captures[1].Stage ||
-			pair.Baseline.String() != pilot.baseline || pair.Handoff.Receipt.String() != pilot.bind {
+			pair.Baseline.String() != options.baseline || pair.Handoff.Receipt.String() != options.bind {
 			return errors.New("evaluate: incomplete or foreign capture pair")
 		}
 	}
-	var request evaluation.MixedReleaseRequest
+	var request pilot.MixedReleaseRequest
 	if err := jsonfile.DecodeStrict(path, &request); err != nil {
 		return err
 	}
@@ -364,19 +364,19 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		return err
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
-	qualified, err := evaluation.QualifyMixedRelease(ctx, store, roots, filepath.Dir(path), request, publish)
+	qualified, err := pilot.QualifyMixedRelease(ctx, store, roots, filepath.Dir(path), request, publish)
 	if err != nil {
 		return err
 	}
-	if pilot.memoryControls || pilot.memory != "" || pilot.memoryResults != "" {
+	if options.memoryControls || options.memory != "" || options.memoryResults != "" {
 		build, err := runrecord.ExecutableCodeCommit(".")
 		if err != nil {
 			return err
 		}
 		var result artifact.Content
 		switch {
-		case pilot.memoryControls:
-			model, target, err := modelcli.ResolveModel(ctx, store, pilot.model)
+		case options.memoryControls:
+			model, target, err := modelcli.ResolveModel(ctx, store, options.model)
 			if err != nil {
 				return err
 			}
@@ -385,15 +385,15 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 				return err
 			}
 			return json.NewEncoder(os.Stdout).Encode(suite)
-		case pilot.memoryResults != "":
-			var records evaluation.MemoryEvaluations
-			if err := jsonfile.DecodeStrict(pilot.memoryResults, &records); err != nil {
+		case options.memoryResults != "":
+			var records pilot.MemoryEvaluations
+			if err := jsonfile.DecodeStrict(options.memoryResults, &records); err != nil {
 				return err
 			}
 			result, err = qualified.ScoreMemoryControls(ctx, store, records, build)
 		default:
 			var layout dataset.MemoryLayout
-			if err := jsonfile.DecodeStrict(pilot.memory, &layout); err != nil {
+			if err := jsonfile.DecodeStrict(options.memory, &layout); err != nil {
 				return err
 			}
 			result, err = qualified.MeasureReleasedMemory(ctx, store, build, layout)
@@ -407,15 +407,15 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		}{result.Descriptor.ID, result.Data})
 	}
 	proof := qualified.Handoff
-	if pilot.bind != "" {
-		return pilot.bindLocalPilots(ctx, store, qualified, pair, operation, roots, drawn, judged)
+	if options.bind != "" {
+		return options.bindLocalPilots(ctx, store, qualified, pair, operation, roots, drawn, judged)
 	}
 	if publish {
 		current, err := dataset.CurrentHandoff(ctx, store)
 		if err != nil || current == nil || *current != proof {
 			return errors.Join(err, errors.New("evaluate: published handoff could not be resolved"))
 		}
-		if _, err := evaluation.ReleasedText(ctx, store, proof.Release, dataset.SliceViewDevelopment, request.Development); err != nil {
+		if _, err := pilot.ReleasedText(ctx, store, proof.Release, dataset.SliceViewDevelopment, request.Development); err != nil {
 			return err
 		}
 	}
@@ -423,7 +423,7 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 }
 
 // bindLocalPilots checks the same generator and weight shapes that a native request uses.
-func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store, qualified evaluation.QualifiedRelease, pair pilotReceipt, operation artifact.ID, roots dataroot.Roots, drawn evaluation.PilotDraws, judged evaluation.PilotJudgments) (err error) {
+func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store, qualified pilot.QualifiedRelease, pair pilotReceipt, operation artifact.ID, roots dataroot.Roots, drawn pilot.PilotDraws, judged pilot.PilotJudgments) (err error) {
 	model := o.model
 	if qualified.Handoff.Receipt.String() != o.bind {
 		return errors.New("evaluate: requested handoff differs from the qualified release")
@@ -492,7 +492,7 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 		return json.NewEncoder(os.Stdout).Encode(inputs)
 	}
 	var requests artifact.ID
-	var captures []evaluation.PilotCapture
+	var captures []pilot.PilotCapture
 	closeEncoder := func(c *latentimage.ConditioningEncoder) { err = errors.Join(err, c.Close()) }
 	if o.donor != "" {
 		// Prove the local file against the frozen hybrid recipe without
@@ -551,7 +551,7 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 				if o.pack != "" {
 					probe, frozen = frozen, probe
 				}
-				load := func(site string) (evaluation.WeightTeacher, error) { return pilotTeacher(roots, site, model) }
+				load := func(site string) (pilot.WeightTeacher, error) { return pilotTeacher(roots, site, model) }
 				result, err := qualified.CompilePilotWeight(ctx, store, roots, build, probe, frozen, probeSites, prepare, native.CheckRows, load)
 				if err != nil {
 					return err
@@ -564,7 +564,7 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 				if err != nil {
 					return err
 				}
-				if small.Definition.ID.String() != evaluation.PublishedDonorRecipe {
+				if small.Definition.ID.String() != pilot.PublishedDonorRecipe {
 					return errors.New("evaluate: changed published donor recipe")
 				}
 				if err = modelintake.RegisterCandidate(ctx, store, small); err != nil {
@@ -599,7 +599,7 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 				}
 				return json.NewEncoder(os.Stdout).Encode(values)
 			}
-			var comparison *evaluation.PilotComparison
+			var comparison *pilot.PilotComparison
 			if o.compare != "" || o.drawComparison != "" || o.judgeComparison != "" {
 				comparison, err = qualified.PreparePilotComparison(ctx, store, roots, build, operation, prepare, native.CheckRows, native.NextBatch(), donor.NextBatch())
 				if err != nil {

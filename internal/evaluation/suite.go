@@ -72,11 +72,11 @@ func EvaluatedMeasure(ctx context.Context, reader artifact.Reader, plan artifact
 	if !held {
 		return EvaluatedSet{}, false, nil
 	}
-	stored, err := loadEvidencePlan(ctx, reader, plan)
+	stored, err := LoadEvidencePlan(ctx, reader, plan)
 	if err != nil {
 		return EvaluatedSet{}, false, err
 	}
-	profile, err := requireContent(ctx, reader, stored.body.CaseProfile)
+	profile, err := RequireContent(ctx, reader, stored.body.CaseProfile)
 	if err != nil {
 		return EvaluatedSet{}, false, err
 	}
@@ -252,7 +252,7 @@ func compileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, err
 		if err := strictjson.DecodeBytes(data, &source); err != nil {
 			return CompiledSuite{}, err
 		}
-		return compileKind(data, envelope, authorities, CompileGeneratedAnswer, bindGeneratedAnswer, generatedAnswerMetrics(source, generatedAnswerReport{}),
+		return compileKind(data, envelope, authorities, CompileGeneratedAnswer, BindGeneratedAnswer, generatedAnswerMetrics(source, GeneratedAnswerReport{}),
 			func(ctx context.Context, repository artifact.Repository, runtime Runtime, compiled generatedAnswerPlan, plan Plan) (suiteResult, error) {
 				report, err := evaluateGeneratedAnswer(ctx, repository, runtime, compiled, plan)
 				return suiteResult{Report: report.ID, Metrics: generatedAnswerMetrics(compiled.suite, report)}, err
@@ -272,7 +272,7 @@ func compileSuite(data []byte, authorities ExactAuthorities) (CompiledSuite, err
 				report, err := EvaluateGroupedChoice(ctx, repository, runtime, compiled, plan)
 				return suiteResult{Report: report.ID, Metrics: accuracyMetrics(report.Accuracy, report.Groups)}, err
 			})
-	case probabilityMassKind:
+	case ProbabilityMassKind:
 		return compileKind(data, envelope, authorities, compileProbabilityMass, bindProbabilityMass, []runrecord.Metric{{
 			Name: "positive-probability-mass", Direction: runrecord.DirectionMaximize,
 		}},
@@ -452,3 +452,6 @@ func accuracyMetricContract(groups []string) []runrecord.Metric {
 	}
 	return metrics
 }
+
+// Plan returns the bound plan of a compiled suite.
+func (suite CompiledSuite) Plan() Plan { return suite.plan }

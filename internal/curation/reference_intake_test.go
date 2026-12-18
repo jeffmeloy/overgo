@@ -416,10 +416,6 @@ const qualificationSliceFile = "testdata/qualification_slice.json"
 // referenceImagesParquet is the reference corpus's images.parquet, its bytes unchanged under the digest the pin names.
 const referenceImagesParquet = "testdata/combine_sharegpt_images.parquet"
 
-// mossControlSliceFile is the MOSS control slice as the evaluation package records it; read as a file, because
-// internal/evaluation imports this package.
-const mossControlSliceFile = "../evaluation/moss_control_slice.json"
-
 // qualificationSlice is the declaration's document.
 type qualificationSlice struct {
 	Decisions  []sliceDecision `json:"decisions"`
@@ -855,8 +851,8 @@ func TestQualificationSliceBindsSourceTermsRolesAndIndependentFamilies(t *testin
 	}
 	t.Logf("source %s, sealed split %s, matched contexts %d", candidate.Source, candidate.Split, candidate.Contexts)
 
-	// The MOSS panel is the control slice the evaluation package records.
-	moss := testcheck.Must(os.ReadFile(mossControlSliceFile))(t)
+	// The MOSS panel is the control slice the pilot package records.
+	moss := testcheck.Must(os.ReadFile(filepath.Join(testcheck.RepoRoot(t), declaration.MOSS.Declaration.Path)))(t)
 	var control struct {
 		Native, Control struct{ Model string }
 		Sources         []struct {

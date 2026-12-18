@@ -450,3 +450,25 @@ func authorityContent(contract artifact.DocumentContract, value any) (artifact.C
 func validCommit(value string) bool {
 	return gitauthority.ValidObjectID(value)
 }
+
+// PlanBindings describes a bound suite without exposing mutable plan authority.
+type PlanBindings struct {
+	ModelDefinition, RuntimeRecipe, Dataset, Split, CaseProfile, Scorer, Execution, Environment artifact.ID
+	CodeCommit                                                                                  string
+	Media                                                                                       []MediaInput
+}
+
+// Bindings returns the immutable identities and a copy of the ordered media.
+func (p Plan) Bindings() PlanBindings {
+	b := p.body
+	result := PlanBindings{ModelDefinition: b.ModelDefinition, RuntimeRecipe: b.RuntimeRecipe, Dataset: b.Dataset, Split: b.Split, CaseProfile: b.CaseProfile, Scorer: b.Scorer, Execution: b.Execution, Environment: b.Environment, CodeCommit: b.CodeCommit}
+	if b.Media != nil {
+		result.Media = slices.Clone(b.Media.Inputs)
+	}
+	return result
+}
+
+// MatchesGeneratedAnswer checks the exact dataset, cases and split against a compiled suite.
+func (p Plan) MatchesGeneratedAnswer(c generatedAnswerPlan) bool {
+	return c.dataset == p.body.Dataset && c.identity == p.body.CaseProfile && c.split == p.body.Split
+}

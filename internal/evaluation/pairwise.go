@@ -103,5 +103,5 @@ func ReadPairwise(preset string, chose map[string]bool, media map[string]string)
 			ties, nets[medium] = ties+1, 0
 		}
 	}
-	return presetVerdict(preset, wins, losses, ties, nets), nil
+	return GroupedPresetVerdict(preset, wins, losses, ties, nets), nil
 }

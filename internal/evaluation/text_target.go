@@ -252,9 +252,9 @@ func scoreTextObservation(scorer textScorerSpec, target textTargetCase, observat
 		}
 		return *observation.ContinuationLogLikelihood, nil
 	case textGeneratedAnswer:
-		actual := normalizeAnswer(observation.Raw, scorer.Normalization)
+		actual := NormalizeAnswer(observation.Raw, scorer.Normalization)
 		for _, answer := range target.Answers {
-			if actual == normalizeAnswer(answer, scorer.Normalization) {
+			if actual == NormalizeAnswer(answer, scorer.Normalization) {
 				return 1, nil
 			}
 		}
@@ -271,7 +271,7 @@ func scoreTextObservation(scorer textScorerSpec, target textTargetCase, observat
 			if err != nil {
 				return 0, err
 			}
-			if normalizeAnswer(value, scorer.Normalization) == normalizeAnswer(field.Value, scorer.Normalization) {
+			if NormalizeAnswer(value, scorer.Normalization) == NormalizeAnswer(field.Value, scorer.Normalization) {
 				passed++
 			}
 		}

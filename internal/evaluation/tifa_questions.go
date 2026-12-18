@@ -11,14 +11,15 @@ import (
 )
 
 const (
-	tifaSource = "tifa-v1.0/image-questions"
+	// TIFASource identifies the TIFA image question set.
+	TIFASource = "tifa-v1.0/image-questions"
 	tifaSchema = "overgo/tifa-v1.0-image-questions/v1"
 	// tifaAnswerTokens is the generated length of an answer: its letter.
 	tifaAnswerTokens = 1
-	// tifaMinimumChoices is the fewest answers a question offers.
-	tifaMinimumChoices = 2
-	// tifaLetters letter the choices of a question, in the order the file gives them.
-	tifaLetters = "ABCDEFGH"
+	// TIFAMinimumChoices is the fewest answers a question offers.
+	TIFAMinimumChoices = 2
+	// TIFALetters letter the choices of a question, in the order the file gives them.
+	TIFALetters = "ABCDEFGH"
 )
 
 // TIFAQuestion is one multiple-choice question about what a picture of a caption shows.
@@ -36,8 +37,8 @@ type TIFAItem struct {
 	Questions []TIFAQuestion
 }
 
-// tifaRow is one row of the TIFA question-answer file.
-type tifaRow struct {
+// TIFARow is one row of the TIFA question-answer file.
+type TIFARow struct {
 	Category string   `json:"element_type"`
 	ID       string   `json:"id"`
 	Caption  string   `json:"caption"`
@@ -57,19 +58,20 @@ func PickTIFA(path string, count int, seed uint64) ([]TIFAItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	var rows []tifaRow
+	var rows []TIFARow
 	if err := json.Unmarshal(data, &rows); err != nil {
 		return nil, fmt.Errorf("evaluation: read %s: %w", path, err)
 	}
-	return pickTIFA(usableTIFA(rows), path, count, seed)
+	return SelectTIFA(UsableTIFA(rows), path, count, seed)
 }
 
-func usableTIFA(rows []tifaRow) []TIFAItem {
+// UsableTIFA groups well-formed questions by caption in input order.
+func UsableTIFA(rows []TIFARow) []TIFAItem {
 	var items []TIFAItem
 	index := map[string]int{}
 	for _, row := range rows {
 		if strings.TrimSpace(row.ID) == "" || strings.TrimSpace(row.Caption) == "" || strings.TrimSpace(row.Question) == "" ||
-			len(row.Choices) < tifaMinimumChoices || len(row.Choices) > len(tifaLetters) || !slices.Contains(row.Choices, row.Answer) {
+			len(row.Choices) < TIFAMinimumChoices || len(row.Choices) > len(TIFALetters) || !slices.Contains(row.Choices, row.Answer) {
 			continue
 		}
 		at, known := index[row.ID]
@@ -83,7 +85,8 @@ func usableTIFA(rows []tifaRow) []TIFAItem {
 	return items
 }
 
-func pickTIFA(items []TIFAItem, path string, count int, seed uint64) ([]TIFAItem, error) {
+// SelectTIFA shuffles items in place and returns the requested number of captions.
+func SelectTIFA(items []TIFAItem, path string, count int, seed uint64) ([]TIFAItem, error) {
 	if len(items) < count {
 		return nil, fmt.Errorf("evaluation: %d usable captions in %s, fewer than the %d asked", len(items), path, count)
 	}
@@ -98,7 +101,7 @@ func pickTIFA(items []TIFAItem, path string, count int, seed uint64) ([]TIFAItem
 // asking which choice, lettered in the file's order, the picture shows. The
 // judge is named in the suite, since the score depends on it.
 func BuildTIFAQuestions(items []TIFAItem, images map[string]string, judge string) (GeneratedAnswerSuite, error) {
-	return buildPictureQuestions(tifaSource, tifaSchema, items, images, judge)
+	return buildPictureQuestions(TIFASource, tifaSchema, items, images, judge)
 }
 
 // buildPictureQuestions builds a suite of lettered questions about pictures
@@ -131,14 +134,14 @@ func questionCases(source string, kind MediaKind, items []TIFAItem, drawn map[st
 		for number, question := range item.Questions {
 			var listing, letters []string
 			for position, choice := range question.Choices {
-				listing = append(listing, fmt.Sprintf("%c. %s", tifaLetters[position], choice))
-				letters = append(letters, string(tifaLetters[position]))
+				listing = append(listing, fmt.Sprintf("%c. %s", TIFALetters[position], choice))
+				letters = append(letters, string(TIFALetters[position]))
 			}
 			cases = append(cases, GeneratedAnswerCase{
 				Name:      fmt.Sprintf("%s/%s/%d", source, item.ID, number),
 				Prompt:    mediaPrompt(kind, name, fmt.Sprintf("%s\n%s\nAnswer with the letter only.", question.Question, strings.Join(listing, "\n"))),
 				MaxTokens: tifaAnswerTokens,
-				Answers:   []string{string(tifaLetters[slices.Index(question.Choices, question.Answer)])},
+				Answers:   []string{string(TIFALetters[slices.Index(question.Choices, question.Answer)])},
 				Choices:   letters, Group: item.ID,
 			})
 		}

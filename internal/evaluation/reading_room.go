@@ -62,6 +62,13 @@ func withNeeded(room ReadingRoom) ReadingRoom {
 	return room
 }
 
+// UncertaintyRule is the rule a comparison on the slice is judged by, as its owner states it: the statistic, with
+// families as its units, and the fewest families a view must hold for a gain to reach its pass mark.
+type UncertaintyRule struct {
+	Statistic      string `json:"statistic"`
+	FewestFamilies int    `json:"fewest_families"`
+}
+
 // GroupedGainRule is the uncertainty rule a comparison of families is judged by (control-study/slice): the grouped
 // sign tail with each family one unit, and the fewest families a view must hold for a gain to reach the pass mark,
 // as a room with no bound on its media reads it.

@@ -226,7 +226,7 @@ func JudgedMedia(ctx context.Context, reader artifact.Reader, record artifact.ID
 	if len(bound.Inputs) == 0 {
 		return nil, artifact.ID{}, fmt.Errorf("evaluation: %s's run binds no plan", record)
 	}
-	plan, err := loadEvidencePlan(ctx, reader, bound.Inputs[0])
+	plan, err := LoadEvidencePlan(ctx, reader, bound.Inputs[0])
 	if err != nil {
 		return nil, artifact.ID{}, err
 	}

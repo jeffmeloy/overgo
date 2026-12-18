@@ -10,8 +10,8 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
-	"overgo/internal/evaluation"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/pilot"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
@@ -25,10 +25,10 @@ func TestReleaseRetrievalRejectsStaleVectorsAndReplaysSelectively(t *testing.T) 
 		return testcheck.Must(artifact.IdentifyBytes(k, []byte(name)))(t)
 	}
 	files := testcheck.Must(artifact.JSONContent(artifact.JSONContract(artifact.KindFile, "overgo/retrieval-files/v1"), map[string]string{"processor": "test"}))(t)
-	runtime := evaluation.RetrievalRuntime{Recipe: recipe, Width: 2, Model: id(artifact.KindModel, "model"), Projection: id(artifact.KindRecipe, "tower"), Processor: id(artifact.KindProfile, "processor"), Tokenizer: id(artifact.KindFile, "tokenizer"), Files: files.Descriptor.ID, Policy: id(artifact.KindProfile, "policy"), Kernels: id(artifact.KindFile, "kernels"), Environment: id(artifact.KindEvidence, "environment"), CodeCommit: "0123456789abcdef0123456789abcdef01234567"}
+	runtime := pilot.RetrievalRuntime{Recipe: recipe, Width: 2, Model: id(artifact.KindModel, "model"), Projection: id(artifact.KindRecipe, "tower"), Processor: id(artifact.KindProfile, "processor"), Tokenizer: id(artifact.KindFile, "tokenizer"), Files: files.Descriptor.ID, Policy: id(artifact.KindProfile, "policy"), Kernels: id(artifact.KindFile, "kernels"), Environment: id(artifact.KindEvidence, "environment"), CodeCommit: "0123456789abcdef0123456789abcdef01234567"}
 	native := id(artifact.KindEvidence, "native")
 	vectors := map[string][]float32{"apple": {1, 0}, "red": {1, 0}, "ocean": {0, 1}, "blue": {0, 1}, "green": {1, 0}}
-	embed := func(_ context.Context, in evaluation.RetrievalInput) ([]float32, int, error) {
+	embed := func(_ context.Context, in pilot.RetrievalInput) ([]float32, int, error) {
 		if in.Image.Valid() {
 			return vectors[in.Image.String()], 1, nil
 		}
@@ -37,15 +37,15 @@ func TestReleaseRetrievalRejectsStaleVectorsAndReplaysSelectively(t *testing.T) 
 		}
 		return vectors[in.Text], 1, nil
 	}
-	newReader := func() *evaluation.ReleaseRetriever {
+	newReader := func() *pilot.ReleaseRetriever {
 		store := overgodbtest.Open(t, t.TempDir())
 		_, err := store.Commit(ctx, artifact.Batch{Key: "test/recipe", Artifacts: []artifact.Descriptor{{ID: recipe}, {ID: native}, {ID: runtime.Environment}, {ID: runtime.Projection}}})
 		testcheck.NoError(t, err)
-		return &evaluation.ReleaseRetriever{Store: store, Runtime: runtime, Embed: embed}
+		return &pilot.ReleaseRetriever{Store: store, Runtime: runtime, Embed: embed}
 	}
 	r := newReader()
-	pairs := []evaluation.RetrievalPair{{Family: "a", Query: "apple", Text: "red"}, {Family: "b", Query: "ocean", Text: "blue"}}
-	rank := func(r *evaluation.ReleaseRetriever) []evaluation.RetrievalResult {
+	pairs := []pilot.RetrievalPair{{Family: "a", Query: "apple", Text: "red"}, {Family: "b", Query: "ocean", Text: "blue"}}
+	rank := func(r *pilot.ReleaseRetriever) []pilot.RetrievalResult {
 		t.Helper()
 		return testcheck.Must(r.Rank(ctx, pairs))(t)
 	}
@@ -87,12 +87,12 @@ func TestReleaseRetrievalRejectsStaleVectorsAndReplaysSelectively(t *testing.T) 
 	if !reflect.DeepEqual(rank(r), selective) {
 		t.Fatal("failure damaged a prior gallery")
 	}
-	images := []evaluation.RetrievalPair{{Family: "pair", Query: "left", Image: id(artifact.KindOutput, "left")}, {Family: "pair", Query: "right", Image: id(artifact.KindOutput, "right")}}
+	images := []pilot.RetrievalPair{{Family: "pair", Query: "left", Image: id(artifact.KindOutput, "left")}, {Family: "pair", Query: "right", Image: id(artifact.KindOutput, "right")}}
 	vectors["left"], vectors["right"] = vectors["red"], vectors["blue"]
 	vectors[images[0].Image.String()], vectors[images[1].Image.String()] = vectors["left"], vectors["right"]
-	report := evaluation.RetrievalReading{Runtime: runtime, Controls: id(artifact.KindProfile, "text"), Slice: id(artifact.KindProfile, "moss"), Native: native, Text: selective, Images: testcheck.Must(r.Rank(ctx, images))(t)}
-	saved := testcheck.Must(report.Record(ctx, r.Store, files, evaluation.RetrievalCost{Elapsed: 1, Calls: 8}))(t)
-	replayed := testcheck.Must(report.Record(ctx, r.Store, files, evaluation.RetrievalCost{Elapsed: 2, Reused: 8}))(t)
+	report := pilot.RetrievalReading{Runtime: runtime, Controls: id(artifact.KindProfile, "text"), Slice: id(artifact.KindProfile, "moss"), Native: native, Text: selective, Images: testcheck.Must(r.Rank(ctx, images))(t)}
+	saved := testcheck.Must(report.Record(ctx, r.Store, files, pilot.RetrievalCost{Elapsed: 1, Calls: 8}))(t)
+	replayed := testcheck.Must(report.Record(ctx, r.Store, files, pilot.RetrievalCost{Elapsed: 2, Reused: 8}))(t)
 	if replayed != saved || testcheck.Must(runrecord.RequireExactRun(ctx, r.Store, saved))(t).MeasuredNS != 1 {
 		t.Fatal("replay rewrote the original retrieval measurement")
 	}

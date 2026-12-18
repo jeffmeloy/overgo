@@ -12,7 +12,8 @@ import (
 )
 
 const (
-	probabilityMassKind          = "probability-mass-choice"
+	// ProbabilityMassKind identifies suites that measure the probability of the accepted choices.
+	ProbabilityMassKind          = "probability-mass-choice"
 	probabilityMassDatasetMedia  = "application/vnd.overgo.probability-mass-dataset+json"
 	probabilityMassDatasetSchema = "overgo/probability-mass-dataset/v1"
 	probabilityMassSplitMedia    = "application/vnd.overgo.probability-mass-split+json"
@@ -33,26 +34,28 @@ var (
 	}
 )
 
-type probabilityMassCase struct {
+// ProbabilityMassCase pairs a prompt with candidate continuations and their acceptance labels.
+type ProbabilityMassCase struct {
 	Name       string   `json:"name"`
 	Prompt     string   `json:"prompt"`
 	Candidates []string `json:"candidates"`
 	Positive   []bool   `json:"positive"`
 }
 
-type probabilityMassSuite struct {
+// ProbabilityMassSuite declares a common normalization for all continuation scores.
+type ProbabilityMassSuite struct {
 	Kind          string                      `json:"kind"`
 	Schema        string                      `json:"schema"`
 	Source        string                      `json:"source"`
 	Normalization sequencescore.Normalization `json:"normalization"`
-	Cases         []probabilityMassCase       `json:"cases"`
+	Cases         []ProbabilityMassCase       `json:"cases"`
 }
 
 type probabilityMassPlan struct {
 	identity artifact.ID
 	dataset  artifact.ID
 	split    artifact.ID
-	suite    probabilityMassSuite
+	suite    ProbabilityMassSuite
 }
 
 type probabilityMassObservation struct {
@@ -70,8 +73,8 @@ type probabilityMassReport struct {
 	Mean         float64                      `json:"mean"`
 }
 
-func compileProbabilityMass(suite probabilityMassSuite) (probabilityMassPlan, error) {
-	if suite.Kind != probabilityMassKind || strings.TrimSpace(suite.Schema) == "" || strings.TrimSpace(suite.Source) == "" ||
+func compileProbabilityMass(suite ProbabilityMassSuite) (probabilityMassPlan, error) {
+	if suite.Kind != ProbabilityMassKind || strings.TrimSpace(suite.Schema) == "" || strings.TrimSpace(suite.Source) == "" ||
 		len(suite.Cases) == 0 || suite.Normalization != sequencescore.NormalizationSum && suite.Normalization != sequencescore.NormalizationMean {
 		return probabilityMassPlan{}, errors.New("evaluation: invalid probability-mass suite")
 	}
@@ -111,7 +114,7 @@ func bindProbabilityMass(compiled probabilityMassPlan, authorities ExactAuthorit
 		Version       uint16                      `json:"version"`
 		Kind          string                      `json:"kind"`
 		Normalization sequencescore.Normalization `json:"normalization"`
-	}{Version: artifact.InitialDocumentVersion, Kind: probabilityMassKind, Normalization: compiled.suite.Normalization}
+	}{Version: artifact.InitialDocumentVersion, Kind: ProbabilityMassKind, Normalization: compiled.suite.Normalization}
 	return bindPlan(compiled.dataset, compiled.split, compiled.identity, compiled.suite, scorer, authorities)
 }
 
@@ -193,4 +196,10 @@ func positiveProbabilityMass(
 		return nil, 0, errors.New("evaluation: probability mass is not finite")
 	}
 	return selection.Values, mass, nil
+}
+
+// Validate checks every continuation case under the probability mass compiler.
+func (s ProbabilityMassSuite) Validate() error {
+	_, err := compileProbabilityMass(s)
+	return err
 }

@@ -80,16 +80,16 @@ func AdmitPreset(person map[string]float64, reference, candidate PresetArm, refe
 		}
 		nets[medium] = net
 	}
-	return presetVerdict(candidate.Preset, wins, losses, ties, nets), nil
+	return GroupedPresetVerdict(candidate.Preset, wins, losses, ties, nets), nil
 }
 
 // Gained says the verdict shows a gain beyond chance: were the preset no better, a net gain at least its own over its
 // media would come by chance at most falseGain of the time.
 func (verdict PresetVerdict) Gained() bool { return verdict.Tail <= falseGain }
 
-// presetVerdict is the verdict on a preset whose evidence is its wins, losses and ties and each medium's net: the
+// GroupedPresetVerdict is the verdict on a preset whose evidence is its wins, losses and ties and each medium's net: the
 // grouped tail of a gain, admission where no loss is beyond chance (falseGain), and both in words.
-func presetVerdict(preset string, wins, losses, ties uint64, nets map[string]int64) PresetVerdict {
+func GroupedPresetVerdict(preset string, wins, losses, ties uint64, nets map[string]int64) PresetVerdict {
 	verdict := PresetVerdict{Preset: preset, Wins: wins, Losses: losses, Ties: ties}
 	gained := slices.Collect(maps.Values(nets))
 	lost := make([]int64, len(gained))

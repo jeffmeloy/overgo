@@ -21,7 +21,7 @@ func RequireTranscriptionReport(ctx context.Context, reader artifact.Reader, id 
 		return TranscriptionReport{}, err
 	}
 	report.ID = id
-	plan, err := loadEvidencePlan(ctx, reader, report.Plan)
+	plan, err := LoadEvidencePlan(ctx, reader, report.Plan)
 	if err != nil {
 		return TranscriptionReport{}, err
 	}
@@ -96,7 +96,7 @@ func TranscriptionQualities(ctx context.Context, store *overgodb.Store, here fun
 		err := strictjson.DecodeBytes(data, &report)
 		return report, err
 	}, func(view overgodb.DocumentView, stored TranscriptionReport) error {
-		plan, err := loadEvidencePlan(ctx, store, stored.Plan)
+		plan, err := LoadEvidencePlan(ctx, store, stored.Plan)
 		if err != nil {
 			return err
 		}

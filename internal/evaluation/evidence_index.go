@@ -172,7 +172,7 @@ func recordExecution(ctx context.Context, store *overgodb.Store, record runrecor
 	if bound.Outcome != runrecord.OutcomeSucceeded || bound.Recipe != record.Recipe || len(bound.Inputs) != 1 {
 		return summary
 	}
-	plan, err := loadEvidencePlan(ctx, store, bound.Inputs[0])
+	plan, err := LoadEvidencePlan(ctx, store, bound.Inputs[0])
 	if err != nil {
 		return unknown("its execution", err)
 	}
@@ -193,7 +193,7 @@ func recordExecution(ctx context.Context, store *overgodb.Store, record runrecor
 		return unknown("its execution", err)
 	}
 	if plan.body.Media == nil {
-		profile, err := requireContent(ctx, store, plan.body.CaseProfile)
+		profile, err := RequireContent(ctx, store, plan.body.CaseProfile)
 		if err != nil {
 			return unknown("its execution", err)
 		}
@@ -259,8 +259,8 @@ func (summary *EvalSummary) readAnswers(ctx context.Context, store *overgodb.Sto
 	return nil
 }
 
-// requireContent reads the content of id, which a record names and so the store must hold.
-func requireContent(ctx context.Context, reader artifact.Reader, id artifact.ID) (artifact.Content, error) {
+// RequireContent reads the content of id, which a record names and so the store must hold.
+func RequireContent(ctx context.Context, reader artifact.Reader, id artifact.ID) (artifact.Content, error) {
 	content, found, err := artifact.ReadContent(ctx, reader, id)
 	if err != nil {
 		return artifact.Content{}, err
@@ -326,7 +326,7 @@ func scoredReport(ctx context.Context, store *overgodb.Store, bound runrecord.Ru
 	if len(bound.Outputs) != 1 {
 		return runrecord.Run{}, artifact.Content{}, fmt.Errorf("evaluation: the run %s that scored the cases has %d outputs, not its one report", bound.ID, len(bound.Outputs))
 	}
-	content, err := requireContent(ctx, store, bound.Outputs[0])
+	content, err := RequireContent(ctx, store, bound.Outputs[0])
 	if err != nil {
 		return runrecord.Run{}, artifact.Content{}, err
 	}
@@ -365,7 +365,7 @@ func CaseMedia(ctx context.Context, store *overgodb.Store, record artifact.ID) (
 	if !named.Plan.Valid() {
 		return nil, fmt.Errorf("evaluation: the report of %s names no plan", record)
 	}
-	content, err := requireContent(ctx, store, named.Plan)
+	content, err := RequireContent(ctx, store, named.Plan)
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +375,7 @@ func CaseMedia(ctx context.Context, store *overgodb.Store, record artifact.ID) (
 	if !named.Dataset.Valid() {
 		return nil, fmt.Errorf("evaluation: the plan %s names no dataset", named.Plan)
 	}
-	if content, err = requireContent(ctx, store, named.Dataset); err != nil {
+	if content, err = RequireContent(ctx, store, named.Dataset); err != nil {
 		return nil, err
 	}
 	var cases []struct {
@@ -543,11 +543,11 @@ func scoredTieBreak(ctx context.Context, store *overgodb.Store, scoring runrecor
 	if len(scoring.Inputs) != 1 {
 		return "", fmt.Errorf("evaluation: the run %s that scored the cases binds %d inputs, not its one plan", scoring.ID, len(scoring.Inputs))
 	}
-	plan, err := loadEvidencePlan(ctx, store, scoring.Inputs[0])
+	plan, err := LoadEvidencePlan(ctx, store, scoring.Inputs[0])
 	if err != nil {
 		return "", err
 	}
-	scorer, err := requireContent(ctx, store, plan.body.Scorer)
+	scorer, err := RequireContent(ctx, store, plan.body.Scorer)
 	if err != nil {
 		return "", err
 	}
@@ -652,7 +652,7 @@ func claimEvidence(ctx context.Context, store *overgodb.Store, claim runrecord.C
 	if len(claim.Evidence) == 0 {
 		return nil, nil
 	}
-	content, err := requireContent(ctx, store, claim.Evidence[0])
+	content, err := RequireContent(ctx, store, claim.Evidence[0])
 	if err != nil {
 		return nil, err
 	}

@@ -9,9 +9,9 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/composition"
 	"overgo/internal/dataroot"
-	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/pilot"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
@@ -23,9 +23,9 @@ func TestBridgeReplayRequiresTheFrozenDevelopmentPanel(t *testing.T) {
 	dir := t.TempDir()
 	roots, _ := overgodbtest.DataRoot(t)
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
-	var inputs evaluation.ControlSliceInputs
-	testcheck.NoError(t, jsonfile.DecodeStrict("../../internal/evaluation/testdata/control_slice.json", &inputs))
-	slice := testcheck.Must(evaluation.FreezeControlSlice(inputs))(t)
+	var inputs pilot.ControlSliceInputs
+	testcheck.NoError(t, jsonfile.DecodeStrict("../../internal/pilot/testdata/control_slice.json", &inputs))
+	slice := testcheck.Must(pilot.FreezeControlSlice(inputs))(t)
 	declaration := slice.Declaration
 	pass := testcheck.Must(runrecord.NewResourceFitness(runrecord.ResourceFitness{
 		Scope:    runrecord.ResourceScope{Surface: runrecord.SurfaceEvaluation, Workload: declaration.ID, Attempt: testutil.ArtifactID(t, artifact.KindRun, "pass")},

@@ -27,7 +27,7 @@ func (g countedJudge) Generate(ctx context.Context, prompt string, options model
 
 // judgeTIFA evaluates items' questions about images in store for the model named, by the judge named, and says how many
 // questions the judge was put, with the report.
-func judgeTIFA(t *testing.T, store *overgodb.Store, model, judge string, items []TIFAItem, images map[string]string) (int, generatedAnswerReport) {
+func judgeTIFA(t *testing.T, store *overgodb.Store, model, judge string, items []TIFAItem, images map[string]string) (int, GeneratedAnswerReport) {
 	t.Helper()
 	compiled, plan := tifaPlan(t, store, model, judge, items, images)
 	asked := 0

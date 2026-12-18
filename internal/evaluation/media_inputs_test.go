@@ -162,7 +162,7 @@ func TestMediaEvidenceNamesConsumedInputsAndKeepsItsMethod(t *testing.T) {
 		t.Fatalf("answer producer lineage absent: %v", err)
 	}
 	report, found, err := artifact.ReadContent(t.Context(), store, result.Report)
-	var observed generatedAnswerReport
+	var observed GeneratedAnswerReport
 	if err != nil || !found || json.Unmarshal(report.Data, &observed) != nil || observed.Observations[0].Producer != runtime.producer {
 		t.Fatalf("original answer producer absent: %v", err)
 	}

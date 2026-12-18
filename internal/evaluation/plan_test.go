@@ -63,7 +63,7 @@ func TestExactEvaluationPlanAuthorityContract(t *testing.T) {
 	store := overgodbtest.Open(t, t.TempDir())
 	publishPlanFixtureAuthorities(t, store, plan)
 	testcheck.NoError(t, publishAuthorities(t.Context(), store, exact, plan))
-	stored, err := loadEvidencePlan(t.Context(), store, plan.Identity())
+	stored, err := LoadEvidencePlan(t.Context(), store, plan.Identity())
 	if err != nil || stored.Identity() != plan.Identity() {
 		t.Fatalf("stored plan = (%s, %v)", stored.Identity(), err)
 	}

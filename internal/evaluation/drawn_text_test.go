@@ -114,7 +114,7 @@ func TestDrawnTextSuiteAsksForTheTextItWasToldToDraw(t *testing.T) {
 		t.Fatalf("the suite holds %d cases of %s judged by %q", len(suite.Cases), suite.Source, suite.Judge)
 	}
 	first, question := suite.Cases[0], few[0].Questions[0]
-	letter := string(tifaLetters[slices.Index(question.Choices, question.Answer)])
+	letter := string(TIFALetters[slices.Index(question.Choices, question.Answer)])
 	if first.Name != drawnTextSource+"/"+few[0].ID+"/0" || !slices.Equal(first.Answers, []string{letter}) || first.MaxTokens != tifaAnswerTokens ||
 		!strings.Contains(first.Prompt, "first.png") || !strings.Contains(first.Prompt, drawnTextQuestion+"\nA. "+question.Choices[0]+"\n") ||
 		!strings.HasSuffix(first.Prompt, "Answer with the letter only.") {

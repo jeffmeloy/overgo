@@ -64,7 +64,7 @@ func tifaPlan(t *testing.T, store *overgodb.Store, model, judge string, items []
 	t.Helper()
 	suite := testcheck.Must(BuildTIFAQuestions(items, images, judge))(t)
 	compiled := testcheck.Must(CompileGeneratedAnswer(suite))(t)
-	plan := testcheck.Must(bindGeneratedAnswer(compiled, ExactAuthorities{
+	plan := testcheck.Must(BindGeneratedAnswer(compiled, ExactAuthorities{
 		ModelDefinition: planID(t, artifact.KindModelDefinition, model), RuntimeRecipe: planID(t, artifact.KindRecipe, model),
 		CodeCommit: planTestCommit, Environment: planEnvironment(t, "environment"),
 		Execution: ExecutionPolicy{Lifecycle: LifecycleResident},

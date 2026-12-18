@@ -101,3 +101,17 @@ func TestCLIInferenceDependencyBoundary(t *testing.T) {
 		t.Error("a seeded inference coupling escaped the dependency check")
 	}
 }
+
+// TestOnlyStudyCommandsReachPilots keeps the research package outside
+// the command and serving closures that share scorecard execution.
+func TestOnlyStudyCommandsReachPilots(t *testing.T) {
+	t.Parallel()
+	// Only main packages may import pilot, so no other command can
+	// reach the study code transitively.
+	const imports = `{{range .Imports}}{{if eq . "overgo/internal/pilot"}}{{$.ImportPath}}{{end}}{{end}}`
+	got := listDependencies(t, "-f", imports, "./...")
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"overgo/cmd/evaluate", "overgo/cmd/seam-align"}) {
+		t.Errorf("pilot importers %v, want evaluate and seam-align only", got)
+	}
+}

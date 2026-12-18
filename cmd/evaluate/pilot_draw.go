@@ -14,9 +14,9 @@ import (
 	"overgo/internal/cuda/driver"
 	"overgo/internal/dataroot"
 	"overgo/internal/devicelibraries"
-	"overgo/internal/evaluation"
 	"overgo/internal/latentimage"
 	"overgo/internal/overgodb"
+	"overgo/internal/pilot"
 	"overgo/internal/processcontrol"
 	"overgo/internal/representation"
 	"overgo/internal/runrecord"
@@ -41,7 +41,7 @@ var probeSites = [2]string{latentimage.RotaryTextProjection, latentimage.RotaryA
 
 // drawPilotImages keeps the native generator across compatible draws, giving
 // it back at picture boundaries when another process needs the device.
-func (o pilotOptions) drawPilotImages(ctx context.Context, store *overgodb.Store, roots dataroot.Roots, q evaluation.QualifiedRelease, profile latentimage.Profile, build string, id artifact.ID, native, donor *latentimage.ConditioningEncoder, comparison *evaluation.PilotComparison) (err error) {
+func (o pilotOptions) drawPilotImages(ctx context.Context, store *overgodb.Store, roots dataroot.Roots, q pilot.QualifiedRelease, profile latentimage.Profile, build string, id artifact.ID, native, donor *latentimage.ConditioningEncoder, comparison *pilot.PilotComparison) (err error) {
 	ordinal := device.DefaultOrdinal()
 	env, err := processReading().forDraw(ordinal, cudnn.Version)
 	if err != nil {
@@ -61,7 +61,7 @@ func (o pilotOptions) drawPilotImages(ctx context.Context, store *overgodb.Store
 		return 1, current.Close(context.WithoutCancel(ctx))
 	}
 	defer func() { _, closeErr := closeGenerator(ctx); err = errors.Join(err, closeErr) }()
-	draw := func(ctx context.Context, inputs evaluation.PilotPicture) (image artifact.Content, peak uint64, charge time.Duration, err error) {
+	draw := func(ctx context.Context, inputs pilot.PilotPicture) (image artifact.Content, peak uint64, charge time.Duration, err error) {
 		var request latentimage.Request
 		if err = strictjson.DecodeBytes(inputs.Request, &request); err != nil {
 			return image, peak, charge, err
@@ -114,7 +114,7 @@ func (o pilotOptions) drawPilotImages(ctx context.Context, store *overgodb.Store
 		image, err = latentimage.PNGContent(picture)
 		return image, peak, charge, err
 	}
-	var out evaluation.PilotDraws
+	var out pilot.PilotDraws
 	if o.drawTemplate != "" {
 		out, err = q.DrawTemplateCalibration(ctx, store, roots, build, env, id, pilotReplayer(store), native.CheckRows, draw)
 	} else if o.probe != "" {

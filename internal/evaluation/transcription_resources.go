@@ -553,7 +553,7 @@ func publishTranscriptionResourceReport(ctx context.Context, repository artifact
 			parents = append(parents, execution.Output)
 		}
 	}
-	parents = uniqueArtifactIDs(parents)
+	parents = UniqueArtifactIDs(parents)
 	alias := "evaluation/transcription-resource/report/" + report.Plan.String()
 	return publishTranscriptionReportContent(ctx, repository, alias, content, parents)
 }

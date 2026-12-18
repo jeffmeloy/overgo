@@ -76,7 +76,8 @@ type generatedAnswerPlan struct {
 	suite    GeneratedAnswerSuite
 }
 
-type generatedAnswerObservation struct {
+// GeneratedAnswerObservation records one response, its score and its token counts.
+type GeneratedAnswerObservation struct {
 	Name      string      `json:"name"`
 	Raw       string      `json:"raw"`
 	Scored    string      `json:"scored"`
@@ -88,12 +89,13 @@ type generatedAnswerObservation struct {
 	Probability *float64 `json:"probability,omitempty"`
 }
 
-type generatedAnswerReport struct {
+// GeneratedAnswerReport binds the ordered responses and aggregate scores to their plan.
+type GeneratedAnswerReport struct {
 	ID           artifact.ID                  `json:"-"`
 	Version      uint16                       `json:"version"`
 	Plan         artifact.ID                  `json:"plan"`
 	Dataset      artifact.ID                  `json:"dataset"`
-	Observations []generatedAnswerObservation `json:"observations"`
+	Observations []GeneratedAnswerObservation `json:"observations"`
 	Accuracy     float64                      `json:"accuracy"`
 	// Soft is a suite of choices' soft share (SoftMetric), beside its accuracy.
 	Soft float64 `json:"soft,omitzero"`
@@ -157,7 +159,8 @@ func CompileGeneratedAnswer(suite GeneratedAnswerSuite) (generatedAnswerPlan, er
 	return generatedAnswerPlan{identity: identity, dataset: dataset, split: split, suite: suite}, nil
 }
 
-func bindGeneratedAnswer(compiled generatedAnswerPlan, authorities ExactAuthorities) (Plan, error) {
+// BindGeneratedAnswer binds a compiled suite and its answer transforms to one execution.
+func BindGeneratedAnswer(compiled generatedAnswerPlan, authorities ExactAuthorities) (Plan, error) {
 	scorer := struct {
 		Version    uint16   `json:"version"`
 		Kind       string   `json:"kind"`
@@ -180,13 +183,13 @@ func evaluateGeneratedAnswer(
 	generator modelapi.Generator,
 	compiled generatedAnswerPlan,
 	plan Plan,
-) (generatedAnswerReport, error) {
+) (GeneratedAnswerReport, error) {
 	if ctx == nil || repository == nil || generator == nil || compiled.identity != plan.body.CaseProfile {
-		return generatedAnswerReport{}, errors.New("evaluation: generated-answer authority differs")
+		return GeneratedAnswerReport{}, errors.New("evaluation: generated-answer authority differs")
 	}
 	judge, judged := generator.(interface{ Judge() string })
 	if judged != (compiled.suite.Judge != "") || judged && judge.Judge() != compiled.suite.Judge {
-		return generatedAnswerReport{}, fmt.Errorf("evaluation: the suite is judged by %q, and this session's runtime does not answer as that judge", compiled.suite.Judge)
+		return GeneratedAnswerReport{}, fmt.Errorf("evaluation: the suite is judged by %q, and this session's runtime does not answer as that judge", compiled.suite.Judge)
 	}
 	// A judge's answers are kept by what it is, and so are those of a model that answers about fixed media as itself
 	// (Answerer), as the judge answers its own calibration (JudgeCalibrations).
@@ -197,11 +200,11 @@ func evaluateGeneratedAnswer(
 		answerer = itself.Answerer()
 	}
 	if err := publishGeneratedPlan(ctx, repository, plan, compiled.suite.Cases); err != nil {
-		return generatedAnswerReport{}, err
+		return GeneratedAnswerReport{}, err
 	}
-	report := generatedAnswerReport{
+	report := GeneratedAnswerReport{
 		Version: artifact.InitialDocumentVersion, Plan: plan.identity, Dataset: compiled.dataset,
-		Observations: make([]generatedAnswerObservation, len(compiled.suite.Cases)),
+		Observations: make([]GeneratedAnswerObservation, len(compiled.suite.Cases)),
 	}
 	var producers []artifact.ID
 	correct := 0
@@ -227,7 +230,7 @@ func evaluateGeneratedAnswer(
 			kept, err = ask()
 		}
 		if err != nil {
-			return generatedAnswerReport{}, err
+			return GeneratedAnswerReport{}, err
 		}
 		if answeredBefore {
 			replayed++
@@ -237,10 +240,10 @@ func evaluateGeneratedAnswer(
 		if probability != nil {
 			probabilities = append(probabilities, *probability)
 		}
-		scored := normalizeAnswer(result.Text, compiled.suite.Transforms)
+		scored := NormalizeAnswer(result.Text, compiled.suite.Transforms)
 		accepted := false
 		for _, answer := range testCase.Answers {
-			if scored == normalizeAnswer(answer, compiled.suite.Transforms) {
+			if scored == NormalizeAnswer(answer, compiled.suite.Transforms) {
 				accepted = true
 				break
 			}
@@ -248,7 +251,7 @@ func evaluateGeneratedAnswer(
 		if accepted {
 			correct++
 		}
-		report.Observations[index] = generatedAnswerObservation{
+		report.Observations[index] = GeneratedAnswerObservation{
 			Name: testCase.Name, Raw: result.Text, Scored: scored, Accepted: accepted,
 			Prompt: result.PromptTokens, Generated: result.GeneratedTokens,
 			Producer: result.Producer, Probability: probability,
@@ -266,24 +269,24 @@ func evaluateGeneratedAnswer(
 		report.Soft = softShare(compiled.suite.Cases, probabilities)
 	}
 	if math.IsNaN(report.Accuracy) || math.IsInf(report.Accuracy, 0) {
-		return generatedAnswerReport{}, errors.New("evaluation: generated-answer accuracy is not finite")
+		return GeneratedAnswerReport{}, errors.New("evaluation: generated-answer accuracy is not finite")
 	}
 	id, err := artifact.JSONID(artifact.KindEvaluation, report)
 	if err != nil {
-		return generatedAnswerReport{}, err
+		return GeneratedAnswerReport{}, err
 	}
 	report.ID = id
 	if err := publishCampaignDocument(
 		ctx, repository, report.Plan, report.Dataset, report.ID, generatedAnswerReportContract, report, producers...,
 	); err != nil {
-		return generatedAnswerReport{}, err
+		return GeneratedAnswerReport{}, err
 	}
 	return report, nil
 }
 
-// normalizeAnswer applies the ordered normalization operations both
+// NormalizeAnswer applies the ordered normalization operations both
 // answer scorers share; the wire names are identical across suites.
-func normalizeAnswer[T ~string](value string, operations []T) string {
+func NormalizeAnswer[T ~string](value string, operations []T) string {
 	for _, operation := range operations {
 		switch string(operation) {
 		case TransformTrimSpace:
@@ -293,4 +296,9 @@ func normalizeAnswer[T ~string](value string, operations []T) string {
 		}
 	}
 	return value
+}
+
+// RequireGeneratedAnswerReport reads the scored observations under their original contract.
+func RequireGeneratedAnswerReport(ctx context.Context, reader artifact.Reader, id artifact.ID) (GeneratedAnswerReport, error) {
+	return artifact.RequireJSON[GeneratedAnswerReport](ctx, reader, generatedAnswerReportContract, id)
 }

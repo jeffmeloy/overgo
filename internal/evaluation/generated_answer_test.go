@@ -25,10 +25,10 @@ func TestGeneratedAnswerRetainsRawAndIdentifiesScoredView(t *testing.T) {
 		Environment:     planEnvironment(t, "environment"),
 		Execution:       ExecutionPolicy{Lifecycle: LifecycleResident},
 	}
-	plan := testcheck.Must(bindGeneratedAnswer(compiled, authorities))(t)
+	plan := testcheck.Must(BindGeneratedAnswer(compiled, authorities))(t)
 	suite.Transforms = []string{TransformTrimSpace}
 	other := testcheck.Must(CompileGeneratedAnswer(suite))(t)
-	otherPlan := testcheck.Must(bindGeneratedAnswer(other, authorities))(t)
+	otherPlan := testcheck.Must(BindGeneratedAnswer(other, authorities))(t)
 	if plan.Identity() == otherPlan.Identity() {
 		t.Fatal("normalization profile did not change evaluation identity")
 	}

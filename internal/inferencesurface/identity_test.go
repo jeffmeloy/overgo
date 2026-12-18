@@ -171,19 +171,8 @@ func TestCapabilityIdentityMovesOnlyWithItsOwnSources(t *testing.T) {
 // either; a tree without one of the binders counts none, and its build keeps
 // an evaluation's answers no longer than it did.
 func TestEvaluationIdentityIsItsModelsWithTheSourcesThatAskIt(t *testing.T) {
-	root := t.TempDir()
+	root := evaluationFixture(t)
 	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content) }
-	write("go.mod", "module fixture\n\ngo 1.26\n")
-	write("internal/mediacapability/catalog.go", "package mediacapability\n\nimport (\n\t_ \"fixture/internal/capabilityruntime\"\n\t_ \"fixture/internal/speech\"\n)\n")
-	write("internal/capabilityruntime/runtime.go", "package capabilityruntime\n")
-	write("internal/speech/speech.go", "package speech\n")
-	write("internal/inference/runner.go", "package inference\n")
-	write("internal/scoring/scoring.go", "package scoring\n")
-	write("internal/evaluation/ask.go", "package evaluation\n\nimport (\n\t_ \"fixture/internal/inference\"\n\t_ \"fixture/internal/scoring\"\n\t_ \"fixture/internal/speech\"\n)\n")
-	write("internal/modelcli/open.go", "package modelcli\n\nimport _ \"fixture/internal/inference\"\n")
-	write("cmd/evaluate/main.go", "package main\n\nimport (\n\t_ \"fixture/internal/evaluation\"\n\t_ \"fixture/internal/modelcli\"\n)\n\nfunc main() {}\n")
-	write("kernels/manifest.json", "{}")
-	write("kernels/cuda/ops.cu", "")
 	ctx := t.Context()
 	const runner, speech = "fixture/internal/inference", "fixture/internal/speech"
 	count := func() map[string]string {
@@ -337,5 +326,55 @@ func TestAssemblyChangesExecutionIdentity(t *testing.T) {
 			t.Errorf("%s moved the identity of the speech capability, which links no assembly", change.what)
 		}
 		before, surface = after, digest
+	}
+}
+
+func evaluationFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	write := func(name, content string) { testcheck.WriteTextFile(t, root, name, content) }
+	write("go.mod", "module fixture\n\ngo 1.26\n")
+	write("internal/mediacapability/catalog.go", "package mediacapability\n\nimport (\n\t_ \"fixture/internal/capabilityruntime\"\n\t_ \"fixture/internal/speech\"\n)\n")
+	write("internal/capabilityruntime/runtime.go", "package capabilityruntime\n")
+	write("internal/speech/speech.go", "package speech\n")
+	write("internal/inference/runner.go", "package inference\n")
+	write("internal/scoring/scoring.go", "package scoring\n")
+	write("internal/evaluation/ask.go", "package evaluation\n\nimport (\n\t_ \"fixture/internal/inference\"\n\t_ \"fixture/internal/scoring\"\n\t_ \"fixture/internal/speech\"\n)\n")
+	write("internal/modelcli/open.go", "package modelcli\n\nimport _ \"fixture/internal/inference\"\n")
+	write("cmd/evaluate/main.go", "package main\n\nimport (\n\t_ \"fixture/internal/evaluation\"\n\t_ \"fixture/internal/modelcli\"\n)\n\nfunc main() {}\n")
+	write("kernels/manifest.json", "{}")
+	write("kernels/cuda/ops.cu", "")
+
+	return root
+}
+
+// TestPilotEditsPreserveEvaluationExecution checks the actual count with a
+// study command importing both the research code and the answer producer.
+func TestPilotEditsPreserveEvaluationExecution(t *testing.T) {
+	t.Parallel()
+	root := evaluationFixture(t)
+	write := func(path, content string) { testcheck.WriteTextFile(t, root, path, content) }
+	write("cmd/evaluate/main.go", "package main\nimport (\n _ \"fixture/internal/pilot\"\n _ \"fixture/internal/evaluation\"\n)\nfunc main() {}\n")
+	const study = "internal/pilot/study.go"
+	write(study, "package pilot\nimport _ \"fixture/internal/evaluation\"\nconst Research = 1\n")
+	count := func() string {
+		t.Helper()
+		counted, refused, err := identities(t.Context(), root)
+		if err != nil || len(refused) > 0 || counted[evaluationCount] == "" {
+			t.Fatal("no evaluation identity", refused, err)
+		}
+		return counted[evaluationCount]
+	}
+	before := count()
+	write(study, "package pilot\nimport _ \"fixture/internal/evaluation\"\nconst Research = 2\n")
+	if count() != before {
+		t.Fatal("research edit invalidated evaluation answers")
+	}
+	const score = "internal/evaluation/score.go"
+	write(score, "package evaluation\nfunc Score() bool{return true}\n")
+	first := count()
+	write(score, "package evaluation\nfunc Score() bool{return false}\n")
+	if first == before || count() == first {
+		t.Fatal("a scorer edit kept evaluation answers")
 	}
 }

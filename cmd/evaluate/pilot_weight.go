@@ -9,9 +9,9 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/composition"
 	"overgo/internal/dataroot"
-	"overgo/internal/evaluation"
 	"overgo/internal/latentimage"
 	"overgo/internal/modelartifact"
+	"overgo/internal/pilot"
 	"overgo/internal/strictjson"
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/vitencoder"
@@ -46,14 +46,14 @@ func pilotAdapter(roots dataroot.Roots) (string, string, error) {
 
 // pilotTeacher admits only the pinned local control adapter. The native
 // generator and the teacher are separate imports.
-func pilotTeacher(roots dataroot.Roots, site, model string) (evaluation.WeightTeacher, error) {
+func pilotTeacher(roots dataroot.Roots, site, model string) (pilot.WeightTeacher, error) {
 	path, digest, err := pilotAdapter(roots)
 	if err != nil {
-		return evaluation.WeightTeacher{}, err
+		return pilot.WeightTeacher{}, err
 	}
 	id, m, err := readPair(path, site)
 	if err != nil || id.DigestHex() != digest {
-		return evaluation.WeightTeacher{}, errors.Join(err, errors.New("evaluate: changed teacher adapter"))
+		return pilot.WeightTeacher{}, errors.Join(err, errors.New("evaluate: changed teacher adapter"))
 	}
 	write := func(candidate composition.ThinMap) ([]byte, composition.ThinMap, error) {
 		data, loaded, err := exportPair(roots.Scratch(), site, candidate)
@@ -64,7 +64,7 @@ func pilotTeacher(roots dataroot.Roots, site, model string) (evaluation.WeightTe
 		return data, loaded, err
 	}
 
-	assemble := func(patch artifact.Content) (out evaluation.WeightPackage, err error) {
+	assemble := func(patch artifact.Content) (out pilot.WeightPackage, err error) {
 		dir, err := os.MkdirTemp(roots.Scratch(), "pilot-package-")
 		if err != nil {
 			return out, err
@@ -72,10 +72,10 @@ func pilotTeacher(roots dataroot.Roots, site, model string) (evaluation.WeightTe
 		defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 		return assembleWeight(model, path, site, dir, id, patch)
 	}
-	return evaluation.WeightTeacher{ID: id, Factors: m, Export: write, Assemble: assemble}, nil
+	return pilot.WeightTeacher{ID: id, Factors: m, Export: write, Assemble: assemble}, nil
 }
 
-func assembleWeight(model, path, site, dir string, id artifact.ID, patch artifact.Content) (out evaluation.WeightPackage, err error) {
+func assembleWeight(model, path, site, dir string, id artifact.ID, patch artifact.Content) (out pilot.WeightPackage, err error) {
 	file := filepath.Join(dir, "projection.safetensors")
 	if err := os.WriteFile(file, patch.Data, 0o600); err != nil {
 		return out, err
@@ -84,14 +84,14 @@ func assembleWeight(model, path, site, dir string, id artifact.ID, patch artifac
 	if err != nil {
 		return out, err
 	}
-	return evaluation.WeightPackage{Adapter: assembled.ID, Unchanged: assembled.Unchanged, Graph: assembled.Graph, Channels: assembled.Channels}, nil
+	return pilot.WeightPackage{Adapter: assembled.ID, Unchanged: assembled.Unchanged, Graph: assembled.Graph, Channels: assembled.Channels}, nil
 }
 
 type weightInputs struct {
-	Model   artifact.ID            `json:"model"`
-	Weight  evaluation.PilotWeight `json:"weight"`
-	Depth   artifact.ID            `json:"depth"`
-	Witness artifact.ID            `json:"development_image"`
+	Model   artifact.ID       `json:"model"`
+	Weight  pilot.PilotWeight `json:"weight"`
+	Depth   artifact.ID       `json:"depth"`
+	Witness artifact.ID       `json:"development_image"`
 }
 
 // linkInput links a declared file into a fresh private tree. Never replace
@@ -105,7 +105,7 @@ func linkInput(source, destination string) error {
 
 // checkWeightInputs stages the native inventory without adding anything to
 // either import. Only the named adapter differs between the two requests.
-func checkWeightInputs(ctx context.Context, roots dataroot.Roots, model string, manifest artifact.Manifest, weight evaluation.PilotWeight, patch artifact.Content, raw []byte, image artifact.ID) (inputs weightInputs, err error) {
+func checkWeightInputs(ctx context.Context, roots dataroot.Roots, model string, manifest artifact.Manifest, weight pilot.PilotWeight, patch artifact.Content, raw []byte, image artifact.ID) (inputs weightInputs, err error) {
 	teacher, digest, err := pilotAdapter(roots)
 	p := weight.Package
 	if err != nil || p == nil || weight.Teacher.DigestHex() != digest || weight.Patch != patch.Descriptor.ID || weight.Site != latentimage.RotaryAttentionProjection {

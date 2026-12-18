@@ -34,7 +34,7 @@ func TestEvaluatedMeasureNamesAMeasureBuiltAgain(t *testing.T) {
 			suite.Cases = append(suite.Cases, GeneratedAnswerCase{Name: "fixture/edit/" + clip, Prompt: "which is true of " + clip + " as drawn " + drawn, MaxTokens: 1, Answers: []string{"a"}})
 		}
 		compiled := testcheck.Must(CompileGeneratedAnswer(suite))(t)
-		plan := testcheck.Must(bindGeneratedAnswer(compiled, authorities))(t)
+		plan := testcheck.Must(BindGeneratedAnswer(compiled, authorities))(t)
 		// The model, recipe and environment the plans name are the same three,
 		// published with the first.
 		if !published {

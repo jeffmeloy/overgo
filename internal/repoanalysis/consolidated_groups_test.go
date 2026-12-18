@@ -101,7 +101,7 @@ var consolidatedSurfaceGroups = []consolidatedGroup{
 		functions: []string{"internal/evaluation/suite.go compileSuite"},
 		cases: []string{
 			`""`, "GeneratedAnswerKind", "MultipleChoiceKind", "carriedContinuationKind", "descriptionMatchingKind", "functionCallKind", "imageRetrievalKind",
-			"instructionRulesKind", "probabilityMassKind", "reconstructionKind", "sequenceScoringKind", "seriesForecastKind", "speechRoundTripKind",
+			"instructionRulesKind", "ProbabilityMassKind", "reconstructionKind", "sequenceScoringKind", "seriesForecastKind", "speechRoundTripKind",
 		},
 		calls: []string{"DecodeBytes"},
 	},

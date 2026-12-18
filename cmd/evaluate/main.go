@@ -31,6 +31,7 @@ import (
 	"overgo/internal/latentvideo"
 	"overgo/internal/overgodb"
 	"overgo/internal/pathidentity"
+	"overgo/internal/pilot"
 	"overgo/internal/processcontrol"
 	"overgo/internal/quietmachine"
 	"overgo/internal/runrecord"
@@ -781,7 +782,7 @@ func writeDevelopmentReport(ctx context.Context, repository, sealPath, panelPath
 				return err
 			}
 			if contextMeasure != "" {
-				suite, err := evaluation.ContextSuite(controls, contextMeasure)
+				suite, err := pilot.ContextSuite(controls, contextMeasure)
 				if err != nil {
 					return err
 				}
@@ -792,7 +793,7 @@ func writeDevelopmentReport(ctx context.Context, repository, sealPath, panelPath
 		return jsonfile.Write(suiteOut, panel, 0600)
 	}
 	if bridgePath != "" {
-		var request evaluation.BridgeStudy
+		var request pilot.BridgeStudy
 		if err := jsonfile.DecodeStrict(bridgePath, &request); err != nil {
 			return err
 		}

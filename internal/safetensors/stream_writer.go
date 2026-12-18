@@ -466,7 +466,9 @@ func cloneStreamPlan(plan streamPlan) streamPlan {
 	for index := range plan.Shards {
 		plan.Shards[index].Tensors = slices.Clone(plan.Shards[index].Tensors)
 		for tensorIndex := range plan.Shards[index].Tensors {
-			plan.Shards[index].Tensors[tensorIndex].Shape = slices.Clone(plan.Shards[index].Tensors[tensorIndex].Shape)
+			// A scalar's shape is the empty JSON array, even for a nil input.
+			tensor := &plan.Shards[index].Tensors[tensorIndex]
+			tensor.Shape = append([]uint64{}, tensor.Shape...)
 		}
 	}
 	plan.Metadata = make(map[string]string, len(metadata))

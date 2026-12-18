@@ -11,6 +11,22 @@ import (
 	"overgo/internal/testcheck"
 )
 
+func TestStreamingWriterPreservesScalarShape(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "model")
+	plan := streamPlan{Shards: []streamShardSpec{{
+		Name: "model.safetensors", Tensors: []streamTensorSpec{{Name: "scalar", DType: "U8"}},
+	}}}
+	writer := testcheck.Must(newStreamWriter(dir, plan))(t)
+	testcheck.NoError(t, writer.writeTensor("scalar", 1, bytes.NewReader([]byte{7})))
+	testcheck.NoError(t, writer.finalize())
+	source := testcheck.Must(OpenSource(dir))(t)
+	defer source.Close()
+	if x := source.Tensors["scalar"]; x.Shape == nil || len(x.Shape) != 0 || x.Elements() != 1 {
+		t.Fatalf("scalar must have an empty shape array, got %+v", x)
+	}
+}
+
 func TestStreamingWriterDeterministicShards(t *testing.T) {
 	plan := streamPlan{Shards: []streamShardSpec{
 		{Name: "model-b.safetensors", Tensors: []streamTensorSpec{{Name: "b", DType: "U8", Shape: []uint64{3}}}},

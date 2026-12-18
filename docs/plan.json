@@ -98,6 +98,23 @@
       ]
     },
     {
+      "id": "donor-screen",
+      "title": "Isolate the published PlatoKeys photo result on the existing development prompts before any sealed MOSS audit.",
+      "steps": [
+        {
+          "id": "matched-2b",
+          "title": "Render the missing matched 2B export on all ten development requests. Compare it with published 2B and matched 4B using the frozen MOSS draws and independent judge. Replay the results on the host.",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestMatchedDonorScreenKeepsRequestsAndCostsPaired$' \u0026\u0026 go test -tags=modeltest -count=1 ./internal/pilot -run '^(TestMatchedDonorFitsReplayTheSameOpenCaptions|TestMatchedDonorScreenReplaysAllThreeArms)$'",
+          "card_work": true,
+          "files": [
+            "internal/pilot",
+            "cmd/evaluate"
+          ],
+          "rationale": "At c0a2efbb5 both local fits reproduced the original implementation on the same 20 captions. Fix the exports, requests, seeds, judge and budget before drawing. Require exact identity for reuse. Report all attempts, reloads, spatial and photo answers and full TIFA separately. No sealed examples, causal claim about unknown upstream data or promotion."
+        }
+      ]
+    },
+    {
       "id": "heldout-images",
       "title": "Measure MOSS and both image controls before any pilot publication. Qualify the questions on development controls before rendering fresh families.",
       "steps": [
@@ -264,7 +281,8 @@
           ],
           "rationale": "9b57ea4d. Cache vs export had one spatial win and nine ties, tail 0.5. Check prefix and empty invariance, exclusions and spatial discrimination on development. Freeze power, budget, fallback and zero allowed loss on spatial and protected tasks. Require paired quality gain. A tie keeps native unless approved before sealing for lower whole-recipe peak-device-memory beyond noise with the same donor already loaded. Count cache, switching, latency, failures and retention. Audit fresh families once.",
           "depends_on": [
-            "qwen4-serving/encoder"
+            "qwen4-serving/encoder",
+            "donor-screen/matched-2b"
           ]
         },
         {
@@ -343,7 +361,10 @@
             "internal/modelrecipe",
             "internal/composition"
           ],
-          "rationale": "Published 2B got photo 5/10 vs native and 4B 0/10. Prioritize matched 2B renders against published 2B and matched 4B. Same 20 fit captions for local fits, export, ten development requests, seeds and judge. Charge all recaptures. Photo is diagnostic. Unknown release data limits causal claims. Exclude inconclusive rank 48 (e3e9bbe1). Require two qualified options per task. Separate seed noise and shared failures. Reaudit memory. Exclude future data. Charge switching and fallback. Keep fixed on doubt."
+          "rationale": "Published 2B got photo 5/10 vs native and 4B 0/10. Use the paired development screen. Separate donor size from the change in fit data and recipe. Photo is diagnostic. Unknown release data limits causal claims. Exclude inconclusive rank 48 (e3e9bbe1). Require two qualified options per task. Separate seed noise and shared failures. Reaudit memory. Exclude future data. Charge switching and fallback. Keep fixed on doubt.",
+          "depends_on": [
+            "donor-screen/matched-2b"
+          ]
         },
         {
           "id": "invoke",

@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"overgo/internal/testcheck"
 )
 
 func TestOpenSourceUsesShardIndexAndReadsTensor(t *testing.T) {
@@ -24,19 +26,13 @@ func TestOpenSourceUsesShardIndexAndReadsTensor(t *testing.T) {
 	})
 	writeIndex(t, directory, map[string]string{"weight": "model-1.safetensors"})
 
-	source, err := OpenSource(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := testcheck.Must(OpenSource(directory))(t)
 	defer source.Close()
 	if names := source.Names(); len(names) != 1 || names[0] != "weight" {
 		t.Fatalf("names = %v", names)
 	}
 	tensor := source.Tensors["weight"]
-	data, err := io.ReadAll(tensor.Reader())
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := testcheck.Must(io.ReadAll(tensor.Reader()))(t)
 	if !bytes.Equal(data, []byte{1, 2, 3, 4, 5, 6, 7, 8}) {
 		t.Fatalf("payload = %v", data)
 	}
@@ -51,20 +47,14 @@ func TestReadTensorRowsF32(t *testing.T) {
 	writeShard(t, filepath.Join(directory, "model.safetensors"), map[string]testTensor{
 		"rows": {dataType: "F32", shape: []uint64{3, 1}, data: data},
 	})
-	rows, err := ReadTensorRowsF32(directory, "rows", 1, []int{2, 0})
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := testcheck.Must(ReadTensorRowsF32(directory, "rows", 1, []int{2, 0}))(t)
 	if !slices.Equal(rows, []float32{3, 1}) {
 		t.Fatalf("rows=%v", rows)
 	}
 	if _, err := ReadTensorRowsF32(directory, "rows", 1, []int{3}); err == nil {
 		t.Fatal("accepted out-of-range row")
 	}
-	source, err := OpenSource(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := testcheck.Must(OpenSource(directory))(t)
 	defer source.Close()
 	if height, width, err := MatrixShape(source.Tensors["rows"]); err != nil || height != 3 || width != 1 {
 		t.Fatalf("matrix=%dx%d err=%v", width, height, err)
@@ -81,10 +71,7 @@ func TestSourceIntShapesUsesHostRepresentability(t *testing.T) {
 	source := &Source{Tensors: map[string]Tensor{
 		"matrix": {Shape: []uint64{2, 3}},
 	}}
-	shapes, err := source.IntShapes()
-	if err != nil {
-		t.Fatal(err)
-	}
+	shapes := testcheck.Must(source.IntShapes())(t)
 	if got := shapes["matrix"]; len(got) != 2 || got[0] != 2 || got[1] != 3 {
 		t.Fatalf("shape = %v", got)
 	}
@@ -102,10 +89,7 @@ func TestOpenSourceUsesDiffusersShardIndex(t *testing.T) {
 	})
 	writeNamedIndex(t, directory, "diffusion_pytorch_model.safetensors.index.json", map[string]string{"weight": shard})
 
-	source, err := OpenSource(directory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	source := testcheck.Must(OpenSource(directory))(t)
 	defer source.Close()
 	if !source.Indexed() || len(source.Names()) != 1 || source.Names()[0] != "weight" {
 		t.Fatalf("indexed/names = %t/%v", source.Indexed(), source.Names())
@@ -158,6 +142,38 @@ func TestOpenSourceRejectsInvalidRepositories(t *testing.T) {
 	}
 }
 
+func TestShardHeaderRequiresExactTensorFields(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "model.safetensors")
+	for _, fields := range []string{
+		`"dtype":"F32","DType":"U8","shape":[],"data_offsets":[0,1]`,
+		`"dtype":"U8","Shape":[],"data_offsets":[0,1]`,
+		`"dtype":"U8","data_offsets":[0,1]`,
+		`"dtype":"U8","shape":null,"data_offsets":[0,1]`,
+		`"dtype":"U8","shape":[],"data_offsets":[0,1],"extra":false`,
+		`"dtype":"U8","shape":[1],"sh\u0061pe":[],"data_offsets":[0,1]`,
+	} {
+		writeEncodedShard(t, path, []byte(`{"x":{`+fields+`}}`), []byte{7})
+		if s, err := OpenFile(path); err == nil {
+			s.Close()
+			t.Errorf("accepted malformed tensor fields %s", fields)
+		}
+	}
+	// An empty shape is a scalar. Metadata keys are arbitrary strings, even
+	// when they coincide with the names in a tensor declaration.
+	writeEncodedShard(t, path, []byte(`{"x":{"shape":[],"data_offsets":[0,1],"dtype":"U8"},"__metadata__":{"Shape":"scalar"}}`), []byte{7})
+	source := testcheck.Must(OpenFile(path))(t)
+	defer source.Close()
+	x := source.Tensors["x"]
+	if x.Elements() != 1 || x.Shape == nil || len(x.Shape) != 0 || source.Metadata[filepath.Base(path)]["Shape"] != "scalar" {
+		t.Fatalf("scalar or metadata changed: %+v, %v", x, source.Metadata)
+	}
+	var value [1]byte
+	if _, err := x.ReadAt(value[:], 0); err != nil || value[0] != 7 {
+		t.Fatalf("scalar payload %v, error %v", value, err)
+	}
+}
+
 func TestAdversarialCatalogRejectsDuplicateNamesAndIndexCount(t *testing.T) {
 	t.Run("duplicate header name", func(t *testing.T) {
 		directory := t.TempDir()
@@ -192,10 +208,7 @@ func TestBoundedBoundaryPolicyContract(t *testing.T) {
 		t.Fatalf("zero limits error = %v", err)
 	}
 	reader := bytes.NewReader([]byte{0, 1, 2, 3, 4})
-	tensor, err := NewTensor("bounded", "U8", []uint64{3}, reader, 1, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tensor := testcheck.Must(NewTensor("bounded", "U8", []uint64{3}, reader, 1, 3))(t)
 	if _, err := tensor.ReadAt(make([]byte, 2), 2); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("out-of-range read error = %v", err)
 	}
@@ -203,10 +216,7 @@ func TestBoundedBoundaryPolicyContract(t *testing.T) {
 
 func TestNewTensorValidatesAndBoundsReads(t *testing.T) {
 	reader := bytes.NewReader([]byte{0, 1, 2, 3, 4})
-	tensor, err := NewTensor("x", "U8", []uint64{3}, reader, 1, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tensor := testcheck.Must(NewTensor("x", "U8", []uint64{3}, reader, 1, 3))(t)
 	buffer := make([]byte, 2)
 	if _, err := tensor.ReadAt(buffer, 1); err != nil || !bytes.Equal(buffer, []byte{2, 3}) {
 		t.Fatalf("read = %v, %v", buffer, err)
@@ -239,10 +249,7 @@ func writeShard(t *testing.T, path string, tensors map[string]testTensor) {
 
 func writeRawShard(t *testing.T, path string, header map[string]tensorHeader, body []byte) {
 	t.Helper()
-	encoded, err := json.Marshal(header)
-	if err != nil {
-		t.Fatal(err)
-	}
+	encoded := testcheck.Must(json.Marshal(header))(t)
 	writeEncodedShard(t, path, encoded, body)
 }
 
@@ -252,9 +259,7 @@ func writeEncodedShard(t *testing.T, path string, encoded, body []byte) {
 	binary.LittleEndian.PutUint64(data, uint64(len(encoded)))
 	data = append(data, encoded...)
 	data = append(data, body...)
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testcheck.NoError(t, os.WriteFile(path, data, 0o600))
 }
 
 func writeIndex(t *testing.T, directory string, weights map[string]string) {
@@ -263,11 +268,6 @@ func writeIndex(t *testing.T, directory string, weights map[string]string) {
 
 func writeNamedIndex(t *testing.T, directory, name string, weights map[string]string) {
 	t.Helper()
-	encoded, err := json.Marshal(shardIndex{WeightMap: weights})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(directory, name), encoded, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	encoded := testcheck.Must(json.Marshal(shardIndex{WeightMap: weights}))(t)
+	testcheck.NoError(t, os.WriteFile(filepath.Join(directory, name), encoded, 0o600))
 }

@@ -356,12 +356,16 @@ func validateLimits(limits Limits) error {
 }
 
 func shardPaths(directory string, limits Limits) ([]string, map[string]string, string, error) {
-	indexPath, err := shardIndexPath(directory)
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("safetensors: read directory: %w", err)
+	}
+	indexPath, err := shardIndexPath(directory, entries)
 	if err != nil {
 		return nil, nil, "", err
 	}
 	if indexPath == "" {
-		paths, weightMap, err := unindexedShardPaths(directory, limits)
+		paths, weightMap, err := unindexedShardPaths(directory, entries, limits)
 		return paths, weightMap, "", err
 	}
 	indexFile, err := os.Open(indexPath)
@@ -407,11 +411,7 @@ func shardPaths(directory string, limits Limits) ([]string, map[string]string, s
 	return paths, weightMap, filepath.Base(indexPath), nil
 }
 
-func shardIndexPath(directory string) (string, error) {
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return "", fmt.Errorf("safetensors: read directory: %w", err)
-	}
+func shardIndexPath(directory string, entries []os.DirEntry) (string, error) {
 	var indexes []string
 	for _, entry := range entries {
 		if !entry.IsDir() && strings.HasSuffix(strings.ToLower(entry.Name()), ".safetensors.index.json") {
@@ -432,11 +432,7 @@ func shardIndexPath(directory string) (string, error) {
 	return path, nil
 }
 
-func unindexedShardPaths(directory string, limits Limits) ([]string, map[string]string, error) {
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return nil, nil, fmt.Errorf("safetensors: read directory: %w", err)
-	}
+func unindexedShardPaths(directory string, entries []os.DirEntry, limits Limits) ([]string, map[string]string, error) {
 	paths := make([]string, 0)
 	for _, entry := range entries {
 		if !entry.IsDir() && strings.HasSuffix(strings.ToLower(entry.Name()), ".safetensors") {
@@ -515,7 +511,9 @@ func (s *Source) openShard(directory string, path string, limits Limits) error {
 	if _, err := io.ReadFull(file, headerBytes); err != nil {
 		return fmt.Errorf("safetensors: read %s header: %w", filepath.Base(path), err)
 	}
-	var raw map[string]json.RawMessage
+	// One strict pass checks duplicate names throughout the header. Decode
+	// only the field values below, keeping tensor names and keys case-sensitive.
+	var raw map[string]map[string]json.RawMessage
 	if err := strictjson.DecodeBytes(headerBytes, &raw); err != nil {
 		return fmt.Errorf("safetensors: parse %s header: %w", filepath.Base(path), err)
 	}
@@ -526,9 +524,13 @@ func (s *Source) openShard(directory string, path string, limits Limits) error {
 	shard = filepath.ToSlash(shard)
 	s.shards = append(s.shards, shard)
 	if metadata, ok := raw["__metadata__"]; ok {
-		var values map[string]string
-		if err := strictjson.DecodeBytes(metadata, &values); err != nil {
-			return fmt.Errorf("safetensors: parse %s metadata: %w", shard, err)
+		values := make(map[string]string, len(metadata))
+		for name, encoded := range metadata {
+			var value string
+			if err := json.Unmarshal(encoded, &value); err != nil {
+				return fmt.Errorf("safetensors: parse %s metadata: %w", shard, err)
+			}
+			values[name] = value
 		}
 		s.Metadata[shard] = values
 		delete(raw, "__metadata__")
@@ -544,10 +546,15 @@ func (s *Source) openShard(directory string, path string, limits Limits) error {
 			return errors.New("safetensors: invalid tensor name")
 		}
 		var header tensorHeader
-		if err := strictjson.DecodeBytes(encoded, &header); err != nil {
+		if err := errors.Join(
+			json.Unmarshal(encoded["dtype"], &header.DType),
+			json.Unmarshal(encoded["shape"], &header.Shape),
+			json.Unmarshal(encoded["data_offsets"], &header.DataOffsets),
+		); err != nil {
 			return fmt.Errorf("safetensors: parse tensor %q: %w", name, err)
 		}
-		if len(header.Shape) > limits.MaxRank || len(header.DataOffsets) != extent.PairedExtent {
+		const tensorFields = 3 // dtype, shape and data_offsets
+		if len(encoded) != tensorFields || header.Shape == nil || len(header.Shape) > limits.MaxRank || len(header.DataOffsets) != extent.PairedExtent {
 			return fmt.Errorf("safetensors: tensor %q metadata is invalid", name)
 		}
 		if _, duplicate := s.Tensors[name]; duplicate {

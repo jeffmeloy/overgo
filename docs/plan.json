@@ -70,7 +70,7 @@
             "internal/evaluation",
             "cmd/evaluate"
           ],
-          "rationale": "Use profile dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 and 1c4c6dda. The 5bc0d6c0 preflight verified 524 unchanged tensors, the SFT graph and estimator 715fade1 twice. Keep five depth and five retention families outside 5842ea86. Declare depth gain and protected bounds first. Generate each depth source once from its own seed. Pair rank 48 with parent 64. Charge capture, fit, load and serving. Keep misses and inconclusive results. No refit or rank selection."
+          "rationale": "Use profile dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 and package 1c4c6dda verified by 5bc0d6c0. Score all preview pixels by Kendall tau-b against the shared native source. Test paired signs over five depth families. Protect five distinct retention families, misses and serving costs. Declare limits first. Pair parent rank 64 with rank 48. Charge capture, fit, load and serving. Keep inconclusive results. No refit or rank selection."
         },
         {
           "id": "frozen-memory",

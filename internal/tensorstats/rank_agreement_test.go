@@ -1,6 +1,7 @@
 package tensorstats
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"testing"
@@ -102,5 +103,80 @@ func TestKendallTauB(t *testing.T) {
 		if got, ok := KendallTauB(undefined[0], undefined[1]); ok {
 			t.Errorf("%v against %v reads %+v, want no tau", undefined[0], undefined[1], got)
 		}
+	}
+}
+
+// TestKendallTauBDepthLevels compares each occupied depth bin and its
+// leave-one-pixel-out counts with direct enumeration, including joint ties.
+func TestKendallTauBDepthLevels(t *testing.T) {
+	t.Parallel()
+	type counter interface {
+		byLevel([]float64, []float64) []orderedPairs
+	}
+	var whole orderedPairs
+	count, ok := any(&whole).(counter)
+	if !ok {
+		t.Fatal("full depth maps still require one comparison per pixel pair")
+	}
+	x, y := make([]float64, 2048), make([]float64, 2048)
+	for i := range x {
+		x[i] = float64(i % 256)
+		y[i] = float64((i*i + i/512) % 256)
+	}
+	bins := count.byLevel(x, y)
+	if len(bins) != 256*256 {
+		t.Fatal("expected one counter per pair of byte levels", len(bins))
+	}
+	var total orderedPairs
+	each := make([]orderedPairs, len(x))
+	for i := range x {
+		for j := range x[:i] {
+			a, b := cmp.Compare(x[i], x[j]), cmp.Compare(y[i], y[j])
+			total.count(a, b)
+			each[i].count(a, b)
+			each[j].count(a, b)
+		}
+	}
+	if whole != total {
+		t.Fatal("wrong concordance or tie counts", whole, total)
+	}
+	var sum float64
+	rest := make([]float64, len(x))
+	for i, pairs := range each {
+		if got := bins[int(x[i])*256+int(y[i])]; got != pairs {
+			t.Fatal("wrong counts at", i, got, pairs)
+		}
+		rest[i], _ = total.without(pairs).tau()
+		sum += rest[i]
+	}
+	tau, _ := total.tau()
+	got, ok := KendallTauB(x, y)
+	if !ok || got.Tau != tau || got.Noise != jackknifeError(rest, sum) || got.Units != len(x) {
+		t.Fatal("changed depth rank or jackknife", got)
+	}
+	for _, v := range []float64{-1, 0.5, 256, math.Inf(1)} {
+		y[len(y)-1] = v
+		var rejected orderedPairs
+		if any(&rejected).(counter).byLevel(x, y) != nil || rejected != (orderedPairs{}) {
+			t.Fatalf("rounded %v or leaked counts into the general scorer", v)
+		}
+		got, ok = KendallTauB(y, x)
+		want, defined := scoredAlike(y, x)
+		if !ok || !defined || got.Tau != want {
+			t.Fatal("changed general rank", v, got, want)
+		}
+	}
+	const pixels = 1024 * 1024
+	first, second := make([]float64, pixels), make([]float64, pixels)
+	for i := range first {
+		first[i] = float64(i % 256)
+		second[i] = 255 - first[i]
+	}
+	if r, ok := KendallTauB(first, second); !ok || r.Units != pixels || r.Tau != -1 || r.Noise != 0 {
+		t.Fatal("lost depth pairs above 32 bits", r)
+	}
+	clear(second)
+	if _, ok := KendallTauB(first, second); ok {
+		t.Fatal("constant depth defined a rank")
 	}
 }

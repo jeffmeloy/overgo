@@ -61,6 +61,67 @@ func (pairs orderedPairs) tau() (float64, bool) {
 	return float64(pairs.alike-pairs.apart) / math.Sqrt(untied), true
 }
 
+const byteLevels = 1 << 8
+
+// byLevel counts the pairs touching one pixel once per occupied pair of
+// grey levels. It returns nil without changing pairs for other scorings.
+func (pairs *orderedPairs) byLevel(first, second []float64) []orderedPairs {
+	var rows, columns [byteLevels]int
+	for i, x := range first {
+		y := second[i]
+		if x != float64(uint8(x)) || y != float64(uint8(y)) {
+			return nil
+		}
+		rows[int(x)]++
+		columns[int(y)]++
+	}
+	bins := make([]orderedPairs, byteLevels*byteLevels)
+	for i, x := range first {
+		bins[int(x)*byteLevels+int(second[i])].all++
+	}
+	// Visit smaller first scores on the way up and larger ones on the
+	// way down. Only earlier rows contribute. Exclude equal columns too.
+	for _, step := range []int{1, -1} {
+		start, end := 0, byteLevels
+		if step < 0 {
+			start, end = byteLevels-1, -1
+		}
+		var prior [byteLevels]int
+		seen := 0
+		for row := start; row != end; row += step {
+			if rows[row] == 0 {
+				continue
+			}
+			less := 0
+			for col := start; col != end; col += step {
+				b := &bins[row*byteLevels+col]
+				n := b.all // bin population until the second visit
+				if n != 0 {
+					more := seen - less - prior[col]
+					b.alike += less
+					b.apart += more
+					if step > 0 {
+						pairs.alike += n * less
+						pairs.apart += n * more
+					} else {
+						b.tiedFirst, b.tiedSecond, b.all = rows[row]-1, columns[col]-1, len(first)-1
+					}
+				}
+				less += prior[col]
+				prior[col] += n
+			}
+			seen += rows[row]
+		}
+	}
+	for i, n := range rows {
+		m := columns[i]
+		pairs.tiedFirst += n * (n - 1) / 2
+		pairs.tiedSecond += m * (m - 1) / 2
+	}
+	pairs.all = len(first) * (len(first) - 1) / 2
+	return bins
+}
+
 // KendallTauB is the rank agreement of two scorings of the same units, first[i] and second[i] scoring unit i: each
 // pair of units counted once, and each unit's own pairs kept, so the tau of the units left as each is left out, for
 // the jackknife's noise, is the whole's less that unit's pairs. ok is false where the two score unlike counts of
@@ -71,13 +132,21 @@ func KendallTauB(first, second []float64) (agreement RankAgreement, ok bool) {
 		return RankAgreement{}, false
 	}
 	var whole orderedPairs
-	each := make([]orderedPairs, units)
-	for at := range units {
-		for other := at + 1; other < units; other++ {
-			across, down := cmp.Compare(first[at], first[other]), cmp.Compare(second[at], second[other])
-			whole.count(across, down)
-			each[at].count(across, down)
-			each[other].count(across, down)
+	var bins, each []orderedPairs
+	// The two sweeps visit at most 2*256² bins. Keep direct comparison
+	// for fewer pairs and for arbitrary scores.
+	if units > 2*byteLevels {
+		bins = whole.byLevel(first, second)
+	}
+	if bins == nil {
+		each = make([]orderedPairs, units)
+		for at := range units {
+			for other := at + 1; other < units; other++ {
+				across, down := cmp.Compare(first[at], first[other]), cmp.Compare(second[at], second[other])
+				whole.count(across, down)
+				each[at].count(across, down)
+				each[other].count(across, down)
+			}
 		}
 	}
 	tau, defined := whole.tau()
@@ -87,7 +156,13 @@ func KendallTauB(first, second []float64) (agreement RankAgreement, ok bool) {
 	agreement = RankAgreement{Units: units, Tau: tau}
 	rest := make([]float64, units)
 	var sum float64
-	for at, unit := range each {
+	for at := range units {
+		var unit orderedPairs
+		if bins != nil {
+			unit = bins[int(first[at])*byteLevels+int(second[at])]
+		} else {
+			unit = each[at]
+		}
 		left, defined := whole.without(unit).tau()
 		if !defined {
 			return agreement, true

@@ -101,12 +101,10 @@ func main() {
 		cfg.VideoEngine = bookstudio.EngineMiniMaxH3Ref2VA
 		cfg.UseSparseAttention = true
 		cfg.UseMotionContext = *useMotionContext
+		cfg.ContinuationOverlapRatio = 0 // standard compact 5-frame (0.21s) closed-lip anchor (22f when -motion-context is set)
 		cfg.HostRAMGB = *hostRAMGB
 		if *vramGB > 0 {
 			cfg.VRAMBudgetGB = *vramGB
-		}
-		if *useMotionContext {
-			cfg.ContinuationOverlapRatio = 0 // use compact 22f Motion Context overlap
 		}
 		p, compRep, contRep, err := bookstudio.ImportMasterScreenplay(store, *importMasterPath, cfg)
 		if err != nil {

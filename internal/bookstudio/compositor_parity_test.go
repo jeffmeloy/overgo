@@ -287,3 +287,34 @@ func TestCleanDisplayTitleAndSerifTitleCard(t *testing.T) {
 		t.Fatalf("unexpected serif drawtext chain: %s", vf)
 	}
 }
+
+func TestCompositeWithFFmpegHonorsDissolveXfade(t *testing.T) {
+	ffmpegPath, err := LookTool("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	items := []ShotTimelineItem{
+		{ShotID: "sc1-sh01", VideoAbs: filepath.Join(dir, "s1.json"), DurationSec: 2.0, TransitionIn: "cut", DialogText: "Scene one."},
+		{ShotID: "sc2-sh01", VideoAbs: filepath.Join(dir, "s2.json"), DurationSec: 2.0, TransitionIn: "dissolve", DialogText: "Scene two."},
+	}
+	outMP4 := filepath.Join(dir, "dissolved.mp4")
+	outSRT := filepath.Join(dir, "dissolved.srt")
+	opts := CompositeOptions{
+		Profile:      normalizeEncodeProfile(EncodeProfile{}),
+		CrossfadeSec: 0.50,
+		DisableCache: true,
+		VerifyParity: true,
+	}
+	if err := CompositeWithFFmpeg(context.Background(), ffmpegPath, filepath.Join(dir, "work"), 320, 180, 24, items, opts, outMP4, outSRT); err != nil {
+		t.Fatalf("CompositeWithFFmpeg with dissolve: %v", err)
+	}
+	parity, err := VerifyMuxedMedia(context.Background(), outMP4, 320, 180, 0.30)
+	if err != nil || !parity.OK {
+		t.Fatalf("expected passing parity on dissolved MP4, got err=%v parity=%+v", err, parity)
+	}
+	// Two 2.0s clips joined by a 0.50s xfade dissolve must total ~3.5s (strictly < 3.85s, vs 4.0s raw concat).
+	if parity.VideoDuration < 3.2 || parity.VideoDuration > 3.85 {
+		t.Fatalf("expected dissolved duration ~3.5s (2.0 + 2.0 - 0.5), got %.3fs", parity.VideoDuration)
+	}
+}

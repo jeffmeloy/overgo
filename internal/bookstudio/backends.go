@@ -1890,7 +1890,6 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	parentTailClipRel := ""
 	parentOverlapFrames := 0
 	var parentTailFramesRel []string
-	parentTailAudioRel := ""
 	if shot.Mode == "continue" {
 		parentAbs := ""
 		if parentTailPath != "" {
@@ -1904,7 +1903,6 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 			parentTailClipRel = strings.TrimSpace(res.State.TailClipPath)
 			parentOverlapFrames = res.State.OverlapFrames
 			parentTailFramesRel = append([]string(nil), res.State.TailFramePaths...)
-			parentTailAudioRel = strings.TrimSpace(res.State.TailAudioWAVPath)
 		}
 		if res.Mode == "native_latent_tail" {
 			validatedTail = parentAbs
@@ -1983,26 +1981,15 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 				guideOverlapFrames = 22 // zero-VAE masked hold context_length
 			}
 		}
-		// On speaking continuation clips, skip multi-second 50% video overlap (which replays
-		// the prior speaker's moving lips without hard-pinning audio, causing H3 to stuff the
-		// new speaker's opening line into the previous speaker's voice inside the trimmed overlap).
-		// Instead, use the 5-frame (0.21s) closed-lip tail anchor below — locking exact pixel
-		// continuity at the seam, preventing voice hijacking, and cutting Pass-2 time in half!
-		// Reserve full 50% last-half MP4 overlap for silent motion continuations.
-		if !speakingCont && parentMCLatentAbs == "" && parentTailClipRel != "" {
-			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailClipRel))
-			if _, err := os.Stat(cand); err == nil {
-				startGuideVideoAbs = cand
-				if parentOverlapFrames >= 5 {
-					guideOverlapFrames = AlignH3FramesDown(parentOverlapFrames)
-				} else {
-					guideOverlapFrames = 5
-				}
-			}
-		}
-		if parentMCLatentAbs == "" && startGuideVideoAbs == "" && len(parentTailFramesRel) == 5 {
+		// Standard 2-pass MiniMax H3 continuation: ALWAYS prefer the compact 5-frame (0.21s)
+		// closed-lip tail anchor (parentTailFramesRel, zero carried prior-speaker audio) for BOTH
+		// speaking and silent intra-scene continuations. Empirical v7 A/B proved this locks
+		// pixel-exact room/furniture/wardrobe continuity while eliminating voice hijacking,
+		// garbled overlap speech, locked camera angles, and the 3x Pass-2 slowdown (~12m vs ~38-40m).
+		if parentMCLatentAbs == "" && len(parentTailFramesRel) >= 5 {
+			tail5 := parentTailFramesRel[len(parentTailFramesRel)-5:]
 			allOK := true
-			for _, rel := range parentTailFramesRel {
+			for _, rel := range tail5 {
 				cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(rel))
 				if _, err := os.Stat(cand); err != nil {
 					allOK = false
@@ -2016,17 +2003,24 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 				guideOverlapFrames = 5
 			}
 		}
-		if parentMCLatentAbs == "" && startGuideVideoAbs == "" && len(startGuideFramesAbs) == 0 && parentLastFrameRel != "" {
+		if parentMCLatentAbs == "" && len(startGuideFramesAbs) == 0 && parentLastFrameRel != "" {
 			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentLastFrameRel))
 			if _, err := os.Stat(cand); err == nil {
 				startGuideAbs = cand
 				guideOverlapFrames = 1
 			}
 		}
-		if !speakingCont && parentMCLatentAbs == "" && startGuideVideoAbs == "" && parentTailAudioRel != "" {
-			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailAudioRel))
+		// Legacy fallback: only use multi-second 50% tail MP4 when 5-frame/last-frame PNGs are unavailable
+		// and the shot is silent with explicit high overlap ratio.
+		if !speakingCont && parentMCLatentAbs == "" && len(startGuideFramesAbs) == 0 && startGuideAbs == "" && parentTailClipRel != "" && p.Config.ContinuationOverlapRatio >= 0.40 {
+			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailClipRel))
 			if _, err := os.Stat(cand); err == nil {
-				startGuideAudioAbs = cand
+				startGuideVideoAbs = cand
+				if parentOverlapFrames >= 5 {
+					guideOverlapFrames = AlignH3FramesDown(parentOverlapFrames)
+				} else {
+					guideOverlapFrames = 5
+				}
 			}
 		}
 	} else if parentLastFrameRel != "" {

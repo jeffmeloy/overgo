@@ -144,6 +144,10 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 		// Zero-VAE ComfyUI-H3-Motion-Context carries a compact 22f (~0.92s) masked latent join,
 		// freeing nearly the full 15.08s L4 window for brand-new story on every continuation clip.
 		overlapFrames = 22
+	} else if p.Config.ContinuationOverlapRatio <= 0 {
+		// Standard 2-pass MiniMax H3 5-frame (0.21s) closed-lip tail anchor: pixel-exact intra-scene
+		// continuity with full ~14s story budget per continue clip and zero voice hijacking.
+		overlapFrames = 5
 	} else if overlapFrames <= 0 {
 		overlapFrames = DeriveHalfClipOverlapFrames(maxFrames, p.Config.ContinuationOverlapRatio, maxFrames/2)
 	}
@@ -260,7 +264,11 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 
 			for bi, b := range normBeats {
 				explicitCut, hasCut := beatHasExplicitCut(b)
-				departedBreak := bi > 0 && exitingDroppedBetween(normBeats[bi-1], b)
+				// Under legacy multi-second 50% overlap (overlapFrames > 22), an exited actor is still
+				// visible inside the carried prefix, so break to a clean t2v match_cut. Under the
+				// standard 5-frame (0.21s) closed-lip tail anchor, the exited actor has already left
+				// behind the closed door, so stay seamlessly continuous inside the same room.
+				departedBreak := overlapFrames > 22 && bi > 0 && exitingDroppedBetween(normBeats[bi-1], b)
 				if len(cur) > 0 && (hasCut || departedBreak) {
 					groups = append(groups, compiledGroup{beats: cur, forceFreshT2V: curFresh, cutIn: curCutIn})
 					cur = nil

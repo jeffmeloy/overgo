@@ -308,29 +308,35 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 				}
 				if hi > 0 && sh.Mode == "continue" && (sh.TransitionIn == "" || sh.TransitionIn == "continuous_latent") {
 					consecContinue++
-					if consecContinue > 2 {
+					maxSafeHops := 3
+					if p.Config.ContinuationOverlapRatio >= 0.25 {
+						maxSafeHops = 2
+					}
+					if consecContinue > maxSafeHops {
 						rep.Issues = append(rep.Issues, ContinuityIssue{
 							Code:       "continue_chain_too_deep",
 							Severity:   "warn",
 							SceneID:    sc.ID,
 							ShotID:     sh.ID,
-							Detail:     fmt.Sprintf("Shot %s is consecutive continue hop #%d in scene %s (> 2 chained continue clips compounds latent drift and seating swaps).", sh.ID, consecContinue, sc.ID),
-							Suggestion: "Pack beats into fewer 11-15s clips or insert a clean match_cut/reverse_angle (mode=t2v) when camera angle or blocking shifts.",
+							Detail:     fmt.Sprintf("Shot %s is consecutive continue hop #%d in scene %s (> %d chained continue clips compounds drift).", sh.ID, consecContinue, sc.ID, maxSafeHops),
+							Suggestion: "Pack beats into fewer 11-15s clips or start a new scene with transition_in=dissolve at a natural time-skip.",
 						})
 					}
-					prev := sc.Shots[hi-1]
-					for _, exitCID := range prev.ExitingCharacterIDs {
-						exitCID = strings.TrimSpace(exitCID)
-						if exitCID != "" && !present[exitCID] {
-							rep.Issues = append(rep.Issues, ContinuityIssue{
-								Code:        "departed_actor_in_continue",
-								Severity:    "warn",
-								SceneID:     sc.ID,
-								ShotID:      sh.ID,
-								CharacterID: exitCID,
-								Detail:      fmt.Sprintf("Shot %s continues via continuous_latent right after %s exited in %s, risking morphing the departed actor from pinned overlap frames.", sh.ID, nonEmpty(charName[exitCID], exitCID), prev.ID),
-								Suggestion:  "Start a clean mode=t2v shot with transition_in=match_cut after a character exits the room.",
-							})
+					if p.Config.ContinuationOverlapRatio >= 0.25 {
+						prev := sc.Shots[hi-1]
+						for _, exitCID := range prev.ExitingCharacterIDs {
+							exitCID = strings.TrimSpace(exitCID)
+							if exitCID != "" && !present[exitCID] {
+								rep.Issues = append(rep.Issues, ContinuityIssue{
+									Code:        "departed_actor_in_continue",
+									Severity:    "warn",
+									SceneID:     sc.ID,
+									ShotID:      sh.ID,
+									CharacterID: exitCID,
+									Detail:      fmt.Sprintf("Shot %s continues via continuous_latent right after %s exited in %s with multi-second overlap, risking morphing the departed actor.", sh.ID, nonEmpty(charName[exitCID], exitCID), prev.ID),
+									Suggestion:  "Use the 5-frame closed-lip tail anchor (continuation_overlap_ratio=0) or start a fresh t2v scene after a character exits.",
+								})
+							}
 						}
 					}
 				} else {

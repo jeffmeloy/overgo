@@ -399,8 +399,11 @@ func TestCompileClipsRespectsExplicitCutsAndDepartedActorBreaks(t *testing.T) {
 }
 
 func TestContinuityFlagsDeepContinueChainAndDepartedContinue(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ContinuationOverlapRatio = 0.50
 	p := &Project{
-		ID: "deep-chain-lint",
+		ID:     "deep-chain-lint",
+		Config: cfg,
 		Characters: []CharacterCard{
 			{ID: "char-a", Name: "Alice"},
 			{ID: "char-b", Name: "Bob"},
@@ -445,34 +448,38 @@ func TestImportMonkeysPawV6MasterLowCutAndScreenplayFocus(t *testing.T) {
 	cfg.HostRAMGB = 53.0
 	cfg.UseSparseAttention = true
 	cfg.UseMotionContext = false
-	cfg.ContinuationOverlapRatio = 0.50
+	cfg.ContinuationOverlapRatio = 0 // standard 5-frame closed-lip tail anchor within scenes
 
 	masterPath := filepath.Join("examples", "monkeys_paw_v6_master.json")
 	p, compRep, contRep, err := ImportMasterScreenplay(store, masterPath, cfg)
 	if err != nil {
 		t.Fatalf("ImportMasterScreenplay(v6): %v", err)
 	}
+	if compRep.OverlapFrames != 5 {
+		t.Fatalf("expected compact 5f closed-lip tail anchor overlap, got %d", compRep.OverlapFrames)
+	}
 	if compRep.CompiledClips != 14 {
 		t.Fatalf("expected 14 low-cut clips in v6 master, got %d (%+v)", compRep.CompiledClips, compRep)
 	}
-	if compRep.ContinuousJoins != 4 {
-		t.Fatalf("expected exactly 4 continue seams in v6 master, got %d (%+v)", compRep.ContinuousJoins, compRep)
+	if compRep.ContinuousJoins != 7 {
+		t.Fatalf("expected 7 continuous intra-scene joins (zero intra-scene t2v cuts), got %d (%+v)", compRep.ContinuousJoins, compRep)
 	}
 	if !contRep.Pass || contRep.ErrorCount != 0 || contRep.WarningCount != 0 {
 		t.Fatalf("expected v6 master to pass continuity gate with 0 errors and 0 warnings, got pass=%v errors=%d warnings=%d issues=%+v",
 			contRep.Pass, contRep.ErrorCount, contRep.WarningCount, contRep.Issues)
 	}
 
-	// Verify Scene 2 (Morris & Paw) compiles as 3 fresh t2v angle-matched shots (0 chained continues)
+	// Verify Scene 2 (Morris & Paw) stays seamlessly continuous within the room (t2v -> continue -> continue)
 	// and keeps locked canonical <Subject 1..4> order (Morris, Mr. White, Herbert, Mrs. White) across all 3!
 	sc2 := &p.Chapters[0].Scenes[1]
 	if len(sc2.Shots) != 3 {
-		t.Fatalf("expected Scene 2 to have 3 angle-matched clips, got %d", len(sc2.Shots))
+		t.Fatalf("expected Scene 2 to have 3 clips, got %d", len(sc2.Shots))
+	}
+	if sc2.Shots[0].Mode != "t2v" || sc2.Shots[1].Mode != "continue" || sc2.Shots[2].Mode != "continue" {
+		t.Fatalf("expected Scene 2 to use t2v -> continue -> continue, got %s -> %s -> %s",
+			sc2.Shots[0].Mode, sc2.Shots[1].Mode, sc2.Shots[2].Mode)
 	}
 	for i := range sc2.Shots {
-		if sc2.Shots[i].Mode != "t2v" {
-			t.Fatalf("expected Scene 2 shot %s to be fresh t2v, got mode=%s", sc2.Shots[i].ID, sc2.Shots[i].Mode)
-		}
 		gotOrder := strings.Join(sceneCanonicalCharacterIDs(p, sc2, sc2.Shots[i]), ",")
 		wantOrder := "char-morris,char-mr-white,char-herbert,char-mrs-white"
 		if gotOrder != wantOrder {
@@ -483,11 +490,12 @@ func TestImportMonkeysPawV6MasterLowCutAndScreenplayFocus(t *testing.T) {
 	// Verify upgraded screenplay.md focus sections appear cleanly.
 	md := FormatScreenplayReviewMarkdown(p, contRep)
 	for _, want := range []string{
-		"max chain depth `1`",
+		"max chain depth `2`",
 		"Room Plate Geometry (`loc-parlour-night`):",
 		"Locked Scene Cast Order:",
 		"Subject Slots:",
 		"`continue` hop #1",
+		"`continue` hop #2",
 	} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("expected upgraded screenplay.md to contain %q", want)

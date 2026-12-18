@@ -37,10 +37,13 @@ func WriteSubtitlesSRT(outPath string, items []ShotTimelineItem) error {
 	var b strings.Builder
 	cursor := 0.0
 	idx := 1
-	for _, it := range items {
+	for i, it := range items {
 		dur := it.DurationSec
 		if dur <= 0 {
 			dur = 4.0
+		}
+		if i > 0 && it.OverlapFadeSec > 0 && it.IntertitleCard == nil {
+			cursor = math.Max(0, cursor-it.OverlapFadeSec)
 		}
 		if len(it.DialogueTurns) > 0 {
 			// Emit one cleanly timed SRT cue per speaker turn proportional to word count.
@@ -125,6 +128,31 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		return fmt.Errorf("no clips to composite")
 	}
 	prof := normalizeEncodeProfile(opts.Profile)
+	resolveFadeSec := func(it ShotTimelineItem, prevDur, curDur float64) float64 {
+		tr := strings.TrimSpace(strings.ToLower(it.TransitionIn))
+		fade := it.OverlapFadeSec
+		if fade <= 0 && (tr == "dissolve" || tr == "fade") {
+			if opts.CrossfadeSec > 0 {
+				fade = opts.CrossfadeSec
+			} else if tr == "fade" {
+				fade = 0.65
+			} else {
+				fade = 0.55
+			}
+		}
+		if fade <= 0 {
+			return 0
+		}
+		limit := math.Min(prevDur, curDur) * 0.25
+		if limit < 0.08 {
+			return 0
+		}
+		if fade > limit {
+			fade = limit
+		}
+		return round2(fade)
+	}
+
 	srtItems := make([]ShotTimelineItem, 0, len(items)+4)
 	if opts.OpeningCard != nil {
 		openDur := opts.OpeningCard.Duration
@@ -133,15 +161,24 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		}
 		srtItems = append(srtItems, ShotTimelineItem{ShotID: "opening-card", DurationSec: openDur})
 	}
-	for _, it := range items {
+	prevItemDur := 0.0
+	for i, it := range items {
 		if it.IntertitleCard != nil {
 			cardDur := it.IntertitleCard.Duration
 			if cardDur <= 0 {
 				cardDur = 2.6
 			}
 			srtItems = append(srtItems, ShotTimelineItem{ShotID: it.ShotID + "-intertitle", DurationSec: cardDur})
+			prevItemDur = cardDur
 		}
-		srtItems = append(srtItems, it)
+		srtIt := it
+		if i > 0 && it.IntertitleCard == nil {
+			srtIt.OverlapFadeSec = resolveFadeSec(it, prevItemDur, it.DurationSec)
+		} else {
+			srtIt.OverlapFadeSec = 0
+		}
+		srtItems = append(srtItems, srtIt)
+		prevItemDur = it.DurationSec
 	}
 	if err := WriteSubtitlesSRT(outSRT, srtItems); err != nil {
 		return err
@@ -152,6 +189,13 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 		return err
 	}
 
+	type assembledSeg struct {
+		path    string
+		dur     float64
+		transIn string
+		fadeSec float64
+	}
+	var assembled []assembledSeg
 	var listLines strings.Builder
 	if opts.OpeningCard != nil {
 		cardSpec := *opts.OpeningCard
@@ -166,6 +210,11 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 			return fmt.Errorf("opening title card: %w", err)
 		}
 		listLines.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(openMP4, "'", "'\\''")))
+		openDur := cardSpec.Duration
+		if openDur <= 0 {
+			openDur = 3.2
+		}
+		assembled = append(assembled, assembledSeg{path: openMP4, dur: openDur})
 	}
 
 	for i, it := range items {
@@ -182,10 +231,26 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 				return fmt.Errorf("intertitle card before %s: %w", it.ShotID, err)
 			}
 			listLines.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(cardMP4, "'", "'\\''")))
+			cardDur := cardSpec.Duration
+			if cardDur <= 0 {
+				cardDur = 2.6
+			}
+			assembled = append(assembled, assembledSeg{path: cardMP4, dur: cardDur})
 		}
 		var nextPtr *ShotTimelineItem
 		if i+1 < len(items) {
 			nextPtr = &items[i+1]
+		}
+		segDur := it.DurationSec
+		if segDur <= 0 {
+			segDur = 4.0
+		}
+		if it.TrimEndSec > 0 && segDur-it.TrimEndSec >= 0.5 {
+			segDur = segDur - it.TrimEndSec
+		}
+		fadeIn := 0.0
+		if i > 0 && it.IntertitleCard == nil && len(assembled) > 0 {
+			fadeIn = resolveFadeSec(it, assembled[len(assembled)-1].dur, segDur)
 		}
 		fp := ComputeSegmentFingerprint(width, height, fps, it, nextPtr, prof)
 		segOut := filepath.Join(cacheDir, fmt.Sprintf("seg_%03d_%s.mp4", i+1, fp))
@@ -193,6 +258,7 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 			if st, err := os.Stat(segOut); err == nil && st.Size() > 0 {
 				if _, vErr := VerifyMuxedMedia(ctx, segOut, width, height, 0.5); vErr == nil {
 					listLines.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(segOut, "'", "'\\''")))
+					assembled = append(assembled, assembledSeg{path: segOut, dur: segDur, transIn: it.TransitionIn, fadeSec: fadeIn})
 					continue
 				}
 			}
@@ -280,6 +346,7 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 			return fmt.Errorf("publish segment %s: %w", it.ShotID, err)
 		}
 		listLines.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(segOut, "'", "'\\''")))
+		assembled = append(assembled, assembledSeg{path: segOut, dur: dur, transIn: it.TransitionIn, fadeSec: fadeIn})
 	}
 
 	if opts.CreditsCard != nil {
@@ -295,6 +362,11 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 			return fmt.Errorf("credits title card: %w", err)
 		}
 		listLines.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(creditsMP4, "'", "'\\''")))
+		credDur := cardSpec.Duration
+		if credDur <= 0 {
+			credDur = 3.6
+		}
+		assembled = append(assembled, assembledSeg{path: creditsMP4, dur: credDur})
 	}
 
 	concatList := filepath.Join(segDir, "concat.txt")
@@ -314,8 +386,90 @@ func CompositeWithFFmpeg(ctx context.Context, ffmpegPath string, workDir string,
 	if opts.NormalizeAudio || hasMusic || opts.BurnSubtitles {
 		concatTarget = filepath.Join(segDir, "pre_post.mp4")
 	}
-	if out, err := runToolCombined(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", "-movflags", "+faststart", concatTarget); err != nil {
-		return fmt.Errorf("ffmpeg concat: %v (%s)", err, truncateText(string(out), 280))
+	hasXfade := false
+	for k := 1; k < len(assembled); k++ {
+		if assembled[k].fadeSec > 0 {
+			hasXfade = true
+			break
+		}
+	}
+	if !hasXfade || len(assembled) < 2 {
+		if out, err := runToolCombined(ctx, ffmpegPath, "-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", "-movflags", "+faststart", concatTarget); err != nil {
+			return fmt.Errorf("ffmpeg concat: %v (%s)", err, truncateText(string(out), 280))
+		}
+	} else {
+		// Honor scene-change dissolve/fade transitions via frame-exact FFmpeg xfade + acrossfade
+		// while keeping non-dissolve boundaries as crisp cuts/seamless continues in one filtergraph.
+		var xArgs []string
+		xArgs = append(xArgs, "-y")
+		actualDurs := make([]float64, len(assembled))
+		for k, seg := range assembled {
+			xArgs = append(xArgs, "-i", seg.path)
+			d := probeMediaDuration(ctx, seg.path)
+			if d <= 0.1 {
+				d = seg.dur
+			}
+			actualDurs[k] = d
+		}
+		var fc []string
+		for k := range assembled {
+			fc = append(fc,
+				fmt.Sprintf("[%d:v]fps=%d,settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[vin%d]", k, fps, k),
+				fmt.Sprintf("[%d:a]aresample=%d,aformat=sample_fmts=fltp:channel_layouts=stereo,asetpts=PTS-STARTPTS[ain%d]", k, prof.AudioSampleRate, k),
+			)
+		}
+		vCur := "vin0"
+		aCur := "ain0"
+		cumDur := actualDurs[0]
+		for k := 1; k < len(assembled); k++ {
+			vNext := fmt.Sprintf("vx%d", k)
+			aNext := fmt.Sprintf("ax%d", k)
+			curDur := actualDurs[k]
+			if assembled[k].fadeSec > 0 {
+				d := assembled[k].fadeSec
+				maxD := math.Min(cumDur, curDur) * 0.30
+				if d > maxD {
+					d = maxD
+				}
+				if d >= 0.08 {
+					offset := math.Max(0.05, cumDur-d)
+					xtype := "fade"
+					if strings.EqualFold(strings.TrimSpace(assembled[k].transIn), "fade") {
+						xtype = "fadeblack"
+					}
+					fc = append(fc,
+						fmt.Sprintf("[%s][vin%d]xfade=transition=%s:duration=%.3f:offset=%.3f,settb=AVTB[%s]", vCur, k, xtype, d, offset, vNext),
+						fmt.Sprintf("[%s][ain%d]acrossfade=d=%.3f:c1=tri:c2=tri[%s]", aCur, k, d, aNext),
+					)
+					cumDur = offset + curDur
+					vCur = vNext
+					aCur = aNext
+					continue
+				}
+			}
+			fc = append(fc,
+				fmt.Sprintf("[%s][%s][vin%d][ain%d]concat=n=2:v=1:a=1[vc%d][%s];[vc%d]settb=AVTB[%s]", vCur, aCur, k, k, k, aNext, k, vNext),
+			)
+			cumDur += curDur
+			vCur = vNext
+			aCur = aNext
+		}
+		xArgs = append(xArgs,
+			"-filter_complex", strings.Join(fc, ";"),
+			"-map", "["+vCur+"]", "-map", "["+aCur+"]",
+			"-c:v", "libx264", "-preset", prof.VideoPreset, "-crf", fmt.Sprintf("%d", prof.VideoCRF),
+			"-profile:v", prof.VideoProfile, "-pix_fmt", "yuv420p",
+			"-c:a", "aac", "-ar", fmt.Sprintf("%d", prof.AudioSampleRate), "-ac", "2", "-b:a", prof.AudioBitrate,
+			"-movflags", "+faststart",
+			concatTarget,
+		)
+		if out, err := runToolCombined(ctx, ffmpegPath, xArgs...); err != nil {
+			msg := strings.TrimSpace(string(out))
+			if len(msg) > 500 {
+				msg = "..." + msg[len(msg)-500:]
+			}
+			return fmt.Errorf("ffmpeg dissolve assembly: %v (%s)", err, msg)
+		}
 	}
 	curInput := concatTarget
 	if opts.NormalizeAudio {

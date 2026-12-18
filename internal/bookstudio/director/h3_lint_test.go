@@ -73,6 +73,7 @@ func TestRepairPromptStructuredBeatsAndTwoPanelCard(t *testing.T) {
 		Bindings: []ReferenceBinding{
 			{Picture: 1, Subject: 1, Audio: 1, Role: RoleCharacter, Label: "Mr. White", ImagePath: "/tmp/char-1_card.png", RequiredInShot: true},
 			{Picture: 2, Subject: 2, Role: RoleEnvironment, Label: "Parlour", ImagePath: "/tmp/loc-1.png", RequiredInShot: true},
+			{Picture: 3, Subject: 3, Role: RoleObject, Label: "The Cursed Mummified Monkey's Paw", ImagePath: "/tmp/prop-paw.png", RequiredInShot: true},
 		},
 		ActorPositions: []StageActorPosition{
 			{SubjectIndex: 1, CharacterName: "Mr. White", Position: "seated left of the chess table", Posture: "leaning forward"},
@@ -96,6 +97,9 @@ func TestRepairPromptStructuredBeatsAndTwoPanelCard(t *testing.T) {
 	}
 	if !strings.Contains(sec.DetailedDescription, "closes their lips.") {
 		t.Fatalf("expected explicit mouth-closing instruction after </d>, got:\n%s", sec.DetailedDescription)
+	}
+	if strings.Contains(sec.DetailedDescription, "rests clearly in frame") || !strings.Contains(sec.DetailedDescription, "The single Cursed Mummified Monkey's Paw appearing in this shot is <Subject 3>.") {
+		t.Fatalf("expected non-duplicating handheld prop binding, got:\n%s", sec.DetailedDescription)
 	}
 	if sec.NonDiegeticMusic != "N/A" {
 		t.Fatalf("expected non_diegetic_music=N/A on dialogue clip, got %q", sec.NonDiegeticMusic)

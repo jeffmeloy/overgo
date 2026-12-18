@@ -808,9 +808,15 @@ func composeFallbackDescription(req DirectRequest, analysis SceneAnalysis) strin
 				parts = append(parts, strings.Join(posParts, "; ")+".")
 			}
 		}
+		// Bind any hero prop (<Subject K>) without saying it "rests in frame" (which causes H3
+		// to spawn a second duplicate copy resting on a table while an actor also holds the prop).
 		for _, b := range req.Bindings {
 			if b.Role == RoleObject && b.Subject > 0 && b.RequiredInShot {
-				parts = append(parts, fmt.Sprintf("<Subject %d> rests clearly in frame.", b.Subject))
+				lbl := strings.TrimSpace(b.Label)
+				if strings.HasPrefix(strings.ToLower(lbl), "the ") {
+					lbl = strings.TrimSpace(lbl[4:])
+				}
+				parts = append(parts, fmt.Sprintf("The single %s appearing in this shot is <Subject %d>.", lbl, b.Subject))
 			}
 		}
 

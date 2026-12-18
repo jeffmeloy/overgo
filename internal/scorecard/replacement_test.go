@@ -23,8 +23,8 @@ import (
 // measured, and the trunk held the approval before the candidate's first trial: then a restored record restores the
 // key, and a regressed one is a loss. An approval of another pin or control, none, a late one, a blocker, no frozen
 // protocol, no standing record or a short one restores nothing. Where the loads recorded their files dropped, the
-// history verifies the target itself: a key it holds stays held whatever its control shows, and one it finds regressed
-// stays regressed whatever an approved control shows. A cell from dropped files judged against a target whose start
+// history verifies the target itself: a key it holds stays held whatever its control shows, and an unfiled target stays
+// regressed whatever an approved control shows. A cell from dropped files judged against a target whose start
 // nobody recorded differs from it in that start alone, which the history cannot verify either (SQA-848). In every case
 // what the history says of the key (Restorations) is what it said with no control at all.
 func TestReplacementEvidenceCannotRewriteHistoricalRecovery(t *testing.T) {
@@ -151,7 +151,7 @@ func replacementCases(t *testing.T) []replacementCase {
 			ReplacementBlocked, "", ""},
 		{"a target its history holds stays held whatever its control shows", dropped, record(95, runrecord.LoadStartDropped), droppedKey, droppedPin, "", standing(ControlRegressed),
 			approval(droppedKey, droppedPin, protocol.ID, before), ReplacementHeld, "", ""},
-		{"a target its history finds regressed stays regressed whatever an approved control shows", dropped, record(140, runrecord.LoadStartDropped), droppedKey, droppedPin, "",
+		{"a target without a filing stays regressed whatever an approved control shows", dropped, record(140, runrecord.LoadStartDropped), droppedKey, droppedPin, "",
 			standing(ControlRestored), approval(droppedKey, droppedPin, protocol.ID, before), ReplacementBarred, "not back at its restoration target", ""},
 		// SQA-848: a cell measured from dropped files, as every serving load is since e9845213e, judged against a target
 		// read before any start was recorded differs from it in that start alone, which its history cannot verify.

@@ -26,6 +26,19 @@
       "title": "Restore Un-0 video-gen load-time to 0.423559 ms",
       "steps": [
         {
+          "id": "dispatch",
+          "title": "Route frozen matched controls to the lead. Refuse owner holds for this engineering decision. Keep the pretrial commitment, numerical target changes and outside acts protected.",
+          "verify": "go test ./internal/plan -count=1 -run '^(TestMatchedControlIsALeadDecision|TestAReplacementIsApprovedForOneKeyPinAndControl|TestAnAcceptedValueIsApprovedForOneKeyAndPin|TestADoctrineDecisionIsNeverTakenByRecommendation)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestRestorationControlsRequireTheExactScopeDecision|TestUnapprovedControlsStartNoWork|TestFiledLoadControlPreservesHistory)$'",
+          "files": [
+            "internal/plan",
+            "cmd/plan",
+            "cmd/validate",
+            "internal/scorecard/replacement.go",
+            "skill.md"
+          ],
+          "rationale": "A tool instructed the lead to escalate a matched timing comparison. Use the existing lead decision and dispatch paths. Require an explicit decision per key before measurement and reject changes to acceptance disguised as diagnostics."
+        },
+        {
           "id": "do",
           "title": "Restore Un-0 video-gen load-time. Preserve the dropped start and all attempts. Only an approved comparison can replace the filed target.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2521f5241b45be0e -target 0.42355899999999996 -filed scorecard-20261218T080043Z.json@d3daf3cc3c5f2d58244c336522327aed334f0c4c2490121f4925b4f2dbac243a",

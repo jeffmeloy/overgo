@@ -9,15 +9,16 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/runrecord"
+	"overgo/internal/scorecard/metric"
 )
 
 // causeUnrecordedStart is the cause a restoration is open for when the reading that set its target timed its load from
-// a start its attempts did not record (History.Restored): its history cannot verify it, and only such a restoration may
+// a start its attempts did not record (History.Restored): its history cannot verify it, and such a restoration may
 // be judged against an approved matched control instead (DecideReplacement).
 const causeUnrecordedStart = "a target from an unrecorded load start"
 
 // Unverifiable says the history cannot verify the restoration: it is open only because the reading that set its target
-// timed its load from a start its attempts did not record, the one cause an approved matched control may stand in for.
+// timed its load from a start its attempts did not record, independent of any control.
 func (restoration Restoration) Unverifiable() bool {
 	return restoration.Cause == causeUnrecordedStart
 }
@@ -26,6 +27,21 @@ func (restoration Restoration) Unverifiable() bool {
 // conditions that set the target: the one cause an accepted value may hold (DecideReplacement).
 func (restoration Restoration) OpenByValue() bool {
 	return restoration.Cause == string(regressed)
+}
+
+// NeedsControl says the history lacks a load start or an exact comparison was requested for a filed load whose
+// value alone missed its target. Unknown conditions, unbound targets and unrelated decisions grant no substitution.
+func (restoration Restoration) NeedsControl(approvals []Replacement) bool {
+	if restoration.Unverifiable() {
+		return true
+	}
+	if !restoration.OpenByValue() || restoration.Column != metric.Load || restoration.Target.Record == "" ||
+		len(restoration.Sources) != 1 || restoration.Sources[0].Start != runrecord.LoadStartDropped {
+		return false
+	}
+	return acceptanceOf(approvals, restoration.Key) == nil && slices.ContainsFunc(approvals, func(approval Replacement) bool {
+		return approval.Key == restoration.Key && approval.Pin == restoration.Target && !approval.Accepts() && approval.answered()
+	})
 }
 
 // Replacement is an approved replacement of one restoration key's pin, as the plan keeps it (plan.Replacement): the
@@ -65,8 +81,7 @@ type ReplacementOutcome string
 const (
 	// ReplacementHeld is a key its history holds back at its target: no replacement is asked for.
 	ReplacementHeld ReplacementOutcome = "held by its history"
-	// ReplacementBarred is a key its history judges, open for a cause other than an unrecorded start: a replacement
-	// cannot rewrite what the history can verify.
+	// ReplacementBarred is a key outside the scope of any applicable control.
 	ReplacementBarred ReplacementOutcome = "judged by its history"
 	// ReplacementBlocked is a key whose control cannot be had, for a recorded reason: accounted for, never restored.
 	ReplacementBlocked ReplacementOutcome = "blocked"
@@ -137,8 +152,9 @@ type ReplacedRestoration struct {
 // target its history holds stays held. One its history finds not back at its target by its value alone is accepted
 // where an answered decision accepted a value in the target's place (Replacement.Accepts) and its cell stands within
 // that value in its direction, and past its accepted value where it has moved beyond it; the history still says it is
-// not back (Restorations). One its history judges open for any other cause but an unrecorded start stays judged by its
-// history: replacement evidence verifies no history and rewrites none. A target its history cannot verify, and no
+// not back (Restorations). A filed load open by value can instead use
+// its exact approved comparison from the same dropped start and with the original margin. Other than those loads and
+// unrecorded starts the history alone judges the target. A target needing a control, and no
 // protocol is frozen for, is blocked where blocker records why its control cannot be had and omitted where nothing
 // does; one a protocol is frozen for is judged by its evidence, whatever a blocker says, and unmeasured where that
 // protocol is stale (ControlRecords.Stale); unmeasured where no record of its protocol stands for the code judged;
@@ -165,8 +181,10 @@ func DecideReplacement(restoration Restoration, blocker string, records ControlR
 		}
 		return say(ReplacementAccepted, "accepted by %s at %s: %s", accepted.Decision, cmp.Or(accepted.Landing, "the trunk's plan of "+accepted.Approved.UTC().Format(time.RFC3339)),
 			accepted.Reason)
-	case !restoration.Unverifiable():
+	case !restoration.NeedsControl(approvals):
 		return say(ReplacementBarred, "its history judges it, and a replacement rewrites no history: %s", restoration.Open)
+	case restoration.OpenByValue() && records.Protocol == nil:
+		return say(ReplacementUnmeasured, "no frozen comparison stands for the filed load")
 	case records.Protocol == nil && blocker != "":
 		return say(ReplacementBlocked, "%s", blocker)
 	case records.Protocol == nil:

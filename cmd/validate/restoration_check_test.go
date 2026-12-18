@@ -186,13 +186,19 @@ func (fixture *restorationFixture) commitPlanAt(message, extra string, at time.T
 // a key, frozen when fixture.frozen says.
 func (fixture *restorationFixture) freeze(name string, together ...string) runrecord.RestorationProtocol {
 	fixture.t.Helper()
+	return fixture.freezeWithMargin(name, 10, together...)
+}
+
+// freezeWithMargin freezes the fixture control with the given allowance in milliseconds.
+func (fixture *restorationFixture) freezeWithMargin(name string, margin float64, together ...string) runrecord.RestorationProtocol {
+	fixture.t.Helper()
 	var comparisons []runrecord.RestorationComparison
 	for _, decided := range append([]string{name}, together...) {
 		reading := runrecord.ReadingLoad
 		if fixture.columns[decided] == metric.FirstOutput {
 			reading = runrecord.ReadingWholeOutput
 		}
-		comparisons = append(comparisons, runrecord.RestorationComparison{Key: fixture.keys[decided], Reading: reading, Target: fixture.targets[decided], Margin: 10})
+		comparisons = append(comparisons, runrecord.RestorationComparison{Key: fixture.keys[decided], Reading: reading, Target: fixture.targets[decided], Margin: margin})
 	}
 	protocol := runrecord.RestorationProtocol{
 		Version: artifact.InitialDocumentVersion, Comparisons: comparisons,
@@ -295,6 +301,75 @@ func (fixture *restorationFixture) check(column metric.Name) (controls, historie
 		}
 	}
 	return controls, histories, said.String(), err
+}
+
+// TestFiledLoadControlPreservesHistory checks the single-key path used by a live gap. Both loads recorded their
+// starts, and history still reads 140 ms. Only the approved pair with its original allowance can restore the gap.
+func TestFiledLoadControlPreservesHistory(t *testing.T) {
+	t.Parallel()
+	names := []string{"matched", "other", "loss", "short", "cost", "wider", "late", "refiled"}
+	var loads []restorationLoad
+	for _, name := range names {
+		loads = append(loads, restorationLoad{name: name, column: metric.Load, start: runrecord.LoadStartDropped,
+			commit: strings.Repeat("a", 40), readings: []float64{100, 101, 99, 100, 102, 100, 130, 140}})
+	}
+	fixture := newRestorationFixture(t, loads)
+	history := testcheck.Must(scorecard.OpenHistory(fixture.ctx, fixture.roots.Store))(t)
+	filed := history.Records()[6]
+	targets := map[string]scorecard.Target{}
+	var approvals []map[string]any
+	for _, name := range names {
+		key := fixture.keys[name]
+		target := scorecard.Target{Value: fixture.targets[name], Record: filed.Name, Digest: filed.Digest}
+		targets[key] = target
+		original := testcheck.Must(history.Restorations(map[string]scorecard.Target{key: target}))(t)[0]
+		if !original.OpenByValue() || len(original.Sources) != 1 {
+			t.Fatalf("%s history = %+v, want a filed decline by value", name, original)
+		}
+		margin := original.Sources[0].Allowed
+		if name == "wider" {
+			margin++
+		}
+		protocol := fixture.freezeWithMargin(name, margin)
+		if name != "other" {
+			approval := fixture.replacement(name, "replace-"+name, target.Value, protocol.ID, "compare like starts")
+			if name == "refiled" {
+				target.Digest = strings.Repeat("b", 64)
+			}
+			approval["filing"] = target.Filing()
+			approvals = append(approvals, approval)
+		}
+	}
+	head := fixture.commitPlan("approve the filed comparisons", planMembers(t, approvals, nil))
+	for _, name := range names {
+		load, started, trials := 95.0, time.Now().Add(time.Minute), 2*scorecard.RestorationTrials
+		switch name {
+		case "loss":
+			load = 140
+		case "short":
+			trials--
+		case "late":
+			started = time.Now().Add(-time.Minute)
+		}
+		fixture.measureWith(name, head, load, started, trials, func(trial *runrecord.RestorationTrial) {
+			if name == "cost" && trial.Arm == runrecord.ArmCandidate {
+				trial.PeakHostBytes *= 2
+			}
+		})
+	}
+	store := testcheck.Must(overgodb.OpenReadOnly(fixture.roots.Store))(t)
+	defer func() { testcheck.NoError(t, store.Close()) }()
+	current, _ := history.Newest()
+	for _, name := range names {
+		key := fixture.keys[name]
+		one := map[string]scorecard.Target{key: targets[key]}
+		replaced := testcheck.Must(replacedRestorations(fixture.ctx, fixture.repo, store, history.Live(current.Rows), one, head, fixture.pinned))(t)
+		got := history.WithReplacements(replaced).Restored(current.Rows, one)
+		if (got == nil) != (name == "matched") || !strings.Contains(replaced[0].Open, "reads 140") || history.Restored(current.Rows, one) == nil {
+			t.Errorf("%s gap: %v, control %s (%s), history %q, want only the matched gap restored and the original reading preserved",
+				name, got, replaced[0].Outcome, replaced[0].Why, replaced[0].Open)
+		}
+	}
 }
 
 // TestRestorationControlsRequireTheExactScopeDecision holds a matched control to standing in for a pin only under an

@@ -962,7 +962,7 @@ func (target Target) String() string {
 //   - and then by value: back when it is not worse than the target by more than a reading of its column states
 //     (Cell.allows), the target holding already what the cell's readings allowed (Gap)
 //
-// A target open only for an unrecorded start that an approved matched control restores is restored, and one not back by
+// An approved comparison can restore an unrecorded start or a filed load open by value alone. A target open by
 // its value alone whose cell stands within the value an answered decision accepted in its place is held
 // (WithReplacements, DecideReplacement): the history still says what it says of it (Restorations).
 func (history History) Restored(rows []Row, targets map[string]Target) error {

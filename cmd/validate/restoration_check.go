@@ -173,8 +173,7 @@ func controlAdmission(ctx context.Context, root, pinned string) (func(runrecord.
 // margin while the plan holds substitutionDecision open); the records of the protocol frozen for the key in store, the
 // one that stands for the commit judged (recordStands) and the others; and the approvals the plan at root keeps since
 // pinned (approvalsOf), a matched control's or an accepted value's. Approvals are read wherever the history holds some
-// target open, so an accepted value holds a key the history verifies; the store's controls only where it cannot verify
-// some target, so an accepted key costs no store work.
+// target open. Only keys needing a control read its records, including when a gap asks about just one filed load.
 func replacedRestorations(ctx context.Context, root string, store artifact.Reader, history scorecard.History, targets map[string]scorecard.Target,
 	judged, pinned string) ([]scorecard.ReplacedRestoration, error) {
 	restorations, err := history.Restorations(targets)
@@ -192,7 +191,8 @@ func replacedRestorations(ctx context.Context, root string, store artifact.Reade
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(restorations, scorecard.Restoration.Unverifiable) {
+	needsControl := func(restoration scorecard.Restoration) bool { return restoration.NeedsControl(approvals) }
+	if !slices.ContainsFunc(restorations, needsControl) {
 		return decideAlone(approvals), nil
 	}
 	drafts, blockers, err := controlDrafts(ctx, store, restorations, "")
@@ -210,25 +210,35 @@ func replacedRestorations(ctx context.Context, root string, store artifact.Reade
 	code := sync.OnceValues(func() (*codeReach, error) { return newCodeReach(ctx, root) })
 	machine := sync.OnceValues(controlMachine)
 	replaced := make([]scorecard.ReplacedRestoration, 0, len(restorations))
-	controls := map[string]string{}
+	controls := map[string]*controlDraft{}
 	for _, draft := range drafts {
 		for _, key := range draft.keys() {
-			controls[key] = draft.control
+			controls[key] = &draft
 		}
 	}
 	for _, restoration := range restorations {
+		if !needsControl(restoration) {
+			replaced = append(replaced, scorecard.DecideReplacement(restoration, "", scorecard.ControlRecords{}, approvals))
+			continue
+		}
 		records, err := controlRecords(ctx, store, code, restoration.Key, judged)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", restoration.Key, err)
 		}
-		switch control := controls[restoration.Key]; {
-		case records.Protocol == nil || records.Protocol.Control == control:
-		case control == "":
+		draft := controls[restoration.Key]
+		switch protocol := records.Protocol; {
+		case protocol == nil:
+		case draft == nil:
 			records.Stale = fmt.Sprintf("its frozen protocol %s builds %.12s, and no one commit's attempt set its target now: %s", records.Protocol.ID, records.Protocol.Control,
 				cmp.Or(blockers[restoration.Key], "no draft names one"))
-		default:
-			records.Stale = fmt.Sprintf("its frozen protocol %s builds %.12s, not %.12s, whose attempt set its target: freeze it again", records.Protocol.ID,
-				records.Protocol.Control, control)
+		case protocol.Control != draft.control:
+			records.Stale = fmt.Sprintf("its frozen protocol %s builds %.12s, not %.12s, whose attempt set its target: freeze it again", protocol.ID,
+				protocol.Control, draft.control)
+		case restoration.OpenByValue() && (protocol.Start != restoration.Sources[0].Start || len(protocol.Comparisons) != 1 ||
+			!slices.Contains(draft.comparisons, protocol.Comparisons[0]) || protocol.Comparisons[0].Key != restoration.Key ||
+			protocol.Model != draft.model || protocol.Recipe != draft.recipe || protocol.Task != draft.task ||
+			protocol.Preset != draft.preset || protocol.Policy != draft.policy || protocol.UserSize != draft.userSize):
+			records.Stale = fmt.Sprintf("protocol %s differs from the filed load, its start or its allowance", protocol.ID)
 		}
 		// A new calibration moves its own alias alone. The older comparison
 		// can still have a passing record but no longer decides this key.
@@ -238,8 +248,7 @@ func replacedRestorations(ctx context.Context, root string, store artifact.Reade
 				return nil, fmt.Errorf("%s: %w", restoration.Key, err)
 			}
 			if found {
-				control := cmp.Or(controls[restoration.Key], calibration.Terms.Control)
-				why, err := calibrationSuperseded(ctx, root, machine, calibration, control)
+				why, err := calibrationSuperseded(ctx, root, machine, calibration, draft.control)
 				if err != nil {
 					return nil, fmt.Errorf("%s: %w", restoration.Key, err)
 				}

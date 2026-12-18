@@ -22,21 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "scorecard-regressed-2521f5241b45be0e",
-      "title": "Restore Un-0 video-gen load-time to 0.423559 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 video-gen load-time. Preserve the dropped start and all attempts. Only an approved comparison can replace the filed target.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2521f5241b45be0e -target 0.42355899999999996 -filed scorecard-20261218T080043Z.json@d3daf3cc3c5f2d58244c336522327aed334f0c4c2490121f4925b4f2dbac243a",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Un-0 load-time, {Metric:load phase Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 0.246759 to 0.475839 (+0.22908, +92.8%, allowed 0.1768; load phase, the median of its run's attempts)\nScorecard scorecard-20261218T080043Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
       "id": "qwen4",
       "title": "Qualify native Q8_0 without relaxing any bound. Test accumulated routing drift against the pinned parent. Changing only the first disputes failed. Forcing routes from layer 8 is diagnostic only. Never serve exact products, oracle routes or prompt-specific fixes.",
       "steps": [

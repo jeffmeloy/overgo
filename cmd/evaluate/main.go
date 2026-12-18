@@ -213,7 +213,15 @@ func run() error {
 	suiteOut := flag.String("suite-out", "", "with a -build- flag or -replay-bridges: the suite or report file to write")
 	cpuProfile := flag.String("cpuprofile", "", "write a Go CPU profile of this process to the file (the host side of a pass; a worker's file is its own)")
 	readingsPath := flag.String("readings", "", "run the preset-readings campaign this file declares (guidance-ops/preset-readings): each model's reference and each preset drawn at a person's size, judged once, and each preset read against the reference, every step a process of this build; its records, verdicts and logs go to the campaign's out directory, from which a run again resumes")
+	repairs := flag.String("repair-panel", "", "freeze chronological repair waves through this full history commit from local gate records without invoking any model")
+	replayRepairs := flag.String("replay-repairs", "", "reconstruct a frozen repair panel from its evidence ID and immutable history")
 	flag.Parse()
+	if *repairs != "" || *replayRepairs != "" {
+		if flag.NFlag() != 1 || flag.NArg() != 0 {
+			return errors.New("usage: evaluate -repair-panel <commit> | -replay-repairs <evidence>")
+		}
+		return repairPanel(ctx, *repairs, *replayRepairs)
+	}
 	var heldout, weight, renderArgs, unrelated bool
 	flag.Visit(func(f *flag.Flag) {
 		switch f.Name {

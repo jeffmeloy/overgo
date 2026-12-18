@@ -22,22 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "rsi",
-      "title": "Measure local repair and evidence reuse on unseen waves. Keep the verifier outside solver writes.",
-      "steps": [
-        {
-          "id": "stage0-panel-and-ledger",
-          "title": "Freeze the T3 repair panel and cost accounting in OvergoDB. Use only historical landing evidence on the host.",
-          "verify": "go test ./internal/pilot -count=1 -run '^(TestRepairPanelFreezesChronologicalWavesAndHarness|TestRepairLedgerCountsFailuresAndExpiresEvidence)$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^TestRepairPanelRejectsUnboundHistory$'",
-          "files": [
-            "internal/pilot",
-            "cmd/evaluate"
-          ],
-          "rationale": "../overgo_plans/strategy.md T3. Freeze about 320 verified repairs in chronological waves, canonical distillation and opt-in failure schemas, code or model expiry keys and fixed internal/agentloop lookup, patch, compiler/test, context and turn bounds. Count attempts, failures, retries and cost per verified fix. Record proposer, predicted vs measured effects and owner decisions per landing, unknowns explicit. No live capture, solver or training. Stage 1 waits for qwen4-serving/comparison."
-        }
-      ]
-    },
-    {
       "id": "pilots",
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [

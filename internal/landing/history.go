@@ -370,6 +370,26 @@ func undoProof(body string) string {
 	return cmp.Or(proof, undoUnrecorded)
 }
 
+// AssertionChecks returns the exact checks that caught a restoration to
+// parent. Keep the whole batch out if any of its checks lacks evidence.
+func AssertionChecks(body, parent string) []string {
+	if len(parent) < 12 || undoProof(body) != undoAssertion {
+		return nil
+	}
+	_, section, _ := strings.Cut(body, undoSection+"\n")
+	section, _, _ = strings.Cut(section, "\n\n")
+	var checks []string
+	for line := range strings.Lines(section) {
+		change, failure, ok := strings.Cut(line, undoFails)
+		_, check, bound := strings.Cut(change, " restored to "+parent[:12]+", ")
+		if !ok || !strings.HasPrefix(failure, planverify.ErrAssertion.Error()) || !bound || check == "" {
+			return nil
+		}
+		checks = append(checks, check)
+	}
+	return checks
+}
+
 // retestLogRun is one run of the re-test as its runners' log says it (readRetests): the commit it ran at, when it began
 // and when it ended where its log says so (none for a run the next one's start cut off), how it ended and after how
 // long, the tests that passed, those that failed with their walls, the failed tests whose assertion its output shows,

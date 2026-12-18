@@ -1,10 +1,12 @@
 package inference
 
 import (
+	"math"
 	"slices"
 	"testing"
 
 	"overgo/internal/gguf"
+	"overgo/internal/roundoff"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
 	"overgo/internal/tokenizer"
@@ -89,5 +91,33 @@ func TestContinuationTokensScoreAcrossAMergedBoundary(t *testing.T) {
 	// A candidate that adds nothing at all is still refused.
 	if _, _, err := runner.continuationTokens("Answer:", []string{""}, false); err == nil {
 		t.Fatal("empty candidate accepted")
+	}
+}
+
+// TestForcedChoicesRequireSharedTokens checks full-answer scoring, ties,
+// invalid token IDs and the common teacher-forced prefix.
+func TestForcedChoicesRequireSharedTokens(t *testing.T) {
+	t.Parallel()
+	logits := []float32{0, 0, 0, 0, 1, 0}
+	answers := [][]int{{2, 0}, {2, 1}}
+	scores := testcheck.Must(ScoreForcedChoices(logits, 3, answers))(t)
+	want := -math.Log(3) - math.Log(1+2*math.Exp(-1))
+	if scores.Tied || scores.Index != 1 || math.Abs(scores.Values[1]-want) > float64(len(logits))*roundoff.F64Epsilon {
+		t.Fatalf("wrong full-answer likelihood: %+v", scores)
+	}
+	if !testcheck.Must(ScoreForcedChoices(make([]float32, len(logits)), 3, answers))(t).Tied {
+		t.Fatal("lost a tied choice")
+	}
+	for _, bad := range [][][]int{nil, {{2, 0}}, {nil, nil}, {{1, 0}, {2, 1}}, {{2, 0}, {2}}, {{2, -1}, {2, 0}}, {{2, 0}, {2, 3}}} {
+		if _, err := ScoreForcedChoices(logits, 3, bad); err == nil {
+			t.Fatal("accepted incompatible choices", bad)
+		}
+	}
+	if _, err := ScoreForcedChoices(logits[1:], 3, answers); err == nil {
+		t.Fatal("accepted a partial row")
+	}
+	logits[0] = float32(math.NaN())
+	if _, err := ScoreForcedChoices(logits, 3, answers); err == nil {
+		t.Fatal("ignored a non-answer logit")
 	}
 }

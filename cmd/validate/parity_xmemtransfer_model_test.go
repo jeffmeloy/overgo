@@ -39,3 +39,31 @@ func TestXMemTransferMatchesPublishedLookupAndReader(t *testing.T) {
 		t.Fatalf("did not reject an unbound table at the identity check: %v", err)
 	}
 }
+
+// TestXMemTransferMatchesPublishedBackboneAndContinuations compares the
+// live released direction against the original wrapper on every arm.
+func TestXMemTransferMatchesPublishedBackboneAndContinuations(t *testing.T) {
+	t.Parallel()
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	reference := func(name string) string { return roots.References("xmemtransfer-4e530863", name) }
+	var out bytes.Buffer
+	err := runParity([]string{"xmemtransfer", "-model", reference("reader.safetensors"), "-live", reference("live-1001bb4d.safetensors")}, &out)
+	if err != nil {
+		t.Fatalf("live published reader parity failed: %v\n%s", err, out.String())
+	}
+	for _, want := range []string{"1009 positions", "16144 addresses", "1033216 memory values", "FP32 residency", "native weights with exact products"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in %s", want, out.String())
+		}
+	}
+	for _, want := range []string{"1 load, 75 calls", "disabled 140 logit rows", "matched 140 logit rows", "wrong 140 logit rows", "0/25 choices changed, 0 ties"} {
+		count := 2
+		if want == "0/25 choices changed, 0 ties" {
+			count = 6
+		}
+		if strings.Count(out.String(), want) != count {
+			t.Fatalf("expected %d reports of %q in %s", count, want, out.String())
+		}
+	}
+	t.Log(out.String())
+}

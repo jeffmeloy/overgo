@@ -74,13 +74,13 @@ func xmemVocabulary(tokens []string) ([]uint64, int, error) {
 
 // canonicalize verifies the whole vocabulary before rebuilding the twelve
 // inputs. The recorded canonical sequences serve only as expected values.
-func (r *xmemRecord) canonicalize(root string) (int, int, error) {
+func (r *xmemRecord) canonicalize(root string) ([]uint64, int, error) {
 	roots, err := dataroot.Resolve()
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
 	read := func(path string, out any) error {
-		raw, err := artifact.ReadContentFile(dataroot.ReadPath(path))
+		raw, err := artifact.ReadContentFile(path)
 		if err != nil || artifact.SHA256Hex(raw) != r.Inputs[filepath.Base(path)] {
 			return errors.Join(err, fmt.Errorf("xmemtransfer: changed input %s", path))
 		}
@@ -94,30 +94,30 @@ func (r *xmemRecord) canonicalize(root string) (int, int, error) {
 		} `json:"added_tokens"`
 	}
 	if err := read(filepath.Join(root, "tokenizer.json"), &vocab); err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
 	tokens := make([]string, len(vocab.Model.Vocab)+len(vocab.Added))
 	for token, id := range vocab.Model.Vocab {
 		if id < 0 || id >= len(tokens) || tokens[id] != "" {
-			return 0, 0, fmt.Errorf("xmemtransfer: invalid base token %d", id)
+			return nil, 0, fmt.Errorf("xmemtransfer: invalid base token %d", id)
 		}
 		tokens[id] = token
 	}
 	for _, t := range vocab.Added {
 		if t.ID < 0 || t.ID >= len(tokens) || tokens[t.ID] != "" {
-			return 0, 0, fmt.Errorf("xmemtransfer: invalid added token %d", t.ID)
+			return nil, 0, fmt.Errorf("xmemtransfer: invalid added token %d", t.ID)
 		}
 		tokens[t.ID] = t.Content
 	}
 	ids, count, err := xmemVocabulary(tokens)
 	if err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
 	// Compact JSON of VocabCanonicalizer.build_id_map with the identical
 	// Qwen3.5-0.8B-Base dc7cdfe2 and 4B-Base 1001bb4d tokenizer.
 	got, err := artifact.JSONID(artifact.KindFile, ids)
 	if err != nil || got.DigestHex() != "81b6d301513ecef3b2c51fe7cc994108898326e271489443adfc2531d5ba8271" {
-		return 0, 0, errors.Join(err, fmt.Errorf("xmemtransfer: canonical vocabulary differs (%d IDs, %s)", count, got))
+		return nil, 0, errors.Join(err, fmt.Errorf("xmemtransfer: canonical vocabulary differs (%d IDs, %s)", count, got))
 	}
 	var panel struct {
 		Development []struct {
@@ -126,12 +126,12 @@ func (r *xmemRecord) canonicalize(root string) (int, int, error) {
 		}
 	}
 	if err := read(roots.References("platokeys-0749065b", "requests.json"), &panel); err != nil {
-		return 0, 0, err
+		return nil, 0, err
 	}
 	var sequences [][]uint64
 	for _, p := range panel.Development {
 		if len(p.Donor.IDs) != len(p.Content) {
-			return 0, 0, errors.New("xmemtransfer: token and content spans differ")
+			return nil, 0, errors.New("xmemtransfer: token and content spans differ")
 		}
 		var caption []uint64
 		for i, keep := range p.Content {
@@ -140,24 +140,24 @@ func (r *xmemRecord) canonicalize(root string) (int, int, error) {
 			}
 			id := p.Donor.IDs[i]
 			if id < 0 || id >= len(ids) {
-				return 0, 0, fmt.Errorf("xmemtransfer: caption token %d outside the base vocabulary", id)
+				return nil, 0, fmt.Errorf("xmemtransfer: caption token %d outside the base vocabulary", id)
 			}
 			caption = append(caption, ids[id])
 		}
 		if len(caption) < 2 {
-			return 0, 0, errors.New("xmemtransfer: incomplete caption")
+			return nil, 0, errors.New("xmemtransfer: incomplete caption")
 		}
 		sequences = append(sequences, caption)
 	}
 	if len(sequences) == 0 {
-		return 0, 0, errors.New("xmemtransfer: no captions")
+		return nil, 0, errors.New("xmemtransfer: no captions")
 	}
 	sequences = append(sequences, sequences[0][:1], sequences[0][:2])
 	if !slices.EqualFunc(sequences, r.Sequences, slices.Equal[[]uint64]) {
-		return 0, 0, errors.New("xmemtransfer: canonical caption or prefix differs")
+		return nil, 0, errors.New("xmemtransfer: canonical caption or prefix differs")
 	}
 	r.Sequences = sequences
-	return len(ids), count, nil
+	return ids, count, nil
 }
 
 // lookup follows engram/hashing.py NgramHasher from oldest to newest,
@@ -233,13 +233,14 @@ func xmemGate(hidden, hScale, kScale []float32, key []float64, bias, epsilon flo
 
 func xmemParity(flags *flag.FlagSet, args []string) (err error) {
 	path := flags.String("model", "", "pinned XMemTransfer reader beside its base tokenizer.json, using the recorded PlatoKeys captions")
+	live := flags.String("live", "", "also compare the released memory transfer with the pinned live captures")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if *path == "" || flags.NArg() != 0 {
-		return errors.New("xmemtransfer: provide -model <reader.safetensors> only")
+		return errors.New("xmemtransfer: provide -model <reader.safetensors> and optional -live <reference.safetensors>")
 	}
-	src, err := safetensors.OpenFile(*path)
+	src, err := safetensors.OpenFile(dataroot.ReadPath(*path))
 	if err != nil {
 		return err
 	}
@@ -280,8 +281,7 @@ func xmemParity(flags *flag.FlagSet, args []string) (err error) {
 	}
 	// Compare every result bit to the upstream double reader rounded once
 	// to F32. Report the original F32 kernel's rounding separately.
-	key := hostmath.LinearFloat64(memory, data["key"], nil, n, features, width)
-	value := hostmath.LinearFloat64(memory, data["value"], nil, n, features, width)
+	key, value := xmemProducts(memory, data, n, features, width)
 	for i := range n {
 		start, end := i*width, (i+1)*width
 		gate := xmemGate(data["hidden"][start:end], data["hidden_norm"], data["key_norm"], key[start:end], float64(data["bias"][0]), r.Epsilon)
@@ -299,6 +299,13 @@ func xmemParity(flags *flag.FlagSet, args []string) (err error) {
 	if !checked.Finite64(gap) || !checked.Finite64(delta) {
 		return errors.New("xmemtransfer: incomplete F32 comparison")
 	}
-	_, err = fmt.Fprintf(flags.Output(), "XMemTransfer reader only, %d token IDs, %d canonical IDs, %d sequences, %d positions, %d addresses, %d memory values, %d gates and %d contributions exact after F64 to F32 rounding. Upstream F32 maximum differences %.9g and %.9g.\n", tokens, canonical, len(r.Sequences), n, len(r.Indices), len(memory), n, len(value), gap, delta)
-	return err
+	_, err = fmt.Fprintf(flags.Output(), "XMemTransfer reader only, %d token IDs, %d canonical IDs, %d sequences, %d positions, %d addresses, %d memory values, %d gates and %d contributions exact after F64 to F32 rounding. Upstream F32 maximum differences %.9g and %.9g.\n", len(tokens), canonical, len(r.Sequences), n, len(r.Indices), len(memory), n, len(value), gap, delta)
+	if err != nil || *live == "" {
+		return err
+	}
+	return r.live(flags.Output(), *live, src.Tensors["tables"], tokens, canonical, data)
+}
+
+func xmemProducts(memory []float64, data map[string][]float32, n, features, width int) ([]float64, []float64) {
+	return hostmath.LinearFloat64(memory, data["key"], nil, n, features, width), hostmath.LinearFloat64(memory, data["value"], nil, n, features, width)
 }

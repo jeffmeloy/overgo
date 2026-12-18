@@ -700,6 +700,11 @@ func (r heldRunner) forwardCachedProjectedChunkModeLocked(
 				return reference.Value{}, nil, fmt.Errorf("inference layer %d deepstack input: %w", layerIndex, err)
 			}
 		}
+		if capture != nil && capture.edit != nil && capture.editLayer == layerIndex {
+			if err := capture.intervene(&activation); err != nil {
+				return reference.Value{}, nil, err
+			}
+		}
 		capture.set(layerIndex, activation)
 		var past *LayerCache
 		if plan.SharedKV {

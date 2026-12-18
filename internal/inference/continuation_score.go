@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
+	"overgo/internal/checked"
 	"overgo/internal/sequencescore"
 	"overgo/internal/tokenizer"
 )
@@ -323,4 +325,36 @@ func (r heldRunner) scoreContinuationsDeviceLocked(
 		}
 	}
 	return result, nil
+}
+
+// ScoreForcedChoices scores equal-length continuations that share all
+// tokens except the last. The first logits row predicts the first token.
+// All choices use the same teacher-forced forward and full vocabulary.
+func ScoreForcedChoices(logits []float32, vocabulary int, answers [][]int) (sequencescore.Selection, error) {
+	if vocabulary <= 0 || len(answers) < 2 || len(answers[0]) == 0 || checked.Length(logits, len(answers[0]), vocabulary) != nil {
+		return sequencescore.Selection{}, errors.New("inference: incompatible forced choices")
+	}
+	n := len(answers[0])
+	for _, ids := range answers[1:] {
+		if len(ids) != n || !slices.Equal(answers[0][:n-1], ids[:n-1]) {
+			return sequencescore.Selection{}, errors.New("inference: forced choices require one common prefix")
+		}
+	}
+	scores := make([]sequencescore.Score, len(answers))
+	for pos := range n {
+		row := logits[pos*vocabulary : (pos+1)*vocabulary]
+		norm, err := logNormalizer(row)
+		if err != nil {
+			return sequencescore.Selection{}, err
+		}
+		for i, ids := range answers {
+			v, err := negativeLogProbabilityNormalized(row, norm, ids[pos])
+			if err != nil {
+				return sequencescore.Selection{}, err
+			}
+			scores[i].LogProbability -= v
+			scores[i].Tokens++
+		}
+	}
+	return sequencescore.Select(scores, sequencescore.NormalizationSum)
 }

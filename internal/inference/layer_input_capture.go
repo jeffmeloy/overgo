@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 
+	"overgo/internal/checked"
+	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/tensor"
 	"overgo/internal/tensor/reference"
@@ -13,6 +15,8 @@ import (
 )
 
 type layerInputCapture struct {
+	editLayer int
+	edit      func([]float32) error
 	order     []int32
 	requested map[int32]struct{}
 	values    map[int32]reference.Value
@@ -198,4 +202,49 @@ func (c *layerInputCapture) result(expectedExtent, expectedTokens int) (referenc
 		}
 	}
 	return result, nil
+}
+
+// intervene isolates a single edit from the activation that produced it.
+// A failed edit cannot leak a partially written matrix into attention.
+func (c *layerInputCapture) intervene(value *reference.Value) error {
+	data := slices.Clone(value.Data)
+	if err := c.edit(data); err != nil {
+		return err
+	}
+	if !checked.AllFinite32(data) {
+		return errors.New("inference: nonfinite layer intervention")
+	}
+	c.edit = nil
+	value.Data = data
+	return nil
+}
+
+// ProbeLayerLogits runs an uncached sequence with one intervention on the
+// input to a layer and returns the trailing rows of vocabulary logits.
+// The edit receives a private matrix in token order after a complete block.
+// It runs under the runner lock and must not call back into the runner.
+func (r *Runner) ProbeLayerLogits(ctx context.Context, ids []tokenizer.TokenID, layer, last int, edit func([]float32) error) ([]float32, error) {
+	held, err := r.lockOpen()
+	if err != nil {
+		return nil, err
+	}
+	defer r.mu.Unlock()
+	if !r.forwardProgram().LayerCapture() || r.hasPreloadedWeights() && r.program.Model.CachedGraph() == model.CachedGraphDense ||
+		layer <= 0 || layer >= len(r.weights.Layers) || last <= 0 || last > len(ids) || edit == nil {
+		return nil, errors.New("inference: invalid layer probe or unsupported capture path")
+	}
+	capture := &layerInputCapture{attnLayer: -1, editLayer: layer, edit: edit}
+	hidden, _, err := held.forwardCachedProjectedChunkModeLocked(ctx, ids, nil, modelapi.ProjectedInputs{}, true, capture)
+	if err != nil {
+		return nil, err
+	}
+	if capture.edit != nil {
+		return nil, errors.New("inference: layer intervention did not run")
+	}
+	tail, err := hidden.Rows(uint64(len(ids)-last), uint64(last))
+	if err != nil {
+		return nil, err
+	}
+	logits, err := held.logitsBatch(ctx, held.outputTensor(), tail)
+	return logits.Data, err
 }

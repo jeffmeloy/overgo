@@ -22,76 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "pilots",
-      "title": "Qualify the Qwen4 bridge and released XMemTransfer reader independently. Freeze each candidate, controls and decision before its own audit. Keep native or exact lookup on uncertainty.",
-      "steps": [
-        {
-          "id": "memory-live-reference",
-          "title": "Replay the released XMemTransfer direction from Qwen3.5-0.8B to Qwen3.5-4B-Base on identical inputs with pinned upstream code and checkpoints before any new reader fit.",
-          "verify": "go test -tags=modeltest ./cmd/validate -count=1 -run '^(TestXMemTransferMatchesPublishedLookupAndReader|TestXMemTransferMatchesPublishedBackboneAndContinuations)$' \u0026\u0026 go test -tags=modeltest ./internal/pilot -count=1 -run '^TestPublishedMemoryReaderMatchesLiveUpstreamOnSharedInputs$'",
-          "card_work": true,
-          "files": [
-            "internal/pilot",
-            "internal/inference",
-            "cmd/validate"
-          ],
-          "rationale": "Wrapper 4e530863 and base 1001bb4d. Disable, match and shift keys on 25 inputs. Bind IDs, addresses, values, layer 10 gates, residuals, all logits, effects vs disabled and full answers. Separate reader math from FP16 vs FP32 drift. Native diverged after block 0 and missed a wrong-key logit by 8.58 despite 75 matching choices. Keep native unqualified. Verify FP32 residency and the ExactProducts control under unchanged bounds. Charge loads, time and peak. No training, reverse credit or serving change."
-        },
-        {
-          "id": "qwen4",
-          "title": "Test template-inclusive Qwen4 conditioning against native MOSS and small controls. Keep content-only diagnostic. Compare matched exports with and without verified native rows. Drop the floor-level photo question from the joint objective before sealing.",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$' \u0026\u0026 go test ./internal/pilot -count=1 -run '^TestBridgeAuditRequiresDiscriminationAndPredeclaredTieRule$'",
-          "card_work": true,
-          "files": [
-            "internal/composition",
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "9b57ea4d. Cache vs export had one spatial win and nine ties, tail 0.5. Check prefix and empty invariance, exclusions and spatial discrimination on development. Freeze power, budget, fallback and zero allowed loss on spatial and protected tasks. Require paired quality gain. A tie keeps native unless approved before sealing for lower whole-recipe peak-device-memory beyond noise with the same donor already loaded. Count cache, switching, latency, failures and retention. Audit fresh families once.",
-          "depends_on": [
-            "qwen4-serving/encoder"
-          ]
-        },
-        {
-          "id": "frozen-memory",
-          "title": "Test frozen Qwen3.5-4B to Qwen2.5-0.5B memory only on facts the donor recalls and target misses without context. Otherwise name the dataset as source. Try a compatible frozen table and reader first. Require separate approval, budget and cmd/train for any fit.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestRepresentationBridgePromotion$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestFrozenMemoryTransferRequiresCostedRetrievalAndFreshFamilies$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestMemoryWritesRequireAuditedGainRecurringStaleFactsAndApproval$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestMemoryChangesInvalidatePrefixKVAndRecurrentState$' \u0026\u0026 go test ./internal/pilot -count=1 -run '^TestMemoryTransferSeparatesDonorRecallFromDatasetReadout$'",
-          "card_work": true,
-          "files": [
-            "internal/representation",
-            "internal/composition",
-            "internal/bridgetrain",
-            "internal/inference",
-            "internal/modelrecipe",
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "Neither model recalled these facts unaided. With facts supplied the 0.5B chose 15/15 but generated 0/15. Before any fit verify source advantage on development by log probability of the full answer without facts or choices in the prompt against matched alternatives. Report generation separately. Preserve supplied corrections and irrelevant edits as controls. Audit fresh recall, wrong keys, isolation and retention against costed exact lookup. Bind cache identity. Released 0.8B to 4B earns no reverse credit.",
-          "depends_on": [
-            "pilots/memory-live-reference"
-          ]
-        },
-        {
-          "id": "memory-writes",
-          "title": "Test SharedEngramMemorySite writes only if frozen transfer wins, stale facts recur in development and training has separate approval and budget. Otherwise keep exact lookup. Freeze models and readers. Use cmd/train on approved revisions. Measure write time and require sustained gains on the smaller model after repeated writes.",
-          "verify": "go test ./internal/bridgetrain -count=1 -run '^TestBridgeOnlyTrainingPreservesFrozenModels$' \u0026\u0026 go test ./internal/bridgetrain -count=1 -run '^TestSharedMemoryUpdatesPreserveUntouchedRowsAndOptimizerState$' \u0026\u0026 go test ./internal/overgodb -count=1 -run '^TestMemoryDeltasRecoverAndRollBackByGeneration$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestSharedMemoryWritesRequireTransferRetentionAndIsolation$'",
-          "card_work": true,
-          "files": [
-            "internal/bridgetrain",
-            "internal/overgodb",
-            "internal/evaluation",
-            "internal/modelrecipe",
-            "cmd/train",
-            "internal/pilot"
-          ],
-          "rationale": "Reject prompt and audit writes. Mask gradients and optimizer state by row. Verify untouched bytes. Bind OvergoDB row deltas to parent, source, project and readers. Test interruption and rollback. Compare updates with frozen memory and retrieval at equal cost including KL replay. Audit the non-writer once on fresh free and reverse recall, corrections, collisions and retention. On admitted Book Studio fixtures test aliases, prop transfers, edits and book isolation. Exact records govern chronology.",
-          "depends_on": [
-            "pilots/frozen-memory"
-          ]
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-2521f5241b45be0e",
       "title": "Restore Un-0 video-gen load-time to 0.423559 ms",
       "steps": [
@@ -314,6 +244,61 @@
           "rationale": "Hold rendered inputs, seeds, sampler, stops, budget and placement fixed. Separate native templates, task and tool accuracy, appropriate and false refusals, unsafe compliance and failures. Report uncertainty by family, output tokens, elapsed time, first-output, throughput and memory. Fix Engram and BF16 projector across trunks. Swap distinct compatible projectors only. Repair LoRA requires AtomicChat v6 with MTP off. Trace logits and routing, reject confounded pairs and name missing factors.",
           "depends_on": [
             "qwen4-serving/serving"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pilots",
+      "title": "Qualify the Qwen4 bridge and released XMemTransfer reader independently. Freeze each candidate, controls and decision before its own audit. Keep native or exact lookup on uncertainty.",
+      "steps": [
+        {
+          "id": "qwen4",
+          "title": "Test template-inclusive Qwen4 conditioning against native MOSS and small controls. Keep content-only diagnostic. Compare matched exports with and without verified native rows. Drop the floor-level photo question from the joint objective before sealing.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$' \u0026\u0026 go test ./internal/pilot -count=1 -run '^TestBridgeAuditRequiresDiscriminationAndPredeclaredTieRule$'",
+          "card_work": true,
+          "files": [
+            "internal/composition",
+            "internal/evaluation",
+            "internal/pilot"
+          ],
+          "rationale": "9b57ea4d. Cache vs export had one spatial win and nine ties, tail 0.5. Check prefix and empty invariance, exclusions and spatial discrimination on development. Freeze power, budget, fallback and zero allowed loss on spatial and protected tasks. Require paired quality gain. A tie keeps native unless approved before sealing for lower whole-recipe peak-device-memory beyond noise with the same donor already loaded. Count cache, switching, latency, failures and retention. Audit fresh families once.",
+          "depends_on": [
+            "qwen4-serving/encoder"
+          ]
+        },
+        {
+          "id": "frozen-memory",
+          "title": "Test frozen Qwen3.5-4B to Qwen2.5-0.5B memory only on facts the donor recalls and target misses without context. Otherwise name the dataset as source. Try a compatible frozen table and reader first. Require separate approval, budget and cmd/train for any fit.",
+          "verify": "go test ./internal/composition -count=1 -run '^TestRepresentationBridgePromotion$' \u0026\u0026 go test ./internal/evaluation -count=1 -run '^TestFrozenMemoryTransferRequiresCostedRetrievalAndFreshFamilies$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestMemoryWritesRequireAuditedGainRecurringStaleFactsAndApproval$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestMemoryChangesInvalidatePrefixKVAndRecurrentState$' \u0026\u0026 go test ./internal/pilot -count=1 -run '^TestMemoryTransferSeparatesDonorRecallFromDatasetReadout$'",
+          "card_work": true,
+          "files": [
+            "internal/representation",
+            "internal/composition",
+            "internal/bridgetrain",
+            "internal/inference",
+            "internal/modelrecipe",
+            "internal/evaluation",
+            "internal/pilot"
+          ],
+          "rationale": "Supplied 0.5B chose 15/15 and generated 0/15. Released 0.8B to 4B-Base was 3/5 unaided with matched, disabled and shifted keys. No gain or reverse credit. Before any fit require a donor advantage by full-answer log probability on development with no facts or choices shown. Report generation separately. Preserve supplied corrections and irrelevant edits. Audit fresh recall, wrong keys, isolation and retention against costed exact lookup. Bind cache identity."
+        },
+        {
+          "id": "memory-writes",
+          "title": "Test SharedEngramMemorySite writes only if frozen transfer wins, stale facts recur in development and training has separate approval and budget. Otherwise keep exact lookup. Freeze models and readers. Use cmd/train on approved revisions. Measure write time and require sustained gains on the smaller model after repeated writes.",
+          "verify": "go test ./internal/bridgetrain -count=1 -run '^TestBridgeOnlyTrainingPreservesFrozenModels$' \u0026\u0026 go test ./internal/bridgetrain -count=1 -run '^TestSharedMemoryUpdatesPreserveUntouchedRowsAndOptimizerState$' \u0026\u0026 go test ./internal/overgodb -count=1 -run '^TestMemoryDeltasRecoverAndRollBackByGeneration$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestSharedMemoryWritesRequireTransferRetentionAndIsolation$'",
+          "card_work": true,
+          "files": [
+            "internal/bridgetrain",
+            "internal/overgodb",
+            "internal/evaluation",
+            "internal/modelrecipe",
+            "cmd/train",
+            "internal/pilot"
+          ],
+          "rationale": "Reject prompt and audit writes. Mask gradients and optimizer state by row. Verify untouched bytes. Bind OvergoDB row deltas to parent, source, project and readers. Test interruption and rollback. Compare updates with frozen memory and retrieval at equal cost including KL replay. Audit the non-writer once on fresh free and reverse recall, corrections, collisions and retention. On admitted Book Studio fixtures test aliases, prop transfers, edits and book isolation. Exact records govern chronology.",
+          "depends_on": [
+            "pilots/frozen-memory"
           ]
         }
       ]

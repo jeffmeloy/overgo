@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"overgo/internal/runrecord"
+	"overgo/internal/verifycmd"
 )
 
 // CardCheckSetting is the environment variable the gate sets automatically when
@@ -13,9 +13,9 @@ import (
 const CardCheckSetting = "OVERGO_CUDA_TEST=1"
 
 // OnTheCard says a step's check runs on the graphics card: it builds with a
-// card tag (runrecord.CardTags: modeltest, integration or cudatest, SQA-620).
+// card tag (verifycmd.CardTags: modeltest, integration or cudatest, SQA-620).
 func OnTheCard(verify string) bool {
-	parsed, err := runrecord.ParseVerify(verify)
+	parsed, err := verifycmd.ParseVerify(verify)
 	return err == nil && parsed.BuildsCardTags()
 }
 
@@ -41,7 +41,7 @@ type validateRun struct {
 // validateRuns are the commands of verify that run cmd/validate, and why verify cannot be parsed where it cannot. Only a
 // field that begins with a dash names a flag, written -name, --name or -name=value.
 func validateRuns(verify string) ([]validateRun, error) {
-	parsed, err := runrecord.ParseVerify(verify)
+	parsed, err := verifycmd.ParseVerify(verify)
 	var runs []validateRun
 	for _, segment := range parsed.Segments {
 		if len(segment.Fields) < 3 || !slices.Equal(segment.Fields[:3], []string{"go", "run", "./cmd/validate"}) {

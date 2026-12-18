@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
+	"overgo/internal/verifycmd"
 )
 
 // clockOwners are the production files whose clock may end work, each with the limit it applies: one a person set,
@@ -46,7 +46,7 @@ var contextClocks = []string{"WithTimeout", "WithTimeoutCause", "WithDeadline", 
 // schedules and never ends or refuses work: a context ended by a clock, or a time.AfterFunc whose function cancels,
 // stops, kills or closes, stands only in clockOwners; a limit handed to clioptions.Limited comes only from
 // limitSetters' flags; no go test a command runs names a timeout but -timeout=0; and no open plan check names one, a
-// check that names none running with none (runrecord.VerifyCommand.RunCommand). Its fixture pins the reading of a
+// check that names none running with none (verifycmd.VerifyCommand.RunCommand). Its fixture pins the reading of a
 // clock: a timeout, a deadline and an AfterFunc that stops count, and an AfterFunc that reports does not.
 func TestNoClockEndsWorkInsideTheMachine(t *testing.T) {
 	t.Parallel()
@@ -102,7 +102,7 @@ func waits(ctx context.Context, cancel func()) {
 	document := readPlanRows(t, checkoutRoot)
 	for _, item := range document.Items {
 		for _, step := range item.Steps {
-			parsed, err := runrecord.ParseVerify(step.Verify)
+			parsed, err := verifycmd.ParseVerify(step.Verify)
 			if err != nil {
 				t.Errorf("%s/%s's check cannot be read: %v", item.ID, step.ID, err)
 				continue

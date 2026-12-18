@@ -24,7 +24,7 @@ import (
 )
 
 // realDataTags are the build tags of the binaries that may open the live data root (dataroot.RealDataTests,
-// runrecord.CycleTags): a test built without them is refused the live root when it runs (dataroot's testReach), so
+// verifycmd.CycleTags): a test built without them is refused the live root when it runs (dataroot's testReach), so
 // only a file built with them alone can load real weights. platformTags hold for every binary on the one platform the
 // checkout builds for, so a file constrained by them alone is no real-data file.
 var (

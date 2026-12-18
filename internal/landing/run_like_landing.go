@@ -30,8 +30,8 @@ import (
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 	"overgo/internal/quietmachine"
-	"overgo/internal/runrecord"
 	"overgo/internal/testevidence"
+	"overgo/internal/verifycmd"
 )
 
 // RunLikeOptions configures RunLikeLanding to execute named tests, packages,
@@ -558,7 +558,7 @@ func (selected laneSelection) run(ctx context.Context, place laneRunPlace) laneE
 	return ends
 }
 
-// runSelects reads go test's -run pattern run as every verifier's selector is read (runrecord.GoTestTarget), from a go
+// runSelects reads go test's -run pattern run as every verifier's selector is read (verifycmd.GoTestTarget), from a go
 // test command naming it: whether a top-level test of the name given is selected whole, by an alternative of one pattern
 // (MatchString), and whether it is selected at all, its subtests' alternatives among them (RunsTest). An empty pattern
 // selects every test whole.
@@ -566,7 +566,7 @@ func runSelects(run string) (func(test string) (whole, some bool), error) {
 	if run == "" {
 		return func(string) (bool, bool) { return true, true }, nil
 	}
-	parsed, err := runrecord.ParseVerify("go test -run '" + strings.ReplaceAll(run, "'", `'\''`) + "'")
+	parsed, err := verifycmd.ParseVerify("go test -run '" + strings.ReplaceAll(run, "'", `'\''`) + "'")
 	if err != nil {
 		return nil, fmt.Errorf("the -run pattern %q: %w", run, err)
 	}

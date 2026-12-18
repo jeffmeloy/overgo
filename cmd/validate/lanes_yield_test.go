@@ -195,8 +195,13 @@ func TestPinnedSweepYieldsForRunnerChangesOnly(t *testing.T) {
 	// Serial because the runner passes its due file and pin in the environment.
 	root, prior := fixtureRepository(t)
 	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
-	testcheck.WriteTextFile(t, root, "cmd/validate/main.go", "package main\nfunc main(){}\n")
-	testcheck.WriteTextFile(t, root, "cmd/loop/main.go", "package main\nimport _ \"overgo/internal/watch\"\nfunc main(){}\n")
+	// Both commands start the runner. A sibling mode imports the product it checks.
+	const entry = "package main\nimport _ \"overgo/internal/lanerunner\"\nfunc main(){}\n"
+	testcheck.WriteTextFile(t, root, "cmd/validate/main.go", entry)
+	testcheck.WriteTextFile(t, root, "cmd/loop/main.go", entry)
+	testcheck.WriteTextFile(t, root, "cmd/validate/parity.go", "package main\nimport \"overgo/product\"\nfunc parity() int { return product.Value() }\n")
+	const controller = "package lanerunner\nimport _ \"overgo/internal/watch\"\n"
+	testcheck.WriteTextFile(t, root, "internal/lanerunner/lanes.go", controller)
 	testcheck.WriteTextFile(t, root, "internal/watch/watch.go", "package watch\nimport _ \"overgo/internal/turn\"\n")
 	testcheck.WriteTextFile(t, root, "internal/turn/turn.go", "package turn\nconst Foreground = false\n")
 	product := "package product\nfunc Value() int {return 1}\n"
@@ -213,7 +218,13 @@ func TestSecond(t *testing.T) { if Value()!=1{t.Fatal(Value())} }
 	testcheck.WriteTextFile(t, root, "internal/turn/turn.go", "package turn\nconst Foreground = true\n")
 	runner := commitFixture(t, root, "runner scheduling dependency")
 	testcheck.WriteTextFile(t, root, "internal/turn/turn.go", "package turn\nconst Foreground = false\n")
-	testcheck.WriteTextFile(t, root, "cmd/validate/main.go", "package main\nfunc main(){println(1)}\n")
+	testcheck.WriteTextFile(t, root, "internal/lanerunner/lanes.go", controller+"const Pinned = true\n")
+	changed := commitFixture(t, root, "runner controller")
+	testcheck.WriteTextFile(t, root, "internal/lanerunner/lanes.go", controller)
+	testcheck.WriteTextFile(t, root, "cmd/loop/main.go", strings.Replace(entry, "{}", "{println(1)}", 1))
+	loop := commitFixture(t, root, "loop entry point")
+	testcheck.WriteTextFile(t, root, "cmd/loop/main.go", entry)
+	testcheck.WriteTextFile(t, root, "cmd/validate/main.go", strings.Replace(entry, "{}", "{println(1)}", 1))
 	validator := commitFixture(t, root, "validator entry point")
 	if out, err := exec.Command("git", "-C", root, "checkout", "-q", own).CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
@@ -222,7 +233,7 @@ func TestSecond(t *testing.T) { if Value()!=1{t.Fatal(Value())} }
 	for _, test := range []struct {
 		due   string
 		yield bool
-	}{{edit, false}, {runner, true}, {validator, true}, {"unreadable", true}} {
+	}{{edit, false}, {runner, true}, {changed, true}, {loop, true}, {validator, true}, {"unreadable", true}} {
 		kept := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
 		// Only oldest-first selection runs the slower first test before yielding.
 		testcheck.NoError(t, plan.RecordEachTestResult(kept, map[string]plan.TestResult{

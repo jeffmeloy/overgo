@@ -13,10 +13,10 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/modelswap"
 	"overgo/internal/processcontrol"
-	"overgo/internal/runrecord"
 	"overgo/internal/servingtest/activated"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
+	"overgo/internal/verifycmd"
 )
 
 // TestModelJourneyServedProjector proves that a model whose store declares a
@@ -35,7 +35,7 @@ func TestModelJourneyServedProjector(t *testing.T) {
 		testskip.NotApplicable(t, "a served model runs in the model-journey lane")
 	}
 	if !dataroot.RealDataTests {
-		t.Fatalf("served projector unavailable: a model journey reads the live data root's models, which only a binary built with -tags %s opens, as the model-journey lane builds it", runrecord.CycleTags)
+		t.Fatalf("served projector unavailable: a model journey reads the live data root's models, which only a binary built with -tags %s opens, as the model-journey lane builds it", verifycmd.CycleTags)
 	}
 	roots, err := dataroot.Resolve()
 	if err != nil {

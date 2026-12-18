@@ -58,9 +58,9 @@ import (
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
 	"overgo/internal/repoanalysis"
-	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testevidence"
+	"overgo/internal/verifycmd"
 )
 
 // Options names the row a landing serves, its authored message, and where
@@ -1256,7 +1256,7 @@ func (l *landing) goTestsWith(ctx context.Context, stage string, settings []stri
 		if err != nil {
 			return "", err
 		}
-		l.keepPassed(runrecord.BuildTags(arguments), passed...)
+		l.keepPassed(verifycmd.BuildTags(arguments), passed...)
 	}
 	l.details[stage] = ranPackages(outputs.String())
 	return outputs.String(), nil

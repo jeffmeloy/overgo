@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"overgo/internal/plan"
-	"overgo/internal/runrecord"
+	"overgo/internal/verifycmd"
 )
 
 // The trailers a commit states a row's altered terms with, and a step it removes without landing it.
@@ -112,13 +112,13 @@ func answeredCheck(before, after plan.Plan, step plan.Ref, check string) bool {
 // carriedCheck allows literal tests to be split or grouped at the same packages and build settings.
 // A gap's key identifies its cell and direction. Keep its complete command, including any restoration target.
 func carriedCheck(prior, next string) error {
-	old, err := runrecord.ParseVerify(prior)
+	old, err := verifycmd.ParseVerify(prior)
 	if err != nil {
 		return err
 	}
-	var now runrecord.VerifyCommand
+	var now verifycmd.VerifyCommand
 	if next != "" {
-		if now, err = runrecord.ParseVerify(next); err != nil {
+		if now, err = verifycmd.ParseVerify(next); err != nil {
 			return err
 		}
 	}
@@ -128,14 +128,14 @@ func carriedCheck(prior, next string) error {
 			name, _, _ := strings.Cut(strings.TrimLeft(field, "-"), "=")
 			return name == "scorecard"
 		})
-		if required.Kind != runrecord.SegmentGoTest && !scorecard && required.Target == nil {
+		if required.Kind != verifycmd.SegmentGoTest && !scorecard && required.Target == nil {
 			continue
 		}
 		if old.Composite || now.Composite {
 			return fmt.Errorf("cannot establish equivalence of a composite verifier")
 		}
-		if required.Kind != runrecord.SegmentGoTest || required.Target == nil || len(required.Target.Names) == 0 {
-			if !slices.ContainsFunc(now.Segments, func(s runrecord.VerifySegment) bool {
+		if required.Kind != verifycmd.SegmentGoTest || required.Target == nil || len(required.Target.Names) == 0 {
+			if !slices.ContainsFunc(now.Segments, func(s verifycmd.VerifySegment) bool {
 				return slices.Equal(required.Env, s.Env) && slices.Equal(fields, s.Fields)
 			}) {
 				return fmt.Errorf("missing %q", strings.Join(fields, " "))
@@ -144,7 +144,7 @@ func carriedCheck(prior, next string) error {
 		}
 		found := map[string]bool{}
 		for _, s := range now.Segments {
-			if s.Kind != runrecord.SegmentGoTest || s.Target == nil || s.Short != required.Short || !slices.Equal(s.Env, required.Env) ||
+			if s.Kind != verifycmd.SegmentGoTest || s.Target == nil || s.Short != required.Short || !slices.Equal(s.Env, required.Env) ||
 				!slices.Equal(s.Packages, required.Packages) || !slices.Equal(s.Flags, required.Flags) || !slices.Equal(testArguments(s), testArguments(required)) {
 				continue
 			}
@@ -160,7 +160,7 @@ func carriedCheck(prior, next string) error {
 }
 
 // testArguments returns the arguments passed to the test binary after Go stops parsing flags.
-func testArguments(s runrecord.VerifySegment) []string {
+func testArguments(s verifycmd.VerifySegment) []string {
 	if at := slices.Index(s.Fields, "-args"); at >= 0 {
 		return s.Fields[at:]
 	}

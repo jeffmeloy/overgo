@@ -24,6 +24,7 @@ import (
 	"overgo/internal/processlock"
 	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
+	"overgo/internal/verifycmd"
 )
 
 // restorationPlan is the plan that holds every decline filed since the baseline with the target it was filed with,
@@ -467,7 +468,7 @@ func planTargets(data []byte, historical bool) (targets map[string]scorecard.Tar
 	targets = map[string]scorecard.Target{}
 	for _, item := range document.Items {
 		for _, step := range item.Steps {
-			check, err := runrecord.ParseVerify(step.Verify)
+			check, err := verifycmd.ParseVerify(step.Verify)
 			if err != nil {
 				// A broken test in immutable history must not hide another step's
 				// filing (SQA-866). Refuse any possible gap command and every

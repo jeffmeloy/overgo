@@ -1,4 +1,5 @@
-package runrecord
+// Package verifycmd parses verification commands and classifies their evidence.
+package verifycmd
 
 import (
 	"errors"

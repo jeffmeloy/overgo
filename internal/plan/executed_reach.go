@@ -226,28 +226,7 @@ func functionSpans(file string, source []byte) ([]functionSpan, error) {
 
 // FunctionKey names a function of file by its receiver's type, where it has one, and its name.
 func FunctionKey(file string, function *ast.FuncDecl) string {
-	if function.Recv == nil || len(function.Recv.List) == 0 {
-		return file + " " + function.Name.Name
-	}
-	receiver := function.Recv.List[0].Type
-	for {
-		switch typed := receiver.(type) {
-		case *ast.StarExpr:
-			receiver = typed.X
-			continue
-		case *ast.IndexExpr:
-			receiver = typed.X
-			continue
-		case *ast.IndexListExpr:
-			receiver = typed.X
-			continue
-		}
-		break
-	}
-	if identifier, isIdentifier := receiver.(*ast.Ident); isIdentifier {
-		return file + " " + identifier.Name + "." + function.Name.Name
-	}
-	return file + " " + function.Name.Name
+	return file + " " + gosyntax.FunctionName(function)
 }
 
 // StillSpawns says the mark a test's last probe kept, that it starts a process whose code its coverage cannot read,

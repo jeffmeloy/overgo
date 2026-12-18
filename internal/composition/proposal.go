@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
-	"overgo/internal/runrecord"
+	"overgo/internal/verifycmd"
 )
 
 const (
@@ -103,7 +103,7 @@ func canonicalizeBridgeProposal(value *BridgeProposal) error {
 			return errors.New("composition: invalid proposal candidate")
 		}
 	}
-	if _, err := runrecord.GoTestTargets(value.RequiredVerifier, true); err != nil {
+	if _, err := verifycmd.GoTestTargets(value.RequiredVerifier, true); err != nil {
 		return errors.New("composition: proposal requires a failable verifier: " + err.Error())
 	}
 	if value.State != ProposalPromotionBlocked {

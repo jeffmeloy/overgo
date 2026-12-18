@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
+	"overgo/internal/lanerunner"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 )
@@ -100,7 +102,7 @@ func (plan Plan) beforePlanning(reach *dueReach) error {
 // current (SQA-824: 62 of 67 runs yielded to every newer close, 11 before their first test).
 type dueReach struct {
 	mu      sync.Mutex
-	pinned  *codeReach
+	pinned  func(string) (bool, error)
 	read    func() (func(due string) (func(lane, pkg, key string) bool, error), error)
 	known   map[string]plan.TestReach
 	running map[string]bool
@@ -117,7 +119,16 @@ func dueReachOf(ctx context.Context, root string) *dueReach {
 	}
 	reach := &dueReach{running: map[string]bool{}}
 	if os.Getenv(plan.LanesDueEnvironment) != "" && os.Getenv(plan.LanesPinnedEnvironment) == "true" {
-		reach.pinned = commandReach(ctx, root)
+		code := commandReach(ctx, root)
+		runner := sync.OnceValues(func() (func(string) bool, error) { return lanerunner.Changed(ctx, root) })
+		reach.pinned = func(due string) (bool, error) {
+			changed, err := code.changed(due)
+			if err != nil || len(changed) == 0 {
+				return false, err
+			}
+			moves, err := runner()
+			return err == nil && slices.ContainsFunc(changed, moves), err
+		}
 		return reach
 	}
 	reach.read = sync.OnceValues(func() (func(due string) (func(lane, pkg, key string) bool, error), error) {
@@ -144,15 +155,11 @@ func (reach *dueReach) keep(known map[string]plan.TestReach) {
 func (reach *dueReach) yieldsBefore(due, lane string, step *laneStep) (bool, string) {
 	reach.mu.Lock()
 	defer reach.mu.Unlock()
-	if code := reach.pinned; code != nil {
+	if reach.pinned != nil {
 		if reach.running[due] {
 			return false, ""
 		}
-		var moved bool
-		changed, err := code.changed(due)
-		if err == nil {
-			moved, err = code.moved([]string{"./cmd/loop", "./cmd/validate"}, "HEAD", due, changed, nil)
-		}
+		moved, err := reach.pinned(due)
 		if err != nil {
 			return true, "cannot verify the pinned runner: " + err.Error()
 		}

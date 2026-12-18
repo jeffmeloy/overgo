@@ -2,17 +2,12 @@ package scorecard
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"overgo/internal/gitauthority"
-	"overgo/internal/gomodule"
 	"overgo/internal/gosource"
 	"overgo/internal/scorecard/metric"
 )
@@ -26,9 +21,6 @@ var (
 	surfaceCommands = []string{"./cmd/evaluate", "./cmd/train", "./cmd/longform", "./cmd/recipe", "./cmd/server", "./cmd/validate"}
 	// surfacePrefixes are the paths outside Go packages a cell's computation reads.
 	surfacePrefixes = []string{"kernels/"}
-	// surfaceFiles are the module's requirements, which decide the build of every package a command links: a bumped
-	// dependency changes every binary, and had counted as no move of what a cycle measures.
-	surfaceFiles = []string{"go.mod", "go.sum"}
 )
 
 // surfaceCommitAbbreviation bounds the commit hash length printed in surface diagnostics.
@@ -52,67 +44,14 @@ func CommandClosure(ctx context.Context, root string, build ...string) (map[stri
 	if err != nil {
 		return nil, fmt.Errorf("go list the cycle's commands: %w", err)
 	}
-	closure, module := map[string]bool{}, gomodule.Declared(root)+"/"
-	for _, pkg := range graph {
-		// A package compiled for a test binary is listed as "path [tested.test]", and the tested package's external
-		// tests as "tested_test [tested.test]", which stand in the tested package's directory.
-		imported, binary, variant := strings.Cut(pkg.ImportPath, " [")
-		if tested := strings.TrimSuffix(binary, testBinarySuffix); variant && imported == tested+testPackageSuffix {
-			imported = tested
-		}
-		inside, found := strings.CutPrefix(imported, module)
-		if !found {
-			continue
-		}
-		closure[inside] = true
-		// A test binary's variant of a package compiles its tests among its Go files. The sources this build's
-		// constraints leave out are named too: the closure is read against changed files, and one changed into being
-		// left out was compiled before (gosource.Package.Excluded).
-		for _, file := range slices.Concat(pkg.Compiled(), pkg.Excluded(), pkg.EmbedFiles) {
-			closure[path.Join(inside, file)] = true
-		}
-		for _, pattern := range pkg.EmbedPatterns {
-			closure["embed:"+path.Join(inside, strings.TrimPrefix(pattern, "all:"))] = true
-		}
-	}
-	return closure, nil
+	return gosource.BuildFiles(root, graph), nil
 }
-
-// testPackageSuffix ends the import path of a package's external tests, and testBinarySuffix the bracketed name go list
-// gives the test binary a package is compiled for.
-const (
-	testPackageSuffix = "_test"
-	testBinarySuffix  = ".test]"
-)
 
 // TouchesSurface reports whether a changed file moves what the commands of closure measure: a file the closure names as
 // compiled (its Go, assembly and every other source gosource.Package.Compiled names, tests a test binary compiles
 // among them) or embedded, the module's requirements, or a path under a surface prefix.
 func TouchesSurface(root, file string, closure map[string]bool) bool {
-	if closure[file] || slices.Contains(surfaceFiles, file) || slices.ContainsFunc(surfacePrefixes, func(prefix string) bool { return strings.HasPrefix(file, prefix) }) {
-		return true
-	}
-	// Existing files use the resolved list. A missing file, deleted or renamed away, is one only the tree before held:
-	// it may have been a source of a package in the closure, or matched a directory or glob before deletion, so that
-	// coverage is retained conservatively.
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(file))); !errors.Is(err, os.ErrNotExist) {
-		return err != nil
-	}
-	if closure[path.Dir(file)] && gosource.Unlisted(file) {
-		return true
-	}
-	for key := range closure {
-		pattern, embedded := strings.CutPrefix(key, "embed:")
-		if !embedded {
-			continue
-		}
-		for candidate := file; candidate != "."; candidate = path.Dir(candidate) {
-			if matched, _ := path.Match(pattern, candidate); matched {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(surfacePrefixes, func(prefix string) bool { return strings.HasPrefix(file, prefix) }) || gosource.TouchesBuild(root, file, closure)
 }
 
 // LandingsThatMovedTheSurface counts the commits after the commit the newest

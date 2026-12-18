@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"overgo/internal/clioptions"
-	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
+	"overgo/internal/verifycmd"
 )
 
 func TestAdjacentDeviceBuildsShareOneTurn(t *testing.T) {
@@ -22,7 +22,7 @@ func TestAdjacentDeviceBuildsShareOneTurn(t *testing.T) {
 			defer func() { held = false }()
 			return run()
 		},
-		Test: func(test runrecord.VerifySegment) (bool, error) {
+		Test: func(test verifycmd.VerifySegment) (bool, error) {
 			ran++
 			if held == (test.Packages[0] == "./host") {
 				t.Errorf("turn held %v for %q", held, test.Source)
@@ -68,7 +68,7 @@ func TestMixedVerifierRepeatEvidence(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || verdict != runrecord.VerdictBitwiseDeterministic {
+			if err != nil || verdict != verifycmd.VerdictBitwiseDeterministic {
 				t.Fatalf("verdict=%s error=%v", verdict, err)
 			}
 		})

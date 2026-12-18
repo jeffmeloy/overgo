@@ -8,7 +8,7 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/processlock"
-	"overgo/internal/runrecord"
+	"overgo/internal/verifycmd"
 )
 
 // ValidateVerify checks a proposed verifier using the same parser as execution.
@@ -26,7 +26,7 @@ func ValidateVerify(command string) error {
 	if strings.TrimSpace(command) == "" {
 		return nil
 	}
-	parsed, err := runrecord.ParseVerify(command)
+	parsed, err := verifycmd.ParseVerify(command)
 	if err != nil {
 		return fmt.Errorf("plan: the check cannot run as written, as the commit's form stage reads it: %w", err)
 	}
@@ -43,7 +43,7 @@ func ValidateVerify(command string) error {
 			}
 		}
 		for _, flag := range segment.Flags {
-			if count, found := strings.CutPrefix(flag, "-count="); segment.Kind == runrecord.SegmentGoTest && found && count != "1" {
+			if count, found := strings.CutPrefix(flag, "-count="); segment.Kind == verifycmd.SegmentGoTest && found && count != "1" {
 				return fmt.Errorf("plan: the check runs its tests %s times (%s), and a commit takes one run of a test as its evidence and passes none that ran again; "+
 					"run it once, and where the fault shows one run in many say the runs that show it gone in the step's reasoning or have the test repeat its own case", count, flag)
 			}

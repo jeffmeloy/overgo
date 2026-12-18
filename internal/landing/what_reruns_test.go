@@ -371,3 +371,68 @@ func TestAMachineChangeOwesEveryLaneResult(t *testing.T) {
 			current, standing, failing)
 	}
 }
+
+// TestTestMethodReaders follows a fixture across files, a selector on a value
+// returned by production code and a child test run by name.
+func TestTestMethodReaders(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	git := fixtureGit(t, root)
+	git("init", "-q")
+	const helpers = `package work
+
+func (f *fixture[T]) check() int { return 1 }
+func (f *fixture[T]) Write() int { return 2 }
+func (p product) inspect() int { return 3 }
+func (p product) other() int { return 4 }
+func (p product) String() string { return "name" }
+func verify() int { return new(fixture[int]).check() }
+`
+	const tests = `package work
+
+import "testing"
+
+type fixture[T any] struct{}
+func TestDirect(t *testing.T) { _ = new(fixture[string]).Write() }
+func TestChild(t *testing.T) { _ = verify() }
+func TestParent(t *testing.T) { t.Log("-test.run=^TestChild$") }
+func TestOther(t *testing.T) { _ = build().other() }
+func TestProduct(t *testing.T) { _ = build().inspect() }
+func TestImplicit(t *testing.T) { t.Log(product{}) }
+func TestUnrelated(t *testing.T) {
+	check, inspect := true, true
+	if !check || !inspect { t.Fatal("check Write inspect verify") }
+}
+`
+	writeModule(t, root, map[string]string{
+		"go.mod":   "module fixture\n\ngo 1.26\n",
+		reranCode:  "package work\ntype product struct{}\nfunc build() product { return product{} }\n",
+		reranTests: helpers, reranStage: tests,
+	})
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	for _, edit := range []struct {
+		from string
+		want []string
+	}{
+		{"return 1", []string{"TestChild", "TestDirect", "TestParent"}},
+		{"return 2", []string{"TestChild", "TestDirect", "TestParent"}},
+		{"return 3", []string{"TestProduct"}},
+		{`return "name"`, []string{"TestImplicit"}},
+		{"return new(fixture[int]).check()", []string{"TestChild", "TestParent"}},
+	} {
+		t.Run(edit.from, func(t *testing.T) {
+			testcheck.WriteTextFile(t, root, reranTests, strings.Replace(helpers, edit.from, "println(0); "+edit.from, 1))
+			tree := newTreeAt(t.Context(), root, "")
+			changes := testcheck.Must(compareFiles(tree, "HEAD", true))(t).code
+			var got []string
+			for name := range changes.testEntries {
+				got = append(got, strings.TrimPrefix(name, "internal/work "))
+			}
+			slices.Sort(got)
+			if changes.testPackages["internal/work"] || !slices.Equal(got, edit.want) {
+				t.Errorf("whole %v, reached %v, want %v", changes.testPackages, got, edit.want)
+			}
+		})
+	}
+}

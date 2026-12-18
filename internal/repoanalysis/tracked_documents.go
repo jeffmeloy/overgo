@@ -340,19 +340,7 @@ func (doc *TrackedDocument) addTestReads(pkg string, names []string) {
 func declarationNames(declaration ast.Decl) (names []string) {
 	switch typed := declaration.(type) {
 	case *ast.FuncDecl:
-		names = append(names, typed.Name.Name)
-		if typed.Recv != nil && len(typed.Recv.List) > 0 {
-			receiver := typed.Recv.List[0].Type
-			if star, isStar := receiver.(*ast.StarExpr); isStar {
-				receiver = star.X
-			}
-			if index, isIndex := receiver.(*ast.IndexExpr); isIndex {
-				receiver = index.X
-			}
-			if identifier, isIdentifier := receiver.(*ast.Ident); isIdentifier {
-				names = append(names, identifier.Name)
-			}
-		}
+		return []string{gosyntax.FunctionName(typed)}
 	case *ast.GenDecl:
 		for _, spec := range typed.Specs {
 			switch spec := spec.(type) {

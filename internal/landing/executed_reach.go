@@ -98,7 +98,7 @@ type treeReads struct {
 	edits        map[string]treeRead[fileEdit]
 	listings     map[string]treeRead[[]string]
 	committed    map[string]treeRead[map[string][]string]
-	declarations map[string]treeRead[[]testDeclaration]
+	declarations map[string]treeRead[testIndex]
 	imports      map[string]treeRead[[]string]
 	closures     map[string]treeRead[map[string]bool]
 	starts       map[string]treeRead[bool]
@@ -115,7 +115,7 @@ type treeRead[T any] struct {
 func newTreeAt(ctx context.Context, root, at string) treeAt {
 	return treeAt{ctx: ctx, root: root, at: at, readers: checkoutCensus(root), reads: &treeReads{files: map[string]treeRead[[]byte]{}, listings: map[string]treeRead[[]string]{},
 		syntax: map[string]treeRead[*ast.File]{}, matches: map[string]treeRead[[]byte]{}, promotion: map[string]treeRead[bool]{}, edits: map[string]treeRead[fileEdit]{},
-		committed: map[string]treeRead[map[string][]string]{}, declarations: map[string]treeRead[[]testDeclaration]{},
+		committed: map[string]treeRead[map[string][]string]{}, declarations: map[string]treeRead[testIndex]{},
 		imports: map[string]treeRead[[]string]{}, closures: map[string]treeRead[map[string]bool]{}, starts: map[string]treeRead[bool]{}}}
 }
 
@@ -1098,11 +1098,8 @@ func (c codeChanges) usersIn(file string, parsed *ast.File, mentions func(nodes 
 			}
 			switch {
 			case !mentions(parts...):
-			case test && typed.Recv != nil:
-				receiver, _, _ := strings.Cut(strings.TrimPrefix(plan.FunctionKey(file, typed), file+" "), ".")
-				help(receiver)
 			case test:
-				help(typed.Name.Name)
+				help(gosyntax.FunctionName(typed))
 			default:
 				c.functions[plan.FunctionKey(file, typed)] = true
 			}
@@ -1217,15 +1214,12 @@ func changedTests(base, tree treeAt, file string, before, after []byte, traceRea
 	}
 	for _, key := range functions {
 		_, name, _ := strings.Cut(key, " ")
-		// A method changes its receiver's type, which whatever reaches the method names: its name alone, as Close,
-		// would name half the package.
-		receiver, _, _ := strings.Cut(name, ".")
 		// One changed test proves the file is not silent. Only full reach
 		// needs the other tests that name it and the effects of imports.
-		if !traceReaders && testFunction(receiver) {
-			return []string{receiver}, false, nil
+		if !traceReaders && !strings.Contains(name, ".") && testFunction(name) {
+			return []string{name}, false, nil
 		}
-		changed[receiver] = true
+		changed[name] = true
 	}
 	if len(imports) > 0 {
 		if starts, err := startupChanged(base, tree, file, imports); err != nil || starts {
@@ -1246,13 +1240,21 @@ func testsNaming(tree treeAt, directory string, changed map[string]bool) (tests 
 	if len(changed) == 0 {
 		return nil, false, nil
 	}
-	declarations, err := testDeclarations(tree, directory)
+	index, err := testDeclarations(tree, directory)
 	if err != nil {
 		return nil, true, err
 	}
+	for name := range changed {
+		if receiver, method, ok := strings.Cut(name, "."); ok && receiver != "" {
+			delete(changed, name)
+			for _, reader := range index.method(receiver, method) {
+				changed[reader] = true
+			}
+		}
+	}
 	for grew := true; grew; {
 		grew = false
-		for _, declaration := range declarations {
+		for _, declaration := range index.declarations {
 			if !slices.ContainsFunc(declaration.uses, func(name string) bool { return changed[name] }) {
 				continue
 			}
@@ -1275,7 +1277,7 @@ func testsNaming(tree treeAt, directory string, changed map[string]bool) (tests 
 }
 
 // testDeclaration is a package-level declaration of a test file: the names it declares (a method's with its
-// receiver's type), the identifiers its code uses and the words its strings spell, where a test is run by its name
+// receiver's type), the identifiers and selectors it uses and the test names its strings spell
 // (SQA-671), and whether its change or a change it names reaches every test of the package (TestMain, init, a variable
 // computed as the package initializes).
 type testDeclaration struct {
@@ -1283,24 +1285,57 @@ type testDeclaration struct {
 	whole       bool
 }
 
-// testDeclarations are the package-level declarations of the test files the tree holds in directory, imports aside.
-func testDeclarations(tree treeAt, directory string) ([]testDeclaration, error) {
-	return kept(tree, func(reads *treeReads) map[string]treeRead[[]testDeclaration] { return reads.declarations }, directory, func() ([]testDeclaration, error) {
+// testIndex holds the test declarations and the receiver types defined in tests.
+type testIndex struct {
+	fixtures     map[string]bool
+	declarations []testDeclaration
+}
+
+// method tracks a fixture through its type, including uses through interfaces.
+// A production constructor can hide its return type from the calling test,
+// so follow selectors on production receivers. An exported method may
+// also be called implicitly, as when a test passes a Stringer to testing.
+func (index testIndex) method(receiver, method string) []string {
+	if index.fixtures[receiver] {
+		return []string{receiver}
+	}
+	if token.IsExported(method) {
+		return []string{receiver, "." + method}
+	}
+	return []string{"." + method}
+}
+
+// testDeclarations indexes all test files together, once per package and tree.
+func testDeclarations(tree treeAt, directory string) (testIndex, error) {
+	return kept(tree, func(reads *treeReads) map[string]treeRead[testIndex] { return reads.declarations }, directory, func() (testIndex, error) {
 		return readTestDeclarations(tree, directory)
 	})
 }
 
-// readTestDeclarations reads the package-level declarations of the test files the tree holds in directory (testDeclarations).
-func readTestDeclarations(tree treeAt, directory string) ([]testDeclaration, error) {
+// readTestDeclarations collects fixture types before resolving methods in sibling files.
+func readTestDeclarations(tree treeAt, directory string) (testIndex, error) {
 	files, err := tree.testFiles(directory)
 	if err != nil {
-		return nil, err
+		return testIndex{}, err
 	}
-	var declarations []testDeclaration
+	index := testIndex{fixtures: map[string]bool{}}
 	for _, file := range files {
 		parsed, err := tree.syntax(file)
 		if err != nil {
-			return nil, err
+			return testIndex{}, err
+		}
+		for _, declaration := range parsed.Decls {
+			if group, ok := declaration.(*ast.GenDecl); ok && group.Tok == token.TYPE {
+				for _, name := range declaredNames(group) {
+					index.fixtures[name] = true
+				}
+			}
+		}
+	}
+	for _, file := range files {
+		parsed, err := tree.syntax(file)
+		if err != nil {
+			return testIndex{}, err
 		}
 		for _, declaration := range parsed.Decls {
 			var read testDeclaration
@@ -1309,10 +1344,14 @@ func readTestDeclarations(tree treeAt, directory string) ([]testDeclaration, err
 				switch typed := node.(type) {
 				case *ast.Ident:
 					used[typed.Name] = true
+				case *ast.SelectorExpr:
+					used["."+typed.Sel.Name] = true
 				case *ast.BasicLit:
 					if typed.Kind == token.STRING {
 						for _, word := range strings.FieldsFunc(gosyntax.Unquoted(typed), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' }) {
-							used[word] = true
+							if testFunction(word) {
+								used[word] = true
+							}
 						}
 					}
 				}
@@ -1323,10 +1362,8 @@ func readTestDeclarations(tree treeAt, directory string) ([]testDeclaration, err
 				read.names = []string{typed.Name.Name}
 				read.whole = typed.Recv == nil && (typed.Name.Name == "TestMain" || typed.Name.Name == "init")
 				if typed.Recv != nil {
-					ast.Inspect(typed.Recv, use)
-					if key := plan.FunctionKey(file, typed); strings.Contains(key, ".") {
-						receiver, _, _ := strings.Cut(strings.TrimPrefix(key, file+" "), ".")
-						read.names = append(read.names, receiver)
+					if receiver, method, ok := strings.Cut(gosyntax.FunctionName(typed), "."); ok {
+						read.names = index.method(receiver, method)
 					}
 				}
 				ast.Inspect(typed.Type, use)
@@ -1341,10 +1378,10 @@ func readTestDeclarations(tree treeAt, directory string) ([]testDeclaration, err
 				ast.Inspect(typed, use)
 			}
 			read.uses = slices.Sorted(maps.Keys(used))
-			declarations = append(declarations, read)
+			index.declarations = append(index.declarations, read)
 		}
 	}
-	return declarations, nil
+	return index, nil
 }
 
 // testFunction says name is a function go test runs on its own: Test, Benchmark, Fuzz or Example and what follows,

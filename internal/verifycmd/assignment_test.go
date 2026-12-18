@@ -1,4 +1,4 @@
-package runrecord
+package verifycmd
 
 import "testing"
 

@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"overgo/internal/processcontrol"
-	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 	"overgo/internal/testskip"
+	"overgo/internal/verifycmd"
 )
 
 func TestVerifyGoTestEvidenceSubtests(t *testing.T) {
@@ -140,7 +140,7 @@ func TestLogsPass(t *testing.T) { t.Log("--- PASS: TestLogsPass (0.00s)"); t.Ski
 		t.Fatal("empty evidence passed")
 	}
 	for _, pattern := range []string{`^TestProbe$/[`, `^TestProbe$/\`} {
-		if _, err := runrecord.GoTestTargets("go test ./fixture -run '"+pattern+"'", true); err == nil {
+		if _, err := verifycmd.GoTestTargets("go test ./fixture -run '"+pattern+"'", true); err == nil {
 			t.Fatalf("malformed selector %q passed admission", pattern)
 		}
 	}

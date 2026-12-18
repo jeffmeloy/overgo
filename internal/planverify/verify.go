@@ -1,5 +1,5 @@
 // Package planverify executes plan acceptance commands and validates their
-// evidence with the immutable classifier contracts in runrecord.
+// evidence with the immutable classifier contracts in verifycmd.
 package planverify
 
 import (
@@ -17,10 +17,10 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/gitauthority"
 	"overgo/internal/processcontrol"
-	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testevidence"
 	"overgo/internal/testskip"
+	"overgo/internal/verifycmd"
 )
 
 // ErrFailed marks a verifier whose command exited unsuccessfully, so a caller
@@ -39,7 +39,7 @@ var ErrVacuous = errors.New("VACUOUS")
 // Execute runs one plan verifier from directory and validates that a
 // successful process produced non-vacuous evidence. It runs the command once.
 // Overrides bind caller-owned inputs without changing the acceptance command.
-func Execute(ctx context.Context, directory, command string, overrides []string) (runrecord.VerdictClass, error) {
+func Execute(ctx context.Context, directory, command string, overrides []string) (verifycmd.VerdictClass, error) {
 	return Verifier{}.Execute(ctx, directory, command, overrides)
 }
 
@@ -51,12 +51,12 @@ type Verifier struct {
 	CUDA func(func() error) error
 	// Test may execute one plain invocation with equivalent lane evidence.
 	// If it declines, the shell runs the original command.
-	Test func(runrecord.VerifySegment) (bool, error)
+	Test func(verifycmd.VerifySegment) (bool, error)
 }
 
 // Execute reports each package verdict and failed test to Shown. Began
 // marks the start of each test binary, or of a command with no test binary.
-func (v Verifier) Execute(ctx context.Context, directory, command string, overrides []string) (runrecord.VerdictClass, error) {
+func (v Verifier) Execute(ctx context.Context, directory, command string, overrides []string) (verifycmd.VerdictClass, error) {
 	if ctx == nil {
 		return "", errors.New("verification context is nil")
 	}
@@ -68,7 +68,7 @@ func (v Verifier) Execute(ctx context.Context, directory, command string, overri
 	if err != nil {
 		return "", err
 	}
-	parsed, err := runrecord.ParseVerify(command)
+	parsed, err := verifycmd.ParseVerify(command)
 	if err != nil {
 		return "", err
 	}
@@ -82,7 +82,7 @@ func (v Verifier) Execute(ctx context.Context, directory, command string, overri
 	// An empty -run or a skipped test can exit zero. Inspect its evidence
 	// before spending a card turn on the next command. Keep shell state,
 	// comments and control flow intact for everything except plain tests.
-	cuda := func(test runrecord.VerifySegment) bool {
+	cuda := func(test verifycmd.VerifySegment) bool {
 		return v.CUDA != nil && test.BuildsCardTags()
 	}
 	plain := !parsed.Composite && len(tests) == len(parsed.Segments) && !strings.ContainsAny(command, "#\r\n")
@@ -109,13 +109,13 @@ func (v Verifier) Execute(ctx context.Context, directory, command string, overri
 				return "", err
 			}
 		}
-		return runrecord.ClassifyVerifyCommand(command), nil
+		return verifycmd.ClassifyVerifyCommand(command), nil
 	}
 	if plain && len(tests) == 1 && v.Test != nil {
 		if ran, err := v.Test(tests[0]); err != nil {
 			return "", err
 		} else if ran {
-			return runrecord.ClassifyVerifyCommand(command), nil
+			return verifycmd.ClassifyVerifyCommand(command), nil
 		}
 	}
 	environment := append(gitauthority.RepositoryEnvironment(), overrides...)
@@ -154,7 +154,7 @@ func (v Verifier) Execute(ctx context.Context, directory, command string, overri
 	}
 	// A check runs once (cheap-first/form): a second run of every host check, held to agree with the first, doubled
 	// each check's time, and no refusal recorded nor any commit names a run that disagreed.
-	return runrecord.ClassifyVerifyCommand(command), nil
+	return verifycmd.ClassifyVerifyCommand(command), nil
 }
 
 // progressLines shows a check's output a whole line at a time as it arrives: a line of go test's JSON as the package
@@ -224,7 +224,7 @@ func (progress *progressLines) show(line []byte) {
 
 // handsAShellAString says a segment runs a shell on a command string (sh -c, bash -c): what the string runs, a go
 // test among it, is a word to the parse, so neither its -json evidence nor its tests' passing is read.
-func handsAShellAString(segment runrecord.VerifySegment) bool {
+func handsAShellAString(segment verifycmd.VerifySegment) bool {
 	return len(segment.Fields) > 1 && slices.Contains([]string{"sh", "bash"}, segment.Fields[0]) && slices.Contains(segment.Fields[1:], "-c")
 }
 

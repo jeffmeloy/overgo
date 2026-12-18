@@ -21,17 +21,15 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
-	"overgo/internal/gosource"
-	"overgo/internal/inferencesurface"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
+	"overgo/internal/lanerunner"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
-	"overgo/internal/quietmachine"
-	"overgo/internal/runrecord"
 	"overgo/internal/scorecard"
 	"overgo/internal/scorecard/metric"
+	"overgo/internal/verifycmd"
 )
 
 // improvement closes the loop each time the plan empties: the scorecard run
@@ -73,7 +71,7 @@ type runRecorder struct {
 	fall     func() uint64
 	stopFall func() (uint64, error)
 	// validate is the validate the run's dry run, phases and fill start (validating).
-	validate validateBuilds
+	validate lanerunner.Builds
 }
 
 // validating is ctx carrying the run's validate builds, so every validate the run starts under it (validateTo), the
@@ -173,7 +171,7 @@ func (r *runRecorder) filed(rows int) {
 // nothing as its measurement returns, and one that did as its fill returns.
 func (r *runRecorder) end() {
 	if r != nil {
-		if err := r.validate.remove(); err != nil {
+		if err := r.validate.Remove(); err != nil {
 			fmt.Fprintf(os.Stderr, "loop: the run's validate build is not removed: %v\n", err)
 		}
 		if r.stopFall != nil {
@@ -502,7 +500,7 @@ func truncateUTF8(text string, limit int) string {
 // verifiesGap recognizes each required scorecard check in a shared fixture's
 // verifier. A test argument or an optional shell branch cannot cover a gap.
 func verifiesGap(verify, key string) bool {
-	check, err := runrecord.ParseVerify(verify)
+	check, err := verifycmd.ParseVerify(verify)
 	if err != nil || check.Composite {
 		return false
 	}
@@ -880,16 +878,16 @@ func validateTo(ctx context.Context, output io.Writer, checkout, store string, e
 	// The built binary and every build and test it starts keep their files in the gate's temporary folder, not in the
 	// session's, which a session that ends takes with it: the runner at dce1fd7a1 lost its own binary's folder (SQA-647).
 	env := slices.Concat(dataroot.EnvWith(loopEnvironment(), filepath.Dir(store)), environment)
-	builds, held := ctx.Value(validateBuildsKey{}).(*validateBuilds)
+	builds, held := ctx.Value(validateBuildsKey{}).(*lanerunner.Builds)
 	if !held {
-		builds = &validateBuilds{}
-		defer func() { err = errors.Join(err, builds.remove()) }()
+		builds = &lanerunner.Builds{}
+		defer func() { err = errors.Join(err, builds.Remove()) }()
 	}
-	env, err = builds.hold(env)
+	env, err = builds.Hold(env)
 	if err != nil {
 		return err
 	}
-	binary, err := builds.binary(ctx, checkout, env)
+	binary, err := builds.Binary(ctx, checkout, env)
 	if err != nil {
 		return err
 	}
@@ -897,80 +895,8 @@ func validateTo(ctx context.Context, output io.Writer, checkout, store string, e
 	return runValidate(ctx, processcontrol.Command{Path: binary, Dir: checkout, Env: env, Args: arguments, Stdout: output, Stderr: os.Stderr})
 }
 
-// validateBuilds is cmd/validate as one measurement run starts it: built once for each checkout at its commit, into a
-// folder of the run's own in the gate's temporary folder (gosource.Binaries), and started directly for every validate
-// of the run there, the cycle's dry run, its phases and its fill. Each had counted the checkout's identities and built
-// and linked validate again, six times a cycle (SQA-756).
-type validateBuilds struct {
-	binaries gosource.Binaries
-	// built is the binary of each checkout at its commit.
-	built map[string]string
-	// gateTemp is the gate's folder the binaries are kept in, held from the run's first validate until remove: between
-	// two phases the run starts no process that names the folder, and the sweep of a runner the cycle of 2026-12-11
-	// started as it let the lanes go emptied it between publication and fill, so the fill found no validate (SQA-788).
-	gateTemp landing.GateTemp
-}
-
-// hold is env with the temporary folders of the run's builds and every process it starts in the gate's, held from the
-// first ask until remove (landing.HoldGateTemp). A run keeps one data root, so the folder of its first ask is the
-// folder of every later one.
-func (builds *validateBuilds) hold(env []string) ([]string, error) {
-	if builds.gateTemp.Dir() == "" {
-		gateTemp, err := landing.HoldGateTemp(env)
-		if err != nil {
-			return nil, err
-		}
-		builds.gateTemp = gateTemp
-	}
-	return builds.gateTemp.Environment(env), nil
-}
-
 // validateBuildsKey is the key a measurement run's context keeps its validate builds under (runRecorder.validating).
 type validateBuildsKey struct{}
-
-// binary is validate built from checkout under env at the commit the checkout holds, built on the first ask for that
-// commit. A plain build records no execution identity, and a process without one gives again nothing an earlier
-// process answered, so the checkout's identities are counted and linked into the build, which links them into each
-// command it starts with go run in turn (cmd/validate runTool). It is built and run directly rather than through go
-// run (SQA-644): go run swallows child exit codes like IncompleteRunExitCode (76) and ResourceBusyExitCode (75) and
-// exits 1, which turned yielded re-tests into false red verdicts.
-func (builds *validateBuilds) binary(ctx context.Context, checkout string, env []string) (string, error) {
-	head, err := gitauthority.Query(ctx, checkout, "rev-parse", "HEAD")
-	if err != nil {
-		return "", err
-	}
-	at := checkout + "@" + strings.TrimSpace(string(head))
-	if binary, built := builds.built[at]; built {
-		return binary, nil
-	}
-	// Counting the identities lists the checkout's packages with go, and the build compiles and links, so both share the
-	// machine (quietmachine.Run), saying on standard error where they wait for a timed measurement, and no measurement
-	// starts beside them: a lanes runner's validate built beside Wan's rerun 363e5eb0 (SQA-830).
-	var binary string
-	err = quietmachine.Run(ctx, "the build of validate", os.Stderr, func() error {
-		identities, err := inferencesurface.LinkFlag(ctx, checkout)
-		if err == nil {
-			binary, err = builds.binaries.Binary(ctx, checkout, env, "-ldflags="+identities, "./cmd/validate")
-		}
-		return err
-	})
-	if err != nil {
-		return "", err
-	}
-	if builds.built == nil {
-		builds.built = map[string]string{}
-	}
-	builds.built[at] = binary
-	return binary, nil
-}
-
-// remove removes what the run built and gives up the gate's folder.
-func (builds *validateBuilds) remove() error {
-	builds.built = nil
-	err := errors.Join(builds.binaries.Remove(), builds.gateTemp.Release())
-	builds.gateTemp = landing.GateTemp{}
-	return err
-}
 
 // runValidate runs a built validate as command says and, where it exits nonzero, says why. Its first line is the exit
 // status, which a caller tells a yield and contention by (toolExit), and what validate ended on, on one line

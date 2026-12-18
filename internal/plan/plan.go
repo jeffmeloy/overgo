@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"overgo/internal/jsonfile"
-	"overgo/internal/runrecord"
 	"overgo/internal/scorecard/metric"
 	"overgo/internal/strictjson"
 	"overgo/internal/textcheck"
+	"overgo/internal/verifycmd"
 	"overgo/internal/worklease"
 )
 
@@ -437,7 +437,7 @@ func validatePlanGraph(d Plan) error {
 			if step.Verify != "" && !validAutomationDetail(step.Verify) {
 				return fmt.Errorf("plan step %s/%s has an invalid verifier", item.ID, step.ID)
 			}
-			if _, err := runrecord.ParseVerify(step.Verify); err != nil {
+			if _, err := verifycmd.ParseVerify(step.Verify); err != nil {
 				return fmt.Errorf("plan step %s/%s: %w", item.ID, step.ID, err)
 			}
 			if (strings.TrimSpace(step.Run) == "") != (strings.TrimSpace(step.Record) == "") {

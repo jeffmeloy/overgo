@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"overgo/internal/gitauthority"
-	"overgo/internal/runrecord"
+	"overgo/internal/verifycmd"
 )
 
 // form reads each landed step's check before any long stage, in seconds whether the check runs on the card or not
@@ -26,7 +26,7 @@ func (l *landing) form(ctx context.Context) error {
 // list lists the tests each go test of check names, in directory, by the check's own environment and build flags,
 // refusing when a package does not build or when the named packages taken together hold no test the check runs (SQA-610).
 func (l *landing) list(ctx context.Context, directory, check string) error {
-	parsed, err := runrecord.ParseVerify(check)
+	parsed, err := verifycmd.ParseVerify(check)
 	if err != nil {
 		return err
 	}

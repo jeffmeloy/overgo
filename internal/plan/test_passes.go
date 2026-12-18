@@ -11,8 +11,8 @@ import (
 	"overgo/internal/authoritylock"
 	"overgo/internal/jsonfile"
 	"overgo/internal/processlock"
-	"overgo/internal/runrecord"
 	"overgo/internal/testevidence"
+	"overgo/internal/verifycmd"
 )
 
 // TestResult is a test's last result: the commit and external data identity
@@ -64,9 +64,9 @@ func (result TestResult) LastPassed() Pass {
 }
 
 // BarredFromData says a test built with tags, go's -tags list, cannot open the live data root: one built without the
-// cycle's tags (runrecord.CycleTagged, dataroot.RealDataTests). It reads none of the data, whatever processes it starts,
+// cycle's tags (verifycmd.CycleTagged, dataroot.RealDataTests). It reads none of the data, whatever processes it starts,
 // so its result keeps empty reads, which no write under the data root reaches (DataHeld, SQA-744).
-func BarredFromData(tags string) bool { return !runrecord.CycleTagged(tags) }
+func BarredFromData(tags string) bool { return !verifycmd.CycleTagged(tags) }
 
 // DataHeld is what a run built with tags holds its tests' results to of the data root where it does not know what each
 // read (SQA-744): a run of tests barred from the data (BarredFromData) keeps empty reads and no digest of the whole root,

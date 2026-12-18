@@ -39,6 +39,7 @@ import (
 	"overgo/internal/testevidence"
 	"overgo/internal/textcheck"
 	"overgo/internal/trainingworkflow"
+	"overgo/internal/verifycmd"
 )
 
 // guardCorpus is the fixed corpus a text guard cell re-acquires under, so a re-run binds evidence at the current
@@ -1316,7 +1317,7 @@ func acquire(ctx context.Context, output io.Writer, root, name string, args []st
 	for _, arg := range args {
 		words = append(words, "'"+strings.ReplaceAll(arg, "'", `'\''`)+"'")
 	}
-	parsed, err := runrecord.ParseVerify(strings.Join(words, " "))
+	parsed, err := verifycmd.ParseVerify(strings.Join(words, " "))
 	if err != nil {
 		return testevidence.GoTestReport{}, err
 	}

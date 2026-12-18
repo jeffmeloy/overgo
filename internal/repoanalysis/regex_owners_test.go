@@ -17,7 +17,7 @@ var regexOwners = map[string]string{
 	"internal/evaluation/ifeval_structure.go":  "IFEval structure rules are defined as patterns",
 	"internal/evaluation/ifeval_text.go":       "IFEval text rules are defined as patterns",
 	"internal/evaluation/instruction_rules.go": "instruction-following rules are defined as patterns",
-	"internal/runrecord/verify_selector.go":    "compiles a go test -run selector, which is a regular expression",
+	"internal/verifycmd/verify_selector.go":    "compiles a go test -run selector, which is a regular expression",
 }
 
 // TestNoRegexParsesStructuredData holds every production regexp to a declared

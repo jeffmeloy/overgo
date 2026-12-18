@@ -11,6 +11,7 @@ import (
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
 	"overgo/internal/testutil"
+	"overgo/internal/verifycmd"
 )
 
 type attemptGateChain struct {
@@ -147,7 +148,7 @@ func TestGateFinalizationForPreparationRejectsConflict(t *testing.T) {
 func TestCompletionAcceptanceEvidenceBindsExactVerify(t *testing.T) {
 	verify := "go test ./internal/plan -run '^TestExact$' -count=1"
 	reference := "authority-ratchet/complete.step"
-	evidence := testcheck.Must(formatCompletionAcceptanceEvidence(VerifyPolicyV1, reference, verify))(t)
+	evidence := testcheck.Must(formatCompletionAcceptanceEvidence(verifycmd.VerifyPolicyV1, reference, verify))(t)
 	if !strings.HasPrefix(evidence, "completion policy=verify-classifier-v1 plan="+reference+" verify_sha256=") ||
 		!strings.HasSuffix(evidence, " verdict=bitwise-deterministic") {
 		t.Fatalf("completion evidence = %q", evidence)
@@ -175,13 +176,13 @@ func TestCompletionAcceptanceEvidenceBindsExactVerify(t *testing.T) {
 		{reference: reference, verify: verify + "\nextra"},
 	} {
 		if _, err := formatCompletionAcceptanceEvidence(
-			VerifyPolicyV1, invalid.reference, invalid.verify,
+			verifycmd.VerifyPolicyV1, invalid.reference, invalid.verify,
 		); err == nil {
 			t.Fatalf("invalid completion evidence authority was accepted: %+v", invalid)
 		}
 	}
 	if _, err := formatCompletionAcceptanceEvidence(
-		VerifyPolicy("verify-classifier-v2"), reference, verify,
+		verifycmd.VerifyPolicy("verify-classifier-v2"), reference, verify,
 	); err == nil {
 		t.Fatal("unknown completion acceptance policy was accepted")
 	}
@@ -190,11 +191,11 @@ func TestCompletionAcceptanceEvidenceBindsExactVerify(t *testing.T) {
 func TestCompletionAcceptanceEvidenceReplaysFrozenPolicy(t *testing.T) {
 	reference := "authority-ratchet/frozen-policy"
 	verify := "go test ./internal/plan -run '^TestFutureDeviceMarker$' -count=1"
-	evidence := testcheck.Must(formatCompletionAcceptanceEvidence(VerifyPolicyV1, reference, verify))(t)
-	simulatedNewerClassifier := func(string) VerdictClass {
-		return VerdictToleranceBounded
+	evidence := testcheck.Must(formatCompletionAcceptanceEvidence(verifycmd.VerifyPolicyV1, reference, verify))(t)
+	simulatedNewerClassifier := func(string) verifycmd.VerdictClass {
+		return verifycmd.VerdictToleranceBounded
 	}
-	v1 := testcheck.Must(ClassifyVerifyCommandForPolicy(VerifyPolicyV1, verify))(t)
+	v1 := testcheck.Must(verifycmd.ClassifyVerifyCommandForPolicy(verifycmd.VerifyPolicyV1, verify))(t)
 	if newer := simulatedNewerClassifier(verify); newer == v1 {
 		t.Fatal("simulated newer classifier did not differ from frozen v1")
 	}
@@ -209,7 +210,7 @@ func TestCompletionAcceptanceEvidencePlanReferenceContract(t *testing.T) {
 		"architecture-ratchets/completion.reference-v2",
 		"RSI.v2/Guard-Phase:1",
 	} {
-		if _, err := formatCompletionAcceptanceEvidence(VerifyPolicyV1, reference, verify); err != nil {
+		if _, err := formatCompletionAcceptanceEvidence(verifycmd.VerifyPolicyV1, reference, verify); err != nil {
 			t.Fatalf("plan-compatible reference %q was rejected: %v", reference, err)
 		}
 	}
@@ -217,7 +218,7 @@ func TestCompletionAcceptanceEvidencePlanReferenceContract(t *testing.T) {
 		"item", "/step", "item/", "item/step/extra", "item name/step", "item/step name",
 		"item\\name/step", "item/step\\name", "item\tname/step",
 	} {
-		if _, err := formatCompletionAcceptanceEvidence(VerifyPolicyV1, reference, verify); err == nil {
+		if _, err := formatCompletionAcceptanceEvidence(verifycmd.VerifyPolicyV1, reference, verify); err == nil {
 			t.Fatalf("invalid plan reference %q was accepted", reference)
 		}
 	}

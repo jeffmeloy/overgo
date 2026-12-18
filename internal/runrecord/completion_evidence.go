@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"overgo/internal/textcheck"
+	"overgo/internal/verifycmd"
 )
 
 const completionAcceptancePrefix = "completion policy="
@@ -16,7 +17,7 @@ const completionAcceptancePrefix = "completion policy="
 // and exact verify-command digest into bounded GateStep evidence. The verdict
 // is derived by the named immutable policy rather than supplied independently.
 func formatCompletionAcceptanceEvidence(
-	policy VerifyPolicy,
+	policy verifycmd.VerifyPolicy,
 	planReference, verify string,
 ) (string, error) {
 	item, step, found := strings.Cut(planReference, "/")
@@ -28,7 +29,7 @@ func formatCompletionAcceptanceEvidence(
 	if !validText(verify) {
 		return "", errors.New("run record: completion evidence requires the exact bounded verify command")
 	}
-	verdict, err := ClassifyVerifyCommandForPolicy(policy, verify)
+	verdict, err := verifycmd.ClassifyVerifyCommandForPolicy(policy, verify)
 	if err != nil {
 		return "", fmt.Errorf("run record: completion evidence classifier: %w", err)
 	}
@@ -60,7 +61,7 @@ func VerifyCompletionAcceptanceEvidence(evidence, planReference, verify string) 
 	return nil
 }
 
-func completionAcceptancePolicy(evidence string) (VerifyPolicy, error) {
+func completionAcceptancePolicy(evidence string) (verifycmd.VerifyPolicy, error) {
 	remainder, found := strings.CutPrefix(evidence, completionAcceptancePrefix)
 	if !found {
 		return "", errors.New("run record: completion acceptance evidence lacks a classifier policy")
@@ -69,5 +70,5 @@ func completionAcceptancePolicy(evidence string) (VerifyPolicy, error) {
 	if !found || policy == "" {
 		return "", errors.New("run record: completion acceptance evidence has an invalid classifier policy")
 	}
-	return VerifyPolicy(policy), nil
+	return verifycmd.VerifyPolicy(policy), nil
 }

@@ -31,6 +31,14 @@ func listDependencies(t *testing.T, arguments ...string) []string {
 // embedded kernels from rebuilding the tools that only read their records.
 func TestRecordReadersExcludeModelExecution(t *testing.T) {
 	t.Parallel()
+	// Following product imports here would again interrupt pinned sweeps
+	// whenever the model under test changes.
+	runner := listDependencies(t, "-deps", "./internal/lanerunner")
+	for _, name := range []string{"runrecord", "dataset", "evaluation", "scorecard", "trainingprogram", "inference", "cuda/executor", "latentvideo", "latentimage", "safetensors", "media", "quant"} {
+		if slices.Contains(runner, "overgo/internal/"+name) {
+			t.Errorf("lane runner reaches internal/%s through a production import", name)
+		}
+	}
 	deps := listDependencies(t, "-deps", "./cmd/loop", "./cmd/overgodb", "./internal/scorecard")
 	for _, name := range []string{"cuda/kernel", "cuda/executor", "inference", "projector", "speechrecognition", "adaptertrain", "optimizer"} {
 		if slices.Contains(deps, "overgo/internal/"+name) {

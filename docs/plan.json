@@ -22,26 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Protect carried test and measurement results before changing model code. Narrow invalidation to readers with evidence and keep full coverage when attribution fails.",
-      "steps": [
-        {
-          "id": "runner-reach",
-          "title": "Separate the pinned verification runner from unrelated product subcommands. Derive its dependencies from the Go build and preserve yields on real runner changes. Scope test method edits to their callers.",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestPinnedSweepYieldsForRunnerChangesOnly$' \u0026\u0026 go test ./internal/landing -count=1 -run '^(TestWhatAChangeReruns|TestTestMethodReaders)$'",
-          "files": [
-            "cmd/loop",
-            "cmd/validate",
-            "internal/landing",
-            "internal/plan",
-            "internal/runrecord",
-            "internal/loop"
-          ],
-          "rationale": "SQA-915. Reproduce a product import on a sibling command aborting the sweep. Measure the actual closure before and after. Preserve changes to scheduling, card turns, coverage and runner orchestration without hand-maintained exclusions. SQA-919. Keep receiver reach and explicit child test names. Do not propagate fixture methods through unrelated local names or messages. Check both discovery and carried results."
-        }
-      ]
-    },
-    {
       "id": "qwen4",
       "title": "Qualify native Q8_0 without relaxing any bound. Test accumulated routing drift against the pinned parent. Changing only the first disputes failed. Forcing routes from layer 8 is diagnostic only. Never serve exact products, oracle routes or prompt-specific fixes.",
       "steps": [

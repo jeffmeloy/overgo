@@ -218,7 +218,7 @@ func inspectStyleFunction(report *goStyleReport, source gosyntax.File, function 
 	}
 	if function.Recv != nil && len(function.Recv.List) != 0 && len(function.Recv.List[0].Names) != 0 {
 		receiver := function.Recv.List[0]
-		typeName := receiverTypeName(receiver.Type)
+		typeName := gosyntax.ReceiverType(receiver.Type)
 		if typeName != "" {
 			name := receiver.Names[0].Name
 			rememberStyleName(receivers, packageStyleKey(source.Path, typeName), name,
@@ -366,21 +366,6 @@ func packageStyleKey(file, name string) string {
 	return directory + "#" + name
 }
 
-func receiverTypeName(expression ast.Expr) string {
-	switch value := expression.(type) {
-	case *ast.Ident:
-		return value.Name
-	case *ast.IndexExpr:
-		return receiverTypeName(value.X)
-	case *ast.IndexListExpr:
-		return receiverTypeName(value.X)
-	case *ast.StarExpr:
-		return receiverTypeName(value.X)
-	default:
-		return ""
-	}
-}
-
 // validDoc says an exported name's comment begins with the name, as go doc reads it. Its last character is not judged
 // (style-vetoes/doc-period, SQA-499): the whole comment had been held to end with a period, where skill.md describes
 // its first line, so a comment that closed with an indented example was refused while its first sentence alone passed.
@@ -435,8 +420,5 @@ func authorityFunctionName(function *ast.FuncDecl) string {
 	if function == nil {
 		return "<file>"
 	}
-	if function.Recv == nil || len(function.Recv.List) == 0 {
-		return function.Name.Name
-	}
-	return receiverTypeName(function.Recv.List[0].Type) + "." + function.Name.Name
+	return gosyntax.FunctionName(function)
 }

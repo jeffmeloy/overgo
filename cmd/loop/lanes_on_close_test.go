@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"overgo/internal/dataroot"
+	"overgo/internal/lanerunner"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
@@ -315,7 +316,7 @@ func TestTheLanesRunnerSurvivesItsOwnHandoff(t *testing.T) {
 
 // TestStartLanesRunnerAndToolBuildsWait holds the builds the loop starts to the machine's shared side (SQA-830): with
 // the machine's turn asked for alone, as a timed measurement asks for it, a lanes runner's start (buildChecker, which
-// builds the gate too) and a run's validate (validateBuilds) wait for the ask before any go runs, saying so on standard
+// builds the gate too) and a run's validate (lanerunner.Builds) wait for the ask before any go runs, saying so on standard
 // error, and build once it is let go. A runner's successor and its validate built beside Wan's rerun 363e5eb0 as a
 // models lane yielded, whose first two trials ran beside their link and go.
 func TestStartLanesRunnerAndToolBuildsWait(t *testing.T) {
@@ -385,12 +386,12 @@ func TestStartLanesRunnerAndToolBuildsWait(t *testing.T) {
 		restore()
 		t.Errorf("a lanes runner's start beside a timed measurement's ask = %v, having waited for it %t; want it to wait, saying so, then start the runner:\n%s", err, waited, said.String())
 	}
-	builds := &validateBuilds{}
+	builds := &lanerunner.Builds{}
 	err, waited := built(func() error {
-		_, err := builds.binary(t.Context(), root, os.Environ())
+		_, err := builds.Binary(t.Context(), root, os.Environ())
 		return err
 	})
-	testcheck.NoError(t, builds.remove())
+	testcheck.NoError(t, builds.Remove())
 	// The fixture holds none of the inference surface, so the identities the build links refuse once the build runs.
 	if !waited || err == nil || !strings.Contains(err.Error(), "inference surface") {
 		restore()

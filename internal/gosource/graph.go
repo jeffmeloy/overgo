@@ -9,8 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
+
+	"overgo/internal/gomodule"
 )
 
 // Package is one package of a package graph as go list reports it: the fields the code identities, the cycle's
@@ -112,4 +117,68 @@ func BuildIdentity(ctx context.Context, root string, patterns ...string) (string
 	}
 	linked := sha256.Sum256([]byte(built.String()))
 	return hex.EncodeToString(linked[:]), nil
+}
+
+// BuildFiles identifies module sources and embed patterns selected by a Go build.
+func BuildFiles(root string, graph []Package) map[string]bool {
+	closure, module := map[string]bool{}, gomodule.Declared(root)+"/"
+	for _, pkg := range graph {
+		// A package compiled for a test binary is listed as "path [tested.test]", and the tested package's external
+		// tests as "tested_test [tested.test]", which stand in the tested package's directory.
+		imported, binary, variant := strings.Cut(pkg.ImportPath, " [")
+		if tested := strings.TrimSuffix(binary, testBinarySuffix); variant && imported == tested+testPackageSuffix {
+			imported = tested
+		}
+		inside, found := strings.CutPrefix(imported, module)
+		if !found {
+			continue
+		}
+		closure[inside] = true
+		// A test binary's variant of a package compiles its tests among its Go files. The sources this build's
+		// constraints leave out are named too: the closure is read against changed files, and one changed into being
+		// left out was compiled before (Package.Excluded).
+		for _, file := range slices.Concat(pkg.Compiled(), pkg.Excluded(), pkg.EmbedFiles) {
+			closure[path.Join(inside, file)] = true
+		}
+		for _, pattern := range pkg.EmbedPatterns {
+			closure["embed:"+path.Join(inside, strings.TrimPrefix(pattern, "all:"))] = true
+		}
+	}
+	return closure
+}
+
+// testPackageSuffix ends the import path of a package's external tests, and testBinarySuffix the bracketed name go list
+// gives the test binary a package is compiled for.
+const (
+	testPackageSuffix = "_test"
+	testBinarySuffix  = ".test]"
+)
+
+// TouchesBuild reports whether file changes a build, including module dependencies
+// and files present in only one of the two trees.
+func TouchesBuild(root, file string, closure map[string]bool) bool {
+	if closure[file] || file == "go.mod" || file == "go.sum" {
+		return true
+	}
+	// Existing files use the resolved list. A missing file, deleted or renamed away, is one only the tree before held:
+	// it may have been a source of a package in the closure, or matched a directory or glob before deletion, so that
+	// coverage is retained conservatively.
+	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(file))); !errors.Is(err, os.ErrNotExist) {
+		return err != nil
+	}
+	if closure[path.Dir(file)] && Unlisted(file) {
+		return true
+	}
+	for key := range closure {
+		pattern, embedded := strings.CutPrefix(key, "embed:")
+		if !embedded {
+			continue
+		}
+		for candidate := file; candidate != "."; candidate = path.Dir(candidate) {
+			if matched, _ := path.Match(pattern, candidate); matched {
+				return true
+			}
+		}
+	}
+	return false
 }

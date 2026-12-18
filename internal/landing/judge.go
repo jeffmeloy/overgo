@@ -12,17 +12,17 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
-	"overgo/internal/runrecord"
+	"overgo/internal/verifycmd"
 )
 
 // ExecuteCheck holds the gate's model scratch for the entire check. Staged
 // inventories require hard links on the data root's filesystem, including
 // when plan -verify starts outside the loop's environment.
-func ExecuteCheck(ctx context.Context, directory, command string, overrides []string, shown io.Writer, began func()) (class runrecord.VerdictClass, err error) {
+func ExecuteCheck(ctx context.Context, directory, command string, overrides []string, shown io.Writer, began func()) (class verifycmd.VerdictClass, err error) {
 	return executeCheck(ctx, directory, command, overrides, planverify.Verifier{Shown: shown, Began: began}, nil)
 }
 
-func executeCheck(ctx context.Context, directory, command string, overrides []string, check planverify.Verifier, candidate *landing) (class runrecord.VerdictClass, err error) {
+func executeCheck(ctx context.Context, directory, command string, overrides []string, check planverify.Verifier, candidate *landing) (class verifycmd.VerdictClass, err error) {
 	if plan.OnTheCard(command) && os.Getenv(dataroot.Env) != "" {
 		var temp GateTemp
 		temp, err = HoldGateTemp(nil)
@@ -37,7 +37,7 @@ func executeCheck(ctx context.Context, directory, command string, overrides []st
 		}
 		overrides = temp.Environment(overrides)
 		if candidate != nil && candidate.card != nil {
-			check.Test = func(test runrecord.VerifySegment) (bool, error) {
+			check.Test = func(test verifycmd.VerifySegment) (bool, error) {
 				return candidate.verifyLane(ctx, temp, test, check.Began)
 			}
 		}

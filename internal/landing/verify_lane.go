@@ -12,8 +12,8 @@ import (
 	"overgo/internal/gosource"
 	"overgo/internal/plan"
 	"overgo/internal/planverify"
-	"overgo/internal/runrecord"
 	"overgo/internal/testevidence"
+	"overgo/internal/verifycmd"
 )
 
 // sameLaneBuild allows one cycle tag to stand for both only if Go selects
@@ -40,12 +40,12 @@ func sameLaneBuild(ctx context.Context, root, pkg, tags, laneTags string) bool {
 // verifyLane uses the re-test's covered runner only for one whole test
 // with an equivalent build. Discovery can decline before execution.
 // Once the test starts its verdict stands, even if coverage is unavailable.
-func (l *landing) verifyLane(ctx context.Context, temp GateTemp, test runrecord.VerifySegment, began func()) (ran bool, err error) {
+func (l *landing) verifyLane(ctx context.Context, temp GateTemp, test verifycmd.VerifySegment, began func()) (ran bool, err error) {
 	if len(test.Env) != 0 || test.Short || len(test.Packages) != 1 || test.Target == nil || len(test.Target.Names) != 1 ||
 		len(test.Flags) != 2 || !slices.Contains(test.Flags, "-count=1") || slices.Contains(test.Fields, "-args") || os.Getenv(clioptions.RecordExactPinsEnvironment) != "" {
 		return false, nil
 	}
-	tags := runrecord.BuildTags(test.Flags)
+	tags := verifycmd.BuildTags(test.Flags)
 	if !test.BuildsCardTags() {
 		return false, nil
 	}

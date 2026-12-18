@@ -6,8 +6,8 @@ import (
 	"io/fs"
 	"strings"
 
-	"overgo/internal/runrecord"
 	"overgo/internal/textcheck"
+	"overgo/internal/verifycmd"
 	"overgo/internal/worklease"
 )
 
@@ -64,7 +64,7 @@ func validateVerificationBatch(batch *VerificationBatch) error {
 			!worklease.ValidAutomationText(checkpoint.Title) || !validAutomationDetail(checkpoint.Verify) {
 			return fmt.Errorf("verification batch checkpoint %q is invalid or duplicated", checkpoint.ID)
 		}
-		if _, err := runrecord.GoTestTargets(checkpoint.Verify, true); err != nil {
+		if _, err := verifycmd.GoTestTargets(checkpoint.Verify, true); err != nil {
 			return fmt.Errorf("verification batch checkpoint %s: %w", checkpoint.ID, err)
 		}
 		dependencies := map[string]bool{}

@@ -16,8 +16,8 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/processcontrol"
-	"overgo/internal/runrecord"
 	"overgo/internal/testskip"
+	"overgo/internal/verifycmd"
 )
 
 // ShortIntegrationSkip is the skip reason under its retained name, kept
@@ -442,7 +442,7 @@ func Failures(report GoTestReport) string {
 // broad run that executed tests. Targeted runs do not credit unrelated skips;
 // broad runs own and therefore reject every skip or unavailable fixture.
 func VerifyGoTestEvidence(command, out string) error {
-	parsed, err := runrecord.ParseVerify(command)
+	parsed, err := verifycmd.ParseVerify(command)
 	if err != nil {
 		return err
 	}
@@ -470,7 +470,7 @@ func VerifyGoTestEvidence(command, out string) error {
 	return verifyInvocations(parsed.GoTests(), reports)
 }
 
-func verifyTarget(target *runrecord.GoTestTarget, report GoTestReport, names map[string]bool) error {
+func verifyTarget(target *verifycmd.GoTestTarget, report GoTestReport, names map[string]bool) error {
 	if len(report.Failed) != 0 {
 		return fmt.Errorf("go test failed: %s", strings.Join(report.Failed, ", "))
 	}
@@ -507,14 +507,14 @@ func verifyTarget(target *runrecord.GoTestTarget, report GoTestReport, names map
 // bare go test, an environment-prefixed one included, may write it. JSON-
 // looking lines remain strict so malformed test events cannot disappear as
 // auxiliary output.
-func auxiliaryOutput(parsed runrecord.VerifyCommand) bool {
-	return slices.ContainsFunc(parsed.Segments, func(segment runrecord.VerifySegment) bool {
-		return segment.Kind != runrecord.SegmentGoTest || len(segment.Env) != 0
+func auxiliaryOutput(parsed verifycmd.VerifyCommand) bool {
+	return slices.ContainsFunc(parsed.Segments, func(segment verifycmd.VerifySegment) bool {
+		return segment.Kind != verifycmd.SegmentGoTest || len(segment.Env) != 0
 	})
 }
 
 // ownsReport matches a named import, relative directory, package subtree or Go source file to its report.
-func ownsReport(segment runrecord.VerifySegment, pkg string) bool {
+func ownsReport(segment verifycmd.VerifySegment, pkg string) bool {
 	if len(segment.Packages) == 0 {
 		return true
 	}
@@ -539,7 +539,7 @@ func ownsReport(segment runrecord.VerifySegment, pkg string) bool {
 // and judges it by that invocation's contract: a selector must match a passing
 // test, a broad invocation must complete with a pass. Every invocation must
 // have produced a report.
-func verifyInvocations(segments []runrecord.VerifySegment, reports []GoTestReport) error {
+func verifyInvocations(segments []verifycmd.VerifySegment, reports []GoTestReport) error {
 	// Reports arrive in invocation order. A report stays with the current
 	// invocation until that invocation has one and this report is either a
 	// package it does not name or a package it already reported, which is

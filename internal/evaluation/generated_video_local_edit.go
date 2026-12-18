@@ -7,6 +7,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"overgo/internal/dataroot"
 )
 
 const (
@@ -103,7 +105,7 @@ func PickLocalVideoEdits(clips, path string, count int, seed uint64) ([]VideoEdi
 	if count <= 0 {
 		return nil, errors.New("evaluation: a video-edit suite edits at least one clip")
 	}
-	entries, err := os.ReadDir(clips)
+	entries, err := os.ReadDir(dataroot.ReadPath(clips))
 	if err != nil {
 		return nil, err
 	}

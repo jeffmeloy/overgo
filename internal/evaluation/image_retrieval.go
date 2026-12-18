@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/embedding"
 )
 
@@ -233,7 +234,7 @@ type RetrievalPick struct {
 // seed: the scenes of one source video resemble each other, and the distractors are what
 // a model must tell them from.
 func PickRetrievalClips(directory string, distractors int, seed uint64) ([]RetrievalPick, error) {
-	entries, err := os.ReadDir(directory)
+	entries, err := os.ReadDir(dataroot.ReadPath(directory))
 	if err != nil {
 		return nil, err
 	}

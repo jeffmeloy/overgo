@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/modelartifact"
 	"overgo/internal/modelrecipe"
 	"overgo/internal/overgodb"
@@ -26,7 +27,7 @@ import (
 // returns for the caller's run, whose own success verifies and activates
 // it.
 func BootstrapTokenRecipe(ctx context.Context, store *overgodb.Store, modelPath, datasetPath string) (artifact.ID, error) {
-	datasetBytes, err := os.ReadFile(datasetPath)
+	datasetBytes, err := os.ReadFile(dataroot.ReadPath(datasetPath))
 	if err != nil {
 		return artifact.ID{}, err
 	}

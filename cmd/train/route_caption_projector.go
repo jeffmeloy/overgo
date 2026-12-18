@@ -236,7 +236,7 @@ func captionStart(start, capturePath string, capture evaluation.CaptionTrainingC
 	if start != captionMeanStart {
 		return rae.EncoderBridge{}, fmt.Errorf("caption projector: a run starts from %s or %s, not %q", captionZeroStart, captionMeanStart, start)
 	}
-	file, err := safetensors.OpenFile(strings.TrimSuffix(capturePath, evaluation.CaptureSamplesSuffix))
+	file, err := safetensors.OpenFile(dataroot.ReadPath(strings.TrimSuffix(capturePath, evaluation.CaptureSamplesSuffix)))
 	if err != nil {
 		return rae.EncoderBridge{}, err
 	}

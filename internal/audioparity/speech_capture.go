@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/fsatomic"
 	"overgo/internal/gitauthority"
 	"overgo/internal/jsonfile"
@@ -121,7 +122,7 @@ func (p captureProducer) recorded(path string) (source []byte, sourceSHA, tensor
 // captureTensorFile is the identity, size and tensor count of the capture tensors file at path, which must be the only
 // shard its directory holds.
 func captureTensorFile(path string) (artifact.ID, uint64, int, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(dataroot.ReadPath(path))
 	if err != nil {
 		return artifact.ID{}, 0, 0, err
 	}
@@ -129,7 +130,7 @@ func captureTensorFile(path string) (artifact.ID, uint64, int, error) {
 	if err = errors.Join(err, file.Close()); err != nil {
 		return artifact.ID{}, 0, 0, err
 	}
-	tensors, err := safetensors.OpenSource(filepath.Dir(path))
+	tensors, err := safetensors.OpenSource(dataroot.ReadPath(filepath.Dir(path)))
 	if err != nil {
 		return artifact.ID{}, 0, 0, err
 	}
@@ -252,7 +253,7 @@ func (c *captureTensors) write(directory string) (string, error) {
 
 // held refuses a directory that does not hold exactly these tensors, by name, dtype, shape and bytes, in its one shard.
 func (c *captureTensors) held(directory string) error {
-	source, err := safetensors.OpenSource(directory)
+	source, err := safetensors.OpenSource(dataroot.ReadPath(directory))
 	if err != nil {
 		return err
 	}
@@ -280,7 +281,7 @@ func (c *captureTensors) held(directory string) error {
 // published as id stands, refusing a list that holds no such record.
 func listedCapture(path string, id artifact.ID) ([]transducerCapture, int, error) {
 	var listed []transducerCapture
-	if err := jsonfile.DecodeStrict(path, &listed); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(path), &listed); err != nil {
 		return nil, 0, err
 	}
 	for index, capture := range listed {

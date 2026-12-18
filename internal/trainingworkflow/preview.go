@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/trainingprogram"
 )
 
@@ -52,7 +53,7 @@ func PreviewDataset(objective trainingprogram.ObjectiveKind, modelInput, dataset
 	if err != nil {
 		return Preview{}, err
 	}
-	raw, err := os.ReadFile(datasetPath)
+	raw, err := os.ReadFile(dataroot.ReadPath(datasetPath))
 	if err != nil {
 		return Preview{}, err
 	}

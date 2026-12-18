@@ -9,6 +9,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"overgo/internal/dataroot"
 )
 
 // Parquet reader for the corpus slices evaluation draws on -- the
@@ -44,7 +46,7 @@ func ReadParquetTextRows(ctx context.Context, path, column string, limit int, ob
 	if ctx == nil || limit <= 0 || observe == nil {
 		return errors.New("dataset: incomplete parquet read")
 	}
-	file, err := os.Open(path)
+	file, err := os.Open(dataroot.ReadPath(path))
 	if err != nil {
 		return err
 	}
@@ -101,7 +103,7 @@ type ParquetLeaf struct {
 // finds it. A nested or repeated field, or another physical type, is outside
 // the subset and refuses.
 func ParquetLeaves(path string) ([]ParquetLeaf, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(dataroot.ReadPath(path))
 	if err != nil {
 		return nil, err
 	}

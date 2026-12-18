@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"overgo/internal/dataroot"
 )
 
 // MediaIdentity are the bytes a route's dataset is identified by where its manifest names media files: the manifest's
@@ -34,7 +36,7 @@ type ManifestPicture struct {
 // (MediaIdentity): MOSS's route trains on those bytes and its proof is grounded on the same identity, where the identity
 // had trimmed a line the route did not and both read the pictures again after hashing them (SQA-507).
 func PictureManifest(manifest string) ([]ManifestPicture, []byte, error) {
-	raw, err := os.ReadFile(manifest)
+	raw, err := os.ReadFile(dataroot.ReadPath(manifest))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -50,7 +52,7 @@ func PictureManifest(manifest string) ([]ManifestPicture, []byte, error) {
 			return nil, nil, fmt.Errorf("manifest %s: a line needs a picture, a tab and a caption: %q", manifest, line)
 		}
 		picture := ManifestPicture{Path: filepath.Join(filepath.Dir(manifest), string(path)), Caption: string(caption)}
-		if picture.Data, err = os.ReadFile(picture.Path); err != nil {
+		if picture.Data, err = os.ReadFile(dataroot.ReadPath(picture.Path)); err != nil {
 			return nil, nil, err
 		}
 		pictures, files = append(pictures, picture), append(files, picture.Data)

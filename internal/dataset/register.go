@@ -140,7 +140,7 @@ func walkDirectoryInventory(root string) ([]InventoryFile, []string, uint64, err
 	var files []InventoryFile
 	formats := map[string]bool{}
 	var total uint64
-	err := dataroot.WalkData(root, func(path string, entry fs.DirEntry, err error) error {
+	err := dataroot.WalkData(dataroot.ReadPath(root), func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
@@ -322,7 +322,7 @@ func ensureRegisteredLocation(
 	recorded, err := reader.Locations(ctx, dataset)
 	if err != nil {
 		// The dataset document may not exist yet on first registration.
-		if _, statErr := os.Stat(localRoot); statErr != nil {
+		if _, statErr := os.Stat(dataroot.ReadPath(localRoot)); statErr != nil {
 			return statErr
 		}
 		*changed = true

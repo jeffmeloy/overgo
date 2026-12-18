@@ -8,6 +8,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"overgo/internal/dataroot"
 )
 
 const (
@@ -54,7 +56,7 @@ func PickTIFA(path string, count int, seed uint64) ([]TIFAItem, error) {
 	if count <= 0 {
 		return nil, errors.New("evaluation: a TIFA suite draws at least one caption")
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/longform"
 	"overgo/internal/modelrecipe"
 )
@@ -22,7 +23,7 @@ func readCorpus(options options, limit int) (string, error) {
 	if options.Corpus == "" {
 		return longform.Corpus(options.Root, limit)
 	}
-	data, err := os.ReadFile(options.Corpus)
+	data, err := os.ReadFile(dataroot.ReadPath(options.Corpus))
 	if err != nil {
 		return "", err
 	}

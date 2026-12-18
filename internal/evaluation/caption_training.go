@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 )
 
 const (
@@ -75,7 +76,7 @@ func CaptionTrainingClips(spec CaptionMatchingSpec) ([]CaptionTrainingClip, erro
 			heldClips[option] = true
 		}
 	}
-	entries, err := os.ReadDir(spec.Clips)
+	entries, err := os.ReadDir(dataroot.ReadPath(spec.Clips))
 	if err != nil {
 		return nil, err
 	}

@@ -22,6 +22,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/pathidentity"
 	"overgo/internal/recipecontract"
@@ -581,7 +582,7 @@ func (f *lazyFile) ReadAt(data []byte, offset int64) (int, error) {
 }
 
 func (f *lazyFile) openVerified() (*os.File, error) {
-	file, err := os.Open(f.path)
+	file, err := os.Open(dataroot.ReadPath(f.path))
 	if err != nil {
 		return nil, err
 	}
@@ -652,7 +653,7 @@ func openIndexedFile(path string, expectedBytes, records uint64, wanted keptAsse
 	if err != nil {
 		return nil, err
 	}
-	file, err := os.Open(absolute)
+	file, err := os.Open(dataroot.ReadPath(absolute))
 	if err != nil {
 		return nil, err
 	}

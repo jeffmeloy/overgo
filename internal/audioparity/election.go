@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/gitauthority"
 	"overgo/internal/pathidentity"
 )
@@ -193,7 +194,7 @@ func identifyContained(root, relative string, kind artifact.Kind) (artifact.ID, 
 	if err != nil || !contained {
 		return artifact.ID{}, 0, fmt.Errorf("audio parity: file %q escapes its root", relative)
 	}
-	file, err := os.Open(absolute)
+	file, err := os.Open(dataroot.ReadPath(absolute))
 	if err != nil {
 		return artifact.ID{}, 0, err
 	}

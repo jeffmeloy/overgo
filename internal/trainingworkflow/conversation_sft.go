@@ -17,6 +17,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/overgodb"
 	"overgo/internal/trainingprogram"
@@ -239,7 +240,7 @@ func conversationFiles(ctx context.Context, store *overgodb.Store, source artifa
 	if err != nil {
 		return nil, fmt.Errorf("training workflow: conversation dataset: %w", err)
 	}
-	files, err := filepath.Glob(filepath.Join(directory, "*.json"))
+	files, err := filepath.Glob(filepath.Join(dataroot.ReadPath(directory), "*.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +251,7 @@ func conversationFiles(ctx context.Context, store *overgodb.Store, source artifa
 // conversationSegments reads one conversation file, renders it and cuts it
 // into the stretches a run learns and the ones it reads.
 func conversationSegments(file string, render ConversationRenderer, prompts bool) ([]conversationSegment, error) {
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(dataroot.ReadPath(file))
 	if err != nil {
 		return nil, err
 	}

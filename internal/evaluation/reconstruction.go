@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/media"
 	"overgo/internal/runrecord"
 )
@@ -239,7 +240,7 @@ func reconstructionMetrics(meanError float64) []runrecord.Metric {
 // BuildClipReconstruction builds the suite of count clips of a directory, picked by seed
 // and each bound to the digest of its file, to be given to an autoencoder at one cut.
 func BuildClipReconstruction(directory string, count int, seed uint64, cut ClipCut) (ReconstructionSuite, error) {
-	entries, err := os.ReadDir(directory)
+	entries, err := os.ReadDir(dataroot.ReadPath(directory))
 	if err != nil {
 		return ReconstructionSuite{}, err
 	}
@@ -262,7 +263,7 @@ func BuildClipReconstruction(directory string, count int, seed uint64, cut ClipC
 	}
 	suite := ReconstructionSuite{Kind: reconstructionKind, Schema: clipReconstructionSchema, Source: source, Cut: cut}
 	for _, clip := range clips[:count] {
-		data, err := os.ReadFile(filepath.Join(directory, clip))
+		data, err := os.ReadFile(dataroot.ReadPath(filepath.Join(directory, clip)))
 		if err != nil {
 			return ReconstructionSuite{}, err
 		}

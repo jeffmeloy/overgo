@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/densecausal"
 	"overgo/internal/evaluation"
@@ -223,7 +224,7 @@ func admittedRun(ctx context.Context, request Request, observer *Observer, input
 	if err != nil {
 		return Result{}, fmt.Errorf("training workflow: load tokenizer: %w", err)
 	}
-	raw, err := os.ReadFile(request.DatasetPath)
+	raw, err := os.ReadFile(dataroot.ReadPath(request.DatasetPath))
 	if err != nil {
 		return Result{}, fmt.Errorf("training workflow: read dataset: %w", err)
 	}

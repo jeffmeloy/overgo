@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 )
 
 const (
@@ -149,7 +150,7 @@ func ImportBenchmark(ctx context.Context, repository artifact.Repository, path s
 			return observe(ordinal, map[string]json.RawMessage{canonical.Fields[0].Source: encoded})
 		})
 	} else {
-		file, openErr := os.Open(path)
+		file, openErr := os.Open(dataroot.ReadPath(path))
 		if openErr != nil {
 			return BenchmarkImport{}, openErr
 		}
@@ -256,7 +257,7 @@ func canonicalizeBenchmarkImport(value *BenchmarkImport) error {
 // the SHA-256 of these bytes as read. Cache scanners derive their
 // import specs from it so a moved or edited file refuses to import.
 func HashFile(path string) (string, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(dataroot.ReadPath(path))
 	if err != nil {
 		return "", err
 	}

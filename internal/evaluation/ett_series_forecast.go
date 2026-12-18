@@ -7,6 +7,8 @@ import (
 	"os"
 	"slices"
 	"strconv"
+
+	"overgo/internal/dataroot"
 )
 
 const (
@@ -39,7 +41,7 @@ func BuildETTSeriesForecast(spec SeriesForecastSpec) (SeriesForecastSuite, error
 	if spec.Context <= 0 || spec.Horizon <= 0 {
 		return SeriesForecastSuite{}, errors.New("evaluation: a series-forecast window shows and forecasts at least one reading")
 	}
-	file, err := os.Open(spec.CSV)
+	file, err := os.Open(dataroot.ReadPath(spec.CSV))
 	if err != nil {
 		return SeriesForecastSuite{}, err
 	}

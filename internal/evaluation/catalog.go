@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/strictjson"
 )
@@ -60,7 +61,7 @@ func CatalogLocalBenchmarks(ctx context.Context, repository artifact.Repository,
 	if ctx == nil || repository == nil {
 		return artifact.ID{}, errors.New("evaluation: benchmark catalog repository is absent")
 	}
-	data, err := os.ReadFile(manifestPath)
+	data, err := os.ReadFile(dataroot.ReadPath(manifestPath))
 	if err != nil {
 		return artifact.ID{}, err
 	}

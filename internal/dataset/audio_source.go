@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 )
 
 // AudioPayloadReference contains execution input only: a location, container
@@ -63,7 +64,7 @@ func (reader *AudioPayloadReader) Read(ctx context.Context, reference AudioPaylo
 	}
 	var data []byte
 	if reference.Origin.Column == "" {
-		file, err := os.Open(reference.Path)
+		file, err := os.Open(dataroot.ReadPath(reference.Path))
 		if err != nil {
 			return nil, err
 		}

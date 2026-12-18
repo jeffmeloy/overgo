@@ -134,6 +134,7 @@ import (
  "overgo/internal/dataroot"
  "overgo/internal/overgodbtest"
  "overgo/internal/processcontrol"
+ "overgo/internal/trainingworkflow"
 )
 func TestData(t *testing.T) {
  base:=os.Getenv(dataroot.Env)
@@ -164,6 +165,7 @@ func TestData(t *testing.T) {
   name,err:=os.ReadFile(manifest)
   if err!=nil{t.Fatal(err)}
   if _,err:=artifact.IdentifyFile(artifact.KindFile,filepath.Join(filepath.Dir(manifest),string(name)));err!=nil{t.Fatal(err)}
+  if _,_,err:=trainingworkflow.PictureManifest(filepath.Join(filepath.Dir(manifest),"pictures"));err!=nil{t.Fatal(err)}
   read(filepath.Join(roots.References("oracle"),"nested","target"))
   read(roots.File(dataroot.ClipRuntimes))
   _=roots.References("candidate")
@@ -190,6 +192,8 @@ func TestData(t *testing.T) {
 	})
 	testcheck.WriteTextFile(t, data, "datasets/clips/list", "indirect.mp4")
 	testcheck.WriteTextFile(t, data, "datasets/clips/indirect.mp4", "clip")
+	testcheck.WriteTextFile(t, data, "datasets/clips/pictures", "photo.png\ta photo\n")
+	testcheck.WriteTextFile(t, data, "datasets/clips/photo.png", "pixels")
 	inputs := []string{"datasets/article one", "references/oracle/nested/target", "references/parent", "clip-runtimes.json", "models/weights", "checkpoints/current", "libraries/lib", "runtimes/tool"}
 	for _, file := range inputs {
 		testcheck.WriteTextFile(t, data, file, "original")
@@ -270,14 +274,23 @@ func TestData(t *testing.T) {
 			t.Fatalf("did not recover after restoring %s", file)
 		}
 	}
-	clip := filepath.Join(data, "datasets", "clips", "indirect.mp4")
-	testcheck.NoError(t, os.WriteFile(clip, []byte("changed clip"), 0600))
-	if match()(byReads) {
-		t.Error("kept child credit after the clip named by an unchanged manifest changed")
-	}
-	testcheck.NoError(t, os.Remove(clip))
-	if match()(byReads) {
-		t.Error("kept child credit after removing the clip")
+	for _, name := range []string{"indirect.mp4", "photo.png"} {
+		path := filepath.Join(data, "datasets", "clips", name)
+		info := testcheck.Must(os.Stat(path))(t)
+		original := testcheck.Must(os.ReadFile(path))(t)
+		testcheck.NoError(t, os.WriteFile(path, []byte("changed media"), 0600))
+		if match()(byReads) {
+			t.Errorf("kept child credit after changing %s behind a stable manifest", name)
+		}
+		testcheck.NoError(t, os.Remove(path))
+		if match()(byReads) {
+			t.Errorf("kept child credit after removing %s", name)
+		}
+		testcheck.NoError(t, os.WriteFile(path, original, 0600))
+		testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
+		if !match()(byReads) {
+			t.Fatalf("did not recover after restoring %s", name)
+		}
 	}
 	if !match()(bySource) {
 		t.Error("private child charged for an unread clip")

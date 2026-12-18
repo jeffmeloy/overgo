@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
 	"overgo/internal/recipe"
@@ -186,7 +187,7 @@ func unpairedHeldout(ctx context.Context, request Request, objective trainingpro
 
 // heldoutDataset is the run's dataset and the base policy's encoder.
 func heldoutDataset(request Request) ([]byte, func(string) ([]int, error), error) {
-	raw, err := os.ReadFile(request.DatasetPath)
+	raw, err := os.ReadFile(dataroot.ReadPath(request.DatasetPath))
 	if err != nil {
 		return nil, nil, err
 	}

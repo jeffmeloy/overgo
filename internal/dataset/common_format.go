@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 )
 
 // The common chat formats a dataset arrives in -- alpaca {instruction, input,
@@ -119,7 +120,7 @@ const byteOrderMark = "\ufeff"
 // dataset name under root (PublishGeneration), one conversation per JSON file named by its position, and says what it
 // read and left out, also when it refuses a file that holds no conversation.
 func ImportCommonFormat(ctx context.Context, repository artifact.Repository, name, source, root string) (RegisteredDataset, CommonFormatImport, error) {
-	file, err := os.Open(source)
+	file, err := os.Open(dataroot.ReadPath(source))
 	if err != nil {
 		return RegisteredDataset{}, CommonFormatImport{}, err
 	}

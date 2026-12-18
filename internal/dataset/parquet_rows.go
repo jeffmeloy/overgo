@@ -8,6 +8,8 @@ import (
 	"os"
 	"slices"
 	"sync"
+
+	"overgo/internal/dataroot"
 )
 
 // ParquetRows reads selected byte-array columns by physical row number. It
@@ -40,7 +42,7 @@ func OpenParquetRows(ctx context.Context, path string, columns []string, maximum
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	file, err := os.Open(path)
+	file, err := os.Open(dataroot.ReadPath(path))
 	if err != nil {
 		return nil, err
 	}

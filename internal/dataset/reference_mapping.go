@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/pathidentity"
 	"overgo/internal/textcheck"
 )
@@ -1117,7 +1118,7 @@ func mediaPath(value, root string) (string, bool) {
 		return "", false
 	}
 	path := filepath.Join(root, filepath.FromSlash(value))
-	info, err := os.Stat(path)
+	info, err := os.Stat(dataroot.ReadPath(path))
 	return path, err == nil && info.Mode().IsRegular()
 }
 

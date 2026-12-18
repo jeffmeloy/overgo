@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/pathidentity"
 )
@@ -113,7 +114,7 @@ type benchmarkSeed struct {
 // are skipped -- the cache also holds processing scratch -- but a
 // recognized family with no importable split refuses loudly.
 func deriveHFCacheBenchmarks(root string) ([]benchmarkSeed, error) {
-	entries, err := os.ReadDir(root)
+	entries, err := os.ReadDir(dataroot.ReadPath(root))
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +138,7 @@ func deriveHFCacheBenchmarks(root string) ([]benchmarkSeed, error) {
 }
 
 func deriveFamilySeeds(familyRoot string, family hfCacheFamily) ([]benchmarkSeed, error) {
-	subsets, err := os.ReadDir(familyRoot)
+	subsets, err := os.ReadDir(dataroot.ReadPath(familyRoot))
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +183,7 @@ func deriveFamilySeeds(familyRoot string, family hfCacheFamily) ([]benchmarkSeed
 // version and fingerprint directories, picking the lexically first
 // fingerprint that holds it so repeated scans derive the same seed.
 func findSplitFile(subsetRoot, base, split string) (path, revision string, found bool, err error) {
-	versions, err := os.ReadDir(subsetRoot)
+	versions, err := os.ReadDir(dataroot.ReadPath(subsetRoot))
 	if err != nil {
 		return "", "", false, err
 	}
@@ -191,7 +192,7 @@ func findSplitFile(subsetRoot, base, split string) (path, revision string, found
 		if !version.IsDir() {
 			continue
 		}
-		fingerprints, err := os.ReadDir(filepath.Join(subsetRoot, version.Name()))
+		fingerprints, err := os.ReadDir(dataroot.ReadPath(filepath.Join(subsetRoot, version.Name())))
 		if err != nil {
 			return "", "", false, err
 		}

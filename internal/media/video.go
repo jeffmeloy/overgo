@@ -20,6 +20,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataroot"
 	"overgo/internal/processcontrol"
 	"overgo/internal/tensor"
 )
@@ -185,7 +186,7 @@ func DecodeVideoFile(ctx context.Context, path, configuredFFmpeg string, fps flo
 		return nil, err
 	}
 	if strings.EqualFold(filepath.Ext(path), ".gif") {
-		file, err := os.Open(absolutePath)
+		file, err := os.Open(dataroot.ReadPath(absolutePath))
 		if err != nil {
 			return nil, err
 		}
@@ -289,7 +290,7 @@ func decodeFFmpegFiltered(ctx context.Context, ffmpeg, input string, stdin io.Re
 		Path: ffmpeg,
 		Args: []string{
 			"-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1",
-			"-i", input, "-vf", filter, "-frames:v", strconv.Itoa(maximum),
+			"-i", dataroot.ReadPath(input), "-vf", filter, "-frames:v", strconv.Itoa(maximum),
 			"-f", "image2pipe", "-vcodec", "png", "pipe:1",
 		},
 		Stdin:  stdin,

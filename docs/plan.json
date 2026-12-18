@@ -37,30 +37,6 @@
       ]
     },
     {
-      "id": "verification",
-      "title": "Protect reused verification results when a shared loader reads another input behind an unchanged manifest.",
-      "steps": [
-        {
-          "id": "library-inputs",
-          "title": "Track indirect audio, parquet, picture, benchmark and corpus inputs at shared read boundaries across validation and covered children.",
-          "verify": "go test ./cmd/validate -count=1 -run '^(TestCellCreditTracksIndirectManifestInputs|TestCellReadsBindWholeRootsAndRefuseBadNotes|TestACellsCreditOutlivesUnrelatedDataWrites)$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestCoveredChildrenKeepTheDataTheyRead$'",
-          "files": [
-            "internal/dataset",
-            "internal/evaluation",
-            "internal/trainingworkflow",
-            "internal/trainingdata",
-            "internal/latentvideo",
-            "internal/media",
-            "internal/longform",
-            "cmd/longform",
-            "cmd/validate",
-            "internal/landing"
-          ],
-          "rationale": "SQA-913. Reproduce retained credit after editing or removing an indirectly referenced payload in the library readers missed at 368a5deab. Cover sibling readers. Preserve unrelated sibling reuse, existing dependency boundaries and conservative failure on bad notes. Avoid whole-root tracking."
-        }
-      ]
-    },
-    {
       "id": "donor-screen",
       "title": "Distinguish what comes from the donor and what comes from the dataset on open development families. Preserve all sealed cases.",
       "steps": [

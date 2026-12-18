@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"overgo/internal/dataroot"
 )
 
 const (
@@ -56,7 +58,7 @@ func captionRounds(spec CaptionMatchingSpec) ([]captionRound, map[string]string,
 	if spec.Cases <= 0 {
 		return nil, nil, errors.New("evaluation: a caption-matching suite asks about at least one clip")
 	}
-	entries, err := os.ReadDir(spec.Clips)
+	entries, err := os.ReadDir(dataroot.ReadPath(spec.Clips))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -145,7 +147,7 @@ func BuildCaptionMatching(spec CaptionMatchingSpec) (GeneratedAnswerSuite, error
 // readCaptions reads the caption file, a JSON array of {vid, caption}, by
 // identity; an identity named twice with different captions is refused.
 func readCaptions(path string) (map[string]string, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(dataroot.ReadPath(path))
 	if err != nil {
 		return nil, err
 	}

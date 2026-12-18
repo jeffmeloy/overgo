@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"overgo/internal/checked"
+	"overgo/internal/dataroot"
 	"overgo/internal/processcontrol"
 )
 
@@ -37,7 +38,7 @@ func ListCaptionedClips(root string, limit int) ([]captionedClip, error) {
 	if !checked.PositiveInts(limit) {
 		return nil, errors.New("vidgen: clip limit must be positive")
 	}
-	entries, err := os.ReadDir(root)
+	entries, err := os.ReadDir(dataroot.ReadPath(root))
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +53,7 @@ func ListCaptionedClips(root string, limit int) ([]captionedClip, error) {
 	if len(wanted) == 0 {
 		return nil, fmt.Errorf("vidgen: %q holds no clips", root)
 	}
-	manifest, err := os.Open(filepath.Join(root, vidGenCaptionFile))
+	manifest, err := os.Open(dataroot.ReadPath(filepath.Join(root, vidGenCaptionFile)))
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +115,7 @@ func DecodeClipSource(ctx context.Context, ffmpeg, path string, shape SourceVide
 	supervised, err := processcontrol.Start(ctx, processcontrol.Command{
 		Path: ffmpeg,
 		Args: []string{
-			"-v", "error", "-i", path,
+			"-v", "error", "-i", dataroot.ReadPath(path),
 			"-vf", fmt.Sprintf("scale=%d:%d:flags=bilinear", shape.Width, shape.Height),
 			"-frames:v", fmt.Sprintf("%d", shape.Frames), "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
 		},

@@ -8,6 +8,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"overgo/internal/dataroot"
 )
 
 const (
@@ -159,7 +161,7 @@ func BuildBFCLFunctionCalls(spec FunctionCallSpec) (FunctionCallSuite, error) {
 // readJSONValues reads a file of JSON values, one per line or one after
 // another, into the slice target points to.
 func readJSONValues[T any](path string, target *[]T) error {
-	file, err := os.Open(path)
+	file, err := os.Open(dataroot.ReadPath(path))
 	if err != nil {
 		return err
 	}

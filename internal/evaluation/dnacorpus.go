@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 )
 
@@ -73,7 +74,7 @@ type dnaSubset struct {
 func dnaCorpusSubsets(root string) ([]dnaSubset, error) {
 	var subsets []dnaSubset
 	visit := func(relative, directory string) error {
-		entries, err := os.ReadDir(directory)
+		entries, err := os.ReadDir(dataroot.ReadPath(directory))
 		if err != nil {
 			return err
 		}
@@ -93,7 +94,7 @@ func dnaCorpusSubsets(root string) ([]dnaSubset, error) {
 		})
 		return nil
 	}
-	top, err := os.ReadDir(root)
+	top, err := os.ReadDir(dataroot.ReadPath(root))
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +105,7 @@ func dnaCorpusSubsets(root string) ([]dnaSubset, error) {
 		if err := visit(entry.Name(), filepath.Join(root, entry.Name())); err != nil {
 			return nil, err
 		}
-		nested, err := os.ReadDir(filepath.Join(root, entry.Name()))
+		nested, err := os.ReadDir(dataroot.ReadPath(filepath.Join(root, entry.Name())))
 		if err != nil {
 			return nil, err
 		}

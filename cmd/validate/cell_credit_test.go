@@ -14,7 +14,9 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/dataroot"
+	"overgo/internal/dataset"
 	"overgo/internal/discovery"
+	"overgo/internal/evaluation"
 	"overgo/internal/fsatomic/fsatomictest"
 	"overgo/internal/jsonfile"
 	"overgo/internal/latentvideo"
@@ -732,6 +734,12 @@ func TestCellCreditTracksIndirectManifestInputs(t *testing.T) {
 	testcheck.WriteTextFile(t, base, manifest, "\"a.mp4\"")
 	testcheck.WriteTextFile(t, base, clip, "clip")
 	testcheck.WriteTextFile(t, base, oracle, "oracle")
+	pictures, photo := "datasets/clips/pictures", "datasets/clips/photo.png"
+	audio, questions := "datasets/clips/sound.wav", "references/questions.json"
+	testcheck.WriteTextFile(t, base, pictures, "photo.png\ta photo\n")
+	testcheck.WriteTextFile(t, base, photo, "pixels")
+	testcheck.WriteTextFile(t, base, audio, "sound")
+	testcheck.WriteTextFile(t, base, questions, `[{"id":"1","caption":"a photo","question":"Photo?","choices":["yes","no"],"answer":"yes"}]`)
 	credit := &cellCredit{Store: roots.Store, path: filepath.Join(base, "credit.json")}
 	func() {
 		env, end, err := credit.reading()
@@ -744,13 +752,20 @@ func TestCellCreditTracksIndirectManifestInputs(t *testing.T) {
 		testcheck.NoError(t, jsonfile.DecodeStrict(dataroot.ReadPath(manifest), &entry))
 		testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(roots.Datasets, "clips", entry)))(t)
 		testcheck.Must(artifact.ReadContentFile(filepath.Join(base, oracle)))(t)
+		_, _, err = trainingworkflow.PictureManifest(pictures)
+		testcheck.NoError(t, err)
+		testcheck.Must(evaluation.PickTIFA(questions, 1, 0))(t)
+		id := testcheck.Must(artifact.IdentifyBytes(artifact.KindFile, []byte("sound")))(t)
+		reader := testcheck.Must(dataset.NewAudioPayloadReader(64))(t)
+		testcheck.Must(reader.Read(t.Context(), dataset.AudioPayloadReference{Path: audio, Audio: id, Origin: dataset.AudioPayloadOrigin{Container: id}}, 64))(t)
+		testcheck.NoError(t, reader.Close())
 	}()
 	reads := testcheck.Must(credit.reads(credit.noted))(t)
 	testcheck.WriteTextFile(t, base, "datasets/clips/other.mp4", "unrelated")
 	if !testcheck.Must(credit.holds(reads))(t) {
 		t.Fatal("unrelated clip invalidated the manifest")
 	}
-	for _, name := range []string{clip, oracle, manifest} {
+	for _, name := range []string{clip, oracle, manifest, photo, pictures, audio, questions} {
 		path := filepath.Join(base, name)
 		held := testcheck.Must(os.Stat(path))(t)
 		original := testcheck.Must(os.ReadFile(path))(t)

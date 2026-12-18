@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"math"
 	"os"
@@ -11,6 +13,50 @@ import (
 	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
+
+// TestWorstAbsoluteDifferenceRejectsMissingOrNonfinitePairs checks the
+// comparison and the two encodings accepted by the trajectory reader.
+func TestWorstAbsoluteDifferenceRejectsMissingOrNonfinitePairs(t *testing.T) {
+	t.Parallel()
+	a := []float32{1, 2}
+	if diff := worstAbs(a, []float32{-1, 2}); diff != 2 {
+		t.Fatalf("finite difference %g", diff)
+	}
+	if !math.IsInf(worstAbs(nil, nil), 1) {
+		t.Fatal("empty comparison produced a finite error")
+	}
+	for _, b := range [][]float32{nil, {1}, {1, 2, 3}, {1, float32(math.NaN())}, {1, float32(math.Inf(1))}} {
+		if !math.IsInf(worstAbs(a, b), 1) || !math.IsInf(worstAbs(b, a), 1) {
+			t.Errorf("invalid pair %v and %v produced a finite error", a, b)
+		}
+	}
+	if _, _, err := nativeBF16Verdict(nil, nil, nil); err == nil {
+		t.Error("empty BF16 comparison passed")
+	}
+	encode := base64.StdEncoding.EncodeToString
+	bad := encode(binary.LittleEndian.AppendUint32(nil, math.Float32bits(float32(math.NaN()))))
+	for _, v := range []sampledTensor{
+		{},
+		{Indices: []int64{1}, Values: []float64{0}},
+		{Indices: []int64{0}, Values: []float64{0}, NonFinite: 1},
+		{Indices: []int64{0}, Values: []float64{math.NaN()}, NonFinite: 1},
+		{Indices: []int64{0}, Values: []float64{math.MaxFloat64}},
+		{IndicesLEI64Base64: encode(make([]byte, 8)), ValuesLEF32Base64: bad},
+	} {
+		v.Elements, v.Shape = 1, []int{1}
+		if _, _, err := v.samples(); err == nil {
+			t.Errorf("accepted unreadable samples %+v", v)
+		}
+	}
+	var edit editOracle
+	raw := testcheck.Must(os.ReadFile(testcheck.FixturePath(t, "fixtures/sensenova/edit_oracle_v3_256.json")))(t)
+	testcheck.NoError(t, json.Unmarshal(raw, &edit))
+	for _, v := range []sampledTensor{edit.SourceContract.Pixels, edit.SourceContract.Embedding, edit.PrefixKV["0"].Conditional.Keys, edit.PrefixLayers["0"].Conditional} {
+		if got := testcheck.Must(v.sampleCount())(t); got != 64 {
+			t.Fatalf("edit oracle returned %d of 64 probes", got)
+		}
+	}
+}
 
 // boundsTestValues are n deterministic BF16 values in [-scale, scale).
 func boundsTestValues(n, stride int, scale float32) []float32 {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -181,6 +182,22 @@ type logitsGolden struct {
 	TopValue   []float64 `json:"top_value"`
 }
 
+// indices orders the sparse logits before the ranked ones in a terminal read.
+func (g logitsGolden) indices() []int { return slices.Concat(g.ProbeIndex, g.TopIndex) }
+
+// check compares both parts against their own recorded logits.
+func (g logitsGolden) check(name string, selected []float32, policy acceptanceClass) error {
+	n := len(g.ProbeIndex)
+	if len(selected) != n+len(g.TopIndex) {
+		return fmt.Errorf("%s: got %d logits for %d sparse and %d ranked positions", name, len(selected), n, len(g.TopIndex))
+	}
+	if _, err := probeValuesCheck(name+" sparse", selected[:n], g.ProbeValue, policy); err != nil {
+		return err
+	}
+	_, err := probeValuesCheck(name+" top", selected[n:], g.TopValue, policy)
+	return err
+}
+
 type terminalGolden struct {
 	InputIDs        []int                   `json:"input_ids"`
 	PromptLen       int                     `json:"prompt_len"`
@@ -226,9 +243,11 @@ func loadTensorAsset(fixturesDir, asset string, tensor goldenTensor) ([]float32,
 	return fixtureasset.LoadF32(fixturesDir, asset, tensor.Sha256, elements)
 }
 
-// probeCheck: worst-probe rule — fail when worst |got-want| exceeds
-// atol + rtol*|want-at-worst| (the reference comparator).
+// probeCheck samples the computed tensor in the order of the golden probes.
 func probeCheck(name string, values []float32, tensor goldenTensor, policy acceptanceClass) (string, error) {
+	if n, ok := checked.ProductInt(tensor.Shape...); !ok || len(tensor.Shape) == 0 || n != len(values) {
+		return "", fmt.Errorf("%s: got %d values for golden shape %v", name, len(values), tensor.Shape)
+	}
 	if len(tensor.ProbeIndex) == 0 || len(tensor.ProbeIndex) != len(tensor.ProbeValue) {
 		return "", fmt.Errorf("%s: golden probes %d/%d", name, len(tensor.ProbeIndex), len(tensor.ProbeValue))
 	}
@@ -243,20 +262,19 @@ func probeCheck(name string, values []float32, tensor goldenTensor, policy accep
 }
 
 func probeValuesCheck(name string, got []float32, want []float64, policy acceptanceClass) (string, error) {
-	if len(got) != len(want) {
+	if len(got) == 0 || len(got) != len(want) {
 		return "", fmt.Errorf("%s: got %d probes, want %d", name, len(got), len(want))
 	}
-	var worst, worstGot, worstWant float64
+	contract := acceptance(policy)
+	var worst float64
 	for i := range got {
 		g, w := float64(got[i]), want[i]
-		if d := math.Abs(g - w); d > worst {
-			worst, worstGot, worstWant = d, g, w
+		d := math.Abs(g - w)
+		limit := contract.Absolute + contract.Relative*math.Abs(w)
+		if !checked.Finite64(d) || d > limit {
+			return "", fmt.Errorf("%s: probe %d got %.6f vs golden %.6f (|d|=%.4e, limit %.4e)", name, i, g, w, d, limit)
 		}
-	}
-	contract := acceptance(policy)
-	limit := contract.Absolute + contract.Relative*math.Abs(worstWant)
-	if worst > limit {
-		return "", fmt.Errorf("%s: worst probe got %.6f vs golden %.6f (|d|=%.4e > %.4e)", name, worstGot, worstWant, worst, limit)
+		worst = max(worst, d)
 	}
 	return fmt.Sprintf("%s worst|d|=%.3e", name, worst), nil
 }

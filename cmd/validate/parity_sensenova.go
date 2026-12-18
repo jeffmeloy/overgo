@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"overgo/internal/checked"
 	"overgo/internal/dataroot"
 	"overgo/internal/hfbpe"
 	"overgo/internal/jsonfile"
@@ -114,11 +115,11 @@ func senseNovaLadder(l *parity.Campaign, modelDir, fixturesDir string) error {
 		if len(edit.SourceContract.GridHW) != 1 || len(edit.SourceContract.GridHW[0]) != 2 {
 			return "", math.NaN(), "", fmt.Errorf("grid_hw=%v", edit.SourceContract.GridHW)
 		}
-		pixelSamples, err := edit.SourceContract.Pixels.finiteProbes()
+		pixelSamples, err := edit.SourceContract.Pixels.sampleCount()
 		if err != nil {
 			return "", math.NaN(), "", fmt.Errorf("source pixels: %w", err)
 		}
-		embedSamples, err := edit.SourceContract.Embedding.finiteProbes()
+		embedSamples, err := edit.SourceContract.Embedding.sampleCount()
 		if err != nil {
 			return "", math.NaN(), "", fmt.Errorf("source embedding: %w", err)
 		}
@@ -188,6 +189,9 @@ func senseNovaLadder(l *parity.Campaign, modelDir, fixturesDir string) error {
 		for i, step := range edit.Steps {
 			worst = max(worst, math.Abs(sched[i]-step.Timestep))
 			worst = max(worst, math.Abs(sched[i+1]-step.NextTimestep))
+		}
+		if !checked.Finite64(worst) {
+			return "", worst, "", fmt.Errorf("nonfinite schedule difference at knots %v", sched)
 		}
 		if worst > 1e-9 {
 			return "", worst, "", fmt.Errorf("schedule %v vs oracle knots, worst=%.3e", sched, worst)

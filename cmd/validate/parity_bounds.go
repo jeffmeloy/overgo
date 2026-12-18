@@ -17,6 +17,7 @@ import (
 	"math"
 	"slices"
 
+	"overgo/internal/checked"
 	"overgo/internal/routedlm"
 	"overgo/internal/tensor/dtype"
 )
@@ -201,11 +202,11 @@ func flowHeadSpans(w routedlm.FlowMLPWeights, hidden, z []float32, rows int, den
 
 // spanCheck fails when a value leaves its span, naming the first such element and the arithmetic it broke.
 func spanCheck(role string, values []float32, spans []span) error {
-	if len(values) != len(spans) {
+	if len(values) == 0 || len(values) != len(spans) {
 		return fmt.Errorf("%s: %d values for %d derived spans", role, len(values), len(spans))
 	}
 	for i, v := range values {
-		if !spans[i].holds(v) {
+		if !checked.Finite32(v) || !checked.Finite64(spans[i].lo) || !checked.Finite64(spans[i].hi) || !spans[i].holds(v) {
 			return fmt.Errorf("%s[%d]=%.9g outside its derived span [%.9g, %.9g]", role, i, v, spans[i].lo, spans[i].hi)
 		}
 	}

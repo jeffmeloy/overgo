@@ -7,7 +7,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 
 	"overgo/internal/dataroot"
@@ -198,7 +197,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 		if err != nil {
 			return "", err
 		}
-		if len(pv) != len(refPV) {
+		if len(pv) == 0 || len(pv) != len(refPV) {
 			return "", fmt.Errorf("pixel_values len %d != golden %d", len(pv), len(refPV))
 		}
 		var maxAbs, sumSq float64
@@ -213,7 +212,7 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 			sumSq += d * d
 		}
 		rms := math.Sqrt(sumSq / float64(len(pv)))
-		if limit := acceptance(acceptPixelRMS).Absolute; rms > limit {
+		if limit := acceptance(acceptPixelRMS).Absolute; !(rms <= limit) {
 			return "", fmt.Errorf("pixel rms %.4g > %.4g", rms, limit)
 		}
 		if limit := acceptance(acceptPixelMaxAbs).Absolute; maxAbs > limit {
@@ -461,25 +460,15 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 			return "", err
 		}
 		finalHidden := tg.TerminalTensors["final_hidden"]
-		logitIDs := slices.Clone(tg.LastLogits.ProbeIndex)
-		logitIDs = append(logitIDs, tg.LastLogits.TopIndex...)
-		gotHidden, gotLogits, err := routedlm.TerminalProbeValues(layer31, cfg, terminal, tensor.FirstOffset, finalHidden.ProbeIndex, logitIDs)
+		gotHidden, gotLogits, err := routedlm.TerminalProbeValues(layer31, cfg, terminal, tensor.FirstOffset, finalHidden.ProbeIndex, tg.LastLogits.indices())
 		if err != nil {
 			return "", err
 		}
 		if _, err := probeValuesCheck("final_hidden", gotHidden, finalHidden.ProbeValue, acceptLayer); err != nil {
 			return "", err
 		}
-		probeLogits := gotLogits[:len(tg.LastLogits.ProbeIndex)]
-		topLogits := gotLogits[len(tg.LastLogits.ProbeIndex):]
-		if _, err := probeValuesCheck("last_logits sparse", probeLogits, tg.LastLogits.ProbeValue, acceptTerminal); err != nil {
+		if err := tg.LastLogits.check("last_logits", gotLogits, acceptTerminal); err != nil {
 			return "", err
-		}
-		if _, err := probeValuesCheck("last_logits top", topLogits, tg.LastLogits.TopValue, acceptTerminal); err != nil {
-			return "", err
-		}
-		if len(tg.LastLogits.TopIndex) == 0 {
-			return "", fmt.Errorf("terminal golden missing top logits")
 		}
 		gotTopID, gotTopLogit, err := routedlm.TerminalTopToken(layer31, cfg, terminal, tensor.FirstOffset)
 		if err != nil {
@@ -501,6 +490,9 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 	}
 	var generated []int
 	gate("decode_steps", func() (string, error) {
+		if len(tg.LastLogits.TopIndex) == 0 {
+			return "", fmt.Errorf("terminal golden missing top logits")
+		}
 		if dg.FirstToken != tg.LastLogits.TopIndex[0] {
 			return "", fmt.Errorf("decode first_token=%d, terminal top token=%d", dg.FirstToken, tg.LastLogits.TopIndex[0])
 		}
@@ -552,21 +544,14 @@ func vqaLadder(l *campaignContext, fromStage, toStage string) error {
 			if err != nil {
 				return "", fmt.Errorf("decode step %d: %w", stepIndex, err)
 			}
-			logitIDs := slices.Clone(step.Logits.ProbeIndex)
-			logitIDs = append(logitIDs, step.Logits.TopIndex...)
-			gotHidden, gotLogits, err := routedlm.TerminalProbeValues(row, cfg, terminal, tensor.FirstOffset, step.FinalHidden.ProbeIndex, logitIDs)
+			gotHidden, gotLogits, err := routedlm.TerminalProbeValues(row, cfg, terminal, tensor.FirstOffset, step.FinalHidden.ProbeIndex, step.Logits.indices())
 			if err != nil {
 				return "", err
 			}
 			if _, err := probeValuesCheck(fmt.Sprintf("step%d final_hidden", stepIndex), gotHidden, step.FinalHidden.ProbeValue, acceptDecodeHidden); err != nil {
 				return "", err
 			}
-			probeLogits := gotLogits[:len(step.Logits.ProbeIndex)]
-			topLogits := gotLogits[len(step.Logits.ProbeIndex):]
-			if _, err := probeValuesCheck(fmt.Sprintf("step%d logits sparse", stepIndex), probeLogits, step.Logits.ProbeValue, acceptDecodeLogits); err != nil {
-				return "", err
-			}
-			if _, err := probeValuesCheck(fmt.Sprintf("step%d logits top", stepIndex), topLogits, step.Logits.TopValue, acceptDecodeLogits); err != nil {
+			if err := step.Logits.check(fmt.Sprintf("step%d logits", stepIndex), gotLogits, acceptDecodeLogits); err != nil {
 				return "", err
 			}
 			nextID, _, err := routedlm.TerminalTopToken(row, cfg, terminal, tensor.FirstOffset)

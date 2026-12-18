@@ -12,6 +12,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+
+	"overgo/internal/checked"
 )
 
 // intContract: an integer input vector recorded as element count + sha256 of
@@ -33,8 +35,29 @@ type sampledTensor struct {
 	NonFinite          int       `json:"non_finite"`
 }
 
-// samples: (index, value) probe pairs, whichever encoding the fixture carries.
+// samples checks the decoded probes before a host or device stage can
+// count them, build a tensor or compare them with another set.
 func (s sampledTensor) samples() (indices []int, values []float32, err error) {
+	indices, values, err = s.decodeSamples()
+	if err != nil {
+		return nil, nil, err
+	}
+	if n, ok := checked.ProductInt(s.Shape...); !ok || len(s.Shape) == 0 || n != s.Elements || len(values) == 0 || s.NonFinite != 0 {
+		return nil, nil, fmt.Errorf("invalid probes: shape %v, elements %d, samples %d, nonfinite %d", s.Shape, s.Elements, len(values), s.NonFinite)
+	}
+	for i, value := range values {
+		if indices[i] < 0 || indices[i] >= s.Elements || !checked.Finite32(value) {
+			return nil, nil, fmt.Errorf("invalid probe %d at %d of %d: %g", i, indices[i], s.Elements, value)
+		}
+	}
+	return indices, values, nil
+}
+
+// decodeSamples reads the binary edit probes or plain generation probes.
+func (s sampledTensor) decodeSamples() (indices []int, values []float32, err error) {
+	if (s.ValuesLEF32Base64 != "") != (s.IndicesLEI64Base64 != "") || s.IndicesLEI64Base64 != "" && (len(s.Indices) != 0 || len(s.Values) != 0) {
+		return nil, nil, fmt.Errorf("mixed or incomplete probe encoding")
+	}
 	if s.IndicesLEI64Base64 != "" {
 		ib, e := base64.StdEncoding.DecodeString(s.IndicesLEI64Base64)
 		if e != nil || len(ib)%8 != 0 {
@@ -68,16 +91,10 @@ func (s sampledTensor) samples() (indices []int, values []float32, err error) {
 	return indices, values, nil
 }
 
-// sampleCount: number of probe coordinates; indices that do not decode are an error.
+// sampleCount counts only probes that a comparison could read.
 func (s sampledTensor) sampleCount() (int, error) {
-	if s.IndicesLEI64Base64 != "" {
-		b, err := base64.StdEncoding.DecodeString(s.IndicesLEI64Base64)
-		if err != nil {
-			return 0, fmt.Errorf("probe indices: %w", err)
-		}
-		return len(b) / 8, nil
-	}
-	return len(s.Indices), nil
+	_, values, err := s.samples()
+	return len(values), err
 }
 
 // ---- edit oracle (adaptive_gpt.sensenova_edit_oracle/v1) -------------------
@@ -155,23 +172,4 @@ type genOracleStep struct {
 
 type genOracle struct {
 	Steps []genOracleStep `json:"steps"`
-}
-
-// finiteProbes: decodes every probe value and confirms it is finite, cross-
-// checking the recorded non_finite count. Returns the sample count.
-func (s sampledTensor) finiteProbes() (int, error) {
-	_, values, err := s.samples()
-	if err != nil {
-		return 0, err
-	}
-	nonFinite := 0
-	for _, v := range values {
-		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
-			nonFinite++
-		}
-	}
-	if nonFinite != s.NonFinite {
-		return len(values), fmt.Errorf("decoded non_finite=%d != recorded %d", nonFinite, s.NonFinite)
-	}
-	return len(values), nil
 }

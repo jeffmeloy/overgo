@@ -49,13 +49,18 @@ import (
 	"overgo/internal/tensor/reference"
 )
 
-// worstAbs: worst |a-b| over aligned slices.
+// worstAbs returns the largest absolute difference over aligned finite
+// samples. No two finite float32s can differ by infinity in float64.
 func worstAbs(a, b []float32) float64 {
+	if len(a) == 0 || len(a) != len(b) {
+		return math.Inf(1)
+	}
 	worst := 0.0
 	for i := range a {
-		if d := math.Abs(float64(a[i]) - float64(b[i])); d > worst {
-			worst = d
-		}
+		worst = max(worst, math.Abs(float64(a[i])-float64(b[i])))
+	}
+	if math.IsNaN(worst) {
+		return math.Inf(1)
 	}
 	return worst
 }
@@ -84,6 +89,9 @@ func senseNovaDevice(l *parity.Campaign, modelDir, fixturesDir string) error {
 	var gen genOracle
 	if err := jsonfile.Decode(fixturesDir+string(os.PathSeparator)+"generation_oracle_256.json", &gen); err != nil {
 		return fmt.Errorf("load gen oracle: %w", err)
+	}
+	if len(edit.Steps) != 1 || len(edit.Steps) != edit.Request.Steps {
+		return fmt.Errorf("expected one edit step, got %d for %d requested", len(edit.Steps), edit.Request.Steps)
 	}
 
 	binding := routedlm.SenseNovaBinding()
@@ -204,6 +212,9 @@ func senseNovaDevice(l *parity.Campaign, modelDir, fixturesDir string) error {
 		// secondary: device vs the SenseNova bf16-stepped reference discipline
 		// (applyRotary) — expected ~bf16 granularity, reported not gated.
 		worstBF16 := worstAbs(dev, bf16ref)
+		if math.IsInf(worstBF16, 1) {
+			return "", worstBF16, "", fmt.Errorf("invalid BF16 rotary reference")
+		}
 		ref := maxAbs(bf16ref)
 		return parity.Wired, worstF32, fmt.Sprintf("DEVICE==HOST multi-axis rope on real plan [64/5e6/T,32/1e4/H,32/1e4/W]: tokens=%d heads=%d hd=%d block-causal(text+4x4 image) | vs-f32-ref worst|d|=%.3e (tol 1e-4) | vs-bf16-discipline worst|d|=%.3e max|ref|=%.3e (3 RoPENeoX spliced, no family kernel; RoPEMulti single-base cannot express this)", tokens, heads, hd, worstF32, worstBF16, ref), nil
 	})

@@ -15,7 +15,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
-	"slices"
 
 	"overgo/internal/cuda/device"
 	"overgo/internal/cuda/executor"
@@ -107,6 +106,9 @@ func vqaDevice(l *campaignContext) error {
 		return fmt.Errorf("device terminal: reference execute: %w", err)
 	}
 	hostLogits := refOut[rLogits].Data
+	if len(refOut[rTop].Data) != 1 {
+		return fmt.Errorf("host terminal: expected a single top token")
+	}
 	hostTop := int(refOut[rTop].Data[0])
 
 	// ---- device graph (native-BF16 head residency) -------------------------
@@ -148,39 +150,17 @@ func vqaDevice(l *campaignContext) error {
 		return fmt.Errorf("device terminal: device execute: %w", err)
 	}
 	devLogits := devOut[dLogits].Data
+	if len(devOut[dTop].Data) != 1 {
+		return fmt.Errorf("device terminal: expected a single top token")
+	}
 	devTop := int(devOut[dTop].Data[0])
 	// ---- exactness ---------------------------------------------------------
-	// device top == host-graph top == golden first token.
-	if devTop != hostTop {
-		return fmt.Errorf("device top token %d != host-graph top %d", devTop, hostTop)
-	}
-	if devTop != dg.FirstToken || devTop != tg.LastLogits.TopIndex[0] {
-		return fmt.Errorf("device top token %d != golden first %d / terminal top %d", devTop, dg.FirstToken, tg.LastLogits.TopIndex[0])
-	}
-	// device logits == host-graph logits at the golden probe + top indices
-	// (native-BF16 decode kernel vs BF16-dequant F32 reference).
-	logitIDs := slices.Clone(tg.LastLogits.ProbeIndex)
-	logitIDs = append(logitIDs, tg.LastLogits.TopIndex...)
-	var worstDH float64
-	for _, id := range logitIDs {
-		if id < 0 || id >= len(devLogits) {
-			return fmt.Errorf("device terminal: logit index %d out of range", id)
-		}
-		if d := math.Abs(float64(devLogits[id]) - float64(hostLogits[id])); d > worstDH {
-			worstDH = d
-		}
-	}
-	// host-graph logits vs routedlm golden LastLogits (graph form is faithful).
-	devProbe := make([]float32, len(tg.LastLogits.ProbeIndex))
-	for i, id := range tg.LastLogits.ProbeIndex {
-		devProbe[i] = devLogits[id]
-	}
-	if _, err := probeValuesCheck("device last_logits sparse", devProbe, tg.LastLogits.ProbeValue, acceptTerminal); err != nil {
+	worstDH, err := tg.LastLogits.compareTerminal(hostLogits, devLogits, vocab)
+	if err != nil {
 		return err
 	}
-	devTopV := []float32{devLogits[tg.LastLogits.TopIndex[0]]}
-	if _, err := probeValuesCheck("device last_logits argmax", devTopV, []float64{tg.LastLogits.TopValue[0]}, acceptTerminal); err != nil {
-		return err
+	if devTop != hostTop || devTop != dg.FirstToken || devTop != tg.LastLogits.TopIndex[0] {
+		return fmt.Errorf("device top token %d, host %d, golden first %d, terminal top %d", devTop, hostTop, dg.FirstToken, tg.LastLogits.TopIndex[0])
 	}
 
 	// ---- measurement -------------------------------------------------------
@@ -198,4 +178,27 @@ func vqaDevice(l *campaignContext) error {
 		float64(perCall.Microseconds())/1000.0, float64(len(headBytes))/(1<<20)))
 	l.Log("DEVICE terminal LANE GREEN")
 	return nil
+}
+
+// compareTerminal checks the two implementations against the independent
+// golden. Agreement with one another alone cannot establish parity.
+func (g logitsGolden) compareTerminal(host, device []float32, vocab int) (float64, error) {
+	if vocab <= 0 || len(host) != vocab || len(device) != vocab || len(g.Shape) != 1 || g.Shape[0] != vocab {
+		return 0, fmt.Errorf("terminal: %d host and %d device logits for %d tokens, reference shape %v", len(host), len(device), vocab, g.Shape)
+	}
+	ids := g.indices()
+	h, d := make([]float32, len(ids)), make([]float32, len(ids))
+	for i, id := range ids {
+		if id < 0 || id >= vocab {
+			return 0, fmt.Errorf("terminal: logit index %d out of range", id)
+		}
+		h[i], d[i] = host[id], device[id]
+	}
+	if err := g.check("host last_logits", h, acceptTerminal); err != nil {
+		return 0, err
+	}
+	if err := g.check("device last_logits", d, acceptTerminal); err != nil {
+		return 0, err
+	}
+	return worstAbs(h, d), nil
 }

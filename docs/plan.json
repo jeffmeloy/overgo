@@ -26,17 +26,6 @@
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
         {
-          "id": "batch-residency",
-          "title": "Keep foreground batches resident when only a background lane waits, while releasing idle sessions for either kind of waiter.",
-          "verify": "go test ./internal/processcontrol -count=1 -run '^TestWatchTurnWaitersNotifiesHolder$' \u0026\u0026 go test ./internal/processcontrol ./internal/capabilityruntime ./cmd/evaluate -count=1",
-          "files": [
-            "internal/processcontrol",
-            "internal/capabilityruntime",
-            "cmd/evaluate"
-          ],
-          "rationale": "SQA-912. Calibration spent 43 minutes on device and 105 wall drawing 50 pictures. Distinguish background waiters on turns and card shares. Verify active batches still yield to a foreground waiter after one item, idle servers yield to both and dead records are pruned. Check the draw, judgment and render paths. Count reloads on matched requests and report contention separately. No clock or weakened lock."
-        },
-        {
           "id": "qwen4",
           "title": "Replay the frozen pilot for the independently qualified Qwen4 encoder",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$'",
@@ -48,6 +37,20 @@
           "rationale": "Reuse the control protocol and implementation. Pair Qwen4 with native MOSS on matched fit prompts, record alignment exclusions and repeat selection and calibration on development data only. Freeze the recipe, fallback and resource bound. Compare with native and small controls once on fresh sealed families. Report quality, retention, latency, peak memory and a separate verdict or scoped decline. Never reuse audit feedback for fitting.",
           "depends_on": [
             "qwen4-serving/encoder"
+          ]
+        },
+        {
+          "id": "memory-readout",
+          "title": "Test whether the smaller model can distinguish supplied case numbers when it need not generate the reply format.",
+          "verify": "go test -tags=modeltest ./internal/pilot -count=1 -run '^TestMemoryReadoutPairsCorrectionWithIrrelevantEdits$'",
+          "card_work": true,
+          "files": [
+            "internal/pilot",
+            "internal/evaluation"
+          ],
+          "rationale": "d429f5b9. The smaller model generated no correct answers, matching Transformers FP16. Use the existing continuation suite 440f6821 and build b9b35f57. Reuse the 4B control. Score the 0.5B once. Compare the two numbers by summed log probability. Report the five original preferences, flips on correction and stability on page edits. Check all 15 against the independent reference. This tests reading a supplied fact only. No transfer credit or audit.",
+          "depends_on": [
+            "experiment-scope/isolate"
           ]
         },
         {
@@ -79,7 +82,7 @@
           ],
           "rationale": "d429f5b9. Neither model recalled any of five facts unaided. The 4B copied all distractors. The 0.5B missed even supplied facts, matching upstream FP16. Require a positive readout control and reject wrong keys before attributing recall. Keep free, supplied, corrections, retention and costed retrieval separate. The released table and reader serve 0.8B to 4B only. Require the requested direction, bound cache identity, independent fresh families and all costs before credit.",
           "depends_on": [
-            "experiment-scope/isolate"
+            "pilots/memory-readout"
           ]
         },
         {
@@ -119,7 +122,7 @@
             "internal/curation/reference_intake_test.go",
             "docs/verification/test-data-origins.json"
           ],
-          "rationale": "SQA-898. The isolated package replays calibration 0f26a417, memory d429f5b9 and the weight preflight 5bc0d6c0. Study edits reach 2 commands instead of 12, with matched vet and tests down from 12.55 to 4.76 seconds. Preserve answer production, shared scoring and isolated model verification in evaluation. Require identical receipts and unchanged evaluation identity on study edits. Move checks and package lists with the files."
+          "rationale": "SQA-898. Six real replays pass in the isolated package including 0f26a417, d429f5b9 and upstream numerical parity. Preserve the weight preflight 5bc0d6c0. Study edits reach 2 commands instead of 12, with matched vet and tests down from 12.55 to 4.76 seconds. Keep answer production, scoring and isolated model checks in evaluation. Guard imports and real execution identity. Move affected checks and files together."
         }
       ]
     },

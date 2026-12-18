@@ -26,10 +26,14 @@ var readingTurn = testcheck.MachineName("reading-turn")
 // readingWaiter starts a waiter for the reading's turn, a process another started, as a landing's tests are, and not
 // the reading's child, which would ride its place; it returns the waiter, once it says it waits for the reading, and its
 // next line.
-func readingWaiter(t *testing.T) (*exec.Cmd, func() string) {
+func readingWaiter(t *testing.T, background bool) (*exec.Cmd, func() string) {
 	t.Helper()
+	prefix := ""
+	if background {
+		prefix = testcheck.MachineName("unrelated-attempt")
+	}
 	waiter := exec.Command(os.Args[0], "-test.run=^TestAReadingGivesTheCardUpBetweenPicturesToAWaiter$", "-test.timeout=0")
-	waiter.Env = append(os.Environ(), envsetting.TurnEnvironment+"=", readingWaiterEnvironment+"="+readingTurn)
+	waiter.Env = append(os.Environ(), envsetting.TurnEnvironment+"=", processcontrol.BackgroundEnvironment+"="+prefix, readingWaiterEnvironment+"="+readingTurn)
 	output := bufio.NewReader(testcheck.Must(waiter.StdoutPipe())(t))
 	waiter.Stderr = os.Stderr
 	testcheck.NoError(t, waiter.Start())
@@ -53,10 +57,9 @@ func waiterTook(t *testing.T, waiter *exec.Cmd, line func() string) {
 	testcheck.NoError(t, waiter.Wait())
 }
 
-// TestAReadingGivesTheCardUpBetweenPicturesToAWaiter draws three pictures of a reading whose session holds a turn as a
-// model's session holds the card's: with no waiter the session stays loaded from the first picture to the second;
-// a waiter appears, and after the second picture the session closes, which gives the turn up, the waiter takes it and
-// ends, and the third picture loads the session again in its turn.
+// TestAReadingGivesTheCardUpBetweenPicturesToAWaiter compares three
+// pictures with a waiter arriving after the first. The foreground waiter
+// takes the turn after the second and a background retest after the last.
 func TestAReadingGivesTheCardUpBetweenPicturesToAWaiter(t *testing.T) {
 	if name := os.Getenv(readingWaiterEnvironment); name != "" {
 		release := testcheck.Must(processcontrol.TakeTurn(name, "the waiter", os.Stdout))(t)
@@ -64,6 +67,12 @@ func TestAReadingGivesTheCardUpBetweenPicturesToAWaiter(t *testing.T) {
 		testcheck.NoError(t, release())
 		return
 	}
+	t.Run("foreground", func(t *testing.T) { checkReadingLoads(t, false, 2) })
+	t.Run("background", func(t *testing.T) { checkReadingLoads(t, true, 1) })
+}
+
+func checkReadingLoads(t *testing.T, background bool, wantLoads int) {
+	t.Helper()
 	var session func() error
 	loads := 0
 	draw := func() {
@@ -81,6 +90,7 @@ func TestAReadingGivesTheCardUpBetweenPicturesToAWaiter(t *testing.T) {
 		session = nil
 		return 1, err
 	}
+	defer func() { _, _ = closeSession(t.Context()) }()
 	betweenPictures := func(want bool) {
 		t.Helper()
 		if gave := testcheck.Must(giveTheCardToAWaiter(t.Context(), closeSession))(t); gave != want {
@@ -89,15 +99,20 @@ func TestAReadingGivesTheCardUpBetweenPicturesToAWaiter(t *testing.T) {
 	}
 	draw()
 	betweenPictures(false)
-	waiter, line := readingWaiter(t)
+	waiter, line := readingWaiter(t, background)
 	draw()
-	betweenPictures(true)
-	waiterTook(t, waiter, line)
+	betweenPictures(!background)
+	if !background {
+		waiterTook(t, waiter, line)
+	}
 	draw()
 	betweenPictures(false)
 	testcheck.Must(closeSession(t.Context()))(t)
-	if loads != 2 {
-		t.Fatalf("the reading loaded its session %d times, want 2: once for the first two pictures, once after the waiter", loads)
+	if background {
+		waiterTook(t, waiter, line)
+	}
+	if loads != wantLoads {
+		t.Fatalf("the reading loaded its session %d times, want %d", loads, wantLoads)
 	}
 }
 
@@ -107,7 +122,7 @@ func TestAReadingGivesTheCardUpBetweenPicturesToAWaiter(t *testing.T) {
 // waiter takes the turn.
 func TestAReadingThatKeepsTheCardSaysSo(t *testing.T) {
 	session := testcheck.Must(processcontrol.TakeTurn(readingTurn, "the reading", io.Discard))(t)
-	waiter, line := readingWaiter(t)
+	waiter, line := readingWaiter(t, false)
 	keeps := func(context.Context) (int, error) { return 0, nil }
 	if gave, err := giveTheCardToAWaiter(t.Context(), keeps); gave || err == nil || !strings.Contains(err.Error(), "left this render holding its turn") {
 		t.Fatalf("a release that kept the turn gave the card up: %t, %v; want no card given and a refusal naming the turn kept", gave, err)

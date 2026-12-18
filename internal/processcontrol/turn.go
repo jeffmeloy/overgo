@@ -31,6 +31,10 @@ const AttemptTurnPrefix = "overgo-commit-attempt:"
 // began). A turn it holds runs to its end.
 const BackgroundEnvironment = "OVERGO_BACKGROUND"
 
+func backgroundAttempts() string {
+	return envsetting.Neutral(BackgroundEnvironment, "background work yields to commit attempts and does not interrupt active batches")
+}
+
 // holdsAnyTurn says this process holds a turn in its own place or rides one its starter still holds: a turn named to it
 // whose holder holds it no more is none (SQA-682). A turn whose holding cannot be read is an error.
 func holdsAnyTurn() (bool, error) {
@@ -153,11 +157,16 @@ func (r TurnRequest) takeTurn(name string) (func() error, error) {
 	}), nil
 }
 
-// TurnWaited says whether another process waits for a turn this process holds in its own place (TakeTurn): a holder
-// that can give its turn up between pieces of work, as a reading between pictures, gives it up only to a waiter.
+// TurnWaited reports foreground demand between items of an active batch.
+// Background checks can wait for the batch to finish without forcing a
+// model reload after each picture.
 func TurnWaited() (bool, error) {
+	return turnWaited(true)
+}
+
+func turnWaited(foregroundOnly bool) (bool, error) {
 	for _, name := range heldTurnNames() {
-		if waiters, err := turnWaiters(name); err != nil || len(waiters) > 0 {
+		if waiters, err := turnWaiters(name, foregroundOnly); err != nil || len(waiters) > 0 {
 			return err == nil, err
 		}
 	}
@@ -215,7 +224,8 @@ func WatchTurnWaiters(onWaiter func()) (func(), error) {
 	})
 	check := func() {
 		// Waiters that cannot be read may wait: the turns are given up to them, as to one that is read.
-		if waited, err := TurnWaited(); waited || err != nil {
+		// An idle session has no next item at which to release the turn.
+		if waited, err := turnWaited(false); waited || err != nil {
 			notify()
 		}
 	}
@@ -291,7 +301,7 @@ func (r TurnRequest) takePlace(name string) (give func() error, count func(done,
 	// Work no one waits on starts nothing new while a commit attempt exists (BackgroundEnvironment). Work it has begun
 	// runs on: a process holding a turn, its own or its starter's, takes the next at once, as one that waited for an
 	// attempt while holding the card would hold the card the attempt waits for.
-	if prefix := envsetting.Neutral(BackgroundEnvironment, "marks work no one waits on, which waits for commit attempts and computes nothing otherwise"); prefix != "" &&
+	if prefix := backgroundAttempts(); prefix != "" &&
 		!strings.HasPrefix(name, prefix) {
 		holds, err := holdsAnyTurn()
 		if err != nil {

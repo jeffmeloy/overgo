@@ -23,6 +23,7 @@ const (
 	unixTransactionLockSuffix = ".tx.lock"
 	unixResourceLockSuffix    = ".res.lock"
 	unixWaiterToken           = ".waiter."
+	unixBackgroundSuffix      = ".background"
 	unixHolderToken           = ".holder."
 	unixRefusedToken          = ".refused."
 	unixPartToken             = ".part."
@@ -286,7 +287,7 @@ func turnHolder(name string) (turnRecord, bool, error) {
 }
 
 func turnUsers(name string) ([]uint32, error) {
-	users, err := turnMembers(name, unixHolderToken, true)
+	users, err := turnMembers(name, unixHolderToken, false)
 	if err != nil {
 		return nil, err
 	}
@@ -304,8 +305,8 @@ func markTurnWaiter(name string) (func() error, error) {
 	return markTurnMember(name, unixWaiterToken)
 }
 
-func turnWaiters(name string) ([]uint32, error) {
-	return turnMembers(name, unixWaiterToken, false)
+func turnWaiters(name string, foregroundOnly bool) ([]uint32, error) {
+	return turnMembers(name, unixWaiterToken, foregroundOnly)
 }
 
 func markTurnMember(name, token string) (func() error, error) {
@@ -315,6 +316,11 @@ func markTurnMember(name, token string) (func() error, error) {
 	}
 	seq := unixWaiterSeq.Add(1)
 	path := filepath.Join(dir, fmt.Sprintf("%s%s%d.%d", unixResourceHash(name), token, os.Getpid(), seq))
+	// Keep the waiter token and PID in place for pruning and for idle
+	// holders running older builds. Both turn and part waiters publish here.
+	if token == unixWaiterToken && backgroundAttempts() != "" {
+		path += unixBackgroundSuffix
+	}
 	// Stage under a prefix that neither turnMembers nor heldTurnRecords scans,
 	// lock before publishing via rename so no scanner can unlink an unlocked
 	// staging file or observe an unlocked published member (SQA-641).
@@ -341,7 +347,9 @@ func markTurnMember(name, token string) (func() error, error) {
 	}), nil
 }
 
-func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
+// turnMembers includes our own holdings but never reports us as a waiter
+// for a turn we hold.
+func turnMembers(name, token string, foregroundOnly bool) ([]uint32, error) {
 	dir, err := unixResourceDir()
 	if err != nil {
 		return nil, err
@@ -359,7 +367,7 @@ func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
 			continue
 		}
 		entryName := entry.Name()
-		if !strings.HasPrefix(entryName, prefix) {
+		if !strings.HasPrefix(entryName, prefix) || foregroundOnly && strings.HasSuffix(entryName, unixBackgroundSuffix) {
 			continue
 		}
 		path := filepath.Join(dir, entryName)
@@ -369,7 +377,7 @@ func turnMembers(name, token string, includeSelf bool) ([]uint32, error) {
 		if !isEntry {
 			continue
 		}
-		if (!includeSelf && pid == self) || seen[pid] {
+		if (token == unixWaiterToken && pid == self) || seen[pid] {
 			continue
 		}
 		if pid == self {

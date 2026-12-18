@@ -71,6 +71,7 @@ func TestHeldTurnRecordsPrunesDeadTurnRecords(t *testing.T) {
 	dir := testcheck.Must(unixResourceDir())(t)
 	holderPath := filepath.Join(dir, fmt.Sprintf("%s%s%d.1", unixResourceHash(name), unixHolderToken, deadPID))
 	waiterPath := filepath.Join(dir, fmt.Sprintf("%s%s%d.2", unixResourceHash(name), unixWaiterToken, deadPID))
+	backgroundPath := waiterPath + ".background"
 	refusedPath := filepath.Join(dir, fmt.Sprintf("%s%s%d", unixResourceHash(name), unixRefusedToken, deadPID))
 	otherCard := CardTurnPrefix + testcheck.MachineName("dead-entry-prune")
 	otherHolderPath := filepath.Join(dir, fmt.Sprintf("%s%s%d.1", unixResourceHash(otherCard), unixHolderToken, deadPID))
@@ -78,7 +79,8 @@ func TestHeldTurnRecordsPrunesDeadTurnRecords(t *testing.T) {
 
 	payload := testcheck.Must(json.Marshal(turnRecord{Name: name, Process: deadPID, Purpose: "dead test", Since: time.Now()}))(t)
 	testcheck.NoError(t, os.WriteFile(recordPath, payload, 0o600))
-	for _, path := range []string{lockPath, txPath, resPath, partPath, holderPath, waiterPath, refusedPath, otherHolderPath, otherRefusedPath} {
+	files := []string{lockPath, txPath, resPath, partPath, holderPath, waiterPath, backgroundPath, refusedPath, otherHolderPath, otherRefusedPath}
+	for _, path := range files {
 		testcheck.NoError(t, os.WriteFile(path, nil, 0o600))
 	}
 
@@ -88,7 +90,7 @@ func TestHeldTurnRecordsPrunesDeadTurnRecords(t *testing.T) {
 			t.Fatalf("dead turn %q was returned as live", name)
 		}
 	}
-	for _, path := range []string{recordPath, lockPath, txPath, resPath, partPath, holderPath, waiterPath, refusedPath, otherHolderPath, otherRefusedPath} {
+	for _, path := range append(files, recordPath) {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("dead turn file %s survived heldTurnRecords scan: err=%v", path, err)
 		}

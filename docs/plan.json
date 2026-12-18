@@ -37,20 +37,33 @@
       ]
     },
     {
+      "id": "verification",
+      "title": "Protect reused verification results when a shared loader reads another input behind an unchanged manifest.",
+      "steps": [
+        {
+          "id": "library-inputs",
+          "title": "Track indirect audio, parquet, picture, benchmark and corpus inputs at shared read boundaries across validation and covered children.",
+          "verify": "go test ./cmd/validate -count=1 -run '^(TestCellCreditTracksIndirectManifestInputs|TestCellReadsBindWholeRootsAndRefuseBadNotes|TestACellsCreditOutlivesUnrelatedDataWrites)$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestCoveredChildrenKeepTheDataTheyRead$'",
+          "files": [
+            "internal/dataset",
+            "internal/evaluation",
+            "internal/trainingworkflow",
+            "internal/trainingdata",
+            "internal/latentvideo",
+            "internal/media",
+            "internal/longform",
+            "cmd/longform",
+            "cmd/validate",
+            "internal/landing"
+          ],
+          "rationale": "SQA-913. Reproduce retained credit after editing or removing an indirectly referenced payload in the library readers missed at 368a5deab. Cover sibling readers. Preserve unrelated sibling reuse, existing dependency boundaries and conservative failure on bad notes. Avoid whole-root tracking."
+        }
+      ]
+    },
+    {
       "id": "donor-screen",
       "title": "Distinguish what comes from the donor and what comes from the dataset on open development families. Preserve all sealed cases.",
       "steps": [
-        {
-          "id": "matched-2b",
-          "title": "Draw published 2B, matched 2B and matched 4B once each on the ten frozen MOSS development requests. Judge blind, report spatial, photo and full TIFA, then replay on the host.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestMatchedDonorScreenKeepsRequestsAndCostsPaired$' \u0026\u0026 go test -tags=modeltest -count=1 ./internal/pilot -run '^(TestMatchedDonorFitsReplayTheSameOpenCaptions|TestMatchedDonorCapturesMatchUpstream|TestMatchedDonorScreenReplaysAllThreeArms)$'",
-          "card_work": true,
-          "files": [
-            "internal/pilot",
-            "cmd/evaluate"
-          ],
-          "rationale": "Use the same current projection and renderer for all three arms. Keep prior images historical. Freeze requests, seeds and independent judge. Keep the device cap of 3376.124 seconds and record reloads, attempts and failures. Do not infer unknown upstream training data or promote a recipe."
-        },
         {
           "id": "source",
           "title": "Score all 25 open memory controls once on 0.5B and 4B. Replay against the original Transformers prefixes and summed full-answer likelihoods. Name the source before considering a reader.",
@@ -290,10 +303,9 @@
             "internal/evaluation",
             "internal/pilot"
           ],
-          "rationale": "9b57ea4d. Cache vs export had one spatial win and nine ties, tail 0.5. Check prefix and empty invariance, exclusions and spatial discrimination on development. Freeze power, budget, fallback and zero allowed loss on spatial and protected tasks. Require paired quality gain. A tie keeps native unless approved before sealing for lower whole-recipe peak-device-memory beyond noise with the same donor already loaded. Count cache, switching, latency, failures and retention. Audit fresh families once.",
+          "rationale": "549516c4. Matched 2B control 9/10 vs native 7/10 had paired tail 0.375. Keep photo diagnostic. Cache vs export 1/0/9. Verify prefix and empty invariance. Freeze power, cost, fallback and zero allowed loss on spatial and protected tasks. Require paired gain. Ties keep native unless approved before sealing for lower whole-recipe peak-device-memory beyond noise with the donor already loaded. Count cache, switching, latency, failures and retention. Audit fresh families once.",
           "depends_on": [
-            "qwen4-serving/encoder",
-            "donor-screen/matched-2b"
+            "qwen4-serving/encoder"
           ]
         },
         {
@@ -375,10 +387,7 @@
             "internal/modelrecipe",
             "internal/composition"
           ],
-          "rationale": "Published 2B got photo 5/10 vs native and 4B 0/10. Use the paired development screen. Separate donor size from the change in fit data and recipe. Photo is diagnostic. Unknown release data limits causal claims. Exclude inconclusive rank 48 (e3e9bbe1). Require two qualified options per task. Separate seed noise and shared failures. Reaudit memory. Exclude future data. Charge switching and fallback. Keep fixed on doubt.",
-          "depends_on": [
-            "donor-screen/matched-2b"
-          ]
+          "rationale": "549516c4. Published vs fitted 2B scored 4 vs 9 spatial and 5 vs 0 photo of ten. Both scored 9/20. Fitted 4B scored 7 and 0. Unknown upstream data. Keep photo diagnostic. Distinguish initial 4B content-only 3/10 from corrected 6/10. Consider crossing 2B positive and empty rows only with active guidance and exact control reuse. Exclude inconclusive rank 48. Require two qualified options, check seed noise, failures and memory freshness. Charge switching and fallback. Keep fixed on doubt."
         },
         {
           "id": "invoke",

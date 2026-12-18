@@ -736,3 +736,101 @@ func TestFrozenWeightAuditReplaysWithoutCardOrNewDraws(t *testing.T) {
 	}
 	t.Log(a.Summary())
 }
+
+// TestMatchedDonorScreenReplaysAllThreeArms reconstructs the development
+// verdict from the original requests and three newly judged projections.
+func TestMatchedDonorScreenReplaysAllThreeArms(t *testing.T) {
+	// Serial: recordedDevelopment changes directory to read the kernel manifest.
+	panel, slice := recordedDevelopment(t)
+	const prefix = "matched-donors/"
+	parent := studyReading[TemplateCalibration](t, "platokeys-0749065b/prepared")
+	prep := studyReading[TemplateCalibration](t, prefix+"prepared", prefix+"prepared-replay")
+	receipt := prep.Receipt
+	prep.Receipt = artifact.ID{}
+	if receipt != testcheck.Must(artifact.JSONID(artifact.KindEvidence, prep))(t) || prep.Build != "ae30af4737d1dd2a740150658d206e6bd7aff02d" ||
+		prep.Parent != parent.Receipt || prep.Search != parent.Search || prep.Cap != parent.Cap || prep.Requests != parent.Requests ||
+		prep.PublishedKey != publishedRidgeDigest || prep.CacheBytes != 0 {
+		t.Fatal("changed matched donor preparation", receipt)
+	}
+	prep.Receipt = receipt
+	rows := testcheck.Must(prep.rows())(t)
+	p := drawPanel{}
+	for i, name := range []string{"published-2b", "matched-2b", "matched-4b"} {
+		if prep.Arms[i].Name != name || prep.Arms[i].Errors.All.Rows != 232 {
+			t.Fatal("changed conditioning panel", i)
+		}
+		for _, old := range parent.Arms {
+			if old.Rows == rows[i] {
+				t.Fatal("reused historical projection", name)
+			}
+		}
+		p.report.Arms = append(p.report.Arms, projectionArm{Name: name, Rows: rows[i]})
+	}
+	setup := pilotCost{Wall: prep.Wall, CPU: prep.CPU}
+	for i, c := range prep.Captures {
+		if c.Attempts != 1 || c.Stage == parent.Captures[i].Stage {
+			t.Fatal("missing capture attempt", c)
+		}
+		testcheck.NoError(t, setup.add(pilotExpense{Wall: c.Wall, CPU: c.CPU, Device: c.Device, Peak: c.Peak}))
+	}
+	prior := pilotPass{Draws: studyReading[PilotDraws](t, "draws-pilot"), Judged: studyReading[PilotJudgments](t, "judgments", "judgments-replay")}
+	draws := studyReading[PilotDraws](t, prefix+"draws", prefix+"draws-replay")
+	if draws.Witness != prior.Draws.Witness || len(draws.Draws) != 30 {
+		t.Fatal("incomplete matched image pass")
+	}
+	report := studyReading[TemplateResult](t, prefix+"result", prefix+"result-replay")
+	q := QualifiedRelease{slice: slice}
+	got := testcheck.Must(q.templateResult(p, prior, prep, draws, report.Judged, setup))(t)
+	got.Receipt = testcheck.Must(artifact.JSONID(artifact.KindEvidence, got))(t)
+	wantCost := pilotCost{Wall: 1660949292379, CPU: 1606612285000, Device: 1576696063556, Peak: 24746578816}
+	if !reflect.DeepEqual(got, report) || got.Donors == nil || got.Donors.Questions != 20 || len(got.Donors.Effects) != 2 ||
+		got.Receipt.DigestHex() != "549516c4a36778224c53151d8eaf83529cad78b4ae5455c423d9437c5adb6e26" ||
+		got.Cost != wantCost || got.Cap != 3376123682844 || got.Overrun != 0 || got.Judged.Judge != prior.Judged.Judge {
+		t.Fatal("changed costs or verdict", got.Receipt, report.Receipt)
+	}
+	check := func(v evaluation.PresetVerdict, wins, losses, ties uint64, tail float64) {
+		t.Helper()
+		if v.Media != 5 || v.Wins != wins || v.Losses != losses || v.Ties != ties || v.Tail != tail {
+			t.Fatal("changed paired family result", v)
+		}
+	}
+	key, donor := got.Donors.Effects[0], got.Donors.Effects[1]
+	check(key.Spatial, 5, 0, 5, .03125)
+	check(key.Photo, 0, 5, 5, 1)
+	check(key.Joint, 0, 1, 9, 1)
+	check(donor.Spatial, 1, 3, 6, .9375)
+	check(donor.Photo, 0, 0, 10, 1)
+	check(donor.Joint, 0, 0, 10, 1)
+	check(got.Paired[1].Swaps, 3, 1, 6, .375)
+	want := [][4]int{{4, 5, 1, 0}, {9, 0, 0, 0}, {7, 0, 0, 0}}
+	for i, arm := range report.Judged.Arms {
+		n := len(panel.Draws)
+		reading, suite, err := panel.questions(draws.Draws[i*n:(i+1)*n], report.Judged.Judge)
+		testcheck.NoError(t, err)
+		answers := studyReading[evaluation.GeneratedAnswerReport](t, prefix+arm.Arm+"-answers")
+		if answers.Plan != arm.Plan || testcheck.Must(artifact.JSONID(artifact.KindEvaluation, answers))(t) != arm.Report ||
+			len(answers.Observations) != len(suite.Cases) || len(suite.Cases) != 2*(n-reading.Failed) {
+			t.Fatal("changed independent answers", arm.Arm)
+		}
+		// Recount each raw letter with the source choices in their frozen
+		// order. The correct photo answer changes letters across families.
+		letters := map[string]bool{}
+		for j, c := range suite.Cases {
+			o := answers.Observations[j]
+			if o.Name != c.Name || len(c.Answers) != 1 || o.Generated != 1 || o.Probability == nil ||
+				o.Accepted != strings.EqualFold(strings.TrimSpace(o.Raw), c.Answers[0]) {
+				t.Fatal("changed question, response or score", arm.Arm, c.Name)
+			}
+			if j%2 == 0 {
+				letters[c.Answers[0]] = true
+			}
+		}
+		testcheck.NoError(t, reading.score(suite.Cases, answers.Observations))
+		if [4]int{reading.Spatial, reading.Photo, reading.Joint, reading.Failed} != want[i] ||
+			!letters["A"] || !letters["B"] || !slices.Equal(reading.Cases, arm.Cases) ||
+			got.Donors.Correct[arm.Arm] != reading.Spatial+reading.Photo || reading.Joint != arm.Joint || reading.Failed != arm.Failed {
+			t.Fatal("changed question order, paired answers or denominators", arm.Arm)
+		}
+		t.Logf("%s spatial %d photo %d joint %d failed %d of %d, full TIFA %d/%d, soft %.6f", arm.Arm, reading.Spatial, reading.Photo, reading.Joint, reading.Failed, n, got.Donors.Correct[arm.Arm], got.Donors.Questions, answers.Soft)
+	}
+}

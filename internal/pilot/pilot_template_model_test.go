@@ -9,6 +9,7 @@ import (
 	"math/bits"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -18,8 +19,10 @@ import (
 	"overgo/internal/composition"
 	"overgo/internal/dataroot"
 	"overgo/internal/roundoff"
+	"overgo/internal/runrecord"
 	"overgo/internal/safetensors"
 	"overgo/internal/strictjson"
+	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 )
 
@@ -302,5 +305,78 @@ func TestMatchedDonorControlsShareTheSameProjection(t *testing.T) {
 	testcheck.NoError(t, err)
 	if !slices.Equal(names, []string{"published-2b", "matched-2b", "matched-4b"}) || !a.matched() || !b.matched() || a.Trials[a.Best].Alpha != 0.3 || b.Trials[b.Best].Alpha != 0.3 {
 		t.Fatal("changed panel or calibration", names, a, b)
+	}
+}
+
+// TestMatchedDonorCapturesMatchUpstream replays the actual CUDA states.
+// The upstream FP32 path is tolerance checked. The separately evaluated
+// double product of each original exported key fixes every output bit.
+func TestMatchedDonorCapturesMatchUpstream(t *testing.T) {
+	t.Parallel()
+	const prefix = "matched-donors/"
+	prep := studyReading[TemplateCalibration](t, prefix+"prepared", prefix+"prepared-replay")
+	if prep.Receipt.DigestHex() != "cdc277b13dd8606781473fa6494c9f7287b0c0871d1fd12e34cf86208e538d41" {
+		t.Fatal("different CUDA capture panel", prep.Receipt)
+	}
+	rows := testcheck.Must(prep.rows())(t)
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	reference := openCalibrationReference(t, filepath.Join(roots.RoleRoot(dataroot.RoleExperiments), "control-study", "a6d3f3b506edc67c", prefix, "upstream.safetensors"), "4f6ac0babbd5934ba3d626c1d80033a02e6a6c2fee9a0f202d1b489d1ed32201")
+	capture := func(name string, c PilotCapture) captureRows {
+		t.Helper()
+		stage := testcheck.Must(runrecord.ParseStageReceipt(studyBytes(t, prefix+name+"-stage")))(t)
+		source := studyReading[captureSource](t, prefix+name+"-source")
+		x := studyReading[captureRows](t, prefix+name+"-capture")
+		if stage.ID != c.Stage || stage.State != runrecord.StageCompleted || stage.Attempt != c.Attempts || stage.Node != conditioningNode ||
+			stage.Operation != testcheck.Must(artifact.JSONID(artifact.KindEvidence, source))(t) || stage.Operation != x.Operation ||
+			source.Recipe != stage.Recipe || source.Requests != prep.Requests || source.Environment != prep.Environment || source.Build != prep.Build || source.Width != c.Width || source.Comparison ||
+			len(stage.Outputs) != 1 || !slices.Equal(stage.Outputs[0].Artifacts, []artifact.ID{testcheck.Must(artifact.JSONID(artifact.KindOutput, x))(t)}) {
+			t.Fatal("unbound capture", name)
+		}
+		c.Stage = artifact.ID{}
+		if c != x.Cost || len(x.Matrices) != 31 {
+			t.Fatal("changed costs or rows", name)
+		}
+		return x
+	}
+	small, large := capture("2b", prep.Captures[0]), capture("4b", prep.Captures[1])
+	raw := bytes.Join(large.Matrices, nil)
+	q, data := calibrationRows(t, roots.References("platokeys-0749065b"), large.Cost.Width, capturedValues[float32](raw, len(raw)/4, 0))
+	ids, _ := data.requests.sequences(true)
+	for _, x := range []captureRows{small, large} {
+		testcheck.NoError(t, x.check(x.Operation, ids, x.Cost, false))
+	}
+	key := testcheck.Must(publishedRidge(roots))(t)
+	at := 0
+	a, b, err := q.matchedDonors(data, small, key, func(name string, matrices [][]byte) error {
+		i := at
+		at++
+		if i >= len(rows) || prep.Arms[i].Name != name || testcheck.Must(artifact.JSONID(artifact.KindOutput, matrices))(t) != rows[i] || testcheck.Must(data.residuals(matrices))(t) != prep.Arms[i].Errors {
+			t.Fatal("rendered conditioning changed", name)
+		}
+		raw := bytes.Join(matrices, nil)
+		if got := artifact.SHA256Hex(raw); got != [3]string{
+			"cc64fc017646f55420c611bd64221e4abcd3972386b339708069dba5541e06f5",
+			"10e8d96f4f778b556b5ff578fd52038b325c2bb57b6500a37b3e9ee005bd79a6",
+			"f3d282908c6e59cd3af29b654a59654ef4b4dc0e617acd1b75d6a8a19000cb68",
+		}[i] {
+			t.Fatal("different double product", name, got)
+		}
+		got := capturedValues[float32](raw, len(raw)/4, 0)
+		want := testcheck.Must(safetensors.ReadF32(reference.Tensors[name]))(t)
+		compareConditioning(t, name, got, want, [3]int{2048, 2048, 2560}[i])
+		var changed int
+		for j, v := range got {
+			if dtype.RoundBF16(v) != dtype.RoundBF16(want[j]) {
+				changed++
+			}
+		}
+		if changed != [3]int{246, 128, 90}[i] {
+			t.Fatal("different BF16 comparison", name, changed)
+		}
+		return nil
+	})
+	testcheck.NoError(t, err)
+	if at != 3 || !reflect.DeepEqual(a, *prep.SmallFit) || !reflect.DeepEqual(b, prep.Fit) {
+		t.Fatal("changed matched fits or output count", at)
 	}
 }

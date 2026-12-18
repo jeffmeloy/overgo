@@ -48,6 +48,8 @@ func main() {
 	dailiesID := flag.String("dailies", "", "Build a batch dailies review reel MP4 and prioritized notes.md for a project ID and exit")
 	dailiesMP4 := flag.String("dailies-mp4", "", "Output MP4 path for -dailies")
 	dailiesNotes := flag.String("dailies-notes", "", "Output notes.md path for -dailies")
+	auditProjectID := flag.String("audit-project", "", "Generate full-span 6-frame clip contact grids, full audio WAVs, volumedetect checks, and side-by-side seam-pair sheets for a project ID and exit")
+	auditDir := flag.String("audit-dir", "", "Output directory for -audit-project (defaults to <project>/audit)")
 	screenplayReviewID := flag.String("screenplay-review", "", "Print/write a human-readable screenplay & timing review sheet for a project ID and exit")
 	screenplayReviewOut := flag.String("screenplay-review-out", "", "Optional Markdown file path for -screenplay-review or -import-master")
 	importMasterPath := flag.String("import-master", "", "Import an explicit-attribute Master Screenplay JSON into the BookStudio store, validate continuity, and exit")
@@ -228,6 +230,18 @@ func main() {
 		}
 		out, _ := json.MarshalIndent(rep, "", "  ")
 		fmt.Println(string(out))
+		return
+	}
+	if *auditProjectID != "" {
+		rep, err := bookstudio.BuildProjectAuditSheets(context.Background(), store, *auditProjectID, *auditDir)
+		if err != nil {
+			log.Fatalf("audit project %s: %v", *auditProjectID, err)
+		}
+		out, _ := json.MarshalIndent(rep, "", "  ")
+		fmt.Println(string(out))
+		if !rep.Pass {
+			os.Exit(1)
+		}
 		return
 	}
 	if *mcpMode {

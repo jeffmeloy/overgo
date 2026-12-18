@@ -1380,12 +1380,26 @@ func (w *ComfyWorker) queueAndDownloadWithLatent(ctx context.Context, graph map[
 }
 
 // FreeMemory asks ComfyUI to unload cached models and reclaim GPU VRAM.
+// FreeMemory asks ComfyUI to unload all staged models and free CUDA + host memory.
 func (w *ComfyWorker) FreeMemory(ctx context.Context) error {
+	return w.postFree(ctx, true)
+}
+
+// FreeCacheOnly asks ComfyUI to run CUDA/GC memory cleanup without evicting loaded model weights
+// between clips, avoiding repeated multi-gigabyte cold disk reloads when --cache-none is active.
+func (w *ComfyWorker) FreeCacheOnly(ctx context.Context) error {
+	return w.postFree(ctx, false)
+}
+
+func (w *ComfyWorker) postFree(ctx context.Context, unloadModels bool) error {
 	if w.BaseURL == "" {
 		return nil
 	}
-	body := bytes.NewReader([]byte(`{"unload_models":true,"free_memory":true}`))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.BaseURL+"/free", body)
+	payload := `{"unload_models":false,"free_memory":true}`
+	if unloadModels {
+		payload = `{"unload_models":true,"free_memory":true}`
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.BaseURL+"/free", bytes.NewReader([]byte(payload)))
 	if err != nil {
 		return err
 	}

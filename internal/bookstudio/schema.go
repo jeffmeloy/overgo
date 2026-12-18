@@ -137,6 +137,8 @@ type ProjectConfig struct {
 	LatentUpscale            bool            `json:"latent_upscale,omitempty"`
 	RefineWidth              int             `json:"refine_width,omitempty"`
 	RefineHeight             int             `json:"refine_height,omitempty"`
+	RefineSteps              int             `json:"refine_steps,omitempty"`   // Pass-2 latent upscale refine steps (default 4; 3 saves ~2m/clip on L4)
+	RefineDenoise            float64         `json:"refine_denoise,omitempty"` // Pass-2 refine denoise strength (default 0.45)
 	UseSparseAttention       bool            `json:"use_sparse_attention,omitempty"`
 	UseMotionContext         bool            `json:"use_motion_context,omitempty"`         // enables zero-VAE masked latent continuation + Geiru 17f drop + SparseHold via ComfyUI-H3-Motion-Context
 	ContinuationOverlapRatio float64         `json:"continuation_overlap_ratio,omitempty"` // fraction of previous clip seeded into next clip's latent prefix (default 0.50 = last half)

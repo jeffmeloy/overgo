@@ -1,6 +1,6 @@
 # Screenplay & Staging Review — The Monkey's Paw — Low-Cut 3-Act Cinema Master (v6)
 
-- **Project:** `proj-20261218-115150-b14e79` | **Shots:** 14 (`7` fresh `t2v` roots, `7` `continue` seams, max chain depth `2`) | **Avg Clip:** 11.8s | **Total Runtime:** 165.7s | **Avg WPM:** 98.1
+- **Project:** `proj-20261218-222408-fc16a2` | **Shots:** 14 (`7` fresh `t2v` roots, `7` `continue` seams, max chain depth `2`) | **Avg Clip:** 11.8s | **Total Runtime:** 165.7s | **Avg WPM:** 98.1
 - **Continuity Gate:** pass=`true` | **Errors:** 0 | **Warnings:** 0
 
 ## Cast Bible (Standalone Portrait + Full-Body Cards)
@@ -271,10 +271,10 @@
 #### `ch3-sc2-sh01` — 14.4s | `t2v` (`dissolve`) | 31 words (2.16 wps)
 - **Subject Slots:** `<Subject 1>` Mrs. White | `<Subject 2>` Mr. White | `<Subject 3>` Laburnam Villa Front Hallway & Bolted Oak Door (Midnight)
 - **On-screen:** Mrs. White, Mr. White | **Props:** The Cursed Mummified Monkey's Paw | **Assets:** `@hallway_door`, `@mr_white`, `@mrs_white`, `@paw`
-- **Camera:** Low-angle dramatic hallway wide shot looking toward the centered bolted oak double door, framing Mrs. White straining at the high bolt on screen-right and Mr. White kneeling desperately with the paw center-left.
+- **Camera:** Low-angle dramatic hallway wide shot looking toward the firmly closed, bolted oak double door from frame one, framing Mrs. White straining at the high bolt on screen-right and Mr. White kneeling desperately with the paw center-left.
 - **Soundscape:** Heavy resonant booming knocks shaking the solid oak front door, straining wood of the hall chair, then sudden desolate midnight wind.; Thunderous heavy booming knocks pounding the solid oak front door, frantic rattling of iron door chain, scraping hall chair legs.
 - **Continuity:** *Entry:* Thunderous knocking rattling the bolted oak double door; Mrs. White straining at the high bolt on screen-right, Mr. White kneeling with the paw center-left. → *Exit:* Mr. White clutching the paw breathless on his knees as Mrs. White finally tugs the stiff brass bolt free.
-- **Visual:** Cold silver-blue winter moonlight pouring down through the arched glass fanlight across the oak double doors and hallway floorboards. Authentic 1902 Victorian front hallway and misty cobblestone street beyond. Thunderous booming knocks rattle the heavy dark paneled oak double front door centered beneath the moonlit arched fanlight; on screen-right, Mrs. White steps frantically onto the small wooden hall chair straining upward with both hands at the high gleaming brass slide bolt while Mr. White drops onto his knees on the dark floorboards center-left, snatches up the dried mummified paw, clutches it tightly in both hands, and cries out his third and final wish in raw terror.
+- **Visual:** Cold silver-blue winter moonlight pouring down through the arched glass fanlight across the oak double doors and hallway floorboards. Authentic 1902 Victorian front hallway and misty cobblestone street beyond. From the very first frame, the heavy dark paneled oak double front door centered ahead is completely closed, bolted, and chained shut beneath the moonlit arched fanlight as thunderous booming knocks rattle the solid wood; on screen-right, Mrs. White steps frantically onto the small wooden hall chair straining upward with both hands at the high gleaming brass slide bolt while Mr. White drops onto his knees on the dark floorboards center-left, snatches up the dried mummified paw, clutches it tightly in both hands, and cries out his third and final wish in raw terror.
 - **Room Positions:**
   - **Mrs. White:** standing on the small wooden hall chair on screen-right directly against the centered heavy oak double door (reaching high upward with both trembling hands straining to pull back the gleaming brass slide bolt)
   - **Mr. White:** kneeling on the dark timber floorboards center-left in front of the door (snatching the dried mummified paw from the floor and clutching it tightly against his chest)

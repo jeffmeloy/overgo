@@ -2145,6 +2145,8 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		LatentUpscaleModel:            latentUpscaler,
 		RefineWidth:                   refW,
 		RefineHeight:                  refH,
+		RefineSteps:                   p.Config.RefineSteps,
+		RefineDenoise:                 p.Config.RefineDenoise,
 		UseSparseAttention:            p.Config.UseSparseAttention,
 		UseMotionContext:              useMotionCtx,
 		MotionContextParentLatentPath: parentMCLatentAbs,
@@ -2158,10 +2160,11 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		SilentShot:                    strings.TrimSpace(shot.DialogText) == "" && !director.PromptHasDialogue(prompt),
 	})
 	if err != nil {
+		_ = worker.FreeMemory(ctx)
 		return VideoResult{}, fmt.Errorf("comfy h3 render (%s): %w", graph, err)
 	}
-	// Flush cached ComfyUI models and host RAM between clips to keep swapless L4 hosts well below OOM.
-	_ = worker.FreeMemory(ctx)
+	// Run soft CUDA/GC cleanup between clips (keeping staged models warm under --cache-none to save reload time).
+	_ = worker.FreeCacheOnly(ctx)
 	outRel := fmt.Sprintf("video/%s/%s.mp4", shot.ID, attemptID)
 	abs, rel, err := b.store.ArtifactPath(p.ID, outRel)
 	if err != nil {
@@ -2183,8 +2186,12 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	if netRenderedFrames < 39 {
 		netRenderedFrames = frames
 	}
-	desiredOverlap := DeriveHalfClipOverlapFrames(netRenderedFrames, p.Config.ContinuationOverlapRatio, 175)
-	tailClipAbs, actualOverlap := ExtractTailClipVideo(ctx, abs, filepath.Dir(abs), attemptID, desiredOverlap, fps)
+	var tailClipAbs string
+	actualOverlap := 5
+	if p.Config.ContinuationOverlapRatio >= 0.25 {
+		desiredOverlap := DeriveHalfClipOverlapFrames(netRenderedFrames, p.Config.ContinuationOverlapRatio, 175)
+		tailClipAbs, actualOverlap = ExtractTailClipVideo(ctx, abs, filepath.Dir(abs), attemptID, desiredOverlap, fps)
+	}
 	tailFramesAbs, tailAudioAbs := ExtractTailClip5Frames(ctx, abs, filepath.Dir(abs), attemptID)
 	projDir := b.store.ProjectDir(p.ID)
 	tailClipRel := ""

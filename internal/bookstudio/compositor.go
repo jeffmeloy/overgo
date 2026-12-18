@@ -672,7 +672,11 @@ func ExtractTailClip5Frames(ctx context.Context, videoPath, outDir, prefix strin
 	if len(matches) < 5 {
 		return nil, ""
 	}
-	// Take the exact final 5 frames in chronological order.
+	// Keep the exact final 5 frames in chronological order and remove any extra leading frame.
+	extra := matches[:len(matches)-5]
+	for _, old := range extra {
+		_ = os.Remove(old)
+	}
 	tail5 := matches[len(matches)-5:]
 	wavOut := filepath.Join(outDir, prefix+"_tail_audio.wav")
 	audStart := dur - 0.22

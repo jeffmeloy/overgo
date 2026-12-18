@@ -320,7 +320,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// A pinned re-test advances the oldest debt within the lane as well as across lanes.
 	oldestFirst := retest && selected.Yields == nil
 	var imports map[string][]string
-	if !retest {
+	if !retest && len(suites) > 0 {
 		var importsErr error
 		imports, importsErr = moduleImports(ctx, root)
 		if importsErr != nil {

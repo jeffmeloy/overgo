@@ -608,7 +608,7 @@ func devicePeak(process uint64, measured capabilityruntime.Measured, cause error
 
 // measureCapability runs the active capability once on the request its
 // verification ran, so the scorecard measures the model the way its users
-// meet it, and prints the output. Its fresh operation runs the model even
+// meet it, and reports the observation. Its fresh operation runs the model even
 // when verification already retained the identical request's output. With
 // userSize the request is the one a person's would be (mediacapability.PersonRequest), and a
 // model whose verification states no size has none to measure. It hands its parent what it published
@@ -661,13 +661,11 @@ func measureCapability(ctx context.Context, repository, path string, task recipe
 	}
 	ctx, stages := processmeasure.WithDeviceStages(capabilityruntime.FreshRun(ctx), driver.StagePeakBytes, driver.ResetStagePeakBytes)
 	clock := processmeasure.NewStopwatch()
-	output, attempt, err := attemptCapability(ctx, store, path, modelID, task, selected, capability, request, userSize, stages, cache)
+	_, attempt, err := attemptCapability(ctx, store, path, modelID, task, selected, capability, request, userSize, stages, cache)
 	if err = errors.Join(err, handoffAttempt(ctx, []artifact.ID{attempt.ID})); err != nil {
 		return err
 	}
-	// Where the measured request's time and device memory went goes beside its
-	// output, on the other stream: the parts of its path that name themselves,
-	// and what none does.
+	// Report the measured work and observation. Only the run verb serves the output.
 	if wall, clockErr := clock.Elapsed(); clockErr != nil {
 		fmt.Fprintf(os.Stderr, "recipe: the request's time is unread: %v\n", clockErr)
 	} else {
@@ -678,7 +676,7 @@ func measureCapability(ctx context.Context, repository, path string, task recipe
 	}
 	// The cell the request recorded is its last line, so whoever measured can state it.
 	fmt.Fprintln(os.Stderr, recordedLine(attempt))
-	return json.NewEncoder(os.Stdout).Encode(capabilityruntime.Unwrap(output))
+	return nil
 }
 
 // gibibyte is the unit a recorded peak of device memory is stated in.

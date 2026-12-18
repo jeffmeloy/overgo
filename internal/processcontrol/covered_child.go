@@ -51,6 +51,10 @@ func coveredArguments(args []string, folder string) []string {
 // handed on, so the child's own children are covered as it is.
 func coveredChild(run *exec.Cmd, folder string) {
 	run.Env = append(run.Environ(), CoverFolderEnvironment+"="+folder, "GOCOVERDIR="+folder)
+	// Like coverage, read notes must survive a caller-supplied environment.
+	if notes := envsetting.UncachedNeutral(envsetting.DataReads, "names the covered run's data read log"); notes != "" {
+		run.Env = append(run.Env, envsetting.DataReads+"="+notes)
+	}
 }
 
 // privateFileMode is the mode of a file this package writes that only its user reads.

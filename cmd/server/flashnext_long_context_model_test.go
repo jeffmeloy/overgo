@@ -64,11 +64,11 @@ func TestFlashNextLongContextAcceptance(t *testing.T) {
 	name := filepath.Base(location)
 	served, store := activated.Root(t)
 	activated.Inference(t, store, location, roots.ResolveModelPath(filepath.Join(longContextModel, "mmproj-"+longContextModel+"-BF16.gguf")), "")
-	articles := filepath.Join(roots.Datasets, "wikitext2_train_articles")
+	articles := roots.Dataset("wikitext2_train_articles")
 	if _, err := os.Stat(articles); err != nil {
 		t.Fatal("no article directory at " + articles)
 	}
-	frozen := filepath.Join(roots.References(), "strata", "baseline-20261016", "representative.json")
+	frozen := roots.References("strata", "baseline-20261016", "representative.json")
 	image, imageTokens, err := frozenCase(frozen, longContextImageCase)
 	if err != nil {
 		t.Fatal(err.Error())

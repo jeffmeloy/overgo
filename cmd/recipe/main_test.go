@@ -20,6 +20,7 @@ import (
 	"overgo/internal/gguf"
 	"overgo/internal/gguftest"
 	"overgo/internal/jsonfile"
+	"overgo/internal/latentimage"
 	"overgo/internal/mediacapability"
 	"overgo/internal/model"
 	"overgo/internal/modelartifact"
@@ -717,7 +718,12 @@ func activateMeasured(t *testing.T, directory string, task recipe.Task, inventor
 	if _, err := artifact.CommitBatch(ctx, store, batch); err != nil {
 		t.Fatal(err)
 	}
-	definition := testcheck.Must(modelrecipe.CapabilityDefinition(task, inventory.Manifest.ID))(t)
+	var definition recipe.Definition
+	if task == recipe.TaskImageGen {
+		definition = testcheck.Must(modelrecipe.GenerationDefinition(modelrecipe.ModuleDiffusionImagePrepare, inventory.Manifest.ID, artifact.ID{}))(t)
+	} else {
+		definition = testcheck.Must(modelrecipe.CapabilityDefinition(task, inventory.Manifest.ID))(t)
+	}
 	if _, _, err := modelrecipe.PublishCandidate(ctx, store, "fixture/measured/candidate", definition); err != nil {
 		t.Fatal(err)
 	}
@@ -815,4 +821,39 @@ func TestLanguageInventoryPrefersGGUFViewForInferenceDirectory(t *testing.T) {
 // (handoffFile), as a parent names it to the command.
 func handingOffTo(ctx context.Context, path string) context.Context {
 	return context.WithValue(ctx, handoffKey{}, path)
+}
+
+// TestMeasurementOmitsMediaPayload checks that only serving prints the picture and that measurement hands off its observation.
+func TestMeasurementOmitsMediaPayload(t *testing.T) {
+	roots, created := overgodbtest.DataRoot(t)
+	testcheck.NoError(t, created.Close())
+	inventory := measuredModel(t, roots.Models)
+	const request = `{"prompt":"a white bird"}`
+	activateMeasured(t, roots.Store, recipe.TaskImageGen, inventory, measuredContent(t, "overgo.fixture-input.v1", request))
+	image := latentimage.EncodedImage{Data: []byte("measured image"), MediaType: "image/png", Height: 1, Width: 1, Channels: 3}
+	capability := mediacapability.Capability{
+		Resolve: func(context.Context, string, modelartifact.Identifier) (mediacapability.Source, error) {
+			return mediacapability.Source{Inventory: inventory}, nil
+		},
+		Execute: func(context.Context, artifact.Repository, string, modelrecipe.CapabilityEvidenceSelection, string) (any, error) {
+			return image, nil
+		},
+	}
+	handoff := filepath.Join(t.TempDir(), "attempt.json")
+	stdout := testcheck.Must(os.CreateTemp(t.TempDir(), "stdout"))(t)
+	before := os.Stdout
+	os.Stdout = stdout
+	defer func() { os.Stdout = before; testcheck.NoError(t, stdout.Close()) }()
+	testcheck.NoError(t, measureCapability(handingOffTo(t.Context(), handoff), roots.Store, "fixture-path", recipe.TaskImageGen, capability, false))
+	var ids []artifact.ID
+	testcheck.NoError(t, jsonfile.DecodeStrict(handoff, &ids))
+	if len(ids) != 1 || !ids[0].Valid() || testcheck.Must(stdout.Stat())(t).Size() != 0 {
+		t.Fatalf("measurement wrote %d bytes to stdout and handed off %v", testcheck.Must(stdout.Stat())(t).Size(), ids)
+	}
+	testcheck.NoError(t, executeCapability(roots.Store, "fixture-path", "", "", modelrecipe.SessionWarm, recipe.TaskImageGen, capability, request, false))
+	var got latentimage.EncodedImage
+	testcheck.NoError(t, jsonfile.DecodeStrict(stdout.Name(), &got))
+	if got.MediaType != image.MediaType || !bytes.Equal(got.Data, image.Data) {
+		t.Fatal("serving lost its PNG")
+	}
 }

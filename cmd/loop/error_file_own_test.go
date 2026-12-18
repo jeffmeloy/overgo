@@ -1,31 +1,35 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"io"
-	"path/filepath"
-	"strings"
+	"os"
 	"testing"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/processcontrol"
+	"overgo/internal/testcheck"
 )
 
-// TestEachMeasurementWritesItsOwnErrorFile holds each measurement's phases to an error file of its own: named by the
-// process alone, two measurements in one process, as the loop's tests run them side by side, shared one, and a phase's
-// start removed the other's cause before it was read (TestAFailedPhaseKeepsItsCause, refused at the gate on 2026-12-09).
+// TestEachMeasurementWritesItsOwnErrorFile checks that two validate invocations never share a parent's error channel.
 func TestEachMeasurementWritesItsOwnErrorFile(t *testing.T) {
-	t.Parallel()
-	var named []string
-	for range 2 {
-		_ = measurePhases(filepath.Join(t.TempDir(), "cycle.json"), "key", io.Discard, func() error { return nil }, nil, func(environment []string, arguments ...string) error {
-			for _, entry := range environment {
-				if path, found := strings.CutPrefix(entry, clioptions.ErrorFileEnvironment+"="); found && strings.Join(arguments, " ") == "-run -preflight" {
-					named = append(named, path)
-				}
-			}
-			return nil
-		})
+	if os.Getenv(standInExit) != "" {
+		_, _ = os.Stdout.WriteString(os.Getenv(clioptions.ErrorFileEnvironment))
+		os.Exit(0)
 	}
-	if len(named) != 2 || named[0] == named[1] {
-		t.Fatalf("two measurements named their error files %v; want one each, apart", named)
+	t.Parallel()
+	var previous string
+	for range 2 {
+		var stdout bytes.Buffer
+		env := append(os.Environ(), standInExit+"=0", clioptions.ErrorFileEnvironment+"=parent")
+		testcheck.NoError(t, runValidate(t.Context(), processcontrol.Command{
+			Path: os.Args[0], Args: []string{"-test.run=^" + t.Name() + "$"}, Env: env, Stdout: &stdout, Stderr: io.Discard,
+		}))
+		name := stdout.String()
+		if _, err := os.Stat(name); name == "" || name == "parent" || name == previous || !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("validate wrote to %q after %q, stat %v", name, previous, err)
+		}
+		previous = name
 	}
 }

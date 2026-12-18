@@ -62,7 +62,21 @@ var dataFileNames = [dataFiles]string{
 // had been held by the whole data root, and the upscale reading one cell writes voided all 109 cells a cycle had
 // measured (SQA-757). The file is made by the one that reads the notes; a note that cannot be added removes it, so the
 // notes it held are not taken for all.
-const ReadsEnvironment = "OVERGO_DATA_READS"
+const ReadsEnvironment = envsetting.DataReads
+
+// ReadNotes returns the input names a run recorded, refusing a missing
+// file or a final name cut short by a failed write.
+func ReadNotes(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil || len(data) == 0 {
+		return nil, err
+	}
+	names, complete := strings.CutSuffix(string(data), "\n")
+	if !complete {
+		return nil, errors.New("the last data read is incomplete")
+	}
+	return strings.Split(names, "\n"), nil
+}
 
 // noted holds each note this process added, by the notes' file and the file read, so each is added once.
 var noted sync.Map

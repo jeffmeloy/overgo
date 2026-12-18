@@ -1505,11 +1505,10 @@ func lanesIndexed(ctx context.Context, root string, readers census, all []lane) 
 }
 
 // matchingData checks the same input snapshot for every result in a query.
-// Looking at a directory and listing its contents bind different evidence.
+// A stat, a listing and a covered child's subtree bind different evidence.
 func matchingData(dataDigest func() (string, error)) func(plan.TestResult) bool {
 	type dataPath struct {
-		path   string
-		looked bool
+		path, kind string
 	}
 	digests := map[dataPath]string{}
 	return func(result plan.TestResult) bool {
@@ -1518,7 +1517,8 @@ func matchingData(dataDigest func() (string, error)) func(plan.TestResult) bool 
 			return err == nil && (digest == "" || result.DataDigest == digest)
 		}
 		for path, held := range result.Reads {
-			at := dataPath{path, held == plan.LookedDirectory}
+			kind, _, _ := strings.Cut(held, ":")
+			at := dataPath{path, kind}
 			digest, read := digests[at]
 			if !read {
 				digest = plan.HeldReadDigest(path, held)

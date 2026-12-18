@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -150,7 +152,13 @@ func TestTheReTestRunsAPackageByItsOldestAndNearestTest(t *testing.T) {
 		testKey("./internal/edited", "TestSlowBeforeIt"):     {Commit: base, Ended: now.Add(-3 * time.Hour), Wall: time.Hour},
 	}
 	var order []string
-	for _, step := range orderStepsNearestFirst(root, testcheck.Must(moduleImports(t.Context(), root))(t), steps, results) {
+	// The cycle gives a relative root. Go lists absolute directories.
+	relative := testcheck.Must(filepath.Rel(testcheck.Must(os.Getwd())(t), root))(t)
+	imports, err := moduleImports(t.Context(), relative)
+	if err != nil || !slices.Contains(imports["internal/caller"], "internal/edited") {
+		t.Fatalf("relative checkout lost the importer of an edited package: %v, %v", imports, err)
+	}
+	for _, step := range orderStepsNearestFirst(root, imports, steps, results) {
 		order = append(order, step.test)
 	}
 	if want := []string{"TestFastSinceTheEdit", "TestSlowBeforeIt", "TestCaller", "TestFar"}; !slices.Equal(order, want) {

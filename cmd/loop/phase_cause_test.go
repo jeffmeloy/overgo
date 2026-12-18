@@ -1,7 +1,7 @@
 package main
 
 import (
-	"errors"
+	"bytes"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,35 +10,42 @@ import (
 
 	"overgo/internal/clioptions"
 	"overgo/internal/plan"
-	"overgo/internal/testcheck"
+	"overgo/internal/processcontrol"
 )
 
-// TestAFailedPhaseKeepsItsCause holds a measurement's record to why a phase that failed ended (SQA-704): the Linux
-// baseline's preflight of 2026-12-08 refused three cells, and its record kept no cause, so the plan said only that
-// preflight did not pass. A preflight that fails keeps, in its phase of the run's record, the cause its command wrote,
-// the refused cell named; a phase that passes keeps none.
+// TestAFailedPhaseKeepsItsCause runs a failing validate through the measurement's real error channel.
+// A successful prior phase and the command's ordinary output must not enter the recorded refusal.
 func TestAFailedPhaseKeepsItsCause(t *testing.T) {
+	const refused = "validate: validate -run -cells: model.safetensors training-proof: no route grounds it"
+	const payload = `{"data":"iVBORw0KGgo=","media_type":"image/png"}`
+	if os.Getenv(standInExit) != "" {
+		_, _ = os.Stdout.WriteString(payload + "\n")
+		if err := os.WriteFile(os.Getenv(clioptions.ErrorFileEnvironment), []byte(refused), clioptions.PrivateFileMode); err != nil {
+			panic(err)
+		}
+		os.Exit(1)
+	}
 	t.Parallel()
 	root := t.TempDir()
 	run := &runRecorder{trunk: trunkAt(t, root)}
 	run.begin("0123456789abcdef0123456789abcdef01234567")
-	const refused = "validate -run -preflight: 1 of 2 cell(s) would be refused: model.safetensors training-proof: no route grounds it"
+	var stream bytes.Buffer
 	err := measurePhases(filepath.Join(t.TempDir(), "cycle.json"), "key", io.Discard, func() error { return nil }, run, func(environment []string, arguments ...string) error {
-		if strings.Join(arguments, " ") != "-run -preflight" {
+		if !strings.HasPrefix(strings.Join(arguments, " "), "-run -cells") {
 			return nil
 		}
-		for _, entry := range environment {
-			if path, found := strings.CutPrefix(entry, clioptions.ErrorFileEnvironment+"="); found {
-				testcheck.NoError(t, os.WriteFile(path, []byte(refused), 0o600))
-			}
-		}
-		return errors.New("exit status 1")
+		env := append(os.Environ(), environment...)
+		return runValidate(t.Context(), processcontrol.Command{Path: os.Args[0], Args: []string{"-test.run=^" + t.Name() + "$"}, Env: append(env, standInExit+"=1"), Stdout: &stream, Stderr: io.Discard})
 	})
-	if err == nil {
-		t.Fatal("a cycle whose preflight failed passed")
+	if err == nil || !strings.Contains(stream.String(), payload) {
+		t.Fatal("measurement did not run the failing validate", err, stream.String())
 	}
 	kept, read, err := plan.ReadMeasurementRun(trunkAt(t, root))
-	if err != nil || !read || len(kept.Phases) != 1 || kept.Phases[0].Passed || !strings.Contains(kept.Phases[0].Cause, "model.safetensors training-proof: no route grounds it") {
-		t.Fatalf("the run's record kept %+v (%v); want the preflight's phase failed with the cell it refused as its cause", kept.Phases, err)
+	if err != nil || !read || len(kept.Phases) < 3 || !kept.Phases[0].Passed || kept.Phases[0].Cause != "" || kept.Phases[2].Passed {
+		t.Fatalf("measurement record %+v, %v", kept.Phases, err)
+	}
+	cause := kept.Phases[2].Cause
+	if strings.Count(cause, refused) != 1 || !strings.Contains(cause, "exit status 1") || strings.ContainsAny(cause, "\r\n") || strings.Contains(cause, "image/png") {
+		t.Fatalf("want a single concise cause, got %q", cause)
 	}
 }

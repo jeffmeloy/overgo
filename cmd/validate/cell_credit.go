@@ -369,17 +369,9 @@ func (credit *cellCredit) reading() (environment []string, ended func(), err err
 		return nil, nil, errors.Join(err, os.Remove(path))
 	}
 	ended = func() {
-		data, err := os.ReadFile(path)
+		files, err := dataroot.ReadNotes(path)
 		if removed := os.Remove(path); !errors.Is(removed, fs.ErrNotExist) {
 			err = errors.Join(err, removed)
-		}
-		var files []string
-		if len(data) > 0 {
-			text, complete := strings.CutSuffix(string(data), "\n")
-			if !complete {
-				err = errors.Join(err, errors.New("the last data read is incomplete"))
-			}
-			files = strings.Split(text, "\n")
 		}
 		credit.noted, credit.trees = &notes{files: files, err: err}, nil
 	}
@@ -419,17 +411,14 @@ func (credit *cellCredit) reads(noted *notes) (map[string]string, error) {
 // The latter also checks earlier credits that held all datasets and references (SQA-907).
 func (credit *cellCredit) readDigest(name, held string) (string, error) {
 	base := filepath.Dir(credit.Store)
-	path := filepath.Join(base, filepath.FromSlash(name))
-	root, _, _ := strings.Cut(name, "/")
-	_, files := dataroot.Inputs()
-	if !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00\r\n") ||
-		(!slices.Contains(files, name) && root != string(dataroot.RoleDatasets) && root != string(dataroot.RoleReferences)) || !plan.IsDataRead(base, path) {
-		return "", fmt.Errorf("its run noted %q, which is no input of the data root", name)
+	path, err := plan.NotedPath(base, name)
+	if err != nil {
+		return "", err
 	}
 	stamp := plan.LookedReadDigest(path)
 	// Legacy entries held a missing root as an empty tree. A new note
 	// distinguishes an absent path from a directory even when it is empty.
-	if stamp == plan.LookedDirectory || stamp == "absent" && name == root && strings.HasPrefix(held, "sha256:") {
+	if stamp == plan.LookedDirectory || stamp == "absent" && !strings.Contains(name, "/") && strings.HasPrefix(held, "sha256:") {
 		return plan.TreeDigest(base, name)
 	}
 	if strings.HasPrefix(stamp, "unreadable:") {

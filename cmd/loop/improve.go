@@ -110,7 +110,8 @@ func (r *runRecorder) phase(name string) func(cause error) {
 	return func(cause error) {
 		r.run.Phases[at].Ended, r.run.Phases[at].Passed = time.Now(), cause == nil
 		if cause != nil {
-			r.run.Phases[at].Cause = cause.Error()
+			// The first line names the failure. The live stream and re-test logs retain command output.
+			r.run.Phases[at].Cause, _, _ = strings.Cut(cause.Error(), "\n")
 		}
 		r.write()
 	}
@@ -766,30 +767,18 @@ func fillCycle(ctx context.Context, checkout, store string, run *runRecorder, st
 // found is filed. The report says what a resumed cycle credited and, for each
 // phase it ran, how long it took and whether it passed.
 func measureCyclePhases(ctx context.Context, statePath, key string, report io.Writer, published func() error, run *runRecorder, validate func(ctx context.Context, environment []string, arguments ...string) error) error {
-	// Each measurement writes its phases' causes to a file of its own: named by the process alone, measurements in one
-	// process, as the loop's tests run them side by side, removed each other's causes before they were read.
-	made, err := os.CreateTemp("", "overgo-loop-measure-*.error")
-	if err != nil {
-		return err
-	}
-	errorFile := made.Name()
-	defer os.Remove(errorFile)
-	if err := made.Close(); err != nil {
-		return err
-	}
 	state, err := readCycleState(statePath, key)
 	if err != nil {
 		return err
 	}
 	var failed []error
 	phase := func(name string, arguments ...string) bool {
-		_ = os.Remove(errorFile)
 		started, ended := time.Now(), run.phase(name)
-		env := append([]string{clioptions.ErrorFileEnvironment + "=" + errorFile, cycleCreditEnvironment(filepath.Dir(statePath)),
+		env := append([]string{cycleCreditEnvironment(filepath.Dir(statePath)),
 			plan.PublishedByTheLoopEnvironment + "=1"}, run.environment()...)
 		err := validate(ctx, env, arguments...)
 		if err != nil {
-			err = fmt.Errorf("validate %s failed: %w: %s", strings.Join(arguments, " "), err, clioptions.CommandCause(errorFile, ""))
+			err = fmt.Errorf("validate %s failed: %w", strings.Join(arguments, " "), err)
 		}
 		ended(err)
 		if state.Records == nil {
@@ -989,30 +978,21 @@ func (builds *validateBuilds) remove() error {
 // re-test's record and status lead with names the failed tests, where it had read "exit status 1" (SQA-747). The last
 // of what validate printed follows, its go test FAIL lines and the failed tests' output (SQA-675: the status alone made
 // lanes_verdict.json read "exit status 1" with no failed test, which a fix could not reach); of its standard error,
-// which holds the error it ended on and its waits for a turn, the cause stands alone. A caller that names the error file
-// itself, as a measurement's phases do (measureCyclePhases), keeps it; otherwise it is this run's own.
+// which holds the error it ended on and its waits for a turn, the cause stands alone. Each invocation owns its error file.
 func runValidate(ctx context.Context, command processcontrol.Command) (err error) {
-	errorFile := ""
-	for _, variable := range command.Env {
-		if named, found := strings.CutPrefix(variable, clioptions.ErrorFileEnvironment+"="); found {
-			errorFile = named
-		}
+	made, err := os.CreateTemp("", "overgo-loop-validate-*.error")
+	if err != nil {
+		return err
 	}
-	if errorFile == "" {
-		made, madeErr := os.CreateTemp("", "overgo-loop-validate-*.error")
-		if madeErr != nil {
-			return madeErr
-		}
-		errorFile = made.Name()
-		defer func() { err = errors.Join(err, os.Remove(errorFile)) }()
-		if closeErr := made.Close(); closeErr != nil {
-			return closeErr
-		}
-		if command.Env == nil {
-			command.Env = os.Environ()
-		}
-		command.Env = append(slices.Clone(command.Env), clioptions.ErrorFileEnvironment+"="+errorFile)
+	errorFile := made.Name()
+	defer func() { err = errors.Join(err, os.Remove(errorFile)) }()
+	if err := made.Close(); err != nil {
+		return err
 	}
+	if command.Env == nil {
+		command.Env = os.Environ()
+	}
+	command.Env = append(slices.Clone(command.Env), clioptions.ErrorFileEnvironment+"="+errorFile)
 	said, complained := new(processcontrol.TailWriter), new(processcontrol.TailWriter)
 	command.Stdout, command.Stderr = io.MultiWriter(command.Stdout, said), io.MultiWriter(command.Stderr, complained)
 	receipt, err := processcontrol.Run(ctx, command)

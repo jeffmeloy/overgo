@@ -321,7 +321,11 @@ func TestValidateRunUnbound(t *testing.T) {
 	var out bytes.Buffer
 	model := testutil.ArtifactID(t, artifact.KindModel, "wan")
 	plan := Plan{Run: []Selected{{ModelValidation: ModelValidation{Model: model, ModelName: "Wan", Kind: recipe.TaskVideoGen, Validation: "video-proof"}}}}
-	err := executeRun(t.Context(), &out, recipeModule(t), "C:/stores/selected", nil, plan, scopeCells)
+	// A cells-only phase has no lane order and needs no module graph.
+	err := executeRun(t.Context(), &out, t.TempDir(), "C:/stores/selected", nil, plan, scopeCells)
+	if strings.Contains(out.String(), "the lanes order by") {
+		t.Fatal("cell looked for a lane graph", out.String())
+	}
 	if err == nil || !strings.Contains(err.Error(), "no bound command") {
 		t.Fatalf("unbound run = %v", err)
 	}

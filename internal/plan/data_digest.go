@@ -173,10 +173,45 @@ const LookedDirectory = "dir"
 // and a file, an absent path or an unreadable one as DataReadDigest holds it.
 func LookedReadDigest(path string) string { return readDigest(path, false) }
 
-// HeldReadDigest is path's digest now, read as the pass that kept held read it: a folder it only looked at as one
-// (LookedReadDigest), and any other path as it was opened (DataReadDigest), so a folder kept by its listing, as a pass
-// kept before SQA-745 did, holds by it still.
-func HeldReadDigest(path, held string) string { return readDigest(path, held != LookedDirectory) }
+// NotedPath validates a data read supplied by a command or a covered test
+// before its relative name is used to hold a file or a whole directory.
+func NotedPath(base, name string) (string, error) {
+	path := filepath.Join(base, filepath.FromSlash(name))
+	root, _, _ := strings.Cut(name, "/")
+	_, files := dataroot.Inputs()
+	if !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00\r\n") ||
+		(!slices.Contains(files, name) && root != string(dataroot.RoleDatasets) && root != string(dataroot.RoleReferences)) || !IsDataRead(base, path) {
+		return "", fmt.Errorf("its run noted %q, which is no input of the data root", name)
+	}
+	return path, nil
+}
+
+// TreeReadDigest holds a directory named by a child by its entire subtree.
+// Its absolute key lets the next check use the same parent as the hash base.
+// A missing input differs from an empty directory.
+func TreeReadDigest(path string) (string, error) {
+	stamp := LookedReadDigest(path)
+	if stamp == LookedDirectory {
+		return TreeDigest(filepath.Dir(path), filepath.Base(path))
+	}
+	if strings.HasPrefix(stamp, "unreadable:") {
+		return "", fmt.Errorf("input %s is %s", path, stamp)
+	}
+	return stamp, nil
+}
+
+// HeldReadDigest checks a path under the same observation as the test
+// that kept it, distinguishing a stat, a listing and a whole subtree.
+func HeldReadDigest(path, held string) string {
+	if strings.HasPrefix(held, "sha256:") {
+		digest, err := TreeReadDigest(path)
+		if err != nil {
+			return "unreadable: " + err.Error()
+		}
+		return digest
+	}
+	return readDigest(path, held != LookedDirectory)
+}
 
 // readDigest is what a pass holds path by, a folder by its listing where the test listed it and as a folder where it
 // only looked at it.

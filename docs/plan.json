@@ -22,53 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Retest only affected code and data. Keep the first actionable failure.",
-      "steps": [
-        {
-          "id": "child-inputs",
-          "title": "Keep test credit for covered Go children when unrelated datasets or references arrive.",
-          "verify": "go test ./internal/landing -count=1 -run '^(TestCoveredChildrenKeepTheDataTheyRead|TestAChildsExecutedCodeOwesItsTest|TestARealDataPassFollowsTheFilesItRead|TestAStatOnlyDirectoryHoldsByExistence)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^TestCellReadsBindWholeRootsAndRefuseBadNotes$'",
-          "files": [
-            "internal/landing",
-            "internal/plan",
-            "internal/dataroot",
-            "internal/processcontrol",
-            "internal/audioparity",
-            "cmd/server",
-            "cmd/validate"
-          ],
-          "rationale": "SQA-910. Merge covered children’s read notes with parent test logs. Pin models, checkpoints, libraries and runtimes conservatively. Invalidate on changed inputs. Fall back to the full data digest on unknown processes or incomplete logs. Check mixed file, listing and subtree reads."
-        },
-        {
-          "id": "phase-cause",
-          "title": "Keep measurement payloads out of logs and record a failed phase’s cause once.",
-          "verify": "go test ./cmd/recipe ./cmd/loop -count=1 -run '^(TestMeasurementOmitsMediaPayload|TestAFailedPhaseKeepsItsCause|TestEachMeasurementWritesItsOwnErrorFile)$' \u0026\u0026 go test ./cmd/validate -count=1 -run '^(TestTheReTestRunsAPackageByItsOldestAndNearestTest|TestValidateRunUnbound)$'",
-          "files": [
-            "cmd/recipe",
-            "cmd/loop",
-            "cmd/validate"
-          ],
-          "rationale": "SQA-908. The failed 8356be3be123 cells phase repeated its cause and included binary image data. The successful retry logged 3 more full images. Keep measurement payloads out of logs. Preserve handoff and serving bytes. Keep one actionable cause and private error file per command, including incomplete exits. Skip dependency discovery without suites and root real lane packages consistently."
-        }
-      ]
-    },
-    {
-      "id": "scorecard-regressed-e1b6dd8ef99a22ad-20261218t040934z",
-      "title": "Restore Un-0 video-gen first-output to 63.354185 ms",
-      "steps": [
-        {
-          "id": "do",
-          "title": "Restore Un-0 video-gen first-output to 63.354185 ms",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 63.354185 -filed scorecard-20261218T040934Z.json@88c139c444006c8acc83ba8c59e5b264fbfb9c99abc143064baef9062c6de584",
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- Un-0 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 55.726033 to 64.683199 (+8.957166, +16.1%, allowed 7.628152; serving time to the whole output, at the size a person asks for, the median of its run's attempts)\nScorecard scorecard-20261218T040934Z.json; verifier reads the stored scorecard."
-        }
-      ]
-    },
-    {
       "id": "pilots",
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
@@ -81,10 +34,7 @@
             "internal/hfgguf",
             "internal/latentimage"
           ],
-          "rationale": "ComfyUI-PlatoKeys 0749065b loads conditional text weights in BF16. Trace layer zero. Compare exact tokens and states against the same CUDA math on 232 positions from Qwen3.5-2B 15852e8c and 688 from the original 4B panel. Check both published 69c4f73d keys on the same states. Measure upstream default attention separately. Preserve the original captures and the 9B native path. No training or audit.",
-          "depends_on": [
-            "verification/child-inputs"
-          ]
+          "rationale": "ComfyUI-PlatoKeys 0749065b loads conditional text weights in BF16. Trace layer zero. Compare exact tokens and states against the same CUDA math on 232 positions from Qwen3.5-2B 15852e8c and 688 from the original 4B panel. Check both published 69c4f73d keys on the same states. Measure upstream default attention separately. Preserve the original captures and the 9B native path. No training or audit."
         },
         {
           "id": "calibration-protocol",
@@ -95,7 +45,7 @@
             "internal/representation",
             "cmd/evaluate"
           ],
-          "rationale": "Keep the 4B content-only control. Add templates at fixed alpha, then reproduce upstream weighting, FP16 export and all-token alpha selection. Keep the 2B published key separate. For the last arm reuse the exported 4B projection. Cache all ten empty rows and only the three nonempty template prefix rows from the first fit prompt. Verify them bitwise across both open roles. Preserve captions and seven context-dependent suffix rows. Never fit on the empty prompt. Score on host before rendering.",
+          "rationale": "Compare corrected content-only and all-template 4B at fixed alpha, then upstream weighting, all-token alpha search, FP16 export and published 2B. Freeze the final 4B cache after the host oracle found 3 leading template rows identical across 30 positives and 7 suffix rows varying in all 30. The empty prefix differs despite matching tokens. Cache 10 empty and 3 positive rows separately. Source positives from fit only. Require zero error there and unchanged caption and suffix. Never fit on the empty prompt.",
           "depends_on": [
             "pilots/reference-encoder"
           ]
@@ -516,7 +466,7 @@
       "steps": [
         {
           "id": "qualify-options",
-          "title": "Use one paired development replay to rank studies by cost and uncertainty after calibration. Separate the content-only 4B fit, template-inclusive fits and published 2B key. Identify the cheapest discriminating test even if no route qualifies. Screen routing separately. Freeze request-only, fixed and category policies before scoring on disjoint families.",
+          "title": "Use one paired development replay to rank studies by cost and uncertainty after calibration. Separate the content-only 4B fit, template-inclusive fits, published 2B key and native cache. Identify the cheapest discriminating test even if no route qualifies. Screen routing separately. Freeze request-only, fixed and category policies before scoring on disjoint families.",
           "verify": "go test ./internal/composition -count=1 -run '^TestFollowOnRequiresMeasuredPilotEvidenceOrClosure$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingRequiresTwoQualifiedOptionsForOneTask$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingScreenRejectsSeedNoiseAndKeepsFixedOption$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingPolicyUsesOnlyContextAvailableAtRequestTime$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingRejectsUnqualifiedOrStaleMemoryWithoutBlockingOtherOptions$'",
           "files": [
             "internal/modelrecipe",

@@ -113,3 +113,112 @@ func TestAChildsExecutedCodeOwesItsTest(t *testing.T) {
 		}
 	}
 }
+
+// TestCoveredChildrenKeepTheDataTheyRead runs a test whose child replaces
+// its environment. Only the parent uses the test binary's file log.
+func TestCoveredChildrenKeepTheDataTheyRead(t *testing.T) {
+	t.Parallel()
+	checkout := testcheck.Must(filepath.Abs("../.."))(t)
+	root, data := t.TempDir(), t.TempDir()
+	writeModule(t, root, map[string]string{
+		"go.mod":  "module " + childModule + "\n\ngo 1.26\n",
+		"go.work": "go " + gomodule.GoVersion(checkout) + "\n\nuse (\n\t.\n\t" + checkout + "\n)\n",
+		childWork: childCode,
+		"internal/work/work_test.go": `package work
+import (
+ "os"
+ "path/filepath"
+ "testing"
+
+ "overgo/internal/dataroot"
+ "overgo/internal/processcontrol"
+)
+func TestData(t *testing.T) {
+ base:=os.Getenv(dataroot.Env)
+ read:=func(path string){ if _,err:=os.ReadFile(path);err!=nil{ t.Fatal(err) } }
+ if mode:=os.Getenv("READ_CHILD");mode!=""{
+  _=Deeper()
+  roots:=dataroot.ForBase(base)
+  read(roots.Dataset("article one"))
+  read(filepath.Join(roots.References("oracle"),"nested","target"))
+  read(roots.File(dataroot.ClipRuntimes))
+  _=roots.References("candidate")
+  notes:=os.Getenv(dataroot.ReadsEnvironment)
+  switch mode {
+  case "missing": _=os.Remove(notes)
+  case "partial": _=os.WriteFile(notes,[]byte("references/oracle"),0600)
+  case "invalid": _=os.WriteFile(notes,[]byte("datasets/../models\n"),0600)
+  }
+  return
+ }
+ _=Parent()
+ read(filepath.Join(base,"references","parent"))
+ command:=processcontrol.Command{Path:os.Args[0],Args:[]string{"-test.run=^TestData$"},Env:[]string{dataroot.Env+"="+base,"READ_CHILD="+os.Getenv("MODE")}}
+ if result,err:=processcontrol.Run(t.Context(),command);err!=nil||result.ExitCode!=0{t.Fatal(err,result.ExitCode)}
+}
+`,
+	})
+	inputs := []string{"datasets/article one", "references/oracle/nested/target", "references/parent", "clip-runtimes.json", "models/weights", "checkpoints/current", "libraries/lib", "runtimes/tool"}
+	for _, file := range inputs {
+		testcheck.WriteTextFile(t, data, file, "original")
+	}
+	test := LaneTest{Root: root, Module: childModule, Scratch: t.TempDir(), Package: "./internal/work", Test: "TestData", Reads: true,
+		Lane: CycleLane{Name: "models", Command: []string{"test", "-json", "-count=1"}, Tags: "modeltest"}}
+	run := func(mode string, spawns bool) LaneTestRun {
+		t.Helper()
+		test.Spawns = spawns
+		test.Environment = append(os.Environ(), "GOWORK="+filepath.Join(root, "go.work"), "OVERGO_DATA_ROOT="+data, "MODE="+mode)
+		ran, err := RunLaneTest(t.Context(), test)
+		if err != nil || ran.ReachErr != nil {
+			t.Fatal(mode, err, ran.ReachErr)
+		}
+		if !spawns && (ran.Reach.Spawns || ran.Reach.Children != 1) {
+			t.Fatalf("%s: want one covered child, got %+v", mode, ran.Reach)
+		}
+		return ran
+	}
+	ran := run("normal", false)
+	if ran.ReadsErr != nil || ran.Reads == nil {
+		t.Fatal("covered child held by the entire root", ran.ReadsErr)
+	}
+	for _, mode := range []string{"missing", "partial", "invalid", "uncovered"} {
+		if other := run(mode, mode == "uncovered"); other.Reads != nil {
+			t.Errorf("%s child left partial reads %v", mode, other.Reads)
+		}
+	}
+	for _, file := range []string{"datasets/other", "references/other"} {
+		testcheck.WriteTextFile(t, data, file, "new")
+	}
+	byReads := plan.TestResult{Reads: ran.Reads}
+	match := func() func(plan.TestResult) bool {
+		return matchingData(func() (string, error) { t.Fatal("unexpected whole digest"); return "", nil })
+	}
+	oracle := filepath.Join(data, "references", "oracle")
+	listed := plan.TestResult{Reads: map[string]string{oracle: plan.DataReadDigest(oracle)}}
+	looked := plan.TestResult{Reads: map[string]string{oracle: plan.LookedDirectory}}
+	for _, order := range [][]plan.TestResult{{listed, byReads, looked}, {byReads, looked, listed}} {
+		holds := match()
+		for _, result := range order {
+			if !holds(result) {
+				t.Fatalf("unrelated sibling or a different directory read invalidated %v", result.Reads)
+			}
+		}
+	}
+	for _, file := range inputs {
+		path := filepath.Join(data, file)
+		info := testcheck.Must(os.Stat(path))(t)
+		testcheck.NoError(t, os.WriteFile(path, []byte("changed input"), 0600))
+		if match()(byReads) {
+			t.Errorf("kept after %s changed", file)
+		}
+		testcheck.NoError(t, os.WriteFile(path, []byte("original"), 0600))
+		testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
+		if !match()(byReads) {
+			t.Fatalf("did not recover after restoring %s", file)
+		}
+	}
+	testcheck.NoError(t, os.Mkdir(filepath.Join(data, "references", "candidate"), 0700))
+	if match()(byReads) {
+		t.Error("kept after a missing candidate appeared")
+	}
+}

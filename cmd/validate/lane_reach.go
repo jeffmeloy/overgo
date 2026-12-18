@@ -279,6 +279,10 @@ func nearness(root string, imports map[string][]string) nearFunc {
 
 // moduleImports are the module's packages' imports of each other, by folder from the module's root.
 func moduleImports(ctx context.Context, root string) (map[string][]string, error) {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
 	listed, err := gosource.ListGraph(ctx, root, false, "./...")
 	if err != nil {
 		return nil, fmt.Errorf("the module's imports: %w", err)

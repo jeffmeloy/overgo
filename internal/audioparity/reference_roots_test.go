@@ -47,7 +47,7 @@ func liveRoots(t *testing.T) dataroot.Roots {
 // librispeechPath locates one LibriSpeech clean shard under the datasets root.
 func librispeechPath(t *testing.T, elements ...string) string {
 	t.Helper()
-	return filepath.Join(append([]string{liveRoots(t).Datasets, "librispeech_asr-clean-xet"}, elements...)...)
+	return liveRoots(t).Dataset(append([]string{"librispeech_asr-clean-xet"}, elements...)...)
 }
 
 // electionCorpus is the LibriSpeech shard election ran on, read by name and held to the identity and size it names: it had
@@ -63,7 +63,7 @@ func electionCorpus(t *testing.T, election Election) string {
 // record names: the AMI meetings and annotations and the speaker recording, which had been located through the store.
 func datasetFile(t *testing.T, path, digest string, size uint64) string {
 	t.Helper()
-	file := filepath.Join(liveRoots(t).Datasets, filepath.FromSlash(path))
+	file := liveRoots(t).Dataset(filepath.FromSlash(path))
 	verifyASRFile(t, file, alignmentFileID(t, digest), size)
 	return file
 }

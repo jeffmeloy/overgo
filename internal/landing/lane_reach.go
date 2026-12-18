@@ -116,8 +116,21 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	if err != nil {
 		return LaneTestRun{ReachErr: err}, err
 	}
+	notes := ""
 	if built {
 		command = binary
+		// We only know how many covered processes ran once they all exit.
+		// The coverage folder is private to this test and removed with it.
+		if testLog != "" && covered.Folder() != "" {
+			notes, err = filepath.Abs(filepath.Join(covered.Folder(), "data-reads"))
+			if err == nil {
+				err = os.WriteFile(notes, nil, 0o600)
+			}
+			if err != nil {
+				return LaneTestRun{ReadsErr: err}, err
+			}
+			command.Env = append(command.Env, dataroot.ReadsEnvironment+"="+notes)
+		}
 	}
 	report, err := testevidence.RunGoTestCommand(ctx, command, options)
 	selected := func(name string) bool { return strings.HasPrefix(name, test.Lane.TestPrefix) }
@@ -140,7 +153,7 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 		ran.Reads = map[string]string{}
 	}
 	if built && testLog != "" {
-		ran.Reads, ran.ReadsErr = logReads(test, ran, testLog)
+		ran.Reads, ran.ReadsErr = logReads(test, ran, testLog, notes)
 	}
 	verdict := testevidence.RequiredPass(report, []string{test.Package}, selected)
 	if err != nil && errors.Is(verdict, testevidence.ErrInapplicable) {
@@ -150,9 +163,9 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	return ran, errors.Join(err, verdict)
 }
 
-// logReads are what a test that can read the data read of it, as its test log says (dataReads), for the run ran: none,
-// nil, where the data root is not the test's to read, or the test started a process.
-func logReads(test LaneTest, ran LaneTestRun, testLog string) (map[string]string, error) {
+// logReads combines a test's own file log with its covered processes'
+// notes. Unknown processes and incomplete logs leave the whole root due.
+func logReads(test LaneTest, ran LaneTestRun, testLog, notes string) (map[string]string, error) {
 	base := os.Getenv(dataroot.Env)
 	if test.Environment != nil {
 		base = envLookup(test.Environment, dataroot.Env)
@@ -161,19 +174,42 @@ func logReads(test LaneTest, ran LaneTestRun, testLog string) (map[string]string
 	if err := dataroot.Admit(base); err != nil || base == "" {
 		return nil, err
 	}
-	// A test that starts a process keeps no reads: what its processes read is in no log, so its pass is held by the
-	// whole data root (SQA-718: 30 spawning real-data tests had kept their own process's reads alone); a child whose
-	// code its reach holds is such a process.
-	spawns := test.Spawns || ran.Reach.Spawns || ran.Reach.Children > 0
-	if ran.ReachErr != nil {
-		// A reach that could not be read, which the run says (laneTest), leaves whether it spawns to the plan's record.
-		spawns = spawns || plan.TestSpawns(test.Root, test.Package, test.Test)
-	}
-	if spawns {
+	if test.Spawns || ran.Reach.Spawns || ran.ReachErr != nil {
 		return nil, nil
 	}
-	// A log that cannot be read keeps no reads, and the pass is held by the whole data root, as one kept before.
-	return dataReads(base, filepath.Join(test.Root, filepath.FromSlash(strings.TrimPrefix(test.Package, "./"))), testLog)
+	reads, err := dataReads(base, filepath.Join(test.Root, filepath.FromSlash(strings.TrimPrefix(test.Package, "./"))), testLog)
+	if err != nil || ran.Reach.Children == 0 {
+		return reads, err
+	}
+
+	// A Go child's file log is private. Bind its dataset and reference
+	// choices, and hold the trees whose readers can bypass those accessors.
+	names, err := dataroot.ReadNotes(notes)
+	if err != nil {
+		return nil, err
+	}
+	trees, _ := dataroot.Inputs()
+	paths := map[string]bool{}
+	for _, tree := range trees {
+		if tree != string(dataroot.RoleDatasets) && tree != string(dataroot.RoleReferences) {
+			paths[filepath.Join(base, tree)] = true
+		}
+	}
+	for _, name := range names {
+		path, err := plan.NotedPath(base, name)
+		if err != nil {
+			return nil, err
+		}
+		paths[path] = true
+	}
+	for path := range paths {
+		digest, err := plan.TreeReadDigest(path)
+		if err != nil {
+			return nil, err
+		}
+		reads[path] = digest
+	}
+	return reads, nil
 }
 
 // laneRun is what a lane's run passed: the tests, by the keys their results are kept under (plan.PassedTest).

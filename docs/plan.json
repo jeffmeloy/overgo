@@ -22,17 +22,32 @@
   "lane": "master-lead",
   "items": [
     {
+      "id": "verification",
+      "title": "Keep dispatch fast, preserve failure causes and verify adapter inputs before further model comparisons.",
+      "steps": [
+        {
+          "id": "adapter-bindings",
+          "title": "Verify adapter bytes before reading factors and resolve fused QKV depth bindings as sampling does.",
+          "verify": "go test ./internal/latentimage -count=1 -run '^(TestAdapterReadsRejectChangedSource|TestDepthReplacementPreservesFusedQKV|TestWeightTrialRequiresTheSameControlGraphAndEveryPair|TestAMediaAdapterReadsItsThreeFormats)$' \u0026\u0026 go test -tags=modeltest ./internal/latentimage -count=1 -run '^TestAnUnmergedAdapterMatchesItsMergedWeight$'",
+          "files": [
+            "internal/latentimage"
+          ],
+          "rationale": "SQA-906. Reproduce stale bytes. Replace a whole pair beside a fused QKV pair and its alpha. Validate dimensions against the graph. Reject unused tensors. Share the verified file for sampling, key resident weights by content and check a second program on the real adapter for exact reuse. Compare merged and unmerged outputs."
+        }
+      ]
+    },
+    {
       "id": "pilots",
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
         {
           "id": "scorecard",
-          "title": "Publish the first MOSS pilot's full scorecard as the pre-intake baseline. Use go run ./cmd/loop -improve when dispatched. Report the native fallback and the development probe separately. Keep the audit sealed for a qualifying candidate.",
-          "verify": "go run ./cmd/validate -scorecard",
+          "title": "Publish the pre-intake scorecard with go run ./cmd/loop -improve. Scope the MOSS verdict to the content-only 4B fit. Compare each cell with Linux and its prior result. Require current coverage and file new gaps and regressions once. Keep the audit sealed.",
+          "verify": "go run ./cmd/validate -check-cycle \u0026\u0026 go run ./cmd/validate -scorecard",
           "files": [
             "docs/plan.json"
           ],
-          "rationale": "Keep the measured sources stable through landing. After green lanes resume interrupted phases and reuse only exact matches. Require current coverage. Compare against the Linux baseline and each prior cell. Reconcile every chosen model and task with held-out evidence or an explicit gap. File each new regression and unscored task once. Report failures, exclusions, missing coverage and the pilot verdict separately. No activation."
+          "rationale": "No content-only Qwen3.5-4B fit qualified. On ten development prompts native scored 7 spatial, supported Procrustes 6, ridge 3 and robust 5 with one failure. All scored zero photo and joint. Keep native. A separate localized ridge probe scored 2/2 spatial versus 1/2 on one selected family. The published 2B key and template-inclusive fits remain unjudged. Hold source and inputs fixed. Reuse exact matches only. Reject partial coverage. Report failures, exclusions and gaps. No activation."
         },
         {
           "id": "reference-encoder",
@@ -448,7 +463,7 @@
       "steps": [
         {
           "id": "qualify-options",
-          "title": "Use one paired development replay to rank live studies by cost and uncertainty and screen routing separately. Identify the cheapest discriminating test even when no route qualifies. Compare request-only, fixed and category policies on disjoint families. Freeze before scoring.",
+          "title": "Use one paired development replay to rank studies by cost and uncertainty after calibration. Separate the content-only 4B fit, template-inclusive fits and published 2B key. Identify the cheapest discriminating test even if no route qualifies. Screen routing separately. Freeze request-only, fixed and category policies before scoring on disjoint families.",
           "verify": "go test ./internal/composition -count=1 -run '^TestFollowOnRequiresMeasuredPilotEvidenceOrClosure$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingRequiresTwoQualifiedOptionsForOneTask$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingScreenRejectsSeedNoiseAndKeepsFixedOption$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingPolicyUsesOnlyContextAvailableAtRequestTime$' \u0026\u0026 go test ./internal/modelrecipe -count=1 -run '^TestRoutingRejectsUnqualifiedOrStaleMemoryWithoutBlockingOtherOptions$'",
           "files": [
             "internal/modelrecipe",
@@ -456,6 +471,7 @@
           ],
           "rationale": "Use both verdicts. Bind predictions, control, intervention, retention, cost and stop. Separate seed noise, disagreements, shared failures and ties. Count qualified options by task. Reaudit any memory project, reader or generation change. Use only request features and inventory. Exclude labels, family IDs and later telemetry. Charge load, switch, fallback, first-output and memory. Keep fixed on doubt or one option. Report unavailable with none. Close unsupported invocation and audit with evidence.",
           "depends_on": [
+            "pilots/calibration",
             "pilots/weight-audit"
           ]
         },
@@ -809,6 +825,21 @@
             "pilots/memory-baseline",
             "pilots/weight-audit"
           ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard-regressed-e1b6dd8ef99a22ad-20261218t040934z",
+      "title": "Restore Un-0 video-gen first-output to 63.354185 ms",
+      "steps": [
+        {
+          "id": "do",
+          "title": "Restore Un-0 video-gen first-output to 63.354185 ms",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-e1b6dd8ef99a22ad -target 63.354185 -filed scorecard-20261218T040934Z.json@88c139c444006c8acc83ba8c59e5b264fbfb9c99abc143064baef9062c6de584",
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- Un-0 first-output, {Metric:time to the whole output, at the size a person asks for Origin:serving Suite: Protocol: Comparison: Scope:recipe:sha256:4f6267a0ddb44c1357c11ec4229706cabdeabdd7d946fa9cfc90a9b9a9448e9e}: 55.726033 to 64.683199 (+8.957166, +16.1%, allowed 7.628152; serving time to the whole output, at the size a person asks for, the median of its run's attempts)\nScorecard scorecard-20261218T040934Z.json; verifier reads the stored scorecard."
         }
       ]
     }

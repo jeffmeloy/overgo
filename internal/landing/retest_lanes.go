@@ -17,13 +17,17 @@ func RetestLanes(ctx context.Context, root string) ([]CycleLane, error) {
 	if err != nil {
 		return nil, err
 	}
+	return retestCycles(found), nil
+}
+
+func retestCycles(found []lane) []CycleLane {
 	var listed []CycleLane
 	for _, candidate := range found {
 		if !candidate.gateOnly {
 			listed = append(listed, candidate.cycle(retestRun))
 		}
 	}
-	return listed, nil
+	return listed
 }
 
 // retestLanes are the lanes of the table of the run under ctx (lanesIn) the re-test runs: every one but the gate's

@@ -1845,14 +1845,8 @@ func (l *landing) runMirrored(ctx context.Context, mirror io.Writer, directory s
 		// The reason comes first, the line the command ended on, then its exit and itself, so the refusal leads with
 		// why the command failed instead of its arguments.
 		said := output.String() + diagnostics.String()
-		err = fmt.Errorf("%s (exit %d, %s %s)\n%s", cmp.Or(lastLine(said), "it said nothing"), receipt.ExitCode, name, strings.Join(arguments, " "),
+		err = fmt.Errorf("%s (exit %d, %s %s)\n%s", cmp.Or(planverify.CauseLine(said), "it said nothing"), receipt.ExitCode, name, strings.Join(arguments, " "),
 			clioptions.Tail(said, clioptions.DiagnosticTailBytes))
 	}
 	return output.String(), err
-}
-
-// lastLine is the last line of what a command said that holds anything, the line a failing command ends on.
-func lastLine(said string) string {
-	lines := strings.Split(strings.TrimSpace(said), "\n")
-	return strings.TrimSpace(lines[len(lines)-1])
 }

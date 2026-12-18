@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"overgo/internal/clioptions"
 	"overgo/internal/runrecord"
 	"overgo/internal/testcheck"
 )
@@ -108,5 +109,34 @@ func TestExecuteClassifiesReportedTestFailuresAsAssertions(t *testing.T) {
 				t.Fatalf("errors.Is(err, ErrAssertion) = %v, want %v (err=%v)", got, tc.wantAssertion, err)
 			}
 		})
+	}
+}
+
+// TestCommandFailureLeadsWithItsCause keeps the reason on the one line
+// retained by landing and undo even after a table pushes it past the tail.
+func TestCommandFailureLeadsWithItsCause(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const reason = "validate: what a cycle measures moved"
+	const summary = "failed tests/packages: probe: TestRead"
+	table := strings.Repeat("model score\n", clioptions.DiagnosticTailBytes/len("model score\n")+1)
+	for _, c := range []struct{ output, first string }{
+		{table + reason + "\n\n", reason},
+		{table + reason + "\nexit status 1\n", reason},
+		{table + reason + "\nexit status 125\nexit status 1\n", reason},
+		{table + reason + "\nexit status unknown\n", "exit status unknown"},
+		{table + summary + "\n" + reason + "\nexit status 1\n", summary},
+	} {
+		_, err := Execute(t.Context(), root, "printf '%s' '"+c.output+"' && false", nil)
+		if !errors.Is(err, ErrFailed) || errors.Is(err, ErrAssertion) != (c.first == summary) {
+			t.Fatalf("wrong failure class: %v", err)
+		}
+		first, rest, _ := strings.Cut(err.Error(), "\n")
+		if !strings.HasSuffix(first, c.first) {
+			t.Errorf("first line %q, want %q", first, c.first)
+		}
+		if c.first == reason && rest != clioptions.Tail(c.output, clioptions.DiagnosticTailBytes) {
+			t.Error("lost bounded diagnostic tail")
+		}
 	}
 }

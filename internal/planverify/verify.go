@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -137,6 +138,8 @@ func (v Verifier) Execute(ctx context.Context, directory, command string, overri
 			if assertion {
 				failed = ErrAssertion
 			}
+		} else if strings.Contains(strings.TrimSpace(first), "\n") {
+			detail = CauseLine(first) + "\n" + detail
 		}
 		return "", fmt.Errorf("%w: %v: %s", failed, err, detail)
 	}
@@ -247,4 +250,22 @@ func executeShell(ctx context.Context, shell, directory, command string, environ
 		return output.String(), fmt.Errorf("exit code %d", receipt.ExitCode)
 	}
 	return output.String(), nil
+}
+
+// CauseLine returns the command's last diagnostic for the one line kept by
+// landing and undo. A failing go run appends its own status after the cause.
+func CauseLine(output string) string {
+	for {
+		output = strings.TrimSpace(output)
+		last := strings.LastIndexByte(output, '\n')
+		line := strings.TrimSpace(output[last+1:])
+		status, wrapper := strings.CutPrefix(line, "exit status ")
+		if !wrapper || last < 0 {
+			return clioptions.Tail(line, clioptions.DiagnosticTailBytes)
+		}
+		if code, err := strconv.ParseUint(status, 10, 32); err != nil || code == 0 {
+			return clioptions.Tail(line, clioptions.DiagnosticTailBytes)
+		}
+		output = output[:last]
+	}
 }

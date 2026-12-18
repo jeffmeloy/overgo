@@ -1,6 +1,7 @@
 package landing
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -115,7 +116,7 @@ func TestOwedCheckpointSkipsCheckout(t *testing.T) {
 		if i == 0 && (found != 0 || got != "") {
 			t.Fatalf("still owed a test, discovered %d times, got %q", found, got)
 		}
-		if i == 1 && (found == 0 || got != f.git("rev-parse", "HEAD")) {
+		if i == 1 && (found != 1 || got != f.git("rev-parse", "HEAD")) {
 			t.Fatalf("debt cleared, discovered %d times, got %q", found, got)
 		}
 	}
@@ -176,11 +177,15 @@ func TestUnchangedTestBoundsTheCheckpointSearch(t *testing.T) {
 	}
 }
 
-// TestCheckpointSearchSkipsUncoveredHistory compares dispatch with a full
-// checkout of each revision. Every test has a pass, but that pass executed
+// TestCheckpointSearchSkipsUncoveredHistory compares dispatch with the re-test
+// rule at every revision. The one test present at all of them executed
 // a function that changed before the runner reported any new results.
 func TestCheckpointSearchSkipsUncoveredHistory(t *testing.T) {
 	t.Setenv(quietmachine.TestEnvironment, testcheck.MachineName("checkpoint-history"))
+	data := t.TempDir()
+	t.Setenv("OVERGO_DATA_ROOT", data)
+	testcheck.WriteTextFile(t, data, "overgodb-store/fixture", "")
+	testcheck.WriteTextFile(t, data, "models/input", "original")
 	const source = "internal/p/p.go"
 	const original = "package p\nfunc Read() int {return 0}\n"
 	const test = "internal/p/p_device_test.go"
@@ -216,7 +221,8 @@ func TestCheckpointSearchSkipsUncoveredHistory(t *testing.T) {
 		results := testcheck.Must(plan.ReadTestResults(trunk))(t)
 		var exhaustive string
 		for _, commit := range slices.Backward(commits) {
-			if testcheck.Must(historicalCoverage(ctx, trunk, commit, results, func(string, plan.TestResult, string) {}))(t) {
+			current := testcheck.Must(CurrentTestsAt(ctx, f.repo, commit, trunk, results))(t)
+			if current("cuda", "./internal/p", key) {
 				exhaustive = commit
 				break
 			}
@@ -249,4 +255,32 @@ func TestCheckpointSearchSkipsUncoveredHistory(t *testing.T) {
 	check(green, 1)
 	land(source, "package p\nfunc Read() int {return 2}\n")
 	check(green, 1)
+	// The surviving revision ran the same code. A changed external input
+	// or machine rules it out before even its lane packages are listed.
+	save := func(digest string, reads map[string]string) {
+		t.Helper()
+		testcheck.NoError(t, plan.RecordEachTestResult(trunk, map[string]plan.TestResult{
+			key: {Lane: "cuda", Commit: base, Ended: time.Now(), DataDigest: digest, Reads: reads},
+		}, "cuda"))
+	}
+	digest := testcheck.Must(plan.CurrentDataDigest())(t)
+	path := filepath.Join(data, "models", "input")
+	reads := map[string]string{path: plan.DataReadDigest(path)}
+	save(digest, nil)
+	check(green, 1)
+	testcheck.WriteTextFile(t, data, "references/new", "another model")
+	check("", 0)
+	save(digest, reads)
+	check(green, 1)
+	testcheck.WriteTextFile(t, data, "models/input", "changed weights")
+	check("", 0)
+	save("", map[string]string{})
+	for _, reach := range []plan.ExecutedReach{
+		{Commit: base, Machine: "another machine", Functions: []string{source + " Read"}},
+		{Commit: commits[0], Machine: plan.MachineIdentity(), Spawns: true},
+		{Commit: commits[1], Machine: plan.MachineIdentity()},
+	} {
+		testcheck.NoError(t, plan.RecordTestReaches(trunk, map[string]plan.ExecutedReach{key: reach}))
+		check("", 0)
+	}
 }

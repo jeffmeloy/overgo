@@ -27,7 +27,7 @@ func TestXMemTransferMatchesPublishedLookupAndReader(t *testing.T) {
 	if err := run(path); err != nil {
 		t.Fatalf("published reader parity failed: %v\n%s", err, output.String())
 	}
-	for _, want := range []string{"12 sequences", "125 positions", "1000 addresses", "64000 memory values", "125 gates", "320000 contributions"} {
+	for _, want := range []string{"248066 token IDs", "184432 canonical IDs", "12 sequences", "125 positions", "1000 addresses", "64000 memory values", "125 gates", "320000 contributions"} {
 		if !strings.Contains(output.String(), want) {
 			t.Fatalf("missing %s in %s", want, output.String())
 		}

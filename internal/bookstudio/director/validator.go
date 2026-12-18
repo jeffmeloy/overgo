@@ -763,7 +763,13 @@ func composeFallbackDescription(req DirectRequest, analysis SceneAnalysis) strin
 	// voice-referenced <d>[English] ...</d> dialogue, and explicit mouth-closing pauses after each </d>.
 	if len(req.PerformanceBeats) > 0 {
 		mood := nonEmpty(strings.TrimSpace(req.SceneMood), "natural low-key lighting")
-		styleLead := fmt.Sprintf("The target video uses a realistic live-action period cinema style with %s and crisp natural image clarity.", strings.TrimSuffix(mood, "."))
+		mood = strings.TrimSuffix(mood, ".")
+		var styleLead string
+		if len(mood) > 0 && (strings.HasPrefix(mood, "Lit ") || strings.HasPrefix(mood, "Clean ") || strings.HasPrefix(mood, "Cold ") || strings.HasPrefix(mood, "Pale ") || strings.HasPrefix(mood, "Steady ")) {
+			styleLead = fmt.Sprintf("The target video uses a realistic live-action period cinema style with crisp natural image clarity. %s.", mood)
+		} else {
+			styleLead = fmt.Sprintf("The target video uses a realistic live-action period cinema style with %s and crisp natural image clarity.", mood)
+		}
 
 		var parts []string
 		parts = append(parts, "[Shot 1]")
@@ -840,10 +846,11 @@ func composeFallbackDescription(req DirectRequest, analysis SceneAnalysis) strin
 				if pb.AudioIndex > 0 {
 					voiceClause = fmt.Sprintf(" in the voice timbre referenced from <Audio %d>", pb.AudioIndex)
 				}
+				cleanDlg := SanitizeH3Dialogue(dlg)
 				if tone != "" {
-					fmt.Fprintf(&beat, " and speaks expressively%s with dynamic emotional delivery (%s): <d>[English] %s</d> %s closes their lips.", voiceClause, tone, dlg, subj)
+					fmt.Fprintf(&beat, " and speaks expressively%s with dynamic emotional delivery (%s): <d>[English] %s</d> %s closes their lips.", voiceClause, tone, cleanDlg, subj)
 				} else {
-					fmt.Fprintf(&beat, " and speaks expressively%s: <d>[English] %s</d> %s closes their lips.", voiceClause, dlg, subj)
+					fmt.Fprintf(&beat, " and speaks expressively%s: <d>[English] %s</d> %s closes their lips.", voiceClause, cleanDlg, subj)
 				}
 			} else {
 				beat.WriteString(subj)
@@ -856,6 +863,9 @@ func composeFallbackDescription(req DirectRequest, analysis SceneAnalysis) strin
 				beat.WriteString(".")
 			}
 			parts = append(parts, beat.String())
+		}
+		if len(req.Dialogue) == 0 {
+			parts = append(parts, "No one speaks.")
 		}
 		if nextNote := strings.TrimSuffix(strings.TrimSpace(req.Continuity.NextShotNote), "."); nextNote != "" {
 			parts = append(parts, fmt.Sprintf("By the closing frame, %s.", nextNote))

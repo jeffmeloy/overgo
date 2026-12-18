@@ -1545,7 +1545,11 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 	var sceneTitle, sceneMood string
 	if sc != nil {
 		sceneTitle = sc.Title
-		sceneMood = nonEmpty(sc.LightingKey, sc.Mood)
+		if sc.World != nil && strings.TrimSpace(sc.World.LightingPhysics) != "" {
+			sceneMood = strings.TrimSpace(sc.World.LightingPhysics)
+		} else {
+			sceneMood = strings.ReplaceAll(nonEmpty(sc.LightingKey, sc.Mood), "_", " ")
+		}
 		for _, loc := range p.Locations {
 			if loc.ID == sc.LocationID {
 				picSlot++

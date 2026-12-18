@@ -22,28 +22,52 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "qwen4",
-      "title": "Qualify native Q8_0 without relaxing any bound. Test accumulated routing drift against the pinned parent. Changing only the first disputes failed. Forcing routes from layer 8 is diagnostic only. Never serve exact products, oracle routes or prompt-specific fixes.",
+      "id": "qwen4-serving",
+      "title": "Use the qualified encoder for donor research before tuning placement or MTP. Separate AtomicChat template, BOS, lexical convolution precision and draft effects at fixed tokens and projector payloads.",
       "steps": [
         {
-          "id": "inference",
-          "title": "Restore the check for pairwise error below the lead on all eight native rows in TestQwen4OrdinaryRequests and reproduce both Germany misses before the next arithmetic change. Keep at least 629 of 653 parent and 619 original Q8 picks, all 31 parent replies, natural stops, BF16 vision and Flash Next.",
-          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^(TestQwen4OrdinaryRequests|TestQwen4ProjectorMatchesParent)$'",
-          "card_work": true,
+          "id": "encoder",
+          "title": "Reproduce selected Qwen4 hidden states without generation or draft execution",
+          "verify": "go test -tags=modeltest ./internal/representation -count=1 -run '^TestQwen4EncoderReplaysBoundTextAndVisionTaps$'",
+          "files": [
+            "internal/representation",
+            "internal/inference",
+            "internal/modelrecipe",
+            "internal/projector",
+            "internal/cuda/executor"
+          ],
+          "rationale": "Study https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders at 8a38d362380bac49107579136ecf8ea12dced72e for lazy rows, early exit and stream merging. Compare encoder-only captures to full prefill at each requested layer. Bind stream reduction, positions, masks, token roles, normalization, precision and visual grid. Check replay after unload and no LM head or MTP execution. Keep text and vision paths distinct. No H3 dependency."
+        },
+        {
+          "id": "serving",
+          "title": "Measure Qwen4 placement against untuned serving first. Then test the verified MTP head against ordinary decode at the same placement. Preserve both verdicts and the Flash Next control.",
+          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ExpertPlacementPreservesBothModels$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4DraftAndRollbackMatchOrdinaryDecode$'",
           "files": [
             "internal/inference",
-            "internal/model",
             "internal/modeldevice",
-            "internal/tensor",
+            "internal/hostexpert",
             "internal/cuda/executor",
-            "internal/projector",
-            "internal/vqaserve",
-            "internal/modelrecipe",
             "internal/scorecard",
-            "cmd/validate",
-            "docs/verification"
+            "internal/model"
           ],
-          "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Isolate activation rounding. One load for grouped, single and resumed replay. Compare DeltaNet, indexed attention, residuals, both expert paths, logits and decode. MTP off. Retain exact diagnostics, tools, images, cancellation, isolation and Flash Next arithmetic and placement. Separate normal host gaps from instrumentation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory."
+          "rationale": "Profile development routes across short and long requests with all experts resident where possible and with bounded VRAM. Count misses, transfers, grouped products, CPU overlap, prefetch, lending and graphs. Bind draft geometry to the verified Q8_0 first shard. Check acceptance, sampled and greedy parity, rollback, n-gram, recurrent and KV state, reuse and cancellation. Keep ordinary decode on loss. Report context, first-output, throughput, memory, quality and changed captures."
+        },
+        {
+          "id": "comparison",
+          "title": "Run one paired text, reasoning, tool and image panel. Report release differences separately from single-component effects and refusal behavior. Compare each MTP head with its own ordinary decode.",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4BehaviorPairsMatchInputsAndSeparateRefusalsFromQuality$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor$'",
+          "files": [
+            "internal/evaluation",
+            "internal/inference",
+            "internal/scorecard",
+            "docs/verification",
+            "internal/modelrecipe",
+            "internal/projector"
+          ],
+          "rationale": "Hold rendered inputs, seeds, sampler, stops, budget and placement fixed. Separate native templates, task and tool accuracy, appropriate and false refusals, unsafe compliance and failures. Report uncertainty by family, output tokens, elapsed time, first-output, throughput and memory. Fix Engram and BF16 projector across trunks. Swap distinct compatible projectors only. Repair LoRA requires AtomicChat v6 with MTP off. Trace logits and routing, reject confounded pairs and name missing factors.",
+          "depends_on": [
+            "qwen4-serving/serving"
+          ]
         }
       ]
     },
@@ -174,62 +198,6 @@
             "docs/plan.json"
           ],
           "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01\n\nNote: Approved once for this exact budget, in one GPU turn after attention. Use a fresh output directory. Record failure or inconclusive quality as observed. No retry, activation or publication is authorized."
-        }
-      ]
-    },
-    {
-      "id": "qwen4-serving",
-      "title": "Use the qualified encoder for donor research before tuning placement or MTP. Separate AtomicChat template, BOS, lexical convolution precision and draft effects at fixed tokens and projector payloads.",
-      "steps": [
-        {
-          "id": "encoder",
-          "title": "Reproduce selected Qwen4 hidden states without generation or draft execution",
-          "verify": "go test -tags=modeltest ./internal/representation -count=1 -run '^TestQwen4EncoderReplaysBoundTextAndVisionTaps$'",
-          "files": [
-            "internal/representation",
-            "internal/inference",
-            "internal/modelrecipe",
-            "internal/projector",
-            "internal/cuda/executor"
-          ],
-          "rationale": "Study https://github.com/alisson-anjos/ComfyUI-H3-Text-Encoders at 8a38d362380bac49107579136ecf8ea12dced72e for lazy rows, early exit and stream merging. Compare encoder-only captures to full prefill at each requested layer. Bind stream reduction, positions, masks, token roles, normalization, precision and visual grid. Check replay after unload and no LM head or MTP execution. Keep text and vision paths distinct. No H3 dependency.",
-          "depends_on": [
-            "qwen4/inference"
-          ]
-        },
-        {
-          "id": "serving",
-          "title": "Measure Qwen4 placement against untuned serving first. Then test the verified MTP head against ordinary decode at the same placement. Preserve both verdicts and the Flash Next control.",
-          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ExpertPlacementPreservesBothModels$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4DraftAndRollbackMatchOrdinaryDecode$'",
-          "files": [
-            "internal/inference",
-            "internal/modeldevice",
-            "internal/hostexpert",
-            "internal/cuda/executor",
-            "internal/scorecard",
-            "internal/model"
-          ],
-          "rationale": "Profile development routes across short and long requests with all experts resident where possible and with bounded VRAM. Count misses, transfers, grouped products, CPU overlap, prefetch, lending and graphs. Bind draft geometry to the verified Q8_0 first shard. Check acceptance, sampled and greedy parity, rollback, n-gram, recurrent and KV state, reuse and cancellation. Keep ordinary decode on loss. Report context, first-output, throughput, memory, quality and changed captures.",
-          "depends_on": [
-            "qwen4/inference"
-          ]
-        },
-        {
-          "id": "comparison",
-          "title": "Run one paired text, reasoning, tool and image panel. Report release differences separately from single-component effects and refusal behavior. Compare each MTP head with its own ordinary decode.",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4BehaviorPairsMatchInputsAndSeparateRefusalsFromQuality$' \u0026\u0026 go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestQwen4ComponentPairsChangeOnlyTheDeclaredFactor$'",
-          "files": [
-            "internal/evaluation",
-            "internal/inference",
-            "internal/scorecard",
-            "docs/verification",
-            "internal/modelrecipe",
-            "internal/projector"
-          ],
-          "rationale": "Hold rendered inputs, seeds, sampler, stops, budget and placement fixed. Separate native templates, task and tool accuracy, appropriate and false refusals, unsafe compliance and failures. Report uncertainty by family, output tokens, elapsed time, first-output, throughput and memory. Fix Engram and BF16 projector across trunks. Swap distinct compatible projectors only. Repair LoRA requires AtomicChat v6 with MTP off. Trace logits and routing, reject confounded pairs and name missing factors.",
-          "depends_on": [
-            "qwen4-serving/serving"
-          ]
         }
       ]
     },

@@ -1463,15 +1463,13 @@ func compileGraph(externalOutputs bool, program tensor.Program) (*CompiledGraph,
 			inner := node.Inputs[0].Shape.Dims[0]
 			leftRows := node.Inputs[0].Shape.Dims[1]
 			rightRows := node.Inputs[1].Shape.Dims[1]
-			if rightRows >= uint64(quantStagedColumnFloor) {
-				if inner > math.MaxUint64/max(leftRows, rightRows)/f32ScalarBytes() {
-					return nil, errors.New("quantized mul_mat staging size overflows")
-				}
-				compiled.needBlas = true
-				compiled.matmulStagingBytes = max(
-					compiled.matmulStagingBytes, quantStagedStagingBytes(inner, leftRows, rightRows),
-				)
+			if inner > math.MaxUint64/max(leftRows, rightRows)/f32ScalarBytes() {
+				return nil, errors.New("quantized mul_mat staging size overflows")
 			}
+			compiled.needBlas = true
+			compiled.matmulStagingBytes = max(
+				compiled.matmulStagingBytes, quantStagedStagingBytes(inner, leftRows, rightRows),
+			)
 		}
 		if node.Op == tensor.OpConv2D {
 			attributes, ok := node.Attrs.(tensor.Conv2DAttributes)

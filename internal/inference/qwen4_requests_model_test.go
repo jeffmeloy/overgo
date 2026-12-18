@@ -19,13 +19,16 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/binaryschema"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
+	"overgo/internal/gguf"
 	"overgo/internal/hfrepo"
 	"overgo/internal/model"
 	"overgo/internal/modelapi"
 	"overgo/internal/modeltest"
 	"overgo/internal/projector"
 	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
 	"overgo/internal/testcheck"
 	"overgo/internal/tokenizer"
 )
@@ -106,6 +109,44 @@ func TestQwen4ProjectorMatchesParent(t *testing.T) {
 			}
 			t.Logf("%d rows, largest distance relative to parent BF16 %g", len(c.Bounds), worst)
 		})
+	}
+}
+
+// TestQwen4ServingMatchesReferenceAndPreservesFlashNext checks the installed
+// banks behind the two replay controls. Both have Q8 dense projections.
+// Only the reference trunk has separate Q8 banks throughout. Keep the
+// measured partial widths represented in the independent continuation set.
+func TestQwen4ServingMatchesReferenceAndPreservesFlashNext(t *testing.T) {
+	const name = "Qwen4-35B-A3B"
+	pin := testcheck.Must(model.OpenPinnedRecipe(name, modeltest.Directory(t, name)))(t)
+	flash := testcheck.Must(dataroot.Resolve())(t).ResolveModelPath(strataRoundModel)
+	requireFlashNext(t, flash)
+	for _, sample := range []struct {
+		path    string
+		uniform bool
+	}{{pin.Paths()[0], true}, {flash, false}} {
+		file := testcheck.Must(gguf.Open(sample.path))(t)
+		defer file.Close()
+		spec := testcheck.Must(model.ReadSpec(file))(t)
+		weights := testcheck.Must(model.ReadWeights(file, spec))(t)
+		var mixed, dense bool
+		for _, layer := range weights.Layers {
+			for _, bank := range []*gguf.TensorInfo{layer.FeedForwardGateExperts, layer.FeedForwardUpExperts, layer.FeedForwardDownExperts} {
+				mixed = mixed || bank == nil || bank.Type != dtype.Q8_0
+			}
+		}
+		for _, info := range file.Tensors {
+			dense = dense || info.Type == dtype.Q8_0 && info.Dimensions == 2
+		}
+		if !dense || len(weights.Layers) == 0 || mixed == sample.uniform {
+			t.Errorf("%s: Q8 matrices %v, mixed banks %v on %d layers", sample.path, dense, mixed, len(weights.Layers))
+		}
+	}
+	histories, _ := qwen4ReferencePaths(t)
+	for _, width := range []int{29, 30, 31, 32} {
+		if !slices.ContainsFunc(histories, func(h qwen4History) bool { return len(h.Prompt) == width }) {
+			t.Errorf("missing crossover control at width %d", width)
+		}
 	}
 }
 
@@ -469,6 +510,7 @@ func checkQwen4Rows(t *testing.T, r *Runner, dir string, paths []string, replies
 	// Never serve through the diagnostic product policy. Change only the
 	// products for the independent FP32 comparison and restore on exit.
 	defer func() { testcheck.NoError(t, r.ServeProjections(context.WithoutCancel(t.Context()), native)) }()
+	var singles [4][][]float32
 	for _, products := range []ProductPrecision{NativeProducts, ExactProducts} {
 		if products != native.Products {
 			testcheck.NoError(t, r.ServeProjections(t.Context(), ProjectionPath{Products: products, Cache: native.Cache}))
@@ -510,8 +552,11 @@ func checkQwen4Rows(t *testing.T, r *Runner, dir string, paths []string, replies
 							if !(decision < want.Lead) {
 								t.Errorf("%s case %d row %d: winner error %g reaches lead %g", products, i, index, decision, want.Lead)
 							}
-							if products == ExactProducts && !(2*raw < want.Lead && change < want.Lead) {
-								t.Errorf("case %d row %d: exact raw %g or pairwise error %g exceeds its bound for lead %g", i, index, raw, change, want.Lead)
+							if !(change < want.Lead) {
+								t.Errorf("%s case %d row %d: pairwise error %g reaches lead %g", products, i, index, change, want.Lead)
+							}
+							if products == ExactProducts && !(2*raw < want.Lead) {
+								t.Errorf("case %d row %d: exact raw %g reaches half the lead %g", i, index, raw, want.Lead)
 							}
 						}
 						index++
@@ -524,7 +569,13 @@ func checkQwen4Rows(t *testing.T, r *Runner, dir string, paths []string, replies
 				}
 			}
 			if products == NativeProducts {
+				singles[i] = host
 				checkQwen4Splits(t, r, i, c.Prompt, [2]tokenizer.TokenID{c.Rows[0].Winner, c.Rows[1].Winner}, host)
+			}
+		}
+		if products == NativeProducts {
+			for i := range 2 {
+				checkQwen4Batch(t, r, [2]qwen4Reply{replies[i], replies[i+2]}, [2][][]float32{singles[i], singles[i+2]})
 			}
 		}
 	}
@@ -599,4 +650,44 @@ func checkQwen4Splits(t *testing.T, r *Runner, index int, prompt []tokenizer.Tok
 			t.Logf("case %d width %d row %d max logit change from whole read %g", index, width, row, maxChange)
 		}
 	}
+}
+
+// checkQwen4Batch reads the two equal-width requests side by side and then
+// reverses the lanes. Compare all logits with the uncached single reads,
+// including the first decode from each request's own state.
+func checkQwen4Batch(t *testing.T, r *Runner, pair [2]qwen4Reply, rows [2][][]float32) {
+	t.Helper()
+	ctx := t.Context()
+	h := testcheck.Must(r.lockOpen())(t)
+	defer r.mu.Unlock()
+	plan := testcheck.Must(compileDeviceOutputPlan(deviceOutputLogits, 0, r.spec.VocabularySize))(t)
+	if pair[0].tokens != pair[1].tokens {
+		t.Fatal("batched controls must have the same width")
+	}
+	read := func(order [2]int) {
+		t.Helper()
+		var appends [2]deviceBatchAppend
+		for lane, i := range order {
+			appends[lane] = deviceBatchAppend{Tokens: pair[i].ids[:pair[i].tokens], Reserve: uint32(len(pair[i].ids))}
+		}
+		for row := range 2 {
+			next := testcheck.Must(h.forwardDeviceCachedBatchLocked(ctx, appends[:], plan))(t)
+			for _, state := range next {
+				defer func() { testcheck.NoError(t, state.Release(ctx)) }()
+			}
+			if len(next) != len(order) {
+				t.Fatalf("got %d batch outputs for %d inputs", len(next), len(order))
+			}
+			for lane, i := range order {
+				reply := pair[i]
+				state := next[lane]
+				if state.Tokens != uint32(reply.tokens+row) || !slices.EqualFunc(rows[i][row], state.Logits, func(a, b float32) bool { return math.Float32bits(a) == math.Float32bits(b) }) {
+					t.Fatalf("batched read %v lane %d row %d differs from the single read after %d tokens", order, lane, row, state.Tokens)
+				}
+				appends[lane] = deviceBatchAppend{Tokens: reply.ids[reply.tokens : reply.tokens+1], Past: state, Reserve: uint32(len(reply.ids))}
+			}
+		}
+	}
+	read([2]int{0, 1})
+	read([2]int{1, 0})
 }

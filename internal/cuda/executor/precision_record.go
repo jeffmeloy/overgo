@@ -156,6 +156,9 @@ func precisionKey(node *tensor.Tensor) (PrecisionKey, bool) {
 	switch attributes := node.Attrs.(type) {
 	case tensor.MulMatAttributes:
 		key.Compute, decided = attributes.Compute, true
+		if attributes.StageQ8 {
+			name.WriteString(" staged-q8")
+		}
 	case tensor.MoEAttributes:
 		key.Compute, decided = attributes.Compute, true
 		fmt.Fprintf(&name, " tensor-cores=%t", attributes.TensorCores)

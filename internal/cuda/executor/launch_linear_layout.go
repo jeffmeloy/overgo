@@ -259,7 +259,7 @@ func launchLinearLayout(
 					)
 				}
 			}
-			if quantStagedMulMat(node) && rightRows >= quantStagedColumnFloor {
+			if quantStagedMulMat(node) {
 				// Under the native policy, in a shape outside the FP8
 				// alignment, the fp8 rows upconvert to f16 with the row
 				// scale folded and run the tensor-core GEMM, the path the
@@ -306,7 +306,7 @@ func launchLinearLayout(
 				return fmt.Errorf("%s mul_mat output element count exceeds uint32", leftNode.Type)
 			}
 			if dequantKernel, staged := quantStagedKernels[leftNode.Type]; staged &&
-				quantStagedMulMat(node) && rightRows >= quantStagedColumnFloor {
+				quantStagedMulMat(node) {
 				// Staged prefill for quantized weights: the weight rows are
 				// dequantized chunk-wise into F16 staging and multiplied
 				// with F32 accumulation, so the weight is read once per forward.
@@ -508,6 +508,19 @@ var quantStagedKernels = map[dtype.Type]kernelFunctionID{
 // crossover is near forty columns.
 const quantStagedColumnFloor = uint32(32)
 
+// groupedQ8Floor trades staging and route grouping for lower first-output
+// time while retaining reference decisions. Nine paired 4090 D reads per
+// width from 25 to 32 gave 51.94 vs 50.32 ms at 30 and 52.63 vs 51.22 ms
+// at 31 with 30 MiB more scratch. At 29 one protected reply changed.
+// Full tiles already stage. Decode and mixed expert banks keep their policy.
+const groupedQ8Floor = 30
+
+// GroupedQ8Prefill reports the partial tiles for which native Q8 banks
+// and dense projections together benefit from the grouped prompt path.
+func GroupedQ8Prefill(tokens int) bool {
+	return tokens >= groupedQ8Floor && tokens < int(quantStagedColumnFloor)
+}
+
 // quantStagedChunkBytes: the f16 weight chunk the staged path
 // dequantizes per GEMM. Wider than the F32 exact path's 32 MiB so the
 // 27B's 22 GB of weights take about a hundred GEMMs per forward rather
@@ -535,6 +548,9 @@ func quantStagedMulMat(node *tensor.Tensor) bool {
 	mulMat, ok := node.Attrs.(tensor.MulMatAttributes)
 	if !ok || mulMat.Compute != tensor.MulMatComputeNativeTensorCore {
 		return false
+	}
+	if node.Inputs[1].Shape.Dims[1] < uint64(quantStagedColumnFloor) {
+		return mulMat.StageQ8 && node.Inputs[0].Type == dtype.Q8_0
 	}
 	if node.Inputs[0].Type == dtype.F8E4M3 {
 		return true
@@ -588,8 +604,7 @@ func fp8TensorCoreMulMat(node *tensor.Tensor) bool {
 		return false
 	}
 	inner, leftRows := node.Inputs[0].Shape.Dims[0], node.Inputs[0].Shape.Dims[1]
-	return node.Inputs[1].Shape.Dims[1] >= uint64(quantStagedColumnFloor) &&
-		inner%fp8TensorCoreAlignment == 0 && leftRows*f32ScalarBytes()%fp8TensorCoreAlignment == 0
+	return inner%fp8TensorCoreAlignment == 0 && leftRows*f32ScalarBytes()%fp8TensorCoreAlignment == 0
 }
 
 // byteActivationStagingBytes: the FP8 product's cuBLASLt workspace, then an
@@ -1764,7 +1779,7 @@ func q8InputKernel(node *tensor.Tensor) (kernelFunctionID, bool) {
 		return 0, false
 	}
 	attrs, ok := node.Attrs.(tensor.MulMatAttributes)
-	if !ok || attrs.Compute != tensor.MulMatComputeNativeTensorCore {
+	if !ok || attrs.Compute != tensor.MulMatComputeNativeTensorCore || attrs.StageQ8 {
 		return 0, false
 	}
 	kernel, ok := q8InputMulMatKernels[node.Inputs[0].Type]

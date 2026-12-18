@@ -9,6 +9,7 @@ import (
 	"overgo/internal/modelapi"
 	"overgo/internal/recipe"
 	"overgo/internal/tensor"
+	"overgo/internal/tensor/dtype"
 	"overgo/internal/tokenizer"
 )
 
@@ -85,6 +86,20 @@ func (r heldRunner) prefillDeviceCachedLocked(ctx context.Context, appendInput d
 // 300 tokens at 8,192 against 2,048, no more over 440): 1.32, 0.56, 0.26 and 0.50 s at a 16K read, 8,192 for every
 // answer's length (the derive-tuning chunk record of 2026-10-24).
 const devicePromptChunkTokens = 8192
+
+func (r *Runner) groupedQ8Columns(tokens int) uint64 {
+	if !executor.GroupedQ8Prefill(tokens) || r.card.projections.Products != NativeProducts || len(r.weights.Layers) == 0 {
+		return 0
+	}
+	for i := range r.weights.Layers {
+		layer := &r.weights.Layers[i]
+		gate, up, down := layer.FeedForwardGateExperts, layer.FeedForwardUpExperts, layer.FeedForwardDownExperts
+		if gate == nil || gate.Type != dtype.Q8_0 || up == nil || up.Type != dtype.Q8_0 || down == nil || down.Type != dtype.Q8_0 {
+			return 0
+		}
+	}
+	return uint64(tokens)
+}
 
 // promptReadPlan is the output plan for a prompt read of tokens tokens: a request that drafts over its prompt
 // reads its rows' streams into the draft's history, and a read of more than one token by a runner whose experts are

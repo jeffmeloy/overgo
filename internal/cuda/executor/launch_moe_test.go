@@ -145,10 +145,12 @@ func TestMoELaunchesCoverTokenGroups(t *testing.T) {
 // routed activations and its router logits -- bounded for a long prompt, whole for one wide token,
 // and the same whatever the expert banks' storage.
 func TestCompileReservesMoEScratch(t *testing.T) {
+	var grouped uint64
 	compile := func(tokens, intermediate uint64, topK uint32, bankType dtype.Type, fused bool, compute ...tensor.MulMatCompute) *CompiledGraph {
 		t.Helper()
 		const hidden, experts = 1280, 64
 		builder := tensor.NewBuilder()
+		builder.SetGroupedQ8Columns(grouped)
 		if len(compute) > 0 {
 			builder.SetMulMatCompute(compute[0])
 		}
@@ -172,6 +174,40 @@ func TestCompileReservesMoEScratch(t *testing.T) {
 		}
 		return compiled
 	}
+	// The measured native Q8 crossover starts at 30 columns. Match the
+	// grouped expert plan and the dense staging at both adjacent widths.
+	// A mixed model's unmarked Q8 projections keep their ordinary spans.
+	const first = uint64(30)
+	for width := first - 1; width <= uint64(moeTileTokens); width++ {
+		var ordinary PrecisionKey
+		for _, mark := range []bool{false, true} {
+			grouped = 0
+			if mark && GroupedQ8Prefill(int(width)) {
+				grouped = width
+			}
+			want := width >= uint64(moeTileTokens) || mark && width >= first
+			graph := compile(width, 1024, 6, dtype.Q8_0, false, tensor.MulMatComputeNativeTensorCore)
+			if (graph.matmulStagingBytes != 0) != want {
+				t.Errorf("width %d grouped staging %d, want grouped %v", width, graph.matmulStagingBytes, want)
+			}
+			builder := tensor.NewBuilder()
+			builder.SetGroupedQ8Columns(grouped)
+			weight := builder.Input("weight", dtype.Q8_0, tensor.MustShape(512, 64))
+			x := builder.Input("x", dtype.F32, tensor.MustShape(512, width))
+			product := builder.MulMatWithCompute(weight, x, tensor.MulMatComputeNativeTensorCore)
+			dense := testcheck.Must(Compile(product))(t)
+			if (dense.matmulStagingBytes != 0) != want || grouped != 0 && dense.q8InputBytes != 0 {
+				t.Errorf("width %d dense staging %d Q8 inputs %d, want staged %v", width, dense.matmulStagingBytes, dense.q8InputBytes, want)
+			}
+			key, _ := precisionKey(product)
+			if !mark {
+				ordinary = key
+			} else if (ordinary.Name != key.Name) != (grouped != 0) {
+				t.Errorf("width %d: recorded %q and %q for grouped columns %d", width, ordinary.Name, key.Name, grouped)
+			}
+		}
+	}
+	grouped = 0
 	// Unlimited-OCR's routed layer: six slots of 896 rows, 13 route words and 64 router logits.
 	const ocrTokenBytes = (13 + 6*896 + 64) * 4
 	for _, bankType := range []dtype.Type{dtype.F32, dtype.BF16} {

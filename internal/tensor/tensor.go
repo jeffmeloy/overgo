@@ -195,6 +195,8 @@ func nativeTensorCoreApplies(left, right dtype.Type) bool {
 
 type MulMatAttributes struct {
 	Compute MulMatCompute
+	// StageQ8 keeps the activations of a grouped Q8 read in half precision.
+	StageQ8 bool
 }
 
 type GetRowsAttributes struct {
@@ -494,14 +496,15 @@ type LoRAMergeAttributes struct {
 
 // Builder: graph constructor and validator.
 type Builder struct {
-	nextID        uint64
-	nodes         []*Tensor
-	err           error
-	loras         map[string][]LoRADefinition
-	loraInputs    map[string]*Tensor
-	cacheAppend   *CacheAppendPlan
-	mulMatCompute MulMatCompute
-	promptExperts bool
+	nextID           uint64
+	nodes            []*Tensor
+	err              error
+	loras            map[string][]LoRADefinition
+	loraInputs       map[string]*Tensor
+	cacheAppend      *CacheAppendPlan
+	mulMatCompute    MulMatCompute
+	promptExperts    bool
+	groupedQ8Columns uint64
 	// freshPromptCells is the policy SetFreshPromptCells sets.
 	freshPromptCells bool
 }
@@ -512,6 +515,13 @@ type Builder struct {
 // chunk's, reads the cells.
 func (b *Builder) SetFreshPromptCells(fresh bool) {
 	b.freshPromptCells = fresh
+}
+
+// SetGroupedQ8Columns pairs a routed read's grouped experts with its
+// full-width native Q8 projections. Zero clears it for the next branch.
+// A selection head reading just the final token keeps decode arithmetic.
+func (b *Builder) SetGroupedQ8Columns(columns uint64) {
+	b.groupedQ8Columns = columns
 }
 
 // SetPromptExperts marks the routed-expert nodes built from now on as a prompt read's (MoEAttributes.Prompt): a read

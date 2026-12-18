@@ -233,7 +233,7 @@ func (b *Builder) buildMoE(
 			HasRouterBias: biases != nil, HasExpertBiases: biases != nil,
 			HasSelectedExperts: selectedExperts != nil,
 			SwiGLUClamp:        swigluClamp,
-			Prompt:             b.promptExperts,
+			Prompt:             b.promptExperts || b.groupedQ8Columns != 0 && input.Shape.Dims[1] == b.groupedQ8Columns,
 			TensorCores:        options.tensorCores,
 		})
 }

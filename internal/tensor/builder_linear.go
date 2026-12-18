@@ -134,7 +134,10 @@ func (b *Builder) mulMat(left, right *Tensor, compute MulMatCompute) *Tensor {
 	}
 	var attributes Attributes
 	if compute != MulMatComputeExact {
-		attributes = MulMatAttributes{Compute: compute}
+		attributes = MulMatAttributes{
+			Compute: compute,
+			StageQ8: compute == MulMatComputeNativeTensorCore && left.Type == dtype.Q8_0 && b.groupedQ8Columns != 0 && right.Shape.Dims[1] == b.groupedQ8Columns,
+		}
 	}
 	return b.add("", outputType, shape, OpMulMat, []*Tensor{left, right}, attributes)
 }

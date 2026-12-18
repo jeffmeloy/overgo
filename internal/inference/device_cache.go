@@ -1645,6 +1645,7 @@ func (r heldRunner) buildDeviceCachedBatchBranch(
 		return fail(errors.New("packed sequence token count is invalid"))
 	}
 	tokensPerSequence := len(tokenIDs) / int(sequences)
+	builder.SetGroupedQ8Columns(r.groupedQ8Columns(len(tokenIDs)))
 	tokenIndices, err := r.vocab.TensorIndices(tokenIDs)
 	if err != nil {
 		return fail(err)

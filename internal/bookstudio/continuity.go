@@ -149,6 +149,7 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 				}
 			}
 
+			consecContinue := 0
 			for hi, sh := range sc.Shots {
 				rep.TotalShots++
 				dur := sh.MeasuredAudioSec
@@ -282,6 +283,58 @@ func ValidateScreenplayContinuity(p *Project) ContinuityReport {
 						Detail:     fmt.Sprintf("Shot %s includes CFG=1 poison FX terms (%s) that trigger vignettes, grain, or crackle in Turbo H3.", sh.ID, strings.Join(fx, ", ")),
 						Suggestion: "Use clean positive lighting/ambience wording (e.g., steady warm firelight, low fire whisper).",
 					})
+				}
+				for _, stIssue := range director.LintH3PromptStructure(sh.VisualPrompt) {
+					rep.Issues = append(rep.Issues, ContinuityIssue{
+						Code:       "h3_prompt_structure",
+						Severity:   "warn",
+						SceneID:    sc.ID,
+						ShotID:     sh.ID,
+						Detail:     fmt.Sprintf("Shot %s visual prompt structural issue: %s.", sh.ID, stIssue),
+						Suggestion: "Keep spatial placement unambiguous, place <d> lines inline with action, and eliminate garbled or repeated wording.",
+					})
+				}
+				if strings.TrimSpace(sh.DirectorPrompt) != "" {
+					for _, stIssue := range director.LintH3PromptStructure(sh.DirectorPrompt) {
+						rep.Issues = append(rep.Issues, ContinuityIssue{
+							Code:       "h3_prompt_structure",
+							Severity:   "warn",
+							SceneID:    sc.ID,
+							ShotID:     sh.ID,
+							Detail:     fmt.Sprintf("Shot %s director prompt structural issue: %s.", sh.ID, stIssue),
+							Suggestion: "Re-direct or repair the H3 prompt so every <Subject N> and <d> line is cleanly anchored before rendering.",
+						})
+					}
+				}
+				if hi > 0 && sh.Mode == "continue" && (sh.TransitionIn == "" || sh.TransitionIn == "continuous_latent") {
+					consecContinue++
+					if consecContinue > 2 {
+						rep.Issues = append(rep.Issues, ContinuityIssue{
+							Code:       "continue_chain_too_deep",
+							Severity:   "warn",
+							SceneID:    sc.ID,
+							ShotID:     sh.ID,
+							Detail:     fmt.Sprintf("Shot %s is consecutive continue hop #%d in scene %s (> 2 chained continue clips compounds latent drift and seating swaps).", sh.ID, consecContinue, sc.ID),
+							Suggestion: "Pack beats into fewer 11-15s clips or insert a clean match_cut/reverse_angle (mode=t2v) when camera angle or blocking shifts.",
+						})
+					}
+					prev := sc.Shots[hi-1]
+					for _, exitCID := range prev.ExitingCharacterIDs {
+						exitCID = strings.TrimSpace(exitCID)
+						if exitCID != "" && !present[exitCID] {
+							rep.Issues = append(rep.Issues, ContinuityIssue{
+								Code:        "departed_actor_in_continue",
+								Severity:    "warn",
+								SceneID:     sc.ID,
+								ShotID:      sh.ID,
+								CharacterID: exitCID,
+								Detail:      fmt.Sprintf("Shot %s continues via continuous_latent right after %s exited in %s, risking morphing the departed actor from pinned overlap frames.", sh.ID, nonEmpty(charName[exitCID], exitCID), prev.ID),
+								Suggestion:  "Start a clean mode=t2v shot with transition_in=match_cut after a character exits the room.",
+							})
+						}
+					}
+				} else {
+					consecContinue = 0
 				}
 				if p.Config.VideoEngine != EngineOvergoWan && dur < 4.5 {
 					rep.Issues = append(rep.Issues, ContinuityIssue{

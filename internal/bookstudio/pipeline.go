@@ -1131,6 +1131,71 @@ func shotAllCharacterIDs(sh Shot) []string {
 	return out
 }
 
+// sceneCanonicalCastOrder returns the deterministic, scene-wide cast ordering so
+// <Picture 1..N> and <Subject 1..N> stay locked across every shot in a scene even
+// when different characters take turns speaking first. It anchors on first appearance
+// in sc.Shots (the scene's opening staging order) before falling back to
+// SceneState.PresentCharacterIDs (which digest normalization sorts alphabetically)
+// and Project.Characters.
+func sceneCanonicalCastOrder(p *Project, sc *Scene) []string {
+	seen := map[string]bool{}
+	var order []string
+	add := func(cid string) {
+		cid = strings.TrimSpace(cid)
+		if cid != "" && !seen[cid] {
+			seen[cid] = true
+			order = append(order, cid)
+		}
+	}
+	if sc != nil {
+		for _, candidate := range sc.Shots {
+			for _, cid := range shotAllCharacterIDs(candidate) {
+				add(cid)
+			}
+		}
+		if sc.SceneState != nil {
+			for _, cid := range sc.SceneState.PresentCharacterIDs {
+				add(cid)
+			}
+		}
+	}
+	if p != nil {
+		for _, c := range p.Characters {
+			add(c.ID)
+		}
+	}
+	return order
+}
+
+// sceneCanonicalCharacterIDs returns every character present in sh
+// (CharacterIDs U BackgroundCharacterIDs) strictly in the scene's locked canonical
+// order so <Picture N> / <Subject N> never reshuffle mid-scene on speaker switches.
+func sceneCanonicalCharacterIDs(p *Project, sc *Scene, sh Shot) []string {
+	raw := shotAllCharacterIDs(sh)
+	if len(raw) <= 1 {
+		return raw
+	}
+	present := make(map[string]bool, len(raw))
+	for _, cid := range raw {
+		present[cid] = true
+	}
+	emitted := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, cid := range sceneCanonicalCastOrder(p, sc) {
+		if present[cid] && !emitted[cid] {
+			emitted[cid] = true
+			out = append(out, cid)
+		}
+	}
+	for _, cid := range raw {
+		if !emitted[cid] {
+			emitted[cid] = true
+			out = append(out, cid)
+		}
+	}
+	return out
+}
+
 func characterCardImagePath(c CharacterCard) string {
 	// Prefer one single-character portrait+fullbody card per character (locks both face & full
 	// period wardrobe), falling back cleanly to standalone portrait when no full-body sheet exists.
@@ -1205,7 +1270,7 @@ func assignReferenceLines(p *Project) {
 			for hi := range p.Chapters[ci].Scenes[si].Shots {
 				sh := &p.Chapters[ci].Scenes[si].Shots[hi]
 				var parts []string
-				for _, cid := range shotAllCharacterIDs(*sh) {
+				for _, cid := range sceneCanonicalCharacterIDs(p, &p.Chapters[ci].Scenes[si], *sh) {
 					if c, ok := byID[cid]; ok {
 						if desc := strings.TrimSpace(c.VisualPrompt); desc != "" {
 							parts = append(parts, fmt.Sprintf("Picture %d is %s (%s)", c.SlotIndex, c.Name, desc))
@@ -1420,7 +1485,7 @@ func buildDirectRequest(p *Project, sc *Scene, sh *Shot) director.DirectRequest 
 	charToSub := map[string]int{}
 	charToAudio := map[string]int{}
 
-	for _, cid := range shotAllCharacterIDs(*sh) {
+	for _, cid := range sceneCanonicalCharacterIDs(p, sc, *sh) {
 		if c, ok := byID[cid]; ok {
 			picSlot++
 			subSlot++
@@ -1829,7 +1894,7 @@ func (r *Runner) executeShotReview(ctx context.Context, backend Backend, p *Proj
 		charByID[c.ID] = c
 	}
 	var shotChars []CharacterCard
-	for _, cid := range shotAllCharacterIDs(*sh) {
+	for _, cid := range sceneCanonicalCharacterIDs(p, sc, *sh) {
 		if c, ok := charByID[cid]; ok {
 			shotChars = append(shotChars, c)
 		}

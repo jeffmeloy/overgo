@@ -272,3 +272,225 @@ func TestImportMonkeysPawV4MasterPreservesPerClipAttributes(t *testing.T) {
 		}
 	}
 }
+
+func TestSceneCanonicalCharacterIDsStayLockedAcrossSpeakerRotation(t *testing.T) {
+	p := &Project{
+		ID: "canonical-cast-test",
+		Characters: []CharacterCard{
+			{ID: "char-morris", Name: "Sergeant-Major Morris", TurnaroundSheetPath: "assets/morris.png"},
+			{ID: "char-mr-white", Name: "Mr. White", TurnaroundSheetPath: "assets/mr_white.png"},
+			{ID: "char-herbert", Name: "Herbert White", TurnaroundSheetPath: "assets/herbert.png"},
+		},
+		Locations: []AssetCard{
+			{ID: "loc-parlour", Kind: "location", Name: "Parlour", ImagePath: "assets/parlour.png"},
+		},
+		Chapters: []Chapter{{
+			ID: "ch1", Index: 1, Title: "Act I",
+			Scenes: []Scene{{
+				ID: "sc1", Index: 1, Title: "Morris and the Paw", LocationID: "loc-parlour",
+				SceneState: &SceneState{
+					PresentCharacterIDs: []string{"char-morris", "char-mr-white", "char-herbert"},
+				},
+				Shots: []Shot{
+					{
+						ID: "sc1-sh01", Mode: "t2v", TargetSeconds: 12,
+						CharacterIDs:           []string{"char-morris", "char-mr-white"},
+						BackgroundCharacterIDs: []string{"char-herbert"},
+						SpeakerID:              "char-morris",
+						DialogText:             "Twenty-one years in India.",
+					},
+					{
+						// Speaker rotates to Herbert first; canonical <Subject 1/2/3> MUST NOT reshuffle!
+						ID: "sc1-sh02", Mode: "continue", TransitionIn: "continuous_latent", TargetSeconds: 10,
+						CharacterIDs:           []string{"char-herbert", "char-morris"},
+						BackgroundCharacterIDs: []string{"char-mr-white"},
+						SpeakerID:              "char-herbert",
+						DialogText:             "Why do you keep it?",
+					},
+				},
+			}},
+		}},
+	}
+	sc := &p.Chapters[0].Scenes[0]
+	req1 := buildDirectRequest(p, sc, &sc.Shots[0])
+	req2 := buildDirectRequest(p, sc, &sc.Shots[1])
+
+	charLabels := func(req director.DirectRequest) []string {
+		var out []string
+		for _, b := range req.Bindings {
+			if b.Role == director.RoleCharacter {
+				out = append(out, b.Label)
+			}
+		}
+		return out
+	}
+	got1 := strings.Join(charLabels(req1), ",")
+	got2 := strings.Join(charLabels(req2), ",")
+	want := "Sergeant-Major Morris,Mr. White,Herbert White"
+	if got1 != want || got2 != want {
+		t.Fatalf("expected locked scene subject order %q across shots, got sh01=%q sh02=%q", want, got1, got2)
+	}
+}
+
+func TestCompileClipsRespectsExplicitCutsAndDepartedActorBreaks(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.VideoEngine = EngineMiniMaxH3Ref2VA
+	cfg.VRAMBudgetGB = 24.0
+	cfg.HostRAMGB = 53.0
+	cfg.UseSparseAttention = true
+	cfg.ContinuationOverlapRatio = 0.50
+
+	p := &Project{
+		ID:       "cut-break-test",
+		Config:   cfg,
+		VRAMPlan: DeriveVRAMPlan(cfg),
+		Characters: []CharacterCard{
+			{ID: "char-mr-white", Name: "Mr. White"},
+			{ID: "char-herbert", Name: "Herbert White"},
+			{ID: "char-mrs-white", Name: "Mrs. White"},
+		},
+		Locations: []AssetCard{
+			{ID: "loc-parlour", Kind: "location", Name: "Parlour"},
+		},
+		Chapters: []Chapter{{
+			ID: "ch1", Index: 1, Title: "Act II",
+			Scenes: []Scene{{
+				ID: "sc1", Index: 1, Title: "Breakfast and Departure", LocationID: "loc-parlour",
+				Beats: []StoryBeat{
+					{
+						ID: "b1", Kind: "dialogue", DurationSec: 10.0,
+						SpeakerID: "char-herbert", DialogText: "Good morning, I am off to work now.",
+						VisualBeat:          "Herbert waves goodbye and walks out the far-right parlour door.",
+						CharacterIDs:        []string{"char-herbert", "char-mr-white", "char-mrs-white"},
+						ExitingCharacterIDs: []string{"char-herbert"},
+					},
+					{
+						// Herbert is gone; compiler MUST break to fresh t2v match_cut rather than dragging Herbert across overlap!
+						ID: "b2", Kind: "dialogue", DurationSec: 11.0,
+						SpeakerID: "char-mrs-white", DialogText: "There is a stranger standing at the garden gate.",
+						VisualBeat:   "Mrs. White looks out the window beside Mr. White.",
+						CharacterIDs: []string{"char-mrs-white", "char-mr-white"},
+					},
+					{
+						// Explicit reverse_angle cut MUST also start a fresh t2v root clip!
+						ID: "b3", Kind: "dialogue", DurationSec: 11.0, TransitionIn: "reverse_angle",
+						SpeakerID: "char-mr-white", DialogText: "Ask him in at once.",
+						VisualBeat:   "Mr. White turns toward the parlour door.",
+						CharacterIDs: []string{"char-mr-white", "char-mrs-white"},
+					},
+				},
+			}},
+		}},
+	}
+	rep := CompileContinuousScenesToClips(p)
+	shots := p.Chapters[0].Scenes[0].Shots
+	if len(shots) != 3 {
+		t.Fatalf("expected 3 fresh t2v shots, got %d (%+v)", len(shots), rep)
+	}
+	if rep.ContinuousJoins != 0 {
+		t.Fatalf("expected 0 continuous_latent joins across exit & explicit cut boundaries, got %d", rep.ContinuousJoins)
+	}
+	if shots[1].Mode != "t2v" || shots[1].TransitionIn != "match_cut" {
+		t.Fatalf("expected departed-actor shot to break to t2v/match_cut, got mode=%s tr=%s", shots[1].Mode, shots[1].TransitionIn)
+	}
+	if shots[2].Mode != "t2v" || shots[2].TransitionIn != "reverse_angle" {
+		t.Fatalf("expected explicit reverse_angle beat to emit t2v/reverse_angle, got mode=%s tr=%s", shots[2].Mode, shots[2].TransitionIn)
+	}
+}
+
+func TestContinuityFlagsDeepContinueChainAndDepartedContinue(t *testing.T) {
+	p := &Project{
+		ID: "deep-chain-lint",
+		Characters: []CharacterCard{
+			{ID: "char-a", Name: "Alice"},
+			{ID: "char-b", Name: "Bob"},
+		},
+		Locations: []AssetCard{{ID: "loc-1", Kind: "location", Name: "Room"}},
+		Chapters: []Chapter{{
+			ID: "ch1", Index: 1, Title: "Act I",
+			Scenes: []Scene{{
+				ID: "sc1", Index: 1, Title: "Long Chain", LocationID: "loc-1",
+				Shots: []Shot{
+					{ID: "sh1", Mode: "t2v", TargetSeconds: 12, VisualPrompt: "Alice and Bob talk.", CharacterIDs: []string{"char-a", "char-b"}, ExitingCharacterIDs: []string{"char-b"}},
+					{ID: "sh2", Mode: "continue", TransitionIn: "continuous_latent", TargetSeconds: 8, VisualPrompt: "Alice stands alone.", CharacterIDs: []string{"char-a"}},
+					{ID: "sh3", Mode: "continue", TransitionIn: "continuous_latent", TargetSeconds: 8, VisualPrompt: "Alice pours tea.", CharacterIDs: []string{"char-a"}},
+					{ID: "sh4", Mode: "continue", TransitionIn: "continuous_latent", TargetSeconds: 8, VisualPrompt: "Alice sits down.", CharacterIDs: []string{"char-a"}},
+				},
+			}},
+		}},
+	}
+	rep := ValidateScreenplayContinuity(p)
+	hasDeep, hasDeparted := false, false
+	for _, iss := range rep.Issues {
+		if iss.Code == "continue_chain_too_deep" && iss.ShotID == "sh4" {
+			hasDeep = true
+		}
+		if iss.Code == "departed_actor_in_continue" && iss.ShotID == "sh2" {
+			hasDeparted = true
+		}
+	}
+	if !hasDeep || !hasDeparted {
+		t.Fatalf("expected continue_chain_too_deep and departed_actor_in_continue warnings, got %+v", rep.Issues)
+	}
+}
+
+func TestImportMonkeysPawV6MasterLowCutAndScreenplayFocus(t *testing.T) {
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	cfg := DefaultConfig()
+	cfg.VideoEngine = EngineMiniMaxH3Ref2VA
+	cfg.VRAMBudgetGB = 24.0
+	cfg.HostRAMGB = 53.0
+	cfg.UseSparseAttention = true
+	cfg.UseMotionContext = false
+	cfg.ContinuationOverlapRatio = 0.50
+
+	masterPath := filepath.Join("examples", "monkeys_paw_v6_master.json")
+	p, compRep, contRep, err := ImportMasterScreenplay(store, masterPath, cfg)
+	if err != nil {
+		t.Fatalf("ImportMasterScreenplay(v6): %v", err)
+	}
+	if compRep.CompiledClips != 14 {
+		t.Fatalf("expected 14 low-cut clips in v6 master, got %d (%+v)", compRep.CompiledClips, compRep)
+	}
+	if compRep.ContinuousJoins != 4 {
+		t.Fatalf("expected exactly 4 continue seams in v6 master, got %d (%+v)", compRep.ContinuousJoins, compRep)
+	}
+	if !contRep.Pass || contRep.ErrorCount != 0 || contRep.WarningCount != 0 {
+		t.Fatalf("expected v6 master to pass continuity gate with 0 errors and 0 warnings, got pass=%v errors=%d warnings=%d issues=%+v",
+			contRep.Pass, contRep.ErrorCount, contRep.WarningCount, contRep.Issues)
+	}
+
+	// Verify Scene 2 (Morris & Paw) compiles as 3 fresh t2v angle-matched shots (0 chained continues)
+	// and keeps locked canonical <Subject 1..4> order (Morris, Mr. White, Herbert, Mrs. White) across all 3!
+	sc2 := &p.Chapters[0].Scenes[1]
+	if len(sc2.Shots) != 3 {
+		t.Fatalf("expected Scene 2 to have 3 angle-matched clips, got %d", len(sc2.Shots))
+	}
+	for i := range sc2.Shots {
+		if sc2.Shots[i].Mode != "t2v" {
+			t.Fatalf("expected Scene 2 shot %s to be fresh t2v, got mode=%s", sc2.Shots[i].ID, sc2.Shots[i].Mode)
+		}
+		gotOrder := strings.Join(sceneCanonicalCharacterIDs(p, sc2, sc2.Shots[i]), ",")
+		wantOrder := "char-morris,char-mr-white,char-herbert,char-mrs-white"
+		if gotOrder != wantOrder {
+			t.Fatalf("Scene 2 shot %s canonical cast drifted: got %q want %q", sc2.Shots[i].ID, gotOrder, wantOrder)
+		}
+	}
+
+	// Verify upgraded screenplay.md focus sections appear cleanly.
+	md := FormatScreenplayReviewMarkdown(p, contRep)
+	for _, want := range []string{
+		"max chain depth `1`",
+		"Room Plate Geometry (`loc-parlour-night`):",
+		"Locked Scene Cast Order:",
+		"Subject Slots:",
+		"`continue` hop #1",
+	} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("expected upgraded screenplay.md to contain %q", want)
+		}
+	}
+}

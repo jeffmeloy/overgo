@@ -1928,9 +1928,10 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	for _, c := range p.Characters {
 		byID[c.ID] = c
 	}
+	_, shotScene := findShotAndScene(p, shot.ID)
 	speakers := shotSpeakingCharacterIDs(shot)
 	var refAudioPaths []string
-	for _, cid := range shotAllCharacterIDs(shot) {
+	for _, cid := range sceneCanonicalCharacterIDs(p, shotScene, shot) {
 		if c, ok := byID[cid]; ok {
 			addRef(characterCardImagePath(c))
 			if speakers[cid] && strings.TrimSpace(c.VoiceAudioPath) != "" && len(refAudioPaths) < 3 {
@@ -1941,9 +1942,9 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 			}
 		}
 	}
-	if _, sc := findShotAndScene(p, shot.ID); sc != nil {
+	if shotScene != nil {
 		for _, loc := range p.Locations {
-			if loc.ID == sc.LocationID {
+			if loc.ID == shotScene.LocationID {
 				addRef(locationSheetImagePath(loc))
 			} else if strings.EqualFold(loc.Kind, "prop") && strings.TrimSpace(loc.ImagePath) != "" && shotReferencesProp(shot, loc) {
 				addRef(loc.ImagePath)
@@ -2035,6 +2036,11 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 	if useMotionCtx && !mcLastClip {
 		// Reserve 17 frames for Geiru drop so the trimmed delivered clip retains full target duration.
 		guideOverlapFrames += 17
+	}
+	// When pinned last-half overlap carries >= 1s (24+ frames) of the previous clip into a speaking
+	// continue shot, inject an explicit H3 clock anchor so new dialogue begins AFTER the trimmed overlap.
+	if !useMotionCtx && guideOverlapFrames >= 24 {
+		prompt = director.InjectOverlapTimingCue(prompt, guideOverlapFrames, fps)
 	}
 
 	// Reserve the anchored prefix frames (e.g., last half of previous clip) on top of net target

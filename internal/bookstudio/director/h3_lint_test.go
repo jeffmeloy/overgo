@@ -107,3 +107,41 @@ func TestRepairPromptStructuredBeatsAndTwoPanelCard(t *testing.T) {
 		t.Fatalf("expected passing validation, got errors=%v warnings=%v", rep.Errors, rep.Warnings)
 	}
 }
+
+func TestInjectOverlapTimingCue(t *testing.T) {
+	base := "detailed_description:\n[Shot 1] <Subject 1> (S1) leans forward and says: <d>[English] Better let it burn!</d>"
+	got := InjectOverlapTimingCue(base, 90, 24)
+	if !strings.Contains(got, "From 00:00.000 to 00:03.750") || !strings.Contains(got, "starting at 00:03.750") {
+		t.Fatalf("expected 00:03.750 overlap timing anchor after [Shot 1], got:\n%s", got)
+	}
+	// Idempotent on second call.
+	if again := InjectOverlapTimingCue(got, 90, 24); again != got {
+		t.Fatalf("expected idempotent overlap injection, got:\n%s", again)
+	}
+	// No-op on silent clips or short overlaps (< 24 frames).
+	silent := "detailed_description:\n[Shot 1] Rain streams across empty cobblestones."
+	if sGot := InjectOverlapTimingCue(silent, 90, 24); sGot != silent {
+		t.Fatalf("silent clip must not receive dialogue timing cue, got:\n%s", sGot)
+	}
+	if shortGot := InjectOverlapTimingCue(base, 5, 24); shortGot != base {
+		t.Fatalf("short 5f overlap must not receive dialogue timing cue, got:\n%s", shortGot)
+	}
+}
+
+func TestLintH3PromptStructure(t *testing.T) {
+	bad := strings.Join([]string{
+		"[Shot 1] <Subject 1> speaks with a deep weathered <Subject 1> (S1) tone in cinema cinema lighting.",
+		"<Subject 2> stands screen-left beside the upright piano on the far-right wall.",
+		"The camera holds static for the final beat. <Subject 2> (S2) says: <d>[English] Good night!</d>",
+	}, " ")
+	hits := LintH3PromptStructure(bad)
+	if len(hits) < 4 {
+		t.Fatalf("expected >= 4 structural lint hits (splice, side conflict, trailing <d>, repeated word), got %v", hits)
+	}
+
+	// Clean multi-actor and gaze-across-room prompts must pass with 0 hits.
+	clean := "[Shot 1] Mr. White sits screen-left glancing toward the rain-lashed leaded windows on the right wall while Herbert sits screen-right. <Subject 1> (S1) says: <d>[English] Hark at the wind!</d> <Subject 1> closes their lips. By the closing frame, both smile warmly."
+	if okHits := LintH3PromptStructure(clean); len(okHits) != 0 {
+		t.Fatalf("expected clean prompt to pass structural lint with 0 hits, got %v", okHits)
+	}
+}

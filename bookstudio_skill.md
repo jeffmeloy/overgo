@@ -37,7 +37,8 @@ Lean, empirically verified production reference for BookStudio on an NVIDIA L4 (
   - Cite simply as `<Subject N> is Name from <Picture N>` (never mention left/right panels).
 - **Locations (`loc-N.png`):** One **single-room empty establishing plate** per location (zero 2×2 grids, zero people). Bake high-contrast warm/cool cinematic lighting directly into the plate (e.g., warm amber hearth firelight vs. cold indigo rain-streaked window).
 - **Props (`prop-N.png`):** One isolated single-object studio still per hero prop (zero hands).
-- **Strict Per-Clip Scoping (`<= 9` `<Picture N>`):** Bind only active cast + active room plate + in-shot props. **Exiting-character rule:** Keep an exiting character bound in `character_ids` through the clip in which they finish exiting the doorway — dropping them while they are still visible in the carried overlap forces H3 to morph them into another cast member.
+- **Strict Per-Clip Scoping & Scene-Locked `<Subject 1..N>` (`<= 9` `<Picture N>`):** Bind only active cast + active room plate + in-shot props, always ordered in the scene's locked canonical cast sequence (`sceneCanonicalCharacterIDs`) so `<Subject 1..N>` / `<Picture 1..N>` never reshuffle mid-scene when speakers take turns.
+- **Departed-Actor Seam Break:** Keep an exiting character bound in `character_ids` through the clip in which they finish exiting the doorway, then start the *next* clip as a fresh `mode="t2v"` (`transition_in="match_cut"`) shot rather than `continue` — dragging a departed actor across a 50% pinned overlap forces H3 to morph them into another cast member.
 
 ---
 
@@ -57,6 +58,11 @@ Lean, empirically verified production reference for BookStudio on an NVIDIA L4 (
   - Author shots with explicit cast, blocking/positions, verbatim dialogue, exits, and soundscape, then let `Swift-Qwen4` write rich physical cinematography prose (micro-acting, lighting key/rim, natural camera moves) — avoid mechanical fallback templates.
   - Keep clips `7.5–15s` (snapped to `17k + 5` frames, max `362f` / `15.08s` on 24 GB / 53 GB L4).
   - Never write literary narrator prose (*"he makes a fatal mistake"*) — describe only observable body motion, facial expression, and verbatim `<d>` speech.
+- **Low-Cut Framing & `screenplay.md` Pre-GPU Review:**
+  - Pack scenes into longer **`11–15s` `t2v` root shots** and limit consecutive `mode="continue"` hops to **at most 1–2 per scene** (`clip_compiler.go` auto-breaks to fresh `t2v` on explicit `transition_in` angle cuts or after `exiting_character_ids`). Never chain 3–4 short `continue` clips across major blocking/angle changes (e.g., throwing an object into a hearth or walking out a doorway) — cut cleanly to a fresh camera angle that puts the target prop/door in clear sightline.
+  - Anchor every room detail strictly to the generated empty location plate (`Room Plate Geometry` in `screenplay.md`) — never invent off-plate furniture (e.g. a piano) or contradict left/right wall placement.
+  - Generate and review `screenplay.md` (`-import-master ... -screenplay-review-out ...`) before any GPU spend: verify `0` continuity errors/warnings, locked `<Subject 1..N>` slots, cut/seam budget, and chronological inline `<d>` placement (never dump `<d>` after a static/closing-frame hold).
+- **Overlap-Window Dialogue Timing:** On `mode="continue"` clips carrying `>= 24f` (`>= 1s`) pinned 50% overlap (`UseMotionContext: false`), `backends.go` injects an explicit `00:00.000 to 00:0X.mmm` silent-carry cue via `director.InjectOverlapTimingCue` so H3 delivers new spoken lines *after* the trimmed overlap instead of clipping them.
 - **Canonical 6-Section R2V Grammar (`subject_definitions`, `summary`, `retention_analysis`, `detailed_description`, `overall_soundscape`, `non_diegetic_music`):**
   - Sequential `(S1)`, `(S2)` speaker IDs in playback order; action/emotion/accent **outside** `<d>`; inside `<d>` only `[English]` + verbatim words (no `...`, single terminal `.`/`?`/`!`, no punctuation after `</d>`, explicit mouth-closing cue between turns).
   - Embed H3 camera vocabulary naturally (`Push In`, `Pull Out`, `Pan Left/Right`, `Track`, `Static Shot`, `Arc Shot` + `with small amplitude at slow speed`).

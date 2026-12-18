@@ -263,6 +263,7 @@ type StoryBeat struct {
 	PerformanceBeats       []PerformanceBeat `json:"performance_beats,omitempty"`
 	EntryState             string            `json:"entry_state,omitempty"`
 	ExitState              string            `json:"exit_state,omitempty"`
+	TransitionIn           string            `json:"transition_in,omitempty"` // optional explicit cut boundary ("match_cut", "cut", "reverse_angle", "dissolve") to start a fresh t2v clip
 }
 
 // SceneState tracks physical room continuity across a scene so characters, props,

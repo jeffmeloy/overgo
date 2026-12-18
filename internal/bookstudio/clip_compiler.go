@@ -214,30 +214,104 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 			}
 
 			// Greedily pack consecutive beats into maximal continuous clips respecting per-clip
-			// duration budgets and H3 spoken-word density (<= 32 words/clip so speech is never rushed).
-			var groups [][]StoryBeat
+			// duration budgets, H3 spoken-word density (<= 32 words/clip so speech is never rushed),
+			// explicit cut boundaries (StoryBeat.TransitionIn), and departed-actor breaks (never
+			// dragging an exited character across a 50% pinned continue overlap).
+			type compiledGroup struct {
+				beats        []StoryBeat
+				forceFreshT2V bool
+				cutIn        string
+			}
+			var groups []compiledGroup
 			var cur []StoryBeat
+			curFresh := true
+			curCutIn := "dissolve"
 			curDur := 0.0
 			curWords := 0
-			for _, b := range normBeats {
+
+			beatHasExplicitCut := func(b StoryBeat) (string, bool) {
+				tr := strings.TrimSpace(b.TransitionIn)
+				switch tr {
+				case "match_cut", "cut", "reverse_angle", "dissolve", "fade":
+					return tr, true
+				default:
+					return "", false
+				}
+			}
+			exitingDroppedBetween := func(prev, next StoryBeat) bool {
+				if len(prev.ExitingCharacterIDs) == 0 {
+					return false
+				}
+				nextPresent := map[string]bool{}
+				for _, cid := range next.CharacterIDs {
+					nextPresent[strings.TrimSpace(cid)] = true
+				}
+				for _, cid := range next.BackgroundCharacterIDs {
+					nextPresent[strings.TrimSpace(cid)] = true
+				}
+				for _, cid := range prev.ExitingCharacterIDs {
+					cid = strings.TrimSpace(cid)
+					if cid != "" && !nextPresent[cid] {
+						return true
+					}
+				}
+				return false
+			}
+
+			for bi, b := range normBeats {
+				explicitCut, hasCut := beatHasExplicitCut(b)
+				departedBreak := bi > 0 && exitingDroppedBetween(normBeats[bi-1], b)
+				if len(cur) > 0 && (hasCut || departedBreak) {
+					groups = append(groups, compiledGroup{beats: cur, forceFreshT2V: curFresh, cutIn: curCutIn})
+					cur = nil
+					curDur = 0
+					curWords = 0
+					curFresh = true
+					if hasCut {
+						curCutIn = explicitCut
+					} else {
+						curCutIn = "match_cut"
+					}
+				} else if len(cur) == 0 && len(groups) > 0 {
+					if hasCut {
+						curFresh = true
+						curCutIn = explicitCut
+					} else if departedBreak {
+						curFresh = true
+						curCutIn = "match_cut"
+					} else {
+						curFresh = false
+						curCutIn = "continuous_latent"
+					}
+				}
 				budget := firstClipBudgetSec
-				if len(groups) > 0 {
+				if !curFresh {
 					budget = contClipBudgetSec
 				}
 				bw := countBeatSpokenWords(b)
 				maxWords := maxInt(28, int(math.Round(budget*2.25)))
 				if len(cur) > 0 && (curDur+b.DurationSec > budget+0.05 || (curWords > 0 && bw > 0 && curWords+bw > maxWords)) {
-					groups = append(groups, cur)
+					groups = append(groups, compiledGroup{beats: cur, forceFreshT2V: curFresh, cutIn: curCutIn})
 					cur = nil
 					curDur = 0
 					curWords = 0
+					if hasCut {
+						curFresh = true
+						curCutIn = explicitCut
+					} else if departedBreak {
+						curFresh = true
+						curCutIn = "match_cut"
+					} else {
+						curFresh = false
+						curCutIn = "continuous_latent"
+					}
 				}
 				cur = append(cur, b)
 				curDur += b.DurationSec
 				curWords += bw
 			}
 			if len(cur) > 0 {
-				groups = append(groups, cur)
+				groups = append(groups, compiledGroup{beats: cur, forceFreshT2V: curFresh, cutIn: curCutIn})
 			}
 
 			worldPrefix := ""
@@ -259,7 +333,8 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 				SceneID: sc.ID,
 				BeatsIn: len(normBeats),
 			}
-			for gi, grp := range groups {
+			for gi, cg := range groups {
+				grp := cg.beats
 				globalShot++
 				shotID := fmt.Sprintf("%s-sh%02d", sc.ID, gi+1)
 				totalDur := 0.0
@@ -422,15 +497,17 @@ func CompileContinuousScenesToClips(p *Project) ClipCompileReport {
 
 				mode := "t2v"
 				parentID := ""
-				trIn := "dissolve"
-				if gi > 0 {
+				trIn := nonEmpty(cg.cutIn, "dissolve")
+				if gi > 0 && !cg.forceFreshT2V {
 					mode = "continue"
 					parentID = compiled[gi-1].ID
 					trIn = "continuous_latent"
 					rep.ContinuousJoins++
+				} else if gi > 0 {
+					parentID = compiled[gi-1].ID
 				}
 				trOut := "continuous_latent"
-				if gi == len(groups)-1 {
+				if gi == len(groups)-1 || groups[gi+1].forceFreshT2V {
 					trOut = "match_cut"
 				}
 				cam := strings.Join(dedupeStrings(camParts), "; ")

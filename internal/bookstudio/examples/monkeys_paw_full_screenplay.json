@@ -678,9 +678,9 @@
             {
               "id": "ch1-sc1-sh04",
               "index": 4,
-              "mode": "continue",
+              "mode": "t2v",
               "parent_shot_id": "ch1-sc1-sh03",
-              "transition_in": "continuous_latent",
+              "transition_in": "match_cut",
               "transition_out": "match_cut",
               "character_ids": [
                 "char-mr-white",
@@ -1466,9 +1466,9 @@
             {
               "id": "ch1-sc2-sh04",
               "index": 8,
-              "mode": "continue",
+              "mode": "t2v",
               "parent_shot_id": "ch1-sc2-sh03",
-              "transition_in": "continuous_latent",
+              "transition_in": "match_cut",
               "transition_out": "continuous_latent",
               "character_ids": [
                 "char-herbert",
@@ -2565,9 +2565,9 @@
             {
               "id": "ch1-sc3-sh04",
               "index": 14,
-              "mode": "continue",
+              "mode": "t2v",
               "parent_shot_id": "ch1-sc3-sh03",
-              "transition_in": "continuous_latent",
+              "transition_in": "match_cut",
               "transition_out": "dissolve",
               "character_ids": [
                 "char-herbert",
@@ -3295,9 +3295,9 @@
             {
               "id": "ch2-sc1-sh04",
               "index": 18,
-              "mode": "continue",
+              "mode": "t2v",
               "parent_shot_id": "ch2-sc1-sh03",
-              "transition_in": "continuous_latent",
+              "transition_in": "match_cut",
               "transition_out": "match_cut",
               "character_ids": [
                 "char-mrs-white",
@@ -3994,9 +3994,9 @@
             {
               "id": "ch2-sc2-sh04",
               "index": 22,
-              "mode": "continue",
+              "mode": "t2v",
               "parent_shot_id": "ch2-sc2-sh03",
-              "transition_in": "continuous_latent",
+              "transition_in": "match_cut",
               "transition_out": "dissolve",
               "character_ids": [
                 "char-stranger",
@@ -4581,9 +4581,9 @@
             {
               "id": "ch3-sc1-sh04",
               "index": 26,
-              "mode": "continue",
+              "mode": "t2v",
               "parent_shot_id": "ch3-sc1-sh03",
-              "transition_in": "continuous_latent",
+              "transition_in": "match_cut",
               "transition_out": "dissolve",
               "character_ids": [
                 "char-mrs-white",
@@ -5192,9 +5192,9 @@
             {
               "id": "ch3-sc2-sh04",
               "index": 30,
-              "mode": "continue",
+              "mode": "t2v",
               "parent_shot_id": "ch3-sc2-sh03",
-              "transition_in": "continuous_latent",
+              "transition_in": "match_cut",
               "transition_out": "dissolve",
               "character_ids": [
                 "char-mrs-white",

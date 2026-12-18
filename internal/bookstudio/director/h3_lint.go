@@ -1,6 +1,7 @@
 package director
 
 import (
+	"fmt"
 	"strings"
 )
 
@@ -222,6 +223,179 @@ func StripDiffusionFiller(text string) (string, []string) {
 	}
 	out.WriteString(cleanSpan(text[prev:]))
 	return strings.TrimSpace(out.String()), removed
+}
+
+// InjectOverlapTimingCue inserts an explicit H3 timestamp anchor into speaking continuation
+// prompts carrying a pinned overlap window (overlapFrames / fps seconds) so MiniMax H3 waits
+// until the trimmed overlap finishes before delivering new spoken lines. Idempotent and no-op
+// for silent shots or short overlaps (< 24 frames).
+func InjectOverlapTimingCue(prompt string, overlapFrames, fps int) string {
+	if overlapFrames < 24 || fps <= 0 || !PromptHasDialogue(prompt) {
+		return prompt
+	}
+	low := strings.ToLower(prompt)
+	if strings.Contains(low, "00:00.000 to ") || strings.Contains(low, "continue the carried motion") {
+		return prompt
+	}
+	sec := float64(overlapFrames) / float64(fps)
+	ts := fmt.Sprintf("00:%06.3f", sec)
+	cue := fmt.Sprintf(
+		"From 00:00.000 to %s, continue the carried motion, framing, and ambience from the pinned overlap seamlessly with no new dialogue; starting at %s, the new action and spoken lines unfold as follows:",
+		ts, ts,
+	)
+	if idx := strings.Index(low, "[shot 1]"); idx >= 0 {
+		insertAt := idx + len("[shot 1]")
+		rest := strings.TrimLeft(prompt[insertAt:], " ")
+		if rest == "" {
+			return prompt[:insertAt] + " " + cue
+		}
+		return prompt[:insertAt] + " " + cue + " " + rest
+	}
+	if idx := strings.Index(low, "detailed_description:"); idx >= 0 {
+		insertAt := idx + len("detailed_description:")
+		rest := strings.TrimLeft(prompt[insertAt:], " \n")
+		return prompt[:insertAt] + "\n" + cue + " " + rest
+	}
+	return cue + " " + prompt
+}
+
+// LintH3PromptStructure catches structural prompt defects that degrade MiniMax H3
+// lip-sync, identity binding, or spatial staging:
+//  1. Garbled adjective/article splices right before "<Subject N>" (e.g. "weathered <Subject 1> (S1)").
+//  2. Contradictory screen-side anchoring in the same clause (e.g. "screen-left beside ... far-right wall").
+//  3. Spoken <d> dialogue dumped after closing/static-hold beats.
+//  4. Repeated adjacent words outside <d> dialogue (e.g. "cinema cinema", "warm warm").
+func LintH3PromptStructure(text string) []string {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	var findings []string
+	seen := map[string]bool{}
+	add := func(msg string) {
+		if !seen[msg] {
+			seen[msg] = true
+			findings = append(findings, msg)
+		}
+	}
+
+	// 1. Garbled adjective/article splice immediately before <Subject N>.
+	badLeadWords := map[string]bool{
+		"a": true, "an": true, "deep": true, "weathered": true, "warm": true,
+		"raspy": true, "gravelly": true, "soft": true, "quiet": true,
+		"gentle": true, "bright": true, "crisp": true, "stern": true, "trembling": true,
+	}
+	cleanNoDlg := stripDialogueForLint(text)
+	for _, m := range findSubjectTags(cleanNoDlg) {
+		prefix := strings.TrimSpace(cleanNoDlg[:m.Start])
+		if prefix == "" {
+			continue
+		}
+		fields := strings.Fields(prefix)
+		if len(fields) == 0 {
+			continue
+		}
+		prevRaw := fields[len(fields)-1]
+		if strings.HasSuffix(prevRaw, ".") || strings.HasSuffix(prevRaw, ",") ||
+			strings.HasSuffix(prevRaw, ";") || strings.HasSuffix(prevRaw, ":") ||
+			strings.HasSuffix(prevRaw, "!") || strings.HasSuffix(prevRaw, "?") {
+			continue
+		}
+		prevWord := strings.ToLower(strings.Trim(prevRaw, "\"'()-"))
+		if badLeadWords[prevWord] {
+			add(fmt.Sprintf("garbled subject splice %q before <Subject %d>", prevWord, m.Index))
+		}
+	}
+
+	// 2. Contradictory screen-left vs far-right wall anchor in a single positioning clause.
+	for _, cl := range splitLintClauses(cleanNoDlg) {
+		low := strings.ToLower(strings.TrimSpace(cl))
+		if low == "" {
+			continue
+		}
+		if hasContradictorySideAnchor(low, "screen-left", "far-right wall") ||
+			hasContradictorySideAnchor(low, "frame-left", "far-right wall") ||
+			hasContradictorySideAnchor(low, "screen-left", "right wall") ||
+			hasContradictorySideAnchor(low, "frame-left", "right wall") ||
+			hasContradictorySideAnchor(low, "screen-right", "far-left wall") ||
+			hasContradictorySideAnchor(low, "frame-right", "far-left wall") ||
+			hasContradictorySideAnchor(low, "screen-right", "left wall") ||
+			hasContradictorySideAnchor(low, "frame-right", "left wall") {
+			add("contradictory screen-left/right wall anchor in clause: " + strings.TrimSpace(cl))
+		}
+	}
+
+	// 3. Spoken <d> dialogue placed after closing/static-hold phrasing.
+	closingMarkers := []string{
+		"holds static for the final",
+		"for the final beat",
+		"by the closing frame",
+		"in the closing frame",
+		"settles and holds static",
+	}
+	lowFull := strings.ToLower(text)
+	for _, m := range findDialogueTags(text) {
+		before := lowFull[:m.Start]
+		for _, cm := range closingMarkers {
+			if strings.Contains(before, cm) {
+				add(fmt.Sprintf("spoken <d> dialogue appears after closing/static beat (%q)", cm))
+				break
+			}
+		}
+	}
+
+	// 4. Repeated adjacent words outside <d> dialogue.
+	exemptRepeat := map[string]bool{"had": true, "that": true, "knock": true, "ha": true, "tick": true}
+	for _, cl := range splitLintClauses(cleanNoDlg) {
+		words := strings.Fields(cl)
+		for i := 1; i < len(words); i++ {
+			if strings.HasSuffix(words[i-1], ",") || strings.HasSuffix(words[i-1], ":") {
+				continue
+			}
+			w1 := strings.ToLower(strings.Trim(words[i-1], "\"'()-"))
+			w2 := strings.ToLower(strings.Trim(words[i], "\"'()-"))
+			if len(w1) >= 2 && w1 == w2 && isAlphaWord(w1) && !exemptRepeat[w1] {
+				add(fmt.Sprintf("repeated adjacent word %q", w1))
+			}
+		}
+	}
+	return findings
+}
+
+func hasContradictorySideAnchor(clause, sideA, wallB string) bool {
+	iA := strings.Index(clause, sideA)
+	iB := strings.Index(clause, wallB)
+	if iA < 0 || iB < 0 || iB <= iA {
+		return false
+	}
+	between := clause[iA+len(sideA) : iB]
+	// Legitimate gaze/facing or two-actor separation ("screen-left looking toward the right wall",
+	// "screen-left ... and Herbert ... right wall") is allowed.
+	for _, okCue := range []string{"toward", "facing", "looking", "glanc", "gaz", "turn", "walk", "cross", "step", " and ", " while ", " whereas "} {
+		if strings.Contains(between, okCue) {
+			return false
+		}
+	}
+	if len(strings.Fields(between)) > 10 {
+		return false
+	}
+	for _, attach := range []string{"beside", "against", "by ", "at ", "near", "on "} {
+		if strings.Contains(between, attach) {
+			return true
+		}
+	}
+	return false
+}
+
+func isAlphaWord(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 'a' || s[i] > 'z' {
+			return false
+		}
+	}
+	return true
 }
 
 // SanitizeSilentShotPrompt strips <Audio N> reference tags and rewrites speaking definitions

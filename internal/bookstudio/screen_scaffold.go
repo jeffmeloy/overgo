@@ -628,8 +628,8 @@ func compileScaffoldChunkFill(fill ScaffoldChunkFill, chunkTitle string, beatCou
 
 // FormatScreenplayReviewMarkdown renders a clean, human-readable screenplay &
 // timing review sheet so the user can inspect every character card, single-room
-// location, prop binding, multi-turn speaker line, word rate, and transition
-// before spending any GPU render time.
+// plate geometry, locked scene <Subject 1..N> slots, cut/continue seam budget,
+// multi-turn speaker lines, word rate, and transitions before spending GPU time.
 func FormatScreenplayReviewMarkdown(p *Project, rep ContinuityReport) string {
 	if p == nil {
 		return ""
@@ -638,32 +638,83 @@ func FormatScreenplayReviewMarkdown(p *Project, rep ContinuityReport) string {
 	for _, c := range p.Characters {
 		charName[c.ID] = c.Name
 	}
+	locByID := map[string]AssetCard{}
 	locName := map[string]string{}
 	for _, l := range p.Locations {
+		locByID[l.ID] = l
 		locName[l.ID] = l.Name
 	}
 
+	rootCount, continueCount, maxChain := 0, 0, 0
+	for _, ch := range p.Chapters {
+		for _, sc := range ch.Scenes {
+			chain := 0
+			for hi, sh := range sc.Shots {
+				if hi > 0 && sh.Mode == "continue" && (sh.TransitionIn == "" || sh.TransitionIn == "continuous_latent") {
+					continueCount++
+					chain++
+					if chain > maxChain {
+						maxChain = chain
+					}
+				} else {
+					rootCount++
+					chain = 0
+				}
+			}
+		}
+	}
+	avgClipSec := 0.0
+	if rep.TotalShots > 0 {
+		avgClipSec = rep.TotalDuration / float64(rep.TotalShots)
+	}
+
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Screenplay & Timing Review — %s\n\n", p.Title)
-	fmt.Fprintf(&b, "- **Project:** `%s` | **Shots:** %d | **Total Runtime:** %.1fs | **Avg WPM:** %.1f\n",
-		p.ID, rep.TotalShots, rep.TotalDuration, rep.AverageWPM)
+	fmt.Fprintf(&b, "# Screenplay & Staging Review — %s\n\n", p.Title)
+	fmt.Fprintf(&b, "- **Project:** `%s` | **Shots:** %d (`%d` fresh `t2v` roots, `%d` `continue` seams, max chain depth `%d`) | **Avg Clip:** %.1fs | **Total Runtime:** %.1fs | **Avg WPM:** %.1f\n",
+		p.ID, rep.TotalShots, rootCount, continueCount, maxChain, avgClipSec, rep.TotalDuration, rep.AverageWPM)
 	fmt.Fprintf(&b, "- **Continuity Gate:** pass=`%v` | **Errors:** %d | **Warnings:** %d\n\n",
 		rep.Pass, rep.ErrorCount, rep.WarningCount)
 
-	b.WriteString("## Cast Bible (Standalone Portrait Assets)\n")
+	b.WriteString("## Cast Bible (Standalone Portrait + Full-Body Cards)\n")
 	for _, c := range p.Characters {
 		fmt.Fprintf(&b, "- **`%s` %s** — %s *(voice: %s)*\n", c.ID, c.Name, c.VisualPrompt, c.VoiceProfile)
 	}
-	b.WriteString("\n## Locations & Standalone Props\n")
+	b.WriteString("\n## Locations & Standalone Props (Ground Truth Room Geometry)\n")
 	for _, l := range p.Locations {
 		fmt.Fprintf(&b, "- **`%s` [%s] %s** — %s\n", l.ID, l.Kind, l.Name, l.VisualPrompt)
 	}
 
 	for _, ch := range p.Chapters {
 		fmt.Fprintf(&b, "\n---\n## Act / Chapter: %s\n", ch.Title)
-		for _, sc := range ch.Scenes {
+		for si := range ch.Scenes {
+			sc := ch.Scenes[si]
 			fmt.Fprintf(&b, "\n### Scene `%s` — %s (`%s`: %s | %s | %s)\n",
 				sc.ID, sc.Title, sc.LocationID, nonEmpty(locName[sc.LocationID], sc.LocationID), sc.TimeOfDay, sc.LightingKey)
+
+			// Room plate geometry anchor + scene-locked canonical <Subject 1..N> order
+			// (scoped strictly to characters actually present in this scene).
+			if loc, ok := locByID[sc.LocationID]; ok && strings.TrimSpace(loc.VisualPrompt) != "" {
+				fmt.Fprintf(&b, "- **Room Plate Geometry (`%s`):** %s\n", loc.ID, loc.VisualPrompt)
+			}
+			inScene := map[string]bool{}
+			for _, sh := range sc.Shots {
+				for _, cid := range shotAllCharacterIDs(sh) {
+					inScene[cid] = true
+				}
+			}
+			var slotTags []string
+			slotNum := 0
+			for _, cid := range sceneCanonicalCastOrder(p, &sc) {
+				if !inScene[cid] {
+					continue
+				}
+				slotNum++
+				slotTags = append(slotTags, fmt.Sprintf("`<Subject %d>` %s (`%s`)", slotNum, nonEmpty(charName[cid], cid), cid))
+			}
+			if len(slotTags) > 0 {
+				fmt.Fprintf(&b, "- **Locked Scene Cast Order:** %s\n", strings.Join(slotTags, " | "))
+			}
+
 			if sc.SceneState != nil {
 				var stParts []string
 				if sc.SceneState.LightingState != "" {
@@ -694,7 +745,13 @@ func FormatScreenplayReviewMarkdown(p *Project, rep ContinuityReport) string {
 					fmt.Fprintf(&b, "- **Ambient Soundscape:** %s\n", sc.World.AmbientSoundscape)
 				}
 			}
-			for _, sh := range sc.Shots {
+			chainDepth := 0
+			for hi, sh := range sc.Shots {
+				if hi > 0 && sh.Mode == "continue" && (sh.TransitionIn == "" || sh.TransitionIn == "continuous_latent") {
+					chainDepth++
+				} else {
+					chainDepth = 0
+				}
 				words := len(strings.Fields(sh.DialogText))
 				wps := 0.0
 				if sh.TargetSeconds > 0 {
@@ -716,8 +773,26 @@ func FormatScreenplayReviewMarkdown(p *Project, rep ContinuityReport) string {
 				for _, pid := range sh.PropIDs {
 					propNames = append(propNames, nonEmpty(locName[pid], pid))
 				}
-				fmt.Fprintf(&b, "\n#### `%s` — %.1fs | `%s` (`%s`) | %d words (%.2f wps)\n",
-					sh.ID, sh.TargetSeconds, sh.Mode, sh.TransitionIn, words, wps)
+				modeBadge := fmt.Sprintf("`%s` (`%s`)", sh.Mode, sh.TransitionIn)
+				if chainDepth > 0 {
+					modeBadge = fmt.Sprintf("`continue` hop #%d (`%s`)", chainDepth, nonEmpty(sh.TransitionIn, "continuous_latent"))
+				}
+				fmt.Fprintf(&b, "\n#### `%s` — %.1fs | %s | %d words (%.2f wps)\n",
+					sh.ID, sh.TargetSeconds, modeBadge, words, wps)
+
+				// Locked <Subject 1..N> bindings for this exact shot.
+				shotOrder := sceneCanonicalCharacterIDs(p, &sc, sh)
+				var subBindings []string
+				for idx, cid := range shotOrder {
+					subBindings = append(subBindings, fmt.Sprintf("`<Subject %d>` %s", idx+1, nonEmpty(charName[cid], cid)))
+				}
+				if loc, ok := locByID[sc.LocationID]; ok {
+					subBindings = append(subBindings, fmt.Sprintf("`<Subject %d>` %s", len(shotOrder)+1, loc.Name))
+				}
+				if len(subBindings) > 0 {
+					fmt.Fprintf(&b, "- **Subject Slots:** %s\n", strings.Join(subBindings, " | "))
+				}
+
 				fmt.Fprintf(&b, "- **On-screen:** %s", strings.Join(castNames, ", "))
 				if len(bgNames) > 0 {
 					fmt.Fprintf(&b, " | **Background:** %s", strings.Join(bgNames, ", "))

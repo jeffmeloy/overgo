@@ -3,15 +3,12 @@
 package inference
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
 	"image/draw"
-	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -110,17 +107,6 @@ func TestQwen4ProjectorMatchesParent(t *testing.T) {
 			t.Logf("%d rows, largest distance relative to parent BF16 %g", len(c.Bounds), worst)
 		})
 	}
-}
-
-func readQwen4Reference(t *testing.T, path, digest string, out any) {
-	t.Helper()
-	data := testcheck.Must(os.ReadFile(path))(t)
-	if artifact.SHA256Hex(data) != digest {
-		t.Fatal("changed Qwen4 reference", path)
-	}
-	reader := testcheck.Must(gzip.NewReader(bytes.NewReader(data)))(t)
-	testcheck.NoError(t, json.Unmarshal(testcheck.Must(io.ReadAll(reader))(t), out))
-	testcheck.NoError(t, reader.Close())
 }
 
 // TestQwen4OrdinaryRequests checks the installed Q8_0 model and its BF16 projector in one session.
@@ -268,23 +254,21 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 	// the parent saw prompt + tokens[:-1] and scored from the last
 	// prompt position through the stop decision. The fixture pins both
 	// sources. After a disagreement these are conditional picks only.
-	var ref struct {
-		Cases []struct{ Prompt, Tokens, Parent []tokenizer.TokenID }
-	}
-	readQwen4Reference(t, "testdata/qwen4_parent_paths.json.gz", "23bb6cb5c79dcbf4b3c1cd46d34e2175706b139f96341d4f3b14928d8434466e", &ref)
-	if len(ref.Cases) != len(panel) {
-		t.Fatalf("got %d parent paths for %d requests", len(ref.Cases), len(panel))
+	histories, q8 := qwen4ReferencePaths(t)
+	if len(histories) != len(panel) {
+		t.Fatalf("got %d parent paths for %d requests", len(histories), len(panel))
 	}
 	eog := r.SamplingEOGTokens()
 	var retained, complete, agreed, control, positions, replayed int
+	var q8Agreed, q8Control int
 	var completed, short, literal, normalized, matched, generated int
 	for i, pair := range panel {
 		ids, answer, read := generate(prompt(pair[0], nil), modelapi.GenerateOptions{
 			MaxNewTokens: 512, ParseSpecial: true, DeviceGreedy: true, PlainDecode: true,
 		}, nil, 0)
 		tokens := ids[read.Tokens:]
-		c := ref.Cases[i]
-		if !slices.Equal(ids[:read.Tokens], c.Prompt) || len(c.Tokens) == 0 || len(c.Tokens) != len(c.Parent) || !slices.Contains(eog, c.Tokens[len(c.Tokens)-1]) {
+		c := histories[i]
+		if !slices.Equal(ids[:read.Tokens], c.Prompt) || !slices.Contains(eog, c.Tokens[len(c.Tokens)-1]) {
 			t.Fatalf("case %d changed prompt or invalid parent path", i)
 		}
 		if slices.Equal(c.Tokens, c.Parent) {
@@ -308,6 +292,14 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 			}
 			if picks[j] == want {
 				agreed++
+			}
+			if c.Tokens[j] == q8[i].IDs[j] {
+				q8Control++
+			}
+			if picks[j] == q8[i].IDs[j] {
+				q8Agreed++
+			} else {
+				t.Logf("case %d position %d: native %d, Q8 %d (lead %g), parent %d", i, j, picks[j], q8[i].IDs[j], q8[i].Margins[j], want)
 			}
 		}
 		positions += len(picks)
@@ -345,6 +337,45 @@ func TestQwen4OrdinaryRequests(t *testing.T) {
 	if agreed < control {
 		t.Errorf("parent agreement fell from %d to %d of %d identical prefixes", control, agreed, positions)
 	}
+	t.Logf("native matched Q8 at %d/%d fixed positions (control %d)", q8Agreed, positions, q8Control)
+	if q8Agreed < q8Control {
+		t.Errorf("Q8 agreement fell from %d to %d of %d identical prefixes", q8Control, q8Agreed, positions)
+	}
+	checkQwen4CausalPass(t, r, histories, q8)
+}
+
+// checkQwen4CausalPass scores the same complete sequences as Transformers
+// on the existing load. Require every pick against the independent run
+// with GGML normalization and report untouched Transformers separately.
+func checkQwen4CausalPass(t *testing.T, r *Runner, histories []qwen4History, q8 []qwen4Prediction) {
+	t.Helper()
+	saved := testcheck.Must(r.Projections())(t)
+	defer func() { testcheck.NoError(t, r.ServeProjections(context.WithoutCancel(t.Context()), saved)) }()
+	testcheck.NoError(t, r.ServeProjections(t.Context(), ExactProjections))
+	h := testcheck.Must(r.lockOpen())(t)
+	defer r.mu.Unlock()
+	var original, total int
+	for i, c := range histories {
+		ids := slices.Concat(c.Prompt, c.Tokens[:len(c.Tokens)-1])
+		cache := testcheck.Must(h.forwardDeviceCachedModeLocked(t.Context(), deviceOutputGreedySpan, ids, nil, nil))(t)
+		picks := cache.SpanSelected
+		testcheck.NoError(t, cache.Release(t.Context()))
+		if len(picks) != len(ids) {
+			t.Fatalf("case %d: got %d selections for %d inputs", i, len(picks), len(ids))
+		}
+		for j, got := range picks[len(c.Prompt)-1:] {
+			total++
+			if got == q8[i].IDs[j] {
+				original++
+			} else {
+				t.Logf("case %d position %d: exact %d, upstream Q8 %d (lead %g)", i, j, got, q8[i].IDs[j], q8[i].Margins[j])
+			}
+			if got != q8[i].Floor[j] {
+				t.Errorf("case %d position %d: exact %d, Q8 with GGML normalization %d", i, j, got, q8[i].Floor[j])
+			}
+		}
+	}
+	t.Logf("exact causal pass matched unmodified Q8 at %d/%d fixed positions", original, total)
 }
 
 func qwen4ForcedPicks(t *testing.T, r *Runner, prompt, original, generated []tokenizer.TokenID) []tokenizer.TokenID {
@@ -403,7 +434,7 @@ func checkQwen4Rows(t *testing.T, r *Runner, dir string, paths []string, replies
 			}
 		}
 	}
-	readQwen4Reference(t, "testdata/qwen4_rows.json.gz", "8fe4a3d0bd589dcf9ceb7c8fa24ada00b9ddec139cb0e35714e0fb621c5918ef", &ref)
+	readQwen4Reference(t, "testdata/qwen4_rows.json.gz", qwen4RowsDigest, &ref)
 	var receipt hfrepo.SourceReceipt
 	testcheck.NoError(t, json.Unmarshal(testcheck.Must(os.ReadFile(filepath.Clean(dir)+".source.json"))(t), &receipt))
 	if receipt.Revision != ref.Revision || len(paths) != len(ref.Shards) {

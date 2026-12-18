@@ -27,7 +27,7 @@
       "steps": [
         {
           "id": "do",
-          "title": "Confirm Un-0 video-gen load-time against 0.423559 ms in the next production scorecard. Inspect cache and I/O variation before changing code, preserve the dropped start and all attempts.",
+          "title": "Restore Un-0 video-gen load-time. Preserve the dropped start and all attempts. Only an approved comparison can replace the filed target.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2521f5241b45be0e -target 0.42355899999999996 -filed scorecard-20261218T080043Z.json@d3daf3cc3c5f2d58244c336522327aed334f0c4c2490121f4925b4f2dbac243a",
           "files": [
             "docs/plan.json"
@@ -42,8 +42,8 @@
       "steps": [
         {
           "id": "inference",
-          "title": "Restore the check for pairwise error below the lead on all eight native rows in TestQwen4OrdinaryRequests and reproduce both Germany misses before fixing the first divergence. Replay full continuations. Keep at least 629 of 653 fixed picks, all 31 parent replies, natural stops, BF16 vision and Flash Next.",
-          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^(TestQwen4OrdinaryRequests|TestQwen4ProjectorMatchesParent|TestQwen4ServingMatchesReferenceAndPreservesFlashNext)$'",
+          "title": "Restore the check for pairwise error below the lead on all eight native rows in TestQwen4OrdinaryRequests and reproduce both Germany misses before the next arithmetic change. Keep at least 629 of 653 parent and 619 original Q8 picks, all 31 parent replies, natural stops, BF16 vision and Flash Next.",
+          "verify": "go test -tags=modeltest ./internal/inference -count=1 -run '^TestQwen4ServingMatchesReferenceAndPreservesFlashNext$' \u0026\u0026 go test -tags=modeltest ./internal/inference -count=1 -run '^(TestQwen4OrdinaryRequests|TestQwen4ProjectorMatchesParent)$'",
           "card_work": true,
           "files": [
             "internal/inference",
@@ -58,7 +58,7 @@
             "cmd/validate",
             "docs/verification"
           ],
-          "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Share one load for grouped, single and resumed replay. Add the joint serving check here. Compare DeltaNet, indexed attention, residuals, both expert paths, logits and decode. MTP off. Retain exact diagnostics, tools, images, cancellation, isolation and Flash Next arithmetic and placement. Separate normal host gaps from instrumentation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory."
+          "rationale": "Pin Qwen/Qwen4-35B-A3B c93e56b88723044caa5fb44d752795e41f7a0cc8. Isolate activation rounding. One load for grouped, single and resumed replay. Compare DeltaNet, indexed attention, residuals, both expert paths, logits and decode. MTP off. Retain exact diagnostics, tools, images, cancellation, isolation and Flash Next arithmetic and placement. Separate normal host gaps from instrumentation. Record held-out-quality, failure-rate, load-time, first-output, throughput and peak-device-memory."
         }
       ]
     },
@@ -670,6 +670,29 @@
           "rationale": "Preserve cb757d371 baseline 91681c27, historical replay by digest, chronological panel, gate charges and expiry checks. Remove unconsumed declarations and tests with no remaining caller. Keep only contracts a filed stage actually uses. No tool activation, usage capture, solver or training."
         }
       ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "un0-load-control",
+      "question": "Judge Un-0 video-gen load-time against five paired runs of bdf56ceac165 under frozen protocol ad8f28a0, or keep 0.423559 ms?",
+      "options": [
+        "replace the pin with the matched control",
+        "keep the pin"
+      ],
+      "recommendation": "replace the pin with the matched control",
+      "blocks": [
+        "scorecard-regressed-2521f5241b45be0e/do"
+      ],
+      "asked": "2026-12-18",
+      "owners_act": "scope-change",
+      "replaces": {
+        "key": "scorecard-regressed-2521f5241b45be0e",
+        "pin": 0.42355899999999996,
+        "filing": "scorecard-20261218T080043Z.json@d3daf3cc3c5f2d58244c336522327aed334f0c4c2490121f4925b4f2dbac243a",
+        "control": "evidence:sha256:ad8f28a011a1ec1b32eb0451c19efbdd5315a2d122f22b5533c5ddc8916af837",
+        "reason": "The production median at 2a9e9d842 was 1.640914 ms. Before any tensor parsing, the first eight bytes alone took a median 1.284725 ms after one second idle versus 0.050495 ms without delay, 12 cold reads each. Rebuild the original control and run alongside the candidate under the same dropped start and protected costs."
+      }
     }
   ],
   "replacements": [

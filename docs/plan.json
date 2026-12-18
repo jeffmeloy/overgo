@@ -26,15 +26,15 @@
       "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
       "steps": [
         {
-          "id": "memory-readout",
-          "title": "Test whether the smaller model can distinguish supplied case numbers when it need not generate the reply format.",
-          "verify": "go test -tags=modeltest ./internal/pilot -count=1 -run '^TestMemoryReadoutPairsCorrectionWithIrrelevantEdits$'",
-          "card_work": true,
+          "id": "weight-draws",
+          "title": "Render the frozen rank pair once with shared depth sources and separate retention pictures. Reuse the pilot recorder and recover by exact identity.",
+          "verify": "go test ./internal/pilot -count=1 -run '^TestWeightDrawsBindPairSourceBudgetAndReplay$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^TestWeightDrawsUseCheckedControlInputs$'",
           "files": [
             "internal/pilot",
-            "internal/evaluation"
+            "cmd/evaluate",
+            "internal/latentimage"
           ],
-          "rationale": "d429f5b9. The smaller model generated no correct answers, matching Transformers FP16. Use the existing continuation suite 440f6821 and build b9b35f57. Reuse the 4B control. Score the 0.5B once. Compare the two numbers by summed log probability. Report the five original preferences, flips on correction and stability on page edits. Check all 15 against the independent reference. This tests reading a supplied fact only. No transfer credit or audit."
+          "rationale": "Freeze before opening dc33b99f. Use package 1c4c6dda, depth 715fade1, the original search device cap 3376123682844 ns including judges and all attempts. Run five native sources, ten depth and ten retention pictures. No resampling. Require grouped gain on depth signs, no family loss on retention, no failed requests or cost regression for credit. Compare all pixels and all retention questions. Report raw pairs, misses, costs and exact tails even without a gain."
         },
         {
           "id": "weight-audit",
@@ -46,7 +46,10 @@
             "cmd/evaluate",
             "internal/pilot"
           ],
-          "rationale": "Use profile dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 and package 1c4c6dda verified by 5bc0d6c0. Score all preview pixels by Kendall tau-b against the shared native source. Test paired signs over five depth families. Protect five distinct retention families, misses and serving costs. Declare limits first. Pair parent rank 64 with rank 48. Charge capture, fit, load and serving. Keep inconclusive results. No refit or rank selection."
+          "rationale": "Use profile dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 and package 1c4c6dda verified by 5bc0d6c0. Score all preview pixels by Kendall tau-b against the shared native source. Test paired signs over five depth families. Protect five distinct retention families, misses and serving costs. Declare limits first. Pair parent rank 64 with rank 48. Charge capture, fit, load and serving. Keep inconclusive results. No refit or rank selection.",
+          "depends_on": [
+            "pilots/weight-draws"
+          ]
         },
         {
           "id": "qwen4",
@@ -77,10 +80,7 @@
             "internal/evaluation",
             "internal/pilot"
           ],
-          "rationale": "d429f5b9. Neither model recalled any of five facts unaided. The 4B copied all distractors. The 0.5B missed even supplied facts, matching upstream FP16. Require a positive readout control and reject wrong keys before attributing recall. Keep free, supplied, corrections, retention and costed retrieval separate. The released table and reader serve 0.8B to 4B only. Require the requested direction, bound cache identity, independent fresh families and all costs before credit.",
-          "depends_on": [
-            "pilots/memory-readout"
-          ]
+          "rationale": "e5fcb1d6 and d429f5b9. Both models chose 15/15 supplied numbers. The 0.5B generated 0/15 on the same prompts. Neither recalled any unaided. The 4B copied every distractor. Preserve the original, correction and irrelevant-edit readout as a positive control only. Require free recall, wrong keys, costed retrieval and fresh retention. The released 0.8B to 4B table and reader do not serve this direction. Bind memory to cache identity."
         },
         {
           "id": "memory-writes",

@@ -4,6 +4,7 @@ package pilot
 
 import (
 	"bytes"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,6 +20,7 @@ import (
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
 	"overgo/internal/modelapi"
+	"overgo/internal/roundoff"
 	"overgo/internal/runrecord"
 	"overgo/internal/strictjson"
 	"overgo/internal/testcheck"
@@ -393,7 +395,7 @@ func checkMemoryPrompts(t *testing.T, suite evaluation.GeneratedAnswerSuite) {
 // checkMemoryTargetReference compares the exact chat IDs and completions
 // with Transformers 5.14.1 in FP16 on Qwen2.5-0.5B (weights 88c14255).
 // This base model missed even the five supplied originals in both engines.
-func checkMemoryTargetReference(t *testing.T, suite evaluation.GeneratedAnswerSuite, report evaluation.GeneratedAnswerReport) {
+func checkMemoryTargetReference(t *testing.T, suite evaluation.GeneratedAnswerSuite, report evaluation.GeneratedAnswerReport) [][]tokenizer.TokenID {
 	t.Helper()
 	root := testcheck.Must(dataroot.Resolve())(t)
 	raw := testcheck.Must(os.ReadFile(root.References("memory-qwen25-88c14255.json")))(t)
@@ -413,6 +415,7 @@ func checkMemoryTargetReference(t *testing.T, suite evaluation.GeneratedAnswerSu
 	}
 	reader := testcheck.Must(inference.OpenPromptReader(root.ResolveModelPath("Qwen2.5-0.5B"), hfconvert.OpenDirectory))(t)
 	defer func() { testcheck.NoError(t, reader.Close()) }()
+	var tokens [][]tokenizer.TokenID
 	for i, c := range suite.Cases {
 		prompt := testcheck.Must(modelapi.FormatUserTurn(reader, c.Prompt, false))(t)
 		ids := testcheck.Must(reader.GenerationTokens(prompt, true))(t)
@@ -420,7 +423,9 @@ func checkMemoryTargetReference(t *testing.T, suite evaluation.GeneratedAnswerSu
 		if len(ids) != answer.Prompt || !slices.Equal(ids, want.Tokens) || answer.Raw != want.Raw {
 			t.Fatal("reference chat IDs or greedy answer differ", c.Name)
 		}
+		tokens = append(tokens, want.Tokens)
 	}
+	return tokens
 }
 
 // TestReleasedMemoryControlsBindBothModelsAndEveryAnswer replays the
@@ -511,6 +516,145 @@ func TestReleasedMemoryControlsBindBothModelsAndEveryAnswer(t *testing.T) {
 		}
 		if !reflect.DeepEqual(scores, arm.reading.Correct) || prompt != arm.reading.Prompt || generated != arm.reading.Generated {
 			t.Fatal("wrong answers or charges", arm.name, scores, prompt, generated)
+		}
+	}
+}
+
+// TestMemoryReadoutPairsCorrectionWithIrrelevantEdits checks whether a
+// model can rank two supplied case numbers without generating a reply.
+// The choices differ only in the final digit. The greedy panel used the
+// same fifteen prompts, with five free and five shuffled requests extra.
+func TestMemoryReadoutPairsCorrectionWithIrrelevantEdits(t *testing.T) {
+	t.Parallel()
+	const commit = "b9b35f577fe4311f6a1717b511fce08c61622ea4"
+	raw := studyBytes(t, "text/continuation")
+	if artifact.SHA256Hex(raw) != "440f6821f6ac35eeb8f8e9fd848d9338b0a909a98fd89a198d834b1016269676" {
+		t.Fatal("changed continuation panel")
+	}
+	var suite evaluation.ProbabilityMassSuite
+	testcheck.NoError(t, strictjson.DecodeBytes(raw, &suite))
+	const pair = "text/memory-pair-43cac0dba175"
+	greedy := studyReading[evaluation.GeneratedAnswerSuite](t, pair)
+	profile := studyReading[memoryProfile](t, pair+"-profile")
+	env := testcheck.Must(runrecord.ParseEnvironment(studyBytes(t, "text/memory-environment")))(t)
+	pinned := testcheck.Must(artifact.JSONID(artifact.KindProfile, profile))(t)
+	if len(suite.Cases) != 15 || len(greedy.Cases) != 25 || profile.Environment != env.ID ||
+		greedy.Source != pinned.String() || pinned.DigestHex() != "8cc9da3bb2876ba9b4e5f0f4354cbba6928ac4dff62dd6c548c9af8f6b677bab" {
+		t.Fatal("changed environment or controls")
+	}
+	root := testcheck.Must(dataroot.Resolve())(t)
+	prefixes := checkMemoryTargetReference(t, greedy, studyReading[evaluation.GeneratedAnswerReport](t, "text/memory-target-report"))
+	ref := testcheck.Must(os.ReadFile(root.References("memory-qwen25-mass-88c14255.json")))(t)
+	if artifact.SHA256Hex(ref) != "9b82aed4184522a83c92787c86357403c9794b3e193c0536270073dbf817388c" {
+		t.Fatal("changed Transformers reference")
+	}
+	type observation struct {
+		Name   string
+		Values []float64
+		Mass   float64
+	}
+	var reference struct {
+		Transformers, Torch, Dtype, Suite string
+		Rows                              []struct {
+			Name    string
+			Answers [][]tokenizer.TokenID
+			Values  []float64
+			Mass    float64
+		}
+	}
+	testcheck.NoError(t, strictjson.DecodeBytes(ref, &reference))
+	if reference.Suite != artifact.SHA256Hex(raw) || len(reference.Rows) != len(suite.Cases) {
+		t.Fatal("unpaired reference")
+	}
+	reader := testcheck.Must(inference.OpenPromptReader(root.ResolveModelPath("Qwen2.5-0.5B"), hfconvert.OpenDirectory))(t)
+	defer func() { testcheck.NoError(t, reader.Close()) }()
+	for i, c := range suite.Cases {
+		g, want := greedy.Cases[i], reference.Rows[i]
+		prompt := testcheck.Must(modelapi.FormatUserTurn(reader, c.Prompt, false))(t)
+		prefix, ids, err := reader.ContinuationTokens(prompt, c.Candidates, true)
+		testcheck.NoError(t, err)
+		if want.Name != c.Name || !slices.Equal(prefix, prefixes[i]) || !reflect.DeepEqual(ids, want.Answers) || len(want.Values) != 2 {
+			t.Fatal("changed prompt or candidate tokens", c.Name)
+		}
+		original := suite.Cases[i-i%3]
+		family, _, _ := strings.Cut(original.Name, "/")
+		role := []string{"original", "relevant", "irrelevant"}[i%3]
+		if c.Name != family+"/"+role || g.Name != c.Name || g.Prompt != c.Prompt ||
+			len(c.Candidates) != 2 || !slices.Equal(c.Candidates, original.Candidates) ||
+			!slices.Equal(c.Positive, []bool{i%3 != 1, i%3 == 1}) ||
+			!slices.Equal(g.Answers, []string{c.Candidates[slices.Index(c.Positive, true)]}) {
+			t.Fatal("changed pair or answer", c.Name)
+		}
+	}
+	for _, arm := range []struct {
+		base, digest       string
+		recipe, definition artifact.ID
+	}{
+		{"text/continuation", "00edee75c861c44cec630a6d3e67107f3ee61d58ab4b526d459bbfc81fa8f4df", profile.DonorRecipe, profile.DonorDefinition},
+		{"text/memory-readout", "e5fcb1d6aa4a566871fefc9fcbbe9636918f051602ffb3b58fc6eaece79610f9", profile.TargetRecipe, profile.TargetDefinition},
+	} {
+		plan := testcheck.Must(evaluation.CompileSuite(raw, evaluation.ExactAuthorities{
+			ModelDefinition: arm.definition, RuntimeRecipe: arm.recipe, Environment: env, CodeCommit: commit, Execution: profile.Execution,
+		}))(t).Plan()
+		rec := testcheck.Must(runrecord.ParseEvaluation(studyBytes(t, arm.base+"-record")))(t)
+		run := testcheck.Must(runrecord.ParseRun(studyBytes(t, arm.base+"-run")))(t)
+		data := studyBytes(t, arm.base+"-report")
+		var report struct {
+			Version       uint16
+			Plan, Dataset artifact.ID
+			Observations  []observation
+			Mean          float64
+		}
+		testcheck.NoError(t, strictjson.DecodeBytes(data, &report))
+		if rec.ID.DigestHex() != arm.digest || rec.Run != run.ID || rec.Verification != "verified" || rec.Recipe != arm.recipe ||
+			rec.Dataset != plan.Dataset() || report.Plan != plan.Identity() || report.Dataset != plan.Dataset() ||
+			report.Version != artifact.InitialDocumentVersion || len(report.Observations) != len(suite.Cases) ||
+			len(rec.Metrics) != 1 || rec.Metrics[0].Name != "positive-probability-mass" || rec.Metrics[0].Value != report.Mean {
+			t.Fatal("changed readout evidence", arm.base, plan.Identity(), rec.ID)
+		}
+		if run.Recipe != arm.recipe || run.CodeCommit != commit || run.Environment != env.ID ||
+			run.Outcome != runrecord.OutcomeSucceeded || run.MeasuredNS == 0 || !slices.Equal(run.Inputs, []artifact.ID{plan.Identity()}) ||
+			len(run.Outputs) != 1 || run.Outputs[0].Kind() != artifact.KindEvaluation || run.Outputs[0].DigestHex() != artifact.SHA256Hex(data) {
+			t.Fatal("changed readout run or charge", arm.base, run.ID)
+		}
+		var mass, totalError, marginError, probError float64
+		var counts [3]int
+		for i, o := range report.Observations {
+			c := suite.Cases[i]
+			if o.Name != c.Name || len(o.Values) != 2 {
+				t.Fatal("changed continuation scores", i)
+			}
+			diff := o.Values[0] - o.Values[1]
+			sign := 1.0
+			if c.Positive[1] {
+				sign = -1
+			}
+			if sign*diff > 0 {
+				counts[i%3]++
+			}
+			if !(o.Mass >= 0 && o.Mass <= 1) || math.Abs(o.Mass-1/(1+math.Exp(-sign*diff))) > roundoff.F64Epsilon {
+				t.Fatal("changed conditional mass", o.Name)
+			}
+			mass += o.Mass
+			if arm.recipe == profile.TargetRecipe {
+				want := reference.Rows[i]
+				refMargin := want.Values[0] - want.Values[1]
+				if diff*refMargin <= 0 {
+					t.Errorf("changed preference at %s", o.Name)
+				}
+				for k, v := range o.Values {
+					totalError = max(totalError, math.Abs(v-want.Values[k]))
+				}
+				marginError = max(marginError, math.Abs(diff-refMargin))
+				probError = max(probError, math.Abs(o.Mass-want.Mass))
+			}
+		}
+		if mass/float64(len(report.Observations)) != report.Mean || counts != [3]int{5, 5, 5} {
+			t.Fatal("changed supplied facts, corrections or controls", arm.base, counts, report.Mean)
+		}
+		t.Logf("%s correct by condition %v, mean %.9f, ns %d", arm.base, counts, report.Mean, run.MeasuredNS)
+		if arm.recipe == profile.TargetRecipe {
+			t.Logf("FP16 reference max absolute differences in score %.9g, margin %.9g and probability %.9g", totalError, marginError, probError)
 		}
 	}
 }

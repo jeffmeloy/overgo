@@ -1975,6 +1975,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 		}
 	}
 	if shot.Mode == "continue" && (shot.TransitionIn == "" || shot.TransitionIn == "continuous_latent") {
+		speakingCont := strings.TrimSpace(shot.DialogText) != "" || director.PromptHasDialogue(prompt)
 		if useMotionCtx && parentMCLatentRel != "" {
 			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentMCLatentRel))
 			if _, err := os.Stat(cand); err == nil {
@@ -1982,7 +1983,13 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 				guideOverlapFrames = 22 // zero-VAE masked hold context_length
 			}
 		}
-		if parentMCLatentAbs == "" && parentTailClipRel != "" {
+		// On speaking continuation clips, skip multi-second 50% video overlap (which replays
+		// the prior speaker's moving lips without hard-pinning audio, causing H3 to stuff the
+		// new speaker's opening line into the previous speaker's voice inside the trimmed overlap).
+		// Instead, use the 5-frame (0.21s) closed-lip tail anchor below — locking exact pixel
+		// continuity at the seam, preventing voice hijacking, and cutting Pass-2 time in half!
+		// Reserve full 50% last-half MP4 overlap for silent motion continuations.
+		if !speakingCont && parentMCLatentAbs == "" && parentTailClipRel != "" {
 			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailClipRel))
 			if _, err := os.Stat(cand); err == nil {
 				startGuideVideoAbs = cand
@@ -2016,7 +2023,7 @@ func (b *OvergoHTTPBackend) renderViaComfyH3(ctx context.Context, p *Project, sh
 				guideOverlapFrames = 1
 			}
 		}
-		if parentMCLatentAbs == "" && startGuideVideoAbs == "" && parentTailAudioRel != "" {
+		if !speakingCont && parentMCLatentAbs == "" && startGuideVideoAbs == "" && parentTailAudioRel != "" {
 			cand := filepath.Join(b.store.ProjectDir(p.ID), filepath.FromSlash(parentTailAudioRel))
 			if _, err := os.Stat(cand); err == nil {
 				startGuideAudioAbs = cand

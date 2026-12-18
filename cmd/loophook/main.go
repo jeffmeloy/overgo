@@ -172,7 +172,7 @@ func runStop(hookJSON string) int {
 	// worktree back to the next implementing session; a turn a valve lets end,
 	// or one that leaves work uncommitted, keeps it.
 	rested := (operatorStopped || dispatch.Complete || dispatch.Waiting != "") && !dirtyWork
-	// A decision that changes a standing rule is the lead's to answer now: no turn ends on it but a typed one that leaves
+	// A frozen comparison or standing rule is the lead's to answer now: no turn ends on it but a typed one that leaves
 	// nothing uncommitted.
 	if hold := answerHold(dispatch, operatorStopped, gateCommitting(), base.Typed && !dirtyWork); hold != "" {
 		fmt.Fprint(os.Stderr, hold)
@@ -211,8 +211,8 @@ func runStop(hookJSON string) int {
 	return 2
 }
 
-// answerHold is the block a stop meets while dispatch names a decision that changes a standing rule (Dispatch.Answer):
-// the lead answers it now, at its recommendation unless an owner's rule calls for another option, and goes on; empty
+// answerHold is the block a stop meets while dispatch names a lead decision (Dispatch.Answer):
+// the lead answers it from the evidence and goes on. Empty
 // when the operator stopped the plan, a gate is committing, no such decision waits, or the turn is a typed one that
 // leaves nothing uncommitted (status-turn, SQA-490): whoever typed it is present, and the decision stays in
 // Dispatch.Answer for the next turn. A turn no one typed, or one that leaves work, is held: on 2026-11-23 a turn ended
@@ -223,7 +223,7 @@ func answerHold(dispatch plan.Dispatch, operatorStopped, gateRunning, cleanTyped
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("overgo loop gate: the plan waits on a decision that changes a standing rule, which the lead answers now: the turn does not end on it.\n")
+	b.WriteString("overgo loop gate: the lead answers now and continues with the plan.\n")
 	for _, id := range dispatch.Answer {
 		b.WriteString("  * answer " + id + " (go run ./cmd/plan -decisions shows it): go run ./cmd/plan -answer -title <option> " + id + ", then continue with the dispatched row.\n")
 	}

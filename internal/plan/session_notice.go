@@ -84,6 +84,8 @@ func BuildSessionNotice(trunk processlock.Trunk, dispatch Dispatch, document *Pl
 			}
 			kind := "open"
 			switch {
+			case decision.LeadAnswers() && decision.Replaces != nil:
+				kind = decision.holds()
 			case decision.Doctrine:
 				kind = "doctrine"
 			case decision.IsOwnersAct():

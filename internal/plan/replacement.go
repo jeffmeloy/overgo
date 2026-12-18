@@ -20,8 +20,7 @@ const (
 	KeepThePin = "keep the pin"
 )
 
-// Replacement is the replacement of one restoration key's pin, which a scope-change decision asks the owner to approve
-// (linux-evidence/decisions): the key and why its pin is replaced, and either the pin it replaces, as the target value
+// Replacement binds one restoration decision to one key: the key and why its pin is replaced, and either the pin it replaces, as the target value
 // the plan holds and the filing that set it where the target names one, with the frozen restoration protocol of its
 // matched control by its identity, judged before the control's candidate is; or, naming no control, the value the owner
 // accepts in the pin's place, its reason the attribution of the change (Accepts), which holds the key only while its
@@ -66,12 +65,9 @@ func validReplacement(replacement Replacement) error {
 	return nil
 }
 
-// ValidateReplacements refuses a decision that asks for a replacement other than as one: an owner's scope-change
-// offering exactly the two answers of its form (ReplaceThePin or AcceptTheValue, then KeepThePin), for one key no other
-// open decision asks for,
-// that, while open, blocks every step it gates (ReplacementGates); and an approved replacement that names no decision,
-// or the same key and control twice. Validate holds a plan to it, and a reader of the approvals holds a plan it reads
-// alone to it too.
+// ValidateReplacements reserves a new fixed value for the owner and assigns a frozen comparison to the lead.
+// One decision per key offers exactly its two options and blocks every step it gates while open (ReplacementGates).
+// Each approval must name its decision and be unique for the key and control.
 func ValidateReplacements(document Plan) error {
 	asked := map[string]string{}
 	for _, decision := range document.Decisions {
@@ -82,8 +78,13 @@ func ValidateReplacements(document Plan) error {
 		if err := validReplacement(replacement); err != nil {
 			return fmt.Errorf("plan decision %q: %w", decision.ID, err)
 		}
-		if decision.OwnersAct != OwnersActScopeChange || !slices.Equal(decision.Options, []string{replacement.approving(), KeepThePin}) || replacement.Decision != "" {
-			return fmt.Errorf("plan decision %q replaces a pin: it is the owner's %s, offering exactly %q and %q", decision.ID, OwnersActScopeChange, replacement.approving(), KeepThePin)
+		switch {
+		case !replacement.Accepts() && decision.IsOwnersAct():
+			return fmt.Errorf("plan decision %q: remove owners_act for a matched control, the lead decides it before trials", decision.ID)
+		case replacement.Accepts() && decision.OwnersAct != OwnersActScopeChange:
+			return fmt.Errorf("plan decision %q: accepting a new fixed value requires the owner's %s", decision.ID, OwnersActScopeChange)
+		case !slices.Equal(decision.Options, []string{replacement.approving(), KeepThePin}) || replacement.Decision != "":
+			return fmt.Errorf("plan decision %q replaces a pin: offer exactly %q and %q without naming a prior decision", decision.ID, replacement.approving(), KeepThePin)
 		}
 		if other, twice := asked[replacement.Key]; twice {
 			return fmt.Errorf("plan decisions %q and %q both ask to replace the pin of %s", other, decision.ID, replacement.Key)
@@ -96,7 +97,7 @@ func ValidateReplacements(document Plan) error {
 				}
 			}
 			if len(unblocked) != 0 {
-				return fmt.Errorf("plan decision %q asks to replace the pin of %s and blocks none of %s, whose checks run or judge its control before the owner answers: name them in its blocks",
+				return fmt.Errorf("plan decision %q asks to replace the pin of %s and blocks none of %s, whose checks run or judge its control before the decision is answered: name them in its blocks",
 					decision.ID, replacement.Key, strings.Join(unblocked, ", "))
 			}
 		}
@@ -117,10 +118,10 @@ func ValidateReplacements(document Plan) error {
 }
 
 // ReplacementGates are the steps of the plan a question replacing key's pin gates, which no recommendation may start
-// before the owner answers it: each whose check runs cmd/validate naming key (a decline's -gap, a control's -keys), each
+// before the decision is answered: each check running cmd/validate naming key (a decline's -gap, a control's -keys), each
 // grouped check of matched controls (-check-restoration-controls), which judges every key of its column at once, and
 // each whose check cannot be parsed, which might run either. A step that names another key alone is no gate of it, and
-// runs while the owner considers.
+// runs while the decision is open.
 func ReplacementGates(document Plan, key string) []Ref {
 	var gates []Ref
 	for _, item := range document.Items {

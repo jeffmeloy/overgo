@@ -40,3 +40,35 @@ func TestAnOwnersAnswerMayBeNoneOfTheOptions(t *testing.T) {
 	}
 	requireNoCheckRan(t, root)
 }
+
+// TestNextDirectsTheLeadToAnswerAControl files the decision without routing flags and answers through the CLI.
+func TestNextDirectsTheLeadToAnswerAControl(t *testing.T) {
+	t.Parallel()
+	root := initializePlanTestRepository(t, plan.Plan{Campaign: "compare", Items: []plan.Item{{
+		ID: "load", Title: "load", Steps: []plan.Step{openStep("do")},
+	}}})
+	proposal := plan.Plan{Decisions: []plan.Decision{{
+		ID: "paired", Question: "Compare the builds?", Asked: "2026-12-18", Blocks: []string{"load/do"},
+		Options: []string{plan.ReplaceThePin, plan.KeepThePin}, Recommendation: plan.ReplaceThePin,
+		Replaces: &plan.Replacement{Key: "scorecard-regressed-0000000000000001", Pin: 1, Reason: "measure both builds",
+			Control: "evidence:sha256:" + strings.Repeat("a", 64)},
+	}}}
+	if output, err := planCommandReading(t, root, strings.NewReader(rendered(t, proposal)), "-add", "-from", "-"); err != nil {
+		t.Fatalf("file decision: %v: %s", err, output)
+	}
+	for _, command := range []string{"-next", "-decisions"} {
+		output, err := planCommand(t, root, command)
+		if err != nil || !strings.Contains(output, "lead action") || !strings.Contains(output, "-answer -title <option> paired") ||
+			strings.Contains(output, "plan waiting") || strings.Contains(output, "owners_act") {
+			t.Fatalf("%s should direct the lead to answer: %v: %s", command, err, output)
+		}
+	}
+	if output, err := planCommand(t, root, "-answer", "-title", plan.ReplaceThePin, "paired"); err != nil {
+		t.Fatalf("answer: %v: %s", err, output)
+	}
+	got := editedPlan(t, root)
+	if len(got.Decisions) != 0 || len(got.Replacements) != 1 || got.Replacements[0].Control != proposal.Decisions[0].Replaces.Control ||
+		plan.DispatchOf(got).Item != "load" {
+		t.Fatalf("answer failed to bind and release the row: %+v", got)
+	}
+}

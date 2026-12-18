@@ -46,7 +46,7 @@ func (restoration Restoration) NeedsControl(approvals []Replacement) bool {
 
 // Replacement is an approved replacement of one restoration key's pin, as the plan keeps it (plan.Replacement): the
 // key, the pin it replaces and the frozen protocol of its matched control, or, naming no control, the value the owner
-// accepts in its place (Accepts); why; the owner's decision that approved it, and when the trunk began to hold the
+// accepts in its place (Accepts); why; the decision that approved it, and when the trunk began to hold the
 // approval as it holds it now: a reapproval after the trunk dropped it starts a new interval. Landing is the landing
 // that recorded the owner's answer, where its reader found it (decided.AnsweringLanding).
 type Replacement struct {
@@ -91,7 +91,7 @@ const (
 	ReplacementUnmeasured ReplacementOutcome = "unmeasured"
 	// ReplacementInconclusive is a key whose standing record is short of its protocol or rejected.
 	ReplacementInconclusive ReplacementOutcome = "inconclusive"
-	// ReplacementUnapproved is a key measured against a control no owner's decision approves for its pin.
+	// ReplacementUnapproved is a key measured against a control no decision approves for its pin.
 	ReplacementUnapproved ReplacementOutcome = "unapproved"
 	// ReplacementLate is a key whose approval the trunk first held after its candidate began to be measured.
 	ReplacementLate ReplacementOutcome = "approved late"
@@ -159,7 +159,7 @@ type ReplacedRestoration struct {
 // does; one a protocol is frozen for is judged by its evidence, whatever a blocker says, and unmeasured where that
 // protocol is stale (ControlRecords.Stale); unmeasured where no record of its protocol stands for the code judged;
 // inconclusive where records that stand disagree (ControlRecords.Conflict), none overruling another, or the record that
-// stands is short or rejected (ControlOutcome.Complete); unapproved where no owner's decision approves replacing
+// stands is short or rejected (ControlOutcome.Complete); unapproved where no decision approves replacing
 // exactly its pin, the target value and filing the plan holds, with exactly the protocol the record measured; approved
 // late where the trunk first held the approval no earlier than its candidate's first trial began; regressed where the
 // approved control shows a loss; its cost displaced where it shows the timing back and a protected cost raised; and
@@ -203,7 +203,7 @@ func DecideReplacement(restoration Restoration, blocker string, records ControlR
 	decided.Approval = approval
 	switch {
 	case decided.Approval == nil:
-		return say(ReplacementUnapproved, "no owner's scope-change decision approves replacing its pin %v with its control %s, the protocol its record %s measured%s",
+		return say(ReplacementUnapproved, "no decision approves replacing its pin %v with its control %s, the protocol its record %s measured%s",
 			restoration.Target, records.Protocol.ID, records.Standing.Record, others(named))
 	case !decided.Approval.Precedes(records.CandidateStarted):
 		return say(ReplacementLate, "the trunk first held %s's approval at %s, not before its candidate's first trial began at %s", decided.Approval.Decision,

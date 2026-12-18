@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"overgo/internal/plan"
+	"overgo/internal/testcheck"
 )
 
 // TestAStopIsHeldToAnsweringARuleDecision holds doctrine-answer: while dispatch names a decision that changes a standing
@@ -77,5 +78,27 @@ func TestATurnTheOwnerStartedEndsWhenAnswered(t *testing.T) {
 		if got := stopDecision(false, false, false, turn.dirty, turn.typedTurn); got != turn.want {
 			t.Errorf("%s: stopDecision = %q, want %q", turn.name, got, turn.want)
 		}
+	}
+}
+
+// TestAnAutonomousTurnCannotWaitOnAMatchedControl exercises the real stop path on the last remaining row.
+// A status request can still end cleanly, and the next automatic turn must resolve the comparison.
+func TestAnAutonomousTurnCannotWaitOnAMatchedControl(t *testing.T) {
+	sessionCheckout(t)
+	document := testcheck.Must(plan.Load(plan.Path))(t)
+	document.Decisions = []plan.Decision{{
+		ID: "compare", Question: "Compare the two builds?", Options: []string{plan.ReplaceThePin, plan.KeepThePin},
+		Asked: "2026-12-18", Recommendation: plan.ReplaceThePin, Blocks: []string{"row/do"},
+		Replaces: &plan.Replacement{Key: "scorecard-regressed-0000000000000001", Pin: 1, Reason: "match load starts",
+			Control: "evidence:sha256:" + strings.Repeat("a", 64)},
+	}}
+	testcheck.NoError(t, plan.Save(plan.Path, document))
+	beginTurn(hookInput{Session: "lead", Prompt: "what is running?"})
+	if code := stopHook("lead"); code != 0 {
+		t.Fatalf("a status question was blocked with %d", code)
+	}
+	beginTurn(hookInput{Session: "lead", Prompt: notificationPrompt})
+	if code := stopHook("lead"); code != 2 {
+		t.Fatalf("the automated turn stopped for a comparison with code %d", code)
 	}
 }

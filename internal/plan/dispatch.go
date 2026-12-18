@@ -34,7 +34,7 @@ type Dispatch struct {
 	Findings []string `json:"findings,omitempty"`
 	// FailedTests names every test failing on the trunk (Failing) that no open row names (SQA-618).
 	FailedTests []string `json:"failed_tests,omitempty"`
-	// Answer names each unanswered decision that changes a standing rule and holds a waiting row: the lead answers it
+	// Answer names each explicit lead decision holding a waiting row: the lead answers it
 	// now, and a session's turn does not end on it (doctrine-answer).
 	Answer []string `json:"answer,omitempty"`
 }
@@ -88,6 +88,8 @@ func finishDispatch(dispatch Dispatch) Dispatch {
 
 func dispatchLine(dispatch Dispatch) string {
 	switch {
+	case len(dispatch.Answer) > 0:
+		return "lead action: " + dispatch.Waiting
 	case dispatch.Waiting != "":
 		return "plan waiting: " + dispatch.Waiting
 	case dispatch.Complete && (len(dispatch.FailedTests) != 0 || len(dispatch.Findings) != 0):
@@ -314,7 +316,7 @@ func selectDispatch(document Plan, reference string) (Dispatch, error) {
 				continue
 			}
 			held = append(held, row+" is held by decision "+decision.ID+": "+decision.holds())
-			if decision.Answer == "" && decision.Doctrine && !decision.IsOwnersAct() && !slices.Contains(answer, decision.ID) {
+			if decision.Answer == "" && decision.LeadAnswers() && !slices.Contains(answer, decision.ID) {
 				answer = append(answer, decision.ID)
 			}
 		}
@@ -462,7 +464,7 @@ func holdingDecision(document Plan, ref Ref) (Decision, bool) {
 	return document.Decisions[at], true
 }
 
-// holding says the decision's rows cannot run: it changes a standing rule or is the owner's act and has no answer, or
+// holding says the decision requires an explicit answer and has none, or
 // it was answered another way than its rows were written for, until they are rewritten or retired.
 func (decision Decision) holding() bool {
 	return decision.Answer != decision.Recommendation && (decision.Answer != "" || decision.answeredByHand())
@@ -483,6 +485,8 @@ func (decision Decision) holds() string {
 	switch {
 	case decision.Answer == "" && decision.IsOwnersAct():
 		return "its answer is an act only the owner takes, so it waits for the owner's answer while other rows run"
+	case decision.Answer == "" && decision.Replaces != nil:
+		return "the lead answers it now (go run ./cmd/plan -answer -title <option> " + decision.ID + ") before measuring the frozen control"
 	case decision.Answer == "":
 		// The lead answers it, never the owner (owner 2026-11-13, "don't wait for answers from me"): a session read "waits
 		// for the owner's answer" here and sat 8 hours on capacity-record-history (doctrine-answer).

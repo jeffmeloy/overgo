@@ -137,7 +137,7 @@ func controlRefusal(protocol runrecord.RestorationProtocol, targets map[string]s
 		case !filed:
 			refused = append(refused, fmt.Sprintf("%s: the plan holds no target for it", comparison.Key))
 		case approval == nil:
-			why := fmt.Sprintf("%s: no owner's scope-change decision on the trunk approves replacing its pin %v with %s", comparison.Key, target, protocol.ID)
+			why := fmt.Sprintf("%s: no decision on the trunk approves replacing its pin %v with %s", comparison.Key, target, protocol.ID)
 			if len(named) != 0 {
 				why += " (" + strings.Join(named, "; ") + ")"
 			}
@@ -500,7 +500,7 @@ func claimedKeys(ctx context.Context, store artifact.Reader, claim runrecord.Res
 // since pinned (restorationTargets) whose cell's column is column, and every one no published record names a cell of,
 // whose column is unknown, it says what the history says (Restoration.Open, kept visible whatever else holds) and what
 // its matched control says beside it for the checkout's commit (replacedRestorations), and fails unless each is accounted
-// for: held by its history, restored by a control the owner approved before its candidate was measured, or blocked for a
+// for: held by its history, restored by a control approved before its candidate was measured, or blocked for a
 // recorded reason (scorecard.ReplacementOutcome.Accounted). It opens the store read-only and writes nothing; the
 // accounting grants no restoration and no cycle credit.
 func checkRestorationControls(ctx context.Context, output io.Writer, root, storeRoot, column string, args []string) error {

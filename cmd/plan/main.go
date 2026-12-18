@@ -58,8 +58,8 @@ func main() {
 	prompt := flag.Bool("prompt", false, "print the current step's task: -prompt [-json] [item/step]")
 	verify := flag.Bool("verify", false, "run the top open step's verify command, or a named open step's: -verify [item/step]; exit code is pass/fail")
 	status := flag.Bool("status", false, "one line per item")
-	decisions := flag.Bool("decisions", false, "the decisions still open, outside the system's authority, with how long each has waited")
-	answer := flag.Bool("answer", false, "record the answer to a decision: -answer <decision-id> -title <one of its options>, or -answer -reason <the answer> <decision-id> for one that is none of them")
+	decisions := flag.Bool("decisions", false, "open decisions, who resolves them and how long they have waited")
+	answer := flag.Bool("answer", false, "record the answer to a decision: -answer -title <one of its options> <decision-id>, or -answer -reason <the answer> <decision-id> for one that is none of them")
 	reserved := flag.String("reserved", "", "mark a decision whose answer is one of the listed owner-only acts (store-migration, delete-data, publish-model, push, download, budget, scope-change), so its rows wait for that answer while the others run: -reserved <act> <decision-id>")
 	doctrine := flag.Bool("doctrine", false, "mark a decision as changing a standing rule, so its rows wait for the answer: -doctrine <decision-id>")
 	add := flag.Bool("add", false, "inject a new top-priority task owned by -role: -add <item-id> -title <t> [-before <id>] [-vcmd <cmd>] [-files <a,b>]; or file a document's rows: -add -from <document> [-before <id>]")
@@ -276,7 +276,7 @@ func run(c cli, args []string) error {
 	case c.answer:
 		option, words := strings.TrimSpace(c.title), strings.TrimSpace(c.reason)
 		if len(args) != 1 || (option == "") == (words == "") {
-			return errors.New("usage: plan -answer <decision-id> -title <one of its options>, or plan -answer -reason <an answer that is none of its options> <decision-id>")
+			return errors.New("usage: plan -answer -title <one of its options> <decision-id>, or plan -answer -reason <an answer that is none of its options> <decision-id>")
 		}
 		return withPlanMutation(commandWorktree, func(document plan.Plan) error {
 			answered, err := plan.Answer(document, args[0], option)
@@ -802,8 +802,11 @@ func printDecisions(output io.Writer, document plan.Plan, now time.Time) {
 		asked, _ := time.Parse(time.DateOnly, decision.Asked)
 		days := int(now.Sub(asked).Hours() / hoursPerDay)
 		fmt.Fprintf(output, "%s (asked %s, %d days): %s\n", decision.ID, decision.Asked, days, decision.Question)
-		if decision.Doctrine {
-			fmt.Fprintln(output, "  changes a standing rule: its rows wait for your answer")
+		switch {
+		case decision.LeadAnswers():
+			fmt.Fprintf(output, "  lead action: go run ./cmd/plan -answer -title <option> %s\n", decision.ID)
+		case decision.IsOwnersAct():
+			fmt.Fprintf(output, "  reserved action: %s, continue independent rows\n", decision.OwnersAct)
 		}
 		for _, option := range decision.Options {
 			mark := " "

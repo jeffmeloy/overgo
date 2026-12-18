@@ -139,7 +139,7 @@ type Retirement struct {
 // no choice.
 const decisionOptions = 2
 
-// Answer records the owner's answer to an open decision. The answer is
+// Answer records the answer to an open decision. The answer is
 // one of its options, given once.
 func Answer(document Plan, id, option string) (Plan, error) {
 	return answer(document, id, option, true)
@@ -237,7 +237,7 @@ func markDecision(document Plan, id string, mark func(*Decision)) (Plan, error) 
 	return document, nil
 }
 
-// Decision is one question for the owner: its options, the recommended
+// Decision is one question: its options, the recommended
 // one, which the rows it blocks were written for, the day it was asked
 // (YYYY-MM-DD) and, once given, the answer. Blocks names items, each of
 // which it holds whole, and exact item/step references, each of which it
@@ -258,9 +258,7 @@ type Decision struct {
 	// the owner's answer while the others run, and no recommendation stands in
 	// for it.
 	OwnersAct OwnersAct `json:"owners_act,omitzero"`
-	// Replaces is the replacement of one restoration key's pin, by its matched control or by an accepted value, the
-	// decision asks to approve, a scope-change answered ReplaceThePin or AcceptTheValue, or KeepThePin; none where it asks
-	// for none.
+	// Replaces names one proposed comparison for the lead or one new fixed value for the owner.
 	Replaces *Replacement `json:"replaces,omitempty"`
 }
 
@@ -274,9 +272,16 @@ func (decision Decision) Covers(ref Ref) bool {
 // IsOwnersAct reports whether decision names an act only the owner takes.
 func (decision Decision) IsOwnersAct() bool { return decision.OwnersAct != "" }
 
-// answeredByHand says no recommendation stands in for the decision's answer: it changes a standing rule, which the lead
-// answers, or is an act only the owner takes.
-func (decision Decision) answeredByHand() bool { return decision.Doctrine || decision.IsOwnersAct() }
+// LeadAnswers identifies an explicit engineering decision, derived from the proposed action.
+// A frozen control needs neither a routing flag nor intervention by the owner.
+func (decision Decision) LeadAnswers() bool {
+	return !decision.IsOwnersAct() && (decision.Doctrine || decision.Replaces != nil && !decision.Replaces.Accepts())
+}
+
+// answeredByHand says a recommendation alone cannot authorize this decision.
+func (decision Decision) answeredByHand() bool {
+	return decision.LeadAnswers() || decision.IsOwnersAct()
+}
 
 // Load reads the plan from path (Path when empty).
 func Load(path string) (Plan, error) {
@@ -304,6 +309,10 @@ func parsePlan(data []byte, validate func(Plan) error) (Plan, error) {
 // Save writes the plan back to path (Path when empty).
 func Save(path string, d Plan) error {
 	d.ParagraphsBefore, d.DoctrineBefore = nil, nil
+	// Check the decision while its authority and options are still present.
+	if err := ValidateReplacements(d); err != nil {
+		return err
+	}
 	// An answered decision decides nothing more: every reader passes over it, so it waits for the next landing's message.
 	for _, decision := range d.Decisions {
 		if decision.Answer != "" {

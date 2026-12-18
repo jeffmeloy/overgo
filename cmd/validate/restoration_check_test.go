@@ -373,7 +373,7 @@ func TestFiledLoadControlPreservesHistory(t *testing.T) {
 }
 
 // TestRestorationControlsRequireTheExactScopeDecision holds a matched control to standing in for a pin only under an
-// owner's scope-change decision that approved replacing exactly that pin with exactly that control, on the trunk before
+// explicit decision that approved replacing exactly that pin with exactly that control, on the trunk before
 // the candidate was measured (linux-evidence/decisions). Nine loads' pins cannot be verified, their attempts having
 // recorded no start, and each control shows its candidate back. One approval, held by the trunk before the candidate's
 // first trial, restores its key. A control with no decision, one whose decision is still open, one whose approval names
@@ -431,7 +431,7 @@ func TestRestorationControlsRequireTheExactScopeDecision(t *testing.T) {
 		t.Fatalf("-check-restoration-controls load-time listed %v (%v):\n%s\nwant each of the %d loads once", slices.Sorted(maps.Keys(controls)), err, output, len(names))
 	}
 	for name, want := range map[string]string{
-		"approved": "restored: ", "undecided": "unapproved: no owner's scope-change decision approves", "open": "unapproved: ", "pin": "unapproved: ",
+		"approved": "restored: ", "undecided": "unapproved: no decision approves", "open": "unapproved: ", "pin": "unapproved: ",
 		"control": "unapproved: ", "late": "approved late: the trunk first held replace-late's approval", "local": "unapproved: ", "revoked": "unapproved: ",
 		"reapproved": "approved late: the trunk first held replace-reapproved's approval",
 	} {
@@ -454,12 +454,12 @@ func TestRestorationControlsRequireTheExactScopeDecision(t *testing.T) {
 	}
 }
 
-// openDecision is the owner's open question whether to replace name's pin with its frozen control, blocking the step
+// openDecision is the lead's open question whether to replace name's pin with its frozen control, blocking the step
 // that judges its key (plan.ReplacementGates).
 func openDecision(fixture *restorationFixture, name, reason string) map[string]any {
 	return map[string]any{"id": "replace-" + name, "question": "Replace the pin of the " + name + " load with its matched control?",
 		"options": []string{"replace the pin with the matched control", "keep the pin"}, "recommendation": "replace the pin with the matched control", "asked": "2026-12-13",
-		"owners_act": "scope-change", "blocks": []string{"row-" + name + "/do"},
+		"blocks":   []string{"row-" + name + "/do"},
 		"replaces": map[string]any{"key": fixture.keys[name], "pin": fixture.targets[name], "control": fixture.protocols[name].ID.String(), "reason": reason}}
 }
 

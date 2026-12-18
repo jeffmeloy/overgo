@@ -10,21 +10,21 @@ import (
 )
 
 // TestAReplacementIsApprovedForOneKeyPinAndControl holds a decision that asks to replace a restoration pin with its
-// matched control to asking for exactly one (linux-evidence/decisions): the owner's scope-change, offering exactly
+// matched control to asking for exactly one (linux-evidence/decisions): the lead's decision, offering exactly
 // ReplaceThePin and KeepThePin, of one key, with its pin, its control and a reason. A blanket key naming two, a missing
 // pin or reason, a missing control under a control's answers, another act, other options and a second open decision
 // for the same key are refused. Saved
 // answered with ReplaceThePin, its replacement is kept in the plan's approvals under the decision's name, which landings
 // keep; answered KeepThePin, nothing is approved. Open, it blocks each step it gates (ReplacementGates,
 // restoration-evidence/admission): the decline its key names and the grouped check of matched controls, refused where
-// it blocks either not, while a decline of another key is no gate of it and is dispatched as the owner considers.
+// it blocks either not, while a decline of another key is no gate of it and is dispatched while the lead decides.
 func TestAReplacementIsApprovedForOneKeyPinAndControl(t *testing.T) {
 	t.Parallel()
 	replacement := Replacement{Key: "scorecard-regressed-c24f1dc88d442313", Pin: 900.563, Control: "evidence:sha256:" + "ab", Reason: "its load start was never recorded"}
 	decision := func(id string, change func(*Decision)) Decision {
 		asked := replacement
 		made := Decision{ID: id, Question: "Replace the pin with its matched control?", Options: []string{ReplaceThePin, KeepThePin}, Recommendation: ReplaceThePin,
-			Asked: "2026-12-13", OwnersAct: OwnersActScopeChange, Replaces: &asked}
+			Asked: "2026-12-13", Replaces: &asked}
 		if change != nil {
 			change(&made)
 		}
@@ -42,8 +42,8 @@ func TestAReplacementIsApprovedForOneKeyPinAndControl(t *testing.T) {
 		"other options": func(made *Decision) {
 			made.Options, made.Recommendation = []string{ReplaceThePin, "keep the pin for now"}, ReplaceThePin
 		},
-		"a named approval":  func(made *Decision) { made.Replaces.Decision = "replace" },
-		"no owner's answer": func(made *Decision) { made.OwnersAct = "" },
+		"a named approval": func(made *Decision) { made.Replaces.Decision = "replace" },
+		"owner hold":       func(made *Decision) { made.OwnersAct = OwnersActScopeChange },
 	} {
 		if err := Validate(Plan{Campaign: "fixture", Decisions: []Decision{decision("replace", change)}}); err == nil {
 			t.Errorf("a replacement decision with %s is accepted, want it refused", name)
@@ -93,6 +93,39 @@ func TestAReplacementIsApprovedForOneKeyPinAndControl(t *testing.T) {
 	}
 }
 
+// TestMatchedControlIsALeadDecision follows a frozen comparison through dispatch without any routing flags.
+// Independent work runs while the decision is open. The last row requires the lead's explicit pretrial answer.
+func TestMatchedControlIsALeadDecision(t *testing.T) {
+	t.Parallel()
+	document := decisionFixture()
+	key := "scorecard-regressed-0000000000000001"
+	document.Items[0].Steps[0].Verify = "go run ./cmd/validate -scorecard -gap " + key + " -target 1"
+	decision := &document.Decisions[0]
+	decision.Options, decision.Recommendation = []string{ReplaceThePin, KeepThePin}, ReplaceThePin
+	decision.Replaces = &Replacement{Key: key, Pin: 1, Reason: "measure the same load", Control: "evidence:sha256:" + strings.Repeat("a", 64)}
+	testcheck.NoError(t, Validate(document))
+	if got := DispatchOf(document); got.Item != "second" || got.Waiting != "" {
+		t.Fatalf("independent work stalled: %+v", got)
+	}
+	document.Items = document.Items[:1]
+	got := DispatchOf(document)
+	if got.Item != "" || len(got.Decided) != 0 || len(got.Answer) != 1 || got.Answer[0] != decision.ID ||
+		!strings.Contains(got.Line, "the lead answers it now") || strings.Contains(got.Line, "owner") {
+		t.Fatalf("want an explicit lead answer without an owner hold or automatic approval, got %+v", got)
+	}
+	if _, err := Advance(document, "first", "do"); err == nil {
+		t.Fatal("a recommendation alone authorized the comparison")
+	}
+	answered := testcheck.Must(Answer(document, decision.ID, ReplaceThePin))(t)
+	if got := DispatchOf(answered); got.Item != "first" || len(got.Answer) != 0 {
+		t.Fatalf("the lead answer left the row held: %+v", got)
+	}
+	decision.OwnersAct = OwnersActScopeChange
+	if err := Validate(document); err == nil || !strings.Contains(err.Error(), "lead") {
+		t.Fatalf("a technical comparison was handed to the owner: %v", err)
+	}
+}
+
 // TestAnAcceptedValueIsApprovedForOneKeyAndPin holds a decision that accepts a value in a restoration pin's place, naming
 // no control (Replacement.Accepts, linux-close/peak-acceptance), to the rules a matched control's is held to: the
 // owner's scope-change, offering exactly AcceptTheValue and KeepThePin, of one key, with a finite pin and a reason, the
@@ -112,6 +145,7 @@ func TestAnAcceptedValueIsApprovedForOneKeyAndPin(t *testing.T) {
 	}
 	testcheck.NoError(t, Validate(Plan{Campaign: "fixture", Decisions: []Decision{decision(nil)}}))
 	for name, change := range map[string]func(*Decision){
+		"no authority":      func(made *Decision) { made.OwnersAct = "" },
 		"no reason":         func(made *Decision) { made.Replaces.Reason = "" },
 		"a pin of no value": func(made *Decision) { made.Replaces.Pin = math.NaN() },
 		"an infinite pin":   func(made *Decision) { made.Replaces.Pin = math.Inf(1) },
@@ -125,6 +159,10 @@ func TestAnAcceptedValueIsApprovedForOneKeyAndPin(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "plan.json")
 	testcheck.NoError(t, Save(path, Plan{Campaign: "fixture", Decisions: []Decision{decision(func(made *Decision) { made.Answer = AcceptTheValue })}}))
+	missing := decision(func(made *Decision) { made.OwnersAct, made.Answer = "", AcceptTheValue })
+	if err := Save(path, Plan{Campaign: "fixture", Decisions: []Decision{missing}}); err == nil {
+		t.Fatal("saving an already answered change bypassed the scope check")
+	}
 	want := accepted
 	want.Decision = "replace-pin-206f3f994f77c003"
 	if saved := testcheck.Must(Load(path))(t); len(saved.Replacements) != 1 || saved.Replacements[0] != want || !saved.Replacements[0].Accepts() {

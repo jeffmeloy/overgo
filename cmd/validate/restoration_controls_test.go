@@ -23,6 +23,7 @@ import (
 	"overgo/internal/modelrecipetest"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
+	"overgo/internal/plan"
 	"overgo/internal/processlock"
 	"overgo/internal/processmeasure"
 	"overgo/internal/quietmachine"
@@ -441,7 +442,7 @@ func TestAControlTrialReadsItsInputsBytesBeforeItsDrop(t *testing.T) {
 	}
 }
 
-// TestUnapprovedControlsStartNoWork holds -restoration-controls run to starting no control the owner has not approved
+// TestUnapprovedControlsStartNoWork holds -restoration-controls run to starting no control the plan has not approved
 // on the trunk (restoration-evidence/admission, SQA-825), as its judgment would read it (scorecard.ApprovalOf): every
 // key of the protocol it runs approved for exactly its pin, since the pinned plan revision, and for exactly that
 // protocol. Eleven loads' controls are frozen, two of them as one protocol. Run without the pinned revision, which the
@@ -1408,6 +1409,20 @@ func TestRestorationCalibrationRefreezesOnChangedTerms(t *testing.T) {
 		t.Errorf("a freeze of an adequate calibration on the terms a freeze makes now said:\n%s\nwant its comparison frozen with its 4 ms margin and 16 trials an arm", said)
 	}
 
+	// The command must produce a fileable, unanswered lead decision for exactly this frozen protocol.
+	instructions := planned()
+	_, after, offered := strings.Cut(instructions, "go run ./cmd/plan -add -from -\n")
+	line, _, _ := strings.Cut(after, "\n")
+	proposal, err := plan.Parse([]byte(line))
+	if !offered || err != nil || len(proposal.Decisions) != 1 {
+		t.Fatalf("missing fileable comparison in %q: %v", instructions, err)
+	}
+	choice := proposal.Decisions[0]
+	if !choice.LeadAnswers() || choice.Answer != "" || choice.Replaces == nil || choice.Replaces.Control != protocol.ID.String() ||
+		choice.Replaces.Key != key || choice.Replaces.Pin != protocol.Comparisons[0].Target {
+		t.Errorf("wrong lead decision for %s: %+v", key, choice)
+	}
+
 	// SQA-837: a calibration frozen after its key's comparison decides the key, which moves only the calibration's own
 	// alias. A moved input refreezes it, and the comparison is neither reused, approved nor run: the plan freezes and runs
 	// the calibration, the run runs it, and once it is adequate the run says to freeze its comparison anew, which is
@@ -1422,7 +1437,7 @@ func TestRestorationCalibrationRefreezesOnChangedTerms(t *testing.T) {
 			t.Fatalf("a freeze once an adequate calibration's inputs grew to 4000 bytes, its comparison %s frozen, said:\n%s\nwant the calibration frozen anew after that comparison", older.ID, said)
 		}
 		if said := planned(); !strings.Contains(said, "its comparison "+older.ID.String()+" no longer decides it: its calibration "+refrozen.ID.String()+" was frozen after it") ||
-			strings.Contains(said, "before the run, a decision of the owner's") || strings.Contains(said, "reuses ") || !strings.Contains(said, "-restoration-controls run -keys "+key) {
+			strings.Contains(said, "before the run, the lead decides") || strings.Contains(said, "reuses ") || !strings.Contains(said, "-restoration-controls run -keys "+key) {
 			t.Errorf("a plan of a calibration frozen after its comparison said:\n%s\nwant the comparison %s neither reused nor approved, and the calibration run", said, older.ID)
 		}
 		if said := command("run"); !strings.Contains(said, "restoration control "+refrozen.ID.String()+": the control arm") || strings.Contains(said, "has not approved") {

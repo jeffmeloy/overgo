@@ -700,7 +700,7 @@ func planControls(ctx context.Context, output io.Writer, root string, store *ove
 			fmt.Fprintf(output, "   %s\n", freeze)
 		}
 		if standing.protocol != nil && !stale {
-			// The owner's scope-change decision that approves this control names it and each key's pin (plan.Replacement),
+			// The lead's pretrial decision that approves this control names it and each key's pin (plan.Replacement),
 			// blocks the steps it gates (plan.ReplacementGates), and is answered and on the trunk before the run starts
 			// (controlRefusal), so before it measures its candidate (scorecard.DecideReplacement).
 			held, err := approvals()
@@ -708,24 +708,16 @@ func planControls(ctx context.Context, output io.Writer, root string, store *ove
 				return err
 			}
 			for _, comparison := range draft.comparisons {
-				replaces, err := json.Marshal(plan.Replacement{Key: comparison.Key, Pin: targets[comparison.Key].Value, Filing: targets[comparison.Key].Filing(),
-					Control: standing.protocol.ID.String(), Reason: "<why the pin is replaced>"})
-				if err != nil {
+				approval, _ := scorecard.ApprovalOf(held.approvals, comparison.Key, targets[comparison.Key], standing.protocol.ID)
+				if approval != nil && approval.Precedes(now) {
+					continue
+				}
+				if err := printControlDecision(output, held.document, comparison, targets[comparison.Key], *standing.protocol, now); err != nil {
 					return err
 				}
-				gates := make([]string, 0)
-				for _, gated := range plan.ReplacementGates(held.document, comparison.Key) {
-					gates = append(gates, gated.String())
-				}
-				blocks, err := json.Marshal(gates)
-				if err != nil {
-					return err
-				}
-				fmt.Fprintf(output, "   before the run, a decision of the owner's (scope-change, options %q and %q) blocks %s and replaces: %s\n", plan.ReplaceThePin, plan.KeepThePin,
-					blocks, replaces)
 			}
 			if why := controlRefusal(*standing.protocol, targets, held.approvals, now); why != "" {
-				fmt.Fprintf(output, "   no run until the owner's approval is on the trunk: %s\n", why)
+				fmt.Fprintf(output, "   record the lead's decision on the trunk before running: %s\n", why)
 				continue
 			}
 		}
@@ -739,6 +731,40 @@ func planControls(ctx context.Context, output io.Writer, root string, store *ove
 			substitutionCalibrated, len(missing), strings.Join(missing, "\n  "))
 	}
 	return nil
+}
+
+// printControlDecision prepares the exact input to plan -add, leaving the lead to decide before any trial.
+// A pending decision or an answer waiting to land already names the next action.
+func printControlDecision(output io.Writer, document plan.Plan, comparison runrecord.RestorationComparison, target scorecard.Target,
+	protocol runrecord.RestorationProtocol, now time.Time) error {
+	for _, pending := range document.Decisions {
+		if pending.Replaces != nil && pending.Replaces.Key == comparison.Key {
+			_, err := fmt.Fprintf(output, "   decision %s already covers %s. See go run ./cmd/plan -decisions\n", pending.ID, comparison.Key)
+			return err
+		}
+	}
+	for _, replacement := range document.Replacements {
+		if replacement.Key == comparison.Key && replacement.Control == protocol.ID.String() {
+			_, err := fmt.Fprintf(output, "   check the filing and landing of decision %s for %s\n", replacement.Decision, comparison.Key)
+			return err
+		}
+	}
+	decision := plan.Decision{
+		ID:       "compare-" + strings.TrimPrefix(comparison.Key, "scorecard-regressed-") + "-" + protocol.ID.DigestHex()[:12],
+		Question: fmt.Sprintf("Compare %s against %.12s with %d trials per build or keep %g ms?", comparison.Key, protocol.Control, protocol.Trials, target.Value),
+		Options:  []string{plan.ReplaceThePin, plan.KeepThePin}, Recommendation: plan.ReplaceThePin, Asked: now.UTC().Format(time.DateOnly),
+		Replaces: &plan.Replacement{Key: comparison.Key, Pin: target.Value, Filing: target.Filing(), Control: protocol.ID.String(),
+			Reason: fmt.Sprintf("Measure %s on both builds from the same %s start with the frozen %g ms allowance and all protected costs.", comparison.Reading, protocol.Start, comparison.Margin)},
+	}
+	for _, gated := range plan.ReplacementGates(document, comparison.Key) {
+		decision.Blocks = append(decision.Blocks, gated.String())
+	}
+	data, err := json.Marshal(map[string][]plan.Decision{"decisions": {decision}})
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(output, "   before the run, the lead decides. Input for go run ./cmd/plan -add -from -\n%s\n", data)
+	return err
 }
 
 // calibrationPlanned prints a substitution's calibration as a calibrated plan reads it: the owner's practical cap for
@@ -779,7 +805,7 @@ func calibrationPlanned(ctx context.Context, output io.Writer, root string, draf
 // the time it is frozen. A draft whose margin awaits the substitution allowance is refused, and so is a key no control
 // can be frozen for, with every other draft frozen; under substitution calibrated, a substitution whose calibration no
 // adequate record of stands has its calibration frozen instead (freezeCalibration), and a protocol frozen with a
-// calibrated margin says the owner's decision its new identity needs before a candidate is timed.
+// calibrated margin says the lead decision its new identity needs before a candidate is timed.
 func freezeControls(ctx context.Context, output io.Writer, root string, roots dataroot.Roots, drafts []controlDraft, unresolved map[string]string, substitution string) error {
 	var refused []string
 	for _, key := range slices.Sorted(maps.Keys(unresolved)) {
@@ -834,7 +860,7 @@ func freezeControls(ctx context.Context, output io.Writer, root string, roots da
 		fmt.Fprintf(output, "froze %s for %s: control %.12s, %d inputs of %d bytes, %d trials an arm\n", protocol.ID, strings.Join(draft.keys(), ", "), protocol.Control,
 			len(protocol.Inputs), protocol.InputBytes(), protocol.Trials)
 		if draft.calibrated != nil {
-			fmt.Fprintf(output, "  a new identity carries no approval: before a candidate is timed, the owner's decision replacing %s's pin names %s (blocks restoration-controls/loads)\n",
+			fmt.Fprintf(output, "  a new identity carries no approval: before a candidate is timed, the lead's decision replacing %s's pin names %s\n",
 				strings.Join(draft.keys(), ", "), protocol.ID)
 		}
 	}
@@ -1268,10 +1294,10 @@ func runControls(ctx context.Context, output io.Writer, root string, roots datar
 	comparisons := slices.DeleteFunc(slices.Clone(protocols), func(protocol runrecord.RestorationProtocol) bool { return calibrations[protocol.ID] != nil })
 	refused, err := refusedControls(ctx, root, pinned, reader, comparisons, candidate)
 	if err != nil {
-		return errors.Join(fmt.Errorf("-restoration-controls run starts no control of %s the owner has not approved on the trunk: %w", strings.Join(keys, ", "), err), reader.Close())
+		return errors.Join(fmt.Errorf("-restoration-controls run starts no control of %s the plan has not approved on the trunk: %w", strings.Join(keys, ", "), err), reader.Close())
 	}
 	if len(refused) != 0 {
-		return errors.Join(fmt.Errorf("-restoration-controls run starts no control the owner has not approved on the trunk, and none a record of stands: %s",
+		return errors.Join(fmt.Errorf("-restoration-controls run starts no control the plan has not approved on the trunk, and none a record of stands: %s",
 			strings.Join(refused, "; ")), reader.Close())
 	}
 	identities := map[artifact.ID]map[string]artifact.ID{}

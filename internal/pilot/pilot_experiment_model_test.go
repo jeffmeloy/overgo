@@ -658,3 +658,81 @@ func TestMemoryReadoutPairsCorrectionWithIrrelevantEdits(t *testing.T) {
 		}
 	}
 }
+
+// TestFrozenWeightAuditReplaysWithoutCardOrNewDraws reconstructs the
+// sealed pairs, charges and verdict from the independent host replay.
+func TestFrozenWeightAuditReplaysWithoutCardOrNewDraws(t *testing.T) {
+	// Serial: HeldoutTIFA checks the manifest relative to the repository.
+	t.Chdir(testcheck.RepoRoot(t))
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	const dir = "weight-1c4c6dda/"
+	a := studyReading[WeightAudit](t, dir+"result", dir+"result-replay")
+	drawn := studyReading[PilotDraws](t, dir+"draws")
+	fit := studyReading[PilotWeight](t, "weight-span-9b22f29a3eb2", "weight-span-9b22f29a3eb2-replay")
+	panel := studyReading[artifact.ID](t, "weight-panel-a32236c87dc5", "weight-panel-a32236c87dc5-replay")
+	if !reflect.DeepEqual(a.Draws, drawn) || drawn.Projection != panel || fit.Package == nil || a.Package != fit.Package.Receipt ||
+		a.Ranks != [2]int{64, 48} || a.Ranks != [2]int{fit.TeacherRank, fit.Rank} || a.Cap != 3_376_123_682_844 ||
+		a.Renderer != "62d4239504069c14d063d64fa49d89c59690428d" || a.Build != "b5b1d60943dd78579caa2a9a12c79e54fb095a4f" ||
+		a.Estimator.DigestHex() != "715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378" {
+		t.Fatal("changed inputs, rank, cap, renderer or judge")
+	}
+	selected := studyReading[TIFASample](t, "weight-panel-a32236c87dc5-selection")
+	sample := testcheck.Must(HeldoutTIFA(roots.Dataset("tifa_v1.0", "tifa_v1.0_question_answers.json"), roots, selected.Cases, selected.Seed))(t)
+	var p weightPanel
+	var err error
+	p.Depth, p.Retention, p.SourceSeeds, err = sample.weightDraws(sample.remaining)
+	testcheck.NoError(t, err)
+	pairs, total, err := p.weightPairs(drawn)
+	testcheck.NoError(t, err)
+	if sample.Selection != selected.Selection || len(pairs) != 10 || len(drawn.Draws) != 25 || len(a.Previews) != 15 || len(a.Depth) != 5 || len(a.Retention) != 5 {
+		t.Fatal("changed or incomplete weight sample")
+	}
+	var serving [2]pilotCost
+	for _, pair := range pairs {
+		for k, d := range pair {
+			testcheck.NoError(t, serving[k].add(d.pilotExpense))
+		}
+	}
+	for i, d := range a.Depth {
+		if d.Family != p.Depth[i].Family || d.Pixels != 1048576 || d.Missing != "" {
+			t.Fatal("changed depth population", i, d)
+		}
+		for j, original := range [3]PilotDraw{drawn.Draws[i], pairs[i][0], pairs[i][1]} {
+			v := a.Previews[i*3+j]
+			if v.Arm != original.Arm || v.Case != original.Case || v.Seed != original.Seed || !v.Image.Valid() {
+				t.Fatal("unpaired preview", i, j)
+			}
+			testcheck.NoError(t, total.add(v.pilotExpense))
+		}
+	}
+	for _, j := range a.Judged {
+		if !j.Plan.Valid() || !j.Report.Valid() || j.Device <= 0 {
+			t.Fatal("missing judgment")
+		}
+		testcheck.NoError(t, total.add(j.pilotExpense))
+	}
+	for i, r := range a.Retention {
+		if d := p.Retention[i]; r.Family != d.Family || r.Count != len(d.Item.Questions) || len(r.Accepted[0]) != r.Count || len(r.Accepted[1]) != r.Count {
+			t.Fatal("retention family lost questions", i)
+		}
+	}
+	probe := studyReading[ProbeResult](t, "probe-result", "probe-replay")
+	var capture pilotCost
+	for _, d := range probe.Draws.Draws {
+		if d.Arm == fit.Site+"/ridge" || d.Arm == fit.Site+"/shuffled-match" {
+			testcheck.NoError(t, capture.add(d.pilotExpense))
+		}
+	}
+	if probe.Receipt != fit.Probe || capture.Device <= 0 || a.Capture != capture || a.Fit != (pilotCost{Wall: fit.Wall, CPU: fit.CPU}) ||
+		a.Serving != serving || a.Cost != total || total.Device != 1856975582037 || total.Peak != 24746528768 || total.Failures != 0 {
+		t.Fatal("changed shared, serving or audit charge", capture, serving, total)
+	}
+	receipt := a.Receipt
+	a.Receipt = artifact.ID{}
+	a.verdict()
+	if receipt.DigestHex() != "e3e9bbe19bb2d2bd6205e346a0e93f286fe71ab1ec33d6a4397d19476d6fd954" || receipt != testcheck.Must(artifact.JSONID(artifact.KindEvidence, a))(t) ||
+		a.Order != (weightTest{Wins: 3, Losses: 2, Ties: 0, Missing: 0, Families: 5, Tail: 0.5}) || a.Answers != (weightTest{Wins: 0, Losses: 0, Ties: 34, Missing: 0, Families: 5, Tail: 1}) || a.Decision != "inconclusive depth change" {
+		t.Fatal("changed paired evidence", receipt, a.Order, a.Answers, a.Decision)
+	}
+	t.Log(a.Summary())
+}

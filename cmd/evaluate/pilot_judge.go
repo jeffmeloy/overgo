@@ -114,6 +114,7 @@ func (o pilotOptions) judgePilotImages(ctx context.Context, store *overgodb.Stor
 		if err != nil {
 			return err
 		}
+		fmt.Fprintln(os.Stderr, outcome.Summary())
 		return json.NewEncoder(os.Stdout).Encode(outcome)
 	}
 	if o.judgeTemplate != "" {

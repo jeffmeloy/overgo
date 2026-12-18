@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"slices"
@@ -122,6 +123,23 @@ type weightTest struct {
 	Missing  int     `json:"missing"`
 	Families int     `json:"families"`
 	Tail     float64 `json:"one_sided_tail"`
+}
+
+// Summary keeps harm and cost visible even when the first failed condition
+// determines the verdict. Each arm has the full question denominator.
+func (a WeightAudit) Summary() string {
+	report := evaluation.WeightComparison{Ranks: a.Ranks}
+	for arm, cost := range a.Serving {
+		report.Device[arm], report.Peak[arm] = cost.Device, cost.Peak
+	}
+	for _, family := range a.Retention {
+		report.AddFamily(family.Count, family.Accepted)
+	}
+	t := a.Order
+	return fmt.Sprintf("%s Depth over %d families had %d wins, %d losses, %d ties, %d missing (one-sided tail %g). "+
+		"Audit used %s of %s on device, failed attempts %d. Shared capture took %s on device and fitting took %s on the host. Verdict was %s.",
+		report, t.Families, t.Wins, t.Losses, t.Ties, t.Missing, t.Tail,
+		a.Cost.Device, a.Cap, a.Cost.Failures, a.Capture.Device, a.Fit.Wall, a.Decision)
 }
 
 func (t *weightTest) compare(sign int) int64 {

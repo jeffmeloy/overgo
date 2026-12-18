@@ -493,6 +493,7 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 				if err != nil {
 					return err
 				}
+				fmt.Fprintln(os.Stderr, report.Summary())
 				return json.NewEncoder(os.Stdout).Encode(report)
 			}
 			if !o.weightPanel.Valid() && o.judgeWeights == "" {

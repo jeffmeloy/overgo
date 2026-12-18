@@ -20,3 +20,14 @@ func TestCompileTwoLayerProjectionF32RejectsGeometryMismatch(t *testing.T) {
 		t.Fatal("expected projection geometry error")
 	}
 }
+
+// TestCenteredProjectionPreservesCancellation checks that two large
+// opposing products leave the small middle term and the target bias.
+func TestCenteredProjectionPreservesCancellation(t *testing.T) {
+	t.Parallel()
+	p := CenteredProjection{Source: []float32{0, 1, 0}, Target: []float32{3}, Weight: []float32{4096, 1, -4096}}
+	got := testcheck.Must(p.Project([]float32{4096, 2, 4096, 4096, 1, 4096}))(t)
+	if !reflect.DeepEqual(got, []float32{4, 3}) {
+		t.Fatalf("centered projection %v lost the unit contribution", got)
+	}
+}

@@ -102,8 +102,11 @@ func (p CenteredProjection) Project(values []float32) ([]float32, error) {
 	for i, v := range values {
 		centered[i] = v - p.Source[i%x]
 	}
+	// Keep the upstream FP32 subtraction. Summing the signed products in
+	// FP32 lost small terms on the matched donor panel. Round once after
+	// adding the target mean, including on the single-row path.
 	out := make([]float32, n)
-	hostmath.LinearBias(out, centered, p.Weight, p.Target, rows, x, y)
+	hostmath.LinearF64(out, centered, p.Weight, p.Target, rows, x, y)
 	if !checked.AllFinite32(out) {
 		return nil, errors.New("representation: nonfinite centered projection")
 	}

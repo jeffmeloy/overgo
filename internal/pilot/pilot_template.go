@@ -199,9 +199,40 @@ type calibrationFit struct {
 	Best    int          `json:"best"`
 }
 
+// matchedDonors applies the released key to the same 2B rows used for the
+// local fit. Both fitted keys use the same target, masks and FP16 export.
+func (q QualifiedRelease) matchedDonors(data pilotData, small captureRows, published representation.CenteredProjection, emit func(string, [][]byte) error) (calibrationFit, calibrationFit, error) {
+	var smallFit, largeFit calibrationFit
+	rows, err := data.requests.projectKey(small, published)
+	if err != nil {
+		return smallFit, largeFit, err
+	}
+	if err := emit("published-2b", rows); err != nil {
+		return smallFit, largeFit, err
+	}
+	for _, arm := range []struct {
+		name   string
+		source captureRows
+		fit    *calibrationFit
+	}{{"matched-2b", small, &smallFit}, {"matched-4b", data.donor, &largeFit}} {
+		data.donor, q.donorWidth = arm.source, arm.source.Cost.Width
+		*arm.fit, err = q.exportRidge(data, arm.name, false, emit)
+		if err != nil {
+			return smallFit, largeFit, err
+		}
+	}
+	return smallFit, largeFit, nil
+}
+
 // calibrateRidge varies the fit mask at fixed alpha before adopting the upstream
 // weighting, validation and on-disk precision. Only the last arm uses the selected key.
 func (q QualifiedRelease) calibrateRidge(data pilotData, emit func(string, [][]byte) error) (calibrationFit, error) {
+	return q.exportRidge(data, "published-format", true, emit)
+}
+
+// exportRidge uses the same weighted solve for both donors. The historical
+// panel also records the intermediate maps before weighting and export.
+func (q QualifiedRelease) exportRidge(data pilotData, name string, controls bool, emit func(string, [][]byte) error) (calibrationFit, error) {
 	var out calibrationFit
 	pre, w, err := data.requests.prefixWeights()
 	if err != nil {
@@ -215,58 +246,62 @@ func (q QualifiedRelease) calibrateRidge(data pilotData, emit func(string, [][]b
 		}
 		return emit(name, values)
 	}
-	for _, all := range []bool{false, true} {
-		fit, dev, err := q.alignedRows(data.requests, data.donor, data.native, all)
-		if err != nil {
-			return out, err
-		}
-		f, err := composition.FitThinRidge(fit.source, fit.target, nil)
+	fit, dev, err := q.alignedRows(data.requests, data.donor, data.native, true)
+	if err != nil {
+		return out, err
+	}
+	out.All = len(fit.source)
+	_, out.Content = data.requests.sequences(true)
+	if controls {
+		content, _, err := q.splitRows(data.requests, data.donor, data.native)
 		if err != nil {
 			return out, err
 		}
 		// Alpha one was selected by the frozen content-only pilot.
-		if !all {
-			out.Content = len(fit.source)
-			if err := fixed("content", f, math.Max(f.Mean, 1e-12)); err != nil {
+		for _, arm := range []struct {
+			name string
+			rows pilotInputs
+		}{{"content", content}, {"all", fit}} {
+			f, err := composition.FitThinRidge(arm.rows.source, arm.rows.target, nil)
+			if err != nil {
 				return out, err
 			}
-			continue
+			if err := fixed(arm.name, f, math.Max(f.Mean, 1e-12)); err != nil {
+				return out, err
+			}
 		}
-		out.All = len(fit.source)
-		if err := fixed("all", f, math.Max(f.Mean, 1e-12)); err != nil {
-			return out, err
-		}
-		fit.halfInputs()
-		dev.halfInputs()
-		f, err = composition.FitThinRidge(fit.source, fit.target, w)
-		if err != nil {
-			return out, err
-		}
+	}
+	fit.halfInputs()
+	dev.halfInputs()
+	f, err := composition.FitThinRidge(fit.source, fit.target, w)
+	if err != nil {
+		return out, err
+	}
+	if controls {
 		if err := fixed("weighted", f, math.Max(f.Mean, 1e-12)); err != nil {
 			return out, err
 		}
-		selection, err := dev.measure(f, f.TargetCenter, pilotAlphas())
-		if err != nil {
-			return out, err
-		}
-		out.Trials, out.Best = selection.Trials, selection.Best
-		best := out.Trials[out.Best]
+	}
+	selection, err := dev.measure(f, f.TargetCenter, pilotAlphas())
+	if err != nil {
+		return out, err
+	}
+	out.Trials, out.Best = selection.Trials, selection.Best
+	best := out.Trials[out.Best]
+	if controls {
 		if err := fixed("selected", f, best.Penalty); err != nil {
 			return out, err
 		}
-		key, err := halfKey(f, best.Penalty)
-		if err != nil {
-			return out, err
-		}
-		values, err := data.requests.projectKey(data.donor, key)
-		if err != nil {
-			return out, err
-		}
-		if err := emit("published-format", values); err != nil {
-			return out, err
-		}
 	}
-	return out, nil
+	key, err := halfKey(f, best.Penalty)
+	if err != nil {
+		return out, err
+	}
+	values, err := data.requests.projectKey(data.donor, key)
+	if err != nil {
+		return out, err
+	}
+	return out, emit(name, values)
 }
 
 // cachedNative is a separate control after the reference key. Only the empty

@@ -245,8 +245,14 @@ func pairedPilotVerdict(cases []SliceCase, native, arm PilotReading, metric stri
 			continue
 		}
 		before, after := a.Spatial, b.Spatial
-		if metric != "swaps" {
+		switch metric {
+		case "photo":
+			before, after = a.Photo, b.Photo
+		case "joint", "protected":
 			before, after = before && a.Photo, after && b.Photo
+		case "swaps":
+		default:
+			return evaluation.PresetVerdict{}, errors.New("evaluation: unknown paired pilot metric")
 		}
 		net := nets[a.Family]
 		switch {

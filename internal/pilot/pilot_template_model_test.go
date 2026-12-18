@@ -267,3 +267,40 @@ func TestMatchedDonorFitsReplayTheSameOpenCaptions(t *testing.T) {
 		}
 	}
 }
+
+// TestMatchedDonorControlsShareTheSameProjection exercises the actual three-arm
+// panel against the original implementation on byte-identical hidden states.
+func TestMatchedDonorControlsShareTheSameProjection(t *testing.T) {
+	t.Parallel()
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	dir := roots.References("platokeys-0749065b")
+	ref := openCalibrationReference(t, filepath.Join(dir, "matched-donors.safetensors"), "51b7b44fd59a5a1d8ab6bf37aa7d8e5119ad925f7274e8a7deec384c8a65c1f6")
+	read := func(name string) []float32 { return testcheck.Must(safetensors.ReadF32(ref.Tensors[name]))(t) }
+	q, data := calibrationRows(t, dir, 2560, read("4b.hidden"))
+	_, small := calibrationRows(t, dir, 2048, read("2b.hidden"))
+	key := testcheck.Must(publishedRidge(roots))(t)
+	var names []string
+	a, b, err := q.matchedDonors(data, small.donor, key, func(name string, values [][]byte) error {
+		i := len(names)
+		names = append(names, name)
+		if i >= 3 || len(values) != 11 {
+			t.Fatal("unexpected output", name, len(values))
+		}
+		want := [3]string{"published", "2b.local", "4b.local"}[i]
+		width := [3]int{2048, 2048, 2560}[i]
+		raw := bytes.Join(values, nil)
+		compareConditioning(t, name, capturedValues[float32](raw, len(raw)/4, 0), read(want), width)
+		if got := artifact.SHA256Hex(raw); got != [3]string{
+			"46c5b7d0b6358fa1bfed7a687d4f3e7ea37cb752bf39172c6ca9290202ce5153",
+			"7d438ef737b1ab84a42e6c18f41526d2b6f61c10e25d2098c13559d7bc9a4b09",
+			"3dcaa705e0e8310f3ae8fe44ba9dd6d49cc1cd22dd40352949e5d5bc746a439b",
+		}[i] {
+			t.Error("different product", name, got)
+		}
+		return nil
+	})
+	testcheck.NoError(t, err)
+	if !slices.Equal(names, []string{"published-2b", "matched-2b", "matched-4b"}) || !a.matched() || !b.matched() || a.Trials[a.Best].Alpha != 0.3 || b.Trials[b.Best].Alpha != 0.3 {
+		t.Fatal("changed panel or calibration", names, a, b)
+	}
+}

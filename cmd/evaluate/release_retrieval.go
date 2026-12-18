@@ -300,6 +300,9 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 			if options.weightInputs != "" {
 				return errors.New("evaluate: expected a frozen weight package")
 			}
+			if options.template != "" {
+				return errors.New("evaluate: expected a frozen search or original calibration receipt")
+			}
 			if options.drawTemplate != "" || options.replayTemplate != "" {
 				return errors.New("evaluate: expected a calibration receipt")
 			}

@@ -156,7 +156,7 @@ func TestPilotComparisonSeparatesDrawingAndJudging(t *testing.T) {
 	roots, _ := overgodbtest.DataRoot(t)
 	t.Setenv(dataroot.Env, filepath.Dir(roots.Store))
 	flags := []string{"-qualify-release", "missing.json", "-bind-pilots", "handoff", "-model-path", "native", "-pilot-baseline", "baseline", "-pilot-donor", "donor"}
-	for key, want := range map[string]string{"-replay-pilot-calibration": "evaluate: expected a calibration receipt", "-prepare-pilot-calibration": "evaluate: expected a frozen search receipt", "-draw-pilot-calibration": "evaluate: expected a calibration receipt", "-judge-pilot-calibration": "usage: judging pilots or comparisons requires -judge and -projector"} {
+	for key, want := range map[string]string{"-replay-pilot-calibration": "evaluate: expected a calibration receipt", "-prepare-pilot-calibration": "evaluate: expected a frozen search or original calibration receipt", "-draw-pilot-calibration": "evaluate: expected a calibration receipt", "-judge-pilot-calibration": "usage: judging pilots or comparisons requires -judge and -projector"} {
 		if err := runEvaluationCommand(append(flags, key, "ridge")...); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s accepted an unbound name or gave the wrong refusal: %v", key, err)
 		}

@@ -1,6 +1,8 @@
 package pilot
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -232,5 +234,116 @@ func TestPilotSearchFreezesOnePassAndChargesSharedAttempts(t *testing.T) {
 	charge.Wall = time.Duration(math.MaxInt64)
 	if _, err := run(); err == nil {
 		t.Fatal("wrapped search budget")
+	}
+}
+
+// TestMatchedDonorScreenKeepsRequestsAndCostsPaired checks the receipt on the
+// wire and a family whose photo and spatial answers move in opposite directions.
+func TestMatchedDonorScreenKeepsRequestsAndCostsPaired(t *testing.T) {
+	t.Parallel()
+	id := func(kind artifact.Kind, name string) artifact.ID { return testutil.ArtifactID(t, kind, name) }
+	parent := id(artifact.KindEvidence, "original")
+	projection := id(artifact.KindEvidence, "matched")
+	report := TemplateCalibration{Receipt: projection, Search: id(artifact.KindEvidence, "search"), Cap: time.Minute}
+	names := []string{"published-2b", "matched-2b", "matched-4b"}
+	var panel drawPanel
+	for _, name := range names {
+		rows := id(artifact.KindOutput, name)
+		report.Arms = append(report.Arms, templateArm{Name: name, Rows: rows})
+		panel.report.Arms = append(panel.report.Arms, projectionArm{Name: name, Rows: rows})
+	}
+	for _, width := range []int{2048, 2560} {
+		report.Captures = append(report.Captures, PilotCapture{Width: width, Positions: 688, FitPositions: 256, Stage: id(artifact.KindEvidence, fmt.Sprint(width)), Attempts: 1, Device: time.Second, Wall: time.Second, Peak: 1})
+	}
+	fit := calibrationFit{Prefix: 6, Content: 256, All: 456}
+	for _, alpha := range pilotAlphas() {
+		fit.Trials = append(fit.Trials, ridgeTrial{Alpha: alpha, Penalty: alpha * 2, RidgeScore: RidgeScore{Rows: 222}})
+	}
+	report.Fit = fit
+	decode := func(small *calibrationFit) TemplateCalibration {
+		r := report
+		testcheck.NoError(t, json.Unmarshal(testcheck.Must(json.Marshal(map[string]any{"parent": parent, "small_fit": small}))(t), &r))
+		return r
+	}
+	report = decode(&fit)
+	ids := testcheck.Must(report.rows())(t)
+	if len(ids) != 3 || report.stage(id(artifact.KindRecipe, "native"), ids).Operation != parent {
+		t.Fatal("matched controls share the old search stage", ids)
+	}
+	reject := func(r TemplateCalibration) {
+		t.Helper()
+		if _, err := r.rows(); err == nil {
+			t.Fatal("accepted incomplete calibration")
+		}
+	}
+	reject(decode(nil))
+	fit.Best++
+	reject(decode(&fit))
+	report.Captures[0].FitPositions = 0
+	reject(report)
+	report.Captures[0].FitPositions = 256
+	report.Captures[1].Stage = artifact.ID{}
+	reject(report)
+	report.Captures[1].Stage = id(artifact.KindEvidence, "2560")
+	report.Arms[0], report.Arms[1] = report.Arms[1], report.Arms[0]
+	reject(report)
+	report.Arms[0], report.Arms[1] = report.Arms[1], report.Arms[0]
+	report.Arms[0].Rows = report.Arms[1].Rows
+	reject(report)
+	report.Arms[0].Rows = ids[0]
+
+	cases := []SliceCase{{Name: "left", Swaps: "right", Seed: 4, Protected: true}, {Name: "right", Swaps: "left", Seed: 4, Protected: true}}
+	q := QualifiedRelease{slice: ControlSlice{search: map[composition.SearchView][]SliceCase{composition.DevelopmentView: cases}}}
+	var prior pilotPass
+	drawn := PilotDraws{Projection: projection}
+	failure := pilotExpense{Failure: "failed earlier", Device: time.Second, Wall: time.Second}
+	judged := PilotJudgments{Projection: projection, PriorFailures: map[string]pilotExpense{id(artifact.KindRun, "earlier").String(): failure}}
+	for _, name := range append([]string{"native", "ridge"}, names...) {
+		r := PilotReading{Arm: name, Plan: id(artifact.KindProfile, name), Report: id(artifact.KindEvaluation, name), Device: time.Second, Wall: time.Second, Peak: 2}
+		for j, c := range cases {
+			d := PilotDraw{Arm: name, Case: testcheck.Must(artifact.JSONID(artifact.KindEvidence, c))(t), Request: id(artifact.KindFile, c.Name), Run: id(artifact.KindRun, name+c.Name), Seed: c.Seed, Image: id(artifact.KindOutput, name+c.Name), pilotExpense: pilotExpense{Device: time.Second, Wall: time.Second, Peak: 4}}
+			v := PilotVerdict{Case: d.Case, Family: "swap", Run: d.Run, Photo: name == names[0], Spatial: name != names[0]}
+			if name == names[2] && j == 1 {
+				d.Image, d.Failure = artifact.ID{}, "lost"
+				v.Spatial, v.Failure = false, d.Failure
+			}
+			r.Cases = append(r.Cases, v)
+			if name == "native" || name == "ridge" {
+				prior.Draws.Draws = append(prior.Draws.Draws, d)
+			} else {
+				drawn.Draws = append(drawn.Draws, d)
+			}
+		}
+		r.countAnswers()
+		if name == "native" || name == "ridge" {
+			prior.Judged.Arms = append(prior.Judged.Arms, r)
+		} else {
+			judged.Arms = append(judged.Arms, r)
+		}
+	}
+	run := func() (TemplateResult, error) {
+		return q.templateResult(panel, prior, report, drawn, judged, pilotCost{Wall: 2 * time.Second, Device: 2 * time.Second})
+	}
+	got := testcheck.Must(run())(t)
+	photo := testcheck.Must(pairedPilotVerdict(cases, judged.Arms[0], judged.Arms[1], "photo"))(t)
+	if got.Cost.Failures != 2 || got.Cost.Device != 12*time.Second || got.Cost.Peak != 4 || got.CacheEffect.Arm != "" || photo.Losses != 2 || photo.Media != 1 {
+		t.Fatal("incorrect costs or family pairing", got.Cost, photo)
+	}
+	for _, change := range []func(*PilotDraw){
+		func(d *PilotDraw) { d.Seed++ }, func(d *PilotDraw) { d.Request = drawn.Draws[1].Request }, func(d *PilotDraw) { d.Device = 0 },
+		func(d *PilotDraw) { d.Run = drawn.Draws[0].Run }, func(d *PilotDraw) { d.Run = prior.Draws.Draws[0].Run },
+	} {
+		d, v := &drawn.Draws[2], &judged.Arms[1].Cases[0]
+		saved := *d
+		change(d)
+		v.Run = d.Run
+		if _, err := run(); err == nil {
+			t.Fatal("accepted changed draw", d)
+		}
+		*d, v.Run = saved, saved.Run
+	}
+	judged.Arms[1].Wall = 0
+	if _, err := run(); err == nil {
+		t.Fatal("uncharged judge")
 	}
 }

@@ -37,6 +37,23 @@
       ]
     },
     {
+      "id": "donor-screen",
+      "title": "Isolate the published PlatoKeys photo result on the existing development prompts before any sealed MOSS audit.",
+      "steps": [
+        {
+          "id": "matched-2b",
+          "title": "Draw published 2B, matched 2B and matched 4B once each on the ten frozen MOSS development requests. Judge blind, report spatial, photo and full TIFA, then replay on the host.",
+          "verify": "go test -count=1 ./internal/pilot -run '^TestMatchedDonorScreenKeepsRequestsAndCostsPaired$' \u0026\u0026 go test -tags=modeltest -count=1 ./internal/pilot -run '^(TestMatchedDonorFitsReplayTheSameOpenCaptions|TestMatchedDonorScreenReplaysAllThreeArms)$'",
+          "card_work": true,
+          "files": [
+            "internal/pilot",
+            "cmd/evaluate"
+          ],
+          "rationale": "Use the same current projection and renderer for all three arms. Keep prior images historical. Freeze requests, seeds and independent judge. Keep the device cap of 3376.124 seconds and record reloads, attempts and failures. Do not infer unknown upstream training data or promote a recipe."
+        }
+      ]
+    },
+    {
       "id": "qwen4",
       "title": "Qualify native Q8_0 without relaxing any bound. Test accumulated routing drift against the pinned parent. Changing only the first disputes failed. Forcing routes from layer 8 is diagnostic only. Never serve exact products, oracle routes or prompt-specific fixes.",
       "steps": [
@@ -94,23 +111,6 @@
             "internal/cuda/executor"
           ],
           "rationale": "The 81-frame, inpaint, control and camera requests took 241.6, 119.8, 198.1 and 111.9 seconds against 224.6, 109.8, 179.5 and 98.5. Control used 15.27 GiB against 14.39. Bind matched inputs, graphs and outputs. Share changes only where traces show a common cost and keep each independent target."
-        }
-      ]
-    },
-    {
-      "id": "donor-screen",
-      "title": "Isolate the published PlatoKeys photo result on the existing development prompts before any sealed MOSS audit.",
-      "steps": [
-        {
-          "id": "matched-2b",
-          "title": "Render the missing matched 2B export on all ten development requests. Compare it with published 2B and matched 4B using the frozen MOSS draws and independent judge. Replay the results on the host.",
-          "verify": "go test -count=1 ./internal/pilot -run '^TestMatchedDonorScreenKeepsRequestsAndCostsPaired$' \u0026\u0026 go test -tags=modeltest -count=1 ./internal/pilot -run '^(TestMatchedDonorFitsReplayTheSameOpenCaptions|TestMatchedDonorScreenReplaysAllThreeArms)$'",
-          "card_work": true,
-          "files": [
-            "internal/pilot",
-            "cmd/evaluate"
-          ],
-          "rationale": "At c0a2efbb5 both local fits reproduced the original implementation on the same 20 captions. Fix the exports, requests, seeds, judge and budget before drawing. Require exact identity for reuse. Report all attempts, reloads, spatial and photo answers and full TIFA separately. No sealed examples, causal claim about unknown upstream data or promotion."
         }
       ]
     },

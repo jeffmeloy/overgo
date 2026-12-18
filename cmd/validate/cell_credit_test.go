@@ -190,7 +190,7 @@ func TestCellCreditSurvivesAKilledRun(t *testing.T) {
 		t.Fatal("a directory holding undeclared content could not earn credit")
 	}
 	testcheck.NoError(t, os.Remove(filepath.Join(directory, "unlisted.bin")))
-	linked := filepath.Join(roots.References(), "tokenizer.json")
+	linked := filepath.Join(roots.RoleRoot(dataroot.RoleReferences), "tokenizer.json")
 	write(linked, "{}")
 	link := filepath.Join(directory, "tokenizer.json")
 	testcheck.NoError(t, os.Symlink(linked, link))
@@ -335,7 +335,7 @@ func main() {
 	reading := latentvideo.UpscaleReading{Read: "2026-12-10", Levels: []latentvideo.LevelReading{{Level: "high", Factor: 2, VMAF: 99}}}
 	testcheck.Must(latentvideo.WriteUpscaleReading(roots, reading))(t)
 	testcheck.WriteTextFile(t, roots.Datasets, "a panel/nested/rows", "original")
-	testcheck.WriteTextFile(t, roots.References(), "keys/key", "original")
+	testcheck.WriteTextFile(t, roots.RoleRoot(dataroot.RoleReferences), "keys/key", "original")
 	bound := func() Plan {
 		t.Helper()
 		cells := []ModelValidation{{
@@ -365,7 +365,7 @@ func main() {
 			testcheck.WriteTextFile(t, roots.Models, "other/training-command.json", "{\"args\": []}\n")
 		}},
 		{"an unrelated dataset", func() { testcheck.WriteTextFile(t, roots.Datasets, "added/rows", "new") }},
-		{"a sibling of a read reference", func() { testcheck.WriteTextFile(t, roots.References(), "keys/other", "new") }},
+		{"a sibling of a read reference", func() { testcheck.WriteTextFile(t, roots.RoleRoot(dataroot.RoleReferences), "keys/other", "new") }},
 		{"a checkpoint written", func() { testcheck.WriteTextFile(t, roots.Checkpoints, "trained/model.safetensors", "trained") }},
 		{"a change to a file of the data root it does not read", func() { testcheck.WriteTextFile(t, base, "transcription_policy.json", "{}\n") }},
 		{"the reading taken again on another day, reading what it did", func() {
@@ -389,8 +389,8 @@ func main() {
 			testcheck.Must(latentvideo.WriteUpscaleReading(roots, changed))(t)
 		}},
 		{"a nested dataset edit", func() { testcheck.WriteTextFile(t, roots.Datasets, "a panel/nested/rows", "changed rows") }},
-		{"a read reference changed", func() { testcheck.WriteTextFile(t, roots.References(), "keys/key", "new key") }},
-		{"a missing input arrived", func() { testcheck.WriteTextFile(t, roots.References(), "optional", "new") }},
+		{"a read reference changed", func() { testcheck.WriteTextFile(t, roots.RoleRoot(dataroot.RoleReferences), "keys/key", "new key") }},
+		{"a missing input arrived", func() { testcheck.WriteTextFile(t, roots.RoleRoot(dataroot.RoleReferences), "optional", "new") }},
 		{"a runtime changed", func() { testcheck.WriteTextFile(t, base, "runtimes/bin", "new") }},
 		{"a library changed", func() { testcheck.WriteTextFile(t, roots.Libraries(), "lib", "new") }},
 	} {
@@ -436,18 +436,18 @@ func TestCellReadsBindWholeRootsAndRefuseBadNotes(t *testing.T) {
 		}
 	}
 	credit.path = filepath.Join(t.TempDir(), "cycle_credit.json")
-	for _, missing := range []bool{true, false} {
+	for _, body := range []string{"", base + "\ndatasets/partial", t.TempDir() + "\ndatasets/complete\n"} {
 		env, ended, err := credit.reading()
 		testcheck.NoError(t, err)
 		path := strings.TrimPrefix(env[0], dataroot.ReadsEnvironment+"=")
-		if missing {
+		if body == "" {
 			testcheck.NoError(t, os.Remove(path))
 		} else {
-			testcheck.NoError(t, os.WriteFile(path, []byte("datasets/partial"), 0o600))
+			testcheck.NoError(t, os.WriteFile(path, []byte(body), 0o600))
 		}
 		ended()
 		if _, err := credit.reads(credit.noted); err == nil {
-			t.Fatal("kept missing or truncated notes")
+			t.Fatal("kept missing, truncated or misbound notes")
 		}
 	}
 	for _, name := range []string{

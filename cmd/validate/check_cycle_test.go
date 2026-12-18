@@ -176,7 +176,7 @@ func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 	}{
 		"the run's full publication": {},
 		"unrelated data arrived": {change: func(t *testing.T, cycle measuredCycle) {
-			for _, tree := range []string{cycle.roots.Datasets, cycle.roots.References()} {
+			for _, tree := range []string{cycle.roots.Datasets, cycle.roots.RoleRoot(dataroot.RoleReferences)} {
 				testcheck.WriteTextFile(t, tree, "sibling", "new")
 				t.Cleanup(func() { testcheck.NoError(t, os.Remove(filepath.Join(tree, "sibling"))) })
 			}
@@ -185,8 +185,10 @@ func TestFullPublicationBindsTheMeasuredCycle(t *testing.T) {
 			cycle.run(t, func(run *plan.MeasurementRun) {
 				progress(t, run).Reads["references/pin"] = testcheck.Must(plan.TreeDigest(filepath.Dir(cycle.roots.Store), "references/pin"))(t)
 			})
-			testcheck.WriteTextFile(t, cycle.roots.References(), "pin/more", "new")
-			t.Cleanup(func() { testcheck.NoError(t, os.Remove(filepath.Join(cycle.roots.References(), "pin/more"))) })
+			testcheck.WriteTextFile(t, cycle.roots.RoleRoot(dataroot.RoleReferences), "pin/more", "new")
+			t.Cleanup(func() {
+				testcheck.NoError(t, os.Remove(filepath.Join(cycle.roots.RoleRoot(dataroot.RoleReferences), "pin/more")))
+			})
 		}, want: "the data root no longer holds what its cells read"},
 		"a legacy dataset root changed": {change: func(t *testing.T, cycle measuredCycle) {
 			cycle.run(t, func(run *plan.MeasurementRun) {

@@ -24,14 +24,14 @@ const frozenInputs = "frozen-inputs"
 func FrozenInput(t testing.TB, id artifact.ID) artifact.Content {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	return testcheck.Must(frozenInput(id, filepath.Join(testcheck.RepoRoot(t), "fixtures", frozenInputs), filepath.Join(roots.References(), frozenInputs)))(t)
+	return testcheck.Must(frozenInput(id, filepath.Join(testcheck.RepoRoot(t), "fixtures", frozenInputs), filepath.Join(roots.RoleRoot(dataroot.RoleReferences), frozenInputs)))(t)
 }
 
 // frozenInput reads id's bytes from the first of directories that holds them, named by their digest, as a JSON content
 // held to id.
 func frozenInput(id artifact.ID, directories ...string) (artifact.Content, error) {
 	for _, directory := range directories {
-		data, err := os.ReadFile(filepath.Join(directory, id.DigestHex()))
+		data, err := os.ReadFile(dataroot.ReadPath(filepath.Join(directory, id.DigestHex())))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}

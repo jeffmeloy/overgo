@@ -43,7 +43,7 @@ func TestAServedRequestMovesTheCamera(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.Models, declared.Name)
-	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
+	refRoot := roots.References("comfy", "wan-official")
 	inputsDir := filepath.Join(refRoot, "inputs")
 
 	// 1. Workbench controls expose camera_move from the shared move list.

@@ -325,7 +325,7 @@ func TestASecondJudgeIsCalibratedOnTheSuitesAnotherJudgeNames(t *testing.T) {
 	base := t.TempDir()
 	datasets := dataroot.ForBase(base).Datasets
 	notes := filepath.Join(base, "reads")
-	testcheck.NoError(t, os.WriteFile(notes, nil, 0o600))
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
 	t.Setenv(dataroot.Env, base)
 	t.Setenv(dataroot.ReadsEnvironment, notes)
 	calibration := evaluation.JudgeCalibrations[0]
@@ -337,11 +337,11 @@ func TestASecondJudgeIsCalibratedOnTheSuitesAnotherJudgeNames(t *testing.T) {
 	if len(sources) != 1 || sources[0].Judge != "first.gguf" || calibrations[0] != calibration {
 		t.Fatalf("the root's calibrations read %+v for %+v, want the one suite, naming the first judge, for any judge", sources, calibrations)
 	}
-	var want string
+	var want []string
 	for _, spec := range evaluation.JudgeCalibrations {
-		want += "datasets/" + spec.Suite + "\n"
+		want = append(want, "datasets/"+spec.Suite)
 	}
-	if got := string(testcheck.Must(os.ReadFile(notes))(t)); got != want {
+	if got := testcheck.Must(dataroot.ReadNotes(notes, base))(t); !slices.Equal(got, want) {
 		t.Fatalf("calibration read %q, want every suite including absent ones %q", got, want)
 	}
 	if _, _, err := heldCalibrations(t.TempDir()); err == nil {

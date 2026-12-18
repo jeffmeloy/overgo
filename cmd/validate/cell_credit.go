@@ -352,7 +352,7 @@ func (credit *cellCredit) record(cell ModelValidation, failed bool) error {
 }
 
 // reading names the file a cell's run notes the data root's files it reads in (dataroot.ReadsEnvironment), as the
-// environment entry its command runs under, made empty; and ended, which, the run ended, keeps what it noted for the
+// environment entry its command runs under, bound to the store's root; and ended, which keeps what it noted for the
 // cell's ending (record), removes the file and has the trees read again, as the run may have written under one. A
 // credit that is not kept names none.
 func (credit *cellCredit) reading() (environment []string, ended func(), err error) {
@@ -368,8 +368,12 @@ func (credit *cellCredit) reading() (environment []string, ended func(), err err
 	if err := file.Close(); err != nil {
 		return nil, nil, errors.Join(err, os.Remove(path))
 	}
+	base := filepath.Dir(credit.Store)
+	if err := dataroot.StartReadNotes(path, base); err != nil {
+		return nil, nil, errors.Join(err, os.Remove(path))
+	}
 	ended = func() {
-		files, err := dataroot.ReadNotes(path)
+		files, err := dataroot.ReadNotes(path, base)
 		if removed := os.Remove(path); !errors.Is(removed, fs.ErrNotExist) {
 			err = errors.Join(err, removed)
 		}

@@ -148,7 +148,7 @@ func TestAKeptReplyBecomesAnExample(t *testing.T) {
 	}
 
 	// A dataset registered from another place is not written to, and no folder is made for its name.
-	outside := filepath.Join(roots.References(), "outside")
+	outside := roots.References("outside")
 	testcheck.NoError(t, os.MkdirAll(outside, 0o755))
 	testcheck.NoError(t, os.WriteFile(filepath.Join(outside, "1.json"), []byte(`{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]}`), 0o644))
 	if _, err := dataset.RegisterDirectoryDatasetAs(t.Context(), store, "elsewhere", outside, dataset.ModalityStructured); err != nil {

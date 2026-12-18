@@ -61,7 +61,7 @@ var wanRecordingFiles = []string{
 func TestTheWanRecordingsAgreeAndParseStrictly(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	references := filepath.Join(roots.References(), "comfy", "wan-official")
+	references := roots.References("comfy", "wan-official")
 	recipe := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	pins := map[string]string{}
 	for _, file := range recipe.Files {

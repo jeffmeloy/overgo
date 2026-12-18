@@ -31,8 +31,8 @@ func TestAGoldenOriginIsItsDataProducer(t *testing.T) {
 	for _, golden := range kept.Goldens {
 		digests[golden.Name] = golden.SHA256
 	}
-	references := testcheck.Must(dataroot.Resolve())(t).References()
-	dir := filepath.Join(references, "retained-evidence")
+	roots := testcheck.Must(dataroot.Resolve())(t)
+	dir := roots.References("retained-evidence")
 	index, cited := readRetainedIndex(t), retainedCitations(t)
 	for name, digest := range index {
 		testcheck.NoError(t, checkRetainedFile(filepath.Join(dir, name), digest))
@@ -77,7 +77,7 @@ func TestAGoldenOriginIsItsDataProducer(t *testing.T) {
 				t.Errorf("%s names %s, which it keeps nowhere", record.Path, id)
 				continue
 			}
-			path := filepath.Join(references, filepath.FromSlash(record.Kept.Folder), filepath.FromSlash(name))
+			path := roots.References(filepath.FromSlash(record.Kept.Folder), filepath.FromSlash(name))
 			if got := testcheck.Must(artifact.IdentifyFile(artifact.KindFile, path))(t); got.DigestHex() != id.DigestHex() {
 				t.Errorf("%s keeps %s at %s, whose bytes hash %.12s", record.Path, id, path, got.DigestHex())
 			}

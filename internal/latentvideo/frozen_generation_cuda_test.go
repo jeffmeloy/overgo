@@ -266,7 +266,7 @@ func holdOwnGeneration(t *testing.T, roots dataroot.Roots, own frozenOwnGenerati
 	for _, run := range held.Runs {
 		frames := make([][]byte, len(run.Frames))
 		for index, sum := range run.Frames {
-			path := filepath.Join(roots.References(), filepath.FromSlash(own.References), filepath.FromSlash(run.Folder), fmt.Sprintf("%03d.png", index))
+			path := roots.References(filepath.FromSlash(own.References), filepath.FromSlash(run.Folder), fmt.Sprintf("%03d.png", index))
 			frames[index] = testcheck.Must(os.ReadFile(path))(t)
 			if got := fmt.Sprintf("%x", sha256.Sum256(frames[index])); got != sum {
 				t.Fatalf("%s hashes %s; %s names %s", path, got, wanFrozenOwnGeneration, sum)

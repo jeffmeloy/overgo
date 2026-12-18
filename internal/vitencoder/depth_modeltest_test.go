@@ -66,7 +66,7 @@ func TestTheCardsDepthMapIsWithinOneLevelOfTheRecordedOne(t *testing.T) {
 func holdDepthMapToTheRecording(t *testing.T, depthMap func(unit []float32, height, width, resolution int) ([]uint8, int, int, error)) {
 	t.Helper()
 	repo := testcheck.RepoRoot(t)
-	references := filepath.Join(testcheck.Must(dataroot.Resolve())(t).References(), "comfy", "moss-ultra")
+	references := testcheck.Must(dataroot.Resolve())(t).References("comfy", "moss-ultra")
 	var recording struct {
 		Set   map[string]any `json:"set"`
 		Files []struct {

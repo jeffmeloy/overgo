@@ -584,7 +584,7 @@ func TestRebaseCapturePathAcrossDataRoots(t *testing.T) {
 	base := t.TempDir()
 	roots := dataroot.ForBase(base)
 	notes := filepath.Join(base, "reads")
-	testcheck.NoError(t, os.WriteFile(notes, nil, 0o600))
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
 	t.Setenv(dataroot.Env, base)
 	t.Setenv(dataroot.ReadsEnvironment, notes)
 	modelFile := filepath.Join(roots.Models, "Qwen3.5-9B-Q8_0.gguf")
@@ -599,7 +599,7 @@ func TestRebaseCapturePathAcrossDataRoots(t *testing.T) {
 		t.Fatalf("rebaseCapturePath(tokens) = %q, want %q", got, tokenDir)
 	}
 	testcheck.Must(rebaseCapturePath(roots, tokenDir))(t)
-	if got := string(testcheck.Must(os.ReadFile(notes))(t)); got != "datasets/vision-bridge-capture-9b/cache\n" {
+	if got := testcheck.Must(dataroot.ReadNotes(notes, base))(t); !slices.Equal(got, []string{"datasets/vision-bridge-capture-9b/cache"}) {
 		t.Fatalf("capture read %q, want only its dataset", got)
 	}
 	if got := testcheck.Must(rebaseCapturePath(roots, modelFile))(t); got != modelFile {

@@ -28,7 +28,7 @@ const (
 func referenceFixturePath(t *testing.T, name string) string {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	return filepath.Join(roots.References(), "fixtures", name)
+	return roots.References("fixtures", name)
 }
 
 // loadReferenceGolden decodes a reference-shipped golden; absence skips LOUDLY.

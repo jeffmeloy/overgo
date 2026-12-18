@@ -122,9 +122,11 @@
             "internal/inferencesurface",
             "internal/repoanalysis",
             "cmd/evaluate",
-            "cmd/seam-align"
+            "cmd/seam-align",
+            "internal/curation/reference_intake_test.go",
+            "docs/verification/test-data-origins.json"
           ],
-          "rationale": "SQA-898. Trace imports and identifiers before moving code. The shared judge, answer contracts and scoring must stay in evaluation. Compare vet and test times and package reach for the same pilot edit. Check both models and MOSS receipts on their original builds. Require research imports from evaluate and seam-align, none through training, serving, validation or the loop. Pair a pilot-only edit with a scoring edit to check identity. Update dependent checks and package lists together.",
+          "rationale": "SQA-898. The isolated package replays the original MOSS controls and host oracle. A pilot edit reaches 2 commands instead of 12. Scoring still reaches 12. Verify both builds, model answers, frozen calibration and fixture bindings. Keep scoring and answer production in evaluation. Test identity and compare matched vet and test times. Limit study imports to evaluate and seam-align. Change the remaining package checks and paths together.",
           "depends_on": [
             "pilots/memory-baseline",
             "pilots/weight-audit"
@@ -140,6 +142,7 @@
           "id": "media-latent-inspection",
           "title": "Inspect one image or clip and replay a localized change to its latent trajectory",
           "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestLocalizedMOSSAndWanReplayPreservesPairedTraceIdentity$'",
+          "card_work": true,
           "files": [
             "internal/evaluation"
           ],

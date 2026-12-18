@@ -67,12 +67,12 @@ func run(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	remake := audioparity.SpeechCaptureRemake{Store: store, Datasets: roots.Datasets, References: roots.References(), Commit: request.commit}
+	remake := audioparity.SpeechCaptureRemake{Store: store, Datasets: roots.Datasets, References: roots.RoleRoot(dataroot.RoleReferences), Commit: request.commit}
 	id, err := remakeOne(ctx, remake, request)
 	if err = errors.Join(err, store.Close()); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(output, "speech capture=%s made by overgo at %s through %s; tensors under %s\n", id, request.commit, audioparity.SpeechCaptureCommand, roots.References())
+	_, err = fmt.Fprintf(output, "speech capture=%s made by overgo at %s through %s; tensors under %s\n", id, request.commit, audioparity.SpeechCaptureCommand, remake.References)
 	return err
 }
 

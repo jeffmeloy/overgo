@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"overgo/internal/dataroot"
@@ -58,7 +59,7 @@ func TestAvailablePathNotesOnlyItsManagedInputs(t *testing.T) {
 	roots := dataroot.ForBase(base)
 	t.Setenv(dataroot.Env, base)
 	notes := filepath.Join(base, "reads")
-	testcheck.NoError(t, os.WriteFile(notes, nil, 0o600))
+	testcheck.NoError(t, dataroot.StartReadNotes(notes, base))
 	t.Setenv(dataroot.ReadsEnvironment, notes)
 	path := filepath.Join(roots.Datasets, "a panel", "input")
 	testcheck.WriteTextFile(t, roots.Datasets, "a panel/input", "one")
@@ -68,7 +69,7 @@ func TestAvailablePathNotesOnlyItsManagedInputs(t *testing.T) {
 	reader := staticLocationsReader{locations: []Location{{Artifact: id, Kind: LocationFile, Value: path}}}
 	testcheck.Must(AvailablePath(t.Context(), reader, id, LocationFile))(t)
 	testcheck.Must(AvailablePath(t.Context(), reader, id, LocationDirectory))(t)
-	if got := string(testcheck.Must(os.ReadFile(notes))(t)); got != "datasets/a panel/input\nreferences/pin/key\ndatasets/a panel\n" {
+	if got := testcheck.Must(dataroot.ReadNotes(notes, base))(t); !slices.Equal(got, []string{"datasets/a panel/input", "references/pin/key", "datasets/a panel"}) {
 		t.Fatalf("managed reads %q, want the resolved dataset file, reference and fallback directory only", got)
 	}
 }

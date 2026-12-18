@@ -211,9 +211,7 @@ func (r Roots) References(parts ...string) string {
 
 // input notes a reader's choice without counting RoleRoot calls that only classify locations.
 func (r Roots) input(role Role, parts []string) string {
-	relative := filepath.Join(parts...)
-	noteRead(filepath.ToSlash(filepath.Join(string(role), relative)))
-	return filepath.Join(r.RoleRoot(role), relative)
+	return ReadPath(filepath.Join(r.RoleRoot(role), filepath.Join(parts...)))
 }
 
 // Libraries returns the libraries directory beside the store.

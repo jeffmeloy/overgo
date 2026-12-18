@@ -24,7 +24,7 @@ const (
 func realProjectorFile(t *testing.T, name string) string {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	path := filepath.Join(roots.References(), "fixtures", name)
+	path := roots.References("fixtures", name)
 	if strings.HasSuffix(name, ".gguf") {
 		path = filepath.Join(roots.Checkpoints, "overgo-hfconvert", name)
 	}

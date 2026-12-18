@@ -116,15 +116,19 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 	if err != nil {
 		return LaneTestRun{ReachErr: err}, err
 	}
+	base := os.Getenv(dataroot.Env)
+	if test.Environment != nil {
+		base = envLookup(test.Environment, dataroot.Env)
+	}
 	notes := ""
 	if built {
 		command = binary
 		// We only know how many covered processes ran once they all exit.
 		// The coverage folder is private to this test and removed with it.
-		if testLog != "" && covered.Folder() != "" {
+		if testLog != "" && covered.Folder() != "" && base != "" {
 			notes, err = filepath.Abs(filepath.Join(covered.Folder(), "data-reads"))
 			if err == nil {
-				err = os.WriteFile(notes, nil, 0o600)
+				err = dataroot.StartReadNotes(notes, base)
 			}
 			if err != nil {
 				return LaneTestRun{ReadsErr: err}, err
@@ -153,7 +157,7 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 		ran.Reads = map[string]string{}
 	}
 	if built && testLog != "" {
-		ran.Reads, ran.ReadsErr = logReads(test, ran, testLog, notes)
+		ran.Reads, ran.ReadsErr = logReads(test, ran, base, testLog, notes)
 	}
 	verdict := testevidence.RequiredPass(report, []string{test.Package}, selected)
 	if err != nil && errors.Is(verdict, testevidence.ErrInapplicable) {
@@ -165,11 +169,7 @@ func RunLaneTest(ctx context.Context, test LaneTest) (LaneTestRun, error) {
 
 // logReads combines a test's own file log with its covered processes'
 // notes. Unknown processes and incomplete logs leave the whole root due.
-func logReads(test LaneTest, ran LaneTestRun, testLog, notes string) (map[string]string, error) {
-	base := os.Getenv(dataroot.Env)
-	if test.Environment != nil {
-		base = envLookup(test.Environment, dataroot.Env)
-	}
+func logReads(test LaneTest, ran LaneTestRun, base, testLog, notes string) (map[string]string, error) {
 	// An untagged test may not read the live data root's files (dataroot.Admit, SQA-725): its reads are not kept.
 	if err := dataroot.Admit(base); err != nil || base == "" {
 		return nil, err
@@ -184,7 +184,7 @@ func logReads(test LaneTest, ran LaneTestRun, testLog, notes string) (map[string
 
 	// A Go child's file log is private. Bind its dataset and reference
 	// choices, and hold the trees whose readers can bypass those accessors.
-	names, err := dataroot.ReadNotes(notes)
+	names, err := dataroot.ReadNotes(notes, base)
 	if err != nil {
 		return nil, err
 	}

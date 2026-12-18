@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/testcheck"
@@ -37,7 +38,7 @@ func TestAudioReferencesReadNoStore(t *testing.T) {
 	capture.Runtime = transducerCapture{}.Runtime
 	tensors := &captureTensors{}
 	tensors.f32("waveform", []float32{1}, 1)
-	path := testcheck.Must(tensors.write(filepath.Join(roots.References(), "speech-captures", "transducer-synthetic")))(t)
+	path := testcheck.Must(tensors.write(filepath.Join(roots.RoleRoot(dataroot.RoleReferences), "speech-captures", "transducer-synthetic")))(t)
 	identity := func(capture transducerCapture) artifact.ID {
 		t.Helper()
 		return testcheck.Must(artifact.JSONContent(transducerCaptureContract, capture))(t).Descriptor.ID

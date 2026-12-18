@@ -49,7 +49,7 @@ func readRecordedCameraTensor(t *testing.T, refRoot, run, section string) []floa
 // ("Zoom In" and "Pan Right" at 832x480, 81 frames, speed 1.0).
 func TestTheCameraEmbeddingMatchesComfyUIs(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
+	refRoot := roots.References("comfy", "wan-official")
 
 	cases := []struct {
 		section string
@@ -92,7 +92,7 @@ func TestTheCameraLatentMeetsItsFloor(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.Models, declared.Name)
-	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
+	refRoot := roots.References("comfy", "wan-official")
 	inputsDir := filepath.Join(refRoot, "inputs")
 	profile := testcheck.Must(declaredProfile())(t)
 

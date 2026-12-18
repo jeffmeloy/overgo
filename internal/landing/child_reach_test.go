@@ -130,7 +130,9 @@ import (
  "path/filepath"
  "testing"
 
+ "overgo/internal/artifact"
  "overgo/internal/dataroot"
+ "overgo/internal/overgodbtest"
  "overgo/internal/processcontrol"
 )
 func TestData(t *testing.T) {
@@ -139,6 +141,24 @@ func TestData(t *testing.T) {
  if mode:=os.Getenv("READ_CHILD");mode!=""{
   _=Deeper()
   roots:=dataroot.ForBase(base)
+  if mode=="scratch" {
+   live,err:=dataroot.ReadSource(base)
+   if err!=nil||live==""{t.Fatal(live,err)}
+   roots.Source=live
+   for _,loc:=range []artifact.ManagedLocation{
+    {Source:true,Role:dataroot.RoleDatasets,Relative:"article one"},
+    {Source:true,Role:dataroot.RoleReferences,Relative:"oracle/nested/target"},
+   }{
+    path,err:=loc.Path(roots)
+    if err!=nil{t.Fatal(err)}
+    read(path)
+   }
+   read(dataroot.ReadPath(filepath.Join(live,"clip-runtimes.json")))
+   _=roots.Dataset("private")
+   _=roots.References("private")
+   _=roots.File(dataroot.TranscriptionPolicy)
+   return
+  }
   read(roots.Dataset("article one"))
   read(filepath.Join(roots.References("oracle"),"nested","target"))
   read(roots.File(dataroot.ClipRuntimes))
@@ -146,13 +166,19 @@ func TestData(t *testing.T) {
   notes:=os.Getenv(dataroot.ReadsEnvironment)
   switch mode {
   case "missing": _=os.Remove(notes)
-  case "partial": _=os.WriteFile(notes,[]byte("references/oracle"),0600)
-  case "invalid": _=os.WriteFile(notes,[]byte("datasets/../models\n"),0600)
+  case "partial": _=os.WriteFile(notes,[]byte(base+"\nreferences/oracle"),0600)
+  case "invalid": _=os.WriteFile(notes,[]byte(base+"\ndatasets/../models\n"),0600)
+  case "other": _=os.WriteFile(notes,[]byte(t.TempDir()+"\ndatasets/article one\n"),0600)
   }
   return
  }
  _=Parent()
  read(filepath.Join(base,"references","parent"))
+ if os.Getenv("MODE")=="scratch"{
+  scratch:=overgodbtest.ScratchDataRootDir(t,base)
+  _,_=overgodbtest.DataRoot(t)
+  base=filepath.Dir(scratch.Store)
+ }
  command:=processcontrol.Command{Path:os.Args[0],Args:[]string{"-test.run=^TestData$"},Env:[]string{dataroot.Env+"="+base,"READ_CHILD="+os.Getenv("MODE")}}
  if result,err:=processcontrol.Run(t.Context(),command);err!=nil||result.ExitCode!=0{t.Fatal(err,result.ExitCode)}
 }
@@ -181,7 +207,21 @@ func TestData(t *testing.T) {
 	if ran.ReadsErr != nil || ran.Reads == nil {
 		t.Fatal("covered child held by the entire root", ran.ReadsErr)
 	}
-	for _, mode := range []string{"missing", "partial", "invalid", "uncovered"} {
+	scratch := run("scratch", false)
+	if scratch.ReadsErr != nil || scratch.Reads == nil {
+		t.Fatal("private root child held by the entire root", scratch.ReadsErr)
+	}
+	for _, file := range []string{"datasets", "references", "datasets/private", "references/private", "transcription_policy.json"} {
+		if _, found := scratch.Reads[filepath.Join(data, file)]; found {
+			t.Errorf("private setup charged to live %s", file)
+		}
+	}
+	for _, file := range inputs[:4] {
+		if _, found := scratch.Reads[filepath.Join(data, file)]; !found {
+			t.Errorf("child lost live %s", file)
+		}
+	}
+	for _, mode := range []string{"missing", "partial", "invalid", "other", "uncovered"} {
 		if other := run(mode, mode == "uncovered"); other.Reads != nil {
 			t.Errorf("%s child left partial reads %v", mode, other.Reads)
 		}
@@ -190,8 +230,12 @@ func TestData(t *testing.T) {
 		testcheck.WriteTextFile(t, data, file, "new")
 	}
 	byReads := plan.TestResult{Reads: ran.Reads}
+	bySource := plan.TestResult{Reads: scratch.Reads}
 	match := func() func(plan.TestResult) bool {
 		return matchingData(func() (string, error) { t.Fatal("unexpected whole digest"); return "", nil })
+	}
+	if !match()(bySource) {
+		t.Error("private root lost credit after unrelated siblings arrived")
 	}
 	oracle := filepath.Join(data, "references", "oracle")
 	listed := plan.TestResult{Reads: map[string]string{oracle: plan.DataReadDigest(oracle)}}
@@ -211,9 +255,12 @@ func TestData(t *testing.T) {
 		if match()(byReads) {
 			t.Errorf("kept after %s changed", file)
 		}
+		if match()(bySource) {
+			t.Errorf("private root kept credit after %s changed", file)
+		}
 		testcheck.NoError(t, os.WriteFile(path, []byte("original"), 0600))
 		testcheck.NoError(t, os.Chtimes(path, info.ModTime(), info.ModTime()))
-		if !match()(byReads) {
+		if !match()(byReads) || !match()(bySource) {
 			t.Fatalf("did not recover after restoring %s", file)
 		}
 	}

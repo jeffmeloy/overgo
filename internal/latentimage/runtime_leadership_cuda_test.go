@@ -27,7 +27,7 @@ const krea2048AdaptivePNG = "b25fa024af3b623ee443c74207b6a6ee32abeb6d0a5df7ba61c
 func krea2048AdaptivePNGPath(b *testing.B) string {
 	b.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(b)
-	return filepath.Join(roots.References(), "krea", "krea2_native_go_fox_seed42.png")
+	return roots.References("krea", "krea2_native_go_fox_seed42.png")
 }
 
 func BenchmarkKrea2048Leadership(b *testing.B) {

@@ -33,7 +33,7 @@ func TestAJudgedBridgePublishesAnInactiveComposite(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	roots := dataroot.ForBase(t.TempDir())
-	work := roots.References()
+	work := roots.RoleRoot(dataroot.RoleReferences)
 	testcheck.NoError(t, os.MkdirAll(roots.Models, 0o700))
 	testcheck.NoError(t, os.MkdirAll(work, 0o700))
 	// The encoder gives a picture tokens of encoderWidth channels; the hermetic text model embeds in textWidth.

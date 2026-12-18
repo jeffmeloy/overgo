@@ -132,7 +132,7 @@ func newNativeTranscriptionStore(t *testing.T) *overgodb.Store {
 	t.Helper()
 	realRoots := testcheck.Must(dataroot.Resolve())(t)
 	roots := dataroot.ForBase(t.TempDir())
-	for _, dir := range []string{roots.Checkpoints, roots.Datasets, roots.References()} {
+	for _, dir := range []string{roots.Checkpoints, roots.Datasets, roots.RoleRoot(dataroot.RoleReferences)} {
 		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
 	}
 	testcheck.NoError(t, os.Symlink(realRoots.Models, roots.Models))

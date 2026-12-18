@@ -91,7 +91,7 @@ func TestThePublishedWanFilesConditionAndDecodeAsComfyUIDoes(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "wan_official_import.json")))(t)
 	wanRoot := filepath.Join(roots.Models, declared.Name)
-	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
+	refRoot := roots.References("comfy", "wan-official")
 	profile := testcheck.Must(declaredProfile())(t)
 
 	// Load recorded pass-1 and seed-2 t2v-33f receipts.

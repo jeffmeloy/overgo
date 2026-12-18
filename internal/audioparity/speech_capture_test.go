@@ -14,6 +14,7 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/audiodsp"
 	"overgo/internal/checked"
+	"overgo/internal/dataroot"
 	"overgo/internal/hfbpe"
 	"overgo/internal/overgodbtest"
 	"overgo/internal/recipecontract"
@@ -166,7 +167,7 @@ func TestARemadeEncoderCaptureIsRecordedWhereTheAcceptanceReadsIt(t *testing.T) 
 	capture.Runtime = encoderCapture{}.Runtime
 	tensors := &captureTensors{}
 	tensors.f32("probe", []float32{1}, 1)
-	path := testcheck.Must(tensors.write(filepath.Join(roots.References(), "speech-captures", "asr-reference")))(t)
+	path := testcheck.Must(tensors.write(filepath.Join(roots.RoleRoot(dataroot.RoleReferences), "speech-captures", "asr-reference")))(t)
 	recordPath := filepath.Join(t.TempDir(), "encoder_capture.json")
 	id := testcheck.Must(recordEncoderCapture(t.Context(), store, election, capture, overgoMade, path, recordPath))(t)
 	var recorded encoderCapture

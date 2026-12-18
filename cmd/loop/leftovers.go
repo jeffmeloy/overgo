@@ -1667,7 +1667,7 @@ func realMachine(ctx context.Context, trunk processlock.Trunk) (h hygiene, err e
 	}
 	h.store, h.data = roots.Store, filepath.Dir(roots.Store)
 	h.sessions = filepath.Join(os.TempDir(), "claude", sessionFolderName.Replace(h.checkout))
-	h.kept = []string{roots.Store, roots.Models, roots.Models, roots.Datasets, roots.Checkpoints, roots.Store, roots.References(), roots.Libraries(), scorecard.Directory(roots.Store)}
+	h.kept = []string{roots.Store, roots.Models, roots.Models, roots.Datasets, roots.Checkpoints, roots.Store, roots.RoleRoot(dataroot.RoleReferences), roots.Libraries(), scorecard.Directory(roots.Store)}
 	h.stores = func() ([]leftover, error) {
 		printed, err := readTool(ctx, dataroot.EnvWith(loopEnvironment(), h.data), "go", "-C", h.checkout, "run", "./cmd/overgodb", "precheck", "-leftovers", "-checkout", h.checkout)
 		if err != nil {

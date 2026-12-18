@@ -59,7 +59,7 @@ func BenchmarkTheOfficialWanConditionedWorkflows(b *testing.B) {
 	roots := testcheck.Must(dataroot.Resolve())(b)
 	declared := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(repository, "internal", "modelrecipe", "wan_official_import.json")))(b)
 	wanRoot := filepath.Join(roots.Models, declared.Name)
-	refRoot := filepath.Join(roots.References(), "comfy", "wan-official")
+	refRoot := roots.References("comfy", "wan-official")
 	inputsDir := filepath.Join(refRoot, "inputs")
 	profile := testcheck.Must(declaredProfile())(b)
 	budgets := readWanPassBudget(b)

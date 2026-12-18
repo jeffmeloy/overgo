@@ -226,7 +226,7 @@ func checkInt8AttentionStage(t *testing.T, stage string, got []byte, want int8At
 	} else {
 		detail := "the data root holds no copy of the capture's bytes"
 		if roots, err := dataroot.Resolve(); err == nil {
-			path := filepath.Join(roots.References(), "comfy", "int8-attention", want.SHA256+"."+want.DType)
+			path := roots.References("comfy", "int8-attention", want.SHA256+"."+want.DType)
 			if captured, err := os.ReadFile(path); err == nil {
 				detail = describeInt8AttentionDifference(got, captured, want.DType)
 			}

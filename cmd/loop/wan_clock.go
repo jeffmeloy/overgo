@@ -141,7 +141,7 @@ func wanCommand(ctx context.Context, mode, names, commit, base string) error {
 // the model and reference trees these benchmarks actually read.
 func wanInputs(roots dataroot.Roots) (string, error) {
 	var hashes []string
-	for _, dir := range []string{filepath.Join(roots.Models, "wan-official"), filepath.Join(roots.References(), "comfy", "wan-official")} {
+	for _, dir := range []string{filepath.Join(roots.Models, "wan-official"), roots.References("comfy", "wan-official")} {
 		if _, err := os.Stat(dir); err != nil {
 			return "", err
 		}

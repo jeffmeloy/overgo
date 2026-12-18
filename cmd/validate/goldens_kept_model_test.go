@@ -45,7 +45,7 @@ func TestEveryGoldenStillNeededIsKept(t *testing.T) {
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	for _, golden := range record.Goldens {
-		path := filepath.Join(roots.References(), filepath.FromSlash(record.Kept), golden.Name)
+		path := roots.References(filepath.FromSlash(record.Kept), golden.Name)
 		bytes, err := os.ReadFile(path)
 		if err != nil {
 			t.Errorf("%s is not kept: %v", golden.Name, err)

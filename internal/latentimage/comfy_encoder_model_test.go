@@ -112,7 +112,7 @@ func TestTheUltraEncoderConditionsAsComfyUIDoes(t *testing.T) {
 // ultraEncoderRelativeL2, and says the gap each lies at. A prompt the golden does not hold fails the test.
 func holdToComfyEncoder(t *testing.T, golden comfyEncoderGolden, encoded map[string][]float32, width int) string {
 	t.Helper()
-	references := filepath.Join(testcheck.Must(dataroot.Resolve())(t).References(), "comfy", "moss-ultra", "encoder")
+	references := testcheck.Must(dataroot.Resolve())(t).References("comfy", "moss-ultra", "encoder")
 	var gaps []string
 	for _, recorded := range golden.Cases {
 		hidden, held := encoded[recorded.Prompt]

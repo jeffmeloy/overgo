@@ -31,7 +31,7 @@ func TestTheUltraRecordingsAgreeAndParseStrictly(t *testing.T) {
 	root := testcheck.RepoRoot(t)
 	ultra := testcheck.Must(readFixture(filepath.Join(root, ultraFixture)))(t)
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	references := filepath.Join(roots.References(), "comfy", "moss-ultra")
+	references := roots.References("comfy", "moss-ultra")
 	recipe := testcheck.Must(modelartifact.ReadLocalImport(filepath.Join(root, "internal", "modelrecipe", "moss_ultra_import.json")))(t)
 	pins := map[string]string{}
 	for _, file := range recipe.Files {

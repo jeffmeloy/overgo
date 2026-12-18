@@ -46,7 +46,7 @@ func TestMMLUProReadsAsLmEvalReadsIt(t *testing.T) {
 	// Serial: the model is loaded alone on the card.
 	roots := testcheck.Must(dataroot.Resolve())(t)
 	var reference lmEvalReference
-	data := testcheck.Must(os.ReadFile(filepath.Join(roots.References(), filepath.FromSlash(mmluProReferenceRel))))(t)
+	data := testcheck.Must(os.ReadFile(roots.References(filepath.FromSlash(mmluProReferenceRel))))(t)
 	testcheck.NoError(t, json.Unmarshal(data, &reference))
 	if reference.Task != "leaderboard_mmlu_pro" || reference.NumFewshot != leaderboardShots || reference.FewshotSplit != "validation" ||
 		reference.TestSplit != "test" || reference.Model != "Qwen2.5-0.5B" || reference.Dtype != "torch.float32" {

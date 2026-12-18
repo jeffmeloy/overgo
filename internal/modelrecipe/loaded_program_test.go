@@ -172,7 +172,7 @@ func TestResolveCandidateGGUFRequiresExactDefinition(t *testing.T) {
 func openProgramStore(t *testing.T) *overgodb.Store {
 	t.Helper()
 	roots := dataroot.ForBase(t.TempDir())
-	for _, dir := range []string{roots.Models, roots.Checkpoints, roots.Datasets, roots.References()} {
+	for _, dir := range []string{roots.Models, roots.Checkpoints, roots.Datasets, roots.RoleRoot(dataroot.RoleReferences)} {
 		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
 	}
 	return testcheck.Must(overgodb.Create(roots.Store))(t)

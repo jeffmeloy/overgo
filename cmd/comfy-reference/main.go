@@ -97,7 +97,7 @@ func run() error {
 			if err != nil {
 				return err
 			}
-			dataOut = filepath.Join(roots.References(), "comfy", "wan-official")
+			dataOut = filepath.Join(roots.RoleRoot(dataroot.RoleReferences), "comfy", "wan-official")
 		}
 		pinned, err := modelartifact.ReadLocalImport(*recipe)
 		if err != nil {

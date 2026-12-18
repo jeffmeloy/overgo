@@ -109,7 +109,7 @@ func TestMultimodalInputMatrix(t *testing.T) {
 func testGemma4InputParity(t *testing.T) {
 	roots, err := dataroot.Resolve()
 	testcheck.NoError(t, err)
-	fixtureRoot := filepath.Join(roots.References(), "fixtures")
+	fixtureRoot := roots.References("fixtures")
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-12B-it-fp8-mmproj-bf16.gguf")
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-12B-it-fp8-native.gguf")
 	imagePath := filepath.Join(fixtureRoot, "gemma4_mm_image.png")
@@ -268,7 +268,7 @@ func testQwen35ImageVideoParity(t *testing.T) {
 	testcheck.NoError(t, err)
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen3.5-4B-mmproj-bf16-facts-v2.gguf")
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen3.5-4B-f16.gguf")
-	fixtureRoot := filepath.Join(roots.References(), "fixtures")
+	fixtureRoot := roots.References("fixtures")
 	imagePath := filepath.Join(fixtureRoot, "qwen35_mm_image.png")
 	imageGoldenPath := filepath.Join(fixtureRoot, "qwen35_mm_golden.json")
 	videoGoldenPath := filepath.Join(fixtureRoot, "qwen35_video_golden.json")

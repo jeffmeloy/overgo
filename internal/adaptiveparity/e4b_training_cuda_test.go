@@ -36,7 +36,7 @@ func TestGemmaE4BRealTraining(t *testing.T) {
 	testcheck.NoError(t, err)
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-bf16.gguf")
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "gemma-4-E4B-it-mmproj-bf16.gguf")
-	fixtureRoot := filepath.Join(roots.References(), "fixtures")
+	fixtureRoot := roots.References("fixtures")
 	visionPath := filepath.Join(fixtureRoot, "e4b_vision", "pixel_values.f32")
 	positionPath := filepath.Join(fixtureRoot, "e4b_vision", "positions.i32")
 	audioPath := filepath.Join(fixtureRoot, "e4b_audio", "input_features.f32")

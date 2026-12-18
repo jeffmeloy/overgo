@@ -19,7 +19,7 @@ import (
 func CaptureTensors(t testing.TB, label, digest string) *safetensors.Source {
 	t.Helper()
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	tensors := testcheck.Must(safetensors.OpenSource(filepath.Join(roots.References(), "speech-captures", label)))(t)
+	tensors := testcheck.Must(safetensors.OpenSource(roots.References("speech-captures", label)))(t)
 	t.Cleanup(func() { testcheck.NoError(t, tensors.Close()) })
 	digests := testcheck.Must(tensors.ShardDigests())(t)
 	if len(digests) != 1 || hex.EncodeToString(digests[0].Digest[:]) != digest {

@@ -119,7 +119,7 @@ func TestEveryTrainingProofRunsFromItsRecipe(t *testing.T) {
 			kept:   []string{"-fixtures", "fixtures/wan", "-schedule-index", "0", "-model-dir", wan, "-checkpoint", edit},
 			bounds: []string{"-out=" + filepath.Dir(edit), "-steps=9200"}},
 		{cell: token("Hy-Embodied-RxBrain-1.0", filepath.Join(rxbrain, "model-00001-of-00003.safetensors"), rxbrain), route: "mot",
-			kept:   []string{"-binding", "rxbrain", "-max-wall", "30m", "-model", rxbrain, "-fixtures", filepath.Join(roots.References(), "fixtures")},
+			kept:   []string{"-binding", "rxbrain", "-max-wall", "30m", "-model", rxbrain, "-fixtures", roots.References("fixtures")},
 			bounds: []string{"-proof"}, besideWeights: true},
 		{cell: token("Qwen3.5-4B", qwen35, ""), route: "hybrid-stack", kept: []string{"-lane", "layer-streamed", "-max-wall", "120m", "-model", qwen35}},
 		{cell: flow("MOSS-Image-SFT", filepath.Join(moss, "transformer", "diffusion_pytorch_model.safetensors"), moss), route: "moss",

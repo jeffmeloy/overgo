@@ -46,13 +46,13 @@ func TestManagedLocationsResolveThroughSingleRoot(t *testing.T) {
 		filepath.Join(roots.Models, "wan-local"),
 		filepath.Join(roots.Checkpoints, "overgo-hfconvert"),
 		filepath.Join(roots.Datasets, "mmlu"),
-		filepath.Join(roots.References(), "comfy"),
+		filepath.Join(roots.RoleRoot(dataroot.RoleReferences), "comfy"),
 	} {
 		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
 	}
 	ckptFile := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Qwen3.5-4B-f16.gguf")
 	testcheck.NoError(t, os.WriteFile(ckptFile, []byte("weights"), 0o600))
-	refFile := filepath.Join(roots.References(), "comfy", "ref.json")
+	refFile := filepath.Join(roots.RoleRoot(dataroot.RoleReferences), "comfy", "ref.json")
 	testcheck.NoError(t, os.WriteFile(refFile, []byte("{}"), 0o600))
 
 	// Recording a file under a managed role produces a portable managed location.

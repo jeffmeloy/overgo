@@ -26,7 +26,7 @@ var strataDraftModel = filepath.Join("Qwen3.8-Flash-Next", "unsloth-UD-IQ4_XS", 
 // bytes, every chunk as the pack's upload writes it) are the rt pack's that mtp_rt.py wrote from the same file.
 func TestStrataDraftPackIsStratas(t *testing.T) {
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	rt := filepath.Join(roots.References(), "strata", "mtp", "rt")
+	rt := roots.References("strata", "mtp", "rt")
 	path := roots.ResolveModelPath(strataDraftModel)
 	requireFlashNext(t, path, filepath.Join(rt, "dense.txt"))
 	file := testcheck.Must(gguf.Open(path))(t)

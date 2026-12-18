@@ -42,7 +42,7 @@ func ScratchDataRootDir(t testing.TB, sourceBase string) dataroot.Roots {
 	source := testcheck.Must(filepath.Abs(sourceBase))(t)
 	testcheck.NoError(t, os.WriteFile(filepath.Join(base, dataroot.SourceDeclaration), []byte(source), 0o600))
 	roots := dataroot.ForBase(base)
-	for _, dir := range []string{roots.Models, roots.Checkpoints, roots.Datasets, roots.References()} {
+	for _, dir := range []string{roots.Models, roots.Checkpoints, roots.Datasets, roots.RoleRoot(dataroot.RoleReferences)} {
 		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
 	}
 	return roots
@@ -59,7 +59,7 @@ func ScratchDataRoot(t testing.TB, sourceBase string) (dataroot.Roots, *overgodb
 func initDataRoot(t testing.TB, base string) (dataroot.Roots, *overgodb.Store) {
 	t.Helper()
 	roots := dataroot.ForBase(base)
-	for _, dir := range []string{roots.Models, roots.Checkpoints, roots.Datasets, roots.References()} {
+	for _, dir := range []string{roots.Models, roots.Checkpoints, roots.Datasets, roots.RoleRoot(dataroot.RoleReferences)} {
 		testcheck.NoError(t, os.MkdirAll(dir, 0o700))
 	}
 	return roots, Create(t, roots.Store)

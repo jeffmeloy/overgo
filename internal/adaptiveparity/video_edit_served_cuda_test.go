@@ -66,7 +66,7 @@ func TestServedEditMatchesTheReferenceEdit(t *testing.T) {
 	edit := modeltest.Directory(t, "LiveEdit")
 	wan, checkpoint := latentvideo.LiveEditArtifacts(edit)
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	evidence := filepath.Join(roots.References(), "liveedit-currants-seed42")
+	evidence := roots.References("liveedit-currants-seed42")
 	sourcePixels := filepath.Join(evidence, "source_pixels.f32le")
 	referenceClip := filepath.Join(evidence, "liveedit_native_no_pruning_current_seed42.mp4")
 	for _, required := range []string{checkpoint, latentvideo.WanTextConditioningSpec(wan, 1).EncoderCheckpoint, sourcePixels, referenceClip} {

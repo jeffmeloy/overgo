@@ -41,7 +41,7 @@ func TestUnlimitedOCRProductionParity(t *testing.T) {
 		t.Fatal("set OVERGO_CUDA_TEST=1 for real Unlimited OCR parity")
 	}
 	roots := testcheck.Must(dataroot.Resolve())(t)
-	fixtureRoot := filepath.Join(roots.References(), "fixtures")
+	fixtureRoot := roots.References("fixtures")
 	modelPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Unlimited-OCR-bf16.gguf")
 	projectorPath := filepath.Join(roots.Checkpoints, "overgo-hfconvert", "Unlimited-OCR-mmproj-bf16.gguf")
 	imagePath := filepath.Join(fixtureRoot, "unlimitedocr_image.png")

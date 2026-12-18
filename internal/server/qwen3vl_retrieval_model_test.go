@@ -122,7 +122,7 @@ func checkRetrievalImage(t *testing.T, sample retrievalCase, inputs *modelapi.Pr
 func TestNativeQwen3VLTextAndImageRetrievalQualifiesThroughHTTP(t *testing.T) {
 	t.Parallel()
 	const modelName = "Qwen3-VL-Embedding-2B"
-	dir := filepath.Join(testcheck.Must(dataroot.Resolve())(t).References(), modelName)
+	dir := testcheck.Must(dataroot.Resolve())(t).References(modelName)
 	var ref struct {
 		Revision, Recorder string
 		Files              map[string]string

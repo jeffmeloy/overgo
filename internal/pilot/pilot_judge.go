@@ -286,16 +286,24 @@ var judgeInput = artifact.DocumentContract{Kind: artifact.KindEvidence, MediaTyp
 
 // bindQuestions checks every occurrence against the ordered draw before
 // execution. A repeated picture shares answers but never switches producers.
-func bindQuestions(inputs []evaluation.MediaInput, draws []PilotDraw, judge evaluation.MediaRuntime) error {
-	for _, d := range draws {
+func bindQuestions(inputs []evaluation.MediaInput, draws []PilotDraw, counts []int, judge evaluation.MediaRuntime) error {
+	if len(counts) != len(draws) {
+		return errors.New("evaluation: missing question counts")
+	}
+	for i, d := range draws {
 		if d.Failure != "" {
 			continue
 		}
 		want := evaluation.MediaInput{Runtime: judge, Request: d.Request, Content: d.Image, Producer: d.Run, Decode: evaluation.MediaDecode{Format: "image"}}
-		if len(inputs) < 2 || inputs[0] != want || inputs[1] != want {
-			return errors.New("evaluation: changed pilot producer, request, image or judge")
+		if counts[i] <= 0 || len(inputs) < counts[i] {
+			return errors.New("evaluation: incomplete pilot question group")
 		}
-		inputs = inputs[2:]
+		for _, got := range inputs[:counts[i]] {
+			if got != want {
+				return errors.New("evaluation: changed pilot producer, request, image or judge")
+			}
+		}
+		inputs = inputs[counts[i]:]
 	}
 	if len(inputs) != 0 {
 		return errors.New("evaluation: extra pilot questions")
@@ -307,6 +315,10 @@ func bindQuestions(inputs []evaluation.MediaInput, draws []PilotDraw, judge eval
 // It publishes the observation and charge together without crediting a
 // development score to an ordinary served recipe.
 func (r *PilotReading) judge(ctx context.Context, c *evaluation.Campaign, suite evaluation.GeneratedAnswerSuite, draws []PilotDraw, judge evaluation.MediaRuntime, baseline evaluation.PlanBindings, meter judgeMeter) error {
+	return r.judgeQuestions(ctx, c, suite, draws, slices.Repeat([]int{2}, len(draws)), judge, baseline, meter, r.score)
+}
+
+func (r *PilotReading) judgeQuestions(ctx context.Context, c *evaluation.Campaign, suite evaluation.GeneratedAnswerSuite, draws []PilotDraw, counts []int, judge evaluation.MediaRuntime, baseline evaluation.PlanBindings, meter judgeMeter, score func([]evaluation.GeneratedAnswerCase, []evaluation.GeneratedAnswerObservation) error) error {
 	data, err := json.Marshal(suite)
 	if err != nil {
 		return err
@@ -321,7 +333,7 @@ func (r *PilotReading) judge(ctx context.Context, c *evaluation.Campaign, suite 
 		b.Environment != baseline.Environment || a.Execution.Prompting != evaluation.PromptingChatTemplate || c.Model() != judge.Model || a.RuntimeRecipe != judge.Projection {
 		return errors.New("evaluation: changed pilot judge, scorer, execution or environment")
 	}
-	if err := bindQuestions(b.Media, draws, judge); err != nil {
+	if err := bindQuestions(b.Media, draws, counts, judge); err != nil {
 		return err
 	}
 	r.Plan = plan.Identity()
@@ -399,7 +411,7 @@ func (r *PilotReading) judge(ctx context.Context, c *evaluation.Campaign, suite 
 		if loadErr != nil || report.Plan != r.Plan || report.Dataset != b.Dataset {
 			err = errors.Join(loadErr, errors.New("evaluation: stale judgment"))
 		} else {
-			err = r.score(suite.Cases, report.Observations)
+			err = score(suite.Cases, report.Observations)
 		}
 	}
 	if found {

@@ -257,6 +257,8 @@ func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, member
 }
 
 type pilotOptions struct {
+	judgeWeights                                                        string
+	weightReceipt, weightPackage                                        artifact.ID
 	weightPanel, depth                                                  artifact.ID
 	template, drawTemplate, judgeTemplate, replayTemplate               string
 	weightInputs                                                        string
@@ -318,13 +320,10 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 			return errors.New("evaluate: expected recorded judgments including the native plan")
 		}
 	}
-	if options.judgeTemplate != "" || options.panel != "" || options.judgeComparison != "" || options.judgeProbes != "" {
-		path, kind := cmp.Or(options.panel, options.judgeTemplate), artifact.KindEvidence
-		if options.judgeProbes != "" {
-			path = options.judgeProbes
-		}
-		if options.judgeComparison != "" {
-			path, kind = options.judgeComparison, artifact.KindProfile
+	if path := cmp.Or(options.judgeWeights, options.judgeComparison, options.judgeProbes, options.panel, options.judgeTemplate); path != "" {
+		kind := artifact.KindEvidence
+		if options.judgeWeights != "" || options.judgeComparison != "" {
+			kind = artifact.KindProfile
 		}
 		if err := jsonfile.DecodeStrict(path, &drawn); err != nil {
 			return err
@@ -332,7 +331,9 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		if drawn.Projection.Kind() != kind || drawn.Witness.Run.Kind() != artifact.KindRun || len(drawn.Draws) == 0 {
 			return errors.New("evaluate: expected complete pilot draw receipts")
 		}
-		operation = drawn.Projection
+		if options.judgeWeights == "" {
+			operation = drawn.Projection
+		}
 	}
 	if options.condition != "" || options.draw != "" || options.values != "" {
 		id, kind := options.condition, "pool"
@@ -487,7 +488,14 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 			return err
 		}
 		return withWeightInputs(ctx, roots, model, source.Inventory.Manifest, weight, patch, request.Data, witness.Image, func(root string, inputs weightInputs) error {
-			if !o.weightPanel.Valid() {
+			if o.weightReceipt.Valid() {
+				report, err := qualified.ReplayWeightAudit(ctx, store, o.weightReceipt, operation, inputs.Depth, pilotReplayer(store))
+				if err != nil {
+					return err
+				}
+				return json.NewEncoder(os.Stdout).Encode(report)
+			}
+			if !o.weightPanel.Valid() && o.judgeWeights == "" {
 				return json.NewEncoder(os.Stdout).Encode(inputs)
 			}
 			build, err := runrecord.ExecutableCodeCommit(".")
@@ -495,6 +503,10 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 				return err
 			}
 			o.model, o.depth = root, inputs.Depth
+			if o.judgeWeights != "" {
+				o.weightPackage = operation
+				return o.judgePilotImages(ctx, store, roots, qualified, build, drawn, judged, nil, nil)
+			}
 			return o.drawPilotImages(ctx, store, roots, qualified, profile, build, operation, nil, nil, nil)
 		})
 	}

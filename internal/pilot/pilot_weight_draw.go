@@ -10,6 +10,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/evaluation"
+	"overgo/internal/recipe"
 	"overgo/internal/runrecord"
 )
 
@@ -18,27 +19,46 @@ var weightPanelContract = artifact.DocumentContract{Kind: artifact.KindProfile, 
 // DrawWeights reopens the reserved panel for the checked adapter package.
 // A nil renderer only reads previous attempts, including failed requests.
 func (q QualifiedRelease) DrawWeights(ctx context.Context, store artifact.Repository, build string, env runrecord.Environment, panel, pack, estimator artifact.ID, draw pilotRenderer) (PilotDraws, error) {
+	trial, err := q.weightTrial(ctx, store, panel, pack, env)
+	if err != nil {
+		return PilotDraws{}, err
+	}
+	return trial.draw(ctx, store, q.slice.Declaration.Protocol.NativeReceipt, estimator, build, env, draw)
+}
+
+type weightTrial struct {
+	weightPanel
+	fit   PilotWeight
+	probe ProbeResult
+	limit time.Duration
+}
+
+func (q QualifiedRelease) weightTrial(ctx context.Context, store artifact.Reader, panel, pack artifact.ID, env runrecord.Environment) (weightTrial, error) {
 	p, err := artifact.RequireJSON[weightPanel](ctx, store, weightPanelContract, panel)
 	if err != nil || p.Package != pack || p.Control != q.native.Panel || p.Base != q.binding.Generator || p.Judge != q.native.Judge ||
 		p.Scorecard.Kind() != artifact.KindProfile || p.Build == "" || env.ID != q.native.Environment {
-		return PilotDraws{}, errors.Join(err, errors.New("evaluation: changed weight panel, package or renderer"))
+		return weightTrial{}, errors.Join(err, errors.New("evaluation: changed weight panel, package or renderer"))
 	}
 	fit, probe, err := readWeightPackage(ctx, store, pack, p.Base, p.Control)
 	if err != nil || p.Teacher != fit.Teacher || p.Adapter != fit.Package.Adapter || p.Graph != fit.Package.Graph || p.Template != probe.Draws.Witness.Request || p.Judge != probe.Judged.Judge {
-		return PilotDraws{}, errors.Join(err, errors.New("evaluation: changed weight controls"))
+		return weightTrial{}, errors.Join(err, errors.New("evaluation: changed weight controls"))
 	}
 	search, err := artifact.RequireJSON[PilotSearch](ctx, store, searchContract, probe.Search)
 	if err != nil || search.Receipt.Valid() || search.Cap <= 0 {
-		return PilotDraws{}, errors.Join(err, errors.New("evaluation: missing weight budget"))
+		return weightTrial{}, errors.Join(err, errors.New("evaluation: missing weight budget"))
 	}
-	out, err := p.renderWeights(ctx, store, q.slice.Declaration.Protocol.NativeReceipt, estimator, build, env, search.Cap, draw)
-	out.Witness = probe.Draws.Witness
+	return weightTrial{p, fit, probe, search.Cap}, nil
+}
+
+func (t weightTrial) draw(ctx context.Context, store artifact.Repository, op, estimator artifact.ID, build string, env runrecord.Environment, draw pilotRenderer) (PilotDraws, error) {
+	out, err := t.renderWeights(ctx, store, op, estimator, build, env, t.limit, draw)
+	out.Witness = t.probe.Draws.Witness
 	return out, err
 }
 
-// bindWeightDraws spends the native panel's single weight trial on one
-// package, estimator, device, build and budget before the first draw.
-func (p weightPanel) bindWeightDraws(ctx context.Context, store artifact.Repository, op, estimator artifact.ID, build string, env runrecord.Environment, limit time.Duration, write bool) (artifact.ID, artifact.ID, error) {
+// bindWeightStage commits one package, estimator, device, build and budget
+// before the first draw and separately before the first judgment.
+func (p weightPanel) bindWeightStage(ctx context.Context, store artifact.Repository, node recipe.NodeID, op, estimator artifact.ID, build string, env runrecord.Environment, limit time.Duration, write bool) (artifact.ID, artifact.ID, error) {
 	var zero artifact.ID
 	panel, err := artifact.JSONID(artifact.KindProfile, p)
 	if err != nil || build == "" || limit <= 0 || estimator.Kind() != artifact.KindFile || env.ValidateIdentity() != nil ||
@@ -55,7 +75,7 @@ func (p weightPanel) bindWeightDraws(ctx context.Context, store artifact.Reposit
 	if err != nil {
 		return zero, zero, err
 	}
-	const node = "pilot-weight-renderer"
+
 	stage := runrecord.StageReceipt{Operation: op, Node: node, Attempt: 1, Recipe: p.Base, State: runrecord.StageCompleted,
 		Inputs:  []runrecord.StageBinding{{Port: "inputs", Artifacts: []artifact.ID{panel, p.Package, p.Template, env.ID}}},
 		Outputs: []runrecord.StageBinding{{Port: "renderer", Artifacts: []artifact.ID{binding.Descriptor.ID}}}}
@@ -74,7 +94,7 @@ func (p weightPanel) bindWeightDraws(ctx context.Context, store artifact.Reposit
 	if !write {
 		return zero, zero, errors.New("evaluation: no bound weight renderer")
 	}
-	if err := env.Publish(ctx, store, node); err != nil {
+	if err := env.Publish(ctx, store, string(node)); err != nil {
 		return zero, zero, err
 	}
 	saved, err = runrecord.PublishStageReceipt(ctx, store, stage, []artifact.Content{binding}, nil)
@@ -104,7 +124,7 @@ func (p weightPanel) renderWeights(ctx context.Context, store artifact.Repositor
 	if err != nil {
 		return out, err
 	}
-	panel, stage, err := p.bindWeightDraws(ctx, store, op, estimator, build, env, limit, draw != nil)
+	panel, stage, err := p.bindWeightStage(ctx, store, "pilot-weight-renderer", op, estimator, build, env, limit, draw != nil)
 	if err != nil {
 		return out, err
 	}

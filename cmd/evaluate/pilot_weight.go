@@ -10,6 +10,7 @@ import (
 	"overgo/internal/composition"
 	"overgo/internal/dataroot"
 	"overgo/internal/latentimage"
+	"overgo/internal/media"
 	"overgo/internal/modelartifact"
 	"overgo/internal/pilot"
 	"overgo/internal/strictjson"
@@ -225,4 +226,30 @@ func exportPair(scratch, site string, m composition.ThinMap) (data []byte, reloa
 		return nil, reloaded, errors.Join(err, errors.New("evaluate: changed serialized projection"))
 	}
 	return data, reloaded, nil
+}
+
+// weightPreview asks the same preview entry as serving to estimate the
+// picture stored by a verified render. A supplied map could bypass it.
+func (o pilotOptions) weightPreview(ctx context.Context, store artifact.Reader, raw []byte, preview func(string, latentimage.Request) (latentimage.EncodedImage, error)) (artifact.Content, error) {
+	var request latentimage.Request
+	if err := strictjson.DecodeBytes(raw, &request); err != nil {
+		return artifact.Content{}, err
+	}
+	if request.Control == nil || request.Control.Map != "" {
+		return artifact.Content{}, errors.New("evaluate: expected one depth source")
+	}
+	id, err := artifact.ParseID(request.Control.Picture)
+	if err != nil || id.Kind() != artifact.KindOutput {
+		return artifact.Content{}, errors.New("evaluate: expected stored depth source")
+	}
+	request, err = request.ReadPictures(ctx, store)
+	if err != nil {
+		return artifact.Content{}, err
+	}
+	image, err := preview(o.model, request)
+	if err != nil || image.Width != request.Width || image.Height != request.Height || image.MediaType != media.PNGMediaType || image.Channels != 1 {
+		return artifact.Content{}, errors.Join(err, errors.New("evaluate: wrong depth preview"))
+	}
+	schema := artifact.DocumentContract{Kind: artifact.KindOutput, MediaType: media.PNGMediaType, Schema: "overgo/weight-depth-preview/v1"}
+	return schema.OwnedContentBytes(image.Data)
 }

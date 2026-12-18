@@ -46,19 +46,11 @@ func (q QualifiedRelease) replayProbe(ctx context.Context, store artifact.Reposi
 	if err != nil || claim.Receipt.Valid() || len(claim.Draws.Draws) == 0 || claim.Search != claim.Draws.Projection || claim.Judged.Judge != q.native.Judge {
 		return zero, errors.Join(err, errors.New("evaluation: invalid probe receipt"))
 	}
-	search, err := artifact.RequireJSON[PilotSearch](ctx, store, searchContract, claim.Search)
-	if err != nil {
-		return zero, err
-	}
-	pass, err := artifact.RequireJSON[pilotPass](ctx, store, passContract, search.Pass)
-	if err != nil {
-		return zero, err
-	}
 	run, err := runrecord.RequireExactRun(ctx, store, claim.Draws.Draws[0].Run)
 	if err != nil {
 		return zero, err
 	}
-	campaign, err := pass.Judged.replayCampaign(ctx, store, replay(claim.Draws, q.native.Judge), q.native.Judge, run.CodeCommit)
+	campaign, err := q.replaySearchJudge(ctx, store, claim.Search, claim.Draws, replay, run.CodeCommit)
 	if err != nil {
 		return zero, err
 	}
@@ -67,6 +59,20 @@ func (q QualifiedRelease) replayProbe(ctx context.Context, store artifact.Reposi
 		return zero, errors.Join(err, errors.New("evaluation: probe replay changed"))
 	}
 	return result, nil
+}
+
+// replaySearchJudge takes the answerer's definition from its original
+// development pass. The native generator's evidence names a different model.
+func (q QualifiedRelease) replaySearchJudge(ctx context.Context, store artifact.Repository, id artifact.ID, draws PilotDraws, replay pilotReplay, build string) (*evaluation.Campaign, error) {
+	search, err := artifact.RequireJSON[PilotSearch](ctx, store, searchContract, id)
+	if err != nil || search.Slice != q.slice.Declaration.ID || search.Receipt.Valid() {
+		return nil, errors.Join(err, errors.New("evaluation: changed development search"))
+	}
+	pass, err := artifact.RequireJSON[pilotPass](ctx, store, passContract, search.Pass)
+	if err != nil {
+		return nil, err
+	}
+	return pass.Judged.replayCampaign(ctx, store, replay(draws, q.native.Judge), q.native.Judge, build)
 }
 
 // nativeOperands checks that both interventions saw the same pre-edit

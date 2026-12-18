@@ -22,38 +22,40 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "pilots",
-      "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
+      "id": "rsi",
+      "title": "Measure local repair and evidence reuse on unseen waves. Keep the verifier outside solver writes.",
       "steps": [
         {
-          "id": "weight-judge",
-          "title": "Run the clean producer on the frozen pair. Prepare independent scoring of every depth comparison and retention question while it renders.",
-          "verify": "go test ./internal/pilot -count=1 -run '^TestWeightJudgmentBindsAllPairsAndCosts$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^TestWeightPreviewReadsTheServedDepthMap$'",
-          "card_work": true,
+          "id": "stage0-panel-and-ledger",
+          "title": "Freeze the T3 repair panel and cost accounting in OvergoDB. Use only historical landing evidence on the host.",
+          "verify": "go test ./internal/pilot -count=1 -run '^(TestRepairPanelFreezesChronologicalWavesAndHarness|TestRepairLedgerCountsFailuresAndExpiresEvidence)$' \u0026\u0026 go test ./cmd/evaluate -count=1 -run '^TestRepairPanelRejectsUnboundHistory$'",
           "files": [
             "internal/pilot",
             "cmd/evaluate"
           ],
-          "rationale": "dc33b99f. Never change a draw. Use all preview pixels for tau-b and one sign per depth family. Require grouped gain on five valid signs. Protect each of five separate families by correct TIFA count, every miss, and total device time and peak bytes for the ten interleaved requests per arm. Count ties exactly. No gain on a missing answer, constant map, excess cost or device cap overrun. Stop before new work at 3376123682844 device ns including judging. No resampling."
-        },
+          "rationale": "../overgo_plans/strategy.md T3. Freeze about 320 verified repairs in chronological waves, canonical distillation and opt-in failure schemas, code or model expiry keys and fixed internal/agentloop lookup, patch, compiler/test, context and turn bounds. Count attempts, failures, retries and cost per verified fix. Record proposer, predicted vs measured effects and owner decisions per landing, unknowns explicit. No live capture, solver or training. Stage 1 waits for qwen4-serving/comparison."
+        }
+      ]
+    },
+    {
+      "id": "pilots",
+      "title": "First measure Qwen3.5-4B conditioning against native MOSS on served images. Judge later donors, weight edits and shared memory independently. Freeze each candidate before its own audit.",
+      "steps": [
         {
           "id": "weight-audit",
-          "title": "Evaluate the compiled candidate on its teacher task and retained behavior",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestWeightAuditReportsTeacherRetentionRankAndServedCost$'",
+          "title": "Score the sealed draws with the separately committed judge. Replay the full verdict and costs on the host. Count reloads and identify the background build for SQA-912.",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestWeightAuditReportsTeacherRetentionRankAndServedCost$' \u0026\u0026 go test ./internal/pilot -count=1 -run '^(TestWeightDepthCountsFamiliesAndProtectsEveryPanel|TestWeightReplayUsesEveryQuestionAndEveryPixel)$' \u0026\u0026 go test -tags=modeltest ./internal/pilot -count=1 -run '^TestFrozenWeightAuditReplaysWithoutCardOrNewDraws$'",
           "card_work": true,
           "files": [
             "internal/evaluation",
             "cmd/evaluate",
             "internal/pilot"
           ],
-          "rationale": "Replay panel dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 for package 1c4c6dda and preflight 5bc0d6c0. Count all draws, excluded pairs, ties, charges, fit and capture. Keep the rank 64 parent unless every predeclared test holds. No refit, selection or deployment. Require byte-identical host replay of the independent judgment. Report harmed, inconclusive and missed cases.",
-          "depends_on": [
-            "pilots/weight-judge"
-          ]
+          "rationale": "Replay panel dc33b99fe3b27ba032780f7e15026e32c71a0c87ce37b515e2aee9d1c2f50be4 for package 1c4c6dda and preflight 5bc0d6c0. Count all draws, excluded pairs, ties, charges, fit and capture. Keep the rank 64 parent unless every predeclared test holds. No refit, selection or deployment. Require byte-identical host replay of the independent judgment. Report harmed, inconclusive and missed cases."
         },
         {
           "id": "qwen4",
-          "title": "Replay the frozen pilot for the independently qualified Qwen4 encoder",
+          "title": "Repeat the matched MOSS pilot with the qualified Qwen4 encoder. Use the template-inclusive fit and compare matched export with and without separately verified native caches. Keep content-only diagnostic.",
           "verify": "go test ./internal/evaluation -count=1 -run '^TestQwen4BridgeAuditBindsQualifiedEncoderAndFreshFamilies$'",
           "card_work": true,
           "files": [
@@ -61,10 +63,23 @@
             "internal/evaluation",
             "internal/pilot"
           ],
-          "rationale": "Reuse the control protocol and implementation. Pair Qwen4 with native MOSS on matched fit prompts, record alignment exclusions and repeat selection and calibration on development data only. Freeze the recipe, fallback and resource bound. Compare with native and small controls once on fresh sealed families. Report quality, retention, latency, peak memory and a separate verdict or scoped decline. Never reuse audit feedback for fitting.",
+          "rationale": "9b57ea4d. Cache vs matched export had one spatial win and nine ties, tail 0.5, neither passed photo. Recheck prefix and empty invariance on fit and development only. Record alignment exclusions and question discrimination. Freeze selection, fallback, costs and bound before one fresh sealed audit against native and small controls. Report quality, retention, latency, peak memory and scoped verdict. Never fit on audit feedback.",
           "depends_on": [
             "qwen4-serving/encoder"
           ]
+        },
+        {
+          "id": "memory-live-reference",
+          "title": "Replay the released XMemTransfer direction from Qwen3.5-0.8B to Qwen3.5-4B-Base on identical inputs with pinned upstream code and checkpoints before any new reader fit.",
+          "verify": "go test -tags=modeltest ./internal/pilot -count=1 -run '^TestPublishedMemoryReaderMatchesLiveUpstreamOnSharedInputs$'",
+          "card_work": true,
+          "files": [
+            "internal/pilot",
+            "internal/representation",
+            "internal/inference",
+            "cmd/evaluate"
+          ],
+          "rationale": "Bind tokenizer, hashes, source table, embedding, reader sites, weights, precision and inputs. Compare intermediate values, logits and continuations to independent upstream captures. Include disabled, wrong-key and corrected inputs. Report misses, loads, latency and peak bytes. Stop at any missing upstream artifact or parity gap. No training. This direction gives no 4B to 0.5B transfer credit."
         },
         {
           "id": "frozen-memory",
@@ -80,7 +95,10 @@
             "internal/evaluation",
             "internal/pilot"
           ],
-          "rationale": "e5fcb1d6 and d429f5b9. Both models chose 15/15 supplied numbers. The 0.5B generated 0/15 on the same prompts. Neither recalled any unaided. The 4B copied every distractor. Preserve the original, correction and irrelevant-edit readout as a positive control only. Require free recall, wrong keys, costed retrieval and fresh retention. The released 0.8B to 4B table and reader do not serve this direction. Bind memory to cache identity."
+          "rationale": "e5fcb1d6 and d429f5b9. Both models chose 15/15 supplied numbers. The 0.5B generated 0/15 on the same prompts. Neither recalled any unaided. The 4B copied every distractor. Preserve the original, correction and irrelevant-edit readout as a positive control only. Require free recall, wrong keys, costed retrieval and fresh retention. The released 0.8B to 4B table and reader do not serve this direction. Bind memory to cache identity.",
+          "depends_on": [
+            "pilots/memory-live-reference"
+          ]
         },
         {
           "id": "memory-writes",
@@ -103,40 +121,12 @@
       ]
     },
     {
-      "id": "forward-fit",
-      "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
-      "steps": [
-        {
-          "id": "media-latent-inspection",
-          "title": "Inspect one image or clip and replay a localized change to its latent trajectory",
-          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestLocalizedMOSSAndWanReplayPreservesPairedTraceIdentity$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "Reopen paired image and clip traces through the ordinary experiment entry. Reuse the matched and swapped control design for one region-scoped MOSS edit and one time-scoped Wan edit. Measure the intended change and preservation elsewhere, including motion and order, on complete outputs. Keep a scoped null result. Require separate evidence for each modality."
-        },
-        {
-          "id": "response-attribution",
-          "title": "Identify activations that change the quality of a response",
-          "verify": "go test ./internal/evaluation -count=1 -run '^TestResponseAttributionUsesMatchedPrefixesAndProtectedControls$'",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "internal/pilot"
-          ],
-          "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights."
-        }
-      ]
-    },
-    {
       "id": "scorecard-regressed-2521f5241b45be0e",
       "title": "Restore Un-0 video-gen load-time to 0.423559 ms",
       "steps": [
         {
           "id": "do",
-          "title": "Restore Un-0 video-gen load-time to 0.423559 ms",
+          "title": "Check Un-0 video-gen load-time against recorded noise and the filed 0.423559 ms bound before changing serving. Retain the original target and confirm with the production scorecard.",
           "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-2521f5241b45be0e -target 0.42355899999999996 -filed scorecard-20261218T080043Z.json@d3daf3cc3c5f2d58244c336522327aed334f0c4c2490121f4925b4f2dbac243a",
           "files": [
             "docs/plan.json"
@@ -176,28 +166,16 @@
       "title": "Restore Flash Next on the same loaded model. Keep every filed target and measure the shared requests once.",
       "steps": [
         {
-          "id": "peak",
-          "title": "Restore peak-device-memory for the request and both fresh prompts.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-206f3f994f77c003 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-417adf549a993830 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-555a40cbf23660d9 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6",
+          "id": "restore",
+          "title": "Restore Flash Next peak-device-memory for the request and both fresh prompts and repeat-request throughput to its filed bound on one load.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-206f3f994f77c003 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-417adf549a993830 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-555a40cbf23660d9 -target 5.006632776e+10 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6 \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-regressed-a9a93a6040362289 -target 160.54716609391937 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6",
           "card_work": true,
           "files": [
             "internal/inference",
             "internal/modeldevice",
             "internal/cuda/executor"
           ],
-          "rationale": "All three readings rose by 261632 bytes. Trace the allocation before changing residency. Hold the general request and the 4096 and 16384 token prompts to their own filed targets. Retain the unchanged serving recipe, answers and timing controls."
-        },
-        {
-          "id": "decode",
-          "title": "Restore repeat-request throughput to the filed 160.547166 tok/s bound.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-regressed-a9a93a6040362289 -target 160.54716609391937 -filed scorecard-20261217T205703Z.json@c7f927417642fbc869c69b8a4da2162cd6a8443c6091298f4cf2e06e159639a6",
-          "card_work": true,
-          "files": [
-            "internal/inference",
-            "internal/modeldevice",
-            "internal/cuda/executor"
-          ],
-          "rationale": "The rolling median fell from 163.51 to 159.04 tok/s, beyond the measured spread. Reuse the peak investigation. Interleave fixed token IDs on one load and require the production scorecard to confirm recovery."
+          "rationale": "All three readings rose by 261632 bytes. Trace the allocation before changing residency. Hold the general request and the 4096 and 16384 token prompts to their own filed targets. Retain the unchanged serving recipe, answers and timing controls. The rolling median fell from 163.51 to 159.04 tok/s, beyond the measured spread. Reuse the peak investigation. Interleave fixed token IDs on one load and require the production scorecard to confirm recovery."
         }
       ]
     },
@@ -219,8 +197,8 @@
       ]
     },
     {
-      "id": "heldout-intake",
-      "title": "Close all selected held-out-quality gaps. Recount on each publication, starting with 21 proposed model-task readings across 12 tasks. Share fixtures and keep checks, failures and denominators separate. Give training its own approved turn.",
+      "id": "heldout-images",
+      "title": "Measure MOSS and both image controls before publishing any pilot recipe beside its base. Keep the remaining held-out tasks behind Qwen4 serving.",
       "steps": [
         {
           "id": "unscored-image-gen-20261210t062902z",
@@ -232,101 +210,7 @@
             "cmd/evaluate",
             "internal/scorecard"
           ],
-          "rationale": "Score Krea-2-Turbo, MOSS-Image-SFT-797fa8e678b4f and SenseNova-U1-8B-MoT-Infographic-V3 separately on TIFA v1.0 with a frozen local vision-language judge. Reuse the verified protocol and exclude all development, comparison and pilot families. Record questions, answers, denominators and render failures by model."
-        },
-        {
-          "id": "captions",
-          "title": "Share the admitted caption pairs across VQA and projection with task-specific negatives, metrics and exclusions.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-projection",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "For Hy-Embodied-RxBrain-1.0 bind answer normalization, model and split. Keep multiple-choice A-OKVQA accuracy separate if admitted. For Flash Next, Qwen3.8-27B and other listed projectors bind fixed negatives and score image, video, multi-image and mixed retrieval separately. Keep the original model inventory, failures and coverage."
-        },
-        {
-          "id": "unscored-image-embedding-20261210t062902z",
-          "title": "Measure image-embedding held-out-quality. Check existing image labels and source terms first. Separate index and query families and record retrieval coverage alongside accuracy.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-image-embedding",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Evaluate webssl-dino300m-full2b-224 on admitted Imagenette 160 px images with nearest-neighbor accuracy from its own embeddings. Freeze the split and distance rule. Record missing images and failures."
-        },
-        {
-          "id": "unscored-generation-20261210t062902z",
-          "title": "Measure generation held-out-quality. Score a frozen text split with the served tokenizer. State windowing, counted tokens, failures and perplexity.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-generation",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Evaluate Fractale-350M-base on the admitted WikiText-2 raw test split (Salesforce/wikitext, wikitext-2-raw-v1). Use sequence scoring and report perplexity over all scored tokens."
-        },
-        {
-          "id": "unscored-seq2seq-20261210t062902z",
-          "title": "Measure seq2seq held-out-quality. Check exact parsed tool calls on an admitted fixed split. Count missing, malformed and duplicate calls.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-seq2seq",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Use the admitted BFCL v3 simple split (gorilla-llm/Berkeley-Function-Calling-Leaderboard) for needle. Freeze parsing and exact-match rules before running."
-        },
-        {
-          "id": "forecast-tabular",
-          "title": "Share route setup for forecast and tabular evaluation. Preserve independent splits and metrics.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-forecast \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-tabular",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "For TimesFM use chronological ETTh1 windows with no overlapping targets. Bind horizons, scaling, missing windows and the existing forecast metric. For TabFM use the frozen BeyondArena credit-g split and training-only preprocessing. Report per-table accuracy and all failures. Use admitted data and evaluation routes only."
-        },
-        {
-          "id": "librispeech",
-          "title": "Share the local LibriSpeech test-clean manifest and normalization across synthesis and transcription.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-speech \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-transcription",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Synthesize held-out texts with pocket-tts. Measure round-trip word error with a frozen recognizer and report synthesis failures. Independently score complete utterances with granite-speech, Nemotron and each listed recognizer through evaluate. Keep failed and missing answers by model."
-        },
-        {
-          "id": "vidgen",
-          "title": "Share local VidGen inputs for complete video generation, editing and reconstruction. Judge each task and decoder separately.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-video-gen \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-reconstruction",
-          "card_work": true,
-          "files": [
-            "internal/evaluation",
-            "cmd/evaluate",
-            "internal/scorecard"
-          ],
-          "rationale": "Use held-out VidGen captions for Self-Forcing and instructions for LiveEdit. Measure adherence, motion, temporal order and preservation outside the requested edit. Replay the identical manifest through ViTXL_n08 and Wan2.1_VAE.pth. Report paired pixel MSE in eight-bit levels by decoder, shape and frame. Keep failed clips and reconstructions in their own denominators."
-        },
-        {
-          "id": "train-abf3e440cf2c66e0",
-          "title": "Use the single authorized Qwen2.5-0.5B candidate run on objective.registered.text-text. Require a supported held-out gain of 0.01.",
-          "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
-          "card_work": true,
-          "files": [
-            "docs/plan.json"
-          ],
-          "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01\n\nNote: Approved once for this exact budget, in one GPU turn after attention. Use a fresh output directory. Record failure or inconclusive quality as observed. No retry, activation or publication is authorized."
+          "rationale": "Score Krea-2-Turbo, MOSS-Image-SFT-797fa8e678b4f and SenseNova-U1-8B-MoT-Infographic-V3 separately on TIFA v1.0 with a frozen local vision-language judge. Reuse the verified protocol and exclude all development, comparison and pilot families. Record questions, answers, denominators and render failures by model. Check SQA-912 by counting reloads with a background validator containing dac681bc4. Separate foreground handoffs."
         }
       ]
     },
@@ -387,21 +271,106 @@
       ]
     },
     {
-      "id": "planokeys-pilot",
-      "title": "Reuse the measured value basis and donor bridge for deployment cost and one localized correction. Keep the two comparisons independent.",
+      "id": "heldout-intake",
+      "title": "Close remaining held-out-quality gaps after image generation and Qwen4 serving. Recount all 21 proposed readings across 12 tasks at publication. Keep checks, exclusions, failures and denominators separate. Give training its own approved turn.",
       "steps": [
         {
-          "id": "dataset-guided-fit",
-          "title": "Only for a measured gap, fit one reversible dataset-derived correction to an admitted bridge.",
-          "verify": "go test ./internal/composition -count=1 -run '^TestDatasetGuidedBridgeBindsFitViewsAndHeldOutVerdict$'",
+          "id": "captions",
+          "title": "Share image intake across VQA, projection and image-embedding. Check terms and labels, preserve task splits, metrics, coverage, failures and exclusions by model.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-vqa \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-projection \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-image-embedding",
           "card_work": true,
           "files": [
-            "internal/composition"
+            "internal/evaluation",
+            "cmd/evaluate",
+            "internal/scorecard"
           ],
-          "rationale": "Use one compatible local target. Reuse pinned captures and the existing fit. Compare native MOSS, unchanged bridge and forward-only residual. Only with training approval compare Muon from scratch and analytical initialization at matched rank, data and total budget. Charge capture, solves, training and serving. Record recipe, data, fit, time to target, independent task gains and protected losses. Retain negative evidence. Stop on no transfer.",
-          "depends_on": [
-            "pilots/qwen4"
-          ]
+          "rationale": "For Hy-Embodied-RxBrain-1.0 bind answer normalization, model and split. Keep A-OKVQA multiple-choice accuracy separate if admitted. For Flash Next, Qwen3.8-27B and each listed projector freeze negatives and score image, video, multi-image and mixed retrieval separately. For webssl-dino300m-full2b-224 use admitted Imagenette 160 px, disjoint index and query families, fixed distance and nearest-neighbor accuracy. Count missing images."
+        },
+        {
+          "id": "unscored-generation-20261210t062902z",
+          "title": "Measure generation and seq2seq held-out-quality on separate frozen splits with served tokenizers. Report windowing, scored tokens, perplexity and failures separately from exact parsed tool matches, missing, malformed and duplicate calls.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-generation \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-seq2seq",
+          "card_work": true,
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate",
+            "internal/scorecard"
+          ],
+          "rationale": "Evaluate Fractale-350M-base on the admitted WikiText-2 raw test split (Salesforce/wikitext, wikitext-2-raw-v1). Use sequence scoring and report perplexity over all scored tokens. Use the admitted BFCL v3 simple split (gorilla-llm/Berkeley-Function-Calling-Leaderboard) for needle. Freeze parsing and exact-match rules before running."
+        },
+        {
+          "id": "forecast-tabular",
+          "title": "Share route setup for forecast and tabular evaluation. Preserve independent splits and metrics.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-forecast \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-tabular",
+          "card_work": true,
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate",
+            "internal/scorecard"
+          ],
+          "rationale": "For TimesFM use chronological ETTh1 windows with no overlapping targets. Bind horizons, scaling, missing windows and the existing forecast metric. For TabFM use the frozen BeyondArena credit-g split and training-only preprocessing. Report per-table accuracy and all failures. Use admitted data and evaluation routes only."
+        },
+        {
+          "id": "librispeech",
+          "title": "Share the local LibriSpeech test-clean manifest and normalization across synthesis and transcription.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-speech \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-transcription",
+          "card_work": true,
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate",
+            "internal/scorecard"
+          ],
+          "rationale": "Synthesize held-out texts with pocket-tts. Measure round-trip word error with a frozen recognizer and report synthesis failures. Independently score complete utterances with granite-speech, Nemotron and each listed recognizer through evaluate. Keep failed and missing answers by model."
+        },
+        {
+          "id": "vidgen",
+          "title": "Share local VidGen inputs for complete video generation, editing and reconstruction. Judge each task and decoder separately.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-unscored-video-gen \u0026\u0026 go run ./cmd/validate -scorecard -gap scorecard-unscored-reconstruction",
+          "card_work": true,
+          "files": [
+            "internal/evaluation",
+            "cmd/evaluate",
+            "internal/scorecard"
+          ],
+          "rationale": "Use held-out VidGen captions for Self-Forcing and instructions for LiveEdit. Measure adherence, motion, temporal order and preservation outside the requested edit. Replay the identical manifest through ViTXL_n08 and Wan2.1_VAE.pth. Report paired pixel MSE in eight-bit levels by decoder, shape and frame. Keep failed clips and reconstructions in their own denominators."
+        },
+        {
+          "id": "train-abf3e440cf2c66e0",
+          "title": "Use the single authorized Qwen2.5-0.5B candidate run on objective.registered.text-text. Require a supported held-out gain of 0.01.",
+          "verify": "go run ./cmd/validate -scorecard -gap scorecard-train-abf3e440cf2c66e0",
+          "card_work": true,
+          "files": [
+            "docs/plan.json"
+          ],
+          "rationale": "- go run ./cmd/train -objective objective.registered.text-text -model \u003cits directory\u003e -out \u003ca new directory\u003e -steps 128 -seq 512 -order-seed 25 -freeze-lexical -max-wall 10m\n- the row closes when a supported held-out verdict on that objective gains 0.01\n\nNote: Approved once for this exact budget, in one GPU turn after attention. Use a fresh output directory. Record failure or inconclusive quality as observed. No retry, activation or publication is authorized."
+        }
+      ]
+    },
+    {
+      "id": "forward-fit",
+      "title": "Use one matched development capture for direct interventions and localized replay. Preserve controls and separate evidence per modality.",
+      "steps": [
+        {
+          "id": "media-latent-inspection",
+          "title": "Inspect one image or clip and replay a localized change to its latent trajectory",
+          "verify": "go test -tags=modeltest ./internal/evaluation -count=1 -run '^TestLocalizedMOSSAndWanReplayPreservesPairedTraceIdentity$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation",
+            "internal/pilot"
+          ],
+          "rationale": "Reopen paired image and clip traces through the ordinary experiment entry. Reuse the matched and swapped control design for one region-scoped MOSS edit and one time-scoped Wan edit. Measure the intended change and preservation elsewhere, including motion and order, on complete outputs. Keep a scoped null result. Require separate evidence for each modality."
+        },
+        {
+          "id": "response-attribution",
+          "title": "Identify activations that change the quality of a response",
+          "verify": "go test ./internal/evaluation -count=1 -run '^TestResponseAttributionUsesMatchedPrefixesAndProtectedControls$'",
+          "card_work": true,
+          "files": [
+            "internal/evaluation",
+            "internal/pilot"
+          ],
+          "rationale": "Run when an admitted dataset distinguishes a specific response quality. Bind the text recipe's supported prefill or decode site and token scope to the shared intervention interface. Start with one criterion, such as answering a question correctly from a supplied passage. Publish a task-scoped account of which tested activation changes helped, harmed or had unresolved effects. A finding about response quality is a complete outcome before fitting or changing any weights."
         }
       ]
     },
@@ -455,6 +424,19 @@
       "id": "composition-follow-ons",
       "title": "Use the same pilot receipts to test transfer and interaction, then localize any regression on independent families.",
       "steps": [
+        {
+          "id": "dataset-guided-fit",
+          "title": "Only for a measured gap, fit one reversible dataset-derived correction to an admitted bridge.",
+          "verify": "go test ./internal/composition -count=1 -run '^TestDatasetGuidedBridgeBindsFitViewsAndHeldOutVerdict$'",
+          "card_work": true,
+          "files": [
+            "internal/composition"
+          ],
+          "rationale": "Use one compatible local target. Reuse pinned captures and the existing fit. Compare native MOSS, unchanged bridge and forward-only residual. Only with training approval compare Muon from scratch and analytical initialization at matched rank, data and total budget. Charge capture, solves, training and serving. Record recipe, data, fit, time to target, independent task gains and protected losses. Retain negative evidence. Stop on no transfer.",
+          "depends_on": [
+            "pilots/qwen4"
+          ]
+        },
         {
           "id": "concept-probe",
           "title": "Test additive concept transfer through the aligned seam",
@@ -679,7 +661,7 @@
             "internal/evaluation",
             "internal/pilot"
           ],
-          "rationale": "With scope approval replay control-study/compare against fixed order on fresh matched families independently of routing. Freeze policies and difficulty first. Count failures, withdrawals, resumptions, preparation, GPU, CPU and human work once. Require repeated savings at matched quality or higher yield at equal budget with retention. Keep fixed on uncertainty. At campaign close reconcile ../overgo_plans/future_plan.json for an independent repair retrieval pilot."
+          "rationale": "With scope approval replay control-study/compare against fixed order on fresh matched families independently of routing. Freeze policies and difficulty first. Count failures, withdrawals, resumptions, preparation, GPU, CPU and human work once. Require repeated savings at matched quality or higher yield at equal budget with retention. Keep fixed on uncertainty. Use ../overgo_plans/strategy.md T3 for independent repair retrieval after Stage 0 and qwen4-serving/comparison."
         }
       ]
     },
@@ -762,19 +744,6 @@
           ]
         }
       ]
-    }
-  ],
-  "decisions": [
-    {
-      "id": "retire-lead-scratch",
-      "question": "After rechecking use, contents and restore inputs, retire the five paths listed in data-root references/retirement-a3c763c09/sizes.txt and the two clean trees in worktrees.txt? The project siblings are overgo_lead (88552677440 bytes), overgo-preset (942755384), overgo-servev (486795409) and overgo-pace (480438514). The checkout's tmp entry attention holds 10732084190. The restoration trees hold 457270709 and 435082997. Shared extents prevent a free-space guarantee. That same reference folder holds the verified archives and Git inventory. Keep overgo-bookstudio, all changing or active paths and the recovery inputs.",
-      "options": [
-        "Keep the originals",
-        "Retire only those seven paths after rechecking each one"
-      ],
-      "recommendation": "Keep the originals",
-      "asked": "2026-12-17",
-      "owners_act": "delete-data"
     }
   ],
   "replacements": [

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
@@ -74,7 +75,7 @@ func readPicture(directory, file string) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	opened, err := os.Open(path)
+	opened, err := os.Open(dataroot.ReadPath(path))
 	if err != nil {
 		return nil, err
 	}

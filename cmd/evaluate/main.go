@@ -584,7 +584,7 @@ func run() error {
 			return errors.New("usage: evaluate -shuffle-sources <suite.json> -suite-out <suite.json>")
 		}
 		var suite evaluation.DescriptionMatchingSuite
-		if err := jsonfile.DecodeStrict(source, &suite); err != nil {
+		if err := jsonfile.DecodeStrict(dataroot.ReadPath(source), &suite); err != nil {
 			return err
 		}
 		shuffled, err := suite.ShuffledSources()
@@ -732,7 +732,7 @@ func replayExports(ctx context.Context, exportPath string) error {
 		return errors.New("usage: evaluate -replay-exports <request.json>")
 	}
 	var request trainingworkflow.ExportReplay
-	if err := jsonfile.DecodeStrict(exportPath, &request); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(exportPath), &request); err != nil {
 		return err
 	}
 	report, err := request.Read(ctx, filepath.Dir(exportPath))
@@ -786,7 +786,7 @@ func writeDevelopmentReport(ctx context.Context, repository, sealPath, panelPath
 
 	if sealPath != "" {
 		var request curation.CandidateSources
-		if err := jsonfile.DecodeStrict(sealPath, &request); err != nil {
+		if err := jsonfile.DecodeStrict(dataroot.ReadPath(sealPath), &request); err != nil {
 			return err
 		}
 		root := filepath.Dir(sealPath)
@@ -826,7 +826,7 @@ func writeDevelopmentReport(ctx context.Context, repository, sealPath, panelPath
 	}
 	if bridgePath != "" {
 		var request pilot.BridgeStudy
-		if err := jsonfile.DecodeStrict(bridgePath, &request); err != nil {
+		if err := jsonfile.DecodeStrict(dataroot.ReadPath(bridgePath), &request); err != nil {
 			return err
 		}
 		report, err := request.ReplayDevelopment()
@@ -836,7 +836,7 @@ func writeDevelopmentReport(ctx context.Context, repository, sealPath, panelPath
 		return jsonfile.Write(suiteOut, report, 0600)
 	}
 	var request curation.PanelRequest
-	if err := jsonfile.DecodeStrict(panelPath, &request); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(panelPath), &request); err != nil {
 		return err
 	}
 	store, err := overgodb.OpenReadOnly(repository)
@@ -902,7 +902,7 @@ func requireProducer(claimed, executable string) error {
 }
 
 func readManifest(path string) (manifest, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil {
 		return manifest{}, err
 	}

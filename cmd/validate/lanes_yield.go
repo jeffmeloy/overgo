@@ -53,7 +53,7 @@ func (y runnerYield) yields() (string, bool, error) {
 	return named.Commit, true, nil
 }
 
-// lanesYield watches the due file during a landing's fast checks. Pinned sweeps and measurements omit it.
+// lanesYield watches the runner's due file across both ordinary and pinned sweeps.
 func lanesYield(ctx context.Context, root string) func() (string, bool, error) {
 	due := os.Getenv(plan.LanesDueEnvironment)
 	if due == "" {
@@ -100,6 +100,7 @@ func (plan Plan) beforePlanning(reach *dueReach) error {
 // current (SQA-824: 62 of 67 runs yielded to every newer close, 11 before their first test).
 type dueReach struct {
 	mu      sync.Mutex
+	pinned  *codeReach
 	read    func() (func(due string) (func(lane, pkg, key string) bool, error), error)
 	known   map[string]plan.TestReach
 	running map[string]bool
@@ -115,6 +116,10 @@ func dueReachOf(ctx context.Context, root string) *dueReach {
 		return reach
 	}
 	reach := &dueReach{running: map[string]bool{}}
+	if os.Getenv(plan.LanesDueEnvironment) != "" && os.Getenv(plan.LanesPinnedEnvironment) == "true" {
+		reach.pinned = commandReach(ctx, root)
+		return reach
+	}
 	reach.read = sync.OnceValues(func() (func(due string) (func(lane, pkg, key string) bool, error), error) {
 		head, err := gitauthority.Query(ctx, root, "rev-parse", "HEAD")
 		if err != nil {
@@ -134,10 +139,28 @@ func (reach *dueReach) keep(known map[string]plan.TestReach) {
 
 // yieldsBefore says whether a run yields to the commit due before the step of lane, and why: where due reaches the step's
 // test, or where what due changed since the run's own commit cannot be read; asked before any step (step nil), only
-// where the changes cannot be read.
+// where the changes cannot be read. A pinned sweep checks the runner's
+// own build instead, including its transitive imports, before any work.
 func (reach *dueReach) yieldsBefore(due, lane string, step *laneStep) (bool, string) {
 	reach.mu.Lock()
 	defer reach.mu.Unlock()
+	if code := reach.pinned; code != nil {
+		if reach.running[due] {
+			return false, ""
+		}
+		var moved bool
+		changed, err := code.changed(due)
+		if err == nil {
+			moved, err = code.moved([]string{"./cmd/loop", "./cmd/validate"}, "HEAD", due, changed, nil)
+		}
+		if err != nil {
+			return true, "cannot verify the pinned runner: " + err.Error()
+		}
+		if moved {
+			return true, "it changes the verification runner"
+		}
+		return false, ""
+	}
 	reaches, err := reach.read()
 	var reached func(lane, pkg, key string) bool
 	if err == nil {

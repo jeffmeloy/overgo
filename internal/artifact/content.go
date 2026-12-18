@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"slices"
+
+	"overgo/internal/dataroot"
 )
 
 const MaxContentBytes = 64 << 20
@@ -14,7 +16,7 @@ const MaxContentBytes = 64 << 20
 // whole: what names a file by its content where its place, size and time,
 // which other bytes can have, would not.
 func IdentifyFile(kind Kind, path string) (ID, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(dataroot.ReadPath(path))
 	if err != nil {
 		return ID{}, err
 	}
@@ -26,7 +28,7 @@ func IdentifyFile(kind Kind, path string) (ID, error) {
 // ReadContentFile reads a nonempty regular file within the inline content bound.
 // The publisher still owns content identity and schema validation.
 func ReadContentFile(path string) ([]byte, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(dataroot.ReadPath(path))
 	if err != nil {
 		return nil, err
 	}

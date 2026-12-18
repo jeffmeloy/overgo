@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/embedding"
 	"overgo/internal/evaluation"
@@ -50,7 +51,7 @@ func (r embeddingRuntime) Embed(_ context.Context, name string) ([]float32, erro
 	if err != nil {
 		return nil, err
 	}
-	picture, err := os.ReadFile(path)
+	picture, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil {
 		return nil, err
 	}

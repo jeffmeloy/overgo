@@ -92,7 +92,7 @@ const (
 )
 
 func readReadingsCampaign(path string) (readingsCampaign, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil {
 		return readingsCampaign{}, err
 	}
@@ -185,7 +185,7 @@ func runReadings(ctx context.Context, path string, run readingsRunner, commit st
 // readArmLines reads a campaign file whose each line opens with an arm's name, keyed by it.
 func readArmLines(path string) (map[string]string, error) {
 	lines := map[string]string{}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(dataroot.ReadPath(path))
 	if errors.Is(err, os.ErrNotExist) {
 		return lines, nil
 	}
@@ -322,7 +322,7 @@ func (r *readings) logged(ctx context.Context, name, step string, args []string,
 // draw draws an arm's suite where it is not drawn; a pairwise arm, cheap to compose and drawing nothing, is composed
 // each time it is not yet judged, so a suite written by an earlier build is not judged by this one.
 func (r *readings) draw(ctx context.Context, arm readingArm) error {
-	_, drawn, err := pathidentity.Present(arm.suite())
+	_, drawn, err := pathidentity.Present(dataroot.ReadPath(arm.suite()))
 	if err != nil {
 		return err
 	}
@@ -344,7 +344,7 @@ func (r *readings) draw(ctx context.Context, arm readingArm) error {
 	if err := r.logged(ctx, arm.name, "render", args, nil); err != nil {
 		return err
 	}
-	if _, err := os.Stat(arm.suite()); err != nil {
+	if _, err := os.Stat(dataroot.ReadPath(arm.suite())); err != nil {
 		return fmt.Errorf("the render wrote no suite %s", arm.suite())
 	}
 	return nil

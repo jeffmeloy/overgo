@@ -120,8 +120,19 @@ func (r Roots) Destination(file DataFile) string {
 // monitored root, including a missing candidate and a managed source path.
 func ReadPath(path string) string {
 	notes := envsetting.Neutral(ReadsEnvironment, "names the file recording reads of the monitored data root")
-	if notes == "" {
+	if notes == "" || path == "" {
 		return path
+	}
+	// Resolve a relative input against the reader's working directory.
+	// Preserve the original spelling for the open and its diagnostics.
+	input := path
+	if !filepath.IsAbs(input) {
+		absolute, err := filepath.Abs(input)
+		if err != nil {
+			discardNotes(notes, err)
+			return path
+		}
+		input = absolute
 	}
 	value, ok := logs.Load(notes)
 	if !ok {
@@ -134,7 +145,7 @@ func ReadPath(path string) string {
 		value, _ = logs.LoadOrStore(notes, &readLog{base: base})
 	}
 	log := value.(*readLog)
-	if rel, ok := pathidentity.Relative(log.base, path); ok {
+	if rel, ok := pathidentity.Relative(log.base, input); ok {
 		name := filepath.ToSlash(rel)
 		root, _, _ := strings.Cut(name, "/")
 		if root == string(RoleDatasets) || root == string(RoleReferences) || slices.Contains(dataFileNames[:], name) {

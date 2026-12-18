@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/media"
 )
@@ -59,7 +60,7 @@ func (files *mediaFiles) read(reference string) ([]byte, error) {
 		content, err = files.stored(bound.input.Content)
 		raw = content.Data
 	} else {
-		raw, err = os.ReadFile(bound.path)
+		raw, err = os.ReadFile(dataroot.ReadPath(bound.path))
 	}
 	if err != nil {
 		return nil, err
@@ -105,7 +106,7 @@ func (r projectionRuntime) bindMedia(ctx context.Context, kind evaluation.MediaK
 // bytes, so the answer is kept under the decoder that read it.
 func videoDecode(path, configured string, fps float64, frames int) (evaluation.MediaDecode, error) {
 	decode := evaluation.MediaDecode{Format: "gif", FPS: fps, Frames: frames}
-	file, err := os.Open(path)
+	file, err := os.Open(dataroot.ReadPath(path))
 	if err != nil {
 		return evaluation.MediaDecode{}, err
 	}

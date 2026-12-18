@@ -188,15 +188,13 @@ func run(args []string) error {
 			if !found {
 				return errors.New("loop: missing record for the running re-test")
 			}
-			due := processlock.LanesDue.Path(trunk)
 			if current.Pinned {
-				due = ""
-				fmt.Printf("loop: pinned sweep at %.12s, newer commits remain due\n", current.Commit)
+				fmt.Printf("loop: pinned sweep at %.12s, watching for runner changes\n", current.Commit)
 			}
 			// The run is work no one waits on: it and each process it starts take no new turn while a commit attempt
 			// exists (turn-priority).
-			ran := validateTo(signalled, os.Stdout, checkout, roots.Store, []string{plan.LanesDueEnvironment + "=" + due,
-				processcontrol.BackgroundEnvironment + "=" + landing.AttemptTurnsOf(loopWorktree)}, "-run", "-lanes", "-reached")
+			env := append(current.watchEnvironment(trunk), processcontrol.BackgroundEnvironment+"="+landing.AttemptTurnsOf(loopWorktree))
+			ran := validateTo(signalled, os.Stdout, checkout, roots.Store, env, "-run", "-lanes", "-reached")
 			return errors.Join(ran, context.Cause(signalled))
 		}, func() error { return startLanesRunner(signalled, trunk) })
 		return errors.Join(ran, gateTemp.Release())

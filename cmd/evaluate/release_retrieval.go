@@ -44,7 +44,7 @@ import (
 // SHA-256 of the canonical file name to digest map checked on all three public routes.
 func retrievalFiles(directory string) (artifact.Content, artifact.ID, error) {
 	files := map[string]string{}
-	err := filepath.WalkDir(directory, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(dataroot.ReadPath(directory), func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
@@ -148,7 +148,7 @@ func (s *releaseSession) embed(ctx context.Context, in pilot.RetrievalInput) ([]
 func runReleaseRetrieval(ctx context.Context, roots dataroot.Roots, path, membership string) (err error) {
 	start := time.Now()
 	var sources curation.CandidateSources
-	if err = jsonfile.DecodeStrict(path, &sources); err != nil {
+	if err = jsonfile.DecodeStrict(dataroot.ReadPath(path), &sources); err != nil {
 		return err
 	}
 	panel, err := sources.Seal(filepath.Dir(path))
@@ -313,7 +313,7 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		}
 	}
 	if options.search != "" {
-		if err := jsonfile.DecodeStrict(options.search, &judged); err != nil {
+		if err := jsonfile.DecodeStrict(dataroot.ReadPath(options.search), &judged); err != nil {
 			return err
 		}
 		if judged.Projection.Kind() != artifact.KindEvidence || len(judged.Arms) == 0 || judged.Arms[0].Plan.Kind() != artifact.KindProfile {
@@ -325,7 +325,7 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		if options.judgeWeights != "" || options.judgeComparison != "" {
 			kind = artifact.KindProfile
 		}
-		if err := jsonfile.DecodeStrict(path, &drawn); err != nil {
+		if err := jsonfile.DecodeStrict(dataroot.ReadPath(path), &drawn); err != nil {
 			return err
 		}
 		if drawn.Projection.Kind() != kind || drawn.Witness.Run.Kind() != artifact.KindRun || len(drawn.Draws) == 0 {
@@ -349,7 +349,7 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		}
 	}
 	if options.solve != "" {
-		if err := jsonfile.DecodeStrict(options.solve, &pair); err != nil {
+		if err := jsonfile.DecodeStrict(dataroot.ReadPath(options.solve), &pair); err != nil {
 			return err
 		}
 		if len(pair.Captures) != 2 || pair.Captures[0].Stage == pair.Captures[1].Stage ||
@@ -358,7 +358,7 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 		}
 	}
 	var request pilot.MixedReleaseRequest
-	if err := jsonfile.DecodeStrict(path, &request); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(path), &request); err != nil {
 		return err
 	}
 	store, err := overgodb.OpenContext(ctx, roots.Store)
@@ -389,13 +389,13 @@ func qualifyReleaseRequest(ctx context.Context, roots dataroot.Roots, path strin
 			return json.NewEncoder(os.Stdout).Encode(suite)
 		case options.memoryResults != "":
 			var records pilot.MemoryEvaluations
-			if err := jsonfile.DecodeStrict(options.memoryResults, &records); err != nil {
+			if err := jsonfile.DecodeStrict(dataroot.ReadPath(options.memoryResults), &records); err != nil {
 				return err
 			}
 			result, err = qualified.ScoreMemoryControls(ctx, store, records, build)
 		default:
 			var layout dataset.MemoryLayout
-			if err := jsonfile.DecodeStrict(options.memory, &layout); err != nil {
+			if err := jsonfile.DecodeStrict(dataroot.ReadPath(options.memory), &layout); err != nil {
 				return err
 			}
 			result, err = qualified.MeasureReleasedMemory(ctx, store, build, layout)
@@ -536,7 +536,7 @@ func (o pilotOptions) bindLocalPilots(ctx context.Context, store *overgodb.Store
 			return err
 		}
 		if o.recoverDraw != "" {
-			log, err := os.ReadFile(o.recoverDraw)
+			log, err := os.ReadFile(dataroot.ReadPath(o.recoverDraw))
 			if err != nil {
 				return err
 			}

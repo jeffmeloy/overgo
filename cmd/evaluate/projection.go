@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
@@ -330,7 +331,7 @@ func mediaPath(root, name string) (string, error) {
 		return "", fmt.Errorf("evaluate: media %q is outside the media root %q", name, root)
 	}
 	path := filepath.Join(root, name)
-	if _, err := os.Stat(path); err != nil {
+	if _, err := os.Stat(dataroot.ReadPath(path)); err != nil {
 		return "", err
 	}
 	return path, nil

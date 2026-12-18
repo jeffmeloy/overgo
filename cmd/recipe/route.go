@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelrecipe"
 )
@@ -30,7 +31,7 @@ func routeDecision(arguments []string) error {
 	}
 	var decision modelrecipe.RecipeRoutingDecision
 	if hasParse {
-		content, err := os.ReadFile(*parse)
+		content, err := os.ReadFile(dataroot.ReadPath(*parse))
 		if err != nil {
 			return err
 		}
@@ -43,7 +44,7 @@ func routeDecision(arguments []string) error {
 			Signal     modelrecipe.RoutingSignal      `json:"signal"`
 			Candidates []modelrecipe.RoutingCandidate `json:"candidates"`
 		}
-		if err := jsonfile.DecodeStrict(*input, &routing); err != nil {
+		if err := jsonfile.DecodeStrict(dataroot.ReadPath(*input), &routing); err != nil {
 			return err
 		}
 		derived, err := modelrecipe.DeriveRecipeRoutingDecision(routing.Signal, routing.Candidates)

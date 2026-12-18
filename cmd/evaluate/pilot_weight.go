@@ -221,7 +221,7 @@ func exportPair(scratch, site string, m composition.ThinMap) (data []byte, reloa
 		}
 		return true
 	}
-	data, err = os.ReadFile(path)
+	data, err = os.ReadFile(dataroot.ReadPath(path))
 	if err != nil || id.DigestHex() != artifact.SHA256Hex(data) || !same(m.Left, reloaded.Left) || !same(m.Right, reloaded.Right) {
 		return nil, reloaded, errors.Join(err, errors.New("evaluate: changed serialized projection"))
 	}

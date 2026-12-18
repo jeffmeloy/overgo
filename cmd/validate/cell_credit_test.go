@@ -16,6 +16,7 @@ import (
 	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/fsatomic/fsatomictest"
+	"overgo/internal/jsonfile"
 	"overgo/internal/latentvideo"
 	"overgo/internal/overgodb"
 	"overgo/internal/overgodbtest"
@@ -717,5 +718,54 @@ func TestARerunMeasuresOnlyWhatFailedOrChanged(t *testing.T) {
 	}
 	if want := []string{"failed", "never", "changed", "passed"}; !slices.Equal(order, want) {
 		t.Errorf("the rerun orders the cells %v; want the failed first and the rest as given, %v", order, want)
+	}
+}
+
+// TestCellCreditTracksIndirectManifestInputs follows the same manifest to
+// the clip it names and the reference used to check it.
+func TestCellCreditTracksIndirectManifestInputs(t *testing.T) {
+	// Serial because the command's read log is passed through the environment.
+	base := t.TempDir()
+	roots := dataroot.ForBase(base)
+	manifest := "datasets/clips/list"
+	clip, oracle := "datasets/clips/a.mp4", "references/keys/a"
+	testcheck.WriteTextFile(t, base, manifest, "\"a.mp4\"")
+	testcheck.WriteTextFile(t, base, clip, "clip")
+	testcheck.WriteTextFile(t, base, oracle, "oracle")
+	credit := &cellCredit{Store: roots.Store, path: filepath.Join(base, "credit.json")}
+	func() {
+		env, end, err := credit.reading()
+		testcheck.NoError(t, err)
+		defer end()
+		name, log, _ := strings.Cut(env[0], "=")
+		t.Setenv(name, log)
+		t.Chdir(base)
+		var entry string
+		testcheck.NoError(t, jsonfile.DecodeStrict(dataroot.ReadPath(manifest), &entry))
+		testcheck.Must(artifact.IdentifyFile(artifact.KindFile, filepath.Join(roots.Datasets, "clips", entry)))(t)
+		testcheck.Must(artifact.ReadContentFile(filepath.Join(base, oracle)))(t)
+	}()
+	reads := testcheck.Must(credit.reads(credit.noted))(t)
+	testcheck.WriteTextFile(t, base, "datasets/clips/other.mp4", "unrelated")
+	if !testcheck.Must(credit.holds(reads))(t) {
+		t.Fatal("unrelated clip invalidated the manifest")
+	}
+	for _, name := range []string{clip, oracle, manifest} {
+		path := filepath.Join(base, name)
+		held := testcheck.Must(os.Stat(path))(t)
+		original := testcheck.Must(os.ReadFile(path))(t)
+		testcheck.NoError(t, os.WriteFile(path, []byte("changed input"), 0600))
+		if testcheck.Must(credit.holds(reads))(t) {
+			t.Errorf("retained credit after editing %s", name)
+		}
+		testcheck.NoError(t, os.Remove(path))
+		if testcheck.Must(credit.holds(reads))(t) {
+			t.Errorf("retained credit after removing %s", name)
+		}
+		testcheck.NoError(t, os.WriteFile(path, original, 0600))
+		testcheck.NoError(t, os.Chtimes(path, held.ModTime(), held.ModTime()))
+		if !testcheck.Must(credit.holds(reads))(t) {
+			t.Fatalf("did not recover after restoring %s", name)
+		}
 	}
 }

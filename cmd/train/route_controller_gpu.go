@@ -46,7 +46,7 @@ func trainController(ctx context.Context, flags *flag.FlagSet, args []string) er
 		return fmt.Errorf("%s: corpus, out, and positive steps required", name)
 	}
 	var spec controllertrain.Spec
-	if err := jsonfile.DecodeStrict(*corpusPath, &spec); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(*corpusPath), &spec); err != nil {
 		return err
 	}
 	corpus, err := controllertrain.Compile(spec)

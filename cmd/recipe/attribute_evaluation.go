@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/modelrecipe"
 )
@@ -27,7 +28,7 @@ func attributeEvaluation(arguments []string) error {
 		Candidate modelrecipe.RecipeEvaluationSide `json:"candidate"`
 		Baseline  modelrecipe.RecipeEvaluationSide `json:"baseline"`
 	}
-	if err := jsonfile.DecodeStrict(*input, &comparison); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(*input), &comparison); err != nil {
 		return err
 	}
 	attribution, err := modelrecipe.AttributeRecipeEvaluation(comparison.Candidate, comparison.Baseline)

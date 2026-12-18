@@ -163,7 +163,7 @@ func (r textReading) text() string {
 
 // readFile reads the picture at path, named name in what it records, with the digest of the bytes it decoded.
 func readFile(ctx context.Context, reader pictureReader, path, name string) (textReading, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil {
 		return textReading{}, err
 	}
@@ -204,7 +204,7 @@ func withReader(ctx context.Context, repository, modelPath, projectorPath string
 
 // writeReadings reads each picture of directory, in name order, and prints each reading as a line of JSON.
 func writeReadings(ctx context.Context, repository, directory, modelPath, projectorPath string, device int) error {
-	entries, err := os.ReadDir(directory)
+	entries, err := os.ReadDir(dataroot.ReadPath(directory))
 	if err != nil {
 		return err
 	}
@@ -256,7 +256,7 @@ func readSuite(ctx context.Context, reader pictureReader, suite *evaluation.Gene
 // readings to out, printing the share of the asked characters read back.
 func writeSuiteReadings(ctx context.Context, repository, suitePath, pictures, modelPath, projectorPath string, device int, out string) error {
 	var suite evaluation.GeneratedAnswerSuite
-	if err := jsonfile.DecodeStrict(suitePath, &suite); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(suitePath), &suite); err != nil {
 		return err
 	}
 	if err := withReader(ctx, repository, modelPath, projectorPath, device, func(reader *textReader) error {

@@ -106,7 +106,7 @@ func run() error {
 		if *input != "" {
 			return errors.New("-input and -input-file name the task input twice")
 		}
-		data, err := os.ReadFile(*inputFile)
+		data, err := os.ReadFile(dataroot.ReadPath(*inputFile))
 		if err != nil {
 			return err
 		}

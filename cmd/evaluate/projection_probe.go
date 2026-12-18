@@ -27,7 +27,7 @@ func drawProjectionProbe(ctx context.Context, model, path string) (err error) {
 		Edit     representation.ProjectionEdit   `json:"edit"`
 		Transfer *latentimage.ProjectionTransfer `json:"transfer,omitempty"`
 	}
-	if err := jsonfile.DecodeStrict(path, &input); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(path), &input); err != nil {
 		return err
 	}
 	if err := latentimage.Admit(input.Request); err != nil {

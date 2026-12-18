@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"overgo/internal/landing"
 	"overgo/internal/plan"
@@ -186,4 +187,68 @@ func yieldAfterTest(lanes *Plan) {
 		return err
 	}
 	lanes.Yields = func() (string, bool, error) { return "newer", finished, nil }
+}
+
+// TestPinnedSweepYieldsForRunnerChangesOnly exercises both sides of a pin
+// using a product edit, a transitive runner edit and an unreadable commit.
+func TestPinnedSweepYieldsForRunnerChangesOnly(t *testing.T) {
+	// Serial because the runner passes its due file and pin in the environment.
+	root, prior := fixtureRepository(t)
+	testcheck.WriteTextFile(t, root, "go.mod", "module overgo\n\ngo 1.26\n")
+	testcheck.WriteTextFile(t, root, "cmd/validate/main.go", "package main\nfunc main(){}\n")
+	testcheck.WriteTextFile(t, root, "cmd/loop/main.go", "package main\nimport _ \"overgo/internal/watch\"\nfunc main(){}\n")
+	testcheck.WriteTextFile(t, root, "internal/watch/watch.go", "package watch\nimport _ \"overgo/internal/turn\"\n")
+	testcheck.WriteTextFile(t, root, "internal/turn/turn.go", "package turn\nconst Foreground = false\n")
+	product := "package product\nfunc Value() int {return 1}\n"
+	testcheck.WriteTextFile(t, root, "product/product.go", product)
+	testcheck.WriteTextFile(t, root, "product/product_test.go", `package product
+import "testing"
+func TestFirst(t *testing.T) { if Value()!=1{t.Fatal(Value())} }
+func TestSecond(t *testing.T) { if Value()!=1{t.Fatal(Value())} }
+`)
+	own := commitFixture(t, root, "initial sweep")
+	testcheck.WriteTextFile(t, root, "product/product.go", "package product\nfunc Value() int {return 2}\n")
+	edit := commitFixture(t, root, "product being tested")
+	testcheck.WriteTextFile(t, root, "product/product.go", product)
+	testcheck.WriteTextFile(t, root, "internal/turn/turn.go", "package turn\nconst Foreground = true\n")
+	runner := commitFixture(t, root, "runner scheduling dependency")
+	testcheck.WriteTextFile(t, root, "internal/turn/turn.go", "package turn\nconst Foreground = false\n")
+	testcheck.WriteTextFile(t, root, "cmd/validate/main.go", "package main\nfunc main(){println(1)}\n")
+	validator := commitFixture(t, root, "validator entry point")
+	if out, err := exec.Command("git", "-C", root, "checkout", "-q", own).CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	t.Setenv("OVERGO_LANES_PINNED", "true")
+	for _, test := range []struct {
+		due   string
+		yield bool
+	}{{edit, false}, {runner, true}, {validator, true}, {"unreadable", true}} {
+		kept := testcheck.Must(processlock.TrunkOf(t.Context(), t.TempDir()))(t)
+		// Only oldest-first selection runs the slower first test before yielding.
+		testcheck.NoError(t, plan.RecordEachTestResult(kept, map[string]plan.TestResult{
+			"overgo/product TestFirst":  {Commit: prior, Ended: time.Unix(1, 0), Wall: time.Hour},
+			"overgo/product TestSecond": {Commit: prior, Ended: time.Unix(2, 0), Wall: time.Second},
+		}))
+		t.Setenv(plan.LanesDueEnvironment, processlock.LanesDue.Path(kept))
+		selected := Plan{
+			Suites:    []landing.CycleLane{{Name: "models", Command: []string{"test", "-count=1"}, Packages: []string{"./product"}}},
+			LanesKept: kept,
+			Standing:  func(_, _, _ string) landing.Standing { return landing.Standing{} },
+			Yields:    lanesYield(t.Context(), root),
+			SharesMachine: func(_ string, work func() error) error {
+				err := work()
+				testcheck.NoError(t, landing.NameLanesDue(kept, test.due))
+				return err
+			},
+		}
+		var out bytes.Buffer
+		err := executeRun(t.Context(), &out, root, "", nil, selected, scopeLanes)
+		results := testcheck.Must(plan.ReadTestResults(kept))(t)
+		first, second := results["overgo/product TestFirst"], results["overgo/product TestSecond"]
+		complete := err == nil && second.Commit == own
+		yielded := errors.Is(err, processcontrol.ErrIncompleteRun) && second.Commit == prior
+		if first.Commit != own || first.Failed || second.Failed || test.yield && !yielded || !test.yield && !complete {
+			t.Errorf("due %s, want yield %t after first pass, got %v, commits %q and %q\n%s", test.due, test.yield, err, first.Commit, second.Commit, out.String())
+		}
+	}
 }

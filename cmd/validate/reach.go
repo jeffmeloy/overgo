@@ -150,12 +150,17 @@ type codeReach struct {
 	cells map[string][]plan.TestReach
 }
 
+// commandReach shares command closures and commit comparisons within a run.
+func commandReach(ctx context.Context, root string) *codeReach {
+	return &codeReach{ctx: ctx, root: root, closures: map[string]map[string]bool{}, listed: map[string][]string{},
+		machine: sync.OnceValue(plan.MachineIdentity), executionAt: landing.ExecutionHolds(ctx, root)}
+}
+
 // newCodeReach is the rule for the checkout at root, reading the cells' reaches kept in its trunk's state
 // (processlock.RepositoryTrunkOf), where the run keeps them (captureReach). A checkout with uncommitted changes, whose code
 // no commit names, reads none; an unreadable record reads as none, its cells judged by all they build.
 func newCodeReach(ctx context.Context, root string) (*codeReach, error) {
-	code := &codeReach{ctx: ctx, root: root, closures: map[string]map[string]bool{}, listed: map[string][]string{},
-		machine: sync.OnceValue(plan.MachineIdentity), executionAt: landing.ExecutionHolds(ctx, root)}
+	code := commandReach(ctx, root)
 	kept, err := processlock.RepositoryTrunkOf(ctx, root)
 	if err != nil || kept.Checkout() == "" {
 		return code, err

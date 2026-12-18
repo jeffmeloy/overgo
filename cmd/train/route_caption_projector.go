@@ -95,7 +95,7 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 		return fmt.Errorf("%s: capture, placeholder, from, out and positive steps and batch required", name)
 	}
 	var capture evaluation.CaptionTrainingCapture
-	if err := jsonfile.DecodeStrict(*capturePath, &capture); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(*capturePath), &capture); err != nil {
 		return err
 	}
 	if capture.TextModel, err = rebaseCapturePath(roots, capture.TextModel); err != nil {
@@ -111,7 +111,7 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 	if admitted, _ := evaluation.HeldBack(capture.Samples, capture.Samples, *held); len(admitted) < *batch {
 		return fmt.Errorf("%s: %d samples are left to train on beside the held sources, fewer than a batch of %d", name, len(admitted), *batch)
 	}
-	if _, statErr := os.Stat(*from); errors.Is(statErr, fs.ErrNotExist) {
+	if _, statErr := os.Stat(dataroot.ReadPath(*from)); errors.Is(statErr, fs.ErrNotExist) {
 		first, err := captionStart(*start, *capturePath, capture, *held)
 		if err != nil {
 			return err
@@ -172,7 +172,7 @@ func trainCaptionProjector(ctx context.Context, flags *flag.FlagSet, args []stri
 	samplesOf := func(chosen []captionSequence) ([]rae.BridgeSample, error) {
 		samples := make([]rae.BridgeSample, len(chosen))
 		for at, sequence := range chosen {
-			raw, err := os.ReadFile(filepath.Join(capture.Tokens, sequence.vid+captionTokensSuffix))
+			raw, err := os.ReadFile(dataroot.ReadPath(filepath.Join(capture.Tokens, sequence.vid+captionTokensSuffix)))
 			frame, identifyErr := artifact.IdentifyBytes(artifact.KindFile, raw)
 			tokens, decodeErr := media.DecodeFloat32LE(raw)
 			if errors.Join(err, identifyErr, decodeErr) != nil || frame != sequence.frame || len(tokens) != rows*capture.EncoderWidth {
@@ -269,7 +269,7 @@ func seededOrder[T any](items []T, seed uint64) {
 // captionFrameRows is the count of tokens the encoder gave the capture's first frame, the rows every frame's prompt
 // holds.
 func captionFrameRows(capture evaluation.CaptionTrainingCapture) (int, error) {
-	info, err := os.Stat(filepath.Join(capture.Tokens, capture.Samples[0].Vid+captionTokensSuffix))
+	info, err := os.Stat(dataroot.ReadPath(filepath.Join(capture.Tokens, capture.Samples[0].Vid+captionTokensSuffix)))
 	if err != nil {
 		return 0, err
 	}

@@ -243,3 +243,47 @@ func main() {
 		t.Fatalf("unexpected yield log:\n%s", log.String())
 	}
 }
+
+// TestPinnedSweepKeepsWatchingForRunnerChanges checks the handoff to
+// validate and the next runner's checkout after a second yield.
+func TestPinnedSweepKeepsWatchingForRunnerChanges(t *testing.T) {
+	t.Parallel()
+	root, commit := closingFixture(t, "")
+	trunk := trunkAt(t, root)
+	starts := 0
+	start := func() error { starts++; return nil }
+	land := func(row string) string {
+		head := commit(row)
+		testcheck.Must(lanesAfterLanding(trunk, row+"/do", head, start))(t)
+		return head
+	}
+	wanted := land("initial")
+	for i := range 3 {
+		testcheck.NoError(t, runLanesDue(t.Context(), trunk, io.Discard, func(checkout string) error {
+			current, found, err := lastLanesRun(trunk)
+			testcheck.NoError(t, err)
+			if !found || current.Pinned != (i > 0) || gitFixture(t, checkout, "rev-parse", "HEAD") != wanted {
+				t.Fatal("wrong successor", current, wanted)
+			}
+			type watcher interface {
+				watchEnvironment(processlock.Trunk) []string
+			}
+			watch, ok := any(current).(watcher)
+			if !ok {
+				t.Fatal("runner cannot pass a pin alongside its due file")
+			}
+			env := watch.watchEnvironment(trunk)
+			if !slices.Contains(env, "OVERGO_LANES_DUE="+processlock.LanesDue.Path(trunk)) || slices.Contains(env, "OVERGO_LANES_PINNED=true") != current.Pinned {
+				t.Fatal("lost due file or pin", env)
+			}
+			if i == 2 {
+				return nil
+			}
+			wanted = land([]string{"product", "runner"}[i])
+			return toolExit(processcontrol.IncompleteRunExitCode)
+		}, start))
+	}
+	if starts != 3 {
+		t.Fatal("expected exactly one restart per yield", starts)
+	}
+}

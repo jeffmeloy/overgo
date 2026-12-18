@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
 	"overgo/internal/modelintake"
@@ -53,7 +54,7 @@ func evaluateTranscriptionManifest(ctx context.Context, repository, path string)
 	if ctx == nil {
 		return errors.New("evaluate: transcription context is absent")
 	}
-	manifestData, err := os.ReadFile(path)
+	manifestData, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil {
 		return err
 	}
@@ -70,7 +71,7 @@ func evaluateTranscriptionManifest(ctx context.Context, repository, path string)
 	if manifest.Suite == "" || manifest.Predictions == "" {
 		return errors.New("evaluate: transcription suite or predictions are absent")
 	}
-	suiteData, err := os.ReadFile(manifest.Suite)
+	suiteData, err := os.ReadFile(dataroot.ReadPath(manifest.Suite))
 	if err != nil {
 		return err
 	}
@@ -78,7 +79,7 @@ func evaluateTranscriptionManifest(ctx context.Context, repository, path string)
 	if err = strictjson.DecodeBytes(suiteData, &suite); err != nil {
 		return fmt.Errorf("evaluate: decode transcription suite: %w", err)
 	}
-	predictionData, err := os.ReadFile(manifest.Predictions)
+	predictionData, err := os.ReadFile(dataroot.ReadPath(manifest.Predictions))
 	if err != nil {
 		return err
 	}
@@ -126,7 +127,7 @@ func evaluateTranscriptionResourceManifest(ctx context.Context, repository, path
 	if ctx == nil {
 		return errors.New("evaluate: transcription resource context is absent")
 	}
-	manifestData, err := os.ReadFile(path)
+	manifestData, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil {
 		return err
 	}
@@ -138,7 +139,7 @@ func evaluateTranscriptionResourceManifest(ctx context.Context, repository, path
 	if err != nil {
 		return err
 	}
-	suiteData, err := os.ReadFile(resolveEvaluationPath(base, manifest.Suite))
+	suiteData, err := os.ReadFile(dataroot.ReadPath(resolveEvaluationPath(base, manifest.Suite)))
 	if err != nil {
 		return err
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/inference"
 	"overgo/internal/modelapi"
@@ -244,7 +245,7 @@ func (s *nativeSession) Evaluate(ctx context.Context, path string) error {
 // this way. It prints the evaluation record it committed for the suite,
 // which a readings campaign reads (evaluatedRecord).
 func evaluateSuiteFile(ctx context.Context, campaign *evaluation.Campaign, path string) error {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil {
 		return err
 	}

@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/mediacapability"
 	"overgo/internal/modelrecipe"
@@ -190,7 +191,7 @@ func judgedRender(record artifact.ID, inputs []evaluation.MediaInput, scorer art
 // readRender is the manifest of the media a render drew into directory.
 func readRender(directory string) (renderManifest, error) {
 	var manifest renderManifest
-	data, err := os.ReadFile(filepath.Join(directory, renderManifestFile))
+	data, err := os.ReadFile(dataroot.ReadPath(filepath.Join(directory, renderManifestFile)))
 	if err != nil {
 		return renderManifest{}, err
 	}

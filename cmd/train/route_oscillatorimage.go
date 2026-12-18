@@ -40,7 +40,7 @@ func trainOscillatorImage(ctx context.Context, flags *flag.FlagSet, args []strin
 		return fmt.Errorf("%s: model, stimulus, out, and positive steps required", flags.Name())
 	}
 	directory := roots.ResolveModelPath(*model)
-	declaration, err := os.ReadFile(*stimulus)
+	declaration, err := os.ReadFile(dataroot.ReadPath(*stimulus))
 	if err != nil {
 		return err
 	}

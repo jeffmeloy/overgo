@@ -37,7 +37,7 @@ type fixtureTensor struct {
 }
 
 func loadFixtureTensor(dir string, spec fixtureTensor) ([]float32, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(spec.File)))
+	raw, err := os.ReadFile(dataroot.ReadPath(filepath.Join(dir, filepath.FromSlash(spec.File))))
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func finalLatentFixture(fixturesDir, manifest string) ([]float32, [4]int, error)
 	var parsed struct {
 		FinalLatent fixtureTensor `json:"final_latent"`
 	}
-	if err := jsonfile.Decode(filepath.Join(fixturesDir, manifest), &parsed); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(filepath.Join(fixturesDir, manifest)), &parsed); err != nil {
 		return nil, [4]int{}, err
 	}
 	if len(parsed.FinalLatent.Shape) != 4 {
@@ -128,13 +128,13 @@ type ditProbeFixture struct {
 func rawTextRows(ctx context.Context, spec latentvideo.TextConditioningSpec, prompt, cacheBase string) ([]float32, int, int, error) {
 	if cacheBase != "" {
 		var meta rawTextCache
-		kept, err := jsonfile.DecodeKept(cacheBase+".json", &meta)
+		kept, err := jsonfile.DecodeKept(dataroot.ReadPath(cacheBase+".json"), &meta)
 		if err != nil {
 			return nil, 0, 0, err
 		}
 		var raw []byte
 		if kept && meta.Prompt == prompt {
-			if raw, err = os.ReadFile(cacheBase + ".f32le"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if raw, err = os.ReadFile(dataroot.ReadPath(cacheBase + ".f32le")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return nil, 0, 0, err
 			}
 		}
@@ -237,7 +237,7 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 		return fmt.Errorf("%s: model, out, positive steps, and schedule index required", name)
 	}
 	var fixture ditProbeFixture
-	if err := jsonfile.Decode(filepath.Join(*fixturesDir, "g3_denoise.json"), &fixture); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(filepath.Join(*fixturesDir, "g3_denoise.json")), &fixture); err != nil {
 		return err
 	}
 	clioptions.ApplyDefault(overrides, "frames", frames, fixture.Request.Frames)
@@ -293,7 +293,7 @@ func trainDiT(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 			Tensor fixtureTensor `json:"tensor"`
 		} `json:"conditional"`
 	}
-	if err := jsonfile.Decode(filepath.Join(*fixturesDir, "g1_text_conditioning.json"), &g1); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(filepath.Join(*fixturesDir, "g1_text_conditioning.json")), &g1); err != nil {
 		return err
 	}
 	// EncoderPolicy carries the published model facts the checkpoint cannot

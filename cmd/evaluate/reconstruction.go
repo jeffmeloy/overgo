@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/latentvideo"
@@ -51,7 +52,7 @@ func (r reconstructionRuntime) Reconstruct(ctx context.Context, clip evaluation.
 	if err != nil {
 		return evaluation.RoundTrip{}, err
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil {
 		return evaluation.RoundTrip{}, err
 	}

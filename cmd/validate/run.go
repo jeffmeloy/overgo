@@ -318,7 +318,7 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 	// A yielding re-test checks direct edits and short tests first. Leave importers
 	// in age order so a recurring dependency edit cannot monopolize a lane (SQA-808).
 	// A pinned re-test advances the oldest debt within the lane as well as across lanes.
-	oldestFirst := retest && selected.Yields == nil
+	oldestFirst := retest && (reach.pinned != nil || selected.Yields == nil)
 	var imports map[string][]string
 	if !retest && len(suites) > 0 {
 		var importsErr error
@@ -504,7 +504,11 @@ func executeMeasured(ctx context.Context, output io.Writer, root, storeRoot stri
 						yielded = due
 						fmt.Fprintf(output, "validate -run: cycle lane %s yields to %.12s, a newer commit due: %s\n", suite.Name, due, why)
 					case reach.runsOn(due):
-						fmt.Fprintf(output, "validate -run: %.12s is due and reaches none of the tests asked of it, so the run keeps on at its own commit\n", due)
+						if reach.pinned != nil {
+							fmt.Fprintf(output, "validate -run: %.12s leaves the runner unchanged, continuing the pinned sweep\n", due)
+						} else {
+							fmt.Fprintf(output, "validate -run: %.12s is due and reaches none of the tests asked of it, so the run keeps on at its own commit\n", due)
+						}
 					}
 				}
 			}

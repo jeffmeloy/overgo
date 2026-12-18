@@ -22,39 +22,6 @@
   "lane": "master-lead",
   "items": [
     {
-      "id": "verification",
-      "title": "Protect measured inputs and keep background validation current before spending another scorecard run.",
-      "steps": [
-        {
-          "id": "indirect-inputs",
-          "title": "Track indirect manifest, media, tensor and cache inputs in scorecard credit and covered child test results.",
-          "verify": "go test ./cmd/validate -count=1 -run '^(TestCellCreditTracksIndirectManifestInputs|TestCellReadsBindWholeRootsAndRefuseBadNotes|TestACellsCreditOutlivesUnrelatedDataWrites)$' \u0026\u0026 go test ./internal/landing -count=1 -run '^TestCoveredChildrenKeepTheDataTheyRead$'",
-          "files": [
-            "internal/artifact",
-            "internal/dataroot",
-            "cmd/train",
-            "cmd/evaluate",
-            "cmd/recipe",
-            "cmd/validate",
-            "internal/landing"
-          ],
-          "rationale": "SQA-913. Test nested reads through real file boundaries. Edits or removals behind a stable manifest must invalidate both child and measurement credit. Preserve credit for unrelated siblings. Sweep shared readers and sibling routes. Avoid whole-root invalidation. Preserve conservative failure on missing or malformed notes."
-        },
-        {
-          "id": "pinned-runner",
-          "title": "Refresh a pinned background test run at a test boundary when the code that runs verification changes.",
-          "verify": "go test ./cmd/validate -count=1 -run '^TestPinnedSweepYieldsForRunnerChangesOnly$' \u0026\u0026 go test ./cmd/loop -count=1 -run '^TestPinnedSweepKeepsWatchingForRunnerChanges$'",
-          "files": [
-            "cmd/loop",
-            "cmd/validate",
-            "internal/plan",
-            "internal/landing"
-          ],
-          "rationale": "SQA-914. Runner 93687a439 kept pre-dac681bc4 scheduling through the weight audit. Preserve oldest-first progress across ordinary product edits, watch for changes in the runner and verification dependencies or unreadable changes, keep completed passes, and restart through the existing automation. Reconcile SQA-912 on a live batch."
-        }
-      ]
-    },
-    {
       "id": "pilots",
       "title": "Qualify the Qwen4 bridge and released XMemTransfer reader independently. Freeze each candidate, controls and decision before its own audit. Keep native or exact lookup on uncertainty.",
       "steps": [
@@ -68,7 +35,7 @@
             "internal/inference",
             "cmd/validate"
           ],
-          "rationale": "Wrapper 4e530863 on base 1001bb4d. Run disabled, matched and shifted keys on all 25 inputs. Bind IDs, addresses, values, layer 10 gates, residuals, every logit, effect vs disabled and full answers. Separate reader arithmetic from FP16 vs FP32 drift. Native storage missed a wrong-key logit by 8.58 despite 75 identical choices. Trace the first deviation. Keep native unqualified. Check dedicated FP32 reference residency with unchanged bounds. Charge loads, time and peak. No training or reverse credit."
+          "rationale": "Wrapper 4e530863 and base 1001bb4d. Disable, match and shift keys on 25 inputs. Bind IDs, addresses, values, layer 10 gates, residuals, all logits, effects vs disabled and full answers. Separate reader math from FP16 vs FP32 drift. Native diverged after block 0 and missed a wrong-key logit by 8.58 despite 75 matching choices. Keep native unqualified. Verify FP32 residency and the ExactProducts control under unchanged bounds. Charge loads, time and peak. No training, reverse credit or serving change."
         },
         {
           "id": "qwen4",

@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"overgo/internal/clioptions"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/hfconvert"
 	"overgo/internal/inference"
@@ -61,7 +62,7 @@ func (s templateShaper) ShapeChatPrompt(prompt string) (string, error) {
 // declares. The texts and tokens come from the evaluation's own code, so they
 // can be set beside what the model's own tokenizer gives.
 func readPrompts(path, casesPath string, chat bool) ([]readPrompt, error) {
-	data, err := os.ReadFile(casesPath)
+	data, err := os.ReadFile(dataroot.ReadPath(casesPath))
 	if err != nil {
 		return nil, err
 	}

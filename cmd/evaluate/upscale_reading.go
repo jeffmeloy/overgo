@@ -350,7 +350,7 @@ func readVMAF(ctx context.Context, ffmpeg, distorted, reference, scratch string)
 			} `json:"vmaf"`
 		} `json:"pooled_metrics"`
 	}
-	if err := jsonfile.Decode(filepath.Join(scratch, logName), &log); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(filepath.Join(scratch, logName)), &log); err != nil {
 		return 0, err
 	}
 	return log.Pooled.VMAF.Mean, nil

@@ -34,7 +34,7 @@ func trainSpeech(ctx context.Context, flags *flag.FlagSet, args []string) error 
 		return fmt.Errorf("%s: exactly one recipe or objective, manifest, new out and nonnegative steps required", flags.Name())
 	}
 	var spec trainingworkflow.SpeechTrainingSpec
-	if err := jsonfile.Decode(*manifest, &spec); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(*manifest), &spec); err != nil {
 		return err
 	}
 	store, err := overgodb.OpenContext(ctx, roots.Store)

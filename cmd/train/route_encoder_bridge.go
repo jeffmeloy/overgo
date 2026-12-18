@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"overgo/internal/composition"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/inferencesurface"
 	"overgo/internal/jsonfile"
@@ -285,7 +286,7 @@ func readTokens(cache, name string, count int) (values []float32, kept bool) {
 	if cache == "" {
 		return nil, false
 	}
-	raw, err := os.ReadFile(filepath.Join(cache, name))
+	raw, err := os.ReadFile(dataroot.ReadPath(filepath.Join(cache, name)))
 	if err != nil || len(raw) != count*binary.Size(float32(0)) {
 		return nil, false
 	}
@@ -340,14 +341,14 @@ func trainEncoderBridge(ctx context.Context, flags *flag.FlagSet, args []string)
 	held := map[string]bool{}
 	if *exclude != "" {
 		var suite evaluation.ReconstructionSuite
-		if err := jsonfile.DecodeStrict(*exclude, &suite); err != nil {
+		if err := jsonfile.DecodeStrict(dataroot.ReadPath(*exclude), &suite); err != nil {
 			return err
 		}
 		for _, testCase := range suite.Cases {
 			held[testCase.Clip] = true
 		}
 	}
-	entries, err := os.ReadDir(*clips)
+	entries, err := os.ReadDir(dataroot.ReadPath(*clips))
 	if err != nil {
 		return err
 	}

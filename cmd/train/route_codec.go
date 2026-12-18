@@ -453,7 +453,7 @@ func cutCodecPictures(ctx context.Context, route string, resolved rae.BridgedPai
 // name of its first operation, none of whose kind has a backward pass, and
 // any other directory as holding nothing the route trains.
 func refuseUntrainedDecoder(route, directory string) error {
-	if _, err := os.Stat(latentvideo.AutoencoderWeights(directory)); err != nil {
+	if _, err := os.Stat(dataroot.ReadPath(latentvideo.AutoencoderWeights(directory))); err != nil {
 		return fmt.Errorf("%s: %s holds no bridged pair and no autoencoder this route knows", route, directory)
 	}
 	operations, err := latentvideo.AutoencoderDecoderOperations(directory)
@@ -478,7 +478,7 @@ func firstOperation(operations []string) (string, bool) {
 
 // manifestLines reads the names a manifest lists, one per line, and the manifest's bytes it read them from.
 func manifestLines(manifest string) ([]string, []byte, error) {
-	raw, err := os.ReadFile(manifest)
+	raw, err := os.ReadFile(dataroot.ReadPath(manifest))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -512,7 +512,7 @@ func readClipCorpus(manifest string) (clipCorpus, error) {
 	corpus := clipCorpus{directory: filepath.Dir(manifest), clips: clips, digests: make([][sha256.Size]byte, len(clips))}
 	files := make([][]byte, len(clips))
 	for index, clip := range clips {
-		if files[index], err = os.ReadFile(filepath.Join(corpus.directory, clip)); err != nil {
+		if files[index], err = os.ReadFile(dataroot.ReadPath(filepath.Join(corpus.directory, clip))); err != nil {
 			return clipCorpus{}, err
 		}
 		corpus.digests[index] = sha256.Sum256(files[index])
@@ -525,7 +525,7 @@ func readClipCorpus(manifest string) (clipCorpus, error) {
 // corpus was identified by: a clip changed after admission is refused, not trained under the admitted identity.
 func (corpus clipCorpus) admitted(index int) (string, error) {
 	path := filepath.Join(corpus.directory, corpus.clips[index])
-	now, err := os.ReadFile(path)
+	now, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil || sha256.Sum256(now) != corpus.digests[index] {
 		return "", errors.Join(fmt.Errorf("clip %s is not the clip admitted", corpus.clips[index]), err)
 	}

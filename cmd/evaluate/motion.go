@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/jsonfile"
 	"overgo/internal/media"
@@ -49,7 +50,7 @@ func embedFrames(ctx context.Context, encoder imageEmbedder, frames []image.Imag
 // file of that name.
 func clipFile(directory, name string) (string, error) {
 	var manifest renderManifest
-	err := jsonfile.Decode(filepath.Join(directory, renderManifestFile), &manifest)
+	err := jsonfile.Decode(dataroot.ReadPath(filepath.Join(directory, renderManifestFile)), &manifest)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
@@ -108,7 +109,7 @@ func measureMotion(ctx context.Context, encoder imageEmbedder, encoderName strin
 			continue
 		}
 		source := filepath.Join(sources, path.Base(key)+clipFileExtension)
-		if _, err := os.Stat(source); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(dataroot.ReadPath(source)); errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
 			return err
@@ -128,7 +129,7 @@ func measureMotion(ctx context.Context, encoder imageEmbedder, encoderName strin
 // and writes the suite with their motion to out.
 func writeMotion(ctx context.Context, suitePath, clips, sources, encoderPath string, device int, out string) error {
 	var suite evaluation.GeneratedAnswerSuite
-	if err := jsonfile.DecodeStrict(suitePath, &suite); err != nil {
+	if err := jsonfile.DecodeStrict(dataroot.ReadPath(suitePath), &suite); err != nil {
 		return err
 	}
 	encoder, err := vitencoder.Load(encoderPath)

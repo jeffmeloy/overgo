@@ -160,6 +160,10 @@ func TestData(t *testing.T) {
    return
   }
   read(roots.Dataset("article one"))
+  manifest:=roots.Dataset("clips","list")
+  name,err:=os.ReadFile(manifest)
+  if err!=nil{t.Fatal(err)}
+  if _,err:=artifact.IdentifyFile(artifact.KindFile,filepath.Join(filepath.Dir(manifest),string(name)));err!=nil{t.Fatal(err)}
   read(filepath.Join(roots.References("oracle"),"nested","target"))
   read(roots.File(dataroot.ClipRuntimes))
   _=roots.References("candidate")
@@ -184,6 +188,8 @@ func TestData(t *testing.T) {
 }
 `,
 	})
+	testcheck.WriteTextFile(t, data, "datasets/clips/list", "indirect.mp4")
+	testcheck.WriteTextFile(t, data, "datasets/clips/indirect.mp4", "clip")
 	inputs := []string{"datasets/article one", "references/oracle/nested/target", "references/parent", "clip-runtimes.json", "models/weights", "checkpoints/current", "libraries/lib", "runtimes/tool"}
 	for _, file := range inputs {
 		testcheck.WriteTextFile(t, data, file, "original")
@@ -226,7 +232,7 @@ func TestData(t *testing.T) {
 			t.Errorf("%s child left partial reads %v", mode, other.Reads)
 		}
 	}
-	for _, file := range []string{"datasets/other", "references/other"} {
+	for _, file := range []string{"datasets/other", "datasets/clips/other.mp4", "references/other"} {
 		testcheck.WriteTextFile(t, data, file, "new")
 	}
 	byReads := plan.TestResult{Reads: ran.Reads}
@@ -263,6 +269,18 @@ func TestData(t *testing.T) {
 		if !match()(byReads) || !match()(bySource) {
 			t.Fatalf("did not recover after restoring %s", file)
 		}
+	}
+	clip := filepath.Join(data, "datasets", "clips", "indirect.mp4")
+	testcheck.NoError(t, os.WriteFile(clip, []byte("changed clip"), 0600))
+	if match()(byReads) {
+		t.Error("kept child credit after the clip named by an unchanged manifest changed")
+	}
+	testcheck.NoError(t, os.Remove(clip))
+	if match()(byReads) {
+		t.Error("kept child credit after removing the clip")
+	}
+	if !match()(bySource) {
+		t.Error("private child charged for an unread clip")
 	}
 	testcheck.NoError(t, os.Mkdir(filepath.Join(data, "references", "candidate"), 0700))
 	if match()(byReads) {

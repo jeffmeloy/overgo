@@ -111,7 +111,7 @@ func trainDiffusionImage(ctx context.Context, flags *flag.FlagSet, args []string
 // manifestImages reads the images a manifest names, one per line relative to
 // the manifest, as one batch of image targets.
 func manifestImages(manifest string) (trainingdata.Batch, error) {
-	raw, err := os.ReadFile(manifest)
+	raw, err := os.ReadFile(dataroot.ReadPath(manifest))
 	if err != nil {
 		return trainingdata.Batch{}, err
 	}
@@ -122,7 +122,7 @@ func manifestImages(manifest string) (trainingdata.Batch, error) {
 		if name == "" {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(filepath.Dir(manifest), name))
+		data, err := os.ReadFile(dataroot.ReadPath(filepath.Join(filepath.Dir(manifest), name)))
 		if err != nil {
 			return trainingdata.Batch{}, err
 		}

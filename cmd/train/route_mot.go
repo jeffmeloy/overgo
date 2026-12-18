@@ -132,11 +132,11 @@ func trainMot(ctx context.Context, flags *flag.FlagSet, args []string) (err erro
 	}
 	defer src.Close()
 	var vg motVisionGolden
-	if err := jsonfile.Decode(filepath.Join(*fixturesDir, "rxbrain_vqa_vision_golden.json"), &vg); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(filepath.Join(*fixturesDir, "rxbrain_vqa_vision_golden.json")), &vg); err != nil {
 		return err
 	}
 	var fg motPrefillGolden
-	if err := jsonfile.Decode(filepath.Join(*fixturesDir, "rxbrain_vqa_prefill_golden.json"), &fg); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(filepath.Join(*fixturesDir, "rxbrain_vqa_prefill_golden.json")), &fg); err != nil {
 		return err
 	}
 	if len(vg.ImageGridTHW) != gridAxes {

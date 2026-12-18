@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"overgo/internal/artifact"
+	"overgo/internal/dataroot"
 	"overgo/internal/dataset"
 	"overgo/internal/evaluation"
 	"overgo/internal/modelrecipe"
@@ -29,7 +30,7 @@ type alignmentManifest struct {
 }
 
 func evaluateAlignmentManifest(ctx context.Context, repository, path string) error {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(dataroot.ReadPath(path))
 	if err != nil {
 		return err
 	}

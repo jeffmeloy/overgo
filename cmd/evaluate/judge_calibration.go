@@ -100,7 +100,7 @@ func calibrateJudge(ctx context.Context, roots dataroot.Roots, judgePath, projec
 		if path == "" {
 			continue
 		}
-		if _, err := os.Stat(path); err != nil {
+		if _, err := os.Stat(dataroot.ReadPath(path)); err != nil {
 			return err
 		}
 	}
@@ -431,7 +431,7 @@ func readOutputFrames(ctx context.Context, ffmpeg, directory, output string, vid
 	if video {
 		return media.DecodeVideoFile(ctx, file, ffmpeg, motionFrameRate, motionFrames)
 	}
-	data, err := os.ReadFile(file)
+	data, err := os.ReadFile(dataroot.ReadPath(file))
 	if err != nil {
 		return nil, err
 	}

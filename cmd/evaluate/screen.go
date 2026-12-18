@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/evaluation"
 	"overgo/internal/media"
 	"overgo/internal/vitencoder"
@@ -120,7 +121,7 @@ func screenPaths(ctx context.Context, encoder imageEmbedder, candidate, referenc
 // embeddings.
 func embedOutput(ctx context.Context, encoder imageEmbedder, path string) ([]float32, error) {
 	if slices.Contains(pictureExtensions, strings.ToLower(filepath.Ext(path))) {
-		picture, err := os.ReadFile(path)
+		picture, err := os.ReadFile(dataroot.ReadPath(path))
 		if err != nil {
 			return nil, err
 		}

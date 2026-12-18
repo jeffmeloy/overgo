@@ -15,7 +15,6 @@ import (
 	"overgo/internal/artifact"
 	"overgo/internal/gitauthority"
 	"overgo/internal/gomodule"
-	"overgo/internal/landing"
 	"overgo/internal/overgodb"
 	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
@@ -154,7 +153,7 @@ func replayReach(ctx context.Context, output io.Writer, root string) error {
 	if err != nil {
 		return err
 	}
-	code := &codeReach{ctx: ctx, root: root, closures: map[string]map[string]bool{}, listed: map[string][]string{}, executionAt: landing.ExecutionHolds(ctx, root)}
+	code := commandReach(ctx, root)
 	var pairs, replayed, whole, executed, unknown int
 	var saved, cost time.Duration
 	var missed []string

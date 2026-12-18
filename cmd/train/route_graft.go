@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/composition"
+	"overgo/internal/dataroot"
 	"overgo/internal/jsonfile"
 	"overgo/internal/overgodb"
 	"overgo/internal/recipe"
@@ -107,7 +108,7 @@ func graftViability(ctx context.Context, flags *flag.FlagSet, args []string, out
 		return errors.New("usage: train -route graft -target <dir> -donor <dir> -tokens <ids.json> -record <overgodb> -out <dir> [options]")
 	}
 	var tokens []int
-	if err := jsonfile.Decode(*tokensPath, &tokens); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(*tokensPath), &tokens); err != nil {
 		return err
 	}
 	if len(tokens) < graftWindows*(*window) {
@@ -168,7 +169,7 @@ func bridgeSession(ctx context.Context, store *overgodb.Store, targetDir, tokens
 	if err != nil {
 		return routeSession{}, err
 	}
-	tokens, err := os.ReadFile(tokensPath)
+	tokens, err := os.ReadFile(dataroot.ReadPath(tokensPath))
 	if err != nil {
 		return routeSession{}, err
 	}
@@ -198,7 +199,7 @@ func runPropose(retrievalPath, targetModel, verifier, blocker, recordStore strin
 			Distance float64 `json:"distance"`
 		} `json:"neighbors"`
 	}
-	if err := jsonfile.Decode(retrievalPath, &retrieval); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(retrievalPath), &retrieval); err != nil {
 		return err
 	}
 	target, err := artifact.ParseID(targetModel)
@@ -264,7 +265,7 @@ func runSynthesize(
 	output io.Writer,
 ) error {
 	var tokens []int
-	if err := jsonfile.Decode(tokensPath, &tokens); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(tokensPath), &tokens); err != nil {
 		return err
 	}
 	if len(tokens) < graftWindows*window {
@@ -332,7 +333,7 @@ func runSynthesize(
 // is committed as a generation record whether it ships or refuses.
 func runChain(scorerDir, drafterDir, tokensPath, recordStore string, prefix, draft, target, windows int, output io.Writer) error {
 	var tokens []int
-	if err := jsonfile.Decode(tokensPath, &tokens); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(tokensPath), &tokens); err != nil {
 		return err
 	}
 	span := prefix + draft + target

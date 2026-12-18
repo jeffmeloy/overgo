@@ -12,6 +12,7 @@ import (
 	"overgo/internal/clioptions"
 	"overgo/internal/jsonfile"
 	"overgo/internal/landing"
+	"overgo/internal/plan"
 	"overgo/internal/processcontrol"
 	"overgo/internal/processlock"
 )
@@ -29,6 +30,14 @@ type lanesRun struct {
 	How     string    `json:"how,omitempty"`
 }
 
+// watchEnvironment keeps the due file visible even on a pinned sweep.
+func (run lanesRun) watchEnvironment(trunk processlock.Trunk) []string {
+	return []string{
+		plan.LanesDueEnvironment + "=" + processlock.LanesDue.Path(trunk),
+		fmt.Sprintf("%s=%t", plan.LanesPinnedEnvironment, run.Pinned),
+	}
+}
+
 // beginLanesRun records a run at commit as begun by this process, in the record of the run going or last ended
 // (processlock.LanesRun), which status and the next runner read so a run that dies shows instead of hiding behind an
 // older verdict (SQA-646: four runners in a row ended without a line, three of them paused by hand). A signal ends the
@@ -43,7 +52,7 @@ func beginLanesRun(trunk processlock.Trunk, commit, runner string, began time.Ti
 	if err != nil {
 		return nil, err
 	}
-	// A superseded run gives the next due revision one uninterrupted sweep.
+	// A superseded run protects its successor from further product edits.
 	// A stopped sweep still owes its verdict when the runner restarts.
 	pinned := !last.Ended.IsZero() && strings.HasPrefix(last.How, landing.RetestYielded) || last.Pinned && !last.completed()
 	run := lanesRun{Commit: commit, Runner: runner, Process: os.Getpid(), Began: began, Pinned: pinned}

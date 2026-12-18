@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"overgo/internal/dataroot"
 	"overgo/internal/discovery"
 	"overgo/internal/evaluation"
 	"overgo/internal/overgodb"
@@ -27,7 +28,7 @@ type referenceSpec struct {
 // store, resolving each model through the servable listing so the
 // declaration keys the same identity the report and the picker read.
 func declareReferenceScores(ctx context.Context, repository, specPath string, limit int) error {
-	data, err := os.ReadFile(specPath)
+	data, err := os.ReadFile(dataroot.ReadPath(specPath))
 	if err != nil {
 		return err
 	}

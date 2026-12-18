@@ -12,6 +12,7 @@ import (
 
 	"overgo/internal/artifact"
 	"overgo/internal/checked"
+	"overgo/internal/dataroot"
 	"overgo/internal/hostoptimizer"
 	"overgo/internal/optimizer"
 	"overgo/internal/overgodb"
@@ -178,7 +179,7 @@ func openSession(ctx context.Context, store *overgodb.Store, weights, dataset st
 
 // openSessionAs opens, as openSessionOver does, the session of a dataset file, identified by its bytes.
 func openSessionAs(ctx context.Context, store *overgodb.Store, weights, dataset string, contract trainingworkflow.RecipeContract) (routeSession, error) {
-	data, err := os.ReadFile(dataset)
+	data, err := os.ReadFile(dataroot.ReadPath(dataset))
 	if err != nil {
 		return routeSession{}, err
 	}

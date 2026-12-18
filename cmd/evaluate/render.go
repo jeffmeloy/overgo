@@ -102,7 +102,7 @@ type renderedMedia struct {
 // alreadyDrawn admits a directory only for its declared model, recipe, task, settings and clip format.
 // Legacy manifests lack request and producer authority and cannot authorize reuse.
 func alreadyDrawn(directory string, want renderManifest) (renderManifest, error) {
-	data, err := os.ReadFile(filepath.Join(directory, renderManifestFile))
+	data, err := os.ReadFile(dataroot.ReadPath(filepath.Join(directory, renderManifestFile)))
 	if errors.Is(err, os.ErrNotExist) {
 		return want, nil
 	}
@@ -737,7 +737,7 @@ func writeVideoEdits(ctx context.Context, clips, captions, model, repository, ju
 // is named for.
 func verifyRendered(ctx context.Context, store artifact.Reader, directory string, model, recipeID artifact.ID, key string) (renderedMedia, error) {
 	var manifest renderManifest
-	if err := jsonfile.Decode(filepath.Join(directory, renderManifestFile), &manifest); err != nil {
+	if err := jsonfile.Decode(dataroot.ReadPath(filepath.Join(directory, renderManifestFile)), &manifest); err != nil {
 		return renderedMedia{}, err
 	}
 	if manifest.Model != model || manifest.Recipe != recipeID {
